@@ -463,6 +463,12 @@ func (w *world) socialAction(r *resident, a actionRequest) error {
 	case "send_visit":
 		return w.sendVisit(r, a)
 	case "recall_home":
+		if r.state.Whale.Location.Kind == "foraging" {
+			r.state.Whale.Location = rules.Location{Kind: "home"}
+			r.dirty = true
+			w.remember(event{user: r.id, at: w.now, kind: "interact", text: "听到铃声，小鲸从海里游回家了"})
+			return nil
+		}
 		v := w.visits[r.id]
 		if v == nil || v.ended {
 			return conflict("小鲸已经在家了。")
@@ -504,6 +510,9 @@ func (w *world) sendVisit(g *resident, a actionRequest) error {
 	if !g.open {
 		return conflict("先开放自己的小屋再串门吧。")
 	}
+	if v := w.visits[g.id]; g.state.Whale.Location.Kind != "home" || (v != nil && !v.ended) {
+		return conflict("小鲸在外面，先摇铃喊她回家吧。")
+	}
 	preset, err := visitMessage("visit", a.PresetID)
 	if err != nil {
 		return err
@@ -517,9 +526,6 @@ func (w *world) sendVisit(g *resident, a actionRequest) error {
 	}
 	if err = w.settle(h); err != nil {
 		return err
-	}
-	if existing := w.visits[g.id]; existing != nil && !existing.ended {
-		return conflict("小鲸正在串门，先召回她吧。")
 	}
 	if g.state.Home.TroughGrams > 0 && g.state.Whale.Satiety >= float64(w.config.Value("visit_satiety_threshold")) {
 		return conflict("家里有粮，小鲸吃饱后想在家休息。")
@@ -549,7 +555,7 @@ func (w *world) guestCount(host int64) int {
 
 func (w *world) startVisit(g, h *resident, allowHire bool, guestNote, hostNote string) {
 	w.visits[g.id] = &visit{guest: g.id, host: h.id, started: w.now, allowHire: allowHire}
-	g.state.Whale.Location = rules.Location{Kind: "visiting", NeighborID: h.door, StartedAt: w.now}
+	g.state.Whale.Location = rules.Location{Kind: "visiting", NeighborID: h.door, StartedAt: w.now, AutoVisitsOnDeparture: g.state.Whale.AutoVisitEnabled}
 	g.state.Whale.IsSleeping = false
 	g.state.Whale.SleepingSince = 0
 	g.state.Whale.TempEmotion = nil
@@ -606,6 +612,9 @@ func (w *world) catchGuest(h *resident, a actionRequest) error {
 		}
 		text = "已送客鲸回家"
 	case "flick":
+		if g.state.Whale.Location.AutoVisitsOnDeparture {
+			g.state.Whale.NeedsKeeperMeal = true
+		}
 		food := v.silverEaten
 		if h.state.Home.TroughFeedType == "sweet_shrimp" {
 			food = max(0, v.eaten-v.silverEaten)
@@ -621,7 +630,6 @@ func (w *world) catchGuest(h *resident, a actionRequest) error {
 		if h.state.Home.TroughGrams < meal {
 			return conflict("饭碗余粮不足，添饭后再招待客鲸吧。")
 		}
-		h.state.Home.TroughGrams -= meal
 		v.eaten += meal
 		g.state.Whale.Satiety = min(100, g.state.Whale.Satiety+2.25*meal)
 		mood, affection := float64(cfg.Value("treat_mood")), cfg.Value("treat_affection")
@@ -643,7 +651,7 @@ func (w *world) catchGuest(h *resident, a actionRequest) error {
 	}
 	w.remember(event{user: g.id, peer: h.id, at: w.now, kind: "catch", text: text + preset})
 	if a.Action == "treat" {
-		h.state.RecordSharedMeal(w.now, float64(cfg.Value("treat_cost_grams")))
+		h.state.ShareMeal(w.now, float64(cfg.Value("treat_cost_grams")))
 	}
 	g.dirty = true
 	h.dirty = true

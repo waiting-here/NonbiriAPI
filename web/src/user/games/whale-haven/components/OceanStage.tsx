@@ -392,7 +392,11 @@ export function OceanStage({
   };
 
   const ourVisitingWhale = visitingGuests.find((guest) => guest.mine);
-  const awayStatus = t(resolved.statusLabel, workingAway ? 'Working away' : 'Visiting a neighbor');
+  const atSea = whale.location.kind === 'foraging';
+  const awayStatus = t(
+    resolved.statusLabel,
+    atSea ? 'Foraging at sea' : workingAway ? 'Working away' : 'Visiting a neighbor',
+  );
   const awayDetail =
     whale.location.kind === 'visiting' &&
     (workingAway
@@ -980,13 +984,20 @@ export function OceanStage({
                       {awayStatus}
                     </div>
                     <div style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.35rem' }}>
-                      {t(
-                        `「${whale.name}」在${targetName}的小筑`,
-                        `${whale.name} is at ${targetName}’s haven`,
-                      )}
+                      {atSea
+                        ? t(
+                            `「${whale.name}」饿着肚子游到海里去了`,
+                            `${whale.name} swam out to look for food`,
+                          )
+                        : t(
+                            `「${whale.name}」在${targetName}的小筑`,
+                            `${whale.name} is at ${targetName}’s haven`,
+                          )}
                     </div>
                     <div style={{ fontSize: '0.8rem', opacity: 0.88, marginBottom: '0.75rem' }}>
-                      {awayDetail}
+                      {atSea
+                        ? t('摇铃接她回家吃饭吧。', 'Ring the bell to bring her home for a meal.')
+                        : awayDetail}
                     </div>
                     <div
                       style={{
@@ -1265,7 +1276,7 @@ export function OceanStage({
                           </span>
                         </div>
                         <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: 2 }}>
-                          {whale.location.kind === 'visiting' ? awayStatus : resolved.statusLabel}
+                          {whale.location.kind !== 'home' ? awayStatus : resolved.statusLabel}
                         </div>
                         <div
                           style={{
@@ -1799,7 +1810,7 @@ export function OceanStage({
                         <button
                           type="button"
                           className="nb-btn nb-btn--sm nb-btn--primary"
-                          disabled={whale.location.kind === 'visiting'}
+                          disabled={whale.location.kind !== 'home'}
                           onClick={() => onSendWhaleHere(viewingNeighbor.id, visitPresetId)}
                         >
                           <Send size={13} /> {t('留在这蹭饭', 'Send my whale here')}

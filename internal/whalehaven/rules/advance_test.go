@@ -224,3 +224,50 @@ func TestRapidPollingCompletesTheLastPearl(t *testing.T) {
 		t.Fatal("ten-millisecond polls lost the end of a full bowl", s.Home)
 	}
 }
+
+func TestFeedingRestrictionTracksWhichWhaleAteTheKeeperServing(t *testing.T) {
+	p := basic()
+	p["guest_sneak_mg_per_second"] = 1000
+	s := NewState(1000, "day")
+	s.Whale.NeedsKeeperMeal = true
+	s.Whale.Location = Location{Kind: "foraging", StartedAt: 1000}
+	mustApply(t, s, p, Action{Type: "buy_feed", FeedID: "silver_fish", Quantity: 4})
+	mustApply(t, s, p, Action{Type: "use_feed", FeedID: "silver_fish"})
+	if !s.Whale.NeedsKeeperMeal || s.Home.KeeperFeedGrams != 180 {
+		t.Fatal("buying or filling cleared the restriction")
+	}
+	// A guest finishes the serving while the owner is away. The next rice comes from a refill ticket.
+	s.Home.Buffs.AutoRefillEnabled = true
+	s.Advance(181000, p, true, []Guest{{RemainingGrams: 180}})
+	if s.Home.TroughGrams != 0 || s.Home.KeeperFeedGrams != 0 || !s.Whale.NeedsKeeperMeal {
+		t.Fatal("guest meal counted for resident", s)
+	}
+	s.Whale.Location = Location{Kind: "home"}
+	s.Advance(182000, p, true, nil)
+	if !s.Whale.NeedsKeeperMeal || s.Home.KeeperFeedGrams != 0 || s.Home.TroughGrams >= 180 {
+		t.Fatal("automatic refill counted as keeper feed")
+	}
+	mustApply(t, s, p, Action{Type: "use_feed", FeedID: "silver_fish"})
+	s.Advance(183000, p, true, nil)
+	if !s.Whale.NeedsKeeperMeal || s.Home.KeeperFeedGrams != 180 {
+		t.Fatal("eating previous refill counted as eating new portion")
+	}
+	// Save and reload a mixed bowl. Its earlier refill is eaten first, then the hand-served rice.
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored State
+	if err = json.Unmarshal(raw, &restored); err != nil {
+		t.Fatal(err)
+	}
+	restored.Advance(182000+9000000, p, true, nil)
+	if restored.Whale.NeedsKeeperMeal || restored.Home.KeeperFeedGrams >= 180 {
+		t.Fatal("resident reached the keeper portion without recovering")
+	}
+	// A paid guest treat can also empty the hand-served portion before the owner gets to it.
+	s.ShareMeal(183000, s.Home.TroughGrams)
+	if s.Home.KeeperFeedGrams != 0 || !s.Whale.NeedsKeeperMeal {
+		t.Fatal("treat left a stale keeper serving")
+	}
+}

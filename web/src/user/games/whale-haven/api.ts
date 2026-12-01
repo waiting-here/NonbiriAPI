@@ -57,7 +57,11 @@ export type Action =
   | { type: 'send_visit'; target: string; allowHire: boolean; presetId?: string }
   | { type: 'toggle_pin_neighbor'; neighborId: string }
   | { type: 'catch_guest'; neighborId: string; action: CatchActionKind; presetId?: string }
-  | { type: 'set_preference'; key: 'petRoamEnabled' | 'petLookEnabled'; enabled: boolean }
+  | {
+      type: 'set_preference';
+      key: 'petRoamEnabled' | 'petLookEnabled' | 'autoVisitEnabled';
+      enabled: boolean;
+    }
   | {
       type:
         | 'recall_home'

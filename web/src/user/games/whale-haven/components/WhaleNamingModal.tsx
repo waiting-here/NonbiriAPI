@@ -134,8 +134,8 @@ export function WhaleNamingModal({
         </label>
         <small>
           {t(
-            '开放后可以互访。家里断粮时，饿了的小鲸可能自己去邻居家蹭饭。可随时在「串门」关门。',
-            'Open havens can visit each other. If the bowl runs empty, your hungry whale may swim to a neighbor for a meal. You can close your door under Visits.',
+            '开放后可以互访。领养后，可在「串门」设置自动蹭饭或关门。',
+            'Open havens can visit each other. After adoption, you can allow automatic meal visits or close your door under Visits.',
           )}
         </small>
         <div className="notice-actions">

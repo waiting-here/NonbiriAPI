@@ -59,6 +59,8 @@ type Whale struct {
 	Mood               float64  `json:"mood"`
 	Affection          int64    `json:"affection"`
 	Outfit             string   `json:"outfit"`
+	AutoVisitEnabled   bool     `json:"autoVisitEnabled"`
+	NeedsKeeperMeal    bool     `json:"needsKeeperMeal"`
 	PetRoamEnabled     bool     `json:"petRoamEnabled"`
 	PetLookEnabled     bool     `json:"petLookEnabled"`
 	RenderMode         string   `json:"renderMode"`
@@ -70,12 +72,13 @@ type Whale struct {
 }
 
 type Location struct {
-	Kind               string  `json:"kind"`
-	NeighborID         string  `json:"neighborId,omitempty"`
-	StartedAt          int64   `json:"startedAt,omitempty"`
-	EatenGrams         float64 `json:"eatenGrams,omitempty"`
-	PendingPearls      int64   `json:"pendingPearls,omitempty"`
-	PendingConchShards int64   `json:"pendingConchShards,omitempty"`
+	AutoVisitsOnDeparture bool    `json:"autoVisitsOnDeparture,omitempty"`
+	Kind                  string  `json:"kind"`
+	NeighborID            string  `json:"neighborId,omitempty"`
+	StartedAt             int64   `json:"startedAt,omitempty"`
+	EatenGrams            float64 `json:"eatenGrams,omitempty"`
+	PendingPearls         int64   `json:"pendingPearls,omitempty"`
+	PendingConchShards    int64   `json:"pendingConchShards,omitempty"`
 }
 
 type Emotion struct {
@@ -87,6 +90,7 @@ type Emotion struct {
 type Home struct {
 	WageProgress     float64     `json:"wageProgress,omitempty"`
 	TroughGrams      float64     `json:"troughGrams"`
+	KeeperFeedGrams  float64     `json:"keeperFeedGrams,omitempty"`
 	TroughFeedType   string      `json:"troughFeedType"`
 	UnclaimedPearls  int64       `json:"unclaimedPearls"`
 	PaidWorkerWages  int64       `json:"paidWorkerWages,omitempty"`
