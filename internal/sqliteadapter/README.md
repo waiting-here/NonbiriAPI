@@ -1,13 +1,13 @@
 # SQLite adapter cancellation patch
 
-This package is the Go `database/sql` adapter from **modernc.org/sqlite v1.61.1**,
+This package is the Go `database/sql` adapter from **modernc.org/sqlite v1.63.0**,
 under the accompanying BSD license. `upstream.json` records the original hashes.
 The SQLite engine, libc, and virtual-table API remain the pinned upstream Go
 modules; the generated engine is not copied or modified here.
 
 Local changes are deliberately limited to removing canonical import comments
 and teaching `rows.step` to check cancellation during VM execution. Upstream
-v1.61.1 watches lock waits in `Rows.Next`, but its CPU interrupt watcher ends when
+v1.63.0 watches lock waits in `Rows.Next`, but its CPU interrupt watcher ends when
 `QueryContext` returns the first row. Sparse scans can then occupy a connection
 well beyond the caller's deadline. A progress callback checks the current row's
 context every 1,000 VM instructions. The connection registers once for this

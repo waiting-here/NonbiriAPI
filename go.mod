@@ -4,9 +4,9 @@ go 1.26.11
 
 require (
 	github.com/tetratelabs/wazero v1.12.0
-	golang.org/x/sys v0.49.0
-	modernc.org/libc v1.79.0
-	modernc.org/sqlite v1.61.1
+	golang.org/x/sys v0.50.0
+	modernc.org/libc v1.80.1
+	modernc.org/sqlite v1.63.0
 )
 
 require (
