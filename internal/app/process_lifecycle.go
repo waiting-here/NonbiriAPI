@@ -175,7 +175,14 @@ func logStartupFailure(trace *db.StartupTrace, err error, cleanupPending bool) {
 		progress.Stage = progress.FailureStage
 	}
 	category, retryable, secondary := db.StartupFailureDetails(err)
-	slog.Error("startup failed", "stage", progress.Stage, "elapsed_ms", progress.ElapsedMS,
+	logger := slog.Default()
+	var mismatch *db.StartupError
+	if errors.As(err, &mismatch) && mismatch.Kind == db.StartupSchemaMismatch {
+		// The storage error describes known markers and operator actions. An
+		// enclosing SQLite or cleanup error can contain private values.
+		logger = logger.With("database_release", db.DatabaseRelease, "storage_guidance", mismatch.Error())
+	}
+	logger.Error("startup failed", "stage", progress.Stage, "elapsed_ms", progress.ElapsedMS,
 		"processed_count", progress.ProcessedCount, "bytes", progress.ProcessedBytes,
 		"primary_cause", category, "category", category, "retryability", retryable,
 		"secondary", secondary, "last_committed_phase", progress.LastCommittedPhase,
