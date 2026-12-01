@@ -17,6 +17,7 @@ function profile() {
   return {
     snapshot: {
       revision: 8,
+      whale: { location: { kind: 'home' } },
       wallet: {
         pearls: 20,
         conchShards: 5,

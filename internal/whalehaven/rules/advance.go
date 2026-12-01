@@ -141,7 +141,7 @@ func (s *State) Advance(until int64, p Parameters, enabled bool, guests []Guest)
 		case ownerRate > 0:
 			moodRate = float64(p.Value("fed_mood_gain_milli_per_second")) / 1e6
 			satietyRate = float64(p.Value("fed_satiety_gain_milli_per_second")) / 1e6
-		case ownerAwake && h.TroughGrams <= 0:
+		case whale.Location.Kind == "foraging" || (ownerAwake && h.TroughGrams <= 0):
 			loss := p.Value("hungry_mood_loss_milli_per_second")
 			if slices.Contains(h.EquippedDecor, "jelly_lamp") {
 				loss = p.Value("lamp_mood_loss_milli_per_second")
@@ -166,6 +166,7 @@ func (s *State) Advance(until int64, p Parameters, enabled bool, guests []Guest)
 			h.TroughGrams = 0
 			s.Rounding.Trough = 0
 		}
+		s.accountForKeeperFeed(ownerRate > 0 && eaten > 0)
 		if h.Buffs.AromaActiveGrams > 0 {
 			h.Buffs.AromaActiveGrams = compensatedAdd(h.Buffs.AromaActiveGrams, -step*ownerRate, &s.Rounding.Aroma)
 			if h.Buffs.AromaActiveGrams < 1e-9 {
@@ -229,6 +230,17 @@ func (s *State) Advance(until int64, p Parameters, enabled bool, guests []Guest)
 	return out
 }
 
+// Keeper-served feed is added after the food already in the bowl. Once an
+// interval reaches that portion, all active eaters share it at their own rate.
+func (s *State) accountForKeeperFeed(ownerEating bool) {
+	if s.Home.KeeperFeedGrams > s.Home.TroughGrams {
+		s.Home.KeeperFeedGrams = s.Home.TroughGrams
+		if ownerEating {
+			s.Whale.NeedsKeeperMeal = false
+		}
+	}
+}
+
 func (s *State) recordFed(slot int64, grams float64) {
 	h := &s.Home
 	if last := len(h.RecentFedHistory) - 1; last >= 0 && h.RecentFedHistory[last].HourSlot == slot {
@@ -261,6 +273,7 @@ func (s *State) refill(p Parameters) {
 	if id == "" {
 		return
 	}
+	s.Home.KeeperFeedGrams = 0
 	s.Home.TroughFeedType = id
 	s.Home.TroughGrams = float64(p.Value("feed_" + id + "_grams"))
 	s.Inventory[id]--
@@ -296,9 +309,11 @@ func (s *State) ReserveWage(pearls float64) {
 	h.WageProgress = max(0, reserve-100*float64(whole))
 }
 
-// RecordSharedMeal records the host's purchased rice spent on a guest treat.
-func (s *State) RecordSharedMeal(now int64, grams float64) {
+// ShareMeal serves a guest directly from the bowl and records the host's purchased rice spent on a guest treat.
+func (s *State) ShareMeal(now int64, grams float64) {
 	if grams > 0 {
+		s.Home.TroughGrams -= grams
+		s.accountForKeeperFeed(false)
 		s.recordFed(now/hourMS, grams)
 	}
 }

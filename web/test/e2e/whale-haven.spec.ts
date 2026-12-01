@@ -2,6 +2,7 @@ import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from './test';
+import { appearanceFixtures } from './appearance-fixtures';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import type {
@@ -285,6 +286,71 @@ test('a visiting keeper sees hiring and meal state consistently in both havens',
   await expect(page.getByText('在外帮工', { exact: true })).toBeVisible();
   await expect(page.getByText('工资按帮工产出的 20% 结算')).toBeVisible();
 });
+
+for (const theme of ['light', 'dark']) {
+  test(
+    'a keeper can recall a foraging whale and select automatic visits in ' + theme,
+    async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.addInitScript((theme) => {
+        localStorage.setItem('nb.theme', theme);
+        localStorage.setItem('nb.lang', 'zh');
+        if (theme === 'dark') localStorage.setItem('nb.appearance-intensity', 'focus');
+      }, theme);
+      await appearanceFixtures(page, 'celestial');
+      const profile = initial();
+      profile.snapshot.whale.hasCompletedNaming = true;
+      profile.snapshot.whale.needsKeeperMeal = true;
+      profile.snapshot.whale.location = { kind: 'foraging', startedAt: Date.now() };
+      await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+        if (route.request().method() === 'POST') {
+          const body = route.request().postDataJSON();
+          if (body.type === 'recall_home') profile.snapshot.whale.location = { kind: 'home' };
+          if (body.type === 'set_preference' && body.key === 'autoVisitEnabled')
+            profile.snapshot.whale.autoVisitEnabled = body.enabled;
+        }
+        return route.fulfill({ json: profile });
+      });
+      await page.goto(USER_ORIGIN + '/games/whale-haven');
+      const bell = page.getByRole('button', { name: '摇铃喊她回家' });
+      await expect(bell).toBeInViewport();
+      await expect(page.getByRole('button', { name: '去邻居家看她' })).toHaveCount(0);
+      await expect(page.locator('html')).toHaveAttribute('data-appearance', 'celestial');
+      await page
+        .locator('.nb-appearance-still')
+        .evaluate((image: HTMLImageElement) => image.decode());
+      const wrapper = page.locator('.whale-haven');
+      await expect(wrapper).toHaveCSS('background-image', 'none');
+      await expect(wrapper).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      const frame = page.locator('.ocean-frame');
+      expect(
+        (await wrapper.boundingBox())!.width - (await frame.boundingBox())!.width,
+      ).toBeGreaterThan(60);
+      const evidence = process.env.NONBIRI_VISUAL_DIR;
+      if (evidence) {
+        await mkdir(evidence, { recursive: true });
+        await page.screenshot({ path: join(evidence, 'whale-1440-' + theme + '-at-sea.png') });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(bell).toBeInViewport();
+      expect((await frame.boundingBox())!.width).toBeLessThanOrEqual(390);
+      if (evidence)
+        await page.screenshot({ path: join(evidence, 'whale-390-' + theme + '-at-sea.png') });
+      await bell.click();
+      await expect(bell).toHaveCount(0);
+      await page
+        .getByRole('navigation', { name: '海湾功能菜单栏' })
+        .getByRole('button', { name: '串门' })
+        .click();
+      const toggle = page.getByRole('switch', { name: '允许小鲸自动出门蹭饭' });
+      await expect(toggle).not.toBeChecked();
+      await expect(page.getByText(/亲手喂她饭团/)).toBeVisible();
+      await page.getByText('允许小鲸自动出门蹭饭', { exact: true }).click();
+      await expect(toggle).toBeChecked();
+      await expect(page.getByText(/亲手喂她饭团/)).toBeVisible();
+    },
+  );
+}
 
 test('an observer sees guests, an empty room and a closed door on the same visit', async ({
   page,

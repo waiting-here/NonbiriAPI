@@ -35,7 +35,7 @@ func TestDefaultVisitMealPaysBothKeepersOnce(t *testing.T) {
 			hour := start.UnixMilli() / 3_600_000
 			if _, err := f.store.DB().Exec(`UPDATE whale_haven_profiles SET snapshot=json_set(snapshot,
 				'$.home.recentFedHistory',json_array(json_object('hourSlot',?,'grams',180)),
-				'$.whale.satiety',CASE WHEN user_id=? THEN 24 ELSE 100 END,
+				'$.whale.autoVisitEnabled',json('true'), '$.whale.satiety',CASE WHEN user_id=? THEN 24 ELSE 100 END,
 				'$.home.troughGrams',CASE WHEN user_id=? THEN 180 ELSE 0 END,
 				'$.whale.isSleeping',json(CASE WHEN user_id=? THEN 'true' ELSE 'false' END))`, hour, guest, host, host); err != nil {
 				t.Fatal(err)

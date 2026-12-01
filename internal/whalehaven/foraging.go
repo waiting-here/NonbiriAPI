@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules"
 )
 
 const forageStep = 30 * time.Second
@@ -19,7 +20,7 @@ type foodVisit struct {
 	guest, host string
 }
 
-// RunForaging advances open homes even when neither keeper has a browser open.
+// RunForaging checks adopted whales even when neither keeper has a browser open.
 // Larger populations are visited in door order, one bounded page at a time.
 func (s *Service) RunForaging(ctx context.Context) {
 	var seed [32]byte
@@ -66,10 +67,13 @@ func (s *Service) forageBatch(ctx context.Context, cursor string, draw func(int)
 	return next, nil
 }
 
-// Use the open-door index for both the guest sweep and a random neighborhood
-// of potential hosts. Wrap the host sample to include doors before the pivot.
+// Sweep all adopted doors by their unique index. Sample hosts using the
+// open-door index and wrap around the pivot to include earlier doors.
 func forageDoors(ctx context.Context, tx *sql.Tx, after string, wrap bool) ([]string, error) {
-	query := "SELECT door FROM whale_haven_profiles WHERE is_open=1 AND door>? ORDER BY door LIMIT ?"
+	query := "SELECT door FROM whale_haven_profiles WHERE door>? ORDER BY door LIMIT ?"
+	if wrap {
+		query = "SELECT door FROM whale_haven_profiles WHERE is_open=1 AND door>? ORDER BY door LIMIT ?"
+	}
 	doors := make([]string, 0, forageBatchSize)
 	read := func(query string) error {
 		rows, err := tx.QueryContext(ctx, query, after, forageBatchSize-len(doors))
@@ -105,8 +109,8 @@ func forageEnabled(ctx context.Context, tx *sql.Tx) (bool, error) {
 	return enabled, err
 }
 
-func (w *world) openForager(door string) (*resident, error) {
-	r, err := w.accessible(door)
+func (w *world) forager(door string, openOnly bool) (*resident, error) {
+	r, err := w.residentAtDoor(door, openOnly)
 	if errors.Is(err, errUnavailable) {
 		return nil, nil
 	}
@@ -116,6 +120,10 @@ func (w *world) openForager(door string) (*resident, error) {
 func (w *world) wantsFood(r *resident) bool {
 	return r != nil && r.state.Whale.HasCompletedNaming && r.state.Whale.Location.Kind == "home" &&
 		!r.state.Whale.IsSleeping && r.state.Whale.Satiety <= 24 && r.state.Home.TroughGrams == 0 && !r.state.CanRefill(w.config)
+}
+
+func (r *resident) canAutoVisit() bool {
+	return r.open && r.state.Whale.AutoVisitEnabled && !r.state.Whale.NeedsKeeperMeal
 }
 
 func (w *world) canShareFood(r *resident) bool {
@@ -145,16 +153,17 @@ func (s *Service) findFoodVisits(ctx context.Context, cursor string, draw func(i
 		return next, nil, err
 	}
 	var guests []*resident
+	var pairs []foodVisit
 	for _, door := range doors {
 		roll := draw(100)
 		if roll >= 38 {
 			continue
 		}
-		r, err := w.openForager(door)
+		r, err := w.forager(door, false)
 		if err != nil {
 			return next, nil, err
 		}
-		if r == nil {
+		if r == nil || r.state.Whale.Location.Kind == "foraging" {
 			continue
 		}
 		from := r.savedTick
@@ -166,11 +175,15 @@ func (s *Service) findFoodVisits(ctx context.Context, cursor string, draw func(i
 		}
 		elapsed := w.now - max(from, w.lastPauseEnd)
 		if w.wantsFood(r) && elapsed > 0 && (elapsed >= 20_000 || roll < 3) {
-			guests = append(guests, r)
+			if r.canAutoVisit() && draw(4) != 3 {
+				guests = append(guests, r)
+			} else {
+				pairs = append(pairs, foodVisit{guest: r.door})
+			}
 		}
 	}
 	if len(guests) == 0 {
-		return next, nil, nil
+		return next, pairs, nil
 	}
 	pivot, err := newDoor()
 	if err != nil {
@@ -182,7 +195,7 @@ func (s *Service) findFoodVisits(ctx context.Context, cursor string, draw func(i
 	}
 	var hosts []*resident
 	for _, door := range doors {
-		h, err := w.openForager(door)
+		h, err := w.forager(door, true)
 		if err != nil {
 			return next, nil, err
 		}
@@ -197,10 +210,10 @@ func (s *Service) findFoodVisits(ctx context.Context, cursor string, draw func(i
 			hosts = append(hosts, h)
 		}
 	}
-	var pairs []foodVisit
 	for _, g := range guests {
 		if len(hosts) == 0 {
-			break
+			pairs = append(pairs, foodVisit{guest: g.door})
+			continue
 		}
 		i := draw(len(hosts))
 		h := hosts[i]
@@ -228,21 +241,33 @@ func (s *Service) commitFoodVisit(ctx context.Context, pair foodVisit) error {
 	if err != nil {
 		return err
 	}
-	g, err := w.openForager(pair.guest)
-	if err != nil || g == nil {
+	g, err := w.forager(pair.guest, false)
+	if err != nil || g == nil || g.savedTick > w.now {
 		return err
 	}
 	if err := w.settle(g); err != nil || !w.wantsFood(g) {
 		return err
 	}
-	h, err := w.openForager(pair.host)
-	if err != nil || h == nil {
-		return err
+	var host *resident
+	if pair.host != "" && g.canAutoVisit() {
+		host, err = w.forager(pair.host, true)
+		if err != nil {
+			return err
+		}
+		if host != nil {
+			if err := w.settle(host); err != nil {
+				return err
+			}
+		}
 	}
-	if err := w.settle(h); err != nil || !w.canShareFood(h) {
-		return err
+	if w.canShareFood(host) && host.savedTick <= w.now {
+		w.startVisit(g, host, true, "家里断粮，小鲸自己游去邻居家蹭饭了", "一只饿着肚子的小鲸闻着饭香游来了")
+	} else {
+		g.state.Whale.Location = rules.Location{Kind: "foraging", StartedAt: w.now}
+		g.state.Whale.TempEmotion = nil
+		g.dirty = true
+		w.remember(event{user: g.id, at: w.now, kind: "interact", text: "小鲸饿了，游到海里找食去了"})
 	}
-	w.startVisit(g, h, false, "家里断粮，小鲸自己游去邻居家蹭饭了", "一只饿着肚子的小鲸闻着饭香游来了")
 	op, err := db.GenerateOpaqueID("op_")
 	if err != nil {
 		return err

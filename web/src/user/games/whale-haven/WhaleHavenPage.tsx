@@ -203,10 +203,7 @@ function WhaleGame() {
       case 'send_visit':
         return t('鲸鱼娘已出发。', 'Your whale has departed.');
       case 'recall_home':
-        return t(
-          '鲸鱼娘已回家，本次来往已结算。',
-          'Your whale is home and the visit has been settled.',
-        );
+        return t('小鲸听到铃声，回家了。', 'Your whale heard the bell and came home.');
       case 'catch_guest':
         if (command.action === 'hire') return t('客鲸开始帮工了。', 'Your guest has started work.');
         if (command.action === 'treat')

@@ -42,7 +42,7 @@ var (
 	decorIDs  = []string{"jelly_lamp", "coral_tea", "golden_clam", "shell_cabinet", "pearl_clock", "sea_planter"}
 	outfitIDs = []string{"maid_classic", "knit_beret", "winter_snow", "whale_hoodie"}
 	errAction = errors.New("操作参数无效。")
-	errAway   = errors.New("小鲸正在串门，先召回她吧。")
+	errAway   = errors.New("小鲸在外面，先摇铃喊她回家吧。")
 )
 
 // ErrFeedSpill leaves the serving in inventory when the confirmed limit is exceeded.
@@ -162,6 +162,8 @@ func (s *State) Apply(a Action, now int64, p Parameters) (Result, error) {
 			return Result{}, errAction
 		}
 		switch a.Key {
+		case "autoVisitEnabled":
+			s.Whale.AutoVisitEnabled = *a.Enabled
 		case "petLookEnabled":
 			s.Whale.PetLookEnabled = *a.Enabled
 		case "petRoamEnabled":
@@ -193,6 +195,7 @@ func (s *State) feed(a Action, now int64, p Parameters) (Result, error) {
 		s.Whale.IsSleeping = false
 		s.Whale.SleepingSince = 0
 		s.Whale.Satiety = min(100, s.Whale.Satiety+float64(p.Value(key+"satiety")))
+		s.Whale.NeedsKeeperMeal = false
 		s.say("cheerful", "啊呜！饭团里还藏着海苔呢～", now+10000)
 	} else {
 		if s.Home.TroughGrams > 0 && s.Home.TroughFeedType != id {
@@ -210,6 +213,7 @@ func (s *State) feed(a Action, now int64, p Parameters) (Result, error) {
 			return Result{}, ErrFeedSpill
 		}
 		s.Home.TroughGrams += grams
+		s.Home.KeeperFeedGrams += grams
 		s.Home.TroughFeedType = id
 		if atHome {
 			s.say("cheerful", "热腾腾的白米饭！我开动啦～", now+9000)
