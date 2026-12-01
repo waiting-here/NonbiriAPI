@@ -29,7 +29,7 @@ func decodeStoredCast(version int, identity string, raw []byte) (rules.Cast, err
 	if version == castStorageVersion && identity == rules.RulesID {
 		// The typed decoder already checks the current identity and every state
 		// invariant. Older identities alone need a compatibility projection.
-		return rules.DecodeCast(raw)
+		return decodeCurrentCast(raw)
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
