@@ -100,6 +100,16 @@ func testCallerFaultAccounting(t *testing.T, kind, code, param, message string, 
 
 func testCallerFaultCompletion(t *testing.T, code string, errorContext upstreamerror.Context, payload string) {
 	t.Helper()
+	testCallerFaultHTTPCompletion(t, 400, code, errorContext, payload)
+}
+
+func TestCodeLessValidationReceiptReplays(t *testing.T) {
+	c := upstreamerror.Context{CharityCall: true, ContainsSecret: func([]byte) bool { return false }}
+	testCallerFaultHTTPCompletion(t, 422, "", c, `{"detail":[{"type":"float_type","loc":["body","temperature"],"input":"private"}]}`)
+}
+
+func testCallerFaultHTTPCompletion(t *testing.T, status int, code string, errorContext upstreamerror.Context, payload string) {
+	t.Helper()
 	e := newCharityTestEnv(t)
 	rail := e.billingRail(t)
 	ctx := t.Context()
@@ -109,8 +119,8 @@ func testCallerFaultCompletion(t *testing.T, code string, errorContext upstreame
 	request := e.billingRequest(t, rail, e.requestModel, 2400, 1)
 	handle := e.billingDispatch(t, rail, request.ID, 1)
 	e.seedServiceStreak(t, handle, 2)
-	detail := errorContext.ReadResponse(ctx, &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(payload))})
-	outcome := claim.AttemptOutcome{Kind: claim.ResultResponse, UpstreamStatus: 400, UpstreamCode: detail.Code(), Diagnostic: "upstream returned HTTP 400", FailureOrigin: contract.OriginUpstreamResponse, StreakDisposition: contract.StreakNeutral, CallerFault: detail.CallerFault()}
+	detail := errorContext.ReadResponse(ctx, &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(payload))})
+	outcome := claim.AttemptOutcome{Kind: claim.ResultResponse, UpstreamStatus: status, UpstreamCode: detail.Code(), Diagnostic: fmt.Sprintf("upstream returned HTTP %d", status), FailureOrigin: contract.OriginUpstreamResponse, StreakDisposition: contract.StreakNeutral, CallerFault: detail.CallerFault()}
 	for _, tc := range []struct {
 		name   string
 		change func(*claim.AttemptOutcome)
@@ -132,15 +142,15 @@ func testCallerFaultCompletion(t *testing.T, code string, errorContext upstreame
 	}
 	for range 2 {
 		attempt, err := rail.CompleteAttempt(ctx, handle, outcome)
-		if err != nil || attempt.StreakDisposition != contract.StreakNeutral || attempt.UpstreamStatus != 400 || attempt.UpstreamCode != code || attempt.Diagnostic != outcome.Diagnostic {
+		if err != nil || attempt.StreakDisposition != contract.StreakNeutral || attempt.UpstreamStatus != status || attempt.UpstreamCode != code || attempt.Diagnostic != outcome.Diagnostic {
 			t.Fatal(attempt, err)
 		}
 	}
 	var receipts, retryHints, classifiedBackoffs int
 	if err := e.store.DB().QueryRow(`SELECT
-(SELECT COUNT(*) FROM dispatch_caller_parameter_errors WHERE claim_id=? AND http_status=400 AND error_code=?),
+(SELECT COUNT(*) FROM dispatch_caller_parameter_errors WHERE claim_id=? AND http_status=? AND error_code IS NULLIF(?,'')),
 (SELECT COUNT(*) FROM dispatch_retry_after_observations WHERE claim_id=?),
-(SELECT COUNT(*) FROM dispatch_smart_backoff_facts WHERE claim_id=? AND period IS NOT NULL)`, handle.ClaimID(), code, handle.ClaimID(), handle.ClaimID()).Scan(&receipts, &retryHints, &classifiedBackoffs); err != nil || receipts != 1 || retryHints != 0 || classifiedBackoffs != 0 {
+(SELECT COUNT(*) FROM dispatch_smart_backoff_facts WHERE claim_id=? AND period IS NOT NULL)`, handle.ClaimID(), status, code, handle.ClaimID(), handle.ClaimID()).Scan(&receipts, &retryHints, &classifiedBackoffs); err != nil || receipts != 1 || retryHints != 0 || classifiedBackoffs != 0 {
 		t.Fatal("caller proof must not invent retry observations", receipts, retryHints, classifiedBackoffs, err)
 	}
 	var streak, calls []byte
@@ -162,10 +172,10 @@ func testCallerFaultCompletion(t *testing.T, code string, errorContext upstreame
 		t.Fatal("caller fault charged", charge, err)
 	}
 	e.billingBalance(t, e.donorID, 10000)
-	// The next unclassified 400 still advances the same streak to its threshold.
+	// The next unclassified failure still advances the same streak to its threshold.
 	next := e.billingRequest(t, rail, e.requestModel, 2400, 1)
 	nextHandle := e.billingDispatch(t, rail, next.ID, 1)
-	unknown := claim.AttemptOutcome{Kind: claim.ResultResponse, UpstreamStatus: 400, UpstreamCode: code, FailureOrigin: contract.OriginUpstreamResponse, StreakDisposition: contract.StreakUpstreamFailure}
+	unknown := claim.AttemptOutcome{Kind: claim.ResultResponse, UpstreamStatus: status, UpstreamCode: code, FailureOrigin: contract.OriginUpstreamResponse, StreakDisposition: contract.StreakUpstreamFailure}
 	if _, err := rail.CompleteAttempt(ctx, nextHandle, unknown); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +203,7 @@ func TestCallerParameterReceiptConstraints(t *testing.T) {
 		code   string
 	}{
 		{200, "invalid_value"}, {401, "invalid_value"}, {429, "invalid_value"},
-		{500, "invalid_value"}, {400, "invalid_request_error"}, {422, "insufficient_quota"},
+		{500, "invalid_value"}, {422, "invalid_request_error"}, {422, "invalid_request"}, {422, "insufficient_quota"},
 		{422, "InvalidParameter"}, {400, "InvalidParameter.Unknown"},
 		{422, "AI_APICallError"}, {200, "AI_APICallError"}, {500, "AI_APICallError"},
 		{422, "400"}, {401, "400"}, {500, "400"},
@@ -201,6 +211,9 @@ func TestCallerParameterReceiptConstraints(t *testing.T) {
 		if _, err := tx.Exec(`INSERT INTO dispatch_caller_parameter_errors VALUES(?,?,?)`, handle.ClaimID(), tc.status, tc.code); err == nil {
 			t.Fatal("invalid caller receipt accepted", tc)
 		}
+	}
+	if _, err := tx.Exec(`INSERT INTO dispatch_caller_parameter_errors VALUES(?,400,NULL)`, handle.ClaimID()); err == nil {
+		t.Fatal("code-less HTTP 400 receipt accepted")
 	}
 	if _, err := tx.Exec(`INSERT INTO dispatch_caller_parameter_errors VALUES(?,400,'invalid_value')`, "missing"); err == nil {
 		t.Fatal("receipt without dispatched charity claim accepted")

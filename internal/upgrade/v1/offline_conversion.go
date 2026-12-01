@@ -217,11 +217,19 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 			return err
 		}
 	}
-	if err := offlineStep(ctx, "migration", 59, "companion_matches", "companion games and restart settlement", func() error {
-		if err := UpgradeGameCancellation(ctx, tx); err != nil {
+	if source < 59 {
+		if err := offlineStep(ctx, "migration", 59, "companion_matches", "companion games and restart settlement", func() error {
+			if err := UpgradeGameCancellation(ctx, tx); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, db.CompanionProgramsSQL+"\n"+db.CompanionMatchesSQL)
+			return err
+		}); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, db.CompanionProgramsSQL+"\n"+db.CompanionMatchesSQL)
+	}
+	if err := offlineStep(ctx, "migration", 60, "dispatch_caller_parameter_errors", "reported input validation receipts", func() error {
+		_, err := tx.ExecContext(ctx, db.CallerValidationSQL)
 		return err
 	}); err != nil {
 		return err
