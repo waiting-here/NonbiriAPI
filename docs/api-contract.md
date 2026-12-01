@@ -178,10 +178,10 @@ Recognizable JSON errors and plain-text errors retain a useful message after rem
 
 ### 1.4 Database and export versions
 
-The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 59.
-Startup initializes absent storage or opens the exact current structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.4.3 offline tool converts the registered schema 54, 55, 56, 57 and 58 sources. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
+The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 60.
+Startup initializes absent storage or opens the exact current structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.5.0 offline tool converts the registered schema 54, 55, 56, 57, 58 and 59 sources. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
 
-`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `schema_version=59`, `minimum_schema_version=59`, `startup_policy="exact"` and `upgrade_tool="nonbiri-upgrade-v1"`, with empty source and conversion arrays. The matching standalone tool lists all five source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
+`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `schema_version=60`, `minimum_schema_version=60`, `startup_policy="exact"` and `upgrade_tool="nonbiri-upgrade-v1"`, with empty source and conversion arrays. The matching standalone tool lists all six source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
 
 Current account export `schema_version=39` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v39.json`. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
 
@@ -1260,9 +1260,13 @@ An upstream response that identifies a caller-input error leaves the donated key
 
 Recognition reads the bounded JSON error in the actual HTTP response. OpenAI-style HTTP 400 or 422 errors can identify invalid or unsupported generation parameters and indexed message roles in Chat Completions or Responses input. Ark also reports parameter failures as BadRequest / InvalidParameter. Context, prompt and input length codes identify input-length failures. A generic invalid value on an input field needs an explicit input-length message.
 
+For HTTP 400 Chat field rejections, `invalid_request_error` with code `invalid_request` must identify an unsupported or invalid `messages[i].name` or `messages[i].tool_calls[j].extra_content`. Numeric dot and bracket indices are accepted. A mislabeled `text/event-stream` response qualifies for this check only when its body is a single complete JSON error object. Errors inside a stream accepted with HTTP 200 follow the stream rules.
+
+Anthropic-style HTTP 400 JSON error envelopes can explicitly reject assistant prefill, forced tool choice, or an unsupported thinking mode. HTTP 422 JSON validation lists qualify when every entry has a recognized validation type and a location under a supported message or generation field in the request body. The classifier ignores echoed inputs and validation messages. Mixed locations and generic errors retain ordinary failure handling.
+
 Gateway and Google responses can report an unsupported final model turn or an output-token budget outside the provider's range. Google's HTTP 400 INVALID_ARGUMENT envelope can also identify generation or message fields in BadRequest details or explicitly report the input token limit. An invalid credential, a conflicting provider reason, a generic HTTP status or an unrelated quota or service error retains its existing handling.
 
-The same completion transaction saves a minimal claim-bound receipt before accepting the neutral outcome. The receipt contains only its claim reference, HTTP status and recognized code, with no parameter name/value, body or upstream message. Google errors retain the numeric envelope code `400` and Gateway wrappers retain their `AI_APICallError` code. The receipt follows the claim lifecycle and is excluded from account export.
+The same completion transaction saves a minimal claim-bound receipt before accepting the neutral outcome. The receipt contains only its claim reference, HTTP status and reported machine code or type. Code-less validation lists store a null code. Parameter names, values, bodies and upstream messages are excluded. Google errors retain the numeric envelope code `400` and Gateway wrappers retain their `AI_APICallError` code. The receipt follows the claim lifecycle and is excluded from account export.
 
 ### 4.2 Donation failure-streak reset
 

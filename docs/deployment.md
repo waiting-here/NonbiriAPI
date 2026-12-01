@@ -344,17 +344,17 @@ own status in the details and do not acquire the site's login/session semantics.
 
 ## Database compatibility and version changes
 
-A fresh installation initializes schema 59. Stop an existing service and
-preserve the matching recovery set before running the v1.4.3
+A fresh installation initializes schema 60. Stop an existing service and
+preserve the matching recovery set before running the v1.5.0
 [standalone upgrader](../cmd/nonbiri-upgrade-v1/README.md) on its exact
-schema 54, 55, 56, 57 or 58 database. Earlier registered databases first use the
+schema 54, 55, 56, 57, 58 or 59 database. Earlier registered databases first use the
 v1.3.12 tool. Account exports use format 39. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via
 `maintenance schema-info --json` and `--schema-info --json`, respectively.
-The service requires exact schema 59 and declares no conversions. The tool
-lists the five sources. Deployment hooks stop on mismatches so the operator can
+The service requires exact schema 60 and declares no conversions. The tool
+lists the six sources. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
 The server validates the current schema before starting workers. Startup cancels unfinished games and clears waiting entries, returning charged entries to their original sources or releasing holds. Committed results stay available. Whale Haven production, visits and wages continue across restarts.

@@ -87,6 +87,7 @@ func RestoreSchema57Fixture(t *testing.T, source *sql.DB) {
 // RestoreSchema58Fixture recreates the development schema preceding companions.
 func RestoreSchema58Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
+	RestoreSchema59Fixture(t, source)
 	RestoreSchema58GameCancellation(t, source)
 	if _, err := source.ExecContext(t.Context(), `DROP TABLE companion_history_snapshot;
 DROP TABLE companion_matches;
@@ -94,6 +95,16 @@ DROP TABLE companion_preferences;
 DROP TABLE companion_program_versions;
 DROP TABLE companion_programs;
 UPDATE schema_state SET version=58`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+//go:embed testdata/schema59_caller_errors.sql.txt
+var schema59CallerErrors string
+
+func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	if _, err := source.ExecContext(t.Context(), schema59CallerErrors); err != nil {
 		t.Fatal(err)
 	}
 }

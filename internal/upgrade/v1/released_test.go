@@ -68,6 +68,10 @@ func TestConvertDevelopmentSchema58Database(t *testing.T) {
 	convertReleasedFixture(t, "NONBIRI_DEVELOPMENT_SCHEMA58_FIXTURE", 0, 58, db.Schema58ManifestHash)
 }
 
+func TestConvertReleasedSchema59Database(t *testing.T) {
+	convertReleasedFixture(t, "NONBIRI_RELEASED_SCHEMA59_FIXTURE", 0, 59, db.Schema59ManifestHash)
+}
+
 func TestSchema57CallerErrorIndexUpgrade(t *testing.T) {
 	path, vault := bootstrapTestPath(t, "logs.sqlite"), bootstrapTestVault(t)
 	source, err := db.Open(path, vault)

@@ -8,6 +8,7 @@ import (
 	"html"
 	"io"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -53,6 +54,7 @@ type Context struct {
 	PrivateModel     string
 	ContainsSecret   func([]byte) bool
 	responseStatus   int
+	eventStream      bool
 	googleHTTPStatus int
 }
 
@@ -109,14 +111,33 @@ func (c Context) Parse(body []byte) Detail {
 		if json.Unmarshal(body, &root) != nil {
 			return Detail{}
 		}
+		if c.CharityCall && c.responseStatus == 422 && pydanticBodyFault(root) {
+			// Validation entries can carry the entire rejected input. Only the
+			// status is needed for this code-less receipt and its safe summary.
+			return Detail{caller: CallerFault{status: 422}}
+		}
 		fields := root
 		if raw, ok := root["error"]; ok {
 			if json.Unmarshal(raw, &message) == nil {
 				code = machineCode(root)
 			} else {
-				if json.Unmarshal(raw, &fields) != nil || fields == nil {
+				var inner map[string]json.RawMessage
+				if json.Unmarshal(raw, &inner) != nil || inner == nil {
 					return Detail{}
 				}
+				if c.CharityCall || c.googleHTTPStatus != 0 {
+					temporary = c.temporaryBackoff(inner)
+					providerReason, temporary = c.googleEvidence(inner, temporary)
+				}
+				if c.CharityCall {
+					classified = smartbackoff.Classify(inner, c.Rules...)
+					caller = c.callerFault(root["type"], inner)
+				} else {
+					temporary = TemporaryBackoff{}
+				}
+				// Public summary fields can fall back to the outer envelope. Keep
+				// the two sets distinct until classification has checked both.
+				maps.Copy(fields, inner)
 			}
 		}
 		if message == "" {
@@ -127,21 +148,6 @@ func (c Context) Parse(body []byte) Detail {
 		}
 		if code == "" {
 			code = machineCode(fields)
-		}
-		if raw, ok := root["error"]; ok {
-			var errorFields map[string]json.RawMessage
-			if json.Unmarshal(raw, &errorFields) == nil && errorFields != nil {
-				if c.CharityCall || c.googleHTTPStatus != 0 {
-					temporary = c.temporaryBackoff(errorFields)
-					providerReason, temporary = c.googleEvidence(errorFields, temporary)
-				}
-				if c.CharityCall {
-					classified = smartbackoff.Classify(errorFields, c.Rules...)
-					caller = c.callerFault(errorFields)
-				} else {
-					temporary = TemporaryBackoff{}
-				}
-			}
 		}
 	} else {
 		// A plain-text error is useful, but an HTML proxy page, JSON scalar or

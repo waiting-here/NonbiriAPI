@@ -2,19 +2,20 @@
 
 ## Supported databases
 
-v1.4.3 uses schema 59. Stop the existing instance and preserve its
+v1.5.0 uses schema 60. Stop the existing instance and preserve its
 complete recovery set before running the explicit offline conversion.
 
-| Starting state | How to use v1.4.3 |
+| Starting state | How to use v1.5.0 |
 | --- | --- |
-| Fresh deployment | Start with the database file and SQLite sidecars absent. The service initializes schema 59. |
-| Exact current schema 59 | Start the service with its matching configuration and master key. |
+| Fresh deployment | Start with the database file and SQLite sidecars absent. The service initializes schema 60. |
+| Exact current schema 60 | Start the service with its matching configuration and master key. |
+| Exact v1.4.3 schema 59 | Use the offline upgrader to extend caller-input receipts. Existing receipts and failure counts are preserved. |
 | Exact v1.4.3 development schema 58 | Use the offline upgrader to add companion matches, program versions and support for system-cancelled games. |
 | Exact v1.4.3 development schema 57 | The same conversion also builds the caller-error search index. |
-| Exact v1.4.2 schema 56 | Use the v1.4.3 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
+| Exact v1.4.2 schema 56 | Use the v1.5.0 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
 | Exact v1.4.0 / v1.4.1 schema 55 | The same converter also adds sign-in presentation settings. |
 | Exact v1.3.12 schema 54 | The same converter also applies the model-usage conversion. |
-| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.4.3. |
+| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.5.0. |
 
 For conversions from schema 56 or earlier on sites using the former Whale Haven defaults of 28 g per meal and 35 g per visit coin,
 conversion adds a settings revision with a rate of 28 g per coin. Earlier meals
@@ -30,6 +31,7 @@ The converter identifies each source layout by its schema manifest.
 | v1.4.2 (`1bb01bdb`) | 56 | `5bfd5783118b05d6a6970bdf269bf6f3816aeeeed152ca0fcaa916b33a425358` |
 | v1.4.3 development (`5a506879`) | 57 | `c5ce69539353d996e43de54ec225d9f30d9799268e83b220b6d378080967181b` |
 | v1.4.3 development (`b1472fa8`) | 58 | `c02d5c155505cd7baf0f5b50e5b5ebe011d7694d590dca70d6c09617f7a29ffc` |
+| v1.4.3 (`e8df00e5`) | 59 | `635ba234295c6253362179f1cbf0dcf15c5fb90dde6e28f96adfaf4817089d98` |
 
 The v1.3.12 tool accepts its registered schema 16–26 and 33–53 sources.
 Consult that tool's source matrix before attempting the first leg.

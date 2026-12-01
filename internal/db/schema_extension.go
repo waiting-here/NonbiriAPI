@@ -14,7 +14,9 @@ type GenerationTwoCompatibility struct {
 	SourceSchemaVersions []int    `json:"source_schema_versions"`
 }
 
-const CurrentSchemaVersion = 59
+const CurrentSchemaVersion = 60
+
+const Schema59ManifestHash = "635ba234295c6253362179f1cbf0dcf15c5fb90dde6e28f96adfaf4817089d98"
 
 const Schema58ManifestHash = "c02d5c155505cd7baf0f5b50e5b5ebe011d7694d590dca70d6c09617f7a29ffc"
 

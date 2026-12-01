@@ -1,14 +1,32 @@
 package db
 
-// GoogleCallerParameterSQL admits Google's numeric envelope code, bound
-// to HTTP 400. The upstream error identifies a caller input failure.
-const GoogleCallerParameterSQL = `CREATE TABLE caller_parameter_errors_rebuild AS SELECT claim_id,http_status,error_code FROM dispatch_caller_parameter_errors;
+import _ "embed"
+
+//go:embed caller_claim_outcome.sql
+var callerClaimOutcomeSQL string
+
+// GoogleCallerParameterSQL restores the exact schema 57 receipt layout.
+const GoogleCallerParameterSQL = rebuildCallerReceipt + ` error_code TEXT NOT NULL CHECK(error_code IN ('invalid_value','invalid_type','unsupported_parameter','unsupported_value','context_length_exceeded','input_too_long','prompt_too_long','string_above_max_length') OR (http_status=400 AND error_code IN ('InvalidParameter','AI_APICallError','400')))
+` + finishCallerReceipt
+
+// A Pydantic 422 report has no machine code. Its receipt and attempt both
+// store NULL, which the claim outcome guards compare with null-safe equality.
+var CallerValidationSQL = `DROP TRIGGER IF EXISTS dispatch_claims_outcome_insert_guard;
+DROP TRIGGER IF EXISTS dispatch_claims_outcome_update_guard;
+` + rebuildCallerReceipt + ` error_code TEXT CHECK(
+  (error_code IS NULL AND http_status=422) OR
+  (error_code IS NOT NULL AND (error_code IN ('invalid_value','invalid_type','unsupported_parameter','unsupported_value','context_length_exceeded','input_too_long','prompt_too_long','string_above_max_length')
+   OR (http_status=400 AND error_code IN ('InvalidParameter','AI_APICallError','400','invalid_request','invalid_request_error')))))
+` + finishCallerReceipt + callerClaimOutcomeSQL
+
+const rebuildCallerReceipt = `CREATE TABLE caller_parameter_errors_rebuild AS SELECT claim_id,http_status,error_code FROM dispatch_caller_parameter_errors;
 DROP TABLE dispatch_caller_parameter_errors;
 CREATE TABLE dispatch_caller_parameter_errors (
  claim_id TEXT PRIMARY KEY REFERENCES dispatch_claims(id) ON DELETE CASCADE,
  http_status INTEGER NOT NULL CHECK(http_status IN (400,422)),
- error_code TEXT NOT NULL CHECK(error_code IN ('invalid_value','invalid_type','unsupported_parameter','unsupported_value','context_length_exceeded','input_too_long','prompt_too_long','string_above_max_length') OR (http_status=400 AND error_code IN ('InvalidParameter','AI_APICallError','400')))
-) STRICT;
+`
+
+const finishCallerReceipt = `) STRICT;
 INSERT INTO dispatch_caller_parameter_errors(claim_id,http_status,error_code) SELECT claim_id,http_status,error_code FROM caller_parameter_errors_rebuild;
 DROP TABLE caller_parameter_errors_rebuild;
 CREATE TRIGGER dispatch_caller_parameter_errors_insert_guard BEFORE INSERT ON dispatch_caller_parameter_errors

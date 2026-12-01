@@ -3,6 +3,7 @@ package upstreamerror
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 )
 
 var openAIMessageRole = regexp.MustCompile(`^(?:messages|input)(?:\[[0-9]+\]|\.[0-9]+)\.role$`)
@@ -19,8 +20,27 @@ func (f CallerFault) Matches(status int, code string) bool {
 	return (f.status == 400 || f.status == 422) && f.status == status && f.code == code
 }
 
-func (c Context) callerFault(fields map[string]json.RawMessage) CallerFault {
+func (c Context) callerFault(envelopeType json.RawMessage, fields map[string]json.RawMessage) CallerFault {
 	if !c.CharityCall || c.responseStatus != 400 && c.responseStatus != 422 {
+		return CallerFault{}
+	}
+	var kind, code, param, message string
+	_ = json.Unmarshal(fields["type"], &kind)
+	_ = json.Unmarshal(fields["code"], &code)
+	_ = json.Unmarshal(fields["param"], &param)
+	_ = json.Unmarshal(fields["message"], &message)
+	if c.responseStatus == 400 && kind == "invalid_request_error" {
+		if code == "invalid_request" && chatRejectedField.MatchString(param) && strings.TrimSuffix(message, ".") == "The request contains an unsupported or invalid field" {
+			return CallerFault{status: 400, code: code}
+		}
+		var envelope string
+		_ = json.Unmarshal(envelopeType, &envelope)
+		if !c.eventStream && envelope == "error" && (fields["code"] == nil || string(fields["code"]) == "null" || code == kind) &&
+			(fields["param"] == nil || string(fields["param"]) == "null") && anthropicValidation(message) {
+			return CallerFault{status: 400, code: kind}
+		}
+	}
+	if c.eventStream {
 		return CallerFault{}
 	}
 	if c.gatewayCallerFault(fields) {
@@ -29,22 +49,22 @@ func (c Context) callerFault(fields map[string]json.RawMessage) CallerFault {
 	if c.googleCallerFault(fields) {
 		return CallerFault{status: c.responseStatus, code: "400"}
 	}
-	var kind, code, param, message string
-	if json.Unmarshal(fields["type"], &kind) != nil ||
-		json.Unmarshal(fields["code"], &code) != nil ||
-		json.Unmarshal(fields["message"], &message) != nil || message == "" {
+	if kind == "" || code == "" || message == "" {
 		return CallerFault{}
 	}
 	if inputLengthError(kind, code, fields["param"], message) {
 		return CallerFault{status: c.responseStatus, code: code}
 	}
-	if json.Unmarshal(fields["param"], &param) != nil ||
-		!parameterErrorKind(c.responseStatus, kind, code) {
+	if !parameterErrorKind(c.responseStatus, kind, code) {
 		return CallerFault{}
 	}
-	if openAIMessageRole.MatchString(param) {
+	if openAIMessageRole.MatchString(param) || generationParameter(param) {
 		return CallerFault{status: c.responseStatus, code: code}
 	}
+	return CallerFault{}
+}
+
+func generationParameter(param string) bool {
 	// Resource references, model selection, identity, storage and service tiers
 	// can fail because of upstream configuration or permissions. Unknown names
 	// and unrecognized nested paths remain outside this generation list.
@@ -57,9 +77,9 @@ func (c Context) callerFault(fields map[string]json.RawMessage) CallerFault {
 		"size", "quality", "style", "output_format", "output_compression", "partial_images",
 		"aspect_ratio", "resolution", "steps", "cfg_scale", "negative_prompt", "async",
 		"speed", "language":
-		return CallerFault{status: c.responseStatus, code: code}
+		return true
 	}
-	return CallerFault{}
+	return false
 }
 
 func parameterErrorKind(status int, kind, code string) bool {
