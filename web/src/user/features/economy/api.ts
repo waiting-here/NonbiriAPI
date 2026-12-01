@@ -1,15 +1,15 @@
+import { oneOf, record } from '@shared/operations/wire';
 import { ApiError, apiFetch, isApiError } from '@shared/query/http';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
   normalizeActivitiesSnapshot,
-  normalizeCharityCapability,
   normalizeDonation,
   normalizeThursdayContributionResult,
   normalizeWelfareClaimResult,
 } from './normalize';
 import type {
   ActivitiesSnapshot,
-  CharityCapability,
+  DonationIntakeState,
   Donation,
   ThursdayContributionResult,
   WelfareClaimResult,
@@ -72,8 +72,13 @@ function mutationHeaders(): HeadersInit {
   return { 'Idempotency-Key': createMutationIdentity() };
 }
 
-export async function getCharityCapability(signal?: AbortSignal): Promise<CharityCapability> {
-  return normalizeCharityCapability(await apiFetch<unknown>('/api/charity/models', { signal }));
+export async function getDonationIntake(signal?: AbortSignal): Promise<DonationIntakeState> {
+  const value = record(
+    await apiFetch<unknown>('/api/charity/models?view=donation_intake', { signal }),
+    ['donation_intake'],
+    'donation intake',
+  );
+  return oneOf(value.donation_intake, ['open', 'closed'] as const, 'donation intake');
 }
 
 export async function getDonation(id: string, signal?: AbortSignal): Promise<Donation> {

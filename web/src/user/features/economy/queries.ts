@@ -1,4 +1,3 @@
-import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -23,7 +22,7 @@ import {
   createDonation,
   editDonation,
   getActivities,
-  getCharityCapability,
+  getDonationIntake,
   getDonation,
   isResponseUnknown,
   terminateDonation,
@@ -36,7 +35,7 @@ import type { ActivitiesSnapshot, Donation } from './types';
 
 export const economyKeys = {
   all: ['user', 'economy'] as const,
-  charityCapability: ['user', 'economy', 'charity-capability'] as const,
+  donationIntake: ['user', 'economy', 'donation-intake'] as const,
   donations: ['user', 'economy', 'donations'] as const,
   donation: (id: string) => ['user', 'economy', 'donations', id] as const,
   endpointChoicesRoot: ['user', 'economy', 'endpoint-choices'] as const,
@@ -69,22 +68,14 @@ export async function economySessionRequest<T>(
   }
 }
 
-export function useCharityCapability(enabled = true) {
+export function useDonationIntake(enabled = true) {
   const queryClient = useQueryClient();
-  const query = useQuery({
-    queryKey: economyKeys.charityCapability,
-    queryFn: ({ signal }) => economySessionRequest(queryClient, () => getCharityCapability(signal)),
+  return useQuery({
+    queryKey: economyKeys.donationIntake,
+    queryFn: ({ signal }) => economySessionRequest(queryClient, () => getDonationIntake(signal)),
     enabled,
     staleTime: 15_000,
   });
-  usePriceRefresh(
-    query.data?.serverNow,
-    query.data?.models.map((model) => model.effectiveDiscount.next_change_at) ?? [],
-    query.dataUpdatedAt,
-    () => query.refetch({ throwOnError: true }),
-    enabled,
-  );
-  return query;
 }
 
 export function useDonation(id: string | undefined, enabled = true) {
@@ -111,14 +102,14 @@ export function useDonation(id: string | undefined, enabled = true) {
 async function reconcileDonations(
   queryClient: QueryClient,
   donationId?: string,
-  includeCapability = false,
+  includeIntake = false,
 ): Promise<void> {
   await economySessionRequest(queryClient, async () => {
     const station = captureStationSession(queryClient, 'steward');
     const roots = [
       economyKeys.donations,
       economyKeys.endpointChoicesRoot,
-      ...(includeCapability ? [economyKeys.charityCapability] : []),
+      ...(includeIntake ? [economyKeys.donationIntake] : []),
     ];
     await Promise.all(roots.map((queryKey) => queryClient.cancelQueries({ queryKey })));
     if (!stationSessionMatches(queryClient, 'steward', station))
@@ -128,11 +119,11 @@ async function reconcileDonations(
     await Promise.all(
       roots.map((queryKey) => queryClient.invalidateQueries({ queryKey, refetchType: 'none' })),
     );
-    if (includeCapability) {
-      const capability = await getCharityCapability();
+    if (includeIntake) {
+      const intake = await getDonationIntake();
       if (!stationSessionMatches(queryClient, 'steward', station))
         throw new StationSessionChangedError();
-      queryClient.setQueryData(economyKeys.charityCapability, capability);
+      queryClient.setQueryData(economyKeys.donationIntake, intake);
     }
     if (
       donationId &&
@@ -148,7 +139,7 @@ async function reconcileDonations(
     }
     await Promise.all(
       roots
-        .filter((queryKey) => queryKey !== economyKeys.charityCapability)
+        .filter((queryKey) => queryKey !== economyKeys.donationIntake)
         .map((queryKey) =>
           queryClient.refetchQueries({ queryKey, type: 'active' }, { throwOnError: true }),
         ),

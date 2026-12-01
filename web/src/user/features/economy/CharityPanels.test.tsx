@@ -47,7 +47,7 @@ vi.mock('../../data', async (loadOriginal) => ({
 
 vi.mock('./queries', async (loadOriginal) => ({
   ...(await loadOriginal<typeof import('./queries')>()),
-  useCharityCapability: vi.fn(),
+  useDonationIntake: vi.fn(),
   useCreateDonation: vi.fn(),
   useEditDonation: vi.fn(),
   useWithdrawDonation: vi.fn(),
@@ -595,8 +595,8 @@ describe('donation composer recovery', () => {
   it('keeps the page composer unwritable while hidden and restores its draft on return', async () => {
     const mutation = successfulMutation();
     vi.mocked(economyQueries.useCreateDonation).mockReturnValue(mutation as never);
-    vi.mocked(economyQueries.useCharityCapability).mockReturnValue({
-      data: CHARITY_OPEN,
+    vi.mocked(economyQueries.useDonationIntake).mockReturnValue({
+      data: 'open',
       error: null,
       isPending: false,
       isFetching: false,

@@ -7,8 +7,9 @@ vi.mock('../data', () => ({
   useUserSession: () => ({ data: { user: { id: '7', effective_level: 1, donation_credit: '0' } } }),
 }));
 vi.mock('@shared/query/publicConfig', () => ({ usePublicConfig: () => ({ data: {} }) }));
+const { intakeQuery } = vi.hoisted(() => ({ intakeQuery: vi.fn(() => ({ data: 'open' })) }));
 vi.mock('../features/economy/queries', () => ({
-  useCharityCapability: () => ({ data: { donationIntake: 'open' } }),
+  useDonationIntake: intakeQuery,
   useDonation: vi.fn(),
 }));
 vi.mock('../features/economy/CharityCatalogPanel', () => ({
@@ -33,15 +34,18 @@ vi.mock('../games/ranking/Leaderboard', () => ({
 it('shows only the selected charity section, limits the board to shared models, and preserves inputs', async () => {
   const view = await renderWithProviders(<CharityPage />, { station: 'user', route: '/charity' });
   const catalog = screen.getByRole('textbox', { name: 'Catalog search' });
+  expect(intakeQuery).toHaveBeenLastCalledWith(false);
   await view.user.type(catalog, 'selected model');
   expect(screen.getByText('Charity board')).toBeVisible();
   await view.user.click(screen.getByRole('tab', { name: 'My donations' }));
   expect(catalog).not.toBeVisible();
   expect(catalog.closest('[hidden]')).not.toHaveClass('economy-model-workspace');
   expect(screen.getByText('Owned donation list')).toBeVisible();
+  expect(intakeQuery).toHaveBeenLastCalledWith(false);
   expect(screen.queryByText('Charity board')).not.toBeInTheDocument();
   await view.user.click(screen.getByRole('tab', { name: 'Donate my keys' }));
   const draft = screen.getByRole('textbox', { name: 'Donation draft' });
+  expect(intakeQuery).toHaveBeenLastCalledWith(true);
   await view.user.type(draft, 'My pending note');
   expect(screen.getByText('Owned donation list')).not.toBeVisible();
   expect(screen.queryByText('Charity board')).not.toBeInTheDocument();

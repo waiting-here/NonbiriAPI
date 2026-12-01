@@ -205,6 +205,26 @@ func TestCatalogPagesSearchAndCurrentCallerLevel(t *testing.T) {
 
 func TestCatalogHTTPRejectsAmbiguousQueriesAndPreservesCapability(t *testing.T) {
 	env := newRoutingTestEnv(t)
+	intake := func(userID int64, query string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		(&httpAPI{service: env.service}).capability(response, httptest.NewRequest(http.MethodGet, routeCapability+"?view=donation_intake"+query, nil), UserPrincipal{UserID: userID})
+		return response
+	}
+	for _, state := range []string{"open", "closed"} {
+		if _, err := env.store.DB().Exec("UPDATE site_config SET value=? WHERE key='donation_accept_enabled'", map[string]string{"open": "1", "closed": "0"}[state]); err != nil {
+			t.Fatal(err)
+		}
+		w := intake(env.caller, "")
+		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"donation_intake":"`+state+`"}` || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal(w.Code, w.Body.String(), w.Header())
+		}
+	}
+	if w := intake(env.caller, "&page=1"); w.Code != http.StatusBadRequest {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := intake(999999, ""); w.Code != http.StatusUnauthorized {
+		t.Fatal(w.Code, w.Body.String())
+	}
 	for _, query := range []string{"view=unknown", "page=1", "view=catalog&cursor=", "view=catalog&limit=20", "view=catalog&page=01", "view=catalog&allowed_for_me=1", "view=catalog&q=a&q=b", "view=catalog&view=catalog", "view=catalog&unknown=x", "view=catalog&q=%00", "view=catalog&q=%ff"} {
 		request := httptest.NewRequest(http.MethodGet, routeCapability+"?"+query, nil)
 		response := httptest.NewRecorder()

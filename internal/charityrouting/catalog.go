@@ -3,7 +3,6 @@ package charityrouting
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -63,23 +62,9 @@ func (s *Service) Catalog(ctx context.Context, userID int64, filter CatalogFilte
 	if err != nil {
 		return Catalog{}, err
 	}
-	level, err := charityaccess.CurrentLevel(ctx, tx, userID)
-	if err != nil {
-		if errors.Is(err, charityaccess.ErrUnavailable) {
-			return Catalog{}, ErrUnauthorized
-		}
-		return Catalog{}, err
-	}
-	charityGate, err := capabilityGateTx(ctx, tx, "charity_enabled")
+	access, err := capabilityAccessTx(ctx, tx, userID)
 	if err != nil {
 		return Catalog{}, err
-	}
-	donationGate, err := capabilityGateTx(ctx, tx, "donation_accept_enabled")
-	if err != nil {
-		return Catalog{}, err
-	}
-	if charityGate == "0" && donationGate == "1" {
-		return Catalog{}, ErrInvariant
 	}
 	var tokenReserveText sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT CASE WHEN EXISTS(SELECT 1 FROM charity_models WHERE pricing_mode IN ('per_token','per_search_unit'))
@@ -95,7 +80,7 @@ THEN (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') ELS
 	}
 	const modelTables = ` FROM charity_models cm JOIN charity_model_access a ON a.model_id=cm.id`
 	from := modelTables + ` CROSS JOIN (SELECT ? AS decision_now,? AS token_reserve,? AS charity_enabled) cx WHERE 1=1`
-	args := []any{now, tokenReserve, charityGate == "1"}
+	args := []any{now, tokenReserve, access.enabled}
 	if filter.Query != "" {
 		from += ` AND (instr(lower(cm.full_name),lower(?))>0 OR instr(lower(a.public_description),lower(?))>0)`
 		args = append(args, filter.Query, filter.Query)
@@ -110,7 +95,7 @@ THEN (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') ELS
 	}
 	if filter.AllowedForMe != nil {
 		from += ` AND ((a.allowed_level_mask & ?)<>0)=?`
-		args = append(args, 1<<(level-1), *filter.AllowedForMe)
+		args = append(args, 1<<(access.level-1), *filter.AllowedForMe)
 	}
 	if filter.AllowedLevel != nil {
 		from += ` AND (a.allowed_level_mask & ?)<>0`
@@ -157,7 +142,7 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 	models := make([]CatalogModel, 0, page.Size)
 	modelIDs := make([]int64, 0, page.Size)
 	for rows.Next() {
-		model, modelID, err := scanCatalogModel(rows, level, now)
+		model, modelID, err := scanCatalogModel(rows, access.level, now)
 		if err != nil {
 			_ = rows.Close()
 			return Catalog{}, err
@@ -180,7 +165,7 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 		model := &models[index]
 		model.RecentSuccess = rates[modelIDs[index]]
 		switch {
-		case charityGate == "0":
+		case !access.enabled:
 			model.Availability = "feature_disabled"
 		case !model.Enabled:
 			model.Availability = "model_disabled"
@@ -196,11 +181,7 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 		return Catalog{}, fmt.Errorf("charity routing: commit catalog: %w", err)
 	}
 	finish(nil)
-	intake := "closed"
-	if charityGate == "1" && donationGate == "1" {
-		intake = "open"
-	}
-	return Catalog{Models: models, Pagination: meta, DonationIntake: intake, ServerNow: now}, nil
+	return Catalog{Models: models, Pagination: meta, DonationIntake: access.intake, ServerNow: now}, nil
 }
 
 func scanCatalogModel(scanner interface{ Scan(...any) error }, level int, now int64) (CatalogModel, int64, error) {
@@ -246,6 +227,15 @@ func scanCatalogModel(scanner interface{ Scan(...any) error }, level int, now in
 func (api *httpAPI) catalog(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
 	values, ok := requestQuery(writer, request)
 	if !ok {
+		return
+	}
+	if values.Get("view") == "donation_intake" && exactQuery(values, "view") {
+		intake, err := api.service.DonationIntake(request.Context(), principal.UserID)
+		if err != nil {
+			writeRoutingError(writer, err)
+			return
+		}
+		writeJSON(writer, map[string]string{"donation_intake": intake})
 		return
 	}
 	if !exactQuery(values, "view", "page", "page_size", "q", "allowed_for_me", "allowed_level", "currently_available", "model_type") || values.Get("view") != "catalog" {

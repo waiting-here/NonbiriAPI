@@ -1648,7 +1648,7 @@ describe('experimental policy and charity controls', () => {
       ) {
         return jsonResponse(catalog);
       }
-      if (method === 'GET' && path === '/api/charity/models') return jsonResponse(capability);
+      if (method === 'GET' && path === '/api/charity/models?view=donation_intake') return jsonResponse(capability);
       if (method === 'GET' && path === '/api/endpoint-create-options')
         return jsonResponse({
           base_connector_types: ['openai-compatible'],
@@ -1808,7 +1808,7 @@ describe('experimental policy and charity controls', () => {
           server_now: 1_788_100_000,
         });
       }
-      if (method === 'GET' && path === '/api/charity/models') {
+      if (method === 'GET' && path === '/api/charity/models?view=donation_intake') {
         return jsonResponse({ state: 'no_models', models: [] });
       }
       if (method === 'GET' && path === '/api/donations?limit=100') {

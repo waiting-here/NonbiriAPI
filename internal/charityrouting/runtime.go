@@ -676,6 +676,54 @@ func capacityAllows(limitBlob, usedBlob, reservedBlob []byte, increment *big.Int
 	return new(big.Int).Add(current, increment).Cmp(limit.Big()) <= 0, nil
 }
 
+type capabilityAccess struct {
+	level   int
+	enabled bool
+	intake  string
+}
+
+func capabilityAccessTx(ctx context.Context, tx *sql.Tx, userID int64) (capabilityAccess, error) {
+	level, err := charityaccess.CurrentLevel(ctx, tx, userID)
+	if errors.Is(err, charityaccess.ErrUnavailable) {
+		return capabilityAccess{}, ErrUnauthorized
+	}
+	if err != nil {
+		return capabilityAccess{}, err
+	}
+	charity, err := capabilityGateTx(ctx, tx, "charity_enabled")
+	if err != nil {
+		return capabilityAccess{}, err
+	}
+	donation, err := capabilityGateTx(ctx, tx, "donation_accept_enabled")
+	if err != nil {
+		return capabilityAccess{}, err
+	}
+	if charity == "0" && donation == "1" {
+		return capabilityAccess{}, ErrInvariant
+	}
+	intake := "closed"
+	if donation == "1" {
+		intake = "open"
+	}
+	return capabilityAccess{level: level, enabled: charity == "1", intake: intake}, nil
+}
+
+func (s *Service) DonationIntake(ctx context.Context, userID int64) (_ string, resultErr error) {
+	if s == nil || s.readDB == nil || ctx == nil || userID <= 0 {
+		return "", ErrInvalidRequest
+	}
+	tx, finish, err := observability.BeginMeasuredTx(ctx, s.readDB, &sql.TxOptions{ReadOnly: true}, "charity_capability")
+	if err != nil {
+		return "", err
+	}
+	defer func() { finish(resultErr) }()
+	access, err := capabilityAccessTx(ctx, tx, userID)
+	if err != nil {
+		return "", err
+	}
+	return access.intake, tx.Commit()
+}
+
 func (s *Service) Capability(ctx context.Context, userID, decisionNow int64) (result Capability, resultErr error) {
 	if s == nil || s.readDB == nil || ctx == nil || userID <= 0 || decisionNow < 0 || decisionNow > maxUnixSecond {
 		return Capability{}, ErrInvalidRequest
@@ -685,23 +733,15 @@ func (s *Service) Capability(ctx context.Context, userID, decisionNow int64) (re
 		return Capability{}, fmt.Errorf("charity routing: begin capability snapshot: %w", err)
 	}
 	defer func() { finish(resultErr) }()
-	level, err := charityaccess.CurrentLevel(ctx, tx, userID)
+	access, err := capabilityAccessTx(ctx, tx, userID)
 	if err != nil {
-		if errors.Is(err, charityaccess.ErrUnavailable) {
-			return Capability{}, ErrUnauthorized
+		return Capability{}, err
+	}
+	if !access.enabled {
+		if err := tx.Commit(); err != nil {
+			return Capability{}, err
 		}
-		return Capability{}, err
-	}
-	charityGate, err := capabilityGateTx(ctx, tx, "charity_enabled")
-	if err != nil {
-		return Capability{}, err
-	}
-	donationGate, err := capabilityGateTx(ctx, tx, "donation_accept_enabled")
-	if err != nil {
-		return Capability{}, err
-	}
-	if charityGate == "0" && donationGate == "1" {
-		return Capability{}, ErrInvariant
+		return Capability{State: "feature_disabled", Models: []CapabilityModel{}, DonationIntake: access.intake, ServerNow: decisionNow}, nil
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,provider,model,full_name,pricing_mode,
 request_user_price,uncached_user_price,cache_write_user_price,cache_read_user_price,output_user_price,
@@ -754,7 +794,7 @@ WHERE enabled=1 ORDER BY id`)
 		}
 		models = append(models, model)
 		modelIDs = append(modelIDs, id)
-		allowed = append(allowed, charityaccess.Allows(mask, level))
+		allowed = append(allowed, charityaccess.Allows(mask, access.level))
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
@@ -765,11 +805,11 @@ WHERE enabled=1 ORDER BY id`)
 	}
 	allowedIDs := make([]int64, 0, len(modelIDs))
 	for index, id := range modelIDs {
-		if charityGate == "1" && allowed[index] {
+		if allowed[index] {
 			allowedIDs = append(allowedIDs, id)
 		}
 	}
-	availability, err := callerAvailabilityTx(ctx, tx, userID, level, decisionNow, allowedIDs)
+	availability, err := callerAvailabilityTx(ctx, tx, userID, access.level, decisionNow, allowedIDs)
 	if err != nil {
 		return Capability{}, err
 	}
@@ -787,15 +827,8 @@ WHERE enabled=1 ORDER BY id`)
 		return Capability{}, fmt.Errorf("charity routing: commit capability snapshot: %w", err)
 	}
 	finish(nil)
-	donationIntake := "closed"
-	if charityGate == "1" && donationGate == "1" {
-		donationIntake = "open"
-	}
-	if charityGate == "0" {
-		return Capability{State: "feature_disabled", Models: []CapabilityModel{}, DonationIntake: donationIntake, ServerNow: decisionNow}, nil
-	}
 	if len(models) == 0 {
-		return Capability{State: "no_models", Models: []CapabilityModel{}, DonationIntake: donationIntake, ServerNow: decisionNow}, nil
+		return Capability{State: "no_models", Models: []CapabilityModel{}, DonationIntake: access.intake, ServerNow: decisionNow}, nil
 	}
 	available := make([]CapabilityModel, 0, len(models))
 	for index, id := range modelIDs {
@@ -808,9 +841,9 @@ WHERE enabled=1 ORDER BY id`)
 		}
 	}
 	if len(available) == 0 {
-		return Capability{State: "no_candidates", Models: []CapabilityModel{}, DonationIntake: donationIntake, ServerNow: decisionNow}, nil
+		return Capability{State: "no_candidates", Models: []CapabilityModel{}, DonationIntake: access.intake, ServerNow: decisionNow}, nil
 	}
-	return Capability{State: "available", Models: available, DonationIntake: donationIntake, ServerNow: decisionNow}, nil
+	return Capability{State: "available", Models: available, DonationIntake: access.intake, ServerNow: decisionNow}, nil
 }
 
 func capabilityPricing(mode string, requestPrice int64, tokenPrices [4]int64, discountPercent, currentBasisPoints int) (CapabilityPricing, error) {

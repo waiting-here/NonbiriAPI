@@ -17,7 +17,7 @@ import {
   DonationIntakePanel,
 } from '../features/economy/CharityPanels';
 import { OwnerDonationKeys, OwnerDonationsPanel } from '../features/economy/OwnerDonationsPanel';
-import { useCharityCapability, useDonation } from '../features/economy/queries';
+import { useDonationIntake, useDonation } from '../features/economy/queries';
 import { CreditAmount } from '../features/economy/ExactValue';
 import '../features/economy/economy.css';
 import './CharityPage.css';
@@ -110,9 +110,9 @@ function CharityContent() {
   };
   const session = useUserSession();
   const publicConfig = usePublicConfig();
-  const capability = useCharityCapability();
+  const donationIntake = useDonationIntake(tab === 'donate' && Boolean(session.data));
   const accountID = session.data?.user.id;
-  const intake = capability.data?.donationIntake;
+  const intake = donationIntake.data;
   const configuredDonationNotice = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh')
     ? publicConfig.data?.charityDonationNoticeZh
     : publicConfig.data?.charityDonationNoticeEn;
@@ -194,8 +194,11 @@ function CharityContent() {
             id="submit-donation"
             aria-label={t('user.charity.submitDonation')}
           >
-            {capability.error ? (
-              <ErrorState error={capability.error} onRetry={() => void capability.refetch()} />
+            {donationIntake.error ? (
+              <ErrorState
+                error={donationIntake.error}
+                onRetry={() => void donationIntake.refetch()}
+              />
             ) : intake && intake !== 'open' ? (
               <DonationIntakePanel state={intake} />
             ) : !intake ? (
@@ -206,7 +209,7 @@ function CharityContent() {
                 key={accountID}
                 draftNamespace={accountID}
                 notice={configuredDonationNotice}
-                enabled={tab === 'donate' && !capability.error && !capability.isFetching}
+                enabled={tab === 'donate' && !donationIntake.error && !donationIntake.isFetching}
               />
             ) : null}
           </section>

@@ -226,7 +226,7 @@ describe('screenshot-facing configuration pages', () => {
       { method: 'GET', path: '/api/session', body: { user: coreBaseUser } },
       {
         method: 'GET',
-        path: '/api/charity/models',
+        path: '/api/charity/models?view=donation_intake',
         body: {
           state: 'no_models',
           models: [],

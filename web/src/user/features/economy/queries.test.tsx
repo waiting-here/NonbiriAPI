@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   createDonation: vi.fn(),
   editDonation: vi.fn(),
   getActivities: vi.fn(),
-  getCharityCapability: vi.fn(),
+  getDonationIntake: vi.fn(),
   getDonation: vi.fn(),
   getDonations: vi.fn(),
   getEndpointChoices: vi.fn(),
@@ -47,7 +47,7 @@ vi.mock('./api', async (loadOriginal) => ({
   createDonation: mocks.createDonation,
   editDonation: mocks.editDonation,
   getActivities: mocks.getActivities,
-  getCharityCapability: mocks.getCharityCapability,
+  getDonationIntake: mocks.getDonationIntake,
   getDonation: mocks.getDonation,
   getDonations: mocks.getDonations,
   getEndpointChoices: mocks.getEndpointChoices,
@@ -102,13 +102,6 @@ const NEW_SNAPSHOT: ActivitiesSnapshot = {
   thursday: { ...OLD_SNAPSHOT.thursday, lastResult: null },
 };
 
-const CHARITY_CAPABILITY = {
-  state: 'available' as const,
-  models: [],
-  donationIntake: 'open' as const,
-  serverNow: 1_788_100_000,
-};
-
 const DONATION: Donation = {
   id: '41',
   status: 'pending',
@@ -148,7 +141,7 @@ describe('activity query authority recovery', () => {
     mocks.createDonation.mockReset();
     mocks.editDonation.mockReset();
     mocks.getActivities.mockReset();
-    mocks.getCharityCapability.mockReset();
+    mocks.getDonationIntake.mockReset();
     mocks.getDonation.mockReset();
     mocks.getDonations.mockReset();
     mocks.getEndpointChoices.mockReset();
@@ -424,7 +417,7 @@ describe('activity query authority recovery', () => {
     mocks.createDonation
       .mockRejectedValueOnce(rejected)
       .mockResolvedValueOnce({ id: '91' } as Donation);
-    mocks.getCharityCapability.mockResolvedValue(CHARITY_CAPABILITY);
+    mocks.getDonationIntake.mockResolvedValue('open');
     const rendered = renderHook(() => useCreateDonation(), { wrapper });
     const input = {
       description: 'one intent',
@@ -436,7 +429,7 @@ describe('activity query authority recovery', () => {
       await expect(rendered.result.current.mutateAsync(input)).rejects.toBe(rejected);
     });
     expect(rendered.result.current.outcome).toBe('unknown');
-    expect(mocks.getCharityCapability).not.toHaveBeenCalled();
+    expect(mocks.getDonationIntake).not.toHaveBeenCalled();
     const original = structuredClone(mocks.createDonation.mock.calls[0]![0]);
     const key = mocks.createDonation.mock.calls[0]![1];
     input.description = 'edited outside the operation';
@@ -446,7 +439,7 @@ describe('activity query authority recovery', () => {
     expect(mocks.createDonation.mock.calls[1]![0]).toEqual(original);
     expect(mocks.createDonation.mock.calls[1]![1]).toBe(key);
     expect(rendered.result.current.outcome).toBe('confirmed');
-    expect(mocks.getCharityCapability).toHaveBeenCalledTimes(1);
+    expect(mocks.getDonationIntake).toHaveBeenCalledTimes(1);
     rendered.unmount();
   });
 
@@ -455,7 +448,7 @@ describe('activity query authority recovery', () => {
     const pageRead = vi.fn().mockResolvedValue({ marker: 'fresh' });
     const page = activePageFixture(ownerDonationsPageKey('1'), { marker: 'old' }, pageRead);
     mocks.createDonation.mockRejectedValue(rejected);
-    mocks.getCharityCapability.mockResolvedValue(CHARITY_CAPABILITY);
+    mocks.getDonationIntake.mockResolvedValue('open');
     const rendered = renderHook(() => useCreateDonation(), { wrapper });
     await act(async () => {
       await expect(
@@ -520,9 +513,7 @@ describe('activity query authority recovery', () => {
   it('retries only reads after a confirmed donation write and failed refresh', async () => {
     const refreshFailure = new ApiError('network_error', 'capability refresh failed', 0);
     mocks.createDonation.mockResolvedValue({ id: '91' } as Donation);
-    mocks.getCharityCapability
-      .mockRejectedValueOnce(refreshFailure)
-      .mockResolvedValueOnce(CHARITY_CAPABILITY);
+    mocks.getDonationIntake.mockRejectedValueOnce(refreshFailure).mockResolvedValueOnce('open');
     const rendered = renderHook(() => useCreateDonation(), { wrapper });
     await act(async () => {
       await rendered.result.current.mutateAsync({
@@ -536,7 +527,7 @@ describe('activity query authority recovery', () => {
     expect(rendered.result.current.refreshError).toBe(refreshFailure);
     await act(async () => rendered.result.current.refresh());
     expect(rendered.result.current.outcome).toBe('confirmed');
-    expect(mocks.getCharityCapability).toHaveBeenCalledTimes(2);
+    expect(mocks.getDonationIntake).toHaveBeenCalledTimes(2);
     expect(mocks.createDonation).toHaveBeenCalledTimes(1);
     rendered.unmount();
   });
