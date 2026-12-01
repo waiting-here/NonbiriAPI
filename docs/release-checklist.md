@@ -45,15 +45,15 @@ has passed.
 - Check service-health and reset-receipt times with an EST browser and UTC+08:00
   site. Exercise separate rate-limit release as donor, administrator and permitted
   steward, including late-request fencing and preserved failures/limits.
-- Check account export 38 includes own stored/effective steward permissions,
+- Check the current account export includes own stored/effective steward permissions,
   retained policy history and personal-model header configuration, but excludes
   temporary generated values, shared charity settings, pressure samples and
   caller-parameter receipts. Include own pond queue/statistics and safe browser
   association observations, per-model quota limits and usage, and Whale Haven
-  balances, adopted home and currency movements. Verify owner isolation and the
-  browser download of `nonbiriapi-account-export-v40.json`. Verify model/user
-  deletion, late completions and the zero/default/positive idle-lifetime cases
-  across all five session header formats.
+  balances, adopted home, foraging and feeding state, and currency movements.
+  Verify owner isolation and the browser download of
+  `nonbiriapi-account-export-v40.json`. Check model/user deletion, late completions
+  and the zero/default/positive idle-lifetime cases across all five session header formats.
 - Verify total and recurring quota limits at both key and model scope. Check
   usage and outstanding reservations after conversion, and settle a dispatched
   request under its captured rules. Cover matching model bindings and independent

@@ -50,8 +50,8 @@ func TestAccountExportIncludesRegisteredCompanionGames(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if string(doc["schema_version"]) != "39" {
-			t.Fatal("unexpected export version")
+		if got := string(doc["schema_version"]); got != fmt.Sprint(lifecycle.SchemaVersion) {
+			t.Fatalf("export schema version = %s, want %d", got, lifecycle.SchemaVersion)
 		}
 		return doc
 	}
