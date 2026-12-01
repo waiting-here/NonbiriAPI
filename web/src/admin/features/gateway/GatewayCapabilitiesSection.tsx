@@ -99,11 +99,14 @@ function GatewayCapabilitiesEditor() {
     setDraft((value) => ({ ...value, ...patch }));
   };
   const editorHeading = useRef<HTMLHeadingElement>(null);
-  const revealEditor = () =>
+  const revealEditor = () => {
+    const trigger = document.activeElement;
     requestAnimationFrame(() => {
+      if (document.activeElement !== trigger && document.activeElement !== document.body) return;
       editorHeading.current?.focus({ preventScroll: true });
       editorHeading.current?.scrollIntoView?.({ block: 'center' });
     });
+  };
   const open = (row: GatewayCapabilityRecord | null) => {
     revealEditor();
     const target = row?.id ?? 'new';

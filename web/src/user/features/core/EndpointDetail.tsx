@@ -2193,7 +2193,8 @@ function FocusedEndpointKey({
   const current = useQuery({
     queryKey: coreKeys.focusedEndpointKey(accountId, endpoint.id, keyId),
     queryFn: ({ signal }) => getEndpointKey(endpoint.id, keyId, signal),
-    refetchOnMount: 'always',
+    // The creation flow just seeded this exact key before opening discovery.
+    refetchOnMount: autoRefresh ? true : 'always',
     refetchInterval: (query) =>
       !query.state.error && query.state.data?.browse?.discovery.state === 'checking'
         ? 1_000
