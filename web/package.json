@@ -45,7 +45,7 @@
     "@tanstack/react-query": "5.105.0",
     "chart.js": "4.5.1",
     "dompurify": "3.4.17",
-    "i18next": "26.3.6",
+    "i18next": "27.2.10",
     "marked": "18.0.14",
     "qrcode": "1.5.4",
     "react": "19.3.1",
