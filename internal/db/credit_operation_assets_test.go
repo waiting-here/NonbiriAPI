@@ -3,6 +3,8 @@ package db
 import (
 	"database/sql"
 	"testing"
+
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 func restoreSchema52LayoutForTest(t *testing.T, database *sql.DB) {
@@ -17,7 +19,7 @@ DROP INDEX idx_image_activity_tasks_user;
 CREATE INDEX idx_image_activity_tasks_user ON image_activity_tasks(user_id,created_at,id);
 DROP INDEX idx_image_activity_tasks_unfinished;
 CREATE INDEX idx_image_activity_tasks_unfinished ON image_activity_tasks(user_id,finance_state,accepted_seq);`)
-	assertRetainedManifest(t, database, Schema52ManifestHash)
+	assertRetainedManifest(t, database, fixtureddl.Schema52ManifestHash)
 }
 
 func TestCreditOperationAssetsFollowRetainedEntries(t *testing.T) {

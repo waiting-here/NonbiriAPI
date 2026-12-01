@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/agentrequest"
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	_ "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
 )
 
@@ -163,14 +163,14 @@ func newFixture(t *testing.T) fixture {
 	if _, err = database.Exec(`PRAGMA foreign_keys=ON; CREATE TABLE donations(id INTEGER PRIMARY KEY); INSERT INTO donations(id) VALUES(10)`); err != nil {
 		t.Fatal(err)
 	}
-	schema, err := os.ReadFile(filepath.Join("..", "db", "agent_workflow.sql"))
+	schema, err := os.ReadFile(filepath.Join("..", "dbtest", "ddl", "agent_workflow.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = database.Exec(string(schema)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = database.Exec(db.AgentPersonalMemorySQL); err != nil {
+	if _, err = database.Exec(fixtureddl.AgentPersonalMemorySQL); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = database.Exec(`CREATE TABLE test_mutations(value TEXT NOT NULL)`); err != nil {

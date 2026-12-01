@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -84,7 +85,7 @@ func schema33Fixture(t *testing.T) (string, *secret.Vault, *Store) {
 	hostileMustExec(t, store.DB(), "DROP VIEW charity_model_catalog")
 	hostileMustExec(t, store.DB(), previousCharityCatalogSQL)
 	hostileMustExec(t, store.DB(), "UPDATE schema_state SET version=33 WHERE id=1")
-	if hash, err := SchemaManifestHash(t.Context(), store.DB()); err != nil || hash != Schema33ManifestHash {
+	if hash, err := SchemaManifestHash(t.Context(), store.DB()); err != nil || hash != fixtureddl.Schema33ManifestHash {
 		t.Fatalf("fixture does not match the published schema33: %s, %v", hash, err)
 	}
 	return path, vault, store

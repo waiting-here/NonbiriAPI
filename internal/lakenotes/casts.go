@@ -49,7 +49,7 @@ func scanCastContext(ctx context.Context, scan func(...any) error) (_ castRow, r
 		if !paused || held || string(reward) != "{}" {
 			return row, ErrInvariant
 		}
-		row.state, e = decodeCancelledCast(version, rulesID, snapshot, tick)
+		row.state, e = decodeCancelledCast(version, rulesID, snapshot)
 	} else {
 		row.state, e = decodeStoredCast(version, rulesID, snapshot)
 	}

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
@@ -17,7 +17,7 @@ func TestCharityModelCombinationReusesSnapshotAcrossManagementReads(t *testing.T
 	f, reader := newSeparateLogReaders(t, logReadAuthFunc(func(ctx context.Context, tx *sql.Tx, role string, id int64) error {
 		return authorizePageAccount(ctx, tx, role, id, 1_000_000)
 	}))
-	f.mustExec(db.CharityLogCoveringIndexSQL)
+	f.mustExec(fixtureddl.CharityLogCoveringIndexSQL)
 	f.mustExec(`UPDATE request_logs SET model='Shared_%/Historic',route_kind='charity_chat_completions',caller_result_class='failed',caller_status=400,caller_error_code='upstream',usage_total_mismatch=1,origin_user_id=?,origin_discord_id='123456789012345678' WHERE id IN (2,4)`, logUserOne)
 	f.mustExec(`UPDATE request_attempts SET endpoint_key_id_snapshot=302,canonical_base_url='https://shared.example/v1',upstream_model_id='shared-upstream' WHERE request_log_id IN (2,4)`)
 	f.mustExec(`INSERT INTO request_attempt_diagnostics(claim_id,request_log_id,attempt_seq,category,phase,details,completed_at) SELECT claim_id,request_log_id,attempt_seq,'transport','connect','{}',completed_at FROM request_attempts WHERE request_log_id IN (2,4)`)

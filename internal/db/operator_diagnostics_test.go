@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 func restoreSchema41LayoutForTest(t *testing.T, database *sql.DB) {
@@ -38,13 +40,13 @@ ALTER TABLE management_operations DROP COLUMN target_name;
 ALTER TABLE management_operation_items DROP COLUMN details;
 DROP TABLE agent_request_drivers;
 `)
-	start, end := strings.Index(AgentDriversSQL, "CREATE TABLE agent_request_drivers ("), strings.Index(AgentDriversSQL, "CREATE TABLE agent_chatgpt_session (")
+	start, end := strings.Index(fixtureddl.AgentDriversSQL, "CREATE TABLE agent_request_drivers ("), strings.Index(fixtureddl.AgentDriversSQL, "CREATE TABLE agent_chatgpt_session (")
 	if start < 0 || end <= start {
 		t.Fatal("published driver schema is missing")
 	}
-	ddl.WriteString(AgentDriversSQL[start:end])
+	ddl.WriteString(fixtureddl.AgentDriversSQL[start:end])
 	hostileMustExec(t, database, ddl.String())
-	assertRetainedManifest(t, database, Schema41ManifestHash)
+	assertRetainedManifest(t, database, fixtureddl.Schema41ManifestHash)
 }
 
 func TestOperatorDiagnosticsSchema41Layout(t *testing.T) {

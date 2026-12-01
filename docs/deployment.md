@@ -344,17 +344,17 @@ own status in the details and do not acquire the site's login/session semantics.
 
 ## Database compatibility and version changes
 
-A fresh installation initializes schema 60. Stop an existing service and
+A fresh installation creates v1.5.0 schema 61 directly. Stop an existing service and
 preserve the matching recovery set before running the v1.5.0
-[standalone upgrader](../cmd/nonbiri-upgrade-v1/README.md) on its exact
-schema 54, 55, 56, 57, 58 or 59 database. Earlier registered databases first use the
+[standalone upgrader](../scripts/migrations/v1.5.0/README.md) on its exact
+schema 54, 55, 56, 57, 58, 59 or 60 database. Earlier registered databases first use the
 v1.3.12 tool. Account exports use format 40. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via
 `maintenance schema-info --json` and `--schema-info --json`, respectively.
-The service requires exact schema 60 and declares no conversions. The tool
-lists the six sources. Deployment hooks stop on mismatches so the operator can
+The service requires the v1.5.0 release marker and exact schema 61 and declares no conversions. The tool
+lists the seven sources. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
 The server validates the current schema before starting workers. Startup cancels unfinished games and clears waiting entries, returning charged entries to their original sources or releasing holds. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
@@ -363,8 +363,7 @@ The three game companions run inside the main server. In v1.4.3 the global progr
 
 Use `./nonbiriapi maintenance verify` on a stopped current database or consistent
 copy when a full historical/credential audit is needed. Historical conversion
-commands remain outside the running service. A software patch need not change
-the schema; exact-current deployments do not need a converter.
+commands remain outside the running service. Use the database release and schema in the target descriptor to determine whether migration is required.
 
 Preserve the database, master key, encrypted instance matching material,
 configuration and matching binary together. Switching binaries cannot reverse a
@@ -393,10 +392,10 @@ separate operator action.
    An unchanged stopped-state retry reuses that snapshot.
 4. If the schema differs, verify that the matching upgrader declares the exact
    source. After the recovery set is ready, deliberately invoke
-   `./nonbiri-upgrade-v1 --apply --database /path/to/database.sqlite` under
+   `./scripts/migrations/v1.5.0/migrate.sh --apply --database /path/to/database.sqlite` under
    exclusive database access with the existing key. Use `--check` instead for a
    full offline audit; reuse an already-valid audit rather than repeat it without
-   a new reason. The v1.4.0 tool accepts the exact v1.3.12 storage manifest.
+   a new reason.
    Complete the manual switch after conversion so the target service starts on
    its new database.
 5. Switch to the prepared release and start it once. Confirm both local station

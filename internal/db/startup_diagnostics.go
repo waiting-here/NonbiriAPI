@@ -27,7 +27,7 @@ const (
 	StageSourceRecheck        StartupStage = "source_recheck"
 	StageRawHandlesClosed     StartupStage = "raw_handles_closed"
 	StageSourceOpen           StartupStage = "source_open"
-	StageSchemaUpgrade        StartupStage = "schema_upgrade"
+	StageSchemaInitialization StartupStage = "schema_initialization"
 	StageDomainRecovery       StartupStage = "domain_recovery"
 	StageRoutesReady          StartupStage = "routes_ready"
 	StageListenerBound        StartupStage = "listener_bound"
@@ -81,7 +81,7 @@ func (t *StartupTrace) snapshotLocked() StartupProgress {
 func validStartupStage(stage StartupStage) bool {
 	switch stage {
 	case StageIdentityValidation, StageSchemaValidation, StageCredentialValidation, StageAccountRecovery, StageGameValidation, StageQuotaValidation, StageBusinessRecovery, StageConfiguration, StagePathPreflight, StageSnapshotCopy, StageSnapshotValidation,
-		StageSourceRecheck, StageRawHandlesClosed, StageSourceOpen, StageSchemaUpgrade,
+		StageSourceRecheck, StageRawHandlesClosed, StageSourceOpen, StageSchemaInitialization,
 		StageDomainRecovery, StageRoutesReady, StageListenerBound, StageReady:
 		return true
 	}

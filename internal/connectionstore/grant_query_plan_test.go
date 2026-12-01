@@ -7,11 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	_ "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
 )
 
 func TestGrantQueriesBoundAuthorizationMaterialization(t *testing.T) {
-	schema, err := os.ReadFile(filepath.Join("..", "db", "generation_two.sql"))
+	schema, err := os.ReadFile(filepath.Join("..", "dbtest", "testdata", "generation_two_base.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,16 +25,7 @@ func TestGrantQueriesBoundAuthorizationMaterialization(t *testing.T) {
 	if _, err := database.ExecContext(t.Context(), string(schema)); err != nil {
 		t.Fatal(err)
 	}
-	// This plan-only fixture loads the base DDL without db's Go extensions.
-	extension, err := os.ReadFile(filepath.Join("..", "db", "rerank_path.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, extensionSQL, ok := strings.Cut(string(extension), "`")
-	if !ok {
-		t.Fatal("missing routing extension SQL")
-	}
-	routingSQL, _, ok := strings.Cut(extensionSQL, "\nDROP TRIGGER management_capture_donation_uses_update;")
+	routingSQL, _, ok := strings.Cut(fixtureddl.RerankPathSQL, "\nDROP TRIGGER management_capture_donation_uses_update;")
 	if !ok {
 		t.Fatal("missing management extension boundary")
 	}

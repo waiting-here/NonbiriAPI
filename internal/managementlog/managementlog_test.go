@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	. "github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
 
@@ -29,8 +29,8 @@ func fixture(t *testing.T) *Service {
 		"CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT,is_admin INTEGER,is_banned INTEGER,level INTEGER,auto_level INTEGER)",
 		"INSERT INTO users VALUES(1,'Administrator',1,0,6,6),(2,'Steward',0,0,5,5)",
 		"CREATE TABLE business(value INTEGER)",
-		db.ManagementOperationsSQL,
-		strings.Split(db.ManagementDetailsSQL, "\nCREATE TRIGGER")[0],
+		fixtureddl.ManagementOperationsSQL,
+		strings.Split(fixtureddl.ManagementDetailsSQL, "\nCREATE TRIGGER")[0],
 	} {
 		if _, err = database.Exec(ddl); err != nil {
 			t.Fatal(err)

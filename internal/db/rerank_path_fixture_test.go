@@ -2,8 +2,11 @@ package db
 
 import (
 	"database/sql"
+	"os"
 	"strings"
 	"testing"
+
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 // Restore retained source objects before removing columns introduced by the
@@ -11,6 +14,11 @@ import (
 func restoreSchema50LayoutForTest(t *testing.T, database *sql.DB) {
 	t.Helper()
 	restoreSchema51LayoutForTest(t, database)
+	raw, err := os.ReadFile("../dbtest/testdata/generation_two_base.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	generationTwoBaseSchema := string(raw)
 	definition := func(source, prefix, next string) string {
 		t.Helper()
 		start := strings.Index(source, prefix)
@@ -31,7 +39,7 @@ func restoreSchema50LayoutForTest(t *testing.T, database *sql.DB) {
 		ddl := definition(generationTwoBaseSchema, "CREATE "+item.kind+" "+item.name+" ", "\nCREATE ")
 		hostileMustExec(t, database, "DROP "+item.kind+" "+item.name+";"+ddl)
 	}
-	for _, body := range strings.Split(ManagementDetailsSQL, "\nCREATE TRIGGER ")[1:] {
+	for _, body := range strings.Split(fixtureddl.ManagementDetailsSQL, "\nCREATE TRIGGER ")[1:] {
 		name := strings.Fields(body)[0]
 		if strings.HasPrefix(name, "management_capture_steward_permissions_") || name == "management_capture_donation_uses_update" {
 			hostileMustExec(t, database, "DROP TRIGGER "+name+"; CREATE TRIGGER "+body)
@@ -52,5 +60,5 @@ ALTER TABLE endpoint_key_limits DROP COLUMN concurrency_overflow;
 ALTER TABLE endpoint_key_limits DROP COLUMN rpm_overflow;
 ALTER TABLE endpoint_key_limits DROP COLUMN concurrency_queue_limit;
 ALTER TABLE endpoint_key_limits DROP COLUMN rpm_queue_limit;`)
-	assertRetainedManifest(t, database, Schema50ManifestHash)
+	assertRetainedManifest(t, database, fixtureddl.Schema50ManifestHash)
 }

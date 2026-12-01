@@ -4,10 +4,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/waiting-here/NonbiriAPI/internal/secret"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
 func assertExactStartupRejection(t *testing.T, path string, vault *secret.Vault, actual *int) {
@@ -26,12 +27,12 @@ func assertExactStartupRejection(t *testing.T, path string, vault *secret.Vault,
 	if !errors.As(err, &rejected) || rejected.Kind != StartupSchemaMismatch {
 		t.Fatal("wrong rejection", err)
 	}
-	guidance := "nonbiri-upgrade-v1 --check to inspect or --apply to upgrade explicitly"
-	if actual != nil && *actual < 54 {
-		guidance = "v1.3.12 nonbiri-upgrade-v1 --check"
-	}
+	guidance := "release-specific offline migration"
 	if actual != nil && *actual == CurrentSchemaVersion {
 		guidance = "database structure does not match this server; a version upgrade cannot repair this mismatch"
+	}
+	if rejected.Reason == "release_mismatch" {
+		guidance = "database release does not match " + DatabaseRelease
 	}
 	if !strings.Contains(err.Error(), fmt.Sprintf("required schema %d", CurrentSchemaVersion)) || !strings.Contains(err.Error(), guidance) {
 		t.Fatal("missing actionable schema guidance", err)
@@ -40,14 +41,14 @@ func assertExactStartupRejection(t *testing.T, path string, vault *secret.Vault,
 		t.Fatal("wrong actual schema", err)
 	}
 	for _, stage := range stages {
-		if stage == StageSourceOpen || stage == StageSchemaUpgrade || stage == StageDomainRecovery {
+		if stage == StageSourceOpen || stage == StageSchemaInitialization || stage == StageDomainRecovery {
 			t.Fatal("rejection reached mutation/recovery", stage)
 		}
 	}
 	assertBootstrapSourcesUnchanged(t, path, before)
 }
 func TestExactStartupRejectsHistoricalAndNewerSchemasBeforeWriting(t *testing.T) {
-	for _, version := range []int{33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, CurrentSchemaVersion + 1} {
+	for _, version := range []int{33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, CurrentSchemaVersion + 1} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			var path string
 			var vault *secret.Vault
@@ -145,7 +146,7 @@ func TestExactStartupRejectsWALVersionWithoutCheckpointOrRecovery(t *testing.T) 
 	}
 }
 func TestExactStartupRejectsUnknownAndPartialCurrentSchemas(t *testing.T) {
-	for _, change := range []string{"DROP TABLE schema_state", "DELETE FROM schema_state", "DROP INDEX idx_users_created"} {
+	for _, change := range []string{"DROP TABLE schema_state", "DELETE FROM schema_state", "DROP INDEX idx_users_created", "UPDATE schema_state SET release='v1.4.3'"} {
 		t.Run(change, func(t *testing.T) {
 			path, vault := bootstrapTestPath(t, "partial.sqlite"), bootstrapTestVault(t)
 			source, err := Open(path, vault)
@@ -157,11 +158,21 @@ func TestExactStartupRejectsUnknownAndPartialCurrentSchemas(t *testing.T) {
 				t.Fatal(err)
 			}
 			var actual *int
-			if change == "DROP INDEX idx_users_created" {
+			if change == "DROP INDEX idx_users_created" || strings.HasPrefix(change, "UPDATE") {
 				version := CurrentSchemaVersion
 				actual = &version
 			}
 			assertExactStartupRejection(t, path, vault, actual)
+			if strings.HasPrefix(change, "UPDATE") {
+				before := snapshotBootstrapSources(t, path)
+				before["-shm"] = bootstrapTestFileImage{}
+				err = VerifyContext(t.Context(), path, vault, nil)
+				var mismatch *StartupError
+				if !errors.As(err, &mismatch) || mismatch.Reason != "release_mismatch" {
+					t.Fatal("offline verification accepted the wrong release", err)
+				}
+				assertBootstrapSourcesUnchanged(t, path, before)
+			}
 		})
 	}
 }

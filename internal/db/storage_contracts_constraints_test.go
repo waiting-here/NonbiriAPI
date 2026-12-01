@@ -14,7 +14,7 @@ func TestStorageContractsCompatibilityRegistryIsDetachedAndClosed(t *testing.T) 
 	if descriptor.SchemaHash != GenerationTwoSchemaHash() || descriptor.ManifestHash != PinnedGenerationTwoManifestHash {
 		t.Fatal("descriptor drift", descriptor)
 	}
-	if descriptor.MinimumSchemaVersion != CurrentSchemaVersion || descriptor.SchemaVersion != CurrentSchemaVersion || len(descriptor.SourceSchemaVersions) != 0 || len(descriptor.SourceManifestHashes) != 0 || len(SchemaDescriptor().OfflineConversions) != 0 || SchemaDescriptor().StartupPolicy != "exact" || SchemaDescriptor().UpgradeTool != "nonbiri-upgrade-v1" {
+	if descriptor.MinimumSchemaVersion != CurrentSchemaVersion || descriptor.SchemaVersion != CurrentSchemaVersion || len(descriptor.SourceSchemaVersions) != 0 || len(descriptor.SourceManifestHashes) != 0 || len(SchemaDescriptor().OfflineConversions) != 0 || SchemaDescriptor().DatabaseRelease != "v1.5.0" || SchemaDescriptor().StartupPolicy != "exact" || SchemaDescriptor().UpgradeTool != "scripts/migrations/v1.5.0/migrate.sh" {
 		t.Fatal("runtime descriptor must require its exact schema", descriptor)
 	}
 	descriptor.SourceManifestHashes = append(descriptor.SourceManifestHashes, "unknown")

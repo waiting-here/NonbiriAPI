@@ -14,6 +14,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	. "github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
@@ -42,13 +43,13 @@ func TestSnapshotTriggersCompileAgainstCurrentBusinessSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	if installed == 0 {
-		if _, err = database.Exec(db.ManagementDetailsSQL); err != nil {
+		if _, err = database.Exec(fixtureddl.ManagementDetailsSQL); err != nil {
 			t.Fatal(err)
 		}
 	}
 	pattern := regexp.MustCompile(`CREATE TRIGGER management_capture_(\w+)_(?:insert|update|delete) (?:BEFORE|AFTER) (?:INSERT|UPDATE|DELETE) ON (\w+)`)
 	seen := map[string]bool{}
-	for _, match := range pattern.FindAllStringSubmatch(db.ManagementDetailsSQL, -1) {
+	for _, match := range pattern.FindAllStringSubmatch(fixtureddl.ManagementDetailsSQL, -1) {
 		table := match[2]
 		if seen[table] {
 			continue
@@ -74,11 +75,11 @@ func TestSnapshotTriggersCompileAgainstCurrentBusinessSchema(t *testing.T) {
 func captureFixture(t *testing.T, tables ...string) *Service {
 	t.Helper()
 	s := fixture(t)
-	source, err := os.ReadFile("../db/generation_two.sql")
+	source, err := os.ReadFile("../dbtest/testdata/generation_two_base.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver, err := os.ReadFile("../db/agent_drivers.sql")
+	driver, err := os.ReadFile("../dbtest/ddl/agent_drivers.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func captureFixture(t *testing.T, tables ...string) *Service {
 		if _, err = s.DB.Exec(ddl); err != nil {
 			t.Fatal(err)
 		}
-		for _, chunk := range strings.Split(db.ManagementDetailsSQL, "\nCREATE TRIGGER ")[1:] {
+		for _, chunk := range strings.Split(fixtureddl.ManagementDetailsSQL, "\nCREATE TRIGGER ")[1:] {
 			if strings.HasPrefix(chunk, "management_capture_"+table+"_") {
 				if _, err = s.DB.Exec("CREATE TRIGGER " + chunk); err != nil {
 					t.Fatal(err)

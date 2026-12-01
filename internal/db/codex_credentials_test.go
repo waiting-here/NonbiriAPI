@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -40,7 +41,7 @@ func TestCodexEnvelopeValidation(t *testing.T) {
 	}
 	defer database.Close()
 	database.SetMaxOpenConns(1)
-	if _, err = database.Exec(CodexSessionSQL); err != nil {
+	if _, err = database.Exec(fixtureddl.CodexSessionSQL); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

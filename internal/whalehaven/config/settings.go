@@ -31,12 +31,11 @@ type Epoch struct {
 	Master   bool
 }
 
-// New fields take their defaults when replaying a document written by an older version.
 func decode(raw string) (Settings, error) {
-	s := Defaults()
+	var s Settings
 	err := json.Unmarshal([]byte(raw), &s)
 	if err == nil {
-		err = s.validate()
+		err = s.Validate()
 	}
 	return s, err
 }

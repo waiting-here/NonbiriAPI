@@ -18,7 +18,7 @@ func TestOperationDiagnosticStorageIsBoundedAndFailureIndependent(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer database.Close()
-	ddl, err := os.ReadFile("../db/agent_operation_diagnostics.sql")
+	ddl, err := os.ReadFile("../dbtest/ddl/agent_operation_diagnostics.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

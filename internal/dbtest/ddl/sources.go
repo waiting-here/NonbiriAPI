@@ -1,0 +1,25 @@
+package ddl
+
+const Schema53ManifestHash = "1f14811104ce6a18a8c2b5bdf46b2bf9566074e1efbdf4e53acf4f588ec06b63"
+
+const Schema52ManifestHash = "90043bbe2d1e64dc903649766e30ca1f852139f251a3ef4f4955d7d7cf5a7d87"
+
+const Schema51ManifestHash = "130ebd0797b2c9b7297cc7ac9c0358545db10dce4ed440a3b3aadce9564d52c8"
+
+const Schema50ManifestHash = "243a0cf02430a3448f5fa132036d6833d29a130d530c183039744ea8b3bbfac4"
+
+const Schema49ManifestHash = "597d1fda2ed07cdf576add0e141a7640d934de3afeb6feb76212d7861890749c"
+
+const Schema44ManifestHash = "34f60341e1c5cfbff150726855fc5e2b9793b9cb75e6b6217717dd2e8d946ef5"
+
+const Schema43ManifestHash = "db3c16e4e0c6b74cb5e9f83144df94e454aa071a30f3290db80b8795b5265c09"
+
+const Schema42ManifestHash = "7118778b4ef5db7a41f899406a647d6cb3a2676ad86cf1de6d1fc8d4c6ee20ec"
+
+const Schema41ManifestHash = "88ecbe32e8e4d40bbc301ae58916d4597c686366588f3402aad2f442ebb57236"
+
+const Schema39ManifestHash = "cc2091dfa70999fb270f2498f99b2be5f0bc555d7ef3fae063c461b36338bb38"
+
+const Schema33ManifestHash = "bf3821c938fba16a863df866b801621068722c97c57acb67191075cb3c89f550"
+
+const Schema34ManifestHash = "6f5e1dc12a53ccd7dc8cd07a98d09c0f6d9b411aa31caddd97aeb58fc6321571"

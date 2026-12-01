@@ -80,13 +80,13 @@ func (e *StartupError) Error() string {
 			actual = fmt.Sprint(*e.ActualSchemaVersion)
 		}
 		summary := fmt.Sprintf("database startup rejected: %s (required schema %d, actual %s)", e.Kind, required, actual)
+		if e.Reason == "release_mismatch" {
+			return summary + "; database release does not match " + DatabaseRelease + "; use the matching release or its offline migration"
+		}
 		if e.ActualSchemaVersion != nil && *e.ActualSchemaVersion == required {
 			return summary + "; database structure does not match this server; a version upgrade cannot repair this mismatch; preserve the database and use a matching database/server pair"
 		}
-		if e.ActualSchemaVersion != nil && *e.ActualSchemaVersion < 54 {
-			return summary + "; preserve the stopped database and use the v1.3.12 nonbiri-upgrade-v1 --check to identify a supported source and upgrade it to schema 54 before this version"
-		}
-		return summary + "; stop the service and back up the database before running the matching nonbiri-upgrade-v1 --check to inspect or --apply to upgrade explicitly; unsupported or newer schemas require a matching server and cannot be downgraded"
+		return summary + "; stop the service, preserve the database, and use the release-specific offline migration documented in docs/database-upgrades.md"
 	}
 	return "database startup rejected: " + string(e.Kind)
 }
@@ -1027,7 +1027,7 @@ func createFreshGenerationTwo(ctx context.Context, path string, secrets secret.G
 	if err := owned.capturePresent(); err != nil {
 		return fail(StartupCleanupFailure)
 	}
-	RecordStartupStage(ctx, StageSchemaUpgrade)
+	RecordStartupStage(ctx, StageSchemaInitialization)
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return fail(StartupInitialization)
@@ -1088,7 +1088,7 @@ func createFreshGenerationTwo(ctx context.Context, path string, secrets secret.G
 		return fail(StartupInitialization)
 	}
 	committed = true
-	RecordStartupCheckpoint(ctx, StageSchemaUpgrade)
+	RecordStartupCheckpoint(ctx, StageSchemaInitialization)
 	var applicationID, userVersion uint32
 	if err := d.QueryRowContext(ctx, `PRAGMA application_id`).Scan(&applicationID); err != nil || applicationID != DatabaseApplicationID {
 		return fail(StartupInitialization)

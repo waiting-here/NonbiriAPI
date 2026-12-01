@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
 )
 
 // This opt-in measurement uses one real SQLite database and consumes every
@@ -40,7 +40,7 @@ func TestLogOperationFilterScale(t *testing.T) {
 			if indexed {
 				before := operationAllocatedBytes(t, database)
 				start := time.Now()
-				exec(db.RequestLogOperationIndexSQL)
+				exec(legacyddl.RequestLogOperationIndexSQL)
 				elapsed := time.Since(start)
 				after := operationAllocatedBytes(t, database)
 				t.Logf("build rows=%d elapsed=%s allocated_delta_bytes=%d", size, elapsed, after-before)

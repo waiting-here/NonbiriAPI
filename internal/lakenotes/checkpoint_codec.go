@@ -95,9 +95,7 @@ func checkpointValue(v reflect.Value) (any, error) {
 	}
 }
 
-// Decode normal checkpoints directly from the JSON object. For extensions and
-// older shapes outside the typed fields, the original decoder remains the
-// authority on nulls, field aliases and numeric coercions.
+// The release migration canonicalizes stored checkpoints before the service opens them.
 func decodeCurrentCast(raw []byte) (rules.Cast, error) {
 	if len(raw) > 65536 {
 		return rules.Cast{}, rules.ErrInvalid
@@ -108,7 +106,7 @@ func decodeCurrentCast(raw []byte) (rules.Cast, error) {
 	}
 	var c rules.Cast
 	if !restoreCheckpointValue(reflect.ValueOf(&c).Elem(), object) {
-		return rules.DecodeCast(raw)
+		return rules.Cast{}, rules.ErrInvalid
 	}
 	if err := rules.ValidateCast(c); err != nil {
 		return rules.Cast{}, err
@@ -174,8 +172,14 @@ func restoreCheckpointValue(v reflect.Value, value any) bool {
 		v.SetBool(b)
 	case reflect.Int, reflect.Uint32, reflect.Uint64:
 		n, ok := value.(float64)
-		if !ok || math.Trunc(n) != n || math.Abs(n) > float64(rules.MaxSafeInteger) {
+		if !ok || math.Trunc(n) != n {
 			return false
+		}
+		if math.Abs(n) > float64(rules.MaxSafeInteger) {
+			// The writer uses a JSON number here. At large magnitudes use the
+			// exact decimal emitted by encoding/json to check the Go field range.
+			decimal, err := json.Marshal(n)
+			return err == nil && json.Unmarshal(decimal, v.Addr().Interface()) == nil
 		}
 		if v.Kind() == reflect.Int {
 			if v.OverflowInt(int64(n)) {

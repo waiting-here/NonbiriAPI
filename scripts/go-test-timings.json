@@ -3,7 +3,7 @@
   "default_package_seconds": 30,
   "package_seconds": {
     "github.com/waiting-here/NonbiriAPI/cmd/nonbiri-upgrade-rc7": 1.151,
-    "github.com/waiting-here/NonbiriAPI/cmd/nonbiri-upgrade-v1": 2.128,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0": 2.128,
     "github.com/waiting-here/NonbiriAPI/internal/accountstream": 0.502,
     "github.com/waiting-here/NonbiriAPI/internal/activities": 85.405,
     "github.com/waiting-here/NonbiriAPI/internal/adminalerts": 22.21,
@@ -129,7 +129,7 @@
     "github.com/waiting-here/NonbiriAPI/internal/textprivacy": 0.004,
     "github.com/waiting-here/NonbiriAPI/internal/timeapi": 0.047,
     "github.com/waiting-here/NonbiriAPI/internal/totp": 0.006,
-    "github.com/waiting-here/NonbiriAPI/internal/upgrade/v1": 690.915,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration": 690.915,
     "github.com/waiting-here/NonbiriAPI/internal/upstreamerror": 0.035,
     "github.com/waiting-here/NonbiriAPI/internal/usageinfo": 0.006,
     "github.com/waiting-here/NonbiriAPI/internal/worker": 0.843,

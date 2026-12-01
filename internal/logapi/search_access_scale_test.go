@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
 )
 
 const errorIndexName = "idx_request_logs_caller_error_started"
@@ -46,7 +46,7 @@ func TestLogSearchAccessScale(t *testing.T) {
 					{"baseline", ""},
 					{"ordered", create + "caller_error_code,started_at,id" + partial},
 					{"covering", create + "caller_error_code,started_at,id,completed_at" + partial},
-					{"model_covering", db.RequestLogCallerErrorIndexSQL},
+					{"model_covering", legacyddl.RequestLogCallerErrorIndexSQL},
 				} {
 					mode := candidate.name
 					if candidate.ddl != "" {

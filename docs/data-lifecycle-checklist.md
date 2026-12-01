@@ -532,8 +532,8 @@ only addresses already retained by endpoints, donation keys or manual tags, and
 is removed when its final source address is removed. Neither rules nor the index
 add credentials or change account export format or donation-history retention.
 
-Normal startup initializes absent storage or opens only exact current schema 60.
-The v1.5.0 tool converts registered schema 54, 55, 56, 57, 58 or 59 databases after the
+Normal startup initializes absent storage or opens only exact current v1.5.0 schema 61.
+The v1.5.0 tool converts registered schema 54, 55, 56, 57, 58, 59 or 60 databases after the
 matching recovery set is preserved; service startup and deployment helpers must
 not apply upgrades implicitly. Atomic conversion preserves the relevant indexes,
 authorization, steward policy/audit/tag data and assistant storage. Pending

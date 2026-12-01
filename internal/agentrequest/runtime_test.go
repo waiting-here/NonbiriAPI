@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/config"
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/flowcontrol"
 	"github.com/waiting-here/NonbiriAPI/internal/ratelimit"
@@ -49,13 +49,13 @@ func newFixture(t *testing.T, handler http.HandlerFunc, configure ...func(string
 	}
 	writer.SetMaxOpenConns(1)
 	t.Cleanup(func() { writer.Close() })
-	if _, err = writer.Exec(db.AgentRequestsSQL); err != nil {
+	if _, err = writer.Exec(fixtureddl.AgentRequestsSQL); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = writer.Exec(db.CurrentAgentDriversSQL); err != nil {
+	if _, err = writer.Exec(fixtureddl.CurrentAgentDriversSQL); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = writer.Exec(db.RequestDiagnosticsSQL); err != nil {
+	if _, err = writer.Exec(fixtureddl.RequestDiagnosticsSQL); err != nil {
 		t.Fatal(err)
 	}
 	reader, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)")

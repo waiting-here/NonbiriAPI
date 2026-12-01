@@ -222,7 +222,7 @@ func (api adminAPI) apply(ctx context.Context, key string, canonical []byte, exp
 		s.ExchangeEnabled = change.ExchangeEnabled.Value
 		edited["exchange_enabled"] = s.ExchangeEnabled
 	}
-	if err := s.validate(); err != nil {
+	if err := s.Validate(); err != nil {
 		return nil, err
 	}
 	if len(edited) > 0 {

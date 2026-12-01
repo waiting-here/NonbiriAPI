@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 func TestUsageHoursPreserveExactRollingEdgesAndActors(t *testing.T) {
@@ -16,7 +16,7 @@ func TestUsageHoursPreserveExactRollingEdgesAndActors(t *testing.T) {
 	}
 	defer database.Close()
 	database.SetMaxOpenConns(1)
-	if _, err := database.Exec(db.AgentRequestsSQL); err != nil {
+	if _, err := database.Exec(fixtureddl.AgentRequestsSQL); err != nil {
 		t.Fatal(err)
 	}
 	const hour = int64(3600000)

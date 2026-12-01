@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
 )
 
 func TestOwnerLogQueryScale(t *testing.T) {
@@ -36,7 +36,7 @@ CREATE INDEX idx_request_logs_user_started ON request_logs(user_id,started_at,id
 		for _, candidate := range []bool{false, true} {
 			indexSQL := priorIndex
 			if candidate {
-				indexSQL = db.RequestLogOwnerIndexSQL
+				indexSQL = legacyddl.RequestLogOwnerIndexSQL
 			}
 			if _, err := database.Exec(indexSQL); err != nil {
 				t.Fatal(err)

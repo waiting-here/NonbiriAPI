@@ -28,9 +28,7 @@ The game and its optional cash-out both start closed. [Whale Haven](docs/api-con
 
 Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in opponents. Leave a game and return while the server is running, or replay it after it ends. A server restart cancels unfinished matches and clears waiting queues. Whale Haven visits, wages and offline production continue under their existing schedules. [Game companions](docs/ai-players.md)
 
-This source tree uses database schema 60 and account export format 40. Use the
-standalone offline upgrader for v1.4.0 through v1.4.3 databases, the schema 54
-bridge, and the earlier v1.4.3 development schemas 57 and 58. Earlier supported sources first use the v1.3.12 upgrader.
+v1.5.0 creates a new database or opens an exact v1.5.0 database (schema 61). Account exports use format 40. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
 [Database upgrades](docs/database-upgrades.md) · [Changelog](CHANGELOG.md)
 
 ## Architecture
@@ -125,7 +123,7 @@ configuration. Existing AI Gateway mappings remain compatible when no Worker is 
 | --- | --- |
 | Startup, recovery and HTTP composition | `main.go`, `internal/app/` |
 | Stable schema and migrations | `internal/db/`, [database upgrades](docs/database-upgrades.md) |
-| One-time database conversion | `cmd/nonbiri-upgrade-v1/` |
+| One-time database conversion | `scripts/migrations/v1.5.0/` |
 | Accounting, export, deletion and retention | `internal/ledger/`, `internal/lifecycle/`, [lifecycle](docs/data-lifecycle-checklist.md) |
 | Connectors, forwarding and outbound policy | `internal/connector/`, `internal/forward/`, `internal/egress/` |
 | Experimental management assistant | `internal/aiagent/`, `internal/agentrequest/`, [API contract](docs/api-contract.md#78-experimental-ai-assistant) |
@@ -327,11 +325,8 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [First-run setup](docs/first-run-setup.md) covers private paths, the encryption key, Discord OAuth and public origins. Copy [admin.env.example](admin.env.example) outside the checkout, replace placeholders and load it before starting. Preserve the database with its matching key.
 
-Fresh databases start in maintenance with public features closed and use schema 60.
-Stop the old service, preserve its complete recovery set, and use the matching
-standalone [upgrader](cmd/nonbiri-upgrade-v1/README.md) to convert an exact
-schema 54, 55, 56, 57, 58 or 59 database to schema 60. Earlier registered sources first use the v1.3.12
-upgrader. The service and deployment hooks leave conversion to the operator.
+New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.0 migration. It accepts the seven registered layouts from schema 54 through 60, including v1.4.3 (59). Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.0/README.md)
+
 Account export uses format 40.
 Upgrades are one-way: a server expecting an older or different schema cannot
 open the upgraded database, and there is no schema downgrade migration. Do not overwrite newly accepted data with an

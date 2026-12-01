@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 	"github.com/waiting-here/NonbiriAPI/internal/requestkind"
 )
@@ -101,7 +101,7 @@ func consumeCharityQueryPage(tb testing.TB, database *sql.DB, query string, args
 func BenchmarkLogCharityModelFilter(b *testing.B) {
 	database := newCharityQueryBenchmarkDatabase(b, 160_000)
 	for _, mode := range []string{"previous_index", "covering_page_index"} {
-		ddl := db.CharityLogCoveringIndexSQL
+		ddl := fixtureddl.CharityLogCoveringIndexSQL
 		if mode == "previous_index" {
 			ddl = strings.Replace(ddl, ",id,started_at)", ",id)", 1)
 		}

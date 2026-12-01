@@ -50,13 +50,17 @@ func TestProfileStorageSurvivesCompatibleRuleIdentityChange(t *testing.T) {
 	if err := f.database.QueryRow("SELECT profile FROM lake_notes_profiles WHERE user_id=?", f.user).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.service.Profile(f.ctx(f.user), f.user); !errors.Is(err, ErrInvariant) {
+		t.Fatal("server accepted a previous rules identity", err)
+	}
+	migrateFixtureLake(t, f)
 	current, err := f.service.Profile(f.ctx(f.user), f.user)
 	if err != nil || current.RulesID != rules.RulesID || current.Revision != profile.Revision {
 		t.Fatal("compatible stored profile rejected", current, err)
 	}
 	var storedRules string
 	if err := f.database.QueryRow("SELECT profile,rules_id FROM lake_notes_profiles WHERE user_id=?", f.user).Scan(&after, &storedRules); err != nil ||
-		!bytes.Equal(before, after) || storedRules != priorRules {
+		!bytes.Equal(before, after) || storedRules != rules.RulesID {
 		t.Fatal("read rewrote saved state", err)
 	}
 	result, err := f.service.Action(f.ctx(f.user), f.user, testKey(710), ActionInput{ExpectedProfileRevision: current.Revision, Action: rules.Action{Name: "rest"}})
@@ -138,7 +142,7 @@ func TestPriorBarbedCastGoldenRetainsOriginalPhysics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cast, err := decodeStoredCast(castStorageVersion, barbedPriorRulesID, saved.Cast)
+	cast, err := decodeFixtureCast(castStorageVersion, barbedPriorRulesID, saved.Cast)
 	if err != nil {
 		t.Fatal(err)
 	}

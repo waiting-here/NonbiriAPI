@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
 func indexedCharityQueryDatabase(tb testing.TB, count int) *sql.DB {
 	tb.Helper()
 	database := newCharityQueryBenchmarkDatabase(tb, count)
-	if _, err := database.Exec(db.CharityLogCoveringIndexSQL); err != nil {
+	if _, err := database.Exec(fixtureddl.CharityLogCoveringIndexSQL); err != nil {
 		tb.Fatal(err)
 	}
 	return database

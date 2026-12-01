@@ -104,7 +104,20 @@ var schema59CallerErrors string
 
 func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
+	RestoreSchema60Fixture(t, source)
 	if _, err := source.ExecContext(t.Context(), schema59CallerErrors); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func RestoreSchema60Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	if _, err := source.ExecContext(t.Context(), `DROP TABLE schema_state;
+CREATE TABLE schema_state (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ version INTEGER NOT NULL CHECK(version>=1)
+) STRICT;
+INSERT INTO schema_state(id,version) VALUES(1,60)`); err != nil {
 		t.Fatal(err)
 	}
 }

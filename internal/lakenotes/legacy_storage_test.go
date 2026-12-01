@@ -9,7 +9,42 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
 )
+
+const (
+	priorCastRulesID         = "lake-notes-d1be1134679327c43a38766d857cb0d3131659d2049cf7ea667034bcf727255e"
+	collectionPriorRulesID   = "lake-notes-ad5825786cb2c4ac97648df2cfa865457de7dd141f51fdc95abcb99b2aec1d97"
+	cloningPriorRulesID      = "lake-notes-69248b547d87b06e1d6279bfbfb27937c0015d514cbdd6040d11ad796977dba3"
+	barbedPriorRulesID       = "lake-notes-b2881b03d0dc7e6fe36fe2aea79dcd67c57e0489fbee6e7e5475232b9768f8de"
+	profileCodecPriorRulesID = "lake-notes-33f47677b8f2d324619d6fa55bcfee0704a7fe5734c90870e0e33911894fd3bd"
+)
+
+func decodeFixtureCast(version int, id string, raw []byte) (rules.Cast, error) {
+	var row struct {
+		Phase string
+		Tick  uint64
+	}
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return rules.Cast{}, err
+	}
+	return migration.DecodeSourceLakeCast(version, id, row.Phase, row.Tick, raw)
+}
+
+func migrateFixtureLake(t *testing.T, f *fixture) {
+	t.Helper()
+	tx, err := f.database.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := migration.MigrateLakeStorage(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestLegacyCheckpointsPreserveEncounterAndResume(t *testing.T) {
 	raw, err := os.ReadFile("testdata/legacy-casts.json")
@@ -29,7 +64,7 @@ func TestLegacyCheckpointsPreserveEncounterAndResume(t *testing.T) {
 			if err != nil {
 				t.Fatal("legacy profile", err)
 			}
-			state, err := decodeStoredCast(1, priorCastRulesID, saved.Cast)
+			state, err := decodeFixtureCast(1, priorCastRulesID, saved.Cast)
 			if err != nil {
 				t.Fatal("legacy checkpoint", err)
 			}
@@ -74,6 +109,31 @@ func TestLegacyCheckpointsPreserveEncounterAndResume(t *testing.T) {
 			if _, err = f.database.Exec("UPDATE lake_notes_casts SET storage_version=1,rules_id=?,snapshot=?,phase=?,last_tick=?,paused=1,held=0,active_elapsed_ns=?,active_started_at_ns=NULL,lease_until_ns=NULL WHERE id=?", priorCastRulesID, []byte(saved.Cast), state.Phase, state.Tick, int64(state.Tick)*int64(1e9)/60, id); err != nil {
 				t.Fatal(err)
 			}
+			// The cast is processed before profiles. A later bad profile must leave
+			// even the rewritten cast intact when the conversion transaction rolls back.
+			tx, err := f.database.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if _, err := tx.Exec("UPDATE lake_notes_profiles SET profile=? WHERE user_id=?", []byte("{}"), f.user); err != nil {
+				t.Fatal(err)
+			}
+			if err := migration.MigrateLakeStorage(t.Context(), tx); err == nil {
+				t.Fatal("invalid profile reached the target")
+			}
+			if err := tx.Rollback(); err != nil {
+				t.Fatal(err)
+			}
+			var prior []byte
+			if err := f.database.QueryRow("SELECT snapshot FROM lake_notes_casts WHERE id=?", id).Scan(&prior); err != nil || !bytes.Equal(prior, saved.Cast) {
+				t.Fatal("rollback changed the original cast", err)
+			}
+			migrateFixtureLake(t, f)
+			canonical, err := rules.EncodeCast(state)
+			if err != nil {
+				t.Fatal(err)
+			}
 			draws := f.random.draws.Load()
 			current, err := f.service.Cast(f.ctx(f.user), f.user, id)
 			if err != nil {
@@ -83,7 +143,7 @@ func TestLegacyCheckpointsPreserveEncounterAndResume(t *testing.T) {
 				t.Fatal("saved encounter changed")
 			}
 			var after []byte
-			if err = f.database.QueryRow("SELECT snapshot FROM lake_notes_casts WHERE id=?", id).Scan(&after); err != nil || !bytes.Equal(after, saved.Cast) {
+			if err = f.database.QueryRow("SELECT snapshot FROM lake_notes_casts WHERE id=?", id).Scan(&after); err != nil || !bytes.Equal(after, canonical) {
 				t.Fatal("read rewrote checkpoint", err)
 			}
 			resumed, err := f.service.Resume(f.ctx(f.user), f.user, id, testKey(811), control(current.Cast))

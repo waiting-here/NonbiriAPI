@@ -45,7 +45,7 @@ func TestDriverDiscoveryFailureFactsAndPersistence(t *testing.T) {
 				w.WriteHeader(tc.status)
 				w.Write([]byte(tc.body))
 			})
-			ddl, err := os.ReadFile("../db/agent_operation_diagnostics.sql")
+			ddl, err := os.ReadFile("../dbtest/ddl/agent_operation_diagnostics.sql")
 			if err != nil {
 				t.Fatal(err)
 			}

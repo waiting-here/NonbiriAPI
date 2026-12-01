@@ -10,7 +10,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	upgrade "github.com/waiting-here/NonbiriAPI/internal/upgrade/v1"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
+	upgrade "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
 )
 
 func TestAttendanceCoverValidation(t *testing.T) {
@@ -66,7 +67,7 @@ func TestAttendancePresentationAfterSchema55Upgrade(t *testing.T) {
 	}
 	dbtest.RestoreSchema55Fixture(t, f.store.DB())
 	hash, err := db.SchemaManifestHash(ctx, f.store.DB())
-	if err != nil || hash != db.Schema55ManifestHash {
+	if err != nil || hash != legacyddl.Schema55ManifestHash {
 		t.Fatal("source fixture identity", hash, err)
 	}
 	if err = f.store.Close(); err != nil {

@@ -3,6 +3,8 @@ package db
 import (
 	"database/sql"
 	"testing"
+
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 func restoreSchema39LayoutForTest(t *testing.T, database *sql.DB) {
@@ -13,7 +15,7 @@ func restoreSchema39LayoutForTest(t *testing.T, database *sql.DB) {
 	}
 	hostileMustExec(t, database, "DROP TABLE discovery_source_keys")
 	hostileMustExec(t, database, "DROP TABLE discovery_run_changes")
-	hostileMustExec(t, database, DonationDiscoveryAuthorizationSQL)
+	hostileMustExec(t, database, fixtureddl.DonationDiscoveryAuthorizationSQL)
 }
 
 func restoreSchema40LayoutForTest(t *testing.T, database *sql.DB) {
@@ -34,5 +36,5 @@ func TestServiceKeyScopeSchema(t *testing.T) {
 		t.Fatalf("schema=%s manifest=%s", GenerationTwoSchemaHash(), manifest)
 	}
 	restoreSchema39LayoutForTest(t, database)
-	assertRetainedManifest(t, database, Schema39ManifestHash)
+	assertRetainedManifest(t, database, fixtureddl.Schema39ManifestHash)
 }

@@ -4,14 +4,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
 
 func TestLogoutRetainsUnconfirmedRevocationResult(t *testing.T) {
 	f := newAuthFixture(t)
 	connected := f.importCredentials(t)
-	if _, err := f.m.config.DB.Exec(db.ManagementOperationsSQL + strings.Split(db.ManagementDetailsSQL, "\nCREATE TRIGGER")[0]); err != nil {
+	if _, err := f.m.config.DB.Exec(fixtureddl.ManagementOperationsSQL + strings.Split(fixtureddl.ManagementDetailsSQL, "\nCREATE TRIGGER")[0]); err != nil {
 		t.Fatal(err)
 	}
 	f.mode.Store(3)

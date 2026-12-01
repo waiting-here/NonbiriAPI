@@ -3,6 +3,8 @@ package db
 import (
 	"database/sql"
 	"testing"
+
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 func restoreSchema49LayoutForTest(t *testing.T, database *sql.DB) {
@@ -16,5 +18,5 @@ DROP INDEX idx_donation_quota_rules_scope;
 DROP INDEX idx_donation_quota_rules_key_order;
 ALTER TABLE donation_quota_rules DROP COLUMN upstream_model_id;
 CREATE UNIQUE INDEX idx_donation_quota_rules_key_order ON donation_quota_rules(donation_key_id, display_order) WHERE current_epoch IS NOT NULL;`)
-	assertRetainedManifest(t, database, Schema49ManifestHash)
+	assertRetainedManifest(t, database, fixtureddl.Schema49ManifestHash)
 }

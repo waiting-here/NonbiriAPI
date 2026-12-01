@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/game/companion/runner"
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
 )
 
 func TestDormantProgramDataAndBuiltinSelection(t *testing.T) {
@@ -22,7 +22,7 @@ func TestDormantProgramDataAndBuiltinSelection(t *testing.T) {
 	}
 	defer database.Close()
 	_, err = database.Exec(`CREATE TABLE users(id INTEGER PRIMARY KEY);INSERT INTO users VALUES(1),(2);
-CREATE TABLE companion_matches(game TEXT,program TEXT,version INTEGER,official INTEGER,user_id INTEGER,status TEXT);` + db.CompanionProgramsSQL)
+CREATE TABLE companion_matches(game TEXT,program TEXT,version INTEGER,official INTEGER,user_id INTEGER,status TEXT);` + legacyddl.CompanionProgramsSQL)
 	if err != nil {
 		t.Fatal(err)
 	}

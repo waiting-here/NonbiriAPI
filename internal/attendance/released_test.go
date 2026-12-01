@@ -27,7 +27,7 @@ func releasedAttendancePath(t *testing.T) string {
 
 func TestWriteReleasedAttendanceFixture(t *testing.T) {
 	path := releasedAttendancePath(t)
-	if db.CurrentSchemaVersion < 55 || db.CurrentSchemaVersion > 59 {
+	if db.CurrentSchemaVersion < 55 || db.CurrentSchemaVersion > 60 {
 		t.Fatal("the fixture requires a registered attendance source")
 	}
 	f := setup(t)
@@ -105,7 +105,7 @@ func TestReleasedAttendanceRejectsUpgradedSchema(t *testing.T) {
 		t.Fatal("released application opened the upgraded database")
 	}
 	var mismatch *db.StartupError
-	if !errors.As(err, &mismatch) || mismatch.Kind != db.StartupSchemaMismatch || mismatch.ExpectedSchemaVersion != db.CurrentSchemaVersion || mismatch.ActualSchemaVersion == nil || *mismatch.ActualSchemaVersion != 60 {
+	if !errors.As(err, &mismatch) || mismatch.Kind != db.StartupSchemaMismatch || mismatch.ExpectedSchemaVersion != db.CurrentSchemaVersion || mismatch.ActualSchemaVersion == nil || *mismatch.ActualSchemaVersion != 61 {
 		t.Fatal("wrong rejection", err)
 	}
 	after, err := os.ReadFile(path)

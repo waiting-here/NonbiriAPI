@@ -21,7 +21,7 @@ func storedPlayingCast(t testing.TB) rules.Cast {
 	if err = json.Unmarshal(raw, &saved); err != nil {
 		t.Fatal(err)
 	}
-	c, err := decodeStoredCast(castStorageVersion, barbedPriorRulesID, saved.Cast)
+	c, err := decodeFixtureCast(castStorageVersion, barbedPriorRulesID, saved.Cast)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func BenchmarkPlayingCheckpoint(b *testing.B) {
 	})
 }
 
-func TestCheckpointReadsReleasedJSONVariants(t *testing.T) {
+func TestOfflineConversionNormalizesAcceptedCheckpointVariants(t *testing.T) {
 	c := storedPlayingCast(t)
 	raw, err := rules.EncodeCast(c)
 	if err != nil {
@@ -128,10 +128,20 @@ func TestCheckpointReadsReleasedJSONVariants(t *testing.T) {
 		{"too large", append(bytes.Repeat([]byte{' '}, 65536), raw...), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			want, oldErr := rules.DecodeCast(tc.input)
-			got, err := decodeStoredCast(castStorageVersion, rules.RulesID, tc.input)
-			if (oldErr == nil) != tc.valid || (err == nil) != tc.valid || !reflect.DeepEqual(got, want) {
-				t.Fatalf("released: %v; current: %v", oldErr, err)
+			want, sourceErr := decodeFixtureCast(castStorageVersion, rules.RulesID, tc.input)
+			if (sourceErr == nil) != tc.valid {
+				t.Fatalf("unexpected migration result: %v", sourceErr)
+			}
+			if sourceErr != nil {
+				return
+			}
+			raw, err := rules.EncodeCast(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := decodeStoredCast(castStorageVersion, rules.RulesID, raw)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("converted checkpoint did not round trip: %v", err)
 			}
 		})
 	}
