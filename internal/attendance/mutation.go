@@ -354,6 +354,13 @@ func (s *Service) SignIn(ctx context.Context, user int64, id, key string, in Sig
 		if at < p.startsAt || at >= p.endsAt {
 			return out, ErrClosed
 		}
+		tiers, err := readTiers(ctx, tx, p.ID, user)
+		if err != nil {
+			return out, err
+		}
+		if allTiersAwarded(tiers) {
+			return out, fmt.Errorf("%w: You have received all rewards for this period.", ErrConflict)
+		}
 		var total, streak, best int
 		var last string
 		err = tx.QueryRowContext(ctx, "SELECT total_days,current_streak,best_streak,last_date FROM attendance_progress WHERE period_id=? AND user_id=?", id, user).Scan(&total, &streak, &best, &last)
@@ -379,12 +386,9 @@ func (s *Service) SignIn(ctx context.Context, user int64, id, key string, in Sig
 		if _, err = tx.ExecContext(ctx, "INSERT INTO attendance_sign_ins(period_id,user_id,site_date,signed_at) VALUES(?,?,?,?)", id, user, in.SiteDate, at); err != nil {
 			return out, err
 		}
-		p, err = viewTx(ctx, tx, p, user, at, true)
-		if err != nil {
-			return out, err
-		}
-		for _, t := range p.Tiers {
-			if t.Awarded || t.Days > p.EligibleDays {
+		days := eligibleDays(p.Mode, total, best)
+		for _, t := range tiers {
+			if t.Awarded || t.Days > days {
 				continue
 			}
 			results, err := rewards.GrantAttendanceTierTx(ctx, tx, user, p.actor.Int64, at, p.Title, t.Rewards, p.ID+":"+strconv.Itoa(t.Days))

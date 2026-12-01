@@ -17,7 +17,11 @@ The unique period/account/day and period/account/milestone facts prevent a
 double award from simultaneous requests, repeated clicks or a rebuilt streak.
 An uncertain request retains its original date and idempotency key. Replaying
 an existing daily record returns that day's receipt and current progress without
-signing in on a later day. An ended period accepts no new daily records.
+signing in on a later day. Once all rewards have arrived, that user's sign-ins
+for the period are complete. The final sign-in and its awards remain available
+on retry. Completion persists across later site dates, including after a streak
+ends. Each overlapping period follows its own progress. An ended period accepts
+no new daily records.
 
 ## Calendar and editing
 
@@ -59,11 +63,14 @@ activities switch. There is no background sign-in or reward-grant timer.
 `GET /api/attendance` and `GET /admin/api/attendance` accept bounded `page` and
 `page_size` parameters. User results contain published periods, the authoritative
 site date, progress, reward receipts and current sign-in availability.
+A period with all its rewards delivered reports `rewards_complete: true` and
+`can_sign_in: false`.
 
 `POST /api/attendance/{id}/sign-in` requires an `Idempotency-Key` and the server
 date as `{ "site_date": "YYYY-MM-DD" }`. Its receipt includes the original
-date, automatic `awards` and a fresh `period` projection. Administrator creation
-uses `POST /admin/api/attendance`; updates use `PUT /admin/api/attendance/{id}`
+date, automatic `awards` and a fresh `period` projection. A request for a new
+sign-in in a completed active period returns HTTP 409 `conflict`. Administrator
+creation uses `POST /admin/api/attendance`; updates use `PUT /admin/api/attendance/{id}`
 with an `expected_revision`. Both use idempotency and management audit records.
 
 Schema 49 adds `attendance_periods`, `attendance_tiers`, `attendance_progress`,

@@ -181,7 +181,7 @@ func TestAutomaticAwardsIndependentPeriodsAndBestStreak(t *testing.T) {
 	}
 	f.now.Add(86400)
 	r = f.sign(t, cumulative)
-	if r.Period.TotalDays != 3 || len(r.Awards) != 1 || len(r.Awards[0].Results) != 2 {
+	if r.Period.TotalDays != 3 || !r.Period.RewardsComplete || r.Period.CanSignIn || len(r.Awards) != 1 || len(r.Awards[0].Results) != 2 {
 		t.Fatal(r)
 	}
 	r = f.sign(t, consecutive)
@@ -189,16 +189,27 @@ func TestAutomaticAwardsIndependentPeriodsAndBestStreak(t *testing.T) {
 		t.Fatal("broken streak", r)
 	}
 	f.now.Add(86400)
+	if _, err := f.s.SignIn(t.Context(), f.user, cumulative.ID, f.key(), SignInInput{siteDate(f.now.Load(), 480)}); !errors.Is(err, ErrConflict) {
+		t.Fatal("completed cumulative period accepted another sign-in", err)
+	}
 	f.sign(t, consecutive)
 	f.now.Add(86400)
 	r = f.sign(t, consecutive)
-	if r.Period.BestStreak != 3 || r.Period.TotalDays != 4 || len(r.Awards) != 1 || r.Awards[0].Days != 3 {
+	if r.Period.BestStreak != 3 || r.Period.TotalDays != 4 || !r.Period.RewardsComplete || r.Period.CanSignIn || len(r.Awards) != 1 || r.Awards[0].Days != 3 {
 		t.Fatal(r)
 	}
 	f.now.Add(2 * 86400)
-	r = f.sign(t, consecutive)
-	if r.Period.BestStreak != 3 || r.Period.CurrentStreak != 1 || r.Period.EligibleDays != 3 || len(r.Awards) != 0 {
-		t.Fatal("earned progress lost or repeated", r)
+	if _, err := f.s.SignIn(t.Context(), f.user, consecutive.ID, f.key(), SignInInput{siteDate(f.now.Load(), 480)}); !errors.Is(err, ErrConflict) {
+		t.Fatal("completed consecutive period reopened after a missed day", err)
+	}
+	receipt, err := f.s.SignIn(t.Context(), f.user, consecutive.ID, f.key(), SignInInput{r.SiteDate})
+	if err != nil || !receipt.AlreadySigned || !reflect.DeepEqual(receipt.Awards, r.Awards) ||
+		receipt.Period.TotalDays != 4 || receipt.Period.CurrentStreak != 0 || receipt.Period.EligibleDays != 3 ||
+		!receipt.Period.RewardsComplete || receipt.Period.CanSignIn {
+		t.Fatal("the final daily receipt or earned progress changed after a missed day", receipt, err)
+	}
+	if n := f.count(t, "SELECT count(*) FROM attendance_sign_ins WHERE user_id=?", f.user); n != 7 {
+		t.Fatal("completed periods gained new sign-in records", n)
 	}
 	if f.balance(t, ledger.General) != "10000" || f.balance(t, ledger.Game) != "8000" {
 		t.Fatal("bundle delivery differs", f.balance(t, ledger.General), f.balance(t, ledger.Game))
@@ -274,6 +285,8 @@ func TestSignInRetryAcrossMidnightAndConcurrentAward(t *testing.T) {
 			r, e := f.s.SignIn(t.Context(), f.user, p.ID, f.key(), SignInInput{date})
 			if e != nil {
 				failures <- e
+			} else if !r.Period.RewardsComplete || r.Period.CanSignIn || len(r.Awards) != 1 {
+				failures <- fmt.Errorf("threshold sign-in did not return a completed receipt: %+v", r)
 			} else if !r.AlreadySigned {
 				winners.Add(1)
 			}
@@ -309,9 +322,13 @@ func TestRewardBundleCapacityRollsBackSignInAndCanRetry(t *testing.T) {
 	if f.balance(t, ledger.General) != "0" || f.count(t, "SELECT count(*) FROM idempotency_records WHERE scope='activity'") != 0 {
 		t.Fatal("partial bundle or failed replay committed")
 	}
+	page, err := f.s.List(t.Context(), f.user, false, 1, 20)
+	if err != nil || len(page.Items) != 1 || !page.Items[0].CanSignIn || page.Items[0].RewardsComplete {
+		t.Fatal("failed final reward locked the period", page, err)
+	}
 	f.exec(t, "UPDATE gacha_profiles SET limited=0 WHERE user_id=?", f.user)
 	r, err := f.s.SignIn(t.Context(), f.user, p.ID, key, SignInInput{date})
-	if err != nil || len(r.Awards) != 1 || f.balance(t, ledger.General) != "1000" {
+	if err != nil || !r.Period.RewardsComplete || r.Period.CanSignIn || len(r.Awards) != 1 || f.balance(t, ledger.General) != "1000" {
 		t.Fatal(r, err)
 	}
 }

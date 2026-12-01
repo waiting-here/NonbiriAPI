@@ -1,11 +1,11 @@
-import { defaultBindingServices } from '@shared/nativeServices';
+import { defaultModelBindingServices, type ServiceProjection } from '@shared/connections';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Fold, Note } from '@shared/components/ui';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import { ServiceRoutesSummary } from '@shared/components/ServiceRoutesSummary';
 import type { NativeService } from '@shared/nativeServices';
-import type { ServiceProjection } from '@shared/connections';
+import type { ModelType } from '@shared/modelTypes';
 import type { BindingCandidate, BindingTargetInput } from '../types';
 import { PersonalBindingPicker } from '../models/PersonalBindingPicker';
 import { useBindingCopy } from '../models/bindingCopy';
@@ -18,6 +18,7 @@ export interface MatrixTarget
 export function TargetMatrix({
   accountId,
   modelId,
+  modelTypes,
   value,
   onChange,
   disabled = false,
@@ -25,6 +26,7 @@ export function TargetMatrix({
 }: {
   accountId: string;
   modelId: string;
+  modelTypes: readonly ModelType[];
   value: MatrixTarget[];
   onChange: (value: MatrixTarget[]) => void;
   disabled?: boolean;
@@ -42,10 +44,7 @@ export function TargetMatrix({
       {
         endpoint_key_id: candidate.endpoint_key_id,
         upstream_model_id: candidate.upstream_model_id,
-        native_services: defaultBindingServices(
-          candidate.connector_type,
-          candidate.native_services ?? [],
-        ),
+        native_services: defaultModelBindingServices(candidate, modelTypes),
         options: candidate.native_services ?? [],
         label: candidate.endpoint_note || candidate.endpoint_base_url,
         service_routes: candidate.service_routes,

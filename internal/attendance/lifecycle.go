@@ -69,6 +69,8 @@ func (s *Service) ExportUserTx(ctx context.Context, tx *sql.Tx, user, at int64, 
 		if e != nil {
 			return out, e
 		}
+		// The export retains the existing reward receipts as its completion evidence.
+		p.RewardsComplete = false
 		encoded, e = json.Marshal(p)
 		if e != nil {
 			return out, e

@@ -5,10 +5,17 @@ import common from '@shared/i18n/common/en.json';
 import { ApiError } from '@shared/query/http';
 import type { ConnectionIntent, ConnectionResult } from './resourceOperation';
 import { DirectoryBatch } from './DirectoryBatch';
+import { PresetModelRow } from './PresetModels';
+import type { Endpoint, EndpointKey } from '../types';
 import type { OperationOutcome } from '@shared/operations/useRetainedOperation';
-const mocks = vi.hoisted(() => ({ run: vi.fn(), outcome: 'idle' as OperationOutcome }));
+const mocks = vi.hoisted(() => ({
+  run: vi.fn(),
+  outcome: 'idle' as OperationOutcome,
+  connector: undefined as string | undefined,
+}));
 afterEach(() => {
   mocks.outcome = 'idle';
+  mocks.connector = undefined;
 });
 vi.mock('./ManualCatalog', () => ({
   ManualCatalog: ({ onPick }: { onPick: (entry: object, key: object) => void }) => (
@@ -16,7 +23,12 @@ vi.mock('./ManualCatalog', () => ({
       type="button"
       onClick={() =>
         onPick(
-          { id: '11', note: 'Shared entry', base_url: 'https://provider.example/v1' },
+          {
+            id: '11',
+            note: 'Shared entry',
+            base_url: 'https://provider.example/v1',
+            connector_type: mocks.connector,
+          },
           { id: '21', native_services: ['chat_completions', 'responses'] },
         )
       }
@@ -41,6 +53,93 @@ vi.mock('./useConnectionOperation', () => ({
   }),
 }));
 describe('directory model batch', () => {
+  it('uses only compatible Chat in editable mappings and allows manual Responses', async () => {
+    mocks.connector = 'openai-chat-completions';
+    const view = await renderWithProviders(
+      <DirectoryBatch
+        accountId="1"
+        rows={[
+          {
+            id: 'mixed',
+            upstream_model_id: 'mixed-model',
+            provider: 'demo',
+            native_services: ['chat_completions', 'responses'],
+            service_evidence: 'provider',
+            needs_service_selection: false,
+          },
+          {
+            id: 'responses',
+            upstream_model_id: 'responses-model',
+            provider: 'demo',
+            native_services: ['responses'],
+            service_evidence: 'provider',
+            needs_service_selection: false,
+          },
+        ]}
+      />,
+      { station: 'user', role: 'user' },
+    );
+    await view.user.click(
+      screen.getByText(common.common.connections.chooseEntry, { selector: 'strong' }),
+    );
+    await view.user.click(screen.getByRole('button', { name: 'Choose shared grant' }));
+    const servicesFor = (model: string) =>
+      within(
+        within(screen.getByText(model, { selector: 'strong' }).closest('details')!).getByRole(
+          'group',
+          { name: common.common.nativeServices.title },
+        ),
+      );
+    for (const [model, chatSelected] of [
+      ['mixed-model', true],
+      ['responses-model', false],
+    ] as const) {
+      const services = servicesFor(model);
+      const chat = services.getByRole('checkbox', {
+        name: common.common.modelTypes.chat_completions,
+      });
+      const responses = services.getByRole('checkbox', {
+        name: common.common.modelTypes.responses,
+      });
+      if (chatSelected) expect(chat).toBeChecked();
+      else expect(chat).not.toBeChecked();
+      expect(responses).not.toBeChecked();
+      await view.user.click(responses);
+      expect(responses).toBeChecked();
+    }
+  });
+  it('restores an explicit preset mapping when the same entry is selected again', async () => {
+    const view = await renderWithProviders(
+      <PresetModelRow
+        accountId="1"
+        mapping={{
+          model_id: 'fixed-model',
+          entries: [
+            { entry_id: '11', upstream_model_id: 'fixed-model', native_services: ['responses'] },
+          ],
+        }}
+        entries={{
+          '11': { id: '11', note: 'Fixed entry', connector_type: 'openai-responses' } as Endpoint,
+        }}
+        grants={{
+          '11': { id: '21', native_services: ['chat_completions', 'responses'] } as EndpointKey,
+        }}
+      />,
+      { station: 'user', role: 'user' },
+    );
+    const entry = screen.getByRole('checkbox', { name: 'Fixed entry · fixed-model' });
+    await view.user.click(entry);
+    await view.user.click(entry);
+    const services = within(
+      screen.getByRole('group', { name: common.common.nativeServices.title }),
+    );
+    expect(
+      services.getByRole('checkbox', { name: common.common.modelTypes.chat_completions }),
+    ).not.toBeChecked();
+    expect(
+      services.getByRole('checkbox', { name: common.common.modelTypes.responses }),
+    ).toBeChecked();
+  });
   it('defaults to known model capabilities and preserves a user override', async () => {
     const view = await renderWithProviders(
       <DirectoryBatch

@@ -1,4 +1,4 @@
-import { defaultBindingServices } from '@shared/nativeServices';
+import { defaultBindingServices, isOpenAIConnector } from '@shared/nativeServices';
 import { CoreErrorPanel } from '../components';
 import type { DiscoveryModel } from './types';
 import { Link, useLocation } from 'react-router';
@@ -89,24 +89,24 @@ export function PresetModelRow({
   const [provider, setProvider] = useState(initialProvider);
   const [name, setName] = useState(mapping.model_id);
   const [typeOverride, setTypes] = useState<ModelType[]>();
-  const types =
-    typeOverride ??
-    MODEL_TYPES.filter((type) =>
-      mapping.entries.some((entry) => {
-        const endpoint = entries[entry.entry_id];
-        const allowed = endpoint
-          ? (grants[grantsByEntry ? entry.entry_id : endpoint.id]?.native_services ?? [])
-          : [];
-        const defaults =
-          editableUpstream && endpoint?.connector_type === 'openai-compatible'
-            ? defaultBindingServices(
-                endpoint.connector_type,
-                entry.native_services.length ? entry.native_services : allowed,
-              )
-            : entry.native_services;
-        return defaults.includes(type);
-      }),
-    );
+  const usesOpenAIDefault = (entry: ModelMapping['entries'][number]) =>
+    editableUpstream && isOpenAIConnector(entries[entry.entry_id]?.connector_type);
+  const suggestedServices = (entry: ModelMapping['entries'][number]) => {
+    const endpoint = entries[entry.entry_id];
+    const key = endpoint ? grants[grantsByEntry ? entry.entry_id : endpoint.id] : undefined;
+    const known = key?.native_services ?? [];
+    if (!known.length) return undefined;
+    const available = entry.native_services.length
+      ? entry.native_services.filter((service) => known.includes(service))
+      : known;
+    if (usesOpenAIDefault(entry))
+      return defaultBindingServices(endpoint?.connector_type, available);
+    return entry.native_services.length || known.length === 1 ? available : [];
+  };
+  const defaultTypes = mapping.entries.flatMap((entry) =>
+    usesOpenAIDefault(entry) ? (suggestedServices(entry) ?? []) : entry.native_services,
+  );
+  const types = typeOverride ?? MODEL_TYPES.filter((type) => defaultTypes.includes(type));
   const [model, setModel] = useState<Model | null>(null);
   const [catalogs, setCatalogs] = useState<Record<string, boolean>>({});
   const active = useRef('');
@@ -145,20 +145,8 @@ export function PresetModelRow({
     operation.isPending ||
     operation.outcome === 'unknown' ||
     operation.outcome === 'refresh-failed';
-  const selectedServices = (entry: ModelMapping['entries'][number]) => {
-    if (entry.entry_id in services) return services[entry.entry_id] ?? undefined;
-    const endpoint = entries[entry.entry_id];
-    const key = endpoint ? grants[grantsByEntry ? entry.entry_id : endpoint.id] : undefined;
-    const known = key?.native_services ?? [];
-    if (!known.length) return undefined;
-    const declared = entry.native_services.filter((service) => known.includes(service));
-    if (editableUpstream && endpoint?.connector_type === 'openai-compatible')
-      return defaultBindingServices(
-        endpoint.connector_type,
-        entry.native_services.length ? declared : known,
-      );
-    return entry.native_services.length ? declared : known.length === 1 ? known : [];
-  };
+  const selectedServices = (entry: ModelMapping['entries'][number]) =>
+    entry.entry_id in services ? (services[entry.entry_id] ?? undefined) : suggestedServices(entry);
   const targets = mapping.entries.flatMap((entry) => {
     const endpoint = entries[entry.entry_id];
     const key = endpoint ? grants[grantsByEntry ? entry.entry_id : endpoint.id] : undefined;
@@ -329,16 +317,13 @@ export function PresetModelRow({
                 disabled={locked || !key}
                 onChange={(event) => {
                   setEdited(true);
-                  setServices((previous) => {
-                    const next = { ...previous };
-                    if (event.target.checked)
-                      next[entry.entry_id] = defaultBindingServices(
-                        endpoint?.connector_type,
-                        key?.native_services ?? [],
-                      );
-                    else next[entry.entry_id] = null;
-                    return next;
-                  });
+                  const selected = !event.target.checked
+                    ? null
+                    : usesOpenAIDefault(entry) ||
+                        (!editableUpstream && entry.native_services.length)
+                      ? (suggestedServices(entry) ?? [])
+                      : (key?.native_services ?? []);
+                  setServices((previous) => ({ ...previous, [entry.entry_id]: selected }));
                 }}
               />
               <span>

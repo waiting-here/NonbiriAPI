@@ -23,10 +23,13 @@ If only conversion is available, the model view shows the conversion limits.
 These counts precede the checks for a particular request and its caller.
 
 When choosing an upstream model, expand **Interfaces and conversion limits**.
-New selections include approved services that cover a configured interface, including
-temporarily paused services. Use **Adjust upstream services** to change each selection,
-including individual entries in a cross-model batch. The ordered-target editor
-also offers approved services outside the currently displayed candidate page.
+The form preselects Chat Completions for an OpenAI connection when it can serve a
+configured interface. If no compatible Chat route exists, select a service
+manually. Other protocols start with their compatible services. Temporarily paused services
+remain available for configuration. Use **Adjust upstream services** to add
+Responses or change a selection, including individual entries in a cross-model
+batch. The ordered-target editor also offers approved services outside the
+currently displayed candidate page.
 
 ## Session API
 

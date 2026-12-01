@@ -41,6 +41,7 @@ export interface AttendancePeriod extends AttendanceInput {
   eligible_days: number;
   config_editable: boolean;
   can_sign_in: boolean;
+  rewards_complete?: boolean;
   available: boolean;
   tiers: AttendanceTier[];
 }

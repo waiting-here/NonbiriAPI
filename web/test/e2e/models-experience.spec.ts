@@ -34,7 +34,7 @@ const candidate = (index: number): BindingCandidate => ({
   ...serviceProjection(),
   endpoint_key_id: index === 21 ? '112' : index === 22 ? '113' : '111',
   endpoint_base_url: `https://service-${index === 21 ? 12 : 11}.example.test/v1`,
-  connector_type: 'openai-compatible',
+  connector_type: index === 21 ? 'openai-chat-completions' : 'openai-compatible',
   endpoint_note: index === 21 ? 'Service B' : 'Service A',
   endpoint_key_display_head: 'sk-test',
   endpoint_key_display_tail: 'tail',
@@ -63,7 +63,7 @@ const binding = (source: BindingCandidate, id: string, ord: number): Binding => 
         endpoint_key_id: source.endpoint_key_id,
         upstream_model_id: source.upstream_model_id,
         connector_type: source.connector_type,
-        configuration_type: source.connector_type,
+        configuration_type: 'openai-compatible',
         base_url: source.endpoint_base_url,
         credential_id:
           source.endpoint_key_id === '112'
@@ -142,7 +142,7 @@ async function fixture(page: Page, empty: boolean, standalone = false) {
     ...endpointScope,
     id,
     connection_id: id === '11' ? '51' : standalone ? null : '52',
-    connector_type: 'openai-compatible',
+    connector_type: id === '12' ? 'openai-chat-completions' : 'openai-compatible',
     configuration_type: 'openai-compatible',
     native_services: serviceProjection().native_services,
     rerank_format: '',
@@ -451,10 +451,12 @@ for (const kind of ['service', 'standalone'] as const) {
     await expect(selectedSources).toContainText('gpt-source-22');
     const callTypes = selectedSources.locator('summary').filter({ hasText: 'Call types' });
     await callTypes.click();
-    await selectedSources.getByRole('checkbox', { name: 'Responses', exact: true }).check();
-    await selectedSources
-      .getByRole('checkbox', { name: 'Chat completions', exact: true })
-      .uncheck();
+    const chat = selectedSources.getByRole('checkbox', { name: 'Chat completions', exact: true });
+    const responses = selectedSources.getByRole('checkbox', { name: 'Responses', exact: true });
+    await expect(chat).toBeChecked();
+    await expect(responses).not.toBeChecked();
+    await responses.check();
+    await chat.uncheck();
     await picker
       .locator('.personal-binding-picker__path')
       .getByRole('button', { name: /Endpoints/ })

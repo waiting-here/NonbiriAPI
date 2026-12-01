@@ -1,4 +1,4 @@
-import { defaultBindingServices } from '@shared/nativeServices';
+import { defaultModelBindingServices } from '@shared/connections';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import type { NativeService } from '@shared/nativeServices';
@@ -63,7 +63,7 @@ function BindingSelector({
     const candidate = selectionDetails[id];
     return (
       nativeSelections[id] ??
-      defaultBindingServices(candidate?.connector_type, candidate?.native_services ?? [])
+      (candidate ? defaultModelBindingServices(candidate, model.model_types) : [])
     );
   };
   const [draft, dispatch] = useReducer(bindingDraftReducer, undefined, () => ({
