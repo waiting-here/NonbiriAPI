@@ -6,6 +6,7 @@ import {
   charityKeys,
   normalizeAdminCharityModel,
   type CharityBindingCandidate,
+  type CharityTarget,
 } from '@shared/operations/charity';
 import * as pages from '@shared/operations/charityPages';
 import { ModelsPanel } from './CharityModels';
@@ -71,15 +72,21 @@ const candidate = {
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 function fixture(
-  options: { unknown?: boolean; refreshFailure?: boolean; conflict?: boolean } = {},
+  options: {
+    unknown?: boolean;
+    refreshFailure?: boolean;
+    conflict?: boolean;
+    candidate?: CharityBindingCandidate;
+    currentTargets?: CharityTarget[];
+  } = {},
 ) {
-  let rows = [binding('41', 0), binding('42', 1)];
+  let rows = [{ ...binding('41', 0), targets: options.currentTargets ?? [] }, binding('42', 1)];
   let revision = '1';
   let reads = 0;
   let failedRefresh = false;
   const writes: { method: string; body: Record<string, unknown>; key: string | null }[] = [];
   vi.spyOn(pages, 'getManagedBindingCandidatesPage').mockResolvedValue({
-    data: [candidate],
+    data: [options.candidate ?? candidate],
     next_cursor: null,
     pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
   });
@@ -199,6 +206,81 @@ it.each(['order', 'delete'] as const)(
     expect(saved?.binding_revision).toBe('2');
   },
 );
+
+it('keeps saved services and adds only selected services to an existing target group', async () => {
+  const f = fixture({
+    candidate: {
+      ...candidate,
+      source: { ...candidate.source, connector_type: 'openai-chat-completions' },
+      native_services: ['chat_completions', 'responses'],
+      model_types: ['chat_completions', 'responses'],
+      service_routes: [
+        { operation: 'chat_completions', native_service: 'chat_completions', mode: 'native' },
+        { operation: 'responses', native_service: 'responses', mode: 'native' },
+      ],
+    },
+    currentTargets: [
+      {
+        id: '51',
+        revision: '1',
+        donation_id: '7',
+        donation_key_id: '21',
+        endpoint_id: '11',
+        connector_type: 'openai-compatible',
+        configuration_type: 'openai-compatible',
+        base_url: 'https://example.test/v1',
+        upstream_model_id: 'saved-upstream',
+        native_services: ['responses'],
+        model_types: ['responses'],
+        service_routes: [{ operation: 'responses', native_service: 'responses', mode: 'native' }],
+        capabilities: { can_bind: true, unavailable_reason: null },
+        uses: [],
+      },
+    ],
+  });
+  const view = await renderWithProviders(
+    <CharityTargets
+      role="admin"
+      accountId="test-admin"
+      model={normalizeAdminCharityModel({
+        ...model,
+        model_types: ['chat_completions', 'responses'],
+      })}
+      bindingId="41"
+      inline
+    />,
+    { station: 'admin', role: 'admin' },
+  );
+  view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic-admin' } });
+  const saved = await screen.findByRole('group', { name: /saved-upstream/ });
+  expect(within(saved).getByRole('checkbox', { name: 'Responses' })).toBeChecked();
+  await view.user.click(await screen.findByRole('button', { name: 'Add target' }));
+  const added = screen.getByRole('group', { name: /new-upstream/ });
+  expect(within(added).getByRole('checkbox', { name: 'Chat completions' })).toBeChecked();
+  const responses = within(added).getByRole('checkbox', { name: 'Responses' });
+  expect(responses).not.toBeChecked();
+  await view.user.click(responses);
+  await view.user.click(screen.getByRole('button', { name: 'Save targets' }));
+  await screen.findByText('Saved');
+  expect(f.writes[0]).toMatchObject({
+    method: 'PUT',
+    body: {
+      expected_binding_revision: '1',
+      targets: [
+        {
+          donation_key_id: '21',
+          upstream_model_id: 'saved-upstream',
+          native_services: ['responses'],
+        },
+        {
+          donation_key_id: '21',
+          upstream_model_id: 'new-upstream',
+          native_services: ['chat_completions', 'responses'],
+        },
+      ],
+    },
+  });
+});
 
 it('reads once and advances the retained target revision after a confirmed edit', async () => {
   const f = fixture();

@@ -10,6 +10,7 @@ import {
   normalizeCharityBindingCandidate,
   normalizeStewardCharityModel,
   normalizeStewardDonation,
+  suggestedBindingServices,
 } from './charity';
 
 describe('managed key routing fields', () => {
@@ -759,12 +760,46 @@ describe('charity model wire', () => {
   });
 });
 
-it('selects only offered chat by default for new OpenAI-compatible bindings', () => {
-  const offered = ['chat_completions', 'responses', 'embeddings'] as const;
-  expect(defaultBindingServices('openai-compatible', offered)).toEqual(['chat_completions']);
-  expect(defaultBindingServices('openai-compatible', ['responses'])).toEqual([]);
+it.each([
+  'openai-compatible',
+  'openai-chat-completions',
+  'openai-responses',
+  'openai-decisions',
+] as const)('preselects only compatible Chat for a new %s binding', (connector_type) => {
+  const native_services = ['chat_completions', 'responses', 'embeddings'] as const;
+  const routes = [
+    { operation: 'chat_completions', native_service: 'chat_completions', mode: 'native' },
+    { operation: 'responses', native_service: 'responses', mode: 'native' },
+  ];
+  const candidate = normalizeCharityBindingCandidate(
+    {
+      ...candidateDTO(['automatic']),
+      source: { ...candidateDTO(['automatic']).source, connector_type },
+      native_services,
+      binding_guide: {
+        interfaces: ['chat_completions', 'responses'],
+        routes,
+        services: native_services.map((native_service) => ({ native_service })),
+      },
+    },
+    'candidate',
+  );
+  expect(suggestedBindingServices(candidate)).toEqual(['chat_completions']);
+  expect(
+    suggestedBindingServices({
+      ...candidate,
+      binding_guide: {
+        ...candidate.binding_guide!,
+        routes: candidate.binding_guide!.routes.slice(1),
+      },
+    }),
+  ).toEqual([]);
+  expect(defaultBindingServices(connector_type, ['responses'])).toEqual([]);
+  expect(candidate.native_services).toEqual(native_services);
+});
+
+it('preserves native service defaults on other connectors', () => {
   expect(defaultBindingServices('anthropic-compatible', ['anthropic_messages'])).toEqual([
     'anthropic_messages',
   ]);
-  expect(offered).toEqual(['chat_completions', 'responses', 'embeddings']);
 });

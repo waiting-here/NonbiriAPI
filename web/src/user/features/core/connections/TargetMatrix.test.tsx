@@ -5,8 +5,13 @@ import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { TargetMatrix, type MatrixTarget } from './TargetMatrix';
+import type { ModelType } from '@shared/modelTypes';
 const environment = { station: 'user', role: 'user', locale: 'en' } as const;
-function Harness() {
+function Harness({
+  modelTypes = ['chat_completions'],
+}: {
+  modelTypes?: readonly ModelType[];
+} = {}) {
   const [rows, setRows] = useState<MatrixTarget[]>([
     {
       endpoint_key_id: '11',
@@ -25,96 +30,113 @@ function Harness() {
   ]);
   return (
     <>
-      <TargetMatrix accountId="1" modelId="31" value={rows} onChange={setRows} />
+      <TargetMatrix
+        accountId="1"
+        modelId="31"
+        modelTypes={modelTypes}
+        value={rows}
+        onChange={setRows}
+      />
       <output data-testid="targets">{JSON.stringify(rows)}</output>
     </>
   );
 }
 describe('ordered native target matrix', () => {
-  it('loads candidates through the normal API adapter and adds an explicit native target', async () => {
-    const fixture = JSON.parse(
-      readFileSync(
-        resolve(process.cwd(), '../internal/resources/testdata/binding_candidates.json'),
-        'utf8',
-      ),
-    );
-    const requests: string[] = [];
-    const endpoint = JSON.parse(
-      readFileSync(resolve(process.cwd(), '../internal/resources/testdata/endpoint.json'), 'utf8'),
-    );
-    const key = JSON.parse(
-      readFileSync(
-        resolve(process.cwd(), '../internal/resources/testdata/endpoint_key.json'),
-        'utf8',
-      ),
-    );
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>(async (input) => {
-        requests.push(String(input));
-        const path = new URL(String(input), 'https://app.example').pathname;
-        const rows =
-          path === '/api/connections'
-            ? []
-            : path === '/api/endpoints'
-              ? [{ ...endpoint, id: '11', key_count: '1' }]
-              : path === '/api/endpoints/11/keys'
-                ? [{ ...key, id: '13', endpoint_id: '11' }]
-                : path === '/api/models/31/binding-candidates'
-                  ? [
-                      {
-                        ...fixture.data[0],
-                        endpoint_key_id: '13',
-                        upstream_model_id: 'vendor/c',
-                        endpoint_note: 'Entry C',
-                      },
-                    ]
-                  : undefined;
-        if (!rows) throw new Error('Unexpected request: ' + path);
-        return new Response(
-          JSON.stringify({
-            data: rows,
-            next_cursor: null,
-            pagination: {
-              page: '1',
-              page_size: 20,
-              total_items: String(rows.length),
-              total_pages: '1',
-            },
-          }),
-          { headers: { 'Content-Type': 'application/json' } },
-        );
-      }),
-    );
-    const view = await renderWithProviders(<Harness />, environment);
-    await view.user.click(screen.getByText('Add model sources', { exact: true }));
-    await view.user.click(await screen.findByRole('checkbox', { name: /vendor\/c/ }));
-    const candidateRequest = requests.find((path) =>
-      path.startsWith('/api/models/31/binding-candidates?'),
-    );
-    expect(candidateRequest).toBeDefined();
-    const filters = new URL(candidateRequest!, 'https://app.example').searchParams;
-    expect(Object.fromEntries(filters)).toMatchObject({
-      endpoint_id: '11',
-      key_id: '13',
-      page: '1',
-      page_size: '20',
-    });
-    const added = screen.getByRole('group', { name: '3. Entry C' });
-    const chat = within(added).getByRole('checkbox', { name: 'Chat completions' });
-    expect(chat).toBeChecked();
-    const responses = within(added).getByRole('checkbox', { name: 'Responses' });
-    expect(responses).not.toBeChecked();
-    const rows = JSON.parse(screen.getByTestId('targets').textContent!) as MatrixTarget[];
-    expect(rows[2]).toMatchObject({
-      endpoint_key_id: '13',
-      upstream_model_id: 'vendor/c',
-      native_services: ['chat_completions'],
-    });
-    await view.user.click(responses);
-    const selected = JSON.parse(screen.getByTestId('targets').textContent!) as MatrixTarget[];
-    expect(selected[2]?.native_services).toEqual(fixture.data[0].native_services);
-  });
+  it.each([
+    ['chat_completions', ['chat_completions']],
+    ['responses', []],
+  ] as const)(
+    'starts a new target with only compatible Chat for a model serving %s',
+    async (operation, defaults) => {
+      const fixture = JSON.parse(
+        readFileSync(
+          resolve(process.cwd(), '../internal/resources/testdata/binding_candidates.json'),
+          'utf8',
+        ),
+      );
+      const requests: string[] = [];
+      const endpoint = JSON.parse(
+        readFileSync(
+          resolve(process.cwd(), '../internal/resources/testdata/endpoint.json'),
+          'utf8',
+        ),
+      );
+      const key = JSON.parse(
+        readFileSync(
+          resolve(process.cwd(), '../internal/resources/testdata/endpoint_key.json'),
+          'utf8',
+        ),
+      );
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async (input) => {
+          requests.push(String(input));
+          const path = new URL(String(input), 'https://app.example').pathname;
+          const rows =
+            path === '/api/connections'
+              ? []
+              : path === '/api/endpoints'
+                ? [{ ...endpoint, id: '11', key_count: '1' }]
+                : path === '/api/endpoints/11/keys'
+                  ? [{ ...key, id: '13', endpoint_id: '11' }]
+                  : path === '/api/models/31/binding-candidates'
+                    ? [
+                        {
+                          ...fixture.data[0],
+                          connector_type: 'openai-chat-completions',
+                          endpoint_key_id: '13',
+                          upstream_model_id: 'vendor/c',
+                          endpoint_note: 'Entry C',
+                        },
+                      ]
+                    : undefined;
+          if (!rows) throw new Error('Unexpected request: ' + path);
+          return new Response(
+            JSON.stringify({
+              data: rows,
+              next_cursor: null,
+              pagination: {
+                page: '1',
+                page_size: 20,
+                total_items: String(rows.length),
+                total_pages: '1',
+              },
+            }),
+            { headers: { 'Content-Type': 'application/json' } },
+          );
+        }),
+      );
+      const view = await renderWithProviders(<Harness modelTypes={[operation]} />, environment);
+      await view.user.click(screen.getByText('Add model sources', { exact: true }));
+      await view.user.click(await screen.findByRole('checkbox', { name: /vendor\/c/ }));
+      const candidateRequest = requests.find((path) =>
+        path.startsWith('/api/models/31/binding-candidates?'),
+      );
+      expect(candidateRequest).toBeDefined();
+      const filters = new URL(candidateRequest!, 'https://app.example').searchParams;
+      expect(Object.fromEntries(filters)).toMatchObject({
+        endpoint_id: '11',
+        key_id: '13',
+        page: '1',
+        page_size: '20',
+      });
+      const added = screen.getByRole('group', { name: '3. Entry C' });
+      const chat = within(added).getByRole('checkbox', { name: 'Chat completions' });
+      if (defaults.length) expect(chat).toBeChecked();
+      else expect(chat).not.toBeChecked();
+      const responses = within(added).getByRole('checkbox', { name: 'Responses' });
+      expect(responses).not.toBeChecked();
+      const rows = JSON.parse(screen.getByTestId('targets').textContent!) as MatrixTarget[];
+      expect(rows[2]).toMatchObject({
+        endpoint_key_id: '13',
+        upstream_model_id: 'vendor/c',
+        native_services: defaults,
+      });
+      await view.user.click(responses);
+      const selected = JSON.parse(screen.getByTestId('targets').textContent!) as MatrixTarget[];
+      expect(selected[2]?.native_services).toEqual([...defaults, 'responses']);
+    },
+  );
   it('applies an explicit bulk selection only to empty targets, preserving an exception and target order', async () => {
     vi.stubGlobal(
       'fetch',

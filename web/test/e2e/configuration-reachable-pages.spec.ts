@@ -807,14 +807,14 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
     body: { bindings: [], binding_revision: '0' },
   });
   const sharedSource = {
-    connector_type: 'openai-compatible',
+    connector_type: 'openai-chat-completions',
     canonical_base_url: 'https://shared.example.test/v1',
     display_head: 'head',
     display_tail: 'tail',
   };
   const safeSharedSource = {
     kind: 'custom',
-    connector_type: 'openai-compatible',
+    connector_type: 'openai-chat-completions',
     base_url: 'https://shared.example.test/v1',
   };
   await mockJson(page, {

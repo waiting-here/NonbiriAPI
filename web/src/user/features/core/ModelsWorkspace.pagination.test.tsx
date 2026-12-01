@@ -1019,6 +1019,12 @@ describe('ModelsWorkspace numbered pagination', () => {
                         native_services: ['chat_completions', 'responses'],
                         model_types: ['chat_completions', 'responses'],
                         service_routes: [
+                          ...chatProjection.service_routes,
+                          {
+                            operation: 'chat_completions',
+                            native_service: 'responses',
+                            mode: 'converted',
+                          },
                           { operation: 'responses', native_service: 'responses', mode: 'native' },
                         ],
                         capabilities: { can_bind: true, unavailable_reason: null },

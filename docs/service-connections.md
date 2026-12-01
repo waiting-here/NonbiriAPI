@@ -84,10 +84,11 @@ are marked, and manual model entry remains available for the selected pair.
 
 Advanced call combinations retain ordered targets within one logical binding.
 Existing multi-target bindings keep their original order, routing and retry
-semantics. New bindings start with the currently
-authorized native services selected; editing a binding preserves its saved subset.
-Keep at least one service that can serve the target model through the existing
-routing matrix. Extra authorized services may remain selected. For each request,
+semantics. New bindings for OpenAI connections start with Chat Completions
+when it can serve the model. Select Responses or another authorized service
+as needed. Other protocols keep their native defaults. Editing a binding
+starts from its saved services. Keep at least one service that can serve the
+target model through the existing routing matrix. Extra authorized services may remain selected. For each request,
 the platform prefers a native service that can represent the request, then considers the
 existing bounded conversions. It selects one target in that binding before
 applying the model's routing strategy. More targets do not add retry slots or

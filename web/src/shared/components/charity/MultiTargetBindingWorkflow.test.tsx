@@ -145,12 +145,13 @@ describe('multi-target donation binding recovery', () => {
           {
             ...chatProjection,
             ...unboundCandidate,
+            native_services: ['chat_completions', 'responses'],
             donation_id: '7',
             donation_key_id: '21',
             upstream_model_id: id === '31' ? 'uni' : 'dup',
             source_types: ['automatic'],
             source: {
-              connector_type: 'openai-compatible',
+              connector_type: 'openai-chat-completions',
               canonical_base_url: 'https://example.test',
               display_head: 'head',
               display_tail: 'tail',
@@ -173,8 +174,19 @@ describe('multi-target donation binding recovery', () => {
     await view.user.click(screen.getByRole('checkbox', { name: /provider-b\/dup/ }));
     expect(reads.mock.calls.some((call) => call[4] === '2')).toBe(true);
     await view.user.click(screen.getByRole('button', { name: 'Add selected candidates to draft' }));
+    const draftRow = within(screen.getByRole('table', { name: 'Selected connections' })).getByRole(
+      'row',
+      { name: /provider-b\/dup/ },
+    );
+    const chat = within(draftRow).getByRole('checkbox', { name: 'Chat completions' });
+    const responses = within(draftRow).getByRole('checkbox', { name: 'Responses' });
+    expect(chat).toBeChecked();
+    expect(responses).not.toBeChecked();
+    await view.user.click(responses);
     await view.user.click(screen.getByRole('button', { name: 'Add 2 connections' }));
-    expect(await screen.findByRole('alertdialog')).toHaveTextContent('[公益]provider-b/dup');
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('[公益]provider/uni ← uni · chat_completions');
+    expect(dialog).toHaveTextContent('[公益]provider-b/dup ← dup · chat_completions, responses');
     expect(write).not.toHaveBeenCalled();
   });
   it('rereads at most four targets together and keeps deleted targets removable in order', async () => {
