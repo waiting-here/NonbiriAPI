@@ -34,10 +34,12 @@ const statusLabels = {
 const modeLabels = {
   cumulative: 'user.attendance.mode.cumulative',
   consecutive: 'user.attendance.mode.consecutive',
+  best: 'user.attendance.mode.best',
 };
 const actionLabels = {
   retry: 'user.attendance.actions.retry',
   signed: 'user.attendance.actions.signed',
+  complete: 'user.attendance.actions.complete',
   upcoming: 'user.attendance.actions.upcoming',
   ended: 'user.attendance.actions.ended',
   paused: 'user.attendance.actions.paused',
@@ -91,11 +93,20 @@ function AttendanceCard({
     root,
   );
   const unknown = operation.outcome === 'unknown';
-  const count = period.mode === 'consecutive' ? period.current_streak : period.total_days;
+  const consecutive = period.mode === 'consecutive';
+  const showBest = consecutive && period.rewards_complete;
+  const count = showBest
+    ? period.best_streak
+    : consecutive
+      ? period.current_streak
+      : period.total_days;
   const maxDays = period.tiers.reduce((max, tier) => Math.max(max, tier.days), 0);
-  const progressPercent = maxDays > 0 ? Math.min(100, Math.round((count / maxDays) * 100)) : 0;
+  const progressPercent = period.rewards_complete
+    ? 100
+    : maxDays > 0
+      ? Math.min(100, Math.round((count / maxDays) * 100))
+      : 0;
   const awardedCount = period.tiers.filter((tier) => tier.awarded).length;
-  const allAwarded = period.tiers.length > 0 && awardedCount === period.tiers.length;
   const nextTierDays =
     period.status === 'active' ? period.tiers.find((tier) => !tier.awarded)?.days : undefined;
   const milestones = period.tiers;
@@ -110,17 +121,13 @@ function AttendanceCard({
         )
       : milestones;
   const visibleTiers = expanded ? milestones : preview;
-  const action = unknown
-    ? 'retry'
-    : period.signed_today
-      ? 'signed'
-      : period.status === 'upcoming'
-        ? 'upcoming'
-        : period.status === 'ended'
-          ? 'ended'
-          : !period.available
-            ? 'paused'
-            : 'signIn';
+  let action: keyof typeof actionLabels = 'signIn';
+  if (unknown) action = 'retry';
+  else if (period.rewards_complete) action = 'complete';
+  else if (period.signed_today) action = 'signed';
+  else if (period.status === 'upcoming') action = 'upcoming';
+  else if (period.status === 'ended') action = 'ended';
+  else if (!period.available) action = 'paused';
   return (
     <Panel
       className={single ? 'attendance-card attendance-card--single' : 'attendance-card'}
@@ -168,8 +175,10 @@ function AttendanceCard({
             <div className="attendance-progress__top">
               <div className="attendance-progress__summary">
                 <div className="attendance-progress__meta">
-                  <span className="attendance-progress__label">{t(modeLabels[period.mode])}</span>
-                  {period.mode === 'consecutive' ? (
+                  <span className="attendance-progress__label">
+                    {t(modeLabels[showBest ? 'best' : period.mode])}
+                  </span>
+                  {consecutive && !showBest ? (
                     <span className="attendance-progress__best">
                       {t(
                         period.best_streak === 1
@@ -207,14 +216,18 @@ function AttendanceCard({
                   )
                 }
               >
-                {t(operation.isPending ? 'user.attendance.signing' : actionLabels[action])}
+                {t(
+                  operation.isPending && action !== 'complete'
+                    ? 'user.attendance.signing'
+                    : actionLabels[action],
+                )}
               </Button>
             </div>
             {maxDays > 0 ? (
               <div className="attendance-progress__bar" aria-hidden="true">
                 <span
                   className={
-                    allAwarded
+                    period.rewards_complete
                       ? 'attendance-progress__fill is-complete'
                       : 'attendance-progress__fill'
                   }
@@ -222,6 +235,7 @@ function AttendanceCard({
                 />
               </div>
             ) : null}
+            {period.rewards_complete && <Note tone="ok">{t('user.attendance.completed')}</Note>}
           </div>
           {unknown && (
             <OutcomeNote outcome={{ kind: 'unknown' }} body={t('user.attendance.retryHelp')} />
@@ -249,7 +263,7 @@ function AttendanceCard({
                     </div>
                   ))}
                 </div>
-              ) : (
+              ) : period.rewards_complete ? null : (
                 t(
                   period.status === 'ended'
                     ? 'user.attendance.actions.ended'

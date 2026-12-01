@@ -3786,7 +3786,8 @@
       },
       "mode": {
         "cumulative": "累计签到",
-        "consecutive": "当前连续签到"
+        "consecutive": "当前连续签到",
+        "best": "最长连续签到"
       },
       "days_one": "{{amount}} 天",
       "days_other": "{{amount}} 天",
@@ -3796,12 +3797,14 @@
       "actions": {
         "retry": "重试本次签到",
         "signed": "今日已签到",
+        "complete": "本期已完成",
         "upcoming": "尚未开始",
         "ended": "活动已结束",
         "paused": "暂不可签到",
         "signIn": "今日签到"
       },
       "signing": "正在签到…",
+      "completed": "恭喜，你已领齐本期签到奖励！",
       "retryHelp": "本次结果尚未确认。重试可恢复原签到及奖励结果。",
       "success": "已记录 {{date}} 的签到",
       "nextVisit": "站点日期进入下一天后可继续签到。",

@@ -3786,7 +3786,8 @@
       },
       "mode": {
         "cumulative": "Total days signed in",
-        "consecutive": "Current streak"
+        "consecutive": "Current streak",
+        "best": "Best streak"
       },
       "days_one": "{{amount}} day",
       "days_other": "{{amount}} days",
@@ -3796,12 +3797,14 @@
       "actions": {
         "retry": "Retry this sign-in",
         "signed": "Signed in today",
+        "complete": "Period complete",
         "upcoming": "Not started",
         "ended": "Activity ended",
         "paused": "Temporarily unavailable",
         "signIn": "Sign in today"
       },
       "signing": "Signing in…",
+      "completed": "Congratulations! You’ve received all sign-in rewards for this period.",
       "retryHelp": "The result is not yet known. Retry to recover the original sign-in and rewards.",
       "success": "Sign-in recorded for {{date}}",
       "nextVisit": "Come back on the next site date to continue.",

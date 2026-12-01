@@ -113,7 +113,10 @@ it('signs in to one period independently and shows automatic milestone rewards',
       mode: 'consecutive',
       current_streak: 1,
       best_streak: 7,
-      tiers: [{ days: 7, rewards: [{ asset: 'game', quantity: '200' }], awarded: true }],
+      tiers: [
+        { days: 7, rewards: [{ asset: 'game', quantity: '200' }], awarded: true },
+        { days: 10, rewards: [{ asset: 'game', quantity: '300' }], awarded: false },
+      ],
     }),
   ]);
   api.sign.mockImplementation(async () => {
@@ -147,6 +150,40 @@ it('signs in to one period independently and shows automatic milestone rewards',
   expect(within(first).getByText('Not reached')).toBeVisible();
   expect(screen.queryByRole('button', { name: /Claim/ })).not.toBeInTheDocument();
   expect(api.sign.mock.calls[0].slice(0, 2)).toEqual(['autumn', '2026-11-03']);
+});
+
+it('locks the card as soon as the final award arrives and keeps the receipt visible', async () => {
+  api.sign.mockImplementation(async () => {
+    page.items[0] = {
+      ...page.items[0],
+      total_days: 14,
+      signed_today: true,
+      can_sign_in: false,
+      rewards_complete: true,
+      tiers: page.items[0].tiers.map((tier) => ({ ...tier, awarded: true })),
+    };
+    return result({
+      awards: [
+        {
+          days: 14,
+          awarded_at: 1_794_000_000,
+          results: [{ asset: 'game', quantity: '200', granted: '200' }],
+        },
+      ],
+    });
+  });
+  const view = await renderWithProviders(<AttendanceSection account="7" />, { station: 'user' });
+
+  view.queryClient.setQueryData(['user', 'session'], attendanceAccount);
+  await view.user.click(await screen.findByRole('button', { name: 'Sign in today' }));
+
+  expect(await screen.findByRole('button', { name: 'Period complete' })).toBeDisabled();
+  expect(screen.getByText(/received all sign-in rewards for this period/)).toBeVisible();
+  const receipt = await screen.findByText('Sign-in recorded for 2026-11-03');
+  expect(receipt.closest('[role="status"]')).toHaveTextContent('+200');
+  expect(
+    screen.queryByText('Come back on the next site date to continue.'),
+  ).not.toBeInTheDocument();
 });
 
 it('dispatches a repeated click only once while another period remains usable', async () => {
@@ -187,7 +224,16 @@ it('retries the original date and key after an uncertain sign-in across midnight
   expect(view.queryClient.getQueryState(walletKey)?.isInvalidated).toBe(true);
   expect(view.queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false);
   expect(api.sign).toHaveBeenCalledTimes(1);
-  page.items[0] = { ...page.items[0], site_date: '2026-11-04' };
+  page.items[0] = {
+    ...page.items[0],
+    site_date: '2026-11-04',
+    mode: 'consecutive',
+    current_streak: 0,
+    best_streak: 14,
+    rewards_complete: true,
+    can_sign_in: false,
+    tiers: page.items[0].tiers.map((tier) => ({ ...tier, awarded: true })),
+  };
   view.queryClient.setQueriesData(
     { queryKey: attendanceKeys.root(false, '7') },
     structuredClone(page),
@@ -197,4 +243,7 @@ it('retries the original date and key after an uncertain sign-in across midnight
   expect(api.sign.mock.calls[0].slice(0, 3)).toEqual(api.sign.mock.calls[1].slice(0, 3));
   expect(api.sign.mock.calls[1][1]).toBe('2026-11-03');
   expect(await screen.findByText('Sign-in recorded for 2026-11-03')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Period complete' })).toBeDisabled();
+  expect(screen.getByText('Best streak')).toBeVisible();
+  expect(screen.getByText('14 days')).toBeVisible();
 });
