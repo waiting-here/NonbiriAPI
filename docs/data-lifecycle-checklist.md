@@ -19,7 +19,7 @@ personal exports. The read-only deployment mode is not persisted per account.
 Worker and legacy gateway tokens remain private deployment configuration and
 never enter account exports. Routing preferences do not extend log retention.
 
-Current account export format 39 includes safe `gacha` balances, owned cards, guarantees, claims, activity journals, draw details within 180 days and the saved appearance artwork key. Whale Haven includes both personal currencies, the adopted home and sourced movements. Deletion settles outstanding guest wages before removing the account records. Its filename is `nonbiriapi-account-export-v39.json`; SQLite `user_version` remains 2 and the current storage schema is 60. The v4 connector value follows existing endpoint, credential, discovery, binding, donation and history ownership/deletion rules; it adds no personal fields or retention period. All rows below describe current retained fields. This does not assert that a particular instance has been upgraded.
+Current account export format 40 includes safe `gacha` balances, owned cards, guarantees, claims, activity journals, draw details within 180 days and the saved appearance artwork key. Whale Haven includes both personal currencies, the adopted home and sourced movements. Deletion settles outstanding guest wages before removing the account records. Its filename is `nonbiriapi-account-export-v40.json`; SQLite `user_version` remains 2 and the current storage schema is 60. The v4 connector value follows existing endpoint, credential, discovery, binding, donation and history ownership/deletion rules; it adds no personal fields or retention period. All rows below describe current retained fields. This does not assert that a particular instance has been upgraded.
 
 Optional rerank paths belong to endpoints and submitted donation-use revisions;
 nullable management overrides belong to the donated use. The account export
@@ -537,7 +537,7 @@ The v1.5.0 tool converts registered schema 54, 55, 56, 57, 58 or 59 databases af
 matching recovery set is preserved; service startup and deployment helpers must
 not apply upgrades implicitly. Atomic conversion preserves the relevant indexes,
 authorization, steward policy/audit/tag data and assistant storage. Pending
-catalog reads do not grant inference access. Current export format is 39.
+catalog reads do not grant inference access. Current export format is 40.
 Upgrades are one-way;
 there is no old-server startup on an upgraded database or reverse migration.
 Fresh creation requires the main database and sidecars to be absent. Conversion

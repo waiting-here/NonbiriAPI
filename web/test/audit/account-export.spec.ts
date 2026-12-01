@@ -62,7 +62,7 @@ test('account page downloads the current export with personal session-header set
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const filename = 'nonbiriapi-account-export-v39.json';
+    const filename = 'nonbiriapi-account-export-v40.json';
     const [, download] = await Promise.all([
       page
         .waitForResponse(
@@ -93,7 +93,7 @@ test('account page downloads the current export with personal session-header set
       user: { id: string };
       models: { id: string; session_headers: unknown }[];
     };
-    expect(exported.schema_version).toBe(39);
+    expect(exported.schema_version).toBe(40);
     for (const game of games) {
       expect(exported[game].companion).toMatchObject({
         preferences: { memory: 'none', contribute: false },

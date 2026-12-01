@@ -348,7 +348,7 @@ A fresh installation initializes schema 60. Stop an existing service and
 preserve the matching recovery set before running the v1.5.0
 [standalone upgrader](../cmd/nonbiri-upgrade-v1/README.md) on its exact
 schema 54, 55, 56, 57, 58 or 59 database. Earlier registered databases first use the
-v1.3.12 tool. Account exports use format 39. See [database upgrades](database-upgrades.md)
+v1.3.12 tool. Account exports use format 40. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via

@@ -28,7 +28,7 @@ The game and its optional cash-out both start closed. [Whale Haven](docs/api-con
 
 Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in opponents. Leave a game and return while the server is running, or replay it after it ends. A server restart cancels unfinished matches and clears waiting queues. Whale Haven visits, wages and offline production continue under their existing schedules. [Game companions](docs/ai-players.md)
 
-This source tree uses database schema 60 and account export format 39. Use the
+This source tree uses database schema 60 and account export format 40. Use the
 standalone offline upgrader for v1.4.0 through v1.4.3 databases, the schema 54
 bridge, and the earlier v1.4.3 development schemas 57 and 58. Earlier supported sources first use the v1.3.12 upgrader.
 [Database upgrades](docs/database-upgrades.md) · [Changelog](CHANGELOG.md)
@@ -332,7 +332,7 @@ Stop the old service, preserve its complete recovery set, and use the matching
 standalone [upgrader](cmd/nonbiri-upgrade-v1/README.md) to convert an exact
 schema 54, 55, 56, 57, 58 or 59 database to schema 60. Earlier registered sources first use the v1.3.12
 upgrader. The service and deployment hooks leave conversion to the operator.
-Account export uses format 39.
+Account export uses format 40.
 Upgrades are one-way: a server expecting an older or different schema cannot
 open the upgraded database, and there is no schema downgrade migration. Do not overwrite newly accepted data with an
 old snapshot.

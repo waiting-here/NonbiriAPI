@@ -51,7 +51,7 @@ has passed.
   caller-parameter receipts. Include own pond queue/statistics and safe browser
   association observations, per-model quota limits and usage, and Whale Haven
   balances, adopted home and currency movements. Verify owner isolation and the
-  browser download of `nonbiriapi-account-export-v39.json`. Verify model/user
+  browser download of `nonbiriapi-account-export-v40.json`. Verify model/user
   deletion, late completions and the zero/default/positive idle-lifetime cases
   across all five session header formats.
 - Verify total and recurring quota limits at both key and model scope. Check

@@ -103,9 +103,9 @@ Model waits start empty. Conversion derives historical log details only where
 retained evidence supports them. Whale Haven and cash-out both start closed.
 Existing game saves and recorded decisions keep their original rules and facts.
 
-Account export uses format 39. It includes the owner's model
+Account export uses format 40. It includes the owner's model
 consumption limits and usage plus Whale Haven balances, home when adopted and
-currency movements. It adds retained companion games, player actions and preferences. The download is `nonbiriapi-account-export-v39.json`.
+currency movements. It also includes retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v40.json`.
 [Account export contract](api-contract.md#9-export-privacy-and-account-deletion)
 [Earlier schema changes](https://github.com/waiting-here/NonbiriAPI/blob/v1.3.12/docs/database-upgrades.md#schema-changes)
 
