@@ -580,6 +580,7 @@ test('level 5 saves only message-role fields, reads logs and cannot open abuse a
         '/steward?tab=charity&charity_section=models&charity_model=' +
         state.management.charity_model_id,
     );
+    await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
     const fallback = page.getByLabel('Default action for unlisted roles');
     await expect(fallback).toBeAttached();
     for (const fold of await page.locator('details').filter({ has: fallback }).all()) {
@@ -1242,6 +1243,7 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
         state.admin_url + '/charity?charity_section=models&charity_model=' + model.id,
       );
       if (connectorType === 'ai-sdk-gateway-v4') {
+        await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
         for (const label of [
           commonEn.common.modelTypes.chat_completions,
           commonEn.common.modelTypes.responses,
@@ -1278,6 +1280,7 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
           'Rerank',
         ])
           await expect(page.getByRole('checkbox', { name: label, exact: true })).toBeChecked();
+        await page.getByRole('tab', { name: 'Connection pool & routing', exact: true }).click();
       }
       const row = page.getByRole('row').filter({ hasText: upstream });
       await expect(row).toContainText(
@@ -1471,6 +1474,9 @@ test('charity settings keep grouped controls, readable model sources, and action
           'charity_section=models&charity_model=' +
           state.management.binding_model_ids[0],
       );
+      await page
+        .getByRole('tab', { name: copy.operations.charity.modelSettings, exact: true })
+        .click();
       const settings = page.locator('.charity-model-access-routing');
       await expect(settings).toBeVisible();
       const advanced = page
@@ -1533,6 +1539,9 @@ test('charity settings keep grouped controls, readable model sources, and action
           .last()
           .scrollIntoViewIfNeeded();
       });
+      await page
+        .getByRole('tab', { name: copy.operations.charity.tabConnections, exact: true })
+        .click();
       const picker = page.locator('.charity-binding-picker');
       await picker
         .getByRole('searchbox', { name: copy.operations.charity.searchSources })

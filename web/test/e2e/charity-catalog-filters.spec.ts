@@ -248,6 +248,14 @@ async function installCatalogFixture(
       await route.fallback();
       return;
     }
+    if (url.searchParams.get('view') === 'donation_intake') {
+      await route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        body: JSON.stringify({ donation_intake: 'open' }),
+      });
+      return;
+    }
     if (url.searchParams.get('view') !== 'catalog') {
       await route.fulfill({
         status: 200,
@@ -385,8 +393,8 @@ for (const width of [390, 1440]) {
           },
         });
       });
-      await page.route('**/api/charity/models', async (route) => {
-        await route.fulfill({ json: { ...catalogCapability(fixture), donation_intake: 'closed' } });
+      await page.route('**/api/charity/models?view=donation_intake', async (route) => {
+        await route.fulfill({ json: { donation_intake: 'closed' } });
       });
       await page.goto(USER_ORIGIN + '/charity');
       const catalog = page.locator('.economy-catalog-card');

@@ -12,11 +12,16 @@ import { ApiAddressCopy, markOnboarding, useOnboardingFlag } from '../features/c
 import { useNumberedModels } from '../features/core/modelNumberedQueries';
 import { DEFAULT_CHARITY_CATALOG_FILTERS, useCharityCatalog } from '../features/economy/catalog';
 import { Icon } from '@shared/components/Icon';
-import { useWhaleHavenOpen } from '../games/common/useWhaleHavenOpen';
+import {
+  useWhaleHavenAvailability,
+  type WhaleHomeStatus,
+} from '../games/common/useWhaleHavenOpen';
+import type { GachaEntryState } from '../activities/gacha/entry';
 import { PageHeader } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui';
+import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { Stepper, type StepState, type StepperStep } from '@shared/components/ui/Stepper';
-import { isNotFoundError, isUnauthorized } from '@shared/query/http';
+import { apiFetch, isNotFoundError, isUnauthorized } from '@shared/query/http';
 import {
   CoreErrorPanel,
   CoreLoading,
@@ -50,6 +55,16 @@ import '../features/core/home.css';
 const pageCopyKeys = {
   'user.games.copy.center.whalehaven.title': 'user.games.copy.center.whalehaven.title',
   'user.home.whaleVisit': 'user.home.whaleVisit',
+  'user.home.whaleStatusUnadopted': 'user.home.whaleStatusUnadopted',
+  'user.home.whaleStatusForaging': 'user.home.whaleStatusForaging',
+  'user.home.whaleStatusVisiting': 'user.home.whaleStatusVisiting',
+  'user.home.whaleStatusHungry': 'user.home.whaleStatusHungry',
+  'user.home.whaleStatusGuestVisiting': 'user.home.whaleStatusGuestVisiting',
+  'user.home.whaleStatusHomeOk': 'user.home.whaleStatusHomeOk',
+  'user.home.gachaTitle': 'user.home.gachaTitle',
+  'user.home.gachaCheckinStandard': 'user.home.gachaCheckinStandard',
+  'user.home.gachaCheckinBoth': 'user.home.gachaCheckinBoth',
+  'user.home.gachaCheckinLimited': 'user.home.gachaCheckinLimited',
   'user.home.dailyCheckins': 'user.home.dailyCheckins',
   'user.home.balanceLimitReached': 'user.home.balanceLimitReached',
   'user.home.checkinReward': 'user.home.checkinReward',
@@ -177,10 +192,33 @@ function SignedOutHome() {
   );
 }
 
+const WHALE_STATUS_TONES: Record<WhaleHomeStatus, StatusTone> = {
+  unadopted: 'accent',
+  foraging: 'warn',
+  visiting: 'info',
+  hungry: 'warn',
+  guest_visiting: 'accent',
+  home_ok: 'ok',
+};
+
 function WhaleHavenEntry({ enabled }: { enabled: boolean }) {
-  const open = useWhaleHavenOpen(enabled);
+  const { open, homeStatus } = useWhaleHavenAvailability(enabled);
   const { t } = useRegisteredCopy(pageCopyKeys);
   if (!open) return null;
+  const statusLabel =
+    homeStatus === 'unadopted'
+      ? t('user.home.whaleStatusUnadopted')
+      : homeStatus === 'foraging'
+        ? t('user.home.whaleStatusForaging')
+        : homeStatus === 'visiting'
+          ? t('user.home.whaleStatusVisiting')
+          : homeStatus === 'hungry'
+            ? t('user.home.whaleStatusHungry')
+            : homeStatus === 'guest_visiting'
+              ? t('user.home.whaleStatusGuestVisiting')
+              : homeStatus === 'home_ok'
+                ? t('user.home.whaleStatusHomeOk')
+                : null;
   return (
     <Link
       className="nb-panel home-whale-entry"
@@ -196,8 +234,43 @@ function WhaleHavenEntry({ enabled }: { enabled: boolean }) {
       />
       <span className="home-whale-entry__copy">
         <strong id="home-whale-title">{t('user.games.copy.center.whalehaven.title')}</strong>
-        <span>{t('user.home.whaleVisit')}</span>
+        {homeStatus && statusLabel ? (
+          <span className="home-whale-entry__badge">
+            <StatusBadge tone={WHALE_STATUS_TONES[homeStatus]}>{statusLabel}</StatusBadge>
+          </span>
+        ) : (
+          <span>{t('user.home.whaleVisit')}</span>
+        )}
       </span>
+      <Icon name="chevron-right" />
+    </Link>
+  );
+}
+
+function GachaCheckinCapsule({ accountId, enabled }: { accountId: string; enabled: boolean }) {
+  const { t } = useRegisteredCopy(pageCopyKeys);
+  const entry = useQuery({
+    queryKey: ['user', 'gacha-entry', accountId],
+    queryFn: ({ signal }) => apiFetch<GachaEntryState>('/api/gacha/entry', { signal }),
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const data = entry.data;
+  if (!enabled || !entry.isSuccess || !data?.enabled) return null;
+  const canStandard = data.can_checkin === true;
+  const canLimited = data.can_checkin_limited === true;
+  if (!canStandard && !canLimited) return null;
+  const promptLabel =
+    canStandard && canLimited
+      ? t('user.home.gachaCheckinBoth')
+      : canLimited
+        ? t('user.home.gachaCheckinLimited')
+        : t('user.home.gachaCheckinStandard');
+  return (
+    <Link className="nb-panel home-gacha-capsule" to="/activities/gacha">
+      <span className="home-gacha-capsule__title">{t('user.home.gachaTitle')}</span>
+      <StatusBadge tone="accent">{promptLabel}</StatusBadge>
       <Icon name="chevron-right" />
     </Link>
   );
@@ -764,7 +837,13 @@ export function HomeDashboard({
             ) : null
           }
         />
-        <WhaleHavenEntry enabled={sessionReady} />
+        <div className="home-welcome__entries">
+          <WhaleHavenEntry enabled={sessionReady} />
+          <GachaCheckinCapsule
+            accountId={user.id}
+            enabled={sessionReady && adapters.games.state === 'available'}
+          />
+        </div>
       </div>
       {guide}
       <div className="home-daily">

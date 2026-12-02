@@ -156,13 +156,15 @@ async function visuals(page: Page, info: TestInfo, name: string, focus: Locator)
       });
     }
 }
-function openModel(page: Page, role: 'admin' | 5 | 6, id: string) {
+async function openModel(page: Page, role: 'admin' | 5 | 6, id: string) {
   const state = fixture();
-  return page.goto(
+  await page.goto(
     (role === 'admin' ? state.admin_url + '/charity?' : state.user_url + '/steward?tab=charity&') +
       'charity_section=models&charity_model=' +
       id,
   );
+  const settingsTab = page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ });
+  await settingsTab.click();
 }
 function period(editor: Locator, number: number) {
   return editor.getByRole('group', {

@@ -61,6 +61,7 @@ const workflowSearchParameters = [
   'model_from_key',
   'model_from_donation',
   'model_workspace',
+  'model_tab',
   'binding_donation',
   'binding_key',
   'binding_target',

@@ -263,6 +263,9 @@ test('senior stewards save adaptation, affinity and templates; single level-5 gr
     const page = await senior.newPage();
     await page.goto(destination);
     await page
+      .getByRole('tab', { name: common.common.operations.charity.modelSettings, exact: true })
+      .click();
+    await page
       .getByLabel(common.common.operations.charity.routeAffinityTTL, { exact: true })
       .fill('420');
     await saveResponse(page, 'PATCH', `/api/steward/charity-models/${model.id}`, () =>
@@ -274,8 +277,14 @@ test('senior stewards save adaptation, affinity and templates; single level-5 gr
       (await api(senior, state.user_url, `/api/steward/charity-models/${model.id}`))
         .affinity_ttl_seconds,
     ).toBe(420);
+    await page
+      .getByRole('tab', { name: common.common.operations.charity.tabConnections, exact: true })
+      .click();
     await saveAdaptation(page, model.id);
     await saveAdaptation(page, model.id, bindingID);
+    await page
+      .getByRole('tab', { name: common.common.operations.charity.modelSettings, exact: true })
+      .click();
     const price = page.getByLabel(userCopy.user.steward.request_user_price_milli, { exact: true });
     await price.fill('2.75');
     await page.getByRole('button', { name: workflow.openPriceReference, exact: true }).click();
@@ -318,6 +327,9 @@ test('senior stewards save adaptation, affinity and templates; single level-5 gr
       ...Object.fromEntries(keys.map((key) => [key, false])),
     });
     await trainee.reload();
+    await trainee
+      .getByRole('tab', { name: common.common.operations.charity.tabConnections, exact: true })
+      .click();
     const readOnly = await openFold(trainee, common.requestAdaptation.model.title);
     await expect(readOnly.getByText(adaptation.readOnly, { exact: true })).toBeVisible();
 
@@ -327,6 +339,9 @@ test('senior stewards save adaptation, affinity and templates; single level-5 gr
       );
       await trainee.goto(destination);
       if (key === 'charity.affinity') {
+        await trainee
+          .getByRole('tab', { name: common.common.operations.charity.modelSettings, exact: true })
+          .click();
         const ttl = trainee.getByLabel(common.common.operations.charity.routeAffinityTTL, {
           exact: true,
         });
@@ -402,6 +417,9 @@ test('administrator forms keep basic fields, discounts, session rules and credit
     const modelID = state.management.binding_model_ids[0];
     const page = await admin.newPage();
     await page.goto(state.admin_url + `/charity?charity_section=models&charity_model=${modelID}`);
+    await page
+      .getByRole('tab', { name: common.common.operations.charity.modelSettings, exact: true })
+      .click();
     const provider = page.getByLabel(adminCopy.admin.charity.provider, { exact: true });
     const model = page.getByLabel(adminCopy.admin.charity.model, { exact: true });
     await expect(provider).toBeVisible();
@@ -433,6 +451,9 @@ test('administrator forms keep basic fields, discounts, session rules and credit
       })
       .fill('X-Synthetic-Session');
     await visuals(page, 'admin-charity-session-rule', headers);
+    await page
+      .getByRole('tab', { name: common.common.operations.charity.tabConnections, exact: true })
+      .click();
     const trigger = page
       .getByRole('button', { name: common.common.connections.editBindingSources, exact: true })
       .first();
@@ -492,6 +513,10 @@ test('personal model sheets preserve dismissed drafts and create two fresh model
     const create = page.getByRole('button', { name: 'Create model', exact: true }).first();
     await create.click();
     let dialog = page.getByRole('dialog', { name: 'Create model', exact: true });
+    await dialog
+      .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+      .locator('xpath=ancestor::label[1]')
+      .click();
     const tag = 'layout-' + randomUUID().slice(0, 8);
     await dialog.getByLabel('Prefix', { exact: true }).fill(tag);
     await dialog.getByLabel('Model name', { exact: true }).fill('first');
@@ -530,6 +555,10 @@ test('personal model sheets preserve dismissed drafts and create two fresh model
         await page.getByRole('button', { name: 'Back', exact: true }).click();
         await create.click();
         dialog = page.getByRole('dialog', { name: 'Create model', exact: true });
+        await dialog
+          .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .click();
         await expect(dialog.getByLabel('Prefix', { exact: true })).toHaveValue('');
         await expect(dialog.getByLabel('Model name', { exact: true })).toHaveValue('');
         await dialog.getByLabel('Prefix', { exact: true }).fill(tag);
@@ -560,9 +589,15 @@ test('Chinese shared task forms remain readable in both stations', async ({ brow
       state.admin_url +
         `/charity?charity_section=models&charity_model=${state.management.binding_model_ids[0]}`,
     );
+    await page
+      .getByRole('tab', { name: commonZh.common.operations.charity.modelSettings, exact: true })
+      .click();
     const provider = page.getByLabel(adminZh.admin.charity.provider, { exact: true });
     await expect(provider).toBeVisible();
     await visuals(page, 'zh-admin-charity-basic', provider);
+    await page
+      .getByRole('tab', { name: commonZh.common.operations.charity.tabConnections, exact: true })
+      .click();
     await page
       .getByRole('button', { name: commonZh.common.connections.editBindingSources, exact: true })
       .first()
@@ -579,6 +614,10 @@ test('Chinese shared task forms remain readable in both stations', async ({ brow
     const title = userZh.user.core['models.create'];
     await personal.getByRole('button', { name: title, exact: true }).click();
     const dialog = personal.getByRole('dialog', { name: title, exact: true });
+    await dialog
+      .getByRole('radio', { name: userZh.user.core['modelsCreate.customTab'], exact: true })
+      .locator('xpath=ancestor::label[1]')
+      .click();
     await dialog.locator('.model-types-field__more > summary').click();
     await visuals(personal, 'zh-personal-all-interfaces', dialog.locator('.model-types-field'));
   } finally {

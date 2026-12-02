@@ -1644,6 +1644,12 @@ for (const scenario of [
       await expect(
         page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-1', exact: true }),
       ).toBeVisible();
+      await page
+        .getByRole('tab', {
+          name: locale === 'en' ? 'Model settings & pricing' : '模型设置与定价',
+          exact: true,
+        })
+        .click();
       const editor = page.locator('.nb-detail-target .charity-model-editor');
       await expect(editor).toBeVisible();
       await editor

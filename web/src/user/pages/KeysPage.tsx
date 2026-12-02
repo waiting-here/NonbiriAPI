@@ -6,6 +6,7 @@ import { useLocation } from 'react-router';
 import { ApiAddressCopy, apiAddress, markOnboarding } from '../features/core/onboarding';
 import { PersonalAutomationGuide } from '../features/core/PersonalAutomationGuide';
 import { ClientModelField } from '../features/core/ClientModelField';
+import { ClientSetupPresets } from '../features/core/ClientSetupPresets';
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -35,6 +36,7 @@ const pageCopyKeys = {
   apiAddress: 'user.core.keys.apiAddress',
   clientHelp: 'user.core.keys.clientHelp',
   clientTitle: 'user.core.keys.clientTitle',
+  clientPresetsFold: 'user.core.clientPresets.foldTitle',
   savedKey: 'user.core.keys.savedKey',
   curlTitle: 'user.core.keys.curlTitle',
   curlHelp: 'user.core.keys.curlHelp',
@@ -319,6 +321,9 @@ export function CallerKeyPanel({
             <h3>{text('apiAddress')}</h3>
             <div className="api-client-row__value">
               <ApiAddressCopy accountId={accountId} />
+              <Fold plain lazy title={text('clientPresetsFold')}>
+                <ClientSetupPresets showCurl={false} />
+              </Fold>
             </div>
           </div>
 

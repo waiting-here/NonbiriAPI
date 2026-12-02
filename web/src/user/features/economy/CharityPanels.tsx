@@ -8,6 +8,7 @@ import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { useEndpointCreateOptions } from '../core/queries';
 import { useEffect, useId, useState, type FormEvent, type ReactNode, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import {
   Field,
@@ -39,7 +40,10 @@ import { CreditAmount, ExactCount } from './ExactValue';
 import { maskedKey } from './format';
 import { isDimensionExhausted } from './normalize';
 import { KeyRateLimitTime } from '@shared/components/KeyRateLimitTime';
-import { DonationResourcePicker } from './DonationResourcePicker';
+import {
+  DonationResourcePicker,
+  resolvePreselectedDonationChoice,
+} from './DonationResourcePicker';
 import { OwnerFailureReset } from './OwnerFailureReset';
 import {
   FailurePolicyControl,
@@ -318,6 +322,7 @@ export function DonationComposer({
     )?.native_services ?? [];
   const mutation = useCreateDonation();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchState();
   const [description, setDescription] = useState(() => parseDraft(draftNamespace));
   const [publicThanks, setPublicThanks] = useState<'' | 'yes' | 'no'>('');
   const [pickerOpen, setPickerOpen] = useState(() =>
@@ -325,6 +330,45 @@ export function DonationComposer({
   );
   const controlCopy = charityControlCopy(useTranslation().i18n.language);
   const [selectedChoices, setSelectedChoices] = useState<readonly EndpointKeyChoice[]>([]);
+  const preselectHandled = useRef<string | null>(null);
+  const preselectEndpointId = searchParams.get('preselect_endpoint_id') ?? '';
+  const preselectKeyId = searchParams.get('preselect_key_id') ?? '';
+
+  useEffect(() => {
+    if (!enabled || !preselectEndpointId || !preselectKeyId) return;
+    const token = `${draftNamespace}:${preselectEndpointId}:${preselectKeyId}`;
+    if (preselectHandled.current === token) return;
+    preselectHandled.current = token;
+    const controller = new AbortController();
+    void resolvePreselectedDonationChoice(preselectEndpointId, preselectKeyId, controller.signal)
+      .then((choice) => {
+        if (controller.signal.aborted) return;
+        setSearchParams(
+          (previous) => {
+            const next = new URLSearchParams(previous);
+            next.delete('preselect_endpoint_id');
+            next.delete('preselect_key_id');
+            if (!choice) next.set('endpoint_id', preselectEndpointId);
+            return next;
+          },
+          { replace: true },
+        );
+        if (choice) {
+          setSelectedChoices((previous) =>
+            previous.some((item) => item.key.id === choice.key.id)
+              ? previous
+              : [...previous, choice],
+          );
+        } else {
+          setPickerOpen(true);
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setPickerOpen(true);
+      });
+    return () => controller.abort();
+  }, [draftNamespace, enabled, preselectEndpointId, preselectKeyId, setSearchParams]);
   const [expiryByKey, setExpiryByKey] = useState<Record<string, TimeDraft>>({});
   const [thresholdByKey, setThresholdByKey] = useState<Record<string, string>>({});
   const [bulkExpiry, setBulkExpiry] = useState(createTimeDraft);
@@ -993,16 +1037,28 @@ export function DonationKeyPanel({
         </Fold>
       ) : null}
       {accountID && donationKey.endpointId && donationKey.endpointKeyId ? (
-        <Link
-          className="nb-btn nb-btn--secondary"
-          to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}&edit_key=1`}
-          state={{
-            returnTo,
-            donationReturnTo: donationId ? `/charity/donations/${donationId}` : '/charity',
-          }}
-        >
-          {t('user.charity.editSharedKeyLimits')}
-        </Link>
+        <div className="nb-actions">
+          <Link
+            className="nb-btn nb-btn--secondary"
+            to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}&edit_key=1`}
+            state={{
+              returnTo,
+              donationReturnTo: donationId ? `/charity/donations/${donationId}` : '/charity',
+            }}
+          >
+            {t('user.charity.editSharedKeyLimits')}
+          </Link>
+          <Link
+            className="nb-btn nb-btn--ghost"
+            to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}`}
+            state={{
+              returnTo,
+              donationReturnTo: donationId ? `/charity/donations/${donationId}` : '/charity',
+            }}
+          >
+            {t('user.charity.manageKeyInService')}
+          </Link>
+        </div>
       ) : null}
       <KeyRateLimitTime
         until={donationKey.rateLimitedUntil}

@@ -545,6 +545,10 @@ for (const scenario of cases) {
         .first()
         .click();
       await page
+        .getByRole('radio', { name: core('modelsCreate.customTab'), exact: true })
+        .locator('xpath=ancestor::label[1]')
+        .click();
+      await page
         .locator('.model-editor')
         .getByRole('textbox', { name: core('models.provider'), exact: true })
         .fill('team');

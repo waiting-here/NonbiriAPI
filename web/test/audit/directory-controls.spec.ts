@@ -595,6 +595,9 @@ test('administrator saves changed binding order, removes a connection and delete
       ),
     ).toEqual(['browser-order-one']);
     await page
+      .getByRole('tab', { name: copy.operations.charity.modelSettings, exact: true })
+      .click();
+    await page
       .getByRole('button', { name: copy.operations.charity.deleteModel, exact: true })
       .click();
     const confirmation = page.getByRole('alertdialog');

@@ -230,6 +230,9 @@ describe('ModelsWorkspace numbered pagination', () => {
     const create = await screen.findByRole('button', { name: 'Create model' });
     await view.user.click(create);
     const dialog = screen.getByRole('dialog', { name: 'Create model' });
+    await view.user.click(
+      within(dialog).getByRole('radio', { name: 'Custom / multi-source model' }),
+    );
     await view.user.type(within(dialog).getByRole('textbox', { name: 'Prefix' }), 'draft-prefix');
     await view.user.type(
       within(dialog).getByRole('textbox', { name: 'Model name' }),

@@ -47,6 +47,7 @@ import {
   PanelFoot,
   PanelHead,
   Sheet,
+  Tabs,
 } from '@shared/components/ui';
 import { PriceConfigBrief } from './PriceConfigSummary';
 import { GatewayCapabilitySummary } from '@shared/gateway/GatewayCapabilitySummary';
@@ -1492,6 +1493,7 @@ export function ModelsPanel({
         next.delete('managed_donation');
         next.delete('managed_key');
         next.delete('model_workspace');
+        next.delete('model_tab');
         const bindingDonation = selectedID(current, 'binding_donation');
         const bindingKey = selectedID(current, 'binding_key');
         if (bindingDonation && bindingKey) {
@@ -1830,66 +1832,170 @@ export function ModelsPanel({
               })}
             </CharityModelScope>
           ) : selected ? (
-            <div className="nb-stack">
-              <nav className="nb-actions" aria-label={t('common.operations.charity.modelSections')}>
-                <a
-                  className="nb-btn nb-btn--secondary"
-                  href={`#charity-model-settings-${selected.id}`}
-                >
-                  {t('common.operations.charity.modelSettings')}
-                </a>
-                <a
-                  className="nb-btn nb-btn--secondary"
-                  href={`#charity-model-connections-${selected.id}`}
-                >
-                  {t('common.operations.charity.orderedBindings')}
-                </a>
-              </nav>
-              <ModelForm
-                canEditSettings={canEditSettings}
-                canEditPricing={canEditPricing}
-                canDelete={canDelete}
-                canManageBindings={canManageBindings}
-                canSetNonMainstream={canSetNonMainstream}
-                disabled={detail.isFetching}
-                key={`model:${selected.id}`}
-                role={role}
-                canEditAffinity={canEditAffinity}
-                canManageTemplates={canManageTemplates}
-                model={selected}
-                refresh={refresh}
-                onDeleted={() => setSelected('')}
-                onCapabilityLoss={onCapabilityLoss}
-              />
-              <BindingsPanel
-                canManage={canManageBindings}
-                disabled={detail.isFetching}
-                key={`bindings:${selected.id}`}
-                role={role}
-                accountId={accountId}
-                model={selected}
-                refresh={refresh}
-                onCapabilityLoss={onCapabilityLoss}
-                showAdaptation={canReadAdaptation}
-                canEditAdaptation={canEditAdaptation}
-                renderKeyManager={(props) =>
-                  renderKeyManager({ ...props, disabled: detail.isFetching })
-                }
-              />
-              {role === 'steward' ? (
-                <CharityModelScope modelID={selected.id}>
-                  {renderScopedKeys({
-                    modelID: selected.id,
-                    accountId,
-                    onCapabilityLoss,
-                    disabled: detail.isFetching,
-                  })}
-                </CharityModelScope>
-              ) : null}
-            </div>
+            <CharityModelDetailTabs
+              key={`detail-tabs:${selected.id}`}
+              selected={selected}
+              role={role}
+              accountId={accountId}
+              disabled={detail.isFetching}
+              canEditSettings={canEditSettings}
+              canEditPricing={canEditPricing}
+              canDelete={canDelete}
+              canManageBindings={canManageBindings}
+              canSetNonMainstream={canSetNonMainstream}
+              canEditAffinity={canEditAffinity}
+              canManageTemplates={canManageTemplates}
+              canReadAdaptation={canReadAdaptation}
+              canEditAdaptation={canEditAdaptation}
+              refresh={refresh}
+              onDeleted={() => setSelected('')}
+              onCapabilityLoss={onCapabilityLoss}
+              renderKeyManager={(props) =>
+                renderKeyManager({ ...props, disabled: detail.isFetching })
+              }
+              renderScopedKeys={renderScopedKeys}
+            />
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function CharityModelDetailTabs({
+  selected,
+  role,
+  accountId,
+  disabled,
+  canEditSettings,
+  canEditPricing,
+  canDelete,
+  canManageBindings,
+  canSetNonMainstream,
+  canEditAffinity,
+  canManageTemplates,
+  canReadAdaptation,
+  canEditAdaptation,
+  refresh,
+  onDeleted,
+  onCapabilityLoss,
+  renderKeyManager,
+  renderScopedKeys,
+}: {
+  selected: CharityModel;
+  role: CharityRole;
+  accountId: string;
+  disabled: boolean;
+  canEditSettings: boolean;
+  canEditPricing: boolean;
+  canDelete: boolean;
+  canManageBindings: boolean;
+  canSetNonMainstream: boolean;
+  canEditAffinity: boolean;
+  canManageTemplates: boolean;
+  canReadAdaptation: boolean;
+  canEditAdaptation: boolean;
+  refresh: () => Promise<unknown>;
+  onDeleted: () => void;
+  onCapabilityLoss?: () => void;
+  renderKeyManager: (props: CharityPickerKeyManagerProps) => ReactNode;
+  renderScopedKeys: (props: {
+    modelID: string;
+    accountId: string;
+    disabled?: boolean;
+    onCapabilityLoss?: () => void;
+  }) => ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchState();
+  const defaultTab: 'connections' | 'settings' =
+    !canManageBindings && (canEditSettings || canEditPricing) ? 'settings' : 'connections';
+  const paramTab = params.get('model_tab');
+  const activeTab: 'connections' | 'settings' =
+    paramTab === 'settings' || paramTab === 'connections' ? paramTab : defaultTab;
+  const setActiveTab = (nextTab: 'connections' | 'settings') => {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete('model_tab');
+        if (nextTab !== defaultTab) next.set('model_tab', nextTab);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  return (
+    <div className="nb-stack">
+      <div className="nb-card nb-between charity-model-summary-bar">
+        <div className="nb-inline">
+          {activeTab === 'connections' ? (
+            <h3 className="nb-m0">{selected.full_name}</h3>
+          ) : (
+            <strong>{selected.full_name}</strong>
+          )}
+          <StatusBadge tone={selected.enabled ? 'ok' : 'neutral'}>
+            {t(charityCopyKey(role, selected.enabled ? 'enabled' : 'disabled'))}
+          </StatusBadge>
+          <PriceConfigBrief config={selected} role={role} />
+          <span className="nb-small nb-muted">
+            {t(charityCopyKey(role, 'bindings'))}: {selected.binding_count}
+          </span>
+        </div>
+        <ModelTypesSummary value={selected.model_types} />
+      </div>
+      <Tabs<'connections' | 'settings'>
+        label={t('common.operations.charity.modelSections')}
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { value: 'connections', label: t('common.operations.charity.tabConnections') },
+          { value: 'settings', label: t('common.operations.charity.modelSettings') },
+        ]}
+      >
+        <div hidden={activeTab !== 'connections'} className="nb-stack">
+          <BindingsPanel
+            canManage={canManageBindings}
+            disabled={disabled}
+            key={`bindings:${selected.id}`}
+            role={role}
+            accountId={accountId}
+            model={selected}
+            refresh={refresh}
+            onCapabilityLoss={onCapabilityLoss}
+            showAdaptation={canReadAdaptation}
+            canEditAdaptation={canEditAdaptation}
+            renderKeyManager={renderKeyManager}
+          />
+          {role === 'steward' ? (
+            <CharityModelScope modelID={selected.id}>
+              {renderScopedKeys({
+                modelID: selected.id,
+                accountId,
+                onCapabilityLoss,
+                disabled,
+              })}
+            </CharityModelScope>
+          ) : null}
+        </div>
+        <div hidden={activeTab !== 'settings'} className="nb-stack">
+          <ModelForm
+            canEditSettings={canEditSettings}
+            canEditPricing={canEditPricing}
+            canDelete={canDelete}
+            canManageBindings={canManageBindings}
+            canSetNonMainstream={canSetNonMainstream}
+            disabled={disabled}
+            key={`model:${selected.id}`}
+            role={role}
+            canEditAffinity={canEditAffinity}
+            canManageTemplates={canManageTemplates}
+            model={selected}
+            refresh={refresh}
+            onDeleted={onDeleted}
+            onCapabilityLoss={onCapabilityLoss}
+          />
+        </div>
+      </Tabs>
     </div>
   );
 }

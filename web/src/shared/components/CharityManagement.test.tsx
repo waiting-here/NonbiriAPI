@@ -656,6 +656,7 @@ describe('CharityManagement corrective controls', () => {
         station: 'admin',
         route: '/charity?charity_section=models&charity_model=1',
       });
+      await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
       const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
       const editor = within(heading.closest('.card') as HTMLElement);
       await view.user.click(editor.getByRole('button', { name: 'Choose a template or reference' }));
@@ -786,6 +787,7 @@ describe('CharityManagement corrective controls', () => {
       });
       await screen.findByRole('heading', { name: '[公益]saved-prefix/saved-model' });
       expect(screen.queryByRole('button', { name: 'Add charity model' })).not.toBeInTheDocument();
+      await view.user.click(screen.getByRole('tab', { name: 'Model settings & pricing' }));
       expect(screen.getByRole('button', { name: 'Save model #1' })).toBeVisible();
     },
   );
@@ -1400,6 +1402,7 @@ describe('CharityManagement corrective controls', () => {
 
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
+    await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
     const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
     const card = heading.closest('.card');
     if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
@@ -1583,6 +1586,9 @@ describe('CharityManagement corrective controls', () => {
 
       await view.user.click(await screen.findByRole('tab', { name: fixture.modelsTab }));
       await view.user.click(await screen.findByRole('button', { name: /Manage|管理/ }));
+      await view.user.click(
+        await screen.findByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }),
+      );
       const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
       const card = heading.closest('.card');
       if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
@@ -1794,6 +1800,7 @@ describe('CharityManagement corrective controls', () => {
 
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
+    await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
     const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
     const card = heading.closest('.card');
     if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
@@ -1889,6 +1896,7 @@ describe('CharityManagement corrective controls', () => {
     });
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
+    await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
     const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
     const card = heading.closest('.card');
     if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
@@ -1960,6 +1968,7 @@ describe('CharityManagement corrective controls', () => {
 
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and sources' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
+    await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
     const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
     const editorCard = heading.closest('.card');
     if (!(editorCard instanceof HTMLElement))

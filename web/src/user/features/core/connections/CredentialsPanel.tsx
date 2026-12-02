@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -338,6 +339,14 @@ function ServiceKeyMatrixPanel({
                   >
                     {t('common.connections.manage')}
                   </button>
+                  {row.enabled && row.grants[0] ? (
+                    <Link
+                      className="nb-btn nb-btn--secondary nb-btn--sm"
+                      to={`/charity?tab=donate&preselect_endpoint_id=${encodeURIComponent(row.grants[0].endpoint_id)}&preselect_key_id=${encodeURIComponent(row.grants[0].id)}`}
+                    >
+                      {t('user.services.donateThisKey')}
+                    </Link>
+                  ) : null}
                   <button
                     type="button"
                     className="nb-btn nb-btn--danger-outline nb-btn--sm"

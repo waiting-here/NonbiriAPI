@@ -1031,7 +1031,8 @@
         "currentEndpointTags": "当前端点标签",
         "advancedRequests": "高级请求设置",
         "modelSections": "模型配置分区",
-        "modelSettings": "模型设置"
+        "tabConnections": "连接池与路由",
+        "modelSettings": "模型设置与定价"
       },
       "management": {
         "details": "技术详情",
@@ -3818,6 +3819,17 @@
     },
     "rejectionContentLength": "内容为{{actual}}个字符，至少需要{{minimum}}个字符。",
     "rejectionSuggestion": "修改建议",
+    "recovery": {
+      "checkCallerKey": "去检查本站 API 密钥",
+      "goCheckin": "去首页签到领积分",
+      "viewCredits": "查看积分明细",
+      "browseAllowedCharity": "查看当前等级可用公益模型",
+      "browseAvailableCharity": "查看当前可用的同类公益模型",
+      "checkPersonalModel": "检查该自用模型与绑定",
+      "checkServicesAndKeys": "去检查上游服务与密钥",
+      "openDebug": "开启在线调试观察",
+      "checkClientSetup": "核对客户端填写方式"
+    },
     "rejectionSuggestions": {
       "Set the penalty to a number from -2 through 2.": "将惩罚系数设为 -2 至 2 之间的数字，可取两端值。",
       "Send a nonempty messages array with at most 4096 entries.": "发送一个非空的 messages 数组，最多 4096 条。",

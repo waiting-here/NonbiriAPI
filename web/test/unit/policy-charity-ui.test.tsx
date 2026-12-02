@@ -1279,6 +1279,7 @@ describe('experimental policy and charity controls', () => {
     const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(screen.getByRole('button', { name: 'Create model' }));
+    await rendered.user.click(screen.getByRole('radio', { name: 'Custom / multi-source model' }));
     const createForm = within(screen.getByLabelText('Model name').closest('form')!);
     const providerInput = createForm.getByLabelText('Prefix') as HTMLInputElement;
     const nameInput = createForm.getByLabelText('Model name') as HTMLInputElement;
@@ -2341,6 +2342,7 @@ describe('experimental policy and charity controls', () => {
       );
       await screen.findByText('[公益]provider/charity-model');
       await rendered.user.click(screen.getByRole('button', { name: 'Manage' }));
+      await rendered.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
       const editHeading = await screen.findByRole('heading', {
         name: '[公益]provider/charity-model',
       });
@@ -2449,6 +2451,7 @@ describe('experimental policy and charity controls', () => {
     );
     await screen.findByText('[公益]provider/charity-model');
     await rendered.user.click(screen.getByRole('button', { name: 'Manage' }));
+    await rendered.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
     const editHeading = await screen.findByRole('heading', {
       name: '[公益]provider/charity-model',
     });
@@ -2891,6 +2894,7 @@ describe('experimental policy and charity controls', () => {
     );
     await screen.findByText('[公益]provider/charity-model');
     await rendered.user.click(screen.getByRole('button', { name: 'Manage' }));
+    await rendered.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
     const description = screen
       .getAllByRole('textbox', { name: 'Public description (plain text, optional)' })
       .at(-1)!;

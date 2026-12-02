@@ -7,9 +7,10 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { CharityPriceTable, type CharityPriceRow } from '@shared/components/CharityPriceTable';
-import { DataTable, Field, FilterBar, StatusBadge } from '@shared/components/ui';
+import { Button, DataTable, Field, FilterBar, StatusBadge } from '@shared/components/ui';
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { CopyValue } from '@shared/components/CopyValue';
+import { ModelPreflightSheet } from '../core/ModelPreflightSheet';
 import { Icon } from '@shared/components/Icon';
 import { RecentCharitySuccess } from '@shared/components/DonationControlFacts';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
@@ -278,6 +279,7 @@ export function CharityCatalogPanel({
 }) {
   const { t, i18n } = useTranslation();
   const [searchParams, setSearchParams] = useSearchState();
+  const [preflightModel, setPreflightModel] = useState<CatalogModel | null>(null);
   const urlState = readCharityCatalogUrlState(searchParams);
   const pager = useUrlPagePager({
     station: 'user',
@@ -503,16 +505,26 @@ export function CharityCatalogPanel({
                 },
                 {
                   key: 'copy',
-                  header: t('common.copy'),
+                  header: t('common.workflow.actions'),
                   cell: 'action',
                   align: 'action',
                   render: (model) => (
-                    <CopyValue
-                      showValue={false}
-                      variant="secondary"
-                      value={model.fullName}
-                      label={t('user.charity.modelName')}
-                    />
+                    <div className="nb-actions">
+                      <CopyValue
+                        showValue={false}
+                        variant="secondary"
+                        value={model.fullName}
+                        label={t('user.charity.modelName')}
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setPreflightModel(model)}
+                      >
+                        {t('user.core.preflight.openAction')}
+                      </Button>
+                    </div>
                   ),
                 },
               ]}
@@ -570,6 +582,13 @@ export function CharityCatalogPanel({
       ) : (
         <LoadingState />
       )}
+      <ModelPreflightSheet
+        open={Boolean(preflightModel)}
+        onClose={() => setPreflightModel(null)}
+        accountId={accountID}
+        modelName={preflightModel?.fullName ?? null}
+        modelTypes={preflightModel?.modelTypes}
+      />
     </Card>
   );
 }

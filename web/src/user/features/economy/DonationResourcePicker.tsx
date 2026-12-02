@@ -135,6 +135,24 @@ function keyChoice(endpoint: EndpointSummary, key: CoreEndpointKey): EndpointKey
   return { endpoint, key: keySummary(key), eligibility };
 }
 
+export async function resolvePreselectedDonationChoice(
+  endpointId: string,
+  keyId: string,
+  signal?: AbortSignal,
+): Promise<EndpointKeyChoice | null> {
+  if (!/^[1-9][0-9]{0,18}$/.test(endpointId) || !/^[1-9][0-9]{0,18}$/.test(keyId)) return null;
+  const [endpoint, keyPage] = await Promise.all([
+    getEndpoint(endpointId, signal),
+    listEndpointKeysPage(endpointId, { page: '1', pageSize: 50 }, signal, {
+      credential_available: 'true',
+    }),
+  ]);
+  if (endpoint.id !== endpointId) return null;
+  const found = keyPage.data.find((item) => item.id === keyId);
+  if (!found || found.browse?.donation_eligibility !== 'eligible') return null;
+  return keyChoice(endpointSummary(endpoint), found);
+}
+
 function validateKeyPage(
   page: NumberedPage<CoreEndpointKey>,
   endpointId: string,

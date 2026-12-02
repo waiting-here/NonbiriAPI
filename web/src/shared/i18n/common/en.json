@@ -1031,7 +1031,8 @@
         "currentEndpointTags": "Current endpoint tags",
         "advancedRequests": "Advanced request settings",
         "modelSections": "Model configuration sections",
-        "modelSettings": "Model settings"
+        "tabConnections": "Connection pool & routing",
+        "modelSettings": "Model settings & pricing"
       },
       "management": {
         "details": "Technical details",
@@ -3818,6 +3819,17 @@
     },
     "rejectionContentLength": "Content has {{actual}} characters; minimum is {{minimum}}.",
     "rejectionSuggestion": "How to correct it",
+    "recovery": {
+      "checkCallerKey": "Check station API key",
+      "goCheckin": "Go to daily check-in",
+      "viewCredits": "View credit history",
+      "browseAllowedCharity": "Browse models open to my level",
+      "browseAvailableCharity": "Browse available charity models",
+      "checkPersonalModel": "Check personal model & bindings",
+      "checkServicesAndKeys": "Check services & keys",
+      "openDebug": "Open live debug observer",
+      "checkClientSetup": "Check client setup"
+    },
     "rejectionSuggestions": {
       "Set the penalty to a number from -2 through 2.": "Set the penalty to a number from -2 through 2.",
       "Send a nonempty messages array with at most 4096 entries.": "Send a nonempty messages array with at most 4096 entries.",

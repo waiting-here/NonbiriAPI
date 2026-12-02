@@ -1,20 +1,50 @@
 import { useQuery } from '@tanstack/react-query';
 import { gameRequest } from './request';
 
-export function useWhaleHavenOpen(enabled: boolean): boolean {
+export const WHALE_HOME_STATUSES = [
+  'unadopted',
+  'foraging',
+  'visiting',
+  'hungry',
+  'guest_visiting',
+  'home_ok',
+] as const;
+
+export type WhaleHomeStatus = (typeof WHALE_HOME_STATUSES)[number];
+
+function parseWhaleHomeStatus(value: unknown): WhaleHomeStatus | undefined {
+  return typeof value === 'string' && (WHALE_HOME_STATUSES as readonly string[]).includes(value)
+    ? (value as WhaleHomeStatus)
+    : undefined;
+}
+
+export function useWhaleHavenAvailability(enabled: boolean): {
+  open: boolean;
+  homeStatus?: WhaleHomeStatus;
+} {
   const availability = useQuery({
     queryKey: ['user', 'games', 'whale-haven', 'availability'],
     queryFn: async ({ signal }) => {
-      const { data } = await gameRequest<{ enabled: boolean }>(
+      const { data } = await gameRequest<{ enabled: boolean; home_status?: unknown }>(
         '/api/games/whale-haven/availability',
         { signal },
       );
-      return data?.enabled === true;
+      return {
+        open: data?.enabled === true,
+        homeStatus: parseWhaleHomeStatus(data?.home_status),
+      };
     },
     enabled,
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
   });
-  return enabled && availability.isFetchedAfterMount && availability.isSuccess && availability.data;
+  if (!enabled || !availability.isFetchedAfterMount || !availability.isSuccess) {
+    return { open: false };
+  }
+  return availability.data;
+}
+
+export function useWhaleHavenOpen(enabled: boolean): boolean {
+  return useWhaleHavenAvailability(enabled).open;
 }

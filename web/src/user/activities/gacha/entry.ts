@@ -14,6 +14,8 @@ export interface GachaPoolEntry {
 export interface GachaEntryState {
   enabled: boolean;
   entered: boolean;
+  can_checkin?: boolean;
+  can_checkin_limited?: boolean;
   pools: GachaPoolEntry[];
 }
 export function useGachaEntry() {

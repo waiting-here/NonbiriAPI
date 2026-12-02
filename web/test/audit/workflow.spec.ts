@@ -245,6 +245,7 @@ test('approve pending content, page 240 targets and bind 144 cross-page selectio
     const modelTypes = common.common.modelTypes;
     const bindingServices = ['chat_completions', 'embeddings', 'images_generations'] as const;
     await page.goto(state.admin_url + '/charity?charity_section=models&charity_model=' + modelId);
+    await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
     const types = page.getByRole('group', { name: modelTypes.title, exact: true });
     for (const type of ['chat_completions', 'responses'] as const)
       await expect(
@@ -594,6 +595,7 @@ test('edit keeps its identity through complete template and model-reference fill
     await page.goto(
       state.admin_url + `/charity?charity_section=models&charity_model=${data.models[1]}`,
     );
+    await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
     const provider = page.getByLabel('Provider', { exact: true });
     const model = page.getByLabel('Model', { exact: true });
     await expect(provider).toHaveValue('workflow');
@@ -1147,6 +1149,7 @@ test('level 5 with full donation scope handles four custom-source keys and edits
         `/steward?tab=charity&charity_section=models&charity_model=${data.models[0]}`,
     );
     await expect(page.getByRole('button', { name: workflow.newModel, exact: true })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
     await expect(
       page.getByRole('button', { name: workflow.openPriceReference, exact: true }),
     ).toBeVisible();
@@ -1154,6 +1157,7 @@ test('level 5 with full donation scope handles four custom-source keys and edits
       state.user_url + '/api/steward/charity-price-templates?page=1&page_size=20',
     );
     expect(denied.status()).toBe(403);
+    await page.getByRole('tab', { name: 'Connection pool & routing', exact: true }).click();
     const sourceState = page.getByRole('combobox', { name: workflow.keyState, exact: true }).last();
     await expect(sourceState).toHaveValue('all');
     await sourceState.selectOption('disabled');
@@ -1368,6 +1372,7 @@ test('level 5 with full donation scope handles four custom-source keys and edits
       state.user_url +
         `/steward?tab=charity&charity_section=models&charity_model=${data.models[2]}`,
     );
+    await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
     await page.getByRole('button', { name: workflow.openPriceReference, exact: true }).click();
     await page
       .locator('summary')

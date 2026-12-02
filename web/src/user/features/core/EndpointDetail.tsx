@@ -104,6 +104,7 @@ const pageCopyKeys = {
   'user.services.purgeKey': 'user.services.purgeKey',
   'user.services.purgeKeyTitle': 'user.services.purgeKeyTitle',
   'user.services.purgeKeyBody': 'user.services.purgeKeyBody',
+  'user.services.donateThisKey': 'user.services.donateThisKey',
   'user.services.unlinkVsPurgeHint': 'user.services.unlinkVsPurgeHint',
   'user.services.cleanUnavailableKey': 'user.services.cleanUnavailableKey',
 } as const;
@@ -1350,6 +1351,15 @@ function EndpointKeyCard({
                   label: <span title={blockTitle}>{t('endpoints.manualTitle')}</span>,
                   disabled: actionBlocked,
                   onSelect: openModels,
+                },
+                {
+                  label: <span title={blockTitle}>{ui('user.services.donateThisKey')}</span>,
+                  disabled:
+                    actionBlocked || !keyData.enabled || keyData.credential_available === false,
+                  onSelect: () =>
+                    navigate(
+                      `/charity?tab=donate&preselect_endpoint_id=${encodeURIComponent(endpoint.id)}&preselect_key_id=${encodeURIComponent(keyData.id)}`,
+                    ),
                 },
                 ...(supportsChatStoragePolicy(endpoint.connector_type)
                   ? [

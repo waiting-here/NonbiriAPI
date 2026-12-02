@@ -182,11 +182,16 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
           : (kind === 'admin' ? '/charity?' : '/steward?tab=charity&') +
             'charity_section=models&model_workspace=new';
         await page.goto(f.origin + destination);
-        if (personal)
+        if (personal) {
           await page
             .locator('[data-component="page-header"]')
             .getByRole('button', { name: core['models.create'], exact: true })
             .click();
+          await page
+            .getByRole('radio', { name: core['modelsCreate.customTab'], exact: true })
+            .locator('xpath=ancestor::label[1]')
+            .click();
+        }
         const nameEditor = personal ? page.locator('.model-editor') : page;
         await nameEditor
           .getByLabel(personal ? core['models.provider'] : user.user.steward.provider, {
@@ -297,7 +302,10 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
           await expect(
             page.getByRole('button', { name: core['models.editModel'], exact: true }),
           ).toBeVisible();
-        else await expect(saveModel()).toBeVisible();
+        else {
+          await page.getByRole('tab', { name: copy.modelSettings, exact: true }).click();
+          await expect(saveModel()).toBeVisible();
+        }
         await page.reload();
         if (personal)
           await page.getByRole('button', { name: core['models.editModel'], exact: true }).click();
@@ -357,6 +365,7 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
         ).toHaveCount(0);
         if (personal)
           await page.getByRole('button', { name: core['common.cancel'], exact: true }).click();
+        else await page.getByRole('tab', { name: copy.tabConnections, exact: true }).click();
         const adaptation = page.locator('summary').filter({ hasText: modelCopy.title }).first();
         await adaptation.click();
         await expect(
@@ -415,6 +424,7 @@ for (const kind of ['admin', 'steward'] as const) {
           (kind === 'admin' ? '/charity?' : '/steward?tab=charity&') +
           'charity_section=models&charity_model=31',
       );
+      await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
       await expect(page.getByLabel(headers.idle, { exact: true }).first()).toHaveValue('0');
       const sessionFold = page.locator('summary').filter({ hasText: headers.title });
       const unframed = sessionFold.locator('..').locator('fieldset').first();
@@ -435,6 +445,9 @@ for (const kind of ['admin', 'steward'] as const) {
         });
       };
       await capture(sessionFold, 'session');
+      await page
+        .getByRole('tab', { name: /Connection pool & routing|连接池与路由/ })
+        .click();
       await page.locator('summary').filter({ hasText: modelCopy.title }).first().click();
       for (const name of [modelCopy.headers, modelCopy.body]) {
         expect(

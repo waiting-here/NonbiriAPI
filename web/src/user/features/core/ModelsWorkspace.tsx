@@ -12,6 +12,7 @@ import {
   DataTable,
   FormActions,
   Fold,
+  Segmented,
   Sheet,
   Panel,
   PanelBody,
@@ -42,7 +43,10 @@ import {
   useModel,
 } from './queries';
 import { FilteredResourceEmpty, ResourceFilterBar } from './ResourceFilterControls';
-import type { Model, UserProfile } from './types';
+import { ManualCatalog } from './connections/ManualCatalog';
+import { ServiceModelSetup } from './connections/ServiceModelSetup';
+import { ModelPreflightSheet } from './ModelPreflightSheet';
+import type { Endpoint, EndpointKey, Model, UserProfile } from './types';
 import { useResourceFilters, useResourceListScroll } from './useResourceFilters';
 
 import {
@@ -97,6 +101,7 @@ function ModelDetail({
     targetConnectors?.length && targetConnectors.every(isAISDKGateway),
   );
   const [editing, setEditing] = useState<Model | null>(null);
+  const [preflightOpen, setPreflightOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const permissionScope = `${accountId}\u0000${modelId}`;
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
@@ -213,6 +218,13 @@ function ModelDetail({
             <button
               type="button"
               className="nb-btn nb-btn--secondary"
+              onClick={() => setPreflightOpen(true)}
+            >
+              {sharedText('user.core.preflight.openAction')}
+            </button>
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
               disabled={reconciliationRequired || Boolean(replayAttempt)}
               onClick={() => setEditing(model.data ?? null)}
             >
@@ -220,6 +232,13 @@ function ModelDetail({
             </button>
           </div>
         }
+      />
+      <ModelPreflightSheet
+        open={preflightOpen}
+        onClose={() => setPreflightOpen(false)}
+        accountId={accountId}
+        modelName={model.data.full_name}
+        modelTypes={model.data.model_types}
       />
       <Sheet
         open={editing !== null}
@@ -373,12 +392,19 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
   const navigate = useNavigate();
   const returnTo = listReturnPath(location.state, '/models', '/issues');
   const { t } = useCoreCopy();
+  const { t: sharedText } = useTranslation();
   const textModel = useModelText();
   const [sourceFocusId, setSourceFocusId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const session = useCoreSession(false);
   const [searchParams, setSearchParams] = useSearchState();
   const [creating, setCreating] = useState(false);
+  const [createMode, setCreateMode] = useState<'batch' | 'custom'>('batch');
+  const [batchPickerOpen, setBatchPickerOpen] = useState(false);
+  const [batchSource, setBatchSource] = useState<{ entry: Endpoint; key: EndpointKey } | null>(
+    null,
+  );
+  const [preflightModel, setPreflightModel] = useState<Model | null>(null);
   const [creationVersion, setCreationVersion] = useState(0);
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
   const deletedModelRef = useRef<{ accountId: string; id: string } | null>(null);
@@ -507,14 +533,24 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
       cell: 'action',
       align: 'action',
       render: (model) => (
-        <button
-          type="button"
-          className="nb-btn nb-btn--secondary"
-          disabled={models.isFetching || Boolean(models.error)}
-          onClick={() => setSelectedModelID(model.id)}
-        >
-          {textModel('open')}
-        </button>
+        <div className="nb-actions">
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary nb-btn--sm"
+            disabled={models.isFetching || Boolean(models.error)}
+            onClick={() => setPreflightModel(model)}
+          >
+            {sharedText('user.core.preflight.openAction')}
+          </button>
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary"
+            disabled={models.isFetching || Boolean(models.error)}
+            onClick={() => setSelectedModelID(model.id)}
+          >
+            {textModel('open')}
+          </button>
+        </div>
       ),
     },
   ];
@@ -585,20 +621,99 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
         closeLabel={t('common.cancel')}
         onClose={() => setCreating(false)}
       >
-        <ModelEditor
-          key={`${user.id}:${creationVersion}`}
-          accountId={user.id}
-          inSheet
-          onCancel={() => setCreating(false)}
-          onCapabilityLoss={(error) => setPermissionLost({ scope: user.id, error })}
-          onSaved={(saved) => {
-            setCreating(false);
-            setCreationVersion((version) => version + 1);
-            setSourceFocusId(saved.id);
-            setSelectedModelID(saved.id);
-          }}
-        />
+        <div className="nb-stack">
+          <Segmented<'batch' | 'custom'>
+            label={sharedText('user.core.modelsCreate.modeLabel')}
+            value={createMode}
+            onChange={setCreateMode}
+            options={[
+              { value: 'batch', label: sharedText('user.core.modelsCreate.batchTab') },
+              { value: 'custom', label: sharedText('user.core.modelsCreate.customTab') },
+            ]}
+          />
+          {createMode === 'batch' ? (
+            !batchPickerOpen ? (
+              <div className="nb-card nb-stack nb-stack--sm">
+                <p className="nb-small nb-muted">
+                  {sharedText('user.core.modelsCreate.batchIntro')}
+                </p>
+                <div className="nb-actions">
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--primary"
+                    onClick={() => setBatchPickerOpen(true)}
+                  >
+                    {sharedText('user.core.modelsCreate.chooseServiceKey')}
+                  </button>
+                  <Link
+                    className="nb-btn nb-btn--secondary"
+                    to="/endpoints"
+                    onClick={() => setCreating(false)}
+                  >
+                    {sharedText('user.core.modelsCreate.goServices')}
+                  </Link>
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--ghost"
+                    onClick={() => setCreating(false)}
+                  >
+                    {t('common.cancel')}
+                  </button>
+                </div>
+              </div>
+            ) : !batchSource ? (
+              <div className="nb-stack">
+                <ManualCatalog
+                  accountId={user.id}
+                  onPick={(entry, key) => setBatchSource({ entry, key })}
+                />
+              </div>
+            ) : (
+              <div className="nb-stack">
+                <div className="nb-actions">
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--secondary nb-btn--sm"
+                    onClick={() => setBatchSource(null)}
+                  >
+                    {sharedText('common.connections.changeEntry')}
+                  </button>
+                </div>
+                <ServiceModelSetup
+                  accountId={user.id}
+                  entry={batchSource.entry}
+                  entryKey={batchSource.key}
+                />
+              </div>
+            )
+          ) : null}
+          <div hidden={createMode !== 'custom'}>
+            <ModelEditor
+              key={`${user.id}:${creationVersion}`}
+              accountId={user.id}
+              inSheet
+              onCancel={() => setCreating(false)}
+              onCapabilityLoss={(error) => setPermissionLost({ scope: user.id, error })}
+              onSaved={(saved) => {
+                setCreating(false);
+                setCreateMode('batch');
+                setBatchPickerOpen(false);
+                setBatchSource(null);
+                setCreationVersion((version) => version + 1);
+                setSourceFocusId(saved.id);
+                setSelectedModelID(saved.id);
+              }}
+            />
+          </div>
+        </div>
       </Sheet>
+      <ModelPreflightSheet
+        open={Boolean(preflightModel)}
+        onClose={() => setPreflightModel(null)}
+        accountId={user.id}
+        modelName={preflightModel?.full_name ?? null}
+        modelTypes={preflightModel?.model_types}
+      />
       <QueryFeedback query={models} />
       {/* Filters are hidden until there is something to filter. */}
       {filters.active || (models.data && models.data.pagination.total_items !== '0') ? (
