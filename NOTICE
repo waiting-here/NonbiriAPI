@@ -14,6 +14,10 @@ Fat Fish includes "Monkeys Spinning Monkeys" by Kevin MacLeod
 (incompetech.com), licensed under Creative Commons Attribution 4.0.
 See web/public/assets/fatfish/NOTICE.md and its bundled license text.
 
+Blue Whale includes the LittleJS engine under its MIT license and a WebAssembly
+module built with the Go runtime. The bundled notices and license texts are
+in web/public/assets/bluewhale/ and web/vendor/bluewhale/.
+
 The embedded time zone archive is compiled from the public-domain IANA
 Time Zone Database. Its source and pinned digest are recorded in
 internal/calendar/NOTICE.md.
