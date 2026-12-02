@@ -383,8 +383,8 @@ describe('connection identification', () => {
     const writes: string[][] = [];
     reads.fetch.mockImplementation(async (input, init) => {
       const path = new URL(String(input), 'https://fixture.example').pathname;
-      if (path === '/api/connections/2/key-matrix') {
-        return json({ connection, endpoints: [{ ...endpoint, connection_id: '2' }], credentials: [], orphaned_endpoint_keys: [] });
+      if (path === '/api/connections/2/entries') {
+        return json(page([{ ...endpoint, connection_id: '2' }]));
       }
       if (init?.method === 'POST' && path === '/api/connections/2/keys') {
         writes.push(JSON.parse(String(init.body)).endpoint_ids);
@@ -405,6 +405,113 @@ describe('connection identification', () => {
     await view.user.click(sheet.getByRole('button', { name: 'Save key' }));
     await waitFor(() => expect(writes).toEqual([[endpoint.id]]));
     expect(await screen.findByRole('heading', { name: credential.note })).toBeVisible();
+  });
+
+  it('keeps endpoint choices across searches and pages without loading the grant grid', async () => {
+    const reads = connectionReads();
+    const originalRead = reads.fetch.getMockImplementation()!;
+    const base = JSON.parse(
+      readFileSync(resolve(process.cwd(), '../internal/resources/testdata/endpoint.json'), 'utf8'),
+    );
+    const endpoints = Array.from({ length: 140 }, (_, index) => ({
+      ...base,
+      id: String(index + 1),
+      note: 'Endpoint ' + (index + 1),
+      connection_id: connection.id,
+    }));
+    const writes: string[][] = [];
+    reads.fetch.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'https://fixture.example');
+      if (url.pathname === '/api/connections/2/entries') {
+        const query = url.searchParams.get('q') || '';
+        const items = endpoints.filter((e) => e.note.includes(query));
+        const size = Number(url.searchParams.get('page_size'));
+        const num = Number(url.searchParams.get('page'));
+        return json({
+          data: items.slice((num - 1) * size, num * size),
+          next_cursor: null,
+          pagination: {
+            page: String(num),
+            page_size: size,
+            total_items: String(items.length),
+            total_pages: String(Math.max(1, Math.ceil(items.length / size))),
+          },
+        });
+      }
+      if (init?.method === 'POST' && url.pathname === '/api/connections/2/keys') {
+        writes.push(JSON.parse(String(init.body)).endpoint_ids);
+        return json({ ...credential, grants: [] });
+      }
+      return originalRead(input, init);
+    });
+    const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?connection_id=2&connection_view=credentials',
+    });
+    view.queryClient.setQueryData(['user', 'session'], { user: account });
+    await view.user.click(await screen.findByRole('button', { name: 'Add new key' }));
+    const form = within(await screen.findByRole('region', { name: 'Add new key' }));
+    const search = await form.findByRole('searchbox');
+    const bulk = () => form.getByRole('button', { name: 'Select all endpoints on this page' });
+    await view.user.click(form.getByRole('checkbox', { name: 'Endpoint 1' }));
+    await view.user.click(
+      within(form.getByRole('navigation')).getByRole('button', { name: '2', exact: true }),
+    );
+    await form.findByRole('checkbox', { name: 'Endpoint 21' });
+    await view.user.click(bulk());
+    await view.user.type(search, 'Endpoint 140{Enter}');
+    await view.user.click(await form.findByRole('checkbox', { name: 'Endpoint 140' }));
+    await view.user.clear(search);
+    await view.user.type(search, '{Enter}');
+    expect(await form.findByRole('checkbox', { name: 'Endpoint 1' })).toBeChecked();
+    expect(form.getByRole('checkbox', { name: 'Endpoint 2' })).not.toBeChecked();
+    const size = () => form.getByRole('combobox', { name: 'Items per page' });
+    await view.user.selectOptions(size(), '100');
+    await form.findByRole('checkbox', { name: 'Endpoint 100' });
+    await view.user.click(bulk());
+    await view.user.selectOptions(size(), '20');
+    await view.user.click(await form.findByRole('button', { name: '6', exact: true }));
+    await form.findByRole('checkbox', { name: 'Endpoint 101' });
+    await view.user.click(bulk());
+    await view.user.click(form.getByRole('button', { name: '7', exact: true }));
+    await form.findByRole('checkbox', { name: 'Endpoint 121' });
+    expect(bulk()).toBeDisabled();
+    for (let id = 121; id <= 127; id++) {
+      await view.user.click(form.getByRole('checkbox', { name: 'Endpoint ' + id }));
+    }
+    expect(form.getByRole('checkbox', { name: 'Endpoint 128' })).toBeDisabled();
+    expect(form.getByRole('checkbox', { name: 'Endpoint 140' })).toBeEnabled();
+    await view.user.type(form.getByLabelText('API key'), 'synthetic-many-endpoints');
+    await view.user.click(form.getByLabelText('I am authorized to use and grant this credential'));
+    await view.user.click(form.getByRole('button', { name: 'Save key' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].map(Number).sort((a, b) => a - b)).toEqual([
+      ...Array.from({ length: 127 }, (_, i) => i + 1),
+      140,
+    ]);
+    expect(reads.paths).not.toContain('/api/connections/2/key-matrix');
+  }, 10000);
+
+  it('opens endpoint management from the large service matrix and preserves the key list filter', async () => {
+    const reads = connectionReads();
+    const originalRead = reads.fetch.getMockImplementation()!;
+    reads.fetch.mockImplementation(async (input, init) =>
+      new URL(String(input), 'https://fixture.example').pathname === '/api/connections/2/key-matrix'
+        ? json({ paged: true })
+        : originalRead(input, init),
+    );
+    const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+      station: 'user',
+      role: 'user',
+      route:
+        '/endpoints?connection_id=2&connection_view=credentials&connection-credentials_q=Project',
+    });
+    await view.user.click(await screen.findByText('Key & endpoint authorization matrix'));
+    await view.user.click(await screen.findByRole('button', { name: 'Manage grants by endpoint' }));
+    expect(screen.getByRole('tab', { name: 'Endpoints' })).toHaveAttribute('aria-selected', 'true');
+    await view.user.click(screen.getByRole('tab', { name: 'Keys' }));
+    expect(screen.getByPlaceholderText('Search key names')).toHaveValue('Project');
   });
 
   it('resumes the committed matrix grant and removes only the selected existing grant', async () => {

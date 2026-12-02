@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChoiceRow, Field, Fields, FormActions, Note, Toggle } from '@shared/components/ui';
+import { Field, Fields, FormActions, Note, Toggle } from '@shared/components/ui';
+import { CredentialEndpointPicker } from './CredentialEndpointPicker';
+import type { NumberedPage } from '../pageTypes';
 import type { Endpoint } from '../types';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
@@ -9,13 +11,13 @@ import type { Credential } from './types';
 export function CredentialCreateForm({
   accountId,
   connectionId,
-  endpoints,
+  entries,
   onSaved,
   replace,
 }: {
   accountId: string;
   connectionId: string;
-  endpoints?: Endpoint[];
+  entries?: NumberedPage<Endpoint>;
   onSaved: (value: Credential) => void;
   replace?: Credential;
 }) {
@@ -23,10 +25,10 @@ export function CredentialCreateForm({
   const [secret, setSecret] = useState('');
   const [note, setNote] = useState('');
   const [owned, setOwned] = useState(false);
-  const hasEndpoints = Boolean(!replace && endpoints && endpoints.length > 0);
+  const hasEndpoints = Boolean(!replace && entries?.data.length);
   const [attachEndpoints, setAttachEndpoints] = useState(true);
   const [selectedEndpointIds, setSelectedEndpointIds] = useState<string[]>(() =>
-    endpoints?.map((ep) => ep.id) ?? [],
+    entries?.pagination.total_pages === '1' ? entries.data.map((ep) => ep.id) : [],
   );
   const operation = useConnectionOperation(
     accountId,
@@ -118,23 +120,15 @@ export function CredentialCreateForm({
               disabled={locked}
               onChange={setAttachEndpoints}
             />
-            {attachEndpoints && endpoints && endpoints.length > 1 ? (
-              <div className="nb-stack nb-stack--xs">
-                {endpoints.map((ep) => (
-                  <ChoiceRow
-                    key={ep.id}
-                    label={ep.note || ep.base_url}
-                    description={ep.note ? ep.base_url : undefined}
-                    checked={selectedEndpointIds.includes(ep.id)}
-                    disabled={locked}
-                    onChange={(checked) =>
-                      setSelectedEndpointIds((current) =>
-                        checked ? [...current, ep.id] : current.filter((id) => id !== ep.id),
-                      )
-                    }
-                  />
-                ))}
-              </div>
+            {attachEndpoints && entries ? (
+              <CredentialEndpointPicker
+                accountId={accountId}
+                connectionId={connectionId}
+                firstPage={entries}
+                selected={selectedEndpointIds}
+                onChange={setSelectedEndpointIds}
+                disabled={locked}
+              />
             ) : null}
           </div>
         ) : null}
@@ -156,7 +150,12 @@ export function CredentialCreateForm({
         <button
           type="submit"
           className="nb-btn nb-btn--primary"
-          disabled={locked || !secret || !owned}
+          disabled={
+            locked ||
+            !secret ||
+            !owned ||
+            (hasEndpoints && attachEndpoints && selectedEndpointIds.length === 0)
+          }
         >
           {replace ? t('common.connections.rotate') : t('common.connections.saveCredential')}
         </button>

@@ -24,6 +24,11 @@ type ServiceCredentialMatrixRow struct {
 }
 
 type ServiceKeyMatrix struct {
+	Paged bool `json:"paged,omitempty"`
+	*ServiceKeyGrid
+}
+
+type ServiceKeyGrid struct {
 	Connection           Connection                   `json:"connection"`
 	Endpoints            []Endpoint                   `json:"endpoints"`
 	Credentials          []ServiceCredentialMatrixRow `json:"credentials"`
@@ -50,6 +55,21 @@ func (r *Repository) GetConnectionKeyMatrix(ctx context.Context, userID, connect
 		return ServiceKeyMatrix{}, ErrNotFound
 	}
 	return userPageRead(ctx, r, userID, pagination.Default(), func(ctx context.Context, tx *sql.Tx) (ServiceKeyMatrix, error) {
+		if err := requireConnectionTx(ctx, tx, userID, connectionID); err != nil {
+			return ServiceKeyMatrix{}, err
+		}
+		// Probe indexed IDs before computing counts or materializing the grid.
+		var paged bool
+		if err := tx.QueryRowContext(ctx, `SELECT CASE
+WHEN EXISTS(SELECT 1 FROM endpoints WHERE connection_id=?1 LIMIT 1 OFFSET 16) THEN 1
+WHEN EXISTS(SELECT 1 FROM credentials WHERE connection_id=?1 LIMIT 1 OFFSET 16) THEN 1
+ELSE EXISTS(SELECT 1 FROM endpoints e CROSS JOIN endpoint_keys k ON k.endpoint_id=e.id
+            WHERE e.connection_id=?1 LIMIT 1 OFFSET 128) END`, connectionID).Scan(&paged); err != nil {
+			return ServiceKeyMatrix{}, err
+		}
+		if paged {
+			return ServiceKeyMatrix{Paged: true}, nil
+		}
 		connection, err := getConnectionTx(ctx, tx, userID, connectionID)
 		if err != nil {
 			return ServiceKeyMatrix{}, err
@@ -135,12 +155,12 @@ ORDER BY e.id ASC`, userID, connectionID)
 			return ServiceKeyMatrix{}, err
 		}
 
-		return ServiceKeyMatrix{
+		return ServiceKeyMatrix{ServiceKeyGrid: &ServiceKeyGrid{
 			Connection:           connection,
 			Endpoints:            endpoints,
 			Credentials:          credentials,
 			OrphanedEndpointKeys: orphaned,
-		}, nil
+		}}, nil
 	})
 }
 

@@ -137,12 +137,14 @@ export function normalizeServiceCredentialMatrixRow(value: unknown): ServiceCred
   };
 }
 export function normalizeServiceKeyMatrix(value: unknown): ServiceKeyMatrix {
+  if (record(value, ['paged'], 'service key matrix', []).paged === true) return { paged: true };
   const source = record(
     value,
     ['connection', 'endpoints', 'credentials', 'orphaned_endpoint_keys'],
     'service key matrix',
   );
   return {
+    paged: false,
     connection: normalizeConnection(source.connection),
     endpoints: array(source.endpoints, 'service endpoints').map(normalizeEndpoint),
     credentials: array(source.credentials, 'service credentials').map(

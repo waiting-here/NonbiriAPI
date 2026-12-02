@@ -285,9 +285,13 @@ valid choices remain usable; no deletion restores an old credential.
 
 In the connection workspace, `GET /api/connections/{id}/key-matrix` presents a
 unified service-key matrix showing each credential alongside inline checkboxes
-for every protocol entry in the connection, plus any orphaned credentials. Adding
+for every protocol entry in the connection, plus grants whose credential is
+unavailable. When the service exceeds the inline grid budget, the response is
+`{"paged":true}`. Use the paginated connection credentials and entries lists,
+then list and manage the grants on the selected endpoint. Credential details
+allow purging the credential across its service. Adding
 a key via `POST /api/connections/{id}/keys` creates the credential and attaches
-selected protocol entries (creating default pair-scoped discovery sources unless
+up to 128 selected protocol entries (creating default pair-scoped discovery sources unless
 disabled) in a single atomic operation.
 
 ## API families

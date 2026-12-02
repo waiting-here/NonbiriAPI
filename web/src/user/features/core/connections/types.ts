@@ -98,12 +98,15 @@ export interface DiscoverySourceInput {
 export interface ServiceCredentialMatrixRow extends Credential {
   grants: EndpointKey[];
 }
-export interface ServiceKeyMatrix {
-  connection: Connection;
-  endpoints: Endpoint[];
-  credentials: ServiceCredentialMatrixRow[];
-  orphaned_endpoint_keys: EndpointKey[];
-}
+export type ServiceKeyMatrix =
+  | { paged: true }
+  | {
+      paged: false;
+      connection: Connection;
+      endpoints: Endpoint[];
+      credentials: ServiceCredentialMatrixRow[];
+      orphaned_endpoint_keys: EndpointKey[];
+    };
 export interface ServiceKeyCreateInput {
   secret: string;
   note?: string;

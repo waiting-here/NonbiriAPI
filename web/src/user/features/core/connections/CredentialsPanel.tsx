@@ -43,9 +43,10 @@ export function CredentialsPanel({
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
   const [creating, setCreating] = useState(false);
-  const matrix = useQuery({
-    queryKey: [...connectionKeys.root(accountId), connectionId, 'key-matrix'],
-    queryFn: ({ signal }) => connectionAPI.keyMatrix(connectionId, signal),
+  const entries = useQuery({
+    queryKey: [...connectionKeys.root(accountId), connectionId, 'new-key-entries', '', '1', 20],
+    queryFn: ({ signal }) =>
+      connectionAPI.entries(connectionId, { page: '1', pageSize: 20 }, '', signal),
     enabled: creating,
   });
   const selected = params.get('credential_id');
@@ -75,19 +76,21 @@ export function CredentialsPanel({
         closeLabel={t('common.connections.close')}
         onClose={() => setCreating(false)}
       >
-        {matrix.data ? (
+        {entries.data ? (
           <CredentialCreateForm
             accountId={accountId}
             connectionId={connectionId}
-            endpoints={matrix.data.endpoints}
+            entries={entries.data}
             onSaved={(value) => {
               setCreating(false);
               select(value.id);
             }}
           />
-        ) : matrix.error ? (
-          <CoreErrorPanel compact error={matrix.error} onRetry={() => void matrix.refetch()} />
-        ) : <CoreLoading compact />}
+        ) : entries.error ? (
+          <CoreErrorPanel compact error={entries.error} onRetry={() => void entries.refetch()} />
+        ) : (
+          <CoreLoading compact />
+        )}
       </ExpandablePanel>
       <ConnectionResourceList
         accountId={accountId}
@@ -152,6 +155,13 @@ export function CredentialsPanel({
           accountId={accountId}
           connectionId={connectionId}
           onSelectCredential={(id) => select(id)}
+          onOpenEndpoints={() =>
+            setParams((previous) => {
+              const next = new URLSearchParams(previous);
+              next.set('connection_view', 'entries');
+              return next;
+            })
+          }
         />
       </Fold>
     </div>
@@ -182,10 +192,12 @@ function ServiceKeyMatrixPanel({
   accountId,
   connectionId,
   onSelectCredential,
+  onOpenEndpoints,
 }: {
   accountId: string;
   connectionId: string;
   onSelectCredential: (id: string) => void;
+  onOpenEndpoints: () => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -220,6 +232,16 @@ function ServiceKeyMatrixPanel({
   if (matrix.isPending) return <CoreLoading compact />;
   if (matrix.error || !matrix.data)
     return <CoreErrorPanel compact error={matrix.error} onRetry={() => void matrix.refetch()} />;
+  if (matrix.data.paged)
+    return (
+      <div className="nb-stack nb-stack--sm">
+        <ConnectionOperationNotice operation={operation} showSaved={false} />
+        <Note>{t('user.services.pagedGrantsHelp')}</Note>
+        <button type="button" className="nb-btn nb-btn--secondary" onClick={onOpenEndpoints}>
+          {t('user.services.manageEndpointGrants')}
+        </button>
+      </div>
+    );
   const endpoints = matrix.data.endpoints;
   return (
     <div className="nb-stack">
