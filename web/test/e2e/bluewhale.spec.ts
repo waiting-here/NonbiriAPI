@@ -170,9 +170,25 @@ test.describe('touch controls', () => {
         await expect(frame.locator('#dash')).toHaveAttribute('aria-disabled', 'true');
         const timer = frame.locator('#timer');
         await expect(timer).not.toHaveText('00:00');
-        await expect(frame.locator('#exit-view')).toBeVisible();
+        const exitLabel = native ? '退出全屏' : '退出战场视图';
+        await expect(frame.locator('#exit-view')).toHaveText(exitLabel);
         await screenshot(page, 'mobile-' + mode + '-landscape-battle');
-        await frame.locator('#exit-view').tap();
+        const tapWhileSteering = async (selector: string) => {
+          const rect = await frame.locator(selector).boundingBox();
+          if (!rect) throw new Error('HUD button is outside the viewport');
+          // The lower contact ID releases the right thumb while the stick is still held.
+          const stick = { id: 7, x: 92, y: 251 };
+          const thumb = { id: 1, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
+          await expect(frame.locator('#stick')).toBeVisible();
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, thumb] });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        };
+        await tapWhileSteering('#pause');
+        await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
+        await expect(frame.locator('[data-action="exit-view"]')).toHaveText(exitLabel);
+        await frame.locator('[data-action="close"]').tap();
+        await tapWhileSteering('#exit-view');
         await expect(frame.locator('#resume-view')).toBeVisible();
         await expect(iframe).not.toHaveAttribute('data-harbor-immersive', '');
         await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);

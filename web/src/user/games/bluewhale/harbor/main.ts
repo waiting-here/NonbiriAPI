@@ -511,7 +511,7 @@ function displayPanel(kind: Panel, focus = true) {
       '</div>';
   }
   if (screen === 'sailing')
-    html += '<div class="actions">' + uiButton('退出战场视图', 'exit-view') + '</div>';
+    html += '<div class="actions">' + uiButton(exitViewLabel(), 'exit-view') + '</div>';
   sheet.innerHTML = html;
   if (changed) sheet.scrollTop = 0;
   if (focus && !viewport.portrait) {
@@ -862,7 +862,6 @@ function hudButton(id: string, action: () => void) {
   button.addEventListener('pointerup', (event) => {
     if (
       event.pointerType === 'touch' &&
-      event.isPrimary &&
       document.elementFromPoint(event.clientX, event.clientY)?.closest('button') === button
     ) {
       event.preventDefault();
@@ -892,6 +891,9 @@ $('dismiss-rotate').addEventListener('click', () => {
   showViewState();
   $(screen === 'finish' ? 'again' : 'start').focus({ preventScroll: true });
 });
+function exitViewLabel() {
+  return viewport.native ? '退出全屏' : '退出战场视图';
+}
 const fullBtn = $('fullscreen') as HTMLButtonElement;
 fullBtn.hidden = !viewport.canFullscreen || viewport.mobile;
 fullBtn.addEventListener('click', () => {
@@ -901,6 +903,9 @@ fullBtn.addEventListener('click', () => {
 });
 viewport.listen(orient, suspendView, () => {
   fullBtn.textContent = viewport.native ? '退出全屏' : '全屏';
+  $('exit-view').textContent = exitViewLabel();
+  const sheetExit = $('sheet').querySelector('[data-action="exit-view"]');
+  if (sheetExit) sheetExit.textContent = exitViewLabel();
 });
 const isSpace = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
 document.addEventListener('keydown', (e) => {
