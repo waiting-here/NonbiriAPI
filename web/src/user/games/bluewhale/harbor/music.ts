@@ -1,11 +1,9 @@
+import { musicUrls } from '../../common/audio/assets';
+
 export type HarborTrack = 'lobby' | 'battle' | 'accelerated';
 
-import lobby from '@shared/assets/game-audio/music/lobby.mp3';
-import battle from '@shared/assets/game-audio/music/battle.mp3';
-import accelerated from '@shared/assets/game-audio/music/accelerated.mp3';
-
 async function readTrack(track: HarborTrack): Promise<ArrayBuffer> {
-  const response = await fetch({ lobby, battle, accelerated }[track]);
+  const response = await fetch(musicUrls.light[track]);
   if (!response.ok) throw new Error('Music unavailable: ' + track);
   return response.arrayBuffer();
 }
