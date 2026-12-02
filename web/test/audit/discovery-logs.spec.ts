@@ -27,9 +27,10 @@ for (const [language, width, theme] of [
     const state = JSON.parse(
       readFileSync(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8'),
     ) as Fixture;
-    const copy = (language === 'zh' ? zh : en).common.operations.logs;
-    const failureCopy = (language === 'zh' ? zh : en).common.failure;
-    const diagnosticLabel = (language === 'zh' ? zh : en).logs.diag;
+    const messages = language === 'zh' ? zh : en;
+    const copy = messages.common.operations.logs;
+    const failureCopy = messages.common.failure;
+    const diagnosticLabel = messages.logs.diag;
     const visualDir = process.env.NONBIRI_VISUAL_DIR;
     if (visualDir) mkdirSync(visualDir, { recursive: true });
     const contexts: BrowserContext[] = [];
@@ -158,8 +159,15 @@ for (const [language, width, theme] of [
             ? join(visualDir, name + '-attempt.png')
             : info.outputPath(name + '-attempt.png'),
         });
+        if (width === 390) {
+          const sheet = page
+            .getByRole('dialog')
+            .filter({ has: page.locator('.log-detail-content') });
+          await sheet.getByRole('button', { name: messages.common.close, exact: true }).click();
+          await expect(sheet).not.toBeVisible();
+        }
         const operation = page.getByRole('combobox', {
-          name: (language === 'zh' ? zh : en).logs.operation,
+          name: messages.logs.operation,
           exact: true,
         });
         await expect(operation).toHaveValue('model_discovery');
