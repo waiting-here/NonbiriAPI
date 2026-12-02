@@ -10,10 +10,13 @@ import (
 )
 
 const (
-	EnabledKey = "game_bluewhale_enabled"
-	PriceKey   = "game_bluewhale_price_milli"
-	ExpressKey = "game_bluewhale_express_first_reward_milli"
-	VoyageKey  = "game_bluewhale_voyage_first_reward_milli"
+	EnabledKey                = "game_bluewhale_enabled"
+	PriceKey                  = "game_bluewhale_price_milli"
+	ExpressKey                = "game_bluewhale_express_first_reward_milli"
+	VoyageKey                 = "game_bluewhale_voyage_first_reward_milli"
+	DefaultPriceMilli         = 100_000
+	DefaultExpressRewardMilli = 1_000_000
+	DefaultVoyageRewardMilli  = 5_000_000
 )
 
 type Settings struct {
@@ -47,15 +50,15 @@ func Compile(raw map[string]string) (Settings, error) {
 	if err != nil || enabled && !master {
 		return Settings{}, game.ErrInvalidConfig
 	}
-	price, err := game.RawAmount(raw, PriceKey, 100_000, 0)
+	price, err := game.RawAmount(raw, PriceKey, DefaultPriceMilli, 0)
 	if err != nil {
 		return Settings{}, err
 	}
-	express, err := game.RawAmount(raw, ExpressKey, 1_000_000, 0)
+	express, err := game.RawAmount(raw, ExpressKey, DefaultExpressRewardMilli, 0)
 	if err != nil {
 		return Settings{}, err
 	}
-	voyage, err := game.RawAmount(raw, VoyageKey, 5_000_000, 0)
+	voyage, err := game.RawAmount(raw, VoyageKey, DefaultVoyageRewardMilli, 0)
 	return Settings{enabled, price, express, voyage}, err
 }
 func (s Settings) Wire() Wire {
