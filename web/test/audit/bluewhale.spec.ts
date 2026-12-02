@@ -1,0 +1,171 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import type { GamesConfig } from '../../src/admin/features/operations/economy';
+import type { Voyage } from '../../src/user/games/bluewhale/platform';
+import { creditsToMilli } from '../../src/user/games/common/strict';
+
+type Cookie = { Name: string; Value: string };
+interface Fixture {
+  admin_url: string;
+  user_url: string;
+  admin_cookie: Cookie;
+  management: { current_user: { cookie: Cookie } };
+}
+type Config = Pick<GamesConfig, 'revision' | 'master_enabled' | 'bluewhale'>;
+type Wallets = { balance: string; game_balance: string };
+
+test.skip(process.env.NONBIRI_MANAGEMENT_BROWSER !== '1', 'Requires the management fixture.');
+
+test('a paid harbor voyage returns with its verified score on the express leaderboard', async ({
+  browser,
+  request,
+}) => {
+  const fixture: Fixture = JSON.parse(
+    await readFile(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8'),
+  );
+  // This ordinary player is independent of the export and audit-wallet fixtures.
+  const cookie = fixture.management.current_user.cookie;
+  const context = await browser.newContext({
+    viewport: { width: 1366, height: 768 },
+    reducedMotion: 'reduce',
+  });
+  await context.addCookies([
+    { name: cookie.Name, value: cookie.Value, url: fixture.user_url + '/api/' },
+  ]);
+  await context.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  const configPath = '/admin/api/games/config';
+  const base = '/api/games/bluewhale';
+  async function config(patch?: Partial<Config> & { expected_revision: string }): Promise<Config> {
+    const result = await request.fetch(fixture.admin_url + configPath, {
+      method: patch ? 'PATCH' : 'GET',
+      data: patch,
+      headers: {
+        Origin: fixture.admin_url,
+        Cookie: fixture.admin_cookie.Name + '=' + fixture.admin_cookie.Value,
+        ...(patch ? { 'Idempotency-Key': randomUUID() } : {}),
+      },
+    });
+    expect(result.status(), await result.text()).toBe(200);
+    return result.json();
+  }
+  async function read<T>(path: string): Promise<T> {
+    const res = await context.request.get(fixture.user_url + path);
+    expect(res.status(), await res.text()).toBe(200);
+    return res.json();
+  }
+  const original = await config();
+  let changed = false;
+  try {
+    expect(original.bluewhale.enabled).toBe(false);
+    const page = await context.newPage();
+    const frame = page.frameLocator('iframe.harbor-frame');
+    const documentResponse = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/assets/bluewhale/harbor.html',
+    );
+    await page.goto(fixture.user_url + '/games/bluewhale');
+    const csp = (await documentResponse).headers()['content-security-policy'];
+    expect(csp).toContain("'wasm-unsafe-eval'");
+    expect(csp).toContain("frame-ancestors 'self'");
+    await expect(frame.getByRole('button', { name: '暂未开放' })).toBeDisabled();
+
+    const ticket = '2.125';
+    const settings = { ...original.bluewhale, enabled: true, price: ticket };
+    await config({
+      expected_revision: original.revision,
+      master_enabled: true,
+      bluewhale: settings,
+    });
+    changed = true;
+    expect((await config()).bluewhale).toEqual(settings);
+    const before = await read<Wallets>('/api/games');
+    await page.reload();
+    await expect(frame.locator('#terms')).toContainText(ticket);
+    const sailing = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'POST' && new URL(res.url()).pathname === base + '/sessions',
+    );
+    await frame.locator('#start').click();
+    const started = await sailing;
+    expect(started.status()).toBe(200);
+    const session = await read<Voyage>(base + '/session');
+    expect(session).toMatchObject({ mode: 'express', status: 'playing' });
+    const after = await read<Wallets>('/api/games');
+    expect(creditsToMilli(before.balance) - creditsToMilli(after.balance)).toBe(
+      creditsToMilli(session.payment.general),
+    );
+    expect(creditsToMilli(before.game_balance) - creditsToMilli(after.game_balance)).toBe(
+      creditsToMilli(session.payment.game),
+    );
+    expect(creditsToMilli(session.payment.general) + creditsToMilli(session.payment.game)).toBe(
+      creditsToMilli(ticket),
+    );
+
+    await expect(frame.locator('#pause')).toBeFocused();
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.press('Space');
+    await expect(frame.locator('#timer')).not.toHaveText('00:00');
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.press('KeyP');
+    await frame.locator('[data-action="leave"]').click();
+    const returning = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'POST' &&
+        new URL(res.url()).pathname === base + '/sessions/' + session.id + '/finish',
+    );
+    await frame.locator('[data-action="retire"]').click();
+    const settled = await returning;
+    expect(settled.status()).toBe(200);
+    expect(settled.request().postDataJSON()).toMatchObject({
+      retired: true,
+      commands: expect.stringMatching(/.+/),
+    });
+    const receipt = await read<Voyage>(base + '/session');
+    expect(receipt).toMatchObject({
+      id: session.id,
+      status: 'returned',
+      first_clear: false,
+      reward: '0',
+    });
+    await expect(frame.locator('#receipt')).toContainText('已返航');
+    await page.reload();
+    await expect(page.locator('#harbor-last')).toContainText(
+      'Express · Returned to harbor · ' + receipt.score + ' points',
+    );
+    const boards = page.locator('#game-rankings');
+    const self = boards.getByRole('row').filter({ hasText: ' · you' });
+    await expect(self).toHaveCount(1);
+    await expect(self.getByRole('cell').last()).toHaveText(receipt.score.toLocaleString('en-US'));
+    await boards.getByRole('radiogroup').getByText('Standard', { exact: true }).click();
+    await expect(boards).toContainText('No scores in this mode yet.');
+    const lastWallets = await read<Wallets>('/api/games');
+    expect([lastWallets.balance, lastWallets.game_balance]).toEqual([
+      after.balance,
+      after.game_balance,
+    ]);
+  } finally {
+    try {
+      if (changed) {
+        try {
+          const active = await read<Voyage | null>(base + '/session');
+          if (active?.status === 'playing') {
+            const res = await context.request.post(
+              fixture.user_url + base + '/sessions/' + active.id + '/abandon',
+              { headers: { Origin: fixture.user_url, 'Idempotency-Key': randomUUID() }, data: {} },
+            );
+            expect(res.status(), await res.text()).toBe(200);
+          }
+        } finally {
+          const latest = await config();
+          await config({
+            expected_revision: latest.revision,
+            master_enabled: original.master_enabled,
+            bluewhale: original.bluewhale,
+          });
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
