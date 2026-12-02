@@ -363,11 +363,20 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
         await expect(
           page.getByLabel(headers.name.replace('{{n}}', '1'), { exact: true }),
         ).toHaveCount(0);
-        if (personal)
+        if (personal) {
           await page.getByRole('button', { name: core['common.cancel'], exact: true }).click();
-        else await page.getByRole('tab', { name: copy.tabConnections, exact: true }).click();
-        const adaptation = page.locator('summary').filter({ hasText: modelCopy.title }).first();
-        await adaptation.click();
+          const policies = page.getByRole('tab', {
+            name: user.user.modelDetail.tabAdaptation,
+            exact: true,
+          });
+          await policies.focus();
+          await expect(policies).toBeFocused();
+          await page.keyboard.press('Enter');
+          await expect(policies).toHaveAttribute('aria-selected', 'true');
+        } else {
+          await page.getByRole('tab', { name: copy.tabConnections, exact: true }).click();
+          await page.locator('summary').filter({ hasText: modelCopy.title }).first().click();
+        }
         await expect(
           page.getByRole('group', { name: modelCopy.headers, exact: true }),
         ).toBeVisible();
