@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
+import { createGachaPort } from '../activities/gacha/api';
+import { gachaSnapshot } from '../../../test/fixtures/gacha';
 import { HomeDashboard } from './HomePage';
 import { coreKeys } from '../features/core/queries';
 import { normalizeUserEnvelope } from '../features/core/normalizers';
@@ -30,7 +32,9 @@ afterEach(() => {
 });
 
 describe('HomeDashboard Whale Haven status & Gacha check-in capsules', () => {
-  it('renders Whale Haven home_status badge and compact Gacha free-ticket capsule only when claimable', async () => {
+  it.each(['check-in', 'limited-check-in'] as const)('refreshes the home capsule on return after %s', async (action) => {
+    const limited = action === 'limited-check-in';
+    let entryReads = 0;
     let canCheckin = true;
     vi.stubGlobal(
       'fetch',
@@ -64,12 +68,18 @@ describe('HomeDashboard Whale Haven status & Gacha check-in capsules', () => {
             home_status: 'foraging',
           });
         }
+        if (path === '/api/gacha/actions') {
+          canCheckin = false;
+          if (limited) throw new TypeError('Response lost after claim');
+          return Response.json({ snapshot: gachaSnapshot() });
+        }
         if (path === '/api/gacha/entry') {
+          entryReads++;
           return Response.json({
             enabled: true,
             entered: true,
-            can_checkin: canCheckin,
-            can_checkin_limited: false,
+            can_checkin: !limited && canCheckin,
+            can_checkin_limited: limited && canCheckin,
             pools: [],
           });
         }
@@ -89,15 +99,15 @@ describe('HomeDashboard Whale Haven status & Gacha check-in capsules', () => {
     expect(await screen.findByText('Foraging at sea · recallable')).toBeVisible();
     const gachaLink = await screen.findByRole('link', { name: /True Gacha Simulator/ });
     expect(gachaLink).toHaveAttribute('href', '/activities/gacha');
-    expect(gachaLink).toHaveTextContent('Free daily ticket available');
+    expect(gachaLink).toHaveTextContent(limited ? 'Free limited ticket available' : 'Free daily ticket available');
     first.unmount();
 
-    // Once claimed today, the compact Gacha capsule auto-hides cleanly.
-    canCheckin = false;
-    const secondClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    secondClient.setQueryData(coreKeys.session, profile);
+    const result = createGachaPort(client, profile.user.id).act({ action }, 'checkin-0123456789abcdef');
+    if (limited) await expect(result).rejects.toMatchObject({ status: 0 });
+    else await result;
+    expect(entryReads).toBe(1);
     const second = await renderWithProviders(
-      <QueryClientProvider client={secondClient}>
+      <QueryClientProvider client={client}>
         <HomeDashboard user={profile.user} adapters={gamesEnabledAdapters} />
       </QueryClientProvider>,
       { station: 'user', role: 'user' },
@@ -106,6 +116,7 @@ describe('HomeDashboard Whale Haven status & Gacha check-in capsules', () => {
     await waitFor(() =>
       expect(screen.queryByRole('link', { name: /True Gacha Simulator/ })).not.toBeInTheDocument(),
     );
+    expect(entryReads).toBe(2);
     second.unmount();
   });
 });

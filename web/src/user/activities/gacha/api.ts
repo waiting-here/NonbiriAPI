@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { gachaEntryKey } from './entry';
 import { isBulkProduct } from './bulk';
 import { creditHistoryKeys } from '../../features/credits/queries';
 import { stationSessionWrite, StationSessionChangedError } from '@shared/charityManagement';
@@ -31,6 +32,7 @@ export function createGachaPort(client: QueryClient, account: string): GachaPort
     history: (cursor) =>
       bound(() => apiFetch<HistoryPage>(queryPath('/api/gacha/history', { cursor }))),
     act: async (input: Action, key: string) => {
+      const checkin = input.action === 'check-in' || input.action === 'limited-check-in';
       const changesCredits =
         input.action === 'buy' ||
         input.action === 'claim' ||
@@ -45,11 +47,16 @@ export function createGachaPort(client: QueryClient, account: string): GachaPort
           throw new ApiError('invalid_response', 'The activity result was incomplete.', 0);
         return result;
       }).catch((error: unknown) => {
-        if (changesCredits && responseOutcomeUnknown(error)) {
+        const unknown = responseOutcomeUnknown(error);
+        if (checkin && (unknown || (error instanceof GachaRejection && error.code === 'already-claimed'))) {
+          void client.invalidateQueries({ queryKey: gachaEntryKey(account), exact: true });
+        }
+        if (changesCredits && unknown) {
           void client.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });
         }
         throw error;
       });
+      if (checkin) void client.invalidateQueries({ queryKey: gachaEntryKey(account), exact: true });
       if (changesCredits) {
         void client.invalidateQueries({ queryKey: ['user', 'session'] });
         void client.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });

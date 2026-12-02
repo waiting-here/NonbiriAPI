@@ -16,7 +16,7 @@ import {
   useWhaleHavenAvailability,
   type WhaleHomeStatus,
 } from '../games/common/useWhaleHavenOpen';
-import type { GachaEntryState } from '../activities/gacha/entry';
+import { gachaEntryKey, type GachaEntryState } from '../activities/gacha/entry';
 import { PageHeader } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui';
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
@@ -252,7 +252,7 @@ function WhaleHavenEntry({ enabled }: { enabled: boolean }) {
 function GachaCheckinCapsule({ accountId, enabled }: { accountId: string; enabled: boolean }) {
   const { t } = useRegisteredCopy(pageCopyKeys);
   const entry = useQuery({
-    queryKey: ['user', 'gacha-entry', accountId],
+    queryKey: gachaEntryKey(accountId),
     queryFn: ({ signal }) => apiFetch<GachaEntryState>('/api/gacha/entry', { signal }),
     enabled,
     retry: false,

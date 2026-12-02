@@ -18,10 +18,12 @@ export interface GachaEntryState {
   can_checkin_limited?: boolean;
   pools: GachaPoolEntry[];
 }
+export const gachaEntryKey = (account?: string) => ['user', 'gacha-entry', account] as const;
+
 export function useGachaEntry() {
   const session = useUserSession();
   return useQuery({
-    queryKey: ['user', 'gacha-entry', session.data?.user.id],
+    queryKey: gachaEntryKey(session.data?.user.id),
     queryFn: ({ signal }) => apiFetch<GachaEntryState>('/api/gacha/entry', { signal }),
     enabled: !!session.data?.user.id && !session.error,
     refetchInterval: 30_000,
