@@ -67,7 +67,8 @@ NONBIRI_STABLE_UPGRADED_FIXTURE="$NONBIRI_RELEASED_FIXTURE" "$temporary/released
 check_attendance_source() (
     source_dir="$temporary/attendance-$2"
     mkdir "$source_dir"
-    git archive "$1" -- go.mod go.sum internal | tar -x -C "$source_dir"
+    # Later source fixtures also import their own offline migration packages.
+    git archive "$1" -- go.mod go.sum internal scripts | tar -x -C "$source_dir"
     cp "$root/internal/attendance/released_test.go" "$source_dir/internal/attendance/"
     export NONBIRI_UPGRADE_SOURCE_SCHEMA="$2"
     export NONBIRI_RELEASED_ATTENDANCE_FIXTURE=$(native_path "$temporary/data/attendance-$2.db")
