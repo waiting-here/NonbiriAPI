@@ -187,7 +187,7 @@ function SetupSheet({ connection }: { connection?: Connection }) {
         closeLabel="Close"
         onClose={() => setOpen(false)}
       >
-        <ServiceCreateForm accountId="7" connection={connection} />
+        <ServiceCreateForm accountId="7" connection={connection} open={open} />
       </Sheet>
     </>
   );
@@ -646,6 +646,36 @@ describe('service setup as one task', () => {
       'key',
       'key',
     ]);
+  });
+  it('continues an existing service entry only on request after a late credential receipt', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const original = mocks.execute.getMockImplementation()!;
+    mocks.execute.mockImplementation(async (...args) => {
+      if (args[0].kind === 'credential') await gate;
+      return original(...args);
+    });
+    const view = await fillCustom({ id: '1', credential_count: '1' } as Connection, {
+      retained: true,
+    });
+    const stages = () => mocks.execute.mock.calls.map(([intent]) => intent.kind);
+    await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
+    await waitFor(() => expect(stages()).toEqual(['endpoint', 'credential']));
+    await view.user.click(screen.getByRole('button', { name: 'Close' }));
+    await view.user.click(screen.getByRole('button', { name: 'Resume service setup' }));
+    await act(async () => release());
+    const resume = screen.getByRole('button', { name: userEn.user.workflows.continueService });
+    await waitFor(() => expect(resume).toBeEnabled());
+    expect(stages()).toEqual(['endpoint', 'credential']);
+    await view.user.click(resume);
+    await screen.findByText(userEn.user.workflows.serviceReady);
+    expect(stages()).toEqual(['endpoint', 'credential', 'key']);
+    expect(mocks.execute.mock.calls[2]![0]).toMatchObject({
+      endpointId: '11',
+      input: { credential_id: credential.id },
+    });
   });
   it('retains a dismissed in-flight task and checks its unknown receipt without recreating resources', async () => {
     const original = mocks.execute.getMockImplementation()!;

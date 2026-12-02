@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Field, Fold, Note, Segmented } from '@shared/components/ui';
@@ -38,11 +38,13 @@ function setupProgress(connection?: Connection) {
 
 export function ServiceCreateForm({
   accountId,
+  open = true,
   connection,
   onManage,
   onReady,
 }: {
   accountId: string;
+  open?: boolean;
   connection?: Connection;
   onManage?: () => void;
   onReady?: (ready: boolean) => void;
@@ -78,6 +80,11 @@ export function ServiceCreateForm({
   const [localError, setLocalError] = useState<Error>();
   const [busy, setBusy] = useState(false);
   const batching = useRef(false);
+  const [batch, setBatch] = useState<AbortController | null>(null);
+  useLayoutEffect(() => {
+    // Keep the dispatched operation and its receipt, but stop scheduling writes on dismissal.
+    if (open) return () => batch?.abort();
+  }, [open, batch]);
   const [saved, setSaved] = useState(() => setupProgress(connection));
   const progress = useRef(setupProgress(connection));
   const activeRow = useRef('');
@@ -226,12 +233,8 @@ export function ServiceCreateForm({
     (saved.credential || (credentialMode === 'existing' ? chosenCredential : secret)) &&
     extraSecrets.every((value, index) => saved.extraCredentials[String(index + 1)] || value.trim()),
   );
-  const run = async (row: string, intent: ConnectionIntent, requestSecret?: string) => {
-    activeRow.current = row;
-    await operation.run(intent, requestSecret);
-  };
   const save = async () => {
-    if (locked || !ready) return;
+    if (batching.current || locked || !open || !ready) return;
     const saved = progress.current;
     let baseURL = address.trim();
     if (mode === 'custom' && !saved.entries.custom) {
@@ -253,7 +256,15 @@ export function ServiceCreateForm({
       return;
     }
     setLocalError(undefined);
+    const controller = new AbortController();
+    setBatch(controller);
     batching.current = true;
+    const run = async (row: string, intent: ConnectionIntent, requestSecret?: string) => {
+      controller.signal.throwIfAborted();
+      activeRow.current = row;
+      await operation.run(intent, requestSecret);
+      controller.signal.throwIfAborted();
+    };
     setBusy(true);
     const requestSecret = secret;
     const requestExtras = extraSecrets.slice();
@@ -422,7 +433,7 @@ export function ServiceCreateForm({
             entry={saved.entries[row]!}
             entryKey={saved.grants[row]!}
             source={saved.sources[row]}
-            autoRefresh
+            autoRefresh={open && batch !== null && !batch.signal.aborted}
           />
         ))}
         {channel?.model_mappings?.length ? (
