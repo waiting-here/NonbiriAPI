@@ -1906,6 +1906,12 @@ button.nb-row:hover {
 .nb-mono {
   font-family: var(--nb-font-mono);
 }
+.nb-wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+.nb-blacklist-note {
+  white-space: pre-wrap;
+}
 .nb-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -91,11 +91,6 @@ fieldset.nb-stack > :not([hidden], legend) + :not([hidden]) {
   min-width: 0;
 }
 
-.nb-blacklist-note {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .nb-kv {
   display: grid;
   grid-template-columns: minmax(8rem, 0.4fr) minmax(0, 1fr);
@@ -266,8 +261,4 @@ fieldset.nb-stack > :not([hidden], legend) + :not([hidden]) {
 
 .nb-row-action {
   overflow-wrap: normal;
-}
-
-.nb-wrap-anywhere {
-  overflow-wrap: anywhere;
 }
