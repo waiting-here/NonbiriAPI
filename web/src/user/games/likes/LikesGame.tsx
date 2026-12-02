@@ -96,7 +96,7 @@ function Rules({
 function Outcomes({ result }: { readonly result: DuelResult<LikesView, Presentation> }) {
   const text = useDuelText();
   return (
-    <section className="likes-outcome">
+    <section className="likes-outcome" data-outcome={result.outcome}>
       <div className="likes-outcome-art">
         {result.view?.players.map((player, seat) => {
           const pose =
@@ -108,7 +108,7 @@ function Outcomes({ result }: { readonly result: DuelResult<LikesView, Presentat
                   ? 'win'
                   : 'loss';
           return (
-            <div key={seat}>
+            <div key={seat} className={`likes-outcome-fighter is-${pose}`}>
               <LikesArt
                 slot={characterSlot(player.role, pose)}
                 label={`${player.role} ${pose === 'win' ? text('common.victory') : pose === 'loss' ? text('likes.defeat') : pose === 'draw' ? text('common.draw') : ''}`}
@@ -599,32 +599,34 @@ export function LikesGame(context: DuelLobbyContext) {
                 summary={mode === 'quick' ? text('likes.quickMode') : text('likes.standardMode')}
                 disclosure={disclosure}
               >
-                <div className="likes-modes" role="group" aria-label={text('likes.mode')}>
-                  {(['quick', 'standard'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      aria-pressed={mode === m}
-                      disabled={duel.pending || duel.uncertain || !!entryProblem(context, m)}
-                      onClick={() => {
-                        setMode(m);
-                        editLobby();
-                      }}
-                    >
-                      <strong>
-                        {m === 'quick' ? text('likes.quick') : text('likes.standard')}
-                      </strong>
-                      <span>
-                        {text('likes.targetRounds', {
-                          likes: catalogQuery.data!.modes[m].parameters.TARGET_LIKES,
-                          rounds: catalogQuery.data!.modes[m].parameters.MAX_ROUNDS,
-                        })}
-                      </span>
-                      {entryProblem(context, m) ? (
-                        <small>{entryMessage(entryProblem(context, m)!, text)}</small>
-                      ) : null}
-                    </button>
-                  ))}
+                <div className="likes-step-panel">
+                  <div className="likes-modes" role="group" aria-label={text('likes.mode')}>
+                    {(['quick', 'standard'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={mode === m}
+                        disabled={duel.pending || duel.uncertain || !!entryProblem(context, m)}
+                        onClick={() => {
+                          setMode(m);
+                          editLobby();
+                        }}
+                      >
+                        <strong>
+                          {m === 'quick' ? text('likes.quick') : text('likes.standard')}
+                        </strong>
+                        <span>
+                          {text('likes.targetRounds', {
+                            likes: catalogQuery.data!.modes[m].parameters.TARGET_LIKES,
+                            rounds: catalogQuery.data!.modes[m].parameters.MAX_ROUNDS,
+                          })}
+                        </span>
+                        {entryProblem(context, m) ? (
+                          <small>{entryMessage(entryProblem(context, m)!, text)}</small>
+                        ) : null}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </LoadoutStep>
               <Lobby

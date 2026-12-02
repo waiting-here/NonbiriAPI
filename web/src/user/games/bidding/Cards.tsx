@@ -5,23 +5,28 @@ import { useDuelText } from '../common/duel/copy';
 import { cardLabel, handSuit } from './labels';
 export function RewardCard({ card }: { readonly card: Reward }) {
   const text = useDuelText();
+  const suitSymbol = card.side === 0 ? '♦' : '♣';
   return (
     <div
-      className={`bid-reward bid-reward--${card.side}`}
+      className={`bid-reward bid-reward--${card.side}${card.multiplier === 2 ? ' is-doubled' : ''}`}
       data-reward-key={`${card.round}:${card.side}`}
       aria-label={`${card.side === 0 ? text('bidding.diamonds') : text('bidding.clubs')} ${cardLabel(card.rank)}, ${card.rank * card.multiplier} ${text('bidding.points')}`}
     >
-      <span className="bid-reward__corner">
+      <span className="bid-reward__corner" aria-hidden="true">
         {cardLabel(card.rank)}
-        <small>{card.side === 0 ? '♦' : '♣'}</small>
+        <small>{suitSymbol}</small>
       </span>
       <span className="bid-reward__suit" aria-hidden="true">
-        {card.side === 0 ? '♦' : '♣'}
+        {suitSymbol}
       </span>
       <strong>
         {card.rank * card.multiplier}
         <small>{text('bidding.pts')}</small>
       </strong>
+      <span className="bid-reward__corner bid-reward__corner--bottom" aria-hidden="true">
+        {cardLabel(card.rank)}
+        <small>{suitSymbol}</small>
+      </span>
       {card.multiplier === 2 && <span className="bid-double">×2 Joker</span>}
     </div>
   );
@@ -133,6 +138,9 @@ export function BiddingControls({
         </div>
       </section>
     );
+  const availableCards = [...state.view.hands[state.you]].sort((a, b) => a - b);
+  const sliderIndex =
+    selection !== null ? Math.max(0, availableCards.indexOf(selection)) : 0;
   return (
     <section className="bid-decision" aria-label={text('bidding.yourHand')}>
       <div className="bid-section-heading">
@@ -174,11 +182,36 @@ export function BiddingControls({
         </div>
       </div>
       <div className="bid-confirm">
-        <span aria-live="polite">
-          {selection === null
-            ? text('bidding.noCardSelected')
-            : `${text('bidding.selected')} ${suit.name} ${cardLabel(selection)} · ${selection}`}
-        </span>
+        <div className="bid-confirm__pick">
+          <span className="bid-confirm__status" aria-live="polite">
+            {selection === null
+              ? text('bidding.noCardSelected')
+              : `${text('bidding.selected')} ${suit.name} ${cardLabel(selection)} · ${selection}`}
+          </span>
+          {!locked && availableCards.length > 1 && (
+            <div className="bid-scrubber">
+              <small aria-hidden="true">{cardLabel(availableCards[0])}</small>
+              <input
+                type="range"
+                className="bid-range"
+                min={0}
+                max={availableCards.length - 1}
+                step={1}
+                value={sliderIndex}
+                disabled={blocked || locked}
+                aria-label={`${text('bidding.chooseABid')} (${cardLabel(availableCards[0])}–${cardLabel(availableCards[availableCards.length - 1])})`}
+                onChange={(e) => {
+                  const picked = availableCards[Number(e.target.value)];
+                  if (picked !== undefined) {
+                    setDraft(picked);
+                    onSelect?.();
+                  }
+                }}
+              />
+              <small aria-hidden="true">{cardLabel(availableCards[availableCards.length - 1])}</small>
+            </div>
+          )}
+        </div>
         <button
           type="button"
           className="nb-btn nb-btn--primary"

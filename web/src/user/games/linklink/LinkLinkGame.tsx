@@ -102,6 +102,58 @@ function LinkLinkRules({
   );
 }
 
+function SpecGridEmblem({ spec }: { readonly spec: LinkLinkSpec }) {
+  const cells = spec === '6x8' ? 6 : spec === '8x8' ? 9 : 16;
+  const side = spec === '6x8' ? 3 : spec === '8x8' ? 3 : 4;
+  const size = side === 4 ? 4.2 : 5.6;
+  const gap = side === 4 ? 1.8 : 2.2;
+  const offset = side === 4 ? 3.8 : 4.4;
+  return (
+    <svg className="linklink-spec-icon" viewBox="0 0 30 30" aria-hidden="true" focusable="false">
+      <rect x="1.5" y="1.5" width="27" height="27" rx="6" className="linklink-spec-icon__frame" />
+      {Array.from({ length: cells }, (_, index) => {
+        const r = Math.floor(index / side);
+        const c = index % side;
+        if (spec === '6x8' && r >= 2) return null;
+        const yShift = spec === '6x8' ? 3.5 : 0;
+        return (
+          <rect
+            key={index}
+            x={offset + c * (size + gap)}
+            y={offset + yShift + r * (size + gap)}
+            width={size}
+            height={size}
+            rx="1.4"
+            className={index === 0 || index === cells - 1 ? 'linklink-spec-icon__pair' : 'linklink-spec-icon__cell'}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function SummaryCrest({ completed }: { readonly completed: boolean }) {
+  return (
+    <svg className="linklink-summary__crest" viewBox="0 0 56 56" aria-hidden="true" focusable="false">
+      <circle cx="28" cy="28" r="25" className="linklink-summary__crest-halo" />
+      {completed ? (
+        <>
+          <path
+            d="m28 10 4.6 9.8 10.8 1.4-7.9 7.5 2 10.7L28 34.2l-9.5 5.2 2-10.7-7.9-7.5 10.8-1.4L28 10Z"
+            className="linklink-summary__crest-star"
+          />
+          <circle cx="28" cy="26" r="4" className="linklink-summary__crest-core" />
+        </>
+      ) : (
+        <>
+          <circle cx="28" cy="28" r="14" className="linklink-summary__crest-ring" />
+          <path d="M28 20v9l6 4" className="linklink-summary__crest-hand" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function SummaryCard({
   summary,
   onNew,
@@ -112,13 +164,32 @@ function SummaryCard({
   const { text } = useGameCopy();
   const elapsed = Math.max(0, Math.min(summary.terminalAt, summary.deadline) - summary.startedAt);
   const remaining = Math.max(0, summary.deadline - summary.terminalAt);
+  const completed = summary.terminalReason === 'completed';
   return (
-    <Card className="linklink-summary">
-      <p className="eyebrow">{text(`linklink.summary.${summary.terminalReason}`)}</p>
-      <h2>{text(`linklink.spec`, { spec: summary.spec })}</h2>
-      <p>{text('common.entryPayment')}</p>
-      <GamePayment payment={summary.payment} />
+    <Card className={`linklink-summary linklink-summary--${summary.terminalReason}`}>
+      <div className="linklink-summary__hero">
+        {completed ? (
+          <div className="linklink-summary__sparks" aria-hidden="true">
+            {Array.from({ length: 8 }, (_, idx) => (
+              <i key={idx} style={{ '--spark-idx': idx } as React.CSSProperties} />
+            ))}
+          </div>
+        ) : null}
+        <SummaryCrest completed={completed} />
+        <p className="eyebrow">{text(`linklink.summary.${summary.terminalReason}`)}</p>
+        <h2>{text(`linklink.spec`, { spec: summary.spec })}</h2>
+      </div>
       <dl className="linklink-facts">
+        <div className="linklink-facts__score">
+          <dt>{text('linklink.summary.score')}</dt>
+          <dd>
+            {summary.score === null ? (
+              text('linklink.summary.none')
+            ) : (
+              <CreditNumber value={formatCredits(summary.score)} />
+            )}
+          </dd>
+        </div>
         <div>
           <dt>
             {text('linklink.progress', {
@@ -131,16 +202,6 @@ function SummaryCard({
           </dd>
         </div>
         <div>
-          <dt>{text('linklink.summary.score')}</dt>
-          <dd>
-            {summary.score === null ? (
-              text('linklink.summary.none')
-            ) : (
-              <CreditNumber value={formatCredits(summary.score)} />
-            )}
-          </dd>
-        </div>
-        <div>
           <dt>{text('linklink.summary.elapsed')}</dt>
           <dd>{text('linklink.summary.seconds', { seconds: elapsed })}</dd>
         </div>
@@ -149,9 +210,13 @@ function SummaryCard({
           <dd>{text('linklink.summary.seconds', { seconds: remaining })}</dd>
         </div>
       </dl>
-      <button type="button" className="nb-btn nb-btn--primary" onClick={onNew}>
+      <button type="button" className="nb-btn nb-btn--primary linklink-summary__cta" onClick={onNew}>
         {text('linklink.summary.new')}
       </button>
+      <div className="linklink-summary__payment">
+        <p>{text('common.entryPayment')}</p>
+        <GamePayment payment={summary.payment} />
+      </div>
     </Card>
   );
 }
@@ -164,13 +229,25 @@ function LinkCountdown({ state, onElapsed }: { state: LinkLinkState; onElapsed: 
     state.serverNow,
     onElapsed,
   );
+  const seconds = remaining ?? 0;
+  const totalSeconds = Math.max(1, state.deadline - state.startedAt);
+  const ratio = Math.max(0, Math.min(1, seconds / totalSeconds));
+  const tone = seconds <= 10 ? 'danger' : seconds <= 30 ? 'warn' : 'normal';
   return (
-    <p className="linklink-countdown">{text('linklink.remaining', { seconds: remaining ?? 0 })}</p>
+    <div className="linklink-timer" data-tone={tone}>
+      <p className="linklink-countdown">{text('linklink.remaining', { seconds })}</p>
+      <div className="linklink-timer-bar" aria-hidden="true">
+        <span
+          className="linklink-timer-bar__fill"
+          style={{ transform: `scaleX(${ratio.toFixed(4)})` }}
+        />
+      </div>
+    </div>
   );
 }
 
 export function LinkLinkGame() {
-  const { text } = useGameCopy();
+  const { text, language } = useGameCopy();
   const sound = useGameSound('linklink');
   const playSound = sound.play;
   const queryClient = useQueryClient();
@@ -178,6 +255,11 @@ export function LinkLinkGame() {
   const maintenance = isMaintenance(snapshot.error);
   const current = useLinkLinkCurrent(Boolean(snapshot.data));
   const matchSequence = useRef({ id: '', at: -Infinity, count: 0 });
+  const [comboDisplay, setComboDisplay] = useState<{
+    readonly sessionID: string;
+    readonly count: number;
+    readonly pulse: number;
+  } | null>(null);
   const previousSoundState = useRef<{
     readonly value: LinkLinkCurrent | undefined;
     readonly fetched: boolean;
@@ -208,10 +290,20 @@ export function LinkLinkGame() {
           ? previousMatch.count + 1
           : 1;
       matchSequence.current = { id: next.sessionID, at, count };
+      setComboDisplay((prev) => ({
+        sessionID: next.sessionID,
+        count,
+        pulse: (prev?.pulse ?? 0) + 1,
+      }));
       if (boardWasRearranged(before, next)) playSound('link_shuffle');
       else playSound('link_match', { chain: count });
     }
   }, [current.data, current.isFetchedAfterMount, playSound]);
+  useEffect(() => {
+    if (!comboDisplay || comboDisplay.count < 2) return undefined;
+    const timer = window.setTimeout(() => setComboDisplay(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [comboDisplay]);
   const [selectedSpec, setSelectedSpec] = useState<LinkLinkSpec>('6x8');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rankingsOpen, setRankingsOpen] = useState(false);
@@ -513,8 +605,23 @@ export function LinkLinkGame() {
         <div className="linklink-active">
           <Card className="linklink-status">
             <div className="linklink-heading">
-              <div>
-                <h2>{text('linklink.spec', { spec: state.spec })}</h2>
+              <div className="linklink-heading__main">
+                <div className="linklink-heading__title-row">
+                  <h2>{text('linklink.spec', { spec: state.spec })}</h2>
+                  {comboDisplay &&
+                  comboDisplay.sessionID === state.sessionID &&
+                  comboDisplay.count >= 2 ? (
+                    <span
+                      key={comboDisplay.pulse}
+                      className="linklink-combo-badge"
+                      aria-hidden="true"
+                    >
+                      {language === 'zh'
+                        ? `连击 ×${comboDisplay.count}`
+                        : `Combo ×${comboDisplay.count}`}
+                    </span>
+                  ) : null}
+                </div>
                 <LinkCountdown state={state} onElapsed={reconcileElapsed} />
               </div>
               <StatusBadge
@@ -571,35 +678,37 @@ export function LinkLinkGame() {
             pending={pendingPair}
             onSelect={selectTile}
           />
-          {state.rulesVersion === 2 ? (
+          <div className="linklink-controls-bar">
+            {state.rulesVersion === 2 ? (
+              <button
+                type="button"
+                className="nb-btn nb-btn--primary linklink-hint"
+                disabled={
+                  mutationState !== 'idle' || lease !== 'active' || state.opportunitiesRemaining === 0
+                }
+                onClick={() =>
+                  void execute({
+                    kind: 'hint',
+                    value: {
+                      sessionID: state.sessionID,
+                      expectedRevision: state.revision,
+                      idempotencyKey: createIdempotencyKey(),
+                    },
+                  })
+                }
+              >
+                {text('linklink.hintButton', { count: state.opportunitiesRemaining })}
+              </button>
+            ) : null}
             <button
               type="button"
-              className="nb-btn nb-btn--primary linklink-hint"
-              disabled={
-                mutationState !== 'idle' || lease !== 'active' || state.opportunitiesRemaining === 0
-              }
-              onClick={() =>
-                void execute({
-                  kind: 'hint',
-                  value: {
-                    sessionID: state.sessionID,
-                    expectedRevision: state.revision,
-                    idempotencyKey: createIdempotencyKey(),
-                  },
-                })
-              }
+              className="nb-btn nb-btn--secondary linklink-abandon"
+              disabled={mutationState !== 'idle' || lease !== 'active'}
+              onClick={() => setAbandonReview(true)}
             >
-              {text('linklink.hintButton', { count: state.opportunitiesRemaining })}
+              {text('linklink.abandon')}
             </button>
-          ) : null}
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary linklink-abandon"
-            disabled={mutationState !== 'idle' || lease !== 'active'}
-            onClick={() => setAbandonReview(true)}
-          >
-            {text('linklink.abandon')}
-          </button>
+          </div>
         </div>
       ) : summary ? (
         <>
@@ -640,15 +749,21 @@ export function LinkLinkGame() {
                 <button
                   type="button"
                   key={value}
+                  data-spec={value}
                   className={selectedSpec === value ? 'is-selected' : ''}
                   aria-pressed={selectedSpec === value}
                   onClick={() => setSelectedSpec(value)}
                 >
-                  <strong>{text('linklink.spec', { spec: value })}</strong>
-                  <span>{valueSpec ? <GameMoney value={valueSpec.price} /> : '—'}</span>
-                  <span>
-                    {valueSpec ? text('linklink.seconds', { seconds: valueSpec.seconds }) : '—'}
-                  </span>
+                  <div className="linklink-spec-card__head">
+                    <SpecGridEmblem spec={value} />
+                    <strong>{text('linklink.spec', { spec: value })}</strong>
+                  </div>
+                  <div className="linklink-spec-card__meta">
+                    <span>{valueSpec ? <GameMoney value={valueSpec.price} /> : '—'}</span>
+                    <span>
+                      {valueSpec ? text('linklink.seconds', { seconds: valueSpec.seconds }) : '—'}
+                    </span>
+                  </div>
                   <StatusBadge tone={open ? 'ok' : 'bad'}>
                     {open ? text('common.open') : text('linklink.specClosed')}
                   </StatusBadge>

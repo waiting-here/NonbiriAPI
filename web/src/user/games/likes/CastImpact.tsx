@@ -48,6 +48,14 @@ export function CastImpact({
             <i />
           </div>
           <div className="likes-hit-label">
+            <span className="likes-hit-crest" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="14" height="14">
+                <path
+                  d="M8 1l2.1 4.6L15 6.4l-3.6 3.3.9 4.8L8 12.1l-4.3 2.4.9-4.8L1 6.4l4.9-.8z"
+                  fill="currentColor"
+                />
+              </svg>
+            </span>
             <strong>
               {reached
                 ? text('likes.tARGETREACHED')

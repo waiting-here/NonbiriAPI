@@ -7,7 +7,8 @@ import { GameActionBar } from '../common/GameActionBar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GamePrivacyLink } from '../common/GamePrivacyControl';
 import { useQueryClient } from '@tanstack/react-query';
-import { Card, ErrorState, LoadingState, StatusBadge } from '@shared/components/States';
+import { Card, ErrorState, LoadingState } from '@shared/components/States';
+import { StatusBadge } from '@shared/components/ui/StatusBadge';
 import { useGameCopy } from '../copy';
 import { GameRulesDialog, type GameRulesSection } from '../common/GameRulesDialog';
 import {
@@ -325,6 +326,13 @@ function SeatCard({ seat }: { readonly seat: RPSSeat }) {
   );
 }
 
+function phaseStepIndex(phase: RPSState['phase']): number {
+  if (phase === 'gesture') return 0;
+  if (phase === 'dealer_raise') return 1;
+  if (phase === 'followers') return 2;
+  return 3;
+}
+
 function Match({
   state,
   lease,
@@ -352,9 +360,19 @@ function Match({
     state.serverNow,
     onRefresh,
   );
+  const step = phaseStepIndex(state.phase);
+  const phaseBudget =
+    state.phase === 'dealer_raise'
+      ? state.ruleSnapshot.dealerSeconds
+      : state.phase === 'followers'
+        ? state.ruleSnapshot.followerSeconds
+        : state.ruleSnapshot.gestureSeconds;
+  const timeRatio = Math.max(0, Math.min(1, (remaining ?? 0) / Math.max(1, phaseBudget)));
+  const urgent = remaining !== null && remaining <= 5;
   return (
     <section
       className={`rps-match${state.phase === 'ultimate_gesture' ? ' is-ultimate' : ''}${visible ? '' : ' is-background'}`}
+      data-phase={state.phase}
     >
       <Atmosphere count={state.roundSummary.poolTieCount} />
       <Card className="rps-match__status">
@@ -368,24 +386,28 @@ function Match({
           </div>
           <div className="rps-connection">
             <StatusBadge
-              active={stream === 'connected'}
-              danger={stream === 'disconnected'}
-              label={text(`rps.stream.${stream}` as 'rps.stream.connected')}
-            />
+              tone={stream === 'connected' ? 'ok' : stream === 'disconnected' ? 'bad' : 'warn'}
+            >
+              {text(`rps.stream.${stream}` as 'rps.stream.connected')}
+            </StatusBadge>
             {lease !== 'active' ? (
-              <StatusBadge
-                active={false}
-                danger={lease === 'lost' || lease === 'stopped'}
-                label={
-                  lease === 'renewing'
-                    ? text('common.leaseRenewing')
-                    : lease === 'stopped'
-                      ? text('common.serviceStopped')
-                      : text('common.leaseLost')
-                }
-              />
+              <StatusBadge tone={lease === 'lost' || lease === 'stopped' ? 'bad' : 'warn'}>
+                {lease === 'renewing'
+                  ? text('common.leaseRenewing')
+                  : lease === 'stopped'
+                    ? text('common.serviceStopped')
+                    : text('common.leaseLost')}
+              </StatusBadge>
             ) : null}
           </div>
+        </div>
+        <div className="rps-phase-track" data-step={step} aria-hidden="true">
+          {[0, 1, 2, 3].map((idx) => (
+            <span
+              key={idx}
+              className={`rps-phase-track__node${idx < step ? ' is-done' : idx === step ? ' is-current' : ''}`}
+            />
+          ))}
         </div>
         <p className="rps-phase-instruction" role="status">
           {text(
@@ -403,13 +425,18 @@ function Match({
           )}
         </p>
         {state.deadline !== null ? (
-          <p className={`rps-countdown${remaining !== null && remaining <= 5 ? ' is-urgent' : ''}`}>
-            <strong>{text('rps.phaseDeadline')}:</strong>{' '}
-            <b>
-              {remaining ?? 0}
-              <small>s</small>
-            </b>
-          </p>
+          <div className={`rps-countdown-wrap${urgent ? ' is-urgent' : ''}`}>
+            <p className={`rps-countdown${urgent ? ' is-urgent' : ''}`}>
+              <strong>{text('rps.phaseDeadline')}:</strong>{' '}
+              <b>
+                {remaining ?? 0}
+                <small>s</small>
+              </b>
+            </p>
+            <div className="rps-countdown-bar" aria-hidden="true">
+              <span style={{ transform: `scaleX(${timeRatio.toFixed(4)})` }} />
+            </div>
+          </div>
         ) : null}
         {state.roundSummary.reminderActive ? (
           <div
@@ -442,13 +469,29 @@ function Match({
       </Card>
       <div className="rps-pool-strip">
         <div>
-          <span>{text('rps.pool')}</span>
+          <span className="rps-pool-strip__label">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <ellipse cx="10" cy="6" rx="7" ry="3" fill="currentColor" opacity=".85" />
+              <path
+                d="M3 6v4c0 1.7 3.1 3 7 3s7-1.3 7-3V6M3 10v4c0 1.7 3.1 3 7 3s7-1.3 7-3v-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+            </svg>
+            {text('rps.pool')}
+          </span>
           <strong key={state.economy.playerPool}>
             <GameMoney value={state.economy.playerPool} />
           </strong>
         </div>
         <div>
-          <span>{text('rps.permanentMultiplier')}</span>
+          <span className="rps-pool-strip__label">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M11 2 4.5 11h4.8L8.5 18l7-9.2h-4.9L11 2Z" fill="currentColor" />
+            </svg>
+            {text('rps.permanentMultiplier')}
+          </span>
           <strong key={state.economy.permanentMultiplier}>
             {state.economy.permanentMultiplier}×
           </strong>
@@ -569,6 +612,7 @@ function RoundReveal({ state }: { readonly state: RPSState }) {
   const reveal = [...state.recentEvents].reverse().find((event) => event.kind === 'reveal');
   if (!reveal) return null;
   const gestures = reveal.safePayload.gestures as readonly { seat_no: number; gesture: Gesture }[];
+  const ownSeatNo = state.seats.find((seat) => seat.viewer === 'self')?.seatNo;
   return (
     <div className="rps-round-reveal" key={`${state.identityEpoch}:${reveal.seq}`}>
       <strong>{text('rps.lastReveal')}</strong>
@@ -576,20 +620,52 @@ function RoundReveal({ state }: { readonly state: RPSState }) {
         {gestures.map((value) => (
           <div
             key={value.seat_no}
+            className={value.seat_no === ownSeatNo ? 'is-self-reveal' : undefined}
             style={{ '--seat-delay': `${value.seat_no * 80}ms` } as React.CSSProperties}
           >
             <GestureArt gesture={value.gesture} />
             <span>
-              {value.seat_no === state.seats.find((seat) => seat.viewer === 'self')?.seatNo
-                ? text('rps.leaderboard.me')
-                : `#${value.seat_no + 1}`}{' '}
+              {value.seat_no === ownSeatNo ? text('rps.leaderboard.me') : `#${value.seat_no + 1}`}{' '}
               · {text(`rps.gesture.${value.gesture}`)}
             </span>
           </div>
         ))}
       </div>
-      <p>{text(`rps.reveal.${reveal.safePayload.result_code}` as 'rps.reveal.three_equal')}</p>
+      <p className="rps-reveal-outcome">
+        {text(`rps.reveal.${reveal.safePayload.result_code}` as 'rps.reveal.three_equal')}
+      </p>
     </div>
+  );
+}
+
+function ResultCrest({
+  tone,
+}: {
+  readonly tone: 'win' | 'loss' | 'tie' | 'ascension' | 'neutral';
+}) {
+  return (
+    <svg className="rps-result-crest" viewBox="0 0 56 56" aria-hidden="true" focusable="false">
+      <circle cx="28" cy="28" r="24" fill="currentColor" opacity=".15" />
+      {tone === 'win' || tone === 'ascension' ? (
+        <path
+          d="m28 9 5.2 10.6 11.8 1.7-8.5 8.3 2 11.7L28 35.8 17.5 41.3l2-11.7-8.5-8.3 11.8-1.7L28 9Z"
+          fill="currentColor"
+        />
+      ) : tone === 'tie' ? (
+        <>
+          <circle cx="22" cy="28" r="9" fill="none" stroke="currentColor" strokeWidth="2.8" />
+          <circle cx="34" cy="28" r="9" fill="none" stroke="currentColor" strokeWidth="2.8" />
+        </>
+      ) : (
+        <path
+          d="M28 11 43 18v11c0 9.5-6.4 15.8-15 18-8.6-2.2-15-8.5-15-18V18l15-7Z"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.6"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
   );
 }
 
@@ -607,22 +683,45 @@ function PendingResult({
   readonly onDismiss: () => void;
 }) {
   const { text } = useGameCopy();
+  const netMilli = BigInt(creditsToMilli(result.ownWalletNet, true));
+  const tone =
+    result.terminalReason === 'free_tie_limit'
+      ? 'ascension'
+      : result.terminalReason === 'server_restart'
+        ? 'neutral'
+        : netMilli > 0n
+          ? 'win'
+          : netMilli < 0n
+            ? 'loss'
+            : 'tie';
+  const resultClass =
+    tone === 'ascension'
+      ? ' rps-result--ascension'
+      : tone === 'win'
+        ? ' rps-result--win'
+        : tone === 'loss'
+          ? ' rps-result--loss'
+          : tone === 'tie'
+            ? ' rps-result--tie'
+            : '';
   return (
-    <Card
-      className={`rps-result${result.terminalReason === 'free_tie_limit' ? ' rps-result--ascension' : BigInt(creditsToMilli(result.ownWalletNet, true)) > 0n ? ' rps-result--win' : ''}`}
-    >
+    <Card className={`rps-result${resultClass}`}>
       <section ref={resultRef} data-session-id={result.sessionID}>
-        <p className="eyebrow">{text('rps.result.title')}</p>
+        <div className="rps-result__top">
+          <p className="eyebrow">{text('rps.result.title')}</p>
+          <h2>{text(`rps.mode.${result.mode}`)}</h2>
+        </div>
         <div className="rps-result-hero" key={result.sessionID}>
+          <ResultCrest tone={tone} />
           <h2>
             {text(
               result.terminalReason === 'server_restart'
                 ? 'rps.result.reason.server_restart'
                 : result.terminalReason === 'free_tie_limit'
                   ? 'rps.result.ascension'
-                  : creditsToMilli(result.ownWalletNet, true) > 0n
+                  : netMilli > 0n
                     ? 'rps.result.win'
-                    : creditsToMilli(result.ownWalletNet, true) < 0n
+                    : netMilli < 0n
                       ? 'rps.result.loss'
                       : 'rps.result.tie',
             )}
@@ -633,7 +732,13 @@ function PendingResult({
         </div>
         <div className="rps-result__seats" role="list" aria-label={text('rps.result.seats')}>
           {result.seats.map((seat) => (
-            <div role="listitem" data-result-seat={seat.seatNo} key={seat.seatNo}>
+            <div
+              role="listitem"
+              data-result-seat={seat.seatNo}
+              data-seat-outcome={seat.result}
+              className={seat.seatNo === result.ownSeatNo ? 'is-own-seat' : undefined}
+              key={seat.seatNo}
+            >
               <strong>
                 {seat.seatNo === result.ownSeatNo
                   ? text('rps.leaderboard.me')
@@ -649,7 +754,7 @@ function PendingResult({
                   <span>{text('rps.result.unrecorded')}</span>
                 )
               ) : null}
-              <span>
+              <span className="rps-result__seat-tag">
                 {seat.result === 'deidentified'
                   ? text('rps.result.deidentified')
                   : text(`rps.result.${seat.result}`)}
@@ -657,8 +762,16 @@ function PendingResult({
             </div>
           ))}
         </div>
-        <h2>{text(`rps.mode.${result.mode}`)}</h2>
-        <dl>
+        <dl className="rps-result__ledger">
+          <div
+            className="rps-result__net-row"
+            data-sign={netMilli > 0n ? 'pos' : netMilli < 0n ? 'neg' : 'zero'}
+          >
+            <dt>{text('rps.result.net')}</dt>
+            <dd>
+              <GameMoney value={result.ownWalletNet} />
+            </dd>
+          </div>
           <div>
             <dt>{text('rps.result.reason')}</dt>
             <dd>{text(`rps.result.reason.${result.terminalReason}`)}</dd>
@@ -703,12 +816,6 @@ function PendingResult({
               <GameMoney value={result.ownReturned} />
             </dd>
           </div>
-          <div>
-            <dt>{text('rps.result.net')}</dt>
-            <dd>
-              <GameMoney value={result.ownWalletNet} />
-            </dd>
-          </div>
         </dl>
         {ack === 'sending' ? <p role="status">{text('rps.result.ackWaiting')}</p> : null}
         {ack === 'failed' ? (
@@ -720,7 +827,11 @@ function PendingResult({
           </div>
         ) : null}
         {ack === 'viewed' ? (
-          <button type="button" className="nb-btn nb-btn--primary" onClick={onDismiss}>
+          <button
+            type="button"
+            className="nb-btn nb-btn--primary rps-result__cta"
+            onClick={onDismiss}
+          >
             {text('rps.result.close')}
           </button>
         ) : null}
@@ -746,7 +857,7 @@ function Leaderboard({
       {rows.length === 0 ? (
         <p>{text('rps.leaderboard.empty')}</p>
       ) : (
-        <div className="rps-table-wrap">
+        <div className="rps-table-wrap nb-table-wrap">
           <table>
             <thead>
               <tr>
@@ -1269,10 +1380,10 @@ export function RPSGame() {
             </div>
           ) : null}
           <StatusBadge
-            active={stream === 'connected'}
-            danger={stream === 'disconnected'}
-            label={text(`rps.stream.${stream}` as 'rps.stream.connected')}
-          />
+            tone={stream === 'connected' ? 'ok' : stream === 'disconnected' ? 'bad' : 'warn'}
+          >
+            {text(`rps.stream.${stream}` as 'rps.stream.connected')}
+          </StatusBadge>
           <p>
             {text(`rps.mode.${queue.mode}`)} · {queueRemaining ?? 0}s
           </p>
@@ -1340,11 +1451,9 @@ export function RPSGame() {
                       <span>{text('rps.queueTime', { seconds: config.queueSeconds })}</span>
                     </>
                   ) : null}
-                  <StatusBadge
-                    active={open}
-                    danger={!open}
-                    label={text(open ? 'common.open' : 'common.closed')}
-                  />
+                  <StatusBadge tone={open ? 'ok' : 'bad'}>
+                    {text(open ? 'common.open' : 'common.closed')}
+                  </StatusBadge>
                 </button>
               );
             })}

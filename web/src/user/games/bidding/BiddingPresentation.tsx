@@ -86,14 +86,21 @@ function BidCard({
   value,
   seat,
   className,
+  status,
 }: {
   readonly value: number;
   readonly seat: Seat;
   readonly className: string;
+  readonly status?: 'win' | 'loss' | 'tie';
 }) {
   const text = useDuelText();
+  const stateClass =
+    status === 'win' ? 'is-winning' : status === 'loss' ? 'is-outbid' : status === 'tie' ? 'is-tied' : '';
   return (
-    <span className={`bid-presentation__bid bid-suit--${seat} ${className}`} aria-hidden="true">
+    <span
+      className={`bid-presentation__bid bid-suit--${seat} ${className} ${stateClass}`}
+      aria-hidden="true"
+    >
       {cardLabel(value)}
       <small>{handSuit(seat, text).symbol}</small>
     </span>
@@ -283,6 +290,13 @@ export function BiddingPresentation({
       : scene.awardedTo === scene.you
         ? text('bidding.you')
         : text('bidding.opponent');
+  const oppSeat = (1 - scene.you) as Seat;
+  const bidOutcome = (seat: Seat): 'win' | 'loss' | 'tie' | undefined => {
+    if (!scene.bids) return undefined;
+    const ownVal = scene.bids[seat];
+    const otherVal = scene.bids[1 - seat];
+    return ownVal > otherVal ? 'win' : ownVal < otherVal ? 'loss' : 'tie';
+  };
   return (
     <section
       className={`bid-presentation bid-presentation--${visibleStep}`}
@@ -294,7 +308,12 @@ export function BiddingPresentation({
         <div className="bid-presentation__side is-you">
           <span>{text('bidding.you')}</span>
           {visibleStep !== 'draw' && scene.bids && (
-            <BidCard seat={scene.you} value={scene.bids[scene.you]} className="is-left" />
+            <BidCard
+              seat={scene.you}
+              value={scene.bids[scene.you]}
+              className="is-left"
+              status={bidOutcome(scene.you)}
+            />
           )}
         </div>
         <div className="bid-presentation__center">
@@ -316,9 +335,10 @@ export function BiddingPresentation({
           <span>{text('bidding.opponent')}</span>
           {visibleStep !== 'draw' && scene.bids && (
             <BidCard
-              seat={(1 - scene.you) as Seat}
-              value={scene.bids[(1 - scene.you) as Seat]}
+              seat={oppSeat}
+              value={scene.bids[oppSeat]}
               className="is-right"
+              status={bidOutcome(oppSeat)}
             />
           )}
         </div>

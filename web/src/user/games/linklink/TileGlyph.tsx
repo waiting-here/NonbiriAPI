@@ -295,12 +295,15 @@ export function TileGlyph({ tileKey }: { readonly tileKey: string }) {
   const index = Number(tileKey.slice(5)) - 1;
   return (
     <svg
+      className="linklink-glyph"
       viewBox="0 0 48 48"
       role="img"
       aria-label={NAMES[language === 'zh' ? 'zh' : 'en'][index]}
       focusable="false"
     >
-      {ART[index]}
+      <circle cx="24" cy="24" r="21" className="linklink-glyph__medallion" />
+      <g className="linklink-glyph__art">{ART[index]}</g>
+      <path d="M11 13a18 18 0 0 1 22-4" className="linklink-glyph__shine" />
     </svg>
   );
 }

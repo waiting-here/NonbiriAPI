@@ -10,8 +10,10 @@ import type {
 import { useDuelText } from '../common/duel/copy';
 import { creditsFromMilli, formatCredits } from '../common/strict';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
+
 const ranks = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const suits = ['♠', '♥', '♣', '♦'];
+
 export function PlayingCard({
   card,
   identity,
@@ -30,9 +32,10 @@ export function PlayingCard({
         text('bidding.diamonds'),
       ][card.suit]
     : text('blackjack.dealerHoleCard');
+  const isCourt = !!card && (card.rank === 1 || card.rank >= 11);
   return (
     <span
-      className={`bid-reward bj-card ${small ? 'bj-card--small' : ''} ${card ? (card.suit % 2 ? 'bid-reward--0' : '') : 'bj-card--back'}`}
+      className={`bid-reward bj-card ${small ? 'bj-card--small' : ''} ${isCourt ? 'is-court' : ''} ${card ? (card.suit % 2 ? 'bid-reward--0' : '') : 'bj-card--back'}`}
       data-card-key={identity}
       aria-label={card ? `${ranks[card.rank]} ${name}` : name}
       role="img"
@@ -47,33 +50,75 @@ export function PlayingCard({
             {suits[card.suit]}
           </span>
           <strong aria-hidden="true">{ranks[card.rank]}</strong>
+          <span className="bid-reward__corner bid-reward__corner--bottom" aria-hidden="true">
+            {ranks[card.rank]}
+            <small>{suits[card.suit]}</small>
+          </span>
         </>
       ) : (
-        <span aria-hidden="true">✦</span>
+        <svg
+          className="bj-card-crest"
+          viewBox="0 0 36 48"
+          width="26"
+          height="34"
+          aria-hidden="true"
+        >
+          <rect
+            x="3"
+            y="3"
+            width="30"
+            height="42"
+            rx="4"
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity="0.45"
+            strokeWidth="1.2"
+          />
+          <path
+            d="M18 11 L23 21 L31 24 L23 27 L18 37 L13 27 L5 24 L13 21 Z"
+            fill="currentColor"
+            fillOpacity="0.22"
+            stroke="currentColor"
+            strokeWidth="1.2"
+          />
+          <circle cx="18" cy="24" r="2.6" fill="currentColor" />
+        </svg>
       )}
     </span>
   );
 }
+
 export function HandCards({
   hand,
   identity,
   small = false,
+  outcome,
 }: {
   readonly hand: BlackjackHand;
   readonly identity: string;
   readonly small?: boolean;
+  readonly outcome?: string;
 }) {
   const text = useDuelText();
+  const isBust = hand.total.value > 21;
+  const statusKey = hand.natural
+    ? 'natural'
+    : isBust
+      ? 'bust'
+      : hand.stood
+        ? 'stood'
+        : 'deciding';
   const label = hand.natural
     ? text('blackjack.blackjack2')
-    : hand.total.value > 21
+    : isBust
       ? text('blackjack.bust')
       : hand.stood
         ? text('blackjack.stood')
         : text('blackjack.deciding');
   return (
     <div
-      className={`bj-hand ${hand.total.value > 21 ? 'is-bust' : ''} ${hand.natural ? 'is-natural' : ''}`}
+      className={`bj-hand ${isBust ? 'is-bust' : ''} ${hand.natural ? 'is-natural' : ''} ${hand.stood && !isBust && !hand.natural ? 'is-stood' : ''} ${outcome ? `is-outcome-${outcome}` : ''}`}
+      data-status={statusKey}
     >
       <div
         className="bj-cards"
@@ -93,13 +138,16 @@ export function HandCards({
           {hand.total.value}
           {hand.total.soft && <small>{text('blackjack.soft')}</small>}
         </strong>
-        <span>{label}</span>
-        {hand.units === 2 && <b>×2</b>}
-        {hand.split && <span>{text('blackjack.split')}</span>}
+        <span className={`bj-status-pill bj-status-pill--${outcome ?? statusKey}`}>
+          {outcome ? outcomeText(outcome, text) : label}
+        </span>
+        {hand.units === 2 && <b className="bj-double-chip">×2</b>}
+        {hand.split && <span className="bj-split-pill">{text('blackjack.split')}</span>}
       </p>
     </div>
   );
 }
+
 export function BlackjackBoard({
   table,
   ownSeat,
@@ -114,6 +162,13 @@ export function BlackjackBoard({
   const mine = cards?.seats.find((seat) => seat.number === ownSeat);
   const myTerms = table.fact.seats.find((seat) => seat.seat === ownSeat);
   const hasOwnArea = ownSeat !== null && table.phase !== 'seating';
+  const dealerBust = !!cards && !cards.hole_hidden && cards.dealer_total.value > 21;
+  const dealerNatural =
+    !!cards && !cards.hole_hidden && cards.dealer.length === 2 && cards.dealer_total.value === 21;
+  const handOutcome = (seatNo: number, handIndex: number) =>
+    table.phase === 'result'
+      ? table.fact.settlements.find((s) => s.seat === seatNo)?.hands[handIndex]?.outcome
+      : undefined;
   const identityFor = (seat: number) => {
     const value = table.realtime_identities?.find((identity) => identity.seat === seat);
     return value
@@ -128,7 +183,10 @@ export function BlackjackBoard({
       <div className="bj-table-watermark" aria-hidden="true">
         BLACKJACK <span>3 : 2</span>
       </div>
-      <section className="bj-dealer" aria-label={text('blackjack.dealer')}>
+      <section
+        className={`bj-dealer ${dealerBust ? 'is-bust' : ''} ${dealerNatural ? 'is-natural' : ''}`}
+        aria-label={text('blackjack.dealer')}
+      >
         <h2>
           {text('blackjack.dealer')} <small>{text('blackjack.standsOnSoft17')}</small>
         </h2>
@@ -151,15 +209,21 @@ export function BlackjackBoard({
             </>
           )}
         </div>
-        <p>
+        <p className="bj-dealer-total">
           {cards?.hole_hidden ? (
-            text('blackjack.holeCardOpensWhenEveryoneFinishes')
+            <span className="bj-dealer-pill is-hidden">
+              {text('blackjack.holeCardOpensWhenEveryoneFinishes')}
+            </span>
           ) : cards ? (
-            <strong data-score-key={`dealer:${cards.dealer_total.value}`}>
+            <strong
+              className={`bj-dealer-pill ${dealerBust ? 'is-bust' : dealerNatural ? 'is-natural' : ''}`}
+              data-score-key={`dealer:${cards.dealer_total.value}`}
+            >
               {cards.dealer_total.value} {text('blackjack.points')}
+              {dealerBust ? ` · ${text('blackjack.bust')}` : ''}
             </strong>
           ) : (
-            text('blackjack.waitingToDeal')
+            <span className="bj-dealer-pill">{text('blackjack.waitingToDeal')}</span>
           )}
         </p>
       </section>
@@ -187,7 +251,11 @@ export function BlackjackBoard({
                     ? `${text('blackjack.hand')} ${i + 1}`
                     : text('blackjack.yourHand')}
                 </h3>
-                <HandCards hand={hand} identity={`${table.id}:seat:${mine.number}:hand:${i}`} />
+                <HandCards
+                  hand={hand}
+                  identity={`${table.id}:seat:${mine.number}:hand:${i}`}
+                  outcome={handOutcome(mine.number, i)}
+                />
               </section>
             ))}
           </div>
@@ -213,7 +281,7 @@ export function BlackjackBoard({
                   #{number + 1}
                   {number === ownSeat && ` · ${text('bidding.you')}`}
                 </strong>
-                <span>
+                <span className={terms ? 'bj-seat-stake' : 'bj-seat-open'}>
                   {terms ? (
                     <CreditNumber value={formatCredits(terms.stake)} />
                   ) : (
@@ -237,16 +305,17 @@ export function BlackjackBoard({
                     hand={hand}
                     identity={`${table.id}:seat:${number}:hand:${i}`}
                     small
+                    outcome={handOutcome(number, i)}
                   />
                 ))
               ) : terms ? (
-                <p>{text('blackjack.seated')}</p>
+                <p className="bj-seat-waiting">{text('blackjack.seated')}</p>
               ) : (
                 <span className="bj-empty-seat" aria-hidden="true">
                   ♧
                 </span>
               )}
-              {terms?.stopped && <small>{text('blackjack.autoStand')}</small>}
+              {terms?.stopped && <small className="bj-seat-autostand">{text('blackjack.autoStand')}</small>}
               {terms?.emote && (
                 <span className="bj-emote" role="status">
                   {emoteText(terms.emote, text)}
@@ -259,6 +328,7 @@ export function BlackjackBoard({
     </section>
   );
 }
+
 export function emoteText(emote: string, text: DuelText) {
   return (
     (
@@ -273,6 +343,7 @@ export function emoteText(emote: string, text: DuelText) {
     )[emote] ?? ''
   );
 }
+
 export function outcomeText(outcome: string, text: DuelText) {
   return (
     (
@@ -285,7 +356,9 @@ export function outcomeText(outcome: string, text: DuelText) {
     )[outcome] ?? ''
   );
 }
+
 const milli = (value: string) => formatCredits(creditsFromMilli(BigInt(value)));
+
 export function BlackjackSettlement({
   fact,
   seat,
@@ -316,7 +389,9 @@ export function BlackjackSettlement({
                 <span>
                   {text('blackjack.hand')} {i + 1}
                 </span>
-                <strong>{outcomeText(h.outcome, text)}</strong>
+                <strong className={`bj-payout-badge bj-payout-badge--${h.outcome}`}>
+                  {outcomeText(h.outcome, text)}
+                </strong>
               </header>
               <dl>
                 <div>

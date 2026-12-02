@@ -155,7 +155,24 @@ export function BiddingGame({
             <strong>
               {text('bidding.round')} {current.round} / 13 {text('bidding.message')}
             </strong>
-            <span>
+            <div className="bid-round-track" aria-hidden="true">
+              {Array.from({ length: 13 }, (_, index) => {
+                const step = index + 1;
+                return (
+                  <i
+                    key={step}
+                    className={
+                      step < current.round
+                        ? 'is-done'
+                        : step === current.round
+                          ? 'is-active'
+                          : undefined
+                    }
+                  />
+                );
+              })}
+            </div>
+            <span className={`bid-phase__tag ${current.phase === 'joker' ? 'is-joker' : ''}`}>
               {current.phase === 'joker'
                 ? text('bidding.jokerDecision')
                 : text('bidding.simultaneousBidding')}
@@ -169,23 +186,39 @@ export function BiddingGame({
             </span>
           </div>
           <div className="bid-scoreboard">
-            {[current.you, (1 - current.you) as 0 | 1].map((seat) => (
-              <section key={seat}>
-                <DuelProfile profile={current.profiles[seat]} you={seat === current.you} />
-                <strong key={`${current.round}:${current.view.scores[seat]}`}>
-                  {current.view.scores[seat]}
-                  <small>{text('bidding.pts')}</small>
-                </strong>
-                <span>
-                  {current.view.jokers[seat]
-                    ? `♛ ${text('bidding.jokerAvailable')}`
-                    : `♛ ${text('bidding.jokerUsed')}`}
-                </span>
-                <span className="bid-lock">
-                  {current.locked[seat] ? text('bidding.locked') : text('bidding.choosing')}
-                </span>
-              </section>
-            ))}
+            {[current.you, (1 - current.you) as 0 | 1].map((seat) => {
+              const other = (1 - seat) as 0 | 1;
+              const leading = current.view.scores[seat] > current.view.scores[other];
+              return (
+                <section
+                  key={seat}
+                  className={`bid-pod ${seat === current.you ? 'is-you' : 'is-opponent'} ${current.locked[seat] ? 'is-locked' : 'is-choosing'} ${leading ? 'is-leading' : ''}`}
+                >
+                  <div className="bid-pod__identity">
+                    <span className={`bid-pod__suit bid-suit--${seat}`} aria-hidden="true">
+                      {seat === 0 ? '♥' : '♠'}
+                    </span>
+                    <DuelProfile profile={current.profiles[seat]} you={seat === current.you} />
+                  </div>
+                  <strong key={`${current.round}:${current.view.scores[seat]}`}>
+                    {current.view.scores[seat]}
+                    <small>{text('bidding.pts')}</small>
+                  </strong>
+                  <div className="bid-pod__meta">
+                    <span
+                      className={`bid-joker-tag ${current.view.jokers[seat] ? 'is-ready' : 'is-spent'}`}
+                    >
+                      {current.view.jokers[seat]
+                        ? `♛ ${text('bidding.jokerAvailable')}`
+                        : `♛ ${text('bidding.jokerUsed')}`}
+                    </span>
+                    <span className={`bid-lock ${current.locked[seat] ? 'is-locked' : 'is-choosing'}`}>
+                      {current.locked[seat] ? text('bidding.locked') : text('bidding.choosing')}
+                    </span>
+                  </div>
+                </section>
+              );
+            })}
           </div>
           {current.round === 1 && (
             <p className="bid-matched">
@@ -271,9 +304,11 @@ export function BiddingGame({
         </section>
       ) : (
         <>
-          <Link className="nb-btn nb-btn--secondary" to="?opponent=companion">
-            {aiText('免费 AI 陪玩', 'Free AI companion')}
-          </Link>
+          <div className="bid-companion-bar">
+            <Link className="nb-btn nb-btn--secondary" to="?opponent=companion">
+              {aiText('免费 AI 陪玩', 'Free AI companion')}
+            </Link>
+          </div>
           <section className="bid-lobby">
             <span className="bid-eyebrow">{text('bidding.cHOOSEYOURTABLE')}</span>
             <h2>{text('bidding.thirteenCardsOneDuel')}</h2>
@@ -288,7 +323,7 @@ export function BiddingGame({
                   }
                   onClick={() => setMode(key)}
                 >
-                  <span>
+                  <span className="bid-modes__tier">
                     {text('bidding.tier')} {index + 1} {text('bidding.message2')}
                   </span>
                   <strong>
@@ -319,7 +354,7 @@ export function BiddingGame({
             </GameActionBar>
           </section>
           {home?.latestResult && (
-            <section className="bid-result">
+            <section className="bid-result" data-outcome={home.latestResult.outcome}>
               <DuelFinance result={home.latestResult} />
               {home.latestResult.view && (
                 <Fold title={text('bidding.viewPlayedHistory')}>

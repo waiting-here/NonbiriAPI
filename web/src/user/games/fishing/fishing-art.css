@@ -29,6 +29,11 @@
   block-size: auto;
   aspect-ratio: 5 / 3;
   object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgb(15 27 51 / 0.14));
+}
+
+[data-theme='dark'] .fishing-art__image {
+  filter: drop-shadow(0 4px 12px rgb(2 6 20 / 0.45));
 }
 
 .fishing-art__canvas--fallback {
@@ -46,12 +51,40 @@
   vector-effect: non-scaling-stroke;
 }
 
+.fishing-art__aura {
+  fill: var(--fishing-art-water);
+  opacity: 0.08;
+}
+
+.fishing-art__bubble {
+  fill: none;
+  stroke: var(--fishing-art-water);
+  stroke-width: 1.5;
+  opacity: 0.45;
+}
+
+.fishing-art__sheen {
+  fill: none;
+  stroke: var(--nb-color-surface-raised);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.fishing-art__gill {
+  fill: none;
+  stroke: var(--fishing-art-outline);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  opacity: 0.68;
+}
+
 .fishing-art__waterline {
   fill: none;
   stroke: var(--fishing-art-water);
   stroke-width: 2;
   stroke-linecap: round;
-  opacity: 0.42;
+  opacity: 0.48;
 }
 
 .fishing-art__body,

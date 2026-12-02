@@ -2,60 +2,141 @@
 .duel-rates {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.65rem;
+  gap: var(--nb-space-2);
   align-items: center;
 }
 .duel-actions {
-  margin-block: 1rem;
+  margin-block: var(--nb-space-3);
 }
 .duel-rates {
   font-variant-numeric: tabular-nums;
-  gap: 0.5rem 1.5rem;
+  gap: var(--nb-space-1) var(--nb-space-4);
+  font-size: var(--nb-font-size-xs);
+  color: var(--nb-color-text-muted);
+}
+.duel-rates > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nb-space-1);
+  white-space: nowrap;
 }
 .duel-terms {
+  display: grid;
+  gap: var(--nb-space-1);
   border-block: 1px solid var(--nb-color-border);
-  margin-block: 1rem;
-  padding-block: 0.5rem;
-  font-size: 0.9rem;
-  line-height: 1.7;
+  margin-block: var(--nb-space-3);
+  padding-block: var(--nb-space-2);
+  font-size: var(--nb-font-size-sm);
+  line-height: var(--nb-line-normal);
 }
 .duel-terms p {
-  margin: 0.5rem 0;
+  margin: 0;
+}
+.duel-terms p:last-child {
+  font-size: var(--nb-font-size-xs);
+  color: var(--nb-color-text-muted);
 }
 .duel-profile {
   display: inline-flex;
-  gap: 0.5rem;
+  gap: var(--nb-space-2);
   align-items: center;
   min-width: 0;
   overflow-wrap: anywhere;
+  font-weight: var(--nb-font-weight-semibold);
 }
 .duel-profile img {
   border-radius: 50%;
   flex-shrink: 0;
+  box-shadow: 0 0 0 1px var(--nb-color-border);
 }
 .duel-feedback {
   display: flex;
-  gap: 1rem;
+  gap: var(--nb-space-3);
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  border: 1px solid var(--nb-color-border);
-  padding: 1rem;
-  margin-block: 1rem;
+  border: 1px solid var(--nb-color-border-strong);
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-surface-alt);
+  padding: var(--nb-space-3) var(--nb-space-4);
+  margin-block: var(--nb-space-3);
 }
-.duel-finance > dl {
+.duel-finance {
   display: grid;
-  gap: 1rem;
-  margin: 1rem 0;
+  gap: var(--nb-space-4);
 }
-.duel-finance > dl > div {
-  min-width: 0;
+.duel-finance__hero {
+  display: grid;
+  gap: var(--nb-space-1);
+  padding: var(--nb-space-4);
+  border-radius: var(--nb-radius-md);
+  border: 1px solid var(--nb-color-border);
+  background: var(--nb-color-surface-alt);
 }
-.duel-finance > dl > div > dt {
+.duel-finance[data-outcome='win'] .duel-finance__hero {
+  border-color: color-mix(in srgb, var(--nb-color-highlight) 52%, var(--nb-color-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--nb-color-highlight-soft) 72%, var(--nb-color-surface)),
+    var(--nb-color-surface)
+  );
+}
+.duel-finance[data-outcome='win'] .duel-finance__hero h2 {
+  color: var(--nb-color-highlight);
+}
+.duel-finance[data-outcome='loss'] .duel-finance__hero {
+  border-color: color-mix(in srgb, var(--nb-color-danger) 42%, var(--nb-color-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--nb-color-danger-soft) 55%, var(--nb-color-surface)),
+    var(--nb-color-surface)
+  );
+}
+.duel-finance[data-outcome='draw'] .duel-finance__hero {
+  border-color: color-mix(in srgb, var(--nb-color-info) 46%, var(--nb-color-border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--nb-color-info-soft) 60%, var(--nb-color-surface)),
+    var(--nb-color-surface)
+  );
+}
+.duel-finance__hero h2 {
+  margin: 0;
+  font-size: var(--nb-font-size-2xl);
+  line-height: var(--nb-line-tight);
+}
+.duel-finance__hero p {
+  margin: 0;
+}
+.duel-finance__score {
+  font-size: var(--nb-font-size-md);
+  font-variant-numeric: tabular-nums;
+}
+.duel-finance__ai {
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
+.duel-finance > dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--nb-space-3);
+  margin: 0;
+}
+.duel-finance > dl > div {
+  min-width: 0;
+  padding: var(--nb-space-3);
+  border: 1px solid var(--nb-color-border);
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-surface);
+}
+.duel-finance > dl > div > dt {
+  font-size: var(--nb-font-size-xs);
+  font-weight: var(--nb-font-weight-semibold);
+  color: var(--nb-color-text-muted);
+}
 .duel-finance > dl > div > dd {
-  margin: 0.4rem 0;
+  margin: var(--nb-space-1) 0 0;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .duel-dialog {
@@ -64,14 +145,14 @@
   box-sizing: border-box;
   padding: 0;
   border: 1px solid var(--nb-color-border);
-  border-radius: 1rem;
+  border-radius: var(--nb-radius-card);
   color: var(--nb-color-text);
   background: var(--nb-color-surface);
   box-shadow: var(--nb-elevation-overlay);
 }
 .duel-dialog::backdrop {
-  background: color-mix(in srgb, var(--nb-color-bg) 72%, transparent);
-  backdrop-filter: blur(3px);
+  background: var(--nb-color-scrim);
+  backdrop-filter: blur(4px);
 }
 .duel-dialog > header {
   position: sticky;
@@ -79,36 +160,37 @@
   z-index: 1;
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
+  gap: var(--nb-space-4);
   align-items: center;
-  padding: 1rem 1.4rem;
+  padding: var(--nb-space-4) var(--nb-space-5);
   background: var(--nb-color-surface);
   border-bottom: 1px solid var(--nb-color-border);
 }
 .duel-dialog h2 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: var(--nb-font-size-xl);
 }
 .duel-dialog__body {
-  padding: 1.4rem;
-  line-height: 1.6;
+  padding: var(--nb-space-5);
+  line-height: var(--nb-line-normal);
 }
 .duel-dialog button {
   min-height: 44px;
   min-width: 44px;
 }
 .duel-round {
-  padding: 1rem 0;
+  padding: var(--nb-space-3) 0;
   border-bottom: 1px solid var(--nb-color-border);
 }
 .duel-round summary {
   cursor: pointer;
   min-height: 44px;
   align-content: center;
-  font-weight: 600;
+  font-weight: var(--nb-font-weight-semibold);
 }
 .duel-history-list {
   padding: 0;
+  margin: 0;
   list-style: none;
 }
 .duel-history-list button {
@@ -116,14 +198,16 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 1rem;
+  gap: var(--nb-space-2) var(--nb-space-4);
   width: 100%;
   color: inherit;
   background: none;
   border: 0;
   border-bottom: 1px solid var(--nb-color-border);
-  padding: 1rem 0.25rem;
+  border-radius: var(--nb-radius-sm);
+  padding: var(--nb-space-3) var(--nb-space-2);
   cursor: pointer;
+  font-variant-numeric: tabular-nums;
 }
 .duel-history-list button:hover {
   background: var(--nb-color-surface-muted);
@@ -138,6 +222,6 @@
   }
   .duel-dialog > header,
   .duel-dialog__body {
-    padding: 1rem;
+    padding: var(--nb-space-4);
   }
 }

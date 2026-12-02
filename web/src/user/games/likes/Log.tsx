@@ -202,10 +202,11 @@ function EventLine({
     end: text('likes.gameEnded'),
     reveal: text('likes.plansRevealed'),
   };
+  const seatKey = event.seat === null ? 'global' : event.seat === you ? 'you' : 'opponent';
   return (
-    <details className="likes-event">
+    <details className="likes-event" data-seat={seatKey} data-kind={event.kind}>
       <summary>
-        <span>
+        <span className={`likes-event__seat is-${seatKey}`}>
           {event.seat === null
             ? text('likes.global')
             : event.seat === you

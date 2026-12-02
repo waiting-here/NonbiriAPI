@@ -239,10 +239,12 @@ function FishArtworkShape({ descriptor }: { descriptor: FishArtDescriptor }) {
   return (
     <g className="fishing-art__fish">
       <FishSilhouette family={descriptor.family} />
+      <path className="fishing-art__sheen" d="M48 40q30-14 66-2" />
       <FishPatternDetail pattern={descriptor.pattern} />
       <FinDetail style={descriptor.fin} />
-      <circle className="fishing-art__eye" cx="120" cy="43" r="3.5" />
-      <circle className="fishing-art__eye-glint" cx="121" cy="42" r="1" />
+      <path className="fishing-art__gill" d="M108 37q-5 9 0 18" />
+      <circle className="fishing-art__eye" cx="120" cy="43" r="3.6" />
+      <circle className="fishing-art__eye-glint" cx="121.2" cy="41.8" r="1.2" />
       {descriptor.barbels ? (
         <g className="fishing-art__barbels">
           <path d="M129 54q13 8 19 2" />
@@ -434,6 +436,9 @@ export function FishingArtwork({
         focusable="false"
         aria-hidden="true"
       >
+        <ellipse className="fishing-art__aura" cx="80" cy="50" rx="60" ry="32" />
+        <circle className="fishing-art__bubble" cx="136" cy="24" r="3" />
+        <circle className="fishing-art__bubble" cx="143" cy="16" r="1.8" />
         <path className="fishing-art__waterline" d="M14 82q22-7 44 0t44 0 44 0" />
         {artworkShape(descriptor)}
       </svg>

@@ -276,15 +276,34 @@ function QueueForm({
           role="group"
           aria-label={text('blackjack.quickStakeSelection')}
         >
-          {config.quick_stakes.map((amount) => (
+          {config.quick_stakes.map((amount, index) => (
             <button
               key={amount}
               type="button"
-              className="nb-btn nb-btn--secondary"
+              className="nb-btn nb-btn--secondary bj-chip-btn"
+              data-chip-tier={index % 5}
               disabled={blocked}
               aria-pressed={selected === creditsToMilli(amount)}
               onClick={() => setStake(amount)}
             >
+              <svg
+                className="bj-chip-icon"
+                viewBox="0 0 20 20"
+                width="16"
+                height="16"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="8.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeDasharray="3.2 2.1"
+                />
+                <circle cx="10" cy="10" r="4.8" fill="currentColor" fillOpacity="0.22" />
+              </svg>
               <CreditNumber value={formatCredits(amount)} />
             </button>
           ))}

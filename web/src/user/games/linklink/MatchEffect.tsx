@@ -51,16 +51,41 @@ export function MatchEffect({
       svg.querySelectorAll<SVGPathElement>('.linklink-match-sparks path').forEach((spark) => {
         spark.setAttribute('d', `M0 ${sparkStart}v${sparkLength}`);
       });
-      const point = (value: LinkLinkCoordinate) => [
-        originX + value.col * pitchX,
-        originY + value.row * pitchY,
-      ];
-      svg
-        .querySelector('polyline')
-        ?.setAttribute(
+      const starOuter = (width * 11) / 68;
+      const starInner = (width * 3.4) / 68;
+      svg.querySelectorAll<SVGPolygonElement>('.linklink-match-star').forEach((star) => {
+        star.setAttribute(
           'points',
-          animation.path?.map((value) => point(value).join(',')).join(' ') ?? '',
+          `0,${-starOuter} ${starInner},${-starInner} ${starOuter},0 ${starInner},${starInner} 0,${starOuter} ${-starInner},${starInner} ${-starOuter},0 ${-starInner},${-starInner}`,
         );
+      });
+      const point = (value: LinkLinkCoordinate) =>
+        [originX + value.col * pitchX, originY + value.row * pitchY] as const;
+      const resolved = animation.path?.map(point) ?? [];
+      const pointsAttr = resolved.map((coords) => coords.join(',')).join(' ');
+      svg.querySelector('polyline')?.setAttribute('points', pointsAttr);
+      const pathData =
+        resolved.length > 0
+          ? resolved
+              .map(([x, y], idx) => `${idx === 0 ? 'M' : 'L'}${x} ${y}`)
+              .join(' ')
+          : '';
+      svg
+        .querySelectorAll<SVGPathElement>('.linklink-match-halo, .linklink-match-core')
+        .forEach((layer) => {
+          if (pathData) layer.setAttribute('d', pathData);
+          else layer.removeAttribute('d');
+        });
+      const nodeRadius = Math.max(2, (width * 4.5) / 68);
+      svg.querySelectorAll<SVGPolygonElement>('.linklink-match-turn').forEach((turn, idx) => {
+        const corner = resolved[idx + 1];
+        if (!corner) return;
+        const [cx, cy] = corner;
+        turn.setAttribute(
+          'points',
+          `${cx},${cy - nodeRadius} ${cx + nodeRadius},${cy} ${cx},${cy + nodeRadius} ${cx - nodeRadius},${cy}`,
+        );
+      });
       svg.querySelectorAll('.linklink-match-burst').forEach((burst, index) => {
         const [x, y] = point(animation.pair[index]);
         burst.setAttribute('transform', `translate(${x} ${y})`);
@@ -85,6 +110,7 @@ export function MatchEffect({
       window.removeEventListener('resize', schedule);
     };
   }, [animation]);
+  const turnCount = !hint && animation.path && animation.path.length > 2 ? animation.path.length - 2 : 0;
   return (
     <svg
       ref={ref}
@@ -92,16 +118,40 @@ export function MatchEffect({
       aria-hidden="true"
       focusable="false"
     >
+      {!hint ? (
+        <path
+          className="linklink-match-halo"
+          fill="none"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
       <polyline
         className="linklink-match-beam"
         fill="none"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      {!hint ? (
+        <path
+          className="linklink-match-core"
+          fill="none"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
+      {turnCount > 0 ? (
+        <g className="linklink-match-turns">
+          {Array.from({ length: turnCount }, (_, idx) => (
+            <polygon key={idx} className="linklink-match-turn" />
+          ))}
+        </g>
+      ) : null}
       {!hint &&
         animation.pair.map((_, index) => (
           <g className="linklink-match-burst" key={index}>
             <circle className="linklink-match-ring" r="12" fill="none" />
+            <polygon className="linklink-match-star" />
             <g className="linklink-match-sparks">
               {Array.from({ length: 8 }, (_, spark) => (
                 <path key={spark} transform={`rotate(${spark * 45})`} strokeLinecap="round" />
