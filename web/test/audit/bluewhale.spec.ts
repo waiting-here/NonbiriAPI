@@ -31,7 +31,10 @@ test('a paid harbor voyage returns with its verified score on the express leader
     reducedMotion: 'reduce',
   });
   await context.addCookies([
-    { name: cookie.Name, value: cookie.Value, url: fixture.user_url + '/api/' },
+    {
+      name: cookie.Name, value: cookie.Value,
+      domain: new URL(fixture.user_url).hostname, path: '/api', httpOnly: true, sameSite: 'Lax',
+    },
   ]);
   await context.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   const configPath = '/admin/api/games/config';
