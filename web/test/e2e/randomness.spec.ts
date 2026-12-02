@@ -113,6 +113,7 @@ for (const game of ['blackjack', 'bidding', 'likes', 'rps', 'linklink', 'fishing
       settled_at: 1800000010,
       idempotent_replay: false,
     };
+    let fishAcknowledged = false;
     await page.route('**/api/games**', async (route) => {
       const path = new URL(route.request().url()).pathname;
       let body: unknown;
@@ -146,9 +147,21 @@ for (const game of ['blackjack', 'bidding', 'likes', 'rps', 'linklink', 'fishing
       else if (game === 'rps' && path.endsWith('/state'))
         body = { kind: 'session', session: rpsStateWire() };
       else if (game === 'linklink' && path.endsWith('/session')) body = board;
-      else if (game === 'fishing' && path.endsWith('/state'))
-        body = { settlement_pending: null, unrevealed: fish, has_more_unrevealed: false };
-      else {
+      else if (game === 'fishing' && path === '/api/games/fishing/state')
+        body = {
+          settlement_pending: null,
+          unrevealed: fishAcknowledged ? null : fish,
+          has_more_unrevealed: false,
+        };
+      else if (
+        game === 'fishing' &&
+        path === `/api/games/fishing/batches/${id}/ack` &&
+        route.request().method() === 'POST'
+      ) {
+        fishAcknowledged = true;
+        await route.fulfill({ status: 204 });
+        return;
+      } else {
         await route.fallback();
         return;
       }
@@ -159,9 +172,10 @@ for (const game of ['blackjack', 'bidding', 'likes', 'rps', 'linklink', 'fishing
     await page.locator('.random-proof summary').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.random-proof')).toContainText(proof.commitment);
-    if (game === 'fishing')
+    if (game === 'fishing') {
+      await expect.poll(() => fishAcknowledged).toBe(true);
       await expect(page.getByRole('button', { name: 'Verify locally' })).toBeVisible();
-    else {
+    } else {
       await expect(page.getByRole('button', { name: 'Save commitment' })).toBeVisible();
       await expect(page.locator('.random-proof')).not.toContainText(seed);
     }
