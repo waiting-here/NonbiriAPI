@@ -21,9 +21,10 @@ export interface ReplayBody {
   commands: string;
   retired: boolean;
 }
-let active: RecordedRun | undefined;
+let generation = 0;
 export class RecordedRun {
   readonly run = new Run();
+  private readonly generation = ++generation;
   private readonly api: HarborWasm;
   private readonly width: number;
   private readonly height: number;
@@ -37,7 +38,6 @@ export class RecordedRun {
   private x = 0;
   private y = 0;
   constructor(mode: Mode, seed: number, width: number, height: number) {
-    active = this;
     this.api = gameWasm();
     this.width = this.viewWidth = dimension(width);
     this.height = this.viewHeight = dimension(height);
@@ -82,7 +82,7 @@ export class RecordedRun {
     const yieldFrame = async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       signal?.throwIfAborted();
-      if (active !== saved) throw new DOMException('航程已切换', 'AbortError');
+      if (generation !== saved.generation) throw new DOMException('航程已切换', 'AbortError');
       deadline = performance.now() + 8;
     };
     while (offset < bytes.length) {
