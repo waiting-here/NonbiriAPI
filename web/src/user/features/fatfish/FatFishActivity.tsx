@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
+import { Fold, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { useActivityText } from '@shared/limitedactivities/copy';
 import { FatFishCanvas, FatFishPlayer } from '@shared/fatfish/FatFishPlayer';
 import {
@@ -761,10 +761,13 @@ function Content({ account }: { account: string }) {
                         </>
                       ) : null}
                     </span>
-                    <details className="fatfish-history__reference">
-                      <summary>{t('user.fatFish.recordReference')}</summary>
+                    <Fold
+                      plain
+                      className="fatfish-history__reference"
+                      title={t('user.fatFish.recordReference')}
+                    >
                       <CopyValue value={item.id} label={t('user.fatFish.recordReference')} />
-                    </details>
+                    </Fold>
                   </li>
                 );
               })}

@@ -306,7 +306,7 @@ html:is(
     .nb-list:not(:empty),
     .nb-table-wrap,
     .table-wrap,
-    .ops-subcard
+    .nb-subcard
   ) {
   background: linear-gradient(
     135deg,
@@ -361,7 +361,7 @@ html:is(
     [data-appearance='heart-thief'],
     [data-appearance='tomorrow']
   )
-  :is(.nb-filter, .nb-pager, .core-resource-filters, form.ops-toolbar) {
+  :is(.nb-filter, .nb-pager, .core-resource-filters, form.nb-toolbar) {
   padding: var(--nb-space-3) var(--nb-space-4);
   border-radius: var(--nb-radius-md);
   background: var(--nb-appearance-glass-core);
@@ -394,7 +394,7 @@ html:is(
     .nb-list,
     .nb-table-wrap,
     .table-wrap,
-    .ops-subcard,
+    .nb-subcard,
     .nb-filter,
     .nb-pager
   ) {
@@ -448,11 +448,11 @@ html:is(
       .nb-list,
       .nb-table-wrap,
       .table-wrap,
-      .ops-subcard,
+      .nb-subcard,
       .nb-filter,
       .nb-pager,
       .core-resource-filters,
-      form.ops-toolbar
+      form.nb-toolbar
     ) {
     background: var(--nb-color-surface);
   }
@@ -476,6 +476,8 @@ html:is(
         .field-help,
         .time-context-notice,
         .game-privacy-control,
+        .home-announcements__archive,
+        .nb-btn--ghost,
         [role='status']:not(.nb-note)
       ),
     :is(.page, .nb-page)
@@ -570,16 +572,18 @@ html[data-appearance]:not([data-appearance='default'])
     .nb-filter,
     .nb-fold,
     .nb-page-header,
-    .ops-subcard,
+    .nb-subcard,
     .nb-pager,
     .core-resource-filters,
-    .ops-toolbar,
+    .nb-toolbar,
     .nb-panel__head,
     .nb-panel__foot,
     .nb-section-head,
     .field-help,
     .time-context-notice,
     .game-privacy-control,
+    .home-announcements__archive,
+    .nb-btn--ghost,
     [role='status'],
     h2
   ) {
@@ -608,16 +612,18 @@ html[data-theme='dark'][data-appearance]:not([data-appearance='default'])
     .nb-filter,
     .nb-fold,
     .nb-page-header,
-    .ops-subcard,
+    .nb-subcard,
     .nb-pager,
     .core-resource-filters,
-    .ops-toolbar,
+    .nb-toolbar,
     .nb-panel__head,
     .nb-panel__foot,
     .nb-section-head,
     .field-help,
     .time-context-notice,
     .game-privacy-control,
+    .home-announcements__archive,
+    .nb-btn--ghost,
     [role='status'],
     h2
   ) {
@@ -745,24 +751,24 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
   color: var(--nb-color-text);
 }
 .nb-appearance-option[data-preview='default'] {
-  --nb-color-surface: var(--nb-palette-sand-25);
-  --nb-color-surface-muted: var(--nb-palette-sand-150);
-  --nb-color-border: var(--nb-palette-sand-250);
-  --nb-color-text: var(--nb-palette-sand-900);
-  --nb-color-text-muted: var(--nb-palette-sand-600);
-  --nb-color-text-subtle: var(--nb-palette-sand-500);
-  --nb-color-accent: var(--nb-palette-teal-700);
-  --nb-color-accent-soft: var(--nb-palette-teal-100);
+  --nb-color-surface: var(--nb-palette-cloud-25);
+  --nb-color-surface-muted: var(--nb-palette-cloud-150);
+  --nb-color-border: var(--nb-palette-cloud-250);
+  --nb-color-text: var(--nb-palette-cloud-900);
+  --nb-color-text-muted: var(--nb-palette-cloud-600);
+  --nb-color-text-subtle: var(--nb-palette-cloud-500);
+  --nb-color-accent: var(--nb-palette-azure-700);
+  --nb-color-accent-soft: var(--nb-palette-azure-100);
 }
 [data-theme='dark'] .nb-appearance-option[data-preview='default'] {
-  --nb-color-surface: var(--nb-palette-ink-900);
-  --nb-color-surface-muted: var(--nb-palette-ink-850);
-  --nb-color-border: var(--nb-palette-ink-700);
-  --nb-color-text: var(--nb-palette-ink-100);
-  --nb-color-text-muted: var(--nb-palette-ink-300);
-  --nb-color-text-subtle: var(--nb-palette-ink-400);
-  --nb-color-accent: var(--nb-palette-teal-400);
-  --nb-color-accent-soft: var(--nb-palette-teal-900);
+  --nb-color-surface: var(--nb-palette-night-900);
+  --nb-color-surface-muted: var(--nb-palette-night-850);
+  --nb-color-border: var(--nb-palette-night-700);
+  --nb-color-text: var(--nb-palette-night-100);
+  --nb-color-text-muted: var(--nb-palette-night-300);
+  --nb-color-text-subtle: var(--nb-palette-night-400);
+  --nb-color-accent: var(--nb-palette-azure-400);
+  --nb-color-accent-soft: var(--nb-palette-azure-900);
 }
 
 /* Keep the full landscape canvas visible in appreciation mode. */

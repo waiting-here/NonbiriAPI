@@ -1,6 +1,7 @@
 import { SimplePager } from '@shared/operations/SimplePager';
 import { useState } from 'react';
 import {
+  Button,
   Field,
   Fields,
   FormActions,
@@ -88,15 +89,15 @@ function RecoveryAction({
       ) : null}
       {operation.error ? <ErrorState error={operation.error} /> : null}
       <FormActions>
-        <button
-          className="nb-btn nb-btn--primary"
+        <Button
+          variant="primary"
           type="submit"
           disabled={operation.pending || (!operation.uncertain && (!confirmed || !reason.trim()))}
         >
           {operation.uncertain
             ? t('重试同一次恢复', 'Retry the same resume')
             : t('确认恢复', 'Confirm resume')}
-        </button>
+        </Button>
       </FormActions>
     </form>
   );

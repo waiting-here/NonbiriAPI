@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Field, Fields, FormActions, Note } from '@shared/components/ui';
+import { ChoiceRow, Field, Fields, FormActions, Note, Toggle } from '@shared/components/ui';
+import type { Endpoint } from '../types';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
 import type { Credential } from './types';
@@ -8,11 +9,13 @@ import type { Credential } from './types';
 export function CredentialCreateForm({
   accountId,
   connectionId,
+  endpoints,
   onSaved,
   replace,
 }: {
   accountId: string;
   connectionId: string;
+  endpoints?: Endpoint[];
   onSaved: (value: Credential) => void;
   replace?: Credential;
 }) {
@@ -20,10 +23,19 @@ export function CredentialCreateForm({
   const [secret, setSecret] = useState('');
   const [note, setNote] = useState('');
   const [owned, setOwned] = useState(false);
+  const hasEndpoints = Boolean(!replace && endpoints && endpoints.length > 0);
+  const [attachEndpoints, setAttachEndpoints] = useState(true);
+  const [selectedEndpointIds, setSelectedEndpointIds] = useState<string[]>(() =>
+    endpoints?.map((ep) => ep.id) ?? [],
+  );
   const operation = useConnectionOperation(
     accountId,
     (result) => {
-      if (result.kind === 'credential' || result.kind === 'credential_version')
+      if (
+        result.kind === 'credential' ||
+        result.kind === 'credential_version' ||
+        result.kind === 'service_key'
+      )
         onSaved(result.credential);
     },
     () => {
@@ -43,11 +55,22 @@ export function CredentialCreateForm({
               credentialId: replace.id,
               expectedRevision: replace.revision,
             }
-          : {
-              kind: 'credential' as const,
-              connectionId,
-              input: { note: note.trim(), ownership_confirmed: true as const },
-            };
+          : hasEndpoints && attachEndpoints && selectedEndpointIds.length > 0
+            ? {
+                kind: 'service_key' as const,
+                connectionId,
+                input: {
+                  note: note.trim(),
+                  endpoint_ids: selectedEndpointIds,
+                  enabled: true,
+                  ownership_confirmed: true as const,
+                },
+              }
+            : {
+                kind: 'credential' as const,
+                connectionId,
+                input: { note: note.trim(), ownership_confirmed: true as const },
+              };
         void operation.run(intent, secret).catch(() => undefined);
       }}
     >
@@ -87,6 +110,34 @@ export function CredentialCreateForm({
             />
           )}
         </Field>
+        {hasEndpoints ? (
+          <div className="nb-stack nb-stack--sm">
+            <Toggle
+              label={t('user.services.attachAllEndpoints')}
+              checked={attachEndpoints}
+              disabled={locked}
+              onChange={setAttachEndpoints}
+            />
+            {attachEndpoints && endpoints && endpoints.length > 1 ? (
+              <div className="nb-stack nb-stack--xs">
+                {endpoints.map((ep) => (
+                  <ChoiceRow
+                    key={ep.id}
+                    label={ep.note || ep.base_url}
+                    description={ep.note ? ep.base_url : undefined}
+                    checked={selectedEndpointIds.includes(ep.id)}
+                    disabled={locked}
+                    onChange={(checked) =>
+                      setSelectedEndpointIds((current) =>
+                        checked ? [...current, ep.id] : current.filter((id) => id !== ep.id),
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <Field label={t('common.connections.ownership')}>
           {(props) => (
             <input

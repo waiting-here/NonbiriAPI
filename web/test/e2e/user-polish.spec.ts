@@ -234,7 +234,7 @@ for (const scenario of [
         await expect(page.locator('main')).toBeVisible();
         if (name === 'home')
           await expect(
-            page.locator('.home-announcement-preview .ops-announcement-body'),
+            page.locator('.home-announcement-preview .nb-announcement-body'),
           ).toBeVisible();
         if (name === 'report') {
           const secretField = page.getByRole('textbox', {

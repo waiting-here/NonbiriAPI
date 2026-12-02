@@ -246,7 +246,7 @@ export function AnnouncementManagement({
     </Button>
   );
   return (
-    <div className="page ops-page">
+    <div className="page nb-page-stack">
       <DraftLeaveGuard
         dirty={Boolean(
           !create.isSuccess &&

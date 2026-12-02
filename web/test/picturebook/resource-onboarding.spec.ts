@@ -407,7 +407,7 @@ test('optional setup connects selected models in one action and shows real relat
     await page.goto(fixture().user_url + '/debug');
     await page.getByRole('button', { name: 'Start Debug', exact: true }).click();
     await expect(
-      page.locator('.ops-debug-status').getByText(en.user.debug.state.mode.dry, { exact: true }),
+      page.locator('.debug-v2-status').getByText(en.user.debug.state.mode.dry, { exact: true }),
     ).toBeVisible();
     const long = 'Long message line\n'.repeat(130),
       raw = '<img src=x onerror=alert(1)>';
@@ -422,7 +422,7 @@ test('optional setup connects selected models in one action and shows real relat
       },
     });
     expect(intercepted.status()).toBe(422);
-    await page.locator('.ops-debug-trace > details > summary').click();
+    await page.locator('.debug-v2-trace > details > summary').click();
     await expect(
       page.getByRole('heading', { name: 'Message 1 · user', exact: true }),
     ).toBeVisible();

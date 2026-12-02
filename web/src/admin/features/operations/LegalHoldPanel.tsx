@@ -10,8 +10,17 @@ import {
   type StationSessionSnapshot,
 } from '@shared/charityManagement';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { DataTable, Field, Fields, FilterBar, FormActions } from '@shared/components/ui';
-import { Card, EmptyState, ErrorState, LoadingState, StatusBadge } from '@shared/components/States';
+import {
+  Button,
+  DataTable,
+  Field,
+  Fields,
+  FilterBar,
+  FormActions,
+  StatusBadge,
+} from '@shared/components/ui';
+import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
+import './legal-hold.css';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { elevateAdmin } from '@shared/operations/api';
 import { ApiError, isForbidden, isNotFoundError, isUnauthorized } from '@shared/query/http';
@@ -574,8 +583,8 @@ function LegalHoldSessionPanel({
   ].find(isFinalAuthorityLoss);
   if (finalAuthorityError) return <ErrorState error={finalAuthorityError} />;
   return (
-    <div className="ops-stack">
-      <Card className="ops-danger">
+    <div className="nb-stack">
+      <Card className="legal-hold-card--danger">
         <h2>{t('admin.legalHolds.title')}</h2>
         <p>{t('admin.legalHolds.description')}</p>
         <FilterBar
@@ -649,17 +658,16 @@ function LegalHoldSessionPanel({
                     header: t('admin.legalHolds.create.objectReference'),
                     mobileLabel: t('admin.legalHolds.create.objectReference'),
                     cell: 'meta',
-                    render: (hold) => <span className="mono ops-wrap">{hold.object_ref}</span>,
+                    render: (hold) => <span className="mono legal-hold-wrap">{hold.object_ref}</span>,
                   },
                   {
                     key: 'state',
                     header: t('admin.legalHolds.table.state'),
                     cell: 'status',
                     render: (hold) => (
-                      <StatusBadge
-                        active={hold.state === 'active'}
-                        label={t(STATE_LABEL_KEYS[hold.state])}
-                      />
+                      <StatusBadge tone={hold.state === 'active' ? 'warn' : 'neutral'}>
+                        {t(STATE_LABEL_KEYS[hold.state])}
+                      </StatusBadge>
                     ),
                   },
                   {
@@ -675,14 +683,14 @@ function LegalHoldSessionPanel({
                     header: t('admin.legalHolds.table.detail'),
                     cell: 'action',
                     render: (hold) => (
-                      <button
-                        className="nb-btn nb-btn--secondary nb-btn--sm"
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         disabled={busy}
                         onClick={() => setSelected(hold.id)}
                       >
                         {t('admin.legalHolds.actions.metadata')}
-                      </button>
+                      </Button>
                     ),
                   },
                 ]}
@@ -705,30 +713,40 @@ function LegalHoldSessionPanel({
           ) : detail.error ? (
             <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
           ) : (
-            <>
-              <div className="dialog-title-row">
+            <div className="nb-stack nb-stack--sm">
+              <div className="legal-hold-head">
                 <h3>{t('admin.legalHolds.detail.title')}</h3>
-                <button className="nb-btn nb-btn--ghost" type="button" onClick={closeDetail}>
+                <Button variant="ghost" size="sm" onClick={closeDetail}>
                   {t('admin.legalHolds.actions.close')}
-                </button>
+                </Button>
               </div>
-              <dl className="ops-kv">
-                <dt>{t('admin.legalHolds.detail.idRevision')}</dt>
-                <dd>
-                  {detail.data.id} / {detail.data.revision}
-                </dd>
-                <dt>{t('admin.legalHolds.detail.object')}</dt>
-                <dd>
-                  {t(KIND_LABEL_KEYS[detail.data.object_kind])} · {detail.data.object_ref}
-                </dd>
-                <dt>{t('admin.legalHolds.detail.state')}</dt>
-                <dd>{t(STATE_LABEL_KEYS[detail.data.state])}</dd>
-                <dt>{t('admin.legalHolds.detail.basis')}</dt>
-                <dd>{detail.data.basis}</dd>
-                <dt>{t('admin.legalHolds.detail.expires')}</dt>
-                <dd>{formatDateTime(detail.data.expires_at)}</dd>
+              <dl className="nb-facts nb-facts--inline">
+                <div>
+                  <dt>{t('admin.legalHolds.detail.idRevision')}</dt>
+                  <dd>
+                    {detail.data.id} / {detail.data.revision}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('admin.legalHolds.detail.object')}</dt>
+                  <dd>
+                    {t(KIND_LABEL_KEYS[detail.data.object_kind])} · {detail.data.object_ref}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('admin.legalHolds.detail.state')}</dt>
+                  <dd>{t(STATE_LABEL_KEYS[detail.data.state])}</dd>
+                </div>
+                <div>
+                  <dt>{t('admin.legalHolds.detail.basis')}</dt>
+                  <dd>{detail.data.basis}</dd>
+                </div>
+                <div>
+                  <dt>{t('admin.legalHolds.detail.expires')}</dt>
+                  <dd>{formatDateTime(detail.data.expires_at)}</dd>
+                </div>
                 {detail.data.end_reason ? (
-                  <>
+                  <div>
                     <dt>{t('admin.legalHolds.detail.endReason')}</dt>
                     <dd>
                       {detail.data.state === 'expired'
@@ -737,7 +755,7 @@ function LegalHoldSessionPanel({
                             reason: detail.data.end_reason,
                           })}
                     </dd>
-                  </>
+                  </div>
                 ) : null}
               </dl>
               {detail.data.state === 'active' ? (
@@ -771,9 +789,8 @@ function LegalHoldSessionPanel({
                     </Field>
                   </Fields>
                   <FormActions>
-                    <button
-                      className="nb-btn nb-btn--danger"
-                      type="button"
+                    <Button
+                      variant="danger"
                       disabled={
                         !releaseDraft.reason.trim() ||
                         !releaseDraft.password ||
@@ -787,15 +804,15 @@ function LegalHoldSessionPanel({
                       onClick={() => setConfirmation('release')}
                     >
                       {t('admin.legalHolds.actions.release')}
-                    </button>
+                    </Button>
                   </FormActions>
                 </>
               ) : null}
-            </>
+            </div>
           )}
         </Card>
       ) : null}
-      <Card className="ops-danger">
+      <Card className="legal-hold-card--danger">
         <h3>{t('admin.legalHolds.create.title')}</h3>
         <Fields>
           <Field label={t('admin.legalHolds.create.objectKind')}>
@@ -882,9 +899,8 @@ function LegalHoldSessionPanel({
           <ErrorState error={elevationError} />
         ) : null}
         <FormActions>
-          <button
-            className="nb-btn nb-btn--danger"
-            type="button"
+          <Button
+            variant="danger"
             disabled={
               !createDraft.object_ref.trim() ||
               !createDraft.basis.trim() ||
@@ -902,7 +918,7 @@ function LegalHoldSessionPanel({
             }}
           >
             {t('admin.legalHolds.actions.create')}
-          </button>
+          </Button>
         </FormActions>
       </Card>
       {confirmation ? (
@@ -936,15 +952,21 @@ function LegalHoldSessionPanel({
             else void submitRelease();
           }}
         >
-          <dl className="ops-kv">
-            <dt>{t('admin.legalHolds.table.object')}</dt>
-            <dd>{confirmation === 'create' ? createDraft.object_ref : detail.data?.object_ref}</dd>
-            <dt>
-              {confirmation === 'create'
-                ? t('admin.legalHolds.create.basis')
-                : t('admin.legalHolds.release.reason')}
-            </dt>
-            <dd>{confirmation === 'create' ? createDraft.basis : releaseDraft.reason}</dd>
+          <dl className="nb-facts nb-facts--inline">
+            <div>
+              <dt>{t('admin.legalHolds.table.object')}</dt>
+              <dd>
+                {confirmation === 'create' ? createDraft.object_ref : detail.data?.object_ref}
+              </dd>
+            </div>
+            <div>
+              <dt>
+                {confirmation === 'create'
+                  ? t('admin.legalHolds.create.basis')
+                  : t('admin.legalHolds.release.reason')}
+              </dt>
+              <dd>{confirmation === 'create' ? createDraft.basis : releaseDraft.reason}</dd>
+            </div>
           </dl>
         </ConfirmDialog>
       ) : null}

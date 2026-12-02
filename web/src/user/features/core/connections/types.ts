@@ -1,7 +1,7 @@
 import type { DiscoveryFormat } from '@shared/connections';
 import type { NativeService } from '@shared/nativeServices';
 import type { NumberedPage } from '../pageTypes';
-import type { DiscoverySafeClass, DiscoveryState } from '../types';
+import type { DiscoverySafeClass, DiscoveryState, Endpoint, EndpointKey } from '../types';
 
 export interface Connection {
   id: string;
@@ -94,4 +94,27 @@ export interface DiscoverySourceInput {
   list_format: DiscoveryFormat;
   credential_id: string;
   enabled: boolean;
+}
+export interface ServiceCredentialMatrixRow extends Credential {
+  grants: EndpointKey[];
+}
+export interface ServiceKeyMatrix {
+  connection: Connection;
+  endpoints: Endpoint[];
+  credentials: ServiceCredentialMatrixRow[];
+  orphaned_endpoint_keys: EndpointKey[];
+}
+export interface ServiceKeyCreateInput {
+  secret: string;
+  note?: string;
+  endpoint_ids?: string[];
+  enabled?: boolean;
+  ownership_confirmed: true;
+  force_store_false?: boolean;
+  max_concurrency?: number;
+  max_rpm?: number;
+  concurrency_overflow?: 'reject' | 'queue';
+  rpm_overflow?: 'reject' | 'queue';
+  concurrency_queue_limit?: number;
+  rpm_queue_limit?: number;
 }

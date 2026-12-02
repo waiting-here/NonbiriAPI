@@ -4,9 +4,9 @@
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
-  background:
-    radial-gradient(circle at 10% -10%, var(--nb-color-shell-glow), transparent 34rem),
-    var(--nb-color-bg);
+  background-color: var(--nb-color-bg);
+  background-image: var(--nb-portal-glow);
+  background-attachment: fixed;
 }
 
 .nb-user-shell__main {
@@ -49,11 +49,12 @@
   align-items: center;
   gap: clamp(var(--nb-space-3), 1.4vw, var(--nb-space-6));
   min-width: 0;
-  min-height: 4.25rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--nb-color-border) 80%, transparent);
-  padding: var(--nb-space-3) clamp(var(--nb-space-4), 2vw, var(--nb-space-8));
-  background: color-mix(in srgb, var(--nb-color-surface) 88%, transparent);
-  backdrop-filter: blur(16px) saturate(1.1);
+  min-height: 3.85rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--nb-color-border) 82%, transparent);
+  padding: var(--nb-space-2) clamp(var(--nb-space-4), 2vw, var(--nb-space-8));
+  background: var(--nb-portal-header);
+  box-shadow: 0 4px 20px rgb(15 27 51 / 0.04);
+  backdrop-filter: blur(18px) saturate(1.12);
 }
 
 .nb-user-header__nav {
@@ -97,6 +98,7 @@
 .nb-user-header .nb-user-header__nav-link[aria-current='page'] {
   background: var(--nb-color-nav-active);
   color: var(--nb-color-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nb-color-accent) 22%, transparent);
 }
 
 /* Drawer-only sub-entries; the selectors outrank the legacy `.site-nav ul/a` rules. */
@@ -196,7 +198,7 @@
   .nb-user-header .nb-user-header__nav {
     display: block;
     position: fixed;
-    top: 4.25rem;
+    top: 3.85rem;
     right: 0;
     bottom: 0;
     overflow-y: auto;
@@ -260,7 +262,7 @@
   }
 
   .nb-user-drawer-overlay {
-    top: 4.25rem;
+    top: 3.85rem;
   }
 }
 

@@ -1,4 +1,5 @@
 import { Button } from '@shared/components/ui/Button';
+import { Fold } from '@shared/components/ui/Fold';
 import { useTranslation } from 'react-i18next';
 import type { OperationOutcome } from '@shared/operations/useRetainedOperation';
 
@@ -36,10 +37,9 @@ export function OperationFeedback({
     >
       <p>{message ?? t(labels[outcome])}</p>
       {detail ? (
-        <details>
-          <summary>{t('common.operation.details')}</summary>
+        <Fold plain title={t('common.operation.details')}>
           <pre>{detail}</pre>
-        </details>
+        </Fold>
       ) : null}
       {actionable && onCheck ? (
         <Button type="button"  onClick={onCheck}>

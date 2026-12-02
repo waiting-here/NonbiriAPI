@@ -4,7 +4,6 @@ import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { LakeFields, lakeWire } from '../features/lakenotes/LakeFields';
 import './games.css';
 import { useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +19,7 @@ import {
   patchGamesConfig,
   type GamesConfig,
 } from '../features/operations/economy';
+import { ButtonLink } from '../features/operations/ButtonLink';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
 import { DuelConfiguration } from '../features/games/Configuration';
 import {
@@ -30,6 +30,7 @@ import {
 } from '../features/games/GameFields';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import {
+  Button,
   Note,
   Panel,
   PanelBody,
@@ -46,7 +47,6 @@ import {
 import { validateDuelConfigurations } from '../features/games/config';
 import { fishingChanceValid } from '../features/games/fishing';
 import { gameLabel, modeLabel, useGameAdminText } from '../features/games/copy';
-import '@shared/operations/operations.css';
 
 type GameName = 'fishing' | 'linklink' | 'rps';
 type RPSMode = 'quick' | 'standard' | 'deathmatch';
@@ -619,15 +619,14 @@ function GamesEditor({
                       edit((current) => ({ ...current, [game]: { ...current[game], enabled } }))
                     }
                   />
-                  <button
-                    className="nb-btn nb-btn--secondary"
-                    type="button"
+                  <Button
+                    variant="secondary"
                     disabled={save.isPending}
                     aria-label={`${label(game)} ${t('admin.games.controls.settings')}`}
                     onClick={() => open(game)}
                   >
                     {t('admin.games.controls.settings')}
-                  </button>
+                  </Button>
                 </div>
               ))}
           </div>
@@ -677,30 +676,19 @@ function GamesEditor({
         busy={save.isPending}
         footer={
           <>
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={save.isPending}
-              onClick={discardGame}
-            >
+            <Button variant="secondary" disabled={save.isPending} onClick={discardGame}>
               {t('admin.games.discardGameEdits', { game: active ? label(active) : '' })}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={save.isPending}
-              onClick={close}
-            >
+            </Button>
+            <Button variant="secondary" disabled={save.isPending} onClick={close}>
               {t('admin.audit.keepGameDraft')}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--primary"
+            </Button>
+            <Button
+              variant="primary"
               disabled={save.isPending || !changed || !!formError || stale}
               onClick={submit}
             >
               {t('admin.games.saveAllChanges')}
-            </button>
+            </Button>
           </>
         }
       >
@@ -758,7 +746,7 @@ export function GamesPage() {
   const initialConfigFailure = !config.data && config.error;
 
   return (
-    <div className="page ops-page admin-games-page">
+    <div className="page admin-games-page">
       <PageHeader
         title={t('admin.games.title')}
         description={duelText(
@@ -768,23 +756,23 @@ export function GamesPage() {
       />
       <div className="admin-games-toolbar">
         <div className="nb-actions">
-          <Link className="nb-btn nb-btn--secondary" to="/games/whale-haven">
+          <ButtonLink variant="secondary" size="sm" to="/games/whale-haven">
             {duelText('鲸鱼湾小筑', 'Whale Haven')}
-          </Link>
-          <Link className="nb-btn nb-btn--secondary" to="/games/lake-notes/periods">
+          </ButtonLink>
+          <ButtonLink variant="secondary" size="sm" to="/games/lake-notes/periods">
             {t('admin.lakeNotes.title')}
-          </Link>
-          <Link className="nb-btn nb-btn--secondary" to="/games/companions">
+          </ButtonLink>
+          <ButtonLink variant="secondary" size="sm" to="/games/companions">
             {t('common.companion.adminTitle')}
-          </Link>
+          </ButtonLink>
           {config.data?.bidding && config.data.likes ? (
-            <Link className="nb-btn nb-btn--secondary" to="/games/history">
+            <ButtonLink variant="secondary" size="sm" to="/games/history">
               {duelText('对战历史与导出', 'Match history and exports')}
-            </Link>
+            </ButtonLink>
           ) : null}
-          <Link className="nb-btn nb-btn--secondary" to="/games/blackjack/history">
+          <ButtonLink variant="secondary" size="sm" to="/games/blackjack/history">
             {duelText('二十一点历史', 'Blackjack history')}
-          </Link>
+          </ButtonLink>
         </div>
         {counts.data &&
         !counts.error &&
@@ -807,7 +795,7 @@ export function GamesPage() {
             ) : counts.error ? (
               <ErrorState error={counts.error} onRetry={() => void counts.refetch()} />
             ) : (
-              <div className="ops-grid">
+              <div className="nb-grid nb-grid--2 admin-games-counts">
                 <section>
                   <h3>{t('admin.games.counts.games')}</h3>
                   {counts.data.games.map((row, index) => {

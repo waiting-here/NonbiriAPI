@@ -173,7 +173,7 @@ export function ManagedKeyLimitsControl({
   };
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
-    <section className="ops-stack">
+    <section className="nb-stack">
       <DraftLeaveGuard dirty={isDirty(draft) && !lost} />
       <KeyLimitSummary concurrency={item.max_concurrency} rpm={item.max_rpm} queue={item} />
       <p className="muted">{t('common.keyLimits.managedHint')}</p>
@@ -213,7 +213,7 @@ export function ManagedKeyLimitsControl({
         />
       ) : null}
       {save.isSuccess ? <p role="status">{t('common.keyLimits.saved')}</p> : null}
-      <div className="ops-actions">
+      <div className="nb-actions">
         <Button
           type="button"
           variant="primary"

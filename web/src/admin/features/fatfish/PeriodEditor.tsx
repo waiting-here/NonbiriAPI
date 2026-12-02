@@ -1,5 +1,5 @@
 import { SimplePager } from '@shared/operations/SimplePager';
-import { Field, Fields, FormActions, StatusBadge, Toggle } from '@shared/components/ui';
+import { Button, Field, Fields, FormActions, StatusBadge, Toggle } from '@shared/components/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -347,9 +347,8 @@ function PeriodDraftEditor({
         <p role="status">{text('save_outcome_unknown_retry_the_same_request')}</p>
       ) : null}
       <FormActions>
-        <button
-          className="nb-btn nb-btn--primary"
-          type="button"
+        <Button
+          variant="primary"
           disabled={
             !title.trim() ||
             !textValid ||
@@ -363,7 +362,7 @@ function PeriodDraftEditor({
           onClick={() => void submit()}
         >
           {uncertain ? text('retry_save') : text('save_period')}
-        </button>
+        </Button>
         {period ? (
           <button type="button" disabled={editingLocked} onClick={() => void checkGraph()}>
             {text('check_and_preview_publish_conditions')}

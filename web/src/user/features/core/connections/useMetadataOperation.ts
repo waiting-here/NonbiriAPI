@@ -8,12 +8,13 @@ import { connectionWrite } from './api';
 export function useMetadataOperation<T extends object>(
   accountId: string,
   path: string,
-  method: 'PATCH' | 'PUT' | 'DELETE',
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   read: (signal: AbortSignal) => Promise<T>,
   onSaved: () => void,
   onConfirmedRead?: (saved: T) => void,
 ) {
   const client = useQueryClient();
+  const isDeletion = method === 'DELETE' || path.endsWith('/purge');
   return useRetainedOperation<Record<string, unknown>, void>(
     async (input, key, context) => {
       await connectionWrite(path, method, input, key, () => undefined, context.signal);
@@ -32,7 +33,7 @@ export function useMetadataOperation<T extends object>(
           );
           confirmed = true;
         } catch (caught) {
-          if (method !== 'DELETE' || !isNotFoundError(caught)) throw caught;
+          if (!isDeletion || !isNotFoundError(caught)) throw caught;
           try {
             await read(context.signal);
           } catch (readError) {
@@ -42,7 +43,7 @@ export function useMetadataOperation<T extends object>(
         }
       }
       const saved =
-        confirmed && method !== 'DELETE' && (error || onConfirmedRead)
+        confirmed && !isDeletion && (error || onConfirmedRead)
           ? await read(context.signal)
           : undefined;
       await client.invalidateQueries({ queryKey: coreKeys.account(accountId) });

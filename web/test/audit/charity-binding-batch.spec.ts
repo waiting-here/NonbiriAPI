@@ -79,7 +79,7 @@ async function visuals(page: Page, info: TestInfo, name: string, focus: () => Pr
         const layout = page.locator('.charity-donations__panes');
         await expect(layout.locator(':scope > .charity-donations__list')).toBeHidden();
         const container = (await layout.boundingBox())!;
-        const detail = (await layout.locator(':scope > .ops-detail-target').boundingBox())!;
+        const detail = (await layout.locator(':scope > .nb-detail-target').boundingBox())!;
         expect(Math.abs(detail.x - container.x)).toBeLessThanOrEqual(1);
         expect(detail.width).toBeGreaterThanOrEqual(container.width - 2);
       }
@@ -159,7 +159,7 @@ test('model-centric binding picker reaches bound keys through the general source
     await page.goto(
       `${state.admin_url}/charity?charity_section=models&charity_model=${state.management.binding_model_ids[0]}`,
     );
-    const picker = page.locator('.ops-binding-picker');
+    const picker = page.locator('.charity-binding-picker');
     const search = picker.getByRole('searchbox', {
       name: common.common.operations.charity.searchSources,
     });
@@ -785,7 +785,7 @@ test('level 5 keeps its allowed manual targets and cannot open channel presets',
         '/steward?tab=charity&charity_section=models&charity_model=' +
         data.binding_model_ids[0],
     );
-    const picker = page.locator('.ops-binding-picker');
+    const picker = page.locator('.charity-binding-picker');
     const sourceSearch = picker.getByRole('searchbox', {
       name: common.common.operations.charity.searchSources,
     });

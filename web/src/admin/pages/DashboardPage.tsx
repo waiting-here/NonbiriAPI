@@ -14,7 +14,6 @@ import { useAdminAlertPage } from '../features/operations/alertPage';
 import { getReportBadge } from '../features/operations/reports';
 import { charityKeys, getDonationBadge } from '@shared/operations/charity';
 import { useAdminSession } from '../data';
-import '@shared/operations/operations.css';
 import { Fold, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import './dashboard.css';
@@ -114,7 +113,7 @@ export function DashboardPage() {
       ? `${t('admin.dashboard.pendingIndexing')} ${formatCount(reports.data.by_status.pending_indexing).display} · ${t('admin.dashboard.pendingReview')} ${formatCount(reports.data.by_status.pending_review).display} · ${t('admin.dashboard.approvedProcessing')} ${formatCount(reports.data.by_status.approved_processing).display}`
       : undefined;
   return (
-    <div className="page ops-page admin-overview">
+    <div className="page admin-overview">
       <PageHeader title={t('admin.dashboard.title')} />
       <section className="overview-attention" aria-labelledby="overview-attention-title">
         <h2 id="overview-attention-title">{t('admin.dashboard.attentionTitle')}</h2>
@@ -192,7 +191,14 @@ export function DashboardPage() {
       ) : activity.data?.enabled === false ? (
         <p className="overview-activity-disabled">{t('admin.dashboard.activityDisabled')}</p>
       ) : (
-        <Fold title={t('admin.dashboard.activityTitle')}>
+        <Fold
+          title={t('admin.dashboard.activityTitle')}
+          summary={
+            activity.data?.data.length
+              ? formatCount(activity.data.data.length).display
+              : undefined
+          }
+        >
           {activity.data?.data.length ? (
             activity.data.data.map((day) => (
               <dl key={day.day} className="nb-facts nb-facts--inline">

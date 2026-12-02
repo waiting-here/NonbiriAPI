@@ -17,6 +17,7 @@ import { charityManagementPath, withLogContext } from './managementNavigation';
 import { clearStationSession } from '@shared/charityManagement';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { formatCredits } from '../../../user/games/common/strict';
+import { DisclosureMenu } from '@shared/components/ui/MoreMenu';
 import { Fold, Note, StatusBadge } from '@shared/components/ui';
 import { RawStorageSummary } from '@shared/observability/RawStorageSummary';
 import { GlobalPressure } from '@shared/observability/GlobalPressure';
@@ -202,7 +203,7 @@ function DiagnosticValue({
 }) {
   const { t } = useTranslation();
   return value ? (
-    <span className="ops-actions">
+    <span className="nb-actions">
       <CopyValue value={value} label={label} />
       {onFilter && (
         <Button type="button" size="sm" onClick={() => onFilter(value)}>
@@ -285,12 +286,12 @@ function AttemptTable({
   const focused = attempts.data.find((attempt) => attempt.attempt_seq === focusAttemptSeq);
   const focusMissing = focusAttemptSeq !== undefined && !locatingFocus && focused === undefined;
   const table = (
-    <div className="ops-stack" aria-busy={busy}>
+    <div className="nb-stack" aria-busy={busy}>
       {managedCharityRequest &&
         attempts.data.some(
           (a) => a.role !== 'user' && a.health_impact?.streak_effect === 'pending',
         ) && (
-          <div className="ops-actions">
+          <div className="nb-actions">
             <Button type="button" size="sm" disabled={busy} onClick={onRefresh}>
               {t('common.operations.logs.healthImpact.refresh')}
             </Button>
@@ -475,7 +476,7 @@ function AttemptTable({
                 managedCharityRequest.charity_model_id &&
                 attempt.donation_id &&
                 attempt.donation_key_id ? (
-                  <div className="ops-actions">
+                  <div className="nb-actions">
                     <Link
                       className="nb-btn nb-btn--secondary"
                       to={withLogContext(
@@ -1373,7 +1374,7 @@ function ScopedRoleLogPanel({
           {
             label: t('logs.tokens'),
             value: (
-              <div className="ops-stack">
+              <div className="nb-stack">
                 <TokenBuckets row={detailRequest.usage} />
                 {detailRequest.role !== 'user' ? (
                   <UsageMismatchBadge visible={detailRequest.usage_total_mismatch} />
@@ -1457,25 +1458,23 @@ function ScopedRoleLogPanel({
   const hasRows = Boolean(pageData?.data.length);
   const selectedIndex = pageData?.data.findIndex((row) => row.id === selectedID) ?? -1;
   const exportMenu = !invalidFilter ? (
-    <details className="nb-more log-export">
-      <summary className="nb-btn nb-btn--secondary nb-btn--sm">
-        {t('common.operations.logs.presentation.export')} ▾
-      </summary>
-      <div className="nb-more__menu">
-        {(['csv', 'json'] as const).map((format) => (
-          <a key={format} href={roleLogExportPath(role, filter, format)} download>
-            {t(
-              format === 'csv'
-                ? 'common.operations.logs.presentation.exportCsv'
-                : 'common.operations.logs.presentation.exportJson',
-            )}
-          </a>
-        ))}
-      </div>
-    </details>
+    <DisclosureMenu
+      className="log-export"
+      label={<>{t('common.operations.logs.presentation.export')} ▾</>}
+    >
+      {(['csv', 'json'] as const).map((format) => (
+        <a key={format} href={roleLogExportPath(role, filter, format)} download>
+          {t(
+            format === 'csv'
+              ? 'common.operations.logs.presentation.exportCsv'
+              : 'common.operations.logs.presentation.exportJson',
+          )}
+        </a>
+      ))}
+    </DisclosureMenu>
   ) : null;
   return (
-    <Card className={`ops-stack log-panel log-panel--${role}`}>
+    <Card className={`nb-stack log-panel log-panel--${role}`}>
       {role === 'steward' ? (
         <div className="card-title-row">
           <h2>{title}</h2>
@@ -1492,7 +1491,7 @@ function ScopedRoleLogPanel({
         detail={
           <LogReadError value={setRevokedError}>
             {pageData && selectedIndex >= 0 && (
-              <div className="ops-actions">
+              <div className="nb-actions">
                 <Button
                   type="button"
                   disabled={selectedIndex === 0}
@@ -1714,7 +1713,7 @@ function ScopedRoleLogPanel({
           />
         ) : null}
         {pageData && (hasRows || listComplete) ? (
-          <div className="ops-stack" aria-busy={listBusy}>
+          <div className="nb-stack" aria-busy={listBusy}>
             {pageData.data.length === 0 ? (
               <EmptyState title={empty} body={emptyBody} />
             ) : (
@@ -1724,7 +1723,7 @@ function ScopedRoleLogPanel({
                 rows={pageData.data}
                 rowKey={(row) => row.id}
                 actions={(row) => (
-                  <div className="ops-actions">
+                  <div className="nb-actions">
                     <Button
                       type="button"
                       data-inspect-id={row.id}

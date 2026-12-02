@@ -22,7 +22,7 @@ export function DonationKeyNotes({
 }) {
   const copy = charityControlCopy(useTranslation().i18n.language);
   return (
-    <span className="ops-stack">
+    <span className="nb-stack">
       {note !== undefined ? (
         <span>
           {copy.keyNote}: {note || '—'}

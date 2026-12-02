@@ -82,7 +82,7 @@ export function AnnouncementsPage() {
   returnParams.set('page_size', String(pager.pageSize));
   const returnTo = `/announcements?${returnParams.toString()}`;
   return (
-    <div className="page ops-stack ops-readable-page">
+    <div className="page page--detail nb-stack">
       <PageHeader
         icon="announcements"
         title={t('user.announcements.title')}
@@ -108,7 +108,7 @@ export function AnnouncementsPage() {
                 const key = announcementDismissalKey(accountID, item);
                 const dismissed = isAnnouncementDismissed(key);
                 return (
-                  <Card key={item.id} className="ops-stack">
+                  <Card key={item.id} className="nb-stack">
                     <div className="card-title-row">
                       <h2>{item.title}</h2>
                       <div className="nb-inline">

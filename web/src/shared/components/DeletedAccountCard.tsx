@@ -52,7 +52,7 @@ export function DeletedAccountCard({
     alertParams.set('return_to', returnPath);
   }
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <Card>
         <div className="nb-stack nb-stack--sm">
           <div className="nb-actions">
@@ -127,7 +127,7 @@ export function DeletedAccountCard({
               ))}
             </ul>
           )}
-          <div className="ops-actions">
+          <div className="nb-actions">
             <Button
               type="button"
 

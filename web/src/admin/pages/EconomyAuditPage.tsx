@@ -4,11 +4,21 @@ import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { SimplePager } from '@shared/operations/SimplePager';
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Fold, DataTable, Field, FilterBar, Tabs } from '@shared/components/ui';
+import {
+  Button,
+  DataTable,
+  Field,
+  FilterBar,
+  Fold,
+  Panel,
+  PanelBody,
+  PanelHead,
+  Tabs,
+} from '@shared/components/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
 import { createTimeDraft, timeDraftValue } from '@shared/time';
@@ -88,9 +98,9 @@ function AuditErrorState({
       <div>
         <h2>{t('账务审计无法加载', 'Accounting audit unavailable')}</h2>
         <p>{message}</p>
-        <button type="button" className="nb-btn nb-btn--secondary" onClick={onRetry}>
+        <Button variant="secondary" onClick={onRetry}>
           {t('重试', 'Retry')}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -108,19 +118,20 @@ function Coverage({
   const c = meta.coverage;
   return (
     <div className="audit-coverage" role="status">
-      {!compact && (
-        <p>
-          {t(
-            '逐笔明细保留30天；更早的记录保留小时和日汇总。',
-            'Transaction details are retained for 30 days; older records remain as hourly and daily totals.',
-          )}
-        </p>
-      )}
       <Fold
         plain
         title={copy('admin.economyAudit.presentation.coverage')}
+        summary={!compact ? `${zone(meta.offset_minutes)} · #${meta.projected_seq}` : undefined}
         defaultOpen={!compact && Boolean(meta.range_adjusted || c.status === 'catching_up')}
       >
+        {!compact && (
+          <p>
+            {t(
+              '逐笔明细保留30天；更早的记录保留小时和日汇总。',
+              'Transaction details are retained for 30 days; older records remain as hourly and daily totals.',
+            )}
+          </p>
+        )}
         {meta.range_adjusted && (
           <p>
             {t('历史范围已对齐整点', 'Historical range aligned to whole hours')}:{' '}
@@ -412,12 +423,9 @@ function ChannelDetails({
               cell: 'title',
               render: (channel) => (
                 <>
-                  <button
-                    className="nb-btn nb-btn--secondary"
-                    onClick={() => select(channel.kind, channel.channel)}
-                  >
+                  <Button variant="secondary" onClick={() => select(channel.kind, channel.channel)}>
                     {channelLabel(channel.channel, t)}
-                  </button>
+                  </Button>
                   <span className="nb-sub">
                     <code>{channel.kind}</code>
                     {!channel.known ? t('未分类', 'Unclassified') : null}
@@ -463,7 +471,7 @@ function LedgerDetails({ filter }: { readonly filter: AuditFilter }) {
   const t = useEconomyText(),
     session = useAdminSession();
   const [cursors, setCursors] = useState<string[]>([]);
-  const ledgerRows = useRef<HTMLDivElement>(null);
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
   const cursor = cursors.at(-1);
   const q = useQuery<Awaited<ReturnType<typeof getOperations>>>({
     queryKey: ['admin', session.data?.admin.username, 'economy-operations', filter, cursor],
@@ -491,30 +499,31 @@ function LedgerDetails({ filter }: { readonly filter: AuditFilter }) {
   return (
     <>
       <QueryFeedback query={{ ...q, data, retained: q.data === undefined }} />
-      <div className="nb-stack" aria-busy={q.isFetching} ref={ledgerRows}>
+      <div className="nb-stack" aria-busy={q.isFetching}>
         {q.error ? <AuditErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
         <Coverage meta={data.metadata} compact />
         {data.data.length > 0 && (
           <div className="nb-actions">
             {[true, false].map((open) => (
-              <button
+              <Button
                 key={String(open)}
-                type="button"
-                className="nb-btn nb-btn--secondary"
+                variant="secondary"
+                size="sm"
                 onClick={() =>
-                  ledgerRows.current
-                    ?.querySelectorAll<HTMLDetailsElement>('details.audit-operation')
-                    .forEach((row) => {
-                      row.open = open;
-                    })
+                  setOpenMap((prev) =>
+                    Object.fromEntries([
+                      ...Object.entries(prev),
+                      ...data.data.map((row) => [row.id, open] as const),
+                    ]),
+                  )
                 }
               >
                 {open ? t('展开本页', 'Expand this page') : t('收起本页', 'Collapse this page')}
-              </button>
+              </Button>
             ))}
           </div>
         )}
-        <p>
+        <p className="nb-small nb-muted">
           {t(
             '每页最多100笔；每个币种的分录独立展示。',
             'Up to 100 operations per page; each asset is shown separately.',
@@ -523,28 +532,37 @@ function LedgerDetails({ filter }: { readonly filter: AuditFilter }) {
           {data.anchor_seq}.
         </p>
         {data.data.map((o) => (
-          <details className="audit-operation" key={o.id}>
-            <summary>
-              {time(o.created_at, data.metadata.offset_minutes)} ·{' '}
-              {channelLabel(o.classification.channel, t)} · <code>{o.kind}</code> · #{o.ledger_seq}
-              {' · '}
-              {t('用户', 'Users')}{' '}
-              {Array.from(
-                new Set(o.entries.flatMap((entry) => (entry.user_id ? [entry.user_id] : []))),
-              ).join(', ') || '—'}
-              {' · '}
-              {t('用户净变动', 'Net user change')}{' '}
-              {displayAmount(
-                String(
-                  o.entries
-                    .filter(
-                      (entry) => entry.account_kind === 'user' && entry.asset === filter.asset,
-                    )
-                    .reduce((sum, entry) => sum + BigInt(entry.delta), 0n),
-                ),
-              )}{' '}
-              {assetLabel(filter.asset, t)}
-            </summary>
+          <Fold
+            key={o.id}
+            plain
+            lazy={false}
+            className="audit-operation"
+            open={Boolean(openMap[o.id])}
+            onOpenChange={(next) => setOpenMap((prev) => ({ ...prev, [o.id]: next }))}
+            title={
+              <>
+                {time(o.created_at, data.metadata.offset_minutes)} ·{' '}
+                {channelLabel(o.classification.channel, t)} · <code>{o.kind}</code> · #{o.ledger_seq}
+                {' · '}
+                {t('用户', 'Users')}{' '}
+                {Array.from(
+                  new Set(o.entries.flatMap((entry) => (entry.user_id ? [entry.user_id] : []))),
+                ).join(', ') || '—'}
+                {' · '}
+                {t('用户净变动', 'Net user change')}{' '}
+                {displayAmount(
+                  String(
+                    o.entries
+                      .filter(
+                        (entry) => entry.account_kind === 'user' && entry.asset === filter.asset,
+                      )
+                      .reduce((sum, entry) => sum + BigInt(entry.delta), 0n),
+                  ),
+                )}{' '}
+                {assetLabel(filter.asset, t)}
+              </>
+            }
+          >
             <p>
               <code>{o.id}</code> · {o.source_type}: <code>{o.source_id}</code>
             </p>
@@ -590,7 +608,7 @@ function LedgerDetails({ filter }: { readonly filter: AuditFilter }) {
                 },
               ]}
             />
-          </details>
+          </Fold>
         ))}
         {data.data.length === 0 && (
           <EmptyState
@@ -817,7 +835,7 @@ export function EconomyAuditPage() {
     setFilter({ ...filter, ...next, from, to });
   }
   return (
-    <div className="economy-audit">
+    <div className="page economy-audit">
       <PageHeader
         title={t('积分体系审计', 'Credit economy audit')}
         description={t(
@@ -825,126 +843,140 @@ export function EconomyAuditPage() {
           'Inspect issuance, retirement, user flows and stock separately for each asset.',
         )}
       />
-      <Card>
-        <TimeContextNotice station="admin" />
-        <div className="nb-actions">
-          {[1, 7, 30].map((days) => (
-            <button
-              key={days}
-              className="nb-btn nb-btn--secondary"
-              type="button"
-              onClick={() => {
-                const to = Math.floor(Date.now() / 1000) + 1;
-                setFilter({
-                  ...filter,
-                  from: to - days * 86400,
-                  to,
-                  bucket: days === 1 ? 'hour' : 'day',
-                });
+      <Panel>
+        <PanelBody>
+          <div className="nb-stack nb-stack--sm">
+            <div className="economy-audit__presets">
+              <div className="nb-actions">
+                {[1, 7, 30].map((days) => (
+                  <Button
+                    key={days}
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      const to = Math.floor(Date.now() / 1000) + 1;
+                      setFilter({
+                        ...filter,
+                        from: to - days * 86400,
+                        to,
+                        bucket: days === 1 ? 'hour' : 'day',
+                      });
+                    }}
+                  >
+                    {t('最近 ' + days + ' 天', 'Last ' + days + ' days')}
+                  </Button>
+                ))}
+              </div>
+              <TimeContextNotice station="admin" />
+            </div>
+            <FilterBar
+              query={{
+                data: summaryData,
+                error: summary.error,
+                retained: summary.data === undefined && summaryData !== undefined,
+                isFetching: summary.isFetching && (summary.isPlaceholderData || refreshing),
               }}
-            >
-              {t('最近 ' + days + ' 天', 'Last ' + days + ' days')}
-            </button>
-          ))}
-        </div>
-        <FilterBar
-          query={{
-            data: summaryData,
-            error: summary.error,
-            retained: summary.data === undefined && summaryData !== undefined,
-            isFetching: summary.isFetching && (summary.isPlaceholderData || refreshing),
-          }}
-          activeCount={Number(filter.asset !== 'general') + Number(filter.bucket !== 'hour')}
-          onSubmit={() => apply()}
-          onReset={() => {
-            const to = Math.floor(Date.now() / 1000) + 1;
-            const next: AuditFilter = { asset: 'general', from: to - 86400, to, bucket: 'hour' };
-            setDraft(next);
-            setFilter(next);
-            setFromInput(createTimeDraft(next.from, 'second'));
-            setToInput(createTimeDraft(next.to, 'second'));
-            setInvalid(false);
-          }}
-          search={
-            <>
-              <Field size="short" label={t('资产', 'Asset')}>
-                {(props) => (
-                  <select
-                    {...props}
-                    value={draft.asset}
-                    onChange={(e) => {
-                      const next = { ...draft, asset: e.target.value as AuditFilter['asset'] };
-                      setDraft(next);
-                      apply(next);
-                    }}
-                  >
-                    {assets.map((a) => (
-                      <option value={a} key={a}>
-                        {assetLabel(a, t)}
-                      </option>
-                    ))}
-                  </select>
+              activeCount={Number(filter.asset !== 'general') + Number(filter.bucket !== 'hour')}
+              onSubmit={() => apply()}
+              onReset={() => {
+                const to = Math.floor(Date.now() / 1000) + 1;
+                const next: AuditFilter = {
+                  asset: 'general',
+                  from: to - 86400,
+                  to,
+                  bucket: 'hour',
+                };
+                setDraft(next);
+                setFilter(next);
+                setFromInput(createTimeDraft(next.from, 'second'));
+                setToInput(createTimeDraft(next.to, 'second'));
+                setInvalid(false);
+              }}
+              search={
+                <>
+                  <Field size="short" label={t('资产', 'Asset')}>
+                    {(props) => (
+                      <select
+                        {...props}
+                        value={draft.asset}
+                        onChange={(e) => {
+                          const next = { ...draft, asset: e.target.value as AuditFilter['asset'] };
+                          setDraft(next);
+                          apply(next);
+                        }}
+                      >
+                        {assets.map((a) => (
+                          <option value={a} key={a}>
+                            {assetLabel(a, t)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                  <Field label={t('开始', 'From')}>
+                    {(props) => (
+                      <TimeInput
+                        {...props}
+                        station="admin"
+                        showZoneHint={false}
+                        draft={fromInput}
+                        onChange={setFromInput}
+                        required
+                      />
+                    )}
+                  </Field>
+                  <Field label={t('结束（不含）', 'To (exclusive)')}>
+                    {(props) => (
+                      <TimeInput
+                        {...props}
+                        station="admin"
+                        showZoneHint={false}
+                        draft={toInput}
+                        onChange={setToInput}
+                        required
+                      />
+                    )}
+                  </Field>
+                  <Field size="short" label={t('分时粒度', 'Bucket')}>
+                    {(props) => (
+                      <select
+                        {...props}
+                        value={draft.bucket}
+                        onChange={(e) => {
+                          const next = {
+                            ...draft,
+                            bucket: e.target.value as AuditFilter['bucket'],
+                          };
+                          setDraft(next);
+                          apply(next);
+                        }}
+                      >
+                        <option value="hour">{t('小时（最多744个）', 'Hour (up to 744)')}</option>
+                        <option value="day">{t('日（最多366个）', 'Day (up to 366)')}</option>
+                      </select>
+                    )}
+                  </Field>
+                </>
+              }
+            />
+            {invalid && (
+              <p role="alert">
+                {t(
+                  '请检查时间区间；较长区间请按日分段查询。',
+                  'Check the range; use daily buckets and separate ranges for longer periods.',
                 )}
-              </Field>
-              <Field label={t('开始', 'From')}>
-                {(props) => (
-                  <TimeInput
-                    {...props}
-                    station="admin"
-                    showZoneHint={false}
-                    draft={fromInput}
-                    onChange={setFromInput}
-                    required
-                  />
-                )}
-              </Field>
-              <Field label={t('结束（不含）', 'To (exclusive)')}>
-                {(props) => (
-                  <TimeInput
-                    {...props}
-                    station="admin"
-                    showZoneHint={false}
-                    draft={toInput}
-                    onChange={setToInput}
-                    required
-                  />
-                )}
-              </Field>
-              <Field size="short" label={t('分时粒度', 'Bucket')}>
-                {(props) => (
-                  <select
-                    {...props}
-                    value={draft.bucket}
-                    onChange={(e) => {
-                      const next = { ...draft, bucket: e.target.value as AuditFilter['bucket'] };
-                      setDraft(next);
-                      apply(next);
-                    }}
-                  >
-                    <option value="hour">{t('小时（最多744个）', 'Hour (up to 744)')}</option>
-                    <option value="day">{t('日（最多366个）', 'Day (up to 366)')}</option>
-                  </select>
-                )}
-              </Field>
-            </>
-          }
-        />
-        {invalid && (
-          <p role="alert">
-            {t(
-              '请检查时间区间；较长区间请按日分段查询。',
-              'Check the range; use daily buckets and separate ranges for longer periods.',
+              </p>
             )}
-          </p>
-        )}
-      </Card>
-      <Card>
-        <div className="ops-stack" aria-busy={summary.isFetching && summaryData !== undefined}>
-          <div className="ops-toolbar">
-            <h2>{assetLabel(filter.asset, t)}</h2>
-            <button
-              className="nb-btn nb-btn--secondary nb-btn--sm"
-              type="button"
+          </div>
+        </PanelBody>
+      </Panel>
+      <Panel>
+        <PanelHead
+          title={assetLabel(filter.asset, t)}
+          actions={
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={summary.isFetching}
               onClick={() => {
                 setRefreshing(true);
@@ -952,63 +984,72 @@ export function EconomyAuditPage() {
               }}
             >
               {t('刷新库存', 'Refresh stock')}
-            </button>
+            </Button>
+          }
+        />
+        <PanelBody>
+          <div className="nb-stack" aria-busy={summary.isFetching && summaryData !== undefined}>
+            {summary.error && summaryData ? (
+              <AuditErrorState error={summary.error} onRetry={() => void summary.refetch()} />
+            ) : null}
+            {summary.isPending && !summaryData ? (
+              <LoadingState />
+            ) : summary.error && !summaryData ? (
+              <AuditErrorState error={summary.error} onRetry={() => void summary.refetch()} />
+            ) : summaryData ? (
+              <>
+                <Coverage meta={summaryData.metadata} />
+                {summaryData.metadata.coverage.status !== 'catching_up' && (
+                  <>
+                    <h3>{t('所选区间收支', 'Selected interval flows')}</h3>
+                    <MetricCards metrics={summaryData.flows} />
+                    <Stock summary={summaryData} />
+                  </>
+                )}
+              </>
+            ) : null}
           </div>
-          {summary.error && summaryData ? (
-            <AuditErrorState error={summary.error} onRetry={() => void summary.refetch()} />
-          ) : null}
-          {summary.isPending && !summaryData ? (
-            <LoadingState />
-          ) : summary.error && !summaryData ? (
-            <AuditErrorState error={summary.error} onRetry={() => void summary.refetch()} />
-          ) : summaryData ? (
-            <>
-              <Coverage meta={summaryData.metadata} />
-              {summaryData.metadata.coverage.status !== 'catching_up' && (
-                <>
-                  <h3>{t('所选区间收支', 'Selected interval flows')}</h3>
-                  <MetricCards metrics={summaryData.flows} />
-                  <Stock summary={summaryData} />
-                </>
+        </PanelBody>
+      </Panel>
+      <Panel>
+        <PanelBody>
+          <Tabs
+            label={t('审计视图', 'Audit view')}
+            value={view}
+            onChange={setView}
+            tabs={[
+              { value: 'series', label: t('趋势', 'Trends') },
+              { value: 'channels', label: t('渠道', 'Channels') },
+              { value: 'operations', label: t('分录', 'Ledger') },
+            ]}
+          >
+            <div className="audit-actions">
+              {filter.kind && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setFilter((v) => ({ ...v, kind: undefined, channel: undefined }))}
+                >
+                  {t('清除操作筛选', 'Clear operation filter')}:{' '}
+                  {channelLabel(filter.channel ?? filter.kind, t)}
+                </Button>
               )}
-            </>
-          ) : null}
-        </div>
-      </Card>
-      <Card>
-        <Tabs
-          label={t('审计视图', 'Audit view')}
-          value={view}
-          onChange={setView}
-          tabs={[
-            { value: 'series', label: t('趋势', 'Trends') },
-            { value: 'channels', label: t('渠道', 'Channels') },
-            { value: 'operations', label: t('分录', 'Ledger') },
-          ]}
-        >
-          <div className="audit-actions">
-            {filter.kind && (
-              <button
-                className="nb-btn nb-btn--secondary"
-                onClick={() => setFilter((v) => ({ ...v, kind: undefined, channel: undefined }))}
-              >
-                {t('清除操作筛选', 'Clear operation filter')}:{' '}
-                {channelLabel(filter.channel ?? filter.kind, t)}
-              </button>
+            </div>
+            {view === 'series' ? (
+              <Trend filter={filter} />
+            ) : view === 'channels' ? (
+              <ChannelDetails
+                filter={filter}
+                select={(kind, channel) =>
+                  setFilter((v) => ({ ...v, kind, channel }), 'operations')
+                }
+              />
+            ) : (
+              <LedgerDetails key={JSON.stringify(filter)} filter={filter} />
             )}
-          </div>
-          {view === 'series' ? (
-            <Trend filter={filter} />
-          ) : view === 'channels' ? (
-            <ChannelDetails
-              filter={filter}
-              select={(kind, channel) => setFilter((v) => ({ ...v, kind, channel }), 'operations')}
-            />
-          ) : (
-            <LedgerDetails key={JSON.stringify(filter)} filter={filter} />
-          )}
-        </Tabs>
-      </Card>
+          </Tabs>
+        </PanelBody>
+      </Panel>
     </div>
   );
 }

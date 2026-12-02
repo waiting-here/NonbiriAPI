@@ -1533,7 +1533,7 @@ test('charity settings keep grouped controls, readable model sources, and action
           .last()
           .scrollIntoViewIfNeeded();
       });
-      const picker = page.locator('.ops-binding-picker');
+      const picker = page.locator('.charity-binding-picker');
       await picker
         .getByRole('searchbox', { name: copy.operations.charity.searchSources })
         .fill('Binding browser service');

@@ -380,7 +380,7 @@ test('approve pending content, page 240 targets and bind 144 cross-page selectio
     await page.keyboard.press('Space');
     await expect(first).toBeChecked();
     await page.getByRole('button', { name: 'Select this page (20)', exact: true }).click();
-    const candidatePager = page.locator('.ops-binding-picker .nb-pager').first();
+    const candidatePager = page.locator('.charity-binding-picker .nb-pager').first();
     await candidatePager.getByLabel(pages.size).selectOption('100');
     await expect(choices.getByRole('checkbox')).toHaveCount(100);
     await page.getByRole('button', { name: 'Select this page (100)', exact: true }).click();

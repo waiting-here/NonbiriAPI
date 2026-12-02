@@ -3706,7 +3706,17 @@
       "fetchChanges": "本次新增 {{added}} 个，移除 {{removed}} 个。手动条目及已有绑定保留。",
       "endpointSettings": "端点设置",
       "endpointName": "端点名称",
-      "removeAdditionalKey": "移除此密钥输入"
+      "removeAdditionalKey": "移除此密钥输入",
+      "purgeKey": "彻底作废并清理整把密钥",
+      "purgeKeyTitle": "彻底作废并清理这把密钥？",
+      "purgeKeyBody": "将一次性从本服务所有端点移除这把密钥、清理专属模型目录并作废服务密钥，不再留下失效记录。",
+      "unlinkVsPurgeHint": "当前操作仅停用这把密钥在本端点的使用；若不再需要这把密钥，可点下方「彻底作废并清理整把密钥」一并清理服务密钥记录。",
+      "cleanUnavailableKey": "清理失效记录",
+      "keyEndpointMatrix": "密钥与端点授权矩阵",
+      "keyEndpointMatrixHelp": "集中查看每把密钥在各端点的启用状态，直接勾选授权或一键彻底清理。",
+      "authorizedEndpoints": "已授权端点",
+      "noAuthorizedEndpoints": "尚未关联端点",
+      "attachAllEndpoints": "同时授权到本服务端点"
     },
     "records": {
       "title": "记录",

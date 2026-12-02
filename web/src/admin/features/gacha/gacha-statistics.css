@@ -83,8 +83,9 @@
   margin: 0;
   padding: var(--nb-space-4);
   border: 1px solid var(--nb-color-border);
-  border-radius: var(--nb-radius-lg);
-  background: var(--nb-color-surface);
+  border-radius: var(--nb-radius-card);
+  background: var(--nb-portal-surface);
+  box-shadow: var(--nb-elevation-1);
 }
 .gacha-stats-chart__head {
   display: flex;

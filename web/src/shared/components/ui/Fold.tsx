@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 export function Fold({
   title,
   summary,
+  summaryLabel,
   meta,
   children,
   defaultOpen = false,
@@ -15,6 +16,7 @@ export function Fold({
 }: {
   title: ReactNode;
   summary?: ReactNode;
+  summaryLabel?: string;
   meta?: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
@@ -57,6 +59,8 @@ export function Fold({
       onToggle={(event) => update(event.currentTarget.open)}
     >
       <summary
+        aria-label={summaryLabel}
+        title={summaryLabel}
         onClick={(event) => {
           event.preventDefault();
           update(!open);

@@ -12,7 +12,7 @@ export function GatewayCapabilitySummary({ entry }: { entry?: GatewayCapabilityP
   const { t } = useTranslation();
   if (!entry) return <p className="muted">{t('gatewayCapabilities.absent')}</p>;
   return (
-    <dl className="ops-kv">
+    <dl className="nb-kv">
       <dt>{t('gatewayCapabilities.adapter')}</dt>
       <dd>{t(gatewayAdapterLabels[entry.adapter])}</dd>
       <dt>{t('gatewayCapabilities.efforts')}</dt>

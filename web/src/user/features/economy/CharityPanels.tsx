@@ -18,6 +18,7 @@ import {
   OutcomeNote,
   Segmented,
   StatusBadge,
+  Stepper,
 } from '@shared/components/ui';
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
@@ -459,167 +460,261 @@ export function DonationComposer({
         <StatusBadge tone="ok">{t('user.charity.intakeState.open')}</StatusBadge>
       </div>
       <div className="economy-donation-form">
-        <section className="donate-step" aria-labelledby={formID + '-keys'}>
-          <span className="donate-step__number" aria-hidden="true">
-            1
-          </span>
-          <div>
-            <h3 id={formID + '-keys'}>{t('user.charity.presentation.chooseKeys')}</h3>
-            <p>{t('user.charity.presentation.chooseKeysHelp')}</p>
-            <p className="muted">{t('user.charity.presentation.modelSetupHelp')}</p>
+        <Stepper
+          label={t('user.charity.submitDonation')}
+          doneLabel={t('common.enabled')}
+          steps={[
+            {
+              id: 'keys',
+              title: <span id={formID + '-keys'}>{t('user.charity.presentation.chooseKeys')}</span>,
+              description: t('user.charity.presentation.chooseKeysHelp'),
+              state: !invalidSelection ? 'done' : 'current',
+              children: (
+                <div className="nb-stack nb-stack--sm">
+                  <p className="muted">{t('user.charity.presentation.modelSetupHelp')}</p>
+                  <div>
+                    <button
+                      type="button"
+                      className={
+                        !invalidSelection ? 'nb-btn nb-btn--secondary' : 'nb-btn nb-btn--primary'
+                      }
+                      disabled={locked}
+                      id={formID + '-pick'}
+                      onClick={() => setPickerOpen(true)}
+                    >
+                      {t('user.charity.presentation.openPicker')}
+                    </button>
+                  </div>
+                  {selectedChoices.length > 0 ? (
+                    <p className="inline-notice" role="status">
+                      {selectionMode.kind === 'mainstream'
+                        ? t('user.charity.selectedMainstreamChannel', {
+                            name: selectionMode.channelName,
+                          })
+                        : selectionMode.kind === 'custom'
+                          ? t('user.charity.selectedCustomSources')
+                          : t('user.charity.splitDonationSources')}
+                    </p>
+                  ) : null}
+                </div>
+              ),
+            },
+            {
+              id: 'scope',
+              title: t('user.charity.donationDescription'),
+              state: validDonationDescription(description)
+                ? 'done'
+                : !invalidSelection
+                  ? 'current'
+                  : 'todo',
+              children: (
+                <div id={formID + '-description'}>
+                  <Field label={t('user.charity.donationDescription')} size="long">
+                    {(field) => (
+                      <>
+                        <textarea
+                          {...field}
+                          form={formID}
+                          aria-label={t('user.charity.donationDescription')}
+                          value={description}
+                          disabled={locked}
+                          onChange={(event) => setDescription(event.target.value)}
+                          required
+                          aria-invalid={
+                            validation === t('user.charity.descriptionInvalid') &&
+                            !validDonationDescription(description)
+                          }
+                          aria-describedby={
+                            validation === t('user.charity.descriptionInvalid') &&
+                            !validDonationDescription(description)
+                              ? formID + '-description-error'
+                              : formID + '-description-help'
+                          }
+                        />
+                        <small id={formID + '-description-help'}>
+                          {t('user.charity.presentation.descriptionHelp')}
+                        </small>
+                        {validation === t('user.charity.descriptionInvalid') &&
+                        !validDonationDescription(description) ? (
+                          <p
+                            id={formID + '-description-error'}
+                            className="field-error"
+                            role="alert"
+                          >
+                            {validation}
+                          </p>
+                        ) : null}
+                      </>
+                    )}
+                  </Field>
+                </div>
+              ),
+            },
+            {
+              id: 'confirm',
+              title: <span id={formID + '-thanks'}>{controlCopy.thanks}</span>,
+              state:
+                publicThanks !== '' && authorized
+                  ? 'done'
+                  : !invalidSelection && validDonationDescription(description)
+                    ? 'current'
+                    : 'todo',
+              children: (
+                <div className="nb-stack nb-stack--sm" id={formID + '-thanks-options'}>
+                  <Segmented
+                    label={controlCopy.thanks}
+                    value={publicThanks}
+                    onChange={setPublicThanks}
+                    disabled={locked}
+                    options={[
+                      { value: 'yes', label: controlCopy.yes },
+                      { value: 'no', label: controlCopy.no },
+                    ]}
+                  />
+                  <small>{controlCopy.thanksHint}</small>
+                </div>
+              ),
+            },
+          ]}
+        />
+        {selectedChoices.length > 1 && (
+          <Fold title={t('common.governance.batchKeyOptions')}>
+            <p>
+              {t('common.governance.applyUntouched', { count: selectedChoices.length })}
+            </p>
+            <Field label={t('user.charity.keyExpiry')}>
+              {(props) => (
+                <TimeInput
+                  {...props}
+                  station="user"
+                  draft={bulkExpiry}
+                  disabled={locked}
+                  onChange={setBulkExpiry}
+                />
+              )}
+            </Field>
             <button
               type="button"
               className="nb-btn nb-btn--secondary"
-              disabled={locked}
-              id={formID + '-pick'}
-              onClick={() => setPickerOpen(true)}
+              disabled={locked || timeDraftValue(bulkExpiry) === undefined}
+              onClick={() =>
+                setExpiryByKey((current) => ({
+                  ...current,
+                  ...Object.fromEntries(
+                    selectedChoices
+                      .filter(({ key }) => !manualExpiry.current.has(key.id))
+                      .map(({ key }) => [key.id, bulkExpiry]),
+                  ),
+                }))
+              }
             >
-              {t('user.charity.presentation.openPicker')}
+              {t('common.governance.applyExpiry')}
             </button>
-            {selectedChoices.length > 1 && (
-              <Fold title={t('common.governance.batchKeyOptions')}>
-                <p>{t('common.governance.applyUntouched', { count: selectedChoices.length })}</p>
-                <Field label={t('user.charity.keyExpiry')}>
-                  {(props) => (
-                    <TimeInput
-                      {...props}
-                      station="user"
-                      draft={bulkExpiry}
-                      disabled={locked}
-                      onChange={setBulkExpiry}
-                    />
-                  )}
-                </Field>
+            <FailureThresholdInput
+              value={bulkThreshold}
+              onChange={setBulkThreshold}
+              disabled={locked}
+            />
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={locked || !validFailureThreshold(bulkThreshold)}
+              onClick={() =>
+                setThresholdByKey((current) => ({
+                  ...current,
+                  ...Object.fromEntries(
+                    selectedChoices
+                      .filter(({ key }) => !manualThreshold.current.has(key.id))
+                      .map(({ key }) => [key.id, bulkThreshold]),
+                  ),
+                }))
+              }
+            >
+              {t('common.governance.applyThreshold')}
+            </button>
+          </Fold>
+        )}
+        {selectedChoices.length > 0 ? (
+          <ul className="donation-review-keys">
+            {selectedChoices.map((choice) => (
+              <li
+                className="donation-review-key"
+                key={choice.key.id}
+                id={formID + '-options-' + choice.key.id}
+              >
+                <span className="nb-stack nb-stack--sm">
+                  <span>
+                    {choice.endpoint.note || choice.endpoint.baseUrl} ·{' '}
+                    {choice.key.note ||
+                      maskedKey(choice.key.displayHead, choice.key.displayTail)}
+                  </span>
+                </span>
                 <button
                   type="button"
-                  className="nb-btn nb-btn--secondary"
-                  disabled={locked || timeDraftValue(bulkExpiry) === undefined}
-                  onClick={() =>
-                    setExpiryByKey((current) => ({
-                      ...current,
-                      ...Object.fromEntries(
-                        selectedChoices
-                          .filter(({ key }) => !manualExpiry.current.has(key.id))
-                          .map(({ key }) => [key.id, bulkExpiry]),
-                      ),
-                    }))
-                  }
-                >
-                  {t('common.governance.applyExpiry')}
-                </button>
-                <FailureThresholdInput
-                  value={bulkThreshold}
-                  onChange={setBulkThreshold}
                   disabled={locked}
-                />
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--secondary"
-                  disabled={locked || !validFailureThreshold(bulkThreshold)}
+                  aria-label={t('user.charity.presentation.removeKey', {
+                    name:
+                      choice.key.note ||
+                      maskedKey(choice.key.displayHead, choice.key.displayTail),
+                  })}
                   onClick={() =>
-                    setThresholdByKey((current) => ({
-                      ...current,
-                      ...Object.fromEntries(
-                        selectedChoices
-                          .filter(({ key }) => !manualThreshold.current.has(key.id))
-                          .map(({ key }) => [key.id, bulkThreshold]),
-                      ),
-                    }))
+                    setSelectedChoices((current) =>
+                      current.filter((item) => item.key.id !== choice.key.id),
+                    )
                   }
                 >
-                  {t('common.governance.applyThreshold')}
+                  ×
                 </button>
-              </Fold>
-            )}
-            {selectedChoices.length > 0 ? (
-              <ul className="donation-review-keys">
-                {selectedChoices.map((choice) => (
-                  <li
-                    className="donation-review-key"
-                    key={choice.key.id}
-                    id={formID + '-options-' + choice.key.id}
+                <Fold
+                  title={t('user.workflows.donationOptions')}
+                  summary={t('user.charity.keySettingsSummary', {
+                    expiry: expiryLabel(choice.key.id),
+                    count: thresholdByKey[choice.key.id] ?? '10',
+                  })}
+                >
+                  <DonationShareFields choice={choice} />
+                  <Field
+                    label={t('user.charity.keyExpiry')}
+                    help={t('user.charity.expiryHint')}
                   >
-                    <span className="nb-stack nb-stack--sm">
-                      <span>
-                        {choice.endpoint.note || choice.endpoint.baseUrl} ·{' '}
-                        {choice.key.note ||
-                          maskedKey(choice.key.displayHead, choice.key.displayTail)}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      disabled={locked}
-                      aria-label={t('user.charity.presentation.removeKey', {
-                        name:
-                          choice.key.note ||
-                          maskedKey(choice.key.displayHead, choice.key.displayTail),
-                      })}
-                      onClick={() =>
-                        setSelectedChoices((current) =>
-                          current.filter((item) => item.key.id !== choice.key.id),
-                        )
-                      }
-                    >
-                      ×
-                    </button>
-                    <Fold
-                      title={t('user.workflows.donationOptions')}
-                      summary={t('user.charity.keySettingsSummary', {
-                        expiry: expiryLabel(choice.key.id),
-                        count: thresholdByKey[choice.key.id] ?? '10',
-                      })}
-                    >
-                      <DonationShareFields choice={choice} />
-                      <Field
-                        label={t('user.charity.keyExpiry')}
-                        help={t('user.charity.expiryHint')}
-                      >
-                        {(props) => (
-                          <TimeInput
-                            {...props}
-                            station="user"
-                            disabled={locked}
-                            draft={expiryByKey[choice.key.id] ?? createTimeDraft()}
-                            onChangeCapture={() => manualExpiry.current.add(choice.key.id)}
-                            onChange={(update) => {
-                              setExpiryByKey((current) => ({
-                                ...current,
-                                [choice.key.id]: update(
-                                  current[choice.key.id] ?? createTimeDraft(),
-                                ),
-                              }));
-                            }}
-                            onClick={(event) => event.stopPropagation()}
-                            aria-label={t('user.charity.keyExpiryFor', {
-                              key: maskedKey(choice.key.displayHead, choice.key.displayTail),
-                            })}
-                          />
-                        )}
-                      </Field>
-                      <FailureThresholdInput
-                        value={thresholdByKey[choice.key.id] ?? '10'}
+                    {(props) => (
+                      <TimeInput
+                        {...props}
+                        station="user"
                         disabled={locked}
-                        onChange={(value) => {
-                          manualThreshold.current.add(choice.key.id);
-                          setThresholdByKey((current) => ({ ...current, [choice.key.id]: value }));
+                        draft={expiryByKey[choice.key.id] ?? createTimeDraft()}
+                        onChangeCapture={() => manualExpiry.current.add(choice.key.id)}
+                        onChange={(update) => {
+                          setExpiryByKey((current) => ({
+                            ...current,
+                            [choice.key.id]: update(
+                              current[choice.key.id] ?? createTimeDraft(),
+                            ),
+                          }));
                         }}
+                        onClick={(event) => event.stopPropagation()}
+                        aria-label={t('user.charity.keyExpiryFor', {
+                          key: maskedKey(choice.key.displayHead, choice.key.displayTail),
+                        })}
                       />
-                    </Fold>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {selectedChoices.length > 0 ? (
-              <p className="inline-notice" role="status">
-                {selectionMode.kind === 'mainstream'
-                  ? t('user.charity.selectedMainstreamChannel', { name: selectionMode.channelName })
-                  : selectionMode.kind === 'custom'
-                    ? t('user.charity.selectedCustomSources')
-                    : t('user.charity.splitDonationSources')}
-              </p>
-            ) : null}
-          </div>
-        </section>
+                    )}
+                  </Field>
+                  <FailureThresholdInput
+                    value={thresholdByKey[choice.key.id] ?? '10'}
+                    disabled={locked}
+                    onChange={(value) => {
+                      manualThreshold.current.add(choice.key.id);
+                      setThresholdByKey((current) => ({
+                        ...current,
+                        [choice.key.id]: value,
+                      }));
+                    }}
+                  />
+                </Fold>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <ExpandablePanel
           open={pickerOpen}
           dismissOnEscape
@@ -648,65 +743,7 @@ export function DonationComposer({
             enabled={enabled}
           />
         </ExpandablePanel>
-        <form id={formID} onSubmit={submit} noValidate>
-          <section className="donate-step" id={formID + '-description'}>
-            <span className="donate-step__number" aria-hidden="true">
-              2
-            </span>
-            <Field label={t('user.charity.donationDescription')} size="long">
-              {(field) => (
-                <>
-                  <textarea
-                    {...field}
-                    aria-label={t('user.charity.donationDescription')}
-                    value={description}
-                    disabled={locked}
-                    onChange={(event) => setDescription(event.target.value)}
-                    required
-                    aria-invalid={
-                      validation === t('user.charity.descriptionInvalid') &&
-                      !validDonationDescription(description)
-                    }
-                    aria-describedby={
-                      validation === t('user.charity.descriptionInvalid') &&
-                      !validDonationDescription(description)
-                        ? formID + '-description-error'
-                        : formID + '-description-help'
-                    }
-                  />
-                  <small id={formID + '-description-help'}>
-                    {t('user.charity.presentation.descriptionHelp')}
-                  </small>
-                  {validation === t('user.charity.descriptionInvalid') &&
-                  !validDonationDescription(description) ? (
-                    <p id={formID + '-description-error'} className="field-error" role="alert">
-                      {validation}
-                    </p>
-                  ) : null}
-                </>
-              )}
-            </Field>
-          </section>
-          <section className="donate-step" aria-labelledby={formID + '-thanks'}>
-            <span className="donate-step__number" aria-hidden="true">
-              3
-            </span>
-            <div id={formID + '-thanks-options'}>
-              <h3 id={formID + '-thanks'}>{controlCopy.thanks}</h3>
-              <Segmented
-                label={controlCopy.thanks}
-                value={publicThanks}
-                onChange={setPublicThanks}
-                disabled={locked}
-                options={[
-                  { value: 'yes', label: controlCopy.yes },
-                  { value: 'no', label: controlCopy.no },
-                ]}
-              />
-              <small>{controlCopy.thanksHint}</small>
-            </div>
-          </section>
-        </form>
+        <form id={formID} onSubmit={submit} noValidate />
         <Fold plain title={t('user.charity.disclosureTitle')}>
           <section className="economy-donation-notice">
             <h3>{t('user.charity.donationNoticeTitle')}</h3>
@@ -1369,12 +1406,23 @@ export function DonationCard({
               donationStatus={donation.status}
               donationSummary={donation.useSummary}
               accountID={accountID}
-              compact
+              compact={visibleKeys.length > 1}
             />
           ))}
           {visibleKeys.length === 0 ? (
             <p className="muted">{t('user.charity.noRemainingKeys')}</p>
           ) : null}
+        </div>
+      ) : donation.keys.length === 1 ? (
+        <div className="economy-donation-key-list">
+          <DonationKeyPanel
+            donationKey={donation.keys[0]!}
+            donationId={donation.id}
+            donationRevision={donation.revision}
+            donationStatus={donation.status}
+            donationSummary={donation.useSummary}
+            accountID={accountID}
+          />
         </div>
       ) : (
         <Fold

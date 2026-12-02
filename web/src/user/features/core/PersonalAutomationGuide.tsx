@@ -1,10 +1,12 @@
-import { Fold } from '@shared/components/ui';
+import { DataTable, Fold, type DataColumn } from '@shared/components/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SafeCopyValue } from './components';
 import { usePersonalAutomationCopy } from './personalAutomationCopy';
 import { personalAutomationExamples as examples } from './personalAutomationExamples';
 import './personalAutomationGuide.css';
+
+type RouteRow = readonly [key: (typeof routes)[number][0], path: string];
 
 const routes = [
   ['endpoints', '/api/automation/endpoints'],
@@ -30,6 +32,26 @@ export function PersonalAutomationGuide() {
 
 function AutomationInstructions() {
   const { t: text } = usePersonalAutomationCopy();
+  const routeColumns: DataColumn<RouteRow>[] = [
+    {
+      key: 'method',
+      header: text('method'),
+      cell: 'meta',
+      render: () => 'GET',
+    },
+    {
+      key: 'path',
+      header: text('path'),
+      cell: 'title',
+      render: ([, path]) => <code>{path}</code>,
+    },
+    {
+      key: 'purpose',
+      header: text('purpose'),
+      cell: 'meta',
+      render: ([key]) => text(key),
+    },
+  ];
   const example = (key: keyof typeof examples) => (
     <div>
       <h4>{text(key === 'read' ? 'readExample' : key)}</h4>
@@ -47,32 +69,12 @@ function AutomationInstructions() {
       <section>
         <h3>{text('lookupTitle')}</h3>
         <p>{text('lookup')}</p>
-        <div className="nb-table-wrap">
-          <table className="nb-table">
-            <thead>
-              <tr>
-                <th scope="col">{text('method')}</th>
-                <th scope="col">{text('path')}</th>
-                <th scope="col">{text('purpose')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {routes.map(([key, path]) => (
-                <tr key={key}>
-                  <td data-cell="meta" data-label={text('method')}>
-                    GET
-                  </td>
-                  <td data-cell="title" data-label={text('path')}>
-                    <code>{path}</code>
-                  </td>
-                  <td data-cell="meta" data-label={text('purpose')}>
-                    {text(key)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          caption={text('lookupTitle')}
+          columns={routeColumns}
+          rows={routes}
+          rowKey={([key]) => key}
+        />
         <p>{text('pagination')}</p>
         {example('read')}
       </section>

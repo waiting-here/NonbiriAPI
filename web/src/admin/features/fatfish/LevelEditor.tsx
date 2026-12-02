@@ -930,10 +930,9 @@ function LevelDraftEditor({
                       : ''}
                     {describeIssue(issue.raw, text)}
                   </button>
-                  <details>
-                    <summary>{text('technical_details')}</summary>
+                  <Fold plain lazy={false} title={text('technical_details')}>
                     {issue.raw}
-                  </details>
+                  </Fold>
                 </div>
               ))}
               {pendingAction && <span>{text('busy_action')}</span>}

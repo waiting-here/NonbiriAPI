@@ -2,7 +2,7 @@ import { CopyValue } from '@shared/components/CopyValue';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { MessageField, MessagesView } from '@shared/components/MessagesView';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
-import { Fold, StatusBadge } from '@shared/components/ui';
+import { DataTable, Fold, StatusBadge } from '@shared/components/ui';
 import '@shared/operations/operations.css';
 import { isEmbeddingRoute, isDecisionRoute } from '@shared/operations/requestKind';
 import { ApiError } from '@shared/query/http';
@@ -155,7 +155,7 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
           <MessageField name="messages" value={root.messages} />
         </dl>
       ) : null}
-      <dl className="ops-debug-presence">
+      <dl className="debug-v2-presence">
         {(isEmbeddingRoute(trace.request.route_kind)
           ? EMBEDDING_PARAMETER_ORDER
           : isDecisionRoute(trace.request.route_kind)
@@ -215,7 +215,7 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
             />
           </div>
         ) : null}
-        <pre className="ops-debug-json">
+        <pre className="debug-v2-json">
           {displayed ??
             t('user.debug.request.base64Body', {
               characters: trace.request.body.base64?.length ?? 0,
@@ -242,19 +242,19 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
   const upstreamTitleId = trace.trace_id + '-upstream';
   const callerTitleId = trace.trace_id + '-caller';
   return (
-    <Card className="ops-debug-trace">
+    <Card className="debug-v2-trace">
       <Fold
         plain
         lazy
         summary={summary}
         title={`${t(ROUTE_LABEL_KEYS[trace.request.route_kind])} · ${trace.request.model} · ${t(TRACE_STATE_LABEL_KEYS[trace.state])}`}
       >
-        <div className="ops-debug-sections">
+        <div className="debug-v2-sections">
           <RequestDetails trace={trace} />
           <section aria-labelledby={upstreamTitleId}>
             <h3 id={upstreamTitleId}>{t('user.debug.upstream.title')}</h3>
             {trace.upstream_result ? (
-              <dl className="ops-debug-presence">
+              <dl className="debug-v2-presence">
                 <div>
                   <dt>{t('user.debug.upstream.kind')}</dt>
                   <dd>{t(RESULT_LABEL_KEYS[trace.upstream_result.result_kind])}</dd>
@@ -304,7 +304,7 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
           <section aria-labelledby={callerTitleId}>
             <h3 id={callerTitleId}>{t('user.debug.caller.title')}</h3>
             {trace.caller_result ? (
-              <dl className="ops-debug-presence">
+              <dl className="debug-v2-presence">
                 <div>
                   <dt>{t('user.debug.caller.httpStatus')}</dt>
                   <dd>{trace.caller_result.http_status}</dd>
@@ -385,7 +385,7 @@ export function DebugPage() {
 
   if (debug.authority.isPending) {
     return (
-      <div className="page ops-page ops-stack">
+      <div className="page nb-stack">
         <RecordsHeader description={t('user.debug.descriptionShort')} />
         <LoadingState />
       </div>
@@ -393,7 +393,7 @@ export function DebugPage() {
   }
   if (debug.authority.error && !debug.authority.data) {
     return (
-      <div className="page ops-page ops-stack">
+      <div className="page nb-stack">
         <RecordsHeader description={t('user.debug.descriptionShort')} />
         <ErrorState error={debug.authority.error} onRetry={() => void debug.authority.refetch()} />
       </div>
@@ -401,7 +401,7 @@ export function DebugPage() {
   }
 
   return (
-    <div className="page ops-page ops-stack">
+    <div className="page nb-stack">
       <RecordsHeader
         description={t('user.debug.description')}
         actions={
@@ -427,7 +427,7 @@ export function DebugPage() {
       ) : null}
       <Card>
         <h2>{t('user.debug.connection.title')}</h2>
-        <div className="nb-stats ops-debug-status">
+        <div className="nb-stats debug-v2-status">
           <div className="nb-stat">
             <div className="nb-stat__label">{t('user.debug.connection.serverSession')}</div>
             <div className="nb-stat__value">
@@ -500,7 +500,7 @@ export function DebugPage() {
           {session.mode === 'dry' ? (
             <p className="nb-sub">{t('user.debug.confirm.liveBody')}</p>
           ) : null}
-          <div className="ops-debug-actions">
+          <div className="debug-v2-actions">
             {debug.observer === 'disconnected' ? (
               <button className="nb-btn nb-btn--secondary" type="button" onClick={debug.connect}>
                 {t('user.debug.operations.attachObserver')}
@@ -557,49 +557,56 @@ export function DebugPage() {
 
       <Fold title={t('user.records.debugResults')}>
         <div className="records-debug-results">
-          <div className="nb-table-wrap">
-            <table className="nb-table">
-              <thead>
-                <tr>
-                  <th>{t('user.records.case')}</th>
-                  <th>{t('user.records.clientResult')}</th>
-                  <th>{t('user.records.explanation')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(
-                  [
-                    [
-                      'user.debug.state.mode.dry',
-                      'debug_dry_run_intercepted',
-                      422,
-                      'user.debug.fixedResults.dryIntercepted',
-                    ],
-                    [
-                      'user.debug.state.mode.live',
-                      'debug_live_result_captured',
-                      422,
-                      'user.debug.fixedResults.liveCaptured',
-                    ],
-                    [
-                      'user.records.cancelled',
-                      'debug_live_cancelled',
-                      409,
-                      'user.debug.fixedResults.liveCancelled',
-                    ],
-                  ] as const
-                ).map(([mode, code, status, description]) => (
-                  <tr key={code}>
-                    <td>{t(mode)}</td>
-                    <td>
-                      <code>{code}</code> ({status})
-                    </td>
-                    <td>{t(description)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<readonly [string, string, number, string]>
+            caption={`${t('user.records.case')} · ${t('user.records.clientResult')}`}
+            columns={[
+              {
+                key: 'case',
+                header: t('user.records.case'),
+                cell: 'title',
+                render: ([mode]) => t(mode),
+              },
+              {
+                key: 'result',
+                header: t('user.records.clientResult'),
+                cell: 'meta',
+                render: ([, code, status]) => (
+                  <>
+                    <code>{code}</code> ({status})
+                  </>
+                ),
+              },
+              {
+                key: 'explanation',
+                header: t('user.records.explanation'),
+                cell: 'meta',
+                render: ([, , , description]) => t(description),
+              },
+            ]}
+            rows={
+              [
+                [
+                  'user.debug.state.mode.dry',
+                  'debug_dry_run_intercepted',
+                  422,
+                  'user.debug.fixedResults.dryIntercepted',
+                ],
+                [
+                  'user.debug.state.mode.live',
+                  'debug_live_result_captured',
+                  422,
+                  'user.debug.fixedResults.liveCaptured',
+                ],
+                [
+                  'user.records.cancelled',
+                  'debug_live_cancelled',
+                  409,
+                  'user.debug.fixedResults.liveCancelled',
+                ],
+              ] as const
+            }
+            rowKey={([, code]) => code}
+          />
           <p>
             {t('user.debug.fixedResults.callerKeyPrefix')} <code>&#36;NONBIRI_KEY</code>{' '}
             {t('user.debug.fixedResults.callerKeySuffix')}
@@ -607,7 +614,7 @@ export function DebugPage() {
         </div>
       </Fold>
 
-      <Card className="ops-debug-traces" aria-labelledby="debug-traces-title">
+      <Card className="debug-v2-traces" aria-labelledby="debug-traces-title">
         <h2 id="debug-traces-title">{t('user.debug.requests.title')}</h2>
         {!session.active ? (
           <EmptyState

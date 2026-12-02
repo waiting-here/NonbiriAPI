@@ -28,7 +28,7 @@
   cursor: pointer;
   font-weight: var(--nb-font-weight-semibold);
 }
-.audit-page .ops-kv > div {
+.audit-page .nb-kv > div {
   display: contents;
 }
 .audit-page td .nb-btn {
@@ -39,7 +39,7 @@
   white-space: normal;
 }
 @media (width <= 40rem) {
-  .audit-page .ops-kv {
+  .audit-page .nb-kv {
     grid-template-columns: minmax(0, 1fr);
   }
 }

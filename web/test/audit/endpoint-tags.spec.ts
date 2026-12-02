@@ -429,7 +429,7 @@ test('a separate pending donation needs manual approval and keeps its receipt wi
     });
     const container = page.locator('.charity-donations');
     const panes = container.locator(':scope > .charity-donations__panes');
-    const receipt = panes.locator(':scope > .ops-detail-target > .donation-review-results');
+    const receipt = panes.locator(':scope > .nb-detail-target > .donation-review-results');
     const listReceipt = container.locator(':scope > .donation-review-results');
     const back = panes.getByRole('button', {
       name: common.common.operations.charity.returnToList,

@@ -25,7 +25,7 @@ export function SessionHeaderFields({
       defaultOpen={value.length > 0}
       summary={t('common.operations.charity.sessionHeaders.saveHelp')}
     >
-      <fieldset className="nb-form ops-unframed" disabled={disabled}>
+      <fieldset className="nb-form nb-unframed" disabled={disabled}>
         <p className="nb-sub">{t('common.operations.charity.sessionHeaders.help')}</p>
         <p className="nb-sub" id={idleHelpID}>
           {t('common.operations.charity.sessionHeaders.idleHelp')}

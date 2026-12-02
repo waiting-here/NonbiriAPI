@@ -20,6 +20,9 @@ export interface RecurringLimitsCopy {
   ruleCount: (count: number) => string;
   noRules: string;
   addRule: string;
+  presetDaily: string;
+  presetHourly: string;
+  presetWeekly: string;
   maxRules: string;
   rule: (index: number) => string;
   ruleId: (id: string) => string;
@@ -133,6 +136,9 @@ const en: RecurringLimitsCopy = {
   ruleCount: (count) => `${count} of 16 rules`,
   noRules: 'No recurring rules are configured for this key.',
   addRule: 'Add recurring rule',
+  presetDaily: '+ Daily reset',
+  presetHourly: '+ Hourly limit',
+  presetWeekly: '+ Weekly reset',
   maxRules: 'This key already has the maximum of 16 recurring rules.',
   rule: (index) => `Rule ${index}`,
   ruleId: (id) => `Saved rule ${id}`,
@@ -263,6 +269,9 @@ const zh: RecurringLimitsCopy = {
   ruleCount: (count) => `${count}/16 条规则`,
   noRules: '此密钥尚未配置循环规则。',
   addRule: '添加循环规则',
+  presetDaily: '+ 每日重置',
+  presetHourly: '+ 每小时限量',
+  presetWeekly: '+ 每周重置',
   maxRules: '此密钥已达到 16 条循环规则上限。',
   rule: (index) => `规则 ${index}`,
   ruleId: (id) => `已保存规则 ${id}`,

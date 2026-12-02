@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { clearStationSession } from '@shared/charityManagement';
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { DataTable, Field, FilterBar, Fold, StatusBadge } from '@shared/components/ui';
+import { Button, DataTable, Field, FilterBar, Fold, StatusBadge } from '@shared/components/ui';
 import './alerts.css';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -24,6 +24,7 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useDisplayTimeContext } from '@shared/components/timeContextValue';
 import { fixedOffsetZone } from '@shared/time';
 import { useAdminSession } from '../data';
+import { ButtonLink } from '../features/operations/ButtonLink';
 import {
   setAdminAlertResolved,
   resolveAdminAlerts,
@@ -47,7 +48,6 @@ import {
   type DiagnosticTargetKind,
 } from '../features/operations/alertDetail';
 import { alertDetailCopy } from './alertDetailCopy';
-import '@shared/operations/operations.css';
 
 const ALERTS_LIST_TYPE = 'alerts';
 const RESOLVED_PARAM = 'resolved';
@@ -158,8 +158,8 @@ function TriggerAttempt({ attempt, returnTo }: { attempt: AlertTriggerAttempt; r
       </p>
       {attempt.available ? (
         <div className="nb-actions">
-          <Link
-            className="nb-btn nb-btn--secondary"
+          <ButtonLink
+            variant="secondary"
             to={queryPath('/logs', {
               request_id: attempt.request_id,
               return_to: returnTo,
@@ -167,7 +167,7 @@ function TriggerAttempt({ attempt, returnTo }: { attempt: AlertTriggerAttempt; r
             })}
           >
             {t('admin.alerts.triggerAttempt.view')}
-          </Link>
+          </ButtonLink>
         </div>
       ) : (
         <p className="nb-muted">{t('admin.alerts.triggerAttempt.unavailable')}</p>
@@ -495,7 +495,7 @@ export function AlertsPage() {
     );
 
   return (
-    <div className="page ops-page alerts-page">
+    <div className="page alerts-page">
       <PageHeader title={t('admin.alerts.title')} description={t('admin.alerts.description')} />
       {confirmBulk && (
         <ConfirmDialog
@@ -517,22 +517,21 @@ export function AlertsPage() {
         closeLabel={copy.close}
         onClose={() => focusAlert(null)}
         detail={
-          <div className="ops-stack">
+          <div className="nb-stack">
             {returnTo && (
-              <Link className="nb-btn nb-btn--secondary nb-btn--sm" to={returnTo}>
+              <ButtonLink variant="secondary" size="sm" to={returnTo}>
                 {copy.back}
-              </Link>
+              </ButtonLink>
             )}
             {detail.isPending ? (
               <LoadingState />
             ) : detail.error ? (
               <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
             ) : detail.data ? (
-              <div className="ops-stack">
+              <div className="nb-stack">
                 <div className="nb-actions">
-                  <button
-                    className="nb-btn nb-btn--secondary"
-                    type="button"
+                  <Button
+                    variant="secondary"
                     disabled={actionDisabled || detail.isFetching}
                     onClick={() =>
                       detail.data &&
@@ -543,24 +542,16 @@ export function AlertsPage() {
                     }
                   >
                     {t(detail.data.alert.resolved ? 'admin.alerts.reopen' : 'admin.alerts.resolve')}
-                  </button>
+                  </Button>
                   {previousAlert && (
-                    <button
-                      type="button"
-                      className="nb-btn nb-btn--secondary"
-                      onClick={() => focusAlert(previousAlert.id)}
-                    >
+                    <Button variant="secondary" onClick={() => focusAlert(previousAlert.id)}>
                       {t('admin.audit.openPrevious')}
-                    </button>
+                    </Button>
                   )}
                   {nextAlert && (
-                    <button
-                      type="button"
-                      className="nb-btn nb-btn--secondary"
-                      onClick={() => focusAlert(nextAlert.id)}
-                    >
+                    <Button variant="secondary" onClick={() => focusAlert(nextAlert.id)}>
                       {t('admin.audit.openNext')}
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {mutation.error && <ErrorState error={mutation.error} />}
@@ -625,7 +616,7 @@ export function AlertsPage() {
                 {detail.data.targets.length === 0 ? (
                   <p className="nb-muted">{copy.noTarget}</p>
                 ) : (
-                  <ul className="ops-stack">
+                  <ul className="nb-stack nb-stack--sm alerts-target-list">
                     {detail.data.targets.map((target) => {
                       const path = targetPath(target, detail.data.targets);
                       const issueUser =
@@ -650,22 +641,22 @@ export function AlertsPage() {
                             </Link>
                           ) : null}{' '}
                           {target.available && isDiagnosticTarget(target.kind, target.id) ? (
-                            <button
-                              className="nb-btn nb-btn--secondary nb-btn--sm"
-                              type="button"
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => focusTarget(target)}
                             >
                               {copy.inspectObject}
-                            </button>
+                            </Button>
                           ) : null}{' '}
                           {issueUser ? (
-                            <button
-                              className="nb-btn nb-btn--secondary nb-btn--sm"
-                              type="button"
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => focusTarget(target, 'issue_user')}
                             >
                               {copy.projectionDiagnostic}
-                            </button>
+                            </Button>
                           ) : null}
                         </li>
                       );
@@ -673,19 +664,15 @@ export function AlertsPage() {
                   </ul>
                 )}
                 {selectedTarget ? (
-                  <Card>
-                    <div className="ops-toolbar">
+                  <Card className="alerts-diagnostic-card">
+                    <div className="alerts-diagnostic-head">
                       <h3>
                         {copy.diagnostic}: {copy.targetNames[selectedTarget.kind]} #
                         {selectedTarget.id}
                       </h3>
-                      <button
-                        className="nb-btn nb-btn--ghost nb-btn--sm"
-                        type="button"
-                        onClick={() => focusTarget(null)}
-                      >
+                      <Button variant="ghost" size="sm" onClick={() => focusTarget(null)}>
                         {copy.closeDiagnostic}
-                      </button>
+                      </Button>
                     </div>
                     {diagnostic.isPending ? (
                       <LoadingState />
@@ -793,9 +780,9 @@ export function AlertsPage() {
             activeCount={Number(resolved !== 'false') + Number(kind !== 'all')}
             footer={
               resolved !== 'false' || kind !== 'all' ? (
-                <button className="nb-btn nb-btn--secondary" type="button" onClick={resetFilters}>
+                <Button variant="secondary" onClick={resetFilters}>
                   {t('common.resetFilter')}
-                </button>
+                </Button>
               ) : undefined
             }
             search={
@@ -843,14 +830,14 @@ export function AlertsPage() {
           <div className="alerts-bulk-bar">
             <div className="nb-actions">
               {selected.length > 0 ? (
-                <button
-                  className="nb-btn nb-btn--secondary nb-btn--sm"
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   disabled={actionDisabled}
                   onClick={() => setConfirmBulk([...selected])}
                 >
                   {t('admin.alerts.resolveSelected', { count: selected.length })}
-                </button>
+                </Button>
               ) : null}
             </div>
             <p className="field-help time-context-notice" role="status">
@@ -1015,26 +1002,26 @@ export function AlertsPage() {
                       align: 'action',
                       render: (alert) => (
                         <div className="alert-actions">
-                          <button
-                            className="nb-btn nb-btn--secondary nb-btn--sm"
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             data-inspect-trigger=""
                             data-inspect-id={alert.id}
                             aria-current={focusedID === alert.id || undefined}
                             onClick={() => focusAlert(alert.id)}
                           >
                             {copy.open}
-                          </button>
-                          <button
-                            className="nb-btn nb-btn--secondary nb-btn--sm"
-                            type="button"
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             disabled={actionDisabled}
                             onClick={() =>
                               mutation.mutate({ id: alert.id, value: !alert.resolved })
                             }
                           >
                             {alert.resolved ? t('admin.alerts.reopen') : t('admin.alerts.resolve')}
-                          </button>
+                          </Button>
                         </div>
                       ),
                     },

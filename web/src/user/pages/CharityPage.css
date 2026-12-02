@@ -114,7 +114,7 @@
   gap: var(--nb-space-2);
   align-items: center;
 }
-.economy-donation-summary .ops-source-preview {
+.economy-donation-summary .economy-source-preview {
   padding-left: var(--nb-space-4);
 }
 @media (width < 48rem) {

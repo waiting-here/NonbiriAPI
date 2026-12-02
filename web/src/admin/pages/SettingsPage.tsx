@@ -8,9 +8,11 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import {
   Affix,
+  Button,
   Field,
   Fields,
   FilterBar,
+  Fold,
   Panel,
   PanelHead,
   PanelBody,
@@ -33,7 +35,6 @@ import {
 import { LegalHoldPanel } from '../features/operations/LegalHoldPanel';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
 import { humanReadableSeconds } from '../utils/catalogDisplay';
-import '@shared/operations/operations.css';
 
 const DANGEROUS_GROUPS = new Set(['access', 'abuse', 'legal']);
 const MULTILINE_KEYS = new Set([
@@ -404,13 +405,17 @@ function SettingField({
               })}
             </p>
           ) : null}
-          <details className="setting-info">
-            <summary
-              aria-label={t('admin.settings.fieldDetails')}
-              title={t('admin.settings.fieldDetails')}
-            >
-              <Icon name="info" />
-            </summary>
+          <Fold
+            plain
+            className="setting-info"
+            summaryLabel={t('admin.settings.fieldDetails')}
+            title={
+              <span className="setting-info__trigger">
+                <Icon name="info" />
+                <span>{t('admin.settings.fieldDetails')}</span>
+              </span>
+            }
+          >
             <small>
               {entry.key} · {settingTypeLabel(t, entry.type)}
               {entry.unit ? ' · ' + entry.unit[locale] : ''}
@@ -448,13 +453,12 @@ function SettingField({
             {!draft.isNull && draft.text === '' ? (
               <p className="muted">{entry.empty_semantics[locale]}</p>
             ) : null}
-          </details>
+          </Fold>
         </div>
 
         {differsFromDefault && (entry.raw_default !== null || entry.null_writable) ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--ghost"
+          <Button
+            variant="ghost"
             disabled={busy}
             onClick={() =>
               onEdit(entry.key, {
@@ -465,7 +469,7 @@ function SettingField({
             }
           >
             {t('admin.settings.restoreDefault')}
-          </button>
+          </Button>
         ) : null}
 
         {entry.null_writable ? (
@@ -480,18 +484,13 @@ function SettingField({
           <p className="inline-notice">{t('admin.settings.remoteLogoWarning')}</p>
         ) : null}
         {dirty ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--ghost"
-            disabled={busy}
-            onClick={() => onReset(entry.key)}
-          >
+          <Button variant="ghost" disabled={busy} onClick={() => onReset(entry.key)}>
             {t('admin.settings.original', {
               defaultValue: 'Previously {{value}}',
               value: scalar(draft.original),
             })}{' '}
             · {t('admin.settings.restoreAuthorityValue')}
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>
@@ -863,44 +862,46 @@ export function SettingsPage() {
   const initialFailure = !authority.data && authority.error;
 
   return (
-    <div className="page ops-page">
+    <div className="page">
       <DraftLeaveGuard
         dirty={pendingCount > 0}
         allowNavigation={({ currentLocation, nextLocation }) =>
           currentLocation.pathname === nextLocation.pathname
         }
       />
-      <PageHeader title={t('admin.settings.title')} />
-      <div className="settings-search-bar">
-        <FilterBar
-          role="search"
-          ariaLabel={t('common.search')}
-          activeCount={search ? 1 : 0}
-          onSubmit={() => setSearch(searchDraft.trim())}
-          onReset={() => {
-            setSearch('');
-            setSearchDraft('');
-          }}
-          search={
-            <Field label={t('common.search')}>
-              {(props) => (
-                <input
-                  {...props}
-                  name="site-config-search"
-                  autoComplete="off"
-                  className="settings-search"
-                  type="search"
-                  value={searchDraft}
-                  placeholder={t('admin.settings.searchHelp')}
-                  onChange={(event) => {
-                    setSearchDraft(event.target.value);
-                    setSearch(event.target.value);
-                  }}
-                />
-              )}
-            </Field>
-          }
-        />
+      <div className="settings-top-row">
+        <PageHeader title={t('admin.settings.title')} />
+        <div className="settings-search-bar">
+          <FilterBar
+            role="search"
+            ariaLabel={t('common.search')}
+            activeCount={search ? 1 : 0}
+            onSubmit={() => setSearch(searchDraft.trim())}
+            onReset={() => {
+              setSearch('');
+              setSearchDraft('');
+            }}
+            search={
+              <Field label={t('common.search')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    name="site-config-search"
+                    autoComplete="off"
+                    className="settings-search"
+                    type="search"
+                    value={searchDraft}
+                    placeholder={t('admin.settings.searchHelp')}
+                    onChange={(event) => {
+                      setSearchDraft(event.target.value);
+                      setSearch(event.target.value);
+                    }}
+                  />
+                )}
+              </Field>
+            }
+          />
+        </div>
       </div>
       {authority.isPending ? (
         <LoadingState />
@@ -1001,14 +1002,9 @@ export function SettingsPage() {
                 groups.size || matchedTools.length ? (
                   <>
                     {matchedTools.map((name) => (
-                      <button
-                        key={name}
-                        type="button"
-                        className="nb-btn nb-btn--secondary"
-                        onClick={() => selectGroup(name)}
-                      >
+                      <Button key={name} variant="secondary" onClick={() => selectGroup(name)}>
                         {navigationLabel(t, name)}
-                      </button>
+                      </Button>
                     ))}
                     {[...groups].map(([name, entries]) => (
                       <Group key={name} name={name} entries={entries} {...editor} />
@@ -1041,16 +1037,15 @@ export function SettingsPage() {
                 <ul>
                   {hiddenErrors.map(({ entry, message }) => (
                     <li key={entry.key}>
-                      <button
-                        type="button"
-                        className="nb-btn nb-btn--ghost"
+                      <Button
+                        variant="ghost"
                         onClick={() => {
                           pendingFocus.current = { key: entry.key, group: entry.group };
                           selectGroup(entry.group);
                         }}
                       >
                         {navigationLabel(t, entry.group)} · {catalogLabels[entry.key]}
-                      </button>
+                      </Button>
                       <span>{message}</span>
                     </li>
                   ))}

@@ -172,7 +172,7 @@ function CharityContent() {
           </section>
           <section
             hidden={tab !== 'donations'}
-            className="ops-stack"
+            className="nb-stack"
             aria-label={t('user.charity.donationsTitle')}
           >
             {session.data ? (

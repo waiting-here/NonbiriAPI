@@ -30,6 +30,7 @@ import {
   Panel,
   PanelBody,
   PanelHead,
+  StatusBadge,
   Tabs,
 } from '@shared/components/ui';
 import { DonationConnectorLabel } from './DonationConnectorLabel';
@@ -421,23 +422,53 @@ function DonationSummary({
   onOpenKeys: (button: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
+  const isSingleKey = item.keyCount === '1';
+  const singleKeyState = isSingleKey
+    ? (Object.entries(item.stateCounts).find(([, count]) => count !== '0')?.[0] as
+        | keyof OwnerDonationSummary['stateCounts']
+        | undefined)
+    : undefined;
+  const singleSource = isSingleKey ? item.sources[0] : undefined;
   return (
     <article className="nb-row economy-donation-summary">
       <div className="nb-row__main">
         <div className="nb-row__title">
           <h3>{t('user.charity.donationNumber', { id: item.id })}</h3>
           <DonationStatusBadge status={item.status} summary={item.useSummary} />
+          {singleKeyState ? (
+            <StatusBadge
+              tone={
+                singleKeyState === 'available'
+                  ? 'ok'
+                  : singleKeyState === 'ended' || singleKeyState === 'expired'
+                    ? 'bad'
+                    : 'warn'
+              }
+            >
+              {t(`user.charity.keyState.${singleKeyState}`)}
+            </StatusBadge>
+          ) : null}
         </div>
         <p className="nb-row__sub" title={item.description}>
           {item.description}
         </p>
         <div className="nb-row__facts">
-          <span>
-            {t('user.charity.presentation.keyFacts', {
-              total: item.keyCount,
-              available: item.stateCounts.available,
-            })}
-          </span>
+          {singleSource ? (
+            <span>
+              {singleSource.kind === 'mainstream'
+                ? singleSource.name
+                : t('user.charity.customSource')}{' '}
+              · <span className="mono">{singleSource.baseUrl}</span> ·{' '}
+              <DonationConnectorLabel value={singleSource.connectorType} />
+            </span>
+          ) : (
+            <span>
+              {t('user.charity.presentation.keyFacts', {
+                total: item.keyCount,
+                available: item.stateCounts.available,
+              })}
+            </span>
+          )}
           <DonationThanks value={item.discordPublicThanks} />
           <p className="item-meta">{formatDateTime(item.createdAt)}</p>
         </div>
@@ -451,7 +482,7 @@ function DonationSummary({
                 </span>
               ))}
           </div>
-          <ul className="ops-source-preview">
+          <ul className="economy-source-preview">
             {item.sources.map((source) => (
               <li
                 key={
@@ -594,7 +625,7 @@ export function OwnerDonationKeys({
           <>
             {!query.data.data.length ? <p>{t('user.charity.noRemainingKeys')}</p> : null}
             <fieldset
-              className="ops-unframed"
+              className="nb-unframed"
               disabled={query.isFetching || Boolean(query.error)}
               aria-busy={query.isFetching}
             >
@@ -632,7 +663,7 @@ export function OwnerDonationKeys({
                       </div>
                     ) : null
                   }
-                  compact
+                  compact={query.data.data.length > 1}
                 />
               ))}
             </fieldset>

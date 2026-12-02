@@ -3,6 +3,7 @@ import { FormActions } from '@shared/components/ui/Fields';
 import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
 import { Button } from '@shared/components/ui/Button';
+import { Fold } from '@shared/components/ui/Fold';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -1144,7 +1145,7 @@ export function RecurringLimits({
     comparisonUnavailable ||
     authoritySyncPending ||
     authoritySyncUnavailable;
-  const addRule = () => {
+  const addRuleWithOverrides = (overrides?: Partial<DraftRule>) => {
     if (
       disabled ||
       !draftRules ||
@@ -1155,11 +1156,12 @@ export function RecurringLimits({
       return;
     draftID.current += 1;
     const zone = browserTimeZone() ?? 'UTC';
-    const item = newDraftRule(`new-${draftID.current}`, zone);
+    const item: DraftRule = { ...newDraftRule(`new-${draftID.current}`, zone), ...overrides };
     setDraftRules((current) => (current ? [...current, item] : current));
     setExpanded((current) => new Set(current).add(item.draftId));
     setSaveFeedback(false);
   };
+  const addRule = () => addRuleWithOverrides();
   const updateRule = (draftId: string, update: Partial<RecurringLimitRuleInput>) => {
     if (save.isPending || unresolvedCommand) return;
     setDraftRules(
@@ -1458,24 +1460,75 @@ export function RecurringLimits({
       ) : readOnly ? (
         <p className="recurring-limits__notice">{copy.readOnlyRestricted}</p>
       ) : null}
-      <details className="recurring-limits__help">
-        <summary>{copy.helpTitle}</summary>
+      <Fold plain className="recurring-limits__help" title={copy.helpTitle}>
         <p>{copy.charityOnly}</p>
         <p>{copy.privacyNote}</p>
-      </details>
+      </Fold>
       <div className="recurring-limits__toolbar">
         <span>{copy.ruleCount(draftRules.length)}</span>
         {editable ? (
-          <Button
-            type="button"
-
-            disabled={
-              disabled || save.isPending || unresolvedCommand || draftRules.length >= MAX_RULES
-            }
-            onClick={addRule}
-          >
-            {copy.addRule}
-          </Button>
+          <div className="nb-inline">
+            <button
+              type="button"
+              className="nb-btn nb-btn--ghost nb-btn--sm"
+              disabled={
+                disabled || save.isPending || unresolvedCommand || draftRules.length >= MAX_RULES
+              }
+              onClick={() =>
+                addRuleWithOverrides({
+                  mode: 'reset',
+                  interval: 'day',
+                  alignment: 'calendar',
+                  week_starts_on: null,
+                })
+              }
+            >
+              {copy.presetDaily}
+            </button>
+            <button
+              type="button"
+              className="nb-btn nb-btn--ghost nb-btn--sm"
+              disabled={
+                disabled || save.isPending || unresolvedCommand || draftRules.length >= MAX_RULES
+              }
+              onClick={() =>
+                addRuleWithOverrides({
+                  mode: 'reset',
+                  interval: '1h',
+                  alignment: 'first_success',
+                  week_starts_on: null,
+                })
+              }
+            >
+              {copy.presetHourly}
+            </button>
+            <button
+              type="button"
+              className="nb-btn nb-btn--ghost nb-btn--sm"
+              disabled={
+                disabled || save.isPending || unresolvedCommand || draftRules.length >= MAX_RULES
+              }
+              onClick={() =>
+                addRuleWithOverrides({
+                  mode: 'reset',
+                  interval: 'week',
+                  alignment: 'calendar',
+                  week_starts_on: 1,
+                })
+              }
+            >
+              {copy.presetWeekly}
+            </button>
+            <Button
+              type="button"
+              disabled={
+                disabled || save.isPending || unresolvedCommand || draftRules.length >= MAX_RULES
+              }
+              onClick={addRule}
+            >
+              {copy.addRule}
+            </Button>
+          </div>
         ) : null}
       </div>
       {draftRules.length >= MAX_RULES ? (

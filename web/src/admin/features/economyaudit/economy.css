@@ -1,15 +1,34 @@
 .economy-audit {
   display: grid;
-  gap: var(--nb-space-5);
+  gap: var(--nb-space-4);
+}
+.economy-audit__presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2) var(--nb-space-3);
 }
 .economy-audit .audit-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block: 0.75rem;
+  gap: var(--nb-space-2);
+  margin-block: var(--nb-space-2);
+}
+.economy-audit .audit-actions:empty {
+  display: none;
 }
 .economy-audit .audit-metrics {
-  margin-block: var(--nb-space-4);
+  margin-block: var(--nb-space-3);
+  gap: var(--nb-space-3);
+}
+@media (width >= 64rem) {
+  .economy-audit .audit-metrics {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+.economy-audit .audit-metrics .nb-stat {
+  padding: var(--nb-space-3) var(--nb-space-4);
 }
 .economy-audit .audit-metrics .nb-stat__value {
   overflow-wrap: anywhere;
@@ -23,18 +42,18 @@
 }
 .economy-audit .audit-chart {
   min-width: 0;
-  margin: var(--nb-space-3) 0;
+  margin: var(--nb-space-2) 0;
 }
 .economy-audit .audit-chart-canvas {
   position: relative;
   min-width: 0;
-  height: min(22rem, 55vw);
-  min-height: 15rem;
+  height: min(20rem, 50vw);
+  min-height: 14rem;
   outline: 0;
 }
 .economy-audit .audit-chart-canvas canvas:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: 0.25rem;
+  outline-offset: var(--nb-space-1);
 }
 .economy-audit .audit-chart canvas {
   max-width: 100%;
@@ -55,26 +74,27 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.economy-audit .audit-operation {
-  padding-block: 0.75rem;
-  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+.economy-audit .nb-fold.audit-operation {
+  margin-block: 0;
+  padding-block: var(--nb-space-2);
+  border-bottom: 1px solid var(--nb-color-border);
 }
-.economy-audit .audit-operation summary {
+.economy-audit .nb-fold.audit-operation summary {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
 .economy-audit .audit-warning {
   color: var(--nb-color-warning);
-  font-weight: 650;
+  font-weight: var(--nb-font-weight-semibold);
 }
 .economy-audit .nb-table {
   min-width: 0;
 }
 .economy-audit .nb-fold {
-  margin-block: var(--nb-space-4);
+  margin-block: var(--nb-space-2);
   min-width: 0;
 }
-.economy-audit .card {
+.economy-audit .nb-panel {
   min-width: 0;
 }
 .economy-audit .nb-table .is-num {

@@ -130,7 +130,7 @@ export function CredentialReportPage() {
   };
 
   return (
-    <div className="page ops-stack ops-readable-page">
+    <div className="page page--detail nb-stack">
       <PageHeader
         eyebrow={t('user.report.eyebrow')}
         title={t('user.report.title')}
@@ -141,14 +141,14 @@ export function CredentialReportPage() {
       ) : config.error ? (
         <ErrorState error={config.error} onRetry={() => void config.refetch()} />
       ) : (
-        <Card className="ops-stack">
+        <Card className="nb-stack">
           {config.data.maintenanceMode ? (
             <p className="inline-notice" role="status">
               {t('user.report.maintenanceUnavailable')}
             </p>
           ) : null}
           {state === 'accepted' ? (
-            <div role="status" className="ops-stack">
+            <div role="status" className="nb-stack">
               <h2>{t('user.report.acceptedTitle')}</h2>
               <p>{t('user.report.acceptedBody')}</p>
               <button
@@ -160,7 +160,7 @@ export function CredentialReportPage() {
               </button>
             </div>
           ) : (
-            <form className="ops-stack" noValidate onSubmit={submit} aria-busy={submitting}>
+            <form className="nb-stack" noValidate onSubmit={submit} aria-busy={submitting}>
               <Fields>
                 <Field label={t('user.report.connectorLabel')}>
                   {(props) => (
@@ -244,7 +244,7 @@ export function CredentialReportPage() {
                       {...props}
                       name="secret"
                       readOnly={submitting}
-                      className="ops-secret"
+                      className="nb-mono"
                       required
                       rows={4}
                       value={secret}

@@ -212,8 +212,8 @@ export function UserResources({
       ) : null}
       <OutcomeNote outcome={outcome} busy={mutation.isPending} />
       {mutation.error && outcome.kind === 'idle' ? <ErrorState error={mutation.error} /> : null}
-      <div className="ops-toolbar">
-        <div className="ops-actions">
+      <div className="nb-toolbar">
+        <div className="nb-actions">
           <Field label={t('management.resources.search')} size="medium">
             {(field) => (
               <input

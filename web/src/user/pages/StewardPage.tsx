@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Tabs } from '@shared/components/ui';
+import { Fold, Tabs } from '@shared/components/ui';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { useUserAuthority } from '../features/operations/data';
 import '@shared/operations/operations.css';
@@ -184,13 +184,13 @@ export function StewardPage() {
   const permissionCopy = permissionPresentationCopy(t);
   if (authority.isPending || authorityRefreshing)
     return (
-      <div className="page ops-page">
+      <div className="page nb-stack">
         <LoadingState />
       </div>
     );
   if (authority.error)
     return (
-      <div className="page ops-page">
+      <div className="page nb-stack">
         <PageHeader
           icon="steward"
           title={t('user.steward.title')}
@@ -201,7 +201,7 @@ export function StewardPage() {
     );
   if (!authority.data || !allowed)
     return (
-      <div className="page ops-page">
+      <div className="page nb-stack">
         <PageHeader
           icon="steward"
           title={t('user.steward.title')}
@@ -217,13 +217,13 @@ export function StewardPage() {
 
   if (scopeChanged)
     return (
-      <div className="page ops-page">
+      <div className="page nb-stack">
         <LoadingState />
       </div>
     );
   return (
     <TimeContextProvider key={authorityScope} station="steward">
-      <div className="page ops-page">
+      <div className="page nb-stack nb-page-stack">
         <PageHeader
           icon="steward"
           title={t('user.steward.title')}
@@ -260,8 +260,7 @@ export function StewardPage() {
             </div>
           }
         />
-        <details className="nb-card">
-          <summary>{t('common.governance.myPermissions')}</summary>
+        <Fold title={t('common.governance.myPermissions')}>
           <p>
             {t('management.permissions.scope.title')} ·{' '}
             {t(`management.permissions.scope.${policy.donation_scope}.label`)}
@@ -291,7 +290,7 @@ export function StewardPage() {
               </div>
             ))}
           </dl>
-        </details>
+        </Fold>
         {section === 'users' && logReturnTo && (
           <Link to={logReturnTo} state={{logPrivate:location.state?.logPrivate}}>{t('common.operations.logs.returnToLogs')}</Link>
         )}

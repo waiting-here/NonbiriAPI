@@ -13,7 +13,8 @@ const entry = (catalog, key, source, anchor, reason) => ({
   reason,
 });
 
-const charityManagement = 'src/shared/components/CharityManagement.tsx';
+const charityDonations = 'src/shared/components/charity/CharityDonationsWorkbench.tsx';
+const charityKeyOps = 'src/shared/components/charity/CharityKeyOperations.tsx';
 const charityModels = 'src/shared/components/charity/CharityModels.tsx';
 const charityPriceFields = 'src/shared/components/charity/PriceConfigFields.tsx';
 
@@ -22,7 +23,6 @@ function charityRoleSource(key) {
     'allStatuses',
     'noDonations',
     'noDonationsBody',
-    'saveKeyLimits',
     'statusFilter',
   ];
   const field = key.split('.').at(-1);
@@ -37,11 +37,13 @@ function charityRoleSource(key) {
     'request_donor_reward_milli',
     'request_user_price_milli',
   ];
-  return donationFields.includes(field)
-    ? charityManagement
-    : priceFields.includes(field)
-      ? charityPriceFields
-      : charityModels;
+  return field === 'saveKeyLimits'
+    ? charityKeyOps
+    : donationFields.includes(field)
+      ? charityDonations
+      : priceFields.includes(field)
+        ? charityPriceFields
+        : charityModels;
 }
 const charityPanels = 'src/user/features/economy/CharityPanels.tsx';
 const activitiesPanels = 'src/user/features/economy/ActivitiesPanels.tsx';
@@ -146,7 +148,7 @@ const dynamicCopyKeys = [
     entry(
       'common',
       key,
-      charityManagement,
+      charityKeyOps,
       't(charityStateKey(item.charity_state))',
       'The helper receives the finite CharityState union; this leaf is one explicitly reviewed output.',
     ),
@@ -156,7 +158,7 @@ const dynamicCopyKeys = [
     entry(
       'common',
       key,
-      charityManagement,
+      charityDonations,
       't(reviewerRoleKey(item.reviewer.role))',
       'Reviewer role is constrained to the admin/steward union before translation.',
     ),
@@ -180,7 +182,7 @@ const dynamicCopyKeys = [
     entry(
       'common',
       key,
-      charityManagement,
+      charityKeyOps,
       't(`common.operations.charity.validation.${validationError}`)',
       'The validator exposes this exact finite error code; no prefix or wildcard is registered.',
     ),
@@ -205,7 +207,7 @@ const dynamicCopyKeys = [
     entry(
       'common',
       key,
-      charityManagement,
+      charityKeyOps,
       '`common.operations.charity.endedReasonValue.${endedReasonKey[item.ended_reason]}`',
       'The ended-reason lookup maps the five-value DonationEndedReason union to this exact leaf.',
     ),
@@ -317,7 +319,7 @@ const dynamicCopyKeys = [
     entry(
       'admin',
       key,
-      charityManagement,
+      charityDonations,
       "charityCopyKey(role, decision === 'approve' ? 'approve' : 'reject')",
       'The review action is constrained to the explicit approve/reject pair for the admin role.',
     ),
@@ -326,7 +328,7 @@ const dynamicCopyKeys = [
     entry(
       'user',
       key,
-      charityManagement,
+      charityDonations,
       "charityCopyKey(role, decision === 'approve' ? 'approve' : 'reject')",
       'The review action is constrained to the explicit approve/reject pair for the steward role.',
     ),
@@ -342,7 +344,7 @@ const dynamicCopyKeys = [
     entry(
       'admin',
       key,
-      charityManagement,
+      charityDonations,
       "t(charityStatusKey(role, review.data?.status ?? 'pending'))",
       'charityStatusKey receives the finite pending/approved/rejected/deleted/expired status union.',
     ),
@@ -357,7 +359,7 @@ const dynamicCopyKeys = [
     entry(
       'user',
       key,
-      charityManagement,
+      charityDonations,
       "t(charityStatusKey(role, review.data?.status ?? 'pending'))",
       'charityStatusKey receives the finite pending/approved/rejected/deleted/expired status union.',
     ),

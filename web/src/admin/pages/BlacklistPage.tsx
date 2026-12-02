@@ -18,7 +18,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { FilterBar } from '@shared/components/ui/FilterBar';
-import { DataTable, MoreMenu } from '@shared/components/ui';
+import { Button, DataTable, MoreMenu } from '@shared/components/ui';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import './blacklist.css';
 import { ReasonText } from '@shared/components/ReasonText';
@@ -34,7 +34,6 @@ import {
   removeBlacklist,
   validDiscordID,
 } from '../features/operations/blacklist';
-import '@shared/operations/operations.css';
 
 export function BlacklistPage() {
   const session = useAdminSession();
@@ -279,17 +278,16 @@ export function BlacklistManagement({
   );
   if (authorityError) return <ErrorState error={authorityError} />;
   return (
-    <div className="page ops-page blacklist-management">
+    <div className="page blacklist-management">
       {(() => {
         const add = (
-          <button
-            className="nb-btn nb-btn--primary"
-            type="button"
+          <Button
+            variant="primary"
             disabled={!accountID || Boolean(sessionError)}
             onClick={() => setPanelOpen(true)}
           >
             {label.addTitle}
-          </button>
+          </Button>
         );
         return embedded ? (
           <SectionHead title={label.title} description={label.description} actions={add} />
@@ -342,9 +340,9 @@ export function BlacklistManagement({
             </Field>
           </Fields>
           <FormActions>
-            <button type="submit" className="nb-btn nb-btn--danger" disabled={busy}>
+            <Button type="submit" variant="danger" disabled={busy}>
               {label.add}
-            </button>
+            </Button>
           </FormActions>
         </form>
         {panelOpen ? feedback : null}
@@ -604,13 +602,9 @@ export function BlacklistManagement({
           <SectionHead
             title={`${label.events}: ${selected}`}
             actions={
-              <button
-                type="button"
-                className="nb-btn nb-btn--ghost"
-                onClick={() => setSelected('')}
-              >
+              <Button variant="ghost" onClick={() => setSelected('')}>
                 {t('common.blacklist.close')}
-              </button>
+              </Button>
             }
           />
           {events.isPending ? (

@@ -3,19 +3,19 @@ import { StatusBadge } from '@shared/components/ui/StatusBadge';
 import { reportStatusTone } from '../features/operations/reports';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import {
+  Button,
   DataTable,
   Field,
   FilterBar,
-  Note,
+  Fold,
   Panel,
   PanelBody,
-  PanelHead,
 } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -23,6 +23,7 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useAdminSession } from '../data';
+import { ButtonLink } from '../features/operations/ButtonLink';
 import {
   getReportBadge,
   REPORT_STATUSES,
@@ -30,7 +31,6 @@ import {
   type ReportStatus,
 } from '../features/operations/reports';
 import { reportPageKeys, useReportsPage } from '../features/operations/reportPages';
-import '@shared/operations/operations.css';
 import './reports.css';
 
 function selectedStatus(values: string[]): ReportStatus | '' {
@@ -134,266 +134,263 @@ export function ReportsPage() {
     );
   if (!scopeReady) return <LoadingState />;
   return (
-    <div className="page ops-page">
+    <div className="page reports-page">
       <PageHeader title={t('admin.reports.title')} description={t('admin.reports.description')} />
       <Panel>
-        <PanelHead title={t('admin.reports.badge.title')} />
         <PanelBody>
-          {badge.isPending ? (
-            <LoadingState />
-          ) : badge.error ? (
-            <ErrorState error={badge.error} onRetry={() => void badge.refetch()} />
-          ) : (
-            <div className="nb-stats reports-stats">
-              <button
-                type="button"
-                className="nb-stat"
-                onClick={() => updateStatus('pending')}
-                aria-pressed={pending}
-              >
-                <span>{t('admin.reports.badge.title')}</span>
-                <strong
-                  className="nb-amount"
-                  aria-label={t('admin.reports.badge.exactCount', { count: badge.data?.total })}
+          <div className="nb-stack">
+            {badge.isPending ? (
+              <LoadingState />
+            ) : badge.error ? (
+              <ErrorState error={badge.error} onRetry={() => void badge.refetch()} />
+            ) : (
+              <div className="nb-stats reports-stats">
+                <button
+                  type="button"
+                  className="nb-stat"
+                  onClick={() => updateStatus('pending')}
+                  aria-pressed={pending}
                 >
-                  {badgeVisual}
-                </strong>
-              </button>
-              <button
-                type="button"
-                className="nb-stat"
-                onClick={() => updateStatus('pending_indexing')}
-                aria-pressed={status === 'pending_indexing'}
-              >
-                <span>{t('admin.reports.badge.indexing')}</span>
-                <strong className="nb-amount">
-                  {formatCount(badge.data?.by_status.pending_indexing ?? 0).display}
-                </strong>
-              </button>
-              <button
-                type="button"
-                className="nb-stat"
-                onClick={() => updateStatus('pending_review')}
-                aria-pressed={status === 'pending_review'}
-              >
-                <span>{t('admin.reports.badge.review')}</span>
-                <strong className="nb-amount">
-                  {formatCount(badge.data?.by_status.pending_review ?? 0).display}
-                </strong>
-              </button>
-              <button
-                type="button"
-                className="nb-stat"
-                onClick={() => updateStatus('approved_processing')}
-                aria-pressed={status === 'approved_processing'}
-              >
-                <span>{t('admin.reports.badge.processing')}</span>
-                <strong className="nb-amount">
-                  {formatCount(badge.data?.by_status.approved_processing ?? 0).display}
-                </strong>
-              </button>
-            </div>
-          )}
-          <Note tone="info" title={t('admin.reports.privacy.title')}>
-            {t('admin.reports.privacy.body')}
-          </Note>
-        </PanelBody>
-      </Panel>
-      <Panel>
-        <PanelBody>
-          <FilterBar
-            activeCount={Number(Boolean(status || pending)) + Number(Boolean(search))}
-            onSubmit={() => applySearch()}
-            search={
-              <>
-                <Field label={t('admin.audit.searchReports')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="search"
-                      maxLength={160}
-                      value={searchDraft}
-                      onChange={(event) => setSearchDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field size="short" label={t('admin.reports.filter.status')}>
-                  {(field) => (
-                    <select
-                      {...field}
-                      value={pending ? 'pending' : status}
-                      onChange={(event) => updateStatus(event.target.value)}
-                    >
-                      <option value="">{t('admin.reports.filter.all')}</option>
-                      <option value="pending">{t('admin.reports.badge.title')}</option>
-                      {REPORT_STATUSES.map((item) => (
-                        <option key={item} value={item}>
-                          {statusLabels[item]}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-                {status || pending || search ? (
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--ghost"
-                    onClick={() =>
-                      applySearch('', (params) => {
-                        params.delete('status');
-                        params.delete('pending');
-                        params.set('page_size', String(pager.pageSize));
-                      })
-                    }
+                  <span>{t('admin.reports.badge.title')}</span>
+                  <strong
+                    className="nb-amount"
+                    aria-label={t('admin.reports.badge.exactCount', { count: badge.data?.total })}
                   >
-                    {t('common.resetFilter')}
-                  </button>
+                    {badgeVisual}
+                  </strong>
+                </button>
+                <button
+                  type="button"
+                  className="nb-stat"
+                  onClick={() => updateStatus('pending_indexing')}
+                  aria-pressed={status === 'pending_indexing'}
+                >
+                  <span>{t('admin.reports.badge.indexing')}</span>
+                  <strong className="nb-amount">
+                    {formatCount(badge.data?.by_status.pending_indexing ?? 0).display}
+                  </strong>
+                </button>
+                <button
+                  type="button"
+                  className="nb-stat"
+                  onClick={() => updateStatus('pending_review')}
+                  aria-pressed={status === 'pending_review'}
+                >
+                  <span>{t('admin.reports.badge.review')}</span>
+                  <strong className="nb-amount">
+                    {formatCount(badge.data?.by_status.pending_review ?? 0).display}
+                  </strong>
+                </button>
+                <button
+                  type="button"
+                  className="nb-stat"
+                  onClick={() => updateStatus('approved_processing')}
+                  aria-pressed={status === 'approved_processing'}
+                >
+                  <span>{t('admin.reports.badge.processing')}</span>
+                  <strong className="nb-amount">
+                    {formatCount(badge.data?.by_status.approved_processing ?? 0).display}
+                  </strong>
+                </button>
+              </div>
+            )}
+            <FilterBar
+              activeCount={Number(Boolean(status || pending)) + Number(Boolean(search))}
+              onSubmit={() => applySearch()}
+              search={
+                <>
+                  <Field label={t('admin.audit.searchReports')}>
+                    {(props) => (
+                      <input
+                        {...props}
+                        type="search"
+                        maxLength={160}
+                        value={searchDraft}
+                        onChange={(event) => setSearchDraft(event.target.value)}
+                      />
+                    )}
+                  </Field>
+                  <Field size="short" label={t('admin.reports.filter.status')}>
+                    {(field) => (
+                      <select
+                        {...field}
+                        value={pending ? 'pending' : status}
+                        onChange={(event) => updateStatus(event.target.value)}
+                      >
+                        <option value="">{t('admin.reports.filter.all')}</option>
+                        <option value="pending">{t('admin.reports.badge.title')}</option>
+                        {REPORT_STATUSES.map((item) => (
+                          <option key={item} value={item}>
+                            {statusLabels[item]}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                  {status || pending || search ? (
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        applySearch('', (params) => {
+                          params.delete('status');
+                          params.delete('pending');
+                          params.set('page_size', String(pager.pageSize));
+                        })
+                      }
+                    >
+                      {t('common.resetFilter')}
+                    </Button>
+                  ) : null}
+                </>
+              }
+            />
+            {reports.error && !reports.data ? (
+              <ErrorState error={reports.error} onRetry={() => void reports.refetch()} />
+            ) : reports.data ? (
+              <div className="nb-stack" aria-busy={reports.isFetching}>
+                <QueryFeedback query={reports} />
+                {reports.error ? (
+                  <ErrorState error={reports.error} onRetry={() => void reports.refetch()} />
                 ) : null}
-              </>
-            }
-          />
-          {reports.error && !reports.data ? (
-            <ErrorState error={reports.error} onRetry={() => void reports.refetch()} />
-          ) : reports.data ? (
-            <div className="ops-stack" aria-busy={reports.isFetching}>
-              <QueryFeedback query={reports} />
-              {reports.error ? (
-                <ErrorState error={reports.error} onRetry={() => void reports.refetch()} />
-              ) : null}
-              {reports.data.data.length === 0 ? (
-                <EmptyState
-                  title={t('admin.reports.empty.title')}
-                  body={
-                    status
-                      ? t('admin.reports.empty.filtered', { status: statusLabels[status] })
-                      : t('admin.reports.empty.body')
-                  }
+                {reports.data.data.length === 0 ? (
+                  <EmptyState
+                    title={t('admin.reports.empty.title')}
+                    body={
+                      status
+                        ? t('admin.reports.empty.filtered', { status: statusLabels[status] })
+                        : t('admin.reports.empty.body')
+                    }
+                  />
+                ) : (
+                  <DataTable
+                    caption={t('admin.reports.title')}
+                    rows={reports.data.data}
+                    rowKey={(item) => item.id}
+                    columns={[
+                      {
+                        key: 'status',
+                        header: t('admin.reports.table.status'),
+                        cell: 'status',
+                        render: (item) => (
+                          <StatusBadge tone={reportStatusTone[item.status]}>
+                            {statusLabels[item.status]}
+                          </StatusBadge>
+                        ),
+                      },
+                      {
+                        key: 'connectorUrl',
+                        header: t('admin.reports.table.connectorUrl'),
+                        cell: 'title',
+                        render: (item) => (
+                          <div className="nb-stack nb-stack--xs">
+                            <strong>
+                              <GatewayConnectorLabel value={item.connector_type} />
+                            </strong>
+                            <span className="mono nb-small nb-muted reports-wrap">
+                              {item.canonical_base_url}
+                            </span>
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'progress',
+                        header: t('admin.reports.table.progress'),
+                        mobileLabel: t('admin.reports.table.progress'),
+                        cell: 'meta',
+                        render: (item) => (
+                          <div>
+                            <span>{progressLabels[item.progress_state]}</span>
+                            {item.retry ? (
+                              <div className="nb-small nb-muted">
+                                {t('admin.reports.table.retry', {
+                                  count: item.retry.attempt_count,
+                                })}{' '}
+                                · {retryClassLabels[item.retry.last_error_class]}
+                              </div>
+                            ) : null}
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'counts',
+                        header: t('admin.reports.table.counts'),
+                        mobileLabel: t('admin.reports.table.counts'),
+                        cell: 'meta',
+                        render: (item) => (
+                          <div className="reports-counts nb-small">
+                            <span>
+                              {t('admin.reports.table.materials', {
+                                count: formatCount(item.counts.materials).display,
+                              })}
+                            </span>
+                            <span>
+                              {t('admin.reports.table.targets', {
+                                count: formatCount(item.counts.targets).display,
+                              })}
+                            </span>
+                            <span>
+                              {t('admin.reports.table.processed', {
+                                count: formatCount(item.counts.processed).display,
+                              })}
+                            </span>
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'deadline',
+                        header: t('admin.reports.table.deadline'),
+                        mobileLabel: t('admin.reports.table.deadline'),
+                        cell: 'meta',
+                        render: (item) => formatDateTime(item.deadline),
+                      },
+                      {
+                        key: 'open',
+                        header: t('admin.reports.table.open'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (item) => (
+                          <ButtonLink
+                            variant="secondary"
+                            size="sm"
+                            aria-disabled={reports.isFetching || Boolean(reports.error)}
+                            onClick={(event) => {
+                              if (reports.isFetching || reports.error) event.preventDefault();
+                            }}
+                            to={`/reports/${encodeURIComponent(item.id)}`}
+                            state={{
+                              listSearch,
+                              returnTo: listReturn(
+                                reports.data.pagination.page,
+                                reports.data.pagination.page_size,
+                              ),
+                            }}
+                          >
+                            {item.status === 'pending_review'
+                              ? t('admin.reports.table.review')
+                              : t('admin.reports.table.view')}
+                          </ButtonLink>
+                        ),
+                      },
+                    ]}
+                  />
+                )}
+                <PagePagination
+                  metadata={reports.data.pagination}
+                  requestedPage={pager.page}
+                  busy={reports.isFetching}
+                  onPageChange={pager.setPage}
+                  onPageSizeChange={pager.setPageSize}
                 />
-              ) : (
-                <DataTable
-                  caption={t('admin.reports.title')}
-                  rows={reports.data.data}
-                  rowKey={(item) => item.id}
-                  columns={[
-                    {
-                      key: 'status',
-                      header: t('admin.reports.table.status'),
-                      cell: 'status',
-                      render: (item) => (
-                        <StatusBadge tone={reportStatusTone[item.status]}>
-                          {statusLabels[item.status]}
-                        </StatusBadge>
-                      ),
-                    },
-                    {
-                      key: 'connectorUrl',
-                      header: t('admin.reports.table.connectorUrl'),
-                      cell: 'title',
-                      render: (item) => (
-                        <div className="nb-stack nb-stack--xs">
-                          <strong>
-                            <GatewayConnectorLabel value={item.connector_type} />
-                          </strong>
-                          <span className="mono nb-small nb-muted ops-wrap">
-                            {item.canonical_base_url}
-                          </span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'progress',
-                      header: t('admin.reports.table.progress'),
-                      mobileLabel: t('admin.reports.table.progress'),
-                      cell: 'meta',
-                      render: (item) => (
-                        <div>
-                          <span>{progressLabels[item.progress_state]}</span>
-                          {item.retry ? (
-                            <div className="nb-small nb-muted">
-                              {t('admin.reports.table.retry', {
-                                count: item.retry.attempt_count,
-                              })}{' '}
-                              · {retryClassLabels[item.retry.last_error_class]}
-                            </div>
-                          ) : null}
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'counts',
-                      header: t('admin.reports.table.counts'),
-                      mobileLabel: t('admin.reports.table.counts'),
-                      cell: 'meta',
-                      render: (item) => (
-                        <div className="reports-counts nb-small">
-                          <span>
-                            {t('admin.reports.table.materials', {
-                              count: formatCount(item.counts.materials).display,
-                            })}
-                          </span>
-                          <span>
-                            {t('admin.reports.table.targets', {
-                              count: formatCount(item.counts.targets).display,
-                            })}
-                          </span>
-                          <span>
-                            {t('admin.reports.table.processed', {
-                              count: formatCount(item.counts.processed).display,
-                            })}
-                          </span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'deadline',
-                      header: t('admin.reports.table.deadline'),
-                      mobileLabel: t('admin.reports.table.deadline'),
-                      cell: 'meta',
-                      render: (item) => formatDateTime(item.deadline),
-                    },
-                    {
-                      key: 'open',
-                      header: t('admin.reports.table.open'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (item) => (
-                        <Link
-                          className="nb-btn nb-btn--secondary nb-btn--sm"
-                          aria-disabled={reports.isFetching || Boolean(reports.error)}
-                          onClick={(event) => {
-                            if (reports.isFetching || reports.error) event.preventDefault();
-                          }}
-                          to={`/reports/${encodeURIComponent(item.id)}`}
-                          state={{
-                            listSearch,
-                            returnTo: listReturn(
-                              reports.data.pagination.page,
-                              reports.data.pagination.page_size,
-                            ),
-                          }}
-                        >
-                          {item.status === 'pending_review'
-                            ? t('admin.reports.table.review')
-                            : t('admin.reports.table.view')}
-                        </Link>
-                      ),
-                    },
-                  ]}
-                />
-              )}
-              <PagePagination
-                metadata={reports.data.pagination}
-                requestedPage={pager.page}
-                busy={reports.isFetching}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-              />
-            </div>
-          ) : (
-            <LoadingState />
-          )}
+              </div>
+            ) : (
+              <LoadingState />
+            )}
+          </div>
         </PanelBody>
       </Panel>
+      <Fold plain title={t('admin.reports.privacy.title')}>
+        <p className="nb-small nb-muted">{t('admin.reports.privacy.body')}</p>
+      </Fold>
     </div>
   );
 }

@@ -21,7 +21,7 @@ it('retains multiline manual history as text alongside an automatic reason', () 
     />,
   );
   expect(screen.getByText('Confirmed client', { exact: true })).toBeInTheDocument();
-  expect(container.querySelector('p.ops-blacklist-note')?.textContent).toBe(
+  expect(container.querySelector('p.nb-blacklist-note')?.textContent).toBe(
     'common.reasons.existingManual: ' + note,
   );
   expect(container.querySelector('img')).toBeNull();

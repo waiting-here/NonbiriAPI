@@ -1,6 +1,18 @@
+.settings-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--nb-space-3) var(--nb-space-4);
+}
+.settings-top-row > .nb-page-header,
+.settings-top-row > header {
+  margin-bottom: 0;
+}
 .settings-search-bar {
   width: 100%;
-  max-width: 34rem;
+  max-width: 28rem;
+  flex: 1 1 20rem;
 }
 .settings-mobile-selector {
   display: none;
@@ -141,21 +153,25 @@
 .nb-setting__meta {
   margin: 0;
 }
-.settings-content .setting-info {
-  min-width: var(--nb-space-10);
+.settings-content .nb-fold.setting-info {
+  min-width: 0;
 }
-.settings-content .setting-info[open] {
+.settings-content .nb-fold.setting-info[open] {
   flex-basis: 100%;
 }
-.settings-content .setting-info summary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--nb-space-10);
-  min-width: var(--nb-space-10);
+.settings-content .nb-fold.setting-info > summary {
+  min-height: 2.25rem;
+  padding: var(--nb-space-1) var(--nb-space-2);
   cursor: pointer;
 }
-.settings-content .setting-info p {
+.setting-info__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nb-space-1);
+  font-size: var(--nb-font-size-xs);
+  color: var(--nb-color-text-muted);
+}
+.settings-content .nb-fold.setting-info p {
   margin: var(--nb-space-2) 0;
 }
 .settings-content .nb-setting__metadata > .nb-btn {

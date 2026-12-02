@@ -19,16 +19,19 @@ export function CredentialGrantForm({
   connectionId,
   endpoint,
   discoveryPreset,
+  allowExisting = true,
   onSaved,
 }: {
   accountId: string;
   connectionId: string;
   endpoint: Endpoint;
   discoveryPreset?: DiscoveryPreset;
+  allowExisting?: boolean;
   onSaved?: (key: EndpointKey) => void;
 }) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<'existing' | 'new'>('new');
+  const effectiveMode = allowExisting ? mode : 'new';
   const [credential, setCredential] = useState<Credential | null>(null);
   const [secret, setSecret] = useState('');
   const [localError, setLocalError] = useState<Error>();
@@ -60,17 +63,19 @@ export function CredentialGrantForm({
     );
   return (
     <div className="nb-stack">
-      <Segmented
-        label={t('common.connections.credential')}
-        value={mode}
-        options={[
-          { value: 'new', label: t('common.connections.newCredential') },
-          { value: 'existing', label: t('common.connections.existingCredential') },
-        ]}
-        onChange={setMode}
-        disabled={locked}
-      />
-      {mode === 'existing' ? (
+      {allowExisting ? (
+        <Segmented
+          label={t('common.connections.credential')}
+          value={effectiveMode}
+          options={[
+            { value: 'new', label: t('common.connections.newCredential') },
+            { value: 'existing', label: t('common.connections.existingCredential') },
+          ]}
+          onChange={setMode}
+          disabled={locked}
+        />
+      ) : null}
+      {effectiveMode === 'existing' ? (
         credential ? (
           <Note>
             {credentialLabel(credential)}
@@ -105,7 +110,7 @@ export function CredentialGrantForm({
           event.preventDefault();
           if (locked) return;
           try {
-            if (mode === 'new') validateEndpointSecret(secret);
+            if (effectiveMode === 'new') validateEndpointSecret(secret);
           } catch (error) {
             setLocalError(error as Error);
             return;
@@ -117,7 +122,7 @@ export function CredentialGrantForm({
                 kind: 'key',
                 endpointId: endpoint.id,
                 input: {
-                  ...(mode === 'existing' ? { credential_id: credential!.id } : {}),
+                  ...(effectiveMode === 'existing' ? { credential_id: credential!.id } : {}),
                   native_services: endpoint.native_services,
                   note: note.trim(),
                   enabled: true,
@@ -129,13 +134,13 @@ export function CredentialGrantForm({
                   ...keyQueueChanges(queue, {}),
                 },
               },
-              mode === 'new' ? secret : undefined,
+              effectiveMode === 'new' ? secret : undefined,
             )
             .catch(() => undefined);
         }}
       >
         <Fields>
-          {mode === 'new' ? (
+          {effectiveMode === 'new' ? (
             <>
               <Field
                 size="long"
@@ -199,7 +204,7 @@ export function CredentialGrantForm({
           <button
             type="submit"
             className="nb-btn nb-btn--primary"
-            disabled={locked || (mode === 'new' ? !secret.trim() : !credential)}
+            disabled={locked || (effectiveMode === 'new' ? !secret.trim() : !credential)}
           >
             {t('user.services.addKeyAndFetch')}
           </button>

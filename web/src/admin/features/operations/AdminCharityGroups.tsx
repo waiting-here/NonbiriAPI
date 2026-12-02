@@ -21,7 +21,7 @@ import {
   type AdminCharityKey,
   type AdminCharityStatus,
 } from './adminCharity';
-import '@shared/operations/operations.css';
+import './admin-charity-groups.css';
 
 const STATUS_LABEL_KEYS: Record<AdminCharityStatus, string> = {
   pending: 'admin.charity.status.pending',
@@ -124,9 +124,9 @@ function GroupSource({ group }: { group: AdminCharityGroup }) {
         ? t('admin.charity.group.mainstreamSubscription', { name: group.source.name })
         : t('admin.charity.group.mainstreamApiPlatform', { name: group.source.name });
   return (
-    <div className="ops-stack">
+    <div className="nb-stack nb-stack--sm">
       <h3>{label}</h3>
-      <dl className="ops-kv">
+      <dl className="nb-facts nb-facts--inline">
         <div>
           <dt>{t('admin.charity.group.connector')}</dt>
           <dd>
@@ -135,7 +135,7 @@ function GroupSource({ group }: { group: AdminCharityGroup }) {
         </div>
         <div>
           <dt>{t('admin.charity.group.baseUrl')}</dt>
-          <dd className="ops-wrap">{group.source.base_url}</dd>
+          <dd className="admin-charity-wrap">{group.source.base_url}</dd>
         </div>
         {group.source.kind === 'mainstream' ? (
           <div>
@@ -162,8 +162,8 @@ function GroupKey({
   const blocked = blockingReason(keyValue, t);
   const endedReason = endedReasonLabel(keyValue.ended_reason, t);
   return (
-    <article className="ops-subcard">
-      <div className="ops-toolbar">
+    <article className="admin-charity-key">
+      <div className="admin-charity-key__head">
         <h4>
           {t('admin.charity.group.keyHeading', {
             id: keyValue.id,
@@ -175,7 +175,7 @@ function GroupKey({
           {t(STATUS_LABEL_KEYS[donationStatus])}
         </StatusBadge>
       </div>
-      <dl className="ops-kv">
+      <dl className="nb-facts nb-facts--inline">
         <div>
           <dt>{t('admin.charity.group.donation')}</dt>
           <dd>{donationID}</dd>
@@ -229,7 +229,7 @@ function GroupKey({
           {t('admin.charity.group.endedReason')}: {endedReason}
         </p>
       ) : null}
-      <dl className="ops-kv">
+      <dl className="nb-facts nb-facts--inline">
         <UsageValue
           label={t('common.operations.charity.priceLimitCredits')}
           used={keyValue.usage.price_used}
@@ -267,9 +267,9 @@ function GroupKey({
 
 function GroupCard({ group }: { group: AdminCharityGroup }) {
   return (
-    <div className="ops-subcard ops-stack">
+    <div className="admin-charity-group">
       <GroupSource group={group} />
-      <div className="ops-stack">
+      <div className="nb-stack">
         {group.items.map((item) => (
           <GroupKey
             key={`${item.donation_id}:${item.key.id}`}
@@ -341,7 +341,7 @@ export function AdminCharityGroupsPanel() {
           body={t('admin.charity.noDonationsBody')}
         />
       ) : (
-        <div className="ops-stack">
+        <div className="nb-stack">
           {groups.map((group) => (
             <GroupCard
               key={

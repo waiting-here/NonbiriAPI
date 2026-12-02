@@ -5,11 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { stationSessionWrite } from '@shared/charityManagement';
 import { EmptyState, ErrorState, LoadingState } from '@shared/components/States';
-import { Fold } from '@shared/components/ui/Fold';
 import {
+  Button,
   Field,
   Fields,
   FilterBar,
+  Fold,
   FormActions,
   Panel,
   PanelBody,
@@ -209,13 +210,12 @@ const Catalog = forwardRef<
             'Discovery uses the saved URL and key and automatically configures supported parameters and sizes. Choose a model, set prices and enable it. Refreshing preserves prices and availability and does not enable new models.',
           )}
           actions={
-            <button
-              className={
+            <Button
+              variant={
                 (models.data?.total ?? 0) > 0 && !discovery.uncertain && state !== 'failed'
-                  ? 'nb-btn nb-btn--secondary'
-                  : 'nb-btn nb-btn--primary'
+                  ? 'secondary'
+                  : 'primary'
               }
-              type="button"
               disabled={
                 discovery.pending ||
                 reloading ||
@@ -242,7 +242,7 @@ const Catalog = forwardRef<
                 : state === 'failed'
                   ? t('重新拉取模型目录', 'Start a new model refresh')
                   : t('拉取模型目录', 'Refresh model catalog')}
-            </button>
+            </Button>
           }
         />
         <PanelBody>
@@ -442,26 +442,20 @@ const Catalog = forwardRef<
                 )}
               </p>
               <FormActions>
-                <button
-                  className="nb-btn nb-btn--primary"
-                  type="button"
+                <Button
+                  variant="primary"
                   disabled={locked}
                   onClick={() => {
                     if (selected) void editorRefs.current[selected.id]?.saveDraft();
                   }}
                 >
                   {t('保存并切换', 'Save and switch')}
-                </button>
-                <button
-                  className="nb-btn nb-btn--secondary"
-                  type="button"
-                  onClick={() => setPendingSelection(null)}
-                >
+                </Button>
+                <Button variant="secondary" onClick={() => setPendingSelection(null)}>
                   {t('继续编辑', 'Continue editing')}
-                </button>
-                <button
-                  className="nb-btn nb-btn--secondary"
-                  type="button"
+                </Button>
+                <Button
+                  variant="secondary"
                   disabled={locked || refreshActive || upstreamLocked}
                   onClick={() => {
                     if (locked || refreshActive || upstreamLocked) return;
@@ -476,7 +470,7 @@ const Catalog = forwardRef<
                   }}
                 >
                   {t('放弃草稿并切换', 'Discard draft and switch')}
-                </button>
+                </Button>
               </FormActions>
             </div>
           ) : null}
@@ -542,16 +536,16 @@ const Catalog = forwardRef<
                           {t('草稿纸', 'Paper')} {model.price.paper} · {t('画笔', 'Brush')}{' '}
                           {model.price.brush}
                         </span>
-                        <button
-                          type="button"
-                          className="nb-btn nb-btn--secondary nb-btn--sm"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           disabled={locked || refreshActive || upstreamLocked}
                           onClick={() => selectModel(model)}
                         >
                           {selected?.id === model.id
                             ? t('正在配置', 'Editing')
                             : t('配置', 'Configure')}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -565,9 +559,8 @@ const Catalog = forwardRef<
                 </p>
               ) : null}
               <div className="nb-actions">
-                <button
-                  className="nb-btn nb-btn--secondary"
-                  type="button"
+                <Button
+                  variant="secondary"
                   disabled={
                     !batchIDs.length ||
                     batch.pending ||
@@ -592,7 +585,7 @@ const Catalog = forwardRef<
                   {batch.uncertain
                     ? t('重试同一次批量保存', 'Retry the same batch save')
                     : copy('admin.picturebook.saveSelectedModels')}
-                </button>
+                </Button>
               </div>
               {batch.error ? <ErrorState error={batch.error} /> : null}
               {batchResult?.issues.length ? (
@@ -646,9 +639,8 @@ const Catalog = forwardRef<
               />
             )}
             {selected ? (
-              <button
-                className="nb-btn nb-btn--secondary"
-                type="button"
+              <Button
+                variant="secondary"
                 disabled={locked || refreshActive || upstreamLocked || models.isFetching}
                 onClick={async () => {
                   await reloadModels([selected.id]);
@@ -657,7 +649,7 @@ const Catalog = forwardRef<
                 {dirty[selected.id]
                   ? t('放弃草稿并重新读取模型', 'Discard draft and reload model')
                   : t('重新读取选中模型', 'Reload selected model')}
-              </button>
+              </Button>
             ) : null}
           </div>
         </PanelBody>
@@ -775,30 +767,27 @@ export function AdminContent({
                 )}
               </p>
               <FormActions>
-                <button
-                  className="nb-btn nb-btn--primary"
-                  type="button"
+                <Button
+                  variant="primary"
                   disabled={savingDrafts}
                   onClick={() => void leaveAfterSave()}
                 >
                   {t('保存并离开', 'Save and leave')}
-                </button>
-                <button
-                  className="nb-btn nb-btn--secondary"
-                  type="button"
+                </Button>
+                <Button
+                  variant="secondary"
                   disabled={savingDrafts || modelLocked || upstreamLocked}
                   onClick={discardAndLeave}
                 >
                   {t('放弃草稿并离开', 'Discard drafts and leave')}
-                </button>
-                <button
-                  className="nb-btn nb-btn--secondary"
-                  type="button"
+                </Button>
+                <Button
+                  variant="secondary"
                   disabled={savingDrafts}
                   onClick={() => blocker.reset()}
                 >
                   {t('继续编辑', 'Continue editing')}
-                </button>
+                </Button>
               </FormActions>
             </div>
           </PanelBody>

@@ -654,7 +654,7 @@ function UserAuthority({
   ) : null;
 
   return (
-    <div className="ops-stack user-authority">
+    <div className="nb-stack user-authority">
       {permissionDirty && (
         <DraftLeaveGuard
           dirty
@@ -1624,7 +1624,7 @@ export function UserManagement({
   );
   if (authorityError) return <ErrorState error={authorityError} />;
   return (
-    <div className="page ops-page user-management">
+    <div className="page nb-page-stack user-management">
       {embedded ? (
         <SectionHead
           title={t('management.users.title')}
@@ -1637,7 +1637,7 @@ export function UserManagement({
         />
       )}
       <div className={`nb-md${selection ? ' has-selection' : ''}`}>
-        <div className="nb-md__list ops-stack" ref={listRef} tabIndex={-1}>
+        <div className="nb-md__list nb-stack" ref={listRef} tabIndex={-1}>
           <Card>
             <FilterBar
               query={users}

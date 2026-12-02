@@ -1,0 +1,30 @@
+.admin-charity-group {
+  display: grid;
+  gap: var(--nb-space-4);
+  padding: var(--nb-space-4);
+  border: 1px solid var(--nb-color-border);
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-surface-alt);
+  min-width: 0;
+}
+.admin-charity-group h3,
+.admin-charity-group h4 {
+  margin: 0;
+}
+.admin-charity-key {
+  display: grid;
+  gap: var(--nb-space-3);
+  padding-top: var(--nb-space-3);
+  border-top: 1px solid var(--nb-color-border);
+  min-width: 0;
+}
+.admin-charity-key__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2);
+}
+.admin-charity-wrap {
+  overflow-wrap: anywhere;
+}

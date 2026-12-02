@@ -72,7 +72,7 @@ export function CompanionsPage() {
   const text = useCompanionCopy();
   const [game, setGame] = useState<CompanionGame>('bidding');
   return (
-    <div className="page ops-page">
+    <div className="page">
       <PageHeader title={text('adminTitle')} back={<Link to="/games">{text('backAdmin')}</Link>} />
       <Tabs
         label={text('selectGame')}

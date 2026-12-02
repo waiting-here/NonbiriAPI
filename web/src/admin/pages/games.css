@@ -5,3 +5,12 @@
   justify-content: space-between;
   gap: var(--nb-space-2) var(--nb-space-4);
 }
+.admin-games-counts h3 {
+  margin: 0 0 var(--nb-space-2);
+  font-size: var(--nb-font-size-sm);
+  color: var(--nb-color-text-muted);
+}
+.admin-games-counts p {
+  margin: var(--nb-space-1) 0;
+  font-size: var(--nb-font-size-sm);
+}

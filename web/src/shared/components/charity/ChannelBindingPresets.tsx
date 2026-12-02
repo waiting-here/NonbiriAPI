@@ -105,7 +105,7 @@ export function ChannelBindingPresets({
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <DraftLeaveScope>
-      <div className="page ops-page nb-form">
+      <div className="page nb-page-stack nb-form">
         <PageHeader
           title={t('common.bindingPresets.title')}
           description={t('common.bindingPresets.help')}

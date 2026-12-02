@@ -3706,7 +3706,17 @@
       "fetchChanges": "Added {{added}}, removed {{removed}}. Manual entries and existing bindings are kept.",
       "endpointSettings": "Endpoint settings",
       "endpointName": "Endpoint name",
-      "removeAdditionalKey": "Remove key input"
+      "removeAdditionalKey": "Remove key input",
+      "purgeKey": "Purge credential everywhere",
+      "purgeKeyTitle": "Purge this credential everywhere?",
+      "purgeKeyBody": "Atomically unlinks this credential from every endpoint in this service, removes exclusive discovery catalogs, and retires the credential without leaving stale entries.",
+      "unlinkVsPurgeHint": "Only unlinks the current endpoint. If you no longer need this secret anywhere in the service, purge the credential everywhere instead.",
+      "cleanUnavailableKey": "Clean stale entry",
+      "keyEndpointMatrix": "Key & endpoint authorization matrix",
+      "keyEndpointMatrixHelp": "Inspect and toggle endpoint access per key in one place, or purge a credential across all endpoints.",
+      "authorizedEndpoints": "Authorized endpoints",
+      "noAuthorizedEndpoints": "Not attached to any endpoint",
+      "attachAllEndpoints": "Authorize on service endpoints"
     },
     "records": {
       "title": "Records",

@@ -429,7 +429,7 @@ test('administrator filters donations and manages manual candidates', async ({ b
     await page.goto(state.admin_url + '/charity?donation_id=' + donationID);
     await page.getByRole('button', { name: copy.keyModels.title, exact: true }).click();
     const candidates = page
-      .locator('section.ops-subcard')
+      .locator('section.nb-subcard')
       .filter({
         has: page.getByRole('heading', { name: copy.manualCandidates.title, exact: true }),
       })
@@ -521,7 +521,7 @@ test('administrator saves changed binding order, removes a connection and delete
       })),
     });
     await page.goto(state.admin_url + '/charity?charity_section=models&charity_model=' + model.id);
-    const picker = page.locator('.ops-binding-picker');
+    const picker = page.locator('.charity-binding-picker');
     await picker.getByRole('button', { name: /Browser service/ }).click();
     await picker
       .getByRole('button', { name: new RegExp('Donation #' + donation.id + '\\b') })

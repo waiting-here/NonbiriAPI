@@ -366,7 +366,7 @@ test('blacklist add and remove work on desktop and narrow screens', async ({ pag
   await expect(page.locator('.blacklist-first-reason')).toHaveText(reason);
   await page.getByRole('button', { name: 'Action: 123456789012345678', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Events', exact: true }).click();
-  const reasonNote = page.locator('.ops-blacklist-note');
+  const reasonNote = page.locator('.nb-blacklist-note');
   await expect(reasonNote).toBeVisible();
   expect(await reasonNote.textContent()).toBe(reason);
   await expect(reasonNote.locator('img')).toHaveCount(0);

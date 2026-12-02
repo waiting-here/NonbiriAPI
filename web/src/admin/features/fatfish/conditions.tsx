@@ -1,5 +1,5 @@
 import { useFatFishText } from './copy';
-import { Field, Fields, FormActions } from '@shared/components/ui';
+import { Button, Field, Fields, FormActions } from '@shared/components/ui';
 import type { Condition, NodeRecord } from './api';
 
 type Kind = 'none' | 'all' | 'any' | 'passed' | 'stars' | 'passed_count' | 'total_stars';
@@ -137,9 +137,9 @@ export function ConditionEditor({
                   }}
                 />
                 <FormActions>
-                  <button
-                    className="nb-btn nb-btn--secondary"
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     disabled={children.length <= 1}
                     onClick={() =>
                       onChange(
@@ -150,14 +150,14 @@ export function ConditionEditor({
                     }
                   >
                     {text('remove_child')}
-                  </button>
+                  </Button>
                 </FormActions>
               </div>
             ))}
             <FormActions>
-              <button
-                className="nb-btn nb-btn--secondary"
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={depth >= 8}
                 onClick={() =>
                   onChange(
@@ -168,7 +168,7 @@ export function ConditionEditor({
                 }
               >
                 {text('add_child')}
-              </button>
+              </Button>
             </FormActions>
           </div>
         ) : null}

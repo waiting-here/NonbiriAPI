@@ -409,7 +409,7 @@ describe('home independent capability states', () => {
     expect(await screen.findByText('Planned maintenance')).toBeVisible();
     const body = await screen.findByText('Confirmed maintenance window.');
     expect(body).toBeVisible();
-    expect(body.closest('.ops-announcement-body')).not.toBeNull();
+    expect(body.closest('.nb-announcement-body')).not.toBeNull();
   });
 
   it('hides successful empty game and announcement summaries', async () => {

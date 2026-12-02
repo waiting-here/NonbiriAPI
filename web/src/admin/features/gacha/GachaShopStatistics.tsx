@@ -17,6 +17,7 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { formatCount } from '@shared/utils/formatNumber';
 import { listShopCardStatistics, shopStatisticsExportURL } from './api';
+import { ButtonAnchor } from '../operations/ButtonLink';
 import { GachaStatisticsChart } from './GachaStatisticsChart';
 import { StatisticsCount as Count } from './StatisticsControls';
 import type { CardSort, CardStatistics } from './types';
@@ -104,20 +105,20 @@ export function GachaShopStatistics({ accountKey }: { accountKey: string }) {
               <Button onClick={() => void query.refetch()} disabled={query.isFetching}>
                 {t('admin.gachaStats.refresh')}
               </Button>
-              <a
-                className="nb-btn nb-btn--secondary"
+              <ButtonAnchor
+                variant="secondary"
                 href={shopStatisticsExportURL('csv')}
                 download
               >
                 {t('admin.gachaStats.downloadCSV')}
-              </a>
-              <a
-                className="nb-btn nb-btn--secondary"
+              </ButtonAnchor>
+              <ButtonAnchor
+                variant="secondary"
                 href={shopStatisticsExportURL('json')}
                 download
               >
                 {t('admin.gachaStats.downloadJSON')}
-              </a>
+              </ButtonAnchor>
             </div>
           }
         />

@@ -298,7 +298,7 @@ export function WhaleHavenPage() {
   const t = useGameAdminText();
   const query = useQuery({ queryKey: whaleQueryKey, queryFn: getWhaleConfig, retry: false });
   return (
-    <div className="page ops-page whale-admin-page">
+    <div className="page whale-admin-page">
       <PageHeader
         title={t('鲸鱼湾小筑', 'Whale Haven')}
         back={<Link to="/games">{t('返回游戏管理', 'Back to Game settings')}</Link>}

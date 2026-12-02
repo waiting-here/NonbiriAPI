@@ -221,21 +221,27 @@ function ModelDetail({
           </div>
         }
       />
-      <div className="model-detail-body">
+      <Sheet
+        open={editing !== null}
+        size="lg"
+        title={t('models.editModel')}
+        closeLabel={sharedText('common.close')}
+        onClose={() => setEditing(null)}
+      >
         {editing ? (
           <ModelEditor
             accountId={accountId}
             key={editing.revision}
             initial={editing}
-            onCancel={() => {
-              setEditing(null);
-            }}
-            onSaved={() => {
-              setEditing(null);
-            }}
+            inSheet
+            onCancel={() => setEditing(null)}
+            onSaved={() => setEditing(null)}
             onCapabilityLoss={(error) => setPermissionLost({ scope: permissionScope, error })}
           />
-        ) : (
+        ) : null}
+      </Sheet>
+      <div className="model-detail-body">
+        {editing === null ? (
           <div className="model-detail-layout">
             <div className="model-detail-main">
               <Fold
@@ -293,7 +299,7 @@ function ModelDetail({
               </Fold>
             </div>
           </div>
-        )}
+        ) : null}
         <ModelSources
           accountId={accountId}
           model={model.data}

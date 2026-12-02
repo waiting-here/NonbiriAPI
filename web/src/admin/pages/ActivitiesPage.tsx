@@ -2,7 +2,6 @@ import { displayAmount } from '../features/economyaudit/api';
 import { AttendanceManagement } from '../features/attendance/AttendanceManagement';
 import { isActivityLiterature } from '@shared/utils/activityLiterature';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
@@ -54,8 +53,9 @@ import {
   getAdminThursday,
 } from '../features/operations/adminPages';
 import { useAdminSession } from '../data';
+import { ButtonLink } from '../features/operations/ButtonLink';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
-import '@shared/operations/operations.css';
+import './activities.css';
 
 function LoanConfiguration({
   config,
@@ -558,7 +558,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   );
   if (authorityError) return <ErrorState error={authorityError} />;
   return (
-    <div className="page ops-page">
+    <div className="page activities-admin-page">
       <DraftLeaveGuard
         dirty={
           (!configUnchanged && configOverride !== null) ||
@@ -586,17 +586,19 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           ) : undefined
         }
       />
-      <div className="nb-actions">
-        <Link className="nb-btn nb-btn--secondary" to="/activities/gacha">
-          {t('admin.activities.gacha', { defaultValue: '真·抽卡模拟器' })}
-        </Link>
+      <div className="activities-toolbar">
+        <div className="nb-actions">
+          <ButtonLink variant="secondary" size="sm" to="/activities/gacha">
+            {t('admin.activities.gacha', { defaultValue: '真·抽卡模拟器' })}
+          </ButtonLink>
+        </div>
+        <nav aria-label={t('admin.activities.title')}>
+          <a href="#activity-settings">{t('admin.activities.config.title')}</a>
+          <a href="#thursday">{text('星期四排期', 'Thursday scheduling')}</a>
+          <a href="#attendance">{t('admin.attendance.title')}</a>
+          <a href="#pools">{t('admin.activities.pools.title')}</a>
+        </nav>
       </div>
-      <nav className="nb-actions" aria-label={t('admin.activities.title')}>
-        <a href="#activity-settings">{t('admin.activities.config.title')}</a>
-        <a href="#thursday">{text('星期四排期', 'Thursday scheduling')}</a>
-        <a href="#attendance">{t('admin.attendance.title')}</a>
-        <a href="#pools">{t('admin.activities.pools.title')}</a>
-      </nav>
       <section id="activity-settings" aria-label={t('admin.activities.config.title')}>
         {sessionError ? (
           <ErrorState error={sessionError} />
@@ -712,289 +714,289 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         <Panel>
           <PanelHead title={text('疯狂星期四', 'Thursday event')} />
           <PanelBody>
-            {configDependency ? (
-              <Note tone="warn">{t('admin.activities.config.periodRequired')}</Note>
-            ) : null}
-            {sessionError ? (
-              <ErrorState error={sessionError} />
-            ) : thursday.isPending ? (
-              <LoadingState />
-            ) : thursday.error ? (
-              <ErrorState error={thursday.error} onRetry={() => void thursday.refetch()} />
-            ) : period ? (
-              <>
-                <dl className="nb-facts nb-facts--inline">
-                  <div>
-                    <dt>{t('admin.activities.fields.state')}</dt>
-                    <dd>
-                      <StatusBadge
-                        tone={
-                          period.state === 'open'
-                            ? 'ok'
-                            : period.state === 'settling'
-                              ? 'warn'
-                              : period.state === 'configuration_error'
-                                ? 'bad'
-                                : 'neutral'
-                        }
-                      >
-                        {periodStateLabels[period.state]}
-                      </StatusBadge>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{t('admin.activities.thursday.periodRevision')}</dt>
-                    <dd>{period.period_key}</dd>
-                  </div>
-                  <div>
-                    <dt>{t('admin.activities.period.windowBeijing')}</dt>
-                    <dd>
-                      {formatBeijingTime(period.opens_at)} — {formatBeijingTime(period.closes_at)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{t('admin.activities.thursday.entryLimit')}</dt>
-                    <dd>
-                      <CreditNumber value={formatCredits(period.entry)} />{' '}
-                      {t('admin.activities.units.credits')} /{' '}
-                      {formatCount(period.per_user_limit).display}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{t('admin.activities.thursday.literature')}</dt>
-                    <dd>{period.literature}</dd>
-                  </div>
-                  {period.settlement ? (
-                    <>
-                      <div>
-                        <dt>{t('admin.activities.thursday.processed')}</dt>
-                        <dd>
-                          {formatCount(period.settlement.processed_count).display} /{' '}
-                          {formatCount(period.settlement.contribution_count).display}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>{t('admin.activities.thursday.payoutRollover')}</dt>
-                        <dd>
-                          <CreditNumber value={formatCredits(period.settlement.payout_total)} />{' '}
-                          {t('admin.activities.units.credits')} /{' '}
-                          <CreditNumber value={formatCredits(period.settlement.rollover)} />{' '}
-                          {t('admin.activities.units.credits')}
-                        </dd>
-                      </div>
-                    </>
-                  ) : null}
-                </dl>
-                {period.state === 'settling' ? (
-                  <div className="nb-actions">
-                    <button
-                      className="nb-btn nb-btn--danger"
-                      type="button"
-                      disabled={!scopeReady || resume.isPending}
-                      onClick={() => setConfirmResume(true)}
-                    >
-                      {t('admin.activities.thursday.resume')}
-                    </button>
-                  </div>
-                ) : null}
-              </>
-            ) : (
-              <Note>
-                {t('admin.activities.thursday.emptyTitle')} ·{' '}
-                {t('admin.activities.thursday.emptyBody')}
-              </Note>
-            )}
-            <div className="ops-subcard">
-              <h3>
-                {scheduledPeriod
-                  ? t('admin.activities.period.updateTitle')
-                  : t('admin.activities.period.createTitle')}
-              </h3>
+            <div className="nb-stack">
+              {configDependency ? (
+                <Note tone="warn">{t('admin.activities.config.periodRequired')}</Note>
+              ) : null}
               {sessionError ? (
                 <ErrorState error={sessionError} />
-              ) : !scopeReady ? (
+              ) : thursday.isPending ? (
                 <LoadingState />
-              ) : (
+              ) : thursday.error ? (
+                <ErrorState error={thursday.error} onRetry={() => void thursday.refetch()} />
+              ) : period ? (
                 <>
-                  <p className="nb-small nb-muted">
-                    {periodLocked
-                      ? t('admin.activities.period.lockedHint')
-                      : scheduledPeriod
-                        ? t('admin.activities.period.configuredHint')
-                        : t('admin.activities.period.scheduleHint')}
-                  </p>
-                  <Note>
-                    {t('admin.activities.period.windowBeijing')} ·{' '}
-                    <span>
-                      {formatBeijingTime(schedule.opens_at)} —{' '}
-                      {formatBeijingTime(schedule.closes_at)}
-                    </span>
-                  </Note>
-                  <fieldset
-                    className="nb-fieldset"
-                    disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
-                  >
-                    <Fields legend={text('参与规则', 'Participation')}>
-                      <Field size="short" label={t('admin.activities.period.entry')}>
-                        {(props) => (
-                          <Affix
-                            {...props}
-                            unit={t('admin.activities.units.credits')}
-                            value={periodDraft.entry}
-                            onChange={(event) => editPeriod({ entry: event.target.value })}
-                          />
-                        )}
-                      </Field>
-                      <Field
-                        size="short"
-                        label={t('admin.activities.period.perUserLimit')}
-                        error={
-                          validUserLimit
-                            ? undefined
-                            : text(
-                                '请输入 1 至 1000 的整数。',
-                                'Enter a whole number from 1 to 1000.',
-                              )
-                        }
+                  <dl className="nb-facts nb-facts--inline">
+                    <div>
+                      <dt>{t('admin.activities.fields.state')}</dt>
+                      <dd>
+                        <StatusBadge
+                          tone={
+                            period.state === 'open'
+                              ? 'ok'
+                              : period.state === 'settling'
+                                ? 'warn'
+                                : period.state === 'configuration_error'
+                                  ? 'bad'
+                                  : 'neutral'
+                          }
+                        >
+                          {periodStateLabels[period.state]}
+                        </StatusBadge>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('admin.activities.thursday.periodRevision')}</dt>
+                      <dd>{period.period_key}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('admin.activities.period.windowBeijing')}</dt>
+                      <dd>
+                        {formatBeijingTime(period.opens_at)} — {formatBeijingTime(period.closes_at)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('admin.activities.thursday.entryLimit')}</dt>
+                      <dd>
+                        <CreditNumber value={formatCredits(period.entry)} />{' '}
+                        {t('admin.activities.units.credits')} /{' '}
+                        {formatCount(period.per_user_limit).display}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('admin.activities.thursday.literature')}</dt>
+                      <dd>{period.literature}</dd>
+                    </div>
+                    {period.settlement ? (
+                      <>
+                        <div>
+                          <dt>{t('admin.activities.thursday.processed')}</dt>
+                          <dd>
+                            {formatCount(period.settlement.processed_count).display} /{' '}
+                            {formatCount(period.settlement.contribution_count).display}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t('admin.activities.thursday.payoutRollover')}</dt>
+                          <dd>
+                            <CreditNumber value={formatCredits(period.settlement.payout_total)} />{' '}
+                            {t('admin.activities.units.credits')} /{' '}
+                            <CreditNumber value={formatCredits(period.settlement.rollover)} />{' '}
+                            {t('admin.activities.units.credits')}
+                          </dd>
+                        </div>
+                      </>
+                    ) : null}
+                  </dl>
+                  {period.state === 'settling' ? (
+                    <div className="nb-actions">
+                      <Button
+                        variant="danger"
+                        disabled={!scopeReady || resume.isPending}
+                        onClick={() => setConfirmResume(true)}
                       >
-                        {(props) => (
-                          <Affix
-                            {...props}
-                            unit={text('次', 'times')}
-                            type="number"
-                            min="1"
-                            max="1000"
-                            value={periodDraft.per_user_limit}
-                            onChange={(event) => editPeriod({ per_user_limit: event.target.value })}
-                          />
-                        )}
-                      </Field>
-                    </Fields>
-                    <Fields
-                      legend={text('费用抽成', 'Fee allocation')}
-                      hint={t('common.operations.management.feeHelp')}
-                    >
-                      <Field size="short" label={t('admin.activities.period.platformBp')}>
-                        {(props) => (
-                          <Affix
-                            {...props}
-                            unit="%"
-                            inputMode="decimal"
-                            value={periodDraft.platform}
-                            onChange={(event) => editPeriod({ platform: event.target.value })}
-                          />
-                        )}
-                      </Field>
-                      <Field size="short" label={t('admin.activities.period.welfareBp')}>
-                        {(props) => (
-                          <Affix
-                            {...props}
-                            unit="%"
-                            inputMode="decimal"
-                            value={periodDraft.welfare}
-                            onChange={(event) => editPeriod({ welfare: event.target.value })}
-                          />
-                        )}
-                      </Field>
-                      <Field size="short" label={t('admin.activities.period.nextPoolBp')}>
-                        {(props) => (
-                          <Affix
-                            {...props}
-                            unit="%"
-                            inputMode="decimal"
-                            value={periodDraft.next_pool}
-                            onChange={(event) => editPeriod({ next_pool: event.target.value })}
-                          />
-                        )}
-                      </Field>
-                    </Fields>
-                  </fieldset>
-                  <Field
-                    size="long"
-                    label={t('admin.activities.period.literature')}
-                    error={literatureError ?? undefined}
-                  >
-                    {(props) => (
-                      <textarea
-                        {...props}
-                        rows={4}
-                        disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
-                        aria-invalid={Boolean(literatureError)}
-                        value={periodDraft.literature}
-                        onChange={(event) => editPeriod({ literature: event.target.value })}
-                      />
-                    )}
-                  </Field>
-                  {invalidPumps && (
-                    <Note tone="bad">
-                      {text(
-                        '每项百分比最多两位小数，合计须低于 100%。',
-                        'Enter percentages with up to two decimal places and a total below 100%.',
-                      )}
+                        {t('admin.activities.thursday.resume')}
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <Note>
+                  {t('admin.activities.thursday.emptyTitle')} ·{' '}
+                  {t('admin.activities.thursday.emptyBody')}
+                </Note>
+              )}
+              <div className="activities-thursday-schedule nb-stack">
+                <h3>
+                  {scheduledPeriod
+                    ? t('admin.activities.period.updateTitle')
+                    : t('admin.activities.period.createTitle')}
+                </h3>
+                {sessionError ? (
+                  <ErrorState error={sessionError} />
+                ) : !scopeReady ? (
+                  <LoadingState />
+                ) : (
+                  <>
+                    <p className="nb-small nb-muted">
+                      {periodLocked
+                        ? t('admin.activities.period.lockedHint')
+                        : scheduledPeriod
+                          ? t('admin.activities.period.configuredHint')
+                          : t('admin.activities.period.scheduleHint')}
+                    </p>
+                    <Note>
+                      {t('admin.activities.period.windowBeijing')} ·{' '}
+                      <span>
+                        {formatBeijingTime(schedule.opens_at)} —{' '}
+                        {formatBeijingTime(schedule.closes_at)}
+                      </span>
                     </Note>
-                  )}
-                  {savePeriod.error ? <ErrorState error={savePeriod.error} /> : null}
-                  {periodStale && (
-                    <Note tone="warn">
-                      <p>
+                    <fieldset
+                      className="nb-fieldset"
+                      disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
+                    >
+                      <Fields legend={text('参与规则', 'Participation')}>
+                        <Field size="short" label={t('admin.activities.period.entry')}>
+                          {(props) => (
+                            <Affix
+                              {...props}
+                              unit={t('admin.activities.units.credits')}
+                              value={periodDraft.entry}
+                              onChange={(event) => editPeriod({ entry: event.target.value })}
+                            />
+                          )}
+                        </Field>
+                        <Field
+                          size="short"
+                          label={t('admin.activities.period.perUserLimit')}
+                          error={
+                            validUserLimit
+                              ? undefined
+                              : text(
+                                  '请输入 1 至 1000 的整数。',
+                                  'Enter a whole number from 1 to 1000.',
+                                )
+                          }
+                        >
+                          {(props) => (
+                            <Affix
+                              {...props}
+                              unit={text('次', 'times')}
+                              type="number"
+                              min="1"
+                              max="1000"
+                              value={periodDraft.per_user_limit}
+                              onChange={(event) =>
+                                editPeriod({ per_user_limit: event.target.value })
+                              }
+                            />
+                          )}
+                        </Field>
+                      </Fields>
+                      <Fields
+                        legend={text('费用抽成', 'Fee allocation')}
+                        hint={t('common.operations.management.feeHelp')}
+                      >
+                        <Field size="short" label={t('admin.activities.period.platformBp')}>
+                          {(props) => (
+                            <Affix
+                              {...props}
+                              unit="%"
+                              inputMode="decimal"
+                              value={periodDraft.platform}
+                              onChange={(event) => editPeriod({ platform: event.target.value })}
+                            />
+                          )}
+                        </Field>
+                        <Field size="short" label={t('admin.activities.period.welfareBp')}>
+                          {(props) => (
+                            <Affix
+                              {...props}
+                              unit="%"
+                              inputMode="decimal"
+                              value={periodDraft.welfare}
+                              onChange={(event) => editPeriod({ welfare: event.target.value })}
+                            />
+                          )}
+                        </Field>
+                        <Field size="short" label={t('admin.activities.period.nextPoolBp')}>
+                          {(props) => (
+                            <Affix
+                              {...props}
+                              unit="%"
+                              inputMode="decimal"
+                              value={periodDraft.next_pool}
+                              onChange={(event) => editPeriod({ next_pool: event.target.value })}
+                            />
+                          )}
+                        </Field>
+                      </Fields>
+                    </fieldset>
+                    <Field
+                      size="long"
+                      label={t('admin.activities.period.literature')}
+                      error={literatureError ?? undefined}
+                    >
+                      {(props) => (
+                        <textarea
+                          {...props}
+                          rows={4}
+                          disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
+                          aria-invalid={Boolean(literatureError)}
+                          value={periodDraft.literature}
+                          onChange={(event) => editPeriod({ literature: event.target.value })}
+                        />
+                      )}
+                    </Field>
+                    {invalidPumps && (
+                      <Note tone="bad">
                         {text(
-                          '服务端期次已更新。核对最新期次后可保留你改过的字段。',
-                          'The period changed on the server. Review the latest period to keep the fields you edited.',
+                          '每项百分比最多两位小数，合计须低于 100%。',
+                          'Enter percentages with up to two decimal places and a total below 100%.',
+                        )}
+                      </Note>
+                    )}
+                    {savePeriod.error ? <ErrorState error={savePeriod.error} /> : null}
+                    {periodStale && (
+                      <Note tone="warn">
+                        <p>
+                          {text(
+                            '服务端期次已更新。核对最新期次后可保留你改过的字段。',
+                            'The period changed on the server. Review the latest period to keep the fields you edited.',
+                          )}
+                        </p>
+                        <Button
+                          variant="secondary"
+                          disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
+                          onClick={reviewLatestPeriod}
+                        >
+                          {text('按最新期次核对', 'Review latest period')}
+                        </Button>
+                      </Note>
+                    )}
+                    {!validPositiveAmount(periodDraft.entry) && (
+                      <p id="period-entry-hint" className="nb-small nb-muted">
+                        {text(
+                          '请填写大于 0 的参与金额后保存排期。',
+                          'Enter an entry amount greater than 0 before scheduling.',
                         )}
                       </p>
-                      <button
-                        type="button"
-                        className="nb-btn nb-btn--secondary"
-                        disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
-                        onClick={reviewLatestPeriod}
+                    )}
+                    <FormActions>
+                      <Button
+                        variant="primary"
+                        disabled={
+                          !scopeReady ||
+                          !periodAuthorityReady ||
+                          periodLocked ||
+                          periodStale ||
+                          !validUserLimit ||
+                          savePeriod.isPending ||
+                          invalidPumps ||
+                          Boolean(literatureError) ||
+                          !validPositiveAmount(periodDraft.entry)
+                        }
+                        aria-describedby={
+                          !validPositiveAmount(periodDraft.entry) ? 'period-entry-hint' : undefined
+                        }
+                        onClick={submitPeriod}
                       >
-                        {text('按最新期次核对', 'Review latest period')}
-                      </button>
-                    </Note>
-                  )}
-                  {!validPositiveAmount(periodDraft.entry) && (
-                    <p id="period-entry-hint" className="nb-small nb-muted">
-                      {text(
-                        '请填写大于 0 的参与金额后保存排期。',
-                        'Enter an entry amount greater than 0 before scheduling.',
-                      )}
-                    </p>
-                  )}
-                  <FormActions>
-                    <button
-                      className="nb-btn nb-btn--primary"
-                      type="button"
-                      disabled={
-                        !scopeReady ||
-                        !periodAuthorityReady ||
-                        periodLocked ||
-                        periodStale ||
-                        !validUserLimit ||
-                        savePeriod.isPending ||
-                        invalidPumps ||
-                        Boolean(literatureError) ||
-                        !validPositiveAmount(periodDraft.entry)
-                      }
-                      aria-describedby={
-                        !validPositiveAmount(periodDraft.entry) ? 'period-entry-hint' : undefined
-                      }
-                      onClick={submitPeriod}
-                    >
-                      {text('保存并排期', 'Save and schedule')}
-                    </button>
-                    {periodOverride ? (
-                      <button
-                        type="button"
-                        className="nb-btn nb-btn--secondary"
-                        disabled={!scopeReady || savePeriod.isPending}
-                        onClick={() => setPeriodOverride(null)}
-                      >
-                        {t('common.cancel')}
-                      </button>
-                    ) : null}
-                  </FormActions>
-                </>
-              )}
+                        {text('保存并排期', 'Save and schedule')}
+                      </Button>
+                      {periodOverride ? (
+                        <Button
+                          variant="secondary"
+                          disabled={!scopeReady || savePeriod.isPending}
+                          onClick={() => setPeriodOverride(null)}
+                        >
+                          {t('common.cancel')}
+                        </Button>
+                      ) : null}
+                    </FormActions>
+                  </>
+                )}
+              </div>
             </div>
           </PanelBody>
         </Panel>
@@ -1124,9 +1126,9 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       cell: 'action',
                       align: 'action',
                       render: (pool) => (
-                        <button
-                          className="nb-btn nb-btn--secondary nb-btn--sm"
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           disabled={!scopeReady || pool.state !== 'open'}
                           onClick={() => {
                             adjust.reset();
@@ -1142,7 +1144,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                           }}
                         >
                           {t('admin.activities.pools.select')}
-                        </button>
+                        </Button>
                       ),
                     },
                   ]}
@@ -1258,13 +1260,8 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
             )}
             {adjust.error ? <ErrorState error={adjust.error} /> : null}
             <FormActions>
-              <button
-                className={
-                  adjustment.direction === 'decrease'
-                    ? 'nb-btn nb-btn--danger'
-                    : 'nb-btn nb-btn--primary'
-                }
-                type="button"
+              <Button
+                variant={adjustment.direction === 'decrease' ? 'danger' : 'primary'}
                 disabled={adjustmentBlocked || currentPoolDecreaseBlocked}
                 onClick={() => {
                   setAdjustment({ ...adjustment, authorityRevision: authorityPeriodRevision });
@@ -1272,10 +1269,9 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 }}
               >
                 {t('admin.activities.adjustment.apply')}
-              </button>
-              <button
-                className="nb-btn nb-btn--secondary"
-                type="button"
+              </Button>
+              <Button
+                variant="secondary"
                 disabled={adjust.isPending}
                 onClick={() =>
                   setAdjustment({
@@ -1289,7 +1285,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 }
               >
                 {t('admin.activities.adjustment.cancel')}
-              </button>
+              </Button>
             </FormActions>
           </PanelBody>
         </Panel>

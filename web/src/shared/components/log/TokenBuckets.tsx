@@ -53,7 +53,7 @@ export function TokenBuckets({ row }: { row: TokenBucketValues }) {
     { label: t('logs.bucketOutputShort'), value: row.output_tokens },
   ];
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       {row.search_units !== undefined && (
         <p>
           {t('common.usageDetails.searchUnits')}: <span className="mono">{row.search_units}</span>

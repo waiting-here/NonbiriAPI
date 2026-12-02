@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ErrorState } from '@shared/components/States';
 import {
+  Button,
   Field,
   Fields,
   FormActions,
@@ -160,32 +161,22 @@ export const UpstreamForm = forwardRef<
           ) : null}
           {save.error ? <ErrorState error={save.error} /> : null}
           <FormActions>
-            <button
-              className="nb-btn nb-btn--primary"
-              type="submit"
-              disabled={save.pending || saved || disabled}
-            >
+            <Button variant="primary" type="submit" disabled={save.pending || saved || disabled}>
               {save.uncertain
                 ? t('重试同一次保存', 'Retry the same save')
                 : t('保存服务配置', 'Save service settings')}
-            </button>
-            <button
-              className="nb-btn nb-btn--secondary"
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
               disabled={save.locked || dirty || disabled}
               onClick={onReload}
             >
               {t('重新读取已保存配置', 'Reload saved settings')}
-            </button>
+            </Button>
             {dirty ? (
-              <button
-                className="nb-btn nb-btn--secondary"
-                type="button"
-                disabled={save.locked || disabled}
-                onClick={discardDraft}
-              >
+              <Button variant="secondary" disabled={save.locked || disabled} onClick={discardDraft}>
                 {t('放弃服务草稿', 'Discard service draft')}
-              </button>
+              </Button>
             ) : null}
           </FormActions>
         </form>

@@ -1042,7 +1042,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     const pickerNode = await waitFor(() => {
-      const node = view.container.querySelector('.ops-binding-picker');
+      const node = view.container.querySelector('.charity-binding-picker');
       expect(node).not.toBeNull();
       return node as HTMLElement;
     });
@@ -1292,11 +1292,11 @@ describe('CharityManagement corrective controls', () => {
       await view.user.type(await screen.findByLabelText('Reason'), 'Reviewed source');
       await view.user.click(await screen.findByRole('button', { name: 'Approve donation' }));
       const receipt = await screen.findByText(/Review saved:/);
-      expect(receipt.closest('.ops-detail-target')).not.toBeNull();
+      expect(receipt.closest('.nb-detail-target')).not.toBeNull();
       const panes = view.container.querySelector('.charity-donations__panes.nb-md');
       expect(panes?.children).toHaveLength(2);
       expect(panes?.children[0]).toHaveClass('charity-donations__list');
-      expect(panes?.children[1]).toHaveClass('ops-detail-target');
+      expect(panes?.children[1]).toHaveClass('nb-detail-target');
     },
   );
 
@@ -2082,7 +2082,7 @@ describe('CharityManagement candidate key shortcuts', () => {
       await view.user.click(await screen.findByRole('tab', { name: /Charity models and/ }));
       await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
       const pickerNode = await waitFor(() => {
-        const node = view.container.querySelector('.ops-binding-picker');
+        const node = view.container.querySelector('.charity-binding-picker');
         expect(node).not.toBeNull();
         return node as HTMLElement;
       });
@@ -2364,7 +2364,7 @@ it.each(['approve', 'reject'] as const)(
     expect(screen.getByRole('button', { name: 'Return to list' })).toBeDisabled();
     finishWrite();
     await screen.findByText('Review saved.');
-    expect(screen.getByText('Review saved.').closest('.ops-detail-target')).not.toBeNull();
+    expect(screen.getByText('Review saved.').closest('.nb-detail-target')).not.toBeNull();
     expect(view.container.querySelector('.charity-donations__panes.nb-md')?.children).toHaveLength(
       2,
     );

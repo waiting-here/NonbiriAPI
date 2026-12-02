@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RawErrorViewer } from '@shared/observability/RequestDiagnostics';
-import { Fold } from '@shared/components/ui/Fold';
+import { Button, Fold } from '@shared/components/ui';
 import {
   getIndependentDiagnostic,
   getIndependentDiagnostics,
@@ -101,16 +101,11 @@ function OperationDiagnostics({ operationID }: { readonly operationID: string })
   }
   return (
     <section aria-label={t('保留的图片服务发现诊断', 'Retained image discovery diagnostics')}>
-      <button
-        className="nb-btn nb-btn--secondary"
-        type="button"
-        disabled={busy || detailBusy !== null}
-        onClick={() => void load()}
-      >
+      <Button variant="secondary" disabled={busy || detailBusy !== null} onClick={() => void load()}>
         {busy
           ? t('正在加载保留诊断…', 'Loading retained diagnostics…')
           : t('加载保留诊断', 'Load retained diagnostics')}
-      </button>
+      </Button>
       {failed ? (
         <p role="alert">{t('无法加载保留诊断。', 'Retained diagnostics could not be loaded.')}</p>
       ) : null}
@@ -139,16 +134,15 @@ function OperationDiagnostics({ operationID }: { readonly operationID: string })
                 <OmittedBody state={detail.body.save_state} />
               )
             ) : item.save_state === 'saved' ? (
-              <button
-                className="nb-btn nb-btn--secondary"
-                type="button"
+              <Button
+                variant="secondary"
                 disabled={busy || detailBusy !== null}
                 onClick={() => void loadDetail(item.id)}
               >
                 {detailBusy === item.id
                   ? t('正在加载保留响应正文…', 'Loading retained response body…')
                   : t('加载保留响应正文', 'Load retained response body')}
-              </button>
+              </Button>
             ) : null}
           </Fold>
         );

@@ -11,7 +11,7 @@ export function AnnouncementDetailPage() {
   const account = session.data ? `admin:${session.data.admin.username}` : '';
   if (session.error)
     return (
-      <div className="page ops-page">
+      <div className="page">
         <ErrorState error={session.error} onRetry={() => void session.refetch()} />
       </div>
     );

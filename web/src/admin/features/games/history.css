@@ -3,6 +3,23 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
   gap: var(--nb-space-4);
 }
+.admin-duel-card {
+  display: grid;
+  align-content: start;
+  gap: var(--nb-space-2);
+  padding: var(--nb-space-4);
+  border: 1px solid var(--nb-color-border);
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-surface-alt);
+  min-width: 0;
+}
+.admin-duel-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2);
+}
 .admin-duel-history-list h3 {
   margin: 0;
 }
@@ -16,17 +33,17 @@
   font-size: var(--nb-font-size-sm);
   overflow-wrap: anywhere;
 }
-.admin-duel-page .ops-actions {
+.admin-duel-page .nb-actions {
   flex-wrap: wrap;
   align-items: center;
-  margin-top: var(--nb-space-4);
+  margin-top: var(--nb-space-2);
 }
 .admin-duel-dialog {
   width: min(68rem, calc(100vw - 1.5rem));
 }
 .admin-duel-dialog summary {
   cursor: pointer;
-  min-height: 44px;
+  min-height: 2.75rem;
   padding: var(--nb-space-2) var(--nb-space-1);
   overflow-wrap: anywhere;
 }

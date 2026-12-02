@@ -934,7 +934,7 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
     .poll(() => patchBody)
     .toMatchObject({ expected_revision: '1', flatten_tool_calls: true });
   await expect(flatten).toBeChecked();
-  const picker = page.locator('.ops-binding-picker');
+  const picker = page.locator('.charity-binding-picker');
   await picker.getByRole('button', { name: /https:\/\/shared.example.test\/v1/ }).click();
   await expect(picker.locator('.binding-current-source')).toContainText(
     'https://shared.example.test/v1',

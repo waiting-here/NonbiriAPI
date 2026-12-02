@@ -473,7 +473,7 @@ function CharityBindingPickerBody({
 
   const picker = (
     <div
-      className="ops-binding-picker charity-binding-picker"
+      className="charity-binding-picker"
       hidden={managingKey}
       ref={listRef}
       tabIndex={-1}

@@ -80,7 +80,7 @@ export function IssuesPage() {
   const busy = issues.isFetching;
 
   return (
-    <div className="page ops-stack">
+    <div className="page nb-stack">
       <RecordsHeader
         description={t('user.issues.authorityDescription')}
         actions={

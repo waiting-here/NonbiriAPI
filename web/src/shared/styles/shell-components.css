@@ -4,7 +4,9 @@
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
-  background: var(--nb-color-bg);
+  background-color: var(--nb-color-bg);
+  background-image: var(--nb-portal-glow);
+  background-attachment: fixed;
 }
 
 .nb-public-shell__header {
@@ -12,10 +14,11 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--nb-space-5);
-  min-height: 4.25rem;
-  border-bottom: 1px solid var(--nb-color-border);
-  padding: 0.65rem clamp(var(--nb-space-4), 4vw, var(--nb-space-8));
-  background: var(--nb-color-surface);
+  min-height: 3.85rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--nb-color-border) 82%, transparent);
+  padding: 0.5rem clamp(var(--nb-space-4), 4vw, var(--nb-space-8));
+  background: var(--nb-portal-header);
+  backdrop-filter: blur(18px) saturate(1.12);
 }
 
 .nb-public-shell__actions {

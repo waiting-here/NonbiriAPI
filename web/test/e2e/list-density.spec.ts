@@ -1339,7 +1339,7 @@ for (const role of ['admin', 'steward'] as const)
       .filter({ has: page.getByText(managedModel.full_name, { exact: true }) })
       .getByRole('button', { name: 'Manage', exact: true })
       .click();
-    const picker = page.locator('.ops-binding-picker');
+    const picker = page.locator('.charity-binding-picker');
     const currentPage = picker.getByRole('navigation', { name: 'Pagination', exact: true }).first();
     await expect(picker.locator('button[data-binding-choice]')).toHaveCount(50);
     await picker.getByRole('button', { name: /endpoint-1\.example\.test/ }).click();

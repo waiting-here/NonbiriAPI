@@ -471,7 +471,7 @@ test('admin pending badge opens the shared queue and processing survives refresh
   await assertResponsiveOperationTables(page);
   expect(
     await page
-      .locator('.ops-subcard h4')
+      .locator('.nb-subcard h4')
       .evaluateAll((headings) =>
         headings.every((heading) => heading.scrollWidth <= heading.clientWidth + 1),
       ),

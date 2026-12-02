@@ -3,8 +3,11 @@ import { keyQueueDraft, keyQueueChanges } from '@shared/operations/keyQueue';
 import { EntryScope, KeyCredentialScope } from './connections/EntryScope';
 import { ServiceModelSetup } from './connections/ServiceModelSetup';
 import { useTranslation } from 'react-i18next';
-import { Field, Fields, FormActions, Toggle } from '@shared/components/ui';
+import { DataTable, Field, Fields, FormActions, Note, Toggle } from '@shared/components/ui';
 import { CredentialGrantForm } from './connections/CredentialGrantForm';
+import { connectionAPI } from './connections/api';
+import { connectionKeys } from './connections/ResourceList';
+import type { Connection } from './connections/types';
 import { supportsChatStoragePolicy } from '@shared/operations/connectorPolicy';
 import { EndpointTransportNotice } from '@shared/components/EndpointTransportNotice';
 import { Fold, MoreMenu, OutcomeNote } from '@shared/components/ui';
@@ -98,6 +101,11 @@ const pageCopyKeys = {
   'user.services.modelsUsing': 'user.services.modelsUsing',
   'user.services.more': 'user.services.more',
   'user.services.viewModels': 'user.services.viewModels',
+  'user.services.purgeKey': 'user.services.purgeKey',
+  'user.services.purgeKeyTitle': 'user.services.purgeKeyTitle',
+  'user.services.purgeKeyBody': 'user.services.purgeKeyBody',
+  'user.services.unlinkVsPurgeHint': 'user.services.unlinkVsPurgeHint',
+  'user.services.cleanUnavailableKey': 'user.services.cleanUnavailableKey',
 } as const;
 
 type ActionOutcome = 'conflict' | 'unknown' | 'error' | null;
@@ -978,6 +986,7 @@ function EndpointKeyCard({
   const evidence = keyData.browse?.discovery;
   const discoveredCount = evidence?.state === 'succeeded' ? evidence.count : null;
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [purgeOpen, setPurgeOpen] = useState(false);
   const [editing, setEditing] = useState(initialEditing && keyData.suspension_state === 'none');
   const [editorVisited, setEditorVisited] = useState(false);
   if (editing && !editorVisited) setEditorVisited(true);
@@ -1028,7 +1037,8 @@ function EndpointKeyCard({
   type Intent =
     | { kind: 'refresh'; evidenceRevision: string }
     | { kind: 'patch'; input: EndpointKeyPatchInput }
-    | { kind: 'delete'; expectedRevision: string };
+    | { kind: 'delete'; expectedRevision: string }
+    | { kind: 'purge'; credentialId: string };
   const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
@@ -1037,7 +1047,10 @@ function EndpointKeyCard({
         await refreshDiscovery(endpoint.id, keyData.id, identity, context.signal);
       else if (intent.kind === 'patch')
         await patchEndpointKey(endpoint.id, keyData.id, intent.input, identity, context.signal);
-      else
+      else if (intent.kind === 'purge') {
+        const cred = await connectionAPI.credential(intent.credentialId, context.signal);
+        await connectionAPI.purgeCredential(intent.credentialId, cred.revision, key, context.signal);
+      } else
         await deleteEndpointKey(
           endpoint.id,
           keyData.id,
@@ -1049,6 +1062,7 @@ function EndpointKeyCard({
         if (intent.kind === 'refresh') openModels();
         if (intent.kind === 'patch' && intent.input.note !== undefined) setEditing(false);
         if (intent.kind === 'delete') setDeleteOpen(false);
+        if (intent.kind === 'purge') setPurgeOpen(false);
       });
     },
     async (intent, error, context) => {
@@ -1066,6 +1080,15 @@ function EndpointKeyCard({
               context.signal,
             ),
           );
+        } else if (intent.kind === 'purge') {
+          try {
+            await connectionAPI.credential(intent.credentialId, context.signal);
+            context.assertCurrent();
+            retryAllowed.current = true;
+          } catch (caught) {
+            if (isNotFoundError(caught)) confirmed = true;
+            else throw caught;
+          }
         } else {
           try {
             const current = await readEndpointKey(endpoint.id, keyData.id, context.signal);
@@ -1090,14 +1113,19 @@ function EndpointKeyCard({
           }
         }
       }
-      if (intent.kind === 'delete' && (!error || confirmed)) context.commit(() => onDeleted?.());
+      const removed =
+        (intent.kind === 'delete' || intent.kind === 'purge') && (!error || confirmed);
+      if (removed) context.commit(() => onDeleted?.());
       await invalidateResourceDependents(queryClient, accountId, {
         endpointId: endpoint.id,
         queryKeys: [
           coreKeys.endpoint(accountId, endpoint.id),
           coreKeys.catalogRoot(accountId, endpoint.id, keyData.id),
+          ...(intent.kind === 'purge' ? [connectionKeys.root(accountId)] : []),
         ],
-        ...(intent.kind === 'delete' ? { modelIds: 'all' as const, charity: true } : {}),
+        ...(intent.kind === 'delete' || intent.kind === 'purge'
+          ? { modelIds: 'all' as const, charity: true }
+          : {}),
       });
       context.assertCurrent();
       const failed = queryClient
@@ -1109,6 +1137,7 @@ function EndpointKeyCard({
         context.commit(() => {
           if (intent.kind === 'patch') setEditing(false);
           if (intent.kind === 'delete') setDeleteOpen(false);
+          if (intent.kind === 'purge') setPurgeOpen(false);
         });
         return { operationConfirmed: true };
       }
@@ -1117,6 +1146,7 @@ function EndpointKeyCard({
     {
       clearSecrets: () => {
         setDeleteOpen(false);
+        setPurgeOpen(false);
         setEditing(false);
       },
     },
@@ -1276,14 +1306,27 @@ function EndpointKeyCard({
         </td>
         <td data-cell="action" className="is-action">
           <div className="nb-inline services-key-actions">
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary nb-btn--sm"
-              id={summaryOnly ? 'key-models-' + keyData.id : undefined}
-              onClick={openModels}
-            >
-              {ui('user.services.viewModels')}
-            </button>
+            {keyData.credential_available === false ? (
+              <button
+                type="button"
+                className="nb-btn nb-btn--danger-outline nb-btn--sm"
+                disabled={actionBlocked}
+                onClick={() =>
+                  void run({ kind: 'delete', expectedRevision: keyData.revision })
+                }
+              >
+                {ui('user.services.cleanUnavailableKey')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary nb-btn--sm"
+                id={summaryOnly ? 'key-models-' + keyData.id : undefined}
+                onClick={openModels}
+              >
+                {ui('user.services.viewModels')}
+              </button>
+            )}
             <MoreMenu
               label={`${ui('user.services.more')} · ${keyName || display}`}
               items={[
@@ -1350,6 +1393,16 @@ function EndpointKeyCard({
                   danger: true,
                   onSelect: () => setDeleteOpen(true),
                 },
+                ...(keyData.credential_id && keyData.credential_available !== false
+                  ? [
+                      {
+                        label: <span title={blockTitle}>{ui('user.services.purgeKey')}…</span>,
+                        disabled: actionBlocked,
+                        danger: true,
+                        onSelect: () => setPurgeOpen(true),
+                      },
+                    ]
+                  : []),
               ]}
             />
           </div>
@@ -1375,7 +1428,53 @@ function EndpointKeyCard({
                     },
               )
             }
-          />
+          >
+            {keyData.credential_id && keyData.credential_available !== false ? (
+              <div className="nb-stack nb-stack--sm">
+                <Note>{ui('user.services.unlinkVsPurgeHint')}</Note>
+                <div>
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--danger-outline nb-btn--sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setDeleteOpen(false);
+                      setPurgeOpen(true);
+                    }}
+                  >
+                    {ui('user.services.purgeKey')}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </ConfirmDialog>
+          {keyData.credential_id ? (
+            <ConfirmDialog
+              open={purgeOpen}
+              title={ui('user.services.purgeKeyTitle')}
+              description={ui('user.services.purgeKeyBody')}
+              confirmLabel={
+                replayAttempt?.kind === 'purge'
+                  ? t('common.retrySame')
+                  : ui('user.services.purgeKey')
+              }
+              danger
+              busy={busy}
+              onCancel={() => {
+                if (!busy) setPurgeOpen(false);
+              }}
+              onConfirm={() =>
+                void run(
+                  replayAttempt?.kind === 'purge'
+                    ? replayAttempt
+                    : {
+                        kind: 'purge',
+                        credentialId: keyData.credential_id!,
+                      },
+                )
+              }
+            />
+          ) : null}
         </td>
       </tr>
       {outcome || operation.error || reconciliationRequired || replayAttempt ? (
@@ -2004,6 +2103,18 @@ export function EndpointDetail({
               accountId={accountId}
               connectionId={endpoint.data.connection_id}
               endpoint={endpoint.data}
+              allowExisting={(() => {
+                const cached = queryClient.getQueryData<Connection>([
+                  ...connectionKeys.root(accountId),
+                  'connection',
+                  endpoint.data.connection_id,
+                ]);
+                return !(
+                  cached &&
+                  cached.entry_count === '1' &&
+                  cached.credential_count === endpoint.data.key_count
+                );
+              })()}
               onSaved={showAddedKey}
             />
           </ExpandablePanel>
@@ -2055,39 +2166,58 @@ export function EndpointDetail({
           ) : keys.data.data.length === 0 ? (
             <CoreEmpty title={t('endpoints.noKeysTitle')} body={t('endpoints.noKeysBody')} />
           ) : (
-            <div className="nb-table-wrap services-key-table">
-              <table className="nb-table">
-                <caption className="nb-sr">{t('endpoints.key')}</caption>
-                <thead>
-                  <tr>
-                    <th>{t('endpoints.key')}</th>
-                    <th>{t('endpoints.keyState')}</th>
-                    <th>{t('endpoints.discovery')}</th>
-                    <th>{ui('user.services.keyLimits')}</th>
-                    <th>{ui('user.services.inUse')}</th>
-                    <th>
-                      <span className="nb-sr">{ui('user.services.more')}</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {keys.data.data.map((keyData) => (
-                    <EndpointKeyCard
-                      summaryOnly={keys.data.pagination.total_items !== '1'}
-                      initialModelsOpen={keys.data.pagination.total_items === '1'}
-                      onModelsLockChange={setModelsLocked}
-                      key={keyData.id}
-                      accountId={accountId}
-                      endpoint={endpoint.data}
-                      keyData={keyData}
-                      onRefresh={() => void keys.refetch()}
-                      suppressRoutePanel={usingModels}
-                      onChooseConnection={chooseConnection}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<EndpointKey>
+              wrapClassName="services-key-table"
+              caption={t('endpoints.key')}
+              columns={[
+                { key: 'key', header: t('endpoints.key'), cell: 'title', render: () => null },
+                {
+                  key: 'state',
+                  header: t('endpoints.keyState'),
+                  cell: 'status',
+                  render: () => null,
+                },
+                {
+                  key: 'discovery',
+                  header: t('endpoints.discovery'),
+                  cell: 'meta',
+                  render: () => null,
+                },
+                {
+                  key: 'limits',
+                  header: ui('user.services.keyLimits'),
+                  cell: 'meta',
+                  render: () => null,
+                },
+                {
+                  key: 'inUse',
+                  header: ui('user.services.inUse'),
+                  cell: 'meta',
+                  render: () => null,
+                },
+                {
+                  key: 'actions',
+                  header: <span className="nb-sr">{ui('user.services.more')}</span>,
+                  cell: 'action',
+                  render: () => null,
+                },
+              ]}
+              rows={keys.data.data}
+              rowKey={(keyData) => keyData.id}
+              renderRow={(keyData) => (
+                <EndpointKeyCard
+                  summaryOnly={keys.data!.pagination.total_items !== '1'}
+                  initialModelsOpen={keys.data!.pagination.total_items === '1'}
+                  onModelsLockChange={setModelsLocked}
+                  accountId={accountId}
+                  endpoint={endpoint.data}
+                  keyData={keyData}
+                  onRefresh={() => void keys.refetch()}
+                  suppressRoutePanel={usingModels}
+                  onChooseConnection={chooseConnection}
+                />
+              )}
+            />
           )}
           {keys.data ? (
             <PagePagination
@@ -2210,38 +2340,55 @@ function FocusedEndpointKey({
       ) : current.error || !current.data ? (
         <CoreErrorPanel error={current.error} onRetry={() => void current.refetch()} />
       ) : (
-        <div className="nb-table-wrap services-key-table">
-          <table className="nb-table">
-            <caption className="nb-sr">{t('endpoints.key')}</caption>
-            <thead>
-              <tr>
-                <th>{t('endpoints.key')}</th>
-                <th>{t('endpoints.keyState')}</th>
-                <th>{t('endpoints.discovery')}</th>
-                <th>{ui('user.services.keyLimits')}</th>
-                <th>{ui('user.services.inUse')}</th>
-                <th>
-                  <span className="nb-sr">{ui('user.services.more')}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <EndpointKeyCard
-                accountId={accountId}
-                endpoint={endpoint}
-                keyData={current.data}
-                onRefresh={() => void current.refetch()}
-                onChooseConnection={onChooseConnection}
-                autoRefresh={autoRefresh}
-                onAutoRefreshStarted={onAutoRefreshStarted}
-                onDeleted={() => navigate(listPath, { replace: true, state: location.state })}
-                initialModelsOpen={!editKey}
-                initialEditing={editKey}
-                onModelsLockChange={onModelsLockChange}
-              />
-            </tbody>
-          </table>
-        </div>
+        <DataTable<EndpointKey>
+          wrapClassName="services-key-table"
+          caption={t('endpoints.key')}
+          columns={[
+            { key: 'key', header: t('endpoints.key'), cell: 'title', render: () => null },
+            { key: 'state', header: t('endpoints.keyState'), cell: 'status', render: () => null },
+            {
+              key: 'discovery',
+              header: t('endpoints.discovery'),
+              cell: 'meta',
+              render: () => null,
+            },
+            {
+              key: 'limits',
+              header: ui('user.services.keyLimits'),
+              cell: 'meta',
+              render: () => null,
+            },
+            {
+              key: 'inUse',
+              header: ui('user.services.inUse'),
+              cell: 'meta',
+              render: () => null,
+            },
+            {
+              key: 'actions',
+              header: <span className="nb-sr">{ui('user.services.more')}</span>,
+              cell: 'action',
+              render: () => null,
+            },
+          ]}
+          rows={[current.data]}
+          rowKey={(row) => row.id}
+          renderRow={(row) => (
+            <EndpointKeyCard
+              accountId={accountId}
+              endpoint={endpoint}
+              keyData={row}
+              onRefresh={() => void current.refetch()}
+              onChooseConnection={onChooseConnection}
+              autoRefresh={autoRefresh}
+              onAutoRefreshStarted={onAutoRefreshStarted}
+              onDeleted={() => navigate(listPath, { replace: true, state: location.state })}
+              initialModelsOpen={!editKey}
+              initialEditing={editKey}
+              onModelsLockChange={onModelsLockChange}
+            />
+          )}
+        />
       )}
     </section>
   );

@@ -95,8 +95,9 @@
   padding: calc(var(--nb-space-5) * var(--nb-density-factor));
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
-  background: var(--nb-color-surface);
+  background: var(--nb-portal-surface);
   box-shadow: var(--nb-elevation-1);
+  backdrop-filter: blur(16px) saturate(1.08);
 }
 
 .core-card > :first-child,

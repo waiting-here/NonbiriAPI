@@ -6,6 +6,7 @@ import { Button } from './ui/Button';
 import {
   Segmented,
   Field,
+  Fold,
   Note,
   OutcomeNote,
   SaveBar,
@@ -404,13 +405,16 @@ function PermissionForm({
                         action: t(`management.permissions.labels.${copyKey(pair.manage)}`),
                       })}
                     </p>
-                    <details open={filter.trim() ? true : undefined}>
-                      <summary>{t('management.permissions.individual')}</summary>
+                    <Fold
+                      plain
+                      open={filter.trim() ? true : undefined}
+                      title={t('management.permissions.individual')}
+                    >
                       <div className="nb-stack">
                         {toggle(pair.read)}
                         {toggle(pair.manage)}
                       </div>
-                    </details>
+                    </Fold>
                   </div>
                 );
               })}

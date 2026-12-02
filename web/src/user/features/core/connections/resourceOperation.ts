@@ -9,12 +9,24 @@ import {
 } from '../resourceOperation';
 import { connectionAPI, connectionWrite, normalizeDiscoverySource, resourcePath } from './api';
 import { resolveSuggestedDiscovery } from './suggestedDiscovery';
-import type { Connection, Credential, DiscoverySource, DiscoverySourceInput } from './types';
+import type {
+  Connection,
+  Credential,
+  DiscoverySource,
+  DiscoverySourceInput,
+  ServiceCredentialMatrixRow,
+  ServiceKeyCreateInput,
+} from './types';
 
 export type ConnectionIntent =
   | ResourceIntent
   | { kind: 'connection'; input: { name: string; note: string } }
   | { kind: 'credential'; connectionId: string; input: { note: string; ownership_confirmed: true } }
+  | {
+      kind: 'service_key';
+      connectionId: string;
+      input: Omit<ServiceKeyCreateInput, 'secret'>;
+    }
   | { kind: 'credential_version'; credentialId: string; expectedRevision: string }
   | {
       kind: 'discovery_source';
@@ -27,6 +39,7 @@ export type ConnectionResult =
   | ResourceResult
   | { kind: 'connection'; connection: Connection }
   | { kind: 'credential' | 'credential_version'; credential: Credential }
+  | { kind: 'service_key'; credential: ServiceCredentialMatrixRow }
   | { kind: 'discovery_source' | 'source_refresh'; source: DiscoverySource };
 
 export async function executeConnection(
@@ -46,6 +59,17 @@ export async function executeConnection(
       return {
         kind: intent.kind,
         credential: await connectionAPI.createCredential(
+          intent.connectionId,
+          { ...intent.input, secret },
+          key,
+          signal,
+        ),
+      };
+    case 'service_key':
+      if (!secret) throw new ApiError('secret_required', 'Enter the credential again.', 400);
+      return {
+        kind: intent.kind,
+        credential: await connectionAPI.createServiceKey(
           intent.connectionId,
           { ...intent.input, secret },
           key,
@@ -110,6 +134,7 @@ export async function readConnectionResult(
     ![
       'connection',
       'credential',
+      'service_key',
       'credential_version',
       'discovery_source',
       'source_refresh',
@@ -117,7 +142,8 @@ export async function readConnectionResult(
   ) {
     return readResourceResult(intent as ResourceIntent, status, signal);
   }
-  if (status.stage !== intent.kind)
+  const expectedStage = intent.kind === 'service_key' ? 'credential' : intent.kind;
+  if (status.stage !== expectedStage)
     throw new ApiError('invalid_response', 'The saved operation does not match this action.', 200);
   const resultID = (name: string) => {
     const value = status.result[name];
@@ -131,6 +157,14 @@ export async function readConnectionResult(
         kind: intent.kind,
         connection: await connectionAPI.get(resultID('connection_id'), signal),
       };
+    case 'service_key': {
+      const credentialId = resultID('credential_id');
+      const cred = await connectionAPI.credential(credentialId, signal);
+      return {
+        kind: 'service_key',
+        credential: { ...cred, grants: [] },
+      };
+    }
     case 'credential':
     case 'credential_version': {
       const credentialId = resultID('credential_id');

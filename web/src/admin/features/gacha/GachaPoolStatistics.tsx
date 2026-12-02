@@ -18,6 +18,7 @@ import { PagePagination } from '@shared/operations/PagePagination';
 import { formatCount } from '@shared/utils/formatNumber';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { listPoolCardStatistics, listPoolStatistics, poolStatisticsExportURL } from './api';
+import { ButtonAnchor } from '../operations/ButtonLink';
 import { GachaStatisticsChart } from './GachaStatisticsChart';
 import { StatisticsCount as Count } from './StatisticsControls';
 import type { CardSort, PoolSort, PoolStatistics } from './types';
@@ -337,20 +338,20 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
               actions={
                 pool ? (
                   <div className="nb-actions">
-                    <a
-                      className="nb-btn nb-btn--secondary"
+                    <ButtonAnchor
+                      variant="secondary"
                       href={poolStatisticsExportURL(pool.id, 'csv')}
                       download
                     >
                       {t('admin.gachaStats.downloadCSV')}
-                    </a>
-                    <a
-                      className="nb-btn nb-btn--secondary"
+                    </ButtonAnchor>
+                    <ButtonAnchor
+                      variant="secondary"
                       href={poolStatisticsExportURL(pool.id, 'json')}
                       download
                     >
                       {t('admin.gachaStats.downloadJSON')}
-                    </a>
+                    </ButtonAnchor>
                   </div>
                 ) : undefined
               }

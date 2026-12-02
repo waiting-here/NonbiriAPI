@@ -369,4 +369,45 @@ describe('connection identification', () => {
     await waitFor(() => expect(expectedRevisions).toEqual(['1', '2']));
     await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
   });
+
+  it('opens the unified key-endpoint matrix and purges a credential across all endpoints', async () => {
+    const reads = connectionReads();
+    const originalRead = reads.fetch.getMockImplementation()!;
+    let purged = false;
+    const purges: unknown[] = [];
+    reads.fetch.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'https://fixture.example').pathname;
+      if (path === '/api/connections/2/key-matrix') {
+        return json({
+          connection,
+          endpoints: [],
+          credentials: purged ? [] : [{ ...credential, grants: [] }],
+          orphaned_endpoint_keys: [],
+        });
+      }
+      if (path === '/api/credentials/7/purge' && init?.method === 'POST') {
+        purges.push(JSON.parse(String(init.body)));
+        purged = true;
+        return new Response(null, { status: 204 });
+      }
+      if (purged && path === '/api/connections/2/credentials') return json(page([]));
+      return originalRead(input, init);
+    });
+    const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?connection_id=2&connection_view=credentials',
+    });
+    view.queryClient.setQueryData(['user', 'session'], { user: account });
+    await view.user.click(await screen.findByText('Key & endpoint authorization matrix'));
+    const purgeButton = await screen.findByRole('button', { name: 'Purge credential everywhere' });
+    await view.user.click(purgeButton);
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Purge this credential everywhere?',
+    });
+    await view.user.click(
+      within(dialog).getByRole('button', { name: 'Purge credential everywhere' }),
+    );
+    await waitFor(() => expect(purges).toEqual([{ expected_revision: '1' }]));
+  });
 });

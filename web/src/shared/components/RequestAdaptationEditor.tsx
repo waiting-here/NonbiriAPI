@@ -1172,11 +1172,11 @@ export function RequestAdaptationEditor({
         <form className="core-form" onSubmit={(event) => void save(event)}>
           {modelScope ? (
             <>
-              <fieldset className="core-form ops-unframed">
+              <fieldset className="core-form nb-unframed">
                 <legend>{t('requestAdaptation.model.headers')}</legend>
                 {(['forward_headers', 'fixed_headers'] as const).map(renderSection)}
               </fieldset>
-              <fieldset className="core-form ops-unframed">
+              <fieldset className="core-form nb-unframed">
                 <legend>{t('requestAdaptation.model.body')}</legend>
                 {scope === 'personal-model' ? (
                   <Field

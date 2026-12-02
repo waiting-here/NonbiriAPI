@@ -4,10 +4,10 @@
   width: min(100%, var(--nb-content-wide));
   min-width: 0;
   margin: 0 auto;
-  padding: clamp(var(--nb-space-4), 3vw, var(--nb-space-8))
-    clamp(var(--nb-space-3), 3vw, var(--nb-space-8)) var(--nb-space-16);
+  padding: clamp(var(--nb-space-4), 2.2vw, var(--nb-space-6))
+    clamp(var(--nb-space-3), 3vw, var(--nb-space-8)) var(--nb-space-12);
   display: grid;
-  gap: var(--nb-space-5);
+  gap: var(--nb-space-4);
 }
 
 .nb-standalone-state {
@@ -28,9 +28,9 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: var(--nb-space-5);
+  gap: var(--nb-space-4);
   min-width: 0;
-  margin-bottom: var(--nb-space-5);
+  margin-bottom: var(--nb-space-3);
 }
 
 /* Section heading inside a page that already has its own h1 (for example a steward tab). */

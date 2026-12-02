@@ -135,7 +135,7 @@ export function DonationDiscoveryControl({
         <div id={id} className="inline-notice">
           <p>{t(`common.donationDiscovery.${label}Help`)}</p>
           <p>{t('common.donationDiscovery.eligibility')}</p>
-          <div className="ops-actions">
+          <div className="nb-actions">
             <Button type="button" variant="primary" disabled={disabled} onClick={begin}>
               {t('common.donationDiscovery.confirm')}
             </Button>

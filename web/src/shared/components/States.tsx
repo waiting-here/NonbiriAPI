@@ -1,5 +1,6 @@
 import { useLongPending } from './QueryFeedback';
 import { Button } from '@shared/components/ui/Button';
+import { Fold } from '@shared/components/ui/Fold';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -220,10 +221,9 @@ export function ErrorState({
           </a>
         )}
         {detail ? (
-          <details className="diagnostic">
-            <summary>{detail.label}</summary>
+          <Fold plain className="diagnostic" title={detail.label}>
             <p>{detail.text}</p>
-          </details>
+          </Fold>
         ) : null}
         {onRetry && !unauthorized ? (
           <Button type="button" onClick={onRetry}>
