@@ -20,4 +20,8 @@ per loop. The separate defeat sting lasts 3.2 seconds. FLAC preserves the
 metadata. Short effects use 16-bit PCM WAV. Music and effects are loaded only
 after the corresponding browser preference is enabled.
 
+The arcade games and the gacha lobby share the lightweight lobby recording at
+`/assets/gacha/audio/lobby.mp3`. Blue Whale also uses the existing lightweight
+battle and accelerated tracks.
+
 `manifest.json` records the master and distributed file hashes and their uses.

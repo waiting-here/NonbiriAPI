@@ -12,7 +12,7 @@
       "frames": 2919724,
       "sample_rate": 44100,
       "channels": 2,
-      "file": "music/lobby.mp3"
+      "file": "../../../../public/assets/gacha/audio/lobby.mp3"
     },
     {
       "id": "lobby",
