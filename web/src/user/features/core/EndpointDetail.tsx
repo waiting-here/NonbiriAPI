@@ -1195,6 +1195,8 @@ function EndpointKeyCard({
   const blockTitle =
     keyData.suspension_state !== 'none' ? ui('user.services.blockedAction') : undefined;
   const hasCatalog = Boolean(keyData.discovery_source_id);
+  const panelHasCatalogAction =
+    !summaryOnly && showModels && (hasCatalog || Boolean(endpoint.connection_id));
   const chooseCatalog = () => {
     if (!endpoint.connection_id) {
       onChooseConnection();
@@ -1259,27 +1261,29 @@ function EndpointKeyCard({
           ) : (
             <span>{evidence?.state === 'checking' ? t('common.working') : t('common.notSet')}</span>
           )}
-          <button
-            type="button"
-            className="nb-btn nb-btn--ghost nb-btn--sm"
-            aria-label={hasCatalog ? t('endpoints.refreshDiscovery') : catalogAction}
-            title={hasCatalog ? t('endpoints.refreshDiscovery') : catalogAction}
-            disabled={
-              actionBlocked ||
-              (hasCatalog && (!evidence || evidence.state === 'checking' || !physicalAvailable))
-            }
-            onClick={() =>
-              hasCatalog
-                ? void run({ kind: 'refresh', evidenceRevision: evidence?.revision ?? '0' })
-                : chooseCatalog()
-            }
-          >
-            {!hasCatalog
-              ? catalogAction
-              : discoveredCount !== null
-                ? '↻'
-                : t('endpoints.refreshDiscovery')}
-          </button>
+          {!panelHasCatalogAction && (
+            <button
+              type="button"
+              className="nb-btn nb-btn--ghost nb-btn--sm"
+              aria-label={hasCatalog ? t('endpoints.refreshDiscovery') : catalogAction}
+              title={hasCatalog ? t('endpoints.refreshDiscovery') : catalogAction}
+              disabled={
+                actionBlocked ||
+                (hasCatalog && (!evidence || evidence.state === 'checking' || !physicalAvailable))
+              }
+              onClick={() =>
+                hasCatalog
+                  ? void run({ kind: 'refresh', evidenceRevision: evidence?.revision ?? '0' })
+                  : chooseCatalog()
+              }
+            >
+              {!hasCatalog
+                ? catalogAction
+                : discoveredCount !== null
+                  ? '↻'
+                  : t('endpoints.refreshDiscovery')}
+            </button>
+          )}
         </td>
         <td data-cell="meta" data-label={ui('user.services.keyLimits')}>
           {keyData.max_concurrency === 0 &&
