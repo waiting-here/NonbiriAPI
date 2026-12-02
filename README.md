@@ -28,7 +28,7 @@ The game and its optional cash-out both start closed. [Whale Haven](docs/api-con
 
 Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in opponents. Leave a game and return while the server is running, or replay it after it ends. A server restart cancels unfinished matches and clears waiting queues. Whale Haven visits, wages and offline production continue under their existing schedules. [Game companions](docs/ai-players.md)
 
-Blue Whale (Test) is a survival arcade game with express and standard voyages. Each voyage costs 100 credits by default. The first clear of each mode awards 1,000 or 5,000 general credits respectively. Each mode has its own score board. Administrators control the prices, awards and game switch. The game starts closed. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
+Blue Whale (Test) is a survival arcade game with express and standard voyages, each with its own leaderboard. A voyage costs 100 credits by default. Your first express clear earns 1,000 general credits, and your first standard clear earns 5,000. Administrators can change these amounts and enable the game, which starts closed. On a phone, turn to landscape to set sail. Leaving fullscreen pauses your voyage so you can resume on the same ticket. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
 
 v1.5.0 creates a new database or opens an exact v1.5.0 database (schema 62). Account exports use format 41. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
 [Database upgrades](docs/database-upgrades.md) · [Changelog](CHANGELOG.md)
