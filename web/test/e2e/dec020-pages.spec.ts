@@ -763,6 +763,12 @@ test.describe('donation expiry in UTC', () => {
     await mockJson(page, {
       origin: USER_ORIGIN,
       method: 'GET',
+      path: '/api/charity/models?view=donation_intake',
+      body: { donation_intake: 'open' },
+    });
+    await mockJson(page, {
+      origin: USER_ORIGIN,
+      method: 'GET',
       path: '/api/charity/models',
       body: {
         state: 'available',
@@ -866,7 +872,18 @@ test.describe('donation expiry in UTC', () => {
       await mockJson(page, {
         origin: USER_ORIGIN,
         method: 'GET',
-        path: `/api/donations/${donation.id}/keys?view=${donation.status === 'expired' ? 'ended' : 'current'}&page=1&page_size=20`,
+        path: `/api/donations/${donation.id}`,
+        body: donation,
+      });
+      await page.route(`${USER_ORIGIN}/api/donations/${donation.id}/uses?*`, (route) =>
+        route.fulfill({ json: numberedResponse([], '1', 100) }),
+      );
+      await mockJson(page, {
+        origin: USER_ORIGIN,
+        method: 'GET',
+        path: `/api/donations/${donation.id}/keys?view=${
+          donation.keys.length === 1 ? 'all' : donation.status === 'expired' ? 'ended' : 'current'
+        }&page=1&page_size=20`,
         body: numberedResponse(
           donation.keys.map((value) => {
             const key = value as Record<string, unknown>;
@@ -961,22 +978,24 @@ test.describe('donation expiry in UTC', () => {
     await expect(first.locator('.economy-status-stack')).toContainText(
       'Charity services paused or not enabled · 1',
     );
-    await first.getByRole('button', { name: 'View donated keys', exact: true }).click();
+    await first.getByRole('link', { name: 'Manage', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'key-available…tail' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'key-blocked…tail' })).toBeVisible();
+    await page.getByRole('link', { name: userCopy.user.charity.backToDonations, exact: true }).click();
     await page.getByRole('tab', { name: 'History', exact: true }).click();
     const filter = page.getByRole('combobox', { name: 'Review status', exact: true });
     await filter.selectOption('expired');
     await expect(donations.locator('.economy-donation-summary')).toHaveCount(1);
-    await expect(donations.getByText('1 keys · 0 available', { exact: true })).toBeVisible();
+    await expect(donations).toContainText('https://donor.example.test/v1');
     await donations
       .locator('.nb-fold > summary')
       .filter({ hasText: 'Sources and key status' })
       .click();
     await expect(donations.locator('.economy-status-stack')).toContainText('Expired · 1');
-    await donations.getByRole('button', { name: 'View donated keys', exact: true }).click();
+    await donations.getByRole('link', { name: 'Manage', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'key-ended…tail' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'key-available…tail' })).toHaveCount(0);
+    await page.getByRole('link', { name: userCopy.user.charity.backToDonations, exact: true }).click();
     await page.getByRole('tab', { name: 'Current donations', exact: true }).click();
     await expect(donations.locator('.economy-donation-summary')).toHaveCount(1);
 
@@ -1049,6 +1068,12 @@ for (const locale of ['en', 'zh'] as const) {
     for (const path of ['/api/session', '/api/me']) {
       await mockJson(page, { origin: USER_ORIGIN, method: 'GET', path, body: session });
     }
+    await mockJson(page, {
+      origin: USER_ORIGIN,
+      method: 'GET',
+      path: '/api/charity/models?view=donation_intake',
+      body: { donation_intake: 'open' },
+    });
     await mockJson(page, {
       origin: USER_ORIGIN,
       method: 'GET',
@@ -1467,7 +1492,7 @@ test('administrator charity provenance grouping and report lineage expose safe d
   await expect(targetRow).toContainText('2');
   await expect(page.getByRole('button', { name: 'Open lineage' })).toBeVisible();
   await page.getByRole('button', { name: 'Open lineage' }).click();
-  const lineageCard = page.locator('section.card').filter({
+  const lineageCard = page.locator('section.card, section.nb-panel').filter({
     has: page.getByRole('heading', { name: 'Donation lineage' }),
   });
   await expect(lineageCard.getByText('41', { exact: true })).toBeVisible();

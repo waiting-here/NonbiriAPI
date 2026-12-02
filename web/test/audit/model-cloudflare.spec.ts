@@ -96,12 +96,19 @@ async function saveSeparateAdaptation(
   modelPath: string,
 ) {
   const before = await read(context, origin, modelPath);
-  const summary = page
-    .locator('summary')
-    .filter({ has: page.getByText(common.requestAdaptation.model.title, { exact: true }) });
-  await summary.click();
-  const fold = summary.locator('..');
-  const forwarded = fold.getByRole('group', {
+  const personal = modelPath.startsWith('/api/models/');
+  let container;
+  if (personal) {
+    await page.getByRole('tab', { name: 'Request adaptation & policies', exact: true }).click();
+    container = page.getByRole('tabpanel');
+  } else {
+    const summary = page
+      .locator('summary')
+      .filter({ has: page.getByText(common.requestAdaptation.model.title, { exact: true }) });
+    await summary.click();
+    container = summary.locator('..');
+  }
+  const forwarded = container.getByRole('group', {
     name: common.requestAdaptation.model.forwardHeaders,
     exact: true,
   });
@@ -114,7 +121,7 @@ async function saveSeparateAdaptation(
     (response) =>
       new URL(response.url()).pathname === path && response.request().method() === 'PUT',
   );
-  await fold
+  await container
     .getByRole('button', { name: common.requestAdaptation.model.save, exact: true })
     .click();
   const response = await saved;

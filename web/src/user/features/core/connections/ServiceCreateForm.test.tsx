@@ -211,6 +211,10 @@ async function fillCustom(
   view.queryClient.setQueryData(['user', 'session'], {
     user: { id: '7', username: 'fixture-user', effective_level: 1 },
   });
+  const customRadio = screen.queryByRole('radio', { name: common.common.connections.custom });
+  if (customRadio && !(customRadio as HTMLInputElement).checked) {
+    await view.user.click(customRadio);
+  }
   if (connection)
     await view.user.click(
       screen.getByRole('radio', { name: common.common.connections.newCredential }),
@@ -444,7 +448,7 @@ describe('service setup as one task', () => {
     ).not.toHaveProperty('discovery_source_id');
     expect(screen.getByRole('link', { name: userEn.user.workflows.donateService })).toHaveAttribute(
       'href',
-      '/charity?tab=donate&endpoint_id=11',
+      '/charity?tab=donate&preselect_endpoint_id=11&preselect_key_id=31',
     );
     const manage = screen.getByRole('link', { name: common.common.connections.manage });
     expect(manage).toHaveAttribute(
@@ -532,9 +536,9 @@ describe('service setup as one task', () => {
     view.queryClient.setQueryData(['user', 'session'], {
       user: { id: '7', username: 'fixture-user', effective_level: 1 },
     });
-    await view.user.click(
+    expect(
       screen.getByRole('radio', { name: common.common.connections.mainstream }),
-    );
+    ).toBeChecked();
     await view.user.selectOptions(
       screen.getByRole('combobox', { name: common.common.connections.mainstream }),
       options.mainstream_channels[0]!.id,
@@ -556,6 +560,10 @@ describe('service setup as one task', () => {
     );
     await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
     await screen.findByText(userEn.user.workflows.serviceReady);
+    expect(screen.getByRole('link', { name: userEn.user.workflows.donateService })).toHaveAttribute(
+      'href',
+      '/charity?tab=donate&endpoint_id=11',
+    );
     expect(mocks.execute.mock.calls[1]![0]).toMatchObject({
       kind: 'endpoint',
       input: {
@@ -732,5 +740,35 @@ describe('service setup as one task', () => {
     expect(reads).not.toHaveBeenCalled();
     expect(screen.getByLabelText(common.common.connections.secret)).toHaveValue('');
     expect(screen.getByLabelText(extraLabel)).toHaveValue('');
+  });
+  it('filters mainstream channels when more than five presets exist', async () => {
+    const base = options.mainstream_channels[0]!;
+    const extras = ['Alpha Hub', 'Beta Cloud', 'Gamma Relay', 'Delta Gateway', 'Epsilon AI'].map(
+      (name, index) => ({
+        ...base,
+        id: `mch_${String(index + 2).padStart(22, 'B')}`,
+        name,
+      }),
+    );
+    options.mainstream_channels.push(...extras);
+    try {
+      const view = await renderWithProviders(<ServiceCreateForm accountId="7" />, {
+        station: 'user',
+        role: 'user',
+      });
+      const filter = screen.getByLabelText(userEn.user.services.filterChannels);
+      const select = screen.getByRole('combobox', { name: common.common.connections.mainstream });
+      expect(within(select).getAllByRole('option')).toHaveLength(7);
+      await view.user.type(filter, 'gamma');
+      expect(within(select).getAllByRole('option').map((row) => row.textContent)).toEqual([
+        common.common.connections.select,
+        'Gamma Relay',
+      ]);
+      await view.user.clear(filter);
+      await view.user.type(filter, 'nonexistent-channel');
+      expect(screen.getByText(userEn.user.services.noMatchingChannels)).toBeVisible();
+    } finally {
+      options.mainstream_channels.splice(1);
+    }
   });
 });

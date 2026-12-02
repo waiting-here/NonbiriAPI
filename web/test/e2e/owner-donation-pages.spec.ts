@@ -208,14 +208,14 @@ for (const [width, locale, theme] of [
 
     await panel.getByRole('button', { name: common.next, exact: true }).click();
     await expect(panel.getByText('needle submission', { exact: true })).toBeVisible();
-    await panel.getByRole('button', { name: copy.ownerPages.keys, exact: true }).click();
-    const keys = panel.getByRole('region', { name: copy.ownerPages.keys, exact: true });
-    await expect(keys.getByText('head1…tail', { exact: true })).toBeVisible();
-    await keys.getByRole('button', { name: common.next, exact: true }).click();
-    await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
     await panel.getByRole('searchbox').fill('needle');
     await panel.getByRole('button', { name: common.search, exact: true }).click();
     await expect(page).toHaveURL(/donation_q=needle/);
+    await panel.getByRole('link', { name: copy.manageDonation, exact: true }).click();
+    await expect(page).toHaveURL(/\/charity\/donations\/21/);
+    const keys = page.locator('.economy-owner-keys');
+    await expect(keys.getByText('head1…tail', { exact: true })).toBeVisible();
+    await keys.getByRole('button', { name: common.next, exact: true }).click();
     await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
     await page.reload();
     await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
@@ -239,7 +239,7 @@ for (const [width, locale, theme] of [
     }));
     expect(layout.scroll, JSON.stringify(layout.overflow)).toBeLessThanOrEqual(layout.width);
     if (width < 640) {
-      for (const navigation of await panel
+      for (const navigation of await keys
         .getByRole('navigation', { name: common.pagination })
         .all()) {
         const controls = await navigation.locator('.nb-pager__pages button:visible').all();
@@ -277,11 +277,9 @@ for (const [width, locale, theme] of [
         fullPage: true,
       });
     }
-    await panel.getByRole('link', { name: copy.openDonationDetail, exact: true }).click();
-    await expect(page).toHaveURL(/\/charity\/donations\/21/);
     await page.getByRole('link', { name: copy.backToDonations, exact: true }).click();
     await expect(page).toHaveURL(/donation_q=needle/);
-    await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
+    await expect(panel.getByText('needle submission', { exact: true })).toBeVisible();
     expect(reads.every((path) => !path.includes('limit='))).toBe(true);
     await page.goto(`${USER_ORIGIN}/charity?tab=donate`);
     await expect(page.getByText(copy.intakeState.closed, { exact: true })).toBeVisible();

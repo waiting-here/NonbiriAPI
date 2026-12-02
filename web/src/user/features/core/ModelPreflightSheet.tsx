@@ -326,7 +326,11 @@ export function ModelPreflightSheet({
           </section>
 
           <div className="nb-actions">
-            <Link className="nb-btn nb-btn--primary" to="/debug" onClick={onClose}>
+            <Link
+              className="nb-btn nb-btn--primary"
+              to={`/debug?model=${encodeURIComponent(modelName)}`}
+              onClick={onClose}
+            >
               {t('user.core.preflight.openDebug')}
             </Link>
             <Link className="nb-btn nb-btn--secondary" to="/keys#client" onClick={onClose}>

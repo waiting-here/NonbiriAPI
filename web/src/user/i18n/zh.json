@@ -139,6 +139,13 @@
       "maintenanceTab": "维护模式",
       "usersTab": "用户管理",
       "announcementsTab": "公告管理",
+      "workspaceNav": {
+        "label": "协管模块导航",
+        "bindingPresets": "绑定预设",
+        "endpoints": "上游端点",
+        "endpointPolicies": "端点退避策略",
+        "ai": "AI 助手"
+      },
       "presentation": {
         "description": "按你的权限显示可用功能。"
       },
@@ -1793,7 +1800,6 @@
           "value": "有值"
         },
         "session": {
-          "active": "进行中",
           "stopped": "已停止"
         }
       },
@@ -1831,7 +1837,6 @@
       },
       "connection": {
         "title": "连接与模式",
-        "serverSession": "调试会话",
         "observer": "页面连接",
         "mode": "模式",
         "inFlight": "进行中",
@@ -1842,12 +1847,10 @@
       "operations": {
         "title": "会话操作",
         "attachObserver": "连接页面更新",
-        "disconnectObserver": "断开页面更新",
         "enableLive": "启用 Live 模式",
         "returnDry": "返回 Dry 模式",
         "stop": "停止会话",
-        "startOver": "重新开始",
-        "observerHint": "断开页面更新不会停止调试会话。"
+        "startOver": "重新开始"
       },
       "error": {
         "sessionChanged": "会话已发生变化。请刷新最新状态并复核后再确认。",
@@ -1867,9 +1870,26 @@
         "noSessionBody": "启动预览会话，即可在不向站外服务发送内容的情况下检查请求。",
         "emptyTitle": "尚未采集请求",
         "emptyBody": "请在此会话进行期间发送 OpenAI-compatible 请求。"
+      },
+      "banner": {
+        "activeDry": "请求调试（预览拦截）开启中——外部客户端发来的请求当前会返回 422 拦截结果，不会发往上游。",
+        "activeLive": "请求调试（真实转发）开启中——外部客户端发来的请求当前会返回 422 采集结果。",
+        "stopNow": "一键结束调试",
+        "openDebug": "前往调试台"
+      },
+      "quickCurl": {
+        "title": "测试请求命令",
+        "modelLabel": "测试模型名",
+        "modelPlaceholder": "例如 openai/gpt-4o",
+        "help": "在终端将 $NONBIRI_KEY 替换为你的平台密钥运行，即可在本页捕获该次请求。"
       }
     },
     "issues": {
+      "banner": {
+        "single": "检测到 1 项待处理的自用资源异常：{{summary}}",
+        "multiple": "检测到 {{count}} 项待处理的自用资源异常。",
+        "viewAll": "查看健康问题"
+      },
       "empty": "没有返回问题",
       "authorityDescription": "问题由系统自动创建和关闭。",
       "stateLabel": "问题状态",
@@ -2327,6 +2347,7 @@
       "resourceDetails": "资源（{{count}}）",
       "noRemainingKeys": "这条捐赠不再保留资源详情。",
       "openDonationDetail": "打开详情",
+      "manageDonation": "管理",
       "descriptionSaved": "说明已更新。",
       "withdraw": "撤回",
       "withdrawn": "待审核捐赠已撤回。",
@@ -3790,7 +3811,16 @@
       "keyEndpointMatrixHelp": "集中查看每把密钥在各端点的启用状态，直接勾选授权或一键彻底清理。",
       "authorizedEndpoints": "已授权端点",
       "noAuthorizedEndpoints": "尚未关联端点",
-      "attachAllEndpoints": "同时授权到本服务端点"
+      "attachAllEndpoints": "同时授权到本服务端点",
+      "filterChannels": "筛选主流渠道",
+      "filterChannelsPlaceholder": "搜索渠道名称…",
+      "noMatchingChannels": "没有匹配的主流渠道，请换个关键词或改用自定义服务。"
+    },
+    "modelDetail": {
+      "sectionsLabel": "模型详情分区",
+      "tabSources": "上游来源与路由",
+      "tabAdaptation": "请求适配与高级策略",
+      "moreActions": "更多模型操作"
     },
     "records": {
       "title": "记录",

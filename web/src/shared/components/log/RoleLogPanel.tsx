@@ -204,7 +204,10 @@ function UserFailureRecoveryLinks({
     links.length === 0 &&
     (status === 400 || status === 422 || code === 'invalid_request' || code === 'content_too_short')
   ) {
-    links.push({ to: '/debug', label: t('logs.recovery.openDebug') });
+    links.push({
+      to: request.model ? `/debug?model=${encodeURIComponent(request.model)}` : '/debug',
+      label: t('logs.recovery.openDebug'),
+    });
     links.push({ to: '/keys#client', label: t('logs.recovery.checkClientSetup') });
   }
 

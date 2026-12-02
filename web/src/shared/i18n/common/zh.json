@@ -4618,5 +4618,14 @@
     "collapse": "收起奖励",
     "showRated": "显示 R-18 封面",
     "hideRated": "隐藏 R-18 封面"
+  },
+  "adaptationPresets": {
+    "title": "常用规则模板",
+    "help": "点击可将常用草稿自动填入下方对应分区，核对后再保存。",
+    "reasoningMedium": "默认推理强度：medium",
+    "reasoningHigh": "默认推理强度：high",
+    "temperature07": "默认温度：0.7",
+    "allowThinking": "放行 /thinking 扩展字段",
+    "excludeCommon": "剔除 store 与 stream_options"
   }
 }

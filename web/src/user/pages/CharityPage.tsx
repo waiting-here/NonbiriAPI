@@ -84,6 +84,7 @@ function DonationDetailContent({ donationID }: { donationID: string }) {
                   donationID={donationID}
                   status={donation.data.status}
                   summary={donation.data.useSummary}
+                  singleKey={donation.data.keys.length === 1}
                 />
               ) : (
                 <LoadingState />

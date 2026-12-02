@@ -959,6 +959,7 @@ export function DonationKeyPanel({
   donationSummary,
   donationRevision,
   compact = false,
+  showDonationLink = true,
   returnTo,
   ruleSummary,
 }: {
@@ -969,6 +970,7 @@ export function DonationKeyPanel({
   donationSummary?: Donation['useSummary'];
   donationRevision?: string;
   compact?: boolean;
+  showDonationLink?: boolean;
   returnTo?: string;
   ruleSummary?: ReactNode;
 }) {
@@ -980,7 +982,7 @@ export function DonationKeyPanel({
     <article className="economy-donation-key">
       <div className="item-header">
         <div>
-          {donationId ? (
+          {donationId && showDonationLink ? (
             <Link
               className="eyebrow"
               to={`/charity/donations/${donationId}`}

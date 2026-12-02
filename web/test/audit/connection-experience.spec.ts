@@ -346,6 +346,10 @@ test('new System One key discovers OpenAI models before any extra save', async (
     await page.goto(fixture().user_url + '/endpoints?connection_id=' + group.id);
     await page.getByRole('button', { name: c.addEntry, exact: true }).click();
     const form = page.getByRole('dialog', { name: c.addEntry, exact: true });
+    const customMode = form.getByRole('radio', { name: c.custom, exact: true });
+    if ((await customMode.count()) > 0 && !(await customMode.isChecked())) {
+      await customMode.locator('xpath=ancestor::label[1]').click();
+    }
     await form.getByLabel(services.serviceAddress, { exact: true }).fill(base);
     await form.getByLabel(userEn.user.workflows.serviceName, { exact: true }).fill(tag);
     await openFold(form, services.advancedSetup);

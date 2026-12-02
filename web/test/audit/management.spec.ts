@@ -360,14 +360,11 @@ test('owner reads donation keys and details from current API responses', async (
     for (const { id } of donations.data as { id: string }[]) {
       const detail = page.locator('a[href="/charity/donations/' + id + '"]');
       const card = panel.locator('.economy-donation-summary').filter({ has: detail });
-      await card.getByRole('button', { name: copy.ownerPages.keys, exact: true }).click();
-      const keys = panel.getByRole('region', { name: copy.ownerPages.keys, exact: true });
       const response = await read(context, state.user_url, '/api/donations/' + id);
       const key = response.keys[0];
       expect(key.review).toHaveProperty('required');
       const masked = key.display_head + '…' + key.display_tail;
-      await expect(keys.getByText(masked, { exact: true })).toBeVisible();
-      await card.getByRole('link', { name: copy.openDonationDetail, exact: true }).click();
+      await card.getByRole('link', { name: copy.manageDonation, exact: true }).click();
       await expect(page.getByText(masked, { exact: true })).toBeVisible();
       await page.getByRole('link', { name: copy.backToDonations, exact: true }).click();
     }

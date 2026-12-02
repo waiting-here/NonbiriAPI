@@ -3884,7 +3884,8 @@ describe('experimental policy and charity controls', () => {
     const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(await screen.findByRole('button', { name: 'Delete model' }));
+    await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
+    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
     const dialog = screen.getByRole('alertdialog');
     await rendered.user.click(within(dialog).getByRole('button', { name: 'Delete model' }));
     await screen.findByText('No models');
@@ -3931,7 +3932,8 @@ describe('experimental policy and charity controls', () => {
     rendered.queryClient.setQueryDefaults(coreKeys.modelsRoot('1'), { staleTime: Infinity });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(await screen.findByRole('button', { name: 'Delete model' }));
+    await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
+    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
     await rendered.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
         name: 'Delete model',
@@ -3988,7 +3990,8 @@ describe('experimental policy and charity controls', () => {
     rendered.queryClient.setQueryDefaults(coreKeys.modelsRoot('1'), { staleTime: Infinity });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(await screen.findByRole('button', { name: 'Delete model' }));
+    await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
+    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
     await rendered.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
         name: 'Delete model',

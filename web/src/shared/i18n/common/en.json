@@ -4618,5 +4618,14 @@
     "collapse": "Show fewer milestones",
     "showRated": "Show R-18 cover",
     "hideRated": "Hide R-18 cover"
+  },
+  "adaptationPresets": {
+    "title": "Quick templates",
+    "help": "Click a template to fill the matching section below, then review and save.",
+    "reasoningMedium": "Default reasoning: medium",
+    "reasoningHigh": "Default reasoning: high",
+    "temperature07": "Default temperature: 0.7",
+    "allowThinking": "Allow /thinking extension",
+    "excludeCommon": "Exclude store & stream_options"
   }
 }

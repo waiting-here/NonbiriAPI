@@ -91,7 +91,7 @@ for (const locale of ['en', 'zh'] as const) {
           expected_revision: original.revision,
           role_policy: { default_action: 'reject', rules: { developer: 'system' } },
         });
-        await page.locator('summary').filter({ hasText: copy.models.advanced }).click();
+        await page.getByRole('tab', { name: copy.modelDetail.tabAdaptation, exact: true }).click();
         await expect(page.getByText('developer', { exact: true })).toBeVisible();
         await page.goto(USER_ORIGIN + '/keys');
         const guide = page.locator('.personal-automation-guide > .nb-fold');

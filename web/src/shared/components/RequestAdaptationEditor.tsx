@@ -883,6 +883,58 @@ export function RequestAdaptationEditor({
     setNotice('');
     setDraft((current) => (current ? { ...current, [kind]: next } : current));
   };
+  const applyBodyDefaultPreset = (name: string, jsonValue: string) => {
+    setNotice('');
+    setDraft((current) => {
+      if (!current) return current;
+      const rows = [...current.body_defaults.rows];
+      const index = rows.findIndex((row) => row.name.trim() === name);
+      const previous = index >= 0 ? rows[index] : undefined;
+      if (previous && protectedRule(previous)) return current;
+      const nextRow: Row = {
+        ...previous,
+        existing: previous?.existing ?? false,
+        name: previous?.name ?? name,
+        action: 'replace',
+        value: jsonValue,
+      };
+      if (index < 0) rows.push(nextRow);
+      else rows[index] = nextRow;
+      return {
+        ...current,
+        body_defaults: { mode: 'replace', rows },
+      };
+    });
+  };
+  const applyNativePathPreset = (pathName: string) => {
+    setNotice('');
+    setDraft((current) => {
+      if (!current) return current;
+      const prior = current.native_extension_paths.text
+        .split(/\r?\n/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const text = [...new Set([...prior, pathName])].join('\n');
+      return {
+        ...current,
+        native_extension_paths: { mode: 'replace', text },
+      };
+    });
+  };
+  const applyExcludedPreset = (fields: readonly string[]) => {
+    setNotice('');
+    setDraft((current) => {
+      if (!current) return current;
+      const prior = current.excluded
+        .split(/\r?\n/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+      return {
+        ...current,
+        excluded: [...new Set([...prior, ...fields])].join('\n'),
+      };
+    });
+  };
   const refresh = () => {
     setLoading(true);
     if (loadedContextRef.current !== null) {
@@ -1118,7 +1170,16 @@ export function RequestAdaptationEditor({
   );
   return (
     <section className="core-card">
-      <DraftLeaveGuard dirty={dirty} />
+      <DraftLeaveGuard
+        dirty={dirty}
+        allowNavigation={({ currentLocation, nextLocation }) => {
+          if (scope !== 'personal-model' || currentLocation.pathname !== nextLocation.pathname)
+            return false;
+          const currentModel = new URLSearchParams(currentLocation.search).get('model_id');
+          const nextModel = new URLSearchParams(nextLocation.search).get('model_id');
+          return Boolean(currentModel && currentModel === nextModel);
+        }}
+      />
       <ConfirmDialog
         open={confirmRefresh}
         title={t('common.leave.title')}
@@ -1170,6 +1231,49 @@ export function RequestAdaptationEditor({
       {!editable && view ? <p>{copy('readOnly')}</p> : null}
       {view && draft && !loading && !contextChanged ? (
         <form className="core-form" onSubmit={(event) => void save(event)}>
+          {canEdit ? (
+            <div className="nb-stack nb-stack--xs">
+              <div className="nb-row">
+                <strong className="nb-small">{t('adaptationPresets.title')}</strong>
+                <span className="nb-small nb-muted">{t('adaptationPresets.help')}</span>
+              </div>
+              <div className="nb-actions">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => applyBodyDefaultPreset('/reasoning_effort', '"medium"')}
+                >
+                  {t('adaptationPresets.reasoningMedium')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => applyBodyDefaultPreset('/reasoning_effort', '"high"')}
+                >
+                  {t('adaptationPresets.reasoningHigh')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => applyBodyDefaultPreset('/temperature', '0.7')}
+                >
+                  {t('adaptationPresets.temperature07')}
+                </Button>
+                <Button type="button" size="sm" onClick={() => applyNativePathPreset('/thinking')}>
+                  {t('adaptationPresets.allowThinking')}
+                </Button>
+                {scope === 'personal-model' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => applyExcludedPreset(['store', 'stream_options'])}
+                  >
+                    {t('adaptationPresets.excludeCommon')}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           {modelScope ? (
             <>
               <fieldset className="core-form nb-unframed">

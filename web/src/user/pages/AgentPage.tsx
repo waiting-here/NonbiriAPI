@@ -2,6 +2,7 @@ import { AgentWorkspace } from '@shared/agent/AgentWorkspace';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { StewardPermissionNotice } from '@shared/components/StewardPermissionNotice';
 import { TimeContextProvider } from '@shared/components/TimeContext';
+import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { UserPageGate } from '../components/UserPageGate';
 import { useUserSession } from '../data';
 export function AgentPage() {
@@ -31,7 +32,12 @@ export function AgentPage() {
   return (
     <UserPageGate>
       <TimeContextProvider station="steward">
-        <AgentWorkspace key={account} role="steward" account={account} />
+        <AgentWorkspace
+          key={account}
+          role="steward"
+          account={account}
+          subnav={<StewardWorkspaceNav user={user} />}
+        />
       </TimeContextProvider>
     </UserPageGate>
   );

@@ -329,8 +329,9 @@ describe('ModelsWorkspace numbered pagination', () => {
     expect(screen.getByTestId('location-search')).toHaveTextContent('page=9');
     expect(screen.getByTestId('location-search')).toHaveTextContent('page_size=10');
 
-    await screen.findByRole('button', { name: 'Delete model' });
-    await rendered.user.click(screen.getByRole('button', { name: 'Delete model' }));
+    const moreActions = await screen.findByRole('button', { name: 'More model actions' });
+    await rendered.user.click(moreActions);
+    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
     const dialog = await screen.findByRole('alertdialog');
     await rendered.user.click(within(dialog).getByRole('button', { name: 'Delete model' }));
     await waitFor(() =>

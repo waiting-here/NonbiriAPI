@@ -52,7 +52,8 @@ export function ServiceCreateForm({
   const formID = useId();
   const client = useQueryClient();
   const options = useEndpointCreateOptions(accountId);
-  const [mode, setMode] = useState<'custom' | 'mainstream'>('custom');
+  const [chosenMode, setMode] = useState<'custom' | 'mainstream'>();
+  const [channelFilter, setChannelFilter] = useState('');
   const [channelId, setChannelId] = useState('');
   const [chosenConnector, setConnector] = useState<string>();
   const [address, setAddress] = useState('');
@@ -117,7 +118,17 @@ export function ServiceCreateForm({
     { deferRefetch: () => batching.current },
   );
   const channels = options.data?.mainstream_channels ?? [];
+  const mode: 'custom' | 'mainstream' =
+    channels.length === 0 ? 'custom' : (chosenMode ?? 'mainstream');
   const channel = channels.find((row) => row.id === channelId);
+  const trimmedChannelFilter = channelFilter.trim().toLowerCase();
+  const filteredChannels = trimmedChannelFilter
+    ? channels.filter((row) => row.name.toLowerCase().includes(trimmedChannelFilter))
+    : channels;
+  const visibleChannels =
+    channel && !filteredChannels.some((row) => row.id === channel.id)
+      ? [channel, ...filteredChannels]
+      : filteredChannels;
   const nativeOptions = options.data?.native_service_options ?? [];
   const configurations = configurationOptions(nativeOptions);
   const connector =
@@ -374,19 +385,20 @@ export function ServiceCreateForm({
   if (options.isPending) return <CoreLoading />;
   if (options.error)
     return <CoreErrorPanel error={options.error} onRetry={() => void options.refetch()} />;
-  if (complete)
+  if (complete) {
+    const firstRow = inputs[0]!;
+    const firstEntry = saved.entries[firstRow.row] ?? Object.values(saved.entries)[0]!;
+    const singleGrant =
+      inputs.length === 1 && extraSecrets.length === 0 ? saved.grants[firstRow.row] : undefined;
+    const donateHref = singleGrant
+      ? `/charity?tab=donate&preselect_endpoint_id=${encodeURIComponent(firstEntry.id)}&preselect_key_id=${encodeURIComponent(singleGrant.id)}`
+      : `/charity?tab=donate&endpoint_id=${encodeURIComponent(firstEntry.id)}`;
     return (
       <div className="nb-stack service-create-result">
         <div className="nb-stack nb-stack--sm">
           <Note tone="ok">{t('user.workflows.serviceReady')}</Note>
           <div className="nb-actions">
-            <Link
-              className="nb-btn nb-btn--secondary"
-              to={
-                '/charity?tab=donate&endpoint_id=' +
-                encodeURIComponent(Object.values(saved.entries)[0]!.id)
-              }
-            >
+            <Link className="nb-btn nb-btn--secondary" to={donateHref}>
               {t('user.workflows.donateService')}
             </Link>
             <Link
@@ -395,7 +407,7 @@ export function ServiceCreateForm({
                 '/endpoints?connection_id=' +
                 saved.connection!.id +
                 '&connection_view=entries&endpoint_id=' +
-                Object.values(saved.entries)[0]!.id
+                firstEntry.id
               }
               onClick={onManage}
             >
@@ -438,6 +450,7 @@ export function ServiceCreateForm({
         )}
       </div>
     );
+  }
   return (
     <div className="nb-stack">
       <div className="nb-form service-create">
@@ -448,15 +461,15 @@ export function ServiceCreateForm({
             onChange={setMode}
             options={[
               {
-                value: 'custom',
-                title: t('common.connections.custom'),
-                body: t('user.services.customBody'),
-                disabled: locked || started,
-              },
-              {
                 value: 'mainstream',
                 title: t('common.connections.mainstream'),
                 body: t('user.services.mainstreamBody'),
+                disabled: locked || started,
+              },
+              {
+                value: 'custom',
+                title: t('common.connections.custom'),
+                body: t('user.services.customBody'),
                 disabled: locked || started,
               },
             ]}
@@ -524,6 +537,20 @@ export function ServiceCreateForm({
           </>
         ) : (
           <>
+            {channels.length > 5 ? (
+              <Field label={t('user.services.filterChannels')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    type="search"
+                    value={channelFilter}
+                    disabled={locked || started}
+                    placeholder={t('user.services.filterChannelsPlaceholder')}
+                    onChange={(event) => setChannelFilter(event.target.value)}
+                  />
+                )}
+              </Field>
+            ) : null}
             <Field label={t('common.connections.mainstream')}>
               {(props) => (
                 <select
@@ -546,7 +573,7 @@ export function ServiceCreateForm({
                   }}
                 >
                   <option value="">{t('common.connections.select')}</option>
-                  {channels.map((row) => (
+                  {visibleChannels.map((row) => (
                     <option key={row.id} value={row.id}>
                       {row.name}
                     </option>
@@ -554,6 +581,9 @@ export function ServiceCreateForm({
                 </select>
               )}
             </Field>
+            {channels.length > 5 && filteredChannels.length === 0 ? (
+              <p className="nb-small nb-muted">{t('user.services.noMatchingChannels')}</p>
+            ) : null}
             {channel ? (
               <Fold plain title={t('common.connections.entries')}>
                 {channel.entries

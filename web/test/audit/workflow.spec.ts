@@ -938,23 +938,14 @@ test('owner current and ended defaults, mobile numbered controls, single and bat
       state.user_url +
         `/charity?tab=donations&donation_view=history&donation_expanded=${data.ended_donation_id}`,
     );
-    await expect(panel.getByRole('tab', { name: history.keys.ended, exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await expect(page).toHaveURL(new RegExp(`/charity/donations/${data.ended_donation_id}$`));
     const ended = await read(context, state.user_url, `/api/donations/${data.ended_donation_id}`);
     const mask = ended.keys[0].display_head + '…' + ended.keys[0].display_tail;
-    await expect(
-      panel
-        .getByRole('region', { name: en.user.charity.ownerPages.keys, exact: true })
-        .getByText(mask, { exact: true })
-        .first(),
-    ).toBeVisible();
-    await page.goto(state.user_url + `/charity/donations/${data.ended_donation_id}`);
     const keyPanel = page.locator('.economy-owner-keys');
     await expect(
       keyPanel.getByRole('tab', { name: history.keys.ended, exact: true }),
     ).toHaveAttribute('aria-selected', 'true');
+    await expect(keyPanel.getByText(mask, { exact: true }).first()).toBeVisible();
     const keyPager = keyPanel.getByRole('navigation', { name: common.common.pagination });
     await expect(keyPager.getByLabel(pages.size)).toBeVisible();
     await expect(keyPager.getByLabel(pages.jump)).toBeVisible();

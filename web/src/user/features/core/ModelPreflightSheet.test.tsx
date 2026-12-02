@@ -71,7 +71,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
     expect(dialog.getByRole('button', { name: 'Copy cURL' })).toBeVisible();
     expect(dialog.getByRole('link', { name: 'Open live debug observer' })).toHaveAttribute(
       'href',
-      '/debug',
+      `/debug?model=${encodeURIComponent('[公益]openai/gpt-5.4')}`,
     );
   });
 });

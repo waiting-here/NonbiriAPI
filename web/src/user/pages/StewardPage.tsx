@@ -19,6 +19,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Fold, Tabs } from '@shared/components/ui';
 import { TimeContextProvider } from '@shared/components/TimeContext';
+import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { useUserAuthority } from '../features/operations/data';
 import '@shared/operations/operations.css';
 
@@ -228,38 +229,8 @@ export function StewardPage() {
           icon="steward"
           title={t('user.steward.title')}
           description={t('user.steward.presentation.description')}
-          actions={
-            <div className="nb-actions">
-              {(has('ai.chat') || has('ai.review.read')) && (
-                <Link
-                  className="nb-btn nb-btn--secondary"
-                  to="/steward/ai"
-                  state={{ returnTo: location.pathname + location.search }}
-                >
-                  {t('common.agent.title')}
-                </Link>
-              )}
-              {has('endpoints.read') && (
-                <Link
-                  className="nb-btn nb-btn--secondary"
-                  to="/steward/endpoints"
-                  state={{ returnTo: location.pathname + location.search }}
-                >
-                  {t('management.endpoints.title')}
-                </Link>
-              )}
-              {(has('charity.backoff') || has('egress.read')) && (
-                <Link
-                  className="nb-btn nb-btn--secondary"
-                  to="/endpoint-policies"
-                  state={{ returnTo: location.pathname + location.search }}
-                >
-                  {t('common.endpointPolicies.title')}
-                </Link>
-              )}
-            </div>
-          }
         />
+        <StewardWorkspaceNav user={authority.data} />
         <Fold title={t('common.governance.myPermissions')}>
           <p>
             {t('management.permissions.scope.title')} ·{' '}

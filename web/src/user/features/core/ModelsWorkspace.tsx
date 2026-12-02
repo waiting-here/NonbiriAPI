@@ -10,13 +10,11 @@ import { TransportRuleSummary } from '@shared/components/TransportRuleField';
 import { SectionTabs } from '../../components/SectionTabs';
 import {
   DataTable,
-  FormActions,
   Fold,
+  MoreMenu,
   Segmented,
   Sheet,
-  Panel,
-  PanelBody,
-  PanelHead,
+  Tabs,
   type DataColumn,
 } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -84,6 +82,22 @@ function ModelDetail({
   const { t } = useCoreCopy();
   const { t: sharedText } = useTranslation();
   const textModel = useModelText();
+  const [detailParams, setDetailParams] = useSearchState();
+  const activeTab: 'sources' | 'adaptation' =
+    detailParams.get('model_tab') === 'adaptation' ? 'adaptation' : 'sources';
+  const [adaptationVisited, setAdaptationVisited] = useState(activeTab === 'adaptation');
+  const setActiveTab = (nextTab: 'sources' | 'adaptation') => {
+    if (nextTab === 'adaptation') setAdaptationVisited(true);
+    setDetailParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('model_tab');
+        if (nextTab !== 'sources') next.set('model_tab', nextTab);
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const [sourceFocusPending, setSourceFocusPending] = useState(focusSources);
   const queryClient = useQueryClient();
   const model = useModel(accountId, modelId);
@@ -230,6 +244,18 @@ function ModelDetail({
             >
               {t('models.editModel')}
             </button>
+            <MoreMenu
+              label={sharedText('user.modelDetail.moreActions')}
+              triggerClassName=""
+              items={[
+                {
+                  label: t('models.deleteModel'),
+                  danger: true,
+                  disabled: busy || reconciliationRequired || Boolean(replayAttempt),
+                  onSelect: () => setDeleteOpen(true),
+                },
+              ]}
+            />
           </div>
         }
       />
@@ -259,122 +285,125 @@ function ModelDetail({
           />
         ) : null}
       </Sheet>
-      <div className="model-detail-body">
-        {editing === null ? (
-          <div className="model-detail-layout">
-            <div className="model-detail-main">
-              <Fold
-                lazy
-                title={sharedText('requestAdaptation.model.title')}
-                summary={sharedText('requestAdaptation.model.saveHelp')}
+      {outcome || reconciliationRequired || replayAttempt ? (
+        <div className="nb-stack nb-stack--sm">
+          {asNotice(
+            outcome,
+            () => void (operation.isSuccess ? operation.refresh() : operation.check()),
+            busy,
+            operation.outcome === 'refresh-failed',
+          )}
+          {reconciliationRequired ? (
+            <div>
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary"
+                disabled={busy}
+                onClick={() => void reconcileDeletion()}
               >
-                <RequestAdaptationEditor
-                  key={`${accountId}:${model.data.id}`}
-                  url={'/api/models/' + model.data.id + '/request-adaptation'}
-                  scope="personal-model"
-                  connectorType={adaptationConnectorType}
-                  gatewayCacheDefaults={gatewayCacheDefaults}
-                  editable={!reconciliationRequired && !replayAttempt}
-                />
-              </Fold>
+                {t('common.reconcile')}
+              </button>
             </div>
-            <div className="model-detail-aside">
-              <Panel>
-                <PanelHead title={textModel('settingsSummary')} />
-                <PanelBody>
-                  <ModelTypesSummary value={model.data.model_types} />
-                  <dl className="core-detail-list">
-                    <CloudflareProxySummary
-                      enabled={model.data.cloudflare_proxy_enabled}
-                      mode={model.data.cloudflare_proxy_mode}
-                    />
-                  </dl>
-                  <Link className="nb-btn nb-btn--secondary" to="/keys#client">
-                    {textModel('clientValue')}
-                  </Link>
-                </PanelBody>
-              </Panel>
-              <Fold lazy title={textModel('advanced')} summary={textModel('advancedHelp')}>
-                <dl className="core-detail-list">
-                  <div>
-                    <dt>{t('models.silentRetry')}</dt>
-                    <dd>{model.data.silent_retry ? t('common.yes') : t('common.no')}</dd>
-                  </div>
-                  {model.data.model_types.includes('chat_completions') ||
-                  model.data.model_types.includes('responses') ? (
-                    <>
-                      <TransportRuleSummary value={model.data.transport_rule} />
-                      <div>
-                        <dt>{t('models.flattenTools')}</dt>
-                        <dd>{model.data.flatten_tool_calls ? t('common.yes') : t('common.no')}</dd>
-                      </div>
-                    </>
-                  ) : null}
-                </dl>
+          ) : replayAttempt && !deleteOpen ? (
+            <div>
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary"
+                disabled={busy || reconciliationRequired}
+                onClick={() => void remove()}
+              >
+                {t('common.reconcile')}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="core-card personal-model-summary-bar">
+        <div className="nb-inline">
+          <dl className="nb-facts nb-facts--inline" aria-label={textModel('settingsSummary')}>
+            <div>
+              <dt>{t('models.strategy')}</dt>
+              <dd>
+                {textModel(
+                  model.data.route_strategy === 'ordered'
+                    ? 'orderedSummary'
+                    : model.data.route_strategy === 'cache_balanced'
+                      ? 'balancedSummary'
+                      : 'randomSummary',
+                )}
+                {model.data.silent_retry ? ` · ${textModel('retrySummary')}` : ''}
+              </dd>
+            </div>
+            <CloudflareProxySummary
+              enabled={model.data.cloudflare_proxy_enabled}
+              mode={model.data.cloudflare_proxy_mode}
+            />
+          </dl>
+          <Link className="nb-btn nb-btn--ghost nb-btn--sm" to="/keys#client">
+            {textModel('clientValue')}
+          </Link>
+        </div>
+        <ModelTypesSummary value={model.data.model_types} />
+      </div>
+      <Tabs<'sources' | 'adaptation'>
+        label={sharedText('user.modelDetail.sectionsLabel')}
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { value: 'sources', label: sharedText('user.modelDetail.tabSources') },
+          { value: 'adaptation', label: sharedText('user.modelDetail.tabAdaptation') },
+        ]}
+      >
+        <div hidden={activeTab !== 'sources'} className="nb-stack">
+          <ModelSources
+            accountId={accountId}
+            model={model.data}
+            focusSearch={sourceFocusPending}
+            onSearchFocused={() => setSourceFocusPending(false)}
+            strategy={model.data.route_strategy}
+          />
+        </div>
+        <div hidden={activeTab !== 'adaptation'} className="nb-stack">
+          {adaptationVisited || activeTab === 'adaptation' ? (
+            <RequestAdaptationEditor
+              key={`${accountId}:${model.data.id}`}
+              url={'/api/models/' + model.data.id + '/request-adaptation'}
+              scope="personal-model"
+              connectorType={adaptationConnectorType}
+              gatewayCacheDefaults={gatewayCacheDefaults}
+              editable={!reconciliationRequired && !replayAttempt}
+            />
+          ) : null}
+          {activeTab === 'adaptation' && editing === null ? (
+            <Fold defaultOpen title={textModel('advanced')} summary={textModel('advancedHelp')}>
+              <dl className="core-detail-list">
+                <div>
+                  <dt>{t('models.silentRetry')}</dt>
+                  <dd>{model.data.silent_retry ? t('common.yes') : t('common.no')}</dd>
+                </div>
                 {model.data.model_types.includes('chat_completions') ||
                 model.data.model_types.includes('responses') ? (
-                  <ModelRoleSummary policy={model.data.role_policy} />
+                  <>
+                    <TransportRuleSummary value={model.data.transport_rule} />
+                    <div>
+                      <dt>{t('models.flattenTools')}</dt>
+                      <dd>{model.data.flatten_tool_calls ? t('common.yes') : t('common.no')}</dd>
+                    </div>
+                  </>
                 ) : null}
-              </Fold>
-            </div>
-          </div>
-        ) : null}
-        <ModelSources
-          accountId={accountId}
-          model={model.data}
-          focusSearch={sourceFocusPending}
-          onSearchFocused={() => setSourceFocusPending(false)}
-          strategy={model.data.route_strategy}
-        />
-      </div>
-      <section className="core-card core-danger-zone">
-        <div className="core-card__header">
-          <h2>{t('models.deleteModel')}</h2>
-        </div>
-        <p>{textModel('deleteHelp', { name: model.data.full_name })}</p>
-        {asNotice(
-          outcome,
-          () => void (operation.isSuccess ? operation.refresh() : operation.check()),
-          busy,
-          operation.outcome === 'refresh-failed',
-        )}
-        <FormActions>
-          {reconciliationRequired ? (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={busy}
-              onClick={() => void reconcileDeletion()}
-            >
-              {t('common.reconcile')}
-            </button>
-          ) : (
-            <span />
-          )}
-          {replayAttempt && !deleteOpen ? (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={busy || reconciliationRequired}
-              onClick={() => void remove()}
-            >
-              {t('common.reconcile')}
-            </button>
+              </dl>
+              {model.data.model_types.includes('chat_completions') ||
+              model.data.model_types.includes('responses') ? (
+                <ModelRoleSummary policy={model.data.role_policy} />
+              ) : null}
+            </Fold>
           ) : null}
-          <button
-            type="button"
-            className="nb-btn nb-btn--danger-outline"
-            disabled={busy || reconciliationRequired || Boolean(replayAttempt)}
-            onClick={() => setDeleteOpen(true)}
-          >
-            {t('models.deleteModel')}
-          </button>
-        </FormActions>
-      </section>
+        </div>
+      </Tabs>
       <ConfirmDialog
         open={deleteOpen}
         title={t('models.deleteModelTitle')}
-        description={t('models.deleteModelBody')}
+        description={`${t('models.deleteModelBody')} ${textModel('deleteHelp', { name: model.data.full_name })}`}
         confirmLabel={replayAttempt ? t('common.reconcile') : t('models.deleteModel')}
         danger
         busy={busy}
@@ -452,6 +481,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.delete('model_id');
+      next.delete('model_tab');
       if (modelId) next.set('model_id', modelId);
       return next;
     });
@@ -576,6 +606,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
             if (selectedModelID(previous) !== selectedModelId) return previous;
             const next = new URLSearchParams(previous);
             next.delete('model_id');
+            next.delete('model_tab');
             return next;
           });
         }}

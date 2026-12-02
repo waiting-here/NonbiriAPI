@@ -5,7 +5,7 @@ import {
   type StewardPermissions,
 } from '@shared/operations/stewardPermissions';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -51,7 +51,12 @@ import {
 } from './ui';
 import './EndpointPolicies.css';
 
-type Props = { role: CharityRole; accountId: string; onCapabilityLoss?: () => void };
+type Props = {
+  role: CharityRole;
+  accountId: string;
+  subnav?: ReactNode;
+  onCapabilityLoss?: () => void;
+};
 const denied = (error: unknown) => isManagementForbidden(error) || isUnauthorized(error);
 const periodKeys = {
   auto: 'common.endpointPolicies.periods.auto',
@@ -86,7 +91,8 @@ export function EndpointPolicies(props: Props) {
         session.data?.user?.is_banned))
   )
     return (
-      <div className="page">
+      <div className="page nb-stack">
+        {props.subnav}
         <StewardPermissionNotice />
       </div>
     );
@@ -113,6 +119,7 @@ export function EndpointPolicies(props: Props) {
 function EndpointPoliciesContent({
   role,
   accountId,
+  subnav,
   onCapabilityLoss,
   rulesAllowed,
   routesAllowed,
@@ -222,6 +229,7 @@ function EndpointPoliciesContent({
             ) : undefined
           }
         />
+        {subnav}
         <Tabs
           label={t('common.endpointPolicies.sections')}
           value={view}

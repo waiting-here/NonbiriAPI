@@ -139,6 +139,13 @@
       "maintenanceTab": "Maintenance",
       "usersTab": "Users",
       "announcementsTab": "Announcements",
+      "workspaceNav": {
+        "label": "Steward modules",
+        "bindingPresets": "Binding presets",
+        "endpoints": "Upstream endpoints",
+        "endpointPolicies": "Endpoint policies",
+        "ai": "AI assistant"
+      },
       "presentation": {
         "description": "Available features follow your permissions."
       },
@@ -1793,7 +1800,6 @@
           "value": "Value"
         },
         "session": {
-          "active": "Active",
           "stopped": "Stopped"
         }
       },
@@ -1831,7 +1837,6 @@
       },
       "connection": {
         "title": "Connection and mode",
-        "serverSession": "Debug session",
         "observer": "Page connection",
         "mode": "Mode",
         "inFlight": "In flight",
@@ -1842,12 +1847,10 @@
       "operations": {
         "title": "Session operations",
         "attachObserver": "Connect page updates",
-        "disconnectObserver": "Disconnect page updates",
         "enableLive": "Enable live mode",
         "returnDry": "Return to Dry",
         "stop": "Stop session",
-        "startOver": "Start over",
-        "observerHint": "Disconnecting page updates does not stop the Debug session."
+        "startOver": "Start over"
       },
       "error": {
         "sessionChanged": "The session changed. Refresh the latest status and review it before confirming again.",
@@ -1867,9 +1870,26 @@
         "noSessionBody": "Start a preview session to inspect requests without sending content outside this site.",
         "emptyTitle": "No captured requests",
         "emptyBody": "Send an OpenAI-compatible request while this session is active."
+      },
+      "banner": {
+        "activeDry": "Debug preview is active — external client calls currently return 422 test responses and are not sent upstream.",
+        "activeLive": "Debug live capture is active — external client calls currently return 422 capture responses.",
+        "stopNow": "Stop Debug",
+        "openDebug": "Open Debug"
+      },
+      "quickCurl": {
+        "title": "Test request command",
+        "modelLabel": "Model name",
+        "modelPlaceholder": "e.g. openai/gpt-4o",
+        "help": "Replace $NONBIRI_KEY in your terminal to capture one request on this page."
       }
     },
     "issues": {
+      "banner": {
+        "single": "1 unresolved service or model issue: {{summary}}",
+        "multiple": "{{count}} unresolved service or model issues detected.",
+        "viewAll": "View issues"
+      },
       "empty": "No issues returned",
       "authorityDescription": "Issues are created and closed automatically by the system.",
       "stateLabel": "Issue state",
@@ -2327,6 +2347,7 @@
       "resourceDetails": "Resources ({{count}})",
       "noRemainingKeys": "No resource details remain on this donation.",
       "openDonationDetail": "Open details",
+      "manageDonation": "Manage",
       "descriptionSaved": "Description updated.",
       "withdraw": "Withdraw",
       "withdrawn": "Pending donation withdrawn.",
@@ -3790,7 +3811,16 @@
       "keyEndpointMatrixHelp": "Inspect and toggle endpoint access per key in one place, or purge a credential across all endpoints.",
       "authorizedEndpoints": "Authorized endpoints",
       "noAuthorizedEndpoints": "Not attached to any endpoint",
-      "attachAllEndpoints": "Authorize on service endpoints"
+      "attachAllEndpoints": "Authorize on service endpoints",
+      "filterChannels": "Filter channels",
+      "filterChannelsPlaceholder": "Search channel name…",
+      "noMatchingChannels": "No matching channels. Try another keyword or switch to a custom service."
+    },
+    "modelDetail": {
+      "sectionsLabel": "Model detail sections",
+      "tabSources": "Upstream sources & routing",
+      "tabAdaptation": "Request adaptation & policies",
+      "moreActions": "More model actions"
     },
     "records": {
       "title": "Records",

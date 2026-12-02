@@ -416,6 +416,12 @@ export function installJsonFetchFixtures(fixtures: readonly JsonFetchFixture[]):
         headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
       });
     }
+    if (!fixture && method === 'GET' && parsed.pathname === '/api/debug/session') {
+      return new Response(JSON.stringify({ active: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+      });
+    }
     if (!fixture) {
       throw new Error(`Unregistered test request: ${fixtureRequestLabel(method, parsed)}.`);
     }

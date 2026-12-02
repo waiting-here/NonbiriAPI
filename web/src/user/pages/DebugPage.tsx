@@ -2,9 +2,10 @@ import { CopyValue } from '@shared/components/CopyValue';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { MessageField, MessagesView } from '@shared/components/MessagesView';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
-import { DataTable, Fold, StatusBadge } from '@shared/components/ui';
+import { DataTable, Field, Fold, Note, StatusBadge } from '@shared/components/ui';
 import '@shared/operations/operations.css';
 import { isEmbeddingRoute, isDecisionRoute } from '@shared/operations/requestKind';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { ApiError } from '@shared/query/http';
 import { formatDateTime } from '@shared/utils/datetime';
 import { useMemo, useState } from 'react';
@@ -340,9 +341,27 @@ function mutationErrorKey(error: unknown): string | null {
 
 type Confirmation = 'live' | 'stop' | 'replace' | null;
 
+function buildTestCurl(modelName: string): string {
+  const safeModel = (modelName.trim() || 'openai/gpt-4o').slice(0, 200);
+  const endpoint = `${window.location.origin}/v1/chat/completions`.replaceAll("'", "'\\''");
+  const payload = JSON.stringify({
+    model: safeModel,
+    messages: [{ role: 'user', content: 'ping' }],
+  }).replaceAll("'", "'\\''");
+  return `curl -sS -X POST -H "Authorization: Bearer $NONBIRI_KEY" -H "Content-Type: application/json" -d '${payload}' '${endpoint}'`;
+}
+
 export function DebugPage() {
   const { t } = useTranslation();
   const debug = useDebugV2();
+  const [searchParams] = useSearchState();
+  const queryModel = searchParams.get('model') ?? '';
+  const [modelDraft, setModelDraft] = useState<{ source: string; value: string }>(() => ({
+    source: queryModel,
+    value: queryModel,
+  }));
+  const displayedModel = modelDraft.source === queryModel ? modelDraft.value : queryModel;
+  const testCurl = useMemo(() => buildTestCurl(displayedModel), [displayedModel]);
   const [confirmation, setConfirmation] = useState<Confirmation>(null);
   const session = debug.view.session;
   const localizedMutationErrorKey = debug.mutationError
@@ -427,32 +446,35 @@ export function DebugPage() {
       ) : null}
       <Card>
         <h2>{t('user.debug.connection.title')}</h2>
+        {session.active ? (
+          <Note tone="warn" role="status">
+            {t(
+              session.mode === 'live'
+                ? 'user.debug.banner.activeLive'
+                : 'user.debug.banner.activeDry',
+            )}
+          </Note>
+        ) : null}
         <div className="nb-stats debug-v2-status">
-          <div className="nb-stat">
-            <div className="nb-stat__label">{t('user.debug.connection.serverSession')}</div>
-            <div className="nb-stat__value">
-              <StatusBadge tone={session.active ? 'ok' : 'neutral'}>
-                {t(
-                  session.active
-                    ? 'user.debug.state.session.active'
-                    : 'user.debug.state.session.stopped',
-                )}
-              </StatusBadge>
-            </div>
-          </div>
           <div className="nb-stat">
             <div className="nb-stat__label">{t('user.debug.connection.observer')}</div>
             <div className="nb-stat__value">
               <StatusBadge
                 tone={
-                  debug.observer === 'connected'
-                    ? 'ok'
-                    : debug.observer === 'connecting'
-                      ? 'warn'
-                      : 'neutral'
+                  !session.active
+                    ? 'neutral'
+                    : debug.observer === 'connected'
+                      ? 'ok'
+                      : debug.observer === 'connecting' || debug.observer === 'reconnecting'
+                        ? 'warn'
+                        : 'neutral'
                 }
               >
-                {t(OBSERVER_LABEL_KEYS[debug.observer])}
+                {t(
+                  session.active
+                    ? OBSERVER_LABEL_KEYS[debug.observer]
+                    : 'user.debug.state.session.stopped',
+                )}
               </StatusBadge>
             </div>
           </div>
@@ -505,11 +527,7 @@ export function DebugPage() {
               <button className="nb-btn nb-btn--secondary" type="button" onClick={debug.connect}>
                 {t('user.debug.operations.attachObserver')}
               </button>
-            ) : (
-              <button className="nb-btn nb-btn--secondary" type="button" onClick={debug.disconnect}>
-                {t('user.debug.operations.disconnectObserver')}
-              </button>
-            )}
+            ) : null}
             {session.mode === 'dry' ? (
               <button
                 className="nb-btn nb-btn--secondary"
@@ -546,7 +564,6 @@ export function DebugPage() {
               {t('user.debug.operations.startOver')}
             </button>
           </div>
-          <p>{t('user.debug.operations.observerHint')}</p>
           {debug.mutationError ? (
             <p className="field-error" role="alert">
               {mutationErrorMessage}
@@ -554,6 +571,30 @@ export function DebugPage() {
           ) : null}
         </Card>
       ) : null}
+
+      <Fold defaultOpen={Boolean(queryModel)} title={t('user.debug.quickCurl.title')}>
+        <div className="nb-stack nb-stack--sm">
+          <Field
+            label={t('user.debug.quickCurl.modelLabel')}
+            help={t('user.debug.quickCurl.help')}
+          >
+            {(props) => (
+              <input
+                {...props}
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={displayedModel}
+                placeholder={t('user.debug.quickCurl.modelPlaceholder')}
+                onChange={(event) =>
+                  setModelDraft({ source: queryModel, value: event.target.value })
+                }
+              />
+            )}
+          </Field>
+          <CopyValue value={testCurl} label={t('user.debug.quickCurl.title')} variant="secondary" />
+        </div>
+      </Fold>
 
       <Fold title={t('user.records.debugResults')}>
         <div className="records-debug-results">

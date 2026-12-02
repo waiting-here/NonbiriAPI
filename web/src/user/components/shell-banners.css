@@ -1,0 +1,28 @@
+.user-debug-active-banner {
+  max-width: var(--nb-content-wide);
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: var(--nb-space-4);
+  padding-top: var(--nb-space-3);
+}
+
+.user-own-issues-banner {
+  max-width: var(--nb-content-workspace);
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: var(--nb-space-4);
+  padding-top: var(--nb-space-3);
+}
+
+.user-own-issues-banner--detail {
+  max-width: var(--nb-content-readable);
+}
+
+.user-debug-active-banner__inner,
+.user-own-issues-banner__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-3);
+}

@@ -68,6 +68,10 @@ export async function fillService(
   };
   const label = protocols[input.protocol ?? 'openai-compatible'];
   expect(label).toBeTruthy();
+  const customMode = panel.getByRole('radio', { name: copy.custom, exact: true });
+  if ((await customMode.count()) > 0 && !(await customMode.isChecked())) {
+    await customMode.locator('xpath=ancestor::label[1]').click();
+  }
   await panel.getByLabel(services.serviceAddress, { exact: true }).fill(input.url);
   await panel.getByLabel(serviceCopy(locale).serviceName, { exact: true }).fill(input.name);
   if (input.protocol !== undefined) {
