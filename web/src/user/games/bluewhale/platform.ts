@@ -130,7 +130,6 @@ export interface HarborHost {
   config: GamesSnapshot['bluewhale'];
   open: boolean;
   requests: VoyageRequests;
-  expanded: (value: boolean) => void;
   refresh: (result: Voyage) => void;
   notifySound: (enabled: boolean) => void;
 }

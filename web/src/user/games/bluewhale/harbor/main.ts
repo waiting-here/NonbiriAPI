@@ -1,3 +1,4 @@
+import { viewport } from './viewport';
 import * as engine from 'littlejsengine';
 import {
   cards,
@@ -121,14 +122,13 @@ let bounds = $('sea').getBoundingClientRect();
 function updateSurface() {
   bounds = $('sea').getBoundingClientRect();
   engine.setCanvasPixelRatio(clamp(window.devicePixelRatio || 1, 1, 2));
-  if (recorded && screen === 'sailing') recorded.resize(bounds.width, bounds.height);
+  if (recorded && screen === 'sailing' && viewport.active && !viewport.portrait)
+    recorded.resize(bounds.width, bounds.height);
 }
 window.addEventListener('resize', updateSurface);
 new ResizeObserver(updateSurface).observe($('sea'));
-const orientation = matchMedia(
-  '(orientation: portrait) and (pointer: coarse), (orientation: portrait) and (any-pointer: coarse)',
-);
-const coarse = matchMedia('(pointer:coarse)');
+let suspended = false;
+let requestedPortrait = false;
 const movement = new Map<string, readonly ['x' | 'y', number]>([
   ['KeyW', ['y', -1]],
   ['ArrowUp', ['y', -1]],
@@ -144,7 +144,8 @@ function canPlay() {
   return (
     screen === 'sailing' &&
     panel === 'none' &&
-    !orientation.matches &&
+    !viewport.portrait &&
+    !suspended &&
     !document.hidden &&
     run?.phase === 'play'
   );
@@ -180,7 +181,7 @@ function triggerDash() {
 function syncSound() {
   const sailing = screen === 'sailing' ? run : undefined;
   const track = sailing ? (sailing.hasBoss ? 'accelerated' : 'battle') : 'lobby';
-  const audible = prefs.sound && !document.hidden && !orientation.matches;
+  const audible = prefs.sound && !document.hidden && !viewport.portrait && !suspended;
   audio.present(track, !!sailing && panel !== 'none', audible, prefs);
 }
 function syncClock() {
@@ -238,7 +239,7 @@ function homeControls() {
   host()?.notifySound(prefs.sound);
 }
 function openHome() {
-  host()?.expanded(false);
+  resetView();
   screen = 'home';
   panel = 'none';
   recorded = undefined;
@@ -278,10 +279,14 @@ async function begin() {
     }
     return;
   }
-  if (orientation.matches) {
-    $('record').textContent = '请将设备转为横屏，再点出航。';
+  if (viewport.portrait) {
+    requestedPortrait = true;
+    showViewState();
     return;
   }
+  viewport.enter();
+  const launchBounds = { width: window.parent.innerWidth, height: window.parent.innerHeight };
+  suspended = false;
   starting = true;
   homeControls();
   $('record').textContent = '';
@@ -289,13 +294,20 @@ async function begin() {
   try {
     // Assets and rules must be ready before a ticket can be charged.
     await loadReplay();
+    if (lifetime.signal.aborted) return;
+    if (viewport.portrait || suspended || document.hidden) {
+      resetView();
+      requestedPortrait = viewport.portrait;
+      showViewState();
+      return;
+    }
     session = await platform.requests.start(prefs.mode);
     platform.refresh(session);
     if (session.status !== 'playing') {
+      resetView();
       $('record').textContent = receipt(session);
       return;
     }
-    platform.expanded(true);
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
@@ -311,13 +323,14 @@ async function begin() {
         if (lifetime.signal.aborted) throw error;
       }
     }
+    const size = viewport.active && !viewport.portrait ? bounds : launchBounds;
     if (!restored || !recorded)
-      recorded = new RecordedRun(session.mode, session.seed, bounds.width, bounds.height);
-    else recorded.resize(bounds.width, bounds.height);
+      recorded = new RecordedRun(session.mode, session.seed, size.width, size.height);
+    else recorded.resize(size.width, size.height);
     lastCheckpoint = recorded.run.time;
     run = recorded.run;
   } catch (error) {
-    platform.expanded(false);
+    resetView();
     $(screen === 'finish' ? 'receipt' : 'record').textContent = '出航未完成。' + reason(error);
     return;
   } finally {
@@ -338,7 +351,7 @@ async function begin() {
   show('home', false);
   show('shade', false);
   show('hud', true);
-  if (coarse.matches) run.message('左手拖动走位，右手点冲刺穿红圈白嫖算力！');
+  if (viewport.mobile) run.message('左手拖动走位，右手点冲刺穿红圈白嫖算力！');
   else
     run.message(
       'WASD 或方向键走位，空格沿移动方向冲刺（穿红圈可触发错峰擦弹！）\n也可在战场任意位置按住鼠标左键，拖动虚拟摇杆走位',
@@ -348,7 +361,8 @@ async function begin() {
   updateHud();
   if (run.phase === 'pick') displayPanel('pick');
   else syncClock();
-  ($('pause') as HTMLButtonElement).focus({ preventScroll: true });
+  orient();
+  if (!suspended) $('pause').focus({ preventScroll: true });
 }
 function uiButton(label: string, action: string, cls = 'ghost') {
   return '<button class="' + cls + '" data-action="' + action + '">' + label + '</button>';
@@ -496,9 +510,11 @@ function displayPanel(kind: Panel, focus = true) {
       uiButton('科技树', 'tree') +
       '</div>';
   }
+  if (screen === 'sailing')
+    html += '<div class="actions">' + uiButton('退出战场视图', 'exit-view') + '</div>';
   sheet.innerHTML = html;
   if (changed) sheet.scrollTop = 0;
-  if (focus && !orientation.matches) {
+  if (focus && !viewport.portrait) {
     const primary =
       sheet.querySelector<HTMLButtonElement>('.gold,.card') ??
       sheet.querySelector<HTMLButtonElement>('button');
@@ -506,7 +522,7 @@ function displayPanel(kind: Panel, focus = true) {
   }
 }
 function takeCard(id: Choice) {
-  if (panel !== 'pick' || !run || orientation.matches) return;
+  if (suspended || panel !== 'pick' || !run || viewport.portrait) return;
   recorded?.pick(id);
   saveProgress();
   audio.unlock();
@@ -520,6 +536,7 @@ function finish(retired = false) {
   terminalRecorded = true;
   const r = run,
     won = r.phase === 'won';
+  resetView();
   screen = 'finish';
   panel = 'none';
   show('hud', false);
@@ -656,7 +673,7 @@ function updateHud() {
   const charge = r.maxCharges > 1 ? ' ' + r.dashCharges + '/' + r.maxCharges : '';
   readout(
     'dash-readout',
-    ready ? (coarse.matches ? '就绪' : '空格') + charge : r.dashRecharge.toFixed(1) + ' 秒',
+    ready ? (viewport.mobile ? '就绪' : '空格') + charge : r.dashRecharge.toFixed(1) + ' 秒',
   );
   $('dash').style.setProperty(
     '--charge',
@@ -708,13 +725,45 @@ function tick() {
   else if (run.phase !== 'play') finish();
   else syncSound();
 }
-function orient() {
-  updateSurface();
-  const blocked = orientation.matches && screen === 'sailing';
-  show('rotate', blocked);
+function showViewState() {
+  if (!viewport.portrait) requestedPortrait = false;
+  const sailing = screen === 'sailing';
+  const blocked = requestedPortrait || (sailing && suspended);
+  show('landscape-hint', viewport.portrait);
   $('app').inert = blocked;
-  if ((blocked || document.hidden) && screen === 'sailing' && panel === 'none')
-    displayPanel('pause', false);
+  show('rotate', blocked);
+  if (!blocked) return;
+  $('view-title').textContent = viewport.portrait ? '请横屏出航' : '航行已暂停';
+  $('view-message').textContent = sailing
+    ? viewport.portrait
+      ? '本次航行已暂停。横握手机后可继续。'
+      : '时钟已停止。准备好后，继续本次航行。'
+    : '请将手机横过来，再点出航。';
+  show('resume-view', sailing && !viewport.portrait);
+  show('dismiss-rotate', !sailing);
+}
+function resetView() {
+  suspended = false;
+  requestedPortrait = false;
+  viewport.leave();
+  show('rotate', false);
+  $('app').inert = false;
+}
+function suspendView() {
+  if (!viewport.active) return;
+  suspended = true;
+  spaceHeld = false;
+  clearInput();
+  saveProgress();
+  viewport.leave();
+  showViewState();
+  syncClock();
+  if (!$('resume-view').hidden) $('resume-view').focus({ preventScroll: true });
+}
+function orient() {
+  if (viewport.active && (viewport.portrait || document.hidden)) suspendView();
+  showViewState();
+  updateSurface();
   syncClock();
 }
 function toggleOption(button: HTMLButtonElement) {
@@ -751,7 +800,7 @@ function changeVolume(e: Event) {
 $('sheet').addEventListener('input', changeVolume);
 $('sheet').addEventListener('change', changeVolume);
 $('sheet').addEventListener('click', (e) => {
-  if (orientation.matches && screen === 'sailing') return;
+  if (viewport.portrait && screen === 'sailing') return;
   const b = (e.target as Element).closest<HTMLButtonElement>('button');
   if (!b) return;
   if (panel === 'tree' && b.dataset.shelf) {
@@ -768,6 +817,9 @@ $('sheet').addEventListener('click', (e) => {
     return;
   }
   switch (b.dataset.action) {
+    case 'exit-view':
+      suspendView();
+      break;
     case 'tree':
       displayPanel('tree');
       break;
@@ -804,31 +856,56 @@ $('homeward').addEventListener('click', () => {
   $('start').focus();
 });
 $('help').addEventListener('click', () => displayPanel('manual'));
-$('pause').addEventListener('click', () => displayPanel('pause'));
-const fullBtn = $('fullscreen') as HTMLButtonElement;
-if (!document.documentElement.requestFullscreen) fullBtn.hidden = true;
-fullBtn.addEventListener('click', async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else {
-      await document.documentElement.requestFullscreen();
-      if (coarse.matches)
-        await (
-          window.screen.orientation as ScreenOrientation & { lock?: (v: string) => Promise<void> }
-        )
-          ?.lock?.('landscape')
-          .catch(() => {});
+// Touch browsers may suppress the compatibility click immediately after a stick drag.
+function hudButton(id: string, action: () => void) {
+  const button = $(id);
+  button.addEventListener('pointerup', (event) => {
+    if (
+      event.pointerType === 'touch' &&
+      event.isPrimary &&
+      document.elementFromPoint(event.clientX, event.clientY)?.closest('button') === button
+    ) {
+      event.preventDefault();
+      action();
     }
-  } catch {
-    fullBtn.textContent = '全屏不可用';
-  }
+  });
+  button.addEventListener('click', (event) => {
+    if (event.pointerType !== 'touch') action();
+  });
+}
+hudButton('pause', () => displayPanel('pause'));
+hudButton('exit-view', suspendView);
+$('resume-view').addEventListener('click', () => {
+  if (screen !== 'sailing' || viewport.portrait || document.hidden) return;
+  viewport.enter();
+  suspended = false;
+  showViewState();
+  updateSurface();
+  audio.unlock();
+  if (panel === 'none') {
+    syncClock();
+    $('pause').focus({ preventScroll: true });
+  } else displayPanel(panel);
 });
-document.addEventListener('fullscreenchange', () => {
-  fullBtn.textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+$('dismiss-rotate').addEventListener('click', () => {
+  requestedPortrait = false;
+  showViewState();
+  $(screen === 'finish' ? 'again' : 'start').focus({ preventScroll: true });
+});
+const fullBtn = $('fullscreen') as HTMLButtonElement;
+fullBtn.hidden = !viewport.canFullscreen || viewport.mobile;
+fullBtn.addEventListener('click', () => {
+  void viewport.toggleNative().catch(() => {
+    fullBtn.textContent = '全屏不可用';
+  });
+});
+viewport.listen(orient, suspendView, () => {
+  fullBtn.textContent = viewport.native ? '退出全屏' : '全屏';
 });
 const isSpace = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
 document.addEventListener('keydown', (e) => {
-  if (orientation.matches || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (suspended || requestedPortrait || viewport.portrait || e.ctrlKey || e.metaKey || e.altKey)
+    return;
   if (
     isSpace(e) &&
     screen === 'sailing' &&
@@ -889,9 +966,9 @@ document.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   spaceHeld = false;
   clearInput();
-  if (canPlay()) displayPanel('pause', false);
+  if (viewport.mobile && screen === 'sailing') suspendView();
+  else if (canPlay()) displayPanel('pause', false);
 });
-orientation.addEventListener('change', orient);
 document.addEventListener('visibilitychange', orient);
 // Click covers touch activation on iOS. A keyboard-only visit can unlock the lobby as well.
 for (const event of ['click', 'keydown'])

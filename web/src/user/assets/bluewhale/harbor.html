@@ -33,6 +33,7 @@
             </button>
           </div>
           <p id="terms" class="terms"></p>
+          <p id="landscape-hint" class="landscape-hint" hidden>请横握手机，再点出航</p>
           <button class="gold launch" id="start">出航 <span aria-hidden="true">➜</span></button>
           <p id="record" class="record" role="status"></p>
         </div>
@@ -49,6 +50,7 @@
           <div class="clock"><b id="timer">00:00</b><small id="sector">外港引航</small></div>
           <div class="hud-right">
             <span class="kills">击破 <b id="kills">0</b></span
+            ><button id="exit-view" class="ghost" type="button">退出战场视图</button
             ><button id="pause" class="square" aria-label="暂停航行">Ⅱ</button>
           </div>
         </div>
@@ -107,11 +109,13 @@
         </div>
       </section>
     </main>
-    <aside id="rotate" hidden aria-label="请横屏游玩">
+    <aside id="rotate" hidden aria-labelledby="view-title">
       <div>
         <i class="phone-icon" aria-hidden="true"></i>
-        <h2>把手机横过来上夜班啦</h2>
-        <p>横屏视野更宽敞，转屏期间自动帮你冻住航行时钟。</p>
+        <h2 id="view-title">请横屏出航</h2>
+        <p id="view-message"></p>
+        <button type="button" class="gold" id="resume-view" hidden>继续本次航行</button>
+        <button type="button" class="ghost" id="dismiss-rotate" hidden>返回大厅</button>
       </div>
     </aside>
     <noscript>请开启 JavaScript 后进入溢出港。</noscript>
