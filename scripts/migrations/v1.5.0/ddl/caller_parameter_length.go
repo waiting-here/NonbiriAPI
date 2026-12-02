@@ -5,7 +5,7 @@ import _ "embed"
 //go:embed caller_claim_outcome.sql
 var callerClaimOutcomeSQL string
 
-// GoogleCallerParameterSQL restores the exact schema 57 receipt layout.
+// GoogleCallerParameterSQL restores the caller error receipt layout used by v1.4.3.
 const GoogleCallerParameterSQL = rebuildCallerReceipt + ` error_code TEXT NOT NULL CHECK(error_code IN ('invalid_value','invalid_type','unsupported_parameter','unsupported_value','context_length_exceeded','input_too_long','prompt_too_long','string_above_max_length') OR (http_status=400 AND error_code IN ('InvalidParameter','AI_APICallError','400')))
 ` + finishCallerReceipt
 

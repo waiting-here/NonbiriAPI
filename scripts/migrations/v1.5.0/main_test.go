@@ -19,7 +19,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
 )
 
-var expectedSourceSchemaVersions = []int{54, 55, 56, 57, 58, 59, 60, 61}
+var expectedSourceSchemaVersions = []int{54, 55, 56, 59}
 
 func TestArgumentErrorsDoNotReadOrExposeEnvironment(t *testing.T) {
 	t.Setenv("NONBIRI_MASTER_KEY", "private-key-value")
@@ -45,18 +45,19 @@ func TestSchemaInfoNeedsNoDatabaseOrSecretEnvironment(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &descriptor); err != nil || descriptor.SchemaVersion != db.CurrentSchemaVersion || len(descriptor.OfflineConversions) != len(expectedSourceSchemaVersions) || descriptor.StartupPolicy != "exact" || descriptor.MinimumSchemaVersion != db.CurrentSchemaVersion {
 		t.Fatal(descriptor, err)
 	}
+	if descriptor.DatabaseRelease != "v1.5.0" {
+		t.Fatal("unexpected target release", descriptor.DatabaseRelease)
+	}
+	sources := []struct{ manifest, commit string }{
+		{legacyddl.Schema54ManifestHash, "03456c51d7537e806fc1b4576fc7e9660dc3f696"},
+		{legacyddl.Schema55ManifestHash, "b1700f25d7a73535af76cdd15c356d92eff0d8fd"},
+		{legacyddl.Schema56ManifestHash, "1bb01bdb833396fdd25dc2229f3be6265c34bae5"},
+		{legacyddl.Schema59ManifestHash, "e8df00e5c40fa60b0b06b2463d1a0cfadd182e2e"},
+	}
 	for index, source := range descriptor.OfflineConversions {
-		if source.SourceSchemaVersion != expectedSourceSchemaVersions[index] || source.TargetSchemaVersion != db.CurrentSchemaVersion || source.Tool != "scripts/migrations/v1.5.0/migrate.sh" || len(source.SourceCommit) != 40 || len(source.SourceManifestHash) != 64 {
+		if source.SourceSchemaVersion != expectedSourceSchemaVersions[index] || source.SourceManifestHash != sources[index].manifest || source.SourceCommit != sources[index].commit || source.TargetSchemaVersion != db.CurrentSchemaVersion || source.Tool != "scripts/migrations/v1.5.0/migrate.sh" {
 			t.Fatal("unexpected source descriptor", source)
 		}
-	}
-	last := descriptor.OfflineConversions[2]
-	if last.SourceSchemaVersion != 56 || last.SourceManifestHash != legacyddl.Schema56ManifestHash || last.SourceCommit != "1bb01bdb833396fdd25dc2229f3be6265c34bae5" {
-		t.Fatal("released source identity changed", last)
-	}
-	dev := descriptor.OfflineConversions[3]
-	if dev.SourceSchemaVersion != 57 || dev.SourceManifestHash != legacyddl.Schema57ManifestHash || dev.SourceCommit != "5a50687973b51f0709103a907836e96041ae89f6" {
-		t.Fatal("development source identity changed", dev)
 	}
 	if strings.Contains(output.String(), "private-") {
 		t.Fatal("environment appeared in schema metadata")

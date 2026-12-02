@@ -29,4 +29,9 @@ DROP TABLE saved_bidding_rebuild_events;
 DROP TABLE game_bluewhale_bests;
 DROP TABLE game_bluewhale_sessions;
 DELETE FROM site_config WHERE key GLOB 'game_bluewhale_*';
-UPDATE schema_state SET version=61 WHERE id=1;
+DROP TABLE schema_state;
+CREATE TABLE schema_state (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ version INTEGER NOT NULL CHECK(version>=1)
+) STRICT;
+INSERT INTO schema_state(id,version) VALUES(1,59);

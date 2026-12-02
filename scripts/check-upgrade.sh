@@ -10,7 +10,7 @@ if grep -Eq '/(scripts/migrations|internal/dbtest)(/|$)' <<< "$service_deps"; th
     exit 1
 fi
 declare -a sources
-for schema in {54..61}; do
+for schema in 54 55 56 59; do
     sources[schema]=$(bash "$root/scripts/ensure-upgrade-source.sh" --schema "$schema")
 done
 # Environment paths are consumed by native Go test processes on Windows too.
@@ -56,8 +56,21 @@ export NONBIRI_ECONOMY_AUDIT_FIXTURE="$NONBIRI_RELEASED_FIXTURE"
 mkdir "$temporary/bin"
 cp "$root/scripts/migrations/v1.5.0/migrate.sh" "$temporary/bin/migrate.sh"
 "$go_command" build -o "$temporary/bin/nonbiri-migrate-v1.5.0.exe" ./scripts/migrations/v1.5.0
-NONBIRI_UPGRADE_TARGET_SCHEMA=$("$temporary/bin/nonbiri-migrate-v1.5.0.exe" --schema-info --json |
-    "$python_command" -c 'import json, sys; print(json.load(sys.stdin)["schema_version"])')
+export NONBIRI_UPGRADE_SERVICE=$(native_path "$temporary/bin/nonbiriapi.exe")
+"$go_command" build -o "$NONBIRI_UPGRADE_SERVICE" .
+"$NONBIRI_UPGRADE_SERVICE" maintenance schema-info --json > "$temporary/service.json"
+"$temporary/bin/nonbiri-migrate-v1.5.0.exe" --schema-info --json > "$temporary/converter.json"
+NONBIRI_UPGRADE_TARGET_SCHEMA=$("$python_command" - "$temporary/service.json" "$temporary/converter.json" <<'PYTHON'
+import json, pathlib, sys
+service, converter = [json.loads(pathlib.Path(path).read_text()) for path in sys.argv[1:]]
+assert service["startup_policy"] == "exact" and service["offline_conversions"] == []
+assert service["database_release"] == converter["database_release"] == "v1.5.0"
+assert service["schema_version"] == service["minimum_schema_version"] == converter["schema_version"] == 62
+assert service["manifest_hash"] == converter["manifest_hash"]
+assert [entry["source_schema_version"] for entry in converter["offline_conversions"]] == [54, 55, 56, 59]
+print(service["schema_version"])
+PYTHON
+)
 export NONBIRI_UPGRADE_TARGET_SCHEMA
 export NONBIRI_UPGRADE_CLI=$(native_path "$temporary/bin/migrate.sh")
 export NONBIRI_UPGRADE_SHELL=$(native_path "$(command -v bash)")
@@ -72,35 +85,18 @@ check_attendance_source() (
     cp "$root/internal/attendance/released_test.go" "$source_dir/internal/attendance/"
     export NONBIRI_UPGRADE_SOURCE_SCHEMA="$2"
     export NONBIRI_RELEASED_ATTENDANCE_FIXTURE=$(native_path "$temporary/data/attendance-$2.db")
-    if [[ "$2" == 56 ]]; then
-        export NONBIRI_RELEASED_SCHEMA56_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
-    elif [[ "$2" == 57 ]]; then
-        export NONBIRI_DEVELOPMENT_SCHEMA57_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
-    elif [[ "$2" == 58 ]]; then
-        export NONBIRI_DEVELOPMENT_SCHEMA58_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
-    elif [[ "$2" == 59 ]]; then
-        export NONBIRI_RELEASED_SCHEMA59_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
-    elif [[ "$2" == 60 ]]; then
-        export NONBIRI_DEVELOPMENT_SCHEMA60_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
-    elif [[ "$2" == 61 ]]; then
-        export NONBIRI_DEVELOPMENT_SCHEMA61_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
-    fi
     (
         unset NONBIRI_RACE_TEMPLATE_PATH NONBIRI_RACE_TEMPLATE_SHA256 NONBIRI_RACE_TEMPLATE_ID
         cd "$source_dir"
         "$go_command" test -c -o "$source_dir/attendance.test" ./internal/attendance
         "$source_dir/attendance.test" -test.run '^TestWriteReleasedAttendanceFixture$' -test.v -test.timeout 2m
     )
-    "$go_command" test -count=1 -v -timeout=5m -run "^$3$" ./scripts/migrations/v1.5.0/migration
+    "$go_command" test -count=1 -v -timeout=5m -run '^TestConvertReleasedAttendanceDatabase$' ./scripts/migrations/v1.5.0/migration
     "$go_command" test -count=1 -v -timeout=2m -run '^TestReplayReleasedAttendance$' ./internal/attendance
     "$source_dir/attendance.test" -test.run '^TestReleasedAttendanceRejectsUpgradedSchema$' -test.v -test.timeout 2m
 )
-check_attendance_source "${sources[55]}" 55 TestConvertReleasedAttendanceDatabase
-check_attendance_source "${sources[56]}" 56 TestConvertReleasedSchema56Database
-check_attendance_source "${sources[57]}" 57 TestConvertDevelopmentSchema57Database
-check_attendance_source "${sources[58]}" 58 TestConvertDevelopmentSchema58Database
-check_attendance_source "${sources[59]}" 59 TestConvertReleasedSchema59Database
-check_attendance_source "${sources[60]}" 60 TestConvertDevelopmentSchema60Database
-check_attendance_source "${sources[61]}" 61 TestConvertDevelopmentSchema61Database
+for schema in 55 56 59; do
+    check_attendance_source "${sources[schema]}" "$schema"
+done
 printf 'Upgrade sources: %s\n' "${sources[*]}"
 "$go_command" version
