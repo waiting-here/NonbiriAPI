@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -27,8 +28,8 @@ func releasedAttendancePath(t *testing.T) string {
 
 func TestWriteReleasedAttendanceFixture(t *testing.T) {
 	path := releasedAttendancePath(t)
-	if db.CurrentSchemaVersion < 55 || db.CurrentSchemaVersion > 60 {
-		t.Fatal("the fixture requires a registered attendance source")
+	if strconv.Itoa(db.CurrentSchemaVersion) != os.Getenv("NONBIRI_UPGRADE_SOURCE_SCHEMA") {
+		t.Fatal("the fixture binary does not match the selected source schema")
 	}
 	f := setup(t)
 	p := f.create(t, input("cumulative"))
@@ -105,7 +106,7 @@ func TestReleasedAttendanceRejectsUpgradedSchema(t *testing.T) {
 		t.Fatal("released application opened the upgraded database")
 	}
 	var mismatch *db.StartupError
-	if !errors.As(err, &mismatch) || mismatch.Kind != db.StartupSchemaMismatch || mismatch.ExpectedSchemaVersion != db.CurrentSchemaVersion || mismatch.ActualSchemaVersion == nil || *mismatch.ActualSchemaVersion != 61 {
+	if !errors.As(err, &mismatch) || mismatch.Kind != db.StartupSchemaMismatch || mismatch.ExpectedSchemaVersion != db.CurrentSchemaVersion || mismatch.ActualSchemaVersion == nil || strconv.Itoa(*mismatch.ActualSchemaVersion) != os.Getenv("NONBIRI_UPGRADE_TARGET_SCHEMA") {
 		t.Fatal("wrong rejection", err)
 	}
 	after, err := os.ReadFile(path)

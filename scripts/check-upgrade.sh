@@ -56,6 +56,9 @@ export NONBIRI_ECONOMY_AUDIT_FIXTURE="$NONBIRI_RELEASED_FIXTURE"
 mkdir "$temporary/bin"
 cp "$root/scripts/migrations/v1.5.0/migrate.sh" "$temporary/bin/migrate.sh"
 "$go_command" build -o "$temporary/bin/nonbiri-migrate-v1.5.0.exe" ./scripts/migrations/v1.5.0
+NONBIRI_UPGRADE_TARGET_SCHEMA=$("$temporary/bin/nonbiri-migrate-v1.5.0.exe" --schema-info --json |
+    "$python_command" -c 'import json, sys; print(json.load(sys.stdin)["schema_version"])')
+export NONBIRI_UPGRADE_TARGET_SCHEMA
 export NONBIRI_UPGRADE_CLI=$(native_path "$temporary/bin/migrate.sh")
 export NONBIRI_UPGRADE_SHELL=$(native_path "$(command -v bash)")
 "$go_command" test -count=1 -v -timeout=10m -run '^TestConvertReleasedDatabase$' ./scripts/migrations/v1.5.0/migration
@@ -66,6 +69,7 @@ check_attendance_source() (
     mkdir "$source_dir"
     git archive "$1" -- go.mod go.sum internal | tar -x -C "$source_dir"
     cp "$root/internal/attendance/released_test.go" "$source_dir/internal/attendance/"
+    export NONBIRI_UPGRADE_SOURCE_SCHEMA="$2"
     export NONBIRI_RELEASED_ATTENDANCE_FIXTURE=$(native_path "$temporary/data/attendance-$2.db")
     if [[ "$2" == 56 ]]; then
         export NONBIRI_RELEASED_SCHEMA56_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
