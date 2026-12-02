@@ -414,6 +414,8 @@ describe('key model operation feedback', () => {
           );
         throw Error('Unexpected ' + url.pathname);
       });
+      const panel = screen.getByRole('region', { name: /^View models/ });
+      await view.user.click(within(panel).getByRole('button', { name: 'Close' }));
       await view.user.click(screen.getByRole('button', { name: 'Load available models' }));
       const failure = await screen.findByRole('alert');
       expect(failure).toHaveTextContent(message);
@@ -435,6 +437,8 @@ describe('key model operation feedback', () => {
         return jsonResponse({ status: 'not_recorded' });
       throw Error('Unexpected ' + url.pathname);
     });
+    const panel = screen.getByRole('region', { name: /^View models/ });
+    await view.user.click(within(panel).getByRole('button', { name: 'Close' }));
     await view.user.click(screen.getByRole('button', { name: 'Load available models' }));
     const unknown = await screen.findByText("Couldn't confirm the save");
     const feedback = unknown.closest('tr')!;
