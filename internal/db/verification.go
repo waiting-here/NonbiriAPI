@@ -236,7 +236,7 @@ func ValidateStorageControls(ctx context.Context, q queryer, codec secret.Genera
 	return validateStorageControls(ctx, q, codec, false)
 }
 
-// ValidatePreBlueWhaleStorageControls checks schema 54–61 against their original configuration key set.
+// ValidatePreBlueWhaleStorageControls checks released source databases against their original configuration key set.
 func ValidatePreBlueWhaleStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
 	return validateStorageControls(ctx, q, codec, true)
 }

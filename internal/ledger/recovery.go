@@ -50,7 +50,7 @@ func RecoverNonterminal(ctx context.Context, tx *sql.Tx) ([]OutstandingReservati
 	return reservations, nil
 }
 
-// ValidatePreBlueWhaleRecovery audits the reservation domains present in schema 54 through 61.
+// ValidatePreBlueWhaleRecovery audits the reservation domains present in released databases before Blue Whale.
 func ValidatePreBlueWhaleRecovery(ctx context.Context, tx *sql.Tx) error {
 	return validateRecovery(ctx, tx, false)
 }

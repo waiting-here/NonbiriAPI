@@ -19,7 +19,7 @@ func TestGameCancellationUpgradePreservesChildrenAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbtest.RestoreSchema58GameCancellation(t, database)
+	dbtest.RestoreSchema56GameCancellation(t, database)
 	id := "rps_" + strings.Repeat("A", 22)
 	mustExec(t, database, `INSERT INTO game_rps_summaries VALUES(?,'quick',1,1000,0,0,0,1,2,'quick_resolved',
  zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),2592002)`, id)

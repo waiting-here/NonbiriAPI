@@ -2,16 +2,8 @@ package ddl
 
 const Schema59ManifestHash = "635ba234295c6253362179f1cbf0dcf15c5fb90dde6e28f96adfaf4817089d98"
 
-const Schema58ManifestHash = "c02d5c155505cd7baf0f5b50e5b5ebe011d7694d590dca70d6c09617f7a29ffc"
-
-const Schema57ManifestHash = "c5ce69539353d996e43de54ec225d9f30d9799268e83b220b6d378080967181b"
-
 const Schema56ManifestHash = "5bfd5783118b05d6a6970bdf269bf6f3816aeeeed152ca0fcaa916b33a425358"
 
 const Schema55ManifestHash = "a4c97524571580d8b513789c2a4d1b1ec80c1bdedec8d1eace14bcdcbc291ee4"
 
 const Schema54ManifestHash = "ca682daf10a780b8ab38d4095301324a1f007af3fb2ac159fbbbf0daef0107b5"
-
-const Schema60ManifestHash = "c550dfc053445d99b99d96dcdd2f33b252a72a9fd5cc48a9d9a49e17b53111a8"
-
-const Schema61ManifestHash = "2f4dc9a40e78c004775b2a9dd7bf1e9f76d9b7f6e143bb3704669561fab0408b"

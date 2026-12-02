@@ -3,13 +3,17 @@ package migration
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -55,71 +59,46 @@ func TestConvertReleasedDatabase(t *testing.T) {
 }
 
 func TestConvertReleasedAttendanceDatabase(t *testing.T) {
-	convertReleasedFixture(t, "NONBIRI_RELEASED_ATTENDANCE_FIXTURE", 0, 55, legacyddl.Schema55ManifestHash)
+	if os.Getenv("NONBIRI_RELEASED_ATTENDANCE_FIXTURE") == "" {
+		t.Skip("the pinned release gate supplies the source")
+	}
+	version, err := strconv.Atoi(os.Getenv("NONBIRI_UPGRADE_SOURCE_SCHEMA"))
+	manifests := map[int]string{55: legacyddl.Schema55ManifestHash, 56: legacyddl.Schema56ManifestHash, 59: legacyddl.Schema59ManifestHash}
+	if err != nil || manifests[version] == "" {
+		t.Fatal("unsupported attendance fixture", version, err)
+	}
+	convertReleasedFixture(t, "NONBIRI_RELEASED_ATTENDANCE_FIXTURE", 0, version, manifests[version])
 }
 
-func TestConvertReleasedSchema56Database(t *testing.T) {
-	convertReleasedFixture(t, "NONBIRI_RELEASED_SCHEMA56_FIXTURE", 0, 56, legacyddl.Schema56ManifestHash)
-}
-
-func TestConvertDevelopmentSchema57Database(t *testing.T) {
-	convertReleasedFixture(t, "NONBIRI_DEVELOPMENT_SCHEMA57_FIXTURE", 0, 57, legacyddl.Schema57ManifestHash)
-}
-
-func TestConvertDevelopmentSchema58Database(t *testing.T) {
-	convertReleasedFixture(t, "NONBIRI_DEVELOPMENT_SCHEMA58_FIXTURE", 0, 58, legacyddl.Schema58ManifestHash)
-}
-
-func TestConvertReleasedSchema59Database(t *testing.T) {
-	convertReleasedFixture(t, "NONBIRI_RELEASED_SCHEMA59_FIXTURE", 0, 59, legacyddl.Schema59ManifestHash)
-}
-
-func TestConvertDevelopmentSchema61Database(t *testing.T) {
-	convertReleasedFixture(t, "NONBIRI_DEVELOPMENT_SCHEMA61_FIXTURE", 0, 61, legacyddl.Schema61ManifestHash)
-}
-
-func TestConvertDevelopmentSchema60Database(t *testing.T) {
-	convertReleasedFixture(t, "NONBIRI_DEVELOPMENT_SCHEMA60_FIXTURE", 0, 60, legacyddl.Schema60ManifestHash)
-}
-
-// Exercise rollback after an earlier epoch has already been converted.
 func TestBlueWhaleUpgradePreservesRankingHistory(t *testing.T) {
-	for _, version := range []int{59, 61} {
-		t.Run(fmt.Sprint(version), func(t *testing.T) {
-			path, vault := bootstrapTestPath(t, "rank.sqlite"), bootstrapTestVault(t)
-			store, err := db.Open(path, vault)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if version == 59 {
-				dbtest.RestoreSchema59Fixture(t, store.DB())
-			} else {
-				dbtest.RestoreSchema61Fixture(t, store.DB())
-			}
-			mustExec(t, store.DB(), `INSERT INTO users(discord_id,username,donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at) VALUES('rank-source','player',zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),1,1)`)
-			mustExec(t, store.DB(), `INSERT INTO game_rank_events(seq,user_id,game_key,source_id,settled_at,loss_sign,loss_mag,positive_profit,charity_expires_at)
+	path, vault := bootstrapTestPath(t, "rank.sqlite"), bootstrapTestVault(t)
+	store, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbtest.RestoreSchema59Fixture(t, store.DB())
+	mustExec(t, store.DB(), `INSERT INTO users(discord_id,username,donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at) VALUES('rank-source','player',zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),1,1)`)
+	mustExec(t, store.DB(), `INSERT INTO game_rank_events(seq,user_id,game_key,source_id,settled_at,loss_sign,loss_mag,positive_profit,charity_expires_at)
  SELECT X'00000000000000000000000000000001',id,'bidding','source',10,0,zeroblob(16),zeroblob(16),604810 FROM users WHERE discord_id='rank-source'`)
-			mustExec(t, store.DB(), `INSERT INTO game_bidding_net_rebuild_events SELECT seq,user_id,loss_sign,loss_mag,settled_at FROM game_rank_events WHERE source_id='source'`)
-			if err = store.Close(); err != nil {
-				t.Fatal(err)
-			}
-			for _, apply := range []bool{false, true} {
-				result, err := Run(t.Context(), path, vault, Options{Apply: apply})
-				if err != nil || result.SourceSchemaVersion != version || result.TargetSchemaVersion != 62 {
-					t.Fatal(result, err)
-				}
-			}
-			target, err := db.Open(path, vault)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer target.Close()
-			var present bool
-			err = target.DB().QueryRow(`SELECT EXISTS(SELECT 1 FROM game_rank_events r JOIN game_bidding_net_rebuild_events h ON h.source_seq=r.seq AND h.user_id=r.user_id WHERE r.source_id='source' AND h.settled_at=10)`).Scan(&present)
-			if err != nil || !present {
-				t.Fatal(present, err)
-			}
-		})
+	mustExec(t, store.DB(), `INSERT INTO game_bidding_net_rebuild_events SELECT seq,user_id,loss_sign,loss_mag,settled_at FROM game_rank_events WHERE source_id='source'`)
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, apply := range []bool{false, true} {
+		result, err := Run(t.Context(), path, vault, Options{Apply: apply})
+		if err != nil || result.SourceSchemaVersion != 59 || result.TargetSchemaVersion != 62 {
+			t.Fatal(result, err)
+		}
+	}
+	target, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	var present bool
+	err = target.DB().QueryRow(`SELECT EXISTS(SELECT 1 FROM game_rank_events r JOIN game_bidding_net_rebuild_events h ON h.source_seq=r.seq AND h.user_id=r.user_id WHERE r.source_id='source' AND h.settled_at=10)`).Scan(&present)
+	if err != nil || !present {
+		t.Fatal(present, err)
 	}
 }
 
@@ -129,7 +108,7 @@ func TestPartialWhaleSettingsConvertAtomically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbtest.RestoreSchema60Fixture(t, store.DB())
+	dbtest.RestoreSchema59Fixture(t, store.DB())
 	const partial = `{"enabled":true,"values":{"visit_grams_per_pearl":15},"note":"preserved"}`
 	mustExec(t, store.DB(), "INSERT INTO whale_haven_settings VALUES(2,12,?),(3,13,?)", partial, `{"values":{"visit_grams_per_pearl":-4}}`)
 	if err := store.Close(); err != nil {
@@ -146,7 +125,7 @@ func TestPartialWhaleSettingsConvertAtomically(t *testing.T) {
 		var document string
 		var version int
 		err = data.QueryRow("SELECT document,(SELECT version FROM schema_state) FROM whale_haven_settings WHERE revision=2").Scan(&document, &version)
-		if err := errors.Join(err, data.Close()); err != nil || document != partial || version != 60 {
+		if err := errors.Join(err, data.Close()); err != nil || document != partial || version != 59 {
 			t.Fatal("source changed", version, err)
 		}
 	}
@@ -181,15 +160,15 @@ func TestPartialWhaleSettingsConvertAtomically(t *testing.T) {
 	}
 }
 
-func TestSchema57CallerErrorIndexUpgrade(t *testing.T) {
+func TestSchema56CallerErrorIndexUpgrade(t *testing.T) {
 	path, vault := bootstrapTestPath(t, "logs.sqlite"), bootstrapTestVault(t)
 	source, err := db.Open(path, vault)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer source.Close()
-	dbtest.RestoreSchema57Fixture(t, source.DB())
-	assertRetainedManifest(t, source.DB(), legacyddl.Schema57ManifestHash)
+	dbtest.RestoreSchema56Fixture(t, source.DB())
+	assertRetainedManifest(t, source.DB(), legacyddl.Schema56ManifestHash)
 	const id = "req_000000000000000000001A"
 	mustExec(t, source.DB(), `INSERT INTO logical_requests(id,route_kind,state,attempt_limit,caller_result_class,caller_status,caller_error_code,accounting_state,settlement_destination,ledger_rows_remaining,created_at,terminal_at)
 VALUES(?,'charity_responses','terminal',1,'failed',400,'invalid_request','none','user',zeroblob(16),100,101)`, id)
@@ -208,10 +187,10 @@ VALUES(?,'charity_responses','failed',400,400,'invalid_request','invalid_request
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal("expected cancellation after index build", err)
 	}
-	if check, err := Run(t.Context(), path, vault, Options{}); err != nil || check.SourceSchemaVersion != 57 || check.Status != "ready" {
+	if check, err := Run(t.Context(), path, vault, Options{}); err != nil || check.SourceSchemaVersion != 56 || check.Status != "ready" {
 		t.Fatal("rolled-back source", check, err)
 	}
-	if got, err := Run(t.Context(), path, vault, Options{Apply: true}); err != nil || got.SourceSchemaVersion != 57 || got.Status != "converted" {
+	if got, err := Run(t.Context(), path, vault, Options{Apply: true}); err != nil || got.SourceSchemaVersion != 56 || got.Status != "converted" {
 		t.Fatal(got, err)
 	}
 	target, err := db.Open(path, vault)
@@ -302,6 +281,7 @@ func convertReleasedFixture(t *testing.T, fixtureEnv string, keyByte byte, versi
 	t.Setenv("NONBIRI_MASTER_KEY_FILE", "")
 	vault := testVault(t, keyByte)
 	ctx := t.Context()
+	assertServiceRejectsReleasedFixture(t, path, version)
 	if err := db.InspectContext(ctx, path, vault, func(ctx context.Context, source *sql.DB) error {
 		assertRetainedManifest(t, source, manifest)
 		return nil
@@ -327,6 +307,27 @@ func convertReleasedFixture(t *testing.T, fixtureEnv string, keyByte byte, versi
 		if err = json.Unmarshal(out, &got); err != nil || got.Status != tc.status || got.SourceSchemaVersion != tc.version || got.TargetSchemaVersion != db.CurrentSchemaVersion || got.TargetManifestHash != db.PinnedGenerationTwoManifestHash {
 			t.Fatal(got, err)
 		}
+		if tc.status == "converted" {
+			decoder := json.NewDecoder(&progress)
+			var steps []int
+			for {
+				var event Progress
+				err := decoder.Decode(&event)
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if event.Phase == "migration" && event.State == "completed" {
+					steps = append(steps, event.MigrationVersion)
+				}
+			}
+			want := slices.DeleteFunc([]int{55, 56, 59, targetSchema}, func(step int) bool { return step <= version })
+			if got := slices.Compact(steps); !slices.Equal(got, want) {
+				t.Fatal("unexpected release transitions", got, want)
+			}
+		}
 	}
 	store, err := db.Open(path, vault)
 	if err != nil {
@@ -334,6 +335,42 @@ func convertReleasedFixture(t *testing.T, fixtureEnv string, keyByte byte, versi
 	}
 	t.Cleanup(func() { store.Close() })
 	return store
+}
+
+func databaseChecksum(t *testing.T, path string) [sha256.Size]byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fixture writer closed its database. Account for any new durable WAL data.
+	if sidecar, err := os.Stat(path + "-wal"); err == nil && sidecar.Size() > 0 || err != nil && !os.IsNotExist(err) {
+		t.Fatal("unexpected WAL", err)
+	}
+	return sha256.Sum256(data)
+}
+
+func assertServiceRejectsReleasedFixture(t *testing.T, path string, version int) {
+	t.Helper()
+	t.Setenv("NONBIRI_DB_PATH", path)
+	t.Setenv("NONBIRI_LISTEN_ADDR", "127.0.0.1:0")
+	t.Setenv("NONBIRI_SITE_BASE_URL", "https://127.0.0.1")
+	t.Setenv("NONBIRI_ADMIN_HOST", "127.0.0.2")
+	t.Setenv("NONBIRI_DISCORD_CLIENT_ID", "fixture-client")
+	t.Setenv("NONBIRI_DISCORD_CLIENT_SECRET", "fixture-secret")
+	t.Setenv("NONBIRI_ADMIN_USERNAME", "fixture-admin")
+	t.Setenv("NONBIRI_ADMIN_PASSWORD", "fixture-password")
+	before := databaseChecksum(t, path)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, os.Getenv("NONBIRI_UPGRADE_SERVICE")).CombinedOutput()
+	mismatch := fmt.Sprintf("required schema %d, actual %d", targetSchema, version)
+	if ctx.Err() != nil || err == nil || !bytes.Contains(output, []byte(mismatch)) {
+		t.Fatalf("expected service to reject released schema %d: %v: %s", version, err, output)
+	}
+	if databaseChecksum(t, path) != before {
+		t.Fatal("service changed released database")
+	}
 }
 
 func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
@@ -349,7 +386,7 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 	for _, tc := range []struct {
 		marker  int
 		message string
-	}{{53, "v1.3.12"}, {28, "v1.3.12"}, {db.CurrentSchemaVersion + 1, "newer"}, {54, "differs from the released schema"}, {55, "differs from the released schema"}, {56, "differs from the released schema"}, {57, "differs from the released schema"}} {
+	}{{53, "v1.3.12"}, {28, "v1.3.12"}, {db.CurrentSchemaVersion + 1, "newer"}, {54, "differs from the released schema"}, {55, "differs from the released schema"}, {56, "differs from the released schema"}, {59, "differs from the released schema"}, {57, "not a supported release"}, {58, "not a supported release"}, {60, "not a supported release"}, {61, "not a supported release"}} {
 		database, err := sql.Open("sqlite", path)
 		if err != nil {
 			t.Fatal(err)
@@ -358,10 +395,14 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 		if err = database.Close(); err != nil {
 			t.Fatal(err)
 		}
+		before := databaseChecksum(t, path)
 		for _, apply := range []bool{false, true} {
 			if _, err = Run(t.Context(), path, vault, Options{Apply: apply}); err == nil || !strings.Contains(err.Error(), tc.message) {
 				t.Fatal(tc, apply, err)
 			}
+		}
+		if databaseChecksum(t, path) != before {
+			t.Fatal("unsupported database changed", tc.marker)
 		}
 		if err = db.InspectContext(t.Context(), path, vault, func(ctx context.Context, q *sql.DB) error {
 			assertRetainedManifest(t, q, db.PinnedGenerationTwoManifestHash)
@@ -375,6 +416,26 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 		}
 	}
 	database, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, database, "UPDATE schema_state SET version=?, release='v1.4.3'", targetSchema)
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := databaseChecksum(t, path)
+	for _, apply := range []bool{false, true} {
+		_, err := Run(t.Context(), path, vault, Options{Apply: apply})
+		var mismatch *db.StartupError
+		if !errors.As(err, &mismatch) || mismatch.Reason != "release_mismatch" {
+			t.Fatal("wrong release marker", apply, err)
+		}
+	}
+	if databaseChecksum(t, path) != before {
+		t.Fatal("wrong-release database changed")
+	}
+
+	database, err = sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}

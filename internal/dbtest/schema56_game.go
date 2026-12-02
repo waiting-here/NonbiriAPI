@@ -6,12 +6,12 @@ import (
 	"testing"
 )
 
-//go:embed testdata/schema58_game_cancellation.sql.txt
+//go:embed testdata/schema56_game_cancellation.sql.txt
 var originalGameTerminalSchema string
 
-// RestoreSchema58GameCancellation reconstructs the original game constraints on
+// RestoreSchema56GameCancellation reconstructs the original game constraints on
 // an empty synthetic fixture before test cases seed its historical game data.
-func RestoreSchema58GameCancellation(t *testing.T, source *sql.DB) {
+func RestoreSchema56GameCancellation(t *testing.T, source *sql.DB) {
 	t.Helper()
 	tx, err := source.BeginTx(t.Context(), nil)
 	if err != nil {
