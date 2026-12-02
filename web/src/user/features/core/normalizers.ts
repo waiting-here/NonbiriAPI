@@ -424,6 +424,15 @@ function normalizeHomeContinue(value: unknown): HomeGameSummary {
         resource_id: opaqueID(record.resource_id, 'sc_', 'steady catch session'),
       };
     }
+    if (state === 'active' && record.game === 'bluewhale' && record.route_id === 'game-bluewhale') {
+      return {
+        game: 'bluewhale',
+        route_id: 'game-bluewhale',
+        kind: 'continue',
+        state,
+        resource_id: opaqueID(record.resource_id, 'bw_', 'bluewhale session'),
+      };
+    }
     if (record.game === 'blackjack' && record.route_id === 'game-blackjack') {
       return {
         game: 'blackjack',

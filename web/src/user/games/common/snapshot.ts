@@ -118,10 +118,25 @@ export function normalizeGamesSnapshot(value: unknown): GamesSnapshot {
       'blackjack',
       'gwent',
       'steadycatch',
+      'bluewhale',
       'lakenotes',
     ],
     [],
     'games snapshot',
+  );
+  const harbor = responseRecord(
+    record.bluewhale,
+    [
+      'enabled',
+      'available',
+      'price',
+      'express_first_clear_reward',
+      'voyage_first_clear_reward',
+      'express_first_cleared',
+      'voyage_first_cleared',
+    ],
+    [],
+    'blue whale',
   );
   const catchGame = responseRecord(
     record.steadycatch,
@@ -230,6 +245,23 @@ export function normalizeGamesSnapshot(value: unknown): GamesSnapshot {
     likes: configValue(record.likes, 'likes', ['quick', 'standard']),
     gwent: configValue(record.gwent, 'gwent', ['standard']),
     lakenotes: record.lakenotes as LakeSettings,
+    bluewhale: {
+      enabled: booleanValue(harbor.enabled, 'harbor enabled'),
+      available: booleanValue(harbor.available, 'harbor available'),
+      price: creditsValue(harbor.price, {}, 'harbor entry'),
+      express_first_clear_reward: creditsValue(
+        harbor.express_first_clear_reward,
+        {},
+        'express reward',
+      ),
+      voyage_first_clear_reward: creditsValue(
+        harbor.voyage_first_clear_reward,
+        {},
+        'voyage reward',
+      ),
+      express_first_cleared: booleanValue(harbor.express_first_cleared, 'express first clear'),
+      voyage_first_cleared: booleanValue(harbor.voyage_first_cleared, 'voyage first clear'),
+    },
     steadycatch: {
       enabled: booleanValue(catchGame.enabled, 'catch enabled'),
       available: booleanValue(catchGame.available, 'catch availability'),

@@ -28,9 +28,15 @@ for (const locale of ['en', 'zh'] as const) {
       document.cookie = 'nb_elevated=synthetic_export_capability; Path=/; SameSite=Lax';
     }, locale);
     const exportedDocument = {
-      schema_version: 40,
+      schema_version: 41,
       generated_at: 1_700_000_000,
       user: { id: '1' },
+      bluewhale: {
+        sessions: [],
+        bests: [],
+        express_first_cleared: false,
+        voyage_first_cleared: false,
+      },
     };
     let requests = 0;
     await page.route(`${USER_ORIGIN}/api/account/export`, async (route) => {
@@ -40,7 +46,7 @@ for (const locale of ['en', 'zh'] as const) {
       await route.fulfill({
         headers: {
           'content-type': 'application/json',
-          'content-disposition': 'attachment; filename="nonbiriapi-account-export-v40.json"',
+          'content-disposition': 'attachment; filename="nonbiriapi-account-export-v41.json"',
           'cache-control': 'no-store',
         },
         body: JSON.stringify(exportedDocument),
@@ -49,7 +55,7 @@ for (const locale of ['en', 'zh'] as const) {
     const pending = page.waitForEvent('download');
     await page.goto(`${USER_ORIGIN}/account`);
     const download = await pending;
-    expect(download.suggestedFilename()).toBe('nonbiriapi-account-export-v40.json');
+    expect(download.suggestedFilename()).toBe('nonbiriapi-account-export-v41.json');
     expect(JSON.parse(await readFile((await download.path())!, 'utf8'))).toEqual(exportedDocument);
     expect(requests).toBe(1);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);

@@ -531,6 +531,12 @@ for (const [relativePath, source] of sourceTextByRelativePath) {
   for (const value of stringLiteralValues(source)) {
     // Internal state-machine event name; it is never rendered as copy.
     if (value === 'authoritative') continue;
+    // A boss boasting about its own leaderboard is character dialogue.
+    if (
+      relativePath === 'src/user/games/bluewhale/harbor/content.ts' &&
+      value === '「本权威榜单由本人独家赞助——榜首当然也是本人！」刷榜孔雀铺开领奖赛道了！'
+    )
+      continue;
     if (/权威|门禁|\bauthoritative\b|\bauthority gate\b/iu.test(value)) {
       rememberFailure(failures, `${relativePath} exposes internal status jargon: ${value}`);
     }

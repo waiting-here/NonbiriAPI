@@ -40,6 +40,7 @@ export function channelLabel(channel: string, t: Text) {
         bidding: t('竞标对决', 'Bidding duel'),
         likes: t('回合制对战', 'Turn-based battle'),
         gwent: t('AI 昆特牌', 'AI Gwent'),
+        bluewhale: t('贪玩蓝鲸（测试）', 'Blue Whale (Test)'),
         steadycatch: t('稳稳地接住你', 'Catch You Steadily'),
         blackjack: t('二十一点', 'Blackjack'),
         onboarding: t('新人奖励', 'Onboarding rewards'),

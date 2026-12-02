@@ -289,6 +289,12 @@ interface GamesConfig {
   likes: DuelGameConfig;
   gwent: DuelGameConfig;
   lakenotes: LakeSettings;
+  bluewhale: {
+    enabled: boolean;
+    price: string;
+    express_first_clear_reward: string;
+    voyage_first_clear_reward: string;
+  };
   steadycatch: { enabled: boolean; price: string; first_clear_reward: string };
   blackjack: BlackjackConfig;
 }
@@ -334,9 +340,15 @@ export function normalizeGamesConfig(value: unknown): GamesConfig {
       'blackjack',
       'gwent',
       'steadycatch',
+      'bluewhale',
       'lakenotes',
     ],
     'games configuration',
+  );
+  const harbor = record(
+    root.bluewhale,
+    ['enabled', 'price', 'express_first_clear_reward', 'voyage_first_clear_reward'],
+    'blue whale configuration',
   );
   const catchGame = record(
     root.steadycatch,
@@ -382,6 +394,16 @@ export function normalizeGamesConfig(value: unknown): GamesConfig {
     likes: normalizeDuelConfig(root.likes, 'likes'),
     gwent: normalizeDuelConfig(root.gwent, 'gwent'),
     lakenotes: lakeDraft(root.lakenotes as LakeSettings),
+    bluewhale: {
+      enabled: boolean(harbor.enabled, 'blue whale enabled'),
+      price: amount(harbor.price, 'blue whale price', false),
+      express_first_clear_reward: amount(
+        harbor.express_first_clear_reward,
+        'express reward',
+        false,
+      ),
+      voyage_first_clear_reward: amount(harbor.voyage_first_clear_reward, 'voyage reward', false),
+    },
     steadycatch: {
       enabled: boolean(catchGame.enabled, 'catch enabled'),
       price: amount(catchGame.price, 'catch price', false),
@@ -448,6 +470,7 @@ export function gamesConfigPatch(input: GamesConfig): Record<string, unknown> {
     linklink: input.linklink,
     lakenotes: lakeWire(input.lakenotes),
     steadycatch: input.steadycatch,
+    bluewhale: input.bluewhale,
     bidding: input.bidding,
     likes: input.likes,
     gwent: input.gwent,
@@ -482,6 +505,7 @@ export interface ActiveCounts {
       | 'blackjack'
       | 'gwent'
       | 'steadycatch'
+      | 'bluewhale'
       | 'lakenotes';
     mode: string | null;
     spec: string | null;
@@ -511,6 +535,7 @@ export function normalizeActiveCounts(value: unknown): ActiveCounts {
             'blackjack',
             'gwent',
             'steadycatch',
+            'bluewhale',
             'lakenotes',
           ] as const,
           'active game',

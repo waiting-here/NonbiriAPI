@@ -60,6 +60,12 @@ const INITIAL_CONFIG: GamesConfig = {
       },
     },
   },
+  bluewhale: {
+    enabled: false,
+    price: '100',
+    express_first_clear_reward: '1000',
+    voyage_first_clear_reward: '5000',
+  },
   steadycatch: { enabled: false, price: '0', first_clear_reward: '0' },
   revision: '7',
   master_enabled: true,
@@ -127,6 +133,7 @@ async function fulfillJSON(route: Route, value: unknown) {
 
 type MutableRPSMode = Omit<GamesConfig['rps']['modes']['quick'], 'queue_capacity'>;
 type GamesPatch = {
+  bluewhale: GamesConfig['bluewhale'];
   blackjack: GamesConfig['blackjack'];
   expected_revision: string;
   master_enabled: boolean;
@@ -147,6 +154,7 @@ function applyPatch(config: GamesConfig, rawPatch: Record<string, unknown>): Gam
     gwent: structuredClone(config.gwent),
     lakenotes: structuredClone(config.lakenotes),
     steadycatch: structuredClone(config.steadycatch),
+    bluewhale: structuredClone(patch.bluewhale),
     revision: String(BigInt(config.revision) + 1n),
     master_enabled: patch.master_enabled,
     fishing: structuredClone(patch.fishing),
@@ -276,6 +284,7 @@ test('admin games route performs authoritative PATCH with keyboard input at 390p
     likes: INITIAL_CONFIG.likes,
     gwent: INITIAL_CONFIG.gwent,
     steadycatch: INITIAL_CONFIG.steadycatch,
+    bluewhale: INITIAL_CONFIG.bluewhale,
     lakenotes: INITIAL_CONFIG.lakenotes,
     fishing: {
       ...INITIAL_CONFIG.fishing,
@@ -447,7 +456,7 @@ for (const scenario of [
     await page.setViewportSize(scenario);
     await page.goto(`${ADMIN_ORIGIN}/games`);
     const rows = page.locator('.admin-game-row');
-    await expect(rows).toHaveCount(9);
+    await expect(rows).toHaveCount(10);
     const capture = async (name: string) => {
       if (process.env.NONBIRI_VISUAL_DIR)
         await page.screenshot({
@@ -456,7 +465,8 @@ for (const scenario of [
         });
     };
     await capture('overview');
-    for (let index = 0; index < 9; index++) {
+    const count = await rows.count();
+    for (let index = 0; index < count; index++) {
       const trigger = rows.nth(index).getByRole('button');
       await trigger.click();
       const dialog = page.locator('.nb-expandable-panel:not([hidden])');
@@ -612,3 +622,32 @@ for (const width of [390, 1440]) {
     errors.assertNone();
   });
 }
+
+test('edit both Blue Whale rewards and save the shared entry price', async ({ context, page }) => {
+  const config = {
+    current: structuredClone(INITIAL_CONFIG),
+    patches: [] as Record<string, unknown>[],
+  };
+  await prepare(context, page, config);
+  await page.goto(ADMIN_ORIGIN + '/games');
+  const row = page.locator('.admin-game-row').filter({ hasText: 'Blue Whale (Test)' });
+  await row.getByRole('switch').press('Space');
+  await row.getByRole('button').click();
+  const dialog = page.locator('.nb-expandable-panel:not([hidden])');
+  await dialog.getByRole('spinbutton', { name: 'Entry per voyage' }).fill('9.125');
+  await dialog.getByRole('spinbutton', { name: 'Express first-clear general credits' }).fill('17');
+  await dialog.getByRole('spinbutton', { name: 'Standard first-clear general credits' }).fill('31');
+  await dialog.getByRole('button', { name: 'Save all changes' }).click();
+  await expect
+    .poll(() => config.current.bluewhale)
+    .toEqual({
+      enabled: true,
+      price: '9.125',
+      express_first_clear_reward: '17',
+      voyage_first_clear_reward: '31',
+    });
+  expect(config.patches).toHaveLength(1);
+  await page.reload();
+  await row.getByRole('button').click();
+  await expect(dialog.getByRole('spinbutton', { name: 'Entry per voyage' })).toHaveValue('9.125');
+});

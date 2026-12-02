@@ -24,6 +24,7 @@ import { useRetainedOperation } from '../features/operations/useRetainedOperatio
 import { DuelConfiguration } from '../features/games/Configuration';
 import {
   CatchFields,
+  BluewhaleFields,
   FishingFields,
   LinklinkFields,
   RPSFields,
@@ -122,7 +123,14 @@ const validInteger = (value: number, minimum: number, maximum: number) =>
   Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 
 type ConfigGame =
-  GameName | 'bidding' | 'likes' | 'blackjack' | 'gwent' | 'steadycatch' | 'lakenotes';
+  | GameName
+  | 'bidding'
+  | 'likes'
+  | 'blackjack'
+  | 'gwent'
+  | 'steadycatch'
+  | 'bluewhale'
+  | 'lakenotes';
 const moduleNames: readonly ConfigGame[] = [
   'fishing',
   'linklink',
@@ -132,6 +140,7 @@ const moduleNames: readonly ConfigGame[] = [
   'blackjack',
   'gwent',
   'steadycatch',
+  'bluewhale',
   'lakenotes',
 ];
 const previousModulesKey = 'nonbiri.admin.games.previous-modules';
@@ -341,6 +350,8 @@ function canonicalGamesDraft(draft: GamesConfig): GamesConfig {
     if (milli === null) return value;
     return `${milli / 1000n}${milli % 1000n ? '.' + (milli % 1000n).toString().padStart(3, '0').replace(/0+$/, '') : ''}`;
   };
+  for (const key of ['price', 'express_first_clear_reward', 'voyage_first_clear_reward'] as const)
+    result.bluewhale[key] = canonical(result.bluewhale[key]);
   result.steadycatch.price = canonical(result.steadycatch.price);
   result.steadycatch.first_clear_reward = canonical(result.steadycatch.first_clear_reward);
   for (const bait of ['worm', 'lure', 'premium'] as const)
@@ -397,6 +408,7 @@ function GamesEditor({
     game === 'likes' ||
     game === 'blackjack' ||
     game === 'gwent' ||
+    game === 'bluewhale' ||
     game === 'steadycatch' ||
     game === 'lakenotes'
       ? gameLabel(game, text)
@@ -418,6 +430,23 @@ function GamesEditor({
         ),
       };
     }
+    if (draft.bluewhale.enabled && !draft.master_enabled)
+      return {
+        game: 'bluewhale',
+        message: text('请先开启小游戏总开关。', 'Enable the games master switch first.'),
+      };
+    if (
+      (['price', 'express_first_clear_reward', 'voyage_first_clear_reward'] as const).some(
+        (key) => amountMilli(draft.bluewhale[key]) === null,
+      )
+    )
+      return {
+        game: 'bluewhale',
+        message: text(
+          '金额应为非负数，最多三位小数。',
+          'Use nonnegative amounts with up to three decimal places.',
+        ),
+      };
     if (draft.steadycatch.enabled && !draft.master_enabled)
       return {
         game: 'steadycatch',
@@ -542,6 +571,11 @@ function GamesEditor({
   const summary = (game: ConfigGame) => {
     if (game === 'lakenotes')
       return text('免费常驻 · 四向兑换', 'Free play · four exchange directions');
+    if (game === 'bluewhale')
+      return text(
+        '两种航次各发一次首通通用积分',
+        'Each mode awards general credits on its first clear',
+      );
     if (game === 'steadycatch')
       return text(
         '90 秒接物挑战 · 仅首通奖励',
@@ -698,6 +732,9 @@ function GamesEditor({
         {active === 'lakenotes' && (
           <LakeFields draft={draft} edit={edit} disabled={save.isPending} />
         )}
+        {active === 'bluewhale' && (
+          <BluewhaleFields draft={draft} edit={edit} disabled={save.isPending} />
+        )}
         {active === 'steadycatch' && (
           <CatchFields draft={draft} edit={edit} disabled={save.isPending} />
         )}
@@ -808,6 +845,7 @@ export function GamesPage() {
                                 row.game === 'likes' ||
                                 row.game === 'blackjack' ||
                                 row.game === 'gwent' ||
+                                row.game === 'bluewhale' ||
                                 row.game === 'steadycatch' ||
                                 row.game === 'lakenotes'
                                   ? modeLabel(row.mode, duelText)
@@ -826,6 +864,7 @@ export function GamesPage() {
                                 row.game === 'likes' ||
                                 row.game === 'blackjack' ||
                                 row.game === 'gwent' ||
+                                row.game === 'bluewhale' ||
                                 row.game === 'steadycatch' ||
                                 row.game === 'lakenotes'
                                   ? ({
@@ -854,6 +893,7 @@ export function GamesPage() {
                           row.game === 'likes' ||
                           row.game === 'blackjack' ||
                           row.game === 'gwent' ||
+                          row.game === 'bluewhale' ||
                           row.game === 'steadycatch' ||
                           row.game === 'lakenotes'
                             ? gameLabel(row.game, duelText)

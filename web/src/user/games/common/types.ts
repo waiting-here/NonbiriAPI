@@ -38,9 +38,10 @@ export type GameID =
   | 'likes'
   | 'blackjack'
   | 'gwent'
+  | 'bluewhale'
   | 'steadycatch'
   | 'lakenotes';
-export type OnboardingGameID = Exclude<GameID, 'gwent' | 'steadycatch' | 'lakenotes'>;
+export type OnboardingGameID = Exclude<GameID, 'gwent' | 'steadycatch' | 'lakenotes' | 'bluewhale'>;
 export type OnboardingTaskKey =
   | Bait
   | LinkLinkSpec
@@ -81,6 +82,15 @@ export interface GamesSnapshot {
   readonly likes: DuelConfig;
   readonly gwent: DuelConfig;
   readonly lakenotes: LakeSettings;
+  readonly bluewhale: {
+    enabled: boolean;
+    available: boolean;
+    price: string;
+    express_first_clear_reward: string;
+    voyage_first_clear_reward: string;
+    express_first_cleared: boolean;
+    voyage_first_cleared: boolean;
+  };
   readonly steadycatch: {
     readonly enabled: boolean;
     readonly available: boolean;

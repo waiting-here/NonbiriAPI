@@ -115,6 +115,7 @@ i18n.json
 !web/public/assets/fatfish/character/expressions.png
 !web/public/assets/whale-haven/**/*.webp
 !web/public/assets/whale-haven/**/*.svg
+!web/public/assets/bluewhale/*.webp
 !web/public/assets/lake-notes/*.webp
 !web/public/assets/lake-notes/cover.png
 !web/public/assets/steady-catch/cloud-calm.webp

@@ -1,0 +1,112 @@
+export type HarborTrack = 'lobby' | 'battle' | 'accelerated';
+
+import lobby from '@shared/assets/game-audio/music/lobby.mp3';
+import battle from '@shared/assets/game-audio/music/battle.mp3';
+import accelerated from '@shared/assets/game-audio/music/accelerated.mp3';
+
+async function readTrack(track: HarborTrack): Promise<ArrayBuffer> {
+  const response = await fetch({ lobby, battle, accelerated }[track]);
+  if (!response.ok) throw new Error('Music unavailable: ' + track);
+  return response.arrayBuffer();
+}
+
+type MusicVoice = {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  start: number;
+  retiring: boolean;
+};
+
+export class LikesMusic {
+  private readonly buffers = new Map<HarborTrack, Promise<AudioBuffer>>();
+  private readonly voices = new Set<MusicVoice>();
+  private target: HarborTrack | null = 'lobby';
+  private audible = false;
+  private scheduled?: HarborTrack;
+  private waiting?: HarborTrack;
+  private epoch?: number;
+  constructor(private ctx: AudioContext, private bus: GainNode) {}
+
+  private buffer(track: HarborTrack) {
+    let load = this.buffers.get(track);
+    if (!load) {
+      load = readTrack(track).then(bytes => this.ctx.decodeAudioData(bytes)).catch(error => {
+        this.buffers.delete(track);
+        throw error;
+      });
+      this.buffers.set(track, load);
+    }
+    return load;
+  }
+
+  select(track: HarborTrack | null, audible: boolean) {
+    if (this.scheduled && (track === null || (!this.audible && this.scheduled !== track))) {
+      const stop = this.ctx.currentTime + (this.audible && audible ? 0.025 : 0);
+      for (const voice of this.voices) {
+        voice.retiring = true;
+        voice.source.stop(stop);
+      }
+      this.scheduled = undefined;
+    }
+    this.target = track;
+    this.audible = audible;
+    this.refresh();
+  }
+
+  refresh() {
+    const track = this.target;
+    if (!track || !this.audible || this.ctx.state !== 'running' ||
+      this.scheduled === track || this.waiting === track) return;
+    this.waiting = track;
+    void this.buffer(track).then(buffer => {
+      if (!this.audible || this.ctx.state !== 'running' ||
+        this.target !== track || this.scheduled === track) return;
+      this.play(buffer);
+      this.scheduled = track;
+      // Only warm the boss arrangement once the player has actually set sail.
+      if (track === 'battle') void this.buffer('accelerated').catch(() => {});
+    }).catch(() => {
+      // The previous arrangement can continue if a music file is unavailable.
+    }).finally(() => {
+      if (this.waiting === track) this.waiting = undefined;
+    });
+  }
+
+  private play(buffer: AudioBuffer) {
+    const now = this.ctx.currentTime;
+    const beat = buffer.duration / 192;
+    this.epoch ??= now + 0.025;
+    const beatIndex = Math.max(0, Math.ceil((now + 0.025 - this.epoch) / beat));
+    const start = this.epoch + beatIndex * beat;
+    const end = start + beat;
+    // All three Likes arrangements have the same 192-beat loop. Source offsets
+    // and gain envelopes share the audio clock, including across a loop boundary.
+    for (const v of this.voices) {
+      if (v.start > now && v.start >= start - 0.00001) {
+        v.source.stop();
+      } else if (!v.retiring) {
+        v.gain.gain.setValueAtTime(1, start);
+        v.gain.gain.linearRampToValueAtTime(0, end);
+        v.source.stop(end);
+        v.retiring = true;
+      }
+    }
+    const source = this.ctx.createBufferSource();
+    const gain = this.ctx.createGain();
+    const voice = { source, gain, start, retiring: false };
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopEnd = buffer.duration;
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(1, end);
+    source.connect(gain);
+    gain.connect(this.bus);
+    this.voices.add(voice);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      this.voices.delete(voice);
+    };
+    source.start(start, (beatIndex % 192) * beat);
+  }
+}

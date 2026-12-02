@@ -110,6 +110,7 @@ const GAME_PATHS: Record<HomeGameSummary['route_id'], string> = {
   'game-gwent': '/games/gwent',
   'game-lake-notes': '/games/lake-notes',
   'game-steady-catch': '/games/steady-catch',
+  'game-bluewhale': '/games/bluewhale',
 };
 
 const GAME_LABELS = {
@@ -122,6 +123,7 @@ const GAME_LABELS = {
   'game-gwent': 'home.gameGwent',
   'game-lake-notes': 'home.gameLakeNotes',
   'game-steady-catch': 'home.gameSteadyCatch',
+  'game-bluewhale': 'home.gameBluewhale',
 } as const;
 
 function isEnabledCheckin(
