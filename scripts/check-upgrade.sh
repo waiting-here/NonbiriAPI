@@ -9,22 +9,10 @@ if grep -Eq '/(scripts/migrations|internal/dbtest)(/|$)' <<< "$service_deps"; th
     printf 'The service imports offline migration or database test code\n' >&2
     exit 1
 fi
-released_commit=03456c51d7537e806fc1b4576fc7e9660dc3f696
-attendance_commit=b1700f25d7a73535af76cdd15c356d92eff0d8fd
-schema56_commit=1bb01bdb833396fdd25dc2229f3be6265c34bae5
-schema57_commit=5a50687973b51f0709103a907836e96041ae89f6
-schema58_commit=b1472fa832167ff045a71ea3ee2878541757af10
-schema59_commit=e8df00e5c40fa60b0b06b2463d1a0cfadd182e2e
-schema61_commit=f87973e4fe76daf345bbec409e72389fca2425d4
-schema60_commit=6e64ff8fa34a8bd3a4719a62f5648e52616aa10f
-bash "$root/scripts/ensure-upgrade-source.sh" "$released_commit"
-bash "$root/scripts/ensure-upgrade-source.sh" "$attendance_commit"
-bash "$root/scripts/ensure-upgrade-source.sh" "$schema56_commit"
-bash "$root/scripts/ensure-upgrade-source.sh" "$schema58_commit"
-bash "$root/scripts/ensure-upgrade-source.sh" "$schema59_commit"
-bash "$root/scripts/ensure-upgrade-source.sh" "$schema57_commit"
-bash "$root/scripts/ensure-upgrade-source.sh" "$schema60_commit"
-bash "$root/scripts/ensure-upgrade-source.sh" "$schema61_commit"
+declare -a sources
+for schema in {54..61}; do
+    sources[schema]=$(bash "$root/scripts/ensure-upgrade-source.sh" --schema "$schema")
+done
 # Environment paths are consumed by native Go test processes on Windows too.
 native_path() {
     if command -v cygpath >/dev/null; then cygpath -am "$1"; else printf '%s\n' "$1"; fi
@@ -42,7 +30,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$temporary/released" "$temporary/data"
-git archive "$released_commit" -- go.mod go.sum internal | tar -x -C "$temporary/released"
+git archive "${sources[54]}" -- go.mod go.sum internal | tar -x -C "$temporary/released"
 "$python_command" - "$root" "$temporary" <<'PY'
 import json, pathlib, sys
 root, temporary = map(pathlib.Path, sys.argv[1:3])
@@ -102,12 +90,12 @@ check_attendance_source() (
     "$go_command" test -count=1 -v -timeout=2m -run '^TestReplayReleasedAttendance$' ./internal/attendance
     "$source_dir/attendance.test" -test.run '^TestReleasedAttendanceRejectsUpgradedSchema$' -test.v -test.timeout 2m
 )
-check_attendance_source "$attendance_commit" 55 TestConvertReleasedAttendanceDatabase
-check_attendance_source "$schema56_commit" 56 TestConvertReleasedSchema56Database
-check_attendance_source "$schema57_commit" 57 TestConvertDevelopmentSchema57Database
-check_attendance_source "$schema58_commit" 58 TestConvertDevelopmentSchema58Database
-check_attendance_source "$schema59_commit" 59 TestConvertReleasedSchema59Database
-check_attendance_source "$schema60_commit" 60 TestConvertDevelopmentSchema60Database
-check_attendance_source "$schema61_commit" 61 TestConvertDevelopmentSchema61Database
-printf 'Upgrade sources: %s %s %s %s %s %s %s %s\n' "$released_commit" "$attendance_commit" "$schema56_commit" "$schema57_commit" "$schema58_commit" "$schema59_commit" "$schema60_commit" "$schema61_commit"
+check_attendance_source "${sources[55]}" 55 TestConvertReleasedAttendanceDatabase
+check_attendance_source "${sources[56]}" 56 TestConvertReleasedSchema56Database
+check_attendance_source "${sources[57]}" 57 TestConvertDevelopmentSchema57Database
+check_attendance_source "${sources[58]}" 58 TestConvertDevelopmentSchema58Database
+check_attendance_source "${sources[59]}" 59 TestConvertReleasedSchema59Database
+check_attendance_source "${sources[60]}" 60 TestConvertDevelopmentSchema60Database
+check_attendance_source "${sources[61]}" 61 TestConvertDevelopmentSchema61Database
+printf 'Upgrade sources: %s\n' "${sources[*]}"
 "$go_command" version
