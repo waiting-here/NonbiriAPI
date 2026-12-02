@@ -13,7 +13,7 @@ func TestCatalogAvailabilityStartsWithModelBindings(t *testing.T) {
 			name = "caller"
 		}
 		t.Run(name, func(t *testing.T) {
-			query := `EXPLAIN QUERY PLAN SELECT cm.id,` + availableCandidateCountSQL("", callerScoped) + `
+			query := `EXPLAIN QUERY PLAN SELECT cm.id,` + availableCandidateThresholdSQL("", callerScoped) + `
 FROM charity_models cm CROSS JOIN (SELECT ? AS decision_now,1 AS charity_enabled,? AS caller_id,1 AS caller_level,1 AS token_reserve) cx`
 			rows, err := env.store.ReadDB().QueryContext(t.Context(), query, routingTestNow, env.caller)
 			if err != nil {
@@ -28,8 +28,11 @@ FROM charity_models cm CROSS JOIN (SELECT ? AS decision_now,1 AS charity_enabled
 				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
 					t.Fatal(err)
 				}
-				if strings.HasPrefix(detail, "SEARCH b ") && strings.Contains(detail, "charity_model_id=?") {
+				if binding < 0 && strings.HasPrefix(detail, "SEARCH b ") && strings.Contains(detail, "charity_model_id=?") {
 					binding = len(plan)
+				}
+				if strings.HasPrefix(detail, "SCAN b ") || strings.HasPrefix(detail, "SCAN dk") {
+					t.Fatalf("availability scans unrelated bindings or donation keys: %s", detail)
 				}
 				if key < 0 && (strings.HasPrefix(detail, "SEARCH dk ") || strings.HasPrefix(detail, "SCAN dk")) {
 					key = len(plan)
