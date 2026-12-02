@@ -27,6 +27,9 @@ func (a *application) registerRoutes(store *db.Store, roleAuthorizer *roleFinalT
 	if err := a.registerCloudflareRoutes(store); err != nil {
 		return fmt.Errorf("register Cloudflare route status: %w", err)
 	}
+	if err := a.registerModelPreflightRoute(store, roleAuthorizer); err != nil {
+		return fmt.Errorf("register model preflight route: %w", err)
+	}
 	if err := adminapi.RegisterSiteConfigRoutes(siteConfigRouteRegistrar{runtime: a.authRuntime}, a.adminConfig); err != nil {
 		return fmt.Errorf("register administrator site configuration routes: %w", err)
 	}

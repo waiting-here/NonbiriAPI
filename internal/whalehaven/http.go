@@ -22,6 +22,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/strictjson"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/assets"
+	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules"
 )
 
@@ -174,7 +175,20 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 		var enabled, exchange bool
 		err := tx.QueryRowContext(ctx, `SELECT (SELECT value='1' FROM site_config WHERE key='games_enabled') AND COALESCE(json_extract(doc,'$.enabled'),0),
         COALESCE(json_extract(doc,'$.exchange_enabled'),0) FROM (SELECT (SELECT document FROM whale_haven_settings ORDER BY revision DESC LIMIT 1) AS doc)`).Scan(&enabled, &exchange)
-		return map[string]bool{"enabled": enabled, "exchange_enabled": enabled && exchange}, err
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"enabled": enabled, "exchange_enabled": enabled && exchange}
+		if enabled && id > 0 {
+			status, statusErr := availabilityHomeStatus(ctx, tx, id, s.now().UnixMilli())
+			if statusErr != nil {
+				return nil, statusErr
+			}
+			if status != "" {
+				out["home_status"] = status
+			}
+		}
+		return out, nil
 	}
 	w, err := openWorld(ctx, tx, s.now().UnixMilli())
 	if errors.Is(err, db.ErrTimezoneUnavailable) {
@@ -405,3 +419,43 @@ func (s *Service) apply(w *world, r *resident, a actionRequest, op string) error
 	}
 	return nil
 }
+
+func availabilityHomeStatus(ctx context.Context, tx *sql.Tx, userID, nowMS int64) (string, error) {
+	var whaleName, raw string
+	var isGuest, hasGuest bool
+	err := tx.QueryRowContext(ctx, `SELECT whale_name, snapshot,
+		EXISTS(SELECT 1 FROM whale_haven_visits WHERE guest_id=?),
+		EXISTS(SELECT 1 FROM whale_haven_visits WHERE host_id=? AND started_at<=?)
+		FROM whale_haven_profiles WHERE user_id=?`, userID, userID, nowMS, userID).
+		Scan(&whaleName, &raw, &isGuest, &hasGuest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "unadopted", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var st rules.State
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return "", err
+	}
+	if !st.Whale.HasCompletedNaming || strings.TrimSpace(whaleName) == "" {
+		return "unadopted", nil
+	}
+	if st.Whale.Location.Kind == "foraging" {
+		return "foraging", nil
+	}
+	if isGuest {
+		return "visiting", nil
+	}
+	if cfg, _, cfgErr := config.Read(ctx, tx); cfgErr == nil {
+		st.Advance(nowMS, cfg, true, nil)
+	}
+	if st.Whale.NeedsKeeperMeal || st.Whale.Satiety <= 24 || st.Home.TroughGrams <= 0 {
+		return "hungry", nil
+	}
+	if hasGuest {
+		return "guest_visiting", nil
+	}
+	return "home_ok", nil
+}
+

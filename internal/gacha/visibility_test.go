@@ -157,3 +157,50 @@ func TestPoolEntrancesRequireVisibilityAndCurrentOpenInterval(t *testing.T) {
 		t.Fatal(entry, err)
 	}
 }
+
+func TestEntryCheckinFlagsTrackStandardAndLimitedPools(t *testing.T) {
+	f := newFixture(t)
+	config, err := f.s.AdminConfig(t.Context(), f.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	f.save(t, "enable-entry-checkin-flags", AdminInput{Kind: "settings", ExpectedRevision: config.Revision, Rules: &config.Rules, Shop: &config.Shop, EntryEnabled: &enabled})
+
+	entry, err := f.s.Entry(t.Context(), f.user)
+	if err != nil || !entry.Enabled || !entry.CanCheckin || entry.CanCheckinLimited {
+		t.Fatalf("initial entry flags: %+v err=%v", entry, err)
+	}
+
+	now := f.at.Load()
+	start, end := now-10, now+3600
+	poolID, err := db.GenerateOpaqueID("gp_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := Pool{ID: poolID, Name: "Festival", Kind: "limited", Cover: "i", Rules: DefaultRules(), Featured: []string{"i-chatgpt"}, StartsAt: &start, EndsAt: &end, Published: true}
+	f.save(t, "open-limited-pool", AdminInput{Kind: "pool", Pool: &pool})
+
+	entry, err = f.s.Entry(t.Context(), f.user)
+	if err != nil || !entry.CanCheckin || !entry.CanCheckinLimited {
+		t.Fatalf("with open limited pool: %+v err=%v", entry, err)
+	}
+
+	f.enter(t)
+	if _, err := f.s.Act(t.Context(), f.user, "checkin-standard-012345678901", Action{Action: "check-in"}); err != nil {
+		t.Fatal(err)
+	}
+	entry, err = f.s.Entry(t.Context(), f.user)
+	if err != nil || entry.CanCheckin || !entry.CanCheckinLimited {
+		t.Fatalf("after standard check-in: %+v err=%v", entry, err)
+	}
+
+	if _, err := f.s.Act(t.Context(), f.user, "checkin-limited-0123456789012", Action{Action: "limited-check-in"}); err != nil {
+		t.Fatal(err)
+	}
+	entry, err = f.s.Entry(t.Context(), f.user)
+	if err != nil || entry.CanCheckin || entry.CanCheckinLimited {
+		t.Fatalf("after limited check-in: %+v err=%v", entry, err)
+	}
+}
+

@@ -90,6 +90,7 @@ func assertFreshSafeApplication(t *testing.T, app *application) {
 		{name: "endpoint API mounted behind maintenance", host: auditUserHost, path: "/api/endpoints", want: http.StatusServiceUnavailable},
 		{name: "donation API mounted behind maintenance", host: auditUserHost, path: "/api/donations", want: http.StatusServiceUnavailable},
 		{name: "charity capability mounted behind maintenance", host: auditUserHost, path: "/api/charity/models", want: http.StatusServiceUnavailable},
+		{name: "model preflight mounted behind maintenance", host: auditUserHost, path: "/api/model-preflight?model=openai/gpt-4o", want: http.StatusServiceUnavailable},
 		{name: "check-in API mounted behind maintenance", host: auditUserHost, path: "/api/checkin", want: http.StatusServiceUnavailable},
 		{name: "home game summary mounted behind maintenance", host: auditUserHost, path: "/api/home/game-summary", want: http.StatusServiceUnavailable},
 		{name: "activities API mounted behind maintenance", host: auditUserHost, path: "/api/activities", want: http.StatusServiceUnavailable},

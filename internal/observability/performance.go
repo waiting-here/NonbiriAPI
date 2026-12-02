@@ -363,7 +363,7 @@ func performanceRoute(path string) string {
 		return "health"
 	case "/api/session", "/api/me", "/api/usage", "/api/config", "/api/homepage",
 		"/api/home/game-summary", "/api/games", "/api/checkin", "/api/checkin/game",
-		"/api/charity/models", "/api/models", "/api/caller-key", "/api/announcements", "/api/events":
+		"/api/charity/models", "/api/models", "/api/model-preflight", "/api/caller-key", "/api/announcements", "/api/events":
 		return path
 	case "/v1/messages", "/v1/models":
 		return path
