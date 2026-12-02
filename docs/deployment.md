@@ -344,17 +344,17 @@ own status in the details and do not acquire the site's login/session semantics.
 
 ## Database compatibility and version changes
 
-A fresh installation creates v1.5.0 schema 61 directly. Stop an existing service and
+A fresh installation creates v1.5.0 schema 62 directly. Stop an existing service and
 preserve the matching recovery set before running the v1.5.0
 [standalone upgrader](../scripts/migrations/v1.5.0/README.md) on its exact
-schema 54, 55, 56, 57, 58, 59 or 60 database. Earlier registered databases first use the
-v1.3.12 tool. Account exports use format 40. See [database upgrades](database-upgrades.md)
+schema 54, 55, 56, 57, 58, 59, 60 or 61 database. Earlier registered databases first use the
+v1.3.12 tool. Account exports use format 41. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via
 `maintenance schema-info --json` and `--schema-info --json`, respectively.
-The service requires the v1.5.0 release marker and exact schema 61 and declares no conversions. The tool
-lists the seven sources. Deployment hooks stop on mismatches so the operator can
+The service requires the v1.5.0 release marker and exact schema 62 and declares no conversions. The tool
+lists the eight sources. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
 The server validates the current schema before starting workers. Startup cancels unfinished games and clears waiting entries, returning charged entries to their original sources or releasing holds. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
