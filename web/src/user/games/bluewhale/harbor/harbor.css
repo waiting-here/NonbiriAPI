@@ -1039,7 +1039,7 @@ h1 img {
   color: #d0eded;
 }
 #rotate {
-  position: fixed;
+  position: absolute;
   z-index: 20;
   background: radial-gradient(ellipse at 50% 40%, #17384e, #071425 72%);
   display: grid;
