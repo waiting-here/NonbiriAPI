@@ -437,19 +437,8 @@ test('donation guidance renders Markdown without overflowing mobile or desktop p
   await mockJson(page, {
     origin: USER_ORIGIN,
     method: 'GET',
-    path: '/api/charity/models',
-    body: {
-      state: 'available',
-      donation_intake: 'open',
-      server_now: NOW,
-      models: [publicModel(1)],
-    },
-  });
-  await mockJson(page, {
-    origin: USER_ORIGIN,
-    method: 'GET',
-    path: '/api/charity/models?view=catalog&page=1&page_size=20&allowed_for_me=true&currently_available=true',
-    body: catalogPage([publicModel(1)], 'open'),
+    path: '/api/charity/models?view=donation_intake',
+    body: { donation_intake: 'open' },
   });
   for (const path of [
     '/api/donations?view=current&page=1&page_size=20',
@@ -1450,19 +1439,8 @@ test.describe('donation selection expiry in UTC', () => {
     await mockJson(page, {
       origin: USER_ORIGIN,
       method: 'GET',
-      path: '/api/charity/models',
-      body: {
-        state: 'available',
-        donation_intake: 'open',
-        server_now: NOW,
-        models: [publicModel(1)],
-      },
-    });
-    await mockJson(page, {
-      origin: USER_ORIGIN,
-      method: 'GET',
-      path: '/api/charity/models?view=catalog&page=1&page_size=20&allowed_for_me=true&currently_available=true',
-      body: catalogPage([publicModel(1)], 'open'),
+      path: '/api/charity/models?view=donation_intake',
+      body: { donation_intake: 'open' },
     });
     await page.route(`${USER_ORIGIN}/api/donations**`, async (route) => {
       const url = new URL(route.request().url());
