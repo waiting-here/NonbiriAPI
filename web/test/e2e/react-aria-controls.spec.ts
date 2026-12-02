@@ -259,9 +259,12 @@ for (const width of [1440, 390])
       await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
       expect(await sheet.evaluate((node) => document.fullscreenElement?.contains(node))).toBe(true);
       await draft.fill('fullscreen draft');
+      expect(await background.evaluate((node) => Boolean(node.closest('[inert]')))).toBe(true);
       await sheet.getByRole('button', { name: 'Exit full screen' }).click();
       await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
       await expect(draft).toHaveValue('fullscreen draft');
+      await draft.focus();
+      await expect(draft).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(trigger).toBeFocused();
       await trigger.click();

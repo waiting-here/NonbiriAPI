@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -23,6 +24,24 @@ import {
   usePopover,
 } from 'react-aria';
 import { OverlayPortal } from './OverlayPortal';
+
+// React Aria marks siblings of the open surface inert. Moving its portal into
+// or out of fullscreen changes those siblings while preserving the form DOM.
+function useFullscreenIsolationRef(ref: RefObject<HTMLElement | null>, open: boolean) {
+  const [isolationRef, setIsolationRef] = useState(ref);
+  useEffect(() => {
+    if (!open) return;
+    const rebind = () =>
+      setIsolationRef({
+        get current() {
+          return ref.current;
+        },
+      });
+    document.addEventListener('fullscreenchange', rebind);
+    return () => document.removeEventListener('fullscreenchange', rebind);
+  }, [open, ref]);
+  return isolationRef;
+}
 
 function overlayState(open: boolean, onClose: () => void) {
   return {
@@ -59,6 +78,7 @@ export function ModalSurface({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
+  const isolationRef = useFullscreenIsolationRef(ref, open);
   const focusRestore = useRef<{ target: HTMLElement | null; version: number }>({
     target: null,
     version: 0,
@@ -70,7 +90,7 @@ export function ModalSurface({
       isKeyboardDismissDisabled: busy,
     },
     state,
-    ref,
+    isolationRef,
   );
   useLayoutEffect(() => {
     if (!open) return;
@@ -163,16 +183,17 @@ function usePopoverContent(triggerRef: AnchoredProps['triggerRef'], children: Re
     (node, Context) => createElement(Context.Provider, { value: null }, node),
     children,
   );
-  return { ref, content };
+  return { ref, localRef, content };
 }
 
 /** Stable positioning and dismissal for RAC menus and mixed dialog content. */
 export function AnchoredSurface({ open, onClose, triggerRef, children, className }: AnchoredProps) {
-  const { ref, content } = usePopoverContent(triggerRef, children);
+  const { ref, localRef, content } = usePopoverContent(triggerRef, children);
+  const isolationRef = useFullscreenIsolationRef(localRef, open);
   const { popoverProps, underlayProps } = usePopover(
     {
       triggerRef,
-      popoverRef: ref,
+      popoverRef: isolationRef,
       placement: 'bottom end',
       offset: 4,
       shouldCloseOnInteractOutside: (target) => !triggerRef.current?.contains(target),
