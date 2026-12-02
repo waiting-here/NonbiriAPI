@@ -188,6 +188,12 @@ test.describe('touch controls', () => {
         await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
         await expect(frame.locator('[data-action="exit-view"]')).toHaveText(exitLabel);
         await frame.locator('[data-action="close"]').tap();
+        // Leaving the fixed frame must not activate the station toolbar underneath the button.
+        await frame.locator('#exit-view').tap();
+        await expect(frame.locator('#resume-view')).toBeVisible();
+        await expect(page.getByRole('dialog', { name: '装扮' })).toBeHidden();
+        await frame.locator('#resume-view').tap();
+        await expect(frame.locator('#touchpad')).toBeVisible();
         await tapWhileSteering('#exit-view');
         await expect(frame.locator('#resume-view')).toBeVisible();
         await expect(iframe).not.toHaveAttribute('data-harbor-immersive', '');

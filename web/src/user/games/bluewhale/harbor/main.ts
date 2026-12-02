@@ -856,21 +856,24 @@ $('homeward').addEventListener('click', () => {
   $('start').focus();
 });
 $('help').addEventListener('click', () => displayPanel('manual'));
-// Touch browsers may suppress the compatibility click immediately after a stick drag.
+// Cancel the compatibility click before changing the view under the lifted thumb.
 function hudButton(id: string, action: () => void) {
   const button = $(id);
-  button.addEventListener('pointerup', (event) => {
-    if (
-      event.pointerType === 'touch' &&
-      document.elementFromPoint(event.clientX, event.clientY)?.closest('button') === button
-    ) {
+  button.addEventListener(
+    'touchend',
+    (event) => {
       event.preventDefault();
-      action();
-    }
-  });
-  button.addEventListener('click', (event) => {
-    if (event.pointerType !== 'touch') action();
-  });
+      if (
+        Array.from(event.changedTouches).some(
+          (touch) =>
+            document.elementFromPoint(touch.clientX, touch.clientY)?.closest('button') === button,
+        )
+      )
+        action();
+    },
+    { passive: false },
+  );
+  button.addEventListener('click', action);
 }
 hudButton('pause', () => displayPanel('pause'));
 hudButton('exit-view', suspendView);
