@@ -119,6 +119,7 @@ export function ConnectionsWorkspace({ user }: { user: UserProfile }) {
         <ServiceCreateForm
           key={createTask}
           accountId={user.id}
+          open={creating}
           onManage={close}
           onReady={setSetupReady}
         />
@@ -330,6 +331,7 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
       >
         <ServiceCreateForm
           accountId={accountId}
+          open={adding}
           connection={connection.data}
           onReady={setSetupReady}
           onManage={() => setAdding(false)}
