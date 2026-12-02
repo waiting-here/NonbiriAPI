@@ -2,13 +2,14 @@
 
 ## Supported databases
 
-v1.5.0 uses schema 61 and requires the release marker `v1.5.0`. Stop the existing instance and preserve its
+v1.5.0 uses schema 62 and requires the release marker `v1.5.0`. Stop the existing instance and preserve its
 complete recovery set before running the explicit offline conversion.
 
 | Starting state | How to use v1.5.0 |
 | --- | --- |
-| Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 61 directly. |
-| v1.5.0, exact schema 61 | Start the service with its matching configuration and master key. |
+| Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 62 directly. |
+| v1.5.0, exact schema 62 | Start the service with its matching configuration and master key. |
+| Earlier v1.5.0 database, schema 61 | Run the offline conversion to add Blue Whale sessions, first-clear accounting and mode leaderboards. |
 | Earlier local v1.5.0 candidate, schema 60 | Run the versioned script to prepare current saved data and install the release marker. |
 | Exact v1.4.3 schema 59 | Use the offline upgrader to extend caller-input receipts. Existing receipts and failure counts are preserved. |
 | Exact v1.4.3 development schema 58 | Use the offline upgrader to add companion matches, program versions and support for system-cancelled games. |
@@ -34,6 +35,7 @@ The converter identifies each source layout by its schema manifest.
 | v1.4.3 development (`b1472fa8`) | 58 | `c02d5c155505cd7baf0f5b50e5b5ebe011d7694d590dca70d6c09617f7a29ffc` |
 | v1.4.3 (`e8df00e5`) | 59 | `635ba234295c6253362179f1cbf0dcf15c5fb90dde6e28f96adfaf4817089d98` |
 | v1.5.0 development (`6e64ff8f`) | 60 | `c550dfc053445d99b99d96dcdd2f33b252a72a9fd5cc48a9d9a49e17b53111a8` |
+| v1.5.0 development (`f87973e4`) | 61 | `2f4dc9a40e78c004775b2a9dd7bf1e9f76d9b7f6e143bb3704669561fab0408b` |
 
 The v1.3.12 tool accepts its registered schema 16–26 and 33–53 sources.
 Consult that tool's source matrix before attempting the first leg.
@@ -67,7 +69,7 @@ go forward only. Preserve any new data accepted after reopening. Service startup
 and deployment hooks never invoke `--apply`.
 
 The following commands print their compiled identities without loading
-configuration or opening storage. The service declares release `v1.5.0` and exact schema 61.
+configuration or opening storage. The service declares release `v1.5.0` and exact schema 62.
 The upgrader lists the accepted source versions and their source identities.
 
 ```sh
@@ -76,6 +78,8 @@ The upgrader lists the accepted source versions and their source identities.
 ```
 
 ## Schema changes
+
+Schema 62 adds Blue Whale sessions, per-mode personal bests and the accounting needed for paid voyages. New and upgraded installations keep Blue Whale closed until enabled. Existing game records retain their balances and ranks.
 
 Schema 61 records the release in the database. The migration converts stored Lake Notes checkpoints to the current encoding, preserving the sampled encounter, progress, rewards and rules for ongoing casts. It fills missing Whale Haven settings with the defaults previously used for those revisions. Game settlement history, ledger entries and signed receipts retain their recorded facts.
 
@@ -109,9 +113,9 @@ Model waits start empty. Conversion derives historical log details only where
 retained evidence supports them. Whale Haven and cash-out both start closed.
 Existing game saves and recorded decisions keep their original rules and facts.
 
-Account export uses format 40. It includes the owner's model
+Account export uses format 41. It includes retained Blue Whale sessions, bests and per-mode first-clear flags. It includes the owner's model
 consumption limits and usage plus Whale Haven balances, home when adopted and
-currency movements. It also includes retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v40.json`.
+currency movements. It also includes retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v41.json`.
 [Account export contract](api-contract.md#9-export-privacy-and-account-deletion)
 [Earlier schema changes](https://github.com/waiting-here/NonbiriAPI/blob/v1.3.12/docs/database-upgrades.md#schema-changes)
 

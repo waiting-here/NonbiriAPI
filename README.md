@@ -28,7 +28,9 @@ The game and its optional cash-out both start closed. [Whale Haven](docs/api-con
 
 Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in opponents. Leave a game and return while the server is running, or replay it after it ends. A server restart cancels unfinished matches and clears waiting queues. Whale Haven visits, wages and offline production continue under their existing schedules. [Game companions](docs/ai-players.md)
 
-v1.5.0 creates a new database or opens an exact v1.5.0 database (schema 61). Account exports use format 40. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
+Blue Whale (Test) is a survival arcade game with express and standard voyages. Each voyage costs 100 credits by default. The first clear of each mode awards 1,000 or 5,000 general credits respectively. Each mode has its own score board. Administrators control the prices, awards and game switch. The game starts closed. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
+
+v1.5.0 creates a new database or opens an exact v1.5.0 database (schema 62). Account exports use format 41. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
 [Database upgrades](docs/database-upgrades.md) · [Changelog](CHANGELOG.md)
 
 ## Architecture
@@ -325,9 +327,9 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [First-run setup](docs/first-run-setup.md) covers private paths, the encryption key, Discord OAuth and public origins. Copy [admin.env.example](admin.env.example) outside the checkout, replace placeholders and load it before starting. Preserve the database with its matching key.
 
-New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.0 migration. It accepts the seven registered layouts from schema 54 through 60, including v1.4.3 (59). Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.0/README.md)
+New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.0 migration. It accepts the eight registered layouts from schema 54 through 61, including v1.4.3 (59). Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.0/README.md)
 
-Account export uses format 40.
+Account export uses format 41.
 Upgrades are one-way: a server expecting an older or different schema cannot
 open the upgraded database, and there is no schema downgrade migration. Do not overwrite newly accepted data with an
 old snapshot.

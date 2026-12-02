@@ -178,12 +178,12 @@ Recognizable JSON errors and plain-text errors retain a useful message after rem
 
 ### 1.4 Database and export versions
 
-The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 61. The release marker is `v1.5.0`.
+The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 62. The release marker is `v1.5.0`.
 Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.5.0 offline tool converts the registered schema 54, 55, 56, 57, 58, 59 and 60 sources. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
 
 `maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.5.0"`, `schema_version=61`, `minimum_schema_version=61`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.5.0/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists all seven source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
 
-Current account export `schema_version=40` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v40.json`. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
+Current account export `schema_version=41` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v41.json`. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
 
 ### 1.5 Display time context
 
@@ -1505,6 +1505,20 @@ Version 2 starts with 2, 3 or 5 shared hint/refresh opportunities for 6×8, 8×8
 
 Each leaderboard returns `{spec,window_days,window_start,as_of,rules_version:2,rows,me}`. Rows contain decimal-string `rank,score`, Unix-second `achieved_at`, the existing private/public `identity` union and `is_me`. Only version-2 completed summaries inside the requested window count, with one best score per user. Higher scores rank first; equal scores use the earliest achievement, with a stable private random key only for the same second. The top 20 are returned in `rows`; `me` is the caller's eligible row only when outside that set, otherwise null. Banned, deleted and administrator accounts are excluded and profile visibility is resolved at read time. No board, tile layout, hidden key or internal user ID is exposed.
 
+#### Blue Whale (Test)
+
+The game center lists express first and standard second. Their API identifiers are `express` and `voyage`. An administrator can enable the game and set its entry price (default 100 credits) and each mode’s first-clear award (default 1,000 and 5,000 general credits). The default is closed. Starting a voyage fixes its price, funding split and possible first-clear award. Each account earns the award once per mode. Further runs compete for score.
+
+| User route | Contract |
+| --- | --- |
+| `POST /api/games/bluewhale/sessions` | Send `{mode}` and an idempotency key. Returns the owner’s session and seed. Each account can have one active voyage. |
+| `GET /api/games/bluewhale/session` | Returns the active session, latest retained result, or `null`. |
+| `POST /api/games/bluewhale/sessions/{id}/finish` | Submit the recorded controls. Server replay determines outcome and score. Retry with the identical recording to retrieve the committed result. |
+| `POST /api/games/bluewhale/sessions/{id}/abandon` | Send `{}` to discard the run. The entry fee is spent and the run stays off the board. |
+| `GET /api/games/bluewhale/leaderboard?mode=express` | Returns that mode’s top 20 personal bests and the reader’s own row when outside the top 20. Standard uses `mode=voyage`. |
+
+Completing the route, losing at sea or returning with a verified score can improve the player’s best. A return at 60 minutes of active play also settles the earned score. Pauses and upgrade choices stop the gameplay clock. Ties sort by the earliest time the score was reached and then by account ID. The existing game-profile visibility setting governs names and avatars. Active sessions expire after 24 hours. A service restart cancels outstanding voyages and refunds the original wallets. Settled sessions remain available to the owner for 30 days.
+
 ### 5.5 Three-player rock-paper-scissors
 
 | Method and path | Request / response |
@@ -2722,7 +2736,7 @@ not proof that deletion has finished; read its cleanup status.
 
 ## 9. Export, privacy, and account deletion
 
-`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v40.json`, with `schema_version:40` and `generated_at`. All fields below describe that current format. Format 40 includes the Whale Haven auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
+`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v41.json`, with `schema_version:40` and `generated_at`. All fields below describe that current format. Format 40 includes the Whale Haven auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
 Structured failure/delivery snapshots and restricted raw diagnostics are also
 excluded; the export retains its existing safe request summaries.
 

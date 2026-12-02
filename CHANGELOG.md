@@ -4,6 +4,16 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
+## 1.5.0
+
+- Add Blue Whale (Test), a paid survival arcade game with express and standard voyages, separate score boards and one general-credit award per mode. Administrators can open the game and adjust its entry price and awards.
+- Bring service keys and endpoint authorizations into one workspace. Create a key and grant it to chosen endpoints in one operation. Browse discovered and manual models together, check model access and pricing before calling, and copy setup examples for API clients.
+- Streamline donations, model routing and steward navigation. Show readable resource names for health issues, surface current issues in the personal workspace and show current games and activities on the homepage. Update both stations’ navigation, game lobby and six original game interfaces.
+- Let keepers choose whether a hungry whale visits neighbors or goes foraging. Ring the bell to call it home. Close attendance periods after the final eligible reward has been delivered.
+- Recognize additional upstream input validation errors while preserving the original error and the donated key’s failure count. Default new compatible upstream model bindings to Chat Completions.
+- Reduce SQLite work on charity availability, fishing rankings and Lake Notes checkpoints. Revalidate unchanged game artwork from its content hash.
+- Advance storage to schema 62 and account exports to format 41. The offline migration accepts registered schemas 54 through 61. Accounts can export retained Blue Whale sessions, best scores and first-clear records.
+
 ## 1.4.3 — 2026-11-25
 
 - Add free human-versus-companion matches for Bidding Duel, Likes Duel and AI Gwent. Each includes one built-in opponent, seat-based replay and separate choices for personal memory and contributing anonymized official-game history.
