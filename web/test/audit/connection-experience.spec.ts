@@ -2568,7 +2568,6 @@ test('a key without a catalog can recover, show a readable failure and load mode
       .getByRole('region', { name: userEn.user.services.editKey, exact: true })
       .getByRole('button', { name: core['common.close'], exact: true })
       .click();
-    await page.getByRole('button', { name: services.viewModels, exact: true }).click();
 
     const failure = 'The selected model catalog changed. Choose the current catalog and try again.';
     await page.route('**' + refreshPath, (route) =>

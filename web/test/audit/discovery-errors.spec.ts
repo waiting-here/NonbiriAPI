@@ -121,8 +121,11 @@ test('Google discovery explains server-region failures and recovers in setup and
       await control('region');
       await page.goto(state.user_url + '/endpoints/' + endpoint + '?focus_key_id=' + key);
       const row = page.locator('tr.core-key-card');
-      const refresh = row.getByRole('button', {
-        name: copy.core['endpoints.refreshDiscovery'],
+      const modelsPanel = page.getByRole('region', {
+        name: new RegExp('^' + copy.services.viewModels),
+      });
+      const refresh = modelsPanel.getByRole('button', {
+        name: copy.services.fetchModels,
         exact: true,
       });
       await expect(row.locator('.services-key-discovery .nb-num')).toHaveText('2');
@@ -140,8 +143,6 @@ test('Google discovery explains server-region failures and recovers in setup and
       expect(retained.evidence.last_success_at).toBeGreaterThan(0);
       expect(retained.automatic_entries).toHaveLength(2);
       if (language === 'en' && width === 1440) {
-        await page.getByRole('button', { name: copy.services.viewModels, exact: true }).click();
-        const modelsPanel = page.locator('.nb-expandable-panel:not([hidden])');
         await modelsPanel
           .getByRole('tab', { name: copy.services.manualModels, exact: true })
           .click();
