@@ -339,6 +339,7 @@ describe('core wire normalizers', () => {
       ['gwent', 'game-gwent', 'gwt_', 'active'],
       ['lakenotes', 'game-lake-notes', 'lnc_', 'active'],
       ['steadycatch', 'game-steady-catch', 'sc_', 'active'],
+      ['bluewhale', 'game-bluewhale', 'bw_', 'active'],
     ].map(([game, route_id, prefix, state]) => ({
       game,
       route_id,
@@ -347,7 +348,7 @@ describe('core wire normalizers', () => {
     }));
     expect(
       normalizeHomeGameSummary({ ...valid, continue: [...valid.continue, ...added] }),
-    ).toHaveLength(15);
+    ).toHaveLength(16);
     for (const item of added) {
       expect(() =>
         normalizeHomeGameSummary({

@@ -14,9 +14,10 @@ export const modesFor = (game: GameID) =>
 export const historyModesFor = (game: GameID) =>
   game === 'bidding' ? [...modesFor(game), 'ai'] : modesFor(game);
 export function gameLabel(
-  game: GameID | 'blackjack' | 'steadycatch' | 'lakenotes',
+  game: GameID | 'blackjack' | 'steadycatch' | 'bluewhale' | 'lakenotes',
   t: (zh: string, en: string) => string,
 ) {
+  if (game === 'bluewhale') return t('贪玩蓝鲸（测试）', 'Blue Whale (Test)');
   if (game === 'lakenotes') return t('垂钓手记', 'Lake Notes');
   if (game === 'steadycatch') return t('稳稳地接住你', 'Catch You Steadily');
   if (game === 'gwent') return t('AI 昆特牌', 'AI Gwent');
@@ -33,6 +34,8 @@ export function modeLabel(mode: string, t: (zh: string, en: string) => string) {
       tier1: t('初级场', 'Tier 1'),
       tier2: t('中级场', 'Tier 2'),
       tier3: t('高级场', 'Tier 3'),
+      express: t('急速航次', 'Express voyage'),
+      voyage: t('标准航次', 'Standard voyage'),
       quick: t('快速', 'Quick'),
       standard: t('标准', 'Standard'),
     }[mode] ?? mode

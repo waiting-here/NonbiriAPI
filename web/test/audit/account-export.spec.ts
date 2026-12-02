@@ -62,7 +62,7 @@ test('account page downloads the current export with personal session-header set
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const filename = 'nonbiriapi-account-export-v40.json';
+    const filename = 'nonbiriapi-account-export-v41.json';
     const [, download] = await Promise.all([
       page
         .waitForResponse(
@@ -86,6 +86,7 @@ test('account page downloads the current export with personal session-header set
       { companion: unknown }
     > & {
       schema_version: number;
+      bluewhale: unknown;
       donations: {
         id: string;
         keys: { id: string; model_limits: { upstream_model_id: string }[] }[];
@@ -93,7 +94,13 @@ test('account page downloads the current export with personal session-header set
       user: { id: string };
       models: { id: string; session_headers: unknown }[];
     };
-    expect(exported.schema_version).toBe(40);
+    expect(exported.schema_version).toBe(41);
+    expect(exported.bluewhale).toMatchObject({
+      sessions: [],
+      bests: [],
+      express_first_cleared: false,
+      voyage_first_cleared: false,
+    });
     for (const game of games) {
       expect(exported[game].companion).toMatchObject({
         preferences: { memory: 'none', contribute: false },

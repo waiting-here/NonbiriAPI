@@ -11,6 +11,7 @@ import catchHero from '@shared/assets/game-heroes/steadycatch.webp';
 const heroSources = {
   whalehaven: '/assets/whale-haven/backgrounds/cabin-desktop.webp',
   lakenotes: '',
+  bluewhale: '/assets/bluewhale/cover.webp',
   steadycatch: catchHero,
   fishing: fishingHero,
   linklink: linkLinkHero,

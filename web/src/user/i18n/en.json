@@ -1319,6 +1319,10 @@
             "title": "AI Gwent",
             "body": "Four factions, three battle lines. Build a deck and outplay a human opponent."
           },
+          "bluewhale": {
+            "title": "Blue Whale (Test)",
+            "body": "Dodge through the harbor, collect chips and upgrade your weapons. Game content in Chinese."
+          },
           "steadycatch": {
             "title": "Catch You Steadily",
             "body": "Catch memes and dodge hazards in a 90-second challenge with ChatGPT."
@@ -2650,6 +2654,7 @@
       "home.gameLikes": "Turn-based Battle Minigame (Test)",
       "home.gameGwent": "AI Gwent",
       "home.gameLakeNotes": "Lake Notes",
+      "home.gameBluewhale": "Blue Whale (Test)",
       "home.gameSteadyCatch": "Catch You Steadily",
       "home.capabilityUnavailable": "This summary is not available yet.",
       "endpoints.title": "My services",
@@ -3936,6 +3941,9 @@
       "items": {
         "unknown": "Unknown catch"
       }
+    },
+    "bluewhale": {
+      "title": "Blue Whale (Test)"
     },
     "steadycatch": {
       "title": "Catch You Steadily"

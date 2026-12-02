@@ -1,0 +1,18 @@
+.harbor-frame {
+  display: block;
+  width: 100%;
+  height: clamp(27rem, 65dvh, 50rem);
+  border: 0;
+  border-radius: var(--nb-radius-lg);
+  background: #071527;
+}
+.harbor-frame.is-sailing {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  height: 100dvh;
+  border-radius: 0;
+}
+.harbor-page #harbor-last {
+  padding: 1rem;
+}

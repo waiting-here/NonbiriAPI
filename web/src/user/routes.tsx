@@ -85,6 +85,10 @@ export const router = createBrowserRouter([
         lazy: async () => ({ Component: (await import('./pages/GamesPage')).GamesPage }),
       },
       {
+        path: pathFor('game-bluewhale'),
+        lazy: async () => ({ Component: (await import('./pages/GamesPage')).GamesPage }),
+      },
+      {
         path: pathFor('game-gwent'),
         lazy: async () => ({ Component: (await import('./pages/GamesPage')).GamesPage }),
       },

@@ -42,13 +42,13 @@ function cardState(
       state: snapshot.gamesEnabled && snapshot.lakenotes.enabled ? 'open' : 'closed',
       price: '0',
     };
-  if (kind === 'steadycatch')
+  if (kind === 'bluewhale' || kind === 'steadycatch')
     return {
       state:
-        snapshot.gamesEnabled && snapshot.steadycatch.enabled && snapshot.steadycatch.available
+        snapshot.gamesEnabled && snapshot[kind].enabled && snapshot[kind].available
           ? 'open'
           : 'closed',
-      price: snapshot.steadycatch.price,
+      price: snapshot[kind].price,
     };
   if (kind === 'blackjack')
     return {
@@ -124,7 +124,7 @@ function GameCard({ card }: { card: CenterCard }) {
   const rewardKey =
     card.id === 'lakenotes' || card.id === 'whalehaven'
       ? 'center.rewardExchange'
-      : card.id === 'linklink' || card.id === 'steadycatch'
+      : card.id === 'linklink' || card.id === 'steadycatch' || card.id === 'bluewhale'
         ? 'center.firstClearReward'
         : 'center.winCredits';
   const rewardTone =
@@ -157,7 +157,9 @@ function GameCard({ card }: { card: CenterCard }) {
             {card.state !== 'maintenance' && detail ? (
               <span className="game-card-detail">{detail}</span>
             ) : null}
-            <span className={`nb-badge nb-badge--plain game-card-reward game-card-reward--${rewardTone}`}>
+            <span
+              className={`nb-badge nb-badge--plain game-card-reward game-card-reward--${rewardTone}`}
+            >
               {reward}
             </span>
           </span>
@@ -188,6 +190,7 @@ export function GameCenter() {
       'blackjack',
       'gwent',
       'steadycatch',
+      'bluewhale',
       'lakenotes',
     ] as const
   ).map((id) => {

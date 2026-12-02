@@ -348,7 +348,7 @@ describe('beta.1 game pages', () => {
     expect(await screen.findByRole('heading', { name: 'Games' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Pond fishing' })).toBeInTheDocument();
     expect(screen.getAllByText('Open')).toHaveLength(2);
-    expect(rendered.container.querySelectorAll('.game-center-card.is-closed')).toHaveLength(7);
+    expect(rendered.container.querySelectorAll('.game-center-card.is-closed')).toHaveLength(8);
     expect(rendered.container.querySelector('.game-center-card--linklink')).toHaveTextContent(
       'From 3 credits',
     );
@@ -358,9 +358,9 @@ describe('beta.1 game pages', () => {
     expect(
       rendered.container.querySelector('.game-center-card--likes .game-card-meta'),
     ).not.toHaveTextContent('modes');
-    expect(rendered.container.querySelectorAll('a.game-center-card')).toHaveLength(9);
+    expect(rendered.container.querySelectorAll('a.game-center-card')).toHaveLength(10);
     expect(rendered.container.querySelector('a.game-center-card button')).toBeNull();
-    expect(screen.getAllByRole('link')).toHaveLength(10);
+    expect(screen.getAllByRole('link')).toHaveLength(11);
     const heroes = Array.from(
       rendered.container.querySelectorAll<HTMLImageElement>(
         '.game-center-card__hero img.game-hero',
@@ -374,13 +374,14 @@ describe('beta.1 game pages', () => {
       expect.stringMatching(/likes\.webp$/),
       expect.stringMatching(/blackjack\.webp$/),
       expect.stringMatching(/steadycatch\.webp$/),
+      '/assets/bluewhale/cover.webp',
     ]);
     expect(heroes.map(({ width, height }) => [width, height])).toEqual(
-      Array.from({ length: 7 }, () => [960, 480]),
+      Array.from({ length: 8 }, () => [960, 480]),
     );
     expect(heroes.map((hero) => hero.getAttribute('loading'))).toEqual([
       'eager',
-      ...Array<string>(6).fill('lazy'),
+      ...Array<string>(7).fill('lazy'),
     ]);
     expect(heroes.every((hero) => hero.getAttribute('alt') === '')).toBe(true);
     expect(rendered.container.querySelector('.game-center-card__hero svg')).not.toBeInTheDocument();
@@ -433,9 +434,9 @@ describe('beta.1 game pages', () => {
       route: '/games',
       role: 'user',
     });
-    expect(await screen.findAllByText('Not open')).toHaveLength(9);
+    expect(await screen.findAllByText('Not open')).toHaveLength(10);
     expect(screen.queryByRole('link', { name: 'Enter game' })).not.toBeInTheDocument();
-    expect(rendered.container.querySelectorAll('a.game-center-card')).toHaveLength(9);
+    expect(rendered.container.querySelectorAll('a.game-center-card')).toHaveLength(10);
     expect(screen.getByRole('link', { name: /Pond fishing/ })).toHaveAttribute(
       'href',
       '/games/fishing',

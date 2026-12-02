@@ -1319,6 +1319,10 @@
             "title": "AI 昆特牌",
             "body": "四大阵营，三线交锋。组建卡牌队伍，与真人对手争夺胜局。"
           },
+          "bluewhale": {
+            "title": "贪玩蓝鲸（测试）",
+            "body": "守住溢出港，冲刺穿过敌阵，捞起晶片改装武器。"
+          },
           "steadycatch": {
             "title": "稳稳地接住你",
             "body": "接住热梗，躲过故障。和 ChatGPT 一起挑战 90 秒。"
@@ -2650,6 +2654,7 @@
       "home.gameLikes": "回合制对战小游戏（测试）",
       "home.gameGwent": "AI 昆特牌",
       "home.gameLakeNotes": "垂钓手记",
+      "home.gameBluewhale": "贪玩蓝鲸（测试）",
       "home.gameSteadyCatch": "稳稳地接住你",
       "home.capabilityUnavailable": "此摘要暂不可用。",
       "endpoints.title": "我的服务",
@@ -3936,6 +3941,9 @@
       "items": {
         "unknown": "未知收获"
       }
+    },
+    "bluewhale": {
+      "title": "贪玩蓝鲸（测试）"
     },
     "steadycatch": {
       "title": "稳稳地接住你"

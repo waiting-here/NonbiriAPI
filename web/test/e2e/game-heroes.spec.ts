@@ -34,8 +34,8 @@ for (const fixture of cases) {
 
     const cards = page.locator('.game-center-card');
     const heroes = cards.locator('.game-center-card__hero img.game-hero');
-    await expect(cards).toHaveCount(9);
-    await expect(heroes).toHaveCount(7);
+    await expect(cards).toHaveCount(10);
+    await expect(heroes).toHaveCount(8);
     for (const hero of await cards.locator('img').all()) {
       if (!(await hero.isVisible())) continue;
       await hero.scrollIntoViewIfNeeded();
@@ -56,6 +56,7 @@ for (const fixture of cases) {
           ?.querySelector('.game-center-card__body')
           ?.getBoundingClientRect();
         return {
+          harbor: element.src.endsWith('/bluewhale/cover.webp'),
           alt: element.alt,
           ariaHidden: element.getAttribute('aria-hidden'),
           naturalWidth: element.naturalWidth,
@@ -81,13 +82,13 @@ for (const fixture of cases) {
       }),
     );
 
-    expect(measurements).toHaveLength(7);
+    expect(measurements).toHaveLength(8);
     for (const measurement of measurements) {
       expect(measurement).toMatchObject({
         alt: '',
         ariaHidden: 'true',
-        naturalWidth: 960,
-        naturalHeight: 480,
+        naturalWidth: measurement.harbor ? 1672 : 960,
+        naturalHeight: measurement.harbor ? 941 : 480,
         objectFit: 'cover',
         sameHeroBounds: true,
         containedByCard: true,
