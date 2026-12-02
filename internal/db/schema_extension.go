@@ -14,7 +14,7 @@ type GenerationTwoCompatibility struct {
 	SourceSchemaVersions []int    `json:"source_schema_versions"`
 }
 
-const CurrentSchemaVersion = 61
+const CurrentSchemaVersion = 62
 const DatabaseRelease = "v1.5.0"
 const MinimumSchemaVersion = CurrentSchemaVersion
 

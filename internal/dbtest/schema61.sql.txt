@@ -1,0 +1,32 @@
+CREATE TEMP TABLE saved_bidding_rebuild_events AS SELECT * FROM game_bidding_net_rebuild_events;
+CREATE TEMP TABLE saved_rank_events AS SELECT * FROM game_rank_events;
+DROP TABLE game_rank_events;
+CREATE TABLE game_rank_events (
+ seq BLOB NOT NULL PRIMARY KEY CHECK(length(seq)=16 AND seq>X'00000000000000000000000000000000'),
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ game_key TEXT NOT NULL CHECK(game_key IN ('fishing','linklink','rps','bidding','likes','gwent','steadycatch','blackjack')),
+ source_id TEXT NOT NULL CHECK(length(source_id) BETWEEN 1 AND 128 AND source_id NOT GLOB '*[^A-Za-z0-9_:-]*'),
+ settled_at INTEGER NOT NULL CHECK(settled_at BETWEEN 0 AND 253399708799),
+ loss_sign INTEGER CHECK(loss_sign IS NULL OR loss_sign IN (-1,0,1)),
+ loss_mag BLOB CHECK(loss_mag IS NULL OR (length(loss_mag)=16 AND loss_mag<X'80000000000000000000000000000000')),
+ positive_profit BLOB NOT NULL CHECK(length(positive_profit)=16),
+ charity_expires_at INTEGER CHECK(charity_expires_at IS NULL OR charity_expires_at=settled_at+604800),
+ profit_7d_expires_at INTEGER CHECK(profit_7d_expires_at IS NULL OR profit_7d_expires_at=settled_at+604800),
+ profit_30d_expires_at INTEGER CHECK(profit_30d_expires_at IS NULL OR profit_30d_expires_at=settled_at+2592000),
+ UNIQUE(user_id,game_key,source_id),
+ CHECK((loss_sign IS NULL AND loss_mag IS NULL AND charity_expires_at IS NULL) OR
+  (loss_sign IS NOT NULL AND loss_mag IS NOT NULL AND charity_expires_at IS NOT NULL AND ((loss_sign=0 AND loss_mag=X'00000000000000000000000000000000') OR (loss_sign<>0 AND loss_mag>X'00000000000000000000000000000000')))),
+ CHECK(game_key IN ('bidding','blackjack') OR (positive_profit=X'00000000000000000000000000000000' AND profit_7d_expires_at IS NULL AND profit_30d_expires_at IS NULL))
+) STRICT;
+CREATE INDEX idx_rank_events_charity_expiry ON game_rank_events(charity_expires_at,user_id,seq) WHERE charity_expires_at IS NOT NULL;
+CREATE INDEX idx_rank_events_profit7_expiry ON game_rank_events(profit_7d_expires_at,user_id,game_key,seq) WHERE profit_7d_expires_at IS NOT NULL;
+CREATE INDEX idx_rank_events_profit30_expiry ON game_rank_events(profit_30d_expires_at,user_id,game_key,seq) WHERE profit_30d_expires_at IS NOT NULL;
+CREATE INDEX idx_rank_events_user ON game_rank_events(user_id,settled_at,seq);
+INSERT INTO game_rank_events SELECT * FROM saved_rank_events;
+INSERT INTO game_bidding_net_rebuild_events SELECT * FROM saved_bidding_rebuild_events;
+DROP TABLE saved_rank_events;
+DROP TABLE saved_bidding_rebuild_events;
+DROP TABLE game_bluewhale_bests;
+DROP TABLE game_bluewhale_sessions;
+DELETE FROM site_config WHERE key GLOB 'game_bluewhale_*';
+UPDATE schema_state SET version=61 WHERE id=1;

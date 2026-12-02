@@ -16,6 +16,7 @@ const (
 	LikesID         = "likes"
 	LikesVersion    = 1
 	GwentID         = "gwent"
+	BlueWhaleID     = "bluewhale"
 	SteadyCatchID   = "steadycatch"
 	LakeNotesID     = "lakenotes"
 

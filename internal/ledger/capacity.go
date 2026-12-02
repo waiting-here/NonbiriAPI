@@ -261,6 +261,8 @@ func validReservation(ref ReservationRef) bool {
 		return ref.parentID == "" && duelIDGame(ref.id, true) != ""
 	case reservationCatchSession:
 		return ref.parentID == "" && db.ValidateOpaqueID(ref.id, "sc_")
+	case reservationBlueWhaleSession:
+		return ref.parentID == "" && db.ValidateOpaqueID(ref.id, "bw_")
 	case reservationDuelSession:
 		return ref.parentID == "" && duelIDGame(ref.id, false) != ""
 	default:
@@ -299,6 +301,8 @@ func readReservationRemaining(ctx context.Context, tx *sql.Tx, ref ReservationRe
 		row = tx.QueryRowContext(ctx, `SELECT ledger_rows_remaining FROM game_duel_queue WHERE id=?`, ref.id)
 	case reservationCatchSession:
 		row = tx.QueryRowContext(ctx, `SELECT ledger_rows_remaining FROM game_catch_sessions WHERE id=?`, ref.id)
+	case reservationBlueWhaleSession:
+		row = tx.QueryRowContext(ctx, `SELECT ledger_rows_remaining FROM game_bluewhale_sessions WHERE id=?`, ref.id)
 	case reservationDuelSession:
 		row = tx.QueryRowContext(ctx, `SELECT ledger_rows_remaining FROM game_duel_sessions WHERE id=?`, ref.id)
 	}

@@ -6,6 +6,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	biddingconfig "github.com/waiting-here/NonbiriAPI/internal/game/bidding/config"
 	blackjackconfig "github.com/waiting-here/NonbiriAPI/internal/game/blackjack/config"
+	blueconfig "github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	"github.com/waiting-here/NonbiriAPI/internal/game/compat"
 	"github.com/waiting-here/NonbiriAPI/internal/game/fishing"
 	fishingconfig "github.com/waiting-here/NonbiriAPI/internal/game/fishing/config"
@@ -31,6 +32,7 @@ type ConfigSnapshot struct {
 	Likes          likesconfig.Snapshot
 	Blackjack      blackjackconfig.Snapshot
 	Gwent          gwentconfig.Snapshot
+	BlueWhale      blueconfig.Settings
 	SteadyCatch    catchconfig.Settings
 }
 
@@ -67,11 +69,15 @@ func CompileConfig(raw map[string]string) (ConfigSnapshot, error) {
 	if err != nil {
 		return ConfigSnapshot{}, err
 	}
+	whale, err := blueconfig.Compile(raw)
+	if err != nil {
+		return ConfigSnapshot{}, err
+	}
 	lake, err := lakeconfig.Compile(raw)
 	if err != nil {
 		return ConfigSnapshot{}, err
 	}
-	return ConfigSnapshot{LakeNotes: lake, SteadyCatch: catch, Gwent: gwent, GamesEnabled: fish.GamesEnabled, FishingEnabled: fish.FishingEnabled, Fishing: fish.Fishing, Rules: fish.Rules, LinkLink: link.LinkLink, RPS: rps.RPS, Bidding: bidding, Likes: likes, Blackjack: blackjack}, nil
+	return ConfigSnapshot{BlueWhale: whale, LakeNotes: lake, SteadyCatch: catch, Gwent: gwent, GamesEnabled: fish.GamesEnabled, FishingEnabled: fish.FishingEnabled, Fishing: fish.Fishing, Rules: fish.Rules, LinkLink: link.LinkLink, RPS: rps.RPS, Bidding: bidding, Likes: likes, Blackjack: blackjack}, nil
 }
 
 func SiteConfigKeys() []string {
@@ -82,13 +88,14 @@ func SiteConfigKeys() []string {
 	keys = append(keys, (biddingconfig.Codec{}).Keys()...)
 	keys = append(keys, (likesconfig.Codec{}).Keys()...)
 	keys = append(keys, (gwentconfig.Codec{}).Keys()...)
+	keys = append(keys, (blueconfig.Codec{}).Keys()...)
 	keys = append(keys, (catchconfig.Codec{}).Keys()...)
 	return append(keys, (blackjackconfig.Codec{}).Keys()...)
 }
 
 func (snapshot ConfigSnapshot) GamesConfig(revision string) compat.GamesConfig {
 	return compat.GamesConfig{LakeNotes: snapshot.LakeNotes, Revision: revision, MasterEnabled: snapshot.GamesEnabled,
-		SteadyCatch: snapshot.SteadyCatch.Wire(), Gwent: snapshot.Gwent.Wire(), Bidding: snapshot.Bidding.Wire(), Likes: snapshot.Likes.Wire(), Blackjack: snapshot.Blackjack.Wire(),
+		BlueWhale: snapshot.BlueWhale.Wire(), SteadyCatch: snapshot.SteadyCatch.Wire(), Gwent: snapshot.Gwent.Wire(), Bidding: snapshot.Bidding.Wire(), Likes: snapshot.Likes.Wire(), Blackjack: snapshot.Blackjack.Wire(),
 		Fishing:  (fishingconfig.Snapshot{GamesEnabled: snapshot.GamesEnabled, FishingEnabled: snapshot.FishingEnabled, Fishing: snapshot.Fishing, Rules: snapshot.Rules}).Wire(),
 		LinkLink: (linklinkconfig.Snapshot{GamesEnabled: snapshot.GamesEnabled, LinkLink: snapshot.LinkLink}).Wire(),
 		RPS:      (rpsconfig.Snapshot{GamesEnabled: snapshot.GamesEnabled, RPS: snapshot.RPS}).Wire()}
@@ -104,6 +111,7 @@ func CompileGamesConfig(config compat.GamesConfig) (ConfigSnapshot, map[string]s
 	}
 	fragments := map[string]json.RawMessage{game.FishingID: game.ConfigJSON(config.Fishing), game.LinkLinkID: game.ConfigJSON(config.LinkLink), game.RPSID: game.ConfigJSON(config.RPS), "bidding": game.ConfigJSON(config.Bidding), "likes": game.ConfigJSON(config.Likes)}
 	fragments[game.LakeNotesID] = game.ConfigJSON(config.LakeNotes)
+	fragments[game.BlueWhaleID] = game.ConfigJSON(config.BlueWhale)
 	fragments[game.SteadyCatchID] = game.ConfigJSON(config.SteadyCatch)
 	fragments[game.GwentID] = game.ConfigJSON(config.Gwent)
 	fragments[game.BlackjackID] = game.ConfigJSON(config.Blackjack)

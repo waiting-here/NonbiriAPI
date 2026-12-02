@@ -57,8 +57,11 @@ const (
 	KindDuelSessionStart     Kind = "duel_session_start"
 	KindDuelTerminal         Kind = "duel_terminal"
 	KindCatchTicket          Kind = "catch_ticket"
+	KindBlueWhaleTicket      Kind = "bluewhale_ticket"
 	KindCatchRefund          Kind = "catch_refund"
+	KindBlueWhaleRefund      Kind = "bluewhale_refund"
 	KindCatchReward          Kind = "catch_reward"
+	KindBlueWhaleReward      Kind = "bluewhale_reward"
 	KindAITicket             Kind = "ai_ticket"
 	KindAITerminal           Kind = "ai_terminal"
 	KindBlackjackReserve     Kind = "blackjack_reserve"
@@ -97,6 +100,7 @@ const (
 	sourceDuelQueue        sourceType = "duel_queue"
 	sourceDuelSession      sourceType = "duel_session"
 	sourceCatchSession     sourceType = "catch_session"
+	sourceBlueWhaleSession sourceType = "bluewhale_session"
 	sourceBlackjackPayment sourceType = "blackjack_payment"
 	sourceImageTask        sourceType = "image_task"
 )
@@ -202,6 +206,7 @@ const (
 	reservationDuelQueue
 	reservationDuelSession
 	reservationCatchSession
+	reservationBlueWhaleSession
 	reservationBlackjackPayment
 	reservationImageTask
 )
@@ -254,6 +259,10 @@ func DuelQueueReservation(id string) (ReservationRef, error) {
 		return ReservationRef{}, ErrInvalidReservation
 	}
 	return ReservationRef{kind: reservationDuelQueue, id: id}, nil
+}
+
+func BlueWhaleSessionReservation(id string) (ReservationRef, error) {
+	return opaqueReservation(reservationBlueWhaleSession, id, "bw_")
 }
 
 func CatchSessionReservation(id string) (ReservationRef, error) {

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -73,11 +74,55 @@ func TestConvertReleasedSchema59Database(t *testing.T) {
 	convertReleasedFixture(t, "NONBIRI_RELEASED_SCHEMA59_FIXTURE", 0, 59, legacyddl.Schema59ManifestHash)
 }
 
+func TestConvertDevelopmentSchema61Database(t *testing.T) {
+	convertReleasedFixture(t, "NONBIRI_DEVELOPMENT_SCHEMA61_FIXTURE", 0, 61, legacyddl.Schema61ManifestHash)
+}
+
 func TestConvertDevelopmentSchema60Database(t *testing.T) {
 	convertReleasedFixture(t, "NONBIRI_DEVELOPMENT_SCHEMA60_FIXTURE", 0, 60, legacyddl.Schema60ManifestHash)
 }
 
 // Exercise rollback after an earlier epoch has already been converted.
+func TestBlueWhaleUpgradePreservesRankingHistory(t *testing.T) {
+	for _, version := range []int{59, 61} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			path, vault := bootstrapTestPath(t, "rank.sqlite"), bootstrapTestVault(t)
+			store, err := db.Open(path, vault)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if version == 59 {
+				dbtest.RestoreSchema59Fixture(t, store.DB())
+			} else {
+				dbtest.RestoreSchema61Fixture(t, store.DB())
+			}
+			mustExec(t, store.DB(), `INSERT INTO users(discord_id,username,donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at) VALUES('rank-source','player',zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),1,1)`)
+			mustExec(t, store.DB(), `INSERT INTO game_rank_events(seq,user_id,game_key,source_id,settled_at,loss_sign,loss_mag,positive_profit,charity_expires_at)
+ SELECT X'00000000000000000000000000000001',id,'bidding','source',10,0,zeroblob(16),zeroblob(16),604810 FROM users WHERE discord_id='rank-source'`)
+			mustExec(t, store.DB(), `INSERT INTO game_bidding_net_rebuild_events SELECT seq,user_id,loss_sign,loss_mag,settled_at FROM game_rank_events WHERE source_id='source'`)
+			if err = store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			for _, apply := range []bool{false, true} {
+				result, err := Run(t.Context(), path, vault, Options{Apply: apply})
+				if err != nil || result.SourceSchemaVersion != version || result.TargetSchemaVersion != 62 {
+					t.Fatal(result, err)
+				}
+			}
+			target, err := db.Open(path, vault)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer target.Close()
+			var present bool
+			err = target.DB().QueryRow(`SELECT EXISTS(SELECT 1 FROM game_rank_events r JOIN game_bidding_net_rebuild_events h ON h.source_seq=r.seq AND h.user_id=r.user_id WHERE r.source_id='source' AND h.settled_at=10)`).Scan(&present)
+			if err != nil || !present {
+				t.Fatal(present, err)
+			}
+		})
+	}
+}
+
 func TestPartialWhaleSettingsConvertAtomically(t *testing.T) {
 	path, vault := bootstrapTestPath(t, "settings.sqlite"), bootstrapTestVault(t)
 	store, err := db.Open(path, vault)

@@ -110,8 +110,19 @@ func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
 	}
 }
 
+//go:embed schema61.sql.txt
+var schema61SQL string
+
+func RestoreSchema61Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	if _, err := source.ExecContext(t.Context(), schema61SQL); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func RestoreSchema60Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
+	RestoreSchema61Fixture(t, source)
 	if _, err := source.ExecContext(t.Context(), `DROP TABLE schema_state;
 CREATE TABLE schema_state (
  id INTEGER PRIMARY KEY CHECK(id=1),
