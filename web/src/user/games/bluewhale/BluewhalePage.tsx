@@ -38,7 +38,6 @@ function HarborPage({ userID }: { userID: string }) {
     queryFn: ({ signal }) => latestVoyage(signal),
     retry: false,
   });
-  const [expanded, setExpanded] = useState(false);
   const [sound, setSound] = useState(true);
   const frame = useRef<HarborFrame | null>(null);
   const controls = () => (frame.current?.contentWindow as HarborWindow | null)?.harborControls;
@@ -58,7 +57,6 @@ function HarborPage({ userID }: { userID: string }) {
       requests,
       config,
       open: snapshot.data.gamesEnabled && config.enabled && config.available,
-      expanded: setExpanded,
       refresh,
       notifySound: setSound,
     };
@@ -148,7 +146,7 @@ function HarborPage({ userID }: { userID: string }) {
         src="/assets/bluewhale/harbor.html"
         title={zh ? '溢出港战场' : 'Overflow Harbor · Chinese game'}
         allowFullScreen
-        className={'harbor-frame' + (expanded ? ' is-sailing' : '')}
+        className="harbor-frame"
       />
       {previous && (
         <section id="harbor-last" className="nb-panel">

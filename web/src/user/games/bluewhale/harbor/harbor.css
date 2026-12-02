@@ -28,7 +28,6 @@ body,
   overflow: hidden;
 }
 body {
-  overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
 button {
@@ -1211,3 +1210,10 @@ h1 img {
   .mode-group { flex-wrap: wrap; }
 }
 @media (max-height: 450px) and (orientation: landscape) { .terms, #receipt { margin: .2rem 0; font-size: 12px; } }
+
+html[data-harbor-immersive], html[data-harbor-immersive] body { overscroll-behavior: none; overflow: hidden; }
+#home, #finish, #rotate { overflow-y: auto; touch-action: pan-y; }
+.sheet { touch-action: pan-y; }
+#exit-view { pointer-events: auto; min-height: 44px; padding: 0 .55rem; white-space: nowrap; }
+.landscape-hint { color: #ffdf91; font-weight: 700; margin: .25rem 0; }
+#rotate .gold, #rotate .ghost { margin-top: .5rem; }

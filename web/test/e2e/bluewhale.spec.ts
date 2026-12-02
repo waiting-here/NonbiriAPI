@@ -116,41 +116,104 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
 
 test.describe('touch controls', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('rotate before entry and pause the clock on returning to portrait', async ({ page }) => {
-    const { frame, start, starts } = await setup(page, 'dark');
-    await screenshot(page, 'phone-lobby');
-    await start.tap();
-    await expect(frame.locator('#record')).toContainText('横屏');
-    expect(starts).toHaveLength(0);
-    await page.setViewportSize({ width: 844, height: 390 });
-    await start.tap();
-    await expect(frame.locator('#touchpad')).toBeVisible();
-    const pad = await frame.locator('#touchpad').boundingBox();
-    const cdp = await page.context().newCDPSession(page);
-    const x = pad!.x + pad!.width * 0.3,
-      y = pad!.y + pad!.height * 0.65;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: x + 48, y: y - 6 }],
-    });
-    await expect(frame.locator('#stick')).toBeVisible();
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await cdp.detach();
-    await frame.locator('#dash').tap();
-    await expect(frame.locator('#dash')).toHaveAttribute('aria-disabled', 'true');
-    await expect(frame.locator('#timer')).not.toHaveText('00:00');
-    await screenshot(page, 'phone-battle');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(frame.locator('#rotate')).toBeVisible();
-    await page.setViewportSize({ width: 844, height: 390 });
-    await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
-    const time = await frame.locator('#timer').textContent();
-    await expect(frame.locator('#timer')).toHaveText(time!);
-    await frame.locator('[data-action="close"]').tap();
-    await expect(frame.locator('#timer')).not.toHaveText(time!);
-    expect(starts).toHaveLength(1);
-  });
+  for (const native of [true, false]) {
+    test(
+      'requires landscape and explicit resume with ' +
+        (native ? 'native fullscreen' : 'viewport fallback'),
+      async ({ page }) => {
+        if (!native) {
+          await page.addInitScript(() => {
+            HTMLElement.prototype.requestFullscreen = () =>
+              Promise.reject(new Error('Fullscreen unavailable'));
+          });
+        }
+        const { frame, start, starts } = await setup(page, 'dark');
+        const mode = native ? 'native' : 'fallback';
+        const iframe = page.locator('iframe.harbor-frame');
+        await expect(frame.locator('#landscape-hint')).toBeVisible();
+        await screenshot(page, 'mobile-' + mode + '-portrait-lobby');
+        // A landscape-shaped embed on a portrait phone must still guard ticket purchases.
+        const landscapeEmbed = await page.addStyleTag({
+          content: '.harbor-frame { height: 270px }',
+        });
+        await start.tap();
+        await expect(frame.locator('#view-title')).toHaveText('请横屏出航');
+        expect(starts).toHaveLength(0);
+        await landscapeEmbed.evaluate((el) => el.remove());
+        await screenshot(page, 'mobile-' + mode + '-portrait-block');
+        await page.setViewportSize({ width: 844, height: 390 });
+        await expect(frame.locator('#rotate')).toBeHidden();
+        await start.tap();
+        await expect(frame.locator('#touchpad')).toBeVisible();
+        await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(native);
+        await expect(iframe).toHaveAttribute('data-harbor-immersive', '');
+        const surface = await iframe.boundingBox();
+        expect(surface?.x).toBe(0);
+        expect(surface?.y).toBe(0);
+        expect(surface?.width).toBe(844);
+        expect(surface?.height).toBe(390);
+        const scroll = () => page.evaluate(() => window.scrollY);
+        const before = await scroll();
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: 16, y: 285 }],
+        });
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: 58, y: 193 }],
+        });
+        await expect(frame.locator('#stick')).toBeVisible();
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        expect(await scroll()).toBe(before);
+        await frame.locator('#dash').tap();
+        await expect(frame.locator('#dash')).toHaveAttribute('aria-disabled', 'true');
+        const timer = frame.locator('#timer');
+        await expect(timer).not.toHaveText('00:00');
+        await expect(frame.locator('#exit-view')).toBeVisible();
+        await screenshot(page, 'mobile-' + mode + '-landscape-battle');
+        await frame.locator('#exit-view').tap();
+        await expect(frame.locator('#resume-view')).toBeVisible();
+        await expect(iframe).not.toHaveAttribute('data-harbor-immersive', '');
+        await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+        await screenshot(page, 'mobile-' + mode + '-exit-paused');
+        const frozen = await timer.textContent();
+        await page.waitForTimeout(1150);
+        await expect(timer).toHaveText(frozen!);
+        await frame.locator('#resume-view').tap();
+        await expect(timer).not.toHaveText(frozen!);
+        if (native) {
+          await page.evaluate(() => document.exitFullscreen());
+          await expect(frame.locator('#resume-view')).toBeVisible();
+          await frame.locator('#resume-view').tap();
+        }
+        const rotate = (width: number, height: number) =>
+          cdp.send('Emulation.setDeviceMetricsOverride', {
+            width,
+            height,
+            deviceScaleFactor: 1,
+            mobile: true,
+            screenWidth: width,
+            screenHeight: height,
+            screenOrientation: {
+              type: width > height ? 'landscapePrimary' : 'portraitPrimary',
+              angle: width > height ? 90 : 0,
+            },
+          });
+        await rotate(390, 844);
+        await expect(frame.locator('#rotate')).toBeVisible();
+        await expect(frame.locator('#resume-view')).toBeHidden();
+        await expect(iframe).not.toHaveAttribute('data-harbor-immersive', '');
+        await rotate(844, 390);
+        await expect(frame.locator('#resume-view')).toBeVisible();
+        await expect(frame.locator('#touchpad')).toBeHidden();
+        await frame.locator('#resume-view').tap();
+        await expect(frame.locator('#touchpad')).toBeVisible();
+        expect(starts).toHaveLength(1);
+        await cdp.detach();
+      },
+    );
+  }
 });
 
 for (const [width, height, theme] of [

@@ -6,7 +6,12 @@
   border-radius: var(--nb-radius-lg);
   background: #071527;
 }
-.harbor-frame.is-sailing {
+html:has(.harbor-frame[data-harbor-immersive]),
+html:has(.harbor-frame[data-harbor-immersive]) body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.harbor-frame[data-harbor-immersive] {
   position: fixed;
   z-index: 100;
   inset: 0;
