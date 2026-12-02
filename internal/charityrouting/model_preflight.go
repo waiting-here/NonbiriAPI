@@ -145,29 +145,29 @@ WHERE kind='user' AND user_id=? AND asset_type='general'`, userID).Scan(&balance
 	if err != nil || balanceSign < -1 || balanceSign > 1 || balanceSign == 0 && magnitude.Big().Sign() != 0 || balanceSign != 0 && magnitude.Big().Sign() == 0 {
 		return CharityModelPreflight{}, ErrInvariant
 	}
-	out.BalanceSufficient = out.RequiredMilli <= 0 || (balanceSign > 0 && magnitude.Big().Cmp(big.NewInt(out.RequiredMilli)) >= 0)
-
-	if out.FeatureEnabled && out.ModelEnabled && reserveConfigured {
-		avail, err := callerAvailabilityTx(ctx, tx, userID, level, decisionNow, []int64{modelID})
-		if err != nil {
-			return CharityModelPreflight{}, err
-		}
-		out.CurrentlyAvailable = avail[modelID]
-	}
+	out.BalanceSufficient = reserveConfigured && (out.RequiredMilli <= 0 || (balanceSign > 0 && magnitude.Big().Cmp(big.NewInt(out.RequiredMilli)) >= 0))
 
 	switch {
 	case !out.FeatureEnabled:
 		out.Availability = "feature_disabled"
 	case out.CharitySuspended:
 		out.Availability = "charity_suspended"
-	case !out.ModelEnabled || !reserveConfigured:
+	case !out.ModelEnabled:
 		out.Availability = "model_disabled"
 	case !out.LevelAllowed:
 		out.Availability = "level_denied"
-	case out.CurrentlyAvailable:
-		out.Availability = "available"
+	case !reserveConfigured:
+		out.Availability = "reserve_unconfigured"
 	default:
+		avail, err := callerAvailabilityTx(ctx, tx, userID, level, decisionNow, []int64{modelID})
+		if err != nil {
+			return CharityModelPreflight{}, err
+		}
+		out.CurrentlyAvailable = avail[modelID]
 		out.Availability = "no_usable_key"
+		if out.CurrentlyAvailable {
+			out.Availability = "available"
+		}
 	}
 	return out, nil
 }

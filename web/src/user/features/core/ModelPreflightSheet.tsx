@@ -19,6 +19,7 @@ const PREFLIGHT_AVAILABILITIES = [
   'available',
   'no_usable_key',
   'model_disabled',
+  'reserve_unconfigured',
   'feature_disabled',
   'level_denied',
   'charity_suspended',
@@ -79,7 +80,6 @@ const PREFLIGHT_ALLOWED_KEYS = [
 function normalizeModelPreflight(raw: unknown): ModelPreflightData {
   const row = record(raw, PREFLIGHT_ALLOWED_KEYS, 'model preflight', PREFLIGHT_REQUIRED_KEYS);
   const found = boolean(row.found, 'found');
-  const typesRaw = array(row.model_types, 'model_types', 32);
   return {
     model: string(row.model, 'model', { min: 1 }),
     scope: oneOf(row.scope, PREFLIGHT_SCOPES, 'scope'),
@@ -105,7 +105,7 @@ function normalizeModelPreflight(raw: unknown): ModelPreflightData {
     balanceSufficient: boolean(row.balance_sufficient, 'balance_sufficient'),
     currentlyAvailable: boolean(row.currently_available, 'currently_available'),
     availability: oneOf(row.availability, PREFLIGHT_AVAILABILITIES, 'availability'),
-    modelTypes: found && typesRaw.length > 0 ? normalizeModelTypes(row.model_types) : [],
+    modelTypes: found ? normalizeModelTypes(row.model_types) : [],
     requestedTypeSupported: boolean(row.requested_type_supported, 'requested_type_supported'),
     personalModelId:
       row.personal_model_id === undefined || row.personal_model_id === null
@@ -150,6 +150,9 @@ export function ModelPreflightSheet({
   });
 
   const data = preflight.data;
+  const missingReserve =
+    (data?.pricingMode === 'per_token' || data?.pricingMode === 'per_search_unit') &&
+    data.requiredMilli === 0;
   const effectiveTypes =
     data && data.modelTypes.length > 0
       ? data.modelTypes
@@ -184,6 +187,8 @@ export function ModelPreflightSheet({
               <CoreLoading compact />
             ) : preflight.error ? (
               <CoreErrorPanel compact error={preflight.error} onRetry={() => void preflight.refetch()} />
+            ) : data && !data.found ? (
+              <Note tone="warn">{t('user.core.preflight.supplyNotFound')}</Note>
             ) : data ? (
               <ul className="api-preflight-list">
                 <li className="api-preflight-item">
@@ -251,6 +256,8 @@ export function ModelPreflightSheet({
                     <span className="nb-small nb-muted">
                       {data.scope === 'personal' ? (
                         t('user.core.preflight.balancePersonal')
+                      ) : missingReserve ? (
+                        t('user.core.preflight.balanceUnconfigured')
                       ) : data.requiredMilli <= 0 ? (
                         t('user.core.preflight.balanceFree')
                       ) : (
@@ -262,12 +269,14 @@ export function ModelPreflightSheet({
                     </span>
                   </div>
                   <div className="nb-actions">
-                    <StatusBadge tone={data.balanceSufficient ? 'ok' : 'warn'}>
-                      {data.balanceSufficient
-                        ? t('user.core.preflight.statusSufficient')
-                        : t('user.core.preflight.statusInsufficient')}
-                    </StatusBadge>
-                    {!data.balanceSufficient ? (
+                    {missingReserve ? null : (
+                      <StatusBadge tone={data.balanceSufficient ? 'ok' : 'warn'}>
+                        {data.balanceSufficient
+                          ? t('user.core.preflight.statusSufficient')
+                          : t('user.core.preflight.statusInsufficient')}
+                      </StatusBadge>
+                    )}
+                    {!missingReserve && !data.balanceSufficient ? (
                       <Link className="nb-btn nb-btn--secondary nb-btn--sm" to="/" onClick={onClose}>
                         {t('user.core.preflight.goCheckin')}
                       </Link>
@@ -285,9 +294,11 @@ export function ModelPreflightSheet({
                           ? t('user.core.preflight.supplyUnbound')
                           : data.availability === 'model_disabled'
                             ? t('user.core.preflight.supplyDisabled')
-                            : data.availability === 'not_found'
-                              ? t('user.core.preflight.supplyNotFound')
-                              : t('user.core.preflight.supplyNoUsableKey')}
+                            : data.availability === 'reserve_unconfigured'
+                              ? t('user.core.preflight.supplyAwaitingReserve')
+                              : data.availability === 'no_usable_key'
+                                ? t('user.core.preflight.supplyNoUsableKey')
+                                : t('user.core.preflight.accessRestrictedSupply')}
                     </span>
                   </div>
                   <div className="nb-actions">

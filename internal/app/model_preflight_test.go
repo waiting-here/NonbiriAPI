@@ -71,7 +71,7 @@ func TestModelPreflightEvaluatesCharityAndPersonalReadiness(t *testing.T) {
 	// Level denial when model requires L5 only (mask 16) and user is L1.
 	f.exec(t, `UPDATE charity_model_access SET allowed_level_mask=16 WHERE model_id=(SELECT id FROM charity_models WHERE full_name='[公益]provider/per_request')`)
 	denied := getPreflight("model="+url.QueryEscape("[公益]provider/per_request"), http.StatusOK)
-	if denied.LevelAllowed || denied.Availability != "level_denied" || len(denied.AllowedLevels) != 1 || denied.AllowedLevels[0] != 5 {
+	if denied.LevelAllowed || denied.CurrentlyAvailable || denied.Availability != "level_denied" || len(denied.AllowedLevels) != 1 || denied.AllowedLevels[0] != 5 {
 		t.Fatalf("unexpected level-denied preflight: %+v", denied)
 	}
 	f.exec(t, `UPDATE charity_model_access SET allowed_level_mask=31 WHERE model_id=(SELECT id FROM charity_models WHERE full_name='[公益]provider/per_request')`)
@@ -90,9 +90,16 @@ func TestModelPreflightEvaluatesCharityAndPersonalReadiness(t *testing.T) {
 		t.Fatalf("expected missing caller key preflight: %+v", noKey)
 	}
 
+	f.exec(t, `DELETE FROM charity_model_token_reserves WHERE model_id=(SELECT id FROM charity_models WHERE full_name='[公益]provider/per_token')`)
+	f.exec(t, `DELETE FROM site_config WHERE key='charity_token_reserve_milli'`)
+	unpriced := getPreflight("model="+url.QueryEscape("[公益]provider/per_token"), http.StatusOK)
+	if !unpriced.ModelEnabled || unpriced.CurrentlyAvailable || unpriced.BalanceSufficient || unpriced.Availability != "reserve_unconfigured" {
+		t.Fatalf("unexpected admission without a reserve: %+v", unpriced)
+	}
+
 	// Unknown model returns found=false cleanly.
 	missing := getPreflight("model="+url.QueryEscape("[公益]provider/missing"), http.StatusOK)
-	if missing.Found || missing.Availability != "not_found" {
+	if missing.Found || missing.Availability != "not_found" || missing.ModelTypes == nil {
 		t.Fatalf("expected missing charity model preflight: %+v", missing)
 	}
 

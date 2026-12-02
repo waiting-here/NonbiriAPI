@@ -127,7 +127,7 @@ func (a *application) serveModelPreflight(store *db.Store, roleAuthorizer *roleF
 		out.BalanceSufficient = facts.BalanceSufficient
 		out.CurrentlyAvailable = facts.CurrentlyAvailable
 		out.Availability = facts.Availability
-		out.ModelTypes = facts.ModelTypes
+		out.ModelTypes = facts.ModelTypes.Clone()
 	} else {
 		out.Scope = "personal"
 		var level int
@@ -227,18 +227,21 @@ func validPreflightModelName(value string) bool {
 }
 
 func readCallerKeySummaryTx(ctx context.Context, tx *sql.Tx, userID int64) (bool, string, error) {
-	var hash []byte
+	var hashLength sql.NullInt64
 	var head, tail string
 	var created sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT key_hash,display_head,display_tail,key_created_at FROM caller_keys WHERE user_id=?`, userID).
-		Scan(&hash, &head, &tail, &created)
-	if errors.Is(err, sql.ErrNoRows) || hash == nil {
+	err := tx.QueryRowContext(ctx, `SELECT length(key_hash),display_head,display_tail,key_created_at FROM caller_keys WHERE user_id=?`, userID).
+		Scan(&hashLength, &head, &tail, &created)
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, "", nil
 	}
 	if err != nil {
 		return false, "", err
 	}
-	if len(hash) != sha256.Size || !created.Valid || len(head) != 4 || len(tail) != 4 {
+	if !hashLength.Valid {
+		return false, "", nil
+	}
+	if hashLength.Int64 != sha256.Size || !created.Valid || len(head) != 4 || len(tail) != 4 {
 		return false, "", charityrouting.ErrInvariant
 	}
 	return true, "nbk_" + head + "…" + tail, nil

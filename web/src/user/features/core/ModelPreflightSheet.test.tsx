@@ -8,6 +8,27 @@ afterEach(() => {
 });
 
 describe('ModelPreflightSheet and ClientSetupPresets', () => {
+  it.each([
+    [false, 'not_found', 'Model not found'],
+    [true, 'reserve_unconfigured', 'This model has no credit reserve configured.'],
+  ] as const)('renders the admission reason %s/%s', async (found, availability, message) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      model: '[公益]example/model', scope: 'charity', found, has_caller_key: false,
+      feature_enabled: true, charity_suspended: false, model_enabled: found, user_level: 1,
+      allowed_levels: [], level_allowed: true, pricing_mode: 'per_token', required_milli: 0,
+      balance_sufficient: false, currently_available: false, availability,
+      model_types: found ? ['chat_completions'] : [], requested_type_supported: false,
+    })));
+    await renderWithProviders(
+      <ModelPreflightSheet open onClose={vi.fn()} accountId="7" modelName="[公益]example/model" />,
+      { station: 'user' },
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText(message)).toBeVisible();
+    expect(dialog.queryByText('Free request · 0 credit reserve')).not.toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'Go to check-in' })).not.toBeInTheDocument();
+  });
+
   it('renders zero-cost preflight checks, recovery links, and 4 client setup presets', async () => {
     vi.stubGlobal(
       'fetch',
