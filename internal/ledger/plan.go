@@ -92,6 +92,7 @@ func validSourceID(typ sourceType, sourceID string) bool {
 		sourceBlackjackPayment: "bjp_",
 		sourceImageTask:        "img_",
 		sourceCatchSession:     "sc_",
+		sourceBlueWhaleSession: "bw_",
 	}[typ]
 	validID := prefix != "" && db.ValidateOpaqueID(sourceID, prefix)
 	if typ == sourceDuelQueue {

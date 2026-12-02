@@ -10,10 +10,19 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
-type catchPort struct{}
+type soloPort struct {
+	game, prefix, table, startState string
+	rewardAsset                     ledger.Asset
+	reservation                     func(string) (ledger.ReservationRef, error)
+	ticket, refund                  func(ledger.Meta, string, ledger.AccountPair, ledger.AccountPair, ledger.Payment) (ledger.Plan, error)
+	reward                          func(ledger.Meta, string, int64, int64, ledger.Amount) (ledger.Plan, error)
+}
 
-func (catchPort) Start(ctx context.Context, tx *sql.Tx, input ports.SoloStart, write ports.SoloStartMutation) error {
-	if write == nil || !db.ValidateOpaqueID(input.SessionID, "sc_") || input.UserID <= 0 || input.Meta.ActorUserID != input.UserID || input.Ticket.Sign() < 0 {
+var steadyCatchPort = soloPort{"steadycatch", "sc_", "game_catch_sessions", "paused", ledger.Game, ledger.CatchSessionReservation, ledger.NewCatchTicket, ledger.NewCatchRefund, ledger.NewCatchReward}
+var blueWhalePort = soloPort{"bluewhale", "bw_", "game_bluewhale_sessions", "playing", ledger.General, ledger.BlueWhaleSessionReservation, ledger.NewBlueWhaleTicket, ledger.NewBlueWhaleRefund, ledger.NewBlueWhaleReward}
+
+func (p soloPort) Start(ctx context.Context, tx *sql.Tx, input ports.SoloStart, write ports.SoloStartMutation) error {
+	if write == nil || !db.ValidateOpaqueID(input.SessionID, p.prefix) || input.UserID <= 0 || input.Meta.ActorUserID != input.UserID || input.Ticket.Sign() < 0 {
 		return ledger.ErrInvalidPlan
 	}
 	general, err := ledger.UserAccount(ctx, tx, input.UserID)
@@ -37,7 +46,7 @@ func (catchPort) Start(ctx context.Context, tx *sql.Tx, input ports.SoloStart, w
 			return err
 		}
 		var n int
-		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM game_catch_sessions WHERE id=? AND user_id=? AND price_milli=? AND general_paid_milli=? AND game_paid_milli=? AND ledger_rows_remaining=? AND status='paused'`, input.SessionID, input.UserID, input.Ticket.Big().Int64(), payment.General.Big().Int64(), payment.Game.Big().Int64(), db.EncodeU128(hold)).Scan(&n)
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+p.table+` WHERE id=? AND user_id=? AND price_milli=? AND general_paid_milli=? AND game_paid_milli=? AND ledger_rows_remaining=? AND status=?`, input.SessionID, input.UserID, input.Ticket.Big().Int64(), payment.General.Big().Int64(), payment.Game.Big().Int64(), db.EncodeU128(hold), p.startState).Scan(&n)
 		if err != nil {
 			return err
 		}
@@ -46,7 +55,7 @@ func (catchPort) Start(ctx context.Context, tx *sql.Tx, input ports.SoloStart, w
 		}
 		return nil
 	}
-	ref, err := ledger.CatchSessionReservation(input.SessionID)
+	ref, err := p.reservation(input.SessionID)
 	if err != nil {
 		return err
 	}
@@ -62,7 +71,7 @@ func (catchPort) Start(ctx context.Context, tx *sql.Tx, input ports.SoloStart, w
 	if err != nil {
 		return err
 	}
-	plan, err := ledger.NewCatchTicket(input.Meta, input.SessionID, ledger.AccountPair{General: general.ID, Game: game.ID}, platforms, payment)
+	plan, err := p.ticket(input.Meta, input.SessionID, ledger.AccountPair{General: general.ID, Game: game.ID}, platforms, payment)
 	if err != nil {
 		return err
 	}
@@ -70,13 +79,13 @@ func (catchPort) Start(ctx context.Context, tx *sql.Tx, input ports.SoloStart, w
 	return err
 }
 
-func (catchPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish, write ports.SoloTerminalMutation) error {
-	if write == nil || !db.ValidateOpaqueID(input.SessionID, "sc_") || input.Meta.ActorUserID != 0 || input.Reward.Sign() < 0 || input.Cancelled && !input.Reward.IsZero() {
+func (p soloPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish, write ports.SoloTerminalMutation) error {
+	if write == nil || !db.ValidateOpaqueID(input.SessionID, p.prefix) || input.Meta.ActorUserID != 0 || input.Reward.Sign() < 0 || input.Cancelled && !input.Reward.IsZero() {
 		return ledger.ErrInvalidPlan
 	}
 	var user, price, general, game, maxReward int64
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT user_id,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining FROM game_catch_sessions WHERE id=? AND status IN ('playing','paused')`, input.SessionID).Scan(&user, &price, &general, &game, &maxReward, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT user_id,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining FROM `+p.table+` WHERE id=? AND status IN ('playing','paused')`, input.SessionID).Scan(&user, &price, &general, &game, &maxReward, &raw)
 	if err != nil {
 		return err
 	}
@@ -87,7 +96,7 @@ func (catchPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish,
 	if err != nil {
 		return err
 	}
-	ref, err := ledger.CatchSessionReservation(input.SessionID)
+	ref, err := p.reservation(input.SessionID)
 	if err != nil {
 		return err
 	}
@@ -101,7 +110,7 @@ func (catchPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish,
 			return err
 		}
 		var n int
-		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM game_catch_sessions WHERE id=? AND status NOT IN ('playing','paused') AND ledger_rows_remaining=zeroblob(16) AND reward_milli=? AND (status='cancelled')=? AND COALESCE(terminal_operation_id,'')=?`, input.SessionID, input.Reward.Big().Int64(), input.Cancelled, op).Scan(&n)
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+p.table+` WHERE id=? AND status NOT IN ('playing','paused') AND ledger_rows_remaining=zeroblob(16) AND reward_milli=? AND (status='cancelled')=? AND COALESCE(terminal_operation_id,'')=?`, input.SessionID, input.Reward.Big().Int64(), input.Cancelled, op).Scan(&n)
 		if err != nil {
 			return err
 		}
@@ -109,7 +118,7 @@ func (catchPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish,
 			return ledger.ErrInvalidPlan
 		}
 		if !input.Cancelled && price > 0 {
-			return recordRank(ctx, tx, user, "steadycatch", input.SessionID, input.Meta.CreatedAt, big.NewInt(price), new(big.Int))
+			return recordRank(ctx, tx, user, p.game, input.SessionID, input.Meta.CreatedAt, big.NewInt(price), new(big.Int))
 		}
 		return nil
 	}
@@ -129,13 +138,17 @@ func (catchPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish,
 		if e != nil {
 			return e
 		}
-		plan, err = ledger.NewCatchRefund(input.Meta, input.SessionID, wallets, platforms, ledger.Payment{General: ledger.AmountFromMilli(general), Game: ledger.AmountFromMilli(game)})
+		plan, err = p.refund(input.Meta, input.SessionID, wallets, platforms, ledger.Payment{General: ledger.AmountFromMilli(general), Game: ledger.AmountFromMilli(game)})
 	} else {
 		external, e := codedAccounts(ctx, tx, "external")
 		if e != nil {
 			return e
 		}
-		plan, err = ledger.NewCatchReward(input.Meta, input.SessionID, wallets.Game, external.Game, input.Reward)
+		walletID, externalID := wallets.General, external.General
+		if p.rewardAsset == ledger.Game {
+			walletID, externalID = wallets.Game, external.Game
+		}
+		plan, err = p.reward(input.Meta, input.SessionID, walletID, externalID, input.Reward)
 	}
 	if err != nil {
 		return err

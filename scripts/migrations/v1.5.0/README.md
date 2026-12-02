@@ -1,6 +1,6 @@
 # One-time migration to v1.5.0
 
-Run this script after stopping NonbiriAPI and preserving its database, SQLite sidecars, master key and deployment configuration together. It accepts the registered source layouts from schema 54 through 60, including v1.4.3 (59) and the earlier local v1.5.0 candidate (60). The target is v1.5.0, schema 61. Earlier registered sources first use the v1.3.12 bridge. [Source fingerprints and recovery procedure](../../../docs/database-upgrades.md)
+Run this script after stopping NonbiriAPI and preserving its database, SQLite sidecars, master key and deployment configuration together. It accepts the registered source layouts from schema 54 through 61, including v1.4.3 (59) and the earlier v1.5.0 candidates (60 and 61). The target is v1.5.0, schema 62. Earlier registered sources first use the v1.3.12 bridge. [Source fingerprints and recovery procedure](../../../docs/database-upgrades.md)
 
 Load the existing `NONBIRI_MASTER_KEY` or `NONBIRI_MASTER_KEY_FILE` from the protected deployment environment. Run the following commands from the target checkout.
 

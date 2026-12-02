@@ -37,6 +37,7 @@ type ExportAdapters struct {
 	Bidding            DuelExporter
 	Likes              DuelExporter
 	SteadyCatch        CatchExporter
+	BlueWhale          BlueWhaleExporter
 	Gwent              DuelExporter
 	Blackjack          BlackjackExporter
 	Randomness         RandomnessExporter
@@ -64,6 +65,7 @@ type DeleteAdapters struct {
 	Bidding              DeleteAdapter
 	Likes                DeleteAdapter
 	SteadyCatch          DeleteAdapter
+	BlueWhale            DeleteAdapter
 	Gwent                DeleteAdapter
 	Blackjack            DeleteAdapter
 	FatFish              DeleteAdapter
@@ -89,7 +91,7 @@ func (adapters DeleteAdapters) ordered() []DeleteAdapter {
 		adapters.RPS,
 		adapters.Bidding,
 		adapters.Likes,
-		adapters.SteadyCatch,
+		adapters.SteadyCatch, adapters.BlueWhale,
 		adapters.Gwent,
 		adapters.Blackjack,
 		adapters.FatFish,
@@ -115,6 +117,7 @@ type RecoveryAdapters struct {
 	Bidding            RecoveryAdapter
 	Likes              RecoveryAdapter
 	SteadyCatch        RecoveryAdapter
+	BlueWhale          RecoveryAdapter
 	Gwent              RecoveryAdapter
 	Blackjack          RecoveryAdapter
 	FatFish            RecoveryAdapter
@@ -142,7 +145,7 @@ func (adapters RecoveryAdapters) ordered() []namedRecoveryAdapter {
 		{"rps", adapters.RPS},
 		{"bidding", adapters.Bidding},
 		{"likes", adapters.Likes},
-		{"steadycatch", adapters.SteadyCatch},
+		{"steadycatch", adapters.SteadyCatch}, {"bluewhale", adapters.BlueWhale},
 		{"gwent", adapters.Gwent},
 		{"blackjack", adapters.Blackjack},
 		{"donations", adapters.Donations},
@@ -172,6 +175,7 @@ type RetentionAdapters struct {
 	Bidding            RetentionAdapter
 	Likes              RetentionAdapter
 	SteadyCatch        RetentionAdapter
+	BlueWhale          RetentionAdapter
 	Gwent              RetentionAdapter
 	Blackjack          RetentionAdapter
 	FatFish            RetentionAdapter
@@ -204,7 +208,7 @@ func (adapters RetentionAdapters) ordered() []namedRetentionAdapter {
 		{"rps", adapters.RPS},
 		{"bidding", adapters.Bidding},
 		{"likes", adapters.Likes},
-		{"steadycatch", adapters.SteadyCatch},
+		{"steadycatch", adapters.SteadyCatch}, {"bluewhale", adapters.BlueWhale},
 		{"gwent", adapters.Gwent},
 		{"blackjack", adapters.Blackjack},
 		{"reports", adapters.Reports},
@@ -315,7 +319,7 @@ func New(config Config) (*Coordinator, error) {
 func completeExportAdapters(a ExportAdapters) bool {
 	return a.PersonalAutomation != nil && a.Identity != nil && a.Resources != nil && a.Issues != nil && a.Ledger != nil &&
 		a.Activities != nil && a.Donations != nil && a.Charity != nil && a.Fishing != nil &&
-		a.LinkLink != nil && a.RPS != nil && a.Bidding != nil && a.Likes != nil && a.SteadyCatch != nil && a.Gwent != nil && a.Blackjack != nil && a.Randomness != nil &&
+		a.LinkLink != nil && a.RPS != nil && a.Bidding != nil && a.Likes != nil && a.SteadyCatch != nil && a.BlueWhale != nil && a.Gwent != nil && a.Blackjack != nil && a.Randomness != nil &&
 		a.Rankings != nil && a.Penalties != nil && a.Governance != nil &&
 		a.RequestAdaptation != nil && a.Continuity != nil && a.FatFish != nil
 }
@@ -426,6 +430,12 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 		return nil, err
 	}
 	if document.SteadyCatch, finalizer, err = coordinator.export.SteadyCatch.ExportCatch(ctx, tx, request); finalizer != nil {
+		finalizers = append(finalizers, finalizer)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if document.BlueWhale, finalizer, err = coordinator.export.BlueWhale.ExportBlueWhale(ctx, tx, request); finalizer != nil {
 		finalizers = append(finalizers, finalizer)
 	}
 	if err != nil {
@@ -605,6 +615,12 @@ func normalizeExportDocument(document *ExportDocument) {
 	if document.Randomness == nil {
 		document.Randomness = []RandomnessProofExport{}
 	}
+	if document.BlueWhale.Sessions == nil {
+		document.BlueWhale.Sessions = []json.RawMessage{}
+	}
+	if document.BlueWhale.Bests == nil {
+		document.BlueWhale.Bests = []json.RawMessage{}
+	}
 	if document.SteadyCatch.Sessions == nil {
 		document.SteadyCatch.Sessions = []json.RawMessage{}
 	}
@@ -753,7 +769,7 @@ func validateExportCollectionBounds(document ExportDocument) error {
 	}
 	lengths := []int{
 		len(document.Connections), len(document.Credentials), len(document.CredentialVersions), len(document.Grants), len(document.DiscoverySources), len(document.SourceRevisions), len(document.BindingTargets), len(document.DonationUses), len(document.NativeServiceEvidence),
-		len(document.RequestAdaptations), len(document.Continuity), len(document.SteadyCatch.Sessions),
+		len(document.RequestAdaptations), len(document.Continuity), len(document.SteadyCatch.Sessions), len(document.BlueWhale.Sessions), len(document.BlueWhale.Bests),
 		len(document.GameOnboardingHolds), len(document.Loans), len(document.GameRankings.Totals), len(document.GameRankings.Events), len(document.Penalties),
 		len(document.Randomness),
 		len(document.Endpoints), len(document.CatalogPairs), len(document.Models), len(document.Issues),

@@ -1,4 +1,10 @@
 {
+  "bluewhale": {
+    "enabled": false,
+    "price": "100",
+    "express_first_clear_reward": "1000",
+    "voyage_first_clear_reward": "5000"
+  },
   "revision": "1",
   "master_enabled": false,
   "blackjack": {

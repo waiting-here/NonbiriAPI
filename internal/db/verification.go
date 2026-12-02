@@ -233,10 +233,31 @@ func ValidateCurrentStorage(ctx context.Context, q queryer, codec secret.Generat
 // ValidateStorageControls checks the seeds, settings and authenticated root shared
 // by the current schema and the supported offline source.
 func ValidateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
+	return validateStorageControls(ctx, q, codec, false)
+}
+
+// ValidatePreBlueWhaleStorageControls checks schema 54–61 against their original configuration key set.
+func ValidatePreBlueWhaleStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
+	return validateStorageControls(ctx, q, codec, true)
+}
+
+func validateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec, legacy bool) error {
 	if err := validateStartupSeed(ctx, q); err != nil {
 		return err
 	}
-	if err := validateSourceConfig(ctx, q); err != nil {
+	values, err := readGenerationTwoSiteConfigSnapshot(ctx, q)
+	if err != nil {
+		return err
+	}
+	if legacy {
+		for _, key := range []string{"game_bluewhale_enabled", "game_bluewhale_price_milli", "game_bluewhale_express_first_reward_milli", "game_bluewhale_voyage_first_reward_milli"} {
+			if _, ok := values[key]; ok {
+				return errors.New("unexpected Blue Whale configuration in migration source")
+			}
+			values[key] = *generationTwoConfigCatalog[key].seed
+		}
+	}
+	if err := validateGenerationTwoSiteConfigSnapshot(values); err != nil {
 		return err
 	}
 	return validateDatabaseMaterial(ctx, q, codec)

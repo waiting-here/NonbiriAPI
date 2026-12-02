@@ -4406,7 +4406,7 @@ CREATE TABLE game_rank_counters (
 CREATE TABLE game_rank_events (
  seq BLOB NOT NULL PRIMARY KEY CHECK(length(seq)=16 AND seq>X'00000000000000000000000000000000'),
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
- game_key TEXT NOT NULL CHECK(game_key IN ('fishing','linklink','rps','bidding','likes','gwent','steadycatch','blackjack')),
+ game_key TEXT NOT NULL CHECK(game_key IN ('fishing','linklink','rps','bidding','likes','gwent','steadycatch','blackjack','bluewhale')),
  source_id TEXT NOT NULL CHECK(length(source_id) BETWEEN 1 AND 128 AND source_id NOT GLOB '*[^A-Za-z0-9_:-]*'),
  settled_at INTEGER NOT NULL CHECK(settled_at BETWEEN 0 AND 253399708799),
  loss_sign INTEGER CHECK(loss_sign IS NULL OR loss_sign IN (-1,0,1)),
@@ -6430,7 +6430,7 @@ CREATE TABLE schema_state (
  version INTEGER NOT NULL CHECK(version>=1),
  release TEXT NOT NULL
 ) STRICT;
-INSERT INTO schema_state(id,version,release) VALUES(1,61,'v1.5.0');
+INSERT INTO schema_state(id,version,release) VALUES(1,62,'v1.5.0');
 CREATE TABLE game_ai_settings (
  game_key TEXT PRIMARY KEY NOT NULL,
  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
@@ -12013,3 +12013,42 @@ CREATE TABLE companion_history_snapshot (
  UNIQUE(match_id,record_id)
 ) STRICT;
 CREATE INDEX companion_snapshot_record ON companion_history_snapshot(record_id);
+
+CREATE TABLE game_bluewhale_sessions (
+ id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=25 AND substr(id,1,3)='bw_' AND substr(id,4) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(id,-1,1) IN ('A','Q','g','w')),
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ mode TEXT NOT NULL CHECK(mode IN ('express','voyage')),
+ seed INTEGER NOT NULL CHECK(seed BETWEEN 0 AND 4294967295),
+ status TEXT NOT NULL CHECK(status IN ('playing','completed','returned','failed','abandoned','cancelled')),
+ price_milli INTEGER NOT NULL CHECK(price_milli BETWEEN 0 AND 9000000000000000),
+ general_paid_milli INTEGER NOT NULL CHECK(general_paid_milli BETWEEN 0 AND price_milli),
+ game_paid_milli INTEGER NOT NULL CHECK(game_paid_milli BETWEEN 0 AND price_milli),
+ first_reward_milli INTEGER NOT NULL CHECK(first_reward_milli BETWEEN 0 AND 9000000000000000),
+ first_clear INTEGER NOT NULL DEFAULT 0 CHECK(first_clear IN (0,1)),
+ reward_milli INTEGER NOT NULL DEFAULT 0 CHECK(reward_milli BETWEEN 0 AND first_reward_milli),
+ score INTEGER NOT NULL DEFAULT 0 CHECK(score>=0),
+ entry_operation_id TEXT,
+ terminal_operation_id TEXT,
+ ledger_rows_remaining BLOB NOT NULL CHECK(ledger_rows_remaining IN (zeroblob(16),X'00000000000000000000000000000001')),
+ last_request_hash BLOB CHECK(last_request_hash IS NULL OR length(last_request_hash)=32),
+ created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799),
+ expires_at INTEGER NOT NULL CHECK(expires_at>created_at),
+ terminal_at INTEGER,
+ CHECK(general_paid_milli+game_paid_milli=price_milli),
+ CHECK((status='playing' AND terminal_at IS NULL AND first_clear=0 AND reward_milli=0 AND score=0)
+    OR (status<>'playing' AND terminal_at IS NOT NULL AND terminal_at>=created_at AND ledger_rows_remaining=zeroblob(16))),
+ CHECK(first_clear=0 OR status='completed'),
+ CHECK(reward_milli=0 OR first_clear=1)
+) STRICT;
+CREATE UNIQUE INDEX idx_bluewhale_active_user ON game_bluewhale_sessions(user_id) WHERE status='playing';
+CREATE INDEX idx_bluewhale_user_history ON game_bluewhale_sessions(user_id,created_at DESC,id DESC);
+CREATE INDEX idx_bluewhale_expiry ON game_bluewhale_sessions(expires_at,id) WHERE status='playing';
+CREATE INDEX idx_bluewhale_retention ON game_bluewhale_sessions(terminal_at,id) WHERE terminal_at IS NOT NULL;
+CREATE TABLE game_bluewhale_bests (
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ mode TEXT NOT NULL CHECK(mode IN ('express','voyage')),
+ score INTEGER NOT NULL CHECK(score>=0),
+ achieved_at INTEGER NOT NULL CHECK(achieved_at BETWEEN 0 AND 253402300799),
+ PRIMARY KEY(user_id,mode)
+) STRICT;
+CREATE INDEX idx_bluewhale_rank ON game_bluewhale_bests(mode,score DESC,achieved_at,user_id);

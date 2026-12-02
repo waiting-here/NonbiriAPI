@@ -15,6 +15,7 @@ schema56_commit=1bb01bdb833396fdd25dc2229f3be6265c34bae5
 schema57_commit=5a50687973b51f0709103a907836e96041ae89f6
 schema58_commit=b1472fa832167ff045a71ea3ee2878541757af10
 schema59_commit=e8df00e5c40fa60b0b06b2463d1a0cfadd182e2e
+schema61_commit=f87973e4fe76daf345bbec409e72389fca2425d4
 schema60_commit=6e64ff8fa34a8bd3a4719a62f5648e52616aa10f
 bash "$root/scripts/ensure-upgrade-source.sh" "$released_commit"
 bash "$root/scripts/ensure-upgrade-source.sh" "$attendance_commit"
@@ -23,6 +24,7 @@ bash "$root/scripts/ensure-upgrade-source.sh" "$schema58_commit"
 bash "$root/scripts/ensure-upgrade-source.sh" "$schema59_commit"
 bash "$root/scripts/ensure-upgrade-source.sh" "$schema57_commit"
 bash "$root/scripts/ensure-upgrade-source.sh" "$schema60_commit"
+bash "$root/scripts/ensure-upgrade-source.sh" "$schema61_commit"
 # Environment paths are consumed by native Go test processes on Windows too.
 native_path() {
     if command -v cygpath >/dev/null; then cygpath -am "$1"; else printf '%s\n' "$1"; fi
@@ -87,6 +89,8 @@ check_attendance_source() (
         export NONBIRI_RELEASED_SCHEMA59_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
     elif [[ "$2" == 60 ]]; then
         export NONBIRI_DEVELOPMENT_SCHEMA60_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
+    elif [[ "$2" == 61 ]]; then
+        export NONBIRI_DEVELOPMENT_SCHEMA61_FIXTURE="$NONBIRI_RELEASED_ATTENDANCE_FIXTURE"
     fi
     (
         unset NONBIRI_RACE_TEMPLATE_PATH NONBIRI_RACE_TEMPLATE_SHA256 NONBIRI_RACE_TEMPLATE_ID
@@ -104,5 +108,6 @@ check_attendance_source "$schema57_commit" 57 TestConvertDevelopmentSchema57Data
 check_attendance_source "$schema58_commit" 58 TestConvertDevelopmentSchema58Database
 check_attendance_source "$schema59_commit" 59 TestConvertReleasedSchema59Database
 check_attendance_source "$schema60_commit" 60 TestConvertDevelopmentSchema60Database
-printf 'Upgrade sources: %s %s %s %s %s %s %s\n' "$released_commit" "$attendance_commit" "$schema56_commit" "$schema57_commit" "$schema58_commit" "$schema59_commit" "$schema60_commit"
+check_attendance_source "$schema61_commit" 61 TestConvertDevelopmentSchema61Database
+printf 'Upgrade sources: %s %s %s %s %s %s %s %s\n' "$released_commit" "$attendance_commit" "$schema56_commit" "$schema57_commit" "$schema58_commit" "$schema59_commit" "$schema60_commit" "$schema61_commit"
 "$go_command" version

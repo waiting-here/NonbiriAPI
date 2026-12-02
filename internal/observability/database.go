@@ -86,7 +86,7 @@ func LifecycleStage(ctx context.Context, phase, domain string) func(error) {
 	}
 	switch domain {
 	case "personal_automation", "idempotency", "discovery", "claims", "thursday", "reports",
-		"fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "gwent", "blackjack",
+		"fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "bluewhale", "gwent", "blackjack",
 		"donations", "fat_fish", "secrets", "governance", "charity_routing", "continuity",
 		"sessions", "request_logs", "audits", "observability", "risk_audit", "issues",
 		"charity", "request_adaptation", "ledger", "legal_holds":

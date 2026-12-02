@@ -109,6 +109,9 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 					return err
 				}
 				defer tx.Rollback()
+				if source < 62 {
+					return ledger.ValidatePreBlueWhaleRecovery(ctx, tx)
+				}
 				return ledger.ValidateRecovery(ctx, tx)
 			}); err != nil {
 				return err
@@ -134,7 +137,7 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 			}); err != nil {
 				return err
 			}
-			return operationFailure(ctx, "source configuration validation", db.ValidateStorageControls(ctx, read, codec))
+			return operationFailure(ctx, "source configuration validation", db.ValidatePreBlueWhaleStorageControls(ctx, read, codec))
 		}
 		// Release this SQLite reader while retaining the stopped-database lease.
 		if err := read.Close(); err != nil {
@@ -194,7 +197,7 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 		if version != source {
 			return errors.New("conversion source changed before exclusive access")
 		}
-		return db.ValidateStorageControls(ctx, tx, codec)
+		return db.ValidatePreBlueWhaleStorageControls(ctx, tx, codec)
 	}); err != nil {
 		return err
 	}
@@ -257,17 +260,25 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 			return err
 		}
 	}
-	if err := offlineStep(ctx, "migration", 61, "lake_notes_casts", "saved lake checkpoints", func() error {
-		return MigrateLakeStorage(ctx, tx)
+	if source < 61 {
+		if err := offlineStep(ctx, "migration", 61, "lake_notes_casts", "saved lake checkpoints", func() error {
+			return MigrateLakeStorage(ctx, tx)
+		}); err != nil {
+			return err
+		}
+		if err := offlineStep(ctx, "migration", 61, "whale_haven_settings", "Whale Haven settings history", func() error {
+			return migrateWhaleSettings(ctx, tx, true)
+		}); err != nil {
+			return err
+		}
+	}
+	if err := offlineStep(ctx, "migration", 62, "game_bluewhale_sessions", "Blue Whale game sessions and score rankings", func() error {
+		_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSQL)
+		return err
 	}); err != nil {
 		return err
 	}
-	if err := offlineStep(ctx, "migration", 61, "whale_haven_settings", "Whale Haven settings history", func() error {
-		return migrateWhaleSettings(ctx, tx, true)
-	}); err != nil {
-		return err
-	}
-	if err := offlineStep(ctx, "migration", 61, "schema_state", "v1.5.0 database identity", func() error {
+	if err := offlineStep(ctx, "migration", 62, "schema_state", "v1.5.0 database identity", func() error {
 		_, err := tx.ExecContext(ctx, releaseMarkerSQL)
 		return err
 	}); err != nil {

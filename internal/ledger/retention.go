@@ -225,6 +225,8 @@ func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperati
 		table, active = "game_duel_queue", "1"
 	case sourceCatchSession:
 		table, active = "game_catch_sessions", "status IN ('playing','paused')"
+	case sourceBlueWhaleSession:
+		table, active = "game_bluewhale_sessions", "status='playing'"
 	case sourceDuelSession:
 		table, active = "game_duel_sessions", "state='active'"
 	case sourceBlackjackPayment:

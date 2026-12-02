@@ -123,7 +123,7 @@ func TestAttendanceRoutesAutomaticAwardsExportAndDeletion(t *testing.T) {
 	}
 	assertUnadoptedWhaleAward(t, document.WhaleHaven, 6, 3, "attendance_tier", p.ID+":1")
 	var exported attendance.UserExport
-	if document.SchemaVersion != 40 || json.Unmarshal(document.Attendance, &exported) != nil || len(exported.SignIns) != 1 || len(exported.Periods) != 1 || !exported.Periods[0].Tiers[0].Awarded || exported.Periods[0].RewardsComplete {
+	if document.SchemaVersion != 41 || json.Unmarshal(document.Attendance, &exported) != nil || len(exported.SignIns) != 1 || len(exported.Periods) != 1 || !exported.Periods[0].Tiers[0].Awarded || exported.Periods[0].RewardsComplete {
 		t.Fatal("attendance export missing", string(document.Attendance))
 	}
 	account("/api/account/delete", `{"confirm":"DELETE"}`)

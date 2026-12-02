@@ -14,3 +14,13 @@ type CatchExport struct {
 type CatchExporter interface {
 	ExportCatch(context.Context, *sql.Tx, ExportRequest) (CatchExport, ExportFinalizer, error)
 }
+
+type BlueWhaleExport struct {
+	ExpressFirstCleared bool              `json:"express_first_cleared"`
+	VoyageFirstCleared  bool              `json:"voyage_first_cleared"`
+	Sessions            []json.RawMessage `json:"sessions"`
+	Bests               []json.RawMessage `json:"bests"`
+}
+type BlueWhaleExporter interface {
+	ExportBlueWhale(context.Context, *sql.Tx, ExportRequest) (BlueWhaleExport, ExportFinalizer, error)
+}

@@ -24,7 +24,9 @@ type Capabilities struct {
 func ForModule(id string) (Capabilities, error) {
 	switch id {
 	case game.SteadyCatchID:
-		return Capabilities{Solo: catchPort{}}, nil
+		return Capabilities{Solo: steadyCatchPort}, nil
+	case game.BlueWhaleID:
+		return Capabilities{Solo: blueWhalePort}, nil
 	case game.FishingID:
 		return Capabilities{Fishing: fishingPort{onboarding{fishingconfig.Descriptor()}}}, nil
 	case game.LinkLinkID:

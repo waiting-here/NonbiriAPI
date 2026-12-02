@@ -13,3 +13,5 @@ const Schema55ManifestHash = "a4c97524571580d8b513789c2a4d1b1ec80c1bdedec8d1eace
 const Schema54ManifestHash = "ca682daf10a780b8ab38d4095301324a1f007af3fb2ac159fbbbf0daef0107b5"
 
 const Schema60ManifestHash = "c550dfc053445d99b99d96dcdd2f33b252a72a9fd5cc48a9d9a49e17b53111a8"
+
+const Schema61ManifestHash = "2f4dc9a40e78c004775b2a9dd7bf1e9f76d9b7f6e143bb3704669561fab0408b"

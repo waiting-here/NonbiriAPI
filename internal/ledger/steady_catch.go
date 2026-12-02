@@ -4,11 +4,19 @@ import "github.com/waiting-here/NonbiriAPI/internal/db"
 
 // Catch tickets use game credits first, with the exact split frozen by the session.
 func NewCatchTicket(meta Meta, id string, wallets, platforms AccountPair, payment Payment) (Plan, error) {
+	return newSoloTicket(KindCatchTicket, sourceCatchSession, meta, id, wallets, platforms, payment)
+}
+
+func NewBlueWhaleTicket(meta Meta, id string, wallets, platforms AccountPair, payment Payment) (Plan, error) {
+	return newSoloTicket(KindBlueWhaleTicket, sourceBlueWhaleSession, meta, id, wallets, platforms, payment)
+}
+
+func newSoloTicket(kind Kind, source sourceType, meta Meta, id string, wallets, platforms AccountPair, payment Payment) (Plan, error) {
 	total, err := paymentTotal(payment)
 	if err != nil || !validPrimitive(total) || !positive(total) || meta.ActorUserID <= 0 || !wallets.valid() || !platforms.valid() {
 		return Plan{}, ErrInvalidPlan
 	}
-	p, err := newPlan(meta, KindCatchTicket, sourceCatchSession, id, db.U128{})
+	p, err := newPlan(meta, kind, source, id, db.U128{})
 	if err != nil {
 		return Plan{}, err
 	}
@@ -18,15 +26,23 @@ func NewCatchTicket(meta Meta, id string, wallets, platforms AccountPair, paymen
 }
 
 func NewCatchRefund(meta Meta, id string, wallets, platforms AccountPair, payment Payment) (Plan, error) {
+	return newSoloRefund(KindCatchRefund, sourceCatchSession, CatchSessionReservation, meta, id, wallets, platforms, payment)
+}
+
+func NewBlueWhaleRefund(meta Meta, id string, wallets, platforms AccountPair, payment Payment) (Plan, error) {
+	return newSoloRefund(KindBlueWhaleRefund, sourceBlueWhaleSession, BlueWhaleSessionReservation, meta, id, wallets, platforms, payment)
+}
+
+func newSoloRefund(kind Kind, source sourceType, reservation func(string) (ReservationRef, error), meta Meta, id string, wallets, platforms AccountPair, payment Payment) (Plan, error) {
 	total, err := paymentTotal(payment)
 	if err != nil || !validPrimitive(total) || !positive(total) || meta.ActorUserID != 0 || !wallets.valid() || !platforms.valid() {
 		return Plan{}, ErrInvalidPlan
 	}
-	p, err := newPlan(meta, KindCatchRefund, sourceCatchSession, id, db.U128{})
+	p, err := newPlan(meta, kind, source, id, db.U128{})
 	if err != nil {
 		return Plan{}, err
 	}
-	ref, err := CatchSessionReservation(id)
+	ref, err := reservation(id)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -36,17 +52,25 @@ func NewCatchRefund(meta Meta, id string, wallets, platforms AccountPair, paymen
 }
 
 func NewCatchReward(meta Meta, id string, wallet, external int64, reward Amount) (Plan, error) {
+	return newSoloReward(KindCatchReward, sourceCatchSession, CatchSessionReservation, Game, meta, id, wallet, external, reward)
+}
+
+func NewBlueWhaleReward(meta Meta, id string, wallet, external int64, reward Amount) (Plan, error) {
+	return newSoloReward(KindBlueWhaleReward, sourceBlueWhaleSession, BlueWhaleSessionReservation, General, meta, id, wallet, external, reward)
+}
+
+func newSoloReward(kind Kind, source sourceType, reservation func(string) (ReservationRef, error), asset Asset, meta Meta, id string, wallet, external int64, reward Amount) (Plan, error) {
 	if meta.ActorUserID != 0 || wallet <= 0 || external <= 0 || !validPrimitive(reward) || !positive(reward) {
 		return Plan{}, ErrInvalidPlan
 	}
-	p, err := newPlan(meta, KindCatchReward, sourceCatchSession, id, db.U128{})
+	p, err := newPlan(meta, kind, source, id, db.U128{})
 	if err != nil {
 		return Plan{}, err
 	}
-	ref, err := CatchSessionReservation(id)
+	ref, err := reservation(id)
 	if err != nil {
 		return Plan{}, err
 	}
-	p = p.add(roleForAsset(externalRole(external), Game), negate(reward)).add(roleForAsset(userRole(wallet), Game), reward)
+	p = p.add(roleForAsset(externalRole(external), asset), negate(reward)).add(roleForAsset(userRole(wallet), asset), reward)
 	return p.consume(ref), nil
 }

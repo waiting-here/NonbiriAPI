@@ -29,7 +29,7 @@ func ValidateRecovery(ctx context.Context, tx *sql.Tx) error {
 	if ctx == nil || tx == nil {
 		return ErrInvariant
 	}
-	return validateRecovery(ctx, tx)
+	return validateRecovery(ctx, tx, true)
 }
 
 // RecoverNonterminal validates recovery and returns every outstanding
@@ -40,7 +40,7 @@ func RecoverNonterminal(ctx context.Context, tx *sql.Tx) ([]OutstandingReservati
 	if ctx == nil || tx == nil {
 		return nil, ErrInvariant
 	}
-	reservations, total, err := collectReservations(ctx, tx, true)
+	reservations, total, err := collectReservations(ctx, tx, true, true)
 	if err != nil {
 		return nil, err
 	}
@@ -50,8 +50,13 @@ func RecoverNonterminal(ctx context.Context, tx *sql.Tx) ([]OutstandingReservati
 	return reservations, nil
 }
 
-func validateRecovery(ctx context.Context, tx *sql.Tx) error {
-	_, total, err := collectReservations(ctx, tx, false)
+// ValidatePreBlueWhaleRecovery audits the reservation domains present in schema 54 through 61.
+func ValidatePreBlueWhaleRecovery(ctx context.Context, tx *sql.Tx) error {
+	return validateRecovery(ctx, tx, false)
+}
+
+func validateRecovery(ctx context.Context, tx *sql.Tx, blueWhale bool) error {
+	_, total, err := collectReservations(ctx, tx, false, blueWhale)
 	if err != nil {
 		return err
 	}
@@ -59,7 +64,7 @@ func validateRecovery(ctx context.Context, tx *sql.Tx) error {
 }
 
 func validateReservationCapacity(ctx context.Context, tx *sql.Tx) error {
-	_, total, err := collectReservations(ctx, tx, false)
+	_, total, err := collectReservations(ctx, tx, false, true)
 	if err != nil {
 		return err
 	}
@@ -197,7 +202,7 @@ WHERE ledger_seq>? AND compacted=0 ORDER BY ledger_seq LIMIT 100`, afterSequence
 	return nil
 }
 
-func collectReservations(ctx context.Context, tx *sql.Tx, includeOutstanding bool) ([]OutstandingReservation, *big.Int, error) {
+func collectReservations(ctx context.Context, tx *sql.Tx, includeOutstanding, blueWhale bool) ([]OutstandingReservation, *big.Int, error) {
 	reservations := make([]OutstandingReservation, 0)
 	total := new(big.Int)
 	add := func(domain, resourceID, parentID string, ref ReservationRef, raw []byte) error {
@@ -236,6 +241,9 @@ func collectReservations(ctx context.Context, tx *sql.Tx, includeOutstanding boo
 		reservationQuery{"blackjack_payment", `SELECT id,ledger_rows_remaining FROM game_blackjack_payments ORDER BY id`, reservationBlackjackPayment},
 		reservationQuery{"image_task", `SELECT id,ledger_rows_remaining FROM image_activity_tasks ORDER BY id`, reservationImageTask},
 	)
+	if blueWhale {
+		queries = append(queries, reservationQuery{"bluewhale_session", `SELECT id,ledger_rows_remaining FROM game_bluewhale_sessions ORDER BY id`, reservationBlueWhaleSession})
+	}
 	for _, item := range queries {
 		query := item.query
 		if db.IsActiveRecovery(ctx) {
@@ -247,6 +255,8 @@ func collectReservations(ctx context.Context, tx *sql.Tx, includeOutstanding boo
 				predicate = "state='reserved'"
 			case "thursday_period":
 				predicate = "state IN ('configured','open','settling','configuration_error')"
+			case "bluewhale_session":
+				predicate = "status='playing'"
 			case "catch_session":
 				predicate = "status IN ('playing','paused')"
 			case "duel_session":

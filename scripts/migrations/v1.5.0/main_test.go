@@ -19,7 +19,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
 )
 
-var expectedSourceSchemaVersions = []int{54, 55, 56, 57, 58, 59, 60}
+var expectedSourceSchemaVersions = []int{54, 55, 56, 57, 58, 59, 60, 61}
 
 func TestArgumentErrorsDoNotReadOrExposeEnvironment(t *testing.T) {
 	t.Setenv("NONBIRI_MASTER_KEY", "private-key-value")
