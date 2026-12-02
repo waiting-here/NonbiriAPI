@@ -93,12 +93,17 @@ for (const design of ['celestial', 'wandering', 'heart-moment'])
           );
           await expect(page.locator('.economy-donation-summary').first()).toHaveCSS('opacity', '1');
           await capture(page, 'donations-' + suffix);
-          await list.locator('summary').first().click();
-          await list.locator('summary').first().scrollIntoViewIfNeeded();
+          const donation = list.locator('article').filter({ hasText: '捐赠服务 1' });
+          const summary = donation.locator('summary');
+          await summary.click();
+          await summary.scrollIntoViewIfNeeded();
+          const source = donation.locator('.economy-source-preview');
+          await expect(source).toBeVisible();
+          await expect(source).toContainText('https://controlled.example/v1');
+          const manage = donation.getByRole('link', { name: '管理', exact: true });
+          await expect(manage).toBeVisible();
+          await expect(manage).toHaveAttribute('href', '/charity/donations/1');
           await capture(page, 'donation-details-' + suffix);
-          await expect(
-            list.getByRole('button', { name: '查看捐赠密钥', exact: true }).first(),
-          ).toBeVisible();
           await page.locator('.nb-account-trigger').click();
           await expect(page.getByRole('dialog', { name: '账号操作', exact: true })).toBeVisible();
           await capture(page, 'account-menu-' + suffix);

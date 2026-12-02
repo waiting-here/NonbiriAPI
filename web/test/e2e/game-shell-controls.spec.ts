@@ -149,7 +149,8 @@ for (const width of [1440, 768, 390])
         await expect(page.locator('h1')).toBeVisible();
         if (game) await expect(page.locator('.game-actionbar'), game).toHaveCount(1);
         else {
-          await expect(page.locator('a.game-center-card')).toHaveCount(9);
+          await expect(page.locator('a.game-center-card')).toHaveCount(10);
+          await expect(page.locator('a.game-center-card[href="/games/bluewhale"]')).toBeVisible();
           await expect(page.locator('a.game-center-card button')).toHaveCount(0);
           if (width === 390) {
             const cards = page.locator('a.game-center-card');

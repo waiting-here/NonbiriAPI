@@ -571,6 +571,7 @@
 }
 
 .rps-result .rps-result__ledger > div {
+  flex-wrap: wrap;
   padding: 0.5rem 0.7rem;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
@@ -598,7 +599,12 @@
 
 .rps-result dd {
   min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+.rps-result dd .game-money {
+  white-space: normal;
 }
 
 .rps-result__cta {
