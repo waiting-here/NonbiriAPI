@@ -45,7 +45,7 @@ func (w *world) visitRows(id int64, f func(*visit)) error {
 
 // Only active relationships can affect a settlement. An explicit queue
 // visits each participating home once, including a cycle of visiting whales.
-func (w *world) participants(r *resident) ([]*resident, map[int64][]*visit, error) {
+func (w *world) participants(r *resident, maxResidents int) ([]*resident, map[int64][]*visit, error) {
 	incoming := map[int64][]*visit{}
 	adjacent := map[int64][]*visit{}
 	seenVisit := map[int64]bool{}
@@ -83,6 +83,9 @@ func (w *world) participants(r *resident) ([]*resident, map[int64][]*visit, erro
 			if seen[peer] {
 				continue
 			}
+			if maxResidents > 0 && len(list) >= maxResidents {
+				return nil, nil, errHomePreviewLimit
+			}
 			p, err := w.load(peer)
 			if err != nil {
 				return nil, nil, err
@@ -109,13 +112,19 @@ func cmpID(a, b int64) int {
 }
 
 func (w *world) settle(r *resident) error {
+	return w.settleWithin(r, 0, 0)
+}
+
+// A home preview can settle one household under its current settings. The
+// profile uses the entire connected group and the full configuration history.
+func (w *world) settleWithin(r *resident, maxResidents int, earliestTick int64) error {
 	if !r.exists {
 		return nil
 	}
 	if r.state.LastTickAt >= w.now {
 		return w.loadVisits(r.id)
 	}
-	people, incoming, err := w.participants(r)
+	people, incoming, err := w.participants(r, maxResidents)
 	if err != nil {
 		return err
 	}
@@ -128,6 +137,9 @@ func (w *world) settle(r *resident) error {
 				p.dirty = true
 			}
 		}
+	}
+	if maxResidents > 0 && from < earliestTick {
+		return errHomePreviewLimit
 	}
 	epochs, err := config.History(w.ctx, w.tx, from, w.now)
 	if err != nil {

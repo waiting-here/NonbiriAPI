@@ -74,6 +74,12 @@ func TestStationNeighborHouseProjectsSettledGuests(t *testing.T) {
 
 	savedAt := f.at.UnixMilli()
 	f.at = f.at.Add(80 * time.Minute)
+	if status := f.call(t, worker, "availability", nil, "", http.StatusOK)["home_status"]; status != "visiting" {
+		t.Fatalf("active worker home status = %v", status)
+	}
+	if status := f.call(t, eater, "availability", nil, "", http.StatusOK)["home_status"]; status != "hungry" {
+		t.Fatalf("returned eater home status = %v", status)
+	}
 	working["mine"] = true
 	afterMeal := stationHouse(t, f, worker, hostDoor, http.StatusOK)
 	if !reflect.DeepEqual(afterMeal["guests"], []any{working}) {
@@ -84,6 +90,12 @@ func TestStationNeighborHouseProjectsSettledGuests(t *testing.T) {
 	}
 
 	f.at = f.at.Add(41 * time.Minute)
+	if status := f.call(t, worker, "availability", nil, "", http.StatusOK)["home_status"]; status != "hungry" {
+		t.Fatalf("returned worker home status = %v", status)
+	}
+	if status := f.call(t, host, "availability", nil, "", http.StatusOK)["home_status"]; status != "home_ok" && status != "hungry" {
+		t.Fatalf("host home status after both guests left = %v", status)
+	}
 	afterShift := stationHouse(t, f, observer, hostDoor, http.StatusOK)
 	if !reflect.DeepEqual(afterShift["guests"], []any{}) {
 		t.Fatalf("after the shift, observer projection = %+v", afterShift)

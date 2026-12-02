@@ -575,6 +575,10 @@ func TestAvailabilityHomeStatusReflectsKeeperStates(t *testing.T) {
 	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "home_ok" {
 		t.Fatalf("recalled fed home availability: %v", v)
 	}
+	f.at = f.at.Add(49 * time.Hour)
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["enabled"] != true || v["home_status"] != nil {
+		t.Fatalf("old save should still open the home without an unchecked status: %v", v)
+	}
 	if _, err := f.store.DB().Exec(`UPDATE whale_haven_profiles SET snapshot=json_set(snapshot,'$.whale.location.kind','foraging') WHERE user_id=?`, a); err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"slices"
@@ -375,6 +376,13 @@ func TestWhaleSocialCycleReturnsAtActualMealEnd(t *testing.T) {
 		}
 	})
 	db.run(t, 31000, func(w *world) {
+		r, err := w.load(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.settleWithin(r, 2, 1000); !errors.Is(err, errHomePreviewLimit) || len(w.residents) != 2 {
+			t.Fatalf("bounded preview loaded %d homes: %v", len(w.residents), err)
+		}
 		socialActor(t, w, 1)
 		if len(w.residents) != 3 {
 			t.Fatal("unrelated accounts loaded", len(w.residents))
