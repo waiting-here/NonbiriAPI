@@ -59,6 +59,7 @@ export function CredentialEndpointPicker({
         <>
           <FilterBar
             as="div"
+            activeCount={search ? 1 : 0}
             search={
               <Field label={t('user.services.findEndpoint')}>
                 {(props) => (
