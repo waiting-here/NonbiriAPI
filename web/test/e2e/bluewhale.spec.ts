@@ -139,7 +139,7 @@ test.describe('touch controls', () => {
         await start.tap();
         await expect(frame.locator('#view-title')).toHaveText('请横屏出航');
         expect(starts).toHaveLength(0);
-        await landscapeEmbed.evaluate((el) => el.remove());
+        await landscapeEmbed.evaluate((el) => { el.parentNode?.removeChild(el); });
         await screenshot(page, 'mobile-' + mode + '-portrait-block');
         await page.setViewportSize({ width: 844, height: 390 });
         await expect(frame.locator('#rotate')).toBeHidden();

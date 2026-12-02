@@ -456,7 +456,7 @@ describe('connection identification', () => {
     const bulk = () => form.getByRole('button', { name: 'Select all endpoints on this page' });
     await view.user.click(form.getByRole('checkbox', { name: 'Endpoint 1' }));
     await view.user.click(
-      within(form.getByRole('navigation')).getByRole('button', { name: '2', exact: true }),
+      within(form.getByRole('navigation')).getByRole('button', { name: '2' }),
     );
     await form.findByRole('checkbox', { name: 'Endpoint 21' });
     await view.user.click(bulk());
@@ -471,10 +471,10 @@ describe('connection identification', () => {
     await form.findByRole('checkbox', { name: 'Endpoint 100' });
     await view.user.click(bulk());
     await view.user.selectOptions(size(), '20');
-    await view.user.click(await form.findByRole('button', { name: '6', exact: true }));
+    await view.user.click(await form.findByRole('button', { name: '6' }));
     await form.findByRole('checkbox', { name: 'Endpoint 101' });
     await view.user.click(bulk());
-    await view.user.click(form.getByRole('button', { name: '7', exact: true }));
+    await view.user.click(form.getByRole('button', { name: '7' }));
     await form.findByRole('checkbox', { name: 'Endpoint 121' });
     expect(bulk()).toBeDisabled();
     for (let id = 121; id <= 127; id++) {
