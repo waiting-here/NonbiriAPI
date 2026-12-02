@@ -24,7 +24,7 @@ has passed.
 - Check restart cancellation and original-source refunds for unfinished games and waiting entries, including repeated starts. Preserve committed results and Whale Haven visits, wages and offline production. Test the optional Linux upload component under its documented limits when included in the candidate.
 
 - Validate fresh/exact-current v1.5.0 schema 62 startup and the registered offline
-  conversions from schemas 54, 55, 56, 57, 58, 59, 60 and 61. Check fresh/converted target equality,
+  conversions from each released database layout used by v1.3.10 through v1.4.3. Check fresh/converted target equality,
   rollback/cancellation, re-entry and upgrade-then-start. Verify older, newer,
   unknown and incomplete storage is rejected by the service before migration,
   repair, checkpoint or recovery writes. Check descriptor source coverage and

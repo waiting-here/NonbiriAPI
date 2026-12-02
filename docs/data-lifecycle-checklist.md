@@ -533,9 +533,9 @@ is removed when its final source address is removed. Neither rules nor the index
 add credentials or change account export format or donation-history retention.
 
 Normal startup initializes absent storage or opens only exact current v1.5.0 schema 62.
-The v1.5.0 tool converts registered schema 54, 55, 56, 57, 58, 59, 60 or 61 databases after the
-matching recovery set is preserved; service startup and deployment helpers must
-not apply upgrades implicitly. Atomic conversion preserves the relevant indexes,
+After preserving the matching recovery set, run the v1.5.0 offline tool to
+convert a released database from v1.3.10 through v1.4.3. Upgrades require
+explicit operator action. Atomic conversion preserves the relevant indexes,
 authorization, steward policy/audit/tag data and assistant storage. Pending
 catalog reads do not grant inference access. Current export format is 41.
 Upgrades are one-way;

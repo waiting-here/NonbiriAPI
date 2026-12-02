@@ -12,13 +12,13 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Let keepers choose whether a hungry whale visits neighbors or goes foraging. Ring the bell to call it home. Mark an attendance period complete for each player as soon as they receive its final reward.
 - Recognize additional upstream input validation errors while preserving the original error and the donated key’s failure count. Default new compatible upstream model bindings to Chat Completions.
 - Reduce SQLite work on charity availability, fishing rankings and Lake Notes checkpoints. Revalidate unchanged game artwork from its content hash.
-- Advance storage to schema 62 and account exports to format 41. The offline migration accepts registered schemas 54 through 61. Accounts can export retained Blue Whale sessions, best scores and first-clear records.
+- Advance storage to schema 62 and account exports to format 41. The offline migration accepts the released databases used by v1.3.10 through v1.4.3. Accounts can export retained Blue Whale sessions, best scores and first-clear records.
 
 ## 1.4.3 — 2026-11-25
 
 - Add free human-versus-companion matches for Bidding Duel, Likes Duel and AI Gwent. Each includes one built-in opponent, seat-based replay and separate choices for personal memory and contributing anonymized official-game history.
 - Cancel unfinished games and clear waiting queues on service restart. Refund charged entries to their original sources or release outstanding holds. Preserve completed results, past first-clear receipts and Whale Haven's continuing activity.
-- Advance storage to schema 59 and account export to format 39. The standalone upgrader accepts exact schemas 54 through 58. Exports include retained companion matches, decisions and player preferences.
+- Advance storage to schema 59 and account export to format 39. The standalone upgrader supports upgrades from v1.3.10 through v1.4.2 releases. Exports include retained companion matches, decisions and player preferences.
 - Native Chat clients receive separate answer and reasoning strings for
   Mistral-style text and thinking blocks in JSON and streaming responses.
 - Chat also recognizes scalar reasoning aliases, typed reasoning details and

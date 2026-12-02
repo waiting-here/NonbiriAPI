@@ -108,7 +108,7 @@ projection at their original `updated_at`; stored receipt bytes and expiry stay
 unchanged. Fetch the model again to obtain its current price.
 
 Acceptance records the effective payable percentage in integer basis points.
-Reservations created before schema 57 settle using the whole percentage recorded
+Reservations created before v1.4.3 settle using the whole percentage recorded
 when they were accepted. Crossing a schedule boundary,
 editing settings, retrying or recovering a request does not change its captured
 price. The discount applies once to the selected base or long-context usage

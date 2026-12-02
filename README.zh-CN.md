@@ -135,7 +135,7 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [首次配置](docs/first-run-setup.md) 涵盖私有目录、加密密钥、Discord OAuth 和公共域名。将 [admin.env.example](admin.env.example) 复制到检出目录外，替换占位值并在启动前加载。数据库与对应密钥须配套保留。
 
-新库使用 schema 62，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.5.0 的脚本可以把结构指纹匹配的 schema 54 至 61 升到本版。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 41。[迁移脚本及使用说明](scripts/migrations/v1.5.0/README.md)
+新库使用 schema 62，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.5.0 的脚本支持从 v1.3.10 至 v1.4.3 正式版升级，并核对来源结构指纹。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 41。[迁移脚本及使用说明](scripts/migrations/v1.5.0/README.md)
 
 [部署指南](docs/deployment.md) 说明 systemd、代理、不可变产物、升级和完整快照恢复；启动变量及在线设置统一维护在 [配置参考](docs/configuration.md)。
 
