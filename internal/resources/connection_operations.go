@@ -36,6 +36,12 @@ func ownerResourceMutation[T any](ctx context.Context, r *Repository, userID int
 		return MutationResult[T]{}, err
 	}
 	if decision.Kind == idempotency.Replay {
+		if mutation.Route == routeConnectionUnifiedKeys {
+			decision.ResponseBody, err = unpackServiceKeyReceipt(decision.ResponseBody)
+			if err != nil {
+				return MutationResult[T]{}, err
+			}
+		}
 		return replayMutation[T](decision)
 	}
 	item, receipt, err := apply(ctx, tx, now)
@@ -49,6 +55,11 @@ func ownerResourceMutation[T any](ctx context.Context, r *Repository, userID int
 			return MutationResult[T]{}, err
 		}
 		out = MutationResult[T]{Value: item, Status: empty.Status, Body: empty.Body}
+	} else if mutation.Route == routeConnectionUnifiedKeys {
+		out, err = finishServiceKeyMutation(ctx, tx, decision, status, item)
+		if err != nil {
+			return MutationResult[T]{}, err
+		}
 	} else {
 		out, err = finishJSONMutation(ctx, tx, decision, status, item)
 		if err != nil {

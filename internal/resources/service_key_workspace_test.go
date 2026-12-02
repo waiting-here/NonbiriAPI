@@ -1,13 +1,53 @@
 package resources
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 )
+
+func TestServiceKeyCreationReplaysLargeGrantListAfterPurge(t *testing.T) {
+	f := newConnectionTestFixture(t)
+	ctx := context.Background()
+	if _, err := f.env.store.DB().Exec("UPDATE users SET endpoint_limit=40 WHERE id=?", f.user); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	services := []contract.NativeService{contract.NativeServiceChatCompletions}
+	for i := range 30 {
+		input := CreateEndpointInput{
+			ConnectionID: f.connection, Source: "custom", ConnectorType: string(contract.TypeOpenAICompatible),
+			BaseURL: "https://example.com/v1", Note: "Endpoint " + strconv.Itoa(i),
+			NativeServices: &services, Enabled: true,
+		}
+		ep, err := f.env.repository.CreateEndpoint(ctx, f.user, f.mutation(t, "POST", routeEndpoints, nil, input), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, resourceTestID(t, ep.Value.ID))
+	}
+	input := CreateServiceKeyInput{Secret: []byte("fixture-shared-credential"), Note: strings.Repeat("共", 900), EndpointIDs: ids, Enabled: true, OwnershipConfirmed: true}
+	mutation := f.mutation(t, "POST", routeConnectionUnifiedKeys, []int64{f.connection}, input)
+	created, err := f.env.repository.CreateServiceKey(ctx, f.user, f.connection, mutation, input)
+	if err != nil || len(created.Value.Grants) != len(ids) || len(created.Body) <= idempotency.MaxResponseBytes {
+		t.Fatalf("create grants: count=%d bytes=%d err=%v", len(created.Value.Grants), len(created.Body), err)
+	}
+	credentialID := resourceTestID(t, created.Value.ID)
+	purge := f.mutation(t, "POST", routeCredentialPurge, []int64{credentialID}, map[string]string{"expected_revision": "1"})
+	if _, err := f.env.repository.PurgeCredential(ctx, f.user, credentialID, purge, 1); err != nil {
+		t.Fatal(err)
+	}
+	again, err := f.env.repository.CreateServiceKey(ctx, f.user, f.connection, mutation, input)
+	if err != nil || !again.Replayed || !bytes.Equal(again.Body, created.Body) {
+		t.Fatalf("replay after purge: replayed=%v err=%v", again.Replayed, err)
+	}
+}
 
 func TestServiceKeyWorkspaceSingleAndMultiEndpointLifecycle(t *testing.T) {
 	f := newConnectionTestFixture(t)

@@ -194,17 +194,18 @@ func (r *Repository) CreateServiceKey(ctx context.Context, userID, connectionID 
 			if len(existing) == 1 {
 				targetIDs = existing
 			}
-		} else {
-			connStr := strconv.FormatInt(connectionID, 10)
-			for _, endpointID := range targetIDs {
-				ep, err := getEndpointTx(ctx, tx, userID, endpointID)
-				if err != nil {
-					return ServiceCredentialMatrixRow{}, ResourceOperationResult{}, err
-				}
-				if ep.ConnectionID == nil || *ep.ConnectionID != connStr {
-					return ServiceCredentialMatrixRow{}, ResourceOperationResult{}, ErrNotFound
-				}
+		}
+		connectionRef := strconv.FormatInt(connectionID, 10)
+		endpoints := make([]Endpoint, 0, len(targetIDs))
+		for _, endpointID := range targetIDs {
+			ep, err := getEndpointTx(ctx, tx, userID, endpointID)
+			if err != nil {
+				return ServiceCredentialMatrixRow{}, ResourceOperationResult{}, err
 			}
+			if ep.ConnectionID == nil || *ep.ConnectionID != connectionRef {
+				return ServiceCredentialMatrixRow{}, ResourceOperationResult{}, ErrNotFound
+			}
+			endpoints = append(endpoints, ep)
 		}
 
 		stored, err := writer.WriteCredentialSecret(ctx, tx, plaintext, now)
@@ -217,11 +218,8 @@ func (r *Repository) CreateServiceKey(ctx context.Context, userID, connectionID 
 		}
 
 		grants := make([]EndpointKey, 0, len(targetIDs))
-		for _, endpointID := range targetIDs {
-			ep, err := getEndpointTx(ctx, tx, userID, endpointID)
-			if err != nil {
-				return ServiceCredentialMatrixRow{}, ResourceOperationResult{}, err
-			}
+		for i, endpointID := range targetIDs {
+			ep := endpoints[i]
 			epServices := append([]connectorcontract.NativeService(nil), ep.NativeServices...)
 			forceStore := input.ForceStoreFalse && connectorcontract.Type(ep.ConnectorType).NativeChatCompletions()
 			grant, err := r.CreateEndpointKeyInTransaction(ctx, tx, userID, endpointID, CreateEndpointKeyInput{
