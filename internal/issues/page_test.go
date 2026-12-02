@@ -158,3 +158,86 @@ func seedNumberedIssue(t *testing.T, env *issueTestEnvironment, owner int64, seq
 	}
 	return id
 }
+
+func TestIssueListProjectsOwnerScopedReadableResourceLabels(t *testing.T) {
+	env := newIssueTestEnvironment(t)
+	owner := env.seedUser(t, "label-owner")
+	other := env.seedUser(t, "label-other")
+
+	endpointID := env.seedEndpoint(t, owner)
+	if _, err := env.store.DB().Exec(`UPDATE endpoints SET note='Primary Relay' WHERE id=?`, endpointID); err != nil {
+		t.Fatal(err)
+	}
+	keyID := env.seedEndpointKey(t, endpointID)
+	if _, err := env.store.DB().Exec(`UPDATE endpoint_keys SET note='Key Alpha' WHERE id=?`, keyID); err != nil {
+		t.Fatal(err)
+	}
+	modelID := env.seedModel(t, owner, "gpt-4o")
+	otherEndpointID := env.seedEndpoint(t, other)
+	if _, err := env.store.DB().Exec(`UPDATE endpoints SET note='Other Secret Relay' WHERE id=?`, otherEndpointID); err != nil {
+		t.Fatal(err)
+	}
+
+	env.validation.set(owner, ResourceEndpoint, endpointID, RootConfigurationInvalid, ResourceValidationState{
+		Active: true, ObservedAt: env.clock.Load(), SafeDetail: "protocol",
+	})
+	if err := env.service.ReconcileResourceValidation(t.Context(), owner, ResourceEndpoint, endpointID, RootConfigurationInvalid); err != nil {
+		t.Fatal(err)
+	}
+	env.setDiscovery(t, keyID, "failed", "auth", env.clock.Load())
+	if err := env.service.ReconcileModelDiscovery(t.Context(), owner, keyID); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.service.ReconcileRoutingProjection(t.Context(), owner, modelID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Inject a synthetic row whose deep_link_ref points at another user's endpoint ID; owner scoping must omit its label.
+	foreignIssueID := issueOpaqueID("iss_", 8801)
+	if _, err := env.store.DB().Exec(`INSERT INTO user_issues(
+ id,user_id,source,resource_kind,resource_ref,root_cause,generation,state,summary_code,safe_detail,
+ deep_link_kind,deep_link_ref,first_seen_at,last_seen_at,count
+) VALUES(?,?,'resource_validator','endpoint',?,'credential_invalid',1,'current','credential_invalid','',
+ 'endpoint',?,?,?,1)`,
+		foreignIssueID, owner, strconv.FormatInt(otherEndpointID, 10), strconv.FormatInt(otherEndpointID, 10), env.clock.Load(), env.clock.Load()); err != nil {
+		t.Fatal(err)
+	}
+
+	current, err := env.service.List(t.Context(), owner, ListQuery{State: "current", Limit: 20})
+	if err != nil {
+		t.Fatalf("List current: %v", err)
+	}
+	byID := make(map[string]Issue, len(current.Data))
+	for _, item := range current.Data {
+		byID[item.ID] = item
+	}
+	epIssue := findIssue(t, current.Data, SourceResourceValidator, RootConfigurationInvalid)
+	if epIssue.ResourceLabel != "Primary Relay" {
+		t.Fatalf("endpoint label = %q, want Primary Relay", epIssue.ResourceLabel)
+	}
+	keyIssue := findIssue(t, current.Data, SourceModelDiscovery, RootDiscoveryFailed)
+	if keyIssue.ResourceLabel != "Primary Relay · Key Alpha (sk-test…tail)" {
+		t.Fatalf("endpoint_key label = %q, want 'Primary Relay · Key Alpha (sk-test…tail)'", keyIssue.ResourceLabel)
+	}
+	modelIssue := findIssue(t, current.Data, SourceRoutingProjection, RootNoRoutableBinding)
+	if modelIssue.ResourceLabel != "provider/model-gpt-4o" {
+		t.Fatalf("model label = %q, want provider/model-gpt-4o", modelIssue.ResourceLabel)
+	}
+	if byID[foreignIssueID].ResourceLabel != "" {
+		t.Fatalf("cross-owner endpoint label leaked: %+v", byID[foreignIssueID])
+	}
+
+	// Closing the key issue naturally retains only the parent service label (no key mask/note on closed issues).
+	env.clock.Add(5)
+	env.setDiscovery(t, keyID, "succeeded", "none", env.clock.Load())
+	if err := env.service.ReconcileModelDiscovery(t.Context(), owner, keyID); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := env.service.List(t.Context(), owner, ListQuery{State: "closed", Limit: 20})
+	if err != nil || len(closed.Data) != 1 {
+		t.Fatalf("List closed: %+v, %v", closed, err)
+	}
+	if closed.Data[0].ResourceLabel != "Primary Relay" {
+		t.Fatalf("closed endpoint_key label = %q, want Primary Relay", closed.Data[0].ResourceLabel)
+	}
+}

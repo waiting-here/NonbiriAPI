@@ -529,7 +529,7 @@ Personal requests reserve no general credits and remain available with a negativ
 | `GET /api/logs` | Filters `operation,model,error_code,status,from,to`; legacy `cursor,limit` or numbered `page,page_size`; returns owner rows and numbered `pagination`. |
 | `GET /api/logs/{id}` | Legacy `attempt_cursor,attempt_limit` or numbered `attempt_page,attempt_page_size`; numbered detail returns `attempt_pagination`. |
 | `GET /api/logs/options` | Closed query; returns retained owner model-name options. |
-| `GET /api/issues` | Required `state=current|closed`, plus legacy `cursor,limit` or numbered `page,page_size`; returns the owner's bounded issue page and numbered `pagination`. A permitted endpoint-key detail link may include `deep_link.key_id`. |
+| `GET /api/issues` | Required `state=current|closed`, plus legacy `cursor,limit` or numbered `page,page_size`; returns the owner's bounded issue page and numbered `pagination`. A permitted endpoint-key detail link may include `deep_link.key_id`, and live owner-matched items may include optional `resource_label` (omitted when scrubbed or absent). |
 | `POST /api/account/export` | Fresh elevation; bounded JSON attachment. The export schema version is independent of the database version. |
 | `POST /api/account/delete` | Fresh elevation and confirmation; synchronous coordinated deletion; 204. |
 
