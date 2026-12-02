@@ -413,6 +413,8 @@ jobs:
       - name: Restore complete verified stations
         working-directory: .
         run: node scripts/ci-station-build.mjs restore .cache/ci/station-build
+      - name: Verify Blue Whale browser rules against the server source
+        run: bash scripts/build-bluewhale-wasm.sh --check
       - name: Compile isolated browser fixtures once
         env:
           CGO_ENABLED: "0"

@@ -136,8 +136,7 @@ func (p *policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		request.Header.Del(name)
 	}
 
-	gameEntry := request.URL.Path == "/assets/gwent/interface/index.html" || request.URL.Path == "/assets/gwent/interface/"
-	setSecurityHeaders(w, info.https, station == host.StationUser && gameEntry)
+	setSecurityHeaders(w, info.https, station, request.URL.Path)
 	if station == host.StationUnknown {
 		writeMisdirected(w)
 		return
@@ -289,12 +288,17 @@ func parseForwardedAddress(raw string) (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
-func setSecurityHeaders(w http.ResponseWriter, secure, embeddedGame bool) {
-	ancestor, frameOption := "'none'", "DENY"
-	if embeddedGame {
-		ancestor, frameOption = "'self'", "SAMEORIGIN"
+func setSecurityHeaders(w http.ResponseWriter, secure bool, station host.Station, path string) {
+	ancestor, frameOption, scripts := "'none'", "DENY", "'self'"
+	if station == host.StationUser {
+		switch path {
+		case "/assets/gwent/interface/index.html", "/assets/gwent/interface/":
+			ancestor, frameOption = "'self'", "SAMEORIGIN"
+		case "/assets/bluewhale/harbor.html":
+			ancestor, frameOption, scripts = "'self'", "SAMEORIGIN", "'self' 'wasm-unsafe-eval'"
+		}
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors "+ancestor+"; form-action 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src "+scripts+"; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors "+ancestor+"; form-action 'self'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", frameOption)
 	w.Header().Set("Referrer-Policy", "no-referrer")
