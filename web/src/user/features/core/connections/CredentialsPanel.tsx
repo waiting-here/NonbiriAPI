@@ -20,7 +20,9 @@ import {
 import { createEndpointKey, deleteEndpointKey } from '../api';
 import { CoreErrorPanel, CoreLoading } from '../components';
 import { coreKeys, invalidateResourceDependents } from '../queries';
-import { createOperationIdentity } from '../request';
+import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { isOutcomeUnknown } from '../request';
+import type { EndpointKey, EndpointKeyCreateInput } from '../types';
 import { connectionAPI, resourcePath } from './api';
 import { ConnectionResourceList, connectionKeys } from './ResourceList';
 import { CredentialCreateForm } from './CredentialForm';
@@ -156,6 +158,26 @@ export function CredentialsPanel({
   );
 }
 
+type MatrixAction =
+  | { kind: 'attach'; endpointId: string; input: EndpointKeyCreateInput }
+  | { kind: 'detach'; endpointId: string; keyId: string; revision: string }
+  | { kind: 'purge'; credentialId: string; revision: string };
+
+async function writeMatrixAction(action: MatrixAction, key: string, signal: AbortSignal) {
+  const identity = { idempotencyKey: key, actionId: key };
+  switch (action.kind) {
+    case 'attach':
+      await createEndpointKey(action.endpointId, action.input, identity, signal);
+      break;
+    case 'detach':
+      await deleteEndpointKey(action.endpointId, action.keyId, action.revision, identity, signal);
+      break;
+    case 'purge':
+      await connectionAPI.purgeCredential(action.credentialId, action.revision, key, signal);
+      break;
+  }
+}
+
 function ServiceKeyMatrixPanel({
   accountId,
   connectionId,
@@ -167,90 +189,41 @@ function ServiceKeyMatrixPanel({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<unknown>(null);
   const [purgeTarget, setPurgeTarget] = useState<ServiceCredentialMatrixRow | null>(null);
   const matrix = useQuery({
     queryKey: [...connectionKeys.root(accountId), connectionId, 'key-matrix'],
     queryFn: ({ signal }) => connectionAPI.keyMatrix(connectionId, signal),
   });
-  const refreshAll = async (endpointId?: string) => {
-    await invalidateResourceDependents(queryClient, accountId, {
-      ...(endpointId ? { endpointId } : {}),
-      queryKeys: [connectionKeys.root(accountId), coreKeys.endpointsRoot(accountId)],
-      modelIds: 'all',
-      charity: true,
+  const operation = useRetainedOperation<MatrixAction, void>(
+    (action, key, context) => writeMatrixAction(action, key, context.signal),
+    async (action, error, context) => {
+      const replay = isOutcomeUnknown(error) && context.operationKey;
+      if (replay) await writeMatrixAction(action, replay, context.signal);
+      context.assertCurrent();
+      await invalidateResourceDependents(queryClient, accountId, {
+        ...(action.kind === 'purge' ? {} : { endpointId: action.endpointId }),
+        modelIds: 'all',
+        charity: true,
+      });
+      if (replay) return { operationConfirmed: true };
+    },
+    coreKeys.all,
+  );
+  const busy = operation.isPending || operation.outcome === 'unknown';
+  const detach = (grant: EndpointKey) =>
+    operation.mutate({
+      kind: 'detach',
+      endpointId: grant.endpoint_id,
+      keyId: grant.id,
+      revision: grant.revision,
     });
-  };
-  const toggleEndpointGrant = async (
-    cred: ServiceCredentialMatrixRow,
-    endpointId: string,
-    checked: boolean,
-  ) => {
-    const endpoint = matrix.data?.endpoints.find((ep) => ep.id === endpointId);
-    if (!endpoint || busyKey) return;
-    const existing = cred.grants.find((grant) => grant.endpoint_id === endpointId);
-    const lockId = `${cred.id}:${endpointId}`;
-    setBusyKey(lockId);
-    setActionError(null);
-    try {
-      const identity = createOperationIdentity();
-      if (checked && !existing) {
-        await createEndpointKey(endpoint.id, {
-          credential_id: cred.id,
-          native_services: endpoint.native_services,
-          note: cred.note,
-          enabled: true,
-          ownership_confirmed: true,
-          force_store_false: false,
-          max_concurrency: 0,
-          max_rpm: 0,
-        }, identity);
-      } else if (!checked && existing) {
-        await deleteEndpointKey(endpoint.id, existing.id, existing.revision, identity);
-      }
-      await refreshAll(endpoint.id);
-    } catch (caught) {
-      setActionError(caught);
-    } finally {
-      setBusyKey(null);
-    }
-  };
-  const confirmPurge = async () => {
-    if (!purgeTarget || busyKey) return;
-    setBusyKey(`purge:${purgeTarget.id}`);
-    setActionError(null);
-    try {
-      const opKey = createOperationIdentity().idempotencyKey;
-      await connectionAPI.purgeCredential(purgeTarget.id, purgeTarget.revision, opKey);
-      setPurgeTarget(null);
-      await refreshAll();
-    } catch (caught) {
-      setActionError(caught);
-    } finally {
-      setBusyKey(null);
-    }
-  };
-  const cleanOrphan = async (endpointId: string, keyId: string, revision: string) => {
-    if (busyKey) return;
-    setBusyKey(`orphan:${keyId}`);
-    setActionError(null);
-    try {
-      await deleteEndpointKey(endpointId, keyId, revision, createOperationIdentity());
-      await refreshAll(endpointId);
-    } catch (caught) {
-      setActionError(caught);
-    } finally {
-      setBusyKey(null);
-    }
-  };
   if (matrix.isPending) return <CoreLoading compact />;
   if (matrix.error || !matrix.data)
     return <CoreErrorPanel compact error={matrix.error} onRetry={() => void matrix.refetch()} />;
   const endpoints = matrix.data.endpoints;
   return (
     <div className="nb-stack">
-      {actionError ? <CoreErrorPanel compact error={actionError} /> : null}
+      <ConnectionOperationNotice operation={operation} showSaved={false} />
       {matrix.data.credentials.length === 0 ? (
         <Note>{t('common.connections.emptyBody')}</Note>
       ) : (
@@ -284,25 +257,61 @@ function ServiceKeyMatrixPanel({
               key: 'endpoints',
               header: t('user.services.authorizedEndpoints'),
               cell: 'meta',
-              render: (row) =>
-                endpoints.length === 0 ? (
-                  <span className="nb-muted">{t('user.services.noAuthorizedEndpoints')}</span>
-                ) : (
+              render: (row) => {
+                if (endpoints.length === 0)
+                  return (
+                    <span className="nb-muted">{t('user.services.noAuthorizedEndpoints')}</span>
+                  );
+                const grantsByEndpoint = new Map<string, EndpointKey[]>();
+                for (const grant of row.grants) {
+                  const existing = grantsByEndpoint.get(grant.endpoint_id);
+                  if (existing) existing.push(grant);
+                  else grantsByEndpoint.set(grant.endpoint_id, [grant]);
+                }
+                return (
                   <div className="nb-stack nb-stack--xs">
                     {endpoints.map((ep) => {
-                      const attached = row.grants.some((grant) => grant.endpoint_id === ep.id);
+                      const label = ep.note || ep.base_url;
+                      const grants = grantsByEndpoint.get(ep.id);
+                      if (grants)
+                        return grants.map((grant) => (
+                          <ChoiceRow
+                            key={grant.id}
+                            label={grants.length > 1 ? `${label} · #${grant.id}` : label}
+                            description={grants.length > 1 ? grant.note : undefined}
+                            checked
+                            disabled={busy}
+                            onChange={() => detach(grant)}
+                          />
+                        ));
                       return (
                         <ChoiceRow
                           key={ep.id}
-                          label={ep.note || ep.base_url}
-                          checked={attached}
-                          disabled={Boolean(busyKey)}
-                          onChange={(checked) => void toggleEndpointGrant(row, ep.id, checked)}
+                          label={label}
+                          checked={false}
+                          disabled={busy}
+                          onChange={() =>
+                            operation.mutate({
+                              kind: 'attach',
+                              endpointId: ep.id,
+                              input: {
+                                credential_id: row.id,
+                                native_services: ep.native_services,
+                                note: row.note,
+                                enabled: true,
+                                ownership_confirmed: true,
+                                force_store_false: false,
+                                max_concurrency: 0,
+                                max_rpm: 0,
+                              },
+                            })
+                          }
                         />
                       );
                     })}
                   </div>
-                ),
+                );
+              },
             },
             {
               key: 'actions',
@@ -328,7 +337,7 @@ function ServiceKeyMatrixPanel({
                   <button
                     type="button"
                     className="nb-btn nb-btn--danger-outline nb-btn--sm"
-                    disabled={Boolean(busyKey)}
+                    disabled={busy}
                     onClick={() => setPurgeTarget(row)}
                   >
                     {t('user.services.purgeKey')}
@@ -352,8 +361,8 @@ function ServiceKeyMatrixPanel({
               <button
                 type="button"
                 className="nb-btn nb-btn--danger-outline nb-btn--sm"
-                disabled={Boolean(busyKey)}
-                onClick={() => void cleanOrphan(orphan.endpoint_id, orphan.id, orphan.revision)}
+                disabled={busy}
+                onClick={() => detach(orphan)}
               >
                 {t('user.services.cleanUnavailableKey')}
               </button>
@@ -367,11 +376,16 @@ function ServiceKeyMatrixPanel({
         description={t('user.services.purgeKeyBody')}
         confirmLabel={t('user.services.purgeKey')}
         danger
-        busy={busyKey?.startsWith('purge:') ?? false}
-        onCancel={() => {
-          if (!busyKey) setPurgeTarget(null);
+        onCancel={() => setPurgeTarget(null)}
+        onConfirm={() => {
+          if (!purgeTarget || busy) return;
+          operation.mutate({
+            kind: 'purge',
+            credentialId: purgeTarget.id,
+            revision: purgeTarget.revision,
+          });
+          setPurgeTarget(null);
         }}
-        onConfirm={() => void confirmPurge()}
       />
     </div>
   );

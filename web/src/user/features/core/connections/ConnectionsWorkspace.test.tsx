@@ -407,11 +407,69 @@ describe('connection identification', () => {
     expect(await screen.findByRole('heading', { name: credential.note })).toBeVisible();
   });
 
-  it('opens the unified key-endpoint matrix and purges a credential across all endpoints', async () => {
+  it('resumes the committed matrix grant and removes only the selected existing grant', async () => {
+    const { fetch } = connectionReads();
+    const originalRead = fetch.getMockImplementation()!;
+    const resourceFixture = (name: string) =>
+      JSON.parse(
+        readFileSync(resolve(process.cwd(), '../internal/resources/testdata', name), 'utf8'),
+      );
+    const endpoint = { ...resourceFixture('endpoint.json'), connection_id: connection.id };
+    const grant = resourceFixture('endpoint_key.json');
+    const sibling = { ...grant, id: '22', note: 'Streaming only' };
+    const grants = new Map<string, typeof grant>();
+    const requests: { key: string | null; body: string }[] = [];
+    fetch.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'https://fixture.example').pathname;
+      if (path === '/api/connections/2/key-matrix')
+        return json({
+          connection,
+          endpoints: [endpoint],
+          credentials: [{ ...credential, grants: [...grants.values()] }],
+          orphaned_endpoint_keys: [],
+        });
+      if (init?.method === 'POST' && path === '/api/endpoints/11/keys') {
+        const key = new Headers(init.headers).get('Idempotency-Key');
+        requests.push({ key, body: String(init.body) });
+        if (requests.length === 1) {
+          grants.set(grant.id, grant);
+          // Another valid authorization already exists when the matrix is refreshed.
+          grants.set(sibling.id, sibling);
+        }
+        if (requests.length <= 2) throw new TypeError('Response lost');
+        if (key !== requests[0].key) throw new Error('Unexpected new write');
+        return new Response(JSON.stringify(grant), { status: 201 });
+      }
+      if (init?.method === 'DELETE' && path === '/api/endpoints/11/keys/22') {
+        grants.delete(sibling.id);
+        return new Response(null, { status: 204 });
+      }
+      return originalRead(input, init);
+    });
+    const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?connection_id=2&connection_view=credentials',
+    });
+    view.queryClient.setQueryData(['user', 'session'], { user: account });
+    await view.user.click(await screen.findByText('Key & endpoint authorization matrix'));
+    await view.user.click(await screen.findByRole('checkbox', { name: endpoint.note }));
+    await view.user.click(await screen.findByRole('button', { name: 'Check saved result' }));
+    expect(await screen.findByRole('checkbox', { name: endpoint.note + ' · #21' })).toBeChecked();
+    const remove = screen.getByRole('checkbox', { name: endpoint.note + ' · #22' });
+    expect(remove).toHaveAccessibleDescription(sibling.note);
+    expect(requests[0].key).toBeTruthy();
+    expect(requests).toEqual(Array(3).fill(requests[0]));
+    await view.user.click(remove);
+    expect(await screen.findByRole('checkbox', { name: endpoint.note })).toBeChecked();
+    expect([...grants.keys()]).toEqual(['21']);
+  });
+
+  it('recovers the original purge after its committed response is lost', async () => {
     const reads = connectionReads();
     const originalRead = reads.fetch.getMockImplementation()!;
     let purged = false;
-    const purges: unknown[] = [];
+    const purges: { key: string | null; data: unknown }[] = [];
     reads.fetch.mockImplementation(async (input, init) => {
       const path = new URL(String(input), 'https://fixture.example').pathname;
       if (path === '/api/connections/2/key-matrix') {
@@ -423,8 +481,15 @@ describe('connection identification', () => {
         });
       }
       if (path === '/api/credentials/7/purge' && init?.method === 'POST') {
-        purges.push(JSON.parse(String(init.body)));
-        purged = true;
+        purges.push({
+          key: new Headers(init.headers).get('Idempotency-Key'),
+          data: JSON.parse(String(init.body)),
+        });
+        if (!purged) {
+          purged = true;
+          throw new TypeError('Response lost');
+        }
+        if (purges.at(-1)?.key !== purges[0].key) return new Response(null, { status: 404 });
         return new Response(null, { status: 204 });
       }
       if (purged && path === '/api/connections/2/credentials') return json(page([]));
@@ -445,6 +510,8 @@ describe('connection identification', () => {
     await view.user.click(
       within(dialog).getByRole('button', { name: 'Purge credential everywhere' }),
     );
-    await waitFor(() => expect(purges).toEqual([{ expected_revision: '1' }]));
+    await waitFor(() => expect(purgeButton).not.toBeInTheDocument());
+    expect(purges[0].key).toBeTruthy();
+    expect(purges).toEqual(Array(2).fill({ key: purges[0].key, data: { expected_revision: '1' } }));
   });
 });
