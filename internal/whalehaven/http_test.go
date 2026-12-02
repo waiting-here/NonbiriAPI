@@ -582,4 +582,3 @@ func TestAvailabilityHomeStatusReflectsKeeperStates(t *testing.T) {
 		t.Fatalf("foraging availability: %v", v)
 	}
 }
-

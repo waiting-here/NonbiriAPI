@@ -203,4 +203,3 @@ func TestEntryCheckinFlagsTrackStandardAndLimitedPools(t *testing.T) {
 		t.Fatalf("after limited check-in: %+v err=%v", entry, err)
 	}
 }
-

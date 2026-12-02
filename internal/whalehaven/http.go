@@ -458,4 +458,3 @@ func availabilityHomeStatus(ctx context.Context, tx *sql.Tx, userID, nowMS int64
 	}
 	return "home_ok", nil
 }
-
