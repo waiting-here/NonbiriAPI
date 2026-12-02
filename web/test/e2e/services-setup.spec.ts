@@ -190,7 +190,8 @@ for (const locale of ['en', 'zh'] as const) {
     const panel = page.getByRole('region', { name: `${services.viewModels} · ${key.note}` });
     const fetchModels = panel.getByRole('button', { name: services.fetchModels, exact: true });
     await expect(viewModels).toBeVisible();
-    await expect(rowRefresh).toBeDisabled();
+    await expect(rowRefresh).toHaveCount(0);
+    await expect(fetchModels).toBeDisabled();
     await expect(panel.getByText(core['endpoints.discoveryChecking'])).toBeVisible();
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -236,14 +237,13 @@ for (const locale of ['en', 'zh'] as const) {
     current = successful;
     const successText = core['endpoints.discoveryNonempty'].replace('{{count}}', '2');
     await expect(panel.getByText(successText)).toBeVisible();
-    await expect(rowRefresh).toBeEnabled();
+    await expect(fetchModels).toBeEnabled();
     await expect(row.locator('.services-key-discovery .nb-num')).toHaveText('2');
     await expect(panel.getByText(services.lastSuccessfulFetch, { exact: false })).toBeVisible();
 
     await panel.getByRole('tab', { name: services.manualModels }).click();
     await fetchModels.click();
     await expect(fetchModels).toBeDisabled();
-    await expect(rowRefresh).toBeDisabled();
     await expect(panel.getByText(core['endpoints.discoveryChecking'])).toBeVisible();
     await expect(panel.getByText(successText)).toHaveCount(0);
     current = {
@@ -257,7 +257,6 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(
       row.getByRole('button', { name: core['endpoints.discoveryFailedTitle'] }),
     ).toBeVisible();
-    await expect(rowRefresh).toBeEnabled();
     await expect(fetchModels).toBeEnabled();
     await expect(panel.getByText(successText)).toHaveCount(0);
     await expect(panel.getByText(services.retainedCatalog)).toBeVisible();
