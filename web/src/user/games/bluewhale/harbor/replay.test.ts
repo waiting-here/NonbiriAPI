@@ -1,0 +1,62 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { loadReplay, RecordedRun, type ReplayBody } from './replay';
+import type { Mode } from './content';
+
+interface RecordedGame {
+  mode: Mode;
+  seed: number;
+  won: boolean;
+  score: number;
+  ticks: number;
+  body: ReplayBody;
+}
+const fixture = (name: string): RecordedGame =>
+  JSON.parse(
+    readFileSync(resolve('../internal/game/bluewhale/replay/testdata', name + '.json'), 'utf8'),
+  );
+
+beforeAll(async () => {
+  const asset = readFileSync(resolve('public/assets/bluewhale/rules.wasm'));
+  vi.stubGlobal('fetch', async () => new Response(new Uint8Array(asset)));
+  await loadReplay();
+});
+afterAll(() => vi.unstubAllGlobals());
+
+it.each(['express-42', 'voyage-42', 'express-idle-42'])(
+  'resumes the full %s recording with its verified score',
+  async (name) => {
+    const game = fixture(name);
+    const saved = await RecordedRun.restore(game.mode, game.seed, game.body);
+    expect(saved.run.phase).toBe(game.won ? 'won' : 'lost');
+    expect(saved.run.score).toBe(game.score);
+    expect(saved.body()).toEqual(game.body);
+  },
+);
+
+it('round trips fresh joystick, dash and resize inputs', async () => {
+  const play = new RecordedRun('express', 7, 1280, 720);
+  const first = play.run.foes[0];
+  expect(play.dash({ x: 0.4, y: -0.8 })).toBe(true);
+  for (let tick = 0; tick < 300; tick++) {
+    if (tick === 24) play.resize(1000, 560);
+    play.step({ x: 0.48, y: tick % 30 < 15 ? 0.12 : 0.31 });
+    if (tick === 1) expect(play.run.foes[0]).toBe(first);
+  }
+  const body = play.body();
+  const saved = await RecordedRun.restore('express', 7, body);
+  expect(saved.run.player).toEqual(play.run.player);
+  expect(saved.run.viewport).toEqual(play.run.viewport);
+  expect(saved.run.score).toEqual(play.run.score);
+  expect(saved.body()).toEqual(body);
+});
+
+it('interrupts restoration after a navigation', async () => {
+  const game = fixture('voyage-42');
+  const abort = new AbortController();
+  const pending = RecordedRun.restore(game.mode, game.seed, game.body, abort.signal);
+  abort.abort();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+});
