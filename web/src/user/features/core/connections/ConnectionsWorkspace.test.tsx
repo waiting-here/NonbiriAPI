@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installNativeDialog } from '../../../../../test/unit/nativeDialog';
@@ -93,6 +95,8 @@ function connectionReads() {
     if (path === '/api/connections/2') return json(connection);
     if (path === '/api/connections/2/entries') return json(page([]));
     if (path === '/api/connections/2/credentials') return json(page([credential]));
+    if (path === '/api/connections/2/key-matrix')
+      return json({ connection, endpoints: [], credentials: [], orphaned_endpoint_keys: [] });
     if (path === '/api/credentials/7') return json(credential);
     if (path === '/api/credentials/7/impact')
       return json({
@@ -199,7 +203,7 @@ describe('connection identification', () => {
     await view.user.type(name, 'Unfinished name');
     await view.user.click(screen.getByRole('tab', { name: 'Keys' }));
     await view.user.click(await screen.findByRole('button', { name: 'Add new key' }));
-    await view.user.type(screen.getByLabelText('API key', { exact: true }), 'synthetic-tab-draft');
+    await view.user.type(await screen.findByLabelText('API key', { exact: true }), 'synthetic-tab-draft');
     await view.user.click(screen.getByRole('tab', { name: 'Endpoints' }));
     await view.user.click(screen.getByRole('tab', { name: 'Service settings' }));
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Unfinished name');
@@ -368,6 +372,39 @@ describe('connection identification', () => {
     await view.user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(expectedRevisions).toEqual(['1', '2']));
     await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
+  });
+
+  it('creates a usable key for the only endpoint from the main add button', async () => {
+    const reads = connectionReads();
+    const originalRead = reads.fetch.getMockImplementation()!;
+    const endpoint = JSON.parse(
+      readFileSync(resolve(process.cwd(), '../internal/resources/testdata/endpoint.json'), 'utf8'),
+    );
+    const writes: string[][] = [];
+    reads.fetch.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'https://fixture.example').pathname;
+      if (path === '/api/connections/2/key-matrix') {
+        return json({ connection, endpoints: [{ ...endpoint, connection_id: '2' }], credentials: [], orphaned_endpoint_keys: [] });
+      }
+      if (init?.method === 'POST' && path === '/api/connections/2/keys') {
+        writes.push(JSON.parse(String(init.body)).endpoint_ids);
+        return json({ ...credential, grants: [] });
+      }
+      return originalRead(input, init);
+    });
+    const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?connection_id=2&connection_view=credentials',
+    });
+    view.queryClient.setQueryData(['user', 'session'], { user: account });
+    await view.user.click(await screen.findByRole('button', { name: 'Add new key' }));
+    const sheet = within(await screen.findByRole('region', { name: 'Add new key' }));
+    await view.user.type(await sheet.findByLabelText('API key'), 'fixture-credential');
+    await view.user.click(sheet.getByLabelText('I am authorized to use and grant this credential'));
+    await view.user.click(sheet.getByRole('button', { name: 'Save key' }));
+    await waitFor(() => expect(writes).toEqual([[endpoint.id]]));
+    expect(await screen.findByRole('heading', { name: credential.note })).toBeVisible();
   });
 
   it('opens the unified key-endpoint matrix and purges a credential across all endpoints', async () => {

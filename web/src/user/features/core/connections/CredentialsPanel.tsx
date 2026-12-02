@@ -15,7 +15,6 @@ import {
   Panel,
   PanelBody,
   PanelHead,
-  Sheet,
   StatusBadge,
 } from '@shared/components/ui';
 import { createEndpointKey, deleteEndpointKey } from '../api';
@@ -42,6 +41,11 @@ export function CredentialsPanel({
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
   const [creating, setCreating] = useState(false);
+  const matrix = useQuery({
+    queryKey: [...connectionKeys.root(accountId), connectionId, 'key-matrix'],
+    queryFn: ({ signal }) => connectionAPI.keyMatrix(connectionId, signal),
+    enabled: creating,
+  });
   const selected = params.get('credential_id');
   const select = (value: string | null) =>
     setParams((previous) => {
@@ -62,23 +66,27 @@ export function CredentialsPanel({
     );
   return (
     <div className="nb-stack">
-      {creating ? (
-        <ExpandablePanel
-          open
-          onClose={() => setCreating(false)}
-          title={t('common.connections.newCredential')}
-          closeLabel={t('common.connections.close')}
-        >
+      <ExpandablePanel
+        open={creating}
+        unmountOnClose
+        title={t('common.connections.newCredential')}
+        closeLabel={t('common.connections.close')}
+        onClose={() => setCreating(false)}
+      >
+        {matrix.data ? (
           <CredentialCreateForm
             accountId={accountId}
             connectionId={connectionId}
+            endpoints={matrix.data.endpoints}
             onSaved={(value) => {
               setCreating(false);
               select(value.id);
             }}
           />
-        </ExpandablePanel>
-      ) : null}
+        ) : matrix.error ? (
+          <CoreErrorPanel compact error={matrix.error} onRetry={() => void matrix.refetch()} />
+        ) : <CoreLoading compact />}
+      </ExpandablePanel>
       <ConnectionResourceList
         accountId={accountId}
         scope={connectionId}
@@ -159,7 +167,6 @@ function ServiceKeyMatrixPanel({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [adding, setAdding] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [purgeTarget, setPurgeTarget] = useState<ServiceCredentialMatrixRow | null>(null);
@@ -174,7 +181,6 @@ function ServiceKeyMatrixPanel({
       modelIds: 'all',
       charity: true,
     });
-    await matrix.refetch();
   };
   const toggleEndpointGrant = async (
     cred: ServiceCredentialMatrixRow,
@@ -244,34 +250,6 @@ function ServiceKeyMatrixPanel({
   const endpoints = matrix.data.endpoints;
   return (
     <div className="nb-stack">
-      <div className="nb-actions">
-        <button
-          type="button"
-          className="nb-btn nb-btn--primary nb-btn--sm"
-          onClick={() => setAdding(true)}
-        >
-          {t('common.connections.newCredential')}
-        </button>
-      </div>
-      <Sheet
-        open={adding}
-        size="md"
-        title={t('common.connections.newCredential')}
-        closeLabel={t('common.connections.close')}
-        onClose={() => setAdding(false)}
-      >
-        {adding ? (
-          <CredentialCreateForm
-            accountId={accountId}
-            connectionId={connectionId}
-            endpoints={endpoints}
-            onSaved={() => {
-              setAdding(false);
-              void refreshAll();
-            }}
-          />
-        ) : null}
-      </Sheet>
       {actionError ? <CoreErrorPanel compact error={actionError} /> : null}
       {matrix.data.credentials.length === 0 ? (
         <Note>{t('common.connections.emptyBody')}</Note>
