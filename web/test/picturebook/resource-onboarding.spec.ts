@@ -745,14 +745,23 @@ test('stopping an in-flight step keeps a committed resource for explicit continu
       .getByRole('button', { name: en.user.core['endpoints.addKey'], exact: false })
       .first()
       .click();
-    await page
-      .getByRole('radio', { name: c.newCredential, exact: true })
-      .locator('xpath=ancestor::label[1]')
-      .click();
-    await expect(page.getByRole('radio', { name: c.newCredential, exact: true })).toBeChecked();
-    await expect(page.getByLabel(c.secret, { exact: true })).toBeVisible();
-    await expect(page.getByLabel(c.secret, { exact: true })).toHaveValue('');
+    const form = page.getByRole('region', { name: en.user.core['endpoints.addKey'], exact: true });
+    const secret = form.getByLabel(c.secret, { exact: true });
+    await expect(secret).toBeVisible();
+    await expect(secret).toHaveValue('');
     await screenshot(page, 'resources-stop-continue-en.png');
+    await secret.fill(fixture().private_markers[0]);
+    await form.getByRole('button', { name: servicesCopy('en').addKeyAndFetch, exact: true }).click();
+    await expect
+      .poll(async () => {
+        const response = await api(
+          user,
+          '/api/endpoints/' + savedEndpoint.id + '/keys?page=1&page_size=20',
+        );
+        expect(response.status()).toBe(200);
+        return (await response.json()).pagination.total_items;
+      })
+      .toBe('1');
   } finally {
     await user.close();
   }
