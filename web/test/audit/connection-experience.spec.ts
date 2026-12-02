@@ -17,7 +17,7 @@ import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import bindingCopy from '../../src/user/features/core/models/binding-copy/en.json' with { type: 'json' };
 import type { NativeService } from '../../src/shared/nativeServices';
 import type { DonationUse } from '../../src/shared/operations/donationUses';
-import { fillService, submitService } from '../service-onboarding';
+import { fillService, selectCustomService, submitService } from '../service-onboarding';
 
 const c = common.common.connections;
 const native = common.common.modelTypes;
@@ -310,6 +310,7 @@ test('connection search exposes entry context and separate System One setup', as
     await page.getByRole('tab', { name: c.entries, exact: true }).click();
     await page.getByRole('button', { name: c.addEntry, exact: true }).click();
     const form = page.getByRole('dialog', { name: c.addEntry, exact: true });
+    await selectCustomService(form);
     await openFold(form, services.advancedSetup);
     await form
       .getByRole('combobox', { name: c.protocol, exact: true })
@@ -346,10 +347,7 @@ test('new System One key discovers OpenAI models before any extra save', async (
     await page.goto(fixture().user_url + '/endpoints?connection_id=' + group.id);
     await page.getByRole('button', { name: c.addEntry, exact: true }).click();
     const form = page.getByRole('dialog', { name: c.addEntry, exact: true });
-    const customMode = form.getByRole('radio', { name: c.custom, exact: true });
-    if ((await customMode.count()) > 0 && !(await customMode.isChecked())) {
-      await customMode.locator('xpath=ancestor::label[1]').click();
-    }
+    await selectCustomService(form);
     await form.getByLabel(services.serviceAddress, { exact: true }).fill(base);
     await form.getByLabel(userEn.user.workflows.serviceName, { exact: true }).fill(tag);
     await openFold(form, services.advancedSetup);

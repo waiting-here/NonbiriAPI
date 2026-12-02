@@ -1,5 +1,5 @@
 import { setControlChecked } from '../controls';
-import { fillService, submitService } from '../service-onboarding';
+import { fillService, selectCustomService, submitService } from '../service-onboarding';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -672,6 +672,7 @@ test('matching presets remain suggestions until an entry is explicitly selected'
       await page.goto(url);
       await page.getByRole('button', { name: c.addEntry, exact: true }).first().click();
       const panel = page.getByRole('dialog', { name: c.addEntry, exact: true });
+      await selectCustomService(panel);
       await panel.getByLabel(user.user.services.serviceAddress, { exact: true }).fill(address);
       await panel
         .locator('summary')
