@@ -131,3 +131,20 @@ export function MoreMenu({
     </span>
   );
 }
+
+export function DisclosureMenu({
+  label,
+  className = '',
+  children,
+}: {
+  label: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className={`nb-more${className ? ` ${className}` : ''}`}>
+      <summary className="nb-btn nb-btn--secondary nb-btn--sm">{label}</summary>
+      <div className="nb-more__menu">{children}</div>
+    </details>
+  );
+}

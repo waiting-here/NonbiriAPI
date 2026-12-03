@@ -21,7 +21,7 @@ export function AutomaticRestrictions({ restrictions }: { restrictions: Automati
   const current = restrictions.filter((r) => r.ends_at === null || r.ends_at > now);
   if (!current.length) return null;
   return (
-    <Card className="ops-stack" aria-label={t('common.reasons.automaticTitle')}>
+    <Card className="nb-stack" aria-label={t('common.reasons.automaticTitle')}>
       <h2>{t('common.reasons.automaticTitle')}</h2>
       {current.map((r) => (
         <div key={r.kind}>
@@ -76,12 +76,12 @@ export function LoginRestrictions() {
     blacklist_note: 'common.reasons.additionalNote',
   } as const;
   return (
-    <Card className="ops-stack" aria-label={t('common.reasons.accessTitle')}>
+    <Card className="nb-stack" aria-label={t('common.reasons.accessTitle')}>
       <h2>{t('common.reasons.accessTitle')}</h2>
       {query.data?.pages
         .flatMap((page) => page.items)
         .map((item, index) => (
-          <article key={index} className="ops-subcard">
+          <article key={index} className="nb-subcard">
             <h3>{t(kinds[item.kind])}</h3>
             <ReasonText
               reason={item.reason}

@@ -52,17 +52,19 @@ export function DuelFinance<V, P>({ result }: { readonly result: DuelResult<V, P
                 ? text('common.bothPlayersOverloaded')
                 : text('common.gameCompleted');
   return (
-    <section className="duel-finance">
-      <h2>{outcomeText(result.outcome, text)}</h2>
-      <p>
-        {reason} · {result.scores[result.you]} : {result.scores[1 - result.you]}
-      </p>
-      {result.ai && (
-        <p>
-          AI · {result.ai.terms.bot_name}
-          {result.ai.first_clear ? ` · ${aiText('首次通关', 'First clear')}` : ''}
+    <section className="duel-finance" data-outcome={result.outcome}>
+      <header className="duel-finance__hero">
+        <h2>{outcomeText(result.outcome, text)}</h2>
+        <p className="duel-finance__score">
+          {reason} · <strong>{result.scores[result.you]} : {result.scores[1 - result.you]}</strong>
         </p>
-      )}
+        {result.ai && (
+          <p className="duel-finance__ai">
+            AI · {result.ai.terms.bot_name}
+            {result.ai.first_clear ? ` · ${aiText('首次通关', 'First clear')}` : ''}
+          </p>
+        )}
+      </header>
       <dl>
         <div>
           <dt>{text('common.yourEntry')}</dt>

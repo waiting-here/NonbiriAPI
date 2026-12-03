@@ -25,7 +25,7 @@ func callerAvailabilityTx(ctx context.Context, tx *sql.Tx, userID int64, level i
 		args = append(args, id)
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT cm.id,cm.transport_rule,cm.role_policy,cm.pricing_mode,
-COALESCE((SELECT amount_milli FROM charity_model_token_reserves WHERE model_id=cm.id),cx.token_reserve),`+availableCandidateCountSQL("", true)+`
+COALESCE((SELECT amount_milli FROM charity_model_token_reserves WHERE model_id=cm.id),cx.token_reserve),`+availableCandidateThresholdSQL("", true)+`
 FROM charity_models cm CROSS JOIN (SELECT ? AS decision_now,1 AS charity_enabled,? AS caller_id,? AS caller_level,
 (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') AS token_reserve) cx
 WHERE cm.id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, args...)

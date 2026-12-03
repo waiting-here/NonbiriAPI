@@ -1,11 +1,11 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CharityManagement } from '@shared/components/CharityManagement';
 import { PageHeader } from '@shared/components/States';
 import { useAdminSession } from '../data';
-import '@shared/operations/operations.css';
+import { ButtonLink } from '../features/operations/ButtonLink';
 
 export function CharityPage() {
   const { t } = useTranslation();
@@ -17,18 +17,18 @@ export function CharityPage() {
     void client.invalidateQueries({ queryKey: ['admin', 'session'] });
   }, [client]);
   return (
-    <div className="page ops-page">
+    <div className="page">
       <PageHeader
         title={t('admin.charity.title')}
         description={t('admin.charity.description')}
         actions={
-          <Link
-            className="nb-btn nb-btn--secondary"
+          <ButtonLink
+            variant="secondary"
             to="/charity/channel-presets"
             state={{ returnTo: location.pathname + location.search }}
           >
             {t('common.bindingPresets.title')}
-          </Link>
+          </ButtonLink>
         }
       />
       <CharityManagement

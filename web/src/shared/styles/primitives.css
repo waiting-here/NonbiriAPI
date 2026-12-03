@@ -81,9 +81,10 @@
   min-width: 0;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
-  padding: calc(var(--nb-space-8) * var(--nb-density-factor));
-  background: var(--nb-color-surface);
+  padding: calc(var(--nb-space-6) * var(--nb-density-factor));
+  background: var(--nb-portal-surface);
   box-shadow: var(--nb-elevation-1);
+  backdrop-filter: blur(14px) saturate(1.06);
 }
 
 .nb-state__icon {

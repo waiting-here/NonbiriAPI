@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ErrorState } from '@shared/components/States';
-import { Field } from '@shared/components/ui';
+import { Button, Field } from '@shared/components/ui';
 import { elevateAdmin } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { ApiError } from '@shared/query/http';
@@ -64,14 +64,13 @@ export function UserDeletion({
   };
   return (
     <>
-      <button
-        className="nb-btn nb-btn--danger-outline"
-        type="button"
+      <Button
+        variant="danger-outline"
         disabled={elevating || deletion.isPending}
         onClick={() => setOpen(true)}
       >
         {t('management.users.delete')}
-      </button>
+      </Button>
       {open ? (
         <ConfirmDialog
           open

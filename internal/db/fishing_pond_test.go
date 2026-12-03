@@ -3,6 +3,8 @@ package db
 import (
 	"database/sql"
 	"testing"
+
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 func restoreSchema44LayoutForTest(t *testing.T, database *sql.DB) {
@@ -23,7 +25,7 @@ DROP TABLE game_fishing_pond_queue_state;
 DROP TABLE game_fishing_pond_counts;
 DROP TABLE game_fishing_pond_daily;
 DROP TABLE game_fishing_pond_totals;`)
-	assertRetainedManifest(t, database, Schema44ManifestHash)
+	assertRetainedManifest(t, database, fixtureddl.Schema44ManifestHash)
 }
 
 func seedPondCatch(t *testing.T, database *sql.DB, owner int64, marker byte, species string) string {

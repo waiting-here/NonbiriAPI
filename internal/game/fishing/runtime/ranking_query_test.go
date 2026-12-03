@@ -143,6 +143,9 @@ func TestRecentLeaderboardIndexedSelectionMatchesWindowRanking(t *testing.T) {
 		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
 			t.Fatal(err)
 		}
+		if detail == "SCAN u" || strings.HasPrefix(detail, "SCAN u ") {
+			t.Fatal("recent ranking scans accounts with no fishing record", detail)
+		}
 		plan = append(plan, detail)
 	}
 	if err := rows.Err(); err != nil {

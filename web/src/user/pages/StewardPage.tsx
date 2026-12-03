@@ -17,8 +17,9 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Tabs } from '@shared/components/ui';
+import { Fold, Tabs } from '@shared/components/ui';
 import { TimeContextProvider } from '@shared/components/TimeContext';
+import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { useUserAuthority } from '../features/operations/data';
 import '@shared/operations/operations.css';
 
@@ -184,13 +185,13 @@ export function StewardPage() {
   const permissionCopy = permissionPresentationCopy(t);
   if (authority.isPending || authorityRefreshing)
     return (
-      <div className="page ops-page">
+      <div className="page nb-stack">
         <LoadingState />
       </div>
     );
   if (authority.error)
     return (
-      <div className="page ops-page">
+      <div className="page nb-stack">
         <PageHeader
           icon="steward"
           title={t('user.steward.title')}
@@ -201,7 +202,7 @@ export function StewardPage() {
     );
   if (!authority.data || !allowed)
     return (
-      <div className="page ops-page">
+      <div className="page nb-stack">
         <PageHeader
           icon="steward"
           title={t('user.steward.title')}
@@ -217,51 +218,20 @@ export function StewardPage() {
 
   if (scopeChanged)
     return (
-      <div className="page ops-page">
+      <div className="page nb-stack">
         <LoadingState />
       </div>
     );
   return (
     <TimeContextProvider key={authorityScope} station="steward">
-      <div className="page ops-page">
+      <div className="page nb-stack nb-page-stack">
         <PageHeader
           icon="steward"
           title={t('user.steward.title')}
           description={t('user.steward.presentation.description')}
-          actions={
-            <div className="nb-actions">
-              {(has('ai.chat') || has('ai.review.read')) && (
-                <Link
-                  className="nb-btn nb-btn--secondary"
-                  to="/steward/ai"
-                  state={{ returnTo: location.pathname + location.search }}
-                >
-                  {t('common.agent.title')}
-                </Link>
-              )}
-              {has('endpoints.read') && (
-                <Link
-                  className="nb-btn nb-btn--secondary"
-                  to="/steward/endpoints"
-                  state={{ returnTo: location.pathname + location.search }}
-                >
-                  {t('management.endpoints.title')}
-                </Link>
-              )}
-              {(has('charity.backoff') || has('egress.read')) && (
-                <Link
-                  className="nb-btn nb-btn--secondary"
-                  to="/endpoint-policies"
-                  state={{ returnTo: location.pathname + location.search }}
-                >
-                  {t('common.endpointPolicies.title')}
-                </Link>
-              )}
-            </div>
-          }
         />
-        <details className="nb-card">
-          <summary>{t('common.governance.myPermissions')}</summary>
+        <StewardWorkspaceNav user={authority.data} />
+        <Fold title={t('common.governance.myPermissions')}>
           <p>
             {t('management.permissions.scope.title')} ·{' '}
             {t(`management.permissions.scope.${policy.donation_scope}.label`)}
@@ -291,7 +261,7 @@ export function StewardPage() {
               </div>
             ))}
           </dl>
-        </details>
+        </Fold>
         {section === 'users' && logReturnTo && (
           <Link to={logReturnTo} state={{logPrivate:location.state?.logPrivate}}>{t('common.operations.logs.returnToLogs')}</Link>
         )}

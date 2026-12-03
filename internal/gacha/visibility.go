@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+
+	"github.com/waiting-here/NonbiriAPI/internal/db"
 )
 
 type PoolEntry struct {
@@ -17,9 +20,11 @@ type PoolEntry struct {
 }
 
 type Entry struct {
-	Enabled bool        `json:"enabled"`
-	Entered bool        `json:"entered"`
-	Pools   []PoolEntry `json:"pools"`
+	Enabled           bool        `json:"enabled"`
+	Entered           bool        `json:"entered"`
+	CanCheckin        bool        `json:"can_checkin"`
+	CanCheckinLimited bool        `json:"can_checkin_limited"`
+	Pools             []PoolEntry `json:"pools"`
 }
 
 func readEntryEnabled(ctx context.Context, tx *sql.Tx) (bool, error) {
@@ -46,13 +51,27 @@ func (s *Service) Entry(ctx context.Context, user int64) (Entry, error) {
 	if err != nil {
 		return out, err
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM gacha_profiles WHERE user_id=? AND welcome_granted=1)", user).Scan(&out.Entered); err != nil {
+	var checkedDay, limitedCheckedDay string
+	err = tx.QueryRowContext(ctx, "SELECT welcome_granted=1,checked_day,limited_checked_day FROM gacha_profiles WHERE user_id=?", user).
+		Scan(&out.Entered, &checkedDay, &limitedCheckedDay)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	if err != nil {
 		return out, err
 	}
 	if out.Enabled {
 		out.Pools, err = readPoolEntries(ctx, tx, at)
 		if err != nil {
 			return out, err
+		}
+		day, _, _, calErr := calendar(ctx, tx, at)
+		if calErr != nil && !errors.Is(calErr, db.ErrTimezoneUnavailable) {
+			return out, calErr
+		}
+		if calErr == nil {
+			out.CanCheckin = checkedDay != day
+			out.CanCheckinLimited = len(out.Pools) > 0 && limitedCheckedDay != day
 		}
 	}
 	return out, tx.Commit()

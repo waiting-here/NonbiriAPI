@@ -13,7 +13,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/codexauth"
 	"github.com/waiting-here/NonbiriAPI/internal/config"
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
@@ -53,7 +53,7 @@ func attachCodex(t *testing.T, f *fixture) DriverProfile {
  driver_id INTEGER NOT NULL CHECK(driver_id>=0),
  provider TEXT NOT NULL CHECK(provider IN ('chat_completions','responses','chatgpt','codex')),
  settings_json TEXT NOT NULL CHECK(json_valid(settings_json))
-) STRICT;` + db.CodexSessionSQL); err != nil {
+) STRICT;` + fixtureddl.CodexSessionSQL); err != nil {
 		t.Fatal(err)
 	}
 	vault := f.runtime.secrets.(secret.CodexCodec)

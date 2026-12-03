@@ -1,6 +1,6 @@
 import { Button } from '@shared/components/ui/Button';
-import { Field, Fields, FormActions } from '@shared/components/ui';
-import { useEffect, useId, useRef } from 'react';
+import { Field, Fields, Fold, FormActions } from '@shared/components/ui';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@shared/operations/operations.css';
 import {
@@ -39,7 +39,7 @@ export function RolePolicyEditor({ value, onChange, disabled, idPrefix }: RolePo
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const addButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<number | null>(null);
-  const disclosure = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     if (pendingFocus.current === null) return;
     (inputRefs.current[pendingFocus.current] ?? addButton.current)?.focus();
@@ -47,28 +47,25 @@ export function RolePolicyEditor({ value, onChange, disabled, idPrefix }: RolePo
   }, [value.rules]);
   const error = buildRolePolicy(value).error;
   const hasError = Boolean(error);
-  useEffect(() => {
-    if (hasError && disclosure.current) disclosure.current.open = true;
-  }, [hasError]);
+  const effectiveOpen = open || hasError;
   const updateRow = (index: number, patch: Partial<RolePolicyDraft['rules'][number]>) =>
     onChange({
       ...value,
       rules: value.rules.map((row, current) => (current === index ? { ...row, ...patch } : row)),
     });
   return (
-    <details className="nb-fold nb-fold--plain ops-advanced" ref={disclosure}>
-      <summary>
-        <span className="nb-fold__title">
-          <strong>{t('common.rolePolicy.title')}</strong>
-          {' · '}
-          {t('common.rolePolicy.summary', {
-            action: t(actionKeys[value.defaultAction]),
-            count: value.rules.length,
-          })}
-        </span>
-      </summary>
+    <Fold
+      plain
+      open={effectiveOpen}
+      onOpenChange={setOpen}
+      title={t('common.rolePolicy.title')}
+      summary={t('common.rolePolicy.summary', {
+        action: t(actionKeys[value.defaultAction]),
+        count: value.rules.length,
+      })}
+    >
       <fieldset
-        className="nb-fold__body ops-form-section"
+        className="nb-unframed nb-stack nb-stack--sm"
         disabled={disabled}
         aria-describedby={`${id}-help`}
       >
@@ -94,9 +91,9 @@ export function RolePolicyEditor({ value, onChange, disabled, idPrefix }: RolePo
             </select>
           )}
         </Field>
-        <div className="ops-stack">
+        <div className="nb-stack">
           {value.rules.map((row, index) => (
-            <div className="ops-subcard" key={index}>
+            <div className="nb-subcard" key={index}>
               <Fields>
                 <Field label={t('common.rolePolicy.roleName')}>
                   {(props) => (
@@ -179,6 +176,6 @@ export function RolePolicyEditor({ value, onChange, disabled, idPrefix }: RolePo
         <p className="muted">{t('common.rolePolicy.conversionHelp')}</p>
         <p className="muted">{t('common.rolePolicy.toolsHelp')}</p>
       </fieldset>
-    </details>
+    </Fold>
   );
 }

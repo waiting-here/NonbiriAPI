@@ -31,10 +31,11 @@ export function ResourceMeter({
   const text = useDuelText();
   const value = reduced ? to : interpolate(from, to, progress),
     extent = Math.max(cap ?? 0, from, to, 1),
-    delta = to - from;
+    delta = to - from,
+    nearCap = cap !== undefined && cap > 0 && to >= cap;
   return (
     <div
-      className={`likes-meter ${shortage ? 'likes-meter--shortage' : ''} ${cap === undefined ? 'likes-counter' : ''} ${tone} ${delta > 0 ? 'is-gaining' : delta < 0 ? 'is-spending' : ''} ${delta !== 0 && cap !== undefined && Math.abs(delta) >= cap / 2 ? 'likes-meter--major' : ''}`}
+      className={`likes-meter ${shortage ? 'likes-meter--shortage' : ''} ${cap === undefined ? 'likes-counter' : ''} ${tone} ${delta > 0 ? 'is-gaining' : delta < 0 ? 'is-spending' : ''} ${delta !== 0 && cap !== undefined && Math.abs(delta) >= cap / 2 ? 'likes-meter--major' : ''} ${nearCap ? 'is-near-cap' : ''}`}
       data-shortage={shortage?.resource}
       data-shortage-pulse={!!shortage && shortagePulse && !reduced}
       data-resource-label={label}
@@ -62,6 +63,11 @@ export function ResourceMeter({
         >
           <span className="likes-meter-trail" style={{ width: `${(from / extent) * 100}%` }} />
           <span className="likes-meter-fill" style={{ width: `${(value / extent) * 100}%` }} />
+          <span className="likes-meter-ticks" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
           {lockedCap > 0 && (
             <>
               <span

@@ -379,10 +379,16 @@ func TestRestartRefundsActualBaitFromPausedCastAndLeavesNewCastAlone(t *testing.
 	if after.Profile.BaitStock["basic"] != 2 || after.Profile.Coins != before.Profile.Coins || after.Profile.XP != before.Profile.XP || after.Cast != nil {
 		t.Fatal(after)
 	}
-	// A cancelled checkpoint remains readable with either historical snapshot phase.
+	// The offline converter restores the playable phase inside older cancellation snapshots.
 	for _, phase := range []string{"waiting", "cancelled"} {
 		if _, err := f.database.Exec(`UPDATE lake_notes_casts SET snapshot=CAST(json_set(snapshot,'$.phase',?) AS BLOB) WHERE id=?`, phase, c.Value.Cast.ID); err != nil {
 			t.Fatal(err)
+		}
+		if phase == "cancelled" {
+			if _, err := f.service.Cast(ctx, f.user, c.Value.Cast.ID); !errors.Is(err, ErrInvariant) {
+				t.Fatal("runtime accepted the old cancellation encoding", err)
+			}
+			migrateFixtureLake(t, f)
 		}
 		archived, err := f.service.Cast(ctx, f.user, c.Value.Cast.ID)
 		if err != nil || archived.Cast.Phase != "cancelled" || !archived.Cast.Readonly || archived.Cast.RecoveryAction != "" || archived.Cast.AckTick != c.Value.Cast.AckTick {

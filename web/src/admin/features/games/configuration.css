@@ -6,7 +6,7 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: var(--nb-space-4);
   align-items: center;
-  padding: var(--nb-space-4) 0;
+  padding: var(--nb-space-3) 0;
   border-top: 1px solid var(--nb-color-border);
 }
 .admin-game-row h2 {

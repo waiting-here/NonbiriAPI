@@ -46,7 +46,7 @@ export function DonationKeyModels(props: Props) {
   const name = `key_models_${props.keyId}`;
   const open = params.get(name) === 'open';
   return (
-    <section className="ops-subcard">
+    <section className="nb-subcard">
       <button
         type="button"
         className="nb-btn nb-btn--secondary"
@@ -152,7 +152,7 @@ function KeyModelPages({
   if (query.isPending) return <LoadingState />;
   if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   return (
-    <div className="ops-stack" role="region" aria-label={t('common.keyModels.title')}>
+    <div className="nb-stack" role="region" aria-label={t('common.keyModels.title')}>
       <p>{t('common.keyModels.help')}</p>
       <button
         type="button"
@@ -168,7 +168,7 @@ function KeyModelPages({
         <div className="nb-list">
           {query.data.data.map((model) => (
             <section className="nb-row nb-stack nb-stack--sm" key={model.model_id}>
-              <h4 className="ops-break">{model.full_name}</h4>
+              <h4 className="nb-wrap-anywhere">{model.full_name}</h4>
               <p>
                 {t(
                   model.enabled
@@ -184,7 +184,7 @@ function KeyModelPages({
                   available: model.available_binding_count,
                 })}
               </p>
-              <div className="ops-actions">
+              <div className="nb-actions">
                 <button
                   className="nb-btn nb-btn--secondary"
                   type="button"
@@ -306,10 +306,10 @@ function BindingPages({
   if (query.isPending) return <LoadingState />;
   if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <ul>
         {query.data.data.map((binding) => (
-          <li key={binding.binding_id} className="ops-break">
+          <li key={binding.binding_id} className="nb-wrap-anywhere">
             {binding.targets?.length ? (
               binding.targets.map((target) => (
                 <div key={target.target_id}>

@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Field, Fields, FormActions, Note } from '@shared/components/ui';
+import { Field, Fields, FormActions, Note, Toggle } from '@shared/components/ui';
+import { CredentialEndpointPicker } from './CredentialEndpointPicker';
+import type { NumberedPage } from '../pageTypes';
+import type { Endpoint } from '../types';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
 import type { Credential } from './types';
@@ -8,11 +11,13 @@ import type { Credential } from './types';
 export function CredentialCreateForm({
   accountId,
   connectionId,
+  entries,
   onSaved,
   replace,
 }: {
   accountId: string;
   connectionId: string;
+  entries?: NumberedPage<Endpoint>;
   onSaved: (value: Credential) => void;
   replace?: Credential;
 }) {
@@ -20,10 +25,19 @@ export function CredentialCreateForm({
   const [secret, setSecret] = useState('');
   const [note, setNote] = useState('');
   const [owned, setOwned] = useState(false);
+  const hasEndpoints = Boolean(!replace && entries?.data.length);
+  const [attachEndpoints, setAttachEndpoints] = useState(true);
+  const [selectedEndpointIds, setSelectedEndpointIds] = useState<string[]>(() =>
+    entries?.pagination.total_pages === '1' ? entries.data.map((ep) => ep.id) : [],
+  );
   const operation = useConnectionOperation(
     accountId,
     (result) => {
-      if (result.kind === 'credential' || result.kind === 'credential_version')
+      if (
+        result.kind === 'credential' ||
+        result.kind === 'credential_version' ||
+        result.kind === 'service_key'
+      )
         onSaved(result.credential);
     },
     () => {
@@ -43,11 +57,22 @@ export function CredentialCreateForm({
               credentialId: replace.id,
               expectedRevision: replace.revision,
             }
-          : {
-              kind: 'credential' as const,
-              connectionId,
-              input: { note: note.trim(), ownership_confirmed: true as const },
-            };
+          : hasEndpoints && attachEndpoints && selectedEndpointIds.length > 0
+            ? {
+                kind: 'service_key' as const,
+                connectionId,
+                input: {
+                  note: note.trim(),
+                  endpoint_ids: selectedEndpointIds,
+                  enabled: true,
+                  ownership_confirmed: true as const,
+                },
+              }
+            : {
+                kind: 'credential' as const,
+                connectionId,
+                input: { note: note.trim(), ownership_confirmed: true as const },
+              };
         void operation.run(intent, secret).catch(() => undefined);
       }}
     >
@@ -87,6 +112,26 @@ export function CredentialCreateForm({
             />
           )}
         </Field>
+        {hasEndpoints ? (
+          <div className="nb-stack nb-stack--sm">
+            <Toggle
+              label={t('user.services.attachAllEndpoints')}
+              checked={attachEndpoints}
+              disabled={locked}
+              onChange={setAttachEndpoints}
+            />
+            {attachEndpoints && entries ? (
+              <CredentialEndpointPicker
+                accountId={accountId}
+                connectionId={connectionId}
+                firstPage={entries}
+                selected={selectedEndpointIds}
+                onChange={setSelectedEndpointIds}
+                disabled={locked}
+              />
+            ) : null}
+          </div>
+        ) : null}
         <Field label={t('common.connections.ownership')}>
           {(props) => (
             <input
@@ -105,7 +150,12 @@ export function CredentialCreateForm({
         <button
           type="submit"
           className="nb-btn nb-btn--primary"
-          disabled={locked || !secret || !owned}
+          disabled={
+            locked ||
+            !secret ||
+            !owned ||
+            (hasEndpoints && attachEndpoints && selectedEndpointIds.length === 0)
+          }
         >
           {replace ? t('common.connections.rotate') : t('common.connections.saveCredential')}
         </button>

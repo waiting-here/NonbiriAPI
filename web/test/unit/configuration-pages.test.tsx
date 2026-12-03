@@ -226,7 +226,7 @@ describe('screenshot-facing configuration pages', () => {
       { method: 'GET', path: '/api/session', body: { user: coreBaseUser } },
       {
         method: 'GET',
-        path: '/api/charity/models',
+        path: '/api/charity/models?view=donation_intake',
         body: {
           state: 'no_models',
           models: [],
@@ -998,6 +998,12 @@ const initialGameConfig: GamesConfig = {
       },
     },
   },
+  bluewhale: {
+    enabled: false,
+    price: '100',
+    express_first_clear_reward: '1000',
+    voyage_first_clear_reward: '5000',
+  },
   steadycatch: { enabled: false, price: '0', first_clear_reward: '0' },
   revision: '7',
   master_enabled: true,
@@ -1101,6 +1107,7 @@ function installGameServer(options: { rejectPatch?: boolean } = {}) {
       );
     }
     const mutable = patch as {
+      bluewhale: GamesConfig['bluewhale'];
       blackjack: GamesConfig['blackjack'];
       expected_revision: string;
       master_enabled: boolean;
@@ -1122,6 +1129,7 @@ function installGameServer(options: { rejectPatch?: boolean } = {}) {
       gwent: structuredClone(previous.gwent),
       lakenotes: structuredClone(previous.lakenotes),
       steadycatch: structuredClone(previous.steadycatch),
+      bluewhale: structuredClone(mutable.bluewhale),
       revision: String(BigInt(state.revision) + 1n),
       master_enabled: mutable.master_enabled,
       fishing: structuredClone(mutable.fishing),
@@ -1251,6 +1259,7 @@ describe('standalone Admin Games feature', () => {
     expect(server.patches[0]).toEqual({
       lakenotes: initialGameConfig.lakenotes,
       steadycatch: initialGameConfig.steadycatch,
+      bluewhale: initialGameConfig.bluewhale,
       expected_revision: '7',
       master_enabled: true,
       bidding: initialGameConfig.bidding,

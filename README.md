@@ -28,9 +28,9 @@ The game and its optional cash-out both start closed. [Whale Haven](docs/api-con
 
 Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in opponents. Leave a game and return while the server is running, or replay it after it ends. A server restart cancels unfinished matches and clears waiting queues. Whale Haven visits, wages and offline production continue under their existing schedules. [Game companions](docs/ai-players.md)
 
-This source tree uses database schema 59 and account export format 39. Use the
-standalone offline upgrader for v1.4.0 through v1.4.2 databases, the schema 54
-bridge, and the earlier v1.4.3 development schemas 57 and 58. Earlier supported sources first use the v1.3.12 upgrader.
+Blue Whale (Test) is a survival arcade game with express and standard voyages, each with its own leaderboard. A voyage costs 100 credits by default. Your first express clear earns 1,000 general credits, and your first standard clear earns 5,000. Administrators can change these amounts and enable the game, which starts closed. On a phone, turn to landscape to set sail. Leaving fullscreen pauses your voyage so you can resume on the same ticket. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
+
+v1.5.0 creates a new database or opens an exact v1.5.0 database (schema 62). Account exports use format 41. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
 [Database upgrades](docs/database-upgrades.md) · [Changelog](CHANGELOG.md)
 
 ## Architecture
@@ -125,7 +125,7 @@ configuration. Existing AI Gateway mappings remain compatible when no Worker is 
 | --- | --- |
 | Startup, recovery and HTTP composition | `main.go`, `internal/app/` |
 | Stable schema and migrations | `internal/db/`, [database upgrades](docs/database-upgrades.md) |
-| One-time database conversion | `cmd/nonbiri-upgrade-v1/` |
+| One-time database conversion | `scripts/migrations/v1.5.0/` |
 | Accounting, export, deletion and retention | `internal/ledger/`, `internal/lifecycle/`, [lifecycle](docs/data-lifecycle-checklist.md) |
 | Connectors, forwarding and outbound policy | `internal/connector/`, `internal/forward/`, `internal/egress/` |
 | Experimental management assistant | `internal/aiagent/`, `internal/agentrequest/`, [API contract](docs/api-contract.md#78-experimental-ai-assistant) |
@@ -327,12 +327,9 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [First-run setup](docs/first-run-setup.md) covers private paths, the encryption key, Discord OAuth and public origins. Copy [admin.env.example](admin.env.example) outside the checkout, replace placeholders and load it before starting. Preserve the database with its matching key.
 
-Fresh databases start in maintenance with public features closed and use schema 59.
-Stop the old service, preserve its complete recovery set, and use the matching
-standalone [upgrader](cmd/nonbiri-upgrade-v1/README.md) to convert an exact
-schema 54, 55, 56, 57 or 58 database to schema 59. Earlier registered sources first use the v1.3.12
-upgrader. The service and deployment hooks leave conversion to the operator.
-Account export uses format 39.
+New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.0 migration. It accepts the released layouts used by v1.3.10 through v1.4.3. Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.0/README.md)
+
+Account export uses format 41.
 Upgrades are one-way: a server expecting an older or different schema cannot
 open the upgraded database, and there is no schema downgrade migration. Do not overwrite newly accepted data with an
 old snapshot.

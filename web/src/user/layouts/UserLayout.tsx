@@ -38,6 +38,9 @@ import { ActiveAppearanceBackdrop } from '../appearance/AppearanceBackdrop';
 import { AccountAppearance } from '../appearance/AppearanceProvider';
 import { BackgroundViewButton } from '../appearance/BackgroundViewButton';
 import { AppearanceButton } from '../appearance/AppearanceButton';
+import { ActiveDebugBanner } from '../components/ActiveDebugBanner';
+import { OwnIssuesBanner } from '../components/OwnIssuesBanner';
+import '../components/shell-banners.css';
 import type { SupportedLanguage } from '@shared/i18n';
 import { patchLanguage } from '../features/core/api';
 import { coreKeys, updateCoreSessionLanguage } from '../features/core/queries';
@@ -428,7 +431,13 @@ export function UserLayout() {
             )}
           </div>
         ) : null}
+        {signedIn && profile && !profile.is_banned ? (
+          <ActiveDebugBanner key={profile.id} accountId={profile.id} />
+        ) : null}
         <main id="main" className="user-main nb-user-shell__main" tabIndex={-1}>
+          {signedIn && profile && !profile.is_banned && currentGroup === 'own' ? (
+            <OwnIssuesBanner key={profile.id} accountId={profile.id} />
+          ) : null}
           {/* A same-tab account switch must remount every route-local form,
             mutation observer, and transient secret/result state. */}
           <DraftLeaveScope>

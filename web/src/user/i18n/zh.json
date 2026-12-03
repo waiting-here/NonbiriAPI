@@ -64,6 +64,16 @@
       "introGamesBody": "签到、参加活动或玩小游戏。",
       "claimedToday": "今日已签",
       "whaleVisit": "照料小鲸，去邻居家串门",
+      "whaleStatusUnadopted": "去领养你的小鲸",
+      "whaleStatusForaging": "出海打野中 · 可摇铃接回",
+      "whaleStatusVisiting": "正在邻居家串门",
+      "whaleStatusHungry": "饭碗已空 · 等你添粮",
+      "whaleStatusGuestVisiting": "有客鲸来做客",
+      "whaleStatusHomeOk": "在家休息中",
+      "gachaTitle": "真·抽卡模拟器",
+      "gachaCheckinStandard": "今日可免费领抽卡券",
+      "gachaCheckinLimited": "限定池今日可领免费券",
+      "gachaCheckinBoth": "常驻与限定今日均可领券",
       "dailyCheckins": "每日签到",
       "checkinReward": "奖励",
       "balanceLimitReached": "余额已达签到上限",
@@ -129,6 +139,13 @@
       "maintenanceTab": "维护模式",
       "usersTab": "用户管理",
       "announcementsTab": "公告管理",
+      "workspaceNav": {
+        "label": "协管模块导航",
+        "bindingPresets": "绑定预设",
+        "endpoints": "上游端点",
+        "endpointPolicies": "端点退避策略",
+        "ai": "AI 助手"
+      },
       "presentation": {
         "description": "按你的权限显示可用功能。"
       },
@@ -1302,6 +1319,10 @@
             "title": "AI 昆特牌",
             "body": "四大阵营，三线交锋。组建卡牌队伍，与真人对手争夺胜局。"
           },
+          "bluewhale": {
+            "title": "贪玩蓝鲸（测试）",
+            "body": "守住溢出港，冲刺穿过敌阵，捞起晶片改装武器。"
+          },
           "steadycatch": {
             "title": "稳稳地接住你",
             "body": "接住热梗，躲过故障。和 ChatGPT 一起挑战 90 秒。"
@@ -1783,7 +1804,6 @@
           "value": "有值"
         },
         "session": {
-          "active": "进行中",
           "stopped": "已停止"
         }
       },
@@ -1821,7 +1841,6 @@
       },
       "connection": {
         "title": "连接与模式",
-        "serverSession": "调试会话",
         "observer": "页面连接",
         "mode": "模式",
         "inFlight": "进行中",
@@ -1832,12 +1851,10 @@
       "operations": {
         "title": "会话操作",
         "attachObserver": "连接页面更新",
-        "disconnectObserver": "断开页面更新",
         "enableLive": "启用 Live 模式",
         "returnDry": "返回 Dry 模式",
         "stop": "停止会话",
-        "startOver": "重新开始",
-        "observerHint": "断开页面更新不会停止调试会话。"
+        "startOver": "重新开始"
       },
       "error": {
         "sessionChanged": "会话已发生变化。请刷新最新状态并复核后再确认。",
@@ -1857,9 +1874,26 @@
         "noSessionBody": "启动预览会话，即可在不向站外服务发送内容的情况下检查请求。",
         "emptyTitle": "尚未采集请求",
         "emptyBody": "请在此会话进行期间发送 OpenAI-compatible 请求。"
+      },
+      "banner": {
+        "activeDry": "请求调试（预览拦截）开启中——外部客户端发来的请求当前会返回 422 拦截结果，不会发往上游。",
+        "activeLive": "请求调试（真实转发）开启中——外部客户端发来的请求当前会返回 422 采集结果。",
+        "stopNow": "一键结束调试",
+        "openDebug": "前往调试台"
+      },
+      "quickCurl": {
+        "title": "测试请求命令",
+        "modelLabel": "测试模型名",
+        "modelPlaceholder": "例如 openai/gpt-4o",
+        "help": "在终端将 $NONBIRI_KEY 替换为你的平台密钥运行，即可在本页捕获该次请求。"
       }
     },
     "issues": {
+      "banner": {
+        "single": "检测到 1 项待处理的自用资源异常：{{summary}}",
+        "multiple": "检测到 {{count}} 项待处理的自用资源异常。",
+        "viewAll": "查看健康问题"
+      },
       "empty": "没有返回问题",
       "authorityDescription": "问题由系统自动创建和关闭。",
       "stateLabel": "问题状态",
@@ -2210,6 +2244,7 @@
       "donationNoticeDefault": "感谢你愿意分享闲置的 API 资源。提交前请确认这些密钥由你合法持有并获准共享；共享期间，所连接的服务可能产生费用。你可以为每把密钥分别设置截止时间，并随时在此查看或停止共享。",
       "sharedKeyLimitsNotice": "你、管理员和获授权的协管都可调整这把密钥的并发、RPM、超限行为和队长上限。自用与公益调用共用这些设置。",
       "editSharedKeyLimits": "修改密钥共享限制",
+      "manageKeyInService": "去服务页管理密钥",
       "backToDonation": "返回捐赠详情",
       "mutationResponseUnknown": "操作可能已经完成，但暂时无法确认结果。",
       "mutationConflictRefreshed": "操作完成前资源已发生变化。",
@@ -2316,6 +2351,7 @@
       "resourceDetails": "资源（{{count}}）",
       "noRemainingKeys": "这条捐赠不再保留资源详情。",
       "openDonationDetail": "打开详情",
+      "manageDonation": "管理",
       "descriptionSaved": "说明已更新。",
       "withdraw": "撤回",
       "withdrawn": "待审核捐赠已撤回。",
@@ -2618,6 +2654,7 @@
       "home.gameLikes": "回合制对战小游戏（测试）",
       "home.gameGwent": "AI 昆特牌",
       "home.gameLakeNotes": "垂钓手记",
+      "home.gameBluewhale": "贪玩蓝鲸（测试）",
       "home.gameSteadyCatch": "稳稳地接住你",
       "home.capabilityUnavailable": "此摘要暂不可用。",
       "endpoints.title": "我的服务",
@@ -2861,6 +2898,71 @@
       "keys.curlPlaceholder": "在 Bash 或 zsh 中，将 NONBIRI_KEY 设为已保存的本站 API 密钥，然后运行以下命令。",
       "keys.curlResult": "返回 HTTP 200 表示已接入，data 列表中是可用的模型名。若返回 HTTP 401，请检查 NONBIRI_KEY 是否为当前的完整密钥。",
       "keys.automationTitle": "用脚本批量导入密钥和模型（进阶）",
+      "clientPresets.foldTitle": "常见客户端填写方式（Cherry Studio / 酒馆 / Cursor）",
+      "clientPresets.groupLabel": "客户端填写预设",
+      "clientPresets.tabDesktop": "通用桌面端",
+      "clientPresets.tabTavern": "酒馆 SillyTavern",
+      "clientPresets.tabCoding": "编程与 CLI",
+      "clientPresets.tabCurl": "cURL 示例",
+      "clientPresets.desktopHelp": "适用于 Cherry Studio、OpenWebUI、Chatbox 等：选择「OpenAI 兼容」，若客户端自动补全 /v1 请填根地址，否则填 /v1 地址，避免拼成 /v1/v1。",
+      "clientPresets.rootUrlLabel": "API 根地址（Cherry Studio 等自动补 /v1）",
+      "clientPresets.rootUrlCopyLabel": "API 根地址",
+      "clientPresets.v1UrlLabel": "完整 /v1 地址（OpenWebUI 等需带 /v1）",
+      "clientPresets.v1UrlCopyLabel": "完整 /v1 地址",
+      "clientPresets.tavernHelp": "在 SillyTavern 顶栏连接面板选择「Chat Completion」与「Custom (OpenAI-compatible)」，将下方 /v1 地址填入 Custom Endpoint。",
+      "clientPresets.tavernEndpointLabel": "Custom Endpoint（带 /v1）",
+      "clientPresets.tavernModelLabel": "Custom Model ID",
+      "clientPresets.codingHelp": "本站统一提供 OpenAI 兼容 /v1/* 入口（不含 /v1/messages）。Cursor、Continue 填写 /v1 地址；Codex CLI 在模型支持 Responses 时自动走 /v1/responses。",
+      "clientPresets.chatSupported": "支持 Chat Completions",
+      "clientPresets.chatUnsupported": "未启用 Chat Completions",
+      "clientPresets.responsesSupported": "支持 Responses (/v1/responses)",
+      "clientPresets.responsesUnsupported": "未启用 Responses",
+      "clientPresets.codingBaseLabel": "OpenAI Base URL（带 /v1）",
+      "clientPresets.codingEnvLabel": "终端环境变量",
+      "preflight.openAction": "接入与预检",
+      "preflight.title": "接入指引与调用前预检",
+      "preflight.checksTitle": "当前账号就绪检查",
+      "preflight.callerKeyLabel": "本站 API 密钥",
+      "preflight.callerKeyReady": "已创建（{{display}}）",
+      "preflight.callerKeyMissing": "尚未创建本站调用密钥，客户端无法通过鉴权。",
+      "preflight.statusReady": "已就绪",
+      "preflight.statusActionNeeded": "待配置",
+      "preflight.goCreateKey": "去创建密钥",
+      "preflight.accessLabel": "访问权限与等级",
+      "preflight.accessPersonal": "自用模型 · 仅当前账号可调用",
+      "preflight.accessFeatureDisabled": "站点当前未开放公益模型调用",
+      "preflight.accessSuspended": "当前账号处于公益调用限制期内",
+      "preflight.accessLevelOk": "当前 L{{level}} 可调用（开放等级：{{allowed}}）",
+      "preflight.accessLevelDenied": "当前 L{{level}} 未达开放等级（需 {{allowed}}）",
+      "preflight.statusAllowed": "可访问",
+      "preflight.statusRestricted": "受限",
+      "preflight.balanceLabel": "积分与单次预留",
+      "preflight.balancePersonal": "自用直连 · 不消耗平台通用积分",
+      "preflight.balanceFree": "免费调用 · 不预扣积分",
+      "preflight.balanceUnconfigured": "此模型尚未设置预扣积分。",
+      "preflight.supplyAwaitingReserve": "管理员设置预扣积分后可开放调用。",
+      "preflight.balanceReservePrefix": "单次请求至少需预留",
+      "preflight.statusSufficient": "余额充足",
+      "preflight.statusInsufficient": "余额不足",
+      "preflight.goCheckin": "去首页签到",
+      "preflight.supplyLabel": "可用密钥来源",
+      "preflight.accessRestrictedSupply": "当前账号无法调用此模型。",
+      "preflight.supplyAvailable": "当前有可用上游密钥",
+      "preflight.supplyUnbound": "尚未绑定可用的服务密钥",
+      "preflight.supplyDisabled": "该模型当前已停用",
+      "preflight.supplyNotFound": "未找到该模型",
+      "preflight.supplyNoUsableKey": "当前暂无可用捐赠密钥，请稍后再试或切换其他模型",
+      "preflight.statusUnavailable": "暂不可用",
+      "preflight.goBindSource": "去绑定密钥",
+      "preflight.readOnlyNote": "本次检查仅读取当前配置与额度状态，不发起上游调用，也不预扣积分。",
+      "preflight.openDebug": "开启在线调试观察",
+      "preflight.openKeys": "查看本站密钥",
+      "modelsCreate.modeLabel": "新建模型方式",
+      "modelsCreate.batchTab": "从服务目录批量开通",
+      "modelsCreate.customTab": "自定义／多源聚合模型",
+      "modelsCreate.batchIntro": "从已接入服务的自动发现或手动目录中勾选模型，一步批量生成并绑定自用模型；若需把多个服务聚合到同一调用名，请切换到「自定义／多源聚合模型」。",
+      "modelsCreate.chooseServiceKey": "选择服务与密钥…",
+      "modelsCreate.goServices": "去服务页管理服务",
       "accountPresentation.preferences": "偏好",
       "accountPresentation.themeHint": "选择浅色、深色或跟随系统。",
       "accountPresentation.densityHint": "调整列表和表单的间距。",
@@ -3706,7 +3808,32 @@
       "fetchChanges": "本次新增 {{added}} 个，移除 {{removed}} 个。手动条目及已有绑定保留。",
       "endpointSettings": "端点设置",
       "endpointName": "端点名称",
-      "removeAdditionalKey": "移除此密钥输入"
+      "removeAdditionalKey": "移除此密钥输入",
+      "purgeKey": "彻底作废并清理整把密钥",
+      "donateThisKey": "捐赠此密钥",
+      "purgeKeyTitle": "彻底作废并清理这把密钥？",
+      "purgeKeyBody": "将一次性从本服务所有端点移除这把密钥、清理专属模型目录并作废服务密钥，不再留下失效记录。",
+      "unlinkVsPurgeHint": "当前操作仅停用这把密钥在本端点的使用；若不再需要这把密钥，可点下方「彻底作废并清理整把密钥」一并清理服务密钥记录。",
+      "cleanUnavailableKey": "清理失效记录",
+      "keyEndpointMatrix": "密钥与端点授权矩阵",
+      "pagedGrantsHelp": "打开端点可查看、添加或移除该端点的密钥授权。要彻底清理某把密钥，请在上方密钥列表中打开它。",
+      "manageEndpointGrants": "按端点管理授权",
+      "findEndpoint": "按地址或备注搜索端点",
+      "selectEndpointPage": "选择本页全部端点",
+      "endpointSelectionCount": "已选 {{count}} 个端点，最多可选 {{limit}} 个",
+      "keyEndpointMatrixHelp": "集中查看每把密钥在各端点的启用状态，直接勾选授权或一键彻底清理。",
+      "authorizedEndpoints": "已授权端点",
+      "noAuthorizedEndpoints": "尚未关联端点",
+      "attachAllEndpoints": "同时授权到本服务端点",
+      "filterChannels": "筛选主流渠道",
+      "filterChannelsPlaceholder": "搜索渠道名称…",
+      "noMatchingChannels": "没有匹配的主流渠道，请换个关键词或改用自定义服务。"
+    },
+    "modelDetail": {
+      "sectionsLabel": "模型详情分区",
+      "tabSources": "上游来源与路由",
+      "tabAdaptation": "请求适配与高级策略",
+      "moreActions": "更多模型操作"
     },
     "records": {
       "title": "记录",
@@ -3786,7 +3913,8 @@
       },
       "mode": {
         "cumulative": "累计签到",
-        "consecutive": "当前连续签到"
+        "consecutive": "当前连续签到",
+        "best": "最长连续签到"
       },
       "days_one": "{{amount}} 天",
       "days_other": "{{amount}} 天",
@@ -3796,12 +3924,14 @@
       "actions": {
         "retry": "重试本次签到",
         "signed": "今日已签到",
+        "complete": "本期已完成",
         "upcoming": "尚未开始",
         "ended": "活动已结束",
         "paused": "暂不可签到",
         "signIn": "今日签到"
       },
       "signing": "正在签到…",
+      "completed": "恭喜，你已领齐本期签到奖励！",
       "retryHelp": "本次结果尚未确认。重试可恢复原签到及奖励结果。",
       "success": "已记录 {{date}} 的签到",
       "nextVisit": "站点日期进入下一天后可继续签到。",
@@ -3819,6 +3949,9 @@
       "items": {
         "unknown": "未知收获"
       }
+    },
+    "bluewhale": {
+      "title": "贪玩蓝鲸（测试）"
     },
     "steadycatch": {
       "title": "稳稳地接住你"

@@ -12,6 +12,7 @@ export default defineConfig({
   ...audit,
   testMatch: [
     'account-export.spec.ts',
+    'bluewhale.spec.ts',
     'account-mfa.spec.ts',
     'management.spec.ts',
     'agent-management.spec.ts',

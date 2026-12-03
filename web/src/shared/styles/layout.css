@@ -78,7 +78,7 @@
   width: 100%;
   min-width: 0;
   margin-inline: auto;
-  padding: clamp(1.4rem, 4vw, 3.25rem) clamp(1rem, 4vw, 2rem) 4rem;
+  padding: clamp(1rem, 2.4vw, 1.9rem) clamp(1rem, 3.5vw, 2rem) 3.5rem;
 }
 
 .site-footer {
@@ -150,11 +150,12 @@
 
 .card {
   min-width: 0;
-  padding: clamp(1rem, 2.5vw, 1.35rem);
-  background: var(--nb-color-surface);
+  padding: clamp(1rem, 2.2vw, 1.25rem);
+  background: var(--nb-portal-surface);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
   box-shadow: var(--nb-shadow-1);
+  backdrop-filter: blur(16px) saturate(1.08);
 }
 
 .card-title-row,
@@ -759,7 +760,7 @@ tr:first-child td {
 }
 
 /* Inside an existing surface the filter shares that frame instead of drawing a second one. */
-:is(.card, .nb-panel, .nb-card, .ops-subcard, [role='tabpanel']) .filter-bar {
+:is(.card, .nb-panel, .nb-card, .nb-subcard, [role='tabpanel']) .filter-bar {
   padding: 0;
   background: none;
   border: 0;
@@ -813,12 +814,14 @@ tr:first-child td {
 
 .auth-shell {
   min-height: 100vh;
-  background: var(--nb-color-bg);
+  background-color: var(--nb-color-bg);
+  background-image: var(--nb-portal-glow);
+  background-attachment: fixed;
 }
 
 .auth-main {
   display: grid;
-  min-height: calc(100vh - 4.25rem);
+  min-height: calc(100vh - 3.85rem);
   place-items: center;
   padding: 2rem 1rem 4rem;
 }
@@ -845,7 +848,7 @@ tr:first-child td {
 
 .shell-overlay {
   position: fixed;
-  inset: 4.25rem 0 0;
+  inset: 3.85rem 0 0;
   z-index: 14;
   border: 0;
   background: var(--nb-color-scrim-soft);

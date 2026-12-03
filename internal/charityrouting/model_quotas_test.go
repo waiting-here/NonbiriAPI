@@ -34,7 +34,9 @@ func TestModelQuotasCatalogAndRuntimeFilterOnlyExactUpstream(t *testing.T) {
 			t.Fatal(candidates)
 		}
 		var available int
-		query := `WITH cx AS (SELECT ? AS decision_now,5 AS token_reserve,1 AS charity_enabled) SELECT ` + availableCandidateCountSQL("", false) + ` FROM charity_models cm CROSS JOIN cx WHERE cm.id=?`
+		query := `WITH cx AS (SELECT ? AS decision_now,5 AS token_reserve,1 AS charity_enabled)
+SELECT SUM(` + catalogAvailableBindingSQL("binding.id") + `) FROM charity_models cm
+JOIN charity_model_bindings binding ON binding.charity_model_id=cm.id CROSS JOIN cx WHERE cm.id=?`
 		if err = e.store.DB().QueryRow(query, routingTestNow, modelID).Scan(&available); err != nil || available != want {
 			t.Fatal(available, err)
 		}

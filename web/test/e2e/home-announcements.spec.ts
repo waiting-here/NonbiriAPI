@@ -454,7 +454,7 @@ test('Home selects the first three visible announcements across cursor pages and
     'href',
     'https://docs.example.test/notice',
   );
-  await expect(section.locator('.ops-announcement-body script')).toHaveCount(0);
+  await expect(section.locator('.nb-announcement-body script')).toHaveCount(0);
   await expect(section.locator('a a')).toHaveCount(0);
   expect(state.homeRequests).toEqual([null, CURSOR_ONE]);
   expect(state.detailBatches).toEqual([[first.id, second.id, third.id]]);
@@ -621,7 +621,7 @@ test('Home retains a summary while detail Retry recovers and rejects hostile HTM
   await expect(
     page.locator('.home-announcement-card').filter({ hasText: hostileItem.title }),
   ).toContainText('The announcement body could not be rendered safely.');
-  await expect(page.locator('.ops-announcement-body script')).toHaveCount(0);
+  await expect(page.locator('.nb-announcement-body script')).toHaveCount(0);
   expect(
     await page.evaluate(() => (window as Window & { __homeUnexpected?: boolean }).__homeUnexpected),
   ).toBe(undefined);

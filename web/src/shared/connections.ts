@@ -3,6 +3,8 @@ import { MODEL_TYPES } from './modelTypes';
 import {
   NATIVE_SERVICES,
   RERANK_FORMATS,
+  defaultBindingServices,
+  isOpenAIConnector,
   type NativeService,
   type RerankFormat,
 } from './nativeServices';
@@ -22,6 +24,20 @@ export interface ServiceProjection {
   model_types: ModelType[];
   service_routes: ServiceRoute[];
   capabilities: BindingCapabilities;
+}
+export function defaultModelBindingServices(
+  candidate: Pick<ServiceProjection, 'native_services' | 'service_routes'> & {
+    connector_type: string;
+  },
+  modelTypes: readonly ModelType[],
+) {
+  const defaults = defaultBindingServices(candidate.connector_type, candidate.native_services);
+  if (!isOpenAIConnector(candidate.connector_type)) return defaults;
+  return defaults.filter((service) =>
+    candidate.service_routes.some(
+      (route) => route.native_service === service && modelTypes.includes(route.operation),
+    ),
+  );
 }
 export interface NativeServiceOption {
   connector_type: string;

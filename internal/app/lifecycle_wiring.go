@@ -406,6 +406,7 @@ func newLifecycleCoordinator(
 	rpsAdapter := lifecycleadapters.NewRegisteredRPS(gameRuntimes.Service)
 	biddingAdapter := lifecycleadapters.NewRegisteredDuel(gameRuntimes.Service, game.BiddingID)
 	likesAdapter := lifecycleadapters.NewRegisteredDuel(gameRuntimes.Service, game.LikesID)
+	blueWhaleAdapter := lifecycleadapters.NewRegisteredBlueWhale(gameRuntimes.Service)
 	catchAdapter := lifecycleadapters.NewRegisteredCatch(gameRuntimes.Service)
 	gwentAdapter := lifecycleadapters.NewRegisteredDuel(gameRuntimes.Service, game.GwentID)
 	blackjackAdapter := lifecycleadapters.NewRegisteredBlackjack(gameRuntimes.Service)
@@ -432,7 +433,7 @@ func newLifecycleCoordinator(
 			Identity:           accountResources, Resources: accountResources, Issues: accountResources,
 			Ledger: ledgerAdapter, Activities: activityAdapter, Donations: donationAdapter,
 			Charity: charityAdapter, Fishing: fishingAdapter, LinkLink: linkLinkAdapter, RPS: rpsAdapter,
-			Bidding: biddingAdapter, Likes: likesAdapter, SteadyCatch: catchAdapter, Gwent: gwentAdapter, Blackjack: blackjackAdapter,
+			Bidding: biddingAdapter, Likes: likesAdapter, SteadyCatch: catchAdapter, BlueWhale: blueWhaleAdapter, Gwent: gwentAdapter, Blackjack: blackjackAdapter,
 			Randomness: lifecycleadapters.RandomnessAdapter{},
 			Rankings:   lifecycleadapters.RankingAdapter{}, Penalties: lifecycleadapters.PenaltyAdapter{},
 		},
@@ -447,7 +448,7 @@ func newLifecycleCoordinator(
 			IssuesAnnouncements: lifecycleadapters.NewIssueAnnouncementDelete(issueService.Sources()),
 			Donations:           donationAdapter, Activities: activityAdapter, Reports: reportAdapter,
 			Fishing: fishingAdapter, LinkLink: linkLinkAdapter, RPS: rpsAdapter,
-			Bidding: biddingAdapter, Likes: likesAdapter, SteadyCatch: catchAdapter, Gwent: gwentAdapter, Blackjack: blackjackAdapter,
+			Bidding: biddingAdapter, Likes: likesAdapter, SteadyCatch: catchAdapter, BlueWhale: blueWhaleAdapter, Gwent: gwentAdapter, Blackjack: blackjackAdapter,
 			DebugAccountStream: runtimeMemory,
 		},
 		Recovery: lifecycle.RecoveryAdapters{
@@ -465,6 +466,7 @@ func newLifecycleCoordinator(
 			RPS:                lifecycleadapters.NewRegisteredGameRecovery(gameRuntimes.Service, game.RPSID),
 			Bidding:            lifecycleadapters.NewRegisteredGameRecovery(gameRuntimes.Service, game.BiddingID),
 			Likes:              lifecycleadapters.NewRegisteredGameRecovery(gameRuntimes.Service, game.LikesID),
+			BlueWhale:          lifecycleadapters.NewRegisteredGameRecovery(gameRuntimes.Service, game.BlueWhaleID),
 			SteadyCatch:        lifecycleadapters.NewRegisteredGameRecovery(gameRuntimes.Service, game.SteadyCatchID),
 			Gwent:              lifecycleadapters.NewRegisteredGameRecovery(gameRuntimes.Service, game.GwentID),
 			Blackjack:          lifecycleadapters.NewRegisteredGameRecovery(gameRuntimes.Service, game.BlackjackID),
@@ -486,7 +488,7 @@ func newLifecycleCoordinator(
 			RiskAudit:          riskRetention{repository: audits.risk, clientGuard: forwardRuntime.clientGuard},
 			Issues:             lifecycleadapters.NewIssueRetention(issueService),
 			Fishing:            fishingAdapter, LinkLink: linkLinkAdapter, RPS: rpsAdapter,
-			Bidding: biddingAdapter, Likes: likesAdapter, SteadyCatch: catchAdapter, Gwent: gwentAdapter, Blackjack: blackjackAdapter,
+			Bidding: biddingAdapter, Likes: likesAdapter, SteadyCatch: catchAdapter, BlueWhale: blueWhaleAdapter, Gwent: gwentAdapter, Blackjack: blackjackAdapter,
 			Reports: reportAdapter, Donations: donationAdapter, Charity: charityAdapter,
 			Idempotency: idempotencyAdapter, Secrets: secretAdapter,
 		},

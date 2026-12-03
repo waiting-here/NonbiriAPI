@@ -33,7 +33,7 @@ export function AnnouncementDetailPage() {
   const { t } = useTranslation();
   const announcement = useAnnouncement(announcementId);
   return (
-    <div className="page ops-stack ops-readable-page">
+    <div className="page page--detail nb-stack">
       <PageHeader
         eyebrow={announcement.data ? t('user.announcements.eyebrow') : undefined}
         title={announcement.data?.title ?? t('user.announcements.title')}
@@ -48,7 +48,7 @@ export function AnnouncementDetailPage() {
       ) : announcement.error ? (
         <ErrorState error={announcement.error} onRetry={() => void announcement.refetch()} />
       ) : (
-        <Card className="ops-stack">
+        <Card className="nb-stack">
           <div className="announcement-detail__meta">
             <StatusBadge tone={SEVERITY_TONES[announcement.data.severity]}>
               {t(SEVERITY_LABEL_KEYS[announcement.data.severity])}

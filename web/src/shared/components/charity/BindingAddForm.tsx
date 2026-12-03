@@ -25,6 +25,7 @@ export function BindingAddForm({
   accountId,
   model,
   fixedKey,
+  disabled = false,
   refresh,
   onCapabilityLoss,
   renderKeyManager,
@@ -34,6 +35,7 @@ export function BindingAddForm({
   accountId: string;
   model: CharityModel;
   fixedKey?: ManagedDonationKeySummary;
+  disabled?: boolean;
   refresh: () => Promise<unknown>;
   onCapabilityLoss?: () => void;
   renderKeyManager?: (props: CharityPickerKeyManagerProps) => ReactNode;
@@ -90,6 +92,7 @@ export function BindingAddForm({
   );
   const duplicates = Object.keys(selected).filter((key) => identities.has(key));
   const locked =
+    disabled ||
     reading ||
     !bindings.data ||
     add.isPending ||

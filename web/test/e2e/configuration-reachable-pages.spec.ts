@@ -807,14 +807,14 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
     body: { bindings: [], binding_revision: '0' },
   });
   const sharedSource = {
-    connector_type: 'openai-compatible',
+    connector_type: 'openai-chat-completions',
     canonical_base_url: 'https://shared.example.test/v1',
     display_head: 'head',
     display_tail: 'tail',
   };
   const safeSharedSource = {
     kind: 'custom',
-    connector_type: 'openai-compatible',
+    connector_type: 'openai-chat-completions',
     base_url: 'https://shared.example.test/v1',
   };
   await mockJson(page, {
@@ -919,6 +919,7 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
   });
   await expect(modelRow).toBeVisible();
   await modelRow.getByRole('button', { name: 'Manage' }).click();
+  await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
   const editor = page.locator('.card').filter({
     has: page.getByRole('heading', { name: '[公益]provider/charity-model' }),
   });
@@ -934,7 +935,8 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
     .poll(() => patchBody)
     .toMatchObject({ expected_revision: '1', flatten_tool_calls: true });
   await expect(flatten).toBeChecked();
-  const picker = page.locator('.ops-binding-picker');
+  await page.getByRole('tab', { name: 'Connection pool & routing' }).click();
+  const picker = page.locator('.charity-binding-picker');
   await picker.getByRole('button', { name: /https:\/\/shared.example.test\/v1/ }).click();
   await expect(picker.locator('.binding-current-source')).toContainText(
     'https://shared.example.test/v1',

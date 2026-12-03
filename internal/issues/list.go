@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 )
@@ -104,11 +106,16 @@ ORDER BY i.last_seen_at DESC,i.id ASC LIMIT ? OFFSET ?`, `ORDER BY last_seen_at 
 		rawRows = rawRows[:limit]
 	}
 	out := Page{Data: make([]Issue, 0, len(rawRows)), ProjectionIncomplete: incomplete == 1, Pagination: empty.Pagination}
+	labels, err := resolveIssueLabelsTx(ctx, tx, userID, rawRows)
+	if err != nil {
+		return empty, err
+	}
 	for _, raw := range rawRows {
 		value, err := issueDTO(raw)
 		if err != nil {
 			return empty, err
 		}
+		value.ResourceLabel = labels[raw.id]
 		out.Data = append(out.Data, value)
 	}
 	if hasMore && len(rawRows) > 0 {
@@ -151,4 +158,226 @@ func issueDTO(raw rawIssue) (Issue, error) {
 		value.DeepLink = link
 	}
 	return value, nil
+}
+
+func resolveIssueLabelsTx(ctx context.Context, tx *sql.Tx, userID int64, rawRows []rawIssue) (map[string]string, error) {
+	out := make(map[string]string, len(rawRows))
+	if len(rawRows) == 0 {
+		return out, nil
+	}
+	var endpointIDs, currentKeyIDs, modelIDs []int64
+	seenEndpoints := make(map[int64]struct{})
+	seenKeys := make(map[int64]struct{})
+	seenModels := make(map[int64]struct{})
+	for _, raw := range rawRows {
+		if !raw.deepLinkKind.Valid || !raw.deepLinkRef.Valid {
+			continue
+		}
+		switch raw.resourceKind {
+		case ResourceEndpoint:
+			if id, err := strconv.ParseInt(raw.deepLinkRef.String, 10, 64); err == nil && id > 0 {
+				if _, ok := seenEndpoints[id]; !ok {
+					seenEndpoints[id] = struct{}{}
+					endpointIDs = append(endpointIDs, id)
+				}
+			}
+		case ResourceEndpointKey:
+			if raw.state == "current" {
+				if id, err := strconv.ParseInt(raw.resourceRef, 10, 64); err == nil && id > 0 {
+					if _, ok := seenKeys[id]; !ok {
+						seenKeys[id] = struct{}{}
+						currentKeyIDs = append(currentKeyIDs, id)
+					}
+				}
+			} else if id, err := strconv.ParseInt(raw.deepLinkRef.String, 10, 64); err == nil && id > 0 {
+				if _, ok := seenEndpoints[id]; !ok {
+					seenEndpoints[id] = struct{}{}
+					endpointIDs = append(endpointIDs, id)
+				}
+			}
+		case ResourceModel:
+			if id, err := strconv.ParseInt(raw.deepLinkRef.String, 10, 64); err == nil && id > 0 {
+				if _, ok := seenModels[id]; !ok {
+					seenModels[id] = struct{}{}
+					modelIDs = append(modelIDs, id)
+				}
+			}
+		}
+	}
+
+	endpointLabels := make(map[string]string, len(endpointIDs))
+	if len(endpointIDs) > 0 {
+		placeholders, args := idInClause(userID, endpointIDs)
+		rows, err := tx.QueryContext(ctx, `
+SELECT CAST(e.id AS TEXT), COALESCE(sc.name, ''), e.note, COALESCE(e.mainstream_channel_name, ''), e.base_url
+FROM endpoints e
+LEFT JOIN service_connections sc ON sc.id=e.connection_id AND sc.user_id=e.user_id
+WHERE e.user_id=? AND e.id IN (`+placeholders+`)`, args...)
+		if err != nil {
+			return nil, fmt.Errorf("issues: read endpoint labels: %w", err)
+		}
+		for rows.Next() {
+			var id, connName, note, mainstreamName, baseURL string
+			if err := rows.Scan(&id, &connName, &note, &mainstreamName, &baseURL); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("issues: scan endpoint label: %w", err)
+			}
+			endpointLabels[id] = sanitizeResourceLabel(formatEndpointLabel(connName, note, mainstreamName, baseURL))
+		}
+		if err := rows.Close(); err != nil {
+			return nil, fmt.Errorf("issues: close endpoint labels: %w", err)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("issues: read endpoint labels: %w", err)
+		}
+	}
+
+	keyLabels := make(map[string]string, len(currentKeyIDs))
+	if len(currentKeyIDs) > 0 {
+		placeholders, args := idInClause(userID, currentKeyIDs)
+		rows, err := tx.QueryContext(ctx, `
+SELECT CAST(k.id AS TEXT), COALESCE(sc.name, ''), e.note, COALESCE(e.mainstream_channel_name, ''), e.base_url,
+       k.note, COALESCE(c.note, ''), COALESCE(cv.display_head, ''), COALESCE(cv.display_tail, '')
+FROM endpoint_keys k
+JOIN endpoints e ON e.id=k.endpoint_id AND e.user_id=?
+LEFT JOIN service_connections sc ON sc.id=e.connection_id AND sc.user_id=e.user_id
+JOIN endpoint_key_grant_revisions gr ON gr.endpoint_key_id=k.id AND gr.id=k.current_grant_revision_id
+LEFT JOIN credentials c ON c.id=gr.credential_id AND c.user_id=e.user_id AND c.deleted_at IS NULL
+LEFT JOIN credential_versions cv ON cv.credential_id=gr.credential_id AND cv.id=gr.credential_version_id
+WHERE k.id IN (`+placeholders+`)
+  AND NOT EXISTS(
+    SELECT 1 FROM endpoint_key_suspensions s
+    WHERE s.endpoint_key_id=k.id AND s.reason_type='report_case'
+  )`, args...)
+		if err != nil {
+			return nil, fmt.Errorf("issues: read endpoint key labels: %w", err)
+		}
+		for rows.Next() {
+			var id, connName, epNote, mainstreamName, baseURL, keyNote, credNote, head, tail string
+			if err := rows.Scan(&id, &connName, &epNote, &mainstreamName, &baseURL, &keyNote, &credNote, &head, &tail); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("issues: scan endpoint key label: %w", err)
+			}
+			keyLabels[id] = sanitizeResourceLabel(formatEndpointKeyLabel(connName, epNote, mainstreamName, baseURL, keyNote, credNote, head, tail))
+		}
+		if err := rows.Close(); err != nil {
+			return nil, fmt.Errorf("issues: close endpoint key labels: %w", err)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("issues: read endpoint key labels: %w", err)
+		}
+	}
+
+	modelLabels := make(map[string]string, len(modelIDs))
+	if len(modelIDs) > 0 {
+		placeholders, args := idInClause(userID, modelIDs)
+		rows, err := tx.QueryContext(ctx, `
+SELECT CAST(id AS TEXT), full_name FROM models
+WHERE user_id=? AND id IN (`+placeholders+`)`, args...)
+		if err != nil {
+			return nil, fmt.Errorf("issues: read model labels: %w", err)
+		}
+		for rows.Next() {
+			var id, fullName string
+			if err := rows.Scan(&id, &fullName); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("issues: scan model label: %w", err)
+			}
+			modelLabels[id] = sanitizeResourceLabel(fullName)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, fmt.Errorf("issues: close model labels: %w", err)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("issues: read model labels: %w", err)
+		}
+	}
+
+	for _, raw := range rawRows {
+		if !raw.deepLinkKind.Valid || !raw.deepLinkRef.Valid {
+			continue
+		}
+		switch raw.resourceKind {
+		case ResourceEndpoint:
+			out[raw.id] = endpointLabels[raw.deepLinkRef.String]
+		case ResourceEndpointKey:
+			if raw.state == "current" {
+				out[raw.id] = keyLabels[raw.resourceRef]
+			} else {
+				out[raw.id] = endpointLabels[raw.deepLinkRef.String]
+			}
+		case ResourceModel:
+			out[raw.id] = modelLabels[raw.deepLinkRef.String]
+		}
+	}
+	return out, nil
+}
+
+func idInClause(userID int64, ids []int64) (string, []any) {
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, userID)
+	var b strings.Builder
+	for i, id := range ids {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('?')
+		args = append(args, id)
+	}
+	return b.String(), args
+}
+
+func formatEndpointLabel(connName, note, mainstreamName, baseURL string) string {
+	for _, candidate := range []string{note, connName, mainstreamName, baseURL} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func formatEndpointKeyLabel(connName, epNote, mainstreamName, baseURL, keyNote, credNote, head, tail string) string {
+	epLabel := formatEndpointLabel(connName, epNote, mainstreamName, baseURL)
+	note := strings.TrimSpace(credNote)
+	if note == "" {
+		note = strings.TrimSpace(keyNote)
+	}
+	mask := ""
+	if head != "" || tail != "" {
+		mask = head + "…" + tail
+	}
+	keyPart := mask
+	if note != "" && mask != "" {
+		keyPart = note + " (" + mask + ")"
+	} else if note != "" {
+		keyPart = note
+	}
+	if epLabel != "" && keyPart != "" {
+		return epLabel + " · " + keyPart
+	}
+	if epLabel != "" {
+		return epLabel
+	}
+	return keyPart
+}
+
+func sanitizeResourceLabel(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	var b strings.Builder
+	count := 0
+	for _, r := range trimmed {
+		if unicode.IsControl(r) || r == 0x7f {
+			continue
+		}
+		if count >= 200 {
+			b.WriteRune('…')
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return b.String()
 }

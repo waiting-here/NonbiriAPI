@@ -1,10 +1,10 @@
 .charity-management .charity-editor {
   margin: 1rem 0;
 }
-.charity-management .ops-form-section {
+.charity-management .nb-form-section {
   min-width: 0;
 }
-.charity-management .ops-form-section > .ops-actions {
+.charity-management .nb-form-section > .nb-actions {
   margin-bottom: 1rem;
 }
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
@@ -75,20 +75,20 @@
 .charity-management .charity-settings input {
   max-width: none;
 }
-.charity-management .ops-model-levels {
+.charity-management .charity-model-levels {
   min-width: 0;
 }
-.charity-management .ops-model-level-actions,
-.charity-management .ops-model-level-options {
+.charity-management .charity-model-level-actions,
+.charity-management .charity-model-level-options {
   display: flex;
   flex-wrap: wrap;
   gap: var(--nb-space-2);
 }
-.charity-management .ops-model-level-options .nb-choice-row {
+.charity-management .charity-model-level-options .nb-choice-row {
   flex: 1 1 5rem;
   min-width: 4rem;
 }
-.charity-management .ops-model-level-empty {
+.charity-management .charity-model-level-empty {
   color: var(--nb-color-danger);
 }
 .charity-management .charity-model-editor textarea {
@@ -96,7 +96,7 @@
   resize: vertical;
   white-space: pre-wrap;
 }
-.charity-management .ops-model-description-cell {
+.charity-management .charity-model-description-cell {
   white-space: pre-wrap;
 }
 @media (width <= 48rem) {
@@ -114,7 +114,7 @@
 }
 .charity-donations__panes,
 .charity-donations__list,
-.charity-donations__panes > .ops-detail-target {
+.charity-donations__panes > .nb-detail-target {
   min-width: 0;
 }
 .charity-donations__panes.nb-md {

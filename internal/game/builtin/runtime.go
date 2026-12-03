@@ -13,6 +13,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/bidding"
 	biddingconfig "github.com/waiting-here/NonbiriAPI/internal/game/bidding/config"
 	"github.com/waiting-here/NonbiriAPI/internal/game/blackjack"
+	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale"
 	builtinconfig "github.com/waiting-here/NonbiriAPI/internal/game/builtin/config"
 	builtinfinance "github.com/waiting-here/NonbiriAPI/internal/game/builtin/finance"
 	"github.com/waiting-here/NonbiriAPI/internal/game/companion"
@@ -202,6 +203,21 @@ func New(options Options) (*Runtime, error) {
 				return nil, err
 			}
 			service, err := steadycatch.New(steadycatch.Options{Shared: shared, Finance: financial.Solo, Continuation: options.Continuation, ReportError: func(err error) {
+				if options.PublishErrors != nil {
+					options.PublishErrors.ReportRPSPublishError(err)
+				}
+			}})
+			if err != nil {
+				return nil, err
+			}
+			return service.Module(), nil
+		},
+		game.BlueWhaleID: func(shared host.Services) (*host.Module, error) {
+			financial, err := builtinfinance.ForModule(game.BlueWhaleID)
+			if err != nil {
+				return nil, err
+			}
+			service, err := bluewhale.New(bluewhale.Options{Shared: shared, Finance: financial.Solo, Continuation: options.Continuation, ReportError: func(err error) {
 				if options.PublishErrors != nil {
 					options.PublishErrors.ReportRPSPublishError(err)
 				}

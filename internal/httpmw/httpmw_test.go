@@ -293,6 +293,7 @@ func TestSecurityHeadersPreserveSSE(t *testing.T) {
 
 func TestOnlyUserGameInterfaceAllowsSameOriginFraming(t *testing.T) {
 	const gamePath = "/assets/gwent/interface/index.html"
+	const harborPath = "/assets/bluewhale/harbor.html"
 	for _, tc := range []struct {
 		host, path string
 		embedded   bool
@@ -303,6 +304,10 @@ func TestOnlyUserGameInterfaceAllowsSameOriginFraming(t *testing.T) {
 		{"example.com", "/assets/gwent/interface/", true},
 		{"admin.example.com", "/assets/gwent/interface/", false},
 		{"example.com", "/assets/gwent/interface/platform.js", false},
+		{"example.com", harborPath, true},
+		{"admin.example.com", harborPath, false},
+		{"example.com", "/assets/bluewhale/rules.wasm", false},
+		{"example.com", "/games/bluewhale", false},
 		{"example.com", "/api/session", false},
 		{"admin.example.com", "/", false},
 	} {
@@ -313,7 +318,11 @@ func TestOnlyUserGameInterfaceAllowsSameOriginFraming(t *testing.T) {
 				ancestor, frameOption = "frame-ancestors 'self'", "SAMEORIGIN"
 			}
 			csp := rec.Header().Get("Content-Security-Policy")
-			if !strings.Contains(csp, ancestor) || rec.Header().Get("X-Frame-Options") != frameOption || !strings.Contains(csp, "script-src 'self';") || !strings.Contains(csp, "object-src 'none';") {
+			scripts := "script-src 'self';"
+			if tc.embedded && tc.path == harborPath {
+				scripts = "script-src 'self' 'wasm-unsafe-eval';"
+			}
+			if !strings.Contains(csp, ancestor) || rec.Header().Get("X-Frame-Options") != frameOption || !strings.Contains(csp, scripts) || !strings.Contains(csp, "object-src 'none';") {
 				t.Fatalf("incorrect game framing boundary: %v", rec.Header())
 			}
 		})

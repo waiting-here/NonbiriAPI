@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"path"
@@ -86,8 +87,28 @@ func spaHandler(fsys fs.FS) http.Handler {
 	return spaHandlerWithArtworkPolicy(fsys, artwork.Default(), nil)
 }
 
+// Stable image URLs must revalidate across releases. The build already hashes
+// the embedded bytes, so serving a conditional request never reads the image.
+func imageETags(fsys fs.FS) map[string]string {
+	raw, err := fs.ReadFile(fsys, "build-manifest.json")
+	var manifest struct {
+		Files map[string]string `json:"files"`
+	}
+	if err != nil || json.Unmarshal(raw, &manifest) != nil {
+		return nil
+	}
+	tags := make(map[string]string)
+	for name, digest := range manifest.Files {
+		if strings.HasPrefix(name, "assets/") && strings.HasSuffix(name, ".webp") {
+			tags[name] = `"` + digest + `"`
+		}
+	}
+	return tags
+}
+
 func spaHandlerWithArtworkPolicy(fsys fs.FS, catalog *artwork.Catalog, disabled func() bool) http.Handler {
 	fileServer := http.FileServer(http.FS(fsys))
+	tags := imageETags(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if clean == "" || clean == "." {
@@ -114,6 +135,9 @@ func spaHandlerWithArtworkPolicy(fsys fs.FS, catalog *artwork.Catalog, disabled 
 			w.Header().Set("Cache-Control", "no-store")
 		} else if hashedBundle.MatchString(clean) {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else if tag := tags[clean]; tag != "" && w.Header().Get("Cache-Control") != "no-store" {
+			w.Header().Set("Cache-Control", "public, no-cache")
+			w.Header().Set("ETag", tag)
 		}
 		fileServer.ServeHTTP(w, r)
 	})

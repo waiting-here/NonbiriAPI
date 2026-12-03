@@ -187,7 +187,7 @@ export function KeyCredentialScope({
     </div>
   );
 }
-function PairListSettings({
+export function PairListSettings({
   accountId,
   endpoint,
   entryKey,

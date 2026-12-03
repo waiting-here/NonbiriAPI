@@ -263,14 +263,14 @@ export function AnnouncementEditor({
     </Link>
   );
   const header = embedded ? (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <div className="nb-page-header__back">{back}</div>
       <SectionHead title={title} description={description} />
     </div>
   ) : (
     <PageHeader title={title} description={description} back={back} />
   );
-  const pageClassName = embedded ? 'ops-page' : 'page ops-page';
+  const pageClassName = embedded ? 'nb-page-stack' : 'page nb-page-stack';
   if (denied || authority.isPending || !base || !draft || !authority.data)
     return (
       <div className={pageClassName}>
@@ -355,7 +355,7 @@ export function AnnouncementEditor({
       <DraftLeaveGuard dirty={draftDirty} />
       {header}
       <Card>
-        <div className="ops-toolbar announcement-editor-head">
+        <div className="nb-toolbar announcement-editor-head">
           <h2>{t('management.announcements.detail.editorTitle')}</h2>
           <StatusBadge active={item.state === 'published'} label={stateLabels[item.state]} />
           <Fold plain title={t('common.operations.management.details')}>
@@ -383,7 +383,7 @@ export function AnnouncementEditor({
         ) : null}
         {conflicts.map((key) => (
           <section
-            className="ops-subcard announcement-conflict"
+            className="nb-subcard announcement-conflict"
             key={key}
             aria-label={fieldLabels[key]}
           >
@@ -580,7 +580,7 @@ export function AnnouncementEditor({
             })}
           </h2>
           <p>{t('management.announcements.detail.previewScope')}</p>
-          <div className="ops-grid">
+          <div className="nb-auto-grid">
             {preview.data.rendered_zh ? (
               <section lang="zh">
                 {preview.data.rendered_en && (
@@ -614,7 +614,7 @@ export function AnnouncementEditor({
               date: formatDateTime(item.published.published_at),
             })}
           </p>
-          <div className="ops-grid">
+          <div className="nb-auto-grid">
             {item.published.zh ? (
               <section>
                 <h3>{item.published.zh.title}</h3>
@@ -663,7 +663,7 @@ export function AnnouncementEditor({
           </Button>
         </FormActions>
       </Card>
-      <Card className="ops-danger">
+      <Card className="nb-card--danger">
         <Field label={t('management.announcements.detail.reason')} size="long">
           {(field) => (
             <input

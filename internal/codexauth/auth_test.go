@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/config"
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 	_ "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
@@ -115,7 +115,7 @@ func newFixture(t *testing.T, configure ...func(string, *egress.StackOptions)) *
 	}
 	database.SetMaxOpenConns(3)
 	t.Cleanup(func() { database.Close() })
-	if _, err = database.Exec(db.CodexSessionSQL); err != nil {
+	if _, err = database.Exec(fixtureddl.CodexSessionSQL); err != nil {
 		t.Fatal(err)
 	}
 	f.v, err = secret.New([]byte(strings.Repeat("x", 32)))

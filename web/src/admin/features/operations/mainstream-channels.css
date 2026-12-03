@@ -5,6 +5,17 @@
   min-width: 0;
   max-width: 100%;
 }
+.channel-wrap {
+  overflow-wrap: anywhere;
+}
+.channel-retire-zone {
+  padding-top: var(--nb-space-4);
+  border-top: 1px solid var(--nb-color-border);
+}
+.channel-retire-zone > h3,
+.channel-retire-zone > p {
+  margin: 0;
+}
 .channel-url-row .nb-copy-value {
   flex-shrink: 0;
 }

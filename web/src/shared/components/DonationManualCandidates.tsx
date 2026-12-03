@@ -127,7 +127,7 @@ export function DonationManualCandidates({
     Boolean(query.error);
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
-    <section className="ops-stack">
+    <section className="nb-stack">
       <h4>{t('common.manualCandidates.title')}</h4>
       <p>{t('common.manualCandidates.help')}</p>
       <FilterBar
@@ -176,7 +176,7 @@ export function DonationManualCandidates({
             <ul className="nb-list">
               {query.data.candidates.data.map((candidate) => (
                 <li key={candidate.upstream_model_id} className="nb-row nb-stack nb-stack--xs">
-                  <strong className="ops-break">{candidate.display_name}</strong>
+                  <strong className="nb-wrap-anywhere">{candidate.display_name}</strong>
                   <p>
                     {t(sourceCopy[candidate.source])} ·{' '}
                     {t(
@@ -211,7 +211,7 @@ export function DonationManualCandidates({
         </>
       ) : null}
       {editable ? (
-        <fieldset className="ops-stack ops-unframed" disabled={busy || !revision}>
+        <fieldset className="nb-stack nb-unframed" disabled={busy || !revision}>
           <Field label={t('common.manualCandidates.names')} size="long">
             {(field) => (
               <textarea

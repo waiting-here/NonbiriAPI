@@ -8,7 +8,7 @@ import (
 )
 
 func TestFrozenBoundsAndHeldObjectKinds(t *testing.T) {
-	if SchemaVersion != 39 || CollectionLimit != 10_000 || MaxExportBytes != 16<<20 || WorkerBatchLimit != 100 {
+	if SchemaVersion != 41 || CollectionLimit != 10_000 || MaxExportBytes != 16<<20 || WorkerBatchLimit != 100 {
 		t.Fatalf("frozen bounds changed: schema=%d collection=%d bytes=%d batch=%d",
 			SchemaVersion, CollectionLimit, MaxExportBytes, WorkerBatchLimit)
 	}
@@ -50,7 +50,7 @@ func TestExportDocumentHasClosedTopLevel(t *testing.T) {
 		"request_adaptations", "continuity", "fat_fish", "browser_associations",
 		"limited_activities", "image_tasks", "inactivity", "lake_notes", "gacha", "appearance", "rewards", "attendance", "whale_haven",
 		"game_onboarding_holds", "loans", "game_rankings", "penalties",
-		"bidding", "likes", "steadycatch", "gwent", "blackjack", "randomness",
+		"bidding", "likes", "steadycatch", "bluewhale", "gwent", "blackjack", "randomness",
 		"caller_key", "catalog_pairs", "charity", "checkins", "game_onboarding", "credit_ledger", "donations", "endpoints",
 		"fishing", "generated_at", "issues", "linklink", "log_summary", "models", "rps",
 		"schema_version", "thursday", "usage", "user", "welfare_claims", "personal_automation", "steward_permissions",

@@ -14,7 +14,7 @@ export function LogsPage() {
   const requested = requestIDValues[0] ?? null;
   const requestID = requestIDValues.length === 1 ? logRequestID(requested) : null;
   return (
-    <div className="page ops-stack">
+    <div className="page nb-stack">
       <RecordsHeader description={t('user.logs.description')} />
       {requested && !requestID ? (
         <p role="alert">{t('common.operations.logs.requestUnavailable')}</p>

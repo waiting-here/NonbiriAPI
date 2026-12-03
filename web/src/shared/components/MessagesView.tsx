@@ -1,4 +1,5 @@
 import { SimplePager } from '@shared/operations/SimplePager';
+import { Fold } from '@shared/components/ui/Fold';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,10 +16,9 @@ export function MessageField({ name, value }: { name: string; value: unknown }) 
       <dt>{name}</dt>
       <dd>
         {long ? (
-          <details>
-            <summary>{t('common.messages.expand')}</summary>
+          <Fold plain title={t('common.messages.expand')}>
             <pre>{text}</pre>
-          </details>
+          </Fold>
         ) : (
           <pre>{text}</pre>
         )}
@@ -56,10 +56,9 @@ export function MessagesView({ messages }: { messages: readonly unknown[] }) {
                   ))}
                 </dl>
               ) : (
-                <details>
-                  <summary>{t('common.messages.original')}</summary>
+                <Fold plain title={t('common.messages.original')}>
                   <pre>{display(message)}</pre>
-                </details>
+                </Fold>
               )}
             </li>
           );

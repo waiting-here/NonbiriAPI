@@ -29,6 +29,24 @@
 .alerts-page .alert-deletion-facts {
   grid-template-columns: minmax(0, 1fr);
 }
+.alerts-target-list {
+  margin: 0;
+  padding-inline-start: var(--nb-space-5);
+}
+.alerts-diagnostic-card {
+  background: var(--nb-color-surface-alt);
+  box-shadow: none;
+}
+.alerts-diagnostic-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2);
+}
+.alerts-diagnostic-head > h3 {
+  margin: 0;
+}
 .alert-description {
   margin: 0;
 }

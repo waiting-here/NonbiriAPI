@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, Route, Routes, useLocation } from 'react-router';
+import { Link, Route, Routes, useLocation, useParams } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
 import {
@@ -8,7 +8,7 @@ import {
   noteManagementSessionSuccess,
 } from '@shared/charityManagement';
 import { listReturnPath } from '@shared/operations/listReturn';
-import { OwnerDonationsPanel } from './OwnerDonationsPanel';
+import { OwnerDonationKeys, OwnerDonationsPanel } from './OwnerDonationsPanel';
 import { economyKeys } from './queries';
 
 const source = {
@@ -108,8 +108,27 @@ function List() {
   );
 }
 function Detail() {
+  const { id = '' } = useParams();
   const location = useLocation();
-  return <Link to={listReturnPath(location.state, '/charity')}>Return to donations</Link>;
+  const session = useQuery<{ user: { id: string } } | null>({
+    queryKey: ['user', 'session'],
+    queryFn: async () => null,
+    enabled: false,
+  });
+  const returnTo = listReturnPath(location.state, '/charity');
+  return session.data ? (
+    <div>
+      <Link to={returnTo}>Return to donations</Link>
+      <OwnerDonationKeys
+        accountID={session.data.user.id}
+        donationID={id}
+        status={id === '99' ? 'deleted' : 'pending'}
+        singleKey={id === '1'}
+      />
+    </div>
+  ) : (
+    <p>Session closed</p>
+  );
 }
 function App() {
   const location = useLocation();
@@ -171,22 +190,20 @@ describe('owner donation pages', () => {
     await view.user.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('needle submission');
     expect(screen.queryByText('Submission 1')).not.toBeInTheDocument();
-    await view.user.click(screen.getByRole('button', { name: 'View donated keys' }));
-    let region = screen.getByRole('region', { name: 'View donated keys' });
-    await within(region).findByText(/head1…tail/);
-    await view.user.click(within(region).getByRole('button', { name: 'Next' }));
-    await within(region).findByText(/head21…tail/);
-    expect(within(region).queryByText(/head1…tail/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'needle' } });
     await view.user.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() =>
       expect(requests).toContain('/api/donations?view=current&q=needle&page=1&page_size=20'),
     );
-    expect(screen.getByTestId('location').textContent).toContain('donation_keys_page=2');
-    await view.user.click(await screen.findByRole('link', { name: 'Open details' }));
-    await view.user.click(screen.getByRole('link', { name: 'Return to donations' }));
-    region = await screen.findByRole('region', { name: 'View donated keys' });
+    await view.user.click(await screen.findByRole('link', { name: 'Manage' }));
+    const region = await screen.findByRole('region', { name: 'View donated keys' });
+    await within(region).findByText(/head1…tail/);
+    await view.user.click(within(region).getByRole('button', { name: 'Next' }));
     await within(region).findByText(/head21…tail/);
+    expect(within(region).queryByText(/head1…tail/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toContain('donation_keys_page=2');
+    await view.user.click(screen.getByRole('link', { name: 'Return to donations' }));
+    await screen.findByText('needle submission');
     expect(screen.getByTestId('location').textContent).toContain('donation_q=needle');
     expect(requests.every((path) => !path.includes('limit='))).toBe(true);
   });
@@ -210,20 +227,15 @@ describe('owner donation pages', () => {
     const view = await renderWithProviders(<App />, {
       station: 'user',
       role: 'user',
-      route: '/charity?tab=donations&donation_q=needle&donation_expanded=21',
+      route: '/charity?tab=donations&donation_q=needle',
     });
     login(view.queryClient, account);
-    await screen.findByText(/head1…tail/);
-    await waitFor(() =>
-      expect(requests).toContain('7:/api/donations/21/uses?page=1&page_size=100&donation_key_id=1'),
-    );
+    await screen.findByText('needle submission');
     await act(async () => {
       account = '8';
       login(view.queryClient, account);
     });
     await screen.findByText('Submission 1');
-    expect(screen.queryByText(/head1…tail/)).not.toBeInTheDocument();
-    expect(screen.getByTestId('location').textContent).not.toContain('donation_expanded');
     expect(screen.getByTestId('location').textContent).not.toContain('donation_q');
     expect(requests.filter((request) => request.startsWith('8:'))).toEqual([
       '8:/api/donations?view=current&page=1&page_size=20',
@@ -260,17 +272,11 @@ describe('owner donation pages', () => {
     await view.queryClient.invalidateQueries({ queryKey: economyKeys.donations });
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
     expect(screen.getByText('Submission 1')).toBeVisible();
-    const keysAction = screen.getByRole('button', { name: 'View donated keys' });
-    expect(keysAction).toBeDisabled();
-    await view.user.click(keysAction);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await view.user.keyboard('{Escape}');
+    expect(screen.queryByRole('link', { name: 'Manage' })).not.toBeInTheDocument();
+    expect(screen.getByText('Manage')).toHaveAttribute('aria-disabled', 'true');
     status = 200;
     await view.user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'View donated keys' })).toBeEnabled(),
-    );
-    await view.user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Manage' })).toBeVisible());
     status = 401;
     await view.queryClient.invalidateQueries({ queryKey: economyKeys.donations });
     await screen.findByText('Session closed');
@@ -336,43 +342,58 @@ describe('owner donation pages', () => {
     expect(writes[0].key).not.toBe(writes[1].key);
   });
 
-  it('opens ended keys by default for a terminal donation', async () => {
+  it('redirects legacy donation_expanded links to detail and opens ended keys by default for a terminal multi-key donation', async () => {
     const keyViews: (string | null)[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async (input) => {
         const url = new URL(String(input), 'https://fixture.example');
-        if (url.pathname === '/api/donations')
-          return json(
-            page(
-              [
-                {
-                  ...donation(21),
-                  status: 'deleted',
-                  state_counts: { ...counts, pending: '0', ended: '21' },
-                },
-              ],
-              url.searchParams,
-            ),
-          );
-        if (url.pathname === '/api/donations/21/keys') {
+        if (url.pathname === '/api/donations/99/keys') {
           keyViews.push(url.searchParams.get('view'));
           return json(page([], url.searchParams));
         }
-        throw new Error('Unexpected request');
+        throw new Error(`Unexpected request: ${url.pathname}`);
       }),
     );
     const view = await renderWithProviders(<App />, {
       station: 'user',
       role: 'user',
-      route: '/charity?tab=donations&donation_view=history&donation_expanded=21',
+      route: '/charity?tab=donations&donation_view=history&donation_expanded=99',
     });
     login(view.queryClient, '7');
     const region = await screen.findByRole('region', { name: 'View donated keys' });
+    expect(screen.getByTestId('location').textContent).toBe('/charity/donations/99');
     await within(region).findByRole('tab', { name: 'Ended', selected: true });
     await waitFor(() => expect(keyViews).toEqual(['ended']));
     await view.user.click(within(region).getByRole('tab', { name: 'All keys' }));
     await waitFor(() => expect(keyViews).toEqual(['ended', 'all']));
+  });
+
+  it('flattens single-key donation detail without inner key filter tabs or pagination', async () => {
+    const keyViews: (string | null)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input), 'https://fixture.example');
+        if (url.pathname === '/api/donations/1/keys') {
+          keyViews.push(url.searchParams.get('view'));
+          return json(page([{ ...key(1), donation_id: '1' }], url.searchParams));
+        }
+        if (url.pathname === '/api/donations/1/uses') return json(page([], url.searchParams));
+        throw new Error(`Unexpected request: ${url.pathname}`);
+      }),
+    );
+    const view = await renderWithProviders(<App />, {
+      station: 'user',
+      role: 'user',
+      route: '/charity/donations/1',
+    });
+    login(view.queryClient, '7');
+    const region = await screen.findByRole('region', { name: 'View donated keys' });
+    await within(region).findByText(/head1…tail/);
+    expect(keyViews).toEqual(['all']);
+    expect(within(region).queryByRole('tablist')).not.toBeInTheDocument();
+    expect(within(region).queryByRole('navigation')).not.toBeInTheDocument();
   });
   it('does not follow a late batch cursor after the account changes', async () => {
     let finish!: (response: Response) => void;

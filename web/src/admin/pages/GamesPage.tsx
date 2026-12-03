@@ -4,7 +4,6 @@ import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { LakeFields, lakeWire } from '../features/lakenotes/LakeFields';
 import './games.css';
 import { useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -20,16 +19,19 @@ import {
   patchGamesConfig,
   type GamesConfig,
 } from '../features/operations/economy';
+import { ButtonLink } from '../features/operations/ButtonLink';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
 import { DuelConfiguration } from '../features/games/Configuration';
 import {
   CatchFields,
+  BluewhaleFields,
   FishingFields,
   LinklinkFields,
   RPSFields,
 } from '../features/games/GameFields';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import {
+  Button,
   Note,
   Panel,
   PanelBody,
@@ -46,7 +48,6 @@ import {
 import { validateDuelConfigurations } from '../features/games/config';
 import { fishingChanceValid } from '../features/games/fishing';
 import { gameLabel, modeLabel, useGameAdminText } from '../features/games/copy';
-import '@shared/operations/operations.css';
 
 type GameName = 'fishing' | 'linklink' | 'rps';
 type RPSMode = 'quick' | 'standard' | 'deathmatch';
@@ -122,7 +123,14 @@ const validInteger = (value: number, minimum: number, maximum: number) =>
   Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 
 type ConfigGame =
-  GameName | 'bidding' | 'likes' | 'blackjack' | 'gwent' | 'steadycatch' | 'lakenotes';
+  | GameName
+  | 'bidding'
+  | 'likes'
+  | 'blackjack'
+  | 'gwent'
+  | 'steadycatch'
+  | 'bluewhale'
+  | 'lakenotes';
 const moduleNames: readonly ConfigGame[] = [
   'fishing',
   'linklink',
@@ -132,6 +140,7 @@ const moduleNames: readonly ConfigGame[] = [
   'blackjack',
   'gwent',
   'steadycatch',
+  'bluewhale',
   'lakenotes',
 ];
 const previousModulesKey = 'nonbiri.admin.games.previous-modules';
@@ -341,6 +350,8 @@ function canonicalGamesDraft(draft: GamesConfig): GamesConfig {
     if (milli === null) return value;
     return `${milli / 1000n}${milli % 1000n ? '.' + (milli % 1000n).toString().padStart(3, '0').replace(/0+$/, '') : ''}`;
   };
+  for (const key of ['price', 'express_first_clear_reward', 'voyage_first_clear_reward'] as const)
+    result.bluewhale[key] = canonical(result.bluewhale[key]);
   result.steadycatch.price = canonical(result.steadycatch.price);
   result.steadycatch.first_clear_reward = canonical(result.steadycatch.first_clear_reward);
   for (const bait of ['worm', 'lure', 'premium'] as const)
@@ -397,6 +408,7 @@ function GamesEditor({
     game === 'likes' ||
     game === 'blackjack' ||
     game === 'gwent' ||
+    game === 'bluewhale' ||
     game === 'steadycatch' ||
     game === 'lakenotes'
       ? gameLabel(game, text)
@@ -418,6 +430,23 @@ function GamesEditor({
         ),
       };
     }
+    if (draft.bluewhale.enabled && !draft.master_enabled)
+      return {
+        game: 'bluewhale',
+        message: text('请先开启小游戏总开关。', 'Enable the games master switch first.'),
+      };
+    if (
+      (['price', 'express_first_clear_reward', 'voyage_first_clear_reward'] as const).some(
+        (key) => amountMilli(draft.bluewhale[key]) === null,
+      )
+    )
+      return {
+        game: 'bluewhale',
+        message: text(
+          '金额应为非负数，最多三位小数。',
+          'Use nonnegative amounts with up to three decimal places.',
+        ),
+      };
     if (draft.steadycatch.enabled && !draft.master_enabled)
       return {
         game: 'steadycatch',
@@ -542,6 +571,11 @@ function GamesEditor({
   const summary = (game: ConfigGame) => {
     if (game === 'lakenotes')
       return text('免费常驻 · 四向兑换', 'Free play · four exchange directions');
+    if (game === 'bluewhale')
+      return text(
+        '两种航次各发一次首通通用积分',
+        'Each mode awards general credits on its first clear',
+      );
     if (game === 'steadycatch')
       return text(
         '90 秒接物挑战 · 仅首通奖励',
@@ -619,15 +653,14 @@ function GamesEditor({
                       edit((current) => ({ ...current, [game]: { ...current[game], enabled } }))
                     }
                   />
-                  <button
-                    className="nb-btn nb-btn--secondary"
-                    type="button"
+                  <Button
+                    variant="secondary"
                     disabled={save.isPending}
                     aria-label={`${label(game)} ${t('admin.games.controls.settings')}`}
                     onClick={() => open(game)}
                   >
                     {t('admin.games.controls.settings')}
-                  </button>
+                  </Button>
                 </div>
               ))}
           </div>
@@ -677,30 +710,19 @@ function GamesEditor({
         busy={save.isPending}
         footer={
           <>
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={save.isPending}
-              onClick={discardGame}
-            >
+            <Button variant="secondary" disabled={save.isPending} onClick={discardGame}>
               {t('admin.games.discardGameEdits', { game: active ? label(active) : '' })}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={save.isPending}
-              onClick={close}
-            >
+            </Button>
+            <Button variant="secondary" disabled={save.isPending} onClick={close}>
               {t('admin.audit.keepGameDraft')}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--primary"
+            </Button>
+            <Button
+              variant="primary"
               disabled={save.isPending || !changed || !!formError || stale}
               onClick={submit}
             >
               {t('admin.games.saveAllChanges')}
-            </button>
+            </Button>
           </>
         }
       >
@@ -709,6 +731,9 @@ function GamesEditor({
         {save.error ? <ErrorState error={save.error} /> : null}
         {active === 'lakenotes' && (
           <LakeFields draft={draft} edit={edit} disabled={save.isPending} />
+        )}
+        {active === 'bluewhale' && (
+          <BluewhaleFields draft={draft} edit={edit} disabled={save.isPending} />
         )}
         {active === 'steadycatch' && (
           <CatchFields draft={draft} edit={edit} disabled={save.isPending} />
@@ -758,7 +783,7 @@ export function GamesPage() {
   const initialConfigFailure = !config.data && config.error;
 
   return (
-    <div className="page ops-page admin-games-page">
+    <div className="page admin-games-page">
       <PageHeader
         title={t('admin.games.title')}
         description={duelText(
@@ -768,23 +793,23 @@ export function GamesPage() {
       />
       <div className="admin-games-toolbar">
         <div className="nb-actions">
-          <Link className="nb-btn nb-btn--secondary" to="/games/whale-haven">
+          <ButtonLink variant="secondary" size="sm" to="/games/whale-haven">
             {duelText('鲸鱼湾小筑', 'Whale Haven')}
-          </Link>
-          <Link className="nb-btn nb-btn--secondary" to="/games/lake-notes/periods">
+          </ButtonLink>
+          <ButtonLink variant="secondary" size="sm" to="/games/lake-notes/periods">
             {t('admin.lakeNotes.title')}
-          </Link>
-          <Link className="nb-btn nb-btn--secondary" to="/games/companions">
+          </ButtonLink>
+          <ButtonLink variant="secondary" size="sm" to="/games/companions">
             {t('common.companion.adminTitle')}
-          </Link>
+          </ButtonLink>
           {config.data?.bidding && config.data.likes ? (
-            <Link className="nb-btn nb-btn--secondary" to="/games/history">
+            <ButtonLink variant="secondary" size="sm" to="/games/history">
               {duelText('对战历史与导出', 'Match history and exports')}
-            </Link>
+            </ButtonLink>
           ) : null}
-          <Link className="nb-btn nb-btn--secondary" to="/games/blackjack/history">
+          <ButtonLink variant="secondary" size="sm" to="/games/blackjack/history">
             {duelText('二十一点历史', 'Blackjack history')}
-          </Link>
+          </ButtonLink>
         </div>
         {counts.data &&
         !counts.error &&
@@ -807,7 +832,7 @@ export function GamesPage() {
             ) : counts.error ? (
               <ErrorState error={counts.error} onRetry={() => void counts.refetch()} />
             ) : (
-              <div className="ops-grid">
+              <div className="nb-grid nb-grid--2 admin-games-counts">
                 <section>
                   <h3>{t('admin.games.counts.games')}</h3>
                   {counts.data.games.map((row, index) => {
@@ -820,6 +845,7 @@ export function GamesPage() {
                                 row.game === 'likes' ||
                                 row.game === 'blackjack' ||
                                 row.game === 'gwent' ||
+                                row.game === 'bluewhale' ||
                                 row.game === 'steadycatch' ||
                                 row.game === 'lakenotes'
                                   ? modeLabel(row.mode, duelText)
@@ -838,6 +864,7 @@ export function GamesPage() {
                                 row.game === 'likes' ||
                                 row.game === 'blackjack' ||
                                 row.game === 'gwent' ||
+                                row.game === 'bluewhale' ||
                                 row.game === 'steadycatch' ||
                                 row.game === 'lakenotes'
                                   ? ({
@@ -866,6 +893,7 @@ export function GamesPage() {
                           row.game === 'likes' ||
                           row.game === 'blackjack' ||
                           row.game === 'gwent' ||
+                          row.game === 'bluewhale' ||
                           row.game === 'steadycatch' ||
                           row.game === 'lakenotes'
                             ? gameLabel(row.game, duelText)

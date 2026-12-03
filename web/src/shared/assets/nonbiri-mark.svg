@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
   <title>NonbiriAPI</title>
   <defs>
-    <linearGradient id="nb-mark-gradient" x1="0" x2="1" y1="0" y2="1">
-      <stop offset="0" stop-color="#2b8576"/>
-      <stop offset="1" stop-color="#175a52"/>
+    <linearGradient id="nb-mark-gradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#0369a1"/>
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="18" fill="url(#nb-mark-gradient)"/>
-  <path d="M20.5 45.5V18.5L43.5 45.5V18.5" fill="none" stroke="#fffdf8" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M20.5 45.5V18.5L43.5 45.5V18.5" fill="none" stroke="#ffffff" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

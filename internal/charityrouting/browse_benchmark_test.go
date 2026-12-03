@@ -3,6 +3,7 @@ package charityrouting
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -10,6 +11,38 @@ import (
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
+
+func BenchmarkDonationIntake(b *testing.B) {
+	env := newBrowseProjectionFixture(b, 100, 4)
+	for _, full := range []bool{true, false} {
+		b.Run(map[bool]string{true: "capability", false: "intake"}[full], func(b *testing.B) {
+			b.ReportAllocs()
+			var size int
+			for b.Loop() {
+				var payload any
+				if full {
+					value, err := env.service.Capability(b.Context(), env.caller, routingTestNow)
+					if err != nil {
+						b.Fatal(err)
+					}
+					payload = value
+				} else {
+					intake, err := env.service.DonationIntake(b.Context(), env.caller)
+					if err != nil {
+						b.Fatal(err)
+					}
+					payload = map[string]string{"donation_intake": intake}
+				}
+				raw, err := json.Marshal(payload)
+				if err != nil {
+					b.Fatal(err)
+				}
+				size = len(raw)
+			}
+			b.ReportMetric(float64(size), "body-bytes/op")
+		})
+	}
+}
 
 func BenchmarkBrowseModelProjection(b *testing.B) {
 	for _, models := range []int{100, 327} {

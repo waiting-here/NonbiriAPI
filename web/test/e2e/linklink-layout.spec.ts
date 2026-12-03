@@ -291,7 +291,7 @@ async function applyViewport(
     document.documentElement.dataset.density = density;
     document.documentElement.dataset.fontSize = fontSize;
   }, fixture);
-  const expectedBackground = fixture.theme === 'dark' ? 'rgb(22, 21, 19)' : 'rgb(246, 244, 239)';
+  const expectedBackground = fixture.theme === 'dark' ? 'rgb(9, 14, 30)' : 'rgb(238, 244, 255)';
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
     .toBe(expectedBackground);

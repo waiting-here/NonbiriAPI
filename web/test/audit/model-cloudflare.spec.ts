@@ -96,12 +96,19 @@ async function saveSeparateAdaptation(
   modelPath: string,
 ) {
   const before = await read(context, origin, modelPath);
-  const summary = page
-    .locator('summary')
-    .filter({ has: page.getByText(common.requestAdaptation.model.title, { exact: true }) });
-  await summary.click();
-  const fold = summary.locator('..');
-  const forwarded = fold.getByRole('group', {
+  const personal = modelPath.startsWith('/api/models/');
+  let container;
+  if (personal) {
+    await page.getByRole('tab', { name: 'Request adaptation & policies', exact: true }).click();
+    container = page.getByRole('tabpanel');
+  } else {
+    const summary = page
+      .locator('summary')
+      .filter({ has: page.getByText(common.requestAdaptation.model.title, { exact: true }) });
+    await summary.click();
+    container = summary.locator('..');
+  }
+  const forwarded = container.getByRole('group', {
     name: common.requestAdaptation.model.forwardHeaders,
     exact: true,
   });
@@ -114,7 +121,7 @@ async function saveSeparateAdaptation(
     (response) =>
       new URL(response.url()).pathname === path && response.request().method() === 'PUT',
   );
-  await fold
+  await container
     .getByRole('button', { name: common.requestAdaptation.model.save, exact: true })
     .click();
   const response = await saved;
@@ -218,6 +225,10 @@ test('personal models default on and retain a changed setting after a real revis
       .locator('[data-component="page-header"]')
       .getByRole('button', { name: 'Create model', exact: true })
       .click();
+    await page
+      .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+      .locator('xpath=ancestor::label[1]')
+      .click();
     await openAdvancedSettings(page, true);
     const toggle = page.getByRole('switch', { name: copy.label, exact: true });
     await expect(toggle).toBeChecked();
@@ -314,8 +325,13 @@ for (const role of ['admin', 6] as const) {
         process.env.NONBIRI_ENDPOINT_POLICIES_BROWSER === '1' ? 'worker' : 'direct',
       );
       expect(current.session_headers).toEqual(managedHeaders);
+      await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
       await expectManagedHeaders(page);
-      if (role === 'admin') await saveSeparateAdaptation(page, context, origin, path);
+      if (role === 'admin') {
+        await page.getByRole('tab', { name: 'Connection pool & routing', exact: true }).click();
+        await saveSeparateAdaptation(page, context, origin, path);
+        await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
+      }
       await expect(toggle).toBeChecked();
       await setControlChecked(toggle, false);
       const save = page.getByRole('button', {
@@ -328,6 +344,7 @@ for (const role of ['admin', 6] as const) {
         .poll(async () => (await read(context, origin, path)).cloudflare_proxy_enabled)
         .toBe(false);
       await page.reload();
+      await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
       await expect(toggle).not.toBeChecked();
       current = await read(context, origin, path);
       await setControlChecked(toggle, true);
@@ -381,6 +398,7 @@ test('level 5 reads the saved setting and cannot change the global model policy'
     const current = await read(context, origin, path);
     const page = await context.newPage();
     await page.goto(origin + managementPath(5, { charity_model: id }));
+    await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
     await openAdvancedSettings(page);
     await expect(page.getByText(copy.label, { exact: true })).toBeVisible();
     const forwarding = page.getByRole('switch', { name: copy.label, exact: true });

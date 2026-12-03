@@ -46,6 +46,7 @@ type ExportDocument struct {
 	RPS                 RPSExport                       `json:"rps"`
 	Bidding             DuelExport                      `json:"bidding"`
 	Likes               DuelExport                      `json:"likes"`
+	BlueWhale           BlueWhaleExport                 `json:"bluewhale"`
 	SteadyCatch         CatchExport                     `json:"steadycatch"`
 	Gwent               DuelExport                      `json:"gwent"`
 	Blackjack           BlackjackExport                 `json:"blackjack"`

@@ -7,7 +7,15 @@ import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Field, FilterBar, Fold, Panel, PanelBody, PanelHead } from '@shared/components/ui';
+import {
+  Button,
+  Field,
+  FilterBar,
+  Fold,
+  Panel,
+  PanelBody,
+  PanelHead,
+} from '@shared/components/ui';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCredits } from '../../user/games/common/strict';
 import { useAdminSession } from '../data';
@@ -21,7 +29,6 @@ import { ExportPanel } from '../features/games/ExportPanel';
 import { BlackjackBoard, BlackjackSettlement } from '../../user/games/blackjack/Table';
 import '../../user/games/bidding/bidding.css';
 import '../../user/games/blackjack/blackjack.css';
-import '@shared/operations/operations.css';
 
 function Detail({
   dataset,
@@ -42,9 +49,9 @@ function Detail({
   return (
     <div className="nb-stack">
       <div className="nb-actions">
-        <button type="button" className="nb-btn nb-btn--secondary" onClick={back}>
+        <Button variant="secondary" onClick={back}>
           ← {t('返回列表', 'Back to list')}
-        </button>
+        </Button>
       </div>
       {detail.isPending ? (
         <LoadingState />
@@ -138,7 +145,7 @@ export function BlackjackHistoryPage() {
     retry: false,
   });
   return (
-    <div className="page ops-page">
+    <div className="page">
       <PageHeader
         back={<Link to="/games">{t('返回游戏配置', 'Back to game settings')}</Link>}
         title={t('二十一点历史与导出', 'Blackjack history and exports')}
@@ -184,12 +191,7 @@ export function BlackjackHistoryPage() {
                 <>
                   <div className="bj-history-list">
                     {page.data.items.map((h) => (
-                      <button
-                        type="button"
-                        className="nb-btn nb-btn--secondary"
-                        key={h.id}
-                        onClick={() => setSelected(h.id)}
-                      >
+                      <Button variant="secondary" key={h.id} onClick={() => setSelected(h.id)}>
                         <span>
                           {h.started_at === null
                             ? text('admin.gameHistory.anonymousMatch')
@@ -207,7 +209,7 @@ export function BlackjackHistoryPage() {
                             </>
                           )}
                         </span>
-                      </button>
+                      </Button>
                     ))}
                   </div>
                   {!page.data.items.length && (

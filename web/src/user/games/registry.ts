@@ -16,6 +16,12 @@ const Catch = lazy(async () => ({
 function CatchPage() {
   return createElement(Suspense, { fallback: createElement(GameLoading) }, createElement(Catch));
 }
+const Harbor = lazy(async () => ({
+  default: (await import('./bluewhale/BluewhalePage')).BluewhalePage,
+}));
+function HarborPage() {
+  return createElement(Suspense, { fallback: createElement(GameLoading) }, createElement(Harbor));
+}
 const Lake = lazy(async () => ({
   default: (await import('../activities/lake-notes/LakeNotesPage')).LakeNotesPage,
 }));
@@ -108,6 +114,7 @@ export const gameRegistry: readonly GameRegistration[] = Object.freeze([
     titleKey: 'games.steadycatch.title',
     page: CatchPage,
   },
+  { id: 'bluewhale', version: 1, titleKey: 'games.bluewhale.title', page: HarborPage },
   { id: 'blackjack', version: 1, titleKey: 'games.blackjack.title', page: BlackjackPage },
   {
     id: 'lakenotes',

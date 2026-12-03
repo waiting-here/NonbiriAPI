@@ -1,5 +1,5 @@
 import { formatCount } from '@shared/utils/formatNumber';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
@@ -43,10 +43,12 @@ import './workflow.css';
 export function ChannelBindingPresets({
   role,
   accountId,
+  subnav,
   onCapabilityLoss,
 }: {
   role: CharityRole;
   accountId: string;
+  subnav?: ReactNode;
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
@@ -105,7 +107,7 @@ export function ChannelBindingPresets({
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <DraftLeaveScope>
-      <div className="page ops-page nb-form">
+      <div className="page nb-page-stack nb-form">
         <PageHeader
           title={t('common.bindingPresets.title')}
           description={t('common.bindingPresets.help')}
@@ -119,6 +121,7 @@ export function ChannelBindingPresets({
             )
           }
         />
+        {subnav}
         {mounted.map((entry) => (
           <div key={entry.channel_id} hidden={channel?.channel_id !== entry.channel_id}>
             <PresetWorkspace

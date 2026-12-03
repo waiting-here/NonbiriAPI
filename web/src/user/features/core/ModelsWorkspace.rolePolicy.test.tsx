@@ -90,7 +90,9 @@ async function renderEditor(create = false) {
       name: create ? 'Create model' : 'Edit model',
     }),
   );
-  if (!create) {
+  if (create) {
+    await view.user.click(screen.getByRole('radio', { name: 'Custom / multi-source model' }));
+  } else {
     await view.user.click(screen.getByText('Advanced behavior', { selector: 'strong' }));
     await view.user.click(screen.getByText(/Default:.*role rules/));
   }
@@ -156,7 +158,7 @@ describe('personal model role editor', () => {
         screen.queryByRole('group', { name: 'Message role handling' }),
       ).not.toBeInTheDocument(),
     );
-    await view.user.click(screen.getByText('Advanced behavior', { selector: 'strong' }));
+    await view.user.click(screen.getByRole('tab', { name: 'Request adaptation & policies' }));
     expect(screen.getByText('critic')).toBeVisible();
   });
 
@@ -207,7 +209,7 @@ describe('personal model role editor', () => {
       ).not.toBeInTheDocument(),
     );
     expect(f.writes).toHaveLength(1);
-    await view.user.click(screen.getByText('Advanced behavior', { selector: 'strong' }));
+    await view.user.click(screen.getByRole('tab', { name: 'Request adaptation & policies' }));
     expect(screen.getByText('developer')).toBeVisible();
   });
 

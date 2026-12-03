@@ -48,12 +48,14 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
               apply: 'build' as const,
               async writeBundle() {
                 const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
-                const userArt = join(publicDir, 'assets', 'whale-haven');
+                const userArt = ['whale-haven', 'bluewhale'].map((game) =>
+                  join(publicDir, 'assets', game),
+                );
                 const out = fileURLToPath(new URL('./dist/admin/', import.meta.url));
                 for (const entry of await readdir(publicDir)) {
                   await cp(join(publicDir, entry), join(out, entry), {
                     recursive: true,
-                    filter: (path) => path !== userArt,
+                    filter: (path) => !userArt.includes(path),
                   });
                 }
               },
@@ -63,6 +65,9 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
     ],
     resolve: {
       alias: {
+        littlejsengine: fileURLToPath(
+          new URL('./vendor/bluewhale/littlejs.esm.min.js', import.meta.url),
+        ),
         '@shared': fileURLToPath(new URL('./src/shared', import.meta.url)),
       },
     },
@@ -82,6 +87,12 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
       emptyOutDir: true,
       sourcemap: false,
       rolldownOptions: {
+        input:
+          mode === 'user'
+            ? ['index.html', 'assets/bluewhale/harbor.html'].map((entry) =>
+                fileURLToPath(new URL('./src/user/' + entry, import.meta.url)),
+              )
+            : undefined,
         output: {
           codeSplitting: {
             groups: [

@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({ create: vi.fn(), capability: vi.fn(), donation
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   createDonation: mocks.create,
-  getCharityCapability: mocks.capability,
+  getDonationIntake: mocks.capability,
   getDonations: mocks.donations,
 }));
 function deferred<T>() {
@@ -81,7 +81,7 @@ describe('donation commands bind the initiating account', () => {
       await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
       await act(async () => {
         login('8');
-        client.setQueryData(economyKeys.charityCapability, { marker: 'new-account' });
+        client.setQueryData(economyKeys.donationIntake, { marker: 'new-account' });
         if (status === 200) response.resolve(donation);
         else
           response.reject(
@@ -98,7 +98,7 @@ describe('donation commands bind the initiating account', () => {
       expect(mocks.capability).not.toHaveBeenCalled();
       expect(mocks.donations).not.toHaveBeenCalled();
       expect(client.getQueryData(['user', 'session'])).toMatchObject({ user: { id: '8' } });
-      expect(client.getQueryData(economyKeys.charityCapability)).toEqual({ marker: 'new-account' });
+      expect(client.getQueryData(economyKeys.donationIntake)).toEqual({ marker: 'new-account' });
     },
   );
 
@@ -115,12 +115,12 @@ describe('donation commands bind the initiating account', () => {
     await waitFor(() => expect(mocks.capability).toHaveBeenCalledOnce());
     await act(async () => {
       login('8');
-      client.setQueryData(economyKeys.charityCapability, { marker: 'new-account' });
+      client.setQueryData(economyKeys.donationIntake, { marker: 'new-account' });
       capability.resolve({ donationIntake: 'closed' });
       await expect(pending).rejects.toMatchObject({ stationSessionChanged: true });
     });
     expect(success).not.toHaveBeenCalled();
-    expect(client.getQueryData(economyKeys.charityCapability)).toEqual({ marker: 'new-account' });
+    expect(client.getQueryData(economyKeys.donationIntake)).toEqual({ marker: 'new-account' });
     expect(view.result.current.outcome).toBe('idle');
   });
 });

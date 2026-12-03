@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import {
   Affix,
+  Button,
   Field,
   FormActions,
   Note,
@@ -35,6 +36,7 @@ import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
 import { createTimeDraft, timeDraftValue } from '@shared/time';
 import { useAdminSession } from '../data';
+import { ButtonLink } from '../features/operations/ButtonLink';
 import '@shared/limitedactivities/limited.css';
 const configKey = ['admin', 'limited-activities', 'picture-book'] as const;
 export type PictureBookSection = 'exchange' | 'service' | 'models' | 'recovery';
@@ -225,13 +227,13 @@ function ConfigForm({ detail }: { readonly detail: ActivityDetail }) {
           {formError || save.error ? <ErrorState error={formError ?? save.error} /> : null}
           {saved ? <Note tone="ok">{text('common.settingsSaved')}</Note> : null}
           <FormActions>
-            <button
-              className="nb-btn nb-btn--primary"
+            <Button
+              variant="primary"
               type="submit"
               disabled={save.isPending || (stale && !uncertain)}
             >
               {uncertain ? text('common.retrySave') : text('common.saveSettings')}
-            </button>
+            </Button>
           </FormActions>
         </form>
       </PanelBody>
@@ -342,9 +344,9 @@ export function LimitedActivitiesPage({
                   ) : null}
                   <p>{entry.description}</p>
                   <div className="nb-actions">
-                    <Link className="nb-btn nb-btn--secondary" to={entry.to}>
+                    <ButtonLink variant="secondary" to={entry.to}>
                       {copy('设置', 'Settings')}
-                    </Link>
+                    </ButtonLink>
                   </div>
                 </div>
               </PanelBody>

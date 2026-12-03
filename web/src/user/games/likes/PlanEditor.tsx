@@ -33,7 +33,7 @@ export function PlanSummary({
       .join(' · ');
   return (
     <div className="likes-plan-summary">
-      <span>
+      <span className={plan.purchases.length > 0 ? 'is-filled' : undefined}>
         {text('likes.shop')}:{' '}
         {plan.purchases.length
           ? plan.purchases
@@ -44,12 +44,12 @@ export function PlanSummary({
               .join(' + ')
           : text('likes.none')}
       </span>
-      <span>
+      <span className={plan.main ? 'is-filled is-main' : undefined}>
         {text('likes.main')}:{' '}
         {plan.main ? describe(plan.main) : (emptyMainLabel ?? text('likes.skip'))}
       </span>
       {plan.extra.map((choice, i) => (
-        <span key={i}>
+        <span key={i} className="is-filled is-extra">
           {text('likes.extra')}: {describe(choice)}
         </span>
       ))}
@@ -285,7 +285,7 @@ export function PlanEditor({
                 (item === 'charge' && state.view.energy >= catalog.parameters.ENERGY_CAP) ||
                 (item === 'cleanse' && cleansable.length === 0);
               return (
-                <div key={item}>
+                <div key={item} className={selected ? 'is-selected' : undefined}>
                   <strong>{shopName(item, text)}</strong>
                   <span>
                     {prices[item]} {text('likes.baseGold')}
@@ -349,7 +349,11 @@ export function PlanEditor({
         <>
           <div className="likes-skill-grid">
             {skills.map((skill) => (
-              <div key={skill.id} className="likes-skill-option">
+              <div
+                key={skill.id}
+                className={`likes-skill-option${plan.main?.skillId === skill.id ? ' is-selected' : ''}`}
+                data-kind={skill.kind}
+              >
                 <button
                   type="button"
                   disabled={

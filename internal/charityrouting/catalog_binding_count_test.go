@@ -31,7 +31,7 @@ SELECT binding_id,donation_key_id,?,native_service_mask,selection_origin,?,creat
 	query := func(scope string, caller bool, member ...string) int {
 		t.Helper()
 		var count int
-		err := env.store.ReadDB().QueryRow(`SELECT `+availableCandidateCountSQL(scope, caller, member...)+`
+		err := env.store.ReadDB().QueryRow(`SELECT `+availableCandidateThresholdSQL(scope, caller, member...)+`
 FROM charity_models cm CROSS JOIN (SELECT ? AS decision_now,1 AS charity_enabled,? AS caller_id,1 AS caller_level,1 AS token_reserve) cx WHERE cm.id=?`, routingTestNow, owner, modelID).Scan(&count)
 		if err != nil {
 			t.Fatal(err)

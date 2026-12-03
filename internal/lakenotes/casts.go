@@ -49,7 +49,7 @@ func scanCastContext(ctx context.Context, scan func(...any) error) (_ castRow, r
 		if !paused || held || string(reward) != "{}" {
 			return row, ErrInvariant
 		}
-		row.state, e = decodeCancelledCast(version, rulesID, snapshot, tick)
+		row.state, e = decodeCancelledCast(version, rulesID, snapshot)
 	} else {
 		row.state, e = decodeStoredCast(version, rulesID, snapshot)
 	}
@@ -135,7 +135,7 @@ func saveCastTx(ctx context.Context, tx *sql.Tx, c *castRow, now time.Time, ack 
 	state.Reward = nil
 
 	encode := lakePhase(ctx, "encode")
-	raw, e := rules.EncodeCast(state)
+	raw, e := encodeStoredCast(state)
 	encode(e)
 	if e != nil {
 		return e
@@ -286,7 +286,7 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 		}
 		deadline := now.Add(LeaseDuration).UnixNano()
 		encode := lakePhase(ctx, "encode")
-		raw, e := rules.EncodeCast(state)
+		raw, e := encodeStoredCast(state)
 		encode(e)
 		if e != nil {
 			return CastResult{}, e
@@ -297,7 +297,7 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 		if e != nil {
 			return CastResult{}, e
 		}
-		// EncodeCast validated the new state. The insert stored these exact
+		// The storage encoder validated the new state. The insert stored these exact
 		// controller values; no hook or further mutation invalidates them.
 		c = castRow{id: id, user: user, generation: 1, revision: 1, state: state,
 			started: sql.NullInt64{Int64: now.UnixNano(), Valid: true}, lease: sql.NullInt64{Int64: deadline, Valid: true}}

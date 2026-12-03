@@ -58,5 +58,5 @@ export function SafeAnnouncementBody({ html }: { html: string }) {
   } catch {
     return <p className="field-error" role="alert">The announcement body could not be rendered safely.</p>;
   }
-  return <div className="ops-announcement-body">{content}</div>;
+  return <div className="nb-announcement-body">{content}</div>;
 }

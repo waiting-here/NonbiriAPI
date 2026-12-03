@@ -38,6 +38,14 @@ export function servicePanel(page: Page, locale: ServiceLocale = 'en', addingEnt
     exact: true,
   });
 }
+export async function selectCustomService(panel: Locator, locale: ServiceLocale = 'en') {
+  await expect(panel.locator('.service-create')).toBeVisible();
+  const copy = (locale === 'zh' ? commonZh : commonEn).common.connections;
+  const customMode = panel.getByRole('radio', { name: copy.custom, exact: true });
+  if ((await customMode.count()) > 0 && !(await customMode.isChecked())) {
+    await customMode.locator('xpath=ancestor::label[1]').click();
+  }
+}
 export async function fillService(
   panel: Locator,
   input: {
@@ -68,6 +76,7 @@ export async function fillService(
   };
   const label = protocols[input.protocol ?? 'openai-compatible'];
   expect(label).toBeTruthy();
+  await selectCustomService(panel, locale);
   await panel.getByLabel(services.serviceAddress, { exact: true }).fill(input.url);
   await panel.getByLabel(serviceCopy(locale).serviceName, { exact: true }).fill(input.name);
   if (input.protocol !== undefined) {

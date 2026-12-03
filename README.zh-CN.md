@@ -14,7 +14,9 @@ v1.4.0 改进用户站与管理站的服务接入、模型发现、公益绑定�
 
 《竞标对决》《回合制对战小游戏（测试）》和《AI 昆特牌》各提供一款可免费挑战的内置陪玩。服务持续运行时可以关页后继续，结束后可从自己的席位逐步复盘。服务重启会取消未完局、清退候场。鲸鱼湾的串门、工资与离线生产仍按原有时间结算。[游戏陪玩](docs/ai-players.md)
 
-当前源码使用 schema 59 和账号导出格式 39。v1.4.0 至 v1.4.2、精确 schema 54 及本地开发版 schema 57、58 实例需停服并使用独立工具显式升级。更早的受支持版本先经 v1.3.12 中转。[数据库升级](docs/database-upgrades.md) · [版本记录](CHANGELOG.md)
+《贪玩蓝鲸（测试）》有急速和标准两条航线，各设得分榜。默认每次出航收取 100 悠哉积分，急速首通奖励 1,000 通用悠哉积分，标准首通奖励 5,000 通用悠哉积分。管理员可调整票价和两项奖励，游戏默认关闭。手机横屏后可出航，退出全屏会暂停，继续同一航次无需再购票。[玩法与结算](docs/api-contract.md#blue-whale-test)
+
+v1.5.0 支持空白启动，或打开带有本版标记、结构匹配的数据库（schema 62）。从 v1.4.3 升级时，管理员须在停服后单独执行随源码提供的迁移脚本。[数据库升级](docs/database-upgrades.md) · [版本记录](CHANGELOG.md)
 
 ## 架构
 
@@ -36,7 +38,7 @@ v1.4.0 改进用户站与管理站的服务接入、模型发现、公益绑定�
 | --- | --- |
 | 启动、恢复与 HTTP 接线 | `main.go`、`internal/app/` |
 | 正式结构与迁移 | `internal/db/`、[数据库升级](docs/database-upgrades.md) |
-| 一次性数据库转换 | `cmd/nonbiri-upgrade-v1/` |
+| 一次性数据库转换 | `scripts/migrations/v1.5.0/` |
 | 账务、导出、删除与留存 | `internal/ledger/`、`internal/lifecycle/`、[生命周期](docs/data-lifecycle-checklist.md) |
 | 连接器、转发与出站策略 | `internal/connector/`、`internal/forward/`、`internal/egress/` |
 | 实验性管理助手 | `internal/aiagent/`、`internal/agentrequest/`、[API 契约](docs/api-contract.md#78-experimental-ai-assistant) |
@@ -133,7 +135,7 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [首次配置](docs/first-run-setup.md) 涵盖私有目录、加密密钥、Discord OAuth 和公共域名。将 [admin.env.example](admin.env.example) 复制到检出目录外，替换占位值并在启动前加载。数据库与对应密钥须配套保留。
 
-新库使用 schema 59，默认开启维护并关闭公共功能。停服并保全匹配的完整恢复集后，可以将精确的 schema 54、55、56 或本地开发版的 57、58 数据库转换为 59。更早的受支持结构先用 v1.3.12 的工具升级。服务只打开精确当前结构，升级由部署者显式执行。账号导出使用格式 39。升级后的数据库只向前使用，开放后的新增数据须保全。[独立升级器](cmd/nonbiri-upgrade-v1/README.md)
+新库使用 schema 62，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.5.0 的脚本支持从 v1.3.10 至 v1.4.3 正式版升级，并核对来源结构指纹。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 41。[迁移脚本及使用说明](scripts/migrations/v1.5.0/README.md)
 
 [部署指南](docs/deployment.md) 说明 systemd、代理、不可变产物、升级和完整快照恢复；启动变量及在线设置统一维护在 [配置参考](docs/configuration.md)。
 

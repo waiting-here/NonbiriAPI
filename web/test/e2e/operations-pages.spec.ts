@@ -382,7 +382,7 @@ test('user announcements render English safe content on the real list and detail
   const documentation = page.getByRole('link', { name: 'Documentation' });
   await expect(documentation).toHaveAttribute('href', 'https://docs.example.test/notice');
   await expect(documentation).toHaveAttribute('rel', 'noopener noreferrer');
-  await expect(page.locator('.ops-announcement-body script')).toHaveCount(0);
+  await expect(page.locator('.nb-announcement-body script')).toHaveCount(0);
   await assertRouteClean(page, setup, scenario);
 });
 
@@ -408,7 +408,7 @@ test('user announcement detail explains the Chinese-to-English authority fallbac
   await page.goto(`${USER_ORIGIN}/announcements/${ANNOUNCEMENT_ID}`);
   await expect(page.locator('.inline-notice')).toContainText('英文');
   await expect(page.getByRole('heading', { name: 'Fallback content' })).toBeVisible();
-  await expect(page.locator('.ops-announcement-body script')).toHaveCount(0);
+  await expect(page.locator('.nb-announcement-body script')).toHaveCount(0);
   await assertRouteClean(page, setup, scenario);
 });
 
@@ -712,7 +712,7 @@ test('administrator announcement list opens the strict published authority detai
   await expect(page).toHaveURL(`${ADMIN_ORIGIN}/announcements/${ANNOUNCEMENT_ID}`);
   await expect(page.locator('input[value="Administrator authority draft"]')).toBeVisible();
   await expect(page.getByText('Published safe body.')).toBeVisible();
-  await expect(page.locator('.ops-announcement-body script')).toHaveCount(0);
+  await expect(page.locator('.nb-announcement-body script')).toHaveCount(0);
   await page.getByRole('link', { name: '返回公告列表' }).click();
   await expect(filter).toHaveValue(privateFilter);
   await page.reload();

@@ -64,6 +64,16 @@
       "introGamesBody": "Check in, join activities or play games.",
       "claimedToday": "Claimed today",
       "whaleVisit": "Care for your whale and visit neighbors",
+      "whaleStatusUnadopted": "Adopt your whale",
+      "whaleStatusForaging": "Foraging at sea · recallable",
+      "whaleStatusVisiting": "Visiting a neighbor",
+      "whaleStatusHungry": "Bowl empty · needs food",
+      "whaleStatusGuestVisiting": "Guest whale visiting",
+      "whaleStatusHomeOk": "Resting at home",
+      "gachaTitle": "True Gacha Simulator",
+      "gachaCheckinStandard": "Free daily ticket available",
+      "gachaCheckinLimited": "Free limited ticket available",
+      "gachaCheckinBoth": "Standard & limited free tickets ready",
       "dailyCheckins": "Daily check-in",
       "checkinReward": "Reward",
       "balanceLimitReached": "Balance limit reached",
@@ -129,6 +139,13 @@
       "maintenanceTab": "Maintenance",
       "usersTab": "Users",
       "announcementsTab": "Announcements",
+      "workspaceNav": {
+        "label": "Steward modules",
+        "bindingPresets": "Binding presets",
+        "endpoints": "Upstream endpoints",
+        "endpointPolicies": "Endpoint policies",
+        "ai": "AI assistant"
+      },
       "presentation": {
         "description": "Available features follow your permissions."
       },
@@ -1302,6 +1319,10 @@
             "title": "AI Gwent",
             "body": "Four factions, three battle lines. Build a deck and outplay a human opponent."
           },
+          "bluewhale": {
+            "title": "Blue Whale (Test)",
+            "body": "Dodge through the harbor, collect chips and upgrade your weapons. Game content in Chinese."
+          },
           "steadycatch": {
             "title": "Catch You Steadily",
             "body": "Catch memes and dodge hazards in a 90-second challenge with ChatGPT."
@@ -1783,7 +1804,6 @@
           "value": "Value"
         },
         "session": {
-          "active": "Active",
           "stopped": "Stopped"
         }
       },
@@ -1821,7 +1841,6 @@
       },
       "connection": {
         "title": "Connection and mode",
-        "serverSession": "Debug session",
         "observer": "Page connection",
         "mode": "Mode",
         "inFlight": "In flight",
@@ -1832,12 +1851,10 @@
       "operations": {
         "title": "Session operations",
         "attachObserver": "Connect page updates",
-        "disconnectObserver": "Disconnect page updates",
         "enableLive": "Enable live mode",
         "returnDry": "Return to Dry",
         "stop": "Stop session",
-        "startOver": "Start over",
-        "observerHint": "Disconnecting page updates does not stop the Debug session."
+        "startOver": "Start over"
       },
       "error": {
         "sessionChanged": "The session changed. Refresh the latest status and review it before confirming again.",
@@ -1857,9 +1874,26 @@
         "noSessionBody": "Start a preview session to inspect requests without sending content outside this site.",
         "emptyTitle": "No captured requests",
         "emptyBody": "Send an OpenAI-compatible request while this session is active."
+      },
+      "banner": {
+        "activeDry": "Debug preview is active — external client calls currently return 422 test responses and are not sent upstream.",
+        "activeLive": "Debug live capture is active — external client calls currently return 422 capture responses.",
+        "stopNow": "Stop Debug",
+        "openDebug": "Open Debug"
+      },
+      "quickCurl": {
+        "title": "Test request command",
+        "modelLabel": "Model name",
+        "modelPlaceholder": "e.g. openai/gpt-4o",
+        "help": "Replace $NONBIRI_KEY in your terminal to capture one request on this page."
       }
     },
     "issues": {
+      "banner": {
+        "single": "1 unresolved service or model issue: {{summary}}",
+        "multiple": "{{count}} unresolved service or model issues detected.",
+        "viewAll": "View issues"
+      },
       "empty": "No issues returned",
       "authorityDescription": "Issues are created and closed automatically by the system.",
       "stateLabel": "Issue state",
@@ -2210,6 +2244,7 @@
       "donationNoticeDefault": "Thank you for sharing spare API resources. Before submitting, confirm that you own these keys or have permission to share them; the connected service may charge you while they are shared. You can set a separate end time for each key and review or stop sharing here at any time.",
       "sharedKeyLimitsNotice": "You, administrators and authorized stewards can adjust this key’s concurrency, RPM, overflow behavior and queue limits. Personal and charity calls share these settings.",
       "editSharedKeyLimits": "Edit shared key limits",
+      "manageKeyInService": "Manage key in service",
       "backToDonation": "Back to donation details",
       "mutationResponseUnknown": "The action may have completed, but its result could not be confirmed yet.",
       "mutationConflictRefreshed": "The resource changed before this action completed.",
@@ -2316,6 +2351,7 @@
       "resourceDetails": "Resources ({{count}})",
       "noRemainingKeys": "No resource details remain on this donation.",
       "openDonationDetail": "Open details",
+      "manageDonation": "Manage",
       "descriptionSaved": "Description updated.",
       "withdraw": "Withdraw",
       "withdrawn": "Pending donation withdrawn.",
@@ -2618,6 +2654,7 @@
       "home.gameLikes": "Turn-based Battle Minigame (Test)",
       "home.gameGwent": "AI Gwent",
       "home.gameLakeNotes": "Lake Notes",
+      "home.gameBluewhale": "Blue Whale (Test)",
       "home.gameSteadyCatch": "Catch You Steadily",
       "home.capabilityUnavailable": "This summary is not available yet.",
       "endpoints.title": "My services",
@@ -2861,6 +2898,71 @@
       "keys.curlPlaceholder": "In Bash or zsh, set NONBIRI_KEY to your saved site API key, then run this command.",
       "keys.curlResult": "HTTP 200 confirms access. The data list contains your available model IDs. For HTTP 401, check that NONBIRI_KEY contains your current full key.",
       "keys.automationTitle": "Import keys and models with scripts (advanced)",
+      "clientPresets.foldTitle": "Client setup presets (Cherry Studio / SillyTavern / Cursor)",
+      "clientPresets.groupLabel": "Client setup presets",
+      "clientPresets.tabDesktop": "Desktop apps",
+      "clientPresets.tabTavern": "SillyTavern",
+      "clientPresets.tabCoding": "Coding & CLI",
+      "clientPresets.tabCurl": "cURL & JSON",
+      "clientPresets.desktopHelp": "For Cherry Studio, OpenWebUI, and Chatbox: choose “OpenAI compatible”. Use the root URL if your app appends /v1 automatically, or the /v1 URL otherwise to avoid /v1/v1.",
+      "clientPresets.rootUrlLabel": "API root URL (for apps that append /v1)",
+      "clientPresets.rootUrlCopyLabel": "API root URL",
+      "clientPresets.v1UrlLabel": "Full /v1 URL (for OpenWebUI and standard SDKs)",
+      "clientPresets.v1UrlCopyLabel": "Full /v1 URL",
+      "clientPresets.tavernHelp": "In SillyTavern, select “Chat Completion” and “Custom (OpenAI-compatible)”, then paste the /v1 URL below into Custom Endpoint.",
+      "clientPresets.tavernEndpointLabel": "Custom Endpoint (with /v1)",
+      "clientPresets.tavernModelLabel": "Custom Model ID",
+      "clientPresets.codingHelp": "This station exposes OpenAI-compatible /v1/* endpoints (no /v1/messages). Paste the /v1 URL in Cursor or Continue; Codex CLI uses /v1/responses when supported.",
+      "clientPresets.chatSupported": "Chat Completions enabled",
+      "clientPresets.chatUnsupported": "Chat Completions off",
+      "clientPresets.responsesSupported": "Responses (/v1/responses) enabled",
+      "clientPresets.responsesUnsupported": "Responses off",
+      "clientPresets.codingBaseLabel": "OpenAI Base URL (with /v1)",
+      "clientPresets.codingEnvLabel": "Shell environment variable",
+      "preflight.openAction": "Connect & preflight",
+      "preflight.title": "Client setup & preflight check",
+      "preflight.checksTitle": "Account readiness check",
+      "preflight.callerKeyLabel": "Station API key",
+      "preflight.callerKeyReady": "Created ({{display}})",
+      "preflight.callerKeyMissing": "No station API key created yet.",
+      "preflight.statusReady": "Ready",
+      "preflight.statusActionNeeded": "Action needed",
+      "preflight.goCreateKey": "Create key",
+      "preflight.accessLabel": "Access & level",
+      "preflight.accessPersonal": "Personal model · private to your account",
+      "preflight.accessFeatureDisabled": "Charity model routing is currently disabled",
+      "preflight.accessSuspended": "Charity access is currently suspended on your account",
+      "preflight.accessLevelOk": "Allowed at L{{level}} (open to {{allowed}})",
+      "preflight.accessLevelDenied": "Requires {{allowed}} (your level: L{{level}})",
+      "preflight.statusAllowed": "Allowed",
+      "preflight.statusRestricted": "Restricted",
+      "preflight.balanceLabel": "Credits & reserve",
+      "preflight.balancePersonal": "Direct personal routing · uses 0 platform credits",
+      "preflight.balanceFree": "Free request · 0 credit reserve",
+      "preflight.balanceUnconfigured": "This model has no credit reserve configured.",
+      "preflight.supplyAwaitingReserve": "An administrator needs to set the reserve before calls can begin.",
+      "preflight.balanceReservePrefix": "Minimum reserve per request:",
+      "preflight.statusSufficient": "Sufficient",
+      "preflight.statusInsufficient": "Low balance",
+      "preflight.goCheckin": "Go to check-in",
+      "preflight.supplyLabel": "Usable key supply",
+      "preflight.accessRestrictedSupply": "This account cannot currently use this model.",
+      "preflight.supplyAvailable": "Usable upstream key available now",
+      "preflight.supplyUnbound": "No usable service key bound yet",
+      "preflight.supplyDisabled": "This model is currently disabled",
+      "preflight.supplyNotFound": "Model not found",
+      "preflight.supplyNoUsableKey": "No usable donated key right now; try again later or pick another model",
+      "preflight.statusUnavailable": "Unavailable",
+      "preflight.goBindSource": "Bind key",
+      "preflight.readOnlyNote": "Read-only check: makes no upstream requests and reserves no credits.",
+      "preflight.openDebug": "Open live debug observer",
+      "preflight.openKeys": "View station key",
+      "modelsCreate.modeLabel": "Model creation mode",
+      "modelsCreate.batchTab": "Batch from service catalog",
+      "modelsCreate.customTab": "Custom / multi-source model",
+      "modelsCreate.batchIntro": "Pick models from a connected service's discovered or manual catalog to create and bind personal models in one step. Switch to “Custom / multi-source model” to aggregate multiple services under one name.",
+      "modelsCreate.chooseServiceKey": "Choose service & key…",
+      "modelsCreate.goServices": "Manage services",
       "accountPresentation.preferences": "Preferences",
       "accountPresentation.themeHint": "Choose light, dark, or your system theme.",
       "accountPresentation.densityHint": "Adjust spacing in lists and forms.",
@@ -3706,7 +3808,32 @@
       "fetchChanges": "Added {{added}}, removed {{removed}}. Manual entries and existing bindings are kept.",
       "endpointSettings": "Endpoint settings",
       "endpointName": "Endpoint name",
-      "removeAdditionalKey": "Remove key input"
+      "removeAdditionalKey": "Remove key input",
+      "purgeKey": "Purge credential everywhere",
+      "donateThisKey": "Donate this key",
+      "purgeKeyTitle": "Purge this credential everywhere?",
+      "purgeKeyBody": "Atomically unlinks this credential from every endpoint in this service, removes exclusive discovery catalogs, and retires the credential without leaving stale entries.",
+      "unlinkVsPurgeHint": "Only unlinks the current endpoint. If you no longer need this secret anywhere in the service, purge the credential everywhere instead.",
+      "cleanUnavailableKey": "Clean stale entry",
+      "keyEndpointMatrix": "Key & endpoint authorization matrix",
+      "pagedGrantsHelp": "Open an endpoint to view, add or remove its key grants. To purge a key across this service, open it in the key list above.",
+      "manageEndpointGrants": "Manage grants by endpoint",
+      "findEndpoint": "Search endpoints by URL or note",
+      "selectEndpointPage": "Select all endpoints on this page",
+      "endpointSelectionCount": "Selected {{count}} of {{limit}} allowed endpoints",
+      "keyEndpointMatrixHelp": "Inspect and toggle endpoint access per key in one place, or purge a credential across all endpoints.",
+      "authorizedEndpoints": "Authorized endpoints",
+      "noAuthorizedEndpoints": "Not attached to any endpoint",
+      "attachAllEndpoints": "Authorize on service endpoints",
+      "filterChannels": "Filter channels",
+      "filterChannelsPlaceholder": "Search channel name…",
+      "noMatchingChannels": "No matching channels. Try another keyword or switch to a custom service."
+    },
+    "modelDetail": {
+      "sectionsLabel": "Model detail sections",
+      "tabSources": "Upstream sources & routing",
+      "tabAdaptation": "Request adaptation & policies",
+      "moreActions": "More model actions"
     },
     "records": {
       "title": "Records",
@@ -3786,7 +3913,8 @@
       },
       "mode": {
         "cumulative": "Total days signed in",
-        "consecutive": "Current streak"
+        "consecutive": "Current streak",
+        "best": "Best streak"
       },
       "days_one": "{{amount}} day",
       "days_other": "{{amount}} days",
@@ -3796,12 +3924,14 @@
       "actions": {
         "retry": "Retry this sign-in",
         "signed": "Signed in today",
+        "complete": "Period complete",
         "upcoming": "Not started",
         "ended": "Activity ended",
         "paused": "Temporarily unavailable",
         "signIn": "Sign in today"
       },
       "signing": "Signing in…",
+      "completed": "Congratulations! You’ve received all sign-in rewards for this period.",
       "retryHelp": "The result is not yet known. Retry to recover the original sign-in and rewards.",
       "success": "Sign-in recorded for {{date}}",
       "nextVisit": "Come back on the next site date to continue.",
@@ -3819,6 +3949,9 @@
       "items": {
         "unknown": "Unknown catch"
       }
+    },
+    "bluewhale": {
+      "title": "Blue Whale (Test)"
     },
     "steadycatch": {
       "title": "Catch You Steadily"

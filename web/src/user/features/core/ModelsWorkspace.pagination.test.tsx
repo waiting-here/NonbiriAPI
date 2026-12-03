@@ -230,6 +230,9 @@ describe('ModelsWorkspace numbered pagination', () => {
     const create = await screen.findByRole('button', { name: 'Create model' });
     await view.user.click(create);
     const dialog = screen.getByRole('dialog', { name: 'Create model' });
+    await view.user.click(
+      within(dialog).getByRole('radio', { name: 'Custom / multi-source model' }),
+    );
     await view.user.type(within(dialog).getByRole('textbox', { name: 'Prefix' }), 'draft-prefix');
     await view.user.type(
       within(dialog).getByRole('textbox', { name: 'Model name' }),
@@ -326,8 +329,9 @@ describe('ModelsWorkspace numbered pagination', () => {
     expect(screen.getByTestId('location-search')).toHaveTextContent('page=9');
     expect(screen.getByTestId('location-search')).toHaveTextContent('page_size=10');
 
-    await screen.findByRole('button', { name: 'Delete model' });
-    await rendered.user.click(screen.getByRole('button', { name: 'Delete model' }));
+    const moreActions = await screen.findByRole('button', { name: 'More model actions' });
+    await rendered.user.click(moreActions);
+    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
     const dialog = await screen.findByRole('alertdialog');
     await rendered.user.click(within(dialog).getByRole('button', { name: 'Delete model' }));
     await waitFor(() =>
@@ -1019,6 +1023,12 @@ describe('ModelsWorkspace numbered pagination', () => {
                         native_services: ['chat_completions', 'responses'],
                         model_types: ['chat_completions', 'responses'],
                         service_routes: [
+                          ...chatProjection.service_routes,
+                          {
+                            operation: 'chat_completions',
+                            native_service: 'responses',
+                            mode: 'converted',
+                          },
                           { operation: 'responses', native_service: 'responses', mode: 'native' },
                         ],
                         capabilities: { can_bind: true, unavailable_reason: null },

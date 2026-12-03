@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { RERANK_FORMAT_LABEL_KEYS } from '@shared/nativeServices';
-import { Field, Fold, Note, Toggle } from '@shared/components/ui';
+import { Button, Field, Fold, Note, Toggle } from '@shared/components/ui';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import {
@@ -103,7 +103,7 @@ export function MainstreamEntries({
               open={openEntries[key] ?? (!entry.id || !entry.name || !entry.base_url)}
               onOpenChange={(open) => setOpenEntries((current) => ({ ...current, [key]: open }))}
             >
-              <fieldset className="nb-stack ops-unframed" disabled={disabled}>
+              <fieldset className="nb-stack nb-fieldset" disabled={disabled}>
                 <Field label={t('common.connections.name')}>
                   {(props) => (
                     <input
@@ -174,9 +174,8 @@ export function MainstreamEntries({
                   onChange={(enabled) => patch(index, { enabled })}
                 />
 
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--secondary"
+                <Button
+                  variant="secondary"
                   onClick={() =>
                     onChange({
                       ...value,
@@ -193,15 +192,14 @@ export function MainstreamEntries({
                   }
                 >
                   {t('common.connections.removeEntry')}
-                </button>
+                </Button>
               </fieldset>
             </Fold>
           </div>
         );
       })}
-      <button
-        type="button"
-        className="nb-btn nb-btn--secondary"
+      <Button
+        variant="secondary"
         disabled={disabled || !protocols.length}
         onClick={() => {
           const first =
@@ -224,7 +222,7 @@ export function MainstreamEntries({
         }}
       >
         {t('common.connections.addEntry')}
-      </button>
+      </Button>
       <Fold title={t('common.connections.discoverySuggestion')}>
         <Field label={t('common.connections.addDiscoverySuggestion')}>
           {(props) => (
@@ -386,9 +384,8 @@ function Mappings({
               </div>
             );
           })}
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
+          <Button
+            variant="secondary"
             onClick={() =>
               onChange({
                 ...value,
@@ -397,12 +394,11 @@ function Mappings({
             }
           >
             {t('common.connections.removeMapping')}
-          </button>
+          </Button>
         </fieldset>
       ))}
-      <button
-        type="button"
-        className="nb-btn nb-btn--secondary"
+      <Button
+        variant="secondary"
         disabled={disabled || !saved.length || value.entries.some((row) => !row.id)}
         onClick={() =>
           onChange({
@@ -412,7 +408,7 @@ function Mappings({
         }
       >
         {t('common.connections.addMapping')}
-      </button>
+      </Button>
     </Fold>
   );
 }

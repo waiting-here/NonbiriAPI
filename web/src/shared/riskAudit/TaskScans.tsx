@@ -1,5 +1,6 @@
 import { FormActions } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
+import { Fold } from '@shared/components/ui/Fold';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -154,7 +155,7 @@ export function TaskScans<T>({
     return parts.join(' · ');
   };
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <Card>
         <h2>
           {kind === 'user_ips'
@@ -281,8 +282,7 @@ export function TaskScans<T>({
               </p>
             ) : null}
             {scan.source_watermark ? (
-              <details>
-                <summary>{t('common.audit.progressDetails')}</summary>
+              <Fold plain title={t('common.audit.progressDetails')}>
                 <p>
                   {t('common.audit.sourceSnapshot')}: {scan.source_watermark}
                 </p>
@@ -291,7 +291,7 @@ export function TaskScans<T>({
                     {t('common.audit.lastSource')}: {scan.last_source_id}
                   </p>
                 ) : null}
-              </details>
+              </Fold>
             ) : null}
           </Card>
           <PagePagination

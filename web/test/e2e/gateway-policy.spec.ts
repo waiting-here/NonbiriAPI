@@ -181,6 +181,8 @@ for (const [width, theme] of [
           expect(request.method()).toBe('GET');
           if (url.pathname.endsWith('/badge'))
             return route.fulfill({ json: { pending_count: '1', server_now: NOW } });
+          if (url.pathname.endsWith('/7/uses'))
+            return route.fulfill({ json: numberedResponse([], '1', 100) });
           if (url.pathname.endsWith('/7')) return route.fulfill({ json: donation() });
           if (url.pathname.endsWith('/7/keys'))
             return route.fulfill({
@@ -216,7 +218,7 @@ for (const [width, theme] of [
         ).toBeVisible();
         if (role === 'owner') {
           await page
-            .getByRole('button', { name: userEn.user.charity.ownerPages.keys, exact: true })
+            .getByRole('link', { name: userEn.user.charity.manageDonation, exact: true })
             .click();
         } else await page.getByRole('button', { name: 'Review', exact: true }).click();
         if (role !== 'owner') await page.getByText('Failure strategy', { exact: true }).click();

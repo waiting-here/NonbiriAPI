@@ -70,7 +70,7 @@ export function LinkLinkLeaderboard({
         <p className="nb-small nb-muted">{text('linklink.leaderboard.empty')}</p>
       ) : null}
       {rows.length > 0 ? (
-        <div className="linklink-ranks-scroll">
+        <div className="linklink-ranks-scroll nb-table-wrap">
           <table className="data-table">
             <thead>
               <tr>

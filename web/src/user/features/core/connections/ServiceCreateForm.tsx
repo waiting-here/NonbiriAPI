@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Field, Fold, Note, Segmented } from '@shared/components/ui';
@@ -38,11 +38,13 @@ function setupProgress(connection?: Connection) {
 
 export function ServiceCreateForm({
   accountId,
+  open = true,
   connection,
   onManage,
   onReady,
 }: {
   accountId: string;
+  open?: boolean;
   connection?: Connection;
   onManage?: () => void;
   onReady?: (ready: boolean) => void;
@@ -52,7 +54,8 @@ export function ServiceCreateForm({
   const formID = useId();
   const client = useQueryClient();
   const options = useEndpointCreateOptions(accountId);
-  const [mode, setMode] = useState<'custom' | 'mainstream'>('custom');
+  const [chosenMode, setMode] = useState<'custom' | 'mainstream'>();
+  const [channelFilter, setChannelFilter] = useState('');
   const [channelId, setChannelId] = useState('');
   const [chosenConnector, setConnector] = useState<string>();
   const [address, setAddress] = useState('');
@@ -77,6 +80,11 @@ export function ServiceCreateForm({
   const [localError, setLocalError] = useState<Error>();
   const [busy, setBusy] = useState(false);
   const batching = useRef(false);
+  const [batch, setBatch] = useState<AbortController | null>(null);
+  useLayoutEffect(() => {
+    // Keep the dispatched operation and its receipt, but stop scheduling writes on dismissal.
+    if (open) return () => batch?.abort();
+  }, [open, batch]);
   const [saved, setSaved] = useState(() => setupProgress(connection));
   const progress = useRef(setupProgress(connection));
   const activeRow = useRef('');
@@ -117,7 +125,17 @@ export function ServiceCreateForm({
     { deferRefetch: () => batching.current },
   );
   const channels = options.data?.mainstream_channels ?? [];
+  const mode: 'custom' | 'mainstream' =
+    channels.length === 0 ? 'custom' : (chosenMode ?? 'mainstream');
   const channel = channels.find((row) => row.id === channelId);
+  const trimmedChannelFilter = channelFilter.trim().toLowerCase();
+  const filteredChannels = trimmedChannelFilter
+    ? channels.filter((row) => row.name.toLowerCase().includes(trimmedChannelFilter))
+    : channels;
+  const visibleChannels =
+    channel && !filteredChannels.some((row) => row.id === channel.id)
+      ? [channel, ...filteredChannels]
+      : filteredChannels;
   const nativeOptions = options.data?.native_service_options ?? [];
   const configurations = configurationOptions(nativeOptions);
   const connector =
@@ -215,12 +233,8 @@ export function ServiceCreateForm({
     (saved.credential || (credentialMode === 'existing' ? chosenCredential : secret)) &&
     extraSecrets.every((value, index) => saved.extraCredentials[String(index + 1)] || value.trim()),
   );
-  const run = async (row: string, intent: ConnectionIntent, requestSecret?: string) => {
-    activeRow.current = row;
-    await operation.run(intent, requestSecret);
-  };
   const save = async () => {
-    if (locked || !ready) return;
+    if (batching.current || locked || !open || !ready) return;
     const saved = progress.current;
     let baseURL = address.trim();
     if (mode === 'custom' && !saved.entries.custom) {
@@ -242,7 +256,15 @@ export function ServiceCreateForm({
       return;
     }
     setLocalError(undefined);
+    const controller = new AbortController();
+    setBatch(controller);
     batching.current = true;
+    const run = async (row: string, intent: ConnectionIntent, requestSecret?: string) => {
+      controller.signal.throwIfAborted();
+      activeRow.current = row;
+      await operation.run(intent, requestSecret);
+      controller.signal.throwIfAborted();
+    };
     setBusy(true);
     const requestSecret = secret;
     const requestExtras = extraSecrets.slice();
@@ -374,19 +396,20 @@ export function ServiceCreateForm({
   if (options.isPending) return <CoreLoading />;
   if (options.error)
     return <CoreErrorPanel error={options.error} onRetry={() => void options.refetch()} />;
-  if (complete)
+  if (complete) {
+    const firstRow = inputs[0]!;
+    const firstEntry = saved.entries[firstRow.row] ?? Object.values(saved.entries)[0]!;
+    const singleGrant =
+      inputs.length === 1 && extraSecrets.length === 0 ? saved.grants[firstRow.row] : undefined;
+    const donateHref = singleGrant
+      ? `/charity?tab=donate&preselect_endpoint_id=${encodeURIComponent(firstEntry.id)}&preselect_key_id=${encodeURIComponent(singleGrant.id)}`
+      : `/charity?tab=donate&endpoint_id=${encodeURIComponent(firstEntry.id)}`;
     return (
       <div className="nb-stack service-create-result">
         <div className="nb-stack nb-stack--sm">
           <Note tone="ok">{t('user.workflows.serviceReady')}</Note>
           <div className="nb-actions">
-            <Link
-              className="nb-btn nb-btn--secondary"
-              to={
-                '/charity?tab=donate&endpoint_id=' +
-                encodeURIComponent(Object.values(saved.entries)[0]!.id)
-              }
-            >
+            <Link className="nb-btn nb-btn--secondary" to={donateHref}>
               {t('user.workflows.donateService')}
             </Link>
             <Link
@@ -395,7 +418,7 @@ export function ServiceCreateForm({
                 '/endpoints?connection_id=' +
                 saved.connection!.id +
                 '&connection_view=entries&endpoint_id=' +
-                Object.values(saved.entries)[0]!.id
+                firstEntry.id
               }
               onClick={onManage}
             >
@@ -410,7 +433,7 @@ export function ServiceCreateForm({
             entry={saved.entries[row]!}
             entryKey={saved.grants[row]!}
             source={saved.sources[row]}
-            autoRefresh
+            autoRefresh={open && batch !== null && !batch.signal.aborted}
           />
         ))}
         {channel?.model_mappings?.length ? (
@@ -438,6 +461,7 @@ export function ServiceCreateForm({
         )}
       </div>
     );
+  }
   return (
     <div className="nb-stack">
       <div className="nb-form service-create">
@@ -448,15 +472,15 @@ export function ServiceCreateForm({
             onChange={setMode}
             options={[
               {
-                value: 'custom',
-                title: t('common.connections.custom'),
-                body: t('user.services.customBody'),
-                disabled: locked || started,
-              },
-              {
                 value: 'mainstream',
                 title: t('common.connections.mainstream'),
                 body: t('user.services.mainstreamBody'),
+                disabled: locked || started,
+              },
+              {
+                value: 'custom',
+                title: t('common.connections.custom'),
+                body: t('user.services.customBody'),
                 disabled: locked || started,
               },
             ]}
@@ -524,6 +548,20 @@ export function ServiceCreateForm({
           </>
         ) : (
           <>
+            {channels.length > 5 ? (
+              <Field label={t('user.services.filterChannels')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    type="search"
+                    value={channelFilter}
+                    disabled={locked || started}
+                    placeholder={t('user.services.filterChannelsPlaceholder')}
+                    onChange={(event) => setChannelFilter(event.target.value)}
+                  />
+                )}
+              </Field>
+            ) : null}
             <Field label={t('common.connections.mainstream')}>
               {(props) => (
                 <select
@@ -546,7 +584,7 @@ export function ServiceCreateForm({
                   }}
                 >
                   <option value="">{t('common.connections.select')}</option>
-                  {channels.map((row) => (
+                  {visibleChannels.map((row) => (
                     <option key={row.id} value={row.id}>
                       {row.name}
                     </option>
@@ -554,6 +592,9 @@ export function ServiceCreateForm({
                 </select>
               )}
             </Field>
+            {channels.length > 5 && filteredChannels.length === 0 ? (
+              <p className="nb-small nb-muted">{t('user.services.noMatchingChannels')}</p>
+            ) : null}
             {channel ? (
               <Fold plain title={t('common.connections.entries')}>
                 {channel.entries

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Field, FormActions } from '@shared/components/ui';
+import { Button, Field, FormActions } from '@shared/components/ui';
 import { useQuery } from '@tanstack/react-query';
 import { ErrorState } from '@shared/components/States';
 import { useFatFishText } from './copy';
@@ -90,13 +90,9 @@ export function ExamplePicker({ onImport }: { onImport(value: ImportedDraft): vo
           </Field>
           {selected ? (
             <FormActions>
-              <button
-                className="nb-btn nb-btn--primary"
-                type="button"
-                onClick={() => void choose(selected)}
-              >
+              <Button variant="primary" onClick={() => void choose(selected)}>
                 {text('load_example')}
-              </button>
+              </Button>
               <button type="button" onClick={() => void download(selected)}>
                 {text('download_json')}
               </button>

@@ -189,6 +189,7 @@ var chineseMessages = map[string]string{
 	"Check the attendance dates and rewards.":                                                            "请检查签到日期和奖励配置。",
 	"The activity or site date changed. Refresh and try again.":                                          "活动或站点日期已变化，请刷新后重试。",
 	"Attendance period not found.":                                                                       "找不到这期签到活动。",
+	"You have received all rewards for this period.":                                                     "你已领齐本期签到奖励。",
 	"This period is not accepting sign-ins.":                                                             "这期活动当前不能签到。",
 	"The reward could not fit in your account. Your sign-in was not saved; free capacity and try again.": "奖励超出账号可容纳的上限，本次签到尚未保存。请腾出空间后重试。",
 	"title or description is too long or invalid":                                                        "标题或说明过长，或包含无效内容。",

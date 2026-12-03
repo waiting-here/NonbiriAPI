@@ -444,7 +444,7 @@ function Editor({
         </div>
       </div>
       {preview && (
-        <Card className="ops-stack">
+        <Card className="nb-stack">
           <h2>{zh ? '候选政策预览' : 'Candidate policy preview'}</h2>
           <p>
             {zh
@@ -515,7 +515,7 @@ export function InactivityPolicyPage() {
     refetchOnWindowFocus: false,
   });
   return (
-    <div className="page ops-page inactivity-panel inactivity-editor">
+    <div className="page nb-page-stack inactivity-panel inactivity-editor">
       {query.isPending || query.isError ? (
         <PageHeader
           title={zh ? '低活跃政策' : 'Inactivity policy'}

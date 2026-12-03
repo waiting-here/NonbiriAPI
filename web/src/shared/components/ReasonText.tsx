@@ -23,28 +23,28 @@ export function ReasonText({
     ) ?? [];
   if (labels.length)
     return (
-      <div className="ops-stack">
+      <div className="nb-stack">
         <ul>
           {labels.map((label) => (
             <li key={label}>{label}</li>
           ))}
         </ul>
-        {reason ? <p className="ops-break ops-blacklist-note">{reason}</p> : null}
+        {reason ? <p className="nb-wrap-anywhere nb-blacklist-note">{reason}</p> : null}
       </div>
     );
   if (automatic?.kind === 'client_rules' && automatic.schema_version === 1) {
     return (
-      <div className="ops-stack">
+      <div className="nb-stack">
         <p>{t('common.reasons.clientRules')}</p>
         <ul>
           {automatic.rules.map((rule, index) => (
-            <li key={index} className="ops-break">
+            <li key={index} className="nb-wrap-anywhere">
               {rule.name}
             </li>
           ))}
         </ul>
         {automatic.manual_text ? (
-          <p className="ops-break ops-blacklist-note">
+          <p className="nb-wrap-anywhere nb-blacklist-note">
             {t('common.reasons.existingManual')}: {automatic.manual_text}
           </p>
         ) : null}
@@ -60,7 +60,7 @@ export function ReasonText({
           ? 'common.reasons.redemptionCode'
           : undefined;
   return (
-    <p className={code ? 'ops-break' : 'ops-break ops-blacklist-note'}>
+    <p className={code ? 'nb-wrap-anywhere' : 'nb-wrap-anywhere nb-blacklist-note'}>
       {code ? t(code) : automatic?.manual_text || reason || t('common.reasons.unspecified')}
     </p>
   );

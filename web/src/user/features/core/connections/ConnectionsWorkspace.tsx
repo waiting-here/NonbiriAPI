@@ -78,17 +78,20 @@ export function ConnectionsWorkspace({ user }: { user: UserProfile }) {
   };
   if (!selected && params.get('discovery_source_id'))
     return (
-      <DiscoverySourceDetail
-        accountId={user.id}
-        id={params.get('discovery_source_id')!}
-        onBack={() =>
-          setParams((previous) => {
-            const next = new URLSearchParams(previous);
-            next.delete('discovery_source_id');
-            return next;
-          })
-        }
-      />
+      <div className="page page--detail core-page core-stack">
+        <PageHeader title={t('common.connections.discoverySource')} />
+        <DiscoverySourceDetail
+          accountId={user.id}
+          id={params.get('discovery_source_id')!}
+          onBack={() =>
+            setParams((previous) => {
+              const next = new URLSearchParams(previous);
+              next.delete('discovery_source_id');
+              return next;
+            })
+          }
+        />
+      </div>
     );
   // Opening a service from the finished form ends the create task, so returning to the
   // list does not reopen the sheet.
@@ -116,6 +119,7 @@ export function ConnectionsWorkspace({ user }: { user: UserProfile }) {
         <ServiceCreateForm
           key={createTask}
           accountId={user.id}
+          open={creating}
           onManage={close}
           onReady={setSetupReady}
         />
@@ -327,6 +331,7 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
       >
         <ServiceCreateForm
           accountId={accountId}
+          open={adding}
           connection={connection.data}
           onReady={setSetupReady}
           onManage={() => setAdding(false)}

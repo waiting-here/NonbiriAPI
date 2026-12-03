@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
 
@@ -16,11 +16,11 @@ func historyFixture(t *testing.T) fixture {
 	t.Helper()
 	f := newFixture(t)
 	_, err := f.db.Exec(`CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT, is_admin INTEGER, is_banned INTEGER DEFAULT 0, level INTEGER, auto_level INTEGER DEFAULT 1);
- INSERT INTO users(id,username,is_admin,level) VALUES(1,'Stored administrator',1,1),(2,'Stored steward',0,6);` + db.ManagementOperationsSQL)
+ INSERT INTO users(id,username,is_admin,level) VALUES(1,'Stored administrator',1,1),(2,'Stored steward',0,6);` + fixtureddl.ManagementOperationsSQL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	details, _, found := strings.Cut(db.ManagementDetailsSQL, "CREATE TRIGGER ")
+	details, _, found := strings.Cut(fixtureddl.ManagementDetailsSQL, "CREATE TRIGGER ")
 	if !found {
 		t.Fatal("management detail schema boundary missing")
 	}

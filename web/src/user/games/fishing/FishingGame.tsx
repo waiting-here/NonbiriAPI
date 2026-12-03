@@ -185,6 +185,70 @@ function FishingRules({
   );
 }
 
+function BaitEmblem({ bait }: { readonly bait: Bait }) {
+  if (bait === 'worm') {
+    return (
+      <svg className="fishing-bait-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <circle cx="16" cy="16" r="14" className="fishing-bait-icon__plate" />
+        <path
+          className="fishing-bait-icon__stroke"
+          d="M9 21c0-5 5-5 6-9s5-5 8-2c2 2 1 6-2 7-4 1-5 5-9 5-2 0-3-0.5-3-1Z"
+        />
+        <circle cx="22" cy="10" r="2" className="fishing-bait-icon__spark" />
+      </svg>
+    );
+  }
+  if (bait === 'lure') {
+    return (
+      <svg className="fishing-bait-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <circle cx="16" cy="16" r="14" className="fishing-bait-icon__plate" />
+        <path
+          className="fishing-bait-icon__body"
+          d="M8 17c4-5 11-6 16-2-4 5-11 6-16 2Z"
+        />
+        <path
+          className="fishing-bait-icon__stroke"
+          d="m8 17-3-3v6l3-3Zm16-2c2 0 3 2 2 4-1 1.5-2.8 1.5-3.5 0"
+        />
+        <circle cx="20" cy="15.5" r="1.4" className="fishing-bait-icon__spark" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="fishing-bait-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <circle cx="16" cy="16" r="14" className="fishing-bait-icon__plate" />
+      <path
+        className="fishing-bait-icon__body"
+        d="m16 6 3.2 6.6L26 14l-5 4.6 1.3 6.8L16 22l-6.3 3.4L11 18.6 6 14l6.8-1.4L16 6Z"
+      />
+      <circle cx="16" cy="16" r="2.4" className="fishing-bait-icon__spark" />
+    </svg>
+  );
+}
+
+function StagePhaseGlyph({ phase }: { readonly phase: string }) {
+  return (
+    <svg className="fishing-stage__phase-icon" viewBox="0 0 16 16" aria-hidden="true">
+      {phase === 'bite' ? (
+        <path
+          d="M8 2.2 9.6 6l4.1.4-3.1 2.7.9 4-3.5-2.1-3.5 2.1.9-4L2.3 6.4 6.4 6 8 2.2Z"
+          fill="currentColor"
+        />
+      ) : phase === 'result' ? (
+        <path
+          d="M8 1.5 9.8 6.2 14.5 8 9.8 9.8 8 14.5 6.2 9.8 1.5 8l4.7-1.8L8 1.5Z"
+          fill="currentColor"
+        />
+      ) : (
+        <>
+          <circle cx="8" cy="8" r="3" fill="currentColor" />
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function FishingStage({
   phase,
   level4,
@@ -202,7 +266,10 @@ function FishingStage({
     priority(outcome) > priority(best) ? outcome : best,
   );
   return (
-    <div className={`fishing-stage${level4 ? ' fishing-stage--l4' : ''}`} data-phase={phase}>
+    <div
+      className={`fishing-stage${level4 ? ' fishing-stage--l4' : ''}${highlight ? ` fishing-stage--tier-${highlight.tier}` : ''}`}
+      data-phase={phase}
+    >
       <svg
         className="fishing-stage__scene"
         viewBox="0 0 960 480"
@@ -210,9 +277,54 @@ function FishingStage({
         aria-label={text(`fishing.stage.${phase}` as Parameters<typeof text>[0])}
       >
         <image href={fishingScene} width="960" height="480" />
-        <g className="fishing-stage__ripples">
-          <ellipse cx="598" cy="388" rx="32" ry="7" />
-          <ellipse cx="598" cy="388" rx="58" ry="12" />
+        <g className="fishing-stage__fx" aria-hidden="true">
+          <g className="fishing-stage__sunbeams">
+            <polygon points="140,0 290,0 470,480 280,480" />
+            <polygon points="360,0 470,0 660,480 510,480" />
+            <polygon points="620,0 710,0 880,480 760,480" />
+          </g>
+          <g className="fishing-stage__caustics">
+            <path d="M190 346q58-12 116 0t116 0 116 0" />
+            <path d="M410 412q72-14 144 0t144 0" />
+            <path d="M260 442q64-10 128 0t128 0 128 0" />
+          </g>
+          <g className="fishing-stage__shadows">
+            <g className="fishing-stage__shadow fishing-stage__shadow--a">
+              <ellipse cx="472" cy="404" rx="22" ry="6.5" />
+              <polygon points="448,404 436,397 438,411" />
+            </g>
+            <g className="fishing-stage__shadow fishing-stage__shadow--b">
+              <ellipse cx="690" cy="368" rx="17" ry="5" />
+              <polygon points="708,368 718,362 716,374" />
+            </g>
+          </g>
+          <g className="fishing-stage__ripples">
+            <ellipse className="fishing-stage__ripple fishing-stage__ripple--1" cx="598" cy="388" rx="26" ry="6.5" />
+            <ellipse className="fishing-stage__ripple fishing-stage__ripple--2" cx="598" cy="388" rx="52" ry="12" />
+            <ellipse className="fishing-stage__ripple fishing-stage__ripple--3" cx="598" cy="388" rx="82" ry="18" />
+          </g>
+          <g className="fishing-stage__tension" transform="translate(598 388) scale(1 0.28)">
+            <circle className="fishing-stage__tension-track" r="44" />
+            <circle className="fishing-stage__tension-ring" r="44" />
+          </g>
+          <path
+            className="fishing-stage__line"
+            d="M226 94Q432 204 598 375"
+          />
+          <g className="fishing-stage__bobber" transform="translate(598 380)">
+            <line x1="0" y1="-22" x2="0" y2="-8" className="fishing-stage__bobber-stem" />
+            <circle cx="0" cy="-23" r="3" className="fishing-stage__bobber-tip" />
+            <path d="M-7 -2a7 8 0 0 1 14 0Z" className="fishing-stage__bobber-top" />
+            <path d="M-7 -2a7 7 0 0 0 14 0Z" className="fishing-stage__bobber-bottom" />
+          </g>
+          <g className="fishing-stage__splash" transform="translate(598 382)">
+            <path d="M-14 -4q-8-16-18-20" />
+            <path d="M14 -4q8-16 18-20" />
+            <path d="M-5 -8q-3-20-7-28" />
+            <path d="M5 -8q3-20 7-28" />
+            <circle cx="-22" cy="-28" r="2.5" />
+            <circle cx="22" cy="-28" r="2.5" />
+          </g>
         </g>
       </svg>
       {highlight ? (
@@ -221,6 +333,7 @@ function FishingStage({
           key={`${catchResult?.batchID}:${highlight.ordinal}`}
         >
           <div className="fishing-catch-halo" aria-hidden="true" />
+          <div className="fishing-catch-ring" aria-hidden="true" />
           <div className="fishing-catch-sparks" aria-hidden="true">
             {Array.from({ length: 8 }, (_, index) => (
               <i
@@ -244,7 +357,8 @@ function FishingStage({
         </div>
       ) : null}
       <strong className="fishing-stage__label" role="status">
-        {text(`fishing.stage.${phase}` as Parameters<typeof text>[0])}
+        <StagePhaseGlyph phase={phase} />
+        <span>{text(`fishing.stage.${phase}` as Parameters<typeof text>[0])}</span>
       </strong>
     </div>
   );
@@ -301,15 +415,15 @@ function ResultPanel({
   return (
     <Card className="fishing-result">
       <section ref={resultRef} aria-live="polite" data-batch-id={result.batchID}>
-        <div className="fishing-section-heading">
-          <div>
-            <p className="eyebrow">{text('fishing.result.title')}</p>
-            <h2>{text('fishing.result.total')}</h2>
+          <div className="fishing-section-heading">
+            <div>
+              <p className="eyebrow">{text('fishing.result.title')}</p>
+              <h2>{text('fishing.result.total')}</h2>
+            </div>
+            <span className="fishing-reveal-counter">
+              {revealed} / {result.outcomes.length}
+            </span>
           </div>
-          <span>
-            {revealed} / {result.outcomes.length}
-          </span>
-        </div>
         <FishingPondDisclosure outcomes={result.outcomes.slice(0, revealed)} isPublic={isPublic} />
         {revealed === result.outcomes.length ? (
           <FishingPondBatchReturn
@@ -333,23 +447,27 @@ function ResultPanel({
               data-ordinal={outcome.ordinal}
             >
               {presentation(outcome) !== null ? (
-                <BlueFatFishImage
-                  label={text(presentation(outcome)!)}
-                  milk={outcome.milkCrabLengthCM !== null}
-                />
+                <div className="fishing-outcome__media">
+                  <BlueFatFishImage
+                    label={text(presentation(outcome)!)}
+                    milk={outcome.milkCrabLengthCM !== null}
+                  />
+                </div>
               ) : (
-                <FishingArtwork
-                  itemKey={outcome.speciesKey}
-                  label={fishingItemName(outcome.speciesKey, language)}
-                  showLabel={false}
-                />
+                <div className="fishing-outcome__media">
+                  <FishingArtwork
+                    itemKey={outcome.speciesKey}
+                    label={fishingItemName(outcome.speciesKey, language)}
+                    showLabel={false}
+                  />
+                </div>
               )}
-              <div>
+              <div className="fishing-outcome__meta">
                 <span className="fishing-rarity-label">
                   {text(`fishing.tier.${outcome.tier}` as Parameters<typeof text>[0])}
                 </span>
                 <OutcomeName outcome={outcome} language={language} />
-                <span>
+                <span className="fishing-outcome__size">
                   {outcomeDisplayLength(outcome) !== null
                     ? text('fishing.size', { size: outcomeDisplayLength(outcome)! })
                     : text(`fishing.tier.${outcome.tier}`)}
@@ -485,7 +603,7 @@ function LeaderboardCard({
       {rows.length === 0 && missingMe.length === 0 ? (
         <p className="nb-small nb-muted">{text('fishing.leaderboard.empty')}</p>
       ) : (
-        <div className="fishing-table-wrap">
+        <div className="fishing-table-wrap nb-table-wrap">
           <table>
             <thead>
               <tr>
@@ -1096,11 +1214,13 @@ export function FishingGame() {
               {BAITS.map((bait) => (
                 <button
                   type="button"
+                  data-bait={bait}
                   className={bait === selectedBait ? 'is-selected' : ''}
                   aria-pressed={bait === selectedBait}
                   key={bait}
                   onClick={() => setSelectedBait(bait)}
                 >
+                  <BaitEmblem bait={bait} />
                   <strong>{text(`fishing.bait.${bait}`)}</strong>
                   <GameMoney value={prices?.[bait] ?? '0'} />
                 </button>
@@ -1116,7 +1236,11 @@ export function FishingGame() {
                 aria-pressed={count === 1}
                 onClick={() => setCount(1)}
               >
-                {text('fishing.batch.one')}
+                <svg className="fishing-count__icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.75" opacity=".45" />
+                  <circle cx="12" cy="12" r="3.5" fill="currentColor" />
+                </svg>
+                <span>{text('fishing.batch.one')}</span>
               </button>
               <button
                 type="button"
@@ -1124,19 +1248,30 @@ export function FishingGame() {
                 aria-pressed={count === 10}
                 onClick={() => setCount(10)}
               >
-                {text('fishing.batch.ten')}
+                <svg className="fishing-count__icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeDasharray="3 2.4" />
+                  <path
+                    d="M12 5.5 13.7 9.8 18.2 10.2 14.8 13.1 15.8 17.5 12 15.2 8.2 17.5 9.2 13.1 5.8 10.2 10.3 9.8Z"
+                    fill="currentColor"
+                  />
+                </svg>
+                <span>{text('fishing.batch.ten')}</span>
               </button>
             </div>
           </fieldset>
-          <dl className="fishing-totals">
-            <div>
-              <dt>{text('fishing.totalPrice')}</dt>
-              <dd>
-                <GameMoney value={frozenTotal} />
-              </dd>
-            </div>
-          </dl>
-          <p className="nb-small nb-muted">{text('fishing.winGeneralCredits')}</p>
+          <div className="fishing-entry-summary">
+            <dl className="fishing-totals">
+              <div>
+                <dt>{text('fishing.totalPrice')}</dt>
+                <dd>
+                  <GameMoney value={frozenTotal} />
+                </dd>
+              </div>
+            </dl>
+            <p className="fishing-reward-note nb-small nb-muted">
+              {text('fishing.winGeneralCredits')}
+            </p>
+          </div>
           {!affordable ? (
             <p className="game-inline-notice game-inline-notice--danger">
               {text('fishing.insufficient')}

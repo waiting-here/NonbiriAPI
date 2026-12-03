@@ -437,19 +437,8 @@ test('donation guidance renders Markdown without overflowing mobile or desktop p
   await mockJson(page, {
     origin: USER_ORIGIN,
     method: 'GET',
-    path: '/api/charity/models',
-    body: {
-      state: 'available',
-      donation_intake: 'open',
-      server_now: NOW,
-      models: [publicModel(1)],
-    },
-  });
-  await mockJson(page, {
-    origin: USER_ORIGIN,
-    method: 'GET',
-    path: '/api/charity/models?view=catalog&page=1&page_size=20&allowed_for_me=true&currently_available=true',
-    body: catalogPage([publicModel(1)], 'open'),
+    path: '/api/charity/models?view=donation_intake',
+    body: { donation_intake: 'open' },
   });
   for (const path of [
     '/api/donations?view=current&page=1&page_size=20',
@@ -1339,7 +1328,7 @@ for (const role of ['admin', 'steward'] as const)
       .filter({ has: page.getByText(managedModel.full_name, { exact: true }) })
       .getByRole('button', { name: 'Manage', exact: true })
       .click();
-    const picker = page.locator('.ops-binding-picker');
+    const picker = page.locator('.charity-binding-picker');
     const currentPage = picker.getByRole('navigation', { name: 'Pagination', exact: true }).first();
     await expect(picker.locator('button[data-binding-choice]')).toHaveCount(50);
     await picker.getByRole('button', { name: /endpoint-1\.example\.test/ }).click();
@@ -1450,19 +1439,8 @@ test.describe('donation selection expiry in UTC', () => {
     await mockJson(page, {
       origin: USER_ORIGIN,
       method: 'GET',
-      path: '/api/charity/models',
-      body: {
-        state: 'available',
-        donation_intake: 'open',
-        server_now: NOW,
-        models: [publicModel(1)],
-      },
-    });
-    await mockJson(page, {
-      origin: USER_ORIGIN,
-      method: 'GET',
-      path: '/api/charity/models?view=catalog&page=1&page_size=20&allowed_for_me=true&currently_available=true',
-      body: catalogPage([publicModel(1)], 'open'),
+      path: '/api/charity/models?view=donation_intake',
+      body: { donation_intake: 'open' },
     });
     await page.route(`${USER_ORIGIN}/api/donations**`, async (route) => {
       const url = new URL(route.request().url());

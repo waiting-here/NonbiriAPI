@@ -1,6 +1,7 @@
 package upstreamerror
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -99,8 +100,17 @@ func (c Context) readResponse(ctx context.Context, response *http.Response, insp
 	if len(summaryLimit) > 0 && int64(len(body)) > summaryLimit[0] {
 		return Detail{}
 	}
-	if media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err == nil && media == "application/json" {
+	media, _, mediaErr := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	if mediaErr == nil && media == "application/json" {
 		c.responseStatus = response.StatusCode
+	} else if mediaErr == nil && response.StatusCode == http.StatusBadRequest && media == "text/event-stream" {
+		// Some chat providers return a JSON field rejection with an SSE header.
+		// Actual frames may echo input and belong only in the private diagnostic.
+		if !bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")) {
+			return Detail{}
+		}
+		c.responseStatus = response.StatusCode
+		c.eventStream = true
 	}
 	c.googleHTTPStatus = response.StatusCode
 	return c.Parse(body)

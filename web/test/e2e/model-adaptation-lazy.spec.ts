@@ -77,14 +77,21 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole('button', { name: 'Edit model', exact: true })).toBeVisible();
       await expect.poll(() => bindingReads).toBe(1);
       expect(adaptationReads).toBe(0);
-      const advanced = page.locator('summary').filter({ hasText: 'Request adaptation' });
-      await advanced.focus();
+      const adaptationTab = page.getByRole('tab', {
+        name: 'Request adaptation & policies',
+        exact: true,
+      });
+      const sourcesTab = page.getByRole('tab', {
+        name: 'Upstream sources & routing',
+        exact: true,
+      });
+      await adaptationTab.focus();
       await page.keyboard.press('Enter');
       const cache = page.getByLabel('Automatic cache default');
       await expect(cache).toBeVisible();
       await cache.selectOption('1h');
-      await advanced.click();
-      await advanced.click();
+      await sourcesTab.click();
+      await adaptationTab.click();
       await expect(cache).toHaveValue('1h');
       expect(adaptationReads).toBe(1);
       expect(bindingReads).toBe(1);

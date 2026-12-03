@@ -2,6 +2,7 @@ import { guestVisitLabel, useWhaleText, visitMealDetail } from '../copy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { Toggle } from '@shared/components/ui/Toggle';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import {
@@ -281,11 +282,30 @@ export function SocialPane({
           />{' '}
           {t('开放小筑，允许互相串门', 'Open my haven for mutual visits')}
         </label>
-        {social.open && (
+        <Toggle
+          label={t('允许小鲸自动出门蹭饭', 'Allow automatic meal visits')}
+          checked={!!profile.snapshot.whale.autoVisitEnabled}
+          disabled={busy}
+          onChange={(enabled) =>
+            void dispatch({ type: 'set_preference', key: 'autoVisitEnabled', enabled })
+          }
+          description={t(
+            '开门后，饿了的小鲸可以自己去邻居家吃饭，屋主也可以雇她帮工。更改从下一趟起生效。',
+            'While your haven is open, your hungry whale may visit a neighbor for food and the host may hire her. Changes apply to the next trip.',
+          )}
+        />
+        {profile.snapshot.whale.needsKeeperMeal ? (
           <p>
             {t(
-              '家里断粮、饱食度降到 24 或以下时，小鲸可能自己去还有饭的邻居家。她只去蹭饭，你可以随时召回。',
-              'With an empty bowl and satiety at 24 or below, your whale may visit a neighbor for a meal. She will only eat, and you can recall her at any time.',
+              '小鲸被弹了脑瓜，饿了只会出海。亲手喂她饭团，或添一碗主粮等她吃到，就能再自动蹭饭。',
+              'After a forehead flick, your whale will only forage at sea on her own. Feed her a rice ball or let her eat rice you add to her bowl to restore automatic visits.',
+            )}
+          </p>
+        ) : (
+          <p>
+            {t(
+              '即使关门或关闭自动蹭饭，饿了的小鲸也可能出海找食。摇铃才能接她回家。',
+              'A hungry whale may forage at sea even with the door closed or automatic visits off. Ring the bell to bring her home.',
             )}
           </p>
         )}
@@ -319,8 +339,8 @@ export function SocialPane({
         open={close}
         title={t('关闭小筑？', 'Close your haven?')}
         description={t(
-          '会召回自己的鲸、送回所有客鲸，并结清本次来往。之后可随时重新开放。',
-          'Your whale will return, guests will go home, and current visits will be settled. You can reopen at any time.',
+          '正在串门或帮工的小鲸会回家，所有来往一并结算。出海找食的小鲸仍要摇铃接回。',
+          'Visiting and working whales return home and their visits are settled. A whale foraging at sea still needs to hear your bell.',
         )}
         confirmLabel={t('关闭并结算', 'Close and settle')}
         busy={busy}
@@ -392,7 +412,8 @@ export function SocialPane({
                   <div>
                     <strong>{displayNeighborName(n, t('匿名饲养员', 'Anonymous keeper'))}</strong>
                     <p>
-                      {n.whaleName} · {t('余粮', 'Feed left')} {Math.floor(n.troughGrams)} g
+                      {n.whaleName} · {n.whaleAtHome ? t('在家', 'At home') : t('已外出', 'Away')} ·{' '}
+                      {t('余粮', 'Feed left')} {Math.floor(n.troughGrams)} g
                     </p>
                   </div>
                   <div className="wh-buttons">
@@ -401,7 +422,7 @@ export function SocialPane({
                     </button>
                     <button
                       className="nb-btn"
-                      disabled={busy || !!social.away}
+                      disabled={busy || profile.snapshot.whale.location.kind !== 'home'}
                       onClick={() => onDepart(n)}
                     >
                       {t('去串门', 'Visit')}

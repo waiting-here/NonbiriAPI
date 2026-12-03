@@ -1,0 +1,21 @@
+.activities-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2) var(--nb-space-4);
+}
+.activities-toolbar nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-2) var(--nb-space-3);
+  font-size: var(--nb-font-size-sm);
+}
+.activities-thursday-schedule {
+  padding-top: var(--nb-space-4);
+  border-top: 1px solid var(--nb-color-border);
+}
+.activities-thursday-schedule > h3 {
+  margin: 0;
+}

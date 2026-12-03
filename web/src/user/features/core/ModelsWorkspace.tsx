@@ -10,12 +10,11 @@ import { TransportRuleSummary } from '@shared/components/TransportRuleField';
 import { SectionTabs } from '../../components/SectionTabs';
 import {
   DataTable,
-  FormActions,
   Fold,
+  MoreMenu,
+  Segmented,
   Sheet,
-  Panel,
-  PanelBody,
-  PanelHead,
+  Tabs,
   type DataColumn,
 } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -42,7 +41,10 @@ import {
   useModel,
 } from './queries';
 import { FilteredResourceEmpty, ResourceFilterBar } from './ResourceFilterControls';
-import type { Model, UserProfile } from './types';
+import { ManualCatalog } from './connections/ManualCatalog';
+import { ServiceModelSetup } from './connections/ServiceModelSetup';
+import { ModelPreflightSheet } from './ModelPreflightSheet';
+import type { Endpoint, EndpointKey, Model, UserProfile } from './types';
 import { useResourceFilters, useResourceListScroll } from './useResourceFilters';
 
 import {
@@ -80,6 +82,22 @@ function ModelDetail({
   const { t } = useCoreCopy();
   const { t: sharedText } = useTranslation();
   const textModel = useModelText();
+  const [detailParams, setDetailParams] = useSearchState();
+  const activeTab: 'sources' | 'adaptation' =
+    detailParams.get('model_tab') === 'adaptation' ? 'adaptation' : 'sources';
+  const [adaptationVisited, setAdaptationVisited] = useState(activeTab === 'adaptation');
+  const setActiveTab = (nextTab: 'sources' | 'adaptation') => {
+    if (nextTab === 'adaptation') setAdaptationVisited(true);
+    setDetailParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('model_tab');
+        if (nextTab !== 'sources') next.set('model_tab', nextTab);
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const [sourceFocusPending, setSourceFocusPending] = useState(focusSources);
   const queryClient = useQueryClient();
   const model = useModel(accountId, modelId);
@@ -97,6 +115,7 @@ function ModelDetail({
     targetConnectors?.length && targetConnectors.every(isAISDKGateway),
   );
   const [editing, setEditing] = useState<Model | null>(null);
+  const [preflightOpen, setPreflightOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const permissionScope = `${accountId}\u0000${modelId}`;
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
@@ -213,143 +232,178 @@ function ModelDetail({
             <button
               type="button"
               className="nb-btn nb-btn--secondary"
+              onClick={() => setPreflightOpen(true)}
+            >
+              {sharedText('user.core.preflight.openAction')}
+            </button>
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
               disabled={reconciliationRequired || Boolean(replayAttempt)}
               onClick={() => setEditing(model.data ?? null)}
             >
               {t('models.editModel')}
             </button>
+            <MoreMenu
+              label={sharedText('user.modelDetail.moreActions')}
+              triggerClassName=""
+              items={[
+                {
+                  label: t('models.deleteModel'),
+                  danger: true,
+                  disabled: busy || reconciliationRequired || Boolean(replayAttempt),
+                  onSelect: () => setDeleteOpen(true),
+                },
+              ]}
+            />
           </div>
         }
       />
-      <div className="model-detail-body">
+      <ModelPreflightSheet
+        open={preflightOpen}
+        onClose={() => setPreflightOpen(false)}
+        accountId={accountId}
+        modelName={model.data.full_name}
+        modelTypes={model.data.model_types}
+      />
+      <Sheet
+        open={editing !== null}
+        size="lg"
+        title={t('models.editModel')}
+        closeLabel={sharedText('common.close')}
+        onClose={() => setEditing(null)}
+      >
         {editing ? (
           <ModelEditor
             accountId={accountId}
             key={editing.revision}
             initial={editing}
-            onCancel={() => {
-              setEditing(null);
-            }}
-            onSaved={() => {
-              setEditing(null);
-            }}
+            inSheet
+            onCancel={() => setEditing(null)}
+            onSaved={() => setEditing(null)}
             onCapabilityLoss={(error) => setPermissionLost({ scope: permissionScope, error })}
           />
-        ) : (
-          <div className="model-detail-layout">
-            <div className="model-detail-main">
-              <Fold
-                lazy
-                title={sharedText('requestAdaptation.model.title')}
-                summary={sharedText('requestAdaptation.model.saveHelp')}
+        ) : null}
+      </Sheet>
+      {outcome || reconciliationRequired || replayAttempt ? (
+        <div className="nb-stack nb-stack--sm">
+          {asNotice(
+            outcome,
+            () => void (operation.isSuccess ? operation.refresh() : operation.check()),
+            busy,
+            operation.outcome === 'refresh-failed',
+          )}
+          {reconciliationRequired ? (
+            <div>
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary"
+                disabled={busy}
+                onClick={() => void reconcileDeletion()}
               >
-                <RequestAdaptationEditor
-                  key={`${accountId}:${model.data.id}`}
-                  url={'/api/models/' + model.data.id + '/request-adaptation'}
-                  scope="personal-model"
-                  connectorType={adaptationConnectorType}
-                  gatewayCacheDefaults={gatewayCacheDefaults}
-                  editable={!reconciliationRequired && !replayAttempt}
-                />
-              </Fold>
+                {t('common.reconcile')}
+              </button>
             </div>
-            <div className="model-detail-aside">
-              <Panel>
-                <PanelHead title={textModel('settingsSummary')} />
-                <PanelBody>
-                  <ModelTypesSummary value={model.data.model_types} />
-                  <dl className="core-detail-list">
-                    <CloudflareProxySummary
-                      enabled={model.data.cloudflare_proxy_enabled}
-                      mode={model.data.cloudflare_proxy_mode}
-                    />
-                  </dl>
-                  <Link className="nb-btn nb-btn--secondary" to="/keys#client">
-                    {textModel('clientValue')}
-                  </Link>
-                </PanelBody>
-              </Panel>
-              <Fold lazy title={textModel('advanced')} summary={textModel('advancedHelp')}>
-                <dl className="core-detail-list">
-                  <div>
-                    <dt>{t('models.silentRetry')}</dt>
-                    <dd>{model.data.silent_retry ? t('common.yes') : t('common.no')}</dd>
-                  </div>
-                  {model.data.model_types.includes('chat_completions') ||
-                  model.data.model_types.includes('responses') ? (
-                    <>
-                      <TransportRuleSummary value={model.data.transport_rule} />
-                      <div>
-                        <dt>{t('models.flattenTools')}</dt>
-                        <dd>{model.data.flatten_tool_calls ? t('common.yes') : t('common.no')}</dd>
-                      </div>
-                    </>
-                  ) : null}
-                </dl>
+          ) : replayAttempt && !deleteOpen ? (
+            <div>
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary"
+                disabled={busy || reconciliationRequired}
+                onClick={() => void remove()}
+              >
+                {t('common.reconcile')}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="core-card personal-model-summary-bar">
+        <div className="nb-inline">
+          <dl className="nb-facts nb-facts--inline" aria-label={textModel('settingsSummary')}>
+            <div>
+              <dt>{t('models.strategy')}</dt>
+              <dd>
+                {textModel(
+                  model.data.route_strategy === 'ordered'
+                    ? 'orderedSummary'
+                    : model.data.route_strategy === 'cache_balanced'
+                      ? 'balancedSummary'
+                      : 'randomSummary',
+                )}
+                {model.data.silent_retry ? ` · ${textModel('retrySummary')}` : ''}
+              </dd>
+            </div>
+            <CloudflareProxySummary
+              enabled={model.data.cloudflare_proxy_enabled}
+              mode={model.data.cloudflare_proxy_mode}
+            />
+          </dl>
+          <Link className="nb-btn nb-btn--ghost nb-btn--sm" to="/keys#client">
+            {textModel('clientValue')}
+          </Link>
+        </div>
+        <ModelTypesSummary value={model.data.model_types} />
+      </div>
+      <Tabs<'sources' | 'adaptation'>
+        label={sharedText('user.modelDetail.sectionsLabel')}
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { value: 'sources', label: sharedText('user.modelDetail.tabSources') },
+          { value: 'adaptation', label: sharedText('user.modelDetail.tabAdaptation') },
+        ]}
+      >
+        <div hidden={activeTab !== 'sources'} className="nb-stack">
+          <ModelSources
+            accountId={accountId}
+            model={model.data}
+            focusSearch={sourceFocusPending}
+            onSearchFocused={() => setSourceFocusPending(false)}
+            strategy={model.data.route_strategy}
+          />
+        </div>
+        <div hidden={activeTab !== 'adaptation'} className="nb-stack">
+          {adaptationVisited || activeTab === 'adaptation' ? (
+            <RequestAdaptationEditor
+              key={`${accountId}:${model.data.id}`}
+              url={'/api/models/' + model.data.id + '/request-adaptation'}
+              scope="personal-model"
+              connectorType={adaptationConnectorType}
+              gatewayCacheDefaults={gatewayCacheDefaults}
+              editable={!reconciliationRequired && !replayAttempt}
+            />
+          ) : null}
+          {activeTab === 'adaptation' && editing === null ? (
+            <Fold defaultOpen title={textModel('advanced')} summary={textModel('advancedHelp')}>
+              <dl className="core-detail-list">
+                <div>
+                  <dt>{t('models.silentRetry')}</dt>
+                  <dd>{model.data.silent_retry ? t('common.yes') : t('common.no')}</dd>
+                </div>
                 {model.data.model_types.includes('chat_completions') ||
                 model.data.model_types.includes('responses') ? (
-                  <ModelRoleSummary policy={model.data.role_policy} />
+                  <>
+                    <TransportRuleSummary value={model.data.transport_rule} />
+                    <div>
+                      <dt>{t('models.flattenTools')}</dt>
+                      <dd>{model.data.flatten_tool_calls ? t('common.yes') : t('common.no')}</dd>
+                    </div>
+                  </>
                 ) : null}
-              </Fold>
-            </div>
-          </div>
-        )}
-        <ModelSources
-          accountId={accountId}
-          model={model.data}
-          focusSearch={sourceFocusPending}
-          onSearchFocused={() => setSourceFocusPending(false)}
-          strategy={model.data.route_strategy}
-        />
-      </div>
-      <section className="core-card core-danger-zone">
-        <div className="core-card__header">
-          <h2>{t('models.deleteModel')}</h2>
-        </div>
-        <p>{textModel('deleteHelp', { name: model.data.full_name })}</p>
-        {asNotice(
-          outcome,
-          () => void (operation.isSuccess ? operation.refresh() : operation.check()),
-          busy,
-          operation.outcome === 'refresh-failed',
-        )}
-        <FormActions>
-          {reconciliationRequired ? (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={busy}
-              onClick={() => void reconcileDeletion()}
-            >
-              {t('common.reconcile')}
-            </button>
-          ) : (
-            <span />
-          )}
-          {replayAttempt && !deleteOpen ? (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={busy || reconciliationRequired}
-              onClick={() => void remove()}
-            >
-              {t('common.reconcile')}
-            </button>
+              </dl>
+              {model.data.model_types.includes('chat_completions') ||
+              model.data.model_types.includes('responses') ? (
+                <ModelRoleSummary policy={model.data.role_policy} />
+              ) : null}
+            </Fold>
           ) : null}
-          <button
-            type="button"
-            className="nb-btn nb-btn--danger-outline"
-            disabled={busy || reconciliationRequired || Boolean(replayAttempt)}
-            onClick={() => setDeleteOpen(true)}
-          >
-            {t('models.deleteModel')}
-          </button>
-        </FormActions>
-      </section>
+        </div>
+      </Tabs>
       <ConfirmDialog
         open={deleteOpen}
         title={t('models.deleteModelTitle')}
-        description={t('models.deleteModelBody')}
+        description={`${t('models.deleteModelBody')} ${textModel('deleteHelp', { name: model.data.full_name })}`}
         confirmLabel={replayAttempt ? t('common.reconcile') : t('models.deleteModel')}
         danger
         busy={busy}
@@ -367,12 +421,19 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
   const navigate = useNavigate();
   const returnTo = listReturnPath(location.state, '/models', '/issues');
   const { t } = useCoreCopy();
+  const { t: sharedText } = useTranslation();
   const textModel = useModelText();
   const [sourceFocusId, setSourceFocusId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const session = useCoreSession(false);
   const [searchParams, setSearchParams] = useSearchState();
   const [creating, setCreating] = useState(false);
+  const [createMode, setCreateMode] = useState<'batch' | 'custom'>('batch');
+  const [batchPickerOpen, setBatchPickerOpen] = useState(false);
+  const [batchSource, setBatchSource] = useState<{ entry: Endpoint; key: EndpointKey } | null>(
+    null,
+  );
+  const [preflightModel, setPreflightModel] = useState<Model | null>(null);
   const [creationVersion, setCreationVersion] = useState(0);
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
   const deletedModelRef = useRef<{ accountId: string; id: string } | null>(null);
@@ -420,6 +481,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.delete('model_id');
+      next.delete('model_tab');
       if (modelId) next.set('model_id', modelId);
       return next;
     });
@@ -501,14 +563,24 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
       cell: 'action',
       align: 'action',
       render: (model) => (
-        <button
-          type="button"
-          className="nb-btn nb-btn--secondary"
-          disabled={models.isFetching || Boolean(models.error)}
-          onClick={() => setSelectedModelID(model.id)}
-        >
-          {textModel('open')}
-        </button>
+        <div className="nb-actions">
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary nb-btn--sm"
+            disabled={models.isFetching || Boolean(models.error)}
+            onClick={() => setPreflightModel(model)}
+          >
+            {sharedText('user.core.preflight.openAction')}
+          </button>
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary"
+            disabled={models.isFetching || Boolean(models.error)}
+            onClick={() => setSelectedModelID(model.id)}
+          >
+            {textModel('open')}
+          </button>
+        </div>
       ),
     },
   ];
@@ -534,6 +606,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
             if (selectedModelID(previous) !== selectedModelId) return previous;
             const next = new URLSearchParams(previous);
             next.delete('model_id');
+            next.delete('model_tab');
             return next;
           });
         }}
@@ -579,20 +652,99 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
         closeLabel={t('common.cancel')}
         onClose={() => setCreating(false)}
       >
-        <ModelEditor
-          key={`${user.id}:${creationVersion}`}
-          accountId={user.id}
-          inSheet
-          onCancel={() => setCreating(false)}
-          onCapabilityLoss={(error) => setPermissionLost({ scope: user.id, error })}
-          onSaved={(saved) => {
-            setCreating(false);
-            setCreationVersion((version) => version + 1);
-            setSourceFocusId(saved.id);
-            setSelectedModelID(saved.id);
-          }}
-        />
+        <div className="nb-stack">
+          <Segmented<'batch' | 'custom'>
+            label={sharedText('user.core.modelsCreate.modeLabel')}
+            value={createMode}
+            onChange={setCreateMode}
+            options={[
+              { value: 'batch', label: sharedText('user.core.modelsCreate.batchTab') },
+              { value: 'custom', label: sharedText('user.core.modelsCreate.customTab') },
+            ]}
+          />
+          {createMode === 'batch' ? (
+            !batchPickerOpen ? (
+              <div className="nb-card nb-stack nb-stack--sm">
+                <p className="nb-small nb-muted">
+                  {sharedText('user.core.modelsCreate.batchIntro')}
+                </p>
+                <div className="nb-actions">
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--primary"
+                    onClick={() => setBatchPickerOpen(true)}
+                  >
+                    {sharedText('user.core.modelsCreate.chooseServiceKey')}
+                  </button>
+                  <Link
+                    className="nb-btn nb-btn--secondary"
+                    to="/endpoints"
+                    onClick={() => setCreating(false)}
+                  >
+                    {sharedText('user.core.modelsCreate.goServices')}
+                  </Link>
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--ghost"
+                    onClick={() => setCreating(false)}
+                  >
+                    {t('common.cancel')}
+                  </button>
+                </div>
+              </div>
+            ) : !batchSource ? (
+              <div className="nb-stack">
+                <ManualCatalog
+                  accountId={user.id}
+                  onPick={(entry, key) => setBatchSource({ entry, key })}
+                />
+              </div>
+            ) : (
+              <div className="nb-stack">
+                <div className="nb-actions">
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--secondary nb-btn--sm"
+                    onClick={() => setBatchSource(null)}
+                  >
+                    {sharedText('common.connections.changeEntry')}
+                  </button>
+                </div>
+                <ServiceModelSetup
+                  accountId={user.id}
+                  entry={batchSource.entry}
+                  entryKey={batchSource.key}
+                />
+              </div>
+            )
+          ) : null}
+          <div hidden={createMode !== 'custom'}>
+            <ModelEditor
+              key={`${user.id}:${creationVersion}`}
+              accountId={user.id}
+              inSheet
+              onCancel={() => setCreating(false)}
+              onCapabilityLoss={(error) => setPermissionLost({ scope: user.id, error })}
+              onSaved={(saved) => {
+                setCreating(false);
+                setCreateMode('batch');
+                setBatchPickerOpen(false);
+                setBatchSource(null);
+                setCreationVersion((version) => version + 1);
+                setSourceFocusId(saved.id);
+                setSelectedModelID(saved.id);
+              }}
+            />
+          </div>
+        </div>
       </Sheet>
+      <ModelPreflightSheet
+        open={Boolean(preflightModel)}
+        onClose={() => setPreflightModel(null)}
+        accountId={user.id}
+        modelName={preflightModel?.full_name ?? null}
+        modelTypes={preflightModel?.model_types}
+      />
       <QueryFeedback query={models} />
       {/* Filters are hidden until there is something to filter. */}
       {filters.active || (models.data && models.data.pagination.total_items !== '0') ? (

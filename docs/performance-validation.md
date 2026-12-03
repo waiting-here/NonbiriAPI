@@ -20,8 +20,7 @@ collected IDs plus completion times. It loads each result, verifies agreement
 across layouts and records plans before and after `ANALYZE request_logs`.
 
 At 100,000 rows, without planner statistics, 90 retained logs matched the
-rare error. Exact count P99 fell from 94.24 ms to 0.55 ms with the schema 58
-partial index. The first ID page fell from 16.86 ms to 0.53 ms. With a cold
+rare error. Exact count P99 fell from 94.24 ms to 0.55 ms with the partial index shipped in v1.4.3. The first ID page fell from 16.86 ms to 0.53 ms. With a cold
 charity model, a frequent error and a time range, adding the model and route
 to the retention-covering index reduced the median count from 12.51 ms to
 0.52 ms. The original model-first plan was still below the timer resolution

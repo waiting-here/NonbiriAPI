@@ -73,7 +73,7 @@ export function LogOriginIdentity({
       </span>
     );
   return (
-    <span className="ops-stack">
+    <span className="nb-stack">
       <span>
         {t('common.history.originalAccount')}: {value.origin_user_id ?? t('common.history.unknown')}
       </span>

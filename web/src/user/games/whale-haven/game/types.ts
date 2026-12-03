@@ -60,6 +60,7 @@ export interface WalletState {
 
 export type WhaleLocation =
   | { readonly kind: 'home' }
+  | { readonly kind: 'foraging'; readonly startedAt: number }
   | {
       readonly kind: 'visiting';
       readonly neighborId: string;
@@ -84,6 +85,8 @@ export interface WhaleState {
   outfit: WhaleOutfitId;
   pinnedExpression?: string | null; // 试衣间手动锁定表情（null 为随游戏状态自动切换）
   pinnedPetState?: string | null; // Codex 桌宠模式手动锁定动作行（null 为随游戏状态自动切换）
+  autoVisitEnabled?: boolean;
+  needsKeeperMeal?: boolean;
   petRoamEnabled?: boolean; // 桌宠海底自由散步开关
   petLookEnabled?: boolean; // 桌宠鼠标视线跟随开关
   isSleeping?: boolean; // 趴在蓝鲸软垫小窝呼呼大睡状态（省粮回心情，睡满30分钟醒来获4h「元气+5%转化率」Buff，不再凭空产币）

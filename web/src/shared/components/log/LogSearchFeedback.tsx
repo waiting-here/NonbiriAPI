@@ -36,7 +36,7 @@ export function LogSearchFeedback({
   ) : null;
   if (state === 'error')
     return (
-      <div className="ops-stack" data-log-search-state={state}>
+      <div className="nb-stack" data-log-search-state={state}>
         <ErrorState error={error} onRetry={onRetry} />
         {earlier}
       </div>

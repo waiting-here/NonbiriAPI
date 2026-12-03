@@ -27,7 +27,7 @@
 .blacklist-management .nb-table th:first-child {
   width: 24%;
 }
-@media (width <= 40rem) {
+@media (width < 40rem) {
   .blacklist-management .nb-table {
     table-layout: auto;
   }

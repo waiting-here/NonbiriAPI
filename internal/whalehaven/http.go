@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/activities"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
@@ -22,6 +23,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/strictjson"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/assets"
+	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules"
 )
 
@@ -174,7 +176,20 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 		var enabled, exchange bool
 		err := tx.QueryRowContext(ctx, `SELECT (SELECT value='1' FROM site_config WHERE key='games_enabled') AND COALESCE(json_extract(doc,'$.enabled'),0),
         COALESCE(json_extract(doc,'$.exchange_enabled'),0) FROM (SELECT (SELECT document FROM whale_haven_settings ORDER BY revision DESC LIMIT 1) AS doc)`).Scan(&enabled, &exchange)
-		return map[string]bool{"enabled": enabled, "exchange_enabled": enabled && exchange}, err
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"enabled": enabled, "exchange_enabled": enabled && exchange}
+		if enabled && id > 0 {
+			status, statusErr := availabilityHomeStatus(ctx, tx, id, s.now().UnixMilli())
+			if statusErr != nil {
+				return nil, statusErr
+			}
+			if status != "" {
+				out["home_status"] = status
+			}
+		}
+		return out, nil
 	}
 	w, err := openWorld(ctx, tx, s.now().UnixMilli())
 	if errors.Is(err, db.ErrTimezoneUnavailable) {
@@ -404,4 +419,79 @@ func (s *Service) apply(w *world, r *resident, a actionRequest, op string) error
 		w.remember(event{user: r.id, at: w.now, kind: category, text: note})
 	}
 	return nil
+}
+
+var errHomePreviewLimit = errors.New("whale home preview requires full settlement")
+
+func availabilityHomeStatus(ctx context.Context, tx *sql.Tx, userID, nowMS int64) (string, error) {
+	var whaleName, raw string
+	var isGuest, hasGuest bool
+	var settingsSince int64
+	err := tx.QueryRowContext(ctx, `SELECT whale_name, snapshot,
+		EXISTS(SELECT 1 FROM whale_haven_visits WHERE guest_id=? AND started_at<=?),
+		EXISTS(SELECT 1 FROM whale_haven_visits WHERE host_id=? AND started_at<=?),
+		max(COALESCE((SELECT max(effective_at) FROM whale_haven_settings),0),
+		    COALESCE((SELECT max(effective_at) FROM whale_haven_master_history),0))
+		FROM whale_haven_profiles WHERE user_id=?`, userID, nowMS, userID, nowMS, userID).
+		Scan(&whaleName, &raw, &isGuest, &hasGuest, &settingsSince)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "unadopted", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var st rules.State
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return "", err
+	}
+	if !st.Whale.HasCompletedNaming || strings.TrimSpace(whaleName) == "" {
+		return "unadopted", nil
+	}
+	if st.Whale.Location.Kind == "foraging" {
+		return "foraging", nil
+	}
+	if nowMS > st.LastTickAt {
+		// The capsule is optional. Do not walk an extended visit network or
+		// reconstruct old settings and long absences from the home page.
+		earliestTick := max(settingsSince, nowMS-(48*time.Hour).Milliseconds())
+		if st.LastTickAt < earliestTick {
+			return "", nil
+		}
+		if isGuest || hasGuest {
+			w, err := openWorld(ctx, tx, nowMS)
+			if err != nil {
+				return "", err
+			}
+			r, err := w.load(userID)
+			if err != nil {
+				return "", err
+			}
+			// One host and its two guest slots cover an ordinary full house.
+			if err := w.settleWithin(r, 3, earliestTick); errors.Is(err, errHomePreviewLimit) {
+				return "", nil
+			} else if err != nil {
+				return "", err
+			}
+			st = *r.state
+			v := w.visits[userID]
+			isGuest = v != nil && !v.ended && v.started <= nowMS
+			hasGuest = w.guestCount(userID) > 0
+		} else {
+			cfg, _, err := config.Read(ctx, tx)
+			if err != nil {
+				return "", err
+			}
+			st.Advance(nowMS, cfg, true, nil)
+		}
+	}
+	if isGuest {
+		return "visiting", nil
+	}
+	if st.Whale.NeedsKeeperMeal || st.Whale.Satiety <= 24 || st.Home.TroughGrams <= 0 {
+		return "hungry", nil
+	}
+	if hasGuest {
+		return "guest_visiting", nil
+	}
+	return "home_ok", nil
 }

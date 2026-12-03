@@ -146,6 +146,7 @@ const keys = {
   'home.games': 'user.core.home.games',
   'home.continue': 'user.core.home.continue',
   'home.view': 'user.core.home.view',
+  'home.gameBluewhale': 'user.core.home.gameBluewhale',
   'home.gameFishing': 'user.core.home.gameFishing',
   'home.gameLinklink': 'user.core.home.gameLinklink',
   'home.gameRps': 'user.core.home.gameRps',

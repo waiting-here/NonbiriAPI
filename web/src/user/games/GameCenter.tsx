@@ -42,13 +42,13 @@ function cardState(
       state: snapshot.gamesEnabled && snapshot.lakenotes.enabled ? 'open' : 'closed',
       price: '0',
     };
-  if (kind === 'steadycatch')
+  if (kind === 'bluewhale' || kind === 'steadycatch')
     return {
       state:
-        snapshot.gamesEnabled && snapshot.steadycatch.enabled && snapshot.steadycatch.available
+        snapshot.gamesEnabled && snapshot[kind].enabled && snapshot[kind].available
           ? 'open'
           : 'closed',
-      price: snapshot.steadycatch.price,
+      price: snapshot[kind].price,
     };
   if (kind === 'blackjack')
     return {
@@ -121,16 +121,24 @@ function GameCard({ card }: { card: CenterCard }) {
         amounts={{ amount: formatCredits(card.price) }}
       />
     );
-  const reward = text(
+  const rewardKey =
     card.id === 'lakenotes' || card.id === 'whalehaven'
       ? 'center.rewardExchange'
-      : card.id === 'linklink' || card.id === 'steadycatch'
+      : card.id === 'linklink' || card.id === 'steadycatch' || card.id === 'bluewhale'
         ? 'center.firstClearReward'
-        : 'center.winCredits',
-  );
+        : 'center.winCredits';
+  const rewardTone =
+    rewardKey === 'center.rewardExchange'
+      ? 'exchange'
+      : rewardKey === 'center.firstClearReward'
+        ? 'first-clear'
+        : 'win';
+  const reward = text(rewardKey);
+  const bodyText = text(card.body);
   return (
     <Link
       className={`card game-center-card game-center-card--${card.id}${card.state !== 'open' ? ' is-closed' : ''}`}
+      data-state={card.state}
       to={card.path}
     >
       <div className="game-center-card__hero">
@@ -141,13 +149,19 @@ function GameCard({ card }: { card: CenterCard }) {
           <h2>{text(card.title)}</h2>
           <StatusBadge tone={card.state === 'open' ? 'ok' : 'neutral'}>{stateLabel}</StatusBadge>
         </div>
-        <p>{text(card.body)}</p>
+        <p className="game-card-desc" title={bodyText}>
+          {bodyText}
+        </p>
         <div className="game-card-foot">
           <span className="game-card-meta">
             {card.state !== 'maintenance' && detail ? (
               <span className="game-card-detail">{detail}</span>
             ) : null}
-            <span className="nb-badge nb-badge--plain">{reward}</span>
+            <span
+              className={`nb-badge nb-badge--plain game-card-reward game-card-reward--${rewardTone}`}
+            >
+              {reward}
+            </span>
           </span>
           <span className="game-card-cta" aria-hidden="true">
             {text(card.state === 'open' ? 'presentation.enter' : 'presentation.learn')} →
@@ -176,6 +190,7 @@ export function GameCenter() {
       'blackjack',
       'gwent',
       'steadycatch',
+      'bluewhale',
       'lakenotes',
     ] as const
   ).map((id) => {

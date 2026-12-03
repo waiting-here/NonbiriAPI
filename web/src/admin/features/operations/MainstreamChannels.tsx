@@ -12,6 +12,7 @@ import {
   stationSessionMatches,
 } from '@shared/charityManagement';
 import {
+  Button,
   DataTable,
   Field,
   Fields,
@@ -194,7 +195,7 @@ function ChannelForm({
 
   return (
     <form
-      className="ops-stack"
+      className="nb-stack"
       onChange={() => setInvalid(false)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -273,7 +274,7 @@ function ChannelForm({
       ) : null}
       {error ? <ErrorState error={error} /> : null}
       <FormActions>
-        <button className="nb-btn nb-btn--primary" type="submit" disabled={!canEdit || busy}>
+        <Button variant="primary" type="submit" disabled={!canEdit || busy}>
           {busy
             ? t('common.working')
             : t(
@@ -281,16 +282,11 @@ function ChannelForm({
                   ? 'admin.mainstreamChannels.actions.create'
                   : 'admin.mainstreamChannels.actions.save',
               )}
-        </button>
+        </Button>
         {onCancel ? (
-          <button
-            className="nb-btn nb-btn--secondary"
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-          >
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>
             {t('common.cancel')}
-          </button>
+          </Button>
         ) : null}
       </FormActions>
     </form>
@@ -302,56 +298,72 @@ function ChannelDetails({ channel }: { channel: AdminMainstreamChannel }) {
   const { t } = useTranslation();
   return (
     <>
-      <dl className="ops-kv">
-        <dt>{t('admin.mainstreamChannels.detail.category')}</dt>
-        <dd>{t(CATEGORY_LABEL_KEYS[channel.category])}</dd>
-        <dt>{t('admin.mainstreamChannels.detail.connector')}</dt>
-        <dd>
-          {[
-            ...new Set(
-              channel.entries?.map((entry) => entry.connector_type) ?? [channel.connector_type],
-            ),
-          ]
-            .map((type) => t(CONNECTOR_LABEL_KEYS[type as MainstreamConnectorType]))
-            .join(' · ')}
-        </dd>
-        <dt>{t('common.connections.entries')}</dt>
-        <dd className="ops-wrap">
-          {channel.entries?.length ? (
-            <ul className="nb-list">
-              {channel.entries.map((entry) => (
-                <li key={entry.id}>
-                  <strong>{entry.name || entry.base_url}</strong>
-                  <p>{entry.base_url}</p>
-                  <NativeServicesSummary value={entry.native_services} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            channel.base_url
-          )}
-        </dd>
-        <dt>{t('admin.mainstreamChannels.detail.enabled')}</dt>
-        <dd>{t(channel.enabled ? 'admin.mainstreamChannels.available' : 'common.disabled')}</dd>
-        <dt>{t('admin.mainstreamChannels.detail.state')}</dt>
-        <dd>{t(STATE_LABEL_KEYS[channel.state])}</dd>
-        <dt>{t('admin.mainstreamChannels.detail.created')}</dt>
-        <dd>{formatDateTime(channel.created_at)}</dd>
-        <dt>{t('admin.mainstreamChannels.detail.updated')}</dt>
-        <dd>{formatDateTime(channel.updated_at)}</dd>
+      <dl className="nb-facts nb-facts--inline">
+        <div>
+          <dt>{t('admin.mainstreamChannels.detail.category')}</dt>
+          <dd>{t(CATEGORY_LABEL_KEYS[channel.category])}</dd>
+        </div>
+        <div>
+          <dt>{t('admin.mainstreamChannels.detail.connector')}</dt>
+          <dd>
+            {[
+              ...new Set(
+                channel.entries?.map((entry) => entry.connector_type) ?? [channel.connector_type],
+              ),
+            ]
+              .map((type) => t(CONNECTOR_LABEL_KEYS[type as MainstreamConnectorType]))
+              .join(' · ')}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('common.connections.entries')}</dt>
+          <dd className="channel-wrap">
+            {channel.entries?.length ? (
+              <ul className="nb-list">
+                {channel.entries.map((entry) => (
+                  <li key={entry.id}>
+                    <strong>{entry.name || entry.base_url}</strong>
+                    <p>{entry.base_url}</p>
+                    <NativeServicesSummary value={entry.native_services} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              channel.base_url
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('admin.mainstreamChannels.detail.enabled')}</dt>
+          <dd>{t(channel.enabled ? 'admin.mainstreamChannels.available' : 'common.disabled')}</dd>
+        </div>
+        <div>
+          <dt>{t('admin.mainstreamChannels.detail.state')}</dt>
+          <dd>{t(STATE_LABEL_KEYS[channel.state])}</dd>
+        </div>
+        <div>
+          <dt>{t('admin.mainstreamChannels.detail.created')}</dt>
+          <dd>{formatDateTime(channel.created_at)}</dd>
+        </div>
+        <div>
+          <dt>{t('admin.mainstreamChannels.detail.updated')}</dt>
+          <dd>{formatDateTime(channel.updated_at)}</dd>
+        </div>
         {channel.retired_at !== null ? (
-          <>
+          <div>
             <dt>{t('admin.mainstreamChannels.detail.retired')}</dt>
             <dd>{formatDateTime(channel.retired_at)}</dd>
-          </>
+          </div>
         ) : null}
       </dl>
       <Fold plain title={t('admin.mainstreamChannels.detail.technicalDetails')}>
-        <dl className="ops-kv">
-          <dt>{t('admin.mainstreamChannels.detail.idRevision')}</dt>
-          <dd>
-            {channel.id} / {channel.revision}
-          </dd>
+        <dl className="nb-facts nb-facts--inline">
+          <div>
+            <dt>{t('admin.mainstreamChannels.detail.idRevision')}</dt>
+            <dd>
+              {channel.id} / {channel.revision}
+            </dd>
+          </div>
         </dl>
       </Fold>
     </>
@@ -593,9 +605,8 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
   const busy = channels.isFetching;
 
   const newChannelAction = (
-    <button
-      type="button"
-      className="nb-btn nb-btn--primary"
+    <Button
+      variant="primary"
       disabled={!canWrite}
       onClick={() => {
         setCreating(true);
@@ -604,11 +615,11 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
     >
       <span aria-hidden="true">＋</span>{' '}
       {t('admin.mainstreamChannels.actions.new', { defaultValue: 'New channel' })}
-    </button>
+    </Button>
   );
 
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       {showHeader ? (
         <PageHeader
           title={t('admin.mainstreamChannels.title')}
@@ -775,9 +786,9 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
                       header: t('admin.mainstreamChannels.table.actions'),
                       cell: 'action',
                       render: (channel) => (
-                        <button
-                          type="button"
-                          className="nb-btn nb-btn--secondary"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           disabled={
                             busy ||
                             !scopeReady ||
@@ -793,7 +804,7 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
                           }}
                         >
                           {t('admin.mainstreamChannels.actions.view')}
-                        </button>
+                        </Button>
                       ),
                     },
                   ]}
@@ -834,7 +845,7 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
         closeLabel={t('common.close')}
       >
         {creating ? (
-          <div className="ops-stack">
+          <div className="nb-stack">
             <p>{t('admin.mainstreamChannels.create.description')}</p>
             <ChannelForm
               key={`create:${accountID ?? 'anonymous'}`}
@@ -870,7 +881,7 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
         ) : null}
 
         {!creating && selected ? (
-          <div className="ops-stack">
+          <div className="nb-stack">
             {detail.isPending ? (
               <LoadingState />
             ) : detail.error ? (
@@ -922,18 +933,19 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
                         );
                       }}
                     />
-                    <div className="ops-danger">
+                    <section className="channel-retire-zone nb-stack nb-stack--sm">
                       <h3>{t('admin.mainstreamChannels.retire.title')}</h3>
                       <p>{t('admin.mainstreamChannels.retire.description')}</p>
-                      <button
-                        className="nb-btn nb-btn--danger"
-                        type="button"
-                        disabled={!canWrite || retire.isPending || patch.isPending}
-                        onClick={() => setRetireTarget(selectedChannel)}
-                      >
-                        {t('admin.mainstreamChannels.actions.retire')}
-                      </button>
-                    </div>
+                      <div className="nb-actions">
+                        <Button
+                          variant="danger"
+                          disabled={!canWrite || retire.isPending || patch.isPending}
+                          onClick={() => setRetireTarget(selectedChannel)}
+                        >
+                          {t('admin.mainstreamChannels.actions.retire')}
+                        </Button>
+                      </div>
+                    </section>
                   </>
                 ) : (
                   <p className="inline-notice">
@@ -986,7 +998,7 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
 
 export function MainstreamChannelsPage() {
   return (
-    <div className="page ops-page">
+    <div className="page">
       <MainstreamChannelsPanel showHeader />
     </div>
   );

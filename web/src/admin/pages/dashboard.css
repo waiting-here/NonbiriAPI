@@ -2,7 +2,7 @@
 .overview-attention {
   display: grid;
   gap: var(--nb-space-3);
-  margin-bottom: var(--nb-space-6);
+  margin-bottom: var(--nb-space-4);
 }
 .overview-attention > h2 {
   margin: 0;
@@ -18,20 +18,25 @@
   align-content: start;
   gap: var(--nb-space-1);
   min-width: 0;
-  padding: var(--nb-space-4) var(--nb-space-5);
+  padding: var(--nb-space-4);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
-  background: var(--nb-color-surface);
+  background: var(--nb-portal-surface);
+  box-shadow: var(--nb-elevation-1);
+  backdrop-filter: blur(12px);
   color: var(--nb-color-text);
   text-decoration: none;
-  transition: border-color var(--nb-motion-micro) var(--nb-motion-ease);
+  transition:
+    border-color var(--nb-motion-micro) var(--nb-motion-ease),
+    box-shadow var(--nb-motion-micro) var(--nb-motion-ease);
 }
 .overview-attention__card:hover {
   border-color: color-mix(in srgb, var(--nb-color-accent) 45%, var(--nb-color-border-strong));
+  box-shadow: var(--nb-elevation-2);
 }
 .overview-attention__card.is-waiting {
   border-color: color-mix(in srgb, var(--nb-color-highlight) 45%, var(--nb-color-border));
-  background: var(--nb-color-highlight-soft);
+  background: color-mix(in srgb, var(--nb-color-highlight-soft) 72%, var(--nb-portal-surface));
 }
 .overview-attention__label {
   color: var(--nb-color-text-muted);

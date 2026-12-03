@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
@@ -191,7 +191,7 @@ func sampleAuditProjectionWriteCost(t *testing.T, f *auditFixture) {
 	t.Logf("normal ledger writes=100 projection=off elapsed=%s", time.Since(start))
 	start = time.Now()
 	f.tx(t, func(tx *sql.Tx) {
-		if _, err := tx.Exec(db.CreditOperationAssetsSQL); err != nil {
+		if _, err := tx.Exec(fixtureddl.CreditOperationAssetsSQL); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -350,6 +350,12 @@ export async function mockRoleSession(
       path: '/api/appearance',
       body: { selected: 'default', unlocked: ['default'], updated_at: null },
     });
+    await mockJson(page, {
+      origin,
+      method: 'GET',
+      path: '/api/debug/session',
+      body: { active: false },
+    });
   }
   if (station === 'admin' || role === 'level5' || role === 'level6') {
     await mockJson(page, {

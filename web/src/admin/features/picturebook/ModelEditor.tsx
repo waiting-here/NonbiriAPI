@@ -1,7 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ErrorState } from '@shared/components/States';
-import { Fold } from '@shared/components/ui/Fold';
-import { Fields, FormActions, Panel, PanelBody, PanelHead, Toggle } from '@shared/components/ui';
+import {
+  Button,
+  Fields,
+  Fold,
+  FormActions,
+  Panel,
+  PanelBody,
+  PanelHead,
+  Toggle,
+} from '@shared/components/ui';
 import { usePictureBookText } from '@shared/picturebook/copy';
 import {
   initialValues,
@@ -184,15 +192,11 @@ export const ModelEditor = forwardRef<
           ) : null}
           {formError || save.error ? <ErrorState error={formError ?? save.error} /> : null}
           <FormActions>
-            <button
-              className="nb-btn nb-btn--primary"
-              type="submit"
-              disabled={save.pending || saved || disabled}
-            >
+            <Button variant="primary" type="submit" disabled={save.pending || saved || disabled}>
               {save.uncertain
                 ? t('重试同一次保存', 'Retry the same save')
                 : t('保存模型配置', 'Save model settings')}
-            </button>
+            </Button>
           </FormActions>
         </form>
         <Fold
@@ -238,9 +242,8 @@ export const ModelEditor = forwardRef<
               </p>
             )}
             <FormActions>
-              <button
-                className="nb-btn nb-btn--secondary"
-                type="button"
+              <Button
+                variant="secondary"
                 disabled={checking || save.locked || disabled || !previewModel}
                 onClick={() => {
                   setCheckedSignature(currentSignature);
@@ -268,7 +271,7 @@ export const ModelEditor = forwardRef<
                 }}
               >
                 {checking ? t('正在检查', 'Checking') : t('检查草稿', 'Check draft')}
-              </button>
+              </Button>
             </FormActions>
             {checkError && checkedSignature === currentSignature ? (
               <ErrorState error={checkError} />

@@ -260,6 +260,14 @@ export const USER_ROUTE_DESCRIPTORS = [
     registered: true,
   }),
   user({
+    id: 'game-bluewhale',
+    labelKey: 'user.games.copy.center.bluewhale.title',
+    path: '/games/bluewhale',
+    access: 'user',
+    layout: 'game',
+    registered: true,
+  }),
+  user({
     id: 'game-gwent',
     labelKey: 'user.games.copy.center.gwent.title',
     path: '/games/gwent',

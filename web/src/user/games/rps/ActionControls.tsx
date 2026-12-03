@@ -60,6 +60,7 @@ export function ActionControls({
           <button
             type="button"
             key={gesture}
+            data-gesture={gesture}
             disabled={blocked}
             onClick={() => onAction({ action: 'gesture', payload: { gesture } })}
           >

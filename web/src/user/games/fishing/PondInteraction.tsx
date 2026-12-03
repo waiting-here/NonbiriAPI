@@ -232,7 +232,7 @@ export function FishingPondBoard({ board }: { readonly board: FishingPondBoard }
         <h2>{title}</h2>
         <button
           type="button"
-          className="nb-btn nb-btn--secondary fishing-board__refresh"
+          className="nb-btn nb-btn--secondary nb-btn--sm fishing-board__refresh"
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
         >

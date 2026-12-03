@@ -1,0 +1,16 @@
+.legal-hold-card--danger {
+  border-color: color-mix(in srgb, var(--nb-color-danger) 42%, var(--nb-color-border));
+}
+.legal-hold-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2);
+}
+.legal-hold-head > h3 {
+  margin: 0;
+}
+.legal-hold-wrap {
+  overflow-wrap: anywhere;
+}

@@ -66,7 +66,7 @@
   color: var(--nb-color-text-muted);
 }
 
-.home-announcement-preview .ops-announcement-body {
+.home-announcement-preview .nb-announcement-body {
   margin: 0;
 }
 

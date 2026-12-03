@@ -363,7 +363,7 @@ describe('numbered role log panel', () => {
       expect(screen.getByText('That page is no longer available. Showing page 2.')).toBeVisible(),
     );
     expect(screen.getByText('21 items')).toBeVisible();
-    const listResult = screen.getByText('21 items').closest('.ops-stack');
+    const listResult = screen.getByText('21 items').closest('.nb-stack');
     expect(listResult?.getAttribute('aria-busy')).toBe('false');
     expect(
       within(screen.getByRole('navigation', { name: 'Pagination' })).getByRole('combobox'),
@@ -688,7 +688,7 @@ describe('numbered role log panel', () => {
     );
     await waitFor(() => expect(screen.getByText('No logs', { exact: true })).toBeVisible());
     expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull();
-    const emptyResult = screen.getByText('No logs', { exact: true }).closest('.ops-stack');
+    const emptyResult = screen.getByText('No logs', { exact: true }).closest('.nb-stack');
     expect(emptyResult?.getAttribute('aria-busy')).toBe('false');
   });
 });

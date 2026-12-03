@@ -102,7 +102,7 @@ export function ClientScans({
     failed: t('common.auditScans.scanIncomplete'),
   };
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <Card>
         <h2>{t('common.auditScans.scanClientEvidence')}</h2>
         <p>{t('common.auditScans.scanRequestsUsingTheCurrentFiltersAnd')}</p>
@@ -197,7 +197,7 @@ export function ClientScans({
       {scan && query.data && (
         <>
           <Card>
-            <div className="ops-actions">
+            <div className="nb-actions">
               <strong aria-live="polite">{status[scan.state]}</strong>
               <span>
                 {t('common.auditScans.scanned')}: {scan.scanned} / {scan.candidates} ·{' '}

@@ -11,6 +11,7 @@ describe('user game registry', () => {
       'likes',
       'gwent',
       'steadycatch',
+      'bluewhale',
       'blackjack',
       'lakenotes',
     ]);

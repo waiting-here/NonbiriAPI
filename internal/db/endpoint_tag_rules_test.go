@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 func restoreSchema38LayoutForTest(t *testing.T, database *sql.DB) {
@@ -21,7 +23,7 @@ func restoreSchema38LayoutForTest(t *testing.T, database *sql.DB) {
 		hostileMustExec(t, database, "DROP TABLE "+name)
 	}
 	hostileMustExec(t, database, "DROP INDEX idx_donation_keys_base_url")
-	hostileMustExec(t, database, EndpointTagsSQL)
+	hostileMustExec(t, database, fixtureddl.EndpointTagsSQL)
 }
 
 func TestEndpointTagRulePrecedenceRestorationAndIndexedReads(t *testing.T) {

@@ -35,6 +35,7 @@ type Props = {
   canReadLogs?: boolean;
   sessionError?: unknown;
   back?: ReactNode;
+  subnav?: ReactNode;
   embedded?: boolean;
 };
 
@@ -165,6 +166,7 @@ export function EndpointManagement({
   canReadLogs = role === 'admin',
   sessionError,
   back,
+  subnav,
   embedded = false,
 }: Props) {
   const { t } = useTranslation();
@@ -263,6 +265,7 @@ export function EndpointManagement({
     return (
       <div className={embedded ? 'nb-stack' : 'page nb-stack'}>
         {header}
+        {subnav}
         <StewardPermissionNotice />
       </div>
     );
@@ -271,6 +274,7 @@ export function EndpointManagement({
       className={embedded ? 'nb-stack endpoint-management' : 'page nb-stack endpoint-management'}
     >
       {header}
+      {subnav}
       <Fold
         title={t('management.endpoints.rules.title')}
         summary={t('management.endpoints.rules.summary')}

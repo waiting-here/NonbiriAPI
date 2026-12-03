@@ -370,7 +370,9 @@ export function Arena({
             >
               <header>
                 <DuelProfile profile={profiles[seat]} you={seat === you} />
-                <span className="likes-lock">
+                <span
+                  className={`likes-lock ${running ? 'is-resolving' : locked[seat] ? 'is-locked' : 'is-choosing'}`}
+                >
                   {running
                     ? text('likes.resolving')
                     : locked[seat]

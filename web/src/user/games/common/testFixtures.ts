@@ -28,6 +28,15 @@ export function gamesSnapshotWire() {
         game_to_coins: { enabled: false, source_amount: '', target_amount: '' },
       },
     },
+    bluewhale: {
+      enabled: false,
+      available: true,
+      price: '100',
+      express_first_clear_reward: '1000',
+      voyage_first_clear_reward: '5000',
+      express_first_cleared: false,
+      voyage_first_cleared: false,
+    },
     steadycatch: {
       enabled: false,
       available: true,

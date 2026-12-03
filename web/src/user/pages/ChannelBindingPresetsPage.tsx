@@ -4,6 +4,7 @@ import { StewardPermissionNotice } from '@shared/components/StewardPermissionNot
 import { ChannelBindingPresets } from '@shared/components/charity/ChannelBindingPresets';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { useUserSession } from '../data';
+import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { UserPageGate } from '../components/UserPageGate';
 import '@shared/operations/operations.css';
 export function ChannelBindingPresetsPage() {
@@ -12,19 +13,22 @@ export function ChannelBindingPresetsPage() {
   if (session.isPending) return <LoadingState />;
   if (session.error)
     return <ErrorState error={session.error} onRetry={() => void session.refetch()} />;
+  const user = session.data?.user;
   return (
     <UserPageGate>
-      {session.data && hasStewardPermission(session.data.user, 'charity.presets') ? (
+      {user && hasStewardPermission(user, 'charity.presets') ? (
         <ChannelBindingPresets
-          key={session.data.user.id}
+          key={user.id}
           role="steward"
-          accountId={`steward:${session.data.user.id}`}
+          accountId={`steward:${user.id}`}
+          subnav={<StewardWorkspaceNav user={user} />}
           onCapabilityLoss={() => {
             void client.invalidateQueries({ queryKey: ['user', 'session'] });
           }}
         />
       ) : (
-        <div className="page">
+        <div className="page nb-stack">
+          <StewardWorkspaceNav user={user} />
           <StewardPermissionNotice />
         </div>
       )}

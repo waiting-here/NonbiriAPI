@@ -420,6 +420,8 @@ async function modality(
 }
 async function openModel(page: Page, origin: string, id: string) {
   await page.goto(origin + '/charity?charity_section=models&charity_model=' + id);
+  const settingsTab = page.getByRole('tab', { name: 'Model settings & pricing', exact: true });
+  if ((await settingsTab.getAttribute('aria-selected')) !== 'true') await settingsTab.click();
   await expect(page.getByLabel('Model', { exact: true })).toBeVisible();
 }
 async function saveModel(page: Page, id: string) {
@@ -669,6 +671,10 @@ test('native Chat services retain storage policy and combined platform support a
     await page
       .locator('[data-component="page-header"]')
       .getByRole('button', { name: 'Create model', exact: true })
+      .click();
+    await page
+      .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+      .locator('xpath=ancestor::label[1]')
       .click();
     const editor = page.locator('form.model-editor');
     await editor.getByLabel('Prefix', { exact: true }).fill('browser');

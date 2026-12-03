@@ -3,6 +3,7 @@ package db
 import (
 	"testing"
 
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -25,7 +26,7 @@ func schema34CatalogFixture(t *testing.T) (string, *secret.Vault, *Store) {
 	hostileMustExec(t, store.DB(), "DROP VIEW charity_model_catalog")
 	hostileMustExec(t, store.DB(), previousCharityCatalogSQL)
 	hostileMustExec(t, store.DB(), "UPDATE schema_state SET version=34")
-	if hash, err := SchemaManifestHash(t.Context(), store.DB()); err != nil || hash != Schema34ManifestHash {
+	if hash, err := SchemaManifestHash(t.Context(), store.DB()); err != nil || hash != fixtureddl.Schema34ManifestHash {
 		t.Fatalf("source identity: %s %v", hash, err)
 	}
 	return path, vault, store

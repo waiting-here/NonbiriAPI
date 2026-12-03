@@ -115,6 +115,34 @@ func TestSPAHandlerCachesOnlyExistingContentHashedBundles(t *testing.T) {
 	}
 }
 
+func TestStableImageRevalidatesAcrossBuilds(t *testing.T) {
+	files := fstest.MapFS{
+		"assets/whale-haven/bay.webp": {Data: []byte("bay")},
+		"build-manifest.json":         {Data: []byte(`{"files":{"assets/whale-haven/bay.webp":"sha256:old"}}`)},
+	}
+	serve := func(h http.Handler, tag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/assets/whale-haven/bay.webp", nil)
+		r.Header.Set("If-None-Match", tag)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	h := spaHandler(files)
+	first := serve(h, "")
+	tag := first.Header().Get("ETag")
+	if tag == "" || first.Code != 200 || first.Body.String() != "bay" || first.Header().Get("Cache-Control") != "public, no-cache" {
+		t.Fatal(first.Code, first.Header(), first.Body.String())
+	}
+	if again := serve(h, tag); again.Code != 304 || again.Body.Len() != 0 {
+		t.Fatal(again.Code, again.Body.Len())
+	}
+	files["build-manifest.json"].Data = []byte(`{"files":{"assets/whale-haven/bay.webp":"sha256:new"}}`)
+	files["assets/whale-haven/bay.webp"].Data = []byte("new bay")
+	if next := serve(spaHandler(files), tag); next.Code != 200 || next.Body.String() != "new bay" || next.Header().Get("ETag") == tag {
+		t.Fatal(next.Code, next.Header(), next.Body.String())
+	}
+}
+
 func TestArtworkPolicyGuardsBothStationsBeforeStaticResponses(t *testing.T) {
 	catalog, err := artwork.Parse([]byte(`{
  "version":1,"artworks":{
@@ -130,6 +158,7 @@ func TestArtworkPolicyGuardsBothStationsBeforeStaticResponses(t *testing.T) {
 	}
 	modified := time.Unix(1700000000, 0).UTC()
 	files := fstest.MapFS{"index.html": {Data: []byte("index")}, "assets/gacha/covers/permanent.webp": {Data: []byte("safe")}}
+	files["build-manifest.json"] = &fstest.MapFile{Data: []byte(`{"files":{"assets/gacha/cards/restricted.webp":"sha256:restricted"}}`)}
 	paths := []string{"cards/restricted.webp", "hires/cards/restricted.webp", "motion/restricted/hero.png", "hires/motion/restricted/unused.webp"}
 	for _, p := range paths {
 		files["assets/gacha/"+p] = &fstest.MapFile{Data: []byte("restricted pixels"), ModTime: modified}
@@ -187,6 +216,7 @@ func TestArtworkPolicyGuardsBothStationsBeforeStaticResponses(t *testing.T) {
 		t.Fatal(w.Code, w.Header())
 	}
 	req := httptest.NewRequest(http.MethodGet, "https://user.example/assets/gacha/cards/restricted.webp", nil)
+	req.Header.Set("If-None-Match", `"sha256:restricted"`)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	if w.Code != http.StatusOK || w.Body.String() != "restricted pixels" || w.Header().Get("Cache-Control") != "no-store" {

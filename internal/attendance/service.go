@@ -154,18 +154,36 @@ func viewTx(ctx context.Context, tx *sql.Tx, p Period, user, at int64, available
 		if last < previous {
 			p.CurrentStreak = 0
 		}
-		p.EligibleDays = p.TotalDays
-		if p.Mode == "consecutive" {
-			p.EligibleDays = p.BestStreak
-		}
+		p.EligibleDays = eligibleDays(p.Mode, p.TotalDays, p.BestStreak)
 	}
-	p.CanSignIn = user > 0 && available && p.Published && p.Status == "active" && !p.SignedToday
-	p.Tiers = []Tier{}
-	rows, err := tx.QueryContext(ctx, `SELECT t.days,t.rewards,t.featured,a.results,a.awarded_at FROM attendance_tiers t
- LEFT JOIN attendance_awards a ON a.period_id=t.period_id AND a.days=t.days AND a.user_id=?
- WHERE t.period_id=? ORDER BY t.days LIMIT ?`, user, p.ID, MaxTiers+1)
+	tiers, err := readTiers(ctx, tx, p.ID, user)
 	if err != nil {
 		return p, err
+	}
+	p.Tiers = tiers
+	p.RewardsComplete = allTiersAwarded(tiers)
+	p.CanSignIn = user > 0 && available && p.Published && p.Status == "active" && !p.SignedToday && !p.RewardsComplete
+	return p, nil
+}
+
+func eligibleDays(mode string, total, best int) int {
+	if mode == "consecutive" {
+		return best
+	}
+	return total
+}
+
+func allTiersAwarded(tiers []Tier) bool {
+	return len(tiers) > 0 && !slices.ContainsFunc(tiers, func(t Tier) bool { return !t.Awarded })
+}
+
+func readTiers(ctx context.Context, tx *sql.Tx, period string, user int64) ([]Tier, error) {
+	tiers := []Tier{}
+	rows, err := tx.QueryContext(ctx, `SELECT t.days,t.rewards,t.featured,a.results,a.awarded_at FROM attendance_tiers t
+ LEFT JOIN attendance_awards a ON a.period_id=t.period_id AND a.days=t.days AND a.user_id=?
+ WHERE t.period_id=? ORDER BY t.days LIMIT ?`, user, period, MaxTiers+1)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -173,23 +191,23 @@ func viewTx(ctx context.Context, tx *sql.Tx, p Period, user, at int64, available
 		var raw string
 		var result sql.NullString
 		if err = rows.Scan(&t.Days, &raw, &t.Featured, &result, &t.AwardedAt); err != nil {
-			return p, err
+			return nil, err
 		}
 		if err = json.Unmarshal([]byte(raw), &t.Rewards); err != nil {
-			return p, err
+			return nil, err
 		}
 		t.Awarded = t.AwardedAt != nil
 		if result.Valid {
 			if err = json.Unmarshal([]byte(result.String), &t.Results); err != nil {
-				return p, err
+				return nil, err
 			}
 		}
-		p.Tiers = append(p.Tiers, t)
+		tiers = append(tiers, t)
 	}
-	if len(p.Tiers) > MaxTiers {
-		return p, ErrInvalid
+	if len(tiers) > MaxTiers {
+		return nil, ErrInvalid
 	}
-	return p, rows.Err()
+	return tiers, rows.Err()
 }
 
 func (s *Service) List(ctx context.Context, actor int64, admin bool, page, size int) (Page, error) {

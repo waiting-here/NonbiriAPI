@@ -63,6 +63,7 @@ var historyCategories = map[string][]Kind{
 	"picture_book": {KindActivityExchange, KindImageReserve, KindImageSettle, KindImageRefund, KindImageDeleteFinalize},
 	"inactivity":   {KindInactivityDecay},
 	"steadycatch":  {KindCatchTicket, KindCatchRefund, KindCatchReward},
+	"bluewhale":    {KindBlueWhaleTicket, KindBlueWhaleRefund, KindBlueWhaleReward},
 	"fat_fish":     {KindFatFishUnlock, KindFatFishTicket, KindFatFishReward, KindFatFishRefund},
 }
 

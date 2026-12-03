@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type CSSProperties } from 'react';
 
-const query = '(max-width: 820px)';
+const query = '(width < 48rem)';
 function subscribeSize(changed: () => void) {
   const media = window.matchMedia?.(query);
   media?.addEventListener('change', changed);
@@ -18,6 +18,7 @@ export function Atmosphere({ count }: { readonly count: string | null }) {
   const particles = (small ? [0, 4, 8, 12] : [0, 8, 20, 32])[level];
   return (
     <div className="rps-atmosphere" data-level={level} aria-hidden="true">
+      <span className="rps-atmosphere__halo" />
       {Array.from({ length: particles }, (_, index) => (
         <i
           key={index}

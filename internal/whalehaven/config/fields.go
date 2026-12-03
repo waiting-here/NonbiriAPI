@@ -176,7 +176,8 @@ func catalog() []Field {
 	return result
 }
 
-func (s Settings) validate() error {
+// Validate checks a complete stored settings document.
+func (s Settings) Validate() error {
 	if len(s.Values) != len(fields) {
 		return fmt.Errorf("%w: unknown or missing field", errInvalid)
 	}

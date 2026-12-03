@@ -7,6 +7,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	biddingconfig "github.com/waiting-here/NonbiriAPI/internal/game/bidding/config"
 	blackjackconfig "github.com/waiting-here/NonbiriAPI/internal/game/blackjack/config"
+	blueconfig "github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	fishingconfig "github.com/waiting-here/NonbiriAPI/internal/game/fishing/config"
 	gwentconfig "github.com/waiting-here/NonbiriAPI/internal/game/gwent/config"
 	likesconfig "github.com/waiting-here/NonbiriAPI/internal/game/likes/config"
@@ -17,6 +18,7 @@ import (
 )
 
 type GamesConfig struct {
+	BlueWhale     blueconfig.Wire                   `json:"bluewhale"`
 	LakeNotes     lakeconfig.Wire                   `json:"lakenotes"`
 	SteadyCatch   catchconfig.Wire                  `json:"steadycatch"`
 	Gwent         gwentconfig.Wire                  `json:"gwent"`
@@ -32,6 +34,7 @@ type GamesConfig struct {
 
 // GamesSnapshot is the exact user-facing configuration/readiness projection.
 type GamesSnapshot struct {
+	BlueWhale       blueconfig.Snapshot                `json:"bluewhale"`
 	LakeNotes       lakeconfig.Wire                    `json:"lakenotes"`
 	SteadyCatch     CatchSnapshotModule                `json:"steadycatch"`
 	Gwent           GwentSnapshotModule                `json:"gwent"`
@@ -113,6 +116,7 @@ type RPSSnapshotModule struct {
 	Modes   map[string]rpsconfig.RPSWireMode `json:"modes"`
 }
 type GamesConfigPatch struct {
+	BlueWhale        *blueconfig.Patch                   `json:"bluewhale,omitempty"`
 	LakeNotes        *lakeconfig.Patch                   `json:"lakenotes,omitempty"`
 	SteadyCatch      *catchconfig.Patch                  `json:"steadycatch,omitempty"`
 	Gwent            *gwentconfig.Patch                  `json:"gwent,omitempty"`

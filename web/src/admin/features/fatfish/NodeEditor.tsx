@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Affix, Field, Fields, Fold, FormActions, Toggle } from '@shared/components/ui';
+import { Affix, Button, Field, Fields, Fold, FormActions, Toggle } from '@shared/components/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { useFatFishText } from './copy';
@@ -449,14 +449,13 @@ function NodeForm({
         <p role="status">{text('write_outcome_unknown_retry_the_same_operation')}</p>
       ) : null}
       <FormActions>
-        <button
-          className="nb-btn nb-btn--primary"
-          type="button"
+        <Button
+          variant="primary"
           disabled={!valid || save.isPending || period.state === 'closed'}
           onClick={() => void submit()}
         >
           {uncertain ? text('retry_node_save') : text('save_node')}
-        </button>
+        </Button>
       </FormActions>
       {period.state === 'closed' ? <p>{text('closed_periods_cannot_change_nodes')}</p> : null}
     </section>

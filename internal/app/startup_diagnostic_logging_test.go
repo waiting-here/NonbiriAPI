@@ -31,4 +31,17 @@ func TestStartupFailureLogOmitsPrivateCause(t *testing.T) {
 	if strings.Contains(output.String(), "synthetic confidential diagnostic") {
 		t.Fatal("startup logging exposed the private error cause")
 	}
+
+	output.Reset()
+	old := 59
+	mismatch := &db.StartupError{Kind: db.StartupSchemaMismatch, ExpectedSchemaVersion: db.CurrentSchemaVersion, ActualSchemaVersion: &old}
+	logStartupFailure(trace, errors.Join(mismatch, errors.New("private cleanup details")), false)
+	fields = nil
+	if err := json.Unmarshal(output.Bytes(), &fields); err != nil {
+		t.Fatal(err)
+	}
+	guide, _ := fields["storage_guidance"].(string)
+	if fields["database_release"] != "v1.5.0" || !strings.Contains(guide, "required schema 62, actual 59") || !strings.Contains(guide, "offline migration") || strings.Contains(output.String(), "private cleanup details") {
+		t.Fatal("missing or unsafe migration guidance", fields)
+	}
 }

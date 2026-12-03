@@ -1,6 +1,6 @@
-import { Link } from 'react-router';
 import { Field, Fields, Toggle } from '@shared/components/ui';
 import type { GamesConfig } from '../operations/economy';
+import { ButtonLink } from '../operations/ButtonLink';
 import {
   directions,
   directionUnits,
@@ -161,9 +161,9 @@ export function LakeFields({
         })}
       </div>
       <div className="nb-actions">
-        <Link className="nb-btn nb-btn--secondary nb-btn--sm" to="/games/lake-notes/periods">
+        <ButtonLink variant="secondary" size="sm" to="/games/lake-notes/periods">
           {text('查看历史活动期次', 'View past activity periods')}
-        </Link>
+        </ButtonLink>
       </div>
     </fieldset>
   );

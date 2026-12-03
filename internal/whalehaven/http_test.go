@@ -506,3 +506,83 @@ func TestStationNeighborVisibilityAndGrantBeforeAdoption(t *testing.T) {
 	}
 	f.call(t, b, "neighbors/search", nil, "", 409)
 }
+
+func TestAvailabilityHomeStatusReflectsKeeperStates(t *testing.T) {
+	f := newStationFixture(t)
+	a := f.user(t, "keeper-a")
+	b := f.user(t, "keeper-b")
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["enabled"] != false || v["home_status"] != nil {
+		t.Fatalf("disabled availability: %v", v)
+	}
+	f.enable(t)
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["enabled"] != true || v["home_status"] != "unadopted" {
+		t.Fatalf("unadopted availability: %v", v)
+	}
+
+	f.adopt(t, a, "汐")
+	adoptedB := f.adopt(t, b, "澜")
+	doorB := adoptedB["social"].(map[string]any)["door"].(string)
+
+	// Fresh adoption starts with an empty bowl until fed, so it surfaces hungry.
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "hungry" {
+		t.Fatalf("empty bowl availability: %v", v)
+	}
+
+	// Fill B's bowl first so B is home_ok while A (still hungry) can visit B.
+	if _, err := f.store.DB().Exec(`UPDATE whale_haven_profiles SET snapshot=json_set(snapshot,'$.inventory.silver_fish',2) WHERE user_id IN (?,?)`, a, b); err != nil {
+		t.Fatal(err)
+	}
+	revB := strconv.Itoa(int(adoptedB["snapshot"].(map[string]any)["revision"].(float64)))
+	f.call(t, b, "actions", map[string]any{
+		"type":                       "use_feed",
+		"feedId":                     "silver_fish",
+		"expected_profile_revision":  revB,
+		"expected_settings_revision": "2",
+	}, "feed-initial-bowl-keeper-b", http.StatusOK)
+	if v := f.call(t, b, "availability", nil, "", http.StatusOK); v["home_status"] != "home_ok" {
+		t.Fatalf("fed home availability: %v", v)
+	}
+
+	// Send A to visit B -> A sees visiting, B sees guest_visiting.
+	profA := f.call(t, a, "profile", nil, "", http.StatusOK)["snapshot"].(map[string]any)
+	f.call(t, a, "actions", map[string]any{
+		"type":                       "send_visit",
+		"target":                     doorB,
+		"allowHire":                  true,
+		"expected_profile_revision":  strconv.Itoa(int(profA["revision"].(float64))),
+		"expected_settings_revision": "2",
+	}, "visit-neighbor-for-home-status", http.StatusOK)
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "visiting" {
+		t.Fatalf("visiting availability: %v", v)
+	}
+	if v := f.call(t, b, "availability", nil, "", http.StatusOK); v["home_status"] != "guest_visiting" {
+		t.Fatalf("guest_visiting availability: %v", v)
+	}
+
+	// Recall A, feed A -> home_ok, then mark foraging -> foraging.
+	profA = f.call(t, a, "profile", nil, "", http.StatusOK)["snapshot"].(map[string]any)
+	recalled := f.call(t, a, "actions", map[string]any{
+		"type":                       "recall_home",
+		"expected_profile_revision":  strconv.Itoa(int(profA["revision"].(float64))),
+		"expected_settings_revision": "2",
+	}, "recall-whale-for-home-status", http.StatusOK)["snapshot"].(map[string]any)
+	f.call(t, a, "actions", map[string]any{
+		"type":                       "use_feed",
+		"feedId":                     "silver_fish",
+		"expected_profile_revision":  strconv.Itoa(int(recalled["revision"].(float64))),
+		"expected_settings_revision": "2",
+	}, "feed-initial-bowl-keeper-a", http.StatusOK)
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "home_ok" {
+		t.Fatalf("recalled fed home availability: %v", v)
+	}
+	f.at = f.at.Add(49 * time.Hour)
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["enabled"] != true || v["home_status"] != nil {
+		t.Fatalf("old save should still open the home without an unchecked status: %v", v)
+	}
+	if _, err := f.store.DB().Exec(`UPDATE whale_haven_profiles SET snapshot=json_set(snapshot,'$.whale.location.kind','foraging') WHERE user_id=?`, a); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "foraging" {
+		t.Fatalf("foraging availability: %v", v)
+	}
+}

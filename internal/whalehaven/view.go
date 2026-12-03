@@ -18,8 +18,16 @@ const visiblePeer = ` (u.is_banned=0 OR (u.banned_until IS NOT NULL AND u.banned
 const publicProfile = `COALESCE(pref.game_profile_public,u.game_profile_public)`
 
 func (w *world) accessible(door string) (*resident, error) {
+	return w.residentAtDoor(door, true)
+}
+
+func (w *world) residentAtDoor(door string, openOnly bool) (*resident, error) {
+	query := "SELECT h.user_id" + peerFrom + "WHERE h.door=? AND " + visiblePeer
+	if openOnly {
+		query += " AND h.is_open=1"
+	}
 	var id int64
-	err := w.tx.QueryRowContext(w.ctx, "SELECT h.user_id"+peerFrom+"WHERE h.door=? AND h.is_open=1 AND "+visiblePeer, door, w.now/1000).Scan(&id)
+	err := w.tx.QueryRowContext(w.ctx, query, door, w.now/1000).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errUnavailable
 	}
@@ -27,7 +35,7 @@ func (w *world) accessible(door string) (*resident, error) {
 		return nil, err
 	}
 	r, err := w.load(id)
-	if err == nil && !r.open {
+	if err == nil && openOnly && !r.open {
 		return nil, errUnavailable
 	}
 	return r, err
@@ -62,7 +70,7 @@ func (n neighbor) label() string {
 
 const peerSelect = `SELECT h.user_id,h.door,` + publicProfile + `,u.username,COALESCE(NULLIF(u.guild_nick,''),u.username),h.whale_name,
  json_extract(h.snapshot,'$.whale.outfit'),json_extract(h.snapshot,'$.home.troughGrams'),json_extract(h.snapshot,'$.home.troughFeedType'),
- json_extract(h.snapshot,'$.whale.satiety'),NOT EXISTS(SELECT 1 FROM whale_haven_visits v WHERE v.guest_id=h.user_id),
+ json_extract(h.snapshot,'$.whale.satiety'),COALESCE(json_extract(h.snapshot,'$.whale.location.kind'),'home') <> 'foraging' AND NOT EXISTS(SELECT 1 FROM whale_haven_visits v WHERE v.guest_id=h.user_id),
  json_extract(h.snapshot,'$.home.equippedDecor'),p.peer_id IS NOT NULL,h.updated_at` + peerFrom +
 	`LEFT JOIN whale_haven_pins p ON p.peer_id=h.user_id AND p.owner_id=? WHERE h.is_open=1 AND ` + visiblePeer
 

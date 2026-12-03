@@ -93,7 +93,8 @@ describe('personal model request adaptation', () => {
         expect(reads.filter((path) => path.endsWith('/bindings'))).toHaveLength(1),
       );
       expect(reads.some((path) => path.endsWith('/request-adaptation'))).toBe(false);
-      const advanced = screen.getByText('Request adaptation', { selector: 'strong' });
+      const advanced = screen.getByRole('tab', { name: 'Request adaptation & policies' });
+      const sourcesTab = screen.getByRole('tab', { name: 'Upstream sources & routing' });
       await view.user.click(advanced);
       await screen.findByRole('button', { name: 'Save request adaptation' });
       if (mixed) {
@@ -101,7 +102,7 @@ describe('personal model request adaptation', () => {
       } else {
         const cache = await screen.findByLabelText('Automatic cache default');
         await view.user.selectOptions(cache, '1h');
-        await view.user.click(advanced);
+        await view.user.click(sourcesTab);
         await view.user.click(advanced);
         expect(cache).toHaveValue('1h');
         await view.user.click(screen.getByRole('button', { name: 'Save request adaptation' }));

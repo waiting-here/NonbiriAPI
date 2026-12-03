@@ -84,10 +84,11 @@ are marked, and manual model entry remains available for the selected pair.
 
 Advanced call combinations retain ordered targets within one logical binding.
 Existing multi-target bindings keep their original order, routing and retry
-semantics. New bindings start with the currently
-authorized native services selected; editing a binding preserves its saved subset.
-Keep at least one service that can serve the target model through the existing
-routing matrix. Extra authorized services may remain selected. For each request,
+semantics. New bindings for OpenAI connections start with Chat Completions
+when it can serve the model. Select Responses or another authorized service
+as needed. Other protocols keep their native defaults. Editing a binding
+starts from its saved services. Keep at least one service that can serve the
+target model through the existing routing matrix. Extra authorized services may remain selected. For each request,
 the platform prefers a native service that can represent the request, then considers the
 existing bounded conversions. It selects one target in that binding before
 applying the model's routing strategy. More targets do not add retry slots or
@@ -271,13 +272,27 @@ settlement; cleanup releases unused encrypted versions. See the
 [data lifecycle](data-lifecycle-checklist.md) for export and retention details.
 
 The endpoint's **Remove key from endpoint** action keeps the shared key and model
-discovery usable on its other protocol entries. The service-level **Delete service key**
-action affects the entire credential; review its listed uses before confirming.
-Generic key metadata may remain after that deletion with
-`credential_available:false`. It is not selectable donation material. The
+discovery usable on its other protocol entries. For deleting an entire credential
+and cleaning up all of its personal endpoint attachments and personal model
+bindings in one transaction, **Purge credential everywhere** (`POST /api/credentials/{id}/purge`)
+removes both the credential and its endpoint key grants so no stale
+`credential_available:false` rows remain. Legacy `DELETE /api/credentials/{id}`
+remains supported for compatibility; if any legacy `credential_available:false`
+endpoint key exists, the endpoint detail view offers one-click cleanup. The
 donation picker refreshes its candidates after credential changes, while current
 backend authorization also rejects a stale selection submitted directly. Other
 valid choices remain usable; no deletion restores an old credential.
+
+In the connection workspace, `GET /api/connections/{id}/key-matrix` presents a
+unified service-key matrix showing each credential alongside inline checkboxes
+for every protocol entry in the connection, plus grants whose credential is
+unavailable. When the service exceeds the inline grid budget, the response is
+`{"paged":true}`. Use the paginated connection credentials and entries lists,
+then list and manage the grants on the selected endpoint. Credential details
+allow purging the credential across its service. Adding
+a key via `POST /api/connections/{id}/keys` creates the credential and attaches
+up to 128 selected protocol entries (creating default pair-scoped discovery sources unless
+disabled) in a single atomic operation.
 
 ## API families
 
@@ -298,8 +313,9 @@ matches connection names/notes and any owned entry's URL/note before pagination.
 | Resource | Routes and behavior |
 |---|---|
 | Connections | `/api/connections` and `/api/connections/{id}`; list, create, read, edit and delete. |
+| Service key matrix | `GET /api/connections/{id}/key-matrix` and `POST /api/connections/{id}/keys`; unified credential-to-entry grant matrix and one-step credential + endpoint-grant creation. |
 | Entries | Existing `/api/endpoints` and key routes add `connection_id`, `native_services` and explicit credential references. Secret values are never returned in lists. |
-| Credentials | `/api/connections/{id}/credentials`, `/api/credentials/{id}` and `/api/credentials/{id}/versions`; safe metadata, enablement, rotation and version control. `/impact` lists the affected entries, donation uses and discovery sources. |
+| Credentials | `/api/connections/{id}/credentials`, `/api/credentials/{id}`, `/api/credentials/{id}/purge` and `/api/credentials/{id}/versions`; safe metadata, enablement, atomic purge across personal entries/bindings, rotation and version control. `/impact` lists the affected entries, donation uses and discovery sources. |
 | Directories | `/api/connections/{id}/discovery-sources`, `/api/discovery-sources/{id}`, `/refresh` and `/models`; independent source settings and discovery evidence. |
 | Personal bindings | Existing binding routes support `targets`. `PUT /api/models/{id}/bindings/{bId}/targets` replaces their ordered selection while retaining stable IDs for unchanged key/model pairs. |
 | Donation uses | `/api/donations/{id}/uses`; owner list and explicit submission. Each use supports owner enablement, pending cancellation and permitted failure reset. Administrator/steward routes provide scoped material and per-use review. |

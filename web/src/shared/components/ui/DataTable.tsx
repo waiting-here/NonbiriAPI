@@ -7,14 +7,17 @@ export interface DataColumn<Row> {
 
   mobileLabel?: string;
   align?: 'num' | 'action' | 'nowrap';
+  cellClassName?: string;
   render: (row: Row) => ReactNode;
 }
 
-function columnClassName<Row>(column: DataColumn<Row>): string | undefined {
+function columnClassName<Row>(column: DataColumn<Row>, includeCell = false): string | undefined {
   const align = column.align ?? (column.cell === 'action' ? 'action' : undefined);
-  const classes = [align ? `is-${align}` : '', column.cell === 'select' ? 'is-select' : ''].filter(
-    Boolean,
-  );
+  const classes = [
+    align ? `is-${align}` : '',
+    column.cell === 'select' ? 'is-select' : '',
+    includeCell && column.cellClassName ? column.cellClassName : '',
+  ].filter(Boolean);
   return classes.length > 0 ? classes.join(' ') : undefined;
 }
 
@@ -25,7 +28,12 @@ export function DataTable<Row>({
   rowKey,
   selectedKey,
   dense,
+  wrapClassName,
+  tableClassName,
+  rowClassName,
   renderDetail,
+  renderAfterRow,
+  renderRow,
   onRowClick,
 }: {
   caption: string;
@@ -34,12 +42,19 @@ export function DataTable<Row>({
   rowKey: (row: Row) => string;
   selectedKey?: string;
   dense?: boolean;
+  wrapClassName?: string;
+  tableClassName?: string;
+  rowClassName?: string | ((row: Row) => string | undefined);
   renderDetail?: (row: Row) => ReactNode;
+  renderAfterRow?: (row: Row) => ReactNode;
+  renderRow?: (row: Row, columns: readonly DataColumn<Row>[]) => ReactNode;
   onRowClick?: (row: Row, event: MouseEvent<HTMLTableRowElement>) => void;
 }) {
   return (
-    <div className="nb-table-wrap">
-      <table className={`nb-table${dense ? ' nb-table--dense' : ''}`}>
+    <div className={`nb-table-wrap${wrapClassName ? ` ${wrapClassName}` : ''}`}>
+      <table
+        className={`nb-table${dense ? ' nb-table--dense' : ''}${tableClassName ? ` ${tableClassName}` : ''}`}
+      >
         <caption className="nb-sr">{caption}</caption>
         <thead>
           <tr>
@@ -58,10 +73,17 @@ export function DataTable<Row>({
         <tbody>
           {rows.map((row) => {
             const key = rowKey(row);
+            if (renderRow) {
+              return <Fragment key={key}>{renderRow(row, columns)}</Fragment>;
+            }
             const detail = renderDetail?.(row);
+            const afterRow = renderAfterRow?.(row);
+            const resolvedRowClass =
+              typeof rowClassName === 'function' ? rowClassName(row) : rowClassName;
             return (
               <Fragment key={key}>
                 <tr
+                  className={resolvedRowClass}
                   onClick={onRowClick ? (event) => onRowClick(row, event) : undefined}
                   aria-current={selectedKey === key ? 'true' : undefined}
                 >
@@ -74,7 +96,7 @@ export function DataTable<Row>({
                         column.mobileLabel ??
                         (typeof column.header === 'string' ? column.header : undefined)
                       }
-                      className={columnClassName(column)}
+                      className={columnClassName(column, true)}
                     >
                       {column.render(row)}
                     </td>
@@ -85,6 +107,7 @@ export function DataTable<Row>({
                     <td colSpan={columns.length}>{detail}</td>
                   </tr>
                 ) : null}
+                {afterRow}
               </Fragment>
             );
           })}

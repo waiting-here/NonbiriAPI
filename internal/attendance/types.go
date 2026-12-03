@@ -72,6 +72,7 @@ type Period struct {
 	ConfigEditable        bool   `json:"config_editable"`
 	Available             bool   `json:"available"`
 	CanSignIn             bool   `json:"can_sign_in"`
+	RewardsComplete       bool   `json:"rewards_complete,omitempty"`
 	SignedToday           bool   `json:"signed_today"`
 	TotalDays             int    `json:"total_days"`
 	CurrentStreak         int    `json:"current_streak"`

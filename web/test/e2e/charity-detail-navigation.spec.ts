@@ -606,7 +606,7 @@ async function exerciseDonationNavigation(
     .poll(() => new URL(page.url()).searchParams.get('donation_id'))
     .toBe(DETAIL_DONATION_ID);
   await expect(page.getByRole('heading', { name: 'Donation review', exact: true })).toBeVisible();
-  const detailTarget = page.locator('.ops-detail-target');
+  const detailTarget = page.locator('.nb-detail-target');
   await expect(detailTarget).toHaveCount(1);
   await assertDetailFocusAndViewport(page, detailTarget);
   await assertURLState(page, {
@@ -624,7 +624,7 @@ async function exerciseDonationNavigation(
   // A reload must preserve the selected detail and focus. The browser keeps its
   // scroll restoration position, so viewport entry is asserted on the actual
   // list-to-detail actions below rather than treating refresh as a new action.
-  await assertDetailFocusAndViewport(page, page.locator('.ops-detail-target'), {
+  await assertDetailFocusAndViewport(page, page.locator('.nb-detail-target'), {
     requireViewport: false,
   });
 
@@ -638,7 +638,7 @@ async function exerciseDonationNavigation(
   await page.setViewportSize({ width: 390, height: 844 });
   await mobileListButton.click();
   await expect(page.getByRole('heading', { name: 'Donation review', exact: true })).toBeVisible();
-  const mobileDetailTarget = page.locator('.ops-detail-target');
+  const mobileDetailTarget = page.locator('.nb-detail-target');
   await expect(mobileDetailTarget).toHaveCount(1);
   await assertDetailFocusAndViewport(page, mobileDetailTarget);
   await saveScreenshot(page, setup.station + '-donation-detail-390-light-en');
@@ -660,7 +660,7 @@ async function exerciseDonationNavigation(
 
   await page.goForward();
   await expect(page.getByRole('heading', { name: 'Donation review', exact: true })).toBeVisible();
-  await assertDetailFocusAndViewport(page, page.locator('.ops-detail-target'));
+  await assertDetailFocusAndViewport(page, page.locator('.nb-detail-target'));
   await assertURLState(page, {
     pageParam: 'donations_page',
     pageSizeParam: 'donations_page_size',
@@ -689,7 +689,7 @@ async function exerciseSourceToDonationNavigation(
   await expect
     .poll(() => new URL(page.url()).searchParams.get('source_key'))
     .toBe(DETAIL_SOURCE_KEY);
-  const sourceDetail = page.locator('.charity-source-browser__keys.ops-detail-target');
+  const sourceDetail = page.locator('.charity-source-browser__keys.nb-detail-target');
   await expect(sourceDetail).toBeVisible();
   await expect(sourceDetail.getByRole('heading', { name: /detail-source-20/ })).toBeVisible();
 
@@ -704,7 +704,7 @@ async function exerciseSourceToDonationNavigation(
     .toBe(DETAIL_DONATION_ID);
   await expect(page).toHaveURL(/charity_section=donations/);
 
-  const detailTarget = page.locator('.ops-detail-target');
+  const detailTarget = page.locator('.nb-detail-target');
   await expect(detailTarget).toHaveCount(1);
   if (order === 'list-first') {
     await expect.poll(() => state.listReads.length).toBeGreaterThan(0);
@@ -761,7 +761,7 @@ async function exerciseSourceToDonationNavigation(
   await returnToList.click();
   await expect(page).toHaveURL(/charity_section=sources/);
   await expect(page).not.toHaveURL(/donation_id=/);
-  const returnedByButton = page.locator('.charity-source-browser__keys.ops-detail-target');
+  const returnedByButton = page.locator('.charity-source-browser__keys.nb-detail-target');
   await expect(returnedByButton).toBeVisible();
   await expect(returnedByButton.getByRole('heading', { name: /detail-source-20/ })).toBeVisible();
   await assertDetailFocusAndViewport(page, returnedByButton);
@@ -785,7 +785,7 @@ async function exerciseSourceToDonationNavigation(
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Donation review', exact: true })).toBeVisible();
-  await assertDetailFocusAndViewport(page, page.locator('.ops-detail-target'), {
+  await assertDetailFocusAndViewport(page, page.locator('.nb-detail-target'), {
     requireViewport: false,
   });
   await assertURLState(page, {
@@ -798,7 +798,7 @@ async function exerciseSourceToDonationNavigation(
   await page.goBack();
   await expect(page).toHaveURL(/charity_section=sources/);
   await expect(page).not.toHaveURL(/donation_id=/);
-  const returnedSourceDetail = page.locator('.charity-source-browser__keys.ops-detail-target');
+  const returnedSourceDetail = page.locator('.charity-source-browser__keys.nb-detail-target');
   await expect(returnedSourceDetail).toBeVisible();
   await expect(
     returnedSourceDetail.getByRole('heading', { name: /detail-source-20/ }),
@@ -830,7 +830,7 @@ async function exerciseSourceNavigation(
   await expect
     .poll(() => new URL(page.url()).searchParams.get('source_key'))
     .toBe(DETAIL_SOURCE_KEY);
-  const detailTarget = page.locator('.charity-source-browser__keys.ops-detail-target');
+  const detailTarget = page.locator('.charity-source-browser__keys.nb-detail-target');
   await expect(detailTarget).toBeVisible();
   const bindingFilter = detailTarget.getByRole('combobox', {
     name: 'Binding filter',
@@ -907,7 +907,7 @@ async function exerciseModelNavigation(
   await expect
     .poll(() => new URL(page.url()).searchParams.get('charity_model'))
     .toBe(DETAIL_MODEL_ID);
-  const detailTarget = page.locator('.ops-detail-target').filter({
+  const detailTarget = page.locator('.nb-detail-target').filter({
     has: page.getByRole('heading', {
       name: '[公益]DetailProvider/detail-model-20',
       exact: true,
@@ -1238,7 +1238,7 @@ for (const station of ['admin', 'user'] as const) {
       await expect(page).toHaveURL(/charity_section=donations/);
       await expect(page).toHaveURL(/donation_keys_page=2/);
       await expect.poll(() => new URL(page.url()).searchParams.get('donation_key')).toBe('1020');
-      const selectedKey = page.locator('section.ops-subcard.is-selected');
+      const selectedKey = page.locator('section.nb-subcard.is-selected');
       await expect(
         selectedKey.getByRole('heading', { name: 'Service key detail-head…21', exact: true }),
       ).toBeVisible();
@@ -1421,7 +1421,7 @@ test('slow detail loading defers focus until the complete detail layout is ready
   const openButton = donationListRow(page).getByRole('button', { name: 'Review', exact: true });
   await expect(openButton).toBeVisible();
   await openButton.click();
-  const detailTarget = page.locator('.ops-detail-target');
+  const detailTarget = page.locator('.nb-detail-target');
   await expect(detailTarget).toHaveCount(1);
   await expect
     .poll(() => detailTarget.evaluate((element) => document.activeElement === element))
@@ -1441,7 +1441,7 @@ test('detail errors remain reachable and retry can recover the selected resource
   await installManagementRoutes(page, 'admin', state);
   await page.goto(ADMIN_ORIGIN + '/charity?donations_page=2&donations_page_size=10');
   await donationListRow(page).getByRole('button', { name: 'Review', exact: true }).click();
-  const detailTarget = page.locator('.ops-detail-target');
+  const detailTarget = page.locator('.nb-detail-target');
   await expect(detailTarget).toHaveCount(1);
   await assertDetailFocusAndViewport(page, detailTarget);
   await expect(detailTarget.getByRole('alert')).toBeVisible();
@@ -1578,7 +1578,7 @@ for (const scenario of [
         const panes = page.locator('.charity-donations__panes.nb-md');
         if (width <= 1280 && (await panes.count())) {
           const list = await panes.locator('.charity-donations__list').boundingBox();
-          const detail = await panes.locator(':scope > .ops-detail-target').boundingBox();
+          const detail = await panes.locator(':scope > .nb-detail-target').boundingBox();
           expect(list).not.toBeNull();
           expect(detail).not.toBeNull();
           expect(detail!.y).toBeGreaterThanOrEqual(list!.y + list!.height);
@@ -1644,7 +1644,13 @@ for (const scenario of [
       await expect(
         page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-1', exact: true }),
       ).toBeVisible();
-      const editor = page.locator('.ops-detail-target .charity-model-editor');
+      await page
+        .getByRole('tab', {
+          name: locale === 'en' ? 'Model settings & pricing' : '模型设置与定价',
+          exact: true,
+        })
+        .click();
+      const editor = page.locator('.nb-detail-target .charity-model-editor');
       await expect(editor).toBeVisible();
       await editor
         .getByLabel(locale === 'en' ? 'Pricing mode' : '计价模式')
@@ -1757,7 +1763,7 @@ for (const station of ['admin', 'user'] as const) {
         });
       const base = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
       await page.goto(setup.origin + base + 'charity_section=models&charity_model=1');
-      const picker = page.locator('.ops-binding-picker');
+      const picker = page.locator('.charity-binding-picker');
       await picker.getByRole('button', { name: /detail-source-1.example.test/ }).click();
       await picker.getByRole('button', { name: /Synthetic detail note/ }).click();
       const refresh = picker.getByRole('button', { name: '重新拉取模型列表', exact: true });

@@ -10,6 +10,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/credits"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
+	blueconfig "github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	builtinconfig "github.com/waiting-here/NonbiriAPI/internal/game/builtin/config"
 	"github.com/waiting-here/NonbiriAPI/internal/game/fishing"
 	fishingconfig "github.com/waiting-here/NonbiriAPI/internal/game/fishing/config"
@@ -272,8 +273,8 @@ func TestGameCatalogUsesAuthoritativeRegistryDefaults(t *testing.T) {
 		byKey[entry.Key] = entry
 	}
 	registryKeys := builtinconfig.SiteConfigKeys()
-	if len(registryKeys) != 97 {
-		t.Fatalf("game registry keys=%d, want 97", len(registryKeys))
+	if len(registryKeys) != 101 {
+		t.Fatalf("game registry keys=%d, want 101", len(registryKeys))
 	}
 	for _, key := range registryKeys {
 		entry, ok := byKey[key]
@@ -284,6 +285,10 @@ func TestGameCatalogUsesAuthoritativeRegistryDefaults(t *testing.T) {
 	defaults := fishing.DefaultConfig()
 	want := map[string]any{
 		game.GamesEnabledKey:                             false,
+		blueconfig.EnabledKey:                            false,
+		blueconfig.PriceKey:                              strconv.FormatInt(blueconfig.DefaultPriceMilli, 10),
+		blueconfig.ExpressKey:                            strconv.FormatInt(blueconfig.DefaultExpressRewardMilli, 10),
+		blueconfig.VoyageKey:                             strconv.FormatInt(blueconfig.DefaultVoyageRewardMilli, 10),
 		fishingconfig.FishingEnabledKey:                  false,
 		fishingconfig.FishingWormPriceMilliKey:           defaults.BaitPricesMilli[fishing.BaitWorm],
 		fishingconfig.FishingLurePriceMilliKey:           defaults.BaitPricesMilli[fishing.BaitLure],

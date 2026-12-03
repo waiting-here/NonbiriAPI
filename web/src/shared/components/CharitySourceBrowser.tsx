@@ -430,11 +430,11 @@ function KeySummary({
           smartBackoff={keyValue.smart_backoff}
         />
       ) : null}
-      <dl className="ops-kv">
+      <dl className="nb-kv">
         <dt>{t('common.operations.charity.sourceBrowser.donation')}</dt>
-        <dd className="ops-id">{keyValue.donation_id}</dd>
+        <dd className="nb-mono">{keyValue.donation_id}</dd>
         <dt>{t('common.operations.charity.sourceBrowser.keyId')}</dt>
-        <dd className="ops-id">{keyValue.key_id}</dd>
+        <dd className="nb-mono">{keyValue.key_id}</dd>
         <dt>{t('common.operations.charity.sourceBrowser.expiry')}</dt>
         <dd>
           {keyValue.expires_at === null
@@ -478,7 +478,7 @@ function KeySummary({
         aria-label={t('common.operations.charity.sourceBrowser.charityLimits')}
       >
         <h5>{t('common.operations.charity.sourceBrowser.charityLimits')}</h5>
-        <dl className="ops-kv">
+        <dl className="nb-kv">
           <UsageLimit
             label={t('common.operations.charity.priceLimitCredits')}
             used={keyValue.usage.price_used}
@@ -500,7 +500,7 @@ function KeySummary({
         </dl>
       </section>
       <RecurringSummary keyValue={keyValue} />
-      <div className="ops-actions charity-source-browser__actions">
+      <div className="nb-actions charity-source-browser__actions">
         {!scoped && (
           <Button
             type="button"
@@ -1075,7 +1075,7 @@ export function CharitySourceBrowser({
           ) : null}
         </section>
         <section
-          className="charity-source-browser__keys ops-detail-target"
+          className="charity-source-browser__keys nb-detail-target"
           hidden={!sourceKey}
           ref={detailRef}
           tabIndex={-1}

@@ -6,6 +6,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	biddingconfig "github.com/waiting-here/NonbiriAPI/internal/game/bidding/config"
 	blackjackconfig "github.com/waiting-here/NonbiriAPI/internal/game/blackjack/config"
+	blueconfig "github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	fishingconfig "github.com/waiting-here/NonbiriAPI/internal/game/fishing/config"
 	gwentconfig "github.com/waiting-here/NonbiriAPI/internal/game/gwent/config"
 	likesconfig "github.com/waiting-here/NonbiriAPI/internal/game/likes/config"
@@ -17,7 +18,7 @@ import (
 
 func Registry() (*game.Registry, error) {
 	registry := game.NewRegistry()
-	for _, descriptor := range []game.ModuleDescriptor{fishingconfig.Descriptor(), linklinkconfig.Descriptor(), rpsconfig.Descriptor(), biddingconfig.Descriptor(), likesconfig.Descriptor(), blackjackconfig.Descriptor(), gwentconfig.Descriptor(), catchconfig.Descriptor(), lakeconfig.Descriptor()} {
+	for _, descriptor := range []game.ModuleDescriptor{fishingconfig.Descriptor(), linklinkconfig.Descriptor(), rpsconfig.Descriptor(), biddingconfig.Descriptor(), likesconfig.Descriptor(), blackjackconfig.Descriptor(), gwentconfig.Descriptor(), catchconfig.Descriptor(), lakeconfig.Descriptor(), blueconfig.Descriptor()} {
 		if err := registry.Register(descriptor); err != nil {
 			return nil, err
 		}

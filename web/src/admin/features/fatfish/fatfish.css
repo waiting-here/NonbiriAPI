@@ -67,7 +67,7 @@
   min-height: 2.75rem;
   padding: 0.55rem 0.8rem;
   border: 1px solid var(--nb-color-border-strong);
-  border-radius: var(--nb-radius-sm);
+  border-radius: var(--nb-radius-control);
   background: var(--nb-color-surface);
   color: var(--nb-color-text);
   font: inherit;
@@ -339,8 +339,8 @@
   align-items: center;
   padding: 0.5rem;
   border: 1px solid var(--nb-color-border);
-  border-radius: var(--nb-radius-sm);
-  background: var(--nb-color-surface);
+  border-radius: var(--nb-radius-control);
+  background: var(--nb-portal-surface);
 }
 .fatfish-admin .fatfish-canvas-toolbar .fatfish-actions {
   margin: 0;
@@ -487,10 +487,12 @@
   gap: 0.75rem;
   padding: 0.75rem;
   margin-top: 0.75rem;
-  background: var(--nb-color-surface);
+  background: var(--nb-portal-surface);
   border: 1px solid var(--nb-color-border-strong);
-  border-radius: var(--nb-radius-md);
+  border-radius: var(--nb-radius-card);
   box-shadow: var(--nb-elevation-2);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 .fatfish-admin .fatfish-readiness {
   flex: 1 1 16rem;
@@ -499,7 +501,7 @@
   gap: 0.35rem 0.65rem;
   font-size: var(--nb-font-size-sm);
 }
-.fatfish-admin .fatfish-readiness strong {
+.fatfish-admin .fatfish-readiness > strong {
   color: var(--nb-color-accent);
 }
 .fatfish-admin .fatfish-readiness button {
@@ -513,7 +515,7 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
-.fatfish-admin .fatfish-readiness details {
+.fatfish-admin .fatfish-readiness .nb-fold {
   color: var(--nb-color-text-muted);
 }
 .fatfish-admin .fatfish-bottom-actions {

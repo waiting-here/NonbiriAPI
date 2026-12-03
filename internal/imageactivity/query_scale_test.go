@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 const oldImageQueryIndexes = `DROP INDEX idx_image_activity_tasks_user;
@@ -72,7 +72,7 @@ SELECT printf('img_%021dA',1000000+n),CASE WHEN n<=5 THEN ? ELSE ? END,?,1,1,zer
 		for _, candidate := range []bool{false, true} {
 			ddl := oldImageQueryIndexes
 			if candidate {
-				ddl = db.ImageTaskQueryIndexesSQL
+				ddl = fixtureddl.ImageTaskQueryIndexesSQL
 			}
 			if _, err := f.database.Exec(ddl + `ANALYZE image_activity_tasks;`); err != nil {
 				t.Fatal(err)

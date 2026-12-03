@@ -305,7 +305,7 @@ SELECT b.user_id,b.species_key,b.size_cm,CASE WHEN l.kind='blue' THEN l.length_c
 ORDER BY length(COALESCE(l.length_cm,CAST(b.size_cm AS TEXT))) DESC,
 COALESCE(l.length_cm,CAST(b.size_cm AS TEXT)) COLLATE BINARY DESC,b.caught_at ASC,b.public_tie_key ASC) AS rank,
 CASE WHEN u.is_banned=1 AND (u.banned_until IS NULL OR u.banned_until>?) THEN 0 ELSE COALESCE(p.game_profile_public,u.game_profile_public) END AS game_profile_public,u.username,u.guild_nick,COALESCE(u.discord_id,'') AS discord_id,u.avatar,u.guild_avatar_url
-FROM game_fishing_best b JOIN users u ON u.id=b.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
+FROM game_fishing_best b CROSS JOIN users u ON u.id=b.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
 LEFT JOIN game_fishing_best_lengths l ON l.user_id=b.user_id
 WHERE u.is_admin=0)
 SELECT user_id,species_key,size_cm,blue_length,milk_length,rank,game_profile_public,username,guild_nick,discord_id,avatar,guild_avatar_url FROM ranked WHERE rank<=20 OR user_id=? ORDER BY rank`, queryNow, userID)
@@ -319,11 +319,11 @@ func queryRecentSingleLeaderboard(ctx context.Context, tx *sql.Tx, userID, query
 }
 
 // Select the first unexpired catch from each user's persisted length order.
-// The derived projection keeps the original decimal-length and tie ordering.
+// Drive the ranking from anglers with catches so registered nonplayers add no work.
 const recentSingleLeaderboardSQL = `WITH candidates AS (
 SELECT b.user_id,l.species_key,l.size_cm,l.blue_fat_fish_length_cm AS blue_length,l.milk_crab_length_cm AS milk_length,l.caught_at,b.public_tie_key
 FROM game_fishing_best b
-JOIN game_fishing_length_facts l ON l.batch_id_text=(
+CROSS JOIN game_fishing_length_facts l ON l.batch_id_text=(
  SELECT candidate.batch_id_text FROM game_fishing_recent_order candidate
  WHERE candidate.user_id=b.user_id AND candidate.expires_at>?
  ORDER BY length(candidate.length_cm) DESC,candidate.length_cm COLLATE BINARY DESC,
@@ -332,7 +332,7 @@ SELECT c.user_id,c.species_key,c.size_cm,c.blue_length,c.milk_length,ROW_NUMBER(
 length(COALESCE(c.blue_length,c.milk_length,CAST(c.size_cm AS TEXT))) DESC,
 COALESCE(c.blue_length,c.milk_length,CAST(c.size_cm AS TEXT)) COLLATE BINARY DESC,c.caught_at ASC,c.public_tie_key ASC) AS rank,
 CASE WHEN u.is_banned=1 AND (u.banned_until IS NULL OR u.banned_until>?) THEN 0 ELSE COALESCE(p.game_profile_public,u.game_profile_public) END AS game_profile_public,u.username,u.guild_nick,COALESCE(u.discord_id,'') AS discord_id,u.avatar,u.guild_avatar_url
-FROM candidates c JOIN users u ON u.id=c.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
+FROM candidates c CROSS JOIN users u ON u.id=c.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
 WHERE u.is_admin=0)
 SELECT user_id,species_key,size_cm,blue_length,milk_length,rank,game_profile_public,username,guild_nick,discord_id,avatar,guild_avatar_url FROM ranked WHERE rank<=20 OR user_id=? ORDER BY rank`
 
@@ -369,7 +369,7 @@ func queryTotalLeaderboard(ctx context.Context, tx *sql.Tx, userID, queryNow int
 	rows, err := tx.QueryContext(ctx, `WITH ranked AS (
 SELECT a.user_id,a.total_payout,ROW_NUMBER() OVER(ORDER BY a.total_payout DESC,a.score_achieved_at ASC,a.public_tie_key ASC) AS rank,
 CASE WHEN u.is_banned=1 AND (u.banned_until IS NULL OR u.banned_until>?) THEN 0 ELSE COALESCE(p.game_profile_public,u.game_profile_public) END AS game_profile_public,u.username,u.guild_nick,COALESCE(u.discord_id,'') AS discord_id,u.avatar,u.guild_avatar_url
-FROM game_fishing_rank_aggregates a JOIN users u ON u.id=a.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
+FROM game_fishing_rank_aggregates a CROSS JOIN users u ON u.id=a.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
 WHERE u.is_admin=0)
 SELECT user_id,total_payout,rank,game_profile_public,username,guild_nick,discord_id,avatar,guild_avatar_url FROM ranked WHERE rank<=20 OR user_id=? ORDER BY rank`, queryNow, userID)
 	if err != nil {

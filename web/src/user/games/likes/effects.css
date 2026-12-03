@@ -1,13 +1,14 @@
 .likes-game {
   background:
-    linear-gradient(90deg, #53def007 1px, transparent 1px) 0 0 / 40px 40px,
-    linear-gradient(#53def007 1px, transparent 1px) 0 0 / 40px 40px,
-    radial-gradient(ellipse at top right, #e62bae20, transparent 46%),
+    linear-gradient(90deg, #53def008 1px, transparent 1px) 0 0 / 36px 36px,
+    linear-gradient(#53def008 1px, transparent 1px) 0 0 / 36px 36px,
+    radial-gradient(ellipse at top right, #e62bae22, transparent 46%),
+    radial-gradient(ellipse at top left, #20c4e818, transparent 42%),
     var(--l-bg);
   border-top: 3px solid var(--l-cyan);
   box-shadow:
-    0 0 32px #20bad511,
-    inset 0 1px 32px #3caee908;
+    0 12px 34px rgb(4 12 28 / 0.24),
+    inset 0 1px 28px #3caee90a;
 }
 .likes-heading {
   position: relative;
@@ -15,13 +16,14 @@
 }
 .likes-heading h1 {
   text-shadow:
-    2px 2px 0 #ce299438,
-    -1px -1px 0 #30dcea38;
+    2px 2px 0 #ce299430,
+    -1px -1px 0 #30dcea30;
 }
 .likes-game .likes-role-option[aria-pressed='true'] {
+  border-color: var(--l-cyan);
   box-shadow:
     inset 0 0 0 1px var(--l-cyan),
-    0 0 22px #46dceb30;
+    0 0 22px color-mix(in srgb, var(--l-cyan) 26%, transparent);
 }
 .likes-game .likes-primary:not(:disabled) {
   box-shadow:
@@ -30,26 +32,26 @@
 }
 .likes-arena {
   border-color: var(--l-cyan);
-  box-shadow: 0 0 24px #21c4df18;
+  box-shadow: 0 8px 28px rgb(8 24 44 / 0.28);
 }
 .likes-arena.likes-impact--overload {
   border-color: var(--l-pink);
-  box-shadow: 0 0 28px #ed467b40;
+  box-shadow: 0 0 30px #ed467b42;
 }
 .likes-arena.likes-impact--charge {
-  box-shadow: 0 0 24px #2bd9ea30;
+  box-shadow: 0 0 26px #2bd9ea32;
 }
 .likes-player {
   --strike: var(--l-cyan);
-  background: radial-gradient(ellipse at 25% 10%, #24cbe916, transparent 45%);
+  background: radial-gradient(ellipse at 25% 10%, #24cbe918, transparent 48%);
 }
 .likes-player + article {
   --strike: var(--l-pink);
-  background: radial-gradient(ellipse at 75% 10%, #ec55ba18, transparent 45%);
+  background: radial-gradient(ellipse at 75% 10%, #ec55ba1a, transparent 48%);
 }
 .likes-player > header {
-  border-bottom: 1px solid color-mix(in srgb, var(--strike) 35%, transparent);
-  padding-bottom: 0.35rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--strike) 38%, transparent);
+  padding-bottom: 0.4rem;
 }
 .likes-player.is-overloaded {
   box-shadow: inset 0 0 28px #eb246b28;
@@ -95,7 +97,7 @@
   border-radius: 50%;
   top: -5%;
   left: 10%;
-  box-shadow: 0 0 0 8px color-mix(in srgb, var(--strike) 12%, transparent);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--strike) 14%, transparent);
   animation: likes-shockwave 0.6s ease-out both;
 }
 .likes-cast .likes-art {
@@ -109,9 +111,11 @@
   border-left: 3px solid var(--strike);
   font-weight: 800;
 }
+
+/* Cast clash & impact callout slot */
 .likes-impact-slot {
   min-height: 80px;
-  margin-block: 0.4rem;
+  margin-block: 0.45rem;
 }
 .likes-arena[data-stage='current'] .likes-impact-slot,
 .likes-arena[data-stage='round-start'] .likes-impact-slot {
@@ -121,12 +125,13 @@
   position: relative;
   overflow: hidden;
   min-height: 80px;
-  padding: 0.35rem;
+  padding: 0.4rem 0.6rem;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  border-block: 2px solid var(--l-pink);
-  background: linear-gradient(115deg, #db277f22, var(--l-bg));
+  border-radius: var(--nb-radius-sm);
+  border: 1.5px solid var(--l-pink);
+  background: linear-gradient(115deg, #db277f26, var(--l-bg));
   color: var(--l-pink);
   text-align: center;
   animation: likes-award-impact 0.45s ease-out;
@@ -134,31 +139,34 @@
 .likes-overload-signal > span {
   position: absolute;
   left: 2%;
-  font-size: 6rem;
-  opacity: 0.13;
+  font-size: 5.5rem;
+  opacity: 0.14;
   transform: rotate(-10deg);
 }
 .likes-overload-signal strong {
-  font-size: clamp(0.8rem, 2vw, 1.5rem);
-  letter-spacing: 0.05em;
+  font-size: clamp(0.85rem, 2vw, 1.45rem);
+  letter-spacing: 0.06em;
 }
 .likes-overload-signal small {
-  font-size: 0.6rem;
+  font-size: 0.65rem;
 }
+
 .likes-hit {
   position: relative;
   isolation: isolate;
   overflow: hidden;
   min-height: 80px;
-  padding: 0.3rem 0.8rem;
+  padding: 0.4rem 0.9rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  border-block: 1px solid var(--strike);
+  border-radius: var(--nb-radius-sm);
+  border: 1px solid var(--strike);
+  border-inline-start-width: 4px;
   background: linear-gradient(
     110deg,
-    color-mix(in srgb, var(--strike) 14%, var(--l-bg)),
+    color-mix(in srgb, var(--strike) 18%, var(--l-bg)),
     var(--l-bg)
   );
   animation: likes-award-impact 0.45s cubic-bezier(0.1, 0.9, 0.2, 1);
@@ -168,12 +176,14 @@
   flex-direction: column;
   gap: 0.2rem;
   font-size: 0.8rem;
+  font-weight: var(--nb-font-weight-bold);
   letter-spacing: 0.06em;
   color: var(--strike);
 }
 .likes-hit-label > span {
   color: var(--l-muted);
-  font-size: 0.62rem;
+  font-size: 0.64rem;
+  font-weight: var(--nb-font-weight-semibold);
 }
 .likes-hit-value {
   display: flex;
@@ -183,7 +193,7 @@
   gap: 0.2rem;
   min-width: 0;
   font:
-    900 clamp(1.6rem, 3.8vw, 3.2rem) / 1.1 ui-monospace,
+    900 clamp(1.6rem, 3.6vw, 3rem) / 1.1 ui-monospace,
     monospace;
   font-variant-numeric: tabular-nums;
   color: var(--l-ink);
@@ -195,14 +205,15 @@
 }
 .likes-hit--surge {
   --strike: var(--l-gold);
-  border-block-width: 2px;
+  border-width: 1.5px;
+  border-inline-start-width: 4px;
   box-shadow:
-    inset 0 0 25px #f6b8441c,
-    0 0 20px #ffbf4426;
+    inset 0 0 25px #f6b84420,
+    0 0 20px #ffbf4428;
 }
 .likes-hit--target {
   --strike: var(--l-gold);
-  background: linear-gradient(115deg, #bb79182b, var(--l-bg) 70%);
+  background: linear-gradient(115deg, #bb791832, var(--l-bg) 72%);
   border: 2px solid var(--strike);
 }
 .likes-hit-rays {
@@ -240,16 +251,17 @@
 .likes-hit--surge .likes-hit-rays i {
   height: 2px;
 }
+
+/* Subscription quota pod & segmented meters */
 .likes-subscription {
   grid-column: 1 / -1;
   min-width: 0;
-  margin: 0.2rem 0;
-  padding: 0.35rem 0.65rem 0.65rem;
-  border: 2px solid #57a9e8;
-  background: linear-gradient(125deg, #2c81d015, #2c81d004);
-  box-shadow:
-    inset 0 0 14px #328ee70c,
-    0 0 12px #328ee714;
+  margin: 0.15rem 0;
+  padding: 0.4rem 0.7rem 0.7rem;
+  border: 1.5px solid color-mix(in srgb, #57a9e8 68%, var(--l-line));
+  border-radius: var(--nb-radius-sm);
+  background: linear-gradient(125deg, #2c81d016, #2c81d005);
+  box-shadow: inset 0 0 14px #328ee70c;
 }
 .likes-subscription > legend {
   color: var(--l-cyan, #027185);
@@ -269,6 +281,27 @@
 .likes-meter-track {
   height: 8px;
 }
+.likes-meter-ticks {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-evenly;
+  pointer-events: none;
+}
+.likes-meter-ticks > i {
+  width: 1px;
+  height: 100%;
+  background: color-mix(in srgb, var(--l-bg, #0d1628) 55%, transparent);
+}
+.likes-meter.is-near-cap .likes-meter-track {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--meter) 65%, transparent);
+}
+.likes-hit-crest {
+  display: inline-flex;
+  align-items: center;
+  color: var(--l-gold, #f3c46b);
+  margin-bottom: 0.1rem;
+}
 .likes-meter-fill::after {
   content: '';
   position: absolute;
@@ -276,9 +309,9 @@
   background: repeating-linear-gradient(
     90deg,
     transparent 0 16px,
-    var(--l-panel, #121d30) 16px 18px
+    var(--l-panel, #101c33) 16px 18px
   );
-  opacity: 0.5;
+  opacity: 0.45;
 }
 .likes-meter.is-gaining .likes-meter-fill,
 .likes-meter.is-spending .likes-meter-fill {
@@ -301,8 +334,8 @@
 .likes-counter.is-spending {
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--meter) 12%, transparent),
-    transparent
+    color-mix(in srgb, var(--meter) 16%, var(--l-panel)),
+    var(--l-panel)
   );
 }
 .likes-delta {
@@ -311,8 +344,9 @@
 }
 .likes-impact--overload .likes-battery-heading > strong {
   color: var(--l-pink);
-  background: color-mix(in srgb, var(--l-pink) 12%, var(--l-bg));
-  padding: 0.3rem 0.6rem;
+  background: color-mix(in srgb, var(--l-pink) 14%, var(--l-bg));
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--nb-radius-pill);
   border: 1px solid var(--l-pink);
   letter-spacing: 0.1em;
   box-shadow: 0 0 24px #ea378435;
@@ -322,11 +356,22 @@
   animation: likes-recharge 0.8s ease-out;
 }
 .likes-outcome-art .likes-art {
-  border: 1px solid var(--l-pink);
+  border: 1.5px solid var(--l-pink);
   box-shadow:
     5px 5px 0 #e343a126,
-    0 0 35px #c93caf20;
+    0 0 32px #c93caf20;
 }
+.likes-outcome-fighter.is-win .likes-art {
+  border-color: var(--l-gold);
+  box-shadow:
+    5px 5px 0 color-mix(in srgb, var(--l-gold) 32%, transparent),
+    0 0 32px color-mix(in srgb, var(--l-gold) 28%, transparent);
+}
+.likes-outcome-fighter.is-loss .likes-art {
+  opacity: 0.78;
+  filter: saturate(0.75);
+}
+
 @keyframes likes-strike-in {
   0% {
     transform: translateX(-24px) skewX(-8deg) scale(1.06);
@@ -410,9 +455,10 @@
       0 0 0 #37d9e700;
   }
 }
-@media (max-width: 760px) {
+
+@media (width < 48rem) {
   .likes-subscription {
-    padding: 0.25rem 0.4rem 0.55rem;
+    padding: 0.25rem 0.45rem 0.55rem;
   }
   .likes-subscription > div {
     grid-template-columns: 1fr;
@@ -439,6 +485,8 @@
   .likes-hit-label {
     font-size: 0.65rem;
     letter-spacing: 0.01em;
+    align-items: center;
+    text-align: center;
   }
   .likes-hit-label > span {
     font-size: 0.56rem;
@@ -451,6 +499,7 @@
     font-size: 0.7rem;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .likes-game *,
   .likes-game *::before,

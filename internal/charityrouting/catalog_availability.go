@@ -19,17 +19,16 @@ var catalogAvailabilitySQL = catalogAvailableBindingSQL("")
 // bindingID is an internal SQL expression, never request input. An empty
 // expression retains the public catalog's bounded model availability check.
 func catalogAvailableBindingSQL(bindingID string, memberID ...string) string {
-	return `(` + availableCandidateCountSQL(bindingID, false, memberID...) + ` BETWEEN 1 AND ` + strconv.Itoa(MaxRuntimeCandidates) + `)`
+	return `(` + availableCandidateThresholdSQL(bindingID, false, memberID...) + ` BETWEEN 1 AND ` + strconv.Itoa(MaxRuntimeCandidates) + `)`
 }
 
+// Return a value in the same admission range as the exact count: zero,
+// one through MaxRuntimeCandidates, or over the limit.
 // Caller-scoped lists and the global catalog share every resource and quota
 // predicate. Only caller lists exclude the reader's own donations (except
 // levels five and six, whose non-administrator identity is checked by CurrentLevel).
-func availableCandidateCountSQL(bindingID string, callerScoped bool, memberID ...string) string {
+func availableCandidateThresholdSQL(bindingID string, callerScoped bool, memberID ...string) string {
 	scope := ""
-	if bindingID != "" {
-		scope = " AND b.id=" + bindingID
-	}
 	if len(memberID) > 0 && memberID[0] != "" {
 		scope += " AND dk.id=" + memberID[0]
 	}
@@ -51,8 +50,11 @@ func availableCandidateCountSQL(bindingID string, callerScoped bool, memberID ..
 	// repeats the authorization and quota work without changing availability.
 	// NULL lifetime limits are unlimited. A finite balance must remain positive
 	// even for a free request or a zero token reservation.
-	return `(CASE WHEN cx.charity_enabled=1 AND cm.enabled=1 AND (cm.pricing_mode='per_request' OR ` + price + `>0) THEN (SELECT COUNT(*) FROM (
- SELECT b.id FROM charity_model_bindings b WHERE b.charity_model_id=cm.id AND EXISTS(
+	bindings := "FROM charity_model_bindings b WHERE b.charity_model_id=cm.id"
+	if bindingID != "" {
+		bindings += " AND b.id=" + bindingID
+	}
+	eligible := "SELECT b.id " + bindings + ` AND EXISTS(
  SELECT 1 FROM charity_binding_targets target
  CROSS JOIN donation_keys dk ON dk.id=target.donation_key_id
  JOIN donations d ON d.id=dk.donation_id
@@ -72,6 +74,15 @@ func availableCandidateCountSQL(bindingID string, callerScoped bool, memberID ..
  AND (dk.token_limit_mag IS NULL OR nbi_u128_remaining(dk.token_limit_mag,dk.tokens_used,dk.tokens_reserved,nbi_u128(0))>=nbi_u128(MAX(1,COALESCE(dk.input_token_reserve+dk.output_token_reserve,dk.token_reserve))))
  AND ` + quota + `
  AND ` + donationquota.ModelAvailabilityPredicate("dk.id", "target.upstream_model_id", "cx.decision_now", price, "dk.token_reserve") + `
-	` + scope + `)
-	 LIMIT ` + strconv.Itoa(MaxRuntimeCandidates+1) + `)) ELSE 0 END)`
+	` + scope + `)`
+	// With at most one hundred bindings, one eligible binding proves that the
+	// model is routable. Only larger pools need individual checks up to the cap.
+	supply := "EXISTS(" + eligible + ")"
+	if bindingID == "" {
+		supply = `(WITH eligible AS NOT MATERIALIZED (` + eligible + `)
+ SELECT CASE WHEN EXISTS(SELECT 1 ` + bindings + ` LIMIT 1 OFFSET ` + strconv.Itoa(MaxRuntimeCandidates) + `)
+ THEN (SELECT COUNT(*) FROM (SELECT id FROM eligible LIMIT ` + strconv.Itoa(MaxRuntimeCandidates+1) + `))
+ ELSE EXISTS(SELECT 1 FROM eligible) END)`
+	}
+	return `(CASE WHEN cx.charity_enabled=1 AND cm.enabled=1 AND (cm.pricing_mode='per_request' OR ` + price + `>0) THEN ` + supply + ` ELSE 0 END)`
 }

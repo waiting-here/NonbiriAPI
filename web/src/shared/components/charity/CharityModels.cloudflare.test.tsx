@@ -113,6 +113,12 @@ async function editor(
       ? { admin: { username: 'fixture-admin' } }
       : { user: { id: '1', username: 'fixture-steward', effective_level: trainee ? 5 : 6 } },
   );
+  if (!create) {
+    const settingsTab = await screen.findByRole('tab', { name: 'Model settings & pricing' });
+    if (settingsTab.getAttribute('aria-selected') !== 'true') {
+      await view.user.click(settingsTab);
+    }
+  }
   const advanced = await screen.findByText('Advanced request settings', { selector: 'strong' });
   if (!advanced.closest('details')?.open) await view.user.click(advanced);
   return view;

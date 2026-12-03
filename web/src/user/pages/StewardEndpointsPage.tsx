@@ -5,6 +5,7 @@ import { ErrorState, LoadingState } from '@shared/components/States';
 import { hasStewardPermission } from '@shared/operations/stewardPermissions';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { useUserSession } from '../data';
+import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { UserPageGate } from '../components/UserPageGate';
 
 export function StewardEndpointsPage() {
@@ -29,6 +30,7 @@ export function StewardEndpointsPage() {
         canReadUsers={!user?.is_banned && hasStewardPermission(user, 'users.read')}
         canReadLogs={!user?.is_banned && hasStewardPermission(user, 'logs.read')}
         canTag={!user?.is_banned && hasStewardPermission(user, 'endpoints.tags')}
+        subnav={<StewardWorkspaceNav user={user} />}
         back={
           <Link to={listReturnPath(location.state, '/steward')}>
             {t('management.endpoints.backManagement')}

@@ -396,7 +396,12 @@ for (const scenario of SCENARIOS) {
     await expect(result.locator('[data-blue-fat-fish="true"]')).toContainText(scenario.blueName);
     await expect(result).toContainText(scenario.originalName);
     await expect(result).toContainText(LONG_BLUE_LENGTH);
-    await assertImageLoaded(result.locator('.fishing-outcome[data-blue-fat-fish="true"] > img'));
+    await assertImageLoaded(
+      result.locator('[data-blue-fat-fish="true"]').getByRole('img', {
+        name: scenario.blueName,
+        exact: true,
+      }),
+    );
     await assertImageLoaded(page.locator('.fishing-catch-celebration .fishing-blue-fat-fish'));
     expect(LONG_BLUE_LENGTH).toHaveLength(128);
     expect(BigInt(LONG_BLUE_LENGTH)).toBeGreaterThan(BigInt(Number.MAX_SAFE_INTEGER));
@@ -548,7 +553,10 @@ for (const width of [390, 1440])
     await expect(result.locator('[data-milk-crab="true"]')).toContainText('奶蟹');
     await expect(result).toContainText(LONG_BLUE_LENGTH);
     await expect(result).toContainText('原传奇鱼种：锦鲤');
-    const crab = result.locator('[data-milk-crab="true"] > img');
+    const crab = result.locator('[data-milk-crab="true"]').getByRole('img', {
+      name: '奶蟹',
+      exact: true,
+    });
     await expect
       .poll(() =>
         crab.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth === 128),

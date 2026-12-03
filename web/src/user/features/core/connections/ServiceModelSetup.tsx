@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChoiceRow, Field, Note, Tabs } from '@shared/components/ui';
+import { ChoiceRow, Field, Note, Sheet, Tabs } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import type { CatalogEntry, Endpoint, EndpointKey } from '../types';
 import type { DiscoveryModel, DiscoverySource } from './types';
 import { DirectoryBatch } from './DirectoryBatch';
+import { PairListSettings } from './EntryScope';
 import { useConnectionOperation } from './useConnectionOperation';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { CoreErrorPanel, CoreLoading, CoreTime, DiscoveryStatus } from '../components';
@@ -41,6 +42,7 @@ export function ServiceModelSetup({
   );
   const [selected, setSelected] = useState<DiscoveryModel[]>([]);
   const [manageManual, setManageManual] = useState(true);
+  const [listSettingsOpen, setListSettingsOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState('');
   const [search, setSearch] = useState('');
   const [selectionError, setSelectionError] = useState<Error>();
@@ -177,21 +179,47 @@ export function ServiceModelSetup({
               <span className="mono">{entry.base_url}</span>
             </p>
           </div>
-          {entryKey.discovery_source_id ? (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={locked || evidence?.state === 'checking' || !available}
-              onClick={() =>
-                void refresh
-                  .run({ kind: 'refresh', endpointId: entry.id, keyId: entryKey.id })
-                  .catch(() => undefined)
-              }
-            >
-              {t('user.services.fetchModels')}
-            </button>
-          ) : null}
+          <div className="nb-actions">
+            {entry.connection_id ? (
+              <button
+                type="button"
+                className="nb-btn nb-btn--ghost nb-btn--sm"
+                disabled={locked || batchLocked}
+                onClick={() => setListSettingsOpen(true)}
+              >
+                {t('user.services.modelListSettings')}
+              </button>
+            ) : null}
+            {entryKey.discovery_source_id ? (
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary"
+                disabled={locked || evidence?.state === 'checking' || !available}
+                onClick={() =>
+                  void refresh
+                    .run({ kind: 'refresh', endpointId: entry.id, keyId: entryKey.id })
+                    .catch(() => undefined)
+                }
+              >
+                {t('user.services.fetchModels')}
+              </button>
+            ) : null}
+          </div>
         </div>
+        <Sheet
+          open={listSettingsOpen}
+          size="md"
+          title={t('user.services.modelListSettings')}
+          closeLabel={t('common.connections.close')}
+          onClose={() => setListSettingsOpen(false)}
+        >
+          {listSettingsOpen ? (
+            <div className="nb-stack">
+              <Note>{t('user.services.pairListSettings')}</Note>
+              <PairListSettings accountId={accountId} endpoint={entry} entryKey={entryKey} />
+            </div>
+          ) : null}
+        </Sheet>
         <ConnectionOperationNotice operation={refresh} showSaved={false} />
         {showResult && evidence ? <DiscoveryStatus evidence={evidence} /> : null}
         {evidence?.last_success_at ? (

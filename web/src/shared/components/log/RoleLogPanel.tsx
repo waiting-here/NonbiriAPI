@@ -17,6 +17,7 @@ import { charityManagementPath, withLogContext } from './managementNavigation';
 import { clearStationSession } from '@shared/charityManagement';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { formatCredits } from '../../../user/games/common/strict';
+import { DisclosureMenu } from '@shared/components/ui/MoreMenu';
 import { Fold, Note, StatusBadge } from '@shared/components/ui';
 import { RawStorageSummary } from '@shared/observability/RawStorageSummary';
 import { GlobalPressure } from '@shared/observability/GlobalPressure';
@@ -145,6 +146,83 @@ function requestFrom(detail: NumberedRoleLogDetail): RoleLogRow {
   return detail.request;
 }
 
+function UserFailureRecoveryLinks({
+  request,
+  hasAttempts,
+}: {
+  request: Extract<RoleLogRow, { role: 'user' }>;
+  hasAttempts: boolean;
+}) {
+  const { t } = useTranslation();
+  if (request.caller_result_class !== 'failed') return null;
+  const code = request.rejection_reason ?? request.caller_error_code ?? '';
+  const status = request.caller_status ?? 0;
+  const links: Array<{ to: string; label: string }> = [];
+
+  if (code === 'unauthorized' || (status === 401 && request.rejection_stage === 'authorization')) {
+    links.push({ to: '/keys', label: t('logs.recovery.checkCallerKey') });
+  } else if (code === 'insufficient_credits' || status === 402) {
+    links.push({ to: '/', label: t('logs.recovery.goCheckin') });
+    links.push({ to: '/credits', label: t('logs.recovery.viewCredits') });
+  } else if (request.kind === 'charity') {
+    if (code === 'forbidden' || code === 'level_denied') {
+      links.push({
+        to: '/charity?tab=models&allowed_for_me=true&currently_available=true',
+        label: t('logs.recovery.browseAllowedCharity'),
+      });
+    } else if (
+      code === 'no_usable_key' ||
+      code === 'upstream' ||
+      status === 429 ||
+      status >= 500 ||
+      hasAttempts
+    ) {
+      const modelType = request.route_kind.slice('charity_'.length);
+      links.push({
+        to: `/charity?tab=models&allowed_for_me=true&currently_available=true&model_type=${encodeURIComponent(modelType)}`,
+        label: t('logs.recovery.browseAvailableCharity'),
+      });
+    }
+  } else if (request.kind === 'self') {
+    if (code === 'unbound_model' || code === 'not_found') {
+      links.push({
+        to: `/models?q=${encodeURIComponent(request.model)}`,
+        label: t('logs.recovery.checkPersonalModel'),
+      });
+    } else if (hasAttempts || code === 'upstream' || status >= 400) {
+      links.push({ to: '/endpoints', label: t('logs.recovery.checkServicesAndKeys') });
+      if (request.model) {
+        links.push({
+          to: `/models?q=${encodeURIComponent(request.model)}`,
+          label: t('logs.recovery.checkPersonalModel'),
+        });
+      }
+    }
+  }
+
+  if (
+    links.length === 0 &&
+    (status === 400 || status === 422 || code === 'invalid_request' || code === 'content_too_short')
+  ) {
+    links.push({
+      to: request.model ? `/debug?model=${encodeURIComponent(request.model)}` : '/debug',
+      label: t('logs.recovery.openDebug'),
+    });
+    links.push({ to: '/keys#client', label: t('logs.recovery.checkClientSetup') });
+  }
+
+  if (links.length === 0) return null;
+  return (
+    <div className="nb-actions log-recovery-actions">
+      {links.map((item) => (
+        <Link key={item.to} className="nb-btn nb-btn--secondary nb-btn--sm" to={item.to}>
+          {item.label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 function LogTime({ at }: { at: number }) {
   const full = useDateTimeFormatter()(at);
   return (
@@ -202,7 +280,7 @@ function DiagnosticValue({
 }) {
   const { t } = useTranslation();
   return value ? (
-    <span className="ops-actions">
+    <span className="nb-actions">
       <CopyValue value={value} label={label} />
       {onFilter && (
         <Button type="button" size="sm" onClick={() => onFilter(value)}>
@@ -285,12 +363,12 @@ function AttemptTable({
   const focused = attempts.data.find((attempt) => attempt.attempt_seq === focusAttemptSeq);
   const focusMissing = focusAttemptSeq !== undefined && !locatingFocus && focused === undefined;
   const table = (
-    <div className="ops-stack" aria-busy={busy}>
+    <div className="nb-stack" aria-busy={busy}>
       {managedCharityRequest &&
         attempts.data.some(
           (a) => a.role !== 'user' && a.health_impact?.streak_effect === 'pending',
         ) && (
-          <div className="ops-actions">
+          <div className="nb-actions">
             <Button type="button" size="sm" disabled={busy} onClick={onRefresh}>
               {t('common.operations.logs.healthImpact.refresh')}
             </Button>
@@ -475,7 +553,7 @@ function AttemptTable({
                 managedCharityRequest.charity_model_id &&
                 attempt.donation_id &&
                 attempt.donation_key_id ? (
-                  <div className="ops-actions">
+                  <div className="nb-actions">
                     <Link
                       className="nb-btn nb-btn--secondary"
                       to={withLogContext(
@@ -1373,7 +1451,7 @@ function ScopedRoleLogPanel({
           {
             label: t('logs.tokens'),
             value: (
-              <div className="ops-stack">
+              <div className="nb-stack">
                 <TokenBuckets row={detailRequest.usage} />
                 {detailRequest.role !== 'user' ? (
                   <UsageMismatchBadge visible={detailRequest.usage_total_mismatch} />
@@ -1457,25 +1535,23 @@ function ScopedRoleLogPanel({
   const hasRows = Boolean(pageData?.data.length);
   const selectedIndex = pageData?.data.findIndex((row) => row.id === selectedID) ?? -1;
   const exportMenu = !invalidFilter ? (
-    <details className="nb-more log-export">
-      <summary className="nb-btn nb-btn--secondary nb-btn--sm">
-        {t('common.operations.logs.presentation.export')} ▾
-      </summary>
-      <div className="nb-more__menu">
-        {(['csv', 'json'] as const).map((format) => (
-          <a key={format} href={roleLogExportPath(role, filter, format)} download>
-            {t(
-              format === 'csv'
-                ? 'common.operations.logs.presentation.exportCsv'
-                : 'common.operations.logs.presentation.exportJson',
-            )}
-          </a>
-        ))}
-      </div>
-    </details>
+    <DisclosureMenu
+      className="log-export"
+      label={<>{t('common.operations.logs.presentation.export')} ▾</>}
+    >
+      {(['csv', 'json'] as const).map((format) => (
+        <a key={format} href={roleLogExportPath(role, filter, format)} download>
+          {t(
+            format === 'csv'
+              ? 'common.operations.logs.presentation.exportCsv'
+              : 'common.operations.logs.presentation.exportJson',
+          )}
+        </a>
+      ))}
+    </DisclosureMenu>
   ) : null;
   return (
-    <Card className={`ops-stack log-panel log-panel--${role}`}>
+    <Card className={`nb-stack log-panel log-panel--${role}`}>
       {role === 'steward' ? (
         <div className="card-title-row">
           <h2>{title}</h2>
@@ -1492,7 +1568,7 @@ function ScopedRoleLogPanel({
         detail={
           <LogReadError value={setRevokedError}>
             {pageData && selectedIndex >= 0 && (
-              <div className="ops-actions">
+              <div className="nb-actions">
                 <Button
                   type="button"
                   disabled={selectedIndex === 0}
@@ -1583,6 +1659,14 @@ function ScopedRoleLogPanel({
                       ) : (
                         resultHint(detailRequest, Boolean(failureGroups?.length))
                       )}
+                      {detailRequest.role === 'user' ? (
+                        <UserFailureRecoveryLinks
+                          request={detailRequest}
+                          hasAttempts={Boolean(
+                            detailData && 'attempts' in detailData && detailData.attempts.data.length > 0,
+                          )}
+                        />
+                      ) : null}
                     </Note>
                     {Boolean(failureGroups?.length) && (
                       <AttemptFailureSummary groups={failureGroups} />
@@ -1714,7 +1798,7 @@ function ScopedRoleLogPanel({
           />
         ) : null}
         {pageData && (hasRows || listComplete) ? (
-          <div className="ops-stack" aria-busy={listBusy}>
+          <div className="nb-stack" aria-busy={listBusy}>
             {pageData.data.length === 0 ? (
               <EmptyState title={empty} body={emptyBody} />
             ) : (
@@ -1724,7 +1808,7 @@ function ScopedRoleLogPanel({
                 rows={pageData.data}
                 rowKey={(row) => row.id}
                 actions={(row) => (
-                  <div className="ops-actions">
+                  <div className="nb-actions">
                     <Button
                       type="button"
                       data-inspect-id={row.id}

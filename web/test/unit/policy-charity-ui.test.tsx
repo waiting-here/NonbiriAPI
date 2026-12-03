@@ -1279,6 +1279,7 @@ describe('experimental policy and charity controls', () => {
     const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(screen.getByRole('button', { name: 'Create model' }));
+    await rendered.user.click(screen.getByRole('radio', { name: 'Custom / multi-source model' }));
     const createForm = within(screen.getByLabelText('Model name').closest('form')!);
     const providerInput = createForm.getByLabelText('Prefix') as HTMLInputElement;
     const nameInput = createForm.getByLabelText('Model name') as HTMLInputElement;
@@ -1648,7 +1649,7 @@ describe('experimental policy and charity controls', () => {
       ) {
         return jsonResponse(catalog);
       }
-      if (method === 'GET' && path === '/api/charity/models') return jsonResponse(capability);
+      if (method === 'GET' && path === '/api/charity/models?view=donation_intake') return jsonResponse(capability);
       if (method === 'GET' && path === '/api/endpoint-create-options')
         return jsonResponse({
           base_connector_types: ['openai-compatible'],
@@ -1808,7 +1809,7 @@ describe('experimental policy and charity controls', () => {
           server_now: 1_788_100_000,
         });
       }
-      if (method === 'GET' && path === '/api/charity/models') {
+      if (method === 'GET' && path === '/api/charity/models?view=donation_intake') {
         return jsonResponse({ state: 'no_models', models: [] });
       }
       if (method === 'GET' && path === '/api/donations?limit=100') {
@@ -2341,6 +2342,7 @@ describe('experimental policy and charity controls', () => {
       );
       await screen.findByText('[公益]provider/charity-model');
       await rendered.user.click(screen.getByRole('button', { name: 'Manage' }));
+      await rendered.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
       const editHeading = await screen.findByRole('heading', {
         name: '[公益]provider/charity-model',
       });
@@ -2449,6 +2451,7 @@ describe('experimental policy and charity controls', () => {
     );
     await screen.findByText('[公益]provider/charity-model');
     await rendered.user.click(screen.getByRole('button', { name: 'Manage' }));
+    await rendered.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
     const editHeading = await screen.findByRole('heading', {
       name: '[公益]provider/charity-model',
     });
@@ -2891,6 +2894,7 @@ describe('experimental policy and charity controls', () => {
     );
     await screen.findByText('[公益]provider/charity-model');
     await rendered.user.click(screen.getByRole('button', { name: 'Manage' }));
+    await rendered.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
     const description = screen
       .getAllByRole('textbox', { name: 'Public description (plain text, optional)' })
       .at(-1)!;
@@ -3880,7 +3884,8 @@ describe('experimental policy and charity controls', () => {
     const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(await screen.findByRole('button', { name: 'Delete model' }));
+    await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
+    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
     const dialog = screen.getByRole('alertdialog');
     await rendered.user.click(within(dialog).getByRole('button', { name: 'Delete model' }));
     await screen.findByText('No models');
@@ -3927,7 +3932,8 @@ describe('experimental policy and charity controls', () => {
     rendered.queryClient.setQueryDefaults(coreKeys.modelsRoot('1'), { staleTime: Infinity });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(await screen.findByRole('button', { name: 'Delete model' }));
+    await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
+    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
     await rendered.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
         name: 'Delete model',
@@ -3984,7 +3990,8 @@ describe('experimental policy and charity controls', () => {
     rendered.queryClient.setQueryDefaults(coreKeys.modelsRoot('1'), { staleTime: Infinity });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(await screen.findByRole('button', { name: 'Delete model' }));
+    await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
+    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
     await rendered.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
         name: 'Delete model',

@@ -12,6 +12,7 @@ import { PublicShell } from '@shared/components/PublicShell';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { ErrorState, LoadingState, PageFooter } from '@shared/components/States';
+import { Field } from '@shared/components/ui';
 import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
 import { apiFetch, isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
@@ -89,27 +90,33 @@ function AdminLogin({
           <h1 id="admin-login-title">{t('admin.shell.loginTitle')}</h1>
           <p className="page-description">{t('admin.shell.loginBody')}</p>
           <form className="login-form" onSubmit={submit} noValidate>
-            <label>
-              <span>{t('admin.shell.username')}</span>
-              <input
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                autoComplete="username"
-                maxLength={128}
-                required
-              />
-            </label>
-            <label>
-              <span>{t('admin.shell.password')}</span>
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="current-password"
-                maxLength={512}
-                required
-              />
-            </label>
+            <Field label={t('admin.shell.username')}>
+              {(props) => (
+                <input
+                  {...props}
+                  className="nb-input"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  autoComplete="username"
+                  maxLength={128}
+                  required
+                />
+              )}
+            </Field>
+            <Field label={t('admin.shell.password')}>
+              {(props) => (
+                <input
+                  {...props}
+                  className="nb-input"
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="current-password"
+                  maxLength={512}
+                  required
+                />
+              )}
+            </Field>
             {validationError ? (
               <p className="field-error" role="alert">
                 {validationError}

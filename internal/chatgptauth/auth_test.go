@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/config"
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 	_ "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
@@ -117,7 +117,7 @@ func newAuthFixture(t *testing.T) *authFixture {
 	}
 	database.SetMaxOpenConns(2)
 	t.Cleanup(func() { database.Close() })
-	if _, err = database.Exec(db.AgentRequestsSQL + db.AgentDriversSQL); err != nil {
+	if _, err = database.Exec(fixtureddl.AgentRequestsSQL + fixtureddl.AgentDriversSQL); err != nil {
 		t.Fatal(err)
 	}
 	vault, err := secret.New([]byte(strings.Repeat("x", 32)))

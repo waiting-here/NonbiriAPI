@@ -88,7 +88,7 @@ describe('fat fish user service projection', () => {
     expect(within(history).getByText('Cancelled and refunded')).toBeVisible();
     const reference = screen.getByText('ffc_1');
     expect(reference).not.toBeVisible();
-    await view.user.click(within(history).getAllByText('Record reference', { selector: 'summary' })[0]);
+    await view.user.click(within(history).getAllByText('Record reference', { selector: 'summary, summary strong' })[0]);
     expect(reference).toBeVisible();
     expect(within(reference.closest('details')!).getByRole('button', { name: 'Copy Record reference' })).toBeVisible();
     expect(history.querySelector('time')).toHaveAttribute('datetime', '2027-01-15T08:00:02.000Z');

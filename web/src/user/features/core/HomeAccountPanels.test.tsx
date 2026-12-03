@@ -116,6 +116,7 @@ describe('home independent capability states', () => {
       ['gwent', 'game-gwent', 'gwtc_', 'active', '/games/gwent?opponent=companion'],
       ['lakenotes', 'game-lake-notes', 'lnc_', 'active', '/games/lake-notes'],
       ['steadycatch', 'game-steady-catch', 'sc_', 'active', '/games/steady-catch'],
+      ['bluewhale', 'game-bluewhale', 'bw_', 'active', '/games/bluewhale'],
     ];
     vi.stubGlobal(
       'fetch',
@@ -409,7 +410,7 @@ describe('home independent capability states', () => {
     expect(await screen.findByText('Planned maintenance')).toBeVisible();
     const body = await screen.findByText('Confirmed maintenance window.');
     expect(body).toBeVisible();
-    expect(body.closest('.ops-announcement-body')).not.toBeNull();
+    expect(body.closest('.nb-announcement-body')).not.toBeNull();
   });
 
   it('hides successful empty game and announcement summaries', async () => {

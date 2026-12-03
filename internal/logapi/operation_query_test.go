@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
 )
 
 func TestOperationFilterUsesOneCoveredOrderedRange(t *testing.T) {
 	f := newOperationFilterFixture(t)
-	f.mustExec(db.RequestLogOperationIndexSQL)
+	f.mustExec(legacyddl.RequestLogOperationIndexSQL)
 	where := ` WHERE (l.completed_at IS NULL OR l.completed_at>?) AND ` + logOperationSQL + `=?`
 	args := []any{int64(1000), "responses"}
 	for _, query := range []string{

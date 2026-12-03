@@ -80,7 +80,7 @@ export function IssuesPage() {
   const busy = issues.isFetching;
 
   return (
-    <div className="page ops-stack">
+    <div className="page nb-stack">
       <RecordsHeader
         description={t('user.issues.authorityDescription')}
         actions={
@@ -162,11 +162,13 @@ export function IssuesPage() {
                             <dt>{t('user.issues.resourceType')}</dt>
                             <dd>
                               {t(RESOURCE_LABEL_KEYS[issue.resource_kind])}
-                              {issue.deep_link?.key_id
-                                ? ` #${issue.deep_link.key_id}`
-                                : issue.deep_link && issue.resource_kind !== 'endpoint_key'
-                                  ? ` #${issue.deep_link.resource_id}`
-                                  : ''}
+                              {issue.resource_label
+                                ? ` · ${issue.resource_label}`
+                                : issue.deep_link?.key_id
+                                  ? ` #${issue.deep_link.key_id}`
+                                  : issue.deep_link && issue.resource_kind !== 'endpoint_key'
+                                    ? ` #${issue.deep_link.resource_id}`
+                                    : ''}
                             </dd>
                           </div>
                           <div>

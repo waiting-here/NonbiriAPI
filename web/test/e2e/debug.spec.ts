@@ -236,10 +236,10 @@ async function confirmSessionAction(page: Page, trigger: string, confirm: string
 }
 
 async function revealTraceMarker(page: Page, summary: RegExp) {
-  const trace = page.locator('.ops-debug-trace').first();
+  const trace = page.locator('.debug-v2-trace').first();
   await trace.locator('details').first().locator('summary').first().click();
   await trace.getByText(summary).click();
-  await expect(trace.locator('pre.ops-debug-json')).toContainText(TRACE_MARKER);
+  await expect(trace.locator('pre.debug-v2-json')).toContainText(TRACE_MARKER);
 }
 
 for (const locale of ['en', 'zh'] as const)
@@ -275,10 +275,10 @@ for (const locale of ['en', 'zh'] as const)
             : fixture.charity
               ? 'Charity embedding'
               : 'Personal embedding';
-        const trace = page.locator('.ops-debug-trace').first();
+        const trace = page.locator('.debug-v2-trace').first();
         await expect(trace.locator('summary').first()).toContainText(label);
         await trace.locator('summary').first().click();
-        const fields = trace.locator('.ops-debug-presence').first();
+        const fields = trace.locator('.debug-v2-presence').first();
         await expect(fields.locator(':scope > div > dt')).toHaveText([
           'model',
           'input',
@@ -314,7 +314,7 @@ for (const locale of ['en', 'zh'] as const)
           });
         const stop = locale === 'zh' ? '停止会话' : 'Stop session';
         await confirmSessionAction(page, stop, stop);
-        await expect(page.locator('.ops-debug-trace')).toHaveCount(0);
+        await expect(page.locator('.debug-v2-trace')).toHaveCount(0);
         await expect(page.getByText('caller-supplied')).toHaveCount(0);
         await assertNoSensitiveBrowserPersistence(page, [
           SESSION_ONE,
@@ -348,13 +348,13 @@ test('retries a failed Debug start and copies only the explicitly formatted trac
   await expect(page.getByRole('alert')).toContainText(/Fixture start declined|invalid|could not/i);
   await expect(page.getByRole('heading', { name: 'No active Debug session' })).toBeVisible();
   await start.click();
-  const trace = page.locator('.ops-debug-trace').first();
+  const trace = page.locator('.debug-v2-trace').first();
   const summary = trace.locator('summary').first();
   await expect(summary).toContainText('HTTP 422');
   await expect(summary).toContainText('debug_dry_run_intercepted');
-  await expect(trace.locator('pre.ops-debug-json')).toHaveCount(0);
+  await expect(trace.locator('pre.debug-v2-json')).toHaveCount(0);
   await revealTraceMarker(page, /Raw request body/);
-  const body = trace.locator('pre.ops-debug-json');
+  const body = trace.locator('pre.debug-v2-json');
   const raw = await body.innerText();
   const format = trace.getByRole('button', { name: 'Format JSON' });
   await format.click();

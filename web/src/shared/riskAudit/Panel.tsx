@@ -105,15 +105,14 @@ function Coverage({ value, c }: { value: string; c: RiskCopy }) {
 function SourceView({ source, c }: { source: Source; c: RiskCopy }) {
   const { t } = useTranslation();
   return (
-    <details>
-      <summary>{c.source}</summary>
-      <dl className="ops-kv">
+    <Fold plain title={c.source}>
+      <dl className="nb-kv">
         <dt>{c.quality}</dt>
         <dd>{source.ip_quality ? sourceQualityLabel(source.ip_quality, t) : c.unknown}</dd>
         {sourceFields.map((field) => (
           <div key={field}>
             <dt>{fieldLabel(field, c)}</dt>
-            <dd className="ops-wrap">
+            <dd className="nb-wrap-anywhere">
               {source[field] || c.unknown}
               {source.quality[field] && Object.values(source.quality[field]!).some(Boolean)
                 ? ` (${Object.entries(source.quality[field]!)
@@ -125,7 +124,7 @@ function SourceView({ source, c }: { source: Source; c: RiskCopy }) {
           </div>
         ))}
       </dl>
-    </details>
+    </Fold>
   );
 }
 function RequestView({
@@ -142,7 +141,7 @@ function RequestView({
   const { t } = useTranslation();
   return (
     <Card>
-      <div className="ops-actions">
+      <div className="nb-actions">
         <strong>{item.request_id}</strong>
         <Link
           to={queryPath(role === 'admin' ? '/logs' : '/steward', {
@@ -160,7 +159,7 @@ function RequestView({
           </button>
         ) : null}
       </div>
-      <dl className="ops-kv">
+      <dl className="nb-kv">
         <dt>{c.user}</dt>
         <dd>{item.user_id}</dd>
         <dt>{c.model}</dt>
@@ -207,7 +206,7 @@ function RequestView({
 }
 function SummaryView({ value, c }: { value: Summary; c: RiskCopy }) {
   return (
-    <dl className="ops-kv">
+    <dl className="nb-kv">
       <dt>{c.rpmUsed}</dt>
       <dd>{value.rpm_committed}</dd>
       <dt>{c.rpmDenied}</dt>
@@ -325,7 +324,7 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
       <Card>
         <h2>{c.distribution}</h2>
         {detail.source_distribution.map((s, i) => (
-          <p key={i} className="ops-wrap">
+          <p key={i} className="nb-wrap-anywhere">
             {s.user_agent || c.unknown} · {sourceQualityLabel(s.ip_quality, t)} · {s.count}
           </p>
         ))}
@@ -428,7 +427,7 @@ function UserDetail({ userID, back, ...scope }: Scope & { userID: string; back: 
     );
   }, [query.data, watermark, setParams]);
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <button className="nb-btn nb-btn--secondary" onClick={back}>
         {c.back}
       </button>
@@ -509,7 +508,7 @@ function Users({ inspect, ...scope }: Scope & { inspect: (id: string) => void })
   const rawSignal = params.get('audit_signal') ?? '';
   const signalFilter = rawSignal === 'rpm' || rawSignal === 'concurrency' ? rawSignal : '';
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <p className="nb-small nb-muted">{c.configHelp}</p>
       <TaskScans<Summary>
         role={scope.role}
@@ -519,7 +518,7 @@ function Users({ inspect, ...scope }: Scope & { inspect: (id: string) => void })
         signal={signalFilter}
         renderItem={(value) => (
           <Card key={value.user_id}>
-            <div className="ops-toolbar">
+            <div className="nb-toolbar">
               <strong>
                 {c.user}: {value.user_id}
               </strong>
@@ -547,7 +546,7 @@ function IPs({ inspect, ...scope }: Scope & { inspect: (id: string) => void }) {
     ...queryOptions,
   });
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <p>{c.ipHelp}</p>
       {config.data && (
         <p>
@@ -595,7 +594,7 @@ function UserIPWindows({ userID, ...scope }: Scope & { userID?: string }) {
   }
   if (userID !== undefined) {
     return (
-      <div className="ops-stack">
+      <div className="nb-stack">
         <Note>{t('common.audit.userIPHistoryHelp')}</Note>
         <TaskScans<SharedIP>
           role={scope.role}
@@ -675,7 +674,7 @@ function UserIPWindows({ userID, ...scope }: Scope & { userID?: string }) {
     );
   }
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <p>{t('common.audit.userIPsHelp')}</p>
       <TaskScans<UserIPs>
         role={scope.role}
@@ -870,7 +869,7 @@ function RuleEditor({
     }));
   return (
     <form
-      className="ops-stack"
+      className="nb-stack"
       onSubmit={(e) => {
         e.preventDefault();
         if (!validDuration) return;
@@ -1326,7 +1325,7 @@ function Rules({ role, scopeKey, c }: Scope) {
                     {c.count}: {formatCount(query.data.total_items).display}
                   </p>
                   {query.data.items.map((rule) => (
-                    <div key={rule.id} className="ops-subcard ops-stack">
+                    <div key={rule.id} className="nb-subcard nb-stack">
                       <h3>{rule.name}</h3>
                       <p>
                         {rule.status === 'confirmed' ? c.confirmed : c.suspected} · {c.revision}{' '}
@@ -1349,7 +1348,7 @@ function Rules({ role, scopeKey, c }: Scope) {
                           .join(' · ')}
                       </p>
                       {rule.evidence_note ? <p>{rule.evidence_note}</p> : null}
-                      {rule.evidence_url ? <p className="ops-wrap">{rule.evidence_url}</p> : null}
+                      {rule.evidence_url ? <p className="nb-wrap-anywhere">{rule.evidence_url}</p> : null}
                       <p className="nb-small nb-muted">
                         {stamp(rule.updated_at)} · {rule.updated_by_role}{' '}
                         {rule.updated_by_user_id ?? ''}
@@ -1441,7 +1440,7 @@ function ConfigForm({
   ] as const;
   return (
     <form
-      className="ops-stack"
+      className="nb-stack"
       onSubmit={(e) => {
         e.preventDefault();
         save(draft);
@@ -1466,12 +1465,11 @@ function ConfigForm({
           </Field>
         ))}
       </Fields>
-      <details>
-        <summary>{t('common.operations.management.details')}</summary>
+      <Fold plain title={t('common.operations.management.details')}>
         <p>
           {c.policyRevision}: {value.revision}
         </p>
-      </details>
+      </Fold>
       {readonly ? (
         <p>{c.configurePermissionRequired}</p>
       ) : (
@@ -1622,7 +1620,7 @@ function Access({ role, scopeKey, c, filters }: Scope) {
     });
   };
   return (
-    <div className="ops-stack">
+    <div className="nb-stack">
       <Card>
         <p className="nb-small nb-muted">{c.accessHelp}</p>
         <FilterBar
@@ -1988,7 +1986,7 @@ function RiskBody({
   }
   if (authorityError) return <ErrorState error={authorityError} />;
   return (
-    <div className="page ops-page audit-page">
+    <div className="page nb-page-stack audit-page">
       {embedded ? (
         <>
           {ipUser ? (
@@ -2018,7 +2016,7 @@ function RiskBody({
           }
         />
       )}
-      <div className="ops-stack">
+      <div className="nb-stack">
         <Note>{t('common.audit.presentation.note')}</Note>
         <Fold plain title={t('common.audit.presentation.basis')}>
           <p>{c.caveat}</p>

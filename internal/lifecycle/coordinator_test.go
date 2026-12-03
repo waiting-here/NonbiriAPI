@@ -76,7 +76,7 @@ func TestExportUsesOneTransactionFrozenOrderAndEmptyArrays(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
-	wantOrder := []string{"fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "gwent", "blackjack", "fat_fish", "randomness", "identity", "resources", "personal_automation", "issues", "ledger", "activities", "donations", "charity", "rankings", "penalties", "governance", "request_adaptation", "continuity"}
+	wantOrder := []string{"fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "bluewhale", "gwent", "blackjack", "fat_fish", "randomness", "identity", "resources", "personal_automation", "issues", "ledger", "activities", "donations", "charity", "rankings", "penalties", "governance", "request_adaptation", "continuity"}
 	if !reflect.DeepEqual(fixture.exports.calls, wantOrder) {
 		t.Fatalf("export order = %v, want %v", fixture.exports.calls, wantOrder)
 	}
@@ -267,9 +267,9 @@ func configuredDeleteAdapters(calls *[]string, finalizers []*testFinalizer, fail
 		return adapter
 	}
 	return DeleteAdapters{
-		PersonalAutomation:   makeAdapter(19, "personal_automation"),
-		Gwent:                makeAdapter(20, "gwent"),
-		SteadyCatch:          makeAdapter(21, "steadycatch"),
+		PersonalAutomation: makeAdapter(19, "personal_automation"),
+		Gwent:              makeAdapter(20, "gwent"),
+		SteadyCatch:        makeAdapter(21, "steadycatch"), BlueWhale: makeAdapter(22, "bluewhale"),
 		FatFish:              makeAdapter(18, "fat_fish"),
 		RequestAdaptation:    makeAdapter(17, "request_adaptation"),
 		Continuity:           makeAdapter(16, "continuity"),
@@ -286,7 +286,7 @@ func TestDeleteAccountCommitsDatabaseBeforeRetirementAndFinalizers(t *testing.T)
 	fixture := newLifecycleTestFixture(t, 100)
 	userID := seedLifecycleUser(t, fixture.store.DB(), "delete-success", false, 100)
 	calls := []string{}
-	finalizers := make([]*testFinalizer, 22)
+	finalizers := make([]*testFinalizer, 23)
 	for index := range finalizers {
 		finalizers[index] = &testFinalizer{}
 	}
@@ -306,7 +306,7 @@ func TestDeleteAccountCommitsDatabaseBeforeRetirementAndFinalizers(t *testing.T)
 	if err := coordinator.DeleteAccount(context.Background(), userID, 100); err != nil {
 		t.Fatalf("DeleteAccount: %v", err)
 	}
-	wantOrder := []string{"continuity", "auth", "personal_automation", "request_adaptation", "resources", "claim_log", "issues", "donations", "activities", "reports", "fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "gwent", "blackjack", "fat_fish", "debug", "governance", "charity_routing", "ledger"}
+	wantOrder := []string{"continuity", "auth", "personal_automation", "request_adaptation", "resources", "claim_log", "issues", "donations", "activities", "reports", "fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "bluewhale", "gwent", "blackjack", "fat_fish", "debug", "governance", "charity_routing", "ledger"}
 	if !reflect.DeepEqual(calls, wantOrder) {
 		t.Fatalf("delete order = %v, want %v", calls, wantOrder)
 	}
@@ -331,7 +331,7 @@ func TestDeleteAccountFailureRollsBackAndAbortsPreparedState(t *testing.T) {
 	fixture := newLifecycleTestFixture(t, 100)
 	userID := seedLifecycleUser(t, fixture.store.DB(), "delete-rollback", false, 100)
 	calls := []string{}
-	finalizers := make([]*testFinalizer, 22)
+	finalizers := make([]*testFinalizer, 23)
 	for index := range finalizers {
 		finalizers[index] = &testFinalizer{}
 	}

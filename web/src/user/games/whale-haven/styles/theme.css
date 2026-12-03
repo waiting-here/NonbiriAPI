@@ -103,11 +103,6 @@
   :scope {
     margin: 0;
     font-family: var(--nb-font-sans);
-    background: radial-gradient(
-      circle at 50% 0%,
-      color-mix(in srgb, var(--nb-color-accent) 9%, var(--nb-color-bg)),
-      var(--nb-color-bg) 72%
-    );
     color: var(--nb-color-text);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;

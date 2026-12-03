@@ -29,6 +29,7 @@ import {
 interface IssueCommon {
   id: string;
   state: 'current' | 'closed';
+  resource_label?: string;
   safe_detail: string;
   deep_link: {
     route_id: 'endpoint-detail' | 'models';
@@ -81,23 +82,20 @@ export interface AnnouncementPage extends CursorPage<AnnouncementSummary> {
 }
 
 export function normalizeIssue(value: unknown): Issue {
-  const root = record(
-    value,
-    [
-      'id',
-      'state',
-      'source',
-      'resource_kind',
-      'summary_code',
-      'safe_detail',
-      'deep_link',
-      'first_seen_at',
-      'last_seen_at',
-      'count',
-      'closed_at',
-    ],
-    'issue',
-  );
+  const required = [
+    'id',
+    'state',
+    'source',
+    'resource_kind',
+    'summary_code',
+    'safe_detail',
+    'deep_link',
+    'first_seen_at',
+    'last_seen_at',
+    'count',
+    'closed_at',
+  ] as const;
+  const root = record(value, [...required, 'resource_label'], 'issue', required);
   const source = oneOf(
     root.source,
     ['model_discovery', 'routing_projection', 'resource_validator'] as const,
@@ -161,10 +159,15 @@ export function normalizeIssue(value: unknown): Issue {
   const closedAt = nullableUnixSecond(root.closed_at, 'issue close time');
   if ((state === 'current') !== (closedAt === null))
     throw new ApiError('invalid_response', 'The server returned an invalid issue state.', 200);
+  const resourceLabel =
+    root.resource_label === undefined
+      ? undefined
+      : string(root.resource_label, 'issue resource label');
   return {
     id: opaqueID(root.id, 'iss_', 'issue id'),
     state,
     ...tuple,
+    ...(resourceLabel ? { resource_label: resourceLabel } : {}),
     safe_detail: string(root.safe_detail, 'issue detail', { multiline: true }),
     deep_link: deepLink,
     first_seen_at: unixSecond(root.first_seen_at, 'issue first seen time'),

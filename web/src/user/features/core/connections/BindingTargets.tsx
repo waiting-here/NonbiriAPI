@@ -92,6 +92,7 @@ export function BindingTargetEditor({
       <TargetMatrix
         accountId={accountId}
         modelId={model.id}
+        modelTypes={model.model_types}
         value={targets}
         onChange={setTargets}
         disabled={locked}

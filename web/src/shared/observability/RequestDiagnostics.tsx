@@ -152,11 +152,18 @@ function ScopedAttemptErrors({
       {failed && <p role="alert">{t('common.diagnostics.couldNotLoadDiagnostics')}</p>}
       {page && page.data.length === 0 && <p>{t('common.diagnostics.noErrorBodyWasRecorded')}</p>}
       {page?.data.map((error, index) => (
-        <details key={error.event_seq} open={index === 0 || undefined}>
-          <summary>
-            {t('common.diagnostics.errorEvent')} {error.event_seq} · HTTP {error.http_status ?? '—'}{' '}
-            · {error.bytes_saved} B {error.truncated ? t('common.diagnostics.truncated') : ''}
-          </summary>
+        <Fold
+          key={error.event_seq}
+          plain
+          defaultOpen={index === 0}
+          title={
+            <>
+              {t('common.diagnostics.errorEvent')} {error.event_seq} · HTTP{' '}
+              {error.http_status ?? '—'} · {error.bytes_saved} B{' '}
+              {error.truncated ? t('common.diagnostics.truncated') : ''}
+            </>
+          }
+        >
           {error.save_state === 'saved' ? (
             <LazyErrorBody
               role={role}
@@ -175,7 +182,7 @@ function ScopedAttemptErrors({
                     : t('common.diagnostics.rawBodyUnspecifiedFailure')}
             </p>
           )}
-        </details>
+        </Fold>
       ))}
       {page?.next_after != null && (
         <button

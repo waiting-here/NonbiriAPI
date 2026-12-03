@@ -15,7 +15,7 @@ export type AudioGame = 'likes' | 'bidding' | 'blackjack';
 
 export const musicUrls = {
   light: {
-    lobby: new URL('../../../../shared/assets/game-audio/music/lobby.mp3', import.meta.url).href,
+    lobby: '/assets/gacha/audio/lobby.mp3',
     battle: new URL('../../../../shared/assets/game-audio/music/battle.mp3', import.meta.url).href,
     accelerated: new URL(
       '../../../../shared/assets/game-audio/music/accelerated.mp3',

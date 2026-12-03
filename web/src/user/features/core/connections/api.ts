@@ -16,7 +16,7 @@ import {
   unixSecond,
   type WireRecord,
 } from '@shared/operations/wire';
-import { normalizeEndpoint } from '../normalizers';
+import { normalizeEndpoint, normalizeEndpointKey } from '../normalizers';
 import { coreRequest, operationHeaders } from '../request';
 import type { NumberedPage, PageWindow } from '../pageTypes';
 import type { Endpoint } from '../types';
@@ -30,6 +30,9 @@ import type {
   DiscoverySourceInput,
   ImpactEntry,
   ImpactKind,
+  ServiceCredentialMatrixRow,
+  ServiceKeyCreateInput,
+  ServiceKeyMatrix,
 } from './types';
 
 const times = (source: WireRecord) => ({
@@ -107,6 +110,49 @@ export function normalizeCredential(value: unknown): Credential {
     display_head: string(source.display_head, 'credential head'),
     display_tail: string(source.display_tail, 'credential tail'),
     ...times(source),
+  };
+}
+export function normalizeServiceCredentialMatrixRow(value: unknown): ServiceCredentialMatrixRow {
+  const source = record(
+    value,
+    [
+      'id',
+      'connection_id',
+      'note',
+      'enabled',
+      'revision',
+      'credential_version',
+      'display_head',
+      'display_tail',
+      'created_at',
+      'updated_at',
+      'grants',
+    ],
+    'service credential matrix row',
+  );
+  const { grants, ...rest } = source;
+  return {
+    ...normalizeCredential(rest),
+    grants: array(grants, 'credential grants').map(normalizeEndpointKey),
+  };
+}
+export function normalizeServiceKeyMatrix(value: unknown): ServiceKeyMatrix {
+  if (record(value, ['paged'], 'service key matrix', []).paged === true) return { paged: true };
+  const source = record(
+    value,
+    ['connection', 'endpoints', 'credentials', 'orphaned_endpoint_keys'],
+    'service key matrix',
+  );
+  return {
+    paged: false,
+    connection: normalizeConnection(source.connection),
+    endpoints: array(source.endpoints, 'service endpoints').map(normalizeEndpoint),
+    credentials: array(source.credentials, 'service credentials').map(
+      normalizeServiceCredentialMatrixRow,
+    ),
+    orphaned_endpoint_keys: array(source.orphaned_endpoint_keys, 'orphaned endpoint keys').map(
+      normalizeEndpointKey,
+    ),
   };
 }
 export function normalizeCredentialVersion(value: unknown): CredentialVersion {
@@ -469,6 +515,40 @@ export const connectionAPI = {
       input,
       key,
       normalizeDiscoverySource,
+      signal,
+    ),
+  keyMatrix: (value: string, signal?: AbortSignal) =>
+    connectionRead(
+      '/api/connections/' + resourcePath(value) + '/key-matrix',
+      normalizeServiceKeyMatrix,
+      signal,
+    ),
+  createServiceKey: (
+    value: string,
+    input: ServiceKeyCreateInput,
+    key: string,
+    signal?: AbortSignal,
+  ) =>
+    connectionWrite(
+      '/api/connections/' + resourcePath(value) + '/keys',
+      'POST',
+      input,
+      key,
+      normalizeServiceCredentialMatrixRow,
+      signal,
+    ),
+  purgeCredential: (
+    value: string,
+    expectedRevision: string,
+    key: string,
+    signal?: AbortSignal,
+  ) =>
+    connectionWrite(
+      '/api/credentials/' + resourcePath(value) + '/purge',
+      'POST',
+      { expected_revision: expectedRevision },
+      key,
+      () => undefined,
       signal,
     ),
 };

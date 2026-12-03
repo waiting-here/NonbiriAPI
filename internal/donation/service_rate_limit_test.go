@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 )
@@ -197,7 +197,7 @@ func TestServiceRateLimitReleaseTraineeAuditAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !installed {
-		if _, err := e.store.DB().Exec(db.ManagementServiceHealthSQL); err != nil {
+		if _, err := e.store.DB().Exec(fixtureddl.ManagementServiceHealthSQL); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -39,17 +39,18 @@ type DeepLink struct {
 }
 
 type Issue struct {
-	ID           string       `json:"id"`
-	State        string       `json:"state"`
-	Source       Source       `json:"source"`
-	ResourceKind ResourceKind `json:"resource_kind"`
-	SummaryCode  string       `json:"summary_code"`
-	SafeDetail   string       `json:"safe_detail"`
-	DeepLink     *DeepLink    `json:"deep_link"`
-	FirstSeenAt  int64        `json:"first_seen_at"`
-	LastSeenAt   int64        `json:"last_seen_at"`
-	Count        string       `json:"count"`
-	ClosedAt     *int64       `json:"closed_at"`
+	ID            string       `json:"id"`
+	State         string       `json:"state"`
+	Source        Source       `json:"source"`
+	ResourceKind  ResourceKind `json:"resource_kind"`
+	ResourceLabel string       `json:"resource_label,omitempty"`
+	SummaryCode   string       `json:"summary_code"`
+	SafeDetail    string       `json:"safe_detail"`
+	DeepLink      *DeepLink    `json:"deep_link"`
+	FirstSeenAt   int64        `json:"first_seen_at"`
+	LastSeenAt    int64        `json:"last_seen_at"`
+	Count         string       `json:"count"`
+	ClosedAt      *int64       `json:"closed_at"`
 }
 
 type Page struct {

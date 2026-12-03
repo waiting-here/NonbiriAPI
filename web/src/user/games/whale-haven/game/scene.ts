@@ -20,6 +20,10 @@ export function resolveWhaleExpression(
 ): { expression: WhaleExpression; statusLabel: string; speech: string } {
   const { whale, home } = snapshot;
 
+  if (whale.location.kind === 'foraging') {
+    return { expression: 'calm', statusLabel: '出海找食', speech: '' };
+  }
+
   if (whale.location.kind === 'visiting') {
     const visitingId = whale.location.neighborId;
     const host = snapshot.neighbors.find((n) => n.id === visitingId);

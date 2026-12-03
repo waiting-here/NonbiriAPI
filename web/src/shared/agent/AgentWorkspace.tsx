@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { PageHeader } from '@shared/components/States';
@@ -22,7 +22,15 @@ const tabs = {
   archives: 'common.agent.archives',
 } as const;
 type Tab = keyof typeof tabs;
-export function AgentWorkspace({ role, account }: { role: AgentRole; account: string }) {
+export function AgentWorkspace({
+  role,
+  account,
+  subnav,
+}: {
+  role: AgentRole;
+  account: string;
+  subnav?: ReactNode;
+}) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
   const requested = params.get('ai_tab') ?? 'chat';
@@ -50,6 +58,7 @@ export function AgentWorkspace({ role, account }: { role: AgentRole; account: st
           ) : undefined
         }
       />
+      {subnav}
       <Tabs
         label={t('common.agent.title')}
         value={value}

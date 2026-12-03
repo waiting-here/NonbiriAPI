@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	_ "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
 )
 
@@ -37,7 +37,7 @@ func (cache *connectionFixtureCache) load(t *testing.T) ([]byte, error) {
 
 // Retain only a closed image; each caller owns its database and transaction.
 func buildConnectionFixtureImage(path string) ([]byte, error) {
-	body, err := os.ReadFile(filepath.Join("..", "db", "generation_two.sql"))
+	body, err := os.ReadFile(filepath.Join("..", "dbtest", "testdata", "generation_two_base.sql"))
 	if err != nil {
 		return nil, err
 	}
@@ -47,10 +47,10 @@ func buildConnectionFixtureImage(path string) ([]byte, error) {
 	}
 	database.SetMaxOpenConns(1)
 	defer database.Close()
-	schema := string(body) + db.ServiceKeyScopeSQL + db.ManagementOperationsSQL +
-		strings.Split(db.ManagementDetailsSQL, "\nCREATE TRIGGER")[0] +
-		strings.Split(db.RerankPathSQL, "\nDROP TRIGGER management_capture_donation_uses_update;")[0] +
-		db.CompleteDiscoveryURLSQL
+	schema := string(body) + fixtureddl.ServiceKeyScopeSQL + fixtureddl.ManagementOperationsSQL +
+		strings.Split(fixtureddl.ManagementDetailsSQL, "\nCREATE TRIGGER")[0] +
+		strings.Split(fixtureddl.RerankPathSQL, "\nDROP TRIGGER management_capture_donation_uses_update;")[0] +
+		fixtureddl.CompleteDiscoveryURLSQL
 	if _, err := database.Exec(schema); err != nil {
 		return nil, err
 	}

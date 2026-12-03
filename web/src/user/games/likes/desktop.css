@@ -1,14 +1,26 @@
-@media (min-width: 64rem) {
+@media (width >= 64rem) {
   .likes-game {
     width: 100%;
     max-width: none;
   }
 
+  .likes-entry-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1.25rem;
+  }
+
+  .likes-entry-bar .game-actionbar {
+    width: auto;
+    padding-top: 0;
+    gap: 1rem;
+  }
+
   .likes-phase {
-    padding: 0.7rem 1rem;
-    border: 1px solid var(--l-line);
-    border-radius: 0.5rem;
-    box-shadow: 0 0.5rem 1.5rem #0002;
+    padding: 0.65rem 1rem;
+    border: 1px solid var(--l-line-strong);
+    border-radius: var(--nb-radius-md);
+    box-shadow: 0 8px 24px rgb(4 10 22 / 0.24);
   }
 
   .nb-user-shell__main .likes-phase {
@@ -18,7 +30,7 @@
   .likes-compact-scores {
     display: flex;
     align-items: center;
-    gap: clamp(1rem, 3vw, 4rem);
+    gap: clamp(1rem, 2.8vw, 3.5rem);
     padding-inline-start: 1rem;
     border-inline-start: 1px solid var(--l-line);
     font-variant-numeric: tabular-nums;
@@ -28,7 +40,7 @@
   .likes-compact-scores strong {
     margin-inline-start: 0.25rem;
     color: var(--l-ink);
-    font-size: 1.25rem;
+    font-size: 1.2rem;
   }
 
   .likes-player {
@@ -41,11 +53,11 @@
   }
 
   .likes-lock {
-    font-size: 0.85rem;
+    font-size: 0.8rem;
   }
 
   .likes-character {
-    height: clamp(8rem, 20dvh, 18rem);
+    height: clamp(8.5rem, 20dvh, 17rem);
     gap: 2rem;
   }
 
@@ -54,21 +66,21 @@
   }
 
   .likes-character-label > strong {
-    font-size: 1.4rem;
+    font-size: 1.35rem;
   }
 
   .likes-arena[data-presenting='true'] .likes-character {
-    border-radius: 0.6rem;
+    border-radius: var(--nb-radius-md);
     background:
       radial-gradient(
         ellipse at center,
-        color-mix(in srgb, var(--strike) 12%, transparent),
+        color-mix(in srgb, var(--strike) 16%, transparent),
         transparent 70%
       ),
       linear-gradient(
         135deg,
         transparent 47%,
-        color-mix(in srgb, var(--strike) 5%, transparent) 47% 53%,
+        color-mix(in srgb, var(--strike) 6%, transparent) 47% 53%,
         transparent 53%
       );
   }
@@ -87,9 +99,10 @@
     right: 0.5rem;
     z-index: 3;
     align-items: flex-end;
-    padding: 0.35rem 0.6rem;
-    border-radius: 0.3rem;
-    background: color-mix(in srgb, var(--l-panel) 92%, transparent);
+    padding: 0.35rem 0.65rem;
+    border-radius: var(--nb-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--strike) 38%, transparent);
+    background: color-mix(in srgb, var(--l-panel) 94%, transparent);
   }
 
   .likes-player--casting .likes-character-label > strong {
@@ -120,23 +133,23 @@
 
   .likes-cast .likes-art img {
     object-fit: contain;
-    filter: drop-shadow(0 0.4rem 1.2rem color-mix(in srgb, var(--strike) 25%, transparent));
+    filter: drop-shadow(0 0.4rem 1.2rem color-mix(in srgb, var(--strike) 28%, transparent));
   }
 
   .likes-cast > strong {
     bottom: 0;
     left: 0;
     right: 0;
-    padding: 0.55rem 1rem;
-    font-size: clamp(1.15rem, 1.7vw, 2rem);
+    padding: 0.5rem 1rem;
+    font-size: clamp(1.1rem, 1.6vw, 1.85rem);
     text-align: center;
     letter-spacing: 0.08em;
-    background: linear-gradient(90deg, #102338dd, #102338f5, #102338dd);
+    background: linear-gradient(90deg, #0d1d32dc, #0d1d32f5, #0d1d32dc);
     border-block: 1px solid var(--strike);
   }
 
   .likes-cast > small {
-    bottom: 3.6rem;
+    bottom: 3.5rem;
     left: 1rem;
     right: auto;
     max-width: calc(100% - 2rem);
@@ -155,7 +168,7 @@
 
   .likes-resource-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.8rem 1.2rem;
+    gap: 0.75rem 1.1rem;
   }
 
   .likes-subscription {
@@ -163,20 +176,28 @@
   }
 
   .likes-meter-label {
-    font-size: 0.85rem;
+    font-size: 0.84rem;
   }
 
   .likes-meter-label > strong {
-    font-size: 1.2rem;
+    font-size: 1.15rem;
+  }
+
+  .likes-meter--likes .likes-meter-label > strong {
+    font-size: 1.4rem;
   }
 
   .likes-meter-track {
     height: 0.55rem;
   }
 
+  .likes-meter--likes .likes-meter-track {
+    height: 0.72rem;
+  }
+
   .likes-cast-facts {
     padding: 0.65rem 0.9rem;
-    font-size: 0.95rem;
+    font-size: 0.9rem;
   }
 
   .likes-skill-grid {
@@ -188,7 +209,7 @@
   }
 
   .likes-role-option > .likes-art {
-    max-height: 11.5rem;
+    max-height: 11rem;
   }
 
   .likes-outcome-art > div {

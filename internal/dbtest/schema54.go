@@ -66,34 +66,32 @@ UPDATE schema_state SET version=55`); err != nil {
 //go:embed testdata/schema56_caller_errors.sql.txt
 var schema56CallerErrors string
 
-// RestoreSchema56Fixture reinstates the caller-error receipt DDL from v1.4.2.
+// RestoreSchema56Fixture reinstates the v1.4.2 layout before companion games.
 func RestoreSchema56Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	RestoreSchema57Fixture(t, source)
-	if _, err := source.ExecContext(t.Context(), schema56CallerErrors+"ALTER TABLE charity_reservations DROP COLUMN discount_basis_points; UPDATE schema_state SET version=56"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// RestoreSchema57Fixture reinstates the exact v1.4.3 development layout.
-func RestoreSchema57Fixture(t *testing.T, source *sql.DB) {
-	t.Helper()
-	RestoreSchema58Fixture(t, source)
-	if _, err := source.ExecContext(t.Context(), `DROP INDEX idx_request_logs_caller_error_started; UPDATE schema_state SET version=57`); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// RestoreSchema58Fixture recreates the development schema preceding companions.
-func RestoreSchema58Fixture(t *testing.T, source *sql.DB) {
-	t.Helper()
-	RestoreSchema58GameCancellation(t, source)
-	if _, err := source.ExecContext(t.Context(), `DROP TABLE companion_history_snapshot;
+	RestoreSchema59Fixture(t, source)
+	RestoreSchema56GameCancellation(t, source)
+	if _, err := source.ExecContext(t.Context(), schema56CallerErrors+`ALTER TABLE charity_reservations DROP COLUMN discount_basis_points;
+DROP INDEX idx_request_logs_caller_error_started;
+DROP TABLE companion_history_snapshot;
 DROP TABLE companion_matches;
 DROP TABLE companion_preferences;
 DROP TABLE companion_program_versions;
 DROP TABLE companion_programs;
-UPDATE schema_state SET version=58`); err != nil {
+UPDATE schema_state SET version=56`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+//go:embed testdata/schema59_caller_errors.sql.txt
+var schema59CallerErrors string
+
+//go:embed testdata/schema59_games.sql.txt
+var schema59Games string
+
+func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	if _, err := source.ExecContext(t.Context(), schema59Games+schema59CallerErrors); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -102,6 +102,8 @@ Proofs follow owner access and parent retention, with terminal access limited to
 commitments are excluded from anonymous archives. See the
 [randomness protocol and verification guide](game-randomness.md).
 
+Blue Whale shares its tick rules between the browser’s WebAssembly module and native server replay. Movement, dash, upgrade selection and viewport changes form a bounded recording. The server holds the session seed and posts the verified score, mode best and any first-clear award together. The browser can restore an in-progress recording on the same device. On touchscreens, rotate to landscape before buying a ticket. The battle fills the viewport and requests native fullscreen when supported. Leaving the battle view or rotating back to portrait pauses the voyage. Tap Continue in landscape to resume the same ticket and any pending upgrade choice. [Game and settlement contract](api-contract.md#blue-whale-test)
+
 Steady Catch owns a deterministic tick engine and bounded, revisioned input batches.
 The server limits advancement by elapsed time and commits scores and payments from
 its own simulation. Lake Notes owns persistent progression and an in-progress cast. Startup cancels an unfinished or paused Steady Catch session and an unfinished Lake Notes cast, returning eligible tickets and bait. Lake Notes keeps its progression and collections, and its old activity receipts remain valid after moving into the game host.

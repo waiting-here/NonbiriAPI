@@ -1,8 +1,5 @@
 import { StatusBadge } from '@shared/components/ui/StatusBadge';
 import { reportStatusTone } from '../features/operations/reports';
-import { DataTable } from '@shared/components/ui/DataTable';
-import { FormActions } from '@shared/components/ui/Fields';
-import { Field } from '@shared/components/ui/Field';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
@@ -11,7 +8,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { clearStationSession, stationSessionWrite } from '@shared/charityManagement';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import {
+  Button,
+  DataTable,
+  Field,
+  FormActions,
+  Note,
+  Panel,
+  PanelBody,
+  PanelHead,
+} from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { listReturnPath } from '@shared/operations/listReturn';
@@ -36,7 +43,7 @@ import {
   useReportTargetsPage,
 } from '../features/operations/reportPages';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
-import '@shared/operations/operations.css';
+import './reports.css';
 
 type Decision = 'approve' | 'reject' | null;
 
@@ -320,7 +327,7 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
     };
 
   return (
-    <div className="page ops-page">
+    <div className="page reports-detail-page">
       <PageHeader
         title={t('admin.reports.detail.title')}
         description={t('admin.reports.detail.description')}
@@ -339,428 +346,481 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
         <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (
         <>
-          <Card>
-            <h2>{t('admin.reports.detail.authorityTitle')}</h2>
-            <dl className="ops-kv">
-              <dt>{t('admin.reports.detail.id')}</dt>
-              <dd>{detail.data.id}</dd>
-              <dt>{t('admin.reports.detail.status')}</dt>
-              <dd>
-                <StatusBadge tone={reportStatusTone[detail.data.status]}>
-                  {statusLabels[detail.data.status]}
-                </StatusBadge>
-              </dd>
-              <dt>{t('admin.reports.detail.progress')}</dt>
-              <dd>{progressLabels[detail.data.progress_state]}</dd>
-              <dt>{t('admin.reports.detail.connector')}</dt>
-              <dd>
-                <GatewayConnectorLabel value={detail.data.connector_type} />
-              </dd>
-              <dt>{t('admin.reports.detail.canonicalUrl')}</dt>
-              <dd>{detail.data.canonical_base_url}</dd>
-              <dt>{t('admin.reports.detail.materialTargetRevision')}</dt>
-              <dd>
-                {detail.data.material_version} / {detail.data.target_version}
-              </dd>
-              <dt>{t('admin.reports.detail.deadline')}</dt>
-              <dd>{formatDateTime(detail.data.deadline)}</dd>
-            </dl>
-            {detail.data.retry ? (
-              <p className="inline-notice">
-                {t('admin.reports.detail.retryAttempt', {
-                  count: detail.data.retry.attempt_count,
-                })}
-                : {retryClassLabels[detail.data.retry.last_error_class]};{' '}
-                {t('admin.reports.detail.retryNext')}{' '}
-                {formatDateTime(detail.data.retry.next_attempt_at)}
-              </p>
+          <div className={detail.data.decision ? 'nb-grid nb-grid--2' : undefined}>
+            <Panel>
+              <PanelHead title={t('admin.reports.detail.authorityTitle')} />
+              <PanelBody>
+                <dl className="nb-facts nb-facts--inline">
+                  <div>
+                    <dt>{t('admin.reports.detail.id')}</dt>
+                    <dd className="mono">{detail.data.id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.reports.detail.status')}</dt>
+                    <dd>
+                      <StatusBadge tone={reportStatusTone[detail.data.status]}>
+                        {statusLabels[detail.data.status]}
+                      </StatusBadge>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.reports.detail.progress')}</dt>
+                    <dd>{progressLabels[detail.data.progress_state]}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.reports.detail.connector')}</dt>
+                    <dd>
+                      <GatewayConnectorLabel value={detail.data.connector_type} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.reports.detail.canonicalUrl')}</dt>
+                    <dd className="reports-wrap">{detail.data.canonical_base_url}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.reports.detail.materialTargetRevision')}</dt>
+                    <dd>
+                      {detail.data.material_version} / {detail.data.target_version}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.reports.detail.deadline')}</dt>
+                    <dd>{formatDateTime(detail.data.deadline)}</dd>
+                  </div>
+                </dl>
+                {detail.data.retry ? (
+                  <Note tone="warn">
+                    {t('admin.reports.detail.retryAttempt', {
+                      count: detail.data.retry.attempt_count,
+                    })}
+                    : {retryClassLabels[detail.data.retry.last_error_class]};{' '}
+                    {t('admin.reports.detail.retryNext')}{' '}
+                    {formatDateTime(detail.data.retry.next_attempt_at)}
+                  </Note>
+                ) : null}
+              </PanelBody>
+            </Panel>
+            {detail.data.decision ? (
+              <Panel>
+                <PanelHead title={t('admin.reports.detail.recordedDecision')} />
+                <PanelBody>
+                  <dl className="nb-facts nb-facts--inline">
+                    <div>
+                      <dt>{t('admin.reports.detail.action')}</dt>
+                      <dd>{decisionActionLabels[detail.data.decision.action]}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('admin.reports.detail.reason')}</dt>
+                      <dd className="reports-wrap">{detail.data.decision.reason}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('admin.reports.detail.actor')}</dt>
+                      <dd>
+                        {detail.data.decision.actor_user_id ??
+                          t('admin.reports.detail.deidentified')}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('admin.reports.detail.recorded')}</dt>
+                      <dd>{formatDateTime(detail.data.decision.created_at)}</dd>
+                    </div>
+                  </dl>
+                </PanelBody>
+              </Panel>
             ) : null}
-          </Card>
-          {detail.data.decision ? (
-            <Card>
-              <h2>{t('admin.reports.detail.recordedDecision')}</h2>
-              <dl className="ops-kv">
-                <dt>{t('admin.reports.detail.action')}</dt>
-                <dd>{decisionActionLabels[detail.data.decision.action]}</dd>
-                <dt>{t('admin.reports.detail.reason')}</dt>
-                <dd className="ops-wrap">{detail.data.decision.reason}</dd>
-                <dt>{t('admin.reports.detail.actor')}</dt>
-                <dd>
-                  {detail.data.decision.actor_user_id ?? t('admin.reports.detail.deidentified')}
-                </dd>
-                <dt>{t('admin.reports.detail.recorded')}</dt>
-                <dd>{formatDateTime(detail.data.decision.created_at)}</dd>
-              </dl>
-            </Card>
-          ) : null}
-          <Card>
-            <h2>{t('admin.reports.detail.materialsTitle')}</h2>
-            <div className="ops-stack" aria-busy={detail.isFetching}>
-              {detail.data.materials.data.length === 0 ? (
-                <EmptyState
-                  title={t('admin.reports.detail.materialsEmptyTitle')}
-                  body={t('admin.reports.detail.materialsEmptyBody')}
+          </div>
+          <Panel>
+            <PanelHead title={t('admin.reports.detail.materialsTitle')} />
+            <PanelBody>
+              <div className="nb-stack" aria-busy={detail.isFetching}>
+                {detail.data.materials.data.length === 0 ? (
+                  <EmptyState
+                    title={t('admin.reports.detail.materialsEmptyTitle')}
+                    body={t('admin.reports.detail.materialsEmptyBody')}
+                  />
+                ) : (
+                  <div className="nb-stack">
+                    {detail.data.materials.data.map((item) => (
+                      <article className="reports-material-item" key={item.id}>
+                        <p>{item.note_text || t('admin.reports.detail.noReporterNote')}</p>
+                        <dl className="nb-facts nb-facts--inline">
+                          <div>
+                            <dt>{t('admin.reports.detail.reporter')}</dt>
+                            <dd>
+                              {item.reporter ? (
+                                <Link to={`/users?user=${item.reporter.user_id}`}>
+                                  {item.reporter.user_id} / {item.reporter.discord_id}
+                                </Link>
+                              ) : (
+                                t('admin.reports.detail.anonymous')
+                              )}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{t('admin.reports.detail.sourceIp')}</dt>
+                            <dd className="mono">{item.source_ip}</dd>
+                          </div>
+                          <div>
+                            <dt>{t('admin.reports.detail.submitted')}</dt>
+                            <dd>{formatDateTime(item.created_at)}</dd>
+                          </div>
+                        </dl>
+                      </article>
+                    ))}
+                  </div>
+                )}
+                <PagePagination
+                  metadata={detail.data.materials_pagination}
+                  requestedPage={materials.page}
+                  busy={detail.isFetching}
+                  onPageChange={materials.setPage}
+                  onPageSizeChange={materials.setPageSize}
                 />
-              ) : (
-                <div className="ops-stack">
-                  {detail.data.materials.data.map((item) => (
-                    <article className="ops-subcard" key={item.id}>
-                      <p>{item.note_text || t('admin.reports.detail.noReporterNote')}</p>
-                      <dl className="nb-facts nb-facts--inline">
-                        <dt>{t('admin.reports.detail.reporter')}</dt>
-                        <dd>
-                          {item.reporter ? (
-                            <Link to={`/users?user=${item.reporter.user_id}`}>
-                              {item.reporter.user_id} / {item.reporter.discord_id}
-                            </Link>
-                          ) : (
-                            t('admin.reports.detail.anonymous')
-                          )}
-                        </dd>
-                        <dt>{t('admin.reports.detail.sourceIp')}</dt>
-                        <dd className="mono">{item.source_ip}</dd>
-                        <dt>{t('admin.reports.detail.submitted')}</dt>
-                        <dd>{formatDateTime(item.created_at)}</dd>
-                      </dl>
-                    </article>
-                  ))}
-                </div>
-              )}
-              <PagePagination
-                metadata={detail.data.materials_pagination}
-                requestedPage={materials.page}
-                busy={detail.isFetching}
-                onPageChange={materials.setPage}
-                onPageSizeChange={materials.setPageSize}
-              />
-            </div>
-          </Card>
+              </div>
+            </PanelBody>
+          </Panel>
         </>
       )}
-      <Card>
-        <h2>{t('admin.reports.detail.targetsTitle')}</h2>
-        <div className="ops-stack" aria-busy={targetList.isFetching}>
-          {targetList.isPending ? (
-            <LoadingState />
-          ) : targetList.error ? (
-            <ErrorState error={targetList.error} onRetry={() => void targetList.refetch()} />
-          ) : targetList.data.data.length === 0 ? (
-            <>
-              <EmptyState
-                title={t('admin.reports.detail.targetsEmptyTitle')}
-                body={t('admin.reports.detail.targetsEmptyBody')}
-              />
-              <PagePagination
-                metadata={targetList.data.pagination}
-                requestedPage={targets.page}
-                busy={targetList.isFetching}
-                onPageChange={targets.setPage}
-                onPageSizeChange={targets.setPageSize}
-              />
-            </>
-          ) : (
-            <>
-              <DataTable
-                caption={t('admin.reports.detail.targetsTitle')}
-                rows={targetList.data.data}
-                rowKey={(target) => target.id}
-                columns={[
-                  {
-                    key: 'sequence',
-                    header: t('admin.reports.detail.sequence'),
-                    cell: 'title',
-                    render: (target) => `#${target.target_seq}`,
-                  },
-                  {
-                    key: 'state',
-                    header: t('admin.reports.detail.state'),
-                    cell: 'status',
-                    render: (target) => targetStateLabels[target.state],
-                  },
-                  {
-                    key: 'owner',
-                    header: t('admin.reports.detail.owner'),
-                    mobileLabel: t('admin.reports.detail.owner'),
-                    cell: 'meta',
-                    render: (target) =>
-                      target.owner
-                        ? target.owner.display_name
-                        : t('admin.reports.detail.deidentified'),
-                  },
-                  {
-                    key: 'userId',
-                    header: t('common.userId'),
-                    mobileLabel: t('common.userId'),
-                    cell: 'meta',
-                    render: (target) =>
-                      target.owner?.user_id ? (
-                        <Link className="mono" to={`/users?user=${target.owner.user_id}`}>
-                          {target.owner.user_id}
-                        </Link>
-                      ) : (
-                        '—'
-                      ),
-                  },
-                  {
-                    key: 'endpoint',
-                    header: t('admin.reports.detail.endpoint'),
-                    mobileLabel: t('admin.reports.detail.endpoint'),
-                    cell: 'meta',
-                    render: (target) => (
-                      <div className="nb-stack nb-stack--sm">
-                        <GatewayConnectorLabel value={target.endpoint.connector_type} />
-                        <span className="nb-small nb-muted ops-wrap">
-                          {target.endpoint.canonical_base_url}
-                        </span>
-                      </div>
-                    ),
-                  },
-                  {
-                    key: 'keySnapshot',
-                    header: t('admin.reports.detail.keySnapshot'),
-                    mobileLabel: t('admin.reports.detail.keySnapshot'),
-                    cell: 'meta',
-                    render: (target) => (
-                      <span className="mono">
-                        {target.endpoint.display_head}…{target.endpoint.display_tail}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'keyReference',
-                    header: t('admin.reports.detail.keyReference'),
-                    mobileLabel: t('admin.reports.detail.keyReference'),
-                    cell: 'meta',
-                    render: (target) => <span className="mono">{target.key_ref}</span>,
-                  },
-                  {
-                    key: 'donationMatches',
-                    header: t('admin.reports.detail.donationMatches'),
-                    mobileLabel: t('admin.reports.detail.donationMatches'),
-                    cell: 'meta',
-                    align: 'num',
-                    render: (target) => target.donation_match_count,
-                  },
-                  {
-                    key: 'lineageAction',
-                    header: t('admin.reports.detail.lineageAction'),
-                    cell: 'action',
-                    render: (target) => (
-                      <button
-                        className="nb-btn nb-btn--secondary nb-btn--sm"
-                        type="button"
-                        disabled={targetList.isFetching}
-                        onClick={() => {
-                          setSearchParams((current) => {
-                            const next = new URLSearchParams(current);
-                            next.delete('lineage_target');
-                            next.set('lineage_target', target.id);
-                            next.delete('lineage_page');
-                            next.set('lineage_page', '1');
-                            next.delete('lineage_page_size');
-                            next.set('lineage_page_size', String(lineage.pageSize));
-                            return next;
-                          });
-                          setLineageTarget(target);
-                        }}
-                      >
-                        {t('admin.reports.detail.openLineage')}
-                      </button>
-                    ),
-                  },
-                ]}
-              />
-              <PagePagination
-                metadata={targetList.data.pagination}
-                requestedPage={targets.page}
-                busy={targetList.isFetching}
-                onPageChange={targets.setPage}
-                onPageSizeChange={targets.setPageSize}
-              />
-            </>
-          )}
-        </div>
-      </Card>
-      {effectiveLineageTargetId ? (
-        <Card>
-          <div className="ops-toolbar">
-            <h2 tabIndex={-1} ref={revealLineage}>
-              {t('admin.reports.detail.lineageTitle')}
-            </h2>
-            <button
-              className="nb-btn nb-btn--secondary"
-              type="button"
-              onClick={() => {
-                setLineageTarget(null);
-                setSearchParams((current) => {
-                  const next = new URLSearchParams(current);
-                  for (const key of ['lineage_target', 'lineage_page', 'lineage_page_size']) {
-                    next.delete(key);
-                  }
-                  return next;
-                });
-              }}
-            >
-              {t('common.close')}
-            </button>
-          </div>
-          <p>
-            {t('admin.reports.detail.lineageTarget', {
-              sequence: displayedLineageTarget?.target_seq ?? effectiveLineageTargetId,
-            })}
-          </p>
-          <div className="ops-stack" aria-busy={targetDonations.isFetching}>
-            {targetDonations.isPending ? (
+      <Panel>
+        <PanelHead title={t('admin.reports.detail.targetsTitle')} />
+        <PanelBody>
+          <div className="nb-stack" aria-busy={targetList.isFetching}>
+            {targetList.isPending ? (
               <LoadingState />
-            ) : targetDonations.error ? (
-              <ErrorState
-                error={targetDonations.error}
-                onRetry={() => void targetDonations.refetch()}
-              />
-            ) : targetDonations.data.data.length === 0 ? (
+            ) : targetList.error ? (
+              <ErrorState error={targetList.error} onRetry={() => void targetList.refetch()} />
+            ) : targetList.data.data.length === 0 ? (
               <>
                 <EmptyState
-                  title={t('admin.reports.detail.lineageEmptyTitle')}
-                  body={t('admin.reports.detail.lineageEmptyBody')}
+                  title={t('admin.reports.detail.targetsEmptyTitle')}
+                  body={t('admin.reports.detail.targetsEmptyBody')}
                 />
                 <PagePagination
-                  metadata={targetDonations.data.pagination}
-                  requestedPage={lineage.page}
-                  busy={targetDonations.isFetching}
-                  onPageChange={lineage.setPage}
-                  onPageSizeChange={lineage.setPageSize}
+                  metadata={targetList.data.pagination}
+                  requestedPage={targets.page}
+                  busy={targetList.isFetching}
+                  onPageChange={targets.setPage}
+                  onPageSizeChange={targets.setPageSize}
                 />
               </>
             ) : (
               <>
                 <DataTable
-                  caption={t('admin.reports.detail.lineageTitle')}
-                  rows={targetDonations.data.data}
-                  rowKey={(match) => match.donation_key_id}
+                  caption={t('admin.reports.detail.targetsTitle')}
+                  rows={targetList.data.data}
+                  rowKey={(target) => target.id}
                   columns={[
                     {
-                      key: 'donation',
-                      header: t('admin.reports.detail.lineage.donation'),
+                      key: 'sequence',
+                      header: t('admin.reports.detail.sequence'),
                       cell: 'title',
-                      render: (match) => (
-                        <Link className="mono" to={`/charity?donation_id=${match.donation_id}`}>
-                          {match.donation_id}
-                        </Link>
+                      render: (target) => `#${target.target_seq}`,
+                    },
+                    {
+                      key: 'state',
+                      header: t('admin.reports.detail.state'),
+                      cell: 'status',
+                      render: (target) => targetStateLabels[target.state],
+                    },
+                    {
+                      key: 'owner',
+                      header: t('admin.reports.detail.owner'),
+                      mobileLabel: t('admin.reports.detail.owner'),
+                      cell: 'meta',
+                      render: (target) =>
+                        target.owner
+                          ? target.owner.display_name
+                          : t('admin.reports.detail.deidentified'),
+                    },
+                    {
+                      key: 'userId',
+                      header: t('common.userId'),
+                      mobileLabel: t('common.userId'),
+                      cell: 'meta',
+                      render: (target) =>
+                        target.owner?.user_id ? (
+                          <Link className="mono" to={`/users?user=${target.owner.user_id}`}>
+                            {target.owner.user_id}
+                          </Link>
+                        ) : (
+                          '—'
+                        ),
+                    },
+                    {
+                      key: 'endpoint',
+                      header: t('admin.reports.detail.endpoint'),
+                      mobileLabel: t('admin.reports.detail.endpoint'),
+                      cell: 'meta',
+                      render: (target) => (
+                        <div className="nb-stack nb-stack--sm">
+                          <GatewayConnectorLabel value={target.endpoint.connector_type} />
+                          <span className="nb-small nb-muted reports-wrap">
+                            {target.endpoint.canonical_base_url}
+                          </span>
+                        </div>
                       ),
                     },
                     {
-                      key: 'key',
-                      header: t('admin.reports.detail.lineage.key'),
-                      mobileLabel: t('admin.reports.detail.lineage.key'),
+                      key: 'keySnapshot',
+                      header: t('admin.reports.detail.keySnapshot'),
+                      mobileLabel: t('admin.reports.detail.keySnapshot'),
                       cell: 'meta',
-                      render: (match) => <span className="mono">{match.donation_key_id}</span>,
+                      render: (target) => (
+                        <span className="mono">
+                          {target.endpoint.display_head}…{target.endpoint.display_tail}
+                        </span>
+                      ),
                     },
                     {
-                      key: 'donationStatus',
-                      header: t('admin.reports.detail.lineage.donationStatus'),
-                      cell: 'status',
-                      render: (match) => donationStatusLabels[match.donation_status],
+                      key: 'keyReference',
+                      header: t('admin.reports.detail.keyReference'),
+                      mobileLabel: t('admin.reports.detail.keyReference'),
+                      cell: 'meta',
+                      render: (target) => <span className="mono">{target.key_ref}</span>,
                     },
                     {
-                      key: 'keyStatus',
-                      header: t('admin.reports.detail.lineage.keyStatus'),
-                      mobileLabel: t('admin.reports.detail.lineage.keyStatus'),
+                      key: 'donationMatches',
+                      header: t('admin.reports.detail.donationMatches'),
+                      mobileLabel: t('admin.reports.detail.donationMatches'),
                       cell: 'meta',
-                      render: (match) => donationKeyStateLabels[match.key_state],
+                      align: 'num',
+                      render: (target) => target.donation_match_count,
                     },
                     {
-                      key: 'expires',
-                      header: t('admin.reports.detail.lineage.expires'),
-                      mobileLabel: t('admin.reports.detail.lineage.expires'),
-                      cell: 'meta',
-                      render: (match) =>
-                        match.expires_at === null
-                          ? t('admin.reports.detail.lineage.never')
-                          : formatDateTime(match.expires_at),
-                    },
-                    {
-                      key: 'ended',
-                      header: t('admin.reports.detail.lineage.ended'),
-                      mobileLabel: t('admin.reports.detail.lineage.ended'),
-                      cell: 'meta',
-                      render: (match) =>
-                        match.ended_at === null
-                          ? t('admin.reports.detail.lineage.notEnded')
-                          : `${formatDateTime(match.ended_at)}${match.ended_reason ? ` · ${donationEndedReasonLabels[match.ended_reason]}` : ''}`,
+                      key: 'lineageAction',
+                      header: t('admin.reports.detail.lineageAction'),
+                      cell: 'action',
+                      render: (target) => (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={targetList.isFetching}
+                          onClick={() => {
+                            setSearchParams((current) => {
+                              const next = new URLSearchParams(current);
+                              next.delete('lineage_target');
+                              next.set('lineage_target', target.id);
+                              next.delete('lineage_page');
+                              next.set('lineage_page', '1');
+                              next.delete('lineage_page_size');
+                              next.set('lineage_page_size', String(lineage.pageSize));
+                              return next;
+                            });
+                            setLineageTarget(target);
+                          }}
+                        >
+                          {t('admin.reports.detail.openLineage')}
+                        </Button>
+                      ),
                     },
                   ]}
                 />
                 <PagePagination
-                  metadata={targetDonations.data.pagination}
-                  requestedPage={lineage.page}
-                  busy={targetDonations.isFetching}
-                  onPageChange={lineage.setPage}
-                  onPageSizeChange={lineage.setPageSize}
+                  metadata={targetList.data.pagination}
+                  requestedPage={targets.page}
+                  busy={targetList.isFetching}
+                  onPageChange={targets.setPage}
+                  onPageSizeChange={targets.setPageSize}
                 />
               </>
             )}
           </div>
-        </Card>
+        </PanelBody>
+      </Panel>
+      {effectiveLineageTargetId ? (
+        <Panel>
+          <PanelBody>
+            <div className="nb-stack">
+              <div className="reports-lineage-head">
+                <h2 tabIndex={-1} ref={revealLineage}>
+                  {t('admin.reports.detail.lineageTitle')}
+                </h2>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setLineageTarget(null);
+                    setSearchParams((current) => {
+                      const next = new URLSearchParams(current);
+                      for (const key of ['lineage_target', 'lineage_page', 'lineage_page_size']) {
+                        next.delete(key);
+                      }
+                      return next;
+                    });
+                  }}
+                >
+                  {t('common.close')}
+                </Button>
+              </div>
+              <p className="nb-small nb-muted">
+                {t('admin.reports.detail.lineageTarget', {
+                  sequence: displayedLineageTarget?.target_seq ?? effectiveLineageTargetId,
+                })}
+              </p>
+              <div className="nb-stack" aria-busy={targetDonations.isFetching}>
+                {targetDonations.isPending ? (
+                  <LoadingState />
+                ) : targetDonations.error ? (
+                  <ErrorState
+                    error={targetDonations.error}
+                    onRetry={() => void targetDonations.refetch()}
+                  />
+                ) : targetDonations.data.data.length === 0 ? (
+                  <>
+                    <EmptyState
+                      title={t('admin.reports.detail.lineageEmptyTitle')}
+                      body={t('admin.reports.detail.lineageEmptyBody')}
+                    />
+                    <PagePagination
+                      metadata={targetDonations.data.pagination}
+                      requestedPage={lineage.page}
+                      busy={targetDonations.isFetching}
+                      onPageChange={lineage.setPage}
+                      onPageSizeChange={lineage.setPageSize}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <DataTable
+                      caption={t('admin.reports.detail.lineageTitle')}
+                      rows={targetDonations.data.data}
+                      rowKey={(match) => match.donation_key_id}
+                      columns={[
+                        {
+                          key: 'donation',
+                          header: t('admin.reports.detail.lineage.donation'),
+                          cell: 'title',
+                          render: (match) => (
+                            <Link className="mono" to={`/charity?donation_id=${match.donation_id}`}>
+                              {match.donation_id}
+                            </Link>
+                          ),
+                        },
+                        {
+                          key: 'key',
+                          header: t('admin.reports.detail.lineage.key'),
+                          mobileLabel: t('admin.reports.detail.lineage.key'),
+                          cell: 'meta',
+                          render: (match) => <span className="mono">{match.donation_key_id}</span>,
+                        },
+                        {
+                          key: 'donationStatus',
+                          header: t('admin.reports.detail.lineage.donationStatus'),
+                          cell: 'status',
+                          render: (match) => donationStatusLabels[match.donation_status],
+                        },
+                        {
+                          key: 'keyStatus',
+                          header: t('admin.reports.detail.lineage.keyStatus'),
+                          mobileLabel: t('admin.reports.detail.lineage.keyStatus'),
+                          cell: 'meta',
+                          render: (match) => donationKeyStateLabels[match.key_state],
+                        },
+                        {
+                          key: 'expires',
+                          header: t('admin.reports.detail.lineage.expires'),
+                          mobileLabel: t('admin.reports.detail.lineage.expires'),
+                          cell: 'meta',
+                          render: (match) =>
+                            match.expires_at === null
+                              ? t('admin.reports.detail.lineage.never')
+                              : formatDateTime(match.expires_at),
+                        },
+                        {
+                          key: 'ended',
+                          header: t('admin.reports.detail.lineage.ended'),
+                          mobileLabel: t('admin.reports.detail.lineage.ended'),
+                          cell: 'meta',
+                          render: (match) =>
+                            match.ended_at === null
+                              ? t('admin.reports.detail.lineage.notEnded')
+                              : `${formatDateTime(match.ended_at)}${match.ended_reason ? ` · ${donationEndedReasonLabels[match.ended_reason]}` : ''}`,
+                        },
+                      ]}
+                    />
+                    <PagePagination
+                      metadata={targetDonations.data.pagination}
+                      requestedPage={lineage.page}
+                      busy={targetDonations.isFetching}
+                      onPageChange={lineage.setPage}
+                      onPageSizeChange={lineage.setPageSize}
+                    />
+                  </>
+                )}
+              </div>
+            </div>
+          </PanelBody>
+        </Panel>
       ) : null}
       {!authorityBlocked && detail.data?.status === 'pending_review' ? (
-        <Card className="ops-danger">
-          <h2>{t('admin.reports.detail.decisionTitle')}</h2>
-          <p>{t('admin.reports.detail.decisionBody')}</p>
-          <Field
-            label={
-              <>
-                {t('admin.reports.detail.reason')} <span aria-hidden="true">*</span>
-              </>
-            }
-            size="long"
-          >
-            {(field) => (
-              <textarea
-                {...field}
-                required
-                value={reason}
-                maxLength={1024}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            )}
-          </Field>
-          {decide.error ? <ErrorState error={decide.error} /> : null}
-          <FormActions>
-            <button
-              className="nb-btn nb-btn--danger"
-              type="button"
-              disabled={!reason.trim() || decide.isPending || resume.isPending}
-              onClick={() => {
-                setDecision('approve');
-              }}
-            >
-              {t('admin.reports.detail.approveDeletion')}
-            </button>
-            <button
-              className="nb-btn nb-btn--secondary"
-              type="button"
-              disabled={!reason.trim() || decide.isPending || resume.isPending}
-              onClick={() => setDecision('reject')}
-            >
-              {t('admin.reports.detail.rejectReport')}
-            </button>
-          </FormActions>
-        </Card>
+        <Panel tone="danger">
+          <PanelHead
+            title={t('admin.reports.detail.decisionTitle')}
+            description={t('admin.reports.detail.decisionBody')}
+          />
+          <PanelBody>
+            <div className="nb-stack">
+              <Field
+                label={
+                  <>
+                    {t('admin.reports.detail.reason')} <span aria-hidden="true">*</span>
+                  </>
+                }
+                size="long"
+              >
+                {(field) => (
+                  <textarea
+                    {...field}
+                    required
+                    value={reason}
+                    maxLength={1024}
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                )}
+              </Field>
+              {decide.error ? <ErrorState error={decide.error} /> : null}
+              <FormActions>
+                <Button
+                  variant="danger"
+                  disabled={!reason.trim() || decide.isPending || resume.isPending}
+                  onClick={() => {
+                    setDecision('approve');
+                  }}
+                >
+                  {t('admin.reports.detail.approveDeletion')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={!reason.trim() || decide.isPending || resume.isPending}
+                  onClick={() => setDecision('reject')}
+                >
+                  {t('admin.reports.detail.rejectReport')}
+                </Button>
+              </FormActions>
+            </div>
+          </PanelBody>
+        </Panel>
       ) : null}
       {!authorityBlocked && detail.data?.status === 'approved_processing' ? (
-        <Card className="ops-danger">
-          <h2>{t('admin.reports.detail.continuationTitle')}</h2>
-          <p>{t('admin.reports.detail.continuationBody')}</p>
-          {resume.error ? <ErrorState error={resume.error} /> : null}
-          <button
-            className="nb-btn nb-btn--danger"
-            type="button"
-            disabled={resume.isPending || decide.isPending || !detail.data.retry}
-            onClick={() => setConfirmResume(true)}
-          >
-            {t('admin.reports.detail.resumeCheckpoint')}
-          </button>
-        </Card>
+        <Panel tone="danger">
+          <PanelHead
+            title={t('admin.reports.detail.continuationTitle')}
+            description={t('admin.reports.detail.continuationBody')}
+          />
+          <PanelBody>
+            <div className="nb-stack">
+              {resume.error ? <ErrorState error={resume.error} /> : null}
+              <div className="nb-actions">
+                <Button
+                  variant="danger"
+                  disabled={resume.isPending || decide.isPending || !detail.data.retry}
+                  onClick={() => setConfirmResume(true)}
+                >
+                  {t('admin.reports.detail.resumeCheckpoint')}
+                </Button>
+              </div>
+            </div>
+          </PanelBody>
+        </Panel>
       ) : null}
       {confirmResume && detail.data && !authorityBlocked && (
         <ConfirmDialog
@@ -820,7 +880,7 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
             });
           }}
         >
-          <p className="ops-blacklist-note">{reason}</p>
+          <p className="reports-reason-preview">{reason}</p>
         </ConfirmDialog>
       ) : null}
     </div>

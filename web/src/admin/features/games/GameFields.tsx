@@ -399,3 +399,47 @@ export function CatchFields({ draft, disabled, edit }: Props) {
     </fieldset>
   );
 }
+
+export function BluewhaleFields({ draft, disabled, edit }: Props) {
+  const t = useGameAdminText();
+  const labels = {
+    price: t('每局门票', 'Entry per voyage'),
+    express_first_clear_reward: t('急速首通通用积分', 'Express first-clear general credits'),
+    voyage_first_clear_reward: t('标准首通通用积分', 'Standard first-clear general credits'),
+  };
+  return (
+    <fieldset className="nb-fieldset" disabled={disabled}>
+      <legend>{t('门票与首次通关', 'Entry and first clear')}</legend>
+      <p>
+        {t(
+          '两种航次共用门票价格，每位玩家在每个模式仅能领取一次奖励。',
+          'Both modes share an entry price. Each player can earn each reward once.',
+        )}
+      </p>
+      <Fields>
+        {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
+          <Field key={key} label={labels[key]} size="short">
+            {(props) => (
+              <Affix
+                {...props}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.001"
+                unit={t('积分', 'credits')}
+                value={draft.bluewhale[key]}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  edit((current) => ({
+                    ...current,
+                    bluewhale: { ...current.bluewhale, [key]: value },
+                  }));
+                }}
+              />
+            )}
+          </Field>
+        ))}
+      </Fields>
+    </fieldset>
+  );
+}

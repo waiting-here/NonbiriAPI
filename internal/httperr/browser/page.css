@@ -10,7 +10,12 @@ body {
 }
 html[lang='zh'] [lang='en'], html[lang='en'] [lang='zh'], [hidden] { display: none; }
 button { font: inherit; }
-.browser-shell { min-height: 100svh; display: flex; flex-direction: column; }
+.browser-shell {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background-image: var(--nb-portal-glow);
+}
 .browser-topbar {
   display: flex;
   align-items: center;
@@ -18,8 +23,15 @@ button { font: inherit; }
   flex-wrap: wrap;
   gap: var(--nb-space-3);
   padding: var(--nb-space-4) var(--nb-space-6);
-  border-bottom: 1px solid var(--nb-color-border);
-  background: var(--nb-color-surface);
+  border-bottom: 1px solid var(--nb-portal-border);
+  background: var(--nb-portal-surface);
+  backdrop-filter: var(--nb-portal-blur);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .browser-topbar {
+    background: var(--nb-color-surface);
+    backdrop-filter: none;
+  }
 }
 .browser-brand { display: inline-flex; align-items: center; gap: var(--nb-space-3); min-height: var(--nb-space-10); color: var(--nb-color-text); font-weight: var(--nb-font-weight-bold); text-decoration: none; }
 .browser-brand svg { width: var(--nb-space-8); height: var(--nb-space-8); flex: none; }

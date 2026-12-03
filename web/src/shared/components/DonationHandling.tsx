@@ -81,7 +81,7 @@ export function DonationHandlingControl({
       </p>
     );
   return (
-    <section className="ops-subcard" aria-label={t('common.donationHandling.title')}>
+    <section className="nb-subcard" aria-label={t('common.donationHandling.title')}>
       <h4>{t('common.donationHandling.title')}</h4>
       <DonationHandlingStatus handling={handling} />
       <p>{t(donationHandlingHelpKey[handling.state])}</p>

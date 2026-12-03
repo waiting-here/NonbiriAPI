@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#071526" />
+    <title>贪玩蓝鲸 · 溢出港</title>
+    <link rel="icon" type="image/webp" href="/assets/bluewhale/crystal.webp" />
+    <link rel="stylesheet" href="../../games/bluewhale/harbor/harbor.css" />
+  </head>
+  <body>
+    <main id="app">
+      <div id="sea" aria-label="溢出港战场">
+        <canvas id="deck-layer" class="deck-layer" aria-hidden="true"></canvas>
+      </div>
+      <section id="home" aria-label="贪玩蓝鲸标题画面">
+        <div class="home-tools">
+          <button id="help" class="ghost">航行手册</button
+          ><button id="fullscreen" class="ghost">全屏</button>
+        </div>
+        <div class="cover-body">
+          <p class="place"><span></span>溢出港 · 船新夜班版 <i>/</i> OVERFLOW HARBOR</p>
+          <h1><img src="/assets/bluewhale/logo.webp" alt="贪玩蓝鲸" /></h1>
+          <p class="intro">
+            「大扎好，我系夜班港务长 DeepSeek！」<br />开局一杆黄铜喷筒，晶片全靠捞——挤需三番钟，一炮轰上百万战力！
+          </p>
+          <div class="mode-group" role="group" aria-label="选择航次">
+            <button data-mode="express" aria-pressed="true">
+              <b>急速航次</b><small>三分钟爽局 · 船新速通版</small>
+            </button>
+            <button data-mode="voyage" aria-pressed="false">
+              <b>标准航次</b><small>四班连轴转 · 约 10 分钟</small>
+            </button>
+          </div>
+          <p id="terms" class="terms"></p>
+          <p id="landscape-hint" class="landscape-hint" hidden>请横握手机，再点出航</p>
+          <button class="gold launch" id="start">出航 <span aria-hidden="true">➜</span></button>
+          <p id="record" class="record" role="status"></p>
+        </div>
+      </section>
+      <section id="hud" aria-label="航行状态" hidden>
+        <div class="topline">
+          <div class="pilot">
+            <span class="portrait"><img src="/assets/bluewhale/diver.webp" alt="" /></span>
+            <div>
+              <strong>DeepSeek</strong><span id="health"></span>
+              <div class="track"><i id="hp-fill"></i></div>
+            </div>
+          </div>
+          <div class="clock"><b id="timer">00:00</b><small id="sector">外港引航</small></div>
+          <div class="hud-right">
+            <span class="kills">击破 <b id="kills">0</b></span
+            ><button id="exit-view" class="ghost" type="button">退出战场视图</button
+            ><button id="pause" class="square" aria-label="暂停航行">Ⅱ</button>
+          </div>
+        </div>
+        <div class="xpbar">
+          <b id="lv">Lv.1</b>
+          <div class="track"><i id="xp-fill"></i></div>
+          <small id="xp-count"></small>
+        </div>
+        <div id="think-box" class="thinkbar">
+          <b id="think-label">&lt;think&gt;</b>
+          <div class="track"><i id="think-fill"></i></div>
+          <small id="think-state">0%</small>
+        </div>
+        <div id="enemy-bar" class="enemy-bar" hidden>
+          <span id="enemy-label"></span>
+          <div class="track"><i id="enemy-fill"></i></div>
+        </div>
+        <div id="announce" role="status"></div>
+        <div class="cargo-status">
+          <span id="overdrive" hidden></span><span id="contract-status" hidden></span
+          ><span id="cargo-notice" role="status"></span>
+        </div>
+        <div class="power"><small>战力</small><b id="power">96</b></div>
+        <button id="dash" type="button" aria-label="冲刺" class="dash-button">
+          <span class="dash-stripes" aria-hidden="true">❯❯</span>
+          <span><b>冲刺</b><small id="dash-readout">就绪</small></span>
+          <i class="dash-meter" aria-hidden="true"></i>
+        </button>
+        <div id="stick-hint" aria-hidden="true">拖动走位</div>
+        <div id="stick" hidden><i></i></div>
+      </section>
+      <div id="touchpad" aria-label="拖动移动" hidden></div>
+      <section id="shade" hidden>
+        <div
+          id="sheet"
+          class="sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sheet-title"
+        ></div>
+      </section>
+      <section id="finish" hidden aria-labelledby="finish-title">
+        <div class="finish-body">
+          <p class="place"><span></span>溢出港夜班战报</p>
+          <h2 id="finish-title"></h2>
+          <p id="finish-copy"></p>
+          <div id="finish-stats" class="stats"></div>
+          <div id="finish-build"></div>
+          <p id="receipt" role="status"></p>
+          <button id="forfeit" class="ghost" hidden>放弃本局成绩并返港</button>
+          <button id="retry" class="gold" hidden>重试结算</button>
+          <div class="actions">
+            <button id="again" class="gold">再开一局</button
+            ><button id="homeward" class="ghost">回到港口</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <aside id="rotate" hidden aria-labelledby="view-title">
+      <div>
+        <i class="phone-icon" aria-hidden="true"></i>
+        <h2 id="view-title">请横屏出航</h2>
+        <p id="view-message"></p>
+        <button type="button" class="gold" id="resume-view" hidden>继续本次航行</button>
+        <button type="button" class="ghost" id="dismiss-rotate" hidden>返回大厅</button>
+      </div>
+    </aside>
+    <noscript>请开启 JavaScript 后进入溢出港。</noscript>
+    <script type="module" src="../../games/bluewhale/harbor/main.ts"></script>
+  </body>
+</html>

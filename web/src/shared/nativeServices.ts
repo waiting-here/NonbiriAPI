@@ -22,12 +22,21 @@ export const NATIVE_SERVICES = [
 
 export type NativeService = (typeof NATIVE_SERVICES)[number];
 
+export function isOpenAIConnector(connector: string | undefined) {
+  return (
+    connector === 'openai-compatible' ||
+    connector === 'openai-chat-completions' ||
+    connector === 'openai-responses' ||
+    connector === 'openai-decisions'
+  );
+}
+
 /** Defaults for a new binding. The full advertised list stays available to edit. */
 export function defaultBindingServices(
   connector: string | undefined,
   available: readonly NativeService[],
 ) {
-  if (connector !== 'openai-compatible') return [...available];
+  if (!isOpenAIConnector(connector)) return [...available];
   return available.filter((service) => service === 'chat_completions');
 }
 

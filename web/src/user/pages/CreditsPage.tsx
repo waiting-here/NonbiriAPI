@@ -1,6 +1,6 @@
 import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
 import { CreditChange } from '../features/credits/CreditChange';
-import { Field, FilterBar, Segmented } from '@shared/components/ui';
+import { DataTable, Field, FilterBar, Segmented, type DataColumn } from '@shared/components/ui';
 import { RecordsHeader } from '../components/RecordsHeader';
 import { getWallet } from '@shared/limitedactivities/api';
 import { limitedActivityKeys } from '../features/limitedactivities/queries';
@@ -308,35 +308,49 @@ function CreditHistory({
               {data.data.length === 0 ? (
                 <EmptyState title={copy.empty} body={copy.emptyBody} />
               ) : (
-                <div className="credit-history__table-wrap">
-                  <table className="credit-history__table">
-                    <thead>
-                      <tr>
-                        <th>{copy.time}</th>
-                        <th>{copy.asset}</th>
-                        <th className="is-num">{copy.change}</th>
-                        <th>{copy.category}</th>
-                        {data.data.some((entry) => entry.request_id !== null) ? (
-                          <th>{copy.request}</th>
-                        ) : null}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.data.map((entry) => (
-                        <tr key={`${entry.operation_id}:${entry.line}`}>
-                          <td data-label={copy.time}>
-                            <time dateTime={new Date(entry.created_at * 1000).toISOString()}>
-                              {formatDateTime(entry.created_at)}
-                            </time>
-                          </td>
-                          <td data-label={copy.asset}>{copy[entry.asset_type]}</td>
-                          <td data-label={copy.change} className="credit-history__amount is-num">
-                            <CreditChange value={entry.delta} />
-                          </td>
-                          <td data-label={copy.category}>{reason(entry)}</td>
-                          {data.data.some((row) => row.request_id !== null) ? (
-                            <td data-label={copy.request}>
-                              {entry.request_id ? (
+                <DataTable<HistoryPage['data'][number]>
+                  wrapClassName="credit-history__table-wrap"
+                  tableClassName="credit-history__table"
+                  caption={copy.title}
+                  columns={[
+                    {
+                      key: 'time',
+                      header: copy.time,
+                      cell: 'meta',
+                      render: (entry) => (
+                        <time dateTime={new Date(entry.created_at * 1000).toISOString()}>
+                          {formatDateTime(entry.created_at)}
+                        </time>
+                      ),
+                    },
+                    {
+                      key: 'asset',
+                      header: copy.asset,
+                      cell: 'meta',
+                      render: (entry) => copy[entry.asset_type],
+                    },
+                    {
+                      key: 'change',
+                      header: copy.change,
+                      cell: 'meta',
+                      align: 'num',
+                      cellClassName: 'credit-history__amount',
+                      render: (entry) => <CreditChange value={entry.delta} />,
+                    },
+                    {
+                      key: 'category',
+                      header: copy.category,
+                      cell: 'title',
+                      render: (entry) => reason(entry),
+                    },
+                    ...(data.data.some((entry) => entry.request_id !== null)
+                      ? ([
+                          {
+                            key: 'request',
+                            header: copy.request,
+                            cell: 'meta',
+                            render: (entry) =>
+                              entry.request_id ? (
                                 <Link
                                   to={`/logs?request_id=${encodeURIComponent(entry.request_id)}`}
                                 >
@@ -344,14 +358,14 @@ function CreditHistory({
                                 </Link>
                               ) : (
                                 copy.noRequest
-                              )}
-                            </td>
-                          ) : null}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                              ),
+                          },
+                        ] satisfies DataColumn<HistoryPage['data'][number]>[])
+                      : []),
+                  ]}
+                  rows={data.data}
+                  rowKey={(entry) => `${entry.operation_id}:${entry.line}`}
+                />
               )}
               <div className="credit-history__pagination">
                 <PagePagination

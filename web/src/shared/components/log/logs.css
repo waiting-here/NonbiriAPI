@@ -24,7 +24,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.log-table .nb-table :is(time, .log-usage, .log-result .nb-badge, .ops-actions .nb-btn) {
+.log-table .nb-table :is(time, .log-usage, .log-result .nb-badge, .nb-actions .nb-btn) {
   white-space: normal;
   overflow-wrap: normal;
 }
@@ -42,17 +42,17 @@
   }
 }
 @media (width > 48rem) {
-  .log-table .nb-table td.is-action > .ops-actions {
+  .log-table .nb-table td.is-action > .nb-actions {
     flex-direction: column;
     align-items: flex-end;
     gap: var(--nb-space-1);
     white-space: normal;
   }
-  .log-table .nb-table td.is-action > .ops-actions > small {
+  .log-table .nb-table td.is-action > .nb-actions > small {
     text-align: right;
     color: var(--nb-color-text-muted);
   }
-  .log-table .ops-actions > .nb-btn {
+  .log-table .nb-actions > .nb-btn {
     width: max-content;
     max-width: 8rem;
   }

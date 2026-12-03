@@ -95,8 +95,9 @@
   padding: calc(var(--nb-space-5) * var(--nb-density-factor));
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
-  background: var(--nb-color-surface);
+  background: var(--nb-portal-surface);
   box-shadow: var(--nb-elevation-1);
+  backdrop-filter: blur(16px) saturate(1.08);
 }
 
 .core-card > :first-child,
@@ -1375,4 +1376,28 @@
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.model-detail-actions {
+  flex-wrap: wrap;
+}
+
+.model-detail-actions .nb-btn {
+  white-space: nowrap;
+}
+
+.personal-model-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-3);
+  padding: var(--nb-space-3) var(--nb-space-4);
+}
+
+@media (width < 48rem) {
+  .personal-model-summary-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }

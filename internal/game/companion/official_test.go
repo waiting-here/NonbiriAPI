@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/game/companion/program"
 	"github.com/waiting-here/NonbiriAPI/internal/game/companion/runner"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
 )
 
 func TestBuiltInOpponentsFinishOnLiveService(t *testing.T) {
@@ -15,7 +15,7 @@ func TestBuiltInOpponentsFinishOnLiveService(t *testing.T) {
 		t.Run(game, func(t *testing.T) {
 			s := fixture(t)
 			s.programs = program.New(s.shared)
-			if _, err := s.shared.Database.Exec(db.CompanionProgramsSQL); err != nil {
+			if _, err := s.shared.Database.Exec(legacyddl.CompanionProgramsSQL); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.shared.Database.Exec(`INSERT INTO companion_programs(game,name,active_version,last_version) VALUES(?,'official',1,1)`, game); err != nil {

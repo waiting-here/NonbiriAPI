@@ -234,7 +234,8 @@ func profileTx(ctx context.Context, tx *sql.Tx, user int64, create bool, now int
 	var row profileRow
 	var raw, coinRaw []byte
 	var version int
-	e := tx.QueryRowContext(ctx, "SELECT revision,storage_version,coin_mag,profile FROM lake_notes_profiles WHERE user_id=?", user).Scan(&row.revision, &version, &coinRaw, &raw)
+	var identity string
+	e := tx.QueryRowContext(ctx, "SELECT revision,storage_version,rules_id,coin_mag,profile FROM lake_notes_profiles WHERE user_id=?", user).Scan(&row.revision, &version, &identity, &coinRaw, &raw)
 	if errors.Is(e, sql.ErrNoRows) {
 		row = profileRow{rules.InitialProfile(), 1}
 		if !create {
@@ -251,7 +252,7 @@ func profileTx(ctx context.Context, tx *sql.Tx, user int64, create bool, now int
 		return row, e
 	}
 	decode := lakePhase(ctx, "decode")
-	row.profile, e = decodeStoredProfile(version, raw)
+	row.profile, e = decodeStoredProfile(version, identity, raw)
 	decode(e)
 	if e != nil {
 		return row, ErrInvariant

@@ -113,7 +113,7 @@ func TestDefaultEconomy(t *testing.T) {
 	if s.Enabled || s.ExchangeEnabled {
 		t.Fatal("enabled on initial install")
 	}
-	if err := s.validate(); err != nil {
+	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if s.Value("daily_exchange_pearls") != 75 || s.Value("wallet_cap_milli") != 300000000 || s.Value("guest_wage_bp") != 2000 {

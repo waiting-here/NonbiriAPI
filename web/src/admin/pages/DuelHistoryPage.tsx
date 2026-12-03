@@ -4,6 +4,7 @@ import { CreditNumber } from '@shared/components/CreditNumber';
 import { SimplePager } from '@shared/operations/SimplePager';
 import { useState } from 'react';
 import {
+  Button,
   Field,
   FilterBar,
   Panel,
@@ -30,7 +31,6 @@ import {
 import { getHistory, type Dataset, type Selection } from '../features/games/history';
 import { HistoryDetails } from '../features/games/HistoryDetails';
 import { ExportPanel } from '../features/games/ExportPanel';
-import '@shared/operations/operations.css';
 import '../features/games/history.css';
 
 interface Filter {
@@ -125,8 +125,8 @@ function HistoryResults({
             ) : (
               <div className="admin-duel-history-list">
                 {query.data.items.map((item) => (
-                  <article className="ops-subcard" key={item.match_ref}>
-                    <div className="ops-toolbar">
+                  <article className="admin-duel-card" key={item.match_ref}>
+                    <div className="admin-duel-card__head">
                       <h3>{modeLabel(item.mode, t)}</h3>
                       <StatusBadge
                         tone={
@@ -198,13 +198,13 @@ function HistoryResults({
                       </p>
                     ) : null}
                     <div className="nb-actions">
-                      <button
-                        className="nb-btn nb-btn--secondary nb-btn--sm"
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setSelected(item.match_ref)}
                       >
                         {t('查看完整过程', 'View complete record')}
-                      </button>
+                      </Button>
                     </div>
                   </article>
                 ))}
@@ -277,7 +277,7 @@ export function DuelHistoryPage() {
     setError(invalid);
   };
   return (
-    <div className="page ops-page admin-duel-page">
+    <div className="page admin-duel-page">
       <PageHeader
         back={<Link to="/games">{t('返回游戏配置', 'Back to game settings')}</Link>}
         title={t('对战历史与导出', 'Match history and exports')}

@@ -9,9 +9,17 @@ export interface ButtonProps extends ComponentProps<'button'> {
   block?: boolean;
 }
 
-export function Button({ variant = 'secondary', size, block, className, ...props }: ButtonProps) {
+export function Button({
+  variant = 'secondary',
+  size,
+  block,
+  className,
+  type = 'button',
+  ...props
+}: ButtonProps) {
   return (
     <button
+      type={type}
       {...props}
       className={[
         'nb-btn',

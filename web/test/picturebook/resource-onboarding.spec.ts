@@ -407,7 +407,7 @@ test('optional setup connects selected models in one action and shows real relat
     await page.goto(fixture().user_url + '/debug');
     await page.getByRole('button', { name: 'Start Debug', exact: true }).click();
     await expect(
-      page.locator('.ops-debug-status').getByText(en.user.debug.state.mode.dry, { exact: true }),
+      page.locator('.debug-v2-status').getByText(en.user.debug.state.mode.dry, { exact: true }),
     ).toBeVisible();
     const long = 'Long message line\n'.repeat(130),
       raw = '<img src=x onerror=alert(1)>';
@@ -422,7 +422,7 @@ test('optional setup connects selected models in one action and shows real relat
       },
     });
     expect(intercepted.status()).toBe(422);
-    await page.locator('.ops-debug-trace > details > summary').click();
+    await page.locator('.debug-v2-trace > details > summary').click();
     await expect(
       page.getByRole('heading', { name: 'Message 1 · user', exact: true }),
     ).toBeVisible();
@@ -706,11 +706,23 @@ test('stopping an in-flight step keeps a committed resource for explicit continu
     name = 'stop-' + unique();
   try {
     const page = await user.newPage();
-    let release!: () => void, committed!: () => void;
+    const setupWrites: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (
+        request.method() === 'POST' &&
+        (path === '/api/connections' ||
+          path === '/api/endpoints' ||
+          /^\/api\/connections\/\d+\/credentials$/.test(path) ||
+          /^\/api\/endpoints\/\d+\/keys$/.test(path))
+      )
+        setupWrites.push(path);
+    });
+    let release!: () => void, committed!: (id: string) => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const saved = new Promise<void>((resolve) => {
+    const saved = new Promise<string>((resolve) => {
       committed = resolve;
     });
     await page.route('**/api/endpoints', async (route) => {
@@ -720,7 +732,7 @@ test('stopping an in-flight step keeps a committed resource for explicit continu
       }
       const response = await route.fetch();
       expect(response.status()).toBe(201);
-      committed();
+      committed((await response.json()).id);
       await gate;
       await route.fulfill({ response }).catch(() => undefined);
     });
@@ -733,26 +745,47 @@ test('stopping an in-flight step keeps a committed resource for explicit continu
       secret: fixture().private_markers[0],
     });
     await panel.getByRole('button', { name: servicesCopy('en').addAndFetch, exact: true }).click();
-    await saved;
+    const endpointId = await saved;
+    const keysPath = '/api/endpoints/' + endpointId + '/keys';
+    const grants = async () => {
+      const response = await api(user, keysPath + '?page=1&page_size=20');
+      expect(response.status()).toBe(200);
+      return (await response.json()).data as { id: string; credential_id: string }[];
+    };
     await panel.getByRole('button', { name: c.close, exact: true }).click();
+    await expect(panel).toBeHidden();
+    await page.getByRole('button', { name: serviceCopy('en').addService, exact: true }).click();
+    await expect(panel).toBeVisible();
     release();
-    await expect(page.getByLabel(c.secret, { exact: true })).toHaveCount(0);
+    await expect(
+      panel.getByRole('button', { name: en.user.workflows.continueService, exact: true }),
+    ).toBeEnabled();
+    expect(setupWrites).toEqual(['/api/connections', '/api/endpoints']);
+    expect(await grants()).toEqual([]);
+    await panel.getByRole('button', { name: c.close, exact: true }).click();
     const endpoints = await api(user, '/api/endpoints?page=1&page_size=100&q=' + name);
-    expect((await endpoints.json()).data).toHaveLength(1);
-    const savedEndpoint = (await endpoints.json()).data[0] as { id: string };
-    await page.goto(fixture().user_url + '/endpoints/' + savedEndpoint.id);
+    expect((await endpoints.json()).data).toEqual([expect.objectContaining({ id: endpointId })]);
+    await page.goto(fixture().user_url + '/endpoints/' + endpointId);
     await page
       .getByRole('button', { name: en.user.core['endpoints.addKey'], exact: false })
       .first()
       .click();
-    await page
-      .getByRole('radio', { name: c.newCredential, exact: true })
-      .locator('xpath=ancestor::label[1]')
-      .click();
-    await expect(page.getByRole('radio', { name: c.newCredential, exact: true })).toBeChecked();
-    await expect(page.getByLabel(c.secret, { exact: true })).toBeVisible();
-    await expect(page.getByLabel(c.secret, { exact: true })).toHaveValue('');
+    const form = page.getByRole('region', { name: en.user.core['endpoints.addKey'], exact: true });
+    const secret = form.getByLabel(c.secret, { exact: true });
+    await expect(secret).toBeVisible();
+    await expect(secret).toHaveValue('');
     await screenshot(page, 'resources-stop-continue-en.png');
+    await secret.fill(fixture().private_markers[0]);
+    const authorized = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === keysPath,
+    );
+    await form.getByRole('button', { name: servicesCopy('en').addKeyAndFetch, exact: true }).click();
+    const receipt = await authorized;
+    expect(receipt.status()).toBe(201);
+    const { id, credential_id } = await receipt.json();
+    expect(await grants()).toEqual([expect.objectContaining({ id, credential_id })]);
+    expect(setupWrites).toEqual(['/api/connections', '/api/endpoints', keysPath]);
   } finally {
     await user.close();
   }

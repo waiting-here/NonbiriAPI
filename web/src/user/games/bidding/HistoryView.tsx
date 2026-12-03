@@ -67,8 +67,14 @@ export function PlayedHistory({ view, you }: { readonly view: BiddingView; reado
             {view.played[0].map((_, index) => {
               const rewards = view.rewards.filter((card) => card.round === index + 1);
               const reward = rewards[0];
+              const rowClass =
+                reward?.status === 'pool' || reward?.status === 'discarded'
+                  ? 'is-tied'
+                  : reward?.owner === you
+                    ? 'is-won'
+                    : 'is-lost';
               return (
-                <tr key={index}>
+                <tr key={index} className={rowClass}>
                   <td>{index + 1}</td>
                   <td>
                     {handSuit(you, text).name} {cardLabel(view.played[you][index])}

@@ -4,8 +4,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { OperationFeedback } from '@shared/components/OperationFeedback';
-import { ChoiceRow, Field, Fields, Fold, FormActions } from '@shared/components/ui';
-import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
+import { Button, ChoiceRow, Field, Fields, Fold, FormActions, Note } from '@shared/components/ui';
+import {
+  Card,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  SectionHead,
+} from '@shared/components/States';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { GatewayCapabilitySummary } from '@shared/gateway/GatewayCapabilitySummary';
 import { gatewayAdapterLabels, gatewayEffortLabels } from '@shared/gateway/copy';
@@ -99,11 +105,14 @@ function GatewayCapabilitiesEditor() {
     setDraft((value) => ({ ...value, ...patch }));
   };
   const editorHeading = useRef<HTMLHeadingElement>(null);
-  const revealEditor = () =>
+  const revealEditor = () => {
+    const trigger = document.activeElement;
     requestAnimationFrame(() => {
+      if (document.activeElement !== trigger && document.activeElement !== document.body) return;
       editorHeading.current?.focus({ preventScroll: true });
       editorHeading.current?.scrollIntoView?.({ block: 'center' });
     });
+  };
   const open = (row: GatewayCapabilityRecord | null) => {
     revealEditor();
     const target = row?.id ?? 'new';
@@ -166,45 +175,46 @@ function GatewayCapabilitiesEditor() {
     />
   );
   return (
-    <Card className="ops-stack">
-      <div className="card-title-row ops-toolbar">
-        <h2>{t('gatewayCapabilities.title')}</h2>
-        <button
-          className={`nb-btn ${editor === undefined ? 'nb-btn--primary' : 'nb-btn--secondary'}`}
-          type="button"
-          disabled={operation.isPending || list.isPending || Boolean(list.error)}
-          onClick={() => open(null)}
-        >
-          {t('gatewayCapabilities.add')}
-        </button>
-      </div>
-      <p className="muted">{t('gatewayCapabilities.description')}</p>
+    <Card className="nb-stack gateway-capabilities-card">
+      <SectionHead
+        title={t('gatewayCapabilities.title')}
+        description={t('gatewayCapabilities.description')}
+        actions={
+          <Button
+            variant={editor === undefined ? 'primary' : 'secondary'}
+            disabled={operation.isPending || list.isPending || Boolean(list.error)}
+            onClick={() => open(null)}
+          >
+            {t('gatewayCapabilities.add')}
+          </Button>
+        }
+      />
       {list.isPending ? (
         <LoadingState />
       ) : list.error ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
       ) : list.data?.length ? (
-        <div className="ops-stack">
+        <div className="nb-stack">
           {list.data.map((row) => (
-            <div className="ops-subcard" key={row.id}>
-              <div className="card-title-row ops-toolbar">
+            <div className="gateway-capability-item" key={row.id}>
+              <div className="gateway-capability-item__head">
                 <div className="gateway-capability-target">
-                  <h3 className="ops-wrap">{row.model}</h3>
-                  <p className="muted ops-wrap">{row.base_url}</p>
+                  <h3>{row.model}</h3>
+                  <p className="nb-small nb-muted">{row.base_url}</p>
                 </div>
-                <div className="ops-actions">
-                  <button
-                    className="nb-btn nb-btn--secondary"
-                    type="button"
+                <div className="nb-actions">
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     disabled={operation.isPending}
                     onClick={() => open(row)}
                     aria-label={t('gatewayCapabilities.editTarget', { model: row.model })}
                   >
                     {t('common.edit')}
-                  </button>
-                  <button
-                    className="nb-btn nb-btn--danger-outline"
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="danger-outline"
+                    size="sm"
                     disabled={operation.isPending}
                     onClick={() => {
                       operation.reset();
@@ -213,7 +223,7 @@ function GatewayCapabilitiesEditor() {
                     aria-label={t('gatewayCapabilities.deleteTarget', { model: row.model })}
                   >
                     {t('common.remove')}
-                  </button>
+                  </Button>
                 </div>
               </div>
               <GatewayCapabilitySummary entry={row} />
@@ -402,9 +412,9 @@ function GatewayCapabilitiesEditor() {
                     )}
                   </Field>
                   {draft.storage === 'omit_false' ? (
-                    <p className="inline-notice nb-field--span">
-                      {t('gatewayCapabilities.omitWarning')}
-                    </p>
+                    <div className="nb-field--span">
+                      <Note tone="warn">{t('gatewayCapabilities.omitWarning')}</Note>
+                    </div>
                   ) : null}
                   <Field
                     label={t('gatewayCapabilities.cache')}
@@ -441,16 +451,15 @@ function GatewayCapabilitiesEditor() {
           </Fields>
           {!deleteTarget ? feedback : null}
           <FormActions>
-            <button
-              className="nb-btn nb-btn--primary"
+            <Button
+              variant="primary"
               type="submit"
               disabled={operation.isPending || !validOutput}
             >
               {t(operation.isPending ? 'common.working' : 'common.save')}
-            </button>
-            <button
-              className="nb-btn nb-btn--secondary"
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
               disabled={operation.isPending}
               onClick={() => {
                 removeRetained(editor?.id ?? 'new');
@@ -459,7 +468,7 @@ function GatewayCapabilitiesEditor() {
               }}
             >
               {t('common.cancel')}
-            </button>
+            </Button>
           </FormActions>
         </form>
       ) : !deleteTarget ? (

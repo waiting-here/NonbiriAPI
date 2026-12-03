@@ -329,6 +329,7 @@ async function exerciseScenario(
   const row = page.getByRole('row').filter({ hasText: MODEL_NAME });
   await expect(row).toBeVisible();
   await row.getByRole('button', { name: /Manage|管理/ }).click();
+  await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
   const editor = page.locator('.card').filter({
     has: page.getByRole('heading', { name: MODEL_NAME, exact: true }),
   });
@@ -538,6 +539,7 @@ for (const scenario of scenarios) {
     await page.goto(scenario.origin + scenario.pagePath);
     const row = page.getByRole('row').filter({ hasText: MODEL_NAME });
     await row.getByRole('button', { name: /Manage|管理/ }).click();
+    await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
     const editor = page.locator('.card').filter({
       has: page.getByRole('heading', { name: MODEL_NAME, exact: true }),
     });
@@ -666,6 +668,7 @@ for (const width of [390, 1440] as const) {
         .filter({ hasText: MODEL_NAME })
         .getByRole('button', { name: /Manage|管理/ })
         .click();
+      await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
       const editor = page.locator('.card').filter({
         has: page.getByRole('heading', { name: MODEL_NAME, exact: true }),
       });
@@ -692,6 +695,7 @@ for (const scenario of scenarios) {
         .filter({ hasText: MODEL_NAME })
         .getByRole('button', { name: /Manage|管理/ })
         .click();
+      await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
       const editor = page
         .locator('.card')
         .filter({ has: page.getByRole('heading', { name: MODEL_NAME, exact: true }) });
@@ -778,6 +782,7 @@ test('level-five model editor retains its draft after denied permission and save
     .filter({ hasText: MODEL_NAME })
     .getByRole('button', { name: /Manage|管理/ })
     .click();
+  await page.getByRole('tab', { name: '模型设置与定价', exact: true }).click();
   const editor = page
     .locator('.card')
     .filter({ has: page.getByRole('heading', { name: MODEL_NAME, exact: true }) });

@@ -192,10 +192,10 @@ material.
 ## 6. Prepare a Generation 2 database path
 
 For a fresh start, the configured database and its exact `-wal` and `-shm` paths
-must all be absent. Fresh storage uses schema 59. For an existing instance, the
-v1.4.3 [standalone upgrader](database-upgrades.md#one-time-conversion) accepts
-the registered schema 54, 55, 56, 57 and 58 layouts. Older registered sources first use the
-v1.3.12 tool.
+must all be absent. Fresh storage uses v1.5.0 schema 62. For an existing instance, the
+v1.5.0 [standalone upgrader](database-upgrades.md#one-time-conversion) accepts
+the released database layouts from v1.3.10 through v1.4.3. Older supported
+releases first use the v1.3.12 tool.
 Preserve a complete matching recovery set, stop the old service and deliberately
 invoke the tool before starting the target. The service, startup scripts and
 deployment helpers must not apply upgrades implicitly. Empty placeholder files

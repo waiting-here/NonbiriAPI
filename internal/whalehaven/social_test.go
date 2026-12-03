@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"slices"
@@ -45,7 +46,7 @@ func newSocialDB(t *testing.T, at int64) *socialDB {
 		CREATE TABLE users(id INTEGER PRIMARY KEY,is_banned INTEGER DEFAULT 0,banned_until INTEGER,game_profile_public INTEGER DEFAULT 0);
 		CREATE TABLE game_user_preferences(user_id INTEGER PRIMARY KEY,game_profile_public INTEGER);
 		CREATE TABLE user_deletion_markers(user_id INTEGER PRIMARY KEY);`)
-	schema, err := os.ReadFile("../db/whale_haven.sql")
+	schema, err := os.ReadFile("../../scripts/migrations/v1.5.0/ddl/whale_haven.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,6 +376,13 @@ func TestWhaleSocialCycleReturnsAtActualMealEnd(t *testing.T) {
 		}
 	})
 	db.run(t, 31000, func(w *world) {
+		r, err := w.load(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.settleWithin(r, 2, 1000); !errors.Is(err, errHomePreviewLimit) || len(w.residents) != 2 {
+			t.Fatalf("bounded preview loaded %d homes: %v", len(w.residents), err)
+		}
 		socialActor(t, w, 1)
 		if len(w.residents) != 3 {
 			t.Fatal("unrelated accounts loaded", len(w.residents))

@@ -1,4 +1,13 @@
 {
+  "bluewhale": {
+    "enabled": false,
+    "price": "100",
+    "express_first_clear_reward": "1000",
+    "voyage_first_clear_reward": "5000",
+    "available": true,
+    "express_first_cleared": false,
+    "voyage_first_cleared": false
+  },
   "server_now": 2000000000,
   "blackjack": {
     "enabled": false,
@@ -28,6 +37,10 @@
   "balance": "1000000",
   "game_balance": "0",
   "onboarding": {
+    "bluewhale": {
+      "items": [],
+      "all_completed": true
+    },
     "gwent": {
       "items": [],
       "all_completed": true

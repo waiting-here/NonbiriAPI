@@ -1,0 +1,33 @@
+DROP TRIGGER IF EXISTS dispatch_claims_outcome_insert_guard;
+DROP TRIGGER IF EXISTS dispatch_claims_outcome_update_guard;
+CREATE TABLE caller_parameter_errors_rebuild AS SELECT claim_id,http_status,error_code FROM dispatch_caller_parameter_errors;
+DROP TABLE dispatch_caller_parameter_errors;
+CREATE TABLE dispatch_caller_parameter_errors (
+ claim_id TEXT PRIMARY KEY REFERENCES dispatch_claims(id) ON DELETE CASCADE,
+ http_status INTEGER NOT NULL CHECK(http_status IN (400,422)),
+ error_code TEXT NOT NULL CHECK(error_code IN ('invalid_value','invalid_type','unsupported_parameter','unsupported_value','context_length_exceeded','input_too_long','prompt_too_long','string_above_max_length') OR (http_status=400 AND error_code IN ('InvalidParameter','AI_APICallError','400')))
+) STRICT;
+INSERT INTO dispatch_caller_parameter_errors(claim_id,http_status,error_code) SELECT claim_id,http_status,error_code FROM caller_parameter_errors_rebuild;
+DROP TABLE caller_parameter_errors_rebuild;
+CREATE TRIGGER dispatch_caller_parameter_errors_insert_guard BEFORE INSERT ON dispatch_caller_parameter_errors
+WHEN NOT EXISTS(SELECT 1 FROM dispatch_claims c WHERE c.id=NEW.claim_id AND c.purpose='charity' AND c.state='dispatched')
+ OR EXISTS(SELECT 1 FROM dispatch_response_starts r WHERE r.claim_id=NEW.claim_id)
+ OR EXISTS(SELECT 1 FROM dispatch_retry_after_observations r WHERE r.claim_id=NEW.claim_id AND r.http_status=200)
+ OR EXISTS(SELECT 1 FROM dispatch_smart_backoff_facts sb WHERE sb.claim_id=NEW.claim_id AND sb.accepted_at IS NOT NULL)
+BEGIN SELECT RAISE(ABORT,'invalid caller parameter error'); END;
+CREATE TRIGGER dispatch_caller_parameter_errors_update_guard BEFORE UPDATE ON dispatch_caller_parameter_errors
+BEGIN SELECT RAISE(ABORT,'caller parameter error is immutable'); END;
+CREATE TRIGGER dispatch_claims_outcome_insert_guard BEFORE INSERT ON dispatch_claims
+WHEN NOT COALESCE((NEW.state IN ('claimed','dispatched') AND NEW.streak_disposition IS NULL AND NEW.failure_origin IS NULL)
+ OR (NEW.state IN ('committed','released') AND (
+  (NEW.state='committed' AND NEW.streak_disposition='success' AND NEW.failure_origin IN ('none','upstream_response','upstream_protocol','network','timeout','client_cancel','downstream','platform','recovery_unknown'))
+  OR (NEW.streak_disposition='upstream_failure' AND NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout'))
+  OR (NEW.streak_disposition='neutral' AND (NEW.failure_origin IN ('client_cancel','downstream','platform','legacy_unknown','recovery_unknown') OR (NEW.failure_origin='upstream_response' AND NEW.purpose='charity' AND EXISTS(SELECT 1 FROM dispatch_caller_parameter_errors ce JOIN request_attempts a ON a.claim_id=ce.claim_id WHERE ce.claim_id=NEW.id AND a.result_kind='response' AND a.upstream_status=ce.http_status AND a.upstream_code=ce.error_code)) OR (NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout') AND (EXISTS(SELECT 1 FROM dispatch_retry_after_observations r WHERE r.claim_id=NEW.id AND r.http_status<>200) OR EXISTS(SELECT 1 FROM dispatch_smart_backoff_facts sb WHERE sb.claim_id=NEW.id AND sb.period IS NOT NULL AND sb.accepted_at IS NULL))))))),0)
+BEGIN SELECT RAISE(ABORT,'invalid terminal outcome'); END;
+CREATE TRIGGER dispatch_claims_outcome_update_guard BEFORE UPDATE ON dispatch_claims
+WHEN NOT COALESCE((NEW.state IN ('claimed','dispatched') AND NEW.streak_disposition IS NULL AND NEW.failure_origin IS NULL)
+ OR (NEW.state IN ('committed','released') AND (
+  (NEW.state='committed' AND NEW.streak_disposition='success' AND NEW.failure_origin IN ('none','upstream_response','upstream_protocol','network','timeout','client_cancel','downstream','platform','recovery_unknown'))
+  OR (NEW.streak_disposition='upstream_failure' AND NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout'))
+  OR (NEW.streak_disposition='neutral' AND (NEW.failure_origin IN ('client_cancel','downstream','platform','legacy_unknown','recovery_unknown') OR (NEW.failure_origin='upstream_response' AND NEW.purpose='charity' AND EXISTS(SELECT 1 FROM dispatch_caller_parameter_errors ce JOIN request_attempts a ON a.claim_id=ce.claim_id WHERE ce.claim_id=NEW.id AND a.result_kind='response' AND a.upstream_status=ce.http_status AND a.upstream_code=ce.error_code)) OR (NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout') AND ((EXISTS(SELECT 1 FROM dispatch_retry_after_observations r WHERE r.claim_id=NEW.id AND r.http_status<>200) OR EXISTS(SELECT 1 FROM dispatch_smart_backoff_facts sb WHERE sb.claim_id=NEW.id AND sb.period IS NOT NULL AND sb.accepted_at IS NULL)) OR (OLD.streak_disposition='neutral' AND OLD.failure_origin=NEW.failure_origin))))))),0)
+BEGIN SELECT RAISE(ABORT,'invalid terminal outcome'); END;

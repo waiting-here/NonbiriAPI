@@ -61,6 +61,10 @@
       "position": "Target position",
       "queued": "Queued",
       "queueOrder": "Queue order",
+      "queueViewLabel": "Queue view",
+      "queueViewAll": "All submissions",
+      "queueViewReview": "Review queue",
+      "queueViewHandling": "Onboarding queue",
       "readOnlyUses": "You can view these uses. This account cannot change them.",
       "removeBlacklist": "Remove this Discord account from the blacklist. It can register again.",
       "removeRule": "Remove {{pattern}}? Matching endpoints will stop receiving these tags from this rule: {{tags}}.",
@@ -1027,7 +1031,8 @@
         "currentEndpointTags": "Current endpoint tags",
         "advancedRequests": "Advanced request settings",
         "modelSections": "Model configuration sections",
-        "modelSettings": "Model settings"
+        "tabConnections": "Connection pool & routing",
+        "modelSettings": "Model settings & pricing"
       },
       "management": {
         "details": "Technical details",
@@ -3814,6 +3819,17 @@
     },
     "rejectionContentLength": "Content has {{actual}} characters; minimum is {{minimum}}.",
     "rejectionSuggestion": "How to correct it",
+    "recovery": {
+      "checkCallerKey": "Check station API key",
+      "goCheckin": "Go to daily check-in",
+      "viewCredits": "View credit history",
+      "browseAllowedCharity": "Browse models open to my level",
+      "browseAvailableCharity": "Browse available charity models",
+      "checkPersonalModel": "Check personal model & bindings",
+      "checkServicesAndKeys": "Check services & keys",
+      "openDebug": "Open live debug observer",
+      "checkClientSetup": "Check client setup"
+    },
     "rejectionSuggestions": {
       "Set the penalty to a number from -2 through 2.": "Set the penalty to a number from -2 through 2.",
       "Send a nonempty messages array with at most 4096 entries.": "Send a nonempty messages array with at most 4096 entries.",
@@ -4602,5 +4618,14 @@
     "collapse": "Show fewer milestones",
     "showRated": "Show R-18 cover",
     "hideRated": "Hide R-18 cover"
+  },
+  "adaptationPresets": {
+    "title": "Quick templates",
+    "help": "Click a template to fill the matching section below, then review and save.",
+    "reasoningMedium": "Default reasoning: medium",
+    "reasoningHigh": "Default reasoning: high",
+    "temperature07": "Default temperature: 0.7",
+    "allowThinking": "Allow /thinking extension",
+    "excludeCommon": "Exclude store & stream_options"
   }
 }

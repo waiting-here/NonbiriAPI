@@ -223,7 +223,14 @@ test('admin configures sparse periods and the seventh independent sign-in automa
       const result = (await raw.json()) as SignInResult;
       expect(result.period.total_days).toBe(day);
       expect(result.awards.map((award) => award.days)).toEqual(day === 1 || day === 7 ? [day] : []);
-      await expect(first.getByRole('button', { name: 'Signed in today' })).toBeDisabled();
+      const complete = day === 7;
+      expect(Boolean(result.period.rewards_complete)).toBe(complete);
+      await expect(
+        first.getByRole('button', { name: complete ? 'Period complete' : 'Signed in today' }),
+      ).toBeDisabled();
+      if (complete) {
+        await expect(first).toContainText('You’ve received all sign-in rewards for this period.');
+      }
       const other = user.page.getByRole('region', { name: 'A steady little streak', exact: true });
       await expect(other.getByRole('button', { name: 'Sign in today' })).toBeEnabled();
       if (day === 1 || day === 3) {

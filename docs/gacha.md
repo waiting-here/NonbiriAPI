@@ -199,7 +199,7 @@ These routes use station sessions and existing same-origin checks; they are not 
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| GET | `/api/gacha/entry` | Entry visibility, currently open limited pool entrances and whether this account has visited; no welcome reward is granted |
+| GET | `/api/gacha/entry` | Entry visibility, currently open limited pool entrances, whether this account has visited, and site-day free ticket check-in flags (`can_checkin`, `can_checkin_limited`); no welcome reward is granted |
 | GET | `/api/gacha/state` | Personal balances, collection, visible themes, pity, pools and prices |
 | GET | `/api/gacha/history?cursor=…` | Personal draw history, 50 receipts per page |
 | POST | `/api/gacha/actions` | Enter, check in, draw, buy, redeem or claim |
