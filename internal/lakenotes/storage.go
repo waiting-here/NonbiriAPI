@@ -1,6 +1,9 @@
 package lakenotes
 
-import "github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
+import (
+	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
+	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
+)
 
 // Profiles retain their encoding as the compatible catalog grows. Checkpoints
 // carry a separate format version because movement state participates in replay.
@@ -20,7 +23,7 @@ func decodeStoredCast(version int, identity string, raw []byte) (rules.Cast, err
 	if version != castStorageVersion || identity != rules.RulesID {
 		return rules.Cast{}, ErrInvariant
 	}
-	return decodeCurrentCast(raw)
+	return storedcheckpoint.Decode(raw)
 }
 
 func castEnded(c rules.Cast) bool {

@@ -1,4 +1,5 @@
-package lakenotes
+// Package checkpoint handles the binary64 JSON representation of lake casts.
+package checkpoint
 
 import (
 	"encoding/binary"
@@ -6,6 +7,8 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
@@ -15,6 +18,8 @@ import (
 // little-endian binary64 strings. Read the tags once for the fixed cast types.
 type checkpointField struct {
 	name     string
+	key      string
+	index    int
 	optional bool
 }
 
@@ -33,44 +38,48 @@ var checkpointFields = func() map[reflect.Type][]checkpointField {
 		for i := range fields {
 			f := t.Field(i)
 			name, option, _ := strings.Cut(f.Tag.Get("json"), ",")
-			fields[i] = checkpointField{name: name, optional: option == "omitempty"}
+			key, _ := json.Marshal(name)
+			fields[i] = checkpointField{name: name, key: string(key) + ":", index: i, optional: option == "omitempty"}
 			collect(f.Type)
 		}
+		// The released encoder marshals maps, whose JSON keys are sorted.
+		slices.SortFunc(fields, func(a, b checkpointField) int { return strings.Compare(a.name, b.name) })
 	}
 	collect(reflect.TypeFor[rules.Cast]())
 	return objects
 }()
 
-func encodeStoredCast(c rules.Cast) ([]byte, error) {
+// Encode validates a cast and produces the canonical stored bytes.
+func Encode(c rules.Cast) ([]byte, error) {
 	if err := rules.ValidateCast(c); err != nil {
 		return nil, err
 	}
-	obj, err := checkpointValue(reflect.ValueOf(c))
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(obj)
+	return appendCheckpoint(make([]byte, 0, 2048), reflect.ValueOf(c))
 }
 
-func checkpointValue(v reflect.Value) (any, error) {
+func appendCheckpoint(dst []byte, v reflect.Value) ([]byte, error) {
 	switch v.Kind() {
 	case reflect.Pointer:
-		return checkpointValue(v.Elem())
+		return appendCheckpoint(dst, v.Elem())
 	case reflect.Struct:
-		fields := checkpointFields[v.Type()]
-		obj := make(map[string]any, len(fields))
-		for i, field := range fields {
-			part := v.Field(i)
+		dst = append(dst, '{')
+		start := len(dst)
+		for _, field := range checkpointFields[v.Type()] {
+			part := v.Field(field.index)
 			if field.optional && part.IsZero() {
 				continue
 			}
-			value, err := checkpointValue(part)
+			if len(dst) != start {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, field.key...)
+			var err error
+			dst, err = appendCheckpoint(dst, part)
 			if err != nil {
 				return nil, err
 			}
-			obj[field.name] = value
 		}
-		return obj, nil
+		return append(dst, '}'), nil
 	case reflect.Float64:
 		n := v.Float()
 		if math.IsNaN(n) || math.IsInf(n, 0) {
@@ -78,25 +87,28 @@ func checkpointValue(v reflect.Value) (any, error) {
 		}
 		var raw [8]byte
 		binary.LittleEndian.PutUint64(raw[:], math.Float64bits(n))
-		var tag [20]byte
-		copy(tag[:], "f64:")
-		hex.Encode(tag[4:], raw[:])
-		return string(tag[:]), nil
+		dst = append(dst, `"f64:`...)
+		dst = hex.AppendEncode(dst, raw[:])
+		return append(dst, '"'), nil
 	case reflect.Int:
-		// Preserve the existing JSON-number representation, even for a large
-		// integer in a field that does not participate in this encounter.
-		return float64(v.Int()), nil
+		// The released JSON tree rounds integer fields through binary64.
+		// All int64/uint64 magnitudes are below encoding/json's 1e21
+		// exponent threshold, including after rounding.
+		return strconv.AppendFloat(dst, float64(v.Int()), 'f', -1, 64), nil
 	case reflect.Uint32, reflect.Uint64:
-		return float64(v.Uint()), nil
-	case reflect.Bool, reflect.String:
-		return v.Interface(), nil
+		return strconv.AppendFloat(dst, float64(v.Uint()), 'f', -1, 64), nil
+	case reflect.Bool:
+		return strconv.AppendBool(dst, v.Bool()), nil
+	case reflect.String:
+		quoted, err := json.Marshal(v.String())
+		return append(dst, quoted...), err
 	default:
 		return nil, rules.ErrInvalid
 	}
 }
 
-// The release migration canonicalizes stored checkpoints before the service opens them.
-func decodeCurrentCast(raw []byte) (rules.Cast, error) {
+// Decode validates a current-format checkpoint.
+func Decode(raw []byte) (rules.Cast, error) {
 	if len(raw) > 65536 {
 		return rules.Cast{}, rules.ErrInvalid
 	}
@@ -104,6 +116,13 @@ func decodeCurrentCast(raw []byte) (rules.Cast, error) {
 	if err := json.Unmarshal(raw, &object); err != nil {
 		return rules.Cast{}, err
 	}
+	return DecodeObject(object)
+}
+
+// DecodeObject validates a checkpoint already parsed by the offline converter.
+// It accepts exact field names only, so the caller can recognize historical
+// variants that need the release compatibility decoder.
+func DecodeObject(object map[string]any) (rules.Cast, error) {
 	var c rules.Cast
 	if !restoreCheckpointValue(reflect.ValueOf(&c).Elem(), object) {
 		return rules.Cast{}, rules.ErrInvalid
@@ -122,12 +141,12 @@ func restoreCheckpointValue(v reflect.Value, value any) bool {
 			return false
 		}
 		used := 0
-		for i, field := range checkpointFields[v.Type()] {
+		for _, field := range checkpointFields[v.Type()] {
 			part, present := obj[field.name]
 			if !present {
 				continue
 			}
-			if !restoreCheckpointValue(v.Field(i), part) {
+			if !restoreCheckpointValue(v.Field(field.index), part) {
 				return false
 			}
 			used++

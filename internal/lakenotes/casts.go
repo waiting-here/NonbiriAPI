@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
@@ -135,7 +136,7 @@ func saveCastTx(ctx context.Context, tx *sql.Tx, c *castRow, now time.Time, ack 
 	state.Reward = nil
 
 	encode := lakePhase(ctx, "encode")
-	raw, e := encodeStoredCast(state)
+	raw, e := storedcheckpoint.Encode(state)
 	encode(e)
 	if e != nil {
 		return e
@@ -286,7 +287,7 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 		}
 		deadline := now.Add(LeaseDuration).UnixNano()
 		encode := lakePhase(ctx, "encode")
-		raw, e := encodeStoredCast(state)
+		raw, e := storedcheckpoint.Encode(state)
 		encode(e)
 		if e != nil {
 			return CastResult{}, e

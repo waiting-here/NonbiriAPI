@@ -40,6 +40,12 @@ The SQLite application ID stays `0x4E425249` and its `user_version` stays 2.
 
 ## One-time conversion
 
+While the service is open, rehearse the upgrade on a recent, consistent SQLite
+backup in isolation with its matching configuration and master key. Use the
+candidate converter and record the time for each migration stage and commit.
+At cutover, verify the source release and account for data growth since the
+rehearsal when budgeting the maintenance window.
+
 1. Stop the service. Preserve the database and any sidecars, matching master
    key, environment, application and deployment configuration as a complete
    recovery set.

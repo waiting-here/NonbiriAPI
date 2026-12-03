@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
 )
 
 func TestCurrentCastDecoderRequiresMatchingStoredIdentity(t *testing.T) {
@@ -122,6 +123,14 @@ func TestCastStorageRequiresKnownFormatAndExactRules(t *testing.T) {
 	}
 	if _, err = f.service.Cast(f.ctx(f.user), f.user, id); !errors.Is(err, ErrInvariant) {
 		t.Fatal("invalid reward accepted on a waiting cast", err)
+	}
+	tx, err := f.database.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := migration.MigrateLakeStorage(t.Context(), tx); !errors.Is(err, rules.ErrInvalid) {
+		t.Fatal("conversion accepted an invalid separately stored reward", err)
 	}
 }
 
