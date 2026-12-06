@@ -97,3 +97,126 @@ func TestFullHourOfDenseControlsFitsTransport(t *testing.T) {
 		t.Fatalf("ticks %d: %v", ticks, err)
 	}
 }
+
+func TestEndlessCrossesOneHourAndMatchesSegmentedSnapshotReplay(t *testing.T) {
+	ctx := t.Context()
+	seed := uint32(20261206)
+
+	full := NewRun("endless", seed, 960, 540, false)
+	var seg1, seg2, seg3 []byte
+	current := &seg1
+	checkpoints := 0
+
+	stepMove := func(dst *[]byte, dx, dy int8) {
+		*dst = append(*dst, move, 1, 0, byte(dx), byte(dy))
+	}
+
+	for tick := 0; tick < 12000 && checkpoints < 2; tick++ {
+		if full.Phase == "lost" {
+			t.Fatalf("unexpected loss at tick %d before two checkpoints", tick)
+		}
+		if full.Phase == "pick" {
+			checkpoints++
+			if checkpoints == 1 {
+				current = &seg2
+			} else {
+				current = &seg3
+			}
+			choice := tick % len(full.Choices)
+			if !full.Pick(choice) {
+				t.Fatal("pick failed")
+			}
+			*current = append(*current, pick, byte(choice))
+		}
+		dx := int8(90)
+		dy := int8(40)
+		if (tick/90)%2 == 1 {
+			dx = -90
+		}
+		if (tick/60)%2 == 1 {
+			dy = -40
+		}
+		if !full.Step(axes(byte(dx), byte(dy))) {
+			t.Fatalf("step rejected at tick %d (phase=%s)", tick, full.Phase)
+		}
+		stepMove(current, dx, dy)
+	}
+	if checkpoints < 2 {
+		t.Fatalf("expected 2 pick checkpoints, got %d (ticks=%d, level=%d, xp=%.1f)", checkpoints, full.ticks, full.Level, full.XP)
+	}
+	for range 120 {
+		if full.Phase == "pick" {
+			if !full.Pick(0) {
+				t.Fatal("tail pick failed")
+			}
+			seg3 = append(seg3, pick, 0)
+		}
+		if full.Phase != "play" {
+			break
+		}
+		if !full.Step(axes(40, 0)) {
+			t.Fatal("tail step failed")
+		}
+		stepMove(&seg3, 40, 0)
+	}
+
+	var allCmds []byte
+	allCmds = append(allCmds, seg1...)
+	allCmds = append(allCmds, seg2...)
+	allCmds = append(allCmds, seg3...)
+
+	retired := full.Phase == "play" || full.Phase == "pick"
+	fullBody, err := json.Marshal(recording{Width: 960, Height: 540, Commands: allCmds, Retired: retired})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRes, err := Verify(ctx, seed, "endless", fullBody)
+	if err != nil {
+		t.Fatalf("full verify failed: %v", err)
+	}
+
+	body1, _ := json.Marshal(recording{Width: 960, Height: 540, Commands: seg1})
+	seal1, err := VerifySeal(ctx, seed, "endless", nil, body1)
+	if err != nil || len(seal1.Snapshot) == 0 {
+		t.Fatalf("seal1 failed: %v", err)
+	}
+
+	if _, err := VerifySeal(ctx, seed, "express", nil, body1); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected invalid seal on non-endless, got %v", err)
+	}
+	badFollow, _ := json.Marshal(recording{Width: 960, Height: 540, Commands: []byte{move, 1, 0, 0, 0}})
+	if _, err := VerifySegment(ctx, seed, "endless", seal1.Snapshot, badFollow); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected invalid when resumed segment omits initial pick, got %v", err)
+	}
+
+	body2, _ := json.Marshal(recording{Width: 960, Height: 540, Commands: seg2})
+	seal2, err := VerifySeal(ctx, seed, "endless", seal1.Snapshot, body2)
+	if err != nil || seal2.Ticks <= seal1.Ticks {
+		t.Fatalf("seal2 failed: %+v, %v", seal2, err)
+	}
+
+	body3, _ := json.Marshal(recording{Width: 960, Height: 540, Commands: seg3, Retired: retired})
+	gotRes, err := VerifySegment(ctx, seed, "endless", seal2.Snapshot, body3)
+	if err != nil {
+		t.Fatalf("final segment verify failed: %v", err)
+	}
+	if gotRes != wantRes {
+		t.Fatalf("segmented mismatch: got %+v, want %+v", gotRes, wantRes)
+	}
+
+	overHour := NewRun("endless", 77, 800, 600, false)
+	overHour.ticks = MaxTicks - 1
+	overHour.Time = float64(overHour.ticks) * dt
+	overHour.HP = overHour.MaxHp
+	for range 10 {
+		if overHour.Phase == "pick" {
+			_ = overHour.Pick(0)
+		}
+		if !overHour.Step(Point{}) {
+			t.Fatal("endless step stopped at 1h boundary")
+		}
+	}
+	if overHour.Phase == "returned" || overHour.Phase == "won" || overHour.ticks <= MaxTicks {
+		t.Fatalf("endless forced terminal at 1h: phase=%s ticks=%d", overHour.Phase, overHour.ticks)
+	}
+}

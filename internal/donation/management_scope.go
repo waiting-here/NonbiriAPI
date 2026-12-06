@@ -75,7 +75,7 @@ func scopeHandler(next AuthorizedUserHandler) AuthorizedUserHandler {
 
 func scopedDonationRoute(route string) bool {
 	switch route {
-	case routeStewardSources, routeStewardSourceKeys, routeStewardKeys, routeStewardKey,
+	case routeStewardSources, routeStewardSourceKeys, routeStewardKeys, routeStewardKey, routeStewardKeyCatalog,
 		routeStewardRecurring, routeStewardModelLimits, routeStewardFailurePolicy, routeStewardFailureReset,
 		routeStewardFailureReset + "/selection", routeStewardDiscoverySelection:
 		return true

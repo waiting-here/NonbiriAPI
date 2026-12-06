@@ -30,7 +30,7 @@ CREATE TABLE game_bluewhale_sessions (
  expires_at INTEGER NOT NULL CHECK(expires_at>created_at),
  terminal_at INTEGER,
  CHECK(general_paid_milli+game_paid_milli=price_milli),
- CHECK((status='playing' AND terminal_at IS NULL AND rank_seq=0 AND first_clear=0 AND reward_milli=0 AND sealed_snapshot IS NULL AND sealed_at IS NULL) OR (status='sealed' AND mode='endless' AND terminal_at IS NULL AND rank_seq=0 AND first_clear=0 AND reward_milli=0 AND sealed_snapshot IS NOT NULL AND sealed_at IS NOT NULL AND sealed_at>=created_at) OR (status NOT IN ('playing','sealed') AND terminal_at IS NOT NULL AND terminal_at>=created_at AND ledger_rows_remaining=zeroblob(16) AND sealed_snapshot IS NULL AND ((status IN ('abandoned','cancelled') AND rank_seq=0) OR status IN ('completed','returned','failed')))),
+ CHECK((status='playing' AND terminal_at IS NULL AND rank_seq=0 AND first_clear=0 AND reward_milli=0 AND (sealed_snapshot IS NULL OR (mode='endless' AND resumed_at IS NOT NULL)) AND sealed_at IS NULL) OR (status='sealed' AND mode='endless' AND terminal_at IS NULL AND rank_seq=0 AND first_clear=0 AND reward_milli=0 AND sealed_snapshot IS NOT NULL AND sealed_at IS NOT NULL AND sealed_at>=created_at) OR (status NOT IN ('playing','sealed') AND terminal_at IS NOT NULL AND terminal_at>=created_at AND ledger_rows_remaining=zeroblob(16) AND sealed_snapshot IS NULL AND ((status IN ('abandoned','cancelled') AND rank_seq=0) OR status IN ('completed','returned','failed')))),
  CHECK(first_clear=0 OR status='completed'),
  CHECK(reward_milli=0 OR first_clear=1)
 ) STRICT;

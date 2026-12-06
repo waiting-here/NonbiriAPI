@@ -82,6 +82,7 @@ func RegisterAdminRoutes(registrar AdminRouteRegistrar, service *Service) error 
 		{http.MethodPost, routeAdminReview, api.reviewAdmin},
 		{http.MethodPost, routeAdminPendingReview, api.adminUseHandler(api.pendingReviewHandler(reviewerAdmin))},
 		{http.MethodPatch, routeAdminKey, api.manageKeyAdmin},
+		{http.MethodGet, routeAdminKeyCatalog, api.adminUseHandler(api.keyCatalogHandler(reviewerAdmin))},
 		{http.MethodPatch, routeAdminFailurePolicy, api.failurePolicyAdmin},
 	}
 	for _, route := range routes {
@@ -126,6 +127,7 @@ func RegisterStewardRoutes(registrar UserRouteRegistrar, service *Service) error
 		{http.MethodPost, routeStewardPendingReview, api.pendingReviewHandler(reviewerSteward)},
 		{http.MethodPatch, routeStewardKey, api.manageKeySteward},
 		{http.MethodGet, routeStewardKey, api.keySteward},
+		{http.MethodGet, routeStewardKeyCatalog, api.keyCatalogHandler(reviewerSteward)},
 		{http.MethodPatch, routeStewardFailurePolicy, api.failurePolicySteward},
 	}
 	for _, route := range routes {

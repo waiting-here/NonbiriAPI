@@ -119,7 +119,7 @@ func NewState(now int64, day string) *State {
 	return &State{
 		LastTickAt: now,
 		Wallet:     Wallet{SiteDayKey: day},
-		Inventory:  map[string]int64{"silver_fish": 0, "sweet_shrimp": 0, "berry_teacake": 0},
+		Inventory:  map[string]int64{"silver_fish": 0, "sweet_shrimp": 0, "chazuke": 0, "berry_teacake": 0},
 		Whale: Whale{
 			Name: "小鲸鱼", Satiety: 76, Mood: 84, Affection: 120,
 			Outfit: "maid_classic", RenderMode: "pet", Location: Location{Kind: "home"},

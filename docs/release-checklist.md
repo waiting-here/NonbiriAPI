@@ -52,7 +52,7 @@ has passed.
   association observations, per-model quota limits and usage, and Whale Haven
   balances, adopted home, foraging and feeding state, and currency movements.
   Verify owner isolation and the browser download of
-  `nonbiriapi-account-export-v41.json`. Check model/user deletion, late completions
+  `nonbiriapi-account-export-v42.json`. Check model/user deletion, late completions
   and the zero/default/positive idle-lifetime cases across all five session header formats.
 - Verify total and recurring quota limits at both key and model scope. Check
   usage and outstanding reservations after conversion, and settle a dispatched

@@ -347,7 +347,7 @@ own status in the details and do not acquire the site's login/session semantics.
 A fresh installation creates v1.5.1 schema 63 directly. Stop an existing service and
 preserve the matching recovery set before running the v1.5.1
 [standalone upgrader](../scripts/migrations/v1.5.1/README.md) on the matching released database from v1.3.10 through v1.5.0. Earlier registered databases first use the
-v1.3.12 tool. Account exports use format 41. See [database upgrades](database-upgrades.md)
+v1.3.12 tool. Account exports use format 42. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via

@@ -211,8 +211,19 @@ func readTiers(ctx context.Context, tx *sql.Tx, period string, user int64) ([]Ti
 }
 
 func (s *Service) List(ctx context.Context, actor int64, admin bool, page, size int) (Page, error) {
+	return s.ListStatus(ctx, actor, admin, "", page, size)
+}
+
+func (s *Service) ListStatus(ctx context.Context, actor int64, admin bool, status string, page, size int) (Page, error) {
 	out := Page{Items: []Period{}, Page: page, PageSize: size, Available: true}
 	if page < 1 || page > 1000000 || size < 1 || size > 100 {
+		return out, ErrInvalid
+	}
+	if admin {
+		if status != "" && status != "active" && status != "ended" {
+			return out, ErrInvalid
+		}
+	} else if status != "" {
 		return out, ErrInvalid
 	}
 	at, err := s.now()
@@ -253,24 +264,32 @@ func (s *Service) List(ctx context.Context, actor int64, admin bool, page, size 
 			return out, err
 		}
 	}
-	where := ""
 	user := actor
-	if admin {
+	var where, order string
+	var countArgs, selectArgs []any
+	offset := int64(page-1) * int64(size)
+	if !admin {
+		where = " WHERE published=1 AND ends_at>?"
+		countArgs = []any{at}
+		order = " ORDER BY CASE WHEN starts_at<=? THEN 0 ELSE 1 END,start_date DESC,id DESC LIMIT ? OFFSET ?"
+		selectArgs = []any{at, at, size, offset}
+	} else if status == "ended" {
 		user = 0
+		where = " WHERE ends_at<=?"
+		countArgs = []any{at}
+		order = " ORDER BY end_date DESC,start_date DESC,id DESC LIMIT ? OFFSET ?"
+		selectArgs = []any{at, size, offset}
 	} else {
-		where = " WHERE published=1"
+		user = 0
+		where = " WHERE ends_at>?"
+		countArgs = []any{at}
+		order = " ORDER BY start_date DESC,id DESC LIMIT ? OFFSET ?"
+		selectArgs = []any{at, size, offset}
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM attendance_periods"+where).Scan(&out.Total); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM attendance_periods"+where, countArgs...).Scan(&out.Total); err != nil {
 		return out, err
 	}
-	order := " ORDER BY start_date DESC,id DESC LIMIT ? OFFSET ?"
-	args := []any{size, int64(page-1) * int64(size)}
-	if !admin {
-		// Order the bounded configuration directory, never attendance history.
-		order = " ORDER BY CASE WHEN starts_at<=? AND ends_at>? THEN 0 WHEN starts_at>? THEN 1 ELSE 2 END,start_date DESC,id DESC LIMIT ? OFFSET ?"
-		args = []any{at, at, at, size, int64(page-1) * int64(size)}
-	}
-	rows, err := tx.QueryContext(ctx, "SELECT "+periodColumns+" FROM attendance_periods"+where+order, args...)
+	rows, err := tx.QueryContext(ctx, "SELECT "+periodColumns+" FROM attendance_periods"+where+order, selectArgs...)
 	if err != nil {
 		return out, err
 	}
@@ -300,6 +319,63 @@ func (s *Service) List(ctx context.Context, actor int64, admin bool, page, size 
 			return out, err
 		}
 		out.Items = append(out.Items, p)
+	}
+	return out, nil
+}
+
+func (s *Service) Entry(ctx context.Context, user int64) (Entry, error) {
+	at, err := s.now()
+	if err != nil {
+		return Entry{}, err
+	}
+	tx, err := s.config.ReadDatabase.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Entry{}, err
+	}
+	defer tx.Rollback()
+	if err = s.config.Users.AuthorizeUserMutation(ctx, tx, user); err != nil {
+		return Entry{}, err
+	}
+	offset, err := db.ResolveSiteTimezoneTx(ctx, tx)
+	if err != nil {
+		return Entry{}, err
+	}
+	out := Entry{
+		SiteDate:              siteDate(at, offset),
+		TimezoneOffsetMinutes: offset,
+	}
+	enabled, err := activitiesEnabled(ctx, tx)
+	if err != nil {
+		return Entry{}, err
+	}
+	if !enabled {
+		return out, nil
+	}
+	err = s.config.Gate.AuthorizeUserActivity(ctx, tx, user)
+	if errors.Is(err, maintenance.ErrMaintenanceOn) {
+		return out, nil
+	}
+	if err != nil {
+		return Entry{}, err
+	}
+	out.Enabled = true
+	err = tx.QueryRowContext(ctx, `WITH signable AS (
+ SELECT p.title,p.start_date,p.id
+ FROM attendance_periods p
+ LEFT JOIN attendance_progress pr ON pr.period_id=p.id AND pr.user_id=?
+ WHERE p.published=1 AND p.starts_at<=? AND p.ends_at>?
+  AND COALESCE(pr.last_date,'')<>date(?+p.timezone_offset_minutes*60,'unixepoch')
+  AND EXISTS(
+   SELECT 1 FROM attendance_tiers t
+   LEFT JOIN attendance_awards a ON a.period_id=t.period_id AND a.days=t.days AND a.user_id=?
+   WHERE t.period_id=p.id AND a.awarded_at IS NULL
+  )
+)
+SELECT COUNT(*),COALESCE((SELECT title FROM signable ORDER BY start_date DESC,id DESC LIMIT 1),'') FROM signable`,
+		user, at, at, at, user,
+	).Scan(&out.SignableCount, &out.FirstTitle)
+	if err != nil {
+		return Entry{}, err
 	}
 	return out, nil
 }

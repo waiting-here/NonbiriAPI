@@ -51,7 +51,7 @@ func (r *Run) lightSlot(kind string) bool {
 	return n < choose(kind == "wrap", 2, 3)
 }
 func (r *Run) deckhand(roll float64) string {
-	if r.Mode == "voyage" && r.Time >= r.heavyAt && len(r.Foes) < crewLimit {
+	if (r.Mode == "voyage" || r.Mode == "endless") && r.Time >= r.heavyAt && len(r.Foes) < crewLimit {
 		fourth := r.Time >= 465
 		n := 0
 		for _, f := range r.Foes {
@@ -88,7 +88,7 @@ func (r *Run) spawnDeckhand(roll float64) {
 		return
 	}
 	basic := r.deckhand(roll)
-	fourth := r.Mode == "voyage" && r.Time >= 450
+	fourth := (r.Mode == "voyage" || r.Mode == "endless") && r.Time >= 450
 	if bestiary[basic].heavy {
 		trained := basic == "pressure" && fourth && !slices.ContainsFunc(r.Foes, func(f *Foe) bool { return f.Kind == "pressure" && f.Tuning.Tier >= 3 && f.HP > 0 })
 		r.spawn(basic, r.random(), choose(trained, 4, 1))

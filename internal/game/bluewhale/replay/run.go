@@ -315,9 +315,13 @@ func NewRun(mode string, seed uint32, w, h int, visual bool) *Run {
 	}
 	r.DashFrom = r.Player
 	r.nextDrillAt = r.route.drillAt
-	elite, boss := r.shuffle(eliteKinds), r.shuffle(bossKinds)
-	for i := 0; i < r.route.watches; i++ {
-		r.orders = append(r.orders, order{elite[i], float64(150*i + 96), i + 1}, order{boss[i], float64(150 * (i + 1)), i + 1})
+	if r.route.watches > 0 {
+		elite, boss := r.shuffle(eliteKinds), r.shuffle(bossKinds)
+		for i := 0; i < r.route.watches; i++ {
+			r.orders = append(r.orders, order{elite[i], float64(150*i + 96), i + 1}, order{boss[i], float64(150 * (i + 1)), i + 1})
+		}
+	} else {
+		r.extendEndlessOrders()
 	}
 	for i := range 6 {
 		r.spawn("token", (float64(i)+.5)/6, 1)
@@ -343,7 +347,21 @@ func (r *Run) attack() float64 {
 func (r *Run) magnet() float64   { return 62 + r.Ranks["magnet"]*28 }
 func (r *Run) cooldown() float64 { return 4.2 - .6*r.Ranks["reflux"] }
 func (r *Run) maxCharges() int   { return 1 + int(r.Ranks["twin"]) }
-func (r *Run) finale() float64   { return float64(r.route.watches * 150) }
+func (r *Run) extendEndlessOrders() {
+	elite, boss := r.shuffle(eliteKinds), r.shuffle(bossKinds)
+	base := len(r.orders) / 2
+	for i := range elite {
+		w := base + i
+		tier := min(4, w+1)
+		r.orders = append(r.orders, order{elite[i], float64(150*w + 96), tier}, order{boss[i], float64(150 * (w + 1)), tier})
+	}
+}
+func (r *Run) finale() float64 {
+	if r.route.watches <= 0 {
+		return 600
+	}
+	return float64(r.route.watches * 150)
+}
 func (r *Run) pressure() float64 { return clip((r.Time/r.finale()-.55)/.45, 0, 1) }
 func (r *Run) speed() float64 {
 	if !r.Moving {

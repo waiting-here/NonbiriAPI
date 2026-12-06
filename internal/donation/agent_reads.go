@@ -145,12 +145,13 @@ SELECT donation_id,record_id,revision,reviewer_id,role,action,note,at,kind,use_i
 		}
 		return agentReadResult(data, len(data))
 	}
-	if in.Source != "" && in.Source != "manual" && in.Source != "automatic" {
+	if in.Source != "" && in.Source != "manual" && in.Source != "donor_manual" && in.Source != "automatic" {
 		return nil, ErrInvalidRequest
 	}
 	query := `WITH visible_donations AS (` + selection + `), catalog AS (
  SELECT dk.donation_id,dk.id AS key_id,m.normalized_model_id AS model,m.display_name AS name,'manual' AS source FROM donation_key_manual_models m JOIN donation_keys dk ON dk.id=m.donation_key_id JOIN visible_donations vd ON vd.id=dk.donation_id
- UNION SELECT dk.donation_id,dk.id,c.normalized_model_id,c.normalized_model_id,'automatic' FROM donation_keys dk JOIN visible_donations vd ON vd.id=dk.donation_id JOIN donation_uses u ON u.donation_key_id=dk.id JOIN donation_use_revisions ur ON ur.id IN (u.current_pending_revision_id,u.current_approved_revision_id) JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id JOIN discovery_source_states st ON st.source_revision_id=` + connectionstore.DiscoverySourceRevisionSQL + ` JOIN model_catalog_entries c ON c.discovery_run_id=st.current_run_id AND c.source_type='automatic'
+ UNION SELECT dk.donation_id,dk.id,c.normalized_model_id,c.normalized_model_id,'donor_manual' FROM donation_keys dk JOIN donations d ON d.id=dk.donation_id JOIN visible_donations vd ON vd.id=d.id JOIN donation_uses u ON u.donation_key_id=dk.id JOIN donation_use_revisions ur ON ur.id IN (u.current_pending_revision_id,u.current_approved_revision_id) AND ur.use_id=u.id JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id AND a.owner_user_id=d.user_id AND a.relationship_valid=1 JOIN model_catalog_entries c ON c.endpoint_key_id=a.endpoint_key_id AND c.source_type='manual'
+ UNION SELECT dk.donation_id,dk.id,c.normalized_model_id,c.normalized_model_id,'automatic' FROM donation_keys dk JOIN visible_donations vd ON vd.id=dk.donation_id JOIN donation_uses u ON u.donation_key_id=dk.id JOIN donation_use_revisions ur ON ur.id IN (u.current_pending_revision_id,u.current_approved_revision_id) AND ur.use_id=u.id JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id JOIN discovery_source_states st ON st.source_revision_id=` + connectionstore.DiscoverySourceRevisionSQL + ` JOIN discovery_runs r ON r.id=COALESCE(st.last_successful_run_id,st.current_run_id) AND r.source_revision_id=st.source_revision_id AND r.state='succeeded' JOIN model_catalog_entries c INDEXED BY idx_catalog_run_model ON c.discovery_run_id=r.id AND c.source_type='automatic'
  ) SELECT CAST(c.donation_id AS TEXT),CAST(c.key_id AS TEXT),c.model,c.name,c.source,
 dk.connector_type,dk.canonical_base_url,dk.mainstream_channel_id,dk.mainstream_channel_name,dk.mainstream_channel_revision,dk.mainstream_channel_category,` + endpointTagsProjectionSQL + `
 FROM catalog c JOIN donation_keys dk ON dk.id=c.key_id

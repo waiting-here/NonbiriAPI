@@ -15,11 +15,12 @@ type Guest struct {
 }
 
 type Contribution struct {
-	LeftEmpty   bool
-	SilverGrams float64
-	AtLimitMS   int64
-	Grams       float64
-	Pearls      float64
+	LeftEmpty    bool
+	SilverGrams  float64
+	ChazukeGrams float64
+	AtLimitMS    int64
+	Grams        float64
+	Pearls       float64
 }
 
 // compensatedAdd retains the error of each floating-point addition so later
@@ -192,8 +193,11 @@ func (s *State) Advance(until int64, p Parameters, enabled bool, guests []Guest)
 		for i, g := range guests {
 			grams := step * visits[i]
 			out.Guests[i].Grams += grams
-			if h.TroughFeedType == "silver_fish" {
+			switch h.TroughFeedType {
+			case "silver_fish":
 				out.Guests[i].SilverGrams += grams
+			case "chazuke":
+				out.Guests[i].ChazukeGrams += grams
 			}
 			if g.Working {
 				out.Guests[i].Pearls += grams * perGram
@@ -260,7 +264,7 @@ func (s *State) refillFood(p Parameters) string {
 		return ""
 	}
 	capacity := p.Value("trough_grams")
-	for _, id := range []string{"sweet_shrimp", "silver_fish"} {
+	for _, id := range []string{"sweet_shrimp", "chazuke", "silver_fish"} {
 		if s.Inventory[id] > 0 && p.Value("feed_"+id+"_grams") <= capacity {
 			return id
 		}
