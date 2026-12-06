@@ -52,9 +52,9 @@ type resident struct {
 	original            assets.Balance
 }
 type visit struct {
-	guest, host, started, workLeft int64
-	allowHire, working, ended      bool
-	eaten, silverEaten             float64
+	guest, host, started, workLeft   int64
+	allowHire, working, ended        bool
+	eaten, silverEaten, chazukeEaten float64
 }
 type counters struct{ exchanged, social, shards int64 }
 type dayKey struct {
@@ -145,6 +145,14 @@ func (w *world) load(id int64) (*resident, error) {
 		r.exists = true
 		if err = json.Unmarshal([]byte(raw), r.state); err != nil {
 			return nil, err
+		}
+		if r.state.Inventory == nil {
+			r.state.Inventory = map[string]int64{}
+		}
+		for _, feedKey := range []string{"silver_fish", "sweet_shrimp", "chazuke", "berry_teacake"} {
+			if _, ok := r.state.Inventory[feedKey]; !ok {
+				r.state.Inventory[feedKey] = 0
+			}
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
@@ -238,8 +246,8 @@ func (w *world) save(reason, operation string) error {
 			}
 			continue
 		}
-		_, err := w.tx.ExecContext(w.ctx, `INSERT INTO whale_haven_visits(guest_id,host_id,started_at,allow_hire,working,work_left_ms,eaten_grams,silver_eaten_grams) VALUES(?,?,?,?,?,?,?,?)
-  ON CONFLICT(guest_id) DO UPDATE SET host_id=excluded.host_id,started_at=excluded.started_at,allow_hire=excluded.allow_hire,working=excluded.working,work_left_ms=excluded.work_left_ms,eaten_grams=excluded.eaten_grams,silver_eaten_grams=excluded.silver_eaten_grams`, v.guest, v.host, v.started, v.allowHire, v.working, v.workLeft, v.eaten, v.silverEaten)
+		_, err := w.tx.ExecContext(w.ctx, `INSERT INTO whale_haven_visits(guest_id,host_id,started_at,allow_hire,working,work_left_ms,eaten_grams,silver_eaten_grams,chazuke_eaten_grams) VALUES(?,?,?,?,?,?,?,?,?)
+  ON CONFLICT(guest_id) DO UPDATE SET host_id=excluded.host_id,started_at=excluded.started_at,allow_hire=excluded.allow_hire,working=excluded.working,work_left_ms=excluded.work_left_ms,eaten_grams=excluded.eaten_grams,silver_eaten_grams=excluded.silver_eaten_grams,chazuke_eaten_grams=excluded.chazuke_eaten_grams`, v.guest, v.host, v.started, v.allowHire, v.working, v.workLeft, v.eaten, v.silverEaten, v.chazukeEaten)
 		if err != nil {
 			return err
 		}

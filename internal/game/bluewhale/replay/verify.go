@@ -22,6 +22,11 @@ type Result struct {
 	Won, Returned bool
 	Score, Ticks  int
 }
+type SealResult struct {
+	Snapshot     []byte
+	Score, Ticks int
+	SegmentTicks int
+}
 type recording struct {
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
@@ -131,7 +136,36 @@ func TickCount(body []byte) (int, error) {
 	}
 	return walk(context.Background(), rec.Commands, nil)
 }
+func startsWithPick(commands []byte) bool {
+	if len(commands) == 0 {
+		return false
+	}
+	if commands[0] == pick {
+		return len(commands) >= 2
+	}
+	return len(commands) >= 7 && commands[0] == resize && commands[5] == pick
+}
+
+func prepareRun(seed uint32, mode string, priorSnapshot []byte, rec recording) (*Run, error) {
+	if len(priorSnapshot) == 0 {
+		return NewRun(mode, seed, rec.Width, rec.Height, false), nil
+	}
+	r, err := RestoreSnapshot(priorSnapshot)
+	if err != nil || r.Mode != mode || r.Phase != "pick" {
+		return nil, ErrInvalid
+	}
+	if len(rec.Commands) > 0 && !startsWithPick(rec.Commands) {
+		return nil, ErrInvalid
+	}
+	r.Resize(rec.Width, rec.Height)
+	return r, nil
+}
+
 func Verify(ctx context.Context, seed uint32, mode string, body []byte) (Result, error) {
+	return VerifySegment(ctx, seed, mode, nil, body)
+}
+
+func VerifySegment(ctx context.Context, seed uint32, mode string, priorSnapshot, body []byte) (Result, error) {
 	if _, ok := routes[mode]; !ok {
 		return Result{}, ErrInvalid
 	}
@@ -144,9 +178,11 @@ func Verify(ctx context.Context, seed uint32, mode string, body []byte) (Result,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	r := NewRun(mode, seed, rec.Width, rec.Height, false)
-	ticks, err := walk(ctx, rec.Commands, r)
+	r, err := prepareRun(seed, mode, priorSnapshot, rec)
 	if err != nil {
+		return Result{}, err
+	}
+	if _, err = walk(ctx, rec.Commands, r); err != nil {
 		return Result{}, err
 	}
 	if rec.Retired {
@@ -156,5 +192,33 @@ func Verify(ctx context.Context, seed uint32, mode string, body []byte) (Result,
 	} else if r.Phase != "won" && r.Phase != "lost" && r.Phase != "returned" {
 		return Result{}, ErrInvalid
 	}
-	return Result{Won: r.Phase == "won", Returned: rec.Retired || r.Phase == "returned", Score: r.Score, Ticks: ticks}, nil
+	return Result{Won: r.Phase == "won", Returned: rec.Retired || r.Phase == "returned", Score: r.Score, Ticks: r.ticks}, nil
+}
+
+func VerifySeal(ctx context.Context, seed uint32, mode string, priorSnapshot, body []byte) (SealResult, error) {
+	if mode != "endless" {
+		return SealResult{}, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return SealResult{}, err
+	}
+	rec, err := decode(body)
+	if err != nil || rec.Retired || len(rec.Commands) == 0 {
+		return SealResult{}, ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	r, err := prepareRun(seed, mode, priorSnapshot, rec)
+	if err != nil {
+		return SealResult{}, err
+	}
+	segmentTicks, err := walk(ctx, rec.Commands, r)
+	if err != nil || r.Phase != "pick" {
+		return SealResult{}, ErrInvalid
+	}
+	snap, err := r.MarshalSnapshot()
+	if err != nil {
+		return SealResult{}, err
+	}
+	return SealResult{Snapshot: snap, Score: r.Score, Ticks: r.ticks, SegmentTicks: segmentTicks}, nil
 }

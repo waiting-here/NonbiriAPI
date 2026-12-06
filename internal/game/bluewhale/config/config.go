@@ -115,17 +115,20 @@ func (c compiled) UserWire(available func(string, string) bool) json.RawMessage 
 	return game.ConfigJSON(w)
 }
 func Descriptor() game.ModuleDescriptor {
-	return game.ModuleDescriptor{ID: game.BlueWhaleID, Version: 1, StableOrder: 9, Modes: []string{"express", "voyage"}, ResourcePrefixes: []string{"bw_"}, HomeRouteID: "game-bluewhale", ContinuationIDs: []string{"bluewhale_session"}, Codec: Codec{}, BoardIDs: []string{"bluewhale_score"}, Routes: []game.RouteDeclaration{
-
+	return game.ModuleDescriptor{ID: game.BlueWhaleID, Version: 1, StableOrder: 9, Modes: []string{"express", "voyage", "endless"}, ResourcePrefixes: []string{"bw_"}, HomeRouteID: "game-bluewhale", ContinuationIDs: []string{"bluewhale_session"}, Codec: Codec{}, BoardIDs: []string{"bluewhale_speedrun", "bluewhale_score"}, Routes: []game.RouteDeclaration{
 		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions"},
 		{Station: "user", Method: "GET", Pattern: "/api/games/bluewhale/session", Continuation: true},
 		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions/{id}/finish", Continuation: true},
+		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions/{id}/seal", Continuation: true},
+		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions/{id}/resume", Continuation: true},
 		{Station: "user", Method: "GET", Pattern: "/api/games/bluewhale/leaderboard"},
 		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions/{id}/abandon", Continuation: true},
 	}}
 }
 
-func ValidMode(mode string) bool { return mode == "express" || mode == "voyage" }
+func ValidMode(mode string) bool {
+	return mode == "express" || mode == "voyage" || mode == "endless"
+}
 
 type Snapshot struct {
 	Wire

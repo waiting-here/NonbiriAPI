@@ -17,9 +17,12 @@ import (
 )
 
 type Best struct {
-	Mode       string `json:"mode"`
-	Score      int    `json:"score"`
-	AchievedAt int64  `json:"achieved_at"`
+	Mode           string `json:"mode"`
+	Board          string `json:"board"`
+	Score          int    `json:"score"`
+	ElapsedSeconds int    `json:"elapsed_seconds"`
+	AchievedAt     int64  `json:"achieved_at"`
+	RankSeq        int64  `json:"rank_seq"`
 }
 type Export struct {
 	Sessions            []View `json:"sessions"`
@@ -64,7 +67,7 @@ func (s *Service) Module() *host.Module {
 		HomeSummaryTx: func(ctx context.Context, tx *sql.Tx, user int64) (game.HomeSummary, error) {
 			out := game.HomeSummary{Continue: []game.ContinueItem{}, PendingResults: []game.PendingResult{}}
 			var id string
-			err := tx.QueryRowContext(ctx, `SELECT id FROM game_bluewhale_sessions WHERE user_id=? AND status='playing'`, user).Scan(&id)
+			err := tx.QueryRowContext(ctx, `SELECT id FROM game_bluewhale_sessions WHERE user_id=? AND status IN ('playing','sealed') ORDER BY CASE WHEN status='playing' THEN 0 ELSE 1 END LIMIT 1`, user).Scan(&id)
 			if errors.Is(err, sql.ErrNoRows) {
 				return out, nil
 			}
@@ -215,19 +218,21 @@ func (s *Service) export(ctx context.Context, tx *sql.Tx, user, now int64, limit
 		if err != nil {
 			return out, err
 		}
-		out.Sessions = append(out.Sessions, r.View)
+		v := r.View
+		v.SealedSnapshot = nil
+		out.Sessions = append(out.Sessions, v)
 	}
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT mode,score,achieved_at FROM game_bluewhale_bests WHERE user_id=? ORDER BY mode`, user)
+	rows, err = tx.QueryContext(ctx, `SELECT mode,board,score,elapsed_seconds,achieved_at,rank_seq FROM game_bluewhale_bests WHERE user_id=? ORDER BY mode,board`, user)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var best Best
-		if err = rows.Scan(&best.Mode, &best.Score, &best.AchievedAt); err != nil {
+		if err = rows.Scan(&best.Mode, &best.Board, &best.Score, &best.ElapsedSeconds, &best.AchievedAt, &best.RankSeq); err != nil {
 			return out, err
 		}
 		out.Bests = append(out.Bests, best)
@@ -238,16 +243,32 @@ func (s *Service) export(ctx context.Context, tx *sql.Tx, user, now int64, limit
 	return out, rows.Err()
 }
 func (s *Service) deleteUser(ctx context.Context, tx *sql.Tx, user, now int64) error {
-	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM game_bluewhale_sessions WHERE user_id=? AND status='playing'`, user).Scan(&id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM game_bluewhale_sessions WHERE user_id=? AND status IN ('playing','sealed') ORDER BY created_at,id`, user)
+	if err != nil {
 		return err
 	}
-	if err == nil {
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err = rows.Close(); err != nil {
+		return err
+	}
+	for _, id := range ids {
 		r, err := s.load(ctx, tx, id, user)
 		if err != nil {
 			return err
 		}
+		r.LastHash = nil
 		if err = s.finish(ctx, tx, &r, "cancelled", now); err != nil {
 			return err
 		}
@@ -290,7 +311,7 @@ func (s *Service) retain(ctx context.Context, now int64, limit int, _ time.Time)
 func (s *Service) registration() maintenance.ContinuationRegistration {
 	return maintenance.ContinuationRegistration{
 		Authority: func(ctx context.Context, tx *sql.Tx, r maintenance.ContinuationRequest) (bool, error) {
-			if r.Kind != "bluewhale_session" || r.Authority != maintenance.ContinuationSession || r.ResourceRef != r.AcceptedRef || (r.Action != "read" && r.Action != "finish" && r.Action != "abandon") {
+			if r.Kind != "bluewhale_session" || r.Authority != maintenance.ContinuationSession || r.ResourceRef != r.AcceptedRef || (r.Action != "read" && r.Action != "finish" && r.Action != "abandon" && r.Action != "seal" && r.Action != "resume") {
 				return false, nil
 			}
 			now := s.now().Unix()
@@ -331,7 +352,7 @@ func (s *Service) authorizeExisting(ctx context.Context, tx *sql.Tx, r record, i
 
 func (s *Service) validate(ctx context.Context) error {
 	var invalid bool
-	err := s.readDatabase.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_bluewhale_sessions WHERE status='playing' AND
+	err := s.readDatabase.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_bluewhale_sessions WHERE status IN ('playing','sealed') AND
  ((price_milli>0 OR first_reward_milli>0)<>(ledger_rows_remaining<>zeroblob(16)) OR
  (price_milli>0)<>(entry_operation_id IS NOT NULL)))`).Scan(&invalid)
 	if err == nil && invalid {

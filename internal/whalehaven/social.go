@@ -21,14 +21,14 @@ func (w *world) loadVisits(id int64) error {
 // Both predicates use indexes. The transaction's cached visit wins over the
 // database copy after a recall, new visit, or change of job.
 func (w *world) visitRows(id int64, f func(*visit)) error {
-	rows, err := w.tx.QueryContext(w.ctx, `SELECT guest_id,host_id,started_at,allow_hire,working,work_left_ms,eaten_grams,silver_eaten_grams FROM whale_haven_visits WHERE guest_id=? OR host_id=?`, id, id)
+	rows, err := w.tx.QueryContext(w.ctx, `SELECT guest_id,host_id,started_at,allow_hire,working,work_left_ms,eaten_grams,silver_eaten_grams,chazuke_eaten_grams FROM whale_haven_visits WHERE guest_id=? OR host_id=?`, id, id)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		v := &visit{}
-		if err = rows.Scan(&v.guest, &v.host, &v.started, &v.allowHire, &v.working, &v.workLeft, &v.eaten, &v.silverEaten); err != nil {
+		if err = rows.Scan(&v.guest, &v.host, &v.started, &v.allowHire, &v.working, &v.workLeft, &v.eaten, &v.silverEaten, &v.chazukeEaten); err != nil {
 			return err
 		}
 		if cached, ok := w.visits[v.guest]; ok {
@@ -297,6 +297,7 @@ func (w *world) settleInterval(people []*resident, incoming map[int64][]*visit, 
 			} else {
 				v.eaten += c.Grams
 				v.silverEaten += c.SilverGrams
+				v.chazukeEaten += c.ChazukeGrams
 				g.state.Whale.Satiety = min(100, g.state.Whale.Satiety+c.Grams*2.25)
 				g.state.Whale.Location.EatenGrams = v.eaten
 				g.state.Whale.Location.PendingPearls, g.state.Whale.Location.PendingConchShards = mealRewards(v.eaten, cfg)
@@ -627,13 +628,24 @@ func (w *world) catchGuest(h *resident, a actionRequest) error {
 		if g.state.Whale.Location.AutoVisitsOnDeparture {
 			g.state.Whale.NeedsKeeperMeal = true
 		}
-		food := v.silverEaten
-		if h.state.Home.TroughFeedType == "sweet_shrimp" {
-			food = max(0, v.eaten-v.silverEaten)
+		var food float64
+		switch h.state.Home.TroughFeedType {
+		case "silver_fish":
+			food = v.silverEaten
+		case "chazuke":
+			food = v.chazukeEaten
+		case "sweet_shrimp":
+			food = max(0, v.eaten-v.silverEaten-v.chazukeEaten)
 		}
 		recover := min(max(0, float64(cfg.Value("trough_grams"))-h.state.Home.TroughGrams), food*float64(cfg.Value("flick_recover_bp"))/10000)
 		h.state.Home.TroughGrams += recover
 		v.eaten = max(0, v.eaten-recover)
+		switch h.state.Home.TroughFeedType {
+		case "silver_fish":
+			v.silverEaten = max(0, v.silverEaten-recover)
+		case "chazuke":
+			v.chazukeEaten = max(0, v.chazukeEaten-recover)
+		}
 		g.state.Whale.Satiety = max(0, g.state.Whale.Satiety-2.25*recover)
 		coins, shards = cfg.Value("flick_pearls"), cfg.Value("flick_shards")
 		text = fmt.Sprintf("抓住偷吃的客鲸，收回 %.1f 克同种口粮", recover)

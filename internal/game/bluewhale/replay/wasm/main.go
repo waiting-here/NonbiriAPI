@@ -13,8 +13,11 @@ var frame []byte
 //go:wasmexport start
 func start(mode, seed, w, h uint32) {
 	name := "voyage"
-	if mode == 1 {
+	switch mode {
+	case 1:
 		name = "express"
+	case 2:
+		name = "endless"
 	}
 	current = replay.NewRun(name, seed, int(w), int(h), true)
 }

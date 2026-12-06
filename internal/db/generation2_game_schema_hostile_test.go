@@ -597,14 +597,17 @@ func TestGenerationTwoHostileBlueWhaleDualBoardsAndSealedEnvelope(t *testing.T) 
 	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET sealed_at=9 WHERE id=?`, sealedID)
 	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET rank_seq=1 WHERE id=?`, sealedID)
 
-	// Settle playing session as completed with rank_seq=1, then resume sealed session to playing while retaining accumulated score.
+	// Settle playing session as completed with rank_seq=1, then resume sealed session to playing while retaining baseline snapshot.
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET sealed_snapshot='{"wave":1}',resumed_at=85 WHERE id=?`, playingID)
 	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='completed',terminal_at=90,rank_seq=1,first_clear=1,reward_milli=500 WHERE id=?`, playingID)
 	hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET status='completed',score=950,elapsed_seconds=190,terminal_at=90,rank_seq=1,first_clear=1,reward_milli=500,ledger_rows_remaining=? WHERE id=?`, zero, playingID)
-	hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET status='playing',sealed_snapshot=NULL,sealed_at=NULL,resumed_at=95 WHERE id=?`, sealedID)
-	// Abandoning or cancelling requires rank_seq=0; duplicate positive rank_seq is rejected.
-	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='abandoned',terminal_at=100,rank_seq=2,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
-	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='failed',terminal_at=100,rank_seq=1,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
-	hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET status='returned',terminal_at=100,rank_seq=2,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='playing',sealed_at=NULL,resumed_at=NULL WHERE id=?`, sealedID)
+	hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET status='playing',sealed_at=NULL,resumed_at=95 WHERE id=?`, sealedID)
+	// Abandoning or cancelling requires rank_seq=0 and cleared snapshot; duplicate positive rank_seq is rejected.
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='returned',terminal_at=100,rank_seq=2,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='abandoned',sealed_snapshot=NULL,terminal_at=100,rank_seq=2,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='failed',sealed_snapshot=NULL,terminal_at=100,rank_seq=1,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
+	hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET status='returned',sealed_snapshot=NULL,terminal_at=100,rank_seq=2,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
 
 	// Dual all-time best boards allow independent speedrun and score rows per (user, mode).
 	hostileMustExec(t, database, `INSERT INTO game_bluewhale_bests(user_id,mode,board,score,elapsed_seconds,achieved_at,rank_seq) VALUES(?,'express','speedrun',950,190,90,1),(?,'express','score',1200,240,92,2)`, player, player)

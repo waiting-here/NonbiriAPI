@@ -51,6 +51,7 @@ func newSocialDB(t *testing.T, at int64) *socialDB {
 		t.Fatal(err)
 	}
 	exec(string(schema))
+	exec("ALTER TABLE whale_haven_visits ADD COLUMN chazuke_eaten_grams REAL NOT NULL DEFAULT 0 CHECK(chazuke_eaten_grams>=0)")
 	js, err := json.Marshal(s.cfg)
 	if err != nil {
 		t.Fatal(err)

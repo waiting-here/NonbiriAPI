@@ -112,3 +112,10 @@ type SignInResult struct {
 	SignInReceipt
 	Period Period `json:"period"`
 }
+type Entry struct {
+	Enabled               bool   `json:"enabled"`
+	SignableCount         int    `json:"signable_count"`
+	FirstTitle            string `json:"first_title"`
+	SiteDate              string `json:"site_date"`
+	TimezoneOffsetMinutes int    `json:"timezone_offset_minutes"`
+}

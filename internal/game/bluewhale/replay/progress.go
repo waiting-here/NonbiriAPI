@@ -296,7 +296,7 @@ func (r *Run) Step(p Point) bool {
 	r.ticks++
 	// Complete the final active tick before the harbor closes. A boss defeated
 	// on that tick still counts, and pauses or card choices consume no time.
-	if r.ticks == MaxTicks {
+	if r.Mode != "endless" && r.ticks == MaxTicks {
 		defer func() {
 			if r.Phase == "play" || r.Phase == "pick" {
 				r.Phase = "returned"
@@ -358,6 +358,9 @@ func (r *Run) Step(p Point) bool {
 			r.footsteps = slices.Delete(r.footsteps, 0, 1)
 		}
 		r.sampleIn += .45
+	}
+	if r.Mode == "endless" && r.nextOrder >= len(r.orders) {
+		r.extendEndlessOrders()
 	}
 	if r.nextOrder < len(r.orders) {
 		o := r.orders[r.nextOrder]

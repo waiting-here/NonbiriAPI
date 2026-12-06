@@ -183,7 +183,7 @@ Startup initializes absent storage or opens an existing database with the exact 
 
 `maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.5.1"`, `schema_version=63`, `minimum_schema_version=63`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.5.1/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
 
-Current account export `schema_version=41` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v41.json`. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
+Current account export `schema_version=42` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v42.json`. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
 
 ### 1.5 Display time context
 
@@ -2734,7 +2734,7 @@ not proof that deletion has finished; read its cleanup status.
 
 ## 9. Export, privacy, and account deletion
 
-`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v41.json`, with `schema_version:41` and `generated_at`. All fields below describe that current format. Blue Whale includes retained voyages, personal bests and first-clear records. Whale Haven includes the auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
+`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v42.json`, with `schema_version:42` and `generated_at`. All fields below describe that current format. Blue Whale includes retained voyages (including elapsed seconds and seal/resume timestamps, omitting internal run snapshots), dual-board personal bests (`speedrun|score`) and first-clear records. Whale Haven includes the auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
 Structured failure/delivery snapshots and restricted raw diagnostics are also
 excluded; the export retains its existing safe request summaries.
 

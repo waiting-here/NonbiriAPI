@@ -1,6 +1,7 @@
 package whalehaven
 
 import (
+	"errors"
 	"math"
 
 	"github.com/waiting-here/NonbiriAPI/internal/activities"
@@ -8,20 +9,23 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules"
 )
 
-func purchase(w *world, r *resident, op string, cost int64) error {
-	wallet, err := ledger.UserAssetAccount(w.ctx, w.tx, r.id, ledger.Game)
+func purchase(w *world, r *resident, op string, asset ledger.Asset, cost int64) error {
+	wallet, err := ledger.UserAssetAccount(w.ctx, w.tx, r.id, asset)
 	if err != nil {
 		return err
 	}
-	platform, err := ledger.CodedAssetAccount(w.ctx, w.tx, "platform", ledger.Game)
+	platform, err := ledger.CodedAssetAccount(w.ctx, w.tx, "platform", asset)
 	if err != nil {
 		return err
 	}
-	plan, err := ledger.NewWhaleFeedPurchase(ledger.Meta{OperationID: op, ActorUserID: r.id, CreatedAt: w.now / 1000}, wallet.ID, platform.ID, ledger.AmountFromMilli(cost))
+	plan, err := ledger.NewWhaleFeedAssetPurchase(ledger.Meta{OperationID: op, ActorUserID: r.id, CreatedAt: w.now / 1000}, wallet.ID, platform.ID, asset, ledger.AmountFromMilli(cost))
 	if err != nil {
 		return err
 	}
 	_, err = ledger.Apply(w.ctx, w.tx, plan)
+	if errors.Is(err, ledger.ErrInsufficientBalance) && asset == ledger.General {
+		return &problem{"insufficient_balance", "通用悠哉积分不足，请调整购买数量。"}
+	}
 	return err
 }
 func (w *world) quote(r *resident, lots int64) (rules.ExchangeQuote, error) {

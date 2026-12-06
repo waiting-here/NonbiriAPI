@@ -21,6 +21,7 @@ import (
 )
 
 const userRoute = "/api/attendance"
+const entryRoute = "/api/attendance/entry"
 const signInRoute = "/api/attendance/{id}/sign-in"
 const adminRoute = "/admin/api/attendance"
 const adminPeriodRoute = "/admin/api/attendance/{id}"
@@ -30,16 +31,33 @@ func RegisterRoutes(users limitedactivities.UserRouteRegistrar, admins limitedac
 		return ErrInvalid
 	}
 	list := func(w http.ResponseWriter, r *http.Request, user int64, admin bool) {
-		page, size, err := pagination(r)
+		page, size, status, err := pagination(r, admin)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
-		out, err := s.List(r.Context(), user, admin, page, size)
+		out, err := s.ListStatus(r.Context(), user, admin, status, page, size)
 		respond(w, out, err)
 	}
 	if err := users.RegisterUserRoute(http.MethodGet, userRoute, func(w http.ResponseWriter, r *http.Request, p limitedactivities.UserPrincipal) {
 		list(w, r, p.UserID, false)
+	}); err != nil {
+		return err
+	}
+	if err := users.RegisterUserRoute(http.MethodGet, entryRoute, func(w http.ResponseWriter, r *http.Request, p limitedactivities.UserPrincipal) {
+		if r.URL.RawQuery != "" {
+			writeError(w, ErrInvalid)
+			return
+		}
+		if r.Body != nil {
+			raw, e := io.ReadAll(io.LimitReader(r.Body, 1))
+			if e != nil || len(raw) > 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+		}
+		out, err := s.Entry(r.Context(), p.UserID)
+		respond(w, out, err)
 	}); err != nil {
 		return err
 	}
@@ -84,14 +102,22 @@ func RegisterRoutes(users limitedactivities.UserRouteRegistrar, admins limitedac
 		respond(w, out, err)
 	})
 }
-func pagination(r *http.Request) (int, int, error) {
+func pagination(r *http.Request, admin bool) (int, int, string, error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return 0, 0, ErrInvalid
+		return 0, 0, "", ErrInvalid
 	}
 	for k, v := range q {
-		if (k != "page" && k != "page_size") || len(v) != 1 {
-			return 0, 0, ErrInvalid
+		allowed := k == "page" || k == "page_size" || (admin && k == "status")
+		if !allowed || len(v) != 1 {
+			return 0, 0, "", ErrInvalid
+		}
+	}
+	status := ""
+	if admin && q.Has("status") {
+		status = q.Get("status")
+		if status != "" && status != "active" && status != "ended" {
+			return 0, 0, "", ErrInvalid
 		}
 	}
 	values := []int{1, 20}
@@ -99,7 +125,7 @@ func pagination(r *http.Request) (int, int, error) {
 		if q.Has(k) {
 			n, e := strconv.Atoi(q.Get(k))
 			if e != nil || strconv.Itoa(n) != q.Get(k) {
-				return 0, 0, ErrInvalid
+				return 0, 0, "", ErrInvalid
 			}
 			values[i] = n
 		}
@@ -107,10 +133,10 @@ func pagination(r *http.Request) (int, int, error) {
 	if r.Body != nil {
 		raw, e := io.ReadAll(io.LimitReader(r.Body, 1))
 		if e != nil || len(raw) > 0 {
-			return 0, 0, ErrInvalid
+			return 0, 0, "", ErrInvalid
 		}
 	}
-	return values[0], values[1], nil
+	return values[0], values[1], status, nil
 }
 func decode(r *http.Request, out any, required []string) (string, error) {
 	if r.URL.RawQuery != "" || r.Body == nil || len(r.Header.Values("Idempotency-Key")) != 1 {

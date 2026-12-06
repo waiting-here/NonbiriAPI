@@ -84,4 +84,8 @@ type route struct {
 	watches                                                             int
 }
 
-var routes = map[string]route{"voyage": {48, 90, 128, 165, 195, 306, 210, 1, 4}, "express": {18, 25, 36, 48, 64, 105, 57, 2.35, 1}}
+var routes = map[string]route{
+	"voyage":  {48, 90, 128, 165, 195, 306, 210, 1, 4},
+	"express": {18, 25, 36, 48, 64, 105, 57, 2.35, 1},
+	"endless": {48, 90, 128, 165, 195, 306, 210, 1, 0},
+}

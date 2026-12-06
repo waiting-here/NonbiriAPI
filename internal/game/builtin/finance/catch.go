@@ -85,7 +85,7 @@ func (p soloPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish
 	}
 	var user, price, general, game, maxReward int64
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT user_id,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining FROM `+p.table+` WHERE id=? AND status IN ('playing','paused')`, input.SessionID).Scan(&user, &price, &general, &game, &maxReward, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT user_id,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining FROM `+p.table+` WHERE id=? AND status IN ('playing','paused','sealed')`, input.SessionID).Scan(&user, &price, &general, &game, &maxReward, &raw)
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func (p soloPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish
 			return err
 		}
 		var n int
-		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+p.table+` WHERE id=? AND status NOT IN ('playing','paused') AND ledger_rows_remaining=zeroblob(16) AND reward_milli=? AND (status='cancelled')=? AND COALESCE(terminal_operation_id,'')=?`, input.SessionID, input.Reward.Big().Int64(), input.Cancelled, op).Scan(&n)
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+p.table+` WHERE id=? AND status NOT IN ('playing','paused','sealed') AND ledger_rows_remaining=zeroblob(16) AND reward_milli=? AND (status='cancelled')=? AND COALESCE(terminal_operation_id,'')=?`, input.SessionID, input.Reward.Big().Int64(), input.Cancelled, op).Scan(&n)
 		if err != nil {
 			return err
 		}

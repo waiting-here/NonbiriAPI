@@ -230,13 +230,17 @@ func (r *Run) damage(f *Foe, amount float64) {
 	}
 	if f.data.boss {
 		r.BossesDown++
-		if r.BossesDown == r.route.watches {
+		if r.route.watches > 0 && r.BossesDown == r.route.watches {
 			r.Winner = f.Kind
 			r.Phase = "won"
 			r.Score += int(math.Round(r.HP * 12))
 			return
 		}
-		r.message(f.data.clear + "　首领 " + strconv.Itoa(r.BossesDown) + "/" + strconv.Itoa(r.route.watches))
+		if r.route.watches > 0 {
+			r.message(f.data.clear + "　首领 " + strconv.Itoa(r.BossesDown) + "/" + strconv.Itoa(r.route.watches))
+		} else {
+			r.message(f.data.clear + "　首领 ×" + strconv.Itoa(r.BossesDown))
+		}
 	}
 	if f.data.elite {
 		r.ElitesDown++

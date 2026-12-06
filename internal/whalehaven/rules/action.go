@@ -29,16 +29,17 @@ type Action struct {
 }
 
 type Result struct {
-	GameCostMilli int64   `json:"game_cost_milli,omitempty"`
-	CostPearls    int64   `json:"cost_pearls,omitempty"`
-	Harvested     int64   `json:"harvested,omitempty"`
-	AddedGrams    float64 `json:"added_grams,omitempty"`
-	UsedCoupon    bool    `json:"used_coupon,omitempty"`
-	Reward        string  `json:"reward,omitempty"`
+	GameCostMilli    int64   `json:"game_cost_milli,omitempty"`
+	GeneralCostMilli int64   `json:"general_cost_milli,omitempty"`
+	CostPearls       int64   `json:"cost_pearls,omitempty"`
+	Harvested        int64   `json:"harvested,omitempty"`
+	AddedGrams       float64 `json:"added_grams,omitempty"`
+	UsedCoupon       bool    `json:"used_coupon,omitempty"`
+	Reward           string  `json:"reward,omitempty"`
 }
 
 var (
-	foodIDs   = []string{"silver_fish", "sweet_shrimp", "berry_teacake"}
+	foodIDs   = []string{"silver_fish", "sweet_shrimp", "chazuke", "berry_teacake"}
 	decorIDs  = []string{"jelly_lamp", "coral_tea", "golden_clam", "shell_cabinet", "pearl_clock", "sea_planter"}
 	outfitIDs = []string{"maid_classic", "knit_beret", "winter_snow", "whale_hoodie"}
 	errAction = errors.New("操作参数无效。")
@@ -62,6 +63,9 @@ func (s *State) Apply(a Action, now int64, p Parameters) (Result, error) {
 			return Result{}, errAction
 		}
 		s.Inventory[a.FeedID] += a.Quantity
+		if a.FeedID == "chazuke" {
+			return Result{GeneralCostMilli: price * a.Quantity}, nil
+		}
 		return Result{GameCostMilli: price * a.Quantity}, nil
 	case "use_feed":
 		return s.feed(a, now, p)

@@ -1,6 +1,7 @@
 package bluewhale
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,7 +39,12 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 		return err
 	}
 	if err := r.User.RegisterUserRoute("GET", "/api/games/bluewhale/leaderboard", func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
-		v, err := s.Leaderboard(request.Context(), p.UserID, request.URL.Query().Get("mode"))
+		q := request.URL.Query()
+		if len(q["mode"]) > 1 || len(q["board"]) > 1 || len(q["window"]) > 1 {
+			respond(w, nil, ErrInvalid)
+			return
+		}
+		v, err := s.Leaderboard(request.Context(), p.UserID, q.Get("mode"), q.Get("board"), q.Get("window"))
 		respond(w, v, err)
 	}); err != nil {
 		return err
@@ -55,6 +61,41 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 			return
 		}
 		v, err := s.Abandon(request.Context(), Identity{p.UserID, p.SessionBinding}, request.PathValue("id"))
+		respond(w, v, err)
+	}); err != nil {
+		return err
+	}
+	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/seal", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+		body, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: replay.MaxBodyBytes})
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		v, err := s.Seal(request.Context(), Identity{p.UserID, p.SessionBinding}, request.PathValue("id"), body)
+		respond(w, v, err)
+	}); err != nil {
+		return err
+	}
+	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/resume", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+		raw, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: 65536})
+		if err == nil && len(bytes.TrimSpace(raw)) > 0 {
+			var body struct{}
+			err = httpapi.DecodeJSON(raw, &body)
+		}
+		if err != nil {
+			if errors.Is(err, httpapi.ErrTooLarge) {
+				httperr.WriteError(w, httperr.New(httperr.CodePayloadTooLarge, "request body is too large"))
+			} else {
+				respond(w, nil, ErrInvalid)
+			}
+			return
+		}
+		keys := request.Header.Values("Idempotency-Key")
+		if len(keys) != 1 {
+			respond(w, nil, ErrInvalid)
+			return
+		}
+		v, err := s.Resume(request.Context(), Identity{p.UserID, p.SessionBinding}, request.PathValue("id"), keys[0])
 		respond(w, v, err)
 	}); err != nil {
 		return err

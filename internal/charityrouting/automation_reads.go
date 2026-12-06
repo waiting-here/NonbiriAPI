@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
@@ -136,17 +137,129 @@ func (s *Service) AutomationCatalog(ctx context.Context, userID, donationID, key
 	if !owned {
 		return out, ErrNotFound
 	}
-	out.Data, out.Pagination, out.ManualCatalogRevision, err = readManualCandidatesTx(ctx, tx, keyID, q, page)
+	out.Data, out.Pagination, out.ManualCatalogRevision, err = readAutomationCatalogCandidatesTx(ctx, tx, donationID, keyID, q, page)
 	if err != nil {
 		return out, err
 	}
 	var revision int64
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(e.revision,1),COALESCE(e.state,'unknown') FROM donation_keys dk LEFT JOIN model_discovery_evidence e ON e.endpoint_key_id=dk.endpoint_key_id WHERE dk.id=?`, keyID).Scan(&revision, &out.DiscoveryState)
+	err = tx.QueryRowContext(ctx, `SELECT
+ COALESCE(e.revision, (
+  SELECT MAX(COALESCE(st.result_generation,1))
+  FROM donation_uses u
+  JOIN donation_use_revisions ur ON ur.id IN (u.current_pending_revision_id,u.current_approved_revision_id) AND ur.use_id=u.id
+  JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id
+  JOIN discovery_source_states st ON st.source_revision_id=`+connectionstore.DiscoverySourceRevisionSQL+`
+  WHERE u.donation_key_id=dk.id
+ ), 1),
+ COALESCE(e.state, (
+  SELECT cur.state
+  FROM donation_uses u
+  JOIN donation_use_revisions ur ON ur.id IN (u.current_pending_revision_id,u.current_approved_revision_id) AND ur.use_id=u.id
+  JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id
+  JOIN discovery_source_states st ON st.source_revision_id=`+connectionstore.DiscoverySourceRevisionSQL+`
+  JOIN discovery_runs cur ON cur.id=st.current_run_id AND cur.source_revision_id=st.source_revision_id
+  WHERE u.donation_key_id=dk.id
+  ORDER BY CASE WHEN ur.id=u.current_pending_revision_id THEN 0 ELSE 1 END, u.id ASC
+  LIMIT 1
+ ), 'unknown')
+FROM donation_keys dk
+LEFT JOIN model_discovery_evidence e ON e.endpoint_key_id=dk.endpoint_key_id
+WHERE dk.id=?`, keyID).Scan(&revision, &out.DiscoveryState)
 	if err != nil {
 		return out, err
 	}
 	out.DiscoveryRevision = strconv.FormatInt(revision, 10)
 	return out, tx.Commit()
+}
+
+func readAutomationCatalogCandidatesTx(ctx context.Context, tx *sql.Tx, donationID, keyID int64, q string, page pagination.Request) ([]ManualCandidate, *pagination.Metadata, string, error) {
+	var revision int64
+	if err := tx.QueryRowContext(ctx, `SELECT manual_catalog_revision FROM donation_keys WHERE id=?`, keyID).Scan(&revision); err != nil {
+		return nil, nil, "", err
+	}
+	cte := `WITH raw AS (
+ SELECT ac.normalized_model_id AS model_id,1 AS auto_src,0 AS donor_src,0 AS charity_src
+ FROM donation_keys dk
+ JOIN donation_uses u ON u.donation_key_id=dk.id
+ JOIN donation_use_revisions ur ON ur.id IN (u.current_pending_revision_id,u.current_approved_revision_id) AND ur.use_id=u.id
+ JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id
+ JOIN discovery_source_states st ON st.source_revision_id=` + connectionstore.DiscoverySourceRevisionSQL + `
+ JOIN discovery_runs r ON r.id=COALESCE(st.last_successful_run_id,st.current_run_id) AND r.source_revision_id=st.source_revision_id AND r.state='succeeded'
+ JOIN model_catalog_entries ac INDEXED BY idx_catalog_run_model ON ac.discovery_run_id=r.id AND ac.source_type='automatic'
+ WHERE dk.id=?
+ UNION ALL
+ SELECT dc.normalized_model_id,0,1,0
+ FROM donation_keys dk
+ JOIN donations d ON d.id=dk.donation_id
+ JOIN donation_uses u ON u.donation_key_id=dk.id
+ JOIN donation_use_revisions ur ON ur.id IN (u.current_pending_revision_id,u.current_approved_revision_id) AND ur.use_id=u.id
+ JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id AND a.owner_user_id=d.user_id AND a.relationship_valid=1
+ JOIN model_catalog_entries dc ON dc.endpoint_key_id=a.endpoint_key_id AND dc.source_type='manual'
+ WHERE dk.id=? AND dk.donation_id=?
+ UNION ALL
+ SELECT dm.normalized_model_id,0,0,1
+ FROM donation_key_manual_models dm
+ WHERE dm.donation_key_id=?
+),
+grouped AS (
+ SELECT r.model_id,COALESCE(dm.display_name,r.model_id) AS display_name,
+  MAX(r.auto_src) AS auto_src,MAX(r.donor_src) AS donor_src,MAX(r.charity_src) AS charity_src,
+  dm.id AS manual_id,dm.revision AS manual_rev
+ FROM raw r
+ LEFT JOIN donation_key_manual_models dm ON dm.donation_key_id=? AND dm.normalized_model_id=r.model_id
+ WHERE r.model_id<>''
+ GROUP BY r.model_id
+)`
+	filter := ""
+	baseArgs := []any{keyID, keyID, donationID, keyID, keyID}
+	if q != "" {
+		filter = ` WHERE (instr(lower(model_id),lower(?))>0 OR instr(lower(display_name),lower(?))>0)`
+		baseArgs = append(baseArgs, q, q)
+	}
+	var total int64
+	if err := tx.QueryRowContext(ctx, cte+` SELECT COUNT(*) FROM grouped`+filter, baseArgs...).Scan(&total); err != nil {
+		return nil, nil, "", err
+	}
+	meta, offset, err := page.Window(total)
+	if err != nil {
+		return nil, nil, "", ErrInvalidRequest
+	}
+	out := make([]ManualCandidate, 0)
+	if total == 0 || offset >= total {
+		return out, &meta, strconv.FormatInt(revision, 10), nil
+	}
+	selectArgs := append(append([]any{}, baseArgs...), page.Size, offset)
+	rows, err := tx.QueryContext(ctx, cte+` SELECT model_id,display_name,auto_src,donor_src,charity_src,manual_id,manual_rev FROM grouped`+filter+` ORDER BY model_id ASC LIMIT ? OFFSET ?`, selectArgs...)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item ManualCandidate
+		var autoSrc, donorSrc, charitySrc int
+		var id, rev sql.NullInt64
+		if err = rows.Scan(&item.UpstreamModelID, &item.DisplayName, &autoSrc, &donorSrc, &charitySrc, &id, &rev); err != nil {
+			return nil, nil, "", err
+		}
+		switch {
+		case autoSrc > 0 && (charitySrc > 0 || donorSrc > 0):
+			item.Source = "both"
+		case autoSrc > 0:
+			item.Source = "automatic"
+		case charitySrc > 0:
+			item.Source = "manual"
+		default:
+			item.Source = "donor_manual"
+		}
+		item.Verified = autoSrc > 0
+		if id.Valid {
+			idText, revisionText := strconv.FormatInt(id.Int64, 10), strconv.FormatInt(rev.Int64, 10)
+			item.ManualEntryID = &idText
+			item.ManualEntryRevision = &revisionText
+		}
+		out = append(out, item)
+	}
+	return out, &meta, strconv.FormatInt(revision, 10), rows.Err()
 }
 
 func (s *Service) AutomationModels(ctx context.Context, actorID int64, query string, page pagination.Request) (AutomationPage[StewardCharityModel], error) {

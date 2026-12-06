@@ -111,8 +111,11 @@ func (s *Service) Start(ctx context.Context, user int64, mode, key string) (View
 	if err != nil {
 		return View{}, err
 	}
-	reward := cfg.Express
-	if mode == "voyage" {
+	var reward int64
+	switch mode {
+	case "express":
+		reward = cfg.Express
+	case "voyage":
 		reward = cfg.Voyage
 	}
 	err = s.finance.Start(ctx, tx, finance.SoloStart{Meta: ledger.Meta{OperationID: op, ActorUserID: user, CreatedAt: now}, SessionID: id, UserID: user, Ticket: ledger.AmountFromMilli(cfg.Price), MayReward: reward > 0}, func(ctx context.Context, tx *sql.Tx, payment ledger.Payment, hold db.U128) error {
@@ -158,6 +161,9 @@ func (s *Service) Read(ctx context.Context, identity Identity) (*View, error) {
 	}
 	r, err := scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE user_id=? AND status='playing'`, identity.UserID))
 	if errors.Is(err, ErrNotFound) {
+		r, err = scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE user_id=? AND status='sealed'`, identity.UserID))
+	}
+	if errors.Is(err, ErrNotFound) {
 		r, err = scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE user_id=? AND terminal_at>? ORDER BY created_at DESC,rowid DESC LIMIT 1`, identity.UserID, nowMS/1000-retentionSeconds))
 	}
 	if errors.Is(err, ErrNotFound) {
@@ -169,7 +175,7 @@ func (s *Service) Read(ctx context.Context, identity Identity) (*View, error) {
 	if err = s.authorizeExisting(ctx, tx, r, identity, "read"); err != nil {
 		return nil, err
 	}
-	if r.TerminalAt == nil && nowMS/1000 >= r.ExpiresAt {
+	if r.Status == "playing" && nowMS/1000 >= r.ExpiresAt {
 		if err = tx.Rollback(); err != nil {
 			return nil, err
 		}
@@ -207,6 +213,9 @@ func (s *Service) Finish(ctx context.Context, identity Identity, id string, body
 		}
 		return View{}, ErrConflict
 	}
+	if r.Status != "playing" {
+		return View{}, ErrConflict
+	}
 	if err = tx.Rollback(); err != nil {
 		return View{}, err
 	}
@@ -226,22 +235,269 @@ func (s *Service) Finish(ctx context.Context, identity Identity, id string, body
 		if err != nil {
 			return View{}, err
 		}
-		if int64(ticks) > (nowMS/1000-r.CreatedAt+2)*60 {
+		segmentStart := r.CreatedAt
+		if r.ResumedAt != nil {
+			segmentStart = *r.ResumedAt
+		}
+		if int64(ticks) > (nowMS/1000-segmentStart+2)*60 {
 			return View{}, ErrInvalid
 		}
-		result, err = s.verify(ctx, r.Seed, r.Mode, body)
+		if len(r.SnapshotRaw) == 0 && s.verify != nil {
+			result, err = s.verify(ctx, r.Seed, r.Mode, body)
+		} else {
+			result, err = s.verifySegment(ctx, r.Seed, r.Mode, r.SnapshotRaw, body)
+		}
 		if err != nil {
 			return View{}, err
 		}
 	}
 	return s.settle(ctx, identity, id, "finish", sum[:], result)
 }
+
+func (s *Service) Seal(ctx context.Context, identity Identity, id string, body []byte) (View, error) {
+	if !db.ValidateOpaqueID(id, "bw_") || len(body) == 0 || len(body) > replay.MaxBodyBytes {
+		return View{}, ErrInvalid
+	}
+	sum := sha256.Sum256(body)
+	readTx, nowMS, err := s.beginRead(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	defer readTx.Rollback()
+	if err = s.authorizer.AuthorizeUserMutation(ctx, readTx, identity.UserID); err != nil {
+		return View{}, err
+	}
+	r, err := s.load(ctx, readTx, id, identity.UserID)
+	if err != nil {
+		return View{}, err
+	}
+	if err = s.authorizeExisting(ctx, readTx, r, identity, "seal"); err != nil {
+		return View{}, err
+	}
+	if r.Status == "sealed" && bytes.Equal(r.LastHash, sum[:]) {
+		return r.View, nil
+	}
+	if r.Mode != "endless" {
+		return View{}, ErrInvalid
+	}
+	if r.Status != "playing" {
+		return View{}, ErrConflict
+	}
+	var otherSealed string
+	err = readTx.QueryRowContext(ctx, `SELECT id FROM game_bluewhale_sessions WHERE user_id=? AND status='sealed'`, identity.UserID).Scan(&otherSealed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return View{}, err
+	}
+	if err == nil && otherSealed != id {
+		return View{}, ErrConflict
+	}
+	if err = readTx.Rollback(); err != nil {
+		return View{}, err
+	}
+	if nowMS/1000 >= r.ExpiresAt {
+		_, err := s.settle(ctx, identity, id, "read", nil, replay.Result{})
+		if err != nil {
+			return View{}, err
+		}
+		return View{}, ErrConflict
+	}
+	if _, loaded := s.verifying.LoadOrStore(r.User, true); loaded {
+		return View{}, replay.ErrBusy
+	}
+	defer s.verifying.Delete(r.User)
+	select {
+	case s.verifySlots <- struct{}{}:
+		defer func() { <-s.verifySlots }()
+	default:
+		return View{}, replay.ErrBusy
+	}
+	ticks, err := replay.TickCount(body)
+	if err != nil {
+		return View{}, err
+	}
+	segmentStart := r.CreatedAt
+	if r.ResumedAt != nil {
+		segmentStart = *r.ResumedAt
+	}
+	if int64(ticks) > (nowMS/1000-segmentStart+2)*60 {
+		return View{}, ErrInvalid
+	}
+	sealRes, err := s.verifySeal(ctx, r.Seed, r.Mode, r.SnapshotRaw, body)
+	if err != nil {
+		return View{}, err
+	}
+	tx, writeNowMS, err := s.begin(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	defer tx.Rollback()
+	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, identity.UserID); err != nil {
+		return View{}, err
+	}
+	r, err = s.load(ctx, tx, id, identity.UserID)
+	if err != nil {
+		return View{}, err
+	}
+	if err = s.authorizeExisting(ctx, tx, r, identity, "seal"); err != nil {
+		return View{}, err
+	}
+	if r.Status == "sealed" && bytes.Equal(r.LastHash, sum[:]) {
+		return r.View, nil
+	}
+	if r.Mode != "endless" {
+		return View{}, ErrInvalid
+	}
+	if r.Status != "playing" {
+		return View{}, ErrConflict
+	}
+	now := writeNowMS / 1000
+	if now >= r.ExpiresAt {
+		r.LastHash = nil
+		if err = s.finish(ctx, tx, &r, "abandoned", now); err != nil {
+			return View{}, err
+		}
+		if err = tx.Commit(); err != nil {
+			return View{}, err
+		}
+		return View{}, ErrConflict
+	}
+	err = tx.QueryRowContext(ctx, `SELECT id FROM game_bluewhale_sessions WHERE user_id=? AND status='sealed'`, identity.UserID).Scan(&otherSealed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return View{}, err
+	}
+	if err == nil {
+		return View{}, ErrConflict
+	}
+	sealedAt := now
+	if sealedAt < r.CreatedAt {
+		sealedAt = r.CreatedAt
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE game_bluewhale_sessions SET status='sealed',score=?,elapsed_seconds=?,sealed_snapshot=?,sealed_at=?,last_request_hash=? WHERE id=? AND user_id=? AND status='playing'`,
+		sealRes.Score, sealRes.Ticks/60, string(sealRes.Snapshot), sealedAt, sum[:], id, identity.UserID)
+	if err != nil {
+		return View{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		if err != nil {
+			return View{}, err
+		}
+		return View{}, ErrConflict
+	}
+	r, err = s.load(ctx, tx, id, identity.UserID)
+	if err != nil {
+		return View{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return View{}, err
+	}
+	return r.View, nil
+}
+
+func (s *Service) Resume(ctx context.Context, identity Identity, id, key string) (View, error) {
+	if identity.UserID <= 0 || !db.ValidateOpaqueID(id, "bw_") {
+		return View{}, ErrInvalid
+	}
+	if _, err := idempotency.KeyHash(key); err != nil {
+		return View{}, ErrInvalid
+	}
+	tx, nowMS, err := s.begin(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	defer tx.Rollback()
+	now := nowMS / 1000
+	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, identity.UserID); err != nil {
+		return View{}, err
+	}
+	r, err := s.load(ctx, tx, id, identity.UserID)
+	if err != nil {
+		return View{}, err
+	}
+	if err = s.authorizeExisting(ctx, tx, r, identity, "resume"); err != nil {
+		return View{}, err
+	}
+	actor := startActor(identity.UserID)
+	digest, _ := idempotency.RequestDigest(idempotency.DigestInput{
+		ActorScopeHash: actor,
+		Method:         "POST",
+		Route:          "/api/games/bluewhale/sessions/" + id + "/resume",
+		Body:           []byte("{}"),
+	})
+	decision, err := idempotency.Begin(ctx, tx, idempotency.BeginInput{
+		Scope:       idempotency.ScopeControlMutation,
+		ActorHash:   actor,
+		Key:         key,
+		RequestHash: digest,
+		DecisionNow: now,
+	})
+	if err != nil {
+		return View{}, err
+	}
+	if decision.Kind == idempotency.Replay {
+		return r.View, nil
+	}
+	if r.Status != "sealed" {
+		return View{}, ErrConflict
+	}
+	var existing string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM game_bluewhale_sessions WHERE user_id=? AND status='playing'`, identity.UserID).Scan(&existing)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return View{}, err
+	}
+	if err == nil {
+		active, err := s.load(ctx, tx, existing, identity.UserID)
+		if err != nil {
+			return View{}, err
+		}
+		if now < active.ExpiresAt {
+			return View{}, ErrConflict
+		}
+		active.LastHash = nil
+		if err = s.finish(ctx, tx, &active, "abandoned", now); err != nil {
+			return View{}, err
+		}
+	}
+	expiresAt := now + sessionSeconds
+	if expiresAt <= r.CreatedAt {
+		expiresAt = r.CreatedAt + 1
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE game_bluewhale_sessions SET status='playing',sealed_at=NULL,resumed_at=?,expires_at=? WHERE id=? AND user_id=? AND status='sealed'`,
+		now, expiresAt, id, identity.UserID)
+	if err != nil {
+		return View{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		if err != nil {
+			return View{}, err
+		}
+		return View{}, ErrConflict
+	}
+	if err = useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: identity.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+		return View{}, err
+	}
+	receipt, _ := json.Marshal(struct {
+		ID string `json:"id"`
+	}{id})
+	if err = idempotency.Complete(ctx, tx, decision, 200, receipt); err != nil {
+		return View{}, err
+	}
+	r, err = s.load(ctx, tx, id, identity.UserID)
+	if err != nil {
+		return View{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return View{}, err
+	}
+	return r.View, nil
+}
+
 func (s *Service) Abandon(ctx context.Context, identity Identity, id string) (View, error) {
 	if !db.ValidateOpaqueID(id, "bw_") {
 		return View{}, ErrInvalid
 	}
 	return s.settle(ctx, identity, id, "abandon", nil, replay.Result{})
 }
+
 func (s *Service) settle(ctx context.Context, identity Identity, id, action string, digest []byte, result replay.Result) (View, error) {
 	tx, nowMS, err := s.begin(ctx)
 	if err != nil {
@@ -264,20 +520,22 @@ func (s *Service) settle(ctx context.Context, identity Identity, id, action stri
 		}
 		return View{}, ErrConflict
 	}
+	if action == "finish" && r.Status != "playing" {
+		return View{}, ErrConflict
+	}
 	now := nowMS / 1000
 	status := "abandoned"
-	if now < r.ExpiresAt {
-		switch action {
-		case "read":
-			return r.View, nil
-		case "finish":
-			r.Score = result.Score
-			status = "failed"
-			if result.Won {
-				status = "completed"
-			} else if result.Returned {
-				status = "returned"
-			}
+	if action == "read" && (r.Status == "sealed" || now < r.ExpiresAt) {
+		return r.View, nil
+	}
+	if action == "finish" && now < r.ExpiresAt {
+		r.Score = result.Score
+		r.ElapsedSeconds = result.Ticks / 60
+		status = "failed"
+		if result.Won {
+			status = "completed"
+		} else if result.Returned {
+			status = "returned"
 		}
 	}
 	r.LastHash = digest

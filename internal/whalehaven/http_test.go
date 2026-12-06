@@ -575,6 +575,20 @@ func TestAvailabilityHomeStatusReflectsKeeperStates(t *testing.T) {
 	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "home_ok" {
 		t.Fatalf("recalled fed home availability: %v", v)
 	}
+	// Low satiety with food in the bowl and no keeper-meal restriction stays home_ok (not hungry).
+	if _, err := f.store.DB().Exec(`UPDATE whale_haven_profiles SET snapshot=json_set(snapshot,'$.whale.satiety',10,'$.whale.needsKeeperMeal',json('false')) WHERE user_id=?`, a); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "home_ok" {
+		t.Fatalf("low satiety with food in bowl should be home_ok, got: %v", v)
+	}
+	// Food in bowl with needsKeeperMeal=true surfaces needs_keeper_meal.
+	if _, err := f.store.DB().Exec(`UPDATE whale_haven_profiles SET snapshot=json_set(snapshot,'$.whale.needsKeeperMeal',json('true')) WHERE user_id=?`, a); err != nil {
+		t.Fatal(err)
+	}
+	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "needs_keeper_meal" {
+		t.Fatalf("needsKeeperMeal with food in bowl should be needs_keeper_meal, got: %v", v)
+	}
 	f.at = f.at.Add(49 * time.Hour)
 	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["enabled"] != true || v["home_status"] != nil {
 		t.Fatalf("old save should still open the home without an unchecked status: %v", v)
@@ -584,5 +598,164 @@ func TestAvailabilityHomeStatusReflectsKeeperStates(t *testing.T) {
 	}
 	if v := f.call(t, a, "availability", nil, "", http.StatusOK); v["home_status"] != "foraging" {
 		t.Fatalf("foraging availability: %v", v)
+	}
+}
+
+func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
+	f := newStationFixture(t)
+	f.enable(t)
+	host := f.user(t, "host-keeper")
+	guest := f.user(t, "guest-keeper")
+
+	hostAdopted := f.adopt(t, host, "茶鲸")
+	hostDoor := hostAdopted["social"].(map[string]any)["door"].(string)
+	guestAdopted := f.adopt(t, guest, "客鲸")
+	guestDoor := guestAdopted["social"].(map[string]any)["door"].(string)
+
+	fundWallet := func(uid int64, asset ledger.Asset, milli int64) {
+		t.Helper()
+		tx, err := f.store.DB().BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		wallet, err := ledger.UserAssetAccount(t.Context(), tx, uid, asset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ext, err := ledger.CodedAssetAccount(t.Context(), tx, "external", asset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, _ := db.GenerateOpaqueID("op_")
+		meta := ledger.Meta{OperationID: op, ActorUserID: uid, CreatedAt: f.at.Unix()}
+		var plan ledger.Plan
+		if asset == ledger.Game {
+			plan, err = ledger.NewAdminGameAdjustment(meta, wallet.ID, ext.ID, ledger.AmountFromMilli(milli), "test game fund")
+		} else {
+			plan, err = ledger.NewAdminUserAdjustment(meta, wallet.ID, ext.ID, ledger.AmountFromMilli(milli), 0, ledger.Amount{}, "test general fund")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = ledger.Apply(t.Context(), tx, plan); err != nil {
+			t.Fatal(err)
+		}
+		if err = tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Fund ONLY game wallet (50,000 game credits = 50,000,000 milli) for host: buying chazuke MUST fail with general-credit message!
+	fundWallet(host, ledger.Game, 50_000_000)
+	revHost := strconv.Itoa(int(hostAdopted["snapshot"].(map[string]any)["revision"].(float64)))
+	errResp := f.call(t, host, "actions", map[string]any{
+		"type":                       "buy_feed",
+		"feedId":                     "chazuke",
+		"quantity":                   1,
+		"expected_profile_revision":  revHost,
+		"expected_settings_revision": "2",
+	}, "chazuke-from-game-only-rejected", http.StatusConflict)
+	errMsg := errResp["error"].(map[string]any)["message"].(string)
+	if !strings.Contains(errMsg, "通用悠哉积分不足") {
+		t.Fatalf("expected general credit insufficient message, got: %v", errResp)
+	}
+
+	// Fund exact 20,000 general credits (20,000,000 milli) for guest and buy 1 chazuke + idempotent replay; buying silver_fish with 0 game credits fails with game-credit message!
+	fundWallet(guest, ledger.General, 20_000_000)
+	revGuest := strconv.Itoa(int(guestAdopted["snapshot"].(map[string]any)["revision"].(float64)))
+	errGameResp := f.call(t, guest, "actions", map[string]any{
+		"type":                       "buy_feed",
+		"feedId":                     "silver_fish",
+		"quantity":                   1,
+		"expected_profile_revision":  revGuest,
+		"expected_settings_revision": "2",
+	}, "silver-fish-from-general-only-rejected", http.StatusConflict)
+	if !strings.Contains(errGameResp["error"].(map[string]any)["message"].(string), "游戏积分不足") {
+		t.Fatalf("expected game credit insufficient message, got: %v", errGameResp)
+	}
+
+	buyOne := map[string]any{
+		"type":                       "buy_feed",
+		"feedId":                     "chazuke",
+		"quantity":                   1,
+		"expected_profile_revision":  revGuest,
+		"expected_settings_revision": "2",
+	}
+	boughtOne := f.call(t, guest, "actions", buyOne, "guest-buy-exact-one-chazuke", http.StatusOK)
+	replayOne := f.call(t, guest, "actions", buyOne, "guest-buy-exact-one-chazuke", http.StatusOK)
+	if replayOne["operation_id"] != boughtOne["operation_id"] {
+		t.Fatalf("idempotent chazuke purchase changed operation_id")
+	}
+	guestSnap := replayOne["snapshot"].(map[string]any)
+	if guestSnap["inventory"].(map[string]any)["chazuke"] != 1.0 || guestSnap["wallet"].(map[string]any)["generalMilli"] != "0" {
+		t.Fatalf("unexpected guest chazuke purchase state: %v", guestSnap)
+	}
+
+	// Fund 40,000 general credits for host, buy 2 portions of chazuke, and serve 1 portion (180g) into host's bowl.
+	fundWallet(host, ledger.General, 40_000_000)
+	boughtTwo := f.call(t, host, "actions", map[string]any{
+		"type":                       "buy_feed",
+		"feedId":                     "chazuke",
+		"quantity":                   2,
+		"expected_profile_revision":  revHost,
+		"expected_settings_revision": "2",
+	}, "host-buy-two-chazuke-portions", http.StatusOK)["snapshot"].(map[string]any)
+	if boughtTwo["inventory"].(map[string]any)["chazuke"] != 2.0 || boughtTwo["wallet"].(map[string]any)["generalMilli"] != "0" || boughtTwo["wallet"].(map[string]any)["gameMilli"] != "50000000" {
+		t.Fatalf("unexpected host two-portion chazuke state: %v", boughtTwo)
+	}
+
+	// Put host whale to sleep (after serving chazuke) so ONLY the guest eats from host's chazuke bowl, making recovered grams exact!
+	revHost = strconv.Itoa(int(boughtTwo["revision"].(float64)))
+	fedHost := f.call(t, host, "actions", map[string]any{
+		"type":                       "use_feed",
+		"feedId":                     "chazuke",
+		"expected_profile_revision":  revHost,
+		"expected_settings_revision": "2",
+	}, "host-serve-chazuke-portion-1", http.StatusOK)["snapshot"].(map[string]any)
+	if fedHost["home"].(map[string]any)["troughFeedType"] != "chazuke" || fedHost["home"].(map[string]any)["troughGrams"] != 180.0 {
+		t.Fatalf("unexpected fed chazuke bowl: %v", fedHost["home"])
+	}
+	forceSleep := true
+	revHost = strconv.Itoa(int(fedHost["revision"].(float64)))
+	sleepingHost := f.call(t, host, "actions", map[string]any{
+		"type":                       "toggle_sleep",
+		"forceSleep":                 forceSleep,
+		"expected_profile_revision":  revHost,
+		"expected_settings_revision": "2",
+	}, "host-sleep-before-guest-sneak", http.StatusOK)["snapshot"].(map[string]any)
+
+	// Send guest to visit host, advance 1000 seconds so guest sneaks chazuke, persist visit via profile read, then host flicks guest!
+	revGuest = strconv.Itoa(int(guestSnap["revision"].(float64)))
+	f.call(t, guest, "actions", map[string]any{
+		"type":                       "send_visit",
+		"target":                     hostDoor,
+		"allowHire":                  false,
+		"expected_profile_revision":  revGuest,
+		"expected_settings_revision": "2",
+	}, "guest-visit-host-chazuke-bowl", http.StatusOK)
+
+	sneakSeconds := int64(1000)
+	f.at = f.at.Add(time.Duration(sneakSeconds) * time.Second)
+	hostBeforeFlick := f.call(t, host, "profile", nil, "", http.StatusOK)["snapshot"].(map[string]any)
+	troughBeforeFlick := hostBeforeFlick["home"].(map[string]any)["troughGrams"].(float64)
+	eatenByGuest := 180.0 - troughBeforeFlick
+	if eatenByGuest <= 0 {
+		t.Fatalf("expected guest to eat chazuke, troughBeforeFlick=%v (sleepingHost=%v)", troughBeforeFlick, sleepingHost["whale"])
+	}
+	wantRecover := eatenByGuest * float64(config.Defaults().Value("flick_recover_bp")) / 10000.0
+
+	revHost = strconv.Itoa(int(hostBeforeFlick["revision"].(float64)))
+	afterFlick := f.call(t, host, "actions", map[string]any{
+		"type":                       "catch_guest",
+		"neighborId":                 guestDoor,
+		"action":                     "flick",
+		"expected_profile_revision":  revHost,
+		"expected_settings_revision": "2",
+	}, "host-flick-chazuke-sneaker", http.StatusOK)["snapshot"].(map[string]any)
+	gotTrough := afterFlick["home"].(map[string]any)["troughGrams"].(float64)
+	if gotTrough < troughBeforeFlick+wantRecover-1e-6 || gotTrough > troughBeforeFlick+wantRecover+1e-6 {
+		t.Fatalf("chazuke flick recovery mismatch: got trough=%.6f, want %.6f (before=%.6f, eaten=%.6f, recover=%.6f)",
+			gotTrough, troughBeforeFlick+wantRecover, troughBeforeFlick, eatenByGuest, wantRecover)
 	}
 }
