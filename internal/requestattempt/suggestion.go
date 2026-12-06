@@ -26,8 +26,12 @@ func rejectionSuggestion(field, reason string) string {
 		return "Send the tool output as a string, serializing any structured result as JSON."
 	case "assistant reasoning content must be a string":
 		return "Send reasoning_content as text or omit the empty field."
-	case "invalid Google continuation metadata", "thought signature has no matching message part", "Google continuation parts do not match the assistant history":
+	case "invalid Google continuation metadata", "thought signature has no matching message part", "Google continuation parts do not match the assistant history", "expected a nonempty opaque signature", "expected a nonempty opaque thought signature":
 		return "Replay the original assistant response with its matching Google parts, tool calls and signatures."
+	case "expected a string tool name", "tool result name does not match paired tool call":
+		return "Omit the tool message name or set it to the exact function name from the paired assistant tool call."
+	case "expected a boolean strict setting":
+		return "Set strict to true or false, or omit it."
 	case "expected an array of up to 128 function calls", "expected a function call with supported attributes", "expected a function object containing name and arguments":
 		return "Use a tool_calls array of function entries with an ID, function name and arguments."
 	case "expected a supported function name":
