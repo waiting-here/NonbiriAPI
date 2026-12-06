@@ -122,7 +122,14 @@ func ValidateRequest(request *openai.ChatRequest) error {
 func fieldRejection(field, reason string) error {
 	return fmt.Errorf("%w: %w", ErrInvalidRequest, &connectorcontract.RequestRejection{Stage: "protocol preflight", Field: field, Reason: reason})
 }
+func modelRejection(field, reason string) error {
+	return fmt.Errorf("%w: %w", ErrInvalidRequest, &connectorcontract.RequestRejection{Stage: "model preflight", Field: field, Reason: reason})
+}
 func describeInvalid(err error, field, reason string) error {
+	var existing *connectorcontract.RequestRejection
+	if errors.As(err, &existing) {
+		return err
+	}
 	if errors.Is(err, ErrInvalidRequest) {
 		return fieldRejection(field, reason)
 	}
@@ -170,6 +177,7 @@ func compileRequestWithDefaultResolver(request *openai.ChatRequest, upstreamMode
 		"stream": true, "temperature": true, "top_p": true, "stop": true,
 		"tools": true, "tool_choice": true, "parallel_tool_calls": true,
 		"stream_options": true, "safety_identifier": true,
+		"n": true, "response_format": true, "logit_bias": true, "logprobs": true, "reasoning_effort": true,
 	}
 	raw := make(map[string][]byte, len(fields))
 	defer func() {
@@ -192,6 +200,34 @@ func compileRequestWithDefaultResolver(request *openai.ChatRequest, upstreamMode
 	}
 	if _, ok := raw["model"]; !ok {
 		return nil, ErrInvalidRequest
+	}
+	if nRaw := raw["n"]; len(nRaw) > 0 && !isNull(nRaw) {
+		nVal, nSet, nErr := parseOptionalPositiveInt(nRaw)
+		if nErr != nil || !nSet || nVal != 1 {
+			return nil, fieldRejection("n", "expected the integer 1")
+		}
+	}
+	if rfRaw := raw["response_format"]; len(rfRaw) > 0 && !isNull(rfRaw) {
+		rfObj, rfErr := strictObject(rfRaw)
+		var rfType string
+		if rfErr != nil || !onlyKeys(rfObj, "type") || json.Unmarshal(rfObj["type"], &rfType) != nil || rfType != "text" {
+			return nil, fieldRejection("response_format", "field cannot be represented by this connector")
+		}
+	}
+	if lbRaw := raw["logit_bias"]; len(lbRaw) > 0 && !isNull(lbRaw) {
+		lbObj, lbErr := strictObject(lbRaw)
+		if lbErr != nil || len(lbObj) != 0 {
+			return nil, fieldRejection("logit_bias", "field cannot be represented by this connector")
+		}
+	}
+	if lpRaw := raw["logprobs"]; len(lpRaw) > 0 && !isNull(lpRaw) {
+		lpVal, lpSet, lpErr := parseOptionalBool(lpRaw)
+		if lpErr != nil || (lpSet && lpVal) {
+			return nil, fieldRejection("logprobs", "field cannot be represented by this connector")
+		}
+	}
+	if reRaw := raw["reasoning_effort"]; len(reRaw) > 0 && !isNull(reRaw) {
+		return nil, fieldRejection("reasoning_effort", "field cannot be represented by this connector")
 	}
 
 	maxTokens, err := parseMaxTokensWithDefaultResolver(raw["max_tokens"], raw["max_completion_tokens"], resolve)
@@ -259,7 +295,7 @@ func compileRequestWithDefaultResolver(request *openai.ChatRequest, upstreamMode
 		choice = nil
 	}
 
-	messages, system, err := parseMessages(raw["messages"])
+	messages, system, err := parseMessagesForModel(raw["messages"], upstreamModel)
 	if err != nil {
 		clear(temperature)
 		clear(topP)
@@ -506,9 +542,16 @@ func parseTools(raw []byte) ([]outboundTool, map[string]struct{}, error) {
 			return nil, nil, ErrInvalidRequest
 		}
 		function, err := strictObject(object["function"])
-		if err != nil || !onlyKeys(function, "name", "description", "parameters") {
+		if err != nil || !onlyKeys(function, "name", "description", "parameters", "strict") {
 			clearTools(tools)
 			return nil, nil, ErrInvalidRequest
+		}
+		if rawStrict, hasStrict := function["strict"]; hasStrict && !isNull(rawStrict) {
+			var strict bool
+			if json.Unmarshal(rawStrict, &strict) != nil || strict {
+				clearTools(tools)
+				return nil, nil, ErrInvalidRequest
+			}
 		}
 		var name, description string
 		if json.Unmarshal(function["name"], &name) != nil || !functionNameRegexp.MatchString(name) {
@@ -525,14 +568,25 @@ func parseTools(raw []byte) ([]outboundTool, map[string]struct{}, error) {
 				return nil, nil, ErrInvalidRequest
 			}
 		}
-		parameters, err := strictObject(function["parameters"])
-		if err != nil {
-			clearTools(tools)
-			return nil, nil, ErrInvalidRequest
+		schemaRaw := function["parameters"]
+		if len(schemaRaw) == 0 || isNull(schemaRaw) {
+			schemaRaw = json.RawMessage(`{"type":"object","properties":{}}`)
+		} else {
+			parameters, err := strictObject(schemaRaw)
+			if err != nil {
+				clearTools(tools)
+				return nil, nil, ErrInvalidRequest
+			}
+			if rawType, hasType := parameters["type"]; hasType {
+				var schemaType string
+				if json.Unmarshal(rawType, &schemaType) != nil || schemaType != "object" {
+					clearTools(tools)
+					return nil, nil, ErrInvalidRequest
+				}
+			}
 		}
-		_ = parameters
 		names[name] = struct{}{}
-		tools = append(tools, outboundTool{Name: name, Description: description, InputSchema: append(json.RawMessage(nil), function["parameters"]...)})
+		tools = append(tools, outboundTool{Name: name, Description: description, InputSchema: append(json.RawMessage(nil), schemaRaw...)})
 	}
 	return tools, names, nil
 }
@@ -581,6 +635,10 @@ func parseToolChoice(raw []byte, names map[string]struct{}) (*outboundChoice, bo
 }
 
 func parseMessages(raw []byte) ([]outboundMessage, string, error) {
+	return parseMessagesForModel(raw, "placeholder-model")
+}
+
+func parseMessagesForModel(raw []byte, upstreamModel string) ([]outboundMessage, string, error) {
 	trimmed := bytes.TrimSpace(raw)
 	var entries []json.RawMessage
 	if len(trimmed) == 0 || json.Unmarshal(trimmed, &entries) != nil || len(entries) == 0 || len(entries) > maxMessages {
@@ -588,18 +646,47 @@ func parseMessages(raw []byte) ([]outboundMessage, string, error) {
 	}
 	messages := make([]outboundMessage, 0, len(entries))
 	systemParts := make([]string, 0)
-	pending := make(map[string]struct{})
+	pending := make(map[string]string)
 	usedToolIDs := make(map[string]struct{})
-	for _, entry := range entries {
+	lastMidSystemIndex := -1
+	for index, entry := range entries {
 		object, err := strictObject(entry)
 		if err != nil {
 			clearMessages(messages)
 			return nil, "", ErrInvalidRequest
 		}
+		for _, emptyOnly := range []string{"audio", "function_call", "annotations"} {
+			if v, exists := object[emptyOnly]; exists {
+				if !openai.EmptyMessageOption(emptyOnly, v) {
+					clearMessages(messages)
+					return nil, "", fieldRejection(fmt.Sprintf("messages[%d].%s", index, emptyOnly), "field cannot be represented by this connector")
+				}
+				delete(object, emptyOnly)
+			}
+		}
+		if v, exists := object["refusal"]; exists {
+			if !isNull(v) && string(bytes.TrimSpace(v)) != `""` {
+				clearMessages(messages)
+				return nil, "", fieldRejection(fmt.Sprintf("messages[%d].refusal", index), "field cannot be represented by this connector")
+			}
+			delete(object, "refusal")
+		}
+		if v, exists := object["tool_call_id"]; exists && isNull(v) {
+			delete(object, "tool_call_id")
+		}
 		var role string
 		if json.Unmarshal(object["role"], &role) != nil {
 			clearMessages(messages)
 			return nil, "", ErrInvalidRequest
+		}
+		if role != "tool" {
+			if rawName, hasName := object["name"]; hasName {
+				if !openai.EmptyMessageOption("name", rawName) {
+					clearMessages(messages)
+					return nil, "", fieldRejection(fmt.Sprintf("messages[%d].name", index), "unsupported message role or content")
+				}
+				delete(object, "name")
+			}
 		}
 		switch role {
 		case "system", "developer":
@@ -612,8 +699,39 @@ func parseMessages(raw []byte) ([]outboundMessage, string, error) {
 				clearMessages(messages)
 				return nil, "", err
 			}
-			systemParts = append(systemParts, parts...)
+			if len(messages) == 0 {
+				systemParts = append(systemParts, parts...)
+				continue
+			}
+			// Mid-conversation system/developer: must follow a completed user/tool turn
+			// (or merge with an immediately preceding mid-conversation system message),
+			// never immediately after an assistant turn or while tool results are pending.
+			prevRole := messages[len(messages)-1].Role
+			if len(pending) != 0 || (prevRole != "user" && prevRole != "system") {
+				clearMessages(messages)
+				return nil, "", fieldRejection(fmt.Sprintf("messages[%d].role", index), "unsupported message role or content")
+			}
+			if RejectsMidConversationSystem(upstreamModel) {
+				clearMessages(messages)
+				return nil, "", modelRejection(fmt.Sprintf("messages[%d].role", index), "unsupported message role or content")
+			}
+			sysBlocks := make([]outboundBlock, 0, len(parts))
+			for _, part := range parts {
+				sysBlocks = append(sysBlocks, newTextBlock(part))
+			}
+			if len(sysBlocks) == 0 {
+				clearMessages(messages)
+				return nil, "", ErrInvalidRequest
+			}
+			if prevRole != "system" {
+				lastMidSystemIndex = index
+			}
+			appendMessage(&messages, "system", sysBlocks)
 		case "user":
+			if len(messages) > 0 && messages[len(messages)-1].Role == "system" {
+				clearMessages(messages)
+				return nil, "", fieldRejection(fmt.Sprintf("messages[%d].role", lastMidSystemIndex), "unsupported message role or content")
+			}
 			if len(pending) != 0 || !onlyKeys(object, "role", "content") {
 				clearMessages(messages)
 				return nil, "", ErrInvalidRequest
@@ -625,6 +743,9 @@ func parseMessages(raw []byte) ([]outboundMessage, string, error) {
 			}
 			appendMessage(&messages, "user", blocks)
 		case "assistant":
+			if v, exists := object["tool_calls"]; exists && openai.EmptyMessageOption("tool_calls", v) {
+				delete(object, "tool_calls")
+			}
 			if len(pending) != 0 || !onlyKeys(object, "role", "content", "tool_calls", "reasoning_content", "extra_content") {
 				clearMessages(messages)
 				return nil, "", ErrInvalidRequest
@@ -651,7 +772,7 @@ func parseMessages(raw []byte) ([]outboundMessage, string, error) {
 			}
 			appendMessage(&messages, "assistant", blocks)
 		case "tool":
-			if !onlyKeys(object, "role", "content", "tool_call_id") {
+			if !onlyKeys(object, "role", "content", "tool_call_id", "name") {
 				clearMessages(messages)
 				return nil, "", ErrInvalidRequest
 			}
@@ -660,9 +781,17 @@ func parseMessages(raw []byte) ([]outboundMessage, string, error) {
 				clearMessages(messages)
 				return nil, "", ErrInvalidRequest
 			}
-			if _, ok := pending[id]; !ok {
+			expectedName, ok := pending[id]
+			if !ok {
 				clearMessages(messages)
 				return nil, "", ErrInvalidRequest
+			}
+			if rawName, hasName := object["name"]; hasName && !openai.EmptyMessageOption("name", rawName) {
+				var toolName string
+				if json.Unmarshal(rawName, &toolName) != nil || !functionNameRegexp.MatchString(toolName) || toolName != expectedName {
+					clearMessages(messages)
+					return nil, "", fieldRejection(fmt.Sprintf("messages[%d].name", index), "unsupported message role or content")
+				}
 			}
 			content, err := parseToolResultContent(object["content"])
 			if err != nil {
@@ -768,7 +897,7 @@ func parseAssistantContent(raw []byte) ([]outboundBlock, error) {
 	return out, nil
 }
 
-func parseAssistantToolCalls(raw []byte, pending, used map[string]struct{}) ([]outboundBlock, error) {
+func parseAssistantToolCalls(raw []byte, pending map[string]string, used map[string]struct{}) ([]outboundBlock, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return nil, nil
@@ -803,7 +932,7 @@ func parseAssistantToolCalls(raw []byte, pending, used map[string]struct{}) ([]o
 			clear(input)
 			return nil, ErrInvalidRequest
 		}
-		pending[id] = struct{}{}
+		pending[id] = name
 		used[id] = struct{}{}
 		out = append(out, outboundBlock{Type: "tool_use", ID: id, Name: name, Input: append(json.RawMessage(nil), input...)})
 		clear(input)

@@ -10,7 +10,6 @@ import (
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 )
 
 const gatewayNativeHistory = `[{"type":"reasoning","text":"consider","providerMetadata":{"anthropic":{"signature":"signed"}}},{"type":"text","text":"answer","providerMetadata":{"google":{"thoughtSignature":"YWJj"}}},{"type":"reasoning","text":"again","providerMetadata":{"openai":{"itemId":"reason","reasoningEncryptedContent":"encrypted"},"anthropic":{"redactedData":"hidden"}}},{"type":"tool-call","toolCallId":"call","toolName":"clock","input":"{}","providerMetadata":{"google":{"thoughtSignature":"ZGVm"}}}]`
@@ -75,7 +74,7 @@ func TestGatewayContinuationJSONAndStreamReplayThroughResponses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result := a.AttemptWithPolicy(context.Background(), projection, contract.NewTarget(kind, target().BaseURL(), "provider/private-model"), secret(), chatRequest, nil, "", contract.AttemptPolicy{ContinuationID: strings.Repeat("A", 43), GatewayModel: &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}})
+			result := a.AttemptWithPolicy(context.Background(), projection, contract.NewTarget(kind, target().BaseURL(), "openai/private-model"), secret(), chatRequest, nil, "", contract.AttemptPolicy{ContinuationID: strings.Repeat("A", 43)})
 			if !result.Success || !projection.Complete() || !result.Usage.Present {
 				t.Fatalf("type=%s stream=%v result=%+v body=%s", kind, stream, result, writer.Body.String())
 			}
@@ -226,7 +225,7 @@ func TestGatewayOmittedReasoningAndToolOnlyContinuationReplay(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			p, _ := openai.NewGatewayResponsesChatProjection(context.Background(), w, request, 8<<20)
-			result := a.AttemptWithPolicy(context.Background(), p, target(), secret(), chatRequest, nil, "", contract.AttemptPolicy{GatewayModel: &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}})
+			result := a.AttemptWithPolicy(context.Background(), p, contract.NewTarget(contract.TypeAISDKGatewayV3, target().BaseURL(), "openai/private-model"), secret(), chatRequest, nil, "", contract.AttemptPolicy{})
 			if !result.Success || !p.Complete() {
 				t.Fatal(stream, native, result, w.Body.String())
 			}
@@ -288,5 +287,63 @@ func TestGatewayV4PingDuringReasoning(t *testing.T) {
 				t.Fatal("invalid projection or usage", body)
 			}
 		})
+	}
+}
+
+func TestGatewayInterleavedUnsignedTextPreservesOrderWithoutContinuationID(t *testing.T) {
+	const jsonWire = `{"content":[{"type":"text","text":"Before "},{"type":"tool-call","toolCallId":"c1","toolName":"lookup","input":"{\"q\":\"x\"}"},{"type":"text","text":"After"}],"finishReason":{"unified":"tool-calls"},"usage":` + knownUsage + `}`
+	sseWire := sse(
+		`{"type":"text-start","id":"t1"}`, `{"type":"text-delta","id":"t1","delta":"Before "}`, `{"type":"text-end","id":"t1"}`,
+		`{"type":"tool-input-start","id":"c1","toolName":"lookup"}`, `{"type":"tool-input-delta","id":"c1","delta":"{\"q\":\"x\"}"}`, `{"type":"tool-input-end","id":"c1"}`, `{"type":"tool-call","toolCallId":"c1","toolName":"lookup","input":"{\"q\":\"x\"}"}`,
+		`{"type":"text-start","id":"t2"}`, `{"type":"text-delta","id":"t2","delta":"After"}`, `{"type":"text-end","id":"t2"}`,
+		`{"type":"finish","finishReason":{"unified":"tool-calls"},"usage":`+knownUsage+`}`,
+	)
+	for _, streaming := range []bool{false, true} {
+		upstream, mimeType := jsonWire, "application/json"
+		if streaming {
+			upstream, mimeType = sseWire, "text/event-stream"
+		}
+		b := &fakeBackend{do: func(*http.Request) (*http.Response, error) { return response(upstream, mimeType), nil }}
+		a, _ := NewAdapter(b)
+		req := chat(t, `{"model":"public","messages":[{"role":"user","content":"hi"}],"stream":`+map[bool]string{false: "false", true: "true"}[streaming]+`}`)
+		w := httptest.NewRecorder()
+		res := a.AttemptWithPolicy(context.Background(), w, target(), secret(), req, nil, "", contract.AttemptPolicy{ContinuationID: strings.Repeat("B", 43)})
+		req.Clear()
+		if !res.Success {
+			t.Fatalf("stream=%v: %+v %s", streaming, res, w.Body.String())
+		}
+		assistantMsg := gatewayReplayMessage(t, w.Body.String(), streaming)
+		if strings.Contains(string(assistantMsg), "continuation_id") {
+			t.Fatalf("unsigned interleaved history locked continuation_id: %s", assistantMsg)
+		}
+		replay := chat(t, `{"model":"public","messages":[`+string(assistantMsg)+`,{"role":"tool","tool_call_id":"c1","content":"ok"}]}`)
+		compiled, err := compileChat(replay, "")
+		replay.Clear()
+		if err != nil {
+			t.Fatalf("replay compile failed: %v %s", err, assistantMsg)
+		}
+		equalParts(t, compiledHistory(t, compiled), `[{"type":"text","text":"Before "},{"type":"tool-call","toolCallId":"c1","toolName":"lookup","input":{"q":"x"}},{"type":"text","text":"After"}]`)
+	}
+}
+
+func TestGatewayTruncatedToolCallOnLengthPreservesUsageWithoutFabricatingEmptyObject(t *testing.T) {
+	jsonWire := `{"content":[{"type":"text","text":"Calling..."},{"type":"tool-call","toolCallId":"c1","toolName":"lookup","input":"{}"}],"finishReason":{"unified":"length"},"usage":` + knownUsage + `}`
+	out, usage, err := translateChat([]byte(jsonWire), "public", 1)
+	if err != nil || !usage.Present || !strings.Contains(string(out), `"finish_reason":"length"`) || strings.Contains(string(out), `"arguments":"{}"`) {
+		t.Fatalf("json length truncation: err=%v usage=%+v out=%s", err, usage, out)
+	}
+	sseWire := sse(
+		`{"type":"tool-input-start","id":"c1","toolName":"lookup"}`,
+		`{"type":"tool-input-delta","id":"c1","delta":"{\"q\":\"unterminated"}`,
+		`{"type":"finish","finishReason":{"unified":"length"},"usage":`+knownUsage+`}`,
+	)
+	b := &fakeBackend{do: func(*http.Request) (*http.Response, error) { return response(sseWire, "text/event-stream"), nil }}
+	a, _ := NewAdapter(b)
+	req := chat(t, `{"model":"public","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true}}`)
+	defer req.Clear()
+	w := httptest.NewRecorder()
+	res := a.Attempt(context.Background(), w, target(), secret(), req, nil, "")
+	if !res.Success || !res.Usage.Present || !strings.Contains(w.Body.String(), `"finish_reason":"length"`) || strings.Contains(w.Body.String(), `"arguments":"{}"`) {
+		t.Fatalf("sse length truncation: res=%+v body=%s", res, w.Body.String())
 	}
 }

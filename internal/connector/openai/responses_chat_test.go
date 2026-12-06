@@ -297,7 +297,7 @@ func TestResponsesChatRejectsUnrepresentableRequests(t *testing.T) {
 		{`"truncation":"auto"`, "truncation"},
 		{`"metadata":{"PRIVATE_NAME":"PRIVATE_VALUE"}`, "metadata"},
 		{`"tools":[{"type":"web_search"}]`, "tools"},
-		{`"text":{"verbosity":"low"}`, "text"},
+		{`"text":{"verbosity":"PRIVATE_VALUE"}`, "text"},
 		{`"text":{"format":{"type":"PRIVATE_FORMAT"}}`, "text.format"},
 		{`"tool_choice":{"type":"allowed_tools","mode":"auto","tools":[]}`, "tool_choice"},
 		{`"max_output_tokens":0`, "max_output_tokens"},
@@ -437,5 +437,61 @@ func TestResponsesChatSSETerminationToolsAndUsage(t *testing.T) {
 				t.Fatal("tool correlation lost")
 			}
 		})
+	}
+}
+
+func TestResponsesChatBridgeOptionsCitationsAndToolOutputBlocks(t *testing.T) {
+	reqBody := `{"model":"public/m","prompt_cache_key":"cache-1","reasoning":{"effort":"max"},"text":{"verbosity":"low"},"input":[` +
+		`{"role":"user","content":[{"type":"input_text","text":"查看"},{"type":"input_image","image_url":"https://example.com/a.png","detail":"original"}]},` +
+		`{"role":"assistant","content":[{"type":"output_text","text":"你好，","annotations":[]},{"type":"output_text","text":"详见说明文档。","annotations":[{"type":"url_citation","url":"https://example.com/doc","title":"说明","start_index":2,"end_index":6}]}]},` +
+		`{"type":"function_call","call_id":"c1","name":"lookup","arguments":"{}"},` +
+		`{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"段一"},{"type":"input_text","text":"段二"}]}` +
+		`]}`
+	request := inferenceRequestForTest(t, contract.OperationResponses, reqBody)
+	encoded, err := request.compileChatResponse("private", contract.AttemptPolicy{SafetyIdentifier: "consumer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &out); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasN := out["n"]; hasN {
+		t.Fatalf("unexpected injected n in %s", encoded)
+	}
+	if string(out["verbosity"]) != `"low"` || string(out["prompt_cache_key"]) != `"cache-1"` || string(out["reasoning_effort"]) != `"max"` {
+		t.Fatalf("bridge fields missing: %s", encoded)
+	}
+	if !bytes.Contains(out["messages"], []byte(`"detail":"original"`)) ||
+		!bytes.Contains(out["messages"], []byte(`"start_index":5`)) ||
+		!bytes.Contains(out["messages"], []byte(`"end_index":9`)) ||
+		!bytes.Contains(out["messages"], []byte(`[{"text":"段一","type":"text"},{"text":"段二","type":"text"}]`)) {
+		t.Fatalf("messages conversion mismatch: %s", out["messages"])
+	}
+
+	// Reject non-text tool output block in Responses -> Chat.
+	badTool := inferenceRequestForTest(t, contract.OperationResponses, `{"model":"m","input":[{"type":"function_call","call_id":"c1","name":"lookup","arguments":"{}"},{"type":"function_call_output","call_id":"c1","output":[{"type":"input_image","image_url":"https://example.com/a.png"}]}]}`)
+	if badTool.CheckTarget(contract.TypeOpenAIChatCompletions, contract.AttemptPolicy{}) == nil {
+		t.Fatal("accepted non-text function_call_output block")
+	}
+
+	// Chat -> Responses JSON & SSE url_citation projection (non-ASCII rune bounds).
+	chatCompletion := []byte(`{"id":"c1","object":"chat.completion","created":1,"model":"private","choices":[{"index":0,"message":{"role":"assistant","content":"你好，参考资料","annotations":[{"type":"url_citation","url_citation":{"url":"https://example.com/ref","title":"资料","start_index":3,"end_index":7}}]},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":3,"total_tokens":7}}`)
+	projectedJSON, _, err := projectChatAsResponse(chatCompletion, inferenceRequestForTest(t, contract.OperationResponses, `{"model":"public/m","input":"hi"}`))
+	if err != nil || !bytes.Contains(projectedJSON, []byte(`"url":"https://example.com/ref"`)) || !bytes.Contains(projectedJSON, []byte(`"start_index":3`)) || !bytes.Contains(projectedJSON, []byte(`"end_index":7`)) {
+		t.Fatalf("projectedJSON=%s err=%v", projectedJSON, err)
+	}
+
+	sseServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w,
+			chatResponseChunk(`{"role":"assistant","content":"你好，参考资料","annotations":[{"type":"url_citation","url_citation":{"url":"https://example.com/ref","title":"资料","start_index":3,"end_index":7}}]}`, `"stop"`, `null`)+
+				"data: [DONE]\n\n")
+	}))
+	defer sseServer.Close()
+	sseWriter := &decisionCheckpoint{ResponseRecorder: httptest.NewRecorder()}
+	sseRes := adapterForServer(t, sseServer.URL, nil, nil).AttemptInference(context.Background(), sseWriter, NewTarget(sseServer.URL+"/v1", "private", NewCredential([]byte("secret-material"), nil)), inferenceRequestForTest(t, contract.OperationResponses, `{"model":"public/m","input":"hi","stream":true}`), contract.TypeOpenAIChatCompletions, contract.AttemptPolicy{})
+	if !sseRes.Success || !strings.Contains(sseWriter.Body.String(), "event: response.output_text.annotation.added") || !strings.Contains(sseWriter.Body.String(), `"url":"https://example.com/ref"`) {
+		t.Fatalf("sseRes=%+v body=%s", sseRes, sseWriter.Body.String())
 	}
 }

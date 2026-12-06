@@ -94,6 +94,9 @@ func (r *InferenceRequest) marshalInference(model string, kind contract.Type, po
 	}
 	object["model"], _ = json.Marshal(model)
 	if r.operation == contract.OperationResponses {
+		if isJSONNull(object["stream"]) {
+			delete(object, "stream")
+		}
 		object["store"] = json.RawMessage("false")
 		object["background"] = json.RawMessage("false")
 		if policy.SafetyIdentifier != "" {

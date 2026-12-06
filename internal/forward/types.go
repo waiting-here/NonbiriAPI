@@ -218,7 +218,6 @@ type Config struct {
 	Safety         *SafetyIdentifierFactory
 	Observer       *connector.SafeObserver
 	Adaptations    AdaptationReader
-	GatewayModels  GatewayModelReader
 	// JSONKeepalive is read once after acceptance; nil or zero disables it.
 	JSONKeepalive  func() time.Duration
 	Now            func() time.Time

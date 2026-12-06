@@ -104,7 +104,15 @@ func continuationPart(part object, strict bool) (map[string]any, error) {
 func gatewayExtra(parts []map[string]any, id string) map[string]any {
 	needed := false
 	opaque := false
+	toolSeen := false
 	for _, part := range parts {
+		if part["type"] == "tool-call" {
+			toolSeen = true
+		} else if part["type"] == "text" && toolSeen {
+			if s, _ := part["text"].(string); s != "" {
+				needed = true
+			}
+		}
 		needed = needed || part["type"] == "reasoning" || part["providerMetadata"] != nil
 		opaque = opaque || part["providerMetadata"] != nil
 	}
@@ -117,26 +125,41 @@ func gatewayExtra(parts []map[string]any, id string) map[string]any {
 	return continuation.Bind(map[string]any{"gateway": map[string]any{"content": parts}}, id)
 }
 
-func replayContinuation(extra []byte, expected []any) ([]any, error) {
-	if len(extra) == 0 || isNull(extra) {
+func replayContinuationWithOuterSignature(extra []byte, expected []any, outerSig string, hasToolCalls bool) ([]any, error) {
+	hasExtra := len(extra) > 0 && !isNull(extra)
+	if !hasExtra && outerSig == "" {
 		return expected, nil
 	}
-	outer, err := parseObject(extra)
-	if err != nil || !only(outer, "gateway", "google", "nonbiri") {
-		return nil, errRequest
-	}
-	if _, valid := continuation.ID(extra); !valid {
-		return nil, errRequest
-	}
-	var google object
-	if raw, exists := outer["google"]; exists {
-		google, err = parseObject(raw)
-		if err != nil || len(google) == 0 || !only(google, "thought_signature", "parts") {
-			return nil, googleContinuationError("expected a thought signature or supported native parts")
+	var outer, google object
+	if hasExtra {
+		var err error
+		outer, err = parseObject(extra)
+		if err != nil || !only(outer, "gateway", "google", "nonbiri") {
+			return nil, errRequest
+		}
+		if _, valid := continuation.ID(extra); !valid {
+			return nil, errRequest
+		}
+		if raw, exists := outer["google"]; exists {
+			google, err = parseObject(raw)
+			if err != nil || len(google) == 0 || !only(google, "thought_signature", "thoughtSignature", "parts") {
+				return nil, googleContinuationError("expected a thought signature or supported native parts")
+			}
+			sig, hasSig, sigErr := extractGoogleFieldSignatures(google)
+			if sigErr != nil {
+				return nil, sigErr
+			}
+			if hasSig {
+				if outerSig != "" && outerSig != sig {
+					return nil, googleContinuationError("thought signatures for the same part conflict")
+				}
+				outerSig = sig
+			}
 		}
 	}
 	parts := expected
 	field := "extra_content.gateway"
+	var err error
 	if raw, native := google["parts"]; native {
 		if outer["gateway"] != nil {
 			return nil, googleContinuationError("multiple native continuation representations are ambiguous")
@@ -145,7 +168,7 @@ func replayContinuation(extra []byte, expected []any) ([]any, error) {
 		field = "extra_content.google.parts"
 	} else if _, native := outer["gateway"]; native {
 		parts, err = gatewayContinuationParts(outer["gateway"])
-	} else if google == nil {
+	} else if hasExtra && google == nil {
 		return nil, errRequest
 	}
 	if err != nil {
@@ -159,10 +182,21 @@ func replayContinuation(extra []byte, expected []any) ([]any, error) {
 	if err := replayToolSignatures(parts, expected); err != nil {
 		return nil, err
 	}
-	if raw, present := google["thought_signature"]; present {
-		signature, err := googleThoughtSignature(raw)
-		if err != nil {
-			return nil, err
+	if outerSig != "" {
+		if isGooglePlaceholderSignature(outerSig) {
+			if !hasToolCalls {
+				return nil, googleContinuationError("placeholder thought signature is only valid for function calls")
+			}
+			for _, rawPart := range parts {
+				part := rawPart.(map[string]any)
+				if part["type"] == "tool-call" {
+					if err := setGoogleSignature(part, outerSig); err != nil {
+						return nil, err
+					}
+					return parts, nil
+				}
+			}
+			return nil, googleContinuationError("placeholder thought signature is only valid for function calls")
 		}
 		// Chat places visible content after reasoning. Native replay can
 		// interleave them, but must not move a visible-text signature to thought.
@@ -177,7 +211,7 @@ func replayContinuation(extra []byte, expected []any) ([]any, error) {
 		for i := len(parts) - 1; i >= 0; i-- {
 			part := parts[i].(map[string]any)
 			if part["type"] == kind {
-				if err := setGoogleSignature(part, signature); err != nil {
+				if err := setGoogleSignature(part, outerSig); err != nil {
 					return nil, err
 				}
 				return parts, nil

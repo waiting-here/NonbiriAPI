@@ -15,7 +15,6 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/tooltext"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"github.com/waiting-here/NonbiriAPI/internal/requestadaptation"
 	"github.com/waiting-here/NonbiriAPI/internal/sessionheader"
 	"github.com/waiting-here/NonbiriAPI/internal/smartbackoff"
@@ -35,19 +34,14 @@ type responseGuard interface {
 
 type Adapter struct {
 	backend backend.Backend
-	models  gatewaypolicy.Config
 	now     func() time.Time
 }
 
 func NewAdapter(outbound backend.Backend) (*Adapter, error) {
-	return NewAdapterWithModels(outbound, gatewaypolicy.Config{})
-}
-
-func NewAdapterWithModels(outbound backend.Backend, models gatewaypolicy.Config) (*Adapter, error) {
 	if backend.IsNil(outbound) || outbound.MaxResponseBytes() <= 0 {
 		return nil, errors.New("gateway: outbound backend required")
 	}
-	return &Adapter{backend: outbound, models: models, now: time.Now}, nil
+	return &Adapter{backend: outbound, now: time.Now}, nil
 }
 
 // Attempt executes one upstream attempt. Routing alone owns retries and billing.
@@ -106,11 +100,7 @@ func (a *Adapter) attempt(ctx context.Context, w http.ResponseWriter, target con
 		service = "reranking"
 		body, err = compileRerankPolicy(target.Type(), inference, attribution, policy.NativeExtensions)
 	default:
-		model := a.models.Lookup(target.BaseURL(), target.UpstreamModel())
-		if policy.GatewayModel != nil {
-			model = *policy.GatewayModel
-		}
-		body, err = CompileWithModelForType(target.Type(), chat, attribution, model, policy.NativeExtensions)
+		body, err = CompileTarget(chat, attribution, target, policy.NativeExtensions)
 	}
 	if err != nil {
 		var rejected *contract.RequestRejection

@@ -19,6 +19,30 @@ func googleThoughtSignature(raw []byte) (string, error) {
 	return value, nil
 }
 
+func isGooglePlaceholderSignature(signature string) bool {
+	return signature == "skip_thought_signature_validator" || signature == "context_engineering_is_the_way_to_go"
+}
+
+func extractGoogleFieldSignatures(google object) (string, bool, error) {
+	var out string
+	found := false
+	for _, key := range []string{"thought_signature", "thoughtSignature"} {
+		raw, present := google[key]
+		if !present {
+			continue
+		}
+		sig, err := googleThoughtSignature(raw)
+		if err != nil {
+			return "", false, err
+		}
+		if found && out != sig {
+			return "", false, googleContinuationError("thought signatures for the same part conflict")
+		}
+		out, found = sig, true
+	}
+	return out, found, nil
+}
+
 // AI SDK v3/v4 consume per-part providerOptions, while generated parts carry
 // providerMetadata. Never replay arbitrary provider settings from Chat extras.
 func setGoogleSignature(part map[string]any, signature string) error {
@@ -42,7 +66,17 @@ func setGoogleSignature(part map[string]any, signature string) error {
 	return nil
 }
 
-func applyToolSignature(extra []byte, part map[string]any) error {
+func applyToolCallSignatures(call object, part map[string]any) error {
+	if rawSig, hasSig := call["signature"]; hasSig && !isNull(rawSig) {
+		sig, err := googleThoughtSignature(rawSig)
+		if err != nil {
+			return reject("protocol preflight", "messages[].tool_calls[].signature", "expected a nonempty opaque signature")
+		}
+		if err := setGoogleSignature(part, sig); err != nil {
+			return err
+		}
+	}
+	extra := call["extra_content"]
 	if len(extra) == 0 || isNull(extra) {
 		return nil
 	}
@@ -51,12 +85,15 @@ func applyToolSignature(extra []byte, part map[string]any) error {
 		return googleContinuationError("tool continuation requires a Google thought signature")
 	}
 	google, err := parseObject(outer["google"])
-	if err != nil || !only(google, "thought_signature") {
+	if err != nil || len(google) == 0 || !only(google, "thought_signature", "thoughtSignature") {
 		return googleContinuationError("tool continuation requires a Google thought signature")
 	}
-	signature, err := googleThoughtSignature(google["thought_signature"])
+	signature, found, err := extractGoogleFieldSignatures(google)
 	if err != nil {
 		return err
+	}
+	if !found {
+		return googleContinuationError("tool continuation requires a Google thought signature")
 	}
 	return setGoogleSignature(part, signature)
 }
@@ -159,6 +196,9 @@ func googleContinuationParts(raw []byte, expected []any) ([]any, error) {
 			signature, err := googleThoughtSignature(raw)
 			if err != nil {
 				return nil, err
+			}
+			if hasText && isGooglePlaceholderSignature(signature) {
+				return nil, googleContinuationError("placeholder thought signature is only valid for function calls")
 			}
 			if err := setGoogleSignature(value, signature); err != nil {
 				return nil, err

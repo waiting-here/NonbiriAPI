@@ -2,11 +2,36 @@ package responses
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/chatwire"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/continuation"
 )
+
+func shiftMessageAnnotations(message map[string]any, offset int64) {
+	anns, ok := message["annotations"].([]any)
+	if !ok || offset == 0 {
+		return
+	}
+	for _, entry := range anns {
+		m, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		inner, ok := m["url_citation"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if s, ok := inner["start_index"].(int64); ok {
+			inner["start_index"] = s + offset
+		}
+		if e, ok := inner["end_index"].(int64); ok {
+			inner["end_index"] = e + offset
+		}
+	}
+}
 
 func (item *itemState) argumentsDelta(value string) map[string]any {
 	return map[string]any{"tool_calls": []any{map[string]any{"index": item.toolIndex, "function": map[string]string{"arguments": value}}}}
@@ -17,11 +42,15 @@ func (d *decoder) completedItemSnapshot(raw json.RawMessage) (map[string]any, er
 	if len(d.items) >= 256 {
 		return nil, chatwire.ErrProtocol
 	}
-	message, err := projectItems([]json.RawMessage{raw})
+	item, err := chatwire.Object(raw)
 	if err != nil {
 		return nil, err
 	}
-	item, _ := chatwire.Object(raw)
+	isIncomplete := string(item["status"]) == `"incomplete"`
+	message, err := projectItemsMode([]json.RawMessage{raw}, isIncomplete)
+	if err != nil {
+		return nil, err
+	}
 	id, _ := chatwire.String(item["id"])
 	kind, _ := chatwire.String(item["type"])
 	callID, _ := chatwire.String(item["call_id"])
@@ -41,6 +70,12 @@ func (d *decoder) completedItemSnapshot(raw json.RawMessage) (map[string]any, er
 			return nil, chatwire.ErrProtocol
 		}
 		d.nonReasoning = true
+		if d.priorTextRunes > 0 {
+			shiftMessageAnnotations(message, d.priorTextRunes)
+		}
+		if msgText, ok := message["content"].(string); ok {
+			d.priorTextRunes += int64(utf8.RuneCountInString(msgText))
+		}
 	case "function_call":
 		if d.toolCount >= 128 {
 			return nil, chatwire.ErrProtocol
@@ -49,7 +84,7 @@ func (d *decoder) completedItemSnapshot(raw json.RawMessage) (map[string]any, er
 		d.toolSeen = true
 		d.toolCount++
 	}
-	d.items = append(d.items, &itemState{id: id, kind: kind, callID: callID, done: true, final: append(json.RawMessage(nil), raw...)})
+	d.items = append(d.items, &itemState{id: id, kind: kind, callID: callID, done: true, incomplete: isIncomplete, final: append(json.RawMessage(nil), raw...)})
 	return d.snapshotDelta(message, toolIndex)
 }
 
@@ -107,8 +142,11 @@ func finalPartsMatch(raw json.RawMessage, observed []*partState, reasoningKind s
 		return false
 	}
 	for i, part := range observed {
-		kind, text, err := parsePart(parts[i], reasoningKind)
+		kind, text, cits, err := parsePartWithAnnotations(parts[i], reasoningKind)
 		if err != nil || !part.done || kind != part.kind || text != part.text.String() {
+			return false
+		}
+		if len(part.annotations) != len(cits) || len(cits) > 0 && !reflect.DeepEqual(part.annotations, cits) {
 			return false
 		}
 	}

@@ -1,14 +1,10 @@
 package gateway
 
-import (
-	"encoding/json"
-
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
-)
+import "encoding/json"
 
 // cacheControl accepts the Anthropic cache lifetime vocabulary without changing
 // the marker's position or choosing a different lifetime.
-func cacheControl(raw json.RawMessage, model *gatewaypolicy.Model, field string) (object, error) {
+func cacheControl(raw json.RawMessage, profile *targetProfile, field string) (object, error) {
 	value, err := parseObject(raw)
 	kind, ok := text(value["type"])
 	if err != nil || !ok || kind != "ephemeral" || !only(value, "type", "ttl") {
@@ -20,16 +16,16 @@ func cacheControl(raw json.RawMessage, model *gatewaypolicy.Model, field string)
 			return nil, reject("native compile", field, "cache lifetime must be 5m or 1h")
 		}
 	}
-	if model != nil && model.Cache != gatewaypolicy.AnthropicCache && model.Cache != gatewaypolicy.AnthropicExplicitCache {
+	if profile != nil && profile.vendor != vendorAnthropic {
 		return nil, reject("model preflight", field, "cache mapping is not enabled for this model")
 	}
 	return value, nil
 }
-func applyCache(entry map[string]any, raw json.RawMessage, model *gatewaypolicy.Model, field string) error {
+func applyCache(entry map[string]any, raw json.RawMessage, profile *targetProfile, field string) error {
 	if len(raw) == 0 {
 		return nil
 	}
-	cache, err := cacheControl(raw, model, field)
+	cache, err := cacheControl(raw, profile, field)
 	if err != nil {
 		return err
 	}
@@ -37,9 +33,9 @@ func applyCache(entry map[string]any, raw json.RawMessage, model *gatewaypolicy.
 	return nil
 }
 
-// finalizeCache counts native breakpoints and lowers the automatic marker only
-// for the exact target configured to require explicit Anthropic caching.
-func finalizeCache(root map[string]any, model *gatewaypolicy.Model) error {
+// finalizeCache counts native breakpoints and lowers the automatic root marker
+// onto the final eligible block for Anthropic Gateway targets.
+func finalizeCache(root map[string]any, profile *targetProfile) error {
 	var blocks []map[string]any
 	if tools, ok := root["tools"].([]any); ok {
 		for _, value := range tools {
@@ -94,47 +90,36 @@ func finalizeCache(root map[string]any, model *gatewaypolicy.Model) error {
 		if err != nil {
 			return errRequest
 		}
-		cache, err := cacheControl(raw, model, "providerOptions.anthropic.cacheControl")
+		cache, err := cacheControl(raw, profile, "providerOptions.anthropic.cacheControl")
 		if err != nil {
 			return err
 		}
-		if model != nil && model.Cache == gatewaypolicy.AnthropicExplicitCache {
-			last := lastCacheBlock(blocks)
-			if last == nil {
-				return reject("native compile", "cache_control", "no eligible cache block")
-			}
-			if prior := nativeCache(last); prior != nil {
-				if cacheTTL(prior) != cacheTTL(cache) {
-					return reject("native compile", "cache_control", "final cache block has a conflicting lifetime")
-				}
-			} else {
-				options, _ := last["providerOptions"].(map[string]any)
-				if options == nil {
-					options = map[string]any{}
-					last["providerOptions"] = options
-				}
-				option(options, "anthropic")["cacheControl"] = cache
-				markers++
-			}
-			options := root["providerOptions"].(map[string]any)
-			anthropic := options["anthropic"].(map[string]any)
-			delete(anthropic, "cacheControl")
-			delete(anthropic, "cache_control")
-			if len(anthropic) == 0 {
-				delete(options, "anthropic")
-			}
-			if len(options) == 0 {
-				delete(root, "providerOptions")
+		last := lastCacheBlock(blocks)
+		if last == nil {
+			return reject("native compile", "cache_control", "no eligible cache block")
+		}
+		if prior := nativeCache(last); prior != nil {
+			if cacheTTL(prior) != cacheTTL(cache) {
+				return reject("native compile", "cache_control", "final cache block has a conflicting lifetime")
 			}
 		} else {
-			last := lastCacheBlock(blocks)
-			if prior := nativeCache(last); prior != nil {
-				if cacheTTL(prior) != cacheTTL(cache) {
-					return reject("native compile", "cache_control", "final cache block has a conflicting lifetime")
-				}
-			} else {
-				markers++
+			options, _ := last["providerOptions"].(map[string]any)
+			if options == nil {
+				options = map[string]any{}
+				last["providerOptions"] = options
 			}
+			option(options, "anthropic")["cacheControl"] = cache
+			markers++
+		}
+		options := root["providerOptions"].(map[string]any)
+		anthropic := options["anthropic"].(map[string]any)
+		delete(anthropic, "cacheControl")
+		delete(anthropic, "cache_control")
+		if len(anthropic) == 0 {
+			delete(options, "anthropic")
+		}
+		if len(options) == 0 {
+			delete(root, "providerOptions")
 		}
 	}
 	if markers > 4 {
@@ -151,10 +136,6 @@ func finalizeCache(root map[string]any, model *gatewaypolicy.Model) error {
 				shorterTTL = true
 			}
 		}
-	}
-	// Root-native automatic caching still contributes a final effective marker.
-	if rootMarker && (model == nil || model.Cache != gatewaypolicy.AnthropicExplicitCache) && cacheTTL(rootCache) == "1h" && shorterTTL {
-		return reject("native compile", "cache_control", "1h cache breakpoints must precede 5m cache breakpoints")
 	}
 	return nil
 }

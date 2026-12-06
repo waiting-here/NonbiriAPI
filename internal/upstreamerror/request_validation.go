@@ -9,19 +9,30 @@ import (
 
 const messageIndex = `(?:\[[0-9]+\]|\.[0-9]+)`
 
-var chatRejectedField = regexp.MustCompile(`^messages` + messageIndex + `\.(?:name|tool_calls` + messageIndex + `\.extra_content)$`)
+var chatRejectedField = regexp.MustCompile(`^messages` + messageIndex + `\.(?:role|name|tool_calls` + messageIndex + `\.extra_content)$`)
+var anthropicMidSystemField = regexp.MustCompile(`^messages(?:` + messageIndex + `(?:\.role)?)?:\s*(?:Unexpected role "system"|Input should be 'user' or 'assistant'|"system" is not a valid role|role "system" is not supported|"system" role is not supported|system role is not supported|Mid-conversation system messages are not supported)`)
 
 func anthropicValidation(message string) bool {
 	// The first sentence names the specific validation failure. Providers can
 	// append guidance about the supported thinking configuration.
 	first, _, _ := strings.Cut(message, ". ")
-	switch strings.TrimSuffix(first, ".") {
+	trimmed := strings.TrimSuffix(first, ".")
+	if anthropicMidSystemField.MatchString(trimmed) {
+		return true
+	}
+	switch trimmed {
 	case "This model does not support assistant message prefill",
 		`tool_choice: type "tool" and "any" are not supported for this model`,
 		`"thinking.type.enabled" is not supported for this model`,
 		`"thinking.type.disabled" is not supported for this model`,
 		`"thinking.type.between_tools" is not supported for this model`,
-		"adaptive thinking is not supported on this model":
+		"adaptive thinking is not supported on this model",
+		"Mid-conversation system messages are not supported on this model",
+		"Mid-conversation system messages are not supported for this model",
+		`"system" role in messages is not supported on this model`,
+		`"system" role in messages is not supported for this model`,
+		"system role in messages is not supported on this model",
+		"system role in messages is not supported for this model":
 		return true
 	}
 	return false

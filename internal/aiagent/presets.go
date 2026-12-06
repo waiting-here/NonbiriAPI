@@ -14,6 +14,7 @@ var presetFiles embed.FS
 
 type presetBundle struct {
 	auto, chat             []TemplateMessage
+	v150Chat               []TemplateMessage
 	previousChat           []TemplateMessage
 	v135Chat, v135Auto     []TemplateMessage
 	previousMemoryTool     string
@@ -35,6 +36,7 @@ func loadPresets() presetBundle {
 	for name, target := range map[string]any{
 		"auto-review.json":       &value.auto,
 		"chat.json":              &value.chat,
+		"v150-chat.json":         &value.v150Chat,
 		"previous-chat.json":     &value.previousChat,
 		"v135-chat.json":         &value.v135Chat,
 		"v135-auto-review.json":  &value.v135Auto,
@@ -59,7 +61,7 @@ func loadPresets() presetBundle {
 }
 
 func refreshDefaultTemplate(settings *Settings) {
-	if reflect.DeepEqual(settings.ChatTemplate, builtInPresets.previousChat) || reflect.DeepEqual(settings.ChatTemplate, builtInPresets.v135Chat) {
+	if reflect.DeepEqual(settings.ChatTemplate, builtInPresets.v150Chat) || reflect.DeepEqual(settings.ChatTemplate, builtInPresets.previousChat) || reflect.DeepEqual(settings.ChatTemplate, builtInPresets.v135Chat) {
 		settings.ChatTemplate = append([]TemplateMessage(nil), builtInPresets.chat...)
 	}
 	if reflect.DeepEqual(settings.AutoTemplate, builtInPresets.v135Auto) {

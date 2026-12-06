@@ -278,7 +278,6 @@ func (service *Service) runAttempts(
 		}
 		policy := dispatch.Policy()
 		policy.ContinuationID = candidate.Policy.ContinuationID
-		policy.GatewayModel = candidate.Policy.GatewayModel
 		policy.SafetyIdentifier = safety
 		clearAdaptation := prepared.applyPolicy(&policy)
 		if request.chat == nil {

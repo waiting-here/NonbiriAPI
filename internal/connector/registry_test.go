@@ -200,8 +200,9 @@ func TestDefaultRegistryFiltersByProtocolFidelity(t *testing.T) {
 		anthropic bool
 	}{
 		{name: "common text", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}]}`, openAI: true, anthropic: true},
-		{name: "stream null", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"stream":null}`, anthropic: true},
-		{name: "unknown OpenAI field", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"n":1}`, openAI: true},
+		{name: "stream null", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"stream":null}`, openAI: true, anthropic: true},
+		{name: "single candidate n=1", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"n":1}`, openAI: true, anthropic: true},
+		{name: "multi candidate n=2", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"n":2}`, openAI: true},
 		{name: "Anthropic image subset", body: `{"model":"p/m","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://images.example/a.png"}}]}]}`, openAI: true, anthropic: true},
 		{name: "unsupported image detail", body: `{"model":"p/m","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://images.example/a.png","detail":"low"}}]}]}`, openAI: true},
 	}

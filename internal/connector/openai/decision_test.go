@@ -204,3 +204,37 @@ func TestDecisionCloneOwnsMutableState(t *testing.T) {
 		t.Fatal("clearing source changed clone")
 	}
 }
+
+func TestDecisionNamespaceBoundariesByToolKind(t *testing.T) {
+	const q = `[{"type":"predicate","instructions":"ok?"}]`
+	for _, tc := range []struct {
+		kind string
+		n    int
+		want bool
+	}{
+		{"function_call", 64, true},
+		{"function_call", 65, true},
+		{"function_call", 128, true},
+		{"function_call", 129, false},
+		{"custom_tool_call", 64, true},
+		{"custom_tool_call", 65, false},
+	} {
+		ns := strings.Repeat("a", tc.n)
+		var callItem, outItem string
+		if tc.kind == "function_call" {
+			callItem = fmt.Sprintf(`{"type":"function_call","call_id":"c","name":"fn","namespace":%q,"arguments":"{}"}`, ns)
+			outItem = `{"type":"function_call_output","call_id":"c","output":"ok"}`
+		} else {
+			callItem = fmt.Sprintf(`{"type":"custom_tool_call","call_id":"c","name":"fn","namespace":%q,"input":"x"}`, ns)
+			outItem = `{"type":"custom_tool_call_output","call_id":"c","output":"ok"}`
+		}
+		body := `{"model":"m","input":[` + callItem + `,` + outItem + `],"questions":` + q + `}`
+		r, err := DecodeDecisionRequest(strings.NewReader(body), 0)
+		if r != nil {
+			r.Clear()
+		}
+		if (err == nil) != tc.want {
+			t.Fatalf("%s namespace len %d: err=%v, want valid=%v", tc.kind, tc.n, err, tc.want)
+		}
+	}
+}

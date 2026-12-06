@@ -6,17 +6,14 @@ import (
 	"testing"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 )
 
-func cacheModel() gatewaypolicy.Model {
-	return gatewaypolicy.Model{Adapter: gatewaypolicy.AnthropicEffort, MaxOutputTokens: 128000, Storage: gatewaypolicy.RejectStore, Cache: gatewaypolicy.AnthropicCache}
-}
+const anthropicCacheModel = "anthropic/claude-opus-5.5"
+
 func TestCacheMarkersPreserveLocationsAndLifetime(t *testing.T) {
-	req := chat(t, `{"model":"public","max_completion_tokens":128000,"cache_control":{"type":"ephemeral"},"messages":[{"role":"system","content":[{"type":"text","text":"first","cache_control":{"type":"ephemeral","ttl":"1h"}},{"type":"text","text":"second"}]},{"role":"user","content":[{"type":"text","text":"prompt","cache_control":{"type":"ephemeral","ttl":"5m"}}]}],"tools":[{"type":"function","cache_control":{"type":"ephemeral","ttl":"1h"},"function":{"name":"lookup","parameters":{"type":"object"}}}]}`)
+	req := chat(t, `{"model":"public","max_completion_tokens":128000,"cache_control":{"type":"ephemeral","ttl":"5m"},"messages":[{"role":"system","content":[{"type":"text","text":"first","cache_control":{"type":"ephemeral","ttl":"1h"}},{"type":"text","text":"second"}]},{"role":"user","content":[{"type":"text","text":"prompt"},{"type":"text","text":"tail"}]}],"tools":[{"type":"function","cache_control":{"type":"ephemeral","ttl":"1h"},"function":{"name":"lookup","parameters":{"type":"object"}}}]}`)
 	defer req.Clear()
-	model := cacheModel()
-	raw, err := CompileWithModel(req, "", model, nil)
+	raw, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", anthropicCacheModel, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,10 +32,9 @@ func TestCacheMarkersPreserveLocationsAndLifetime(t *testing.T) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Max != 128000 || out.Options["anthropic"]["cacheControl"]["type"] != "ephemeral" || len(out.Prompt) != 3 || string(out.Prompt[0].Content) != `"first"` || string(out.Prompt[1].Content) != `"second"` || out.Prompt[1].Options != nil {
+	if out.Max != 128000 || out.Options["anthropic"]["cacheControl"] != nil || len(out.Prompt) != 3 || string(out.Prompt[0].Content) != `"first"` || string(out.Prompt[1].Content) != `"second"` || out.Prompt[1].Options != nil {
 		t.Fatalf("root/system mapping: %s", raw)
 	}
-	// Decode provider options independently: cacheControl is a nested object.
 	var tree map[string]any
 	if err := json.Unmarshal(raw, &tree); err != nil {
 		t.Fatal(err)
@@ -47,14 +43,14 @@ func TestCacheMarkersPreserveLocationsAndLifetime(t *testing.T) {
 	getTTL := func(v any) string {
 		return v.(map[string]any)["providerOptions"].(map[string]any)["anthropic"].(map[string]any)["cacheControl"].(map[string]any)["ttl"].(string)
 	}
-	if getTTL(prompt[0]) != "1h" || getTTL(prompt[2].(map[string]any)["content"].([]any)[0]) != "5m" || getTTL(tree["tools"].([]any)[0]) != "1h" {
+	if getTTL(prompt[0]) != "1h" || getTTL(prompt[2].(map[string]any)["content"].([]any)[1]) != "5m" || getTTL(tree["tools"].([]any)[0]) != "1h" {
 		t.Fatal("cache lifetime moved")
 	}
 }
 func TestCachePolicyAndInvalidMarkersAreExplicitRejections(t *testing.T) {
 	for _, raw := range []string{`null`, `false`, `{"type":"permanent"}`, `{"type":"ephemeral","ttl":"2h"}`, `{"type":"ephemeral","extra":1}`} {
 		req := chat(t, controlPrompt+`,"cache_control":`+raw+`}`)
-		_, err := CompileWithModel(req, "", cacheModel(), nil)
+		_, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", anthropicCacheModel, nil)
 		req.Clear()
 		var rejection *contract.RequestRejection
 		if !errors.As(err, &rejection) || rejection.Field != "cache_control" {
@@ -66,10 +62,12 @@ func TestCachePolicyAndInvalidMarkersAreExplicitRejections(t *testing.T) {
 	if !SupportsRequest(req) {
 		t.Fatal("syntax preflight rejected named cache capability")
 	}
-	_, err := CompileWithModel(req, "", gatewaypolicy.Model{}, nil)
-	var rejection *contract.RequestRejection
-	if !errors.As(err, &rejection) || rejection.Stage != "model preflight" || rejection.Field != "cache_control" {
-		t.Fatalf("unverified mapping: %v", err)
+	for _, model := range []string{"", "openai/gpt-5.4", "google/gemini-3.8-pro"} {
+		_, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", model, nil)
+		var rejection *contract.RequestRejection
+		if !errors.As(err, &rejection) || rejection.Stage != "model preflight" || rejection.Field != "cache_control" {
+			t.Fatalf("unverified mapping (%s): %v", model, err)
+		}
 	}
 }
 func TestCallerUsageExposesCacheWriteAndLegacyAlias(t *testing.T) {
@@ -86,21 +84,21 @@ func TestCallerUsageExposesCacheWriteAndLegacyAlias(t *testing.T) {
 	}
 }
 
-func TestNativeCacheExtensionRequiresDeclaredMappingAndCannotOverrideCaller(t *testing.T) {
+func TestNativeCacheExtensionRequiresAnthropicPrefixAndCannotOverrideCaller(t *testing.T) {
 	native := map[string]json.RawMessage{"/providerOptions/anthropic/cacheControl": json.RawMessage(`{"type":"ephemeral","ttl":"5m"}`)}
 	plain := chat(t, controlPrompt+"}")
 	defer plain.Clear()
-	_, err := CompileWithModel(plain, "", gatewaypolicy.Model{}, native)
+	_, err := CompileForTarget(contract.TypeAISDKGatewayV3, plain, "", "openai/gpt-5.4", native)
 	var rejected *contract.RequestRejection
 	if !errors.As(err, &rejected) || rejected.Field != "providerOptions.anthropic.cacheControl" {
 		t.Fatalf("undeclared extension: %v", err)
 	}
-	if _, err := CompileWithModel(plain, "", cacheModel(), native); err != nil {
+	if _, err := CompileForTarget(contract.TypeAISDKGatewayV3, plain, "", anthropicCacheModel, native); err != nil {
 		t.Fatal(err)
 	}
 	explicit := chat(t, controlPrompt+`,"cache_control":{"type":"ephemeral","ttl":"1h"}}`)
 	defer explicit.Clear()
-	if _, err := CompileWithModel(explicit, "", cacheModel(), native); err == nil {
+	if _, err := CompileForTarget(contract.TypeAISDKGatewayV3, explicit, "", anthropicCacheModel, native); err == nil {
 		t.Fatal("native extension replaced caller cache lifetime")
 	}
 }

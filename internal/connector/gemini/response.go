@@ -22,6 +22,7 @@ type decoder struct {
 	finish                                                string
 	needsContinuation                                     bool
 	hasSignature                                          bool
+	allowCallPlaceholders                                 bool
 	text, thought                                         strings.Builder
 	calls                                                 []any
 	parts                                                 []json.RawMessage
@@ -127,13 +128,16 @@ func (d *decoder) continuationExtra() map[string]any {
 	}
 	return continuation.Bind(partsExtra(d.parts), id)
 }
-func nativeSignature(raw []byte) (string, error) {
+func nativeSignature(raw []byte, allowPlaceholder bool) (string, error) {
 	if len(raw) == 0 {
 		return "", nil
 	}
 	value, ok := chatwire.String(raw)
 	if !ok || value == "" || len(value) > 64<<10 {
 		return "", chatwire.ErrProtocol
+	}
+	if allowPlaceholder && isFunctionCallPlaceholder(value) {
+		return value, nil
 	}
 	decoded, err := base64.StdEncoding.Strict().DecodeString(value)
 	clear(decoded)
@@ -174,7 +178,7 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 					return nil, chatwire.ErrProtocol
 				}
 				switch reason {
-				case "SAFETY", "OTHER", "BLOCKLIST", "PROHIBITED_CONTENT", "IMAGE_SAFETY":
+				case "SAFETY", "OTHER", "BLOCKLIST", "PROHIBITED_CONTENT", "IMAGE_SAFETY", "ESCALATION":
 				default:
 					return nil, chatwire.ErrProtocol
 				}
@@ -213,8 +217,10 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 		if role, ok := content["role"]; ok && string(role) != `"model"` {
 			return nil, chatwire.ErrProtocol
 		}
-		if json.Unmarshal(content["parts"], &parts) != nil {
-			return nil, chatwire.ErrProtocol
+		if rawParts, present := content["parts"]; present {
+			if chatwire.Null(rawParts) || json.Unmarshal(rawParts, &parts) != nil {
+				return nil, chatwire.ErrProtocol
+			}
 		}
 	}
 	deltas := make([]map[string]any, 0, len(parts))
@@ -226,7 +232,9 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 		if err != nil || !chatwire.Keys(part, "text", "thought", "thoughtSignature", "functionCall") {
 			return nil, chatwire.ErrProtocol
 		}
-		sig, err := nativeSignature(part["thoughtSignature"])
+		textRaw, hasText := part["text"]
+		callRaw, hasCall := part["functionCall"]
+		sig, err := nativeSignature(part["thoughtSignature"], d.allowCallPlaceholders && hasCall)
 		if err != nil {
 			return nil, err
 		}
@@ -234,10 +242,8 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 		if value, ok := part["thought"]; ok && json.Unmarshal(value, &thought) != nil {
 			return nil, chatwire.ErrProtocol
 		}
-		d.needsContinuation = d.needsContinuation || sig != "" || thought
+		d.needsContinuation = d.needsContinuation || sig != "" || thought || (hasText && !thought && len(d.calls) > 0)
 		d.hasSignature = d.hasSignature || sig != ""
-		textRaw, hasText := part["text"]
-		callRaw, hasCall := part["functionCall"]
 		if hasText && hasCall || !hasText && !hasCall && sig == "" {
 			return nil, chatwire.ErrProtocol
 		}
@@ -325,7 +331,7 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 			}
 		case "MAX_TOKENS":
 			d.finish = "length"
-		case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT":
+		case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "ESCALATION":
 			d.finish = "content_filter"
 		default:
 			return nil, chatwire.ErrProtocol

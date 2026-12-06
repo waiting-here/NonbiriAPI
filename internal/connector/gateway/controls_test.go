@@ -12,18 +12,12 @@ import (
 	"testing"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 )
 
 const controlPrompt = `{"model":"public-model","messages":[{"role":"system","content":"Keep this role"},{"role":"user","content":"Hi"}]`
 
-func controlConfig(t *testing.T, adapter, efforts, storage string) gatewaypolicy.Config {
-	t.Helper()
-	config, err := gatewaypolicy.Parse(`{"models":[{"base_url":"https://upstream.example/native/v3/ai","model":"provider/private-model","adapter":"` + adapter + `","efforts":` + efforts + `,"storage":"` + storage + `","max_output_tokens":128000}]}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return config
+func targetWithModel(kind contract.Type, model string) contract.Target {
+	return contract.NewTarget(kind, "https://upstream.example/native/v3/ai", model)
 }
 
 func TestOutputBudgetAliasesPreserveValues(t *testing.T) {
@@ -66,97 +60,160 @@ func TestOutputBudgetAliasesPreserveValues(t *testing.T) {
 	}
 }
 
-func TestReasoningAndStorageCompileOnlyForConfiguredModels(t *testing.T) {
+func TestPrefixBasedProviderControlsAndOnDemandThinking(t *testing.T) {
 	for _, tc := range []struct {
-		adapter, efforts, storage, fields, namespace, effort string
-		stored, adaptive, forced                             bool
+		name, model, fields, namespace, effort, thinking string
+		stored, forced                                   bool
 	}{
-		{gatewaypolicy.OpenAIChat, `["low","xhigh"]`, gatewaypolicy.OpenAIStore, `,"reasoning_effort":"xhigh","store":false`, "openai", "xhigh", true, false, true},
-		{gatewaypolicy.OpenAIResponses, `["high","max"]`, gatewaypolicy.OpenAIStore, `,"reasoning_effort":"max","store":false`, "openai", "max", true, false, true},
-		{gatewaypolicy.AnthropicEffort, `["high","max"]`, gatewaypolicy.OmitFalse, `,"reasoning_effort":"max","store":false`, "anthropic", "max", false, false, false},
-		{gatewaypolicy.AnthropicAdaptive, `["high","max"]`, gatewaypolicy.RejectStore, `,"reasoning_effort":"high"`, "anthropic", "high", false, true, false},
+		{"openai-max-store", "openai/gpt-5.4", `,"reasoning_effort":"max","store":false`, "openai", "max", "", true, true},
+		{"openai-none-with-temp", "openai/gpt-5.4", `,"reasoning_effort":"none","temperature":0.4,"store":true`, "openai", "none", "", true, true},
+		{"anthropic-opus-45-effort-only", "anthropic/claude-opus-4.5", `,"reasoning_effort":"high"`, "anthropic", "high", "", false, false},
+		{"anthropic-opus-46-adaptive", "anthropic/claude-opus-4-6-20260201", `,"reasoning_effort":"max"`, "anthropic", "max", `{"type":"adaptive"}`, false, false},
+		{"anthropic-opus-55-adaptive", "anthropic/claude-opus-5.5", `,"reasoning_effort":"xhigh"`, "anthropic", "xhigh", `{"type":"adaptive"}`, false, false},
+		{"bedrock-anthropic-adaptive", "bedrock/anthropic.claude-sonnet-5-5-v1:0", `,"reasoning_effort":"medium"`, "anthropic", "medium", `{"type":"adaptive"}`, false, false},
+		{"anthropic-none-disabled", "anthropic/claude-opus-5.5", `,"reasoning_effort":"none","temperature":0.7`, "anthropic", "", `{"type":"disabled"}`, false, false},
 	} {
-		t.Run(tc.adapter, func(t *testing.T) {
-			config := controlConfig(t, tc.adapter, tc.efforts, tc.storage)
+		t.Run(tc.name, func(t *testing.T) {
 			req := chat(t, controlPrompt+`,"max_completion_tokens":128000`+tc.fields+"}")
-			body, err := CompileTarget(req, "server-label", target(), config, nil)
+			defer req.Clear()
+			body, err := CompileTarget(req, "server-label", targetWithModel(contract.TypeAISDKGatewayV3, tc.model), nil)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("unexpected error: %v", err)
 			}
 			var got struct {
 				Budget  int64                                 `json:"maxOutputTokens"`
 				Options map[string]map[string]json.RawMessage `json:"providerOptions"`
 			}
 			if json.Unmarshal(body, &got) != nil || got.Budget != 128000 {
-				t.Fatal("budget was changed")
+				t.Fatalf("budget changed: %s", body)
 			}
 			options := got.Options[tc.namespace]
-			effort := options["effort"]
-			if tc.namespace == "openai" {
-				effort = options["reasoningEffort"]
+			if tc.effort != "" {
+				effort := options["effort"]
+				if tc.namespace == "openai" {
+					effort = options["reasoningEffort"]
+				}
+				if string(effort) != `"`+tc.effort+`"` {
+					t.Fatalf("effort = %s, want %q", effort, tc.effort)
+				}
+			} else if options["effort"] != nil {
+				t.Fatalf("unexpected effort: %s", body)
 			}
-			if string(effort) != `"`+tc.effort+`"` {
-				t.Fatal("effort was changed")
+			if tc.thinking != "" {
+				if string(options["thinking"]) != tc.thinking {
+					t.Fatalf("thinking = %s, want %s", options["thinking"], tc.thinking)
+				}
+			} else if options["thinking"] != nil {
+				t.Fatalf("unexpected thinking: %s", body)
 			}
-			if tc.stored && string(options["store"]) != "false" || !tc.stored && options["store"] != nil {
-				t.Fatal("storage policy changed")
-			}
-			if tc.adaptive != (options["thinking"] != nil) {
-				t.Fatal("thinking mode changed")
+			if tc.stored && (options["store"] == nil) || !tc.stored && options["store"] != nil {
+				t.Fatalf("storage policy mismatch: %s", body)
 			}
 			if tc.forced && (string(options["forceReasoning"]) != "true" || string(options["systemMessageMode"]) != `"system"`) {
-				t.Fatal("provider could ignore reasoning or rewrite system roles")
+				t.Fatalf("missing OpenAI reasoning flags: %s", body)
 			}
 			if string(got.Options["gateway"]["user"]) != `"server-label"` {
-				t.Fatal("attribution was overwritten")
+				t.Fatalf("attribution missing: %s", body)
 			}
 		})
+	}
+
+	// Omitting reasoning_effort on Claude 4.6+/5.5 never injects adaptive thinking,
+	// keeping temperature and forced tool_choice directly usable.
+	plainOpus := chat(t, controlPrompt+`,"temperature":0.7,"tools":[{"type":"function","function":{"name":"lookup"}}],"tool_choice":"required"}`)
+	defer plainOpus.Clear()
+	body, err := CompileTarget(plainOpus, "", targetWithModel(contract.TypeAISDKGatewayV3, "anthropic/claude-opus-5.5"), nil)
+	if err != nil || bytes.Contains(body, []byte(`"thinking"`)) || !bytes.Contains(body, []byte(`"temperature":0.7`)) || !bytes.Contains(body, []byte(`"type":"required"`)) {
+		t.Fatalf("plain Opus injected thinking or lost controls: %s %v", body, err)
+	}
+}
+
+func TestStructuredOutputsAndStrictSemantics(t *testing.T) {
+	for _, kind := range []contract.Type{contract.TypeAISDKGatewayV3, contract.TypeAISDKGatewayV4} {
+		for _, tc := range []struct {
+			name, model, format, wantFormat, wantStrict string
+			ok                                          bool
+		}{
+			{"text", "custom-model", `{"type":"text"}`, "", "", true},
+			{"json-object", "custom-model", `{"type":"json_object"}`, `{"type":"json"}`, "", true},
+			{"schema-default", "custom-model", `{"type":"json_schema","json_schema":{"name":"answer_1","description":"Result","schema":{"type":"object","properties":{}}}}`, `{"description":"Result","name":"answer_1","schema":{"type":"object","properties":{}},"type":"json"}`, "", true},
+			{"schema-strict-false-generic", "anthropic/claude-opus-5.5", `{"type":"json_schema","json_schema":{"name":"answer","strict":false,"schema":{"type":"object"}}}`, `{"name":"answer","schema":{"type":"object"},"type":"json"}`, "", true},
+			{"schema-strict-false-openai", "openai/gpt-5.4", `{"type":"json_schema","json_schema":{"name":"answer","strict":false,"schema":{"type":"object"}}}`, `{"name":"answer","schema":{"type":"object"},"type":"json"}`, "false", true},
+			{"schema-strict-true-openai", "openai/gpt-5.4", `{"type":"json_schema","json_schema":{"name":"answer","strict":true,"schema":{"type":"object"}}}`, `{"name":"answer","schema":{"type":"object"},"type":"json"}`, "true", true},
+			{"schema-strict-true-generic-rejected", "anthropic/claude-opus-5.5", `{"type":"json_schema","json_schema":{"name":"answer","strict":true,"schema":{"type":"object"}}}`, "", "", false},
+			{"schema-bad-name", "openai/gpt-5.4", `{"type":"json_schema","json_schema":{"name":"bad name","schema":{"type":"object"}}}`, "", "", false},
+			{"schema-bad-type", "openai/gpt-5.4", `{"type":"json_schema","json_schema":{"name":"answer","schema":{"type":"invalid"}}}`, "", "", false},
+		} {
+			t.Run(string(kind)+"/"+tc.name, func(t *testing.T) {
+				req := chat(t, controlPrompt+`,"response_format":`+tc.format+"}")
+				defer req.Clear()
+				out, err := CompileTarget(req, "", targetWithModel(kind, tc.model), nil)
+				if (err == nil) != tc.ok {
+					t.Fatalf("err=%v want ok=%v", err, tc.ok)
+				}
+				if !tc.ok {
+					return
+				}
+				var got struct {
+					Format  json.RawMessage                       `json:"responseFormat"`
+					Options map[string]map[string]json.RawMessage `json:"providerOptions"`
+				}
+				if json.Unmarshal(out, &got) != nil {
+					t.Fatal(string(out))
+				}
+				if tc.wantFormat == "" && len(got.Format) != 0 || tc.wantFormat != "" && !sameJSON(got.Format, []byte(tc.wantFormat)) {
+					t.Fatalf("responseFormat = %s, want %s", got.Format, tc.wantFormat)
+				}
+				if string(got.Options["openai"]["strictJsonSchema"]) != tc.wantStrict {
+					t.Fatalf("strictJsonSchema = %s, want %s", got.Options["openai"]["strictJsonSchema"], tc.wantStrict)
+				}
+			})
+		}
 	}
 }
 
 func TestUnverifiedControlsAndNativeOverridesRejectBeforeHTTP(t *testing.T) {
-	anthropic := controlConfig(t, gatewaypolicy.AnthropicAdaptive, `["low","high","max"]`, gatewaypolicy.OmitFalse)
-	effortOnly := controlConfig(t, gatewaypolicy.AnthropicEffort, `["high"]`, gatewaypolicy.RejectStore)
-	openai := controlConfig(t, gatewaypolicy.OpenAIResponses, `["high","max"]`, gatewaypolicy.OpenAIStore)
 	for _, tc := range []struct {
+		model  string
 		fields string
-		config gatewaypolicy.Config
 		native map[string]json.RawMessage
 	}{
-		{fields: `,"reasoning_effort":"high"`},
-		{fields: `,"store":false`},
-		{fields: `,"reasoning_effort":"xhigh"`, config: anthropic},
-		{fields: `,"reasoning_effort":"medium"`, config: anthropic},
-		{fields: `,"reasoning_effort":null`, config: anthropic},
-		{fields: `,"reasoning_effort":42`, config: anthropic},
-		{fields: `,"store":true`, config: anthropic},
-		{fields: `,"store":null`, config: openai},
-		{fields: `,"store":"false"`, config: openai},
-		{fields: `,"max_completion_tokens":128001`, config: anthropic},
-		{fields: `,"reasoning_effort":"high","temperature":0`, config: anthropic},
-		{fields: `,"reasoning_effort":"max","top_p":1`, config: openai},
-		{fields: `,"seed":7`, config: openai},
-		{fields: `,"temperature":0`, config: openai},
-		{fields: `,"presence_penalty":0`, config: anthropic},
-		{fields: `,"seed":7`, config: effortOnly},
-		{fields: `,"temperature":1.1`, config: effortOnly},
-		{fields: `,"temperature":0.5,"top_p":1`, config: effortOnly},
-		{fields: `,"max_completion_tokens":128000`, config: openai, native: map[string]json.RawMessage{"/maxOutputTokens": json.RawMessage("64")}},
-		{fields: `,"reasoning_effort":"high"`, config: anthropic, native: map[string]json.RawMessage{"/providerOptions/anthropic/thinking": json.RawMessage(`{"type":"enabled","budgetTokens":1024}`)}},
-		{fields: `,"store":false`, config: openai, native: map[string]json.RawMessage{"/providerOptions/openai/store": json.RawMessage("true")}},
-		{fields: `,"private_unknown_field":"PRIVATE_PAYLOAD"`, config: openai},
+		{model: "provider/private-model", fields: `,"reasoning_effort":"high"`},
+		{model: "google/gemini-3.8-pro", fields: `,"reasoning_effort":"high"`},
+		{model: "provider/private-model", fields: `,"store":false`},
+		{model: "anthropic/claude-opus-5.5", fields: `,"store":false`},
+		{model: "anthropic/claude-opus-5.5", fields: `,"reasoning_effort":"minimal"`},
+		{model: "anthropic/claude-3-5-sonnet", fields: `,"reasoning_effort":"high"`},
+		{model: "anthropic/claude-sonnet-4-5-20250929", fields: `,"reasoning_effort":"high"`},
+		{model: "anthropic/claude-haiku-4-5", fields: `,"reasoning_effort":"low"`},
+		{model: "anthropic/claude-opus-4-1", fields: `,"reasoning_effort":"low"`},
+		{model: "anthropic/claude-opus-4-5", fields: `,"reasoning_effort":"max"`},
+		{model: "anthropic/claude-opus-4-6", fields: `,"reasoning_effort":"xhigh"`},
+		{model: "anthropic/claude-opus-5.5", fields: `,"reasoning_effort":42`},
+		{model: "openai/gpt-5.4", fields: `,"store":"false"`},
+		{model: "anthropic/claude-opus-5.5", fields: `,"reasoning_effort":"high","temperature":0`},
+		{model: "openai/gpt-5.4", fields: `,"reasoning_effort":"max","top_p":1`},
+		{model: "openai/gpt-5.4", fields: `,"top_k":5`},
+		{model: "anthropic/claude-opus-5.5", fields: `,"presence_penalty":0`},
+		{model: "anthropic/claude-opus-4-5", fields: `,"seed":7`},
+		{model: "anthropic/claude-opus-4-5", fields: `,"temperature":1.1`},
+		{model: "anthropic/claude-opus-4-5", fields: `,"temperature":0.5,"top_p":1`},
+		{model: "openai/gpt-5.4", fields: `,"max_completion_tokens":128000`, native: map[string]json.RawMessage{"/maxOutputTokens": json.RawMessage("64")}},
+		{model: "anthropic/claude-opus-5.5", fields: `,"reasoning_effort":"high"`, native: map[string]json.RawMessage{"/providerOptions/anthropic/thinking": json.RawMessage(`{"type":"enabled","budgetTokens":1024}`)}},
+		{model: "openai/gpt-5.4", fields: `,"store":false`, native: map[string]json.RawMessage{"/providerOptions/openai/store": json.RawMessage("true")}},
+		{model: "openai/gpt-5.4", fields: `,"private_unknown_field":"PRIVATE_PAYLOAD"`},
 	} {
-		t.Run(tc.fields, func(t *testing.T) {
+		t.Run(tc.model+tc.fields, func(t *testing.T) {
 			b := &fakeBackend{do: func(*http.Request) (*http.Response, error) {
 				t.Fatal("unsupported request dispatched")
 				return nil, nil
 			}}
-			adapter, _ := NewAdapterWithModels(b, tc.config)
-			result := adapter.AttemptWithPolicy(context.Background(), httptest.NewRecorder(), target(), secret(), chat(t, controlPrompt+tc.fields+"}"), nil, "", contract.AttemptPolicy{NativeExtensions: tc.native})
+			adapter, _ := NewAdapter(b)
+			result := adapter.AttemptWithPolicy(context.Background(), httptest.NewRecorder(), targetWithModel(contract.TypeAISDKGatewayV3, tc.model), secret(), chat(t, controlPrompt+tc.fields+"}"), nil, "", contract.AttemptPolicy{NativeExtensions: tc.native})
 			if result.Success || b.calls != 0 {
 				t.Fatal("unsupported request succeeded")
 			}
-			if strings.Contains(result.Diagnostic, "PRIVATE_PAYLOAD") || strings.Contains(result.Diagnostic, "private_unknown_field") || strings.Contains(result.Diagnostic, "private-model") {
+			if strings.Contains(result.Diagnostic, "PRIVATE_PAYLOAD") || strings.Contains(result.Diagnostic, "private_unknown_field") || strings.Contains(result.Diagnostic, tc.model) {
 				t.Fatal("diagnostic leaked request data")
 			}
 			if result.Diagnostic == "gateway attempt unavailable" {
@@ -167,7 +224,6 @@ func TestUnverifiedControlsAndNativeOverridesRejectBeforeHTTP(t *testing.T) {
 }
 
 func TestControlsReachNativeHTTPInBothResponseModes(t *testing.T) {
-	config := controlConfig(t, gatewaypolicy.OpenAIResponses, `["high","max"]`, gatewaypolicy.OpenAIStore)
 	for _, stream := range []bool{false, true} {
 		t.Run(map[bool]string{false: "json", true: "sse"}[stream], func(t *testing.T) {
 			b := &fakeBackend{do: func(r *http.Request) (*http.Response, error) {
@@ -187,13 +243,13 @@ func TestControlsReachNativeHTTPInBothResponseModes(t *testing.T) {
 				}
 				return response(chatOK, "application/json"), nil
 			}}
-			adapter, _ := NewAdapterWithModels(b, config)
+			adapter, _ := NewAdapter(b)
 			streamField := ""
 			if stream {
 				streamField = `,"stream":true,"stream_options":{"include_usage":true}`
 			}
 			w := httptest.NewRecorder()
-			result := adapter.Attempt(context.Background(), w, target(), secret(), chat(t, controlPrompt+`,"max_completion_tokens":128000,"reasoning_effort":"max","store":false`+streamField+"}"), nil, "")
+			result := adapter.Attempt(context.Background(), w, targetWithModel(contract.TypeAISDKGatewayV3, "openai/gpt-5.4"), secret(), chat(t, controlPrompt+`,"max_completion_tokens":128000,"reasoning_effort":"max","store":false`+streamField+"}"), nil, "")
 			if !result.Success || b.calls != 1 || !result.Usage.Present {
 				t.Fatalf("result=%+v calls=%d", result, b.calls)
 			}
@@ -205,28 +261,17 @@ func TestControlsReachNativeHTTPInBothResponseModes(t *testing.T) {
 }
 
 func TestControlRejectionIdentifiesKnownFieldAndStage(t *testing.T) {
-	_, err := CompileTarget(chat(t, controlPrompt+`,"reasoning_effort":"PRIVATE_VALUE"}`), "", target(), gatewaypolicy.Config{}, nil)
+	_, err := CompileTarget(chat(t, controlPrompt+`,"reasoning_effort":"PRIVATE_VALUE"}`), "", target(), nil)
 	var rejection *contract.RequestRejection
 	if !errors.As(err, &rejection) || rejection.Field != "reasoning_effort" || rejection.Stage != "native compile" || strings.Contains(err.Error(), "PRIVATE_VALUE") {
 		t.Fatal("unsafe or unlocatable rejection")
 	}
 }
 
-func TestLegacyBudgetUsesConfiguredReasoningPath(t *testing.T) {
-	config := controlConfig(t, gatewaypolicy.OpenAIChat, `["high"]`, gatewaypolicy.RejectStore)
-	body, err := CompileTarget(chat(t, controlPrompt+`,"max_tokens":128000}`), "", target(), config, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(body, []byte(`"maxOutputTokens":128000`)) || !bytes.Contains(body, []byte(`"forceReasoning":true`)) || !bytes.Contains(body, []byte(`"systemMessageMode":"system"`)) {
-		t.Fatal("legacy budget or role semantics could be lost by the configured reasoning provider")
-	}
-}
-
-func TestAlwaysAdaptiveProviderPreservesEffortAndRejectsLostControls(t *testing.T) {
-	config := controlConfig(t, gatewaypolicy.AnthropicAlwaysAdaptive, `["low","medium","high","xhigh","max"]`, gatewaypolicy.OmitFalse)
+func TestAdaptiveOpus55RejectsSamplingAndForcedToolsWhenReasoningRequested(t *testing.T) {
+	opus := targetWithModel(contract.TypeAISDKGatewayV3, "anthropic/claude-opus-5.5")
 	for _, effort := range []string{"low", "medium", "high", "xhigh", "max"} {
-		body, err := CompileTarget(chat(t, controlPrompt+`,"max_completion_tokens":128000,"reasoning_effort":"`+effort+`","store":false}`), "", target(), config, nil)
+		body, err := CompileTarget(chat(t, controlPrompt+`,"max_completion_tokens":128000,"reasoning_effort":"`+effort+`"}`), "", opus, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,13 +284,13 @@ func TestAlwaysAdaptiveProviderPreservesEffortAndRejectsLostControls(t *testing.
 		}
 	}
 	for _, fields := range []string{`,"temperature":1`, `,"top_p":1`, `,"top_k":0`, `,"tool_choice":"required"`, `,"tool_choice":"re\u0071uired"`, `,"tool_choice":{"type":"function","function":{"name":"test"}}`} {
-		_, err := CompileTarget(chat(t, controlPrompt+`,"tools":[{"type":"function","function":{"name":"test","parameters":{"type":"object"}}}]`+fields+`}`), "", target(), config, nil)
+		_, err := CompileTarget(chat(t, controlPrompt+`,"reasoning_effort":"high","tools":[{"type":"function","function":{"name":"test","parameters":{"type":"object"}}}]`+fields+`}`), "", opus, nil)
 		if err == nil {
 			t.Fatal("provider would discard a control")
 		}
 	}
 	for _, path := range []string{"/providerOptions/bedrock/effort", "/providerOptions/bedrock/thinking"} {
-		_, err := CompileTarget(chat(t, controlPrompt+`,"max_tokens":128000,"reasoning_effort":"high"}`), "", target(), config, map[string]json.RawMessage{path: json.RawMessage(`"low"`)})
+		_, err := CompileTarget(chat(t, controlPrompt+`,"max_tokens":128000,"reasoning_effort":"high"}`), "", opus, map[string]json.RawMessage{path: json.RawMessage(`"low"`)})
 		if err == nil {
 			t.Fatal("custom provider namespace overrides canonical control")
 		}

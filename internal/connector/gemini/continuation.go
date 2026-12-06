@@ -9,7 +9,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/continuation"
 )
 
-func replayParts(extra []byte, expected []any) ([]any, error) {
+func replayParts(extra []byte, expected []any, messageSignature string) ([]any, error) {
 	if chatwire.Null(extra) {
 		return expected, nil
 	}
@@ -25,7 +25,7 @@ func replayParts(extra []byte, expected []any) ([]any, error) {
 		return expected, nil
 	}
 	var parts []json.RawMessage
-	if !chatwire.Keys(google, "parts") || json.Unmarshal(google["parts"], &parts) != nil || len(parts) == 0 || len(parts) > 4096 {
+	if !chatwire.Keys(google, "parts", "thought_signature", "thoughtSignature") || json.Unmarshal(google["parts"], &parts) != nil || len(parts) == 0 || len(parts) > 4096 {
 		return nil, chatwire.Rejection("extra_content")
 	}
 	type projection struct {
@@ -39,6 +39,7 @@ func replayParts(extra []byte, expected []any) ([]any, error) {
 		}
 		defer clear(raw)
 		d := NewDecoder("continuation", time.Unix(0, 0), false).(*decoder)
+		d.allowCallPlaceholders = true
 		defer d.Clear()
 		if _, err := d.consume(raw); err != nil {
 			return projection{}, err
@@ -59,6 +60,47 @@ func replayParts(extra []byte, expected []any) ([]any, error) {
 	}
 	if !reflect.DeepEqual(actual, wanted) {
 		return nil, chatwire.Rejection("extra_content")
+	}
+	if messageSignature != "" && !isFunctionCallPlaceholder(messageSignature) {
+		wantThought := true
+		for i := len(expected) - 1; i >= 0; i-- {
+			part := expected[i].(map[string]any)
+			if _, hasText := part["text"]; hasText {
+				wantThought, _ = part["thought"].(bool)
+				break
+			}
+		}
+		matched := false
+		for i := len(parts) - 1; i >= 0; i-- {
+			part, err := chatwire.Object(parts[i])
+			if err != nil {
+				return nil, chatwire.Rejection("extra_content")
+			}
+			if _, hasText := part["text"]; !hasText {
+				continue
+			}
+			thought := false
+			if raw, ok := part["thought"]; ok {
+				_ = json.Unmarshal(raw, &thought)
+			}
+			if thought != wantThought {
+				continue
+			}
+			if existing, ok := part["thoughtSignature"]; ok && !chatwire.Null(existing) {
+				value, valid := chatwire.String(existing)
+				if !valid || value != messageSignature {
+					return nil, chatwire.Rejection("extra_content")
+				}
+			} else {
+				part["thoughtSignature"], _ = json.Marshal(messageSignature)
+				parts[i], _ = json.Marshal(part)
+			}
+			matched = true
+			break
+		}
+		if !matched {
+			return nil, chatwire.Rejection("extra_content")
+		}
 	}
 	out := make([]any, len(parts))
 	for i, part := range parts {

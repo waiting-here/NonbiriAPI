@@ -62,6 +62,13 @@ type openContentBlock struct {
 	signature bytes.Buffer
 }
 
+type deferredToolArguments struct {
+	blockSlot int
+	toolIndex int
+	raw       []byte
+	native    map[string]json.RawMessage
+}
+
 type cumulativeUsage struct {
 	usage     connectorcontract.Usage
 	seen      [4]bool
@@ -135,6 +142,13 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 	terminalSeen := false
 	var blocks []json.RawMessage
 	hasThinking := false
+	hasTextAfterTool := false
+	var deferredTool *deferredToolArguments
+	defer func() {
+		if deferredTool != nil {
+			clear(deferredTool.raw)
+		}
+	}()
 
 	for {
 		event, nextErr := egress.NextSSEEvent(streamCtx, events, errs)
@@ -150,6 +164,8 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				var extra any
 				if hasThinking {
 					extra = continuation.Bind(thinkingExtra(blocks), continuationID)
+				} else if hasTextAfterTool && stopReason == "tool_calls" {
+					extra = thinkingExtra(blocks)
 				}
 				return a.finalizeStream(writer, controller, response.StatusCode, committed, wireGuard, messageID, publicModel, started, stopReason, usageState.final(), includeUsage, extra)
 			}
@@ -233,6 +249,22 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			if !seenStart || openBlock != nil || stopReason != "" || nextBlockIndex >= maxMessages || !onlyKeys(root, "type", "index", "content_block") {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream content block start was invalid")
 			}
+			if deferredTool != nil {
+				// Another block started after deferredTool, so deferredTool was not truncated by max_tokens.
+				if len(deferredTool.raw) > 0 {
+					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
+				}
+				emptyObj := []byte("{}")
+				var flushRes connectorcontract.AttemptResult
+				committed, flushRes = a.writeToolArguments(writer, controller, wireGuard, messageID, publicModel, started, deferredTool.toolIndex, emptyObj, committed, usageState.final())
+				if flushRes.Failure != connectorcontract.FailureNone {
+					return flushRes
+				}
+				deferredTool.native["input"] = json.RawMessage("{}")
+				saved, _ := json.Marshal(deferredTool.native)
+				blocks[deferredTool.blockSlot] = saved
+				deferredTool = nil
+			}
 			index, ok := parseIndex(root["index"])
 			if !ok || index != nextBlockIndex {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream content block index was invalid")
@@ -254,6 +286,9 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				if json.Unmarshal(block["text"], &initial) != nil {
 					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream text block was invalid")
 				}
+				if toolCount > 0 {
+					hasTextAfterTool = true
+				}
 				openBlock = &openContentBlock{index: index, kind: "text", native: block}
 				openBlock.content.WriteString(initial)
 				if initial != "" {
@@ -264,7 +299,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 					}
 				}
 			case "tool_use":
-				if !onlyKeys(block, "type", "id", "name", "input") || toolCount >= maxTools {
+				if !onlyKeys(block, "type", "id", "name", "input", "caller") || !validToolUseCaller(block["caller"]) || toolCount >= maxTools {
 					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool block was invalid")
 				}
 				var id, name string
@@ -387,26 +422,48 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream content block stop index was invalid")
 			}
 			if openBlock.kind == "tool_use" {
-				arguments := openBlock.arguments.Bytes()
-				if len(arguments) == 0 {
-					arguments = []byte("{}")
+				rawArgs := openBlock.arguments.Bytes()
+				if len(rawArgs) == 0 {
+					// Defer emitting "{}" until message_delta confirms stop_reason="tool_use"
+					// so max_tokens truncation never fabricates valid "{}" arguments.
+					deferredTool = &deferredToolArguments{
+						blockSlot: len(blocks),
+						toolIndex: openBlock.toolIndex,
+						native:    openBlock.native,
+					}
+				} else if _, err := strictObject(rawArgs); err == nil {
+					reflected, scanErr := semanticGuard.ContainsJSONStrings(rawArgs)
+					if scanErr != nil {
+						return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
+					}
+					if reflected {
+						return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream was rejected")
+					}
+					var result connectorcontract.AttemptResult
+					committed, result = a.writeToolArguments(writer, controller, wireGuard, messageID, publicModel, started, openBlock.toolIndex, rawArgs, committed, usageState.final())
+					if result.Failure != connectorcontract.FailureNone {
+						return result
+					}
+					openBlock.native["input"] = append(json.RawMessage(nil), rawArgs...)
+				} else {
+					trimmedLeft := bytes.TrimLeft(rawArgs, " \t\r\n")
+					if len(trimmedLeft) > 0 && trimmedLeft[0] != '{' {
+						return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
+					}
+					reflected, scanErr := semanticGuard.ContainsPartialJSONStrings(rawArgs)
+					if scanErr != nil {
+						return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
+					}
+					if reflected {
+						return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream was rejected")
+					}
+					deferredTool = &deferredToolArguments{
+						blockSlot: len(blocks),
+						toolIndex: openBlock.toolIndex,
+						raw:       append([]byte(nil), rawArgs...),
+						native:    openBlock.native,
+					}
 				}
-				if _, err := strictObject(arguments); err != nil {
-					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
-				}
-				reflected, err := semanticGuard.ContainsJSONStrings(arguments)
-				if err != nil {
-					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
-				}
-				if reflected {
-					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream was rejected")
-				}
-				var result connectorcontract.AttemptResult
-				committed, result = a.writeToolArguments(writer, controller, wireGuard, messageID, publicModel, started, openBlock.toolIndex, arguments, committed, usageState.final())
-				if result.Failure != connectorcontract.FailureNone {
-					return result
-				}
-				openBlock.native["input"] = append(json.RawMessage(nil), arguments...)
 			}
 			if openBlock.kind == "text" {
 				openBlock.native["text"], _ = json.Marshal(openBlock.content.String())
@@ -447,8 +504,39 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			if usageState.merge(root["usage"], false, false) != nil {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream usage was invalid")
 			}
+			if deferredTool != nil {
+				dt := deferredTool
+				deferredTool = nil
+				switch mapped {
+				case "tool_calls":
+					if len(dt.raw) > 0 {
+						clear(dt.raw)
+						return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
+					}
+					var flushRes connectorcontract.AttemptResult
+					committed, flushRes = a.writeToolArguments(writer, controller, wireGuard, messageID, publicModel, started, dt.toolIndex, []byte("{}"), committed, usageState.final())
+					if flushRes.Failure != connectorcontract.FailureNone {
+						return flushRes
+					}
+					dt.native["input"] = json.RawMessage("{}")
+					saved, _ := json.Marshal(dt.native)
+					blocks[dt.blockSlot] = saved
+				case "length":
+					if len(dt.raw) > 0 {
+						var flushRes connectorcontract.AttemptResult
+						committed, flushRes = a.writeToolArguments(writer, controller, wireGuard, messageID, publicModel, started, dt.toolIndex, dt.raw, committed, usageState.final())
+						clear(dt.raw)
+						if flushRes.Failure != connectorcontract.FailureNone {
+							return flushRes
+						}
+					}
+				default:
+					clear(dt.raw)
+					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stop reason was invalid")
+				}
+			}
 		case "message_stop":
-			if !seenStart || openBlock != nil || stopReason == "" || !onlyKeys(root, "type") || (stopReason == "tool_calls") != (toolCount > 0) {
+			if !seenStart || openBlock != nil || stopReason == "" || !onlyKeys(root, "type") || stopReason == "tool_calls" && toolCount == 0 || toolCount > 0 && stopReason != "tool_calls" && stopReason != "length" {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream message stop was invalid")
 			}
 			terminalSeen = true

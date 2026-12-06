@@ -134,7 +134,7 @@ func TestUnsupportedFieldIsRecordedBeforeAnyDispatch(t *testing.T) {
 		writer := httptest.NewRecorder()
 		wrapped := requestattempt.Wrap(writer, ctx, func(_ context.Context, _ int64, fact requestattempt.Fact) error { recorded = fact; return nil })
 		f.service.Chat(ctx, wrapped, 1, request, nil, "application/json", "en")
-		if writer.Code != 400 || len(f.claims.events) != 0 || recorded.Detail == nil || recorded.Detail.Field != "logit_bias" || recorded.Detail.Reason != "unsupported top-level field" {
+		if writer.Code != 400 || len(f.claims.events) != 0 || recorded.Detail == nil || recorded.Detail.Field != "logit_bias" || recorded.Detail.Reason != "field cannot be represented by this connector" {
 			t.Fatal(charity, writer.Code, writer.Body.String(), f.claims.events, recorded)
 		}
 		if strings.Contains(writer.Body.String(), "PRIVATE") || strings.Contains(requestattempt.EncodeDetail(recorded.Detail), "PRIVATE") || !strings.Contains(writer.Body.String(), "logit_bias") {

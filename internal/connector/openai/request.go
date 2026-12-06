@@ -118,11 +118,8 @@ func (r *ChatRequest) LogicalBody() ([]byte, error) {
 	return body, nil
 }
 
-// SupportsOpenAICompatible preserves the existing OpenAI ingress boundary.
-// In particular, stream:null remains invalid for an OpenAI physical candidate
-// even though an Anthropic candidate can faithfully interpret null as false.
-// Candidate filtering therefore retains mixed-model capability without
-// changing an OpenAI-only request's stable invalid_request result.
+// SupportsOpenAICompatible validates that stream uses a boolean or null value
+// defined by the OpenAI Chat Completions schema.
 func SupportsOpenAICompatible(r *ChatRequest) bool {
 	if r == nil {
 		return false
@@ -133,7 +130,7 @@ func SupportsOpenAICompatible(r *ChatRequest) bool {
 	}
 	defer clear(stream)
 	trimmed := bytes.TrimSpace(stream)
-	return bytes.Equal(trimmed, []byte("true")) || bytes.Equal(trimmed, []byte("false"))
+	return bytes.Equal(trimmed, []byte("true")) || bytes.Equal(trimmed, []byte("false")) || bytes.Equal(trimmed, []byte("null"))
 }
 
 func (*ChatRequest) String() string   { return "[redacted chat request]" }
@@ -264,7 +261,7 @@ func (r *ChatRequest) CloneForAttempt() *ChatRequest {
 // ValidReasoningEffort is the common Chat and Responses reasoning effort vocabulary.
 func ValidReasoningEffort(value string) bool {
 	switch value {
-	case "none", "minimal", "low", "medium", "high", "xhigh":
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max":
 		return true
 	}
 	return false
@@ -298,7 +295,9 @@ func projectCapabilities(fields []jsonField, stream bool) CapabilityRequirements
 		case "parallel_tool_calls":
 			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityParallelTools)
 		case "reasoning_effort":
-			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityReasoningEffort)
+			if !isJSONNull(field.value) {
+				required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityReasoningEffort)
+			}
 		case "cache_control":
 			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityPromptCache)
 		case "store":
@@ -364,6 +363,10 @@ func projectMessageCapabilities(raw json.RawMessage) connectorcontract.Capabilit
 			}
 			switch blockType {
 			case "text":
+			case "refusal":
+				if role != "assistant" {
+					required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityUnknownOpenAIFields)
+				}
 			case "image_url":
 				required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityImages)
 			default:
@@ -477,6 +480,9 @@ func (r *ChatRequest) marshalUpstreamWithPolicy(upstreamModel, safetyIdentifier 
 		}
 	}
 	for _, field := range r.fields {
+		if field.name == "stream" && isJSONNull(field.value) {
+			continue
+		}
 		if wrote != 0 {
 			out.WriteByte(',')
 		}

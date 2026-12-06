@@ -164,21 +164,22 @@ sending upstream.
 Gateway v3/v4 uses the bounded Responses-to-Chat subset before compiling its
 native language-model request, then projects validated Chat output to Responses.
 It does not add compact/input-token routes or arbitrary Responses parameters.
-The required `store:false` must pass an explicit target storage policy; see
-[Gateway model controls](gateway-model-controls.md#storage).
+The required `store:false` maps to `providerOptions.openai.store` on `openai/*`
+targets and rejects on other prefixes; see
+[Gateway model controls](gateway-model-controls.md).
 
-When Chat uses the Responses service, messages support text, HTTPS/data images, function
-tools and complete matched results, tool choice, parallel tools, temperature,
-top-p, reasoning effort, cache key/retention and supported text/JSON formats.
+When Chat uses the Responses service, messages support text (including `[{"type":"text",...}]` tool outputs and assistant `refusal` blocks), HTTPS/data images (`auto`, `low`, `high`, `original`), function
+tools (including omitted zero-arg `parameters`) and complete matched results, tool choice, parallel tools, temperature,
+top-p, `verbosity`, reasoning effort (`none` through `max`), `prompt_cache_key`, cache retention, `url_citation` annotations and supported text/JSON formats.
 Output limits map to `max_output_tokens`. Omitted Chat function `strict` remains
-false. Stop sequences, penalties, logit bias, multiple candidates and built-in
+false. Stop sequences, penalties, non-empty logit bias, multiple candidates and built-in
 tools cannot be converted. Bounded encrypted reasoning continuation uses the
 explicit extension described in [Responses Chat](content-protocols.md#responses-chat).
 
 When Responses uses the Chat service, input supports inline text and URL/data
-images, `instructions`, complete function-call/output history, function tools
-and choice, `max_output_tokens`, `temperature`, `top_p`, `parallel_tool_calls`
-and representable `text.format` values (`text`, `json_object`, `json_schema`).
+images (`auto`, `low`, `high`, `original`), `instructions`, complete function-call/output history (including `[{"type":"input_text",...}]` outputs and `url_citation` annotations), function tools
+and choice, `max_output_tokens`, `temperature`, `top_p`, `text.verbosity`, `prompt_cache_key`, `parallel_tool_calls`
+and representable `text.format` values (`text`, `json_object`, `json_schema`), without injecting `n:1`.
 Text-only content blocks in Chat replies also map to Responses output text.
 Omitted Responses function `strict` uses supported strict-schema normalization;
 schemas outside that subset need an explicit representable strict setting.

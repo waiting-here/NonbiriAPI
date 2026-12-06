@@ -17,7 +17,6 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/anthropic"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 )
 
@@ -156,11 +155,7 @@ func NewRegistry(descriptors ...Descriptor) (*Registry, error) {
 }
 
 func NewDefaultRegistry() *Registry {
-	return NewDefaultRegistryWithGatewayModels(gatewaypolicy.Config{})
-}
-
-func NewDefaultRegistryWithGatewayModels(models gatewaypolicy.Config) *Registry {
-	registry, err := NewRegistry(systemOneDescriptor(), chatOnlyDescriptor(), rerankDescriptor(connectorcontract.TypeCohereRerank), rerankDescriptor(connectorcontract.TypeJinaRerank), rerankDescriptor(connectorcontract.TypeSiliconFlowRerank), rerankDescriptor(connectorcontract.TypeVoyageRerank), openAIDescriptor(), anthropicDescriptor(), gatewayDescriptorForType(connectorcontract.TypeAISDKGatewayV3, models), gatewayDescriptorForType(connectorcontract.TypeAISDKGatewayV4, models), decisionsDescriptor(), translatingDescriptor(connectorcontract.TypeGoogleGemini), translatingDescriptor(connectorcontract.TypeOpenAIResponses))
+	registry, err := NewRegistry(systemOneDescriptor(), chatOnlyDescriptor(), rerankDescriptor(connectorcontract.TypeCohereRerank), rerankDescriptor(connectorcontract.TypeJinaRerank), rerankDescriptor(connectorcontract.TypeSiliconFlowRerank), rerankDescriptor(connectorcontract.TypeVoyageRerank), openAIDescriptor(), anthropicDescriptor(), gatewayDescriptorForType(connectorcontract.TypeAISDKGatewayV3), gatewayDescriptorForType(connectorcontract.TypeAISDKGatewayV4), decisionsDescriptor(), translatingDescriptor(connectorcontract.TypeGoogleGemini), translatingDescriptor(connectorcontract.TypeOpenAIResponses))
 	if err != nil {
 		panic(err)
 	}

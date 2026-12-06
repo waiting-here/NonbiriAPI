@@ -249,6 +249,10 @@ type toolCall struct {
 }
 
 func parseToolCall(value object) (toolCall, error) {
+	return parseToolCallAllowTruncated(value, false)
+}
+
+func parseToolCallAllowTruncated(value object, allowTruncated bool) (toolCall, error) {
 	var call toolCall
 	id, idOK := text(value["toolCallId"])
 	name, nameOK := text(value["toolName"])
@@ -260,7 +264,12 @@ func parseToolCall(value object) (toolCall, error) {
 		return call, errResponse
 	}
 	if _, err := parseObject([]byte(input)); err != nil {
-		return call, errResponse
+		if !allowTruncated {
+			return call, errResponse
+		}
+	} else if allowTruncated && strings.TrimSpace(input) == "{}" {
+		// Avoid presenting a truncated max-tokens tool call as an executable empty object.
+		input = ""
 	}
 	call.ID, call.Type, call.Function.Name, call.Function.Arguments = id, "function", name, input
 	return call, nil
@@ -287,17 +296,21 @@ func translateChat(raw []byte, model string, created int64, continuationIDs ...s
 	calls := []toolCall{}
 	seen := map[string]bool{}
 	parts := []map[string]any{}
-	for _, raw := range content {
+	truncatedTool := false
+	for i, raw := range content {
 		part, err := parseObject(raw)
 		kind, ok := text(part["type"])
 		if err != nil || !ok {
 			return nil, usage, errResponse
 		}
-		preserved, err := continuationPart(part, false)
-		if err != nil {
-			return nil, usage, err
+		allowTruncated := kind == "tool-call" && reason == "length" && i == len(content)-1
+		if !allowTruncated {
+			preserved, err := continuationPart(part, false)
+			if err != nil {
+				return nil, usage, err
+			}
+			parts = append(parts, preserved)
 		}
-		parts = append(parts, preserved)
 		switch kind {
 		case "text", "reasoning":
 			value, ok := text(part["text"])
@@ -310,9 +323,20 @@ func translateChat(raw []byte, model string, created int64, continuationIDs ...s
 				textContent.WriteString(value)
 			}
 		case "tool-call":
-			call, err := parseToolCall(part)
+			call, err := parseToolCallAllowTruncated(part, allowTruncated)
 			if err != nil || seen[call.ID] || len(calls) >= 128 {
 				return nil, usage, errResponse
+			}
+			if allowTruncated {
+				if _, validErr := parseObject([]byte(call.Function.Arguments)); validErr != nil {
+					truncatedTool = true
+				} else {
+					preserved, partErr := continuationPart(part, false)
+					if partErr != nil {
+						return nil, usage, partErr
+					}
+					parts = append(parts, preserved)
+				}
 			}
 			seen[call.ID] = true
 			calls = append(calls, call)
@@ -320,7 +344,7 @@ func translateChat(raw []byte, model string, created int64, continuationIDs ...s
 			return nil, usage, errResponse
 		}
 	}
-	if (reason == "tool_calls") != (len(calls) > 0) {
+	if reason == "tool_calls" && len(calls) == 0 || len(calls) > 0 && reason != "tool_calls" && reason != "length" {
 		return nil, usage, errResponse
 	}
 	message := map[string]any{"role": "assistant", "content": textContent.String()}
@@ -328,8 +352,10 @@ func translateChat(raw []byte, model string, created int64, continuationIDs ...s
 	if len(continuationIDs) > 0 {
 		id = continuationIDs[0]
 	}
-	if extra := gatewayExtra(parts, id); extra != nil {
-		message["extra_content"] = extra
+	if !truncatedTool {
+		if extra := gatewayExtra(parts, id); extra != nil {
+			message["extra_content"] = extra
+		}
 	}
 	if reasoningContent.Len() != 0 {
 		message["reasoning_content"] = reasoningContent.String()
