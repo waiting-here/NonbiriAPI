@@ -8,6 +8,7 @@ import { MarkdownText } from '@shared/components/MarkdownText';
 import { CopyValue } from '@shared/components/CopyValue';
 import { Fold, Note, StatusBadge } from '@shared/components/ui';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
+import './agent.css';
 
 export function AgentState({ state }: { state: string }) {
   const { t } = useTranslation();

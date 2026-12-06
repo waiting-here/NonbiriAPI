@@ -34,7 +34,10 @@ export function ConnectionSummary({
         const isLong = [...note].length > 160 || note.split('\n').length > 3;
         return isLong ? (
           <div className="connection-summary__note-group" key={note}>
-            <span className="connection-summary__note connection-summary__note--clamped nb-small nb-muted">
+            <span
+              className="connection-summary__note connection-summary__note--clamped nb-small nb-muted"
+              title={note}
+            >
               {note}
             </span>
             <Fold
@@ -47,7 +50,7 @@ export function ConnectionSummary({
             </Fold>
           </div>
         ) : (
-          <span className="connection-summary__note nb-small nb-muted" key={note}>
+          <span className="connection-summary__note nb-small nb-muted" key={note} title={note}>
             {note}
           </span>
         );

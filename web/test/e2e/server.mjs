@@ -309,6 +309,21 @@ async function serveStation(request, response, station) {
       send(response, 200, 'application/json', JSON.stringify({ enabled: false, entered: false }));
       return;
     }
+    if (request.method === 'GET' && url.pathname === '/api/attendance/entry') {
+      send(
+        response,
+        200,
+        'application/json',
+        JSON.stringify({
+          enabled: false,
+          signable_count: 0,
+          first_title: '',
+          site_date: '2026-12-06',
+          timezone_offset_minutes: 480,
+        }),
+      );
+      return;
+    }
     if (request.method === 'GET' && url.pathname === '/api/games/likes/loadouts') {
       send(response, 200, 'application/json', JSON.stringify({ capacity: 10, slots: [] }));
       return;

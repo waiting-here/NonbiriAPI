@@ -11,8 +11,8 @@
 }
 .settings-search-bar {
   width: 100%;
-  max-width: 28rem;
-  flex: 1 1 20rem;
+  max-width: 34rem;
+  flex: 1 1 24rem;
 }
 .settings-mobile-selector {
   display: none;
@@ -264,6 +264,9 @@
   display: none;
 }
 @media (width < 64rem) {
+  .settings-search-bar {
+    max-width: none;
+  }
   .nb-settings {
     grid-template-columns: minmax(0, 1fr);
   }

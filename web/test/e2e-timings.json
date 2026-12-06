@@ -48,7 +48,6 @@
     "test/e2e/game-heroes.spec.ts": 2.9,
     "test/e2e/game-presentation.spec.ts": 28.759999999999998,
     "test/e2e/game-shell-controls.spec.ts": 47.28900000000001,
-    "test/e2e/gateway-policy.spec.ts": 14.047,
     "test/e2e/gwent.spec.ts": 15.032,
     "test/e2e/heart-moment.spec.ts": 12.742,
     "test/e2e/home-access.spec.ts": 5.154999999999999,

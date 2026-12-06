@@ -1,5 +1,6 @@
 .charity-catalog-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
 }
 .charity-catalog-workspace > [role='tabpanel'] {

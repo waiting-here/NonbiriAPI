@@ -2,6 +2,14 @@
 .economy-catalog-results {
   min-width: 0;
 }
+.economy-catalog-results {
+  container: charity-catalog / inline-size;
+}
+@container charity-catalog (width < 48rem) {
+  .economy-catalog-results .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
+}
 .economy-catalog-card > h2 {
   margin-top: 0;
 }
@@ -106,7 +114,7 @@
 .economy-catalog-pagination {
   margin-top: var(--nb-space-4);
 }
-@media (width < 48rem) {
+@container nb-card-table (width >= 0rem) {
   .economy-catalog-card .nb-table td[data-cell='title'] {
     grid-column: 1 / -1;
     padding-right: 0;
