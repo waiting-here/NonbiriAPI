@@ -161,8 +161,12 @@ func decodeInferenceRequest(reader io.Reader, operation contract.Operation, limi
 	if json.Unmarshal(object["model"], &r.Model) != nil || !validOpaqueText(r.Model, MaxPlatformModelRunes, true) {
 		return nil, invalidField("model", "expected a valid model name")
 	}
-	if value, ok := object["stream"]; ok && (json.Unmarshal(value, &r.Stream) != nil || isJSONNull(value)) {
-		return nil, invalidField("stream", "expected a boolean")
+	if value, ok := object["stream"]; ok {
+		if operation == contract.OperationResponses && isJSONNull(value) {
+			r.Stream = false
+		} else if json.Unmarshal(value, &r.Stream) != nil || isJSONNull(value) {
+			return nil, invalidField("stream", "expected a boolean")
+		}
 	}
 	if value := object["n"]; len(value) > 0 && !isJSONNull(value) {
 		var n int64

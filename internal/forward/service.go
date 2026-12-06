@@ -65,7 +65,6 @@ type Service struct {
 	safety         *SafetyIdentifierFactory
 	observer       *connector.SafeObserver
 	adaptations    AdaptationReader
-	gatewayModels  GatewayModelReader
 	now            func() time.Time
 	timeout        time.Duration
 	settlement     time.Duration
@@ -124,7 +123,6 @@ func NewService(config Config) (*Service, error) {
 		clientGuard: config.ClientGuard, shortContent: config.ShortContent,
 		connectors: instances, safety: config.Safety, observer: config.Observer,
 		adaptations:   config.Adaptations,
-		gatewayModels: config.GatewayModels,
 		jsonKeepalive: config.JSONKeepalive,
 		now:           config.Now, timeout: config.ForwardTimeout, settlement: config.Settlement,
 		backoff: config.Backoff.normalized(),

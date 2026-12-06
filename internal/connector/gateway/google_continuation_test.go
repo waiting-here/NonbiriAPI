@@ -320,3 +320,37 @@ func gatewayReplayMessage(t *testing.T, body string, streaming bool) []byte {
 	}
 	return raw
 }
+
+func TestGatewayGoogleSignatureAliasesAndSPresetPlaceholders(t *testing.T) {
+	for _, placeholder := range []string{"skip_thought_signature_validator", "context_engineering_is_the_way_to_go"} {
+		spreset := `{"role":"assistant","content":"Exemplar narration","thoughtSignature":"` + placeholder + `","extra_content":{"google":{"thoughtSignature":"` + placeholder + `"}},"tool_calls":[{"id":"c1","type":"function","signature":"` + placeholder + `","extra_content":{"google":{"thoughtSignature":"` + placeholder + `","thought_signature":"` + placeholder + `"}},"function":{"name":"roll","arguments":"{\"sides\":20}"}}]}`
+		req := chat(t, `{"model":"public","messages":[`+spreset+`,{"role":"tool","tool_call_id":"c1","name":"roll","content":"18"}]}`)
+		compiled, err := compileChat(req, "")
+		req.Clear()
+		if err != nil {
+			t.Fatalf("%s: %v", placeholder, err)
+		}
+		equalParts(t, compiledHistory(t, compiled), `[{"type":"text","text":"Exemplar narration"},{"type":"tool-call","toolCallId":"c1","toolName":"roll","input":{"sides":20},"providerOptions":{"google":{"thoughtSignature":"`+placeholder+`"}}}]`)
+
+		// Placeholders are forbidden on non-tool messages.
+		textOnly := chat(t, `{"model":"public","messages":[{"role":"assistant","content":"plain","thoughtSignature":"`+placeholder+`"}]}`)
+		_, err = compileChat(textOnly, "")
+		textOnly.Clear()
+		if err == nil {
+			t.Fatalf("placeholder accepted on non-tool message: %s", placeholder)
+		}
+	}
+
+	// Conflicting tool result name or conflicting signature aliases must reject.
+	badName := chat(t, `{"model":"public","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"roll","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c1","name":"other","content":"18"}]}`)
+	if _, err := compileChat(badName, ""); err == nil {
+		t.Fatal("mismatched tool result name accepted")
+	}
+	badName.Clear()
+
+	badSig := chat(t, `{"model":"public","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","signature":"sig-a","extra_content":{"google":{"thoughtSignature":"sig-b"}},"function":{"name":"roll","arguments":"{}"}}]}]}`)
+	if _, err := compileChat(badSig, ""); err == nil {
+		t.Fatal("conflicting tool signature aliases accepted")
+	}
+	badSig.Clear()
+}

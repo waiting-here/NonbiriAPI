@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"log/slog"
 	"net/http"
 	"time"
@@ -188,7 +187,6 @@ func newPublicForwardRuntime(
 	forwardConfig := forward.Config{
 		JSONKeepalive: jsonKeepalive,
 		Adaptations:   adaptations,
-		GatewayModels: gatewaypolicy.NewStore(store.ReadDB()),
 		Personal:      personal, Charity: charity, Claims: claimRail, CharityCharges: charityService,
 		Debug: debugHub, Registry: registry, Connectors: connectors, Safety: safety,
 		ClientGuard: clientGuard, ShortContent: abuse,

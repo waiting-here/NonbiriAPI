@@ -79,11 +79,24 @@ func (s *responseChatState) terminalEvents() []map[string]any {
 			events = append(events, s.event("response.reasoning_text.done", map[string]any{"item_id": s.reasoningID(), "output_index": outputIndex, "content_index": 0, "text": s.reasoning}), s.event("response.output_item.done", map[string]any{"output_index": outputIndex, "item": s.reasoningItem()}))
 			continue
 		}
+		if len(s.contentOrder) == 0 && len(s.annotations) > 0 {
+			if !s.messageStarted {
+				s.messageStarted = true
+				events = append(events, s.event("response.output_item.added", map[string]any{"output_index": outputIndex, "item": map[string]any{"id": s.messageID(), "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}}}))
+			}
+			s.textStarted = true
+			s.contentOrder = append(s.contentOrder, "text")
+			events = append(events, s.event("response.content_part.added", map[string]any{"item_id": s.messageID(), "output_index": outputIndex, "content_index": 0, "part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}, "logprobs": []any{}}}))
+		}
 		parts := s.content()
 		for i, kind := range s.contentOrder {
 			eventKind, key, value := "response.output_text.done", "text", s.text
 			if kind == "refusal" {
 				eventKind, key, value = "response.refusal.done", "refusal", s.refusal
+			} else {
+				for annIndex, ann := range s.responsesAnnotations() {
+					events = append(events, s.event("response.output_text.annotation.added", map[string]any{"item_id": s.messageID(), "output_index": outputIndex, "content_index": i, "annotation_index": annIndex, "annotation": ann}))
+				}
 			}
 			events = append(events, s.event(eventKind, map[string]any{"item_id": s.messageID(), "output_index": outputIndex, "content_index": i, key: value}))
 			events = append(events, s.event("response.content_part.done", map[string]any{"item_id": s.messageID(), "output_index": outputIndex, "content_index": i, "part": parts[i]}))

@@ -95,12 +95,13 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 	var content strings.Builder
 	var reasoning strings.Builder
 	hasThinking := false
+	hasTextAfterTool := false
 	textSeen := false
 	tools := make([]callerToolCall, 0)
 	toolIDs := make(map[string]struct{})
 	semantic := make([]string, 0, 1+len(blocks)*3)
 	semantic = append(semantic, id)
-	for _, rawBlock := range blocks {
+	for blockIndex, rawBlock := range blocks {
 		block, err := strictObject(rawBlock)
 		if err != nil {
 			return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
@@ -120,6 +121,9 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 			}
 			content.WriteString(text)
 			textSeen = true
+			if len(tools) > 0 {
+				hasTextAfterTool = true
+			}
 			semantic = append(semantic, text)
 		case "thinking", "redacted_thinking":
 			text, err := thinkingBlock(block, true)
@@ -133,7 +137,7 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 			if len(tools) == maxTools {
 				return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 			}
-			if !onlyKeys(block, "type", "id", "name", "input") {
+			if !onlyKeys(block, "type", "id", "name", "input", "caller") || !validToolUseCaller(block["caller"]) {
 				return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 			}
 			var callID, name string
@@ -145,21 +149,35 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 				return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 			}
 			toolIDs[callID] = struct{}{}
-			if _, err := strictObject(block["input"]); err != nil {
-				return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
+			var arguments string
+			trailingTruncated := finish == "length" && blockIndex == len(blocks)-1
+			if trailingTruncated && (len(block["input"]) == 0 || isNull(block["input"])) {
+				arguments = ""
+			} else {
+				parsedInput, err := strictObject(block["input"])
+				if err != nil {
+					return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
+				}
+				// Anthropic represents a max_tokens-truncated tool_use in JSON as
+				// an empty input object {}. Emit "" instead of "{}" so callers that
+				// ignore finish_reason="length" cannot parse a valid empty call.
+				if trailingTruncated && len(parsedInput) == 0 {
+					arguments = ""
+				} else {
+					var compact bytes.Buffer
+					if json.Compact(&compact, block["input"]) != nil {
+						return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
+					}
+					arguments = compact.String()
+				}
 			}
-			var compact bytes.Buffer
-			if json.Compact(&compact, block["input"]) != nil {
-				return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
-			}
-			arguments := compact.String()
 			semantic = append(semantic, callID, name, arguments)
 			tools = append(tools, callerToolCall{ID: callID, Type: "function", Function: callerToolFunction{Name: name, Arguments: arguments}})
 		default:
 			return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 		}
 	}
-	if (finish == "tool_calls") != (len(tools) > 0) {
+	if finish == "tool_calls" && len(tools) == 0 || len(tools) > 0 && finish != "tool_calls" && finish != "length" {
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
 	usage, err := parseAnthropicUsage(root["usage"], true)
@@ -173,10 +191,13 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 	message := completionMessage{Role: "assistant", Content: contentValue, ToolCalls: tools}
 	if hasThinking {
 		message.Reasoning = reasoning.String()
-		message.ExtraContent = thinkingExtra(blocks)
-		if len(continuationIDs) > 0 {
-			message.ExtraContent = continuation.Bind(thinkingExtra(blocks), continuationIDs[0])
+	}
+	if hasThinking || hasTextAfterTool && finish == "tool_calls" {
+		extra := thinkingExtra(blocks)
+		if hasThinking && len(continuationIDs) > 0 {
+			extra = continuation.Bind(extra, continuationIDs[0])
 		}
+		message.ExtraContent = extra
 	}
 	envelope := completionEnvelope{
 		ID: id, Object: "chat.completion", Created: started.Unix(), Model: publicModel,
@@ -196,6 +217,18 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
 	return out, usage, semantic, nil
+}
+
+func validToolUseCaller(raw []byte) bool {
+	if len(raw) == 0 || isNull(raw) {
+		return true
+	}
+	caller, err := strictObject(raw)
+	if err != nil || !onlyKeys(caller, "type") {
+		return false
+	}
+	var callerType string
+	return json.Unmarshal(caller["type"], &callerType) == nil && callerType == "direct"
 }
 
 func parseStopReason(raw []byte) (string, error) {

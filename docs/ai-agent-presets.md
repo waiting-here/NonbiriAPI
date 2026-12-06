@@ -18,7 +18,7 @@ the job is a conversation or automatic review.
 | Preset | Purpose | Editable source |
 | --- | --- | --- |
 | Automatic review | Check the whole pending submission against current evidence and existing charity targets. | [Messages](../internal/aiagent/presets/auto-review.json), [initial memory](../internal/aiagent/presets/auto-review-memory.md) |
-| Conversation | Read necessary facts, then propose the complete ordered plan for the operator to approve or reject. | [Messages](../internal/aiagent/presets/chat.json), [initial memory](../internal/aiagent/presets/chat-memory.md) |
+| Conversation | Answer questions, gather authorized facts, discuss trade-offs, draft messages or propose ordered plans for the operator to approve or reject. | [Messages](../internal/aiagent/presets/chat.json), [initial memory](../internal/aiagent/presets/chat-memory.md) |
 
 Automatic review runs after deterministic approval rules. Its preset asks for
 verified model and service compatibility, at least one valid binding for an
@@ -28,12 +28,15 @@ review cannot create charity models; approval and its bindings must succeed
 together. Only new or modified pending submissions enter this workflow while
 enabled; enabling it does not enqueue old pending records.
 
-The conversation preset asks the assistant to use current resource IDs and
-versions, explain material consequences and report completion only after a
-successful execution receipt. Business and model-proposed memory changes
-require approval of the exact plan. Server checks enforce current authority,
-resource versions and the final transaction; prompts and model output do not
-guarantee correctness or grant permissions.
+The conversation preset guides the assistant across direct answers, troubleshooting,
+trade-off discussions, drafting and brief chat while distinguishing listed catalog
+models from active charity bindings, proposed plans from executed actions, and
+accepted tasks from completed outcomes. It asks the assistant to use current
+resource IDs and versions, explain material consequences and report completion
+only after a successful execution receipt. Business and model-proposed memory
+changes require approval of the exact plan. Server checks enforce current
+authority, resource versions and the final transaction; prompts and model output
+do not guarantee correctness or grant permissions.
 
 ## Configure and adjust
 
@@ -259,7 +262,7 @@ or grant fresh elevation. Every domain authorization rechecks the live owner,
 administrator status, ban and enabled review mode. Changing tools/descriptions
 is reflected on the next model turn. Newly added tool switches default on;
 updates from older settings clients preserve their saved values. Only unchanged
-built-in v1.3.5 prompts migrate; customized prompts are retained.
+prior built-in prompts (including v1.3.5 and v1.5.0 defaults) migrate; customized prompts are retained.
 
 `/compact` already dispatches a `compact` job and sends a dedicated `compaction`
 request without tools. Optional text after the command is a summary focus. The

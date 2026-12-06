@@ -16,7 +16,6 @@ import (
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/donationstate"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/modeltype"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
@@ -604,18 +603,10 @@ func readBindingGroupsTx(ctx context.Context, tx *sql.Tx, modelID int64, include
 		var id, donationKeyID, donationID int64
 		var automatic, manual int64
 		var targetID, targetRevision, mask, endpointID int64
-		var policy sql.NullString
 		if err := rows.Scan(&id, &item.Ord, &donationKeyID, &donationID, &item.Source.ConnectorType,
 			&item.Source.CanonicalBaseURL, &item.Source.DisplayHead, &item.Source.DisplayTail,
-			&item.UpstreamModelID, &automatic, &manual, &item.Source.MaxConcurrency, &item.Source.MaxRPM, &item.Source.ConcurrencyOverflow, &item.Source.RPMOverflow, &item.Source.ConcurrencyQueueLimit, &item.Source.RPMQueueLimit, &policy, &targetID, &targetRevision, &mask, &endpointID); err != nil {
+			&item.UpstreamModelID, &automatic, &manual, &item.Source.MaxConcurrency, &item.Source.MaxRPM, &item.Source.ConcurrencyOverflow, &item.Source.RPMOverflow, &item.Source.ConcurrencyQueueLimit, &item.Source.RPMQueueLimit, &targetID, &targetRevision, &mask, &endpointID); err != nil {
 			return AdminBindings{}, fmt.Errorf("charity routing: scan binding: %w", err)
-		}
-		if policy.Valid {
-			value, err := gatewaypolicy.DecodePolicy([]byte(policy.String))
-			if err != nil {
-				return AdminBindings{}, ErrInvariant
-			}
-			item.GatewayCapabilities = &value
 		}
 		item.ID = strconv.FormatInt(id, 10)
 		item.DonationKeyID = strconv.FormatInt(donationKeyID, 10)
@@ -633,9 +624,6 @@ func readBindingGroupsTx(ctx context.Context, tx *sql.Tx, modelID int64, include
 			DonationID: item.DonationID, DonationKeyID: item.DonationKeyID, UpstreamModelID: item.UpstreamModelID,
 			EndpointID: strconv.FormatInt(endpointID, 10), ConnectorType: contract.Type(item.Source.ConnectorType),
 			ConfigurationType: contract.Type(item.Source.ConnectorType).ConfigurationType(), BaseURL: item.Source.CanonicalBaseURL,
-		}
-		if includeGuide {
-			target.GatewayCapabilities = item.GatewayCapabilities
 		}
 		targets = append(targets, targetRow{group: group, keyID: donationKeyID, mask: mask, value: target})
 		keyIDs = append(keyIDs, donationKeyID)
@@ -793,9 +781,8 @@ func stewardBindings(value AdminBindings) StewardBindings {
 	out := StewardBindings{Coverage: value.Coverage, BindingRevision: value.BindingRevision, Bindings: make([]StewardBinding, len(value.Bindings))}
 	for index, binding := range value.Bindings {
 		out.Bindings[index] = StewardBinding{
-			Targets:             binding.Targets,
-			GatewayCapabilities: binding.GatewayCapabilities,
-			ID:                  binding.ID, Ord: binding.Ord, DonationKeyID: binding.DonationKeyID, DonationID: binding.DonationID,
+			Targets: binding.Targets,
+			ID:      binding.ID, Ord: binding.Ord, DonationKeyID: binding.DonationKeyID, DonationID: binding.DonationID,
 			Source: StewardCandidateSource{
 				ConnectorType: binding.Source.ConnectorType, CanonicalBaseURL: binding.Source.CanonicalBaseURL,
 				DisplayHead: binding.Source.DisplayHead, DisplayTail: binding.Source.DisplayTail,

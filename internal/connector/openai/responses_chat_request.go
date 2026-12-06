@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	neturl "net/url"
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/continuation"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
@@ -27,7 +29,7 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 	}
 	for key := range object {
 		switch key {
-		case "model", "input", "instructions", "stream", "store", "background", "tools", "tool_choice", "parallel_tool_calls", "max_output_tokens", "temperature", "top_p", "text", "reasoning":
+		case "model", "input", "instructions", "stream", "store", "background", "tools", "tool_choice", "parallel_tool_calls", "max_output_tokens", "temperature", "top_p", "text", "reasoning", "prompt_cache_key":
 		case "include", "truncation", "metadata":
 			return bad(key)
 		default:
@@ -38,17 +40,32 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"model": model, "messages": messages, "stream": r.Stream, "store": false, "n": 1}
+	out := map[string]any{"model": model, "messages": messages, "stream": r.Stream, "store": false}
+	if raw := object["prompt_cache_key"]; raw != nil {
+		if gateway {
+			return bad("prompt_cache_key")
+		}
+		if !isJSONNull(raw) {
+			key, ok := decisionString(raw, 0, 64)
+			if !ok || len(key) > 64 {
+				return bad("prompt_cache_key")
+			}
+			out["prompt_cache_key"] = key
+		}
+	}
 	if raw := object["reasoning"]; raw != nil && !isJSONNull(raw) {
 		reasoning, ok := decisionObject(raw, "effort")
 		if !ok {
 			return bad("reasoning")
 		}
-		effort, ok := decisionString(reasoning["effort"], 1, 7)
-		if !ok || !ValidReasoningEffort(effort) {
-			return bad("reasoning")
+		if effortRaw := reasoning["effort"]; effortRaw != nil && isJSONNull(effortRaw) {
+		} else {
+			effort, ok := decisionString(effortRaw, 1, 7)
+			if !ok || !ValidReasoningEffort(effort) {
+				return bad("reasoning")
+			}
+			out["reasoning_effort"] = effort
 		}
-		out["reasoning_effort"] = effort
 	}
 	if policy.SafetyIdentifier != "" {
 		out["safety_identifier"] = policy.SafetyIdentifier
@@ -137,9 +154,21 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 		}
 	}
 	if raw := object["text"]; raw != nil && !isJSONNull(raw) {
-		text, ok := decisionObject(raw, "format")
+		text, ok := decisionObject(raw, "format", "verbosity")
 		if !ok {
 			return bad("text")
+		}
+		if verbosity := text["verbosity"]; verbosity != nil {
+			if gateway {
+				return bad("text")
+			}
+			if !isJSONNull(verbosity) {
+				v, ok := decisionString(verbosity, 1, 16)
+				if !ok || v != "low" && v != "medium" && v != "high" {
+					return bad("text")
+				}
+				out["verbosity"] = v
+			}
 		}
 		if format := text["format"]; format != nil && !isJSONNull(format) {
 			value, ok := decisionObject(format, "type", "name", "description", "schema", "strict")
@@ -443,11 +472,14 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 			if !replayableChatTextStatus(item["status"], !gateway && role == "assistant") {
 				return bad()
 			}
-			content, err := responseChatContent(item["content"], role)
+			content, annotations, err := responseChatContentWithAnnotations(item["content"], role, gateway)
 			if err != nil {
 				return bad()
 			}
 			message := map[string]any{"role": role, "content": content}
+			if len(annotations) > 0 {
+				message["annotations"] = annotations
+			}
 			if extra != nil {
 				if role != "assistant" {
 					return bad()
@@ -460,6 +492,9 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 				sameTurn := gateway || followsChatReasoningTurn(previousID, itemID, "msg_")
 				if last["role"] == "assistant" && reasoningOnly && sameTurn && (extra == nil || last["extra_content"] == nil) {
 					last["content"] = content
+					if len(annotations) > 0 {
+						last["annotations"] = annotations
+					}
 					if !gateway {
 						restoreChatReasoningAnswer(last)
 					}
@@ -523,7 +558,7 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 				return bad()
 			}
 			id, ok := decisionString(object["call_id"], 1, 512)
-			output, valid := decisionString(object["output"], 0, int(DefaultMaxJSONResponseBytes))
+			output, valid := responseChatToolOutput(object["output"])
 			if !ok || !valid || !pending[id] {
 				return bad()
 			}
@@ -591,57 +626,143 @@ func restoreChatReasoningAnswer(message map[string]any) {
 	}
 }
 
-func responseChatContent(raw []byte, role string) (any, error) {
+func responseChatToolOutput(raw json.RawMessage) (any, bool) {
 	if text, ok := decisionString(raw, 0, int(DefaultMaxJSONResponseBytes)); ok {
-		return text, nil
+		return text, true
+	}
+	var parts []json.RawMessage
+	if json.Unmarshal(raw, &parts) != nil || len(parts) == 0 {
+		return nil, false
+	}
+	output := make([]any, 0, len(parts))
+	total := 0
+	for _, partRaw := range parts {
+		part, ok := decisionObject(partRaw, "type", "text")
+		if !ok || !bytes.Equal(part["type"], []byte(`"input_text"`)) {
+			return nil, false
+		}
+		text, ok := decisionString(part["text"], 0, int(DefaultMaxJSONResponseBytes))
+		if !ok || total+len(text) > int(DefaultMaxJSONResponseBytes) {
+			return nil, false
+		}
+		total += len(text)
+		output = append(output, map[string]any{"type": "text", "text": text})
+	}
+	return output, true
+}
+
+func validCitationURL(raw json.RawMessage) (string, bool) {
+	u, ok := decisionString(raw, 1, 8192)
+	if !ok || !validOpaqueText(u, 8192, true) {
+		return "", false
+	}
+	parsed, err := neturl.Parse(u)
+	if err != nil || parsed.User != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.Hostname() == "" {
+		return "", false
+	}
+	return u, true
+}
+
+func responseChatContent(raw []byte, role string) (any, error) {
+	content, _, err := responseChatContentWithAnnotations(raw, role, false)
+	return content, err
+}
+
+func responseChatContentWithAnnotations(raw []byte, role string, gateway bool) (any, []any, error) {
+	if text, ok := decisionString(raw, 0, int(DefaultMaxJSONResponseBytes)); ok {
+		return text, nil, nil
 	}
 	var parts []json.RawMessage
 	if json.Unmarshal(raw, &parts) != nil || parts == nil {
-		return nil, ErrInvalidRequest
+		return nil, nil, ErrInvalidRequest
 	}
 	output := []any{}
+	var annotations []any
+	var textRunes int64
 	for _, raw := range parts {
 		part, ok := systemOneMap(raw)
 		if !ok {
-			return nil, ErrInvalidRequest
+			return nil, nil, ErrInvalidRequest
 		}
 		kind, _ := decisionString(part["type"], 1, 32)
 		switch kind {
 		case "input_text", "output_text":
 			for key := range part {
-				if key != "type" && key != "text" && !(kind == "output_text" && (key == "annotations" || key == "logprobs") && bytes.Equal(bytes.TrimSpace(part[key]), []byte("[]"))) {
-					return nil, ErrInvalidRequest
+				if key == "type" || key == "text" {
+					continue
 				}
+				if kind == "output_text" && key == "logprobs" && bytes.Equal(bytes.TrimSpace(part[key]), []byte("[]")) {
+					continue
+				}
+				if kind == "output_text" && key == "annotations" {
+					continue
+				}
+				return nil, nil, ErrInvalidRequest
 			}
 			text, ok := decisionString(part["text"], 0, int(DefaultMaxJSONResponseBytes))
 			if !ok || kind == "output_text" && role != "assistant" {
-				return nil, ErrInvalidRequest
+				return nil, nil, ErrInvalidRequest
 			}
+			partRunes := int64(utf8.RuneCountInString(text))
+			if annRaw, hasAnn := part["annotations"]; hasAnn {
+				var items []json.RawMessage
+				if isJSONNull(annRaw) || json.Unmarshal(annRaw, &items) != nil || items == nil || len(annotations)+len(items) > 256 || gateway && len(items) > 0 {
+					return nil, nil, ErrInvalidRequest
+				}
+				for _, itemRaw := range items {
+					annObj, ok := decisionObject(itemRaw, "type", "url", "title", "start_index", "end_index")
+					if !ok || !bytes.Equal(annObj["type"], []byte(`"url_citation"`)) || annObj["start_index"] == nil || isJSONNull(annObj["start_index"]) || annObj["end_index"] == nil || isJSONNull(annObj["end_index"]) {
+						return nil, nil, ErrInvalidRequest
+					}
+					u, ok := validCitationURL(annObj["url"])
+					var start, end int64
+					if !ok || !decodeNonNegativeInt(annObj["start_index"], &start) || !decodeNonNegativeInt(annObj["end_index"], &end) || start > end || end > partRunes {
+						return nil, nil, ErrInvalidRequest
+					}
+					inner := map[string]any{
+						"url":         u,
+						"start_index": textRunes + start,
+						"end_index":   textRunes + end,
+					}
+					if titleRaw := annObj["title"]; titleRaw != nil && !isJSONNull(titleRaw) {
+						title, ok := decisionString(titleRaw, 0, 8192)
+						if !ok {
+							return nil, nil, ErrInvalidRequest
+						}
+						inner["title"] = title
+					}
+					annotations = append(annotations, map[string]any{
+						"type":         "url_citation",
+						"url_citation": inner,
+					})
+				}
+			}
+			textRunes += partRunes
 			output = append(output, map[string]any{"type": "text", "text": text})
 		case "refusal":
 			value, ok := decisionObject(raw, "type", "refusal")
 			refusal, valid := decisionString(value["refusal"], 0, int(DefaultMaxJSONResponseBytes))
 			if !ok || !valid || role != "assistant" {
-				return nil, ErrInvalidRequest
+				return nil, nil, ErrInvalidRequest
 			}
 			output = append(output, map[string]any{"type": "refusal", "refusal": refusal})
 		case "input_image":
 			value, ok := decisionObject(raw, "type", "image_url", "detail")
 			url, valid := decisionString(value["image_url"], 1, int(DefaultMaxJSONResponseBytes))
 			if !ok || !valid || role != "user" || !(strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "data:image/")) {
-				return nil, ErrInvalidRequest
+				return nil, nil, ErrInvalidRequest
 			}
 			image := map[string]any{"url": url}
 			if detail := value["detail"]; detail != nil {
-				if !optionalDecisionEnum(detail, false, "auto", "low", "high") {
-					return nil, ErrInvalidRequest
+				if !optionalDecisionEnum(detail, false, "auto", "low", "high", "original") {
+					return nil, nil, ErrInvalidRequest
 				}
 				image["detail"] = detail
 			}
 			output = append(output, map[string]any{"type": "image_url", "image_url": image})
 		default:
-			return nil, ErrInvalidRequest
+			return nil, nil, ErrInvalidRequest
 		}
 	}
-	return output, nil
+	return output, annotations, nil
 }

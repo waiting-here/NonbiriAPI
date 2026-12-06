@@ -37,6 +37,7 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 	generated := int64(0)
 	usage := contract.Usage{}
 	finish := ""
+	incompleteTool := false
 	texts := map[string]bool{}
 	tools := map[string]*streamTool{}
 	parts := []map[string]any{}
@@ -315,16 +316,23 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 					return failure("upstream text block was incomplete", upstreamerror.Detail{})
 				}
 			}
-			for _, tool := range tools {
-				if !tool.complete {
-					return failure("upstream tool call was incomplete", upstreamerror.Detail{})
-				}
-			}
 			finish, err = finishReason(part["finishReason"])
 			if errors.Is(err, errUnsuccessfulFinish) {
 				return failure(unsuccessfulFinishDiagnostic, unsuccessfulFinishDetail(part["finishReason"], errorContext))
 			}
-			if err != nil || (finish == "tool_calls") != (len(tools) > 0) || len(texts)+len(tools) == 0 && finish != "content_filter" {
+			if err != nil {
+				return failure("upstream finish was invalid", upstreamerror.Detail{})
+			}
+			for _, tool := range tools {
+				if !tool.complete {
+					if finish == "length" && tool.index == len(tools)-1 && tool.partIndex == len(parts)-1 {
+						incompleteTool = true
+						continue
+					}
+					return failure("upstream tool call was incomplete", upstreamerror.Detail{})
+				}
+			}
+			if finish == "tool_calls" && len(tools) == 0 || len(tools) > 0 && finish != "tool_calls" && finish != "length" || len(texts)+len(tools) == 0 && finish != "content_filter" {
 				return failure("upstream finish was invalid", upstreamerror.Detail{})
 			}
 			terminal = true
@@ -357,8 +365,10 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 		return failure("upstream stream ended without a finish", upstreamerror.Detail{})
 	}
 	finalDelta := map[string]any{}
-	if extra := gatewayExtra(parts, continuationID); extra != nil {
-		finalDelta["extra_content"] = extra
+	if !incompleteTool {
+		if extra := gatewayExtra(parts, continuationID); extra != nil {
+			finalDelta["extra_content"] = extra
+		}
 	}
 	if err := emit(finalDelta, finish, false); err != nil {
 		return contract.ConfirmedSuccess(sinkFailure(committed, usage), response.StatusCode)

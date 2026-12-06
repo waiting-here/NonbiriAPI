@@ -53,7 +53,7 @@ v1.5.0 支持空白启动，或打开带有本版标记、结构匹配的数据�
 
 创建自定义入口时会显示地址相符的当前主流预置详情，可明确采用其中一个入口，也可继续使用自定义草稿。提示不会自动授权凭据或批准捐赠。
 
-注册表包含 13 种连接器，覆盖 OpenAI-compatible、专用 Chat 与 Responses、Anthropic、Gateway v3/v4、Gemini、Decisions、System One 及四种明确选择的 rerank 协议。两种 Gateway 版本均支持文本生成、图像生成、embeddings 和 rerank，使用完整端点地址，不自动探测版本。直接 HTTP 接口支持文本、图像、音频、嵌入、内容审核和重排，部分操作支持 SSE。Chat Completions 与 Responses 是独立的模型接口和绑定选项，已有有限双向转换按支持范围保留；其余服务仍可独立多选。[直接推理](docs/direct-inference.md)列出接口、转换限制和排除的持久资源／实时能力；所有权、凭据、SSRF、账务和取消规则见 [API 契约](docs/api-contract.md)。
+注册表包含 13 种连接器，覆盖 OpenAI-compatible、专用 Chat 与 Responses、Anthropic、Gateway v3/v4、Gemini、Decisions、System One 及四种明确选择的 rerank 协议。两种 Gateway 版本均支持文本生成、图像生成、embeddings 和 rerank，使用完整端点地址，无需维护专用模型能力表，也不自动探测版本。直接 HTTP 接口支持文本、图像、音频、嵌入、内容审核和重排，部分操作支持 SSE。Chat Completions 与 Responses 是独立的模型接口和绑定选项，已有有限双向转换按支持范围保留；其余服务仍可独立多选。[直接推理](docs/direct-inference.md)列出接口、转换限制和排除的持久资源／实时能力；所有权、凭据、SSRF、账务和取消规则见 [API 契约](docs/api-contract.md)。
 
 公益价格支持按次、按 Token 和按 search unit 计费，可分别设置输入／输出模态价格、捐赠奖励和长上下文档位。标准分类不完整时，对应一侧使用聚合价格。[定价说明](docs/charity-context-pricing.md)解释精度、预留和失败生成的有效用量。轻重型请求各有一个自用与公益共用的并发池，公益 RPM 也分为两个窗口；所有请求继续共同受全局限额约束。
 

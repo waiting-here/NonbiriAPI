@@ -6,7 +6,6 @@ package contract
 import (
 	"context"
 	"encoding/json"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -204,7 +203,6 @@ type AttemptPolicy struct {
 	ContinuationID    string
 	ManagedHeaders    http.Header
 	OnRequestSent     func()
-	GatewayModel      *gatewaypolicy.Model
 	SafetyIdentifier  string
 	ForceStoreFalse   bool
 	FlattenToolCalls  bool

@@ -1,107 +1,53 @@
 # Gateway model controls
 
-`ai-sdk-gateway-v3` and `ai-sdk-gateway-v4` select their respective native wire protocols explicitly. Both support text, image generation, embeddings and rerank; see the [paths, headers and service boundaries](api-contract.md#24-native-ai-sdk-gateway-v3v4-compatibility). The declarations below govern text-model controls; they do not enable unmapped image, embedding or rerank provider options. Gateway implementations can use different provider adapters and model settings. A successful HTTP response alone does not prove that a provider honored an option.
+`ai-sdk-gateway-v3` and `ai-sdk-gateway-v4` select their respective native wire protocols explicitly. Both support text, image generation, embeddings and rerank; see the [paths, headers and service boundaries](api-contract.md#24-native-ai-sdk-gateway-v3v4-compatibility). Setting up an AI SDK Gateway channel requires only the endpoint URL, API key and protocol version. Models can be bound immediately with zero dedicated capability declarations; `/admin/api/gateway-model-capabilities` and the `gateway_model_capabilities` tables are retired, while historical management records remain readable.
 
-## Output budgets
+## Discovery and untyped catalog entries
 
-Both `max_completion_tokens` and `max_tokens` become `maxOutputTokens`, preserving the number. For example, `128000` remains `128000`. Values must be JSON integers from 1 to 2147483647. Null means absent. If both fields are present, their non-null values must match. Conflicts, invalid values and budgets above a configured model limit return `400 invalid_request` before reservation or credential access. No replacement budget is inserted.
+`GET /config` retains `language`, `embedding`, `image` and `reranking` entries matching the configured specification version (`v3` or `v4`). Entries that omit `modelType` or set `modelType` to `null` or `""` are also retained with empty `NativeServices` (`evidence_source = "unknown"`), allowing operators with binding permissions to select the intended service at bind time. Explicit non-inference types (such as `video` or `speech`) are skipped.
 
-## Configure a verified model
+## Output budgets and structured outputs
 
-Open **Settings → Gateway model capabilities** in the administrator site. Add the exact upstream address and model, then select the verified adapter, reasoning levels, output ceiling, storage policy and cache mapping. Saves apply to new requests immediately. Each admitted request keeps one capability snapshot through preflight, compilation and retries. Up to 128 targets can be configured. Binding details show their effective declaration.
+Both `max_completion_tokens` and `max_tokens` compile to `maxOutputTokens`, preserving the exact integer in `1..2147483647` (for example, `128000` remains `128000`). `null` is treated as absent; when both fields are present, their non-null values must match. No local model cap or fallback budget is injected.
 
-The site uses the saved database settings for Gateway capabilities. These settings survive the v1.3.12 to v1.4.0 conversion. The current upgrader has no environment-based Gateway import. [Database upgrades](database-upgrades.md)
+Both `v3` and `v4` translate `response_format`:
 
-Each entry matches the exact stored endpoint base URL and complete upstream model ID. Trailing URL slashes are ignored; other URL and model text must match. No prefix, wildcard or provider-name inference applies. Matching entries govern both personal and charity bindings for that target.
-
-The administrator API uses `GET/POST /admin/api/gateway-model-capabilities` and `PUT/DELETE /admin/api/gateway-model-capabilities/{id}`. Writes require the existing administrator session, CSRF protection and `Idempotency-Key`. Create with `expected_revision:"0"`; updates and deletion use the current row revision. An outdated revision returns 409. A lost response can be recovered by replaying the same request and key.
-
-Example create request for a verified OpenAI Responses target:
-
-```json
-{
-  "expected_revision": "0",
-  "entry": {
-    "base_url": "https://gateway.example/native/v3/ai",
-    "model": "openai/verified-model",
-    "adapter": "openai_responses",
-    "efforts": ["low", "medium", "high"],
-    "max_output_tokens": 128000,
-    "storage": "openai",
-    "cache": "reject"
-  }
-}
-```
-
-Replace the example with evidence for the actual gateway, provider implementation, model and route. Verify the receiving provider request or obtain an explicit gateway capability contract. Model discovery and the public SDK types do not establish execution support. No Runable model is enabled automatically.
-
-| Field | Meaning |
-| --- | --- |
-| `base_url`, `model` | Required exact target |
-| `adapter` | Required profile from the table below |
-| `efforts` | Verified levels for this model; defaults to empty |
-| `max_output_tokens` | Verified maximum preserving the requested budget; positive and at most 2147483647. Required for Anthropic profiles because the provider may clamp known-model budgets. Optional elsewhere; omitted or zero adds no local model ceiling. |
-| `storage` | `reject` by default, `openai`, or explicit lossy `omit_false` |
-| `cache` | `reject` by default; `anthropic` keeps root-native controls, while `anthropic_explicit` lowers them to an explicit end marker. Both require a verified Anthropic target. |
-
-## Reasoning
-
-The caller sends `reasoning_effort`. In v3 its value must belong to both the profile vocabulary and that model's configured `efforts`. An unsupported value rejects explicitly. It never becomes a token budget or falls back to another effort.
-
-In v4, supported `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max` values map to the common `reasoning` field. A configured profile still restricts allowed levels; absent one, no provider identity is guessed. Explicit storage and cache controls still require a verified exact-target policy. Native extensions cannot conflict with the common or provider reasoning fields. The table describes the v3 provider-specific effort mappings; configured profile limits remain active in v4.
-
-| Adapter | Profile vocabulary | Native provider options |
+| Chat `response_format` | Native Gateway `responseFormat` | `strict` handling |
 | --- | --- | --- |
-| `openai_chat` | none, minimal, low, medium, high, xhigh | `openai.reasoningEffort` |
-| `openai_responses` | none, minimal, low, medium, high, xhigh, max | `openai.reasoningEffort` |
-| `anthropic_effort` | low, medium, high, max | `anthropic.effort` |
-| `anthropic_adaptive` | low, medium, high, max | `anthropic.effort` and `anthropic.thinking:{"type":"adaptive"}` |
-| `anthropic_always_adaptive` | low, medium, high, xhigh, max | The same namespace; adaptive thinking on every request |
+| `null` or `{"type":"text"}` | Omitted (default text) | Not applicable |
+| `{"type":"json_object"}` | `{"type":"json"}` | Not applicable |
+| `{"type":"json_schema","json_schema":{...}}` | `{"type":"json","name":...,"schema":...,"description"?:...}` | On `openai/*`, boolean `strict` maps to `providerOptions.openai.strictJsonSchema`. On other targets, omitted/`null`/`false` compiles directly; explicit `strict:true` rejects at `model preflight`. |
 
-The first four profiles describe the [pinned provider implementation](https://github.com/vercel/ai/tree/035d5ad533901406c81cfe58494d6ea8579d68d4/packages), not every model. The configured model subset is authoritative. In particular, the pinned OpenAI Chat adapter rejects `max`; the Responses adapter can express it, but the selected model and gateway must execute it.
+Zero-argument function tools may omit `parameters` (compiled as `{"type":"object","properties":{}}`); malformed non-object schemas reject. Neutral options `stream:null`, `reasoning_effort:null`, `logprobs:false|null`, `logit_bias:{}|null`, `n:1|null`, `assistant.refusal:null`, `tool_calls:null|[]`, `tool_choice:"auto"` without tools, and matching `role="tool"` `name` fields are accepted.
 
-For OpenAI profiles, a nonempty effort list declares a reasoning model. All its requests send `openai.forceReasoning:true` so an adapter's model-name recognizer cannot silently discard the control, including requests using legacy `max_tokens`. `openai.systemMessageMode:"system"` preserves the roles already produced by the platform role policy. Configuring only storage does not declare a reasoning model.
+## Reasoning, storage and prompt caching by target prefix
 
-The always-adaptive profile follows [Anthropic provider 3.0.127, still LanguageModelV3](https://github.com/vercel/ai/blob/def2c64454c32abc35b03b412f8127b8f360ce5e/packages/anthropic/src/anthropic-messages-language-model.ts). It supports the newer effort vocabulary, rejects sampling on every request, and rejects required/named tool choices that the provider would weaken to auto. Native Bedrock Anthropic uses this canonical namespace too; Bedrock Converse uses a different mapping and is not covered by this profile.
+`ai-sdk-gateway-v4` sends standard fields (`maxOutputTokens`, top-level `reasoning` across `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `responseFormat` and function tools) directly without guessing a provider namespace.
 
-Anthropic effort-only does not turn on thinking. The adaptive profile enables it when an effort is requested; the always-adaptive profile enables it on every request. Fixed thinking budgets are not synthesized or added to the caller's output budget. Configure the actual preserving maximum, including any lower adapter limit.
+Controls that require vendor-specific `providerOptions` are determined strictly from the bound `target.UpstreamModel()` prefix:
 
-Explicit fields that the configured provider would discard or clamp reject before dispatch. OpenAI Chat rejects top-k; reasoning profiles also reject temperature, top-p, and presence/frequency penalties. Responses rejects top-k, seed, stop sequences and presence/frequency penalties; reasoning profiles also reject temperature and top-p. These conservative profiles do not model special sampling exceptions for individual OpenAI models. Anthropic rejects presence/frequency penalties and seed; without adaptive thinking it requires temperature in 0–1 and rejects simultaneous temperature and top-p. With adaptive thinking it rejects temperature, top-p and top-k.
+| Upstream model ID prefix | `cache_control` | `store` | `v3` `reasoning_effort` |
+| --- | --- | --- | --- |
+| `anthropic/<model>`, `bedrock/[region.]anthropic.<model>` | Enabled (`anthropic_explicit` lowering onto the final eligible block) | Rejected at `model preflight` | On-demand: `"none"` sends `thinking:{"type":"disabled"}`; non-`"none"` checks the normalized model (`claude-opus-4-5*` sends `effort` only; 4.5-and-earlier legacy models reject with `400`; 4.6+ and future models send `thinking:{"type":"adaptive"}` + `effort`). Omitting `reasoning_effort` never injects `thinking`. |
+| `openai/<model>` | Rejected at `model preflight` | Maps boolean to `providerOptions.openai.store` (including `/v1/responses` `store:false`) | Maps to `providerOptions.openai.reasoningEffort` with `forceReasoning:true` and `systemMessageMode:"system"`. |
+| Other prefixes (`google/*`, `deepseek/*`) or unprefixed custom IDs | Rejected at `model preflight` | Rejected at `model preflight` | Rejected at `model preflight` (`v4` top-level `reasoning` remains supported). |
 
-## Storage
+### Anthropic sampling and cache rules
 
-| Policy | Explicit caller `store` behavior |
-| --- | --- |
-| `reject` | Both boolean values reject because equivalent behavior has not been verified. |
-| `openai` | Sends the boolean as `providerOptions.openai.store`; allowed only on a verified OpenAI profile. |
-| `omit_false` | Accepts and omits `false`; rejects `true`. The administrator explicitly accepts loss of the caller's storage control. |
+On `anthropic/*` and `bedrock/[region.]anthropic.*` targets:
 
-Omitting `store` leaves upstream defaults in effect. The existing physical-key “request no storage” setting remains OpenAI-compatible only; it does not enable Gateway storage controls.
+- `presence_penalty`, `frequency_penalty` and `seed` reject before dispatch.
+- When `adaptive` thinking is not active (caller omitted `reasoning_effort`, passed `"none"`, used `v4`, or targeted `claude-opus-4-5*`), `temperature` (`0..1`, mutually exclusive with `top_p`) and forced `tool_choice` remain available. Models that should default to thinking can set native `providerOptions.anthropic.thinking` through request adaptation.
+- When `v3` `adaptive` thinking is active, `temperature`, `top_p` and `top_k` reject, and `claude-opus-5-5*`, `claude-sonnet-5-5*`, `claude-fable-5-1*` and `claude-mythos-5-1*` reject forced `tool_choice` (`"required"` or named function).
+- Root `cache_control` (and automatic `providerOptions.anthropic.cacheControl` defaults from request adaptation) lowers onto the final eligible block, including a tool result. Explicit markers on system/user/assistant text blocks, function tools, and the final block of a tool-result text array keep their positions and `5m`/`1h` TTLs. At most four effective breakpoints are allowed, and all `1h` breakpoints must precede `5m` breakpoints in effective provider order. Caller markers take precedence over adaptation defaults.
 
-OpenAI storage control governs the provider's documented storage behavior. It does not guarantee removal of abuse-monitoring records or control intermediary retention. `omit_false`, an omitted field, and Vercel's gateway ZDR option do not establish Runable-wide zero retention. See [OpenAI data controls](https://platform.openai.com/docs/guides/your-data) and [Vercel Gateway ZDR](https://vercel.com/docs/ai-gateway/security-and-compliance/zdr) for their respective scopes.
+### OpenAI sampling rules
 
-## Prompt caching
+On `openai/*` targets in `v3`, `top_k` rejects; when a non-`"none"` `reasoning_effort` activates `forceReasoning`, `temperature`, `top_p`, `presence_penalty` and `frequency_penalty` also reject, while `"none"` permits `temperature` and `top_p` to coexist. OpenAI `store` controls upstream storage behavior as documented by the provider and does not guarantee intermediary zero retention.
 
-For a verified Anthropic adapter, select `anthropic` or `anthropic_explicit` for that exact target. The caller may place `cache_control:{"type":"ephemeral"}` at the request root, on a text content block, on a function-tool definition or on the final text block of a tool-result array. Optional `ttl` is `5m` or `1h`; omitted TTL is 5m.
+## Attribution, streaming, continuation and diagnostics
 
-With `anthropic`, the root maps to `providerOptions.anthropic.cacheControl`. With `anthropic_explicit`, the root lowers to the final eligible prompt block, including a tool result, and no automatic root marker is sent. Existing explicit markers retain their native positions and TTLs. An identical final marker merges; a conflicting TTL rejects. At most four effective points are allowed, and all 1h points must precede 5m points in the provider's final effective order. No eligible block or an unrepresentable position rejects before dispatch. Tool-result arrays preserve all text; their final marker maps to the whole native result, while an intermediate marker rejects rather than moving. This follows the [LanguageModelV3 Anthropic implementation](https://github.com/vercel/ai/tree/def2c64454c32abc35b03b412f8127b8f360ce5e/packages/anthropic); the gateway must also execute the option.
-
-The model or binding request-adaptation editor can add an automatic cache default. Any caller cache marker takes priority, including text-block, tool-definition and tool-result markers. Ordinary and tool-flattening bindings share the exact upstream declaration while retaining their own adaptation defaults.
-
-Reported usage includes `prompt_tokens_details.cached_tokens` and `cache_write_tokens`; `cache_creation_tokens` remains as an alias for existing clients. Counts come from upstream usage. Configuring a marker does not prove a cache hit or a particular price.
-
-## Idle streaming
-
-Accepted streaming Chat Completions emit an SSE comment after 20 seconds without output, including while waiting for upstream headers or an allowed retry. Clients should ignore comments. Keepalives do not mark success, consume charity credit or reset failure counts. A final failure after HTTP has started ends with one SSE error. Client cancellation, write failure and the total request deadline stop both upstream work and keepalives. Per-model `transport_rule` can force upstream JSON or SSE while retaining the caller's requested format. SSE callers waiting for forced JSON receive comments, then complete-result chunks. JSON callers waiting for forced SSE receive one JSON only after valid termination, with no early 200 or whitespace keepalive; client/proxy idle timeouts still apply. See the [transport contract](api-contract.md#22-post-v1chatcompletions). A valid empty content-filter/refusal termination is accepted with actual usage. Charity settlement follows validated upstream generation even when buffered output is not delivered; disconnect still immediately cancels upstream.
-
-## Existing adaptation and diagnostics
-
-Role policies, intentional field exclusions and body replacement rules still run before target validation. Unknown fields remain unsupported unless covered by an existing explicit native-extension declaration. `reasoning_effort` cannot be declared as a native root: it must pass the model check. Native extensions that would overwrite translated budgets, effort, thinking mode, storage, cache markers or the compiled prompt/tools reject, including Bedrock native overrides of canonical Anthropic options; unrelated native extensions keep their existing behavior.
-
-Candidate checks use the final adapted request. A compatible candidate can remain eligible when another model rejects it. If no candidate is compatible, the response identifies the supported field category and reason. Authorized live Debug traces also identify the rejection stage. These reasons contain fixed text, without field values, message bodies, endpoint/model identities or credentials. Provider warnings are advisory; the response and stream structure are still validated.
-
-## Provider warnings and stream diagnostics
-
-Valid supported v3/v4 `unsupported`, `compatibility`, `other` and recognized `deprecated` warnings do not fail an otherwise valid generation. A model may ignore an optional sampling setting and still return a complete response. This applies to streamed and non-streamed requests. Warning text is not forwarded to callers. See the [AI SDK settings guide](https://ai-sdk.dev/docs/ai-sdk-core/settings) and [v3 warning definition](https://github.com/vercel/ai/blob/main/packages/provider/src/shared/v3/shared-v3-warning.ts).
-
-Malformed warnings, invalid event order, unfinished text or tool blocks, and missing finish events still fail. A locally rejected stream records its reason, stream state, and at most 64 KiB of the rejected event in the existing private upstream diagnostic store. Completed content chunks are not collected as a transcript. Administrators and authorized level-5/6 stewards can inspect these details through request logs. Level-5 error details retain IPv4 and non-mainstream DNS redaction unless `logs.unredacted` is granted; ordinary callers keep the existing safe error response. Older failures without captured events cannot gain their original details retroactively.
+- **Cost attribution**: Site setting `gateway_user_attribution_enabled` defaults to `false`. When enabled, the server sends a user-and-origin-scoped pseudonym in `providerOptions.gateway.user`.
+- **Adaptation protection**: Role policies, field exclusions and body replacements run before target validation. Native extensions cannot overwrite active translated budgets, reasoning, storage, `responseFormat`, cache controls, or compiled `prompt`/`tools`.
+- **Continuation and truncation**: Replies with reasoning, `providerMetadata` signatures, or text after a tool call (`Text A -> tool-call -> Text B`) emit ordered parts in `extra_content.gateway.content`; `extra_content.nonbiri.continuation_id` is attached only when opaque `providerMetadata` is present, avoiding unnecessary candidate lock-in on unsigned tool turns. Google `signature` / `thoughtSignature` / `thought_signature` aliases and documented function-call placeholders (`skip_thought_signature_validator`, `context_engineering_is_the_way_to_go`) are supported under the same rules as Gemini Chat. When generation stops with `finishReason.unified == "length"` during a tool call, the connector emits `finish_reason:"length"`, retains valid `usage`, and never fabricates `"{}"` for truncated arguments.
+- **Streaming and warnings**: Accepted Chat streams send 20-second idle SSE comments, honor `transport_rule`, accept documented `v3`/`v4` provider warnings as advisory, and record bounded private diagnostics on malformed or incomplete streams.

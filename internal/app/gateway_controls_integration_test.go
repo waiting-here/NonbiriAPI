@@ -9,28 +9,20 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 )
 
+func setGatewayFixtureUpstreamModel(t *testing.T, f *embeddingHTTPFixture, upstreamModel string) {
+	t.Helper()
+	f.exec(t, `UPDATE model_catalog_entries SET source_identity=?, normalized_model_id=?`, upstreamModel, upstreamModel)
+	f.exec(t, `UPDATE donation_key_manual_models SET normalized_model_id=?, display_name=?`, upstreamModel, upstreamModel)
+	f.exec(t, `UPDATE model_binding_targets SET upstream_model_id=?`, upstreamModel)
+	f.exec(t, `UPDATE charity_binding_targets SET upstream_model_id=?`, upstreamModel)
+}
+
 func TestGatewayHTTPPreservesModelControlsBeforeAccounting(t *testing.T) {
 	var calls atomic.Int32
-	f := newEmbeddingHTTPFixtureWithConfig(t, func(store *db.Store, base string) {
-		policy, err := gatewaypolicy.Parse(fmt.Sprintf(`{"models":[{"base_url":%q,"model":"private-model","adapter":"openai_responses","efforts":["max"],"max_output_tokens":128000,"storage":"openai"}]}`, base))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range policy.Entries() {
-			body, err := json.Marshal(entry.Policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.DB().Exec("INSERT INTO gateway_model_capabilities(base_url,model,policy_json,revision,updated_at) VALUES(?,?,?,1,0)", entry.BaseURL, entry.Model, string(body)); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}, func(w http.ResponseWriter, r *http.Request) {
+	f := newEmbeddingHTTPFixtureWithConfig(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Budget  int64                                 `json:"maxOutputTokens"`
 			Options map[string]map[string]json.RawMessage `json:"providerOptions"`
@@ -47,6 +39,7 @@ func TestGatewayHTTPPreservesModelControlsBeforeAccounting(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"content":[{"type":"text","text":"ok"}],"finishReason":{"unified":"stop"},"usage":{"inputTokens":{"total":3,"noCache":3,"cacheRead":0,"cacheWrite":0},"outputTokens":{"total":2}}}`)
 	})
+	setGatewayFixtureUpstreamModel(t, f, "openai/private-model")
 	f.exec(t, "UPDATE endpoint_keys SET force_store_false=0")
 	f.exec(t, "UPDATE models SET flatten_tool_calls=0")
 	f.exec(t, "UPDATE charity_models SET flatten_tool_calls=0")
@@ -59,7 +52,7 @@ func TestGatewayHTTPPreservesModelControlsBeforeAccounting(t *testing.T) {
 		}
 		for index, bad := range []string{
 			strings.Replace(raw, `"max_completion_tokens":128000`, `"max_completion_tokens":128000,"max_tokens":64`, 1),
-			strings.Replace(raw, `"reasoning_effort":"max"`, `"reasoning_effort":"xhigh"`, 1),
+			strings.Replace(raw, `"reasoning_effort":"max"`, `"reasoning_effort":"PRIVATE_BAD"`, 1),
 			strings.Replace(raw, `"store":false`, `"store":"false"`, 1),
 			strings.Replace(raw, `"store":false`, `"store":false,"PRIVATE_UNKNOWN":1`, 1),
 		} {
@@ -85,6 +78,11 @@ func TestGatewayHTTPPreservesModelControlsBeforeAccounting(t *testing.T) {
 			}
 		}
 	}
+	setGatewayFixtureUpstreamModel(t, f, "anthropic/claude-3-5-sonnet")
+	status, out := f.post(t, "/v1/chat/completions", `{"model":"[公益]provider/per_token","messages":[{"role":"user","content":"PRIVATE_PROMPT"}],"reasoning_effort":"high"}`)
+	if status != 400 || !strings.Contains(string(out), "invalid_request") {
+		t.Fatalf("legacy model effort admitted: %d %s", status, out)
+	}
 	var attempts int
 	if err := f.store.DB().QueryRow("SELECT count(*) FROM request_attempts").Scan(&attempts); err != nil {
 		t.Fatal(err)
@@ -96,32 +94,25 @@ func TestGatewayHTTPPreservesModelControlsBeforeAccounting(t *testing.T) {
 
 func TestGatewayHTTPCacheAdmissionAndOnlineChanges(t *testing.T) {
 	var calls atomic.Int32
-	f := newEmbeddingHTTPFixtureWithConfig(t, func(store *db.Store, base string) {
-		policy, err := gatewaypolicy.Parse(fmt.Sprintf(`{"models":[{"base_url":%q,"model":"private-model","adapter":"anthropic_effort","efforts":[],"max_output_tokens":128000,"cache":"anthropic"}]}`, base))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range policy.Entries() {
-			body, err := json.Marshal(entry.Policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.DB().Exec("INSERT INTO gateway_model_capabilities(base_url,model,policy_json,revision,updated_at) VALUES(?,?,?,1,0)", entry.BaseURL, entry.Model, string(body)); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}, func(w http.ResponseWriter, r *http.Request) {
+	f := newEmbeddingHTTPFixtureWithConfig(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Budget  int64                                 `json:"maxOutputTokens"`
 			Options map[string]map[string]json.RawMessage `json:"providerOptions"`
-			Tools   []struct {
+			Prompt  []struct {
+				Content []struct {
+					Options map[string]map[string]json.RawMessage `json:"providerOptions"`
+				} `json:"content"`
+			} `json:"prompt"`
+			Tools []struct {
 				Options map[string]map[string]json.RawMessage `json:"providerOptions"`
 			} `json:"tools"`
 		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Budget != 128000 ||
-			string(body.Options["anthropic"]["cacheControl"]) != `{"ttl":"5m","type":"ephemeral"}` ||
+			body.Options["anthropic"]["cacheControl"] != nil ||
+			len(body.Prompt) != 1 || len(body.Prompt[0].Content) != 1 ||
+			string(body.Prompt[0].Content[0].Options["anthropic"]["cacheControl"]) != `{"ttl":"5m","type":"ephemeral"}` ||
 			len(body.Tools) != 1 || string(body.Tools[0].Options["anthropic"]["cacheControl"]) != `{"ttl":"1h","type":"ephemeral"}` {
-			t.Error("cache markers or budget lost before native dispatch")
+			t.Error("explicit lowered cache markers or budget lost before native dispatch")
 			w.WriteHeader(400)
 			return
 		}
@@ -129,6 +120,7 @@ func TestGatewayHTTPCacheAdmissionAndOnlineChanges(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"content":[{"type":"text","text":"ok"}],"finishReason":{"unified":"stop"},"usage":{"inputTokens":{"total":33,"noCache":3,"cacheRead":10,"cacheWrite":20},"outputTokens":{"total":2}}}`)
 	})
+	setGatewayFixtureUpstreamModel(t, f, "anthropic/claude-opus-5.5")
 	f.exec(t, "UPDATE endpoint_keys SET force_store_false=0")
 	f.exec(t, "UPDATE site_config SET value='1' WHERE key='charity_min_chars'")
 	body := func(model string) string {
@@ -144,8 +136,8 @@ func TestGatewayHTTPCacheAdmissionAndOnlineChanges(t *testing.T) {
 			}
 		}
 	}
-	// A saved declaration change applies without rebuilding the registry or app.
-	f.exec(t, `UPDATE gateway_model_capabilities SET policy_json=json_set(policy_json,'$.cache','reject'),revision=revision+1`)
+	// Changing the bound target to a non-Anthropic model immediately rejects Anthropic cache controls.
+	setGatewayFixtureUpstreamModel(t, f, "openai/private-model")
 	status, out := f.post(t, "/v1/chat/completions", body("provider/self"))
 	if status != 400 || !strings.Contains(string(out), "cache_control") {
 		t.Fatalf("disabled cache mapping: %d %s", status, out)

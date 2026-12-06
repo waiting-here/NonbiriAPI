@@ -289,12 +289,21 @@ func TestSiteReadDescriptionsUseCompleteFilteredResults(t *testing.T) {
 }
 
 func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T) {
-	old := defaultSettings()
-	old.ChatTemplate = append([]TemplateMessage(nil), builtInPresets.v135Chat...)
-	old.AutoTemplate = append([]TemplateMessage(nil), builtInPresets.v135Auto...)
-	refreshDefaultTemplate(&old)
-	if !reflect.DeepEqual(old.ChatTemplate, builtInPresets.chat) || !reflect.DeepEqual(old.AutoTemplate, builtInPresets.auto) {
-		t.Fatal("unchanged built-ins not refreshed")
+	for name, legacyChat := range map[string][]TemplateMessage{
+		"previous": builtInPresets.previousChat,
+		"v135":     builtInPresets.v135Chat,
+		"v150":     builtInPresets.v150Chat,
+	} {
+		old := defaultSettings()
+		old.ChatTemplate = append([]TemplateMessage(nil), legacyChat...)
+		old.AutoTemplate = append([]TemplateMessage(nil), builtInPresets.v135Auto...)
+		refreshDefaultTemplate(&old)
+		if !reflect.DeepEqual(old.ChatTemplate, builtInPresets.chat) || !reflect.DeepEqual(old.AutoTemplate, builtInPresets.auto) {
+			t.Fatalf("%s unchanged built-ins not refreshed", name)
+		}
+	}
+	if reflect.DeepEqual(builtInPresets.v150Chat, builtInPresets.chat) || !strings.Contains(builtInPresets.chat[0].Content, "你是 NonbiriAPI 的站内 AI 助手") {
+		t.Fatal("new v1.5.1 chat preset not active")
 	}
 	custom := defaultSettings()
 	custom.ChatTemplate[0].Content += "\nCustom operator instruction."
@@ -304,12 +313,36 @@ func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T
 		t.Fatal("custom prompt replaced")
 	}
 	f := newFixture(t)
-	settings, err := f.s.Settings(t.Context(), f.actor)
+	ctx := t.Context()
+	storedV150 := defaultSettings()
+	storedV150.ChatEnabled = true
+	storedV150.ChatPrefill = "Prefill check"
+	storedV150.ChatTemplate = append([]TemplateMessage(nil), builtInPresets.v150Chat...)
+	storedV150.Tools["refresh_models"] = false
+	storedV150.ToolDescriptions = map[string]string{"donations": "Operator custom description"}
+	rawV150, err := json.Marshal(storedV150)
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.Tools["refresh_models"] = false
-	saved, err := f.s.PutSettings(t.Context(), f.actor, SettingsUpdate{Settings: settings, ExpectedRevision: settings.Revision})
+	if _, err := f.db.Exec("UPDATE ai_agent_settings SET config_json=?,mode='preview',revision=3", string(rawV150)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.PutMemory(ctx, f.actor, "chat", "Saved site memory", 0); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := f.s.Settings(ctx, f.actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(settings.ChatTemplate, builtInPresets.chat) || !settings.ChatEnabled || settings.ChatPrefill != "Prefill check" ||
+		settings.Tools["refresh_models"] || settings.ToolDescriptions["donations"] != "Operator custom description" {
+		t.Fatalf("v1.5.0 settings upgrade did not preserve operator settings while refreshing default template: %+v", settings)
+	}
+	mem, err := f.s.Memory(ctx, f.actor, "chat")
+	if err != nil || mem.Content != "Saved site memory" || mem.Revision != 1 {
+		t.Fatalf("saved memory altered by template refresh: %+v err=%v", mem, err)
+	}
+	saved, err := f.s.PutSettings(ctx, f.actor, SettingsUpdate{Settings: settings, ExpectedRevision: settings.Revision})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +350,7 @@ func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T
 	delete(saved.Tools, "management_catalog")
 	delete(saved.Tools, "management_read")
 	delete(saved.Tools, "propose_management_operation")
-	updated, err := f.s.PutSettings(t.Context(), f.actor, SettingsUpdate{Settings: saved, ExpectedRevision: saved.Revision})
+	updated, err := f.s.PutSettings(ctx, f.actor, SettingsUpdate{Settings: saved, ExpectedRevision: saved.Revision})
 	if err != nil || updated.Tools["refresh_models"] || !updated.Tools["management_catalog"] {
 		t.Fatal("old client reset new tool settings", updated, err)
 	}

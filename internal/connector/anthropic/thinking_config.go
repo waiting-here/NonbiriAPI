@@ -3,12 +3,83 @@ package anthropic
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 	"github.com/waiting-here/NonbiriAPI/internal/requestadaptation"
 )
+
+// NormalizeModel strips common routing/cloud prefixes and version suffixes and
+// normalizes separators to dashes for capability checks.
+func NormalizeModel(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	m = strings.TrimPrefix(m, "anthropic/")
+	if idx := strings.Index(m, ".anthropic."); idx > 0 {
+		m = m[idx+len(".anthropic."):]
+	} else {
+		m = strings.TrimPrefix(m, "anthropic.")
+	}
+	if at := strings.IndexByte(m, '@'); at > 0 {
+		m = m[:at]
+	}
+	if colon := strings.IndexByte(m, ':'); colon > 0 {
+		m = m[:colon]
+	}
+	return strings.ReplaceAll(m, ".", "-")
+}
+
+// parseClaudeMinor extracts a 1-2 digit minor version segment (e.g. "8" in
+// "claude-opus-4-8-20261001" or "5" in "claude-sonnet-5-5"). Snapshot dates
+// such as "20250514" or tags like "latest"/"v1" return (0, false).
+func parseClaudeMinor(rest string) (int, bool) {
+	seg, _, _ := strings.Cut(rest, "-")
+	if len(seg) < 1 || len(seg) > 2 {
+		return 0, false
+	}
+	for i := 0; i < len(seg); i++ {
+		if seg[i] < '0' || seg[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(seg)
+	return n, err == nil
+}
+
+// RejectsMidConversationSystem reports whether a normalized upstream Claude
+// model is on the legacy blacklist that does not support in-place role:"system"
+// inside messages[].
+func RejectsMidConversationSystem(upstreamModel string) bool {
+	if upstreamModel == "placeholder-model" {
+		return false
+	}
+	m := NormalizeModel(upstreamModel)
+	switch {
+	case m == "claude-2" || strings.HasPrefix(m, "claude-2-"),
+		m == "claude-instant" || strings.HasPrefix(m, "claude-instant-"),
+		m == "claude-3" || strings.HasPrefix(m, "claude-3-"),
+		m == "claude-sonnet-4" || strings.HasPrefix(m, "claude-sonnet-4-"),
+		m == "claude-haiku-4" || strings.HasPrefix(m, "claude-haiku-4-"):
+		return true
+	case m == "claude-opus-4":
+		return true
+	case strings.HasPrefix(m, "claude-opus-4-"):
+		minor, ok := parseClaudeMinor(strings.TrimPrefix(m, "claude-opus-4-"))
+		return !ok || minor <= 7
+	case m == "claude-sonnet-5":
+		return true
+	case strings.HasPrefix(m, "claude-sonnet-5-"):
+		minor, ok := parseClaudeMinor(strings.TrimPrefix(m, "claude-sonnet-5-"))
+		return !ok || minor == 0
+	case m == "claude-haiku-5":
+		return true
+	case strings.HasPrefix(m, "claude-haiku-5-"):
+		minor, ok := parseClaudeMinor(strings.TrimPrefix(m, "claude-haiku-5-"))
+		return !ok || minor == 0
+	}
+	return false
+}
 
 func ValidateTarget(target contract.Target, request *openai.ChatRequest, policy contract.AttemptPolicy) error {
 	body, err := compileRequest(request, target.UpstreamModel(), "nbu_preflight", BuiltInDefaultMaxTokens)
@@ -41,7 +112,7 @@ func validateThinkingConfiguration(body []byte, headers http.Header) error {
 		return fieldRejection("thinking", "expected a supported thinking configuration")
 	}
 	_ = json.Unmarshal(root["model"], &model)
-	model = strings.ReplaceAll(strings.ToLower(model), ".", "-")
+	model = NormalizeModel(model)
 	known := func(names ...string) bool {
 		for _, name := range names {
 			if model == name || strings.HasPrefix(model, name+"-") {

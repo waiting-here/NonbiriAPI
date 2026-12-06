@@ -5,9 +5,16 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/continuation"
 )
+
+type responseChatCitation struct {
+	url        string
+	title      *string
+	start, end int64
+}
 
 type responseChatCall struct {
 	id, name, arguments string
@@ -29,6 +36,7 @@ type responseChatState struct {
 	gateway                                     bool
 	extra                                       json.RawMessage
 	calls                                       []responseChatCall
+	annotations                                 []responseChatCitation
 	finish                                      string
 	finishes                                    chatStreamFinishes
 	usage                                       Usage
@@ -124,8 +132,41 @@ func (s *responseChatState) consume(raw []byte, stream bool) error {
 	if role := message["role"]; role != nil && !bytes.Equal(role, []byte(`"assistant"`)) || !stream && message["role"] == nil {
 		return errInvalidUpstreamResponse
 	}
-	if annotations := message["annotations"]; annotations != nil && !isJSONNull(annotations) && !bytes.Equal(annotations, []byte("[]")) {
-		return errInvalidUpstreamResponse
+	if annotations := message["annotations"]; annotations != nil && !isJSONNull(annotations) {
+		if s.gateway {
+			if !bytes.Equal(bytes.TrimSpace(annotations), []byte("[]")) {
+				return errInvalidUpstreamResponse
+			}
+		} else {
+			var items []json.RawMessage
+			if json.Unmarshal(annotations, &items) != nil || items == nil || len(s.annotations)+len(items) > 256 {
+				return errInvalidUpstreamResponse
+			}
+			for _, itemRaw := range items {
+				outer, ok := decisionObject(itemRaw, "type", "url_citation")
+				if !ok || !bytes.Equal(outer["type"], []byte(`"url_citation"`)) {
+					return errInvalidUpstreamResponse
+				}
+				inner, ok := decisionObject(outer["url_citation"], "url", "title", "start_index", "end_index")
+				if !ok || inner["start_index"] == nil || isJSONNull(inner["start_index"]) || inner["end_index"] == nil || isJSONNull(inner["end_index"]) {
+					return errInvalidUpstreamResponse
+				}
+				u, ok := validCitationURL(inner["url"])
+				var start, end int64
+				if !ok || !decodeNonNegativeInt(inner["start_index"], &start) || !decodeNonNegativeInt(inner["end_index"], &end) || start > end {
+					return errInvalidUpstreamResponse
+				}
+				var title *string
+				if titleRaw := inner["title"]; titleRaw != nil && !isJSONNull(titleRaw) {
+					t, ok := decisionString(titleRaw, 0, 8192)
+					if !ok {
+						return errInvalidUpstreamResponse
+					}
+					title = &t
+				}
+				s.annotations = append(s.annotations, responseChatCitation{url: u, title: title, start: start, end: end})
+			}
+		}
 	}
 	channels := map[string]*strings.Builder{"content": &s.textBuffer, "refusal": &s.refusalBuffer, "reasoning_content": &s.reasoningBuffer}
 	if !s.gateway {
@@ -240,6 +281,12 @@ func (s *responseChatState) consume(raw []byte, stream bool) error {
 			}
 			seen[call.id] = true
 		}
+		textRunes := int64(utf8.RuneCountInString(s.text))
+		for _, ann := range s.annotations {
+			if ann.end > textRunes {
+				return errInvalidUpstreamResponse
+			}
+		}
 		s.finish = reason
 	} else if !stream {
 		return errInvalidUpstreamResponse
@@ -281,7 +328,7 @@ func (s *responseChatState) outputKinds() []string {
 	if s.reasoning != "" {
 		order = append(order, "reasoning")
 	}
-	if s.text != "" || s.refusal != "" || s.messageStarted {
+	if s.text != "" || s.refusal != "" || len(s.annotations) > 0 || s.messageStarted {
 		order = append(order, "message")
 	}
 	if len(order) == 0 && s.extra != nil && len(s.calls) == 0 {
@@ -299,11 +346,23 @@ func (s *responseChatState) outputIndex(kind string) int {
 	s.outputOrder = append(s.outputOrder, kind)
 	return len(s.outputOrder) - 1
 }
+func (s *responseChatState) responsesAnnotations() []any {
+	out := make([]any, 0, len(s.annotations))
+	for _, ann := range s.annotations {
+		entry := map[string]any{"type": "url_citation", "url": ann.url, "start_index": ann.start, "end_index": ann.end}
+		if ann.title != nil {
+			entry["title"] = *ann.title
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
 func (s *responseChatState) content() []any {
 	out := []any{}
 	order := s.contentOrder
 	if len(order) == 0 {
-		if s.text != "" {
+		if s.text != "" || len(s.annotations) > 0 {
 			order = append(order, "text")
 		}
 		if s.refusal != "" {
@@ -312,7 +371,7 @@ func (s *responseChatState) content() []any {
 	}
 	for _, kind := range order {
 		if kind == "text" {
-			out = append(out, map[string]any{"type": "output_text", "text": s.text, "annotations": []any{}, "logprobs": []any{}})
+			out = append(out, map[string]any{"type": "output_text", "text": s.text, "annotations": s.responsesAnnotations(), "logprobs": []any{}})
 		} else {
 			out = append(out, map[string]any{"type": "refusal", "refusal": s.refusal})
 		}

@@ -141,7 +141,7 @@ func TestDiscoverySelectsConfiguredSpecificationAndFourServices(t *testing.T) {
 			]}`, "application/json"), nil
 		}}
 		result := (ModelDiscoverer{}).Discover(context.Background(), contract.DiscoveryInput{Backend: b, Target: contract.NewTarget(kind, versionTarget(kind).BaseURL()+"/config", ""), Credential: secret()})
-		if result.Failure != contract.DiscoveryFailureNone || len(result.Models) != 5 || result.Models[3].ID != "p/rerank" || result.Models[4].ID != "p/v"+specificationVersion(kind) {
+		if result.Failure != contract.DiscoveryFailureNone || len(result.Models) != 7 || result.Models[3].ID != "p/rerank" || result.Models[4].ID != "p/v"+specificationVersion(kind) || result.Models[5].ID != "p/unspecified" || !result.Models[5].NativeServices.Empty() || result.Models[6].ID != "p/null" || !result.Models[6].NativeServices.Empty() {
 			t.Fatalf("%+v", result)
 		}
 	}

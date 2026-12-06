@@ -571,3 +571,26 @@ func TestMarshalPolicyOverridesStoreWithoutMutatingIngress(t *testing.T) {
 		clear(body)
 	}
 }
+
+func TestFlattenCompletionAcceptsNullOrEmptyToolCallsOnOrdinaryAnswer(t *testing.T) {
+	for _, tc := range []string{`null`, `[]`} {
+		body := []byte(`{"id":"cmpl-plain","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ordinary answer","tool_calls":` + tc + `},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}`)
+		got, err := flattenCompletion(body)
+		if err != nil {
+			t.Fatalf("flattenCompletion(%s): %v", tc, err)
+		}
+		if !bytes.Contains(got, []byte(`"ordinary answer"`)) {
+			t.Fatalf("unexpected flattened body: %s", got)
+		}
+		// Reject finish_reason:"tool_calls" with empty/null tool_calls.
+		badBody := []byte(`{"id":"cmpl-bad","choices":[{"index":0,"message":{"role":"assistant","content":"ordinary answer","tool_calls":` + tc + `},"finish_reason":"tool_calls"}]}`)
+		if _, err := flattenCompletion(badBody); err == nil {
+			t.Fatalf("flattenCompletion(%s) accepted finish_reason=tool_calls without tools", tc)
+		}
+		states := make(map[int]*streamChoiceState)
+		chunk := []byte(`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"hi","tool_calls":` + tc + `},"finish_reason":"stop"}]}`)
+		if _, tools, err := accumulateStreamChunk(chunk, states); err != nil || tools {
+			t.Fatalf("accumulateStreamChunk(%s): tools=%v err=%v", tc, tools, err)
+		}
+	}
+}

@@ -130,6 +130,98 @@ func (g *sensitiveGuard) ContainsJSONStrings(raw []byte) (bool, error) {
 	return matched, nil
 }
 
+// ContainsPartialJSONStrings scans decoded string literals inside a truncated
+// JSON object fragment so escaped credentials cannot slip through max_tokens
+// tool_use truncation.
+func (g *sensitiveGuard) ContainsPartialJSONStrings(raw []byte) (bool, error) {
+	if len(raw) == 0 || !utf8.Valid(raw) || validateJSONSurrogateEscapes(raw) != nil {
+		return false, ErrInvalidResponse
+	}
+	rawClone := g.clone()
+	defer rawClone.Clear()
+	if rawClone.Contains(raw) {
+		g.matched = true
+		return true, nil
+	}
+	inString := false
+	var decoded bytes.Buffer
+	flush := func() bool {
+		if decoded.Len() == 0 {
+			return false
+		}
+		matched := g.Contains(decoded.Bytes())
+		clear(decoded.Bytes())
+		decoded.Reset()
+		return matched
+	}
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if !inString {
+			if c == '"' {
+				inString = true
+			}
+			continue
+		}
+		if c == '"' {
+			inString = false
+			if flush() {
+				return true, nil
+			}
+			continue
+		}
+		if c != '\\' {
+			decoded.WriteByte(c)
+			continue
+		}
+		if i+1 >= len(raw) {
+			break
+		}
+		switch raw[i+1] {
+		case '"', '\\', '/':
+			decoded.WriteByte(raw[i+1])
+			i++
+		case 'b':
+			decoded.WriteByte('\b')
+			i++
+		case 'f':
+			decoded.WriteByte('\f')
+			i++
+		case 'n':
+			decoded.WriteByte('\n')
+			i++
+		case 'r':
+			decoded.WriteByte('\r')
+			i++
+		case 't':
+			decoded.WriteByte('\t')
+			i++
+		case 'u':
+			first, ok := parseHexCodeUnit(raw, i+2)
+			if !ok {
+				return false, ErrInvalidResponse
+			}
+			if first >= 0xd800 && first <= 0xdbff {
+				second, ok := parseHexCodeUnit(raw, i+8)
+				if !ok {
+					return false, ErrInvalidResponse
+				}
+				r := 0x10000 + (rune(first-0xd800) << 10) + rune(second-0xdc00)
+				decoded.WriteRune(r)
+				i += 11
+			} else {
+				decoded.WriteRune(rune(first))
+				i += 5
+			}
+		default:
+			return false, ErrInvalidResponse
+		}
+	}
+	if flush() {
+		return true, nil
+	}
+	return false, nil
+}
+
 func scanSensitiveJSONValue(decoder *json.Decoder, guard *sensitiveGuard, depth int, fields *int) (bool, error) {
 	if depth > maxJSONDepth {
 		return false, ErrInvalidResponse

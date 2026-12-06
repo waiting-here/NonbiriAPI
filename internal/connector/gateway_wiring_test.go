@@ -13,7 +13,6 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/backend"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 )
 
 func TestGatewayTargetHooksRejectBeforeDispatch(t *testing.T) {
@@ -79,7 +78,7 @@ func TestGatewayResponsesDownstreamFailuresRemainNeutral(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			input := gatewayWiringInput(t, contract.TypeAISDKGatewayV4, contract.OperationResponses, `{"model":"public","input":"hello","stream":true}`)
-			input.Policy.GatewayModel = &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}
+			input.Target = contract.NewTarget(contract.TypeAISDKGatewayV4, input.Target.BaseURL(), "openai/private")
 			sink := &gatewayCommitSink{ResponseRecorder: httptest.NewRecorder(), checkpointError: mode == "checkpoint", flushError: mode == "flush"}
 			if mode == "cancel" {
 				sink.cancel = cancel
@@ -190,7 +189,9 @@ func TestGatewayRegistryDispatchesBothVersionsAndServices(t *testing.T) {
 		} {
 			t.Run(string(kind)+"/"+string(tc.op), func(t *testing.T) {
 				input := gatewayWiringInput(t, kind, tc.op, tc.body)
-				input.Policy.GatewayModel = &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}
+				if tc.op == contract.OperationResponses {
+					input.Target = contract.NewTarget(kind, input.Target.BaseURL(), "openai/private")
+				}
 				if err := gatewayWiringCheck(r, input); err != nil {
 					t.Fatal(err)
 				}
@@ -251,7 +252,7 @@ func TestGatewayResponsesAdmissionKeepsFiniteMappingAndStoragePolicy(t *testing.
 	}
 	for _, extra := range []string{`,"reasoning":{"effort":"low","summary":"auto"}`, `,"metadata":{"a":1}`, `,"tools":[{"type":"web_search"}]`, `,"include":["reasoning.encrypted_content"]`} {
 		input := gatewayWiringInput(t, kind, contract.OperationResponses, `{"model":"public","input":"hello"`+extra+`}`)
-		input.Policy.GatewayModel = &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}
+		input.Target = contract.NewTarget(kind, input.Target.BaseURL(), "openai/private")
 		if r.SupportsInferenceRequest(kind, input.Inference) || gatewayWiringCheck(r, input) == nil {
 			t.Fatal("expanded finite input: " + extra)
 		}
@@ -266,7 +267,7 @@ func TestGatewayResponsesAdmissionKeepsFiniteMappingAndStoragePolicy(t *testing.
 	}
 	for _, mode := range []string{"storage", "flatten", "native-conflict"} {
 		input := gatewayWiringInput(t, kind, contract.OperationResponses, `{"model":"public","input":"hello"}`)
-		input.Policy.GatewayModel = &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}
+		input.Target = contract.NewTarget(kind, input.Target.BaseURL(), "openai/private")
 		switch mode {
 		case "storage":
 			input.Policy.ForceStoreFalse = true
@@ -310,7 +311,7 @@ func TestGatewayResponsesStreamFailuresAndCommitment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := NewDefaultRegistry()
 			input := gatewayWiringInput(t, contract.TypeAISDKGatewayV4, contract.OperationResponses, `{"model":"public","input":"hello","stream":true}`)
-			input.Policy.GatewayModel = &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}
+			input.Target = contract.NewTarget(contract.TypeAISDKGatewayV4, input.Target.BaseURL(), "openai/private")
 			b := &gatewayWiringBackend{limit: tc.limit, do: func(*http.Request) (*http.Response, error) { return gatewayWiringResponse(tc.wire, true), nil }}
 			driver, _ := r.NewConnector(input.Target.Type(), Dependencies{Backend: b})
 			result := driver.Attempt(context.Background(), input)

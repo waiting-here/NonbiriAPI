@@ -7,7 +7,6 @@ import (
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/gateway"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 )
 
 // GatewayAttributionProvider resolves the administrator's current setting for
@@ -20,23 +19,15 @@ func gatewayCapabilities() contract.CapabilitySet {
 	return contract.CapabilitySet(contract.CapabilityText | contract.CapabilitySystem | contract.CapabilityImages | contract.CapabilityTools | contract.CapabilityToolChoice | contract.CapabilityStream | contract.CapabilitySampling | contract.CapabilityReasoningEffort | contract.CapabilityStorage | contract.CapabilityPromptCache | contract.CapabilityModelDiscovery | contract.CapabilityEmbeddings | contract.CapabilityImagesGenerations | contract.CapabilityRerank | contract.CapabilityResponses)
 }
 func gatewayDescriptor() Descriptor {
-	return gatewayDescriptorWithModels(gatewaypolicy.Config{})
+	return gatewayDescriptorForType(contract.TypeAISDKGatewayV3)
 }
 
-func gatewayDescriptorWithModels(models gatewaypolicy.Config) Descriptor {
-	return gatewayDescriptorForType(contract.TypeAISDKGatewayV3, models)
-}
-
-func gatewayDescriptorForType(kind contract.Type, models gatewaypolicy.Config) Descriptor {
+func gatewayDescriptorForType(kind contract.Type) Descriptor {
 	checkChat := func(target contract.Target, request *openai.ChatRequest, policy contract.AttemptPolicy) error {
 		if err := checkGatewayPolicy(policy); err != nil {
 			return err
 		}
-		model := models.Lookup(target.BaseURL(), target.UpstreamModel())
-		if policy.GatewayModel != nil {
-			model = *policy.GatewayModel
-		}
-		body, err := gateway.CompileWithModelForType(kind, request, "", model, policy.NativeExtensions)
+		body, err := gateway.CompileTarget(request, "", target, policy.NativeExtensions)
 		clear(body)
 		return err
 	}
@@ -86,7 +77,7 @@ func gatewayDescriptorForType(kind contract.Type, models gatewaypolicy.Config) D
 			return checkChat(target, chat, policy)
 		},
 		New: func(dependencies Dependencies) Connector {
-			adapter, err := gateway.NewAdapterWithModels(dependencies.Backend, models)
+			adapter, err := gateway.NewAdapter(dependencies.Backend)
 			if err != nil {
 				return nil
 			}

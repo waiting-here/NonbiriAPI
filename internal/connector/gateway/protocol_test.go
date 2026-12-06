@@ -64,7 +64,8 @@ func TestChatCompilerFidelity(t *testing.T) {
 	valid := []string{prompt,
 		`{"model":"x","messages":[{"role":"user","content":"hi"}],"temperature":0.1,"top_p":1,"top_k":8,"presence_penalty":-1,"frequency_penalty":2,"seed":12,"stop":["END"],"n":1,"logprobs":false,"logit_bias":{},"response_format":{"type":"text"}}`,
 		`{"model":"x","messages":[{"role":"user","content":[{"type":"text","text":"Describe"},{"type":"image_url","image_url":{"url":"https://images.example/tiny.png","detail":"auto"}},{"type":"image_url","image_url":{"url":"data:image/png;base64,aGk="}}]}]}`,
-		`{"model":"x","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call-1","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"x\"}"}}]},{"role":"tool","tool_call_id":"call-1","content":"answer"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{"q":{"type":"string"}}},"strict":true}}],"tool_choice":{"type":"function","function":{"name":"lookup"}}}`,
+		`{"model":"x","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call-1","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"x\"}"}}]},{"role":"tool","tool_call_id":"call-1","name":"lookup","content":"answer"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{"q":{"type":"string"}}},"strict":true}},{"type":"function","function":{"name":"ping","strict":false}}],"tool_choice":{"type":"function","function":{"name":"lookup"}}}`,
+		`{"model":"x","stream":null,"reasoning_effort":null,"logprobs":null,"logit_bias":null,"n":null,"response_format":{"type":"json_object"},"tool_choice":"auto","messages":[{"role":"assistant","content":"ok","refusal":null,"tool_calls":[]},{"role":"user","content":"next"}]}`,
 	}
 	for i, raw := range valid {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
@@ -92,7 +93,7 @@ func TestChatCompilerFidelity(t *testing.T) {
 			t.Fatal(fragment)
 		}
 	}
-	for _, extra := range []string{`"store":false`, `"parallel_tool_calls":false`, `"providerOptions":{"gateway":{"user":"injected"}}`, `"user":"injected"`, `"unknown":null`, `"thinking":{"type":"enabled","budget_tokens":4096}`, `"reasoning_effort":"low"`, `"reasoning":{"effort":"medium"}`, `"n":2`, `"logit_bias":{"1":1}`, `"logprobs":true`, `"response_format":{"type":"json_object"}`, `"stop":[null]`, `"stop":[""]`, `"seed":9007199254740992`, `"tools":[{"type":"web_search"}]`, `"tool_choice":"required"`} {
+	for _, extra := range []string{`"store":false`, `"parallel_tool_calls":false`, `"providerOptions":{"gateway":{"user":"injected"}}`, `"user":"injected"`, `"unknown":null`, `"thinking":{"type":"enabled","budget_tokens":4096}`, `"reasoning_effort":"low"`, `"reasoning":{"effort":"medium"}`, `"n":2`, `"logit_bias":{"1":1}`, `"logprobs":true`, `"response_format":{"type":"invalid"}`, `"tools":[{"type":"function","function":{"name":"bad","parameters":{"type":"string"}}}]`, `"stop":[null]`, `"stop":[""]`, `"seed":9007199254740992`, `"tools":[{"type":"web_search"}]`, `"tool_choice":"required"`} {
 		raw := strings.TrimSuffix(prompt, "}") + "," + extra + "}"
 		r, err := openai.DecodeChatRequest(strings.NewReader(raw), 4<<20)
 		if err == nil {
@@ -370,10 +371,10 @@ func TestDiscoverySkipsOtherKindsAndPreservesIDs(t *testing.T) {
 		if r.URL.Path != "/native/v3/ai/config" || r.Method != "GET" {
 			t.Fatal(r.URL)
 		}
-		return response(`{"models":[{"id":"provider/chat","modelType":"language"},{"id":"provider/embed","modelType":"embedding"},{"id":"provider/image","modelType":"image"},{"id":"provider/video","modelType":"video"},{"modelType":"future-kind","pricing":{"output":"0"}}]}`, "application/json"), nil
+		return response(`{"models":[{"id":"provider/chat","modelType":"language"},{"id":"provider/embed","modelType":"embedding"},{"id":"provider/image","modelType":"image"},{"id":"provider/untyped"},{"id":"provider/null-type","modelType":null},{"id":"provider/empty-type","modelType":""},{"id":"provider/video","modelType":"video"},{"modelType":"future-kind","pricing":{"output":"0"}}]}`, "application/json"), nil
 	}}
 	res := (ModelDiscoverer{}).Discover(context.Background(), contract.DiscoveryInput{Backend: b, Target: contract.NewTarget(contract.TypeAISDKGatewayV3, target().BaseURL()+"/config", ""), Credential: secret()})
-	if res.Failure != contract.DiscoveryFailureNone || len(res.Models) != 3 || res.Models[0].ID != "provider/chat" || res.Models[1].ID != "provider/embed" || res.Models[2].ID != "provider/image" {
+	if res.Failure != contract.DiscoveryFailureNone || len(res.Models) != 6 || res.Models[0].ID != "provider/chat" || res.Models[1].ID != "provider/embed" || res.Models[2].ID != "provider/image" || res.Models[3].ID != "provider/untyped" || !res.Models[3].NativeServices.Empty() || res.Models[4].ID != "provider/null-type" || !res.Models[4].NativeServices.Empty() || res.Models[5].ID != "provider/empty-type" || !res.Models[5].NativeServices.Empty() {
 		t.Fatalf("%+v", res)
 	}
 	for _, body := range []string{`{"models":[{"id":"sk-test-credential-long","modelType":"language"}]}`, `{"models":[{"id":"x","modelType":"language"},{"id":"x","modelType":"language"}]}`, `{"models":[{"id":"x","modelType":true}]}`} {

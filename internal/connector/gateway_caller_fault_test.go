@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"github.com/waiting-here/NonbiriAPI/internal/smartbackoff"
 )
 
@@ -28,7 +27,7 @@ func TestGatewayReportedCallerFaultAcrossOperations(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%s/%s", kind, tc.op), func(t *testing.T) {
 				input := gatewayWiringInput(t, kind, tc.op, tc.body)
-				input.Policy.GatewayModel = &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}
+				input.Target = contract.NewTarget(kind, input.Target.BaseURL(), "openai/private")
 				b := &gatewayWiringBackend{do: func(r *http.Request) (*http.Response, error) {
 					var sent map[string]json.RawMessage
 					if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {

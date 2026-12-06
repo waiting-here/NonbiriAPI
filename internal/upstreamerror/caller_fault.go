@@ -36,7 +36,7 @@ func (c Context) callerFault(envelopeType json.RawMessage, fields map[string]jso
 		var envelope string
 		_ = json.Unmarshal(envelopeType, &envelope)
 		if !c.eventStream && envelope == "error" && (fields["code"] == nil || string(fields["code"]) == "null" || code == kind) &&
-			(fields["param"] == nil || string(fields["param"]) == "null") && anthropicValidation(message) {
+			(fields["param"] == nil || string(fields["param"]) == "null" || openAIMessageRole.MatchString(param)) && anthropicValidation(message) {
 			return CallerFault{status: 400, code: kind}
 		}
 	}

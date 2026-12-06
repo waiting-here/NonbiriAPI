@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"strconv"
@@ -299,5 +300,57 @@ func TestUsageCurrentMetadataStrictValidation(t *testing.T) {
 		if _, err := parseAnthropicUsage([]byte(raw), true); !errors.Is(err, ErrInvalidResponse) {
 			t.Fatalf("raw=%s err=%v", raw, err)
 		}
+	}
+}
+
+func TestTranslateNonStreamDirectCallerInterleavedOrderAndMaxTokensToolTruncation(t *testing.T) {
+	interleaved := []byte(`{
+		"id":"msg_inter","type":"message","role":"assistant","model":"claude",
+		"content":[
+			{"type":"text","text":"文字A "},
+			{"type":"tool_use","id":"call","name":"lookup","input":{"q":1},"caller":{"type":"direct"}},
+			{"type":"text","text":"文字B"}
+		],
+		"stop_reason":"tool_use","stop_sequence":null,
+		"usage":{"input_tokens":4,"output_tokens":6}
+	}`)
+	out, usage, _, err := translateNonStream(interleaved, "public", time.Unix(1, 0), strings.Repeat("B", 43))
+	if err != nil || !usage.Present {
+		t.Fatalf("interleaved translate failed: %v %+v", err, usage)
+	}
+	if strings.Contains(string(out), "continuation_id") || !strings.Contains(string(out), `"extra_content":{"anthropic":{"content":`) {
+		t.Fatalf("unexpected continuation binding on unsigned interleaved blocks: %s", out)
+	}
+	var env struct {
+		Choices []struct {
+			Message map[string]json.RawMessage `json:"message"`
+		} `json:"choices"`
+	}
+	_ = json.Unmarshal(out, &env)
+	replayed := replayThinkingMessage(t, env.Choices[0].Message)
+	if len(replayed[0].Content) != 3 || replayed[0].Content[0].Type != "text" || replayed[0].Content[1].Type != "tool_use" || replayed[0].Content[2].Type != "text" {
+		t.Fatalf("interleaved order lost on replay: %+v", replayed[0].Content)
+	}
+
+	progCaller := []byte(`{"id":"msg_bad","type":"message","role":"assistant","model":"claude","content":[{"type":"tool_use","id":"call_1","name":"lookup","input":{},"caller":{"type":"code_execution_20250825"}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}}`)
+	if _, _, _, err := translateNonStream(progCaller, "public", time.Unix(1, 0)); err == nil {
+		t.Fatal("accepted programmatic container caller")
+	}
+
+	truncated := []byte(`{
+		"id":"msg_trunc","type":"message","role":"assistant","model":"claude",
+		"content":[
+			{"type":"text","text":"先说一句"},
+			{"type":"tool_use","id":"call_trunc","name":"write_file","input":{}}
+		],
+		"stop_reason":"max_tokens","stop_sequence":null,
+		"usage":{"input_tokens":11,"output_tokens":32}
+	}`)
+	truncOut, truncUsage, _, err := translateNonStream(truncated, "public", time.Unix(1, 0))
+	if err != nil || !truncUsage.Present || truncUsage.UncachedInputTokens != 11 || truncUsage.OutputTokens != 32 {
+		t.Fatalf("truncated tool_use failed: err=%v usage=%+v", err, truncUsage)
+	}
+	if !strings.Contains(string(truncOut), `"finish_reason":"length"`) || !strings.Contains(string(truncOut), `"arguments":""`) || strings.Contains(string(truncOut), `"arguments":"{}"`) {
+		t.Fatalf("unexpected truncated output: %s", truncOut)
 	}
 }

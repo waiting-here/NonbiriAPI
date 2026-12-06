@@ -36,7 +36,7 @@ LEFT JOIN donation_key_manual_models dm ON dm.donation_key_id=dk.id AND dm.norma
 
 func adminBindingsQuery() string {
 	return `SELECT b.id,b.ord,dk.id,d.id,dk.connector_type,dk.canonical_base_url,
-dk.display_head,dk.display_tail,t.upstream_model_id,` + automaticCatalogSupportSQL("t.upstream_model_id") + `,` + manualCatalogSupportSQL("t.upstream_model_id") + `,COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),gm.policy_json,
+dk.display_head,dk.display_tail,t.upstream_model_id,` + automaticCatalogSupportSQL("t.upstream_model_id") + `,` + manualCatalogSupportSQL("t.upstream_model_id") + `,COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),
 t.id,t.revision,t.native_service_mask,k.endpoint_id
 FROM charity_model_bindings b
 JOIN charity_binding_targets t ON t.binding_id=b.id
@@ -44,6 +44,5 @@ JOIN donation_keys dk ON dk.id=t.donation_key_id
 JOIN donations d ON d.id=dk.donation_id
 LEFT JOIN endpoint_keys k ON k.id=dk.endpoint_key_id
 LEFT JOIN endpoint_key_limits kl ON kl.endpoint_key_id=k.id
-LEFT JOIN gateway_model_capabilities gm ON dk.connector_type IN ('ai-sdk-gateway-v3','ai-sdk-gateway-v4') AND gm.base_url=rtrim(dk.canonical_base_url,'/') AND gm.model=t.upstream_model_id
 WHERE b.charity_model_id=? ORDER BY b.ord,b.id,t.ord,t.id LIMIT ?`
 }

@@ -3,9 +3,12 @@ package responses
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/chatwire"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/continuation"
@@ -37,8 +40,33 @@ func Compile(r *openai.ChatRequest, model string, policy contract.AttemptPolicy)
 	if err != nil {
 		return nil, chatwire.Rejection("request")
 	}
-	if err := r.CheckTopLevelFields("model", "messages", "stream", "stream_options", "max_tokens", "max_completion_tokens", "temperature", "top_p", "n", "tools", "tool_choice", "parallel_tool_calls", "response_format", "reasoning_effort", "store", "safety_identifier", "prompt_cache_key", "prompt_cache_retention"); err != nil {
+	if err := r.CheckTopLevelFields("model", "messages", "stream", "stream_options", "max_tokens", "max_completion_tokens", "temperature", "top_p", "n", "tools", "tool_choice", "parallel_tool_calls", "response_format", "reasoning_effort", "store", "safety_identifier", "prompt_cache_key", "prompt_cache_retention", "verbosity", "logit_bias", "logprobs"); err != nil {
 		return nil, err
+	}
+	if !chatwire.Null(root["logit_bias"]) {
+		bias, err := chatwire.Object(root["logit_bias"])
+		if err != nil || len(bias) > 0 {
+			return nil, chatwire.Rejection("logit_bias")
+		}
+	}
+	if !chatwire.Null(root["logprobs"]) {
+		if string(root["logprobs"]) != "false" {
+			return nil, chatwire.Rejection("logprobs")
+		}
+	}
+	var textConfig map[string]any
+	if !chatwire.Null(root["verbosity"]) {
+		v, ok := chatwire.String(root["verbosity"])
+		if !ok || v != "low" && v != "medium" && v != "high" {
+			return nil, chatwire.Rejection("verbosity")
+		}
+		if raw, exists := policy.NativeExtensions["/text/verbosity"]; exists {
+			ext, ok := chatwire.String(raw)
+			if !ok || ext != v {
+				return nil, chatwire.RejectionReason("native_extensions", "native extension conflicts with translated input")
+			}
+		}
+		textConfig = map[string]any{"verbosity": v}
 	}
 	if !chatwire.Null(root["n"]) {
 		n, ok := chatwire.Integer(root["n"])
@@ -137,7 +165,9 @@ func Compile(r *openai.ChatRequest, model string, policy contract.AttemptPolicy)
 				}
 				value["description"] = description
 			}
-			if raw, ok := function["parameters"]; ok {
+			if raw, ok := function["parameters"]; !ok || chatwire.Null(raw) {
+				value["parameters"] = map[string]any{"type": "object", "properties": map[string]any{}}
+			} else {
 				params, err := chatwire.Object(raw)
 				if err != nil || string(params["type"]) != `"object"` {
 					return nil, chatwire.Rejection("tools")
@@ -158,10 +188,12 @@ func Compile(r *openai.ChatRequest, model string, policy contract.AttemptPolicy)
 	}
 	if !chatwire.Null(root["tool_choice"]) {
 		if choice, ok := chatwire.String(root["tool_choice"]); ok {
-			if choice != "none" && choice != "auto" && choice != "required" || len(names) == 0 && choice != "none" {
+			if choice != "none" && choice != "auto" && choice != "required" || len(names) == 0 && choice == "required" {
 				return nil, chatwire.Rejection("tool_choice")
 			}
-			out["tool_choice"] = choice
+			if len(names) > 0 || choice == "none" {
+				out["tool_choice"] = choice
+			}
 		} else {
 			choice, err := chatwire.Object(root["tool_choice"])
 			if err != nil || !chatwire.Keys(choice, "type", "function") || string(choice["type"]) != `"function"` {
@@ -222,7 +254,13 @@ func Compile(r *openai.ChatRequest, model string, policy contract.AttemptPolicy)
 		default:
 			return nil, chatwire.Rejection("response_format")
 		}
-		out["text"] = map[string]any{"format": value}
+		if textConfig == nil {
+			textConfig = map[string]any{}
+		}
+		textConfig["format"] = value
+	}
+	if len(textConfig) > 0 {
+		out["text"] = textConfig
 	}
 	for path := range policy.NativeExtensions {
 		if path != "/reasoning/summary" && path != "/text/verbosity" {
@@ -254,34 +292,60 @@ func messages(raw []byte) ([]any, error) {
 		return nil, chatwire.Rejection("messages")
 	}
 	out := []any{}
-	pending := map[string]bool{}
+	pending := map[string]string{}
 	seen := map[string]bool{}
-	for _, raw := range values {
+	for index, raw := range values {
 		message, err := chatwire.Object(raw)
-		if err != nil || !chatwire.Keys(message, "role", "content", "refusal", "tool_calls", "tool_call_id", "extra_content", "reasoning_content") {
+		if err != nil || !chatwire.Keys(message, "role", "content", "name", "refusal", "audio", "annotations", "function_call", "tool_calls", "tool_call_id", "extra_content", "reasoning_content") {
 			return nil, chatwire.Rejection("messages")
+		}
+		for _, emptyOnly := range []string{"audio", "function_call"} {
+			if v, exists := message[emptyOnly]; exists {
+				if !openai.EmptyMessageOption(emptyOnly, v) {
+					return nil, chatwire.Rejection(fmt.Sprintf("messages[%d].%s", index, emptyOnly))
+				}
+				delete(message, emptyOnly)
+			}
+		}
+		for _, opt := range []string{"refusal", "annotations", "tool_calls", "tool_call_id", "extra_content", "reasoning_content"} {
+			if v, exists := message[opt]; exists && openai.EmptyMessageOption(opt, v) {
+				delete(message, opt)
+			}
 		}
 		role, _ := chatwire.String(message["role"])
 		if role != "tool" && len(pending) > 0 {
 			return nil, chatwire.Rejection("tool_call_id")
 		}
 		if role == "tool" {
-			if len(message["tool_calls"])+len(message["refusal"])+len(message["extra_content"])+len(message["reasoning_content"]) > 0 {
+			if len(message["tool_calls"])+len(message["refusal"])+len(message["annotations"])+len(message["extra_content"])+len(message["reasoning_content"]) > 0 {
 				return nil, chatwire.Rejection("messages")
 			}
 			id, _ := chatwire.String(message["tool_call_id"])
-			text, ok := chatwire.String(message["content"])
-			if !pending[id] || !ok {
+			expectedName, isPending := pending[id]
+			if !isPending {
 				return nil, chatwire.Rejection("tool_call_id")
 			}
+			if rawName, hasName := message["name"]; hasName && !openai.EmptyMessageOption("name", rawName) {
+				toolName, ok := chatwire.String(rawName)
+				if !ok || !namePattern.MatchString(toolName) || toolName != expectedName {
+					return nil, chatwire.Rejection(fmt.Sprintf("messages[%d].name", index))
+				}
+			}
+			toolOut, ok := toolResultContent(message["content"])
+			if !ok {
+				return nil, chatwire.Rejection(fmt.Sprintf("messages[%d].content", index))
+			}
 			delete(pending, id)
-			out = append(out, map[string]string{"type": "function_call_output", "call_id": id, "output": text})
+			out = append(out, map[string]any{"type": "function_call_output", "call_id": id, "output": toolOut})
 			continue
+		}
+		if rawName, hasName := message["name"]; hasName && !openai.EmptyMessageOption("name", rawName) {
+			return nil, chatwire.Rejection(fmt.Sprintf("messages[%d].name", index))
 		}
 		if role != "system" && role != "developer" && role != "user" && role != "assistant" || len(message["tool_call_id"]) > 0 {
 			return nil, chatwire.Rejection("messages")
 		}
-		if role != "assistant" && len(message["tool_calls"])+len(message["refusal"])+len(message["extra_content"])+len(message["reasoning_content"]) > 0 {
+		if role != "assistant" && len(message["tool_calls"])+len(message["refusal"])+len(message["annotations"])+len(message["extra_content"])+len(message["reasoning_content"]) > 0 {
 			return nil, chatwire.Rejection("messages")
 		}
 		if !chatwire.Null(message["extra_content"]) {
@@ -302,6 +366,12 @@ func messages(raw []byte) ([]any, error) {
 		parts, err := content(message["content"], role)
 		if err != nil {
 			return nil, err
+		}
+		if !chatwire.Null(message["annotations"]) {
+			parts, err = attachChatAnnotations(parts, message["annotations"], index)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if !chatwire.Null(message["refusal"]) {
 			text, ok := chatwire.String(message["refusal"])
@@ -328,7 +398,6 @@ func messages(raw []byte) ([]any, error) {
 					return nil, chatwire.Rejection("tool_calls")
 				}
 				seen[id] = true
-				pending[id] = true
 				function, err := chatwire.Object(call["function"])
 				name, _ := chatwire.String(function["name"])
 				args, ok := chatwire.String(function["arguments"])
@@ -338,6 +407,7 @@ func messages(raw []byte) ([]any, error) {
 				if _, err := chatwire.Object([]byte(args)); err != nil {
 					return nil, chatwire.Rejection("tool_calls")
 				}
+				pending[id] = name
 				out = append(out, map[string]string{"type": "function_call", "call_id": id, "name": name, "arguments": args})
 			}
 		}
@@ -349,6 +419,194 @@ func messages(raw []byte) ([]any, error) {
 		return nil, chatwire.Rejection("tool_call_id")
 	}
 	return out, nil
+}
+
+func toolResultContent(raw []byte) (any, bool) {
+	if text, ok := chatwire.String(raw); ok {
+		return text, true
+	}
+	var values []json.RawMessage
+	if chatwire.Null(raw) || json.Unmarshal(raw, &values) != nil || len(values) == 0 {
+		return nil, false
+	}
+	blocks := make([]any, 0, len(values))
+	for _, item := range values {
+		part, err := chatwire.Object(item)
+		if err != nil || !chatwire.Keys(part, "type", "text") || string(part["type"]) != `"text"` {
+			return nil, false
+		}
+		text, ok := chatwire.String(part["text"])
+		if !ok {
+			return nil, false
+		}
+		blocks = append(blocks, map[string]string{"type": "input_text", "text": text})
+	}
+	return blocks, true
+}
+
+type chatAnnotation struct {
+	url        string
+	title      *string
+	start, end int64
+}
+
+func validCitationURL(raw []byte) (string, bool) {
+	u, ok := chatwire.String(raw)
+	if !ok || u == "" || len(u) > 8192 || !utf8.ValidString(u) {
+		return "", false
+	}
+	for _, r := range u {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
+	}
+	first, _ := utf8.DecodeRuneInString(u)
+	last, _ := utf8.DecodeLastRuneInString(u)
+	if unicode.IsSpace(first) || unicode.IsSpace(last) {
+		return "", false
+	}
+	parsed, err := url.Parse(u)
+	if err != nil || parsed.User != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.Hostname() == "" {
+		return "", false
+	}
+	return u, true
+}
+
+func attachChatAnnotations(parts []any, raw []byte, msgIndex int) ([]any, error) {
+	field := fmt.Sprintf("messages[%d].annotations", msgIndex)
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || items == nil || len(items) > 256 {
+		return nil, chatwire.Rejection(field)
+	}
+	parsed := make([]chatAnnotation, 0, len(items))
+	for _, itemRaw := range items {
+		outer, err := chatwire.Object(itemRaw)
+		if err != nil || !chatwire.Keys(outer, "type", "url_citation") || string(outer["type"]) != `"url_citation"` {
+			return nil, chatwire.Rejection(field)
+		}
+		inner, err := chatwire.Object(outer["url_citation"])
+		if err != nil || !chatwire.Keys(inner, "url", "title", "start_index", "end_index") {
+			return nil, chatwire.Rejection(field)
+		}
+		u, ok := validCitationURL(inner["url"])
+		start, startOK := chatwire.Integer(inner["start_index"])
+		end, endOK := chatwire.Integer(inner["end_index"])
+		if !ok || !startOK || !endOK || start > end {
+			return nil, chatwire.Rejection(field)
+		}
+		var title *string
+		if titleRaw, hasTitle := inner["title"]; hasTitle && !chatwire.Null(titleRaw) {
+			t, ok := chatwire.String(titleRaw)
+			if !ok || len(t) > 8192 {
+				return nil, chatwire.Rejection(field)
+			}
+			title = &t
+		}
+		parsed = append(parsed, chatAnnotation{url: u, title: title, start: start, end: end})
+	}
+	if len(parsed) == 0 {
+		return parts, nil
+	}
+	type textSeg struct {
+		partIndex  int
+		text       string
+		start, end int64
+	}
+	rebuildSegments := func(current []any) ([]textSeg, int64) {
+		segs := []textSeg{}
+		var offset int64
+		for idx, p := range current {
+			m, ok := p.(map[string]any)
+			if !ok {
+				if ms, okS := p.(map[string]string); okS && ms["type"] == "output_text" {
+					txt := ms["text"]
+					runes := int64(utf8.RuneCountInString(txt))
+					segs = append(segs, textSeg{partIndex: idx, text: txt, start: offset, end: offset + runes})
+					offset += runes
+				}
+				continue
+			}
+			if m["type"] == "output_text" {
+				txt, _ := m["text"].(string)
+				runes := int64(utf8.RuneCountInString(txt))
+				segs = append(segs, textSeg{partIndex: idx, text: txt, start: offset, end: offset + runes})
+				offset += runes
+			}
+		}
+		return segs, offset
+	}
+	// Coalesce adjacent output_text parts whenever a citation spans across their boundary.
+	for {
+		segs, total := rebuildSegments(parts)
+		if len(segs) == 0 {
+			return nil, chatwire.Rejection(field)
+		}
+		merged := false
+		for _, ann := range parsed {
+			if ann.end > total {
+				return nil, chatwire.Rejection(field)
+			}
+			for s := 0; s+1 < len(segs); s++ {
+				if segs[s+1].partIndex == segs[s].partIndex+1 && ann.start < segs[s].end && ann.end > segs[s].end {
+					combined := map[string]any{"type": "output_text", "text": segs[s].text + segs[s+1].text}
+					next := make([]any, 0, len(parts)-1)
+					next = append(next, parts[:segs[s].partIndex]...)
+					next = append(next, combined)
+					next = append(next, parts[segs[s+1].partIndex+1:]...)
+					parts = next
+					merged = true
+					break
+				}
+			}
+			if merged {
+				break
+			}
+		}
+		if !merged {
+			break
+		}
+	}
+	segs, total := rebuildSegments(parts)
+	if len(segs) == 0 {
+		return nil, chatwire.Rejection(field)
+	}
+	byPart := map[int][]any{}
+	for _, ann := range parsed {
+		if ann.end > total {
+			return nil, chatwire.Rejection(field)
+		}
+		placed := false
+		for _, seg := range segs {
+			if ann.start >= seg.start && ann.end <= seg.end {
+				entry := map[string]any{
+					"type":        "url_citation",
+					"url":         ann.url,
+					"start_index": ann.start - seg.start,
+					"end_index":   ann.end - seg.start,
+				}
+				if ann.title != nil {
+					entry["title"] = *ann.title
+				}
+				byPart[seg.partIndex] = append(byPart[seg.partIndex], entry)
+				placed = true
+				break
+			}
+		}
+		if !placed {
+			return nil, chatwire.Rejection(field)
+		}
+	}
+	for partIdx, anns := range byPart {
+		var txt string
+		switch cur := parts[partIdx].(type) {
+		case map[string]string:
+			txt = cur["text"]
+		case map[string]any:
+			txt, _ = cur["text"].(string)
+		}
+		parts[partIdx] = map[string]any{"type": "output_text", "text": txt, "annotations": anns}
+	}
+	return parts, nil
 }
 func content(raw []byte, role string) ([]any, error) {
 	if chatwire.Null(raw) {
@@ -381,6 +639,12 @@ func content(raw []byte, role string) ([]any, error) {
 				return nil, chatwire.Rejection("content")
 			}
 			out = append(out, map[string]string{"type": kind, "text": text})
+		case `"refusal"`:
+			refusal, ok := chatwire.String(part["refusal"])
+			if role != "assistant" || !ok || !chatwire.Keys(part, "type", "refusal") {
+				return nil, chatwire.Rejection("refusal")
+			}
+			out = append(out, map[string]string{"type": "refusal", "refusal": refusal})
 		case `"image_url"`:
 			image, err := chatwire.Object(part["image_url"])
 			if role != "user" || !chatwire.Keys(part, "type", "image_url") || err != nil || !chatwire.Keys(image, "url", "detail") {
@@ -394,7 +658,7 @@ func content(raw []byte, role string) ([]any, error) {
 			detail := "auto"
 			if !chatwire.Null(image["detail"]) {
 				detail, ok = chatwire.String(image["detail"])
-				if !ok || detail != "auto" && detail != "low" && detail != "high" {
+				if !ok || detail != "auto" && detail != "low" && detail != "high" && detail != "original" {
 					return nil, chatwire.Rejection("image_url")
 				}
 			}

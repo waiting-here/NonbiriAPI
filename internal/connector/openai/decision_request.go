@@ -307,8 +307,9 @@ func validDecisionInput(raw []byte, images *int) bool {
 		case "function_call", "custom_tool_call":
 			payload := "arguments"
 			maxName := 128
+			maxNamespace := 128
 			if kind == "custom_tool_call" {
-				payload, maxName = "input", 64
+				payload, maxName, maxNamespace = "input", 64, 64
 			}
 			if _, ok := decisionObject(raw, "type", "call_id", "name", "id", "namespace", "status", payload); !ok {
 				return false
@@ -316,7 +317,7 @@ func validDecisionInput(raw []byte, images *int) bool {
 			if _, ok := decisionString(object["name"], 1, maxName); !ok {
 				return false
 			}
-			if _, ok := decisionString(object[payload], 0, 1<<20); !ok || !optionalDecisionString(object["namespace"], 1, 64, true) || calls[id] != "" {
+			if _, ok := decisionString(object[payload], 0, 1<<20); !ok || !optionalDecisionString(object["namespace"], 1, maxNamespace, true) || calls[id] != "" {
 				return false
 			}
 			calls[id] = kind

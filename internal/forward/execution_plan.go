@@ -90,9 +90,6 @@ func (service *Service) snapshot(
 		return executionPlan{}, expandErr
 	}
 
-	if err := service.freezeGatewayModels(ctx, &plan); err != nil {
-		return executionPlan{}, err
-	}
 	if err := service.freezeAdaptations(ctx, request, &plan, inbound); err != nil {
 		plan.clearPrepared()
 		return executionPlan{}, err
