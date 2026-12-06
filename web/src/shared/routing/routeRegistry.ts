@@ -445,6 +445,14 @@ export const ADMIN_ROUTE_DESCRIPTORS = [
     registered: true,
   }),
   admin({
+    id: 'admin-attendance-history',
+    labelKey: 'admin.attendance.historyTitle',
+    path: '/activities/attendance/history',
+    access: 'admin',
+    layout: 'wide',
+    registered: true,
+  }),
+  admin({
     id: 'admin-lake-notes',
     path: '/games/lake-notes/periods',
     access: 'admin',

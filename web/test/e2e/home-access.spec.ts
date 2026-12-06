@@ -153,6 +153,16 @@ async function mockHome(page: Page, state: State, locale: 'en' | 'zh') {
       });
     if (url.pathname === '/api/home/game-summary')
       return route.fulfill({ json: { continue: [], pending_results: [] } });
+    if (url.pathname === '/api/attendance/entry')
+      return route.fulfill({
+        json: {
+          enabled: false,
+          signable_count: 0,
+          first_title: '',
+          site_date: '2026-11-03',
+          timezone_offset_minutes: 480,
+        },
+      });
     if (url.pathname === '/api/announcements')
       return route.fulfill({
         json: { data: state.active ? [announcement] : [], next_cursor: null },

@@ -136,11 +136,13 @@ test('a paid harbor voyage returns with its verified score on the express leader
       'Express · Returned to harbor · ' + receipt.score + ' points',
     );
     const boards = page.locator('#game-rankings');
+    await expect(boards).toContainText('No clears in this time range yet.');
+    await boards.getByRole('radiogroup', { name: 'Board' }).getByText('Best score', { exact: true }).click();
     const self = boards.getByRole('row').filter({ hasText: ' · you' });
     await expect(self).toHaveCount(1);
     await expect(self.getByRole('cell').last()).toHaveText(receipt.score.toLocaleString('en-US'));
-    await boards.getByRole('radiogroup').getByText('Standard', { exact: true }).click();
-    await expect(boards).toContainText('No scores in this mode yet.');
+    await boards.getByRole('radiogroup', { name: 'Voyage' }).getByText('Standard', { exact: true }).click();
+    await expect(boards).toContainText('No scores in this time range yet.');
     const lastWallets = await read<Wallets>('/api/games');
     expect([lastWallets.balance, lastWallets.game_balance]).toEqual([
       after.balance,

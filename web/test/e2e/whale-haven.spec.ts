@@ -97,7 +97,7 @@ function initial(): Profile {
         location: { kind: 'home' },
         tempEmotion: null,
       },
-      inventory: { silver_fish: 0, sweet_shrimp: 0, berry_teacake: 0 },
+      inventory: { silver_fish: 0, chazuke: 0, sweet_shrimp: 0, berry_teacake: 0 },
       home: {
         troughGrams: 0,
         troughFeedType: 'silver_fish',

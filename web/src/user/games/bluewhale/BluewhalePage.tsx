@@ -10,6 +10,7 @@ import { useUserSession } from '../../data';
 import { HarborLeaderboard } from './Leaderboard';
 import {
   boardKey,
+  formatElapsedSeconds,
   latestVoyage,
   sessionKey,
   VoyageRequests,
@@ -177,6 +178,7 @@ function HarborPage({ userID }: { userID: string }) {
             {
               {
                 playing: zh ? '航行中' : 'In progress',
+                sealed: zh ? '已封存' : 'Sealed',
                 completed: zh ? '已通关' : 'Cleared',
                 returned: zh ? '已返航' : 'Returned to harbor',
                 failed: zh ? '航行中断' : 'Defeated',
@@ -187,8 +189,16 @@ function HarborPage({ userID }: { userID: string }) {
             {previous.status !== 'playing' && (
               <>
                 {' '}
-                · {previous.score} {zh ? '分' : 'points'} · {previous.reward}{' '}
-                {zh ? '通用积分奖励' : 'general credits earned'}
+                · {previous.score} {zh ? '分' : 'points'}
+                {typeof previous.elapsed_seconds === 'number' &&
+                  (previous.elapsed_seconds > 0 || previous.status === 'completed') && (
+                    <>
+                      {' '}
+                      · {zh ? '用时 ' : 'Time '}
+                      {formatElapsedSeconds(previous.elapsed_seconds)}
+                    </>
+                  )}{' '}
+                · {previous.reward} {zh ? '通用积分奖励' : 'general credits earned'}
               </>
             )}
           </p>

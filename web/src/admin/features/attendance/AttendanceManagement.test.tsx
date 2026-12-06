@@ -10,6 +10,7 @@ import {
 import { ApiError } from '@shared/query/http';
 import { campaignCoverChoices, defaultCover, resolveCover } from '@shared/attendance/coverChoices';
 import { AttendanceManagement } from './AttendanceManagement';
+import { AttendanceHistoryPage } from '../../pages/AttendanceHistoryPage';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn() }));
 vi.mock('@shared/attendance/api', async (load) => ({
@@ -249,4 +250,75 @@ it('keeps an existing restricted cover and its featured milestone when saving an
       { days: second.days, rewards: second.rewards },
     ],
   });
+});
+
+it('requests active periods on the main view with a history link, and supports ended history paging, detail inspection, display edits, and copying', async () => {
+  const active = attendancePeriod({ id: 'active-1', title: 'Current period', status: 'active' });
+  const ended = attendancePeriod({
+    id: 'ended-2',
+    title: 'Summer archive',
+    description: 'Summer **memories**.',
+    start_date: '2026-08-01',
+    end_date: '2026-08-14',
+    status: 'ended',
+    config_editable: false,
+  });
+  api.list.mockImplementation(async (_admin, pageNum, _size, _signal, status) => {
+    if (status === 'ended') {
+      return {
+        ...attendancePage(pageNum === '2' ? [ended] : [attendancePeriod({ id: 'ended-1', title: 'Spring archive', status: 'ended' })]),
+        page: Number(pageNum),
+        total: 25,
+      };
+    }
+    return attendancePage([active]);
+  });
+
+  const activeView = await renderWithProviders(<AttendanceManagement account="operator" enabled />, {
+    station: 'admin',
+    route: '/activities',
+  });
+  activeView.queryClient.setQueryData(['admin', 'session'], attendanceAdmin);
+  expect(await screen.findByRole('region', { name: 'Current period' })).toBeVisible();
+  expect(api.list).toHaveBeenCalledWith(true, '1', 20, expect.anything(), 'active');
+  expect(screen.getByRole('link', { name: 'Ended periods' })).toHaveAttribute(
+    'href',
+    '/activities/attendance/history',
+  );
+  activeView.unmount();
+
+  vi.spyOn( await import('../../data'), 'useAdminSession').mockReturnValue({
+    data: attendanceAdmin,
+    error: null,
+    isPending: false,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof import('../../data')['useAdminSession']>);
+
+  const historyView = await renderWithProviders(<AttendanceHistoryPage />, {
+    station: 'admin',
+    route: '/activities/attendance/history?history_page=2&history_page_size=20',
+  });
+  expect(screen.getByRole('link', { name: 'Back to activities' })).toHaveAttribute(
+    'href',
+    '/activities',
+  );
+  expect(await screen.findByText('Summer archive')).toBeVisible();
+  expect(api.list).toHaveBeenLastCalledWith(true, '2', 20, expect.anything(), 'ended');
+
+  await historyView.user.click(screen.getByRole('button', { name: 'View details' }));
+  const detail = await screen.findByRole('dialog', { name: 'Summer archive' });
+  expect(within(detail).getByText('Ended')).toBeVisible();
+  expect(within(detail).getByText('memories')).toBeVisible();
+  await historyView.user.click(within(detail).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.getByText('Summer archive')).toBeVisible();
+  expect(api.list).toHaveBeenLastCalledWith(true, '2', 20, expect.anything(), 'ended');
+
+  await historyView.user.click(screen.getByRole('button', { name: 'Copy as new period' }));
+  const copyDialog = await screen.findByRole('dialog', { name: 'Create activity' });
+  expect(within(copyDialog).getByRole('textbox', { name: 'Activity title' })).toHaveValue(
+    'Summer archive',
+  );
+  expect(within(copyDialog).getByRole('switch', { name: 'Published' })).not.toBeChecked();
+  expect(within(copyDialog).getByLabelText('Start date')).toHaveValue('2026-11-04');
 });

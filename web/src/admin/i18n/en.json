@@ -2181,7 +2181,16 @@
       },
       "statusActive": "Active",
       "statusUpcoming": "Upcoming",
-      "statusEnded": "Ended"
+      "statusEnded": "Ended",
+      "endedHistory": "Ended periods",
+      "historyTitle": "Ended sign-in activities",
+      "historyDescription": "Review ended periods, adjust their display details, or copy one as a new period.",
+      "backToActivities": "Back to activities",
+      "viewDetails": "View details",
+      "copyAsNew": "Copy as new period",
+      "historyEmpty": "No ended sign-in activities",
+      "historyEmptyBody": "Periods appear here automatically once they end.",
+      "actionsColumn": "Actions"
     }
   },
   "user": {

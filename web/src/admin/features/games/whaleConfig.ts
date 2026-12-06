@@ -186,7 +186,11 @@ export function exchangePreview(v: Record<string, number>) {
   );
   // A feed's long-run return includes its real price, yield and the rounded net value of a whole lot.
   const bestReturnPct = Math.max(
-    ...['silver_fish', 'sweet_shrimp'].map(
+    ...[
+      'silver_fish',
+      'sweet_shrimp',
+      ...('feed_chazuke_base_pearls' in v && 'feed_chazuke_price_milli' in v ? ['chazuke'] : []),
+    ].map(
       (id) =>
         (((v['feed_' + id + '_base_pearls'] * grossBP) / 100) * (net / v.lot_pearls)) /
         v['feed_' + id + '_price_milli'],

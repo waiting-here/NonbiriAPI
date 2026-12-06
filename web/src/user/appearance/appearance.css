@@ -299,6 +299,7 @@ html:is(
   )
   :is(
     .nb-panel,
+    .home-reminders,
     .nb-page-header,
     .nb-fold:not(.nb-fold--plain, .activity-slot.is-available),
     .card,
@@ -412,7 +413,7 @@ html:is(
     [data-appearance='heart-thief'],
     [data-appearance='tomorrow']
   )
-  :is(.nb-panel__head, .nb-panel__foot) {
+  :is(.nb-panel__head, .nb-panel__foot, .home-reminder + .home-reminder) {
   border-color: var(--nb-appearance-glass-divider);
 }
 html:is(
