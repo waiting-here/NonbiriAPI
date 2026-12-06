@@ -12,7 +12,6 @@ import {
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { Icon, type IconName } from './Icon';
 import { Illustration, type IllustrationName } from './Illustration';
-import '../operations/pagePagination.css';
 
 interface PageHeaderProps {
   eyebrow?: string;

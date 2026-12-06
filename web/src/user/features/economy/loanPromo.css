@@ -109,6 +109,10 @@
   max-inline-size: none;
 }
 
+.loan-card select {
+  max-width: 100%;
+}
+
 .loan-promo__offer .nb-field select {
   width: 100%;
   min-width: 0;

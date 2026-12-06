@@ -9,7 +9,7 @@
   margin-block: var(--nb-space-4);
 }
 .economy-catalog-filters .nb-filter__more {
-  display: block;
+  display: contents;
 }
 .economy-catalog-filters .nb-filter__more > summary {
   display: inline-flex;
@@ -19,11 +19,16 @@
 .economy-catalog-filters .nb-filter__more:not([open]) .nb-filter__fields {
   display: none;
 }
-.economy-catalog-filters .nb-filter__more[open] {
-  flex-basis: 100%;
+@supports not selector(::details-content) {
+  .economy-catalog-filters .nb-filter__more {
+    display: block;
+  }
+  .economy-catalog-filters .nb-filter__more[open] {
+    flex-basis: 100%;
+  }
 }
 .economy-catalog-filters .nb-filter__fields {
-  padding-top: var(--nb-space-4);
+  padding-top: var(--nb-space-2);
 }
 .economy-catalog-filters input,
 .economy-catalog-filters select {
@@ -36,7 +41,7 @@
 }
 /* The four filters open from More filters; applied ones stay visible as chips. On phones the
  * opened filters share rows so the models start sooner. */
-@media (22rem <= width <= 32rem) {
+@media (width < 32rem) {
   .economy-catalog-filters .nb-filter__fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--nb-space-3);
@@ -71,12 +76,24 @@
   height: 1rem;
   color: var(--nb-color-text-muted);
 }
-.charity-model-preview {
-  display: block;
+.charity-catalog-description {
+  display: grid;
+  justify-items: start;
+  gap: var(--nb-space-1);
+  min-width: 0;
+  margin-top: var(--nb-space-1);
+}
+.charity-catalog-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  max-width: 30ch;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.charity-catalog-more.nb-btn {
+  font-size: var(--nb-font-size-xs);
 }
 .charity-model-detail {
   min-width: 0;
@@ -122,8 +139,5 @@
   }
   .economy-catalog-card .nb-copy-value {
     display: block;
-  }
-  .charity-model-preview {
-    max-width: 100%;
   }
 }

@@ -34,8 +34,21 @@
   min-width: 0;
   gap: var(--nb-space-2);
 }
+.endpoint-tag-cell .nb-fold__title {
+  white-space: nowrap;
+}
 .endpoint-tag-cell p {
   margin: 0;
+}
+@container nb-card-table (width >= 0rem) {
+  .endpoint-management .nb-table td[data-column='tags'] {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: stretch;
+  }
+  .endpoint-management .endpoint-tag-badges {
+    justify-content: flex-start;
+  }
 }
 .endpoint-rule-editor {
   padding: var(--nb-space-4);

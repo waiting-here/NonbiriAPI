@@ -212,14 +212,34 @@
 }
 
 .nb-dialog {
-  width: min(100%, 34rem);
-  max-height: min(90vh, 46rem);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 40rem);
+  max-height: min(90dvh, 46rem);
+  overflow: hidden;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-2xl);
   padding: var(--nb-space-6);
   background: var(--nb-color-surface-raised);
   box-shadow: var(--nb-elevation-overlay);
+}
+
+.nb-dialog__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-3);
+  margin-block: var(--nb-space-3);
+}
+
+.nb-dialog-actions {
+  flex-shrink: 0;
+  padding-top: var(--nb-space-3);
+  border-top: 1px solid var(--nb-color-border);
 }
 
 .nb-field-help {

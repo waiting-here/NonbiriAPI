@@ -99,7 +99,7 @@
 .charity-management .charity-model-description-cell {
   white-space: pre-wrap;
 }
-@media (width <= 48rem) {
+@media (width < 48rem) {
   .charity-management .compact-table {
     min-width: 30rem;
   }
@@ -148,7 +148,8 @@
 .charity-donation-summary {
   display: grid;
   gap: var(--nb-space-1);
-  max-width: 26rem;
+  min-width: 0;
+  max-width: 100%;
 }
 .charity-donation-summary small,
 .charity-available-count {
@@ -159,10 +160,17 @@
 }
 .charity-donation-description {
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.charity-donation-fulltext.nb-fold {
+  margin-block: 0;
+}
+.charity-donation-fulltext > .nb-fold__body {
+  padding-top: var(--nb-space-2);
 }
 .charity-donation-meta {
   overflow: hidden;
@@ -213,15 +221,15 @@
 }
 /* The toolbar also carries the batch menu, so filter fields fit four across slightly tighter. */
 .charity-donation-toolbar .nb-filter__fields {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
 }
-@media (width <= 48rem) {
+@media (width < 48rem) {
   .charity-donation-summary .charity-donation-meta {
     display: none;
   }
 }
 
-@media (width <= 48rem) {
+@media (width < 48rem) {
   .charity-management > .nb-tabs-root > .nb-tabs [role='tab'] {
     flex: 0 0 auto;
     min-width: max-content;
@@ -236,10 +244,81 @@
 }
 .charity-model-call-name {
   display: block;
-  max-width: 24rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.charity-bindings-table .nb-table td {
+  vertical-align: top;
+}
+.charity-bindings-table .nb-table td.is-action {
+  width: auto;
+  white-space: normal;
+}
+.charity-binding-main,
+.charity-binding-target {
+  display: grid;
+  gap: var(--nb-space-1);
+  min-width: 0;
+}
+.charity-binding-main > .nb-fold,
+.charity-binding-target > .nb-fold {
+  margin-block: 0;
+}
+.charity-binding-target__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-2);
+  min-width: 0;
+}
+.charity-binding-target__head strong {
+  overflow-wrap: anywhere;
+}
+.charity-binding-source {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.charity-binding-reorder {
+  display: grid;
+  gap: var(--nb-space-2);
+  justify-items: start;
+  min-width: 0;
+}
+.charity-binding-reorder__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1);
+}
+.charity-binding-move-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-2);
+}
+.charity-binding-move-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nb-space-1);
+  margin: 0;
+  font-size: var(--nb-font-size-xs);
+  color: var(--nb-color-text-muted);
   white-space: nowrap;
+}
+.charity-binding-move-label input {
+  width: 4.25rem;
+  min-height: 2rem;
+  padding-inline: var(--nb-space-2);
+}
+.charity-binding-actions {
+  display: grid;
+  gap: var(--nb-space-2);
+  justify-items: end;
+}
+@container nb-card-table (width >= 0rem) {
+  .charity-binding-actions {
+    justify-items: stretch;
+  }
 }
 .charity-model-editor > .model-types-field {
   margin-block: var(--nb-space-4);

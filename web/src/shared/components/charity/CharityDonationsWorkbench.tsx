@@ -1525,6 +1525,17 @@ export function DonationsPanel({
                           <span className="charity-donation-description">
                             {item.description || t('common.operations.charity.noDescription')}
                           </span>
+                          {item.description &&
+                          (item.description.length > 90 || item.description.includes('\n')) ? (
+                            <Fold
+                              plain
+                              lazy
+                              className="charity-donation-fulltext"
+                              title={t('common.operations.management.details')}
+                            >
+                              <MarkdownText>{item.description}</MarkdownText>
+                            </Fold>
+                          ) : null}
                           <small
                             className="charity-donation-meta"
                             title={[

@@ -8,7 +8,6 @@ import {
   type PageMetadata,
   type PageSize,
 } from './pageNumbers';
-import './pagePagination.css';
 
 interface PagePaginationProps {
   metadata: PageMetadata;

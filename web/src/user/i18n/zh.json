@@ -2186,6 +2186,8 @@
           "available": "当前可用"
         },
         "searchPlaceholder": "模型名或公开说明",
+        "expandDescription": "展开全文",
+        "collapseDescription": "收起全文",
         "pricingHelp": "价格以积分显示；按次模型按计费请求结算，Token 价格按每百万 Token 计算。"
       },
       "donationDetailTitle": "捐赠详情",

@@ -176,10 +176,9 @@
 
 .nb-template-name {
   display: block;
-  max-inline-size: 24rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .nb-template-list .nb-template-description {

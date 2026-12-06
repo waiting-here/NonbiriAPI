@@ -454,10 +454,27 @@ export function CharityCatalogPanel({
                       </button>
                       <ModelTypesSummary value={model.modelTypes} />
                       {model.publicDescription ? (
-                        <span className="nb-sub charity-model-preview">
-                          {Array.from(model.publicDescription).slice(0, 60).join('')}
-                          {Array.from(model.publicDescription).length > 60 && '…'}
-                        </span>
+                        <div className="charity-catalog-description">
+                          <span className="nb-sub charity-catalog-summary">
+                            {model.publicDescription}
+                          </span>
+                          {Array.from(model.publicDescription).length > 80 ||
+                          model.publicDescription.includes('\n') ? (
+                            <button
+                              type="button"
+                              className="nb-btn nb-btn--link charity-catalog-more"
+                              aria-expanded={expanded.has(model.id)}
+                              aria-controls={`charity-model-${model.id}`}
+                              onClick={() => toggleDescription(model.id)}
+                            >
+                              {t(
+                                expanded.has(model.id)
+                                  ? 'user.charity.catalog.collapseDescription'
+                                  : 'user.charity.catalog.expandDescription',
+                              )}
+                            </button>
+                          ) : null}
+                        </div>
                       ) : null}
                     </>
                   ),

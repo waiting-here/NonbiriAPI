@@ -103,20 +103,29 @@ export function FilterBar({
         <div className="nb-filter__row">
           <div className="nb-filter__search">
             {search}
-            {onSubmit && (
-              <Button
-                type={Tag === 'form' ? 'submit' : 'button'}
-                disabled={submitDisabled}
-                onClick={Tag === 'div' ? onSubmit : undefined}
-              >
-                {submitLabel ?? t('common.search')}
-              </Button>
-            )}
-            {onReset && (
-              <Button type="button" variant="secondary" disabled={resetDisabled} onClick={onReset}>
-                {resetLabel ?? t('common.resetFilter')}
-              </Button>
-            )}
+            {onSubmit || onReset ? (
+              <div className="nb-filter__actions">
+                {onSubmit && (
+                  <Button
+                    type={Tag === 'form' ? 'submit' : 'button'}
+                    disabled={submitDisabled}
+                    onClick={Tag === 'div' ? onSubmit : undefined}
+                  >
+                    {submitLabel ?? t('common.search')}
+                  </Button>
+                )}
+                {onReset && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={resetDisabled}
+                    onClick={onReset}
+                  >
+                    {resetLabel ?? t('common.resetFilter')}
+                  </Button>
+                )}
+              </div>
+            ) : null}
           </div>
           {secondary && !secondaryAlwaysVisible ? (
             <details
