@@ -15,7 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
 )
 
 func TestModelConsumptionUpgradePreservesHistoryAndLiveHolds(t *testing.T) {

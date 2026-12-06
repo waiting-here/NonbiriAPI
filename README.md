@@ -30,7 +30,7 @@ Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in 
 
 Blue Whale (Test) is a survival arcade game with express and standard voyages, each with its own leaderboard. A voyage costs 100 credits by default. Your first express clear earns 1,000 general credits, and your first standard clear earns 5,000. Administrators can change these amounts and enable the game, which starts closed. On a phone, turn to landscape to set sail. Leaving fullscreen pauses your voyage so you can resume on the same ticket. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
 
-v1.5.0 creates a new database or opens an exact v1.5.0 database (schema 62). Account exports use format 41. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
+v1.5.1 creates a new database or opens an exact v1.5.1 database (schema 63). Account exports use format 41. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
 [Database upgrades](docs/database-upgrades.md) · [Changelog](CHANGELOG.md)
 
 ## Architecture
@@ -125,7 +125,7 @@ configuration. Existing AI Gateway mappings remain compatible when no Worker is 
 | --- | --- |
 | Startup, recovery and HTTP composition | `main.go`, `internal/app/` |
 | Stable schema and migrations | `internal/db/`, [database upgrades](docs/database-upgrades.md) |
-| One-time database conversion | `scripts/migrations/v1.5.0/` |
+| One-time database conversion | `scripts/migrations/v1.5.1/` |
 | Accounting, export, deletion and retention | `internal/ledger/`, `internal/lifecycle/`, [lifecycle](docs/data-lifecycle-checklist.md) |
 | Connectors, forwarding and outbound policy | `internal/connector/`, `internal/forward/`, `internal/egress/` |
 | Experimental management assistant | `internal/aiagent/`, `internal/agentrequest/`, [API contract](docs/api-contract.md#78-experimental-ai-assistant) |
@@ -327,7 +327,7 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [First-run setup](docs/first-run-setup.md) covers private paths, the encryption key, Discord OAuth and public origins. Copy [admin.env.example](admin.env.example) outside the checkout, replace placeholders and load it before starting. Preserve the database with its matching key.
 
-New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.0 migration. It accepts the released layouts used by v1.3.10 through v1.4.3. Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.0/README.md)
+New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.1 migration. It accepts the released layouts used by v1.3.10 through v1.5.0. Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.1/README.md)
 
 Account export uses format 41.
 Upgrades are one-way: a server expecting an older or different schema cannot

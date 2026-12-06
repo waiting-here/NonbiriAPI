@@ -15,7 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
 )
 
 //go:embed release.sql
@@ -72,9 +72,9 @@ func inspectVersion(ctx context.Context, q queryer) (int, error) {
 		if want == "" {
 			switch {
 			case version < SourceSchemaVersion:
-				return 0, operatorMessage(fmt.Sprintf("schema %d is outside this v1.5.0 migration; earlier registered sources can use the v1.3.12 bridge", version))
+				return 0, operatorMessage(fmt.Sprintf("schema %d is outside this v1.5.1 migration; earlier registered sources can use the v1.3.12 bridge", version))
 			case version > targetSchema:
-				return 0, operatorMessage(fmt.Sprintf("schema %d is newer than v1.5.0; use its matching release", version))
+				return 0, operatorMessage(fmt.Sprintf("schema %d is newer than v1.5.1; use its matching release", version))
 			default:
 				return 0, operatorMessage(fmt.Sprintf("schema %d is not a supported release; use a matching recovery set", version))
 			}
@@ -116,7 +116,7 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 					return err
 				}
 				defer tx.Rollback()
-				if source != targetSchema {
+				if source < 62 {
 					return ledger.ValidatePreBlueWhaleRecovery(ctx, tx)
 				}
 				return ledger.ValidateRecovery(ctx, tx)
@@ -128,14 +128,25 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 			return offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error { return db.ValidateCurrentStorage(ctx, read, codec) })
 		}
 		if !apply {
-			if err := offlineStep(ctx, "audit", 0, "lake_notes_casts", "saved games and settings", func() error {
+			if err := offlineStep(ctx, "audit", 0, "gateway_model_capabilities", "Gateway capability declarations", func() error {
+				return auditGatewayModelCapabilities(ctx, read)
+			}); err != nil {
+				return err
+			}
+			table := "lake_notes_casts"
+			if source >= 62 {
+				table = "whale_haven_settings"
+			}
+			if err := offlineStep(ctx, "audit", 0, table, "saved games and settings", func() error {
 				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 				if err != nil {
 					return err
 				}
 				defer tx.Rollback()
-				if err := processLakeStorage(ctx, tx, false); err != nil {
-					return err
+				if source < 62 {
+					if err := processLakeStorage(ctx, tx, false); err != nil {
+						return err
+					}
 				}
 				if source == SourceSchemaVersion {
 					return nil
@@ -144,7 +155,10 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 			}); err != nil {
 				return err
 			}
-			return operationFailure(ctx, "source configuration validation", db.ValidatePreBlueWhaleStorageControls(ctx, read, codec))
+			if source < 62 {
+				return operationFailure(ctx, "source configuration validation", db.ValidatePreBlueWhaleStorageControls(ctx, read, codec))
+			}
+			return operationFailure(ctx, "source configuration validation", db.ValidateStorageControls(ctx, read, codec))
 		}
 		// Release this SQLite reader while retaining the stopped-database lease.
 		if err := read.Close(); err != nil {
@@ -204,7 +218,10 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 		if version != source {
 			return errors.New("conversion source changed before exclusive access")
 		}
-		return db.ValidatePreBlueWhaleStorageControls(ctx, tx, codec)
+		if source < 62 {
+			return db.ValidatePreBlueWhaleStorageControls(ctx, tx, codec)
+		}
+		return db.ValidateStorageControls(ctx, tx, codec)
 	}); err != nil {
 		return err
 	}
@@ -255,35 +272,61 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 			return err
 		}
 	}
-	if err := offlineStep(ctx, "migration", targetSchema, "dispatch_caller_parameter_errors", "reported input validation receipts", func() error {
-		_, err := tx.ExecContext(ctx, legacyddl.CallerValidationSQL)
+	if source < 62 {
+		if err := offlineStep(ctx, "migration", 62, "dispatch_caller_parameter_errors", "reported input validation receipts", func() error {
+			_, err := tx.ExecContext(ctx, legacyddl.CallerValidationSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+		if err := offlineStep(ctx, "migration", 62, "lake_notes_casts", "saved lake checkpoints", func() error {
+			return MigrateLakeStorage(ctx, tx)
+		}); err != nil {
+			return err
+		}
+		if err := offlineStep(ctx, "migration", 62, "game_bluewhale_sessions", "Blue Whale game sessions and score rankings", func() error {
+			_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "gateway_model_capabilities", "retire Gateway capability declarations", func() error {
+		if err := auditGatewayModelCapabilities(ctx, tx); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, legacyddl.RetireGatewayModelCapabilitiesSQL)
 		return err
 	}); err != nil {
 		return err
 	}
-	if err := offlineStep(ctx, "migration", targetSchema, "lake_notes_casts", "saved lake checkpoints", func() error {
-		return MigrateLakeStorage(ctx, tx)
-	}); err != nil {
-		return err
-	}
-	if err := offlineStep(ctx, "migration", targetSchema, "whale_haven_settings", "Whale Haven settings history", func() error {
-		return migrateWhaleSettings(ctx, tx, true)
-	}); err != nil {
-		return err
-	}
-	if err := offlineStep(ctx, "migration", targetSchema, "game_bluewhale_sessions", "Blue Whale game sessions and score rankings", func() error {
-		_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSQL)
+	if err := offlineStep(ctx, "migration", targetSchema, "whale_haven_settings", "Whale Haven settings history and chazuke visit tracking", func() error {
+		if err := migrateWhaleSettings(ctx, tx, true); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, legacyddl.WhaleHavenChazukeVisitSQL)
 		return err
 	}); err != nil {
 		return err
 	}
-	if err := offlineStep(ctx, "migration", targetSchema, "schema_state", "v1.5.0 database identity", func() error {
+	if err := offlineStep(ctx, "migration", targetSchema, "game_bluewhale_sessions", "Blue Whale dual leaderboards and endless seal state", func() error {
+		_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSchema63SQL)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "schema_state", "v1.5.1 database identity", func() error {
 		_, err := tx.ExecContext(ctx, releaseMarkerSQL)
 		return err
 	}); err != nil {
 		return err
 	}
-	if err := offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error { return db.ValidateCurrentStorage(ctx, tx, codec) }); err != nil {
+	if err := offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error {
+		if err := checkForeignKeys(ctx, tx, "PRAGMA foreign_key_check"); err != nil {
+			return err
+		}
+		return db.ValidateCurrentStorage(ctx, tx, codec)
+	}); err != nil {
 		return err
 	}
 	return offlineStep(ctx, "commit", 0, "", "transaction commit", func() error {

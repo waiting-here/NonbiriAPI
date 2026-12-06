@@ -122,9 +122,17 @@ func TestDefaultEconomy(t *testing.T) {
 	if s.Value("conversion_base_bp")+s.Value("mood_high_bonus_bp")+s.Value("affection_level_10_bp")+s.Value("sleep_bonus_bp")+s.Value("decor_jelly_lamp_bonus_bp")+s.Value("decor_coral_tea_bonus_bp") != 12000 {
 		t.Fatal("best attainable conversion")
 	}
+	if s.Value("feed_chazuke_price_milli") != 20000000 || s.Value("feed_chazuke_mood") != 8 || s.Value("feed_chazuke_affection") != 7 || s.Value("feed_chazuke_grams") != 180 || s.Value("feed_chazuke_base_pearls") != 20 || s.Value("feed_chazuke_digest_seconds") != 12600 {
+		t.Fatal("chazuke defaults")
+	}
+	units := map[string]string{}
 	for _, f := range fields {
 		if f.ZH == "" || f.EN == "" || f.Unit == "" || f.Key == "" {
 			t.Fatalf("incomplete field %+v", f)
 		}
+		units[f.Key] = f.Unit
+	}
+	if units["feed_chazuke_price_milli"] != "general_credits" || units["feed_silver_fish_price_milli"] != "game_credits" || units["feed_sweet_shrimp_price_milli"] != "game_credits" || units["feed_berry_teacake_price_milli"] != "game_credits" {
+		t.Fatalf("unexpected feed price units: %v", units)
 	}
 }

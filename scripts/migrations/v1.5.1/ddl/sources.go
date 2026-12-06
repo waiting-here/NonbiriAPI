@@ -1,5 +1,7 @@
 package ddl
 
+const Schema62ManifestHash = "f67b4cb44752ca8c6243b2db47fc65fe3159b1c2f92b70bdf540356c0931ba56"
+
 const Schema59ManifestHash = "635ba234295c6253362179f1cbf0dcf15c5fb90dde6e28f96adfaf4817089d98"
 
 const Schema56ManifestHash = "5bfd5783118b05d6a6970bdf269bf6f3816aeeeed152ca0fcaa916b33a425358"

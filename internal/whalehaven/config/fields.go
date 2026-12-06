@@ -59,15 +59,16 @@ func catalog() []Field {
 	add("bank_base_pearls", "普通存钱罐容量", "Basic bank capacity", "pearls", 25, 1, 100000)
 	add("bank_upgraded_pearls", "升级存钱罐容量", "Upgraded bank capacity", "pearls", 60, 1, 100000)
 	for _, food := range []struct {
-		id, zh, en                                    string
+		id, zh, en, unit                              string
 		price, mood, affection, grams, base, duration int64
 	}{
-		{"silver_fish", "大碗白米饭", "Rice bowl", 10000000, 5, 4, 180, 10, 9000},
-		{"sweet_shrimp", "Token 盖浇饭", "Token rice bowl", 25000000, 10, 8, 180, 25, 14400},
-		{"berry_teacake", "海苔小饭团", "Seaweed rice ball", 3000000, 22, 12, 0, 0, 0},
+		{"silver_fish", "大碗白米饭", "Rice bowl", "game_credits", 10000000, 5, 4, 180, 10, 9000},
+		{"sweet_shrimp", "Token 盖浇饭", "Token rice bowl", "game_credits", 25000000, 10, 8, 180, 25, 14400},
+		{"chazuke", "茶泡饭", "Ochazuke rice bowl", "general_credits", 20000000, 8, 7, 180, 20, 12600},
+		{"berry_teacake", "海苔小饭团", "Seaweed rice ball", "game_credits", 3000000, 22, 12, 0, 0, 0},
 	} {
 		prefix := "feed_" + food.id + "_"
-		add(prefix+"price_milli", food.zh+"售价", food.en+" price", "game_credits", food.price, 1, 1000000000)
+		add(prefix+"price_milli", food.zh+"售价", food.en+" price", food.unit, food.price, 1, 1000000000)
 		points(prefix+"mood", food.zh+"心情", food.en+" mood gain", food.mood)
 		points(prefix+"affection", food.zh+"羁绊", food.en+" affection", food.affection)
 		if food.grams > 0 {

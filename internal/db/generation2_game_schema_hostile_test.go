@@ -542,3 +542,72 @@ func TestLimitedActivityRejectsFractionalAccountingAndScheduleFacts(t *testing.T
 		})
 	}
 }
+
+func TestGenerationTwoHostileBlueWhaleDualBoardsAndSealedEnvelope(t *testing.T) {
+	database := openGenerationTwoConstraintFixture(t)
+	zero := hostileBlob16(0)
+	one := hostileBlob16(1)
+
+	var rankSeq int64
+	hostileMustExec(t, database, `INSERT INTO game_rank_counters(id,next_event_seq) VALUES(1,?)`, one)
+	if err := database.QueryRow(`SELECT bluewhale_rank_seq FROM game_rank_counters WHERE id=1`).Scan(&rankSeq); err != nil || rankSeq != 0 {
+		t.Fatalf("unexpected initial bluewhale_rank_seq: %d %v", rankSeq, err)
+	}
+	hostileMustFail(t, database, `UPDATE game_rank_counters SET bluewhale_rank_seq=-1 WHERE id=1`)
+	hostileMustFail(t, database, `UPDATE game_rank_counters SET bluewhale_rank_seq=1.5 WHERE id=1`)
+	hostileMustExec(t, database, `UPDATE game_rank_counters SET bluewhale_rank_seq=2 WHERE id=1`)
+
+	host := hostileInsertUser(t, database, "whale-host", 0, 0)
+	guest := hostileInsertUser(t, database, "whale-guest", 0, 0)
+	hostileMustExec(t, database, `INSERT INTO whale_haven_profiles(user_id,door,is_open,whale_name,revision,snapshot,updated_at) VALUES(?,'door-host',1,'Host',1,'{}',0),(?,'door-guest',1,'Guest',1,'{}',0)`, host, guest)
+	hostileMustExec(t, database, `INSERT INTO whale_haven_visits(guest_id,host_id,started_at,allow_hire,working,work_left_ms,eaten_grams,silver_eaten_grams) VALUES(?,?,10,0,0,0,5,2)`, guest, host)
+	var chazukeGrams float64
+	if err := database.QueryRow(`SELECT chazuke_eaten_grams FROM whale_haven_visits WHERE guest_id=?`, guest).Scan(&chazukeGrams); err != nil || chazukeGrams != 0 {
+		t.Fatalf("unexpected default chazuke_eaten_grams: %v %v", chazukeGrams, err)
+	}
+	hostileMustFail(t, database, `UPDATE whale_haven_visits SET chazuke_eaten_grams=-0.1 WHERE guest_id=?`, guest)
+	hostileMustExec(t, database, `UPDATE whale_haven_visits SET chazuke_eaten_grams=12.5 WHERE guest_id=?`, guest)
+
+	bwID := func(marker byte) string {
+		return "bw_" + strings.Repeat(string(marker), 21) + "A"
+	}
+	player := hostileInsertUser(t, database, "bw-player", 0, 0)
+	other := hostileInsertUser(t, database, "bw-other", 0, 0)
+
+	// All five modes are accepted on session creation; unknown modes fail.
+	for i, mode := range []string{"express", "voyage", "endless", "bossrush", "escort"} {
+		u := hostileInsertUser(t, database, "bw-mode-"+mode, 0, 0)
+		hostileMustExec(t, database, `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,?,1,'playing',100,60,40,500,?,10,100)`, bwID(byte('a'+i)), u, mode, one)
+	}
+	hostileMustFail(t, database, `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'arena',1,'playing',100,60,40,500,?,10,100)`, bwID('z'), other, one)
+
+	// Single-slot sealed endless session coexists with one playing session, while non-endless cannot seal.
+	sealedID := bwID('S')
+	playingID := bwID('P')
+	hostileMustExec(t, database, `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,score,elapsed_seconds,sealed_snapshot,sealed_at,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'endless',7,'sealed',100,100,0,0,420,180,'{"wave":3}',25,?,10,86410)`, sealedID, player, one)
+	hostileMustExec(t, database, `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'express',8,'playing',100,100,0,500,?,30,86430)`, playingID, player, one)
+	// Second sealed or second playing for the same user fails unique partial index.
+	hostileMustFail(t, database, `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,sealed_snapshot,sealed_at,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'endless',9,'sealed',100,100,0,0,'{"wave":1}',40,?,35,86435)`, bwID('T'), player, one)
+	hostileMustFail(t, database, `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'voyage',9,'playing',100,100,0,500,?,35,86435)`, bwID('U'), player, one)
+	// Non-endless cannot transition to sealed; invalid snapshot or sealed_at fails.
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='sealed',sealed_snapshot='{"wave":1}',sealed_at=40 WHERE id=?`, playingID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET sealed_snapshot=NULL WHERE id=?`, sealedID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET sealed_snapshot='[]' WHERE id=?`, sealedID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET sealed_snapshot=? WHERE id=?`, `{"blob":"`+strings.Repeat("x", 524288)+`"}`, sealedID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET sealed_at=9 WHERE id=?`, sealedID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET rank_seq=1 WHERE id=?`, sealedID)
+
+	// Settle playing session as completed with rank_seq=1, then resume sealed session to playing while retaining accumulated score.
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='completed',terminal_at=90,rank_seq=1,first_clear=1,reward_milli=500 WHERE id=?`, playingID)
+	hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET status='completed',score=950,elapsed_seconds=190,terminal_at=90,rank_seq=1,first_clear=1,reward_milli=500,ledger_rows_remaining=? WHERE id=?`, zero, playingID)
+	hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET status='playing',sealed_snapshot=NULL,sealed_at=NULL,resumed_at=95 WHERE id=?`, sealedID)
+	// Abandoning or cancelling requires rank_seq=0; duplicate positive rank_seq is rejected.
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='abandoned',terminal_at=100,rank_seq=2,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET status='failed',terminal_at=100,rank_seq=1,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
+	hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET status='returned',terminal_at=100,rank_seq=2,ledger_rows_remaining=? WHERE id=?`, zero, sealedID)
+
+	// Dual all-time best boards allow independent speedrun and score rows per (user, mode).
+	hostileMustExec(t, database, `INSERT INTO game_bluewhale_bests(user_id,mode,board,score,elapsed_seconds,achieved_at,rank_seq) VALUES(?,'express','speedrun',950,190,90,1),(?,'express','score',1200,240,92,2)`, player, player)
+	hostileMustFail(t, database, `INSERT INTO game_bluewhale_bests(user_id,mode,board,score,elapsed_seconds,achieved_at,rank_seq) VALUES(?,'express','unknown',950,190,90,3)`, player)
+	hostileMustFail(t, database, `INSERT INTO game_bluewhale_bests(user_id,mode,board,score,elapsed_seconds,achieved_at,rank_seq) VALUES(?,'express','score',950,190,90,0)`, other)
+}

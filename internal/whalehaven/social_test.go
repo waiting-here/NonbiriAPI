@@ -46,7 +46,7 @@ func newSocialDB(t *testing.T, at int64) *socialDB {
 		CREATE TABLE users(id INTEGER PRIMARY KEY,is_banned INTEGER DEFAULT 0,banned_until INTEGER,game_profile_public INTEGER DEFAULT 0);
 		CREATE TABLE game_user_preferences(user_id INTEGER PRIMARY KEY,game_profile_public INTEGER);
 		CREATE TABLE user_deletion_markers(user_id INTEGER PRIMARY KEY);`)
-	schema, err := os.ReadFile("../../scripts/migrations/v1.5.0/ddl/whale_haven.sql")
+	schema, err := os.ReadFile("../../scripts/migrations/v1.5.1/ddl/whale_haven.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

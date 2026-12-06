@@ -1,4 +1,4 @@
-// Package migration converts registered, stopped databases to v1.5.0.
+// Package migration converts registered, stopped databases to v1.5.1.
 package migration
 
 import (
@@ -9,7 +9,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
 )
 
 const SourceCommit = "03456c51d7537e806fc1b4576fc7e9660dc3f696"
@@ -17,15 +17,16 @@ const SourceSchemaVersion = 54
 const schema55Commit = "b1700f25d7a73535af76cdd15c356d92eff0d8fd"
 const schema56Commit = "1bb01bdb833396fdd25dc2229f3be6265c34bae5"
 const schema59Commit = "e8df00e5c40fa60b0b06b2463d1a0cfadd182e2e"
-const toolName = "scripts/migrations/v1.5.0/migrate.sh"
-const targetSchema = 62
-const targetRelease = "v1.5.0"
-const targetManifest = "f67b4cb44752ca8c6243b2db47fc65fe3159b1c2f92b70bdf540356c0931ba56"
+const schema62Commit = "6ec2ebffc03e67200bc79dff68ad2a31944413cd"
+const toolName = "scripts/migrations/v1.5.1/migrate.sh"
+const targetSchema = 63
+const targetRelease = "v1.5.1"
+const targetManifest = "fa40dc3c5706a21f207cb2b24d4d48a52bb344b42b8c82f4dbad69d22930b4a5"
 
 // ValidateBuild prevents this release-specific converter from stamping a newer checkout.
 func ValidateBuild() error {
 	if db.CurrentSchemaVersion != targetSchema || db.DatabaseRelease != targetRelease || db.PinnedGenerationTwoManifestHash != targetManifest {
-		return errors.New("build the v1.5.0 offline migration from the matching v1.5.0 source tree")
+		return errors.New("build the v1.5.1 offline migration from the matching v1.5.1 source tree")
 	}
 	return nil
 }
@@ -49,6 +50,7 @@ var supportedSources = []db.OfflineConversionDescriptor{
 	{Tool: toolName, SourceCommit: schema55Commit, SourceSchemaVersion: 55, SourceManifestHash: legacyddl.Schema55ManifestHash, TargetSchemaVersion: targetSchema},
 	{Tool: toolName, SourceCommit: schema56Commit, SourceSchemaVersion: 56, SourceManifestHash: legacyddl.Schema56ManifestHash, TargetSchemaVersion: targetSchema},
 	{Tool: toolName, SourceCommit: schema59Commit, SourceSchemaVersion: 59, SourceManifestHash: legacyddl.Schema59ManifestHash, TargetSchemaVersion: targetSchema},
+	{Tool: toolName, SourceCommit: schema62Commit, SourceSchemaVersion: 62, SourceManifestHash: legacyddl.Schema62ManifestHash, TargetSchemaVersion: targetSchema},
 }
 
 func SchemaDescriptor() db.StorageSchemaDescriptor {

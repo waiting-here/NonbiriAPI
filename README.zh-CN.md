@@ -16,7 +16,7 @@ v1.4.0 改进用户站与管理站的服务接入、模型发现、公益绑定�
 
 《贪玩蓝鲸（测试）》有急速和标准两条航线，各设得分榜。默认每次出航收取 100 悠哉积分，急速首通奖励 1,000 通用悠哉积分，标准首通奖励 5,000 通用悠哉积分。管理员可调整票价和两项奖励，游戏默认关闭。手机横屏后可出航，退出全屏会暂停，继续同一航次无需再购票。[玩法与结算](docs/api-contract.md#blue-whale-test)
 
-v1.5.0 支持空白启动，或打开带有本版标记、结构匹配的数据库（schema 62）。从 v1.4.3 升级时，管理员须在停服后单独执行随源码提供的迁移脚本。[数据库升级](docs/database-upgrades.md) · [版本记录](CHANGELOG.md)
+v1.5.1 支持空白启动，或打开带有本版标记、结构匹配的数据库（schema 63）。从 v1.5.0 及更早受支持正式版升级时，管理员须在停服后单独执行随源码提供的迁移脚本。[数据库升级](docs/database-upgrades.md) · [版本记录](CHANGELOG.md)
 
 ## 架构
 
@@ -38,7 +38,7 @@ v1.5.0 支持空白启动，或打开带有本版标记、结构匹配的数据�
 | --- | --- |
 | 启动、恢复与 HTTP 接线 | `main.go`、`internal/app/` |
 | 正式结构与迁移 | `internal/db/`、[数据库升级](docs/database-upgrades.md) |
-| 一次性数据库转换 | `scripts/migrations/v1.5.0/` |
+| 一次性数据库转换 | `scripts/migrations/v1.5.1/` |
 | 账务、导出、删除与留存 | `internal/ledger/`、`internal/lifecycle/`、[生命周期](docs/data-lifecycle-checklist.md) |
 | 连接器、转发与出站策略 | `internal/connector/`、`internal/forward/`、`internal/egress/` |
 | 实验性管理助手 | `internal/aiagent/`、`internal/agentrequest/`、[API 契约](docs/api-contract.md#78-experimental-ai-assistant) |
@@ -135,7 +135,7 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [首次配置](docs/first-run-setup.md) 涵盖私有目录、加密密钥、Discord OAuth 和公共域名。将 [admin.env.example](admin.env.example) 复制到检出目录外，替换占位值并在启动前加载。数据库与对应密钥须配套保留。
 
-新库使用 schema 62，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.5.0 的脚本支持从 v1.3.10 至 v1.4.3 正式版升级，并核对来源结构指纹。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 41。[迁移脚本及使用说明](scripts/migrations/v1.5.0/README.md)
+新库使用 schema 63，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.5.1 的脚本支持从 v1.3.10 至 v1.5.0 正式版升级，并核对来源结构指纹。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 41。[迁移脚本及使用说明](scripts/migrations/v1.5.1/README.md)
 
 [部署指南](docs/deployment.md) 说明 systemd、代理、不可变产物、升级和完整快照恢复；启动变量及在线设置统一维护在 [配置参考](docs/configuration.md)。
 

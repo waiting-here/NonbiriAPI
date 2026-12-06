@@ -2,18 +2,19 @@
 
 ## Supported databases
 
-v1.5.0 uses schema 62 and requires the release marker `v1.5.0`. Stop the existing instance and preserve its
+v1.5.1 uses schema 63 and requires the release marker `v1.5.1`. Stop the existing instance and preserve its
 complete recovery set before running the explicit offline conversion.
 
-| Starting state | How to use v1.5.0 |
+| Starting state | How to use v1.5.1 |
 | --- | --- |
-| Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 62 directly. |
-| v1.5.0, exact schema 62 | Start the service with its matching configuration and master key. |
-| Exact v1.4.3 schema 59 | Run the offline upgrader to prepare saved games, caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
-| Exact v1.4.2 schema 56 | Use the v1.5.0 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
+| Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 63 directly. |
+| v1.5.1, exact schema 63 | Start the service with its matching configuration and master key. |
+| Exact v1.5.0 schema 62 | Run the offline upgrader to audit and retire Gateway capability declarations, backfill Whale Haven chazuke settings and visit tracking, and switch Blue Whale to dual leaderboards and endless seal storage without rescanning Lake Notes casts. |
+| Exact v1.4.3 schema 59 | The same converter also prepares saved Lake Notes casts, caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
+| Exact v1.4.2 schema 56 | Use the v1.5.1 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
 | Exact v1.4.0 / v1.4.1 schema 55 | The same converter also adds sign-in presentation settings. |
 | Exact v1.3.10 through v1.3.12 schema 54 | The same converter also applies the model-usage conversion. |
-| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.5.0. |
+| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.5.1. |
 
 For conversions from schema 56 or earlier on sites using the former Whale Haven defaults of 28 g per meal and 35 g per visit coin,
 conversion adds a settings revision with a rate of 28 g per coin. Earlier meals
@@ -28,6 +29,7 @@ The converter identifies each source layout by its schema manifest.
 | v1.4.1 (`b1700f25`), shared by v1.4.0 and v1.4.1 | 55 | `a4c97524571580d8b513789c2a4d1b1ec80c1bdedec8d1eace14bcdcbc291ee4` |
 | v1.4.2 (`1bb01bdb`) | 56 | `5bfd5783118b05d6a6970bdf269bf6f3816aeeeed152ca0fcaa916b33a425358` |
 | v1.4.3 (`e8df00e5`) | 59 | `635ba234295c6253362179f1cbf0dcf15c5fb90dde6e28f96adfaf4817089d98` |
+| v1.5.0 (`6ec2ebff`) | 62 | `f67b4cb44752ca8c6243b2db47fc65fe3159b1c2f92b70bdf540356c0931ba56` |
 
 For earlier releases, check the v1.3.12 source matrix before the first conversion.
 Unregistered, damaged and newer layouts require separate investigation.
@@ -49,14 +51,14 @@ rehearsal when budgeting the maintenance window.
 1. Stop the service. Preserve the database and any sidecars, matching master
    key, environment, application and deployment configuration as a complete
    recovery set.
-2. Use the [v1.5.0 migration script](../scripts/migrations/v1.5.0/README.md) from the target service revision. Supply the existing master key through the protected deployment
+2. Use the [v1.5.1 migration script](../scripts/migrations/v1.5.1/README.md) from the target service revision. Supply the existing master key through the protected deployment
    environment and run the conversion with exclusive access.
 3. Start the target on the converted database. Current-schema validation and
    unfinished-work recovery run before normal service resumes.
 
 ```sh
-./scripts/migrations/v1.5.0/migrate.sh --check --database /path/to/database.sqlite
-./scripts/migrations/v1.5.0/migrate.sh --apply --database /path/to/database.sqlite
+./scripts/migrations/v1.5.1/migrate.sh --check --database /path/to/database.sqlite
+./scripts/migrations/v1.5.1/migrate.sh --apply --database /path/to/database.sqlite
 ```
 
 Use `--check` for an optional offline audit of credentials, integrity and
@@ -66,15 +68,17 @@ go forward only. Preserve any new data accepted after reopening. Service startup
 and deployment hooks never invoke `--apply`.
 
 The following commands print their compiled identities without loading
-configuration or opening storage. The service declares release `v1.5.0` and exact schema 62.
+configuration or opening storage. The service declares release `v1.5.1` and exact schema 63.
 The upgrader lists the accepted source versions and their source identities.
 
 ```sh
 ./nonbiriapi maintenance schema-info --json
-./scripts/migrations/v1.5.0/migrate.sh --schema-info --json
+./scripts/migrations/v1.5.1/migrate.sh --schema-info --json
 ```
 
 ## Schema changes
+
+Schema 63 retires `gateway_model_capabilities` and `gateway_model_capabilities_state` after auditing stored declarations for lossless standard-prefix behavior; non-equivalent policies (such as lossy `omit_false` storage, custom token caps or cropped effort subsets) stop preflight and leave the source database unchanged. It adds Whale Haven general-credit `chazuke` defaults and `whale_haven_visits.chazuke_eaten_grams`, extends `game_rank_counters` with `bluewhale_rank_seq`, adds endless `sealed` session state and elapsed-time/rank-sequence columns to `game_bluewhale_sessions` (preserving existing sessions, first-clear continuity and ledger history with `rank_seq=0`), and replaces `game_bluewhale_bests` with empty dual `speedrun`/`score` all-time boards. Upgrading from schema 62 skips rescanning Lake Notes checkpoints.
 
 Schema 62 adds Blue Whale sessions, per-mode personal bests and the accounting needed for paid voyages. New and upgraded installations keep Blue Whale closed until enabled. Existing game records retain their balances and ranks.
 

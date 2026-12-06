@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/config"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
 )
 
 func run(ctx context.Context, args []string, output io.Writer) error {
@@ -24,7 +24,7 @@ func runWithProgress(ctx context.Context, args []string, output, progress io.Wri
 	if err := migration.ValidateBuild(); err != nil {
 		return err
 	}
-	flags := flag.NewFlagSet("scripts/migrations/v1.5.0/migrate.sh", flag.ContinueOnError)
+	flags := flag.NewFlagSet("scripts/migrations/v1.5.1/migrate.sh", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	schemaInfo := flags.Bool("schema-info", false, "print compiled conversion identities")
 	jsonOutput := flags.Bool("json", false, "print JSON metadata")
@@ -37,7 +37,7 @@ func runWithProgress(ctx context.Context, args []string, output, progress io.Wri
 	}
 	if *schemaInfo {
 		if !*jsonOutput || *check || *apply || flags.NArg() != 0 {
-			return errors.New("usage: scripts/migrations/v1.5.0/migrate.sh --schema-info --json")
+			return errors.New("usage: scripts/migrations/v1.5.1/migrate.sh --schema-info --json")
 		}
 		return json.NewEncoder(output).Encode(migration.SchemaDescriptor())
 	}
@@ -45,7 +45,7 @@ func runWithProgress(ctx context.Context, args []string, output, progress io.Wri
 		return errors.New("--json requires --schema-info")
 	}
 	if *check == *apply || *path == "" || flags.NArg() != 0 || *timeout <= 0 {
-		return errors.New("usage: scripts/migrations/v1.5.0/migrate.sh {--check|--apply} --database FILE [--timeout 30m]")
+		return errors.New("usage: scripts/migrations/v1.5.1/migrate.sh {--check|--apply} --database FILE [--timeout 30m]")
 	}
 	vault, err := config.LoadSecretVault()
 	if err != nil {
