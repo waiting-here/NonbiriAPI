@@ -3,12 +3,17 @@ import { portraitView } from '../portrait';
 
 export function amberAppearancePlacement(width: number, height: number) {
   const desktop = width >= 1024;
-  const heroHeight = height * (desktop ? 0.72 : 0.75);
+  const reserve = width >= 1280 ? Math.max(288, Math.min(544, width * 0.28)) : Infinity;
+  const rightPad = Math.max(16, Math.min(48, (width - 1440) * 0.06 + 16));
+  const heroHeight = desktop
+    ? Math.min(height * 0.72, ((reserve - rightPad) * 1516) / 1037)
+    : height * 0.75;
   const heroWidth = (heroHeight * 1037) / 1516;
-  // The face and headdress extend to 70% of the character plate on tall desktops.
+  // The open book reaches x = 1036 / 1037 (99.9% of the plate); keep its right edge
+  // inside the viewport while keeping the left staff edge outside the desktop content column.
   const center = desktop
-    ? width - Math.max(64, Math.min(180, (width - 1184) / 4), heroWidth * 0.22)
-    : width * 0.62;
+    ? width - Math.max(heroWidth / 2 + rightPad, Math.min(180, (width - 1184) / 4))
+    : width * 0.6;
   return {
     left: center - heroWidth / 2,
     top: height * 0.965 - heroHeight,

@@ -17,7 +17,7 @@ interface Row {
   is_me: boolean;
   identity: unknown;
 }
-export function HarborLeaderboard() {
+export function HarborLeaderboard({ paused = false }: { readonly paused?: boolean } = {}) {
   const zh = useTranslation().i18n.resolvedLanguage?.startsWith('zh');
   const [mode, setMode] = useState<Mode>('express');
   const board = useQuery({
@@ -30,6 +30,8 @@ export function HarborLeaderboard() {
         )
       ).data,
     staleTime: 30_000,
+    refetchOnWindowFocus: !paused,
+    refetchOnReconnect: !paused,
   });
   const rows = [...(board.data?.rows ?? [])];
   if (board.data?.me && !rows.some((r) => r.is_me)) rows.push(board.data.me);

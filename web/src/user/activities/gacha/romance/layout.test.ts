@@ -7,12 +7,31 @@ import {
 import { heartThiefGroundPoint, heartThiefStance } from './heart-thief-stance';
 
 it.each(['elopement', 'heart-thief'] as const)(
-  'keeps the %s face below navigation and inside the desktop margin',
+  'keeps the %s face, hands and props inside the desktop portrait reserve and mobile stage',
   (theme) => {
-    const desktop = romanceAppearancePlacement(1440, 900, theme);
+    const desktop = romanceAppearancePlacement(1440, 838.4, theme);
+    const tallDesktop = romanceAppearancePlacement(1440, 900, theme);
     const mobile = romanceAppearancePlacement(390, 844, theme);
-    expect(desktop.left + desktop.width * 0.47).toBeGreaterThan(1280);
+    const mobileBand = romanceAppearancePlacement(390, 208, theme);
+    const contentRight = 1440 * 0.72; // 1036.8px main content boundary
+    expect(desktop.left + desktop.width * 0.47).toBeGreaterThan(contentRight + 150);
     expect(desktop.left + desktop.width * 0.47).toBeLessThan(1410);
+    if (theme === 'elopement') {
+      // Reaching hand (x=277/1024) and left hair (x=134/1024) stay right of content; tote bag (x=860/1024) stays in frame.
+      expect(desktop.left + (desktop.width * 134) / 1024).toBeGreaterThanOrEqual(contentRight);
+      expect(tallDesktop.left + (tallDesktop.width * 134) / 1024).toBeGreaterThanOrEqual(
+        contentRight,
+      );
+      expect(desktop.left + (desktop.width * 860) / 1024).toBeLessThanOrEqual(1440 - 16);
+      expect(tallDesktop.left + (tallDesktop.width * 860) / 1024).toBeLessThanOrEqual(1440 - 16);
+      expect(desktop.height / 838.4).toBeGreaterThanOrEqual(0.88);
+      expect(mobileBand.height / 208).toBeGreaterThanOrEqual(0.88);
+    } else {
+      // Raised left hand (x'=241.4/1086) stays right of content; rotated envelope right corner (x'=758.7/1086) stays in frame.
+      expect(desktop.left + (desktop.width * 241.4) / 1086).toBeGreaterThan(contentRight);
+      expect(desktop.left + (desktop.width * 758.7) / 1086).toBeLessThanOrEqual(1440 - 16);
+      expect(tallDesktop.left + (tallDesktop.width * 758.7) / 1086).toBeLessThanOrEqual(1440 - 16);
+    }
     expect(mobile.top + mobile.height * 0.13).toBeGreaterThan(136);
     expect(mobile.top + mobile.height).toBeLessThan(844);
     expect(mobile.left + mobile.width * 0.47).toBeGreaterThan(100);

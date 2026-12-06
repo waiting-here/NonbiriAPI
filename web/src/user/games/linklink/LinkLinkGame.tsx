@@ -251,9 +251,12 @@ export function LinkLinkGame() {
   const sound = useGameSound('linklink');
   const playSound = sound.play;
   const queryClient = useQueryClient();
-  const snapshot = useGamesSnapshot();
+  const [playing, setPlaying] = useState(false);
+  const snapshot = useGamesSnapshot({ paused: playing });
   const maintenance = isMaintenance(snapshot.error);
   const current = useLinkLinkCurrent(Boolean(snapshot.data));
+  const activeSession = isActiveLinkLink(current.data);
+  if (activeSession !== playing) setPlaying(activeSession);
   const matchSequence = useRef({ id: '', at: -Infinity, count: 0 });
   const [comboDisplay, setComboDisplay] = useState<{
     readonly sessionID: string;

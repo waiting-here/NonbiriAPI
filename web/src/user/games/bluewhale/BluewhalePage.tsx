@@ -14,6 +14,7 @@ import {
   sessionKey,
   VoyageRequests,
   type HarborFrame,
+  type HarborPhase,
   type HarborWindow,
   type HarborHost,
   type Voyage,
@@ -30,22 +31,41 @@ function HarborPage({ userID }: { userID: string }) {
   const { t, i18n } = useTranslation();
   const zh = i18n.resolvedLanguage?.startsWith('zh');
   const client = useQueryClient();
-  const snapshot = useGamesSnapshot();
   const [requests] = useState(() => new VoyageRequests(userID));
+  const [phase, setPhase] = useState<HarborPhase>('home');
+  const hasPendingSettlement = requests.pending !== null && requests.pending.action !== 'start';
+  const paused = phase !== 'home' || hasPendingSettlement;
+  const snapshot = useGamesSnapshot({ paused });
   const queryKey = [...sessionKey, userID];
   const latest = useQuery({
     queryKey,
     queryFn: ({ signal }) => latestVoyage(signal),
     retry: false,
+    refetchOnWindowFocus: !paused,
+    refetchOnReconnect: !paused,
   });
   const [sound, setSound] = useState(true);
   const frame = useRef<HarborFrame | null>(null);
   const controls = () => (frame.current?.contentWindow as HarborWindow | null)?.harborControls;
+  const notifyPhase = useCallback(
+    (next: HarborPhase) => {
+      setPhase((prev) => {
+        const updatedAt = client.getQueryState(gameKeys.snapshot)?.dataUpdatedAt ?? 0;
+        if (prev === 'sailing' && next === 'home' && Date.now() - updatedAt >= 10_000) {
+          void client.invalidateQueries({ queryKey: gameKeys.snapshot }, { cancelRefetch: false });
+        }
+        return next;
+      });
+    },
+    [client],
+  );
   const refresh = useCallback(
     (result: Voyage) => {
       client.setQueryData([...sessionKey, userID], result);
-      void client.invalidateQueries({ queryKey: gameKeys.snapshot });
-      if (result.status !== 'playing') void client.invalidateQueries({ queryKey: boardKey });
+      void client.invalidateQueries({ queryKey: gameKeys.snapshot }, { cancelRefetch: false });
+      if (result.status !== 'playing') {
+        void client.invalidateQueries({ queryKey: boardKey }, { cancelRefetch: false });
+      }
     },
     [client, userID],
   );
@@ -59,10 +79,11 @@ function HarborPage({ userID }: { userID: string }) {
       open: snapshot.data.gamesEnabled && config.enabled && config.available,
       refresh,
       notifySound: setSound,
+      notifyPhase,
     };
     frame.current.harborHost = host;
     controls()?.update();
-  }, [requests, snapshot.data, latest.data, refresh]);
+  }, [requests, snapshot.data, latest.data, refresh, notifyPhase]);
   const title = t('user.games.copy.center.bluewhale.title');
   const error = snapshot.error ?? latest.error;
   if ((!snapshot.data || latest.data === undefined) && error)
@@ -173,7 +194,7 @@ function HarborPage({ userID }: { userID: string }) {
           </p>
         </section>
       )}
-      <HarborLeaderboard />
+      <HarborLeaderboard paused={paused} />
     </main>
   );
 }

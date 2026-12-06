@@ -309,4 +309,62 @@ describe('DonationPendingBadge', () => {
       expect(view.queryClient.getQueryData(charityKeys.badge(role, 'account-a'))).toBeUndefined();
     },
   );
+
+  it('pauses 30s and focus polling while occluded by immersive Harbor or background viewer and refetches on exit', async () => {
+    vi.useFakeTimers();
+    let count = 1;
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(badge(String(count++))));
+    vi.stubGlobal('fetch', fetchMock);
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    try {
+      await renderWithProviders(<DonationPendingBadge role="admin" accountID="account-a" />, {
+        station: 'admin',
+        role: 'admin',
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        frame.setAttribute('data-harbor-immersive', '');
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+        window.dispatchEvent(new Event('focus'));
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        frame.removeAttribute('data-harbor-immersive');
+        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        document.documentElement.dataset.backgroundView = 'true';
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        delete document.documentElement.dataset.backgroundView;
+        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      frame.remove();
+      delete document.documentElement.dataset.backgroundView;
+      vi.useRealTimers();
+    }
+  });
 });

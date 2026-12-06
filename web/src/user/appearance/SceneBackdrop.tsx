@@ -35,7 +35,7 @@ function Wallpaper({ selected }: { selected: string }) {
   const { playback, animated } = useBackgroundPlayback();
   const [theme, setTheme] = useState(colorMode);
   const size = useStageSize();
-  const high = playback.highest || Math.max(...size) * (window.devicePixelRatio || 1) > 1920;
+  const high = playback.highest || Math.max(...size) * (window.devicePixelRatio || 1) >= 1920;
   useEffect(() => {
     const observer = new MutationObserver(() => setTheme(colorMode()));
     observer.observe(document.documentElement, {

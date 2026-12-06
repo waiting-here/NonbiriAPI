@@ -29,6 +29,13 @@
   align-items: start;
 }
 
+@media (width >= 64rem) {
+  .fishing-controls {
+    position: sticky;
+    top: 5rem;
+  }
+}
+
 /* Luminous Waterside Pond Stage */
 .fishing-stage {
   container-type: inline-size;

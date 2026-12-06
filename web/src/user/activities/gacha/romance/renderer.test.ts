@@ -186,3 +186,43 @@ it.each([false, true])(
     dispose();
   },
 );
+
+it.each([
+  { width: 1440, height: 838.4, dpr: 1, highResolution: false, expected: [1440, 838] },
+  { width: 1920, height: 1080, dpr: 1, highResolution: false, expected: [1920, 1080] },
+  { width: 1920, height: 1080, dpr: 2, highResolution: true, expected: [3840, 2160] },
+] as const)(
+  'draws landscape desktop stage $width × $height at native 1:1 density up to 3840',
+  async ({ width, height, dpr, highResolution, expected }) => {
+    vi.stubGlobal('devicePixelRatio', dpr);
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    const canvas = document.createElement('canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      width,
+      height,
+    } as DOMRect);
+    const dispose = await renderRomance(canvas, 'elopement', {
+      polished: true,
+      landscape: true,
+      variant: 'appearance',
+      highResolution,
+      frozenTime: 0,
+    });
+    expect([canvas.width, canvas.height]).toEqual(expected);
+    const buffer = scene.paint.mock.calls[0][0] as HTMLCanvasElement;
+    expect([buffer.width, buffer.height]).toEqual(expected);
+    dispose();
+  },
+);

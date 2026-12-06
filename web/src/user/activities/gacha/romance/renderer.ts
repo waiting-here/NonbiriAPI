@@ -55,9 +55,10 @@ export async function renderRomance(
     const height = box.height || innerHeight;
     const ratio = window.devicePixelRatio || 1;
     const frame = options.characterOnly ? options.momentFrame : undefined;
-    const cap =
-      (options.highResolution ? 2560 : 1280) *
-      (frame ? frame.canvas[0] / frame.originalRegion.width : 1);
+    const cap = landscape
+      ? 3840
+      : (options.highResolution ? 2560 : 1280) *
+        (frame ? frame.canvas[0] / frame.originalRegion.width : 1);
     canvas.width =
       options.playback?.highest && landscape
         ? Math.max(
@@ -80,10 +81,11 @@ export async function renderRomance(
               ? options.momentFrame.canvas[1] / options.momentFrame.canvas[0]
               : 1.5),
         );
+    const landscapeBufferCap = options.highResolution || options.playback?.highest ? 3840 : 2560;
     buffer.width = independentAppearance
       ? canvas.width
       : landscape
-        ? Math.min(1920, Math.max(canvas.width, (canvas.height * 16) / 9))
+        ? Math.min(landscapeBufferCap, Math.max(canvas.width, (canvas.height * 16) / 9))
         : canvas.width;
     buffer.height = independentAppearance
       ? canvas.height

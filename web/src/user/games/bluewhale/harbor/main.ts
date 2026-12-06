@@ -43,6 +43,7 @@ let session: Voyage | undefined,
   starting = false;
 const lifetime = new AbortController();
 let lastCheckpoint = 0;
+let checkpointRetryAt = 0;
 const progressKey = 'nb.bluewhale.voyage';
 function savedProgress(id: string): ReplayBody | undefined {
   try {
@@ -52,13 +53,16 @@ function savedProgress(id: string): ReplayBody | undefined {
     return undefined;
   }
 }
-function saveProgress() {
+function saveProgress(force = false) {
   if (!session || !recorded || screen !== 'sailing' || terminalRecorded) return;
+  const now = recorded.run.time;
+  lastCheckpoint = now;
+  if (!force && now < checkpointRetryAt) return;
   try {
     sessionStorage.setItem(progressKey, JSON.stringify({ id: session.id, body: recorded.body() }));
-    lastCheckpoint = recorded.run.time;
+    checkpointRetryAt = 0;
   } catch {
-    /* Play is still available without browser storage. */
+    checkpointRetryAt = now + 30;
   }
 }
 function reason(error: unknown) {
@@ -244,6 +248,7 @@ function openHome() {
   panel = 'none';
   recorded = undefined;
   run = undefined;
+  host()?.notifyPhase?.('home');
   show('home', true);
   show('hud', false);
   show('shade', false);
@@ -262,6 +267,7 @@ async function begin() {
     platform.requests.latest.status === 'playing'
   ) {
     starting = true;
+    platform.notifyPhase?.('settling');
     homeControls();
     try {
       const result = await platform.requests.finish(
@@ -275,6 +281,7 @@ async function begin() {
       $('record').textContent = '结算未完成。' + reason(error);
     } finally {
       starting = false;
+      platform.notifyPhase?.('home');
       homeControls();
     }
     return;
@@ -328,6 +335,7 @@ async function begin() {
       recorded = new RecordedRun(session.mode, session.seed, size.width, size.height);
     else recorded.resize(size.width, size.height);
     lastCheckpoint = recorded.run.time;
+    checkpointRetryAt = 0;
     run = recorded.run;
   } catch (error) {
     resetView();
@@ -346,6 +354,7 @@ async function begin() {
   terminalRecorded = false;
   screen = 'sailing';
   panel = 'none';
+  platform.notifyPhase?.('sailing');
   clearInput();
   show('finish', false);
   show('home', false);
@@ -362,7 +371,7 @@ async function begin() {
   if (run.phase === 'pick') displayPanel('pick');
   else syncClock();
   orient();
-  if (!suspended) $('pause').focus({ preventScroll: true });
+  if (!suspended && panel === 'none') $('pause').focus({ preventScroll: true });
 }
 function uiButton(label: string, action: string, cls = 'ghost') {
   return '<button class="' + cls + '" data-action="' + action + '">' + label + '</button>';
@@ -516,8 +525,11 @@ function displayPanel(kind: Panel, focus = true) {
   if (changed) sheet.scrollTop = 0;
   if (focus && !viewport.portrait) {
     const primary =
-      sheet.querySelector<HTMLButtonElement>('.gold,.card') ??
-      sheet.querySelector<HTMLButtonElement>('button');
+      kind === 'pick'
+        ? sheet.querySelector<HTMLElement>('#sheet-title, h2')
+        : (sheet.querySelector<HTMLButtonElement>('.gold,.card') ??
+          sheet.querySelector<HTMLButtonElement>('button'));
+    if (primary && kind === 'pick') primary.tabIndex = -1;
     primary?.focus({ preventScroll: true });
   }
 }
@@ -539,6 +551,7 @@ function finish(retired = false) {
   resetView();
   screen = 'finish';
   panel = 'none';
+  host()?.notifyPhase?.('settling');
   show('hud', false);
   show('shade', false);
   show('finish', true);
@@ -609,6 +622,7 @@ async function settle(retired: boolean) {
   try {
     const result = await platform.requests.finish(session.id, recorded.body(retired));
     platform.refresh(result);
+    platform.notifyPhase?.('home');
     try {
       sessionStorage.removeItem(progressKey);
     } catch {
@@ -926,13 +940,18 @@ document.addEventListener('keydown', (e) => {
   }
   if (panel !== 'none' && e.key === 'Tab') {
     const list = Array.from(
-      $('sheet').querySelectorAll<HTMLElement>('summary, button, input[type="range"]'),
-    );
+      $('sheet').querySelectorAll<HTMLElement>('summary, button, select, input'),
+    ).filter((el) => el.getClientRects().length && !el.matches(':disabled'));
     const last = list[list.length - 1];
-    if (e.shiftKey && document.activeElement === list[0]) {
+    const active = document.activeElement as HTMLElement | null;
+    if (!list.length) return;
+    if (!active || !list.includes(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : list[0])?.focus();
+    } else if (e.shiftKey && active === list[0]) {
       e.preventDefault();
       last?.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
+    } else if (!e.shiftKey && active === last) {
       e.preventDefault();
       list[0]?.focus();
     }
@@ -1064,7 +1083,7 @@ async function init() {
 window.addEventListener(
   'pagehide',
   () => {
-    saveProgress();
+    saveProgress(true);
     lifetime.abort();
     audio.dispose();
   },

@@ -697,6 +697,14 @@
 .gacha-card--SSR {
   --rarity: var(--g-r-SSR);
 }
+.gacha-card--SP {
+  --rarity: #d7baef;
+  --rarity-color: #a6e8df;
+  border-color: #d7baef;
+  box-shadow:
+    0 0 0 1px #e2c588,
+    0 5px 22px #a6cfc133;
+}
 .gacha-card__rarity {
   position: absolute;
   left: 12px;
@@ -704,7 +712,17 @@
   color: var(--rarity);
   text-shadow: 0 1px 8px #172b29;
   font-size: var(--nb-font-size-lg);
-  font-weight: 700;
+  font-weight: var(--nb-font-weight-bold);
+  letter-spacing: 0.04em;
+  padding: var(--nb-space-1) var(--nb-space-2);
+  min-width: 40px;
+  text-align: center;
+}
+.gacha-card--SP .gacha-card__rarity {
+  color: #fff5d8;
+  background: linear-gradient(110deg, #835a9a, #275c61);
+  border: 1px solid #e4c694;
+  border-radius: var(--nb-radius-pill);
 }
 .gacha-card__footer {
   position: absolute;

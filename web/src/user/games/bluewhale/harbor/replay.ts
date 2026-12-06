@@ -170,8 +170,11 @@ export class RecordedRun {
     this.present();
   }
   body(retired = false): ReplayBody {
-    this.flush();
-    return { width: this.width, height: this.height, commands: encode(this.bytes), retired };
+    const bytes =
+      this.span > 0
+        ? [...this.bytes, 0, this.span & 255, this.span >>> 8, this.x & 255, this.y & 255]
+        : this.bytes;
+    return { width: this.width, height: this.height, commands: encode(bytes), retired };
   }
   private present() {
     const api = this.api;

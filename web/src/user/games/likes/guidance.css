@@ -90,11 +90,24 @@
   font-style: italic;
 }
 .likes-tutorial-invite {
-  border: 1px solid var(--nb-color-accent);
-  border-radius: 16px;
-  padding: 1.25rem;
-  margin: 1rem 0;
-  background: var(--nb-color-surface);
+  margin: var(--nb-space-2) 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.likes-tutorial-invite .nb-note > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2);
+}
+.likes-tutorial-invite .duel-actions {
+  margin: 0;
+}
+.likes-tutorial-invite .duel-actions button {
+  padding: var(--nb-space-1) var(--nb-space-2);
+  min-height: 2.5rem;
+  font-size: var(--nb-font-size-xs);
 }
 .likes-tutorial {
   width: min(1500px, 98vw);
