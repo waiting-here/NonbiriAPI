@@ -4,4 +4,4 @@ CREATE TABLE schema_state (
  version INTEGER NOT NULL CHECK(version>=1),
  release TEXT NOT NULL
 ) STRICT;
-INSERT INTO schema_state(id,version,release) VALUES(1,62,'v1.5.0');
+INSERT INTO schema_state(id,version,release) VALUES(1,63,'v1.5.1');

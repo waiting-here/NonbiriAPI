@@ -2,7 +2,7 @@
 # Run from the release source tree, or beside the matching prebuilt helper.
 set -euo pipefail
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-name=nonbiri-migrate-v1.5.0
+name=nonbiri-migrate-v1.5.1
 for helper in "$script_dir/$name" "$script_dir/$name.exe"; do
     if [[ -x "$helper" && -f "$helper" ]]; then
         exec "$helper" "$@"
@@ -25,7 +25,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-CGO_ENABLED=0 "${GO:-go}" -C "$root" build -o "$helper" ./scripts/migrations/v1.5.0
+CGO_ENABLED=0 "${GO:-go}" -C "$root" build -o "$helper" ./scripts/migrations/v1.5.1
 # Preserve the operator's current directory for relative database and key paths.
 "$helper" "$@" &
 child=$!

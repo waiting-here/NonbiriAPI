@@ -10,7 +10,7 @@ import (
 
 	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
 )
 
 func storedPlayingCast(t testing.TB) rules.Cast {

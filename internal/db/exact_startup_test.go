@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -48,7 +49,7 @@ func assertExactStartupRejection(t *testing.T, path string, vault *secret.Vault,
 	assertBootstrapSourcesUnchanged(t, path, before)
 }
 func TestExactStartupRejectsHistoricalAndNewerSchemasBeforeWriting(t *testing.T) {
-	for _, version := range []int{33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, CurrentSchemaVersion + 1} {
+	for _, version := range []int{33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, CurrentSchemaVersion + 1} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			var path string
 			var vault *secret.Vault
@@ -112,6 +113,9 @@ func TestExactStartupRejectsHistoricalAndNewerSchemasBeforeWriting(t *testing.T)
 				if version == 36 {
 					restoreSchema36LayoutForTest(t, source.DB())
 				}
+				if version == 62 {
+					dbtest.RestoreSchema62Fixture(t, source.DB())
+				}
 				hostileMustExec(t, source.DB(), "UPDATE schema_state SET version=?", version)
 			}
 			seedEndpointKeyHistory(t, source.DB(), vault, 'A')
@@ -146,7 +150,7 @@ func TestExactStartupRejectsWALVersionWithoutCheckpointOrRecovery(t *testing.T) 
 	}
 }
 func TestExactStartupRejectsUnknownAndPartialCurrentSchemas(t *testing.T) {
-	for _, change := range []string{"DROP TABLE schema_state", "DELETE FROM schema_state", "DROP INDEX idx_users_created", "UPDATE schema_state SET release='v1.4.3'"} {
+	for _, change := range []string{"DROP TABLE schema_state", "DELETE FROM schema_state", "DROP INDEX idx_users_created", "UPDATE schema_state SET release='v1.5.0'"} {
 		t.Run(change, func(t *testing.T) {
 			path, vault := bootstrapTestPath(t, "partial.sqlite"), bootstrapTestVault(t)
 			source, err := Open(path, vault)

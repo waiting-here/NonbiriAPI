@@ -18,11 +18,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/continuity"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/donation"
+	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
 )
 
 // The source program creates this populated database. Its own executable
@@ -63,7 +65,7 @@ func TestConvertReleasedAttendanceDatabase(t *testing.T) {
 		t.Skip("the pinned release gate supplies the source")
 	}
 	version, err := strconv.Atoi(os.Getenv("NONBIRI_UPGRADE_SOURCE_SCHEMA"))
-	manifests := map[int]string{55: legacyddl.Schema55ManifestHash, 56: legacyddl.Schema56ManifestHash, 59: legacyddl.Schema59ManifestHash}
+	manifests := map[int]string{55: legacyddl.Schema55ManifestHash, 56: legacyddl.Schema56ManifestHash, 59: legacyddl.Schema59ManifestHash, 62: legacyddl.Schema62ManifestHash}
 	if err != nil || manifests[version] == "" {
 		t.Fatal("unsupported attendance fixture", version, err)
 	}
@@ -86,7 +88,7 @@ func TestBlueWhaleUpgradePreservesRankingHistory(t *testing.T) {
 	}
 	for _, apply := range []bool{false, true} {
 		result, err := Run(t.Context(), path, vault, Options{Apply: apply})
-		if err != nil || result.SourceSchemaVersion != 59 || result.TargetSchemaVersion != 62 {
+		if err != nil || result.SourceSchemaVersion != 59 || result.TargetSchemaVersion != 63 {
 			t.Fatal(result, err)
 		}
 	}
@@ -323,7 +325,7 @@ func convertReleasedFixture(t *testing.T, fixtureEnv string, keyByte byte, versi
 					steps = append(steps, event.MigrationVersion)
 				}
 			}
-			want := slices.DeleteFunc([]int{55, 56, 59, targetSchema}, func(step int) bool { return step <= version })
+			want := slices.DeleteFunc([]int{55, 56, 59, 62, targetSchema}, func(step int) bool { return step <= version })
 			if got := slices.Compact(steps); !slices.Equal(got, want) {
 				t.Fatal("unexpected release transitions", got, want)
 			}
@@ -386,7 +388,7 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 	for _, tc := range []struct {
 		marker  int
 		message string
-	}{{53, "v1.3.12"}, {28, "v1.3.12"}, {db.CurrentSchemaVersion + 1, "newer"}, {54, "differs from the released schema"}, {55, "differs from the released schema"}, {56, "differs from the released schema"}, {59, "differs from the released schema"}, {57, "not a supported release"}, {58, "not a supported release"}, {60, "not a supported release"}, {61, "not a supported release"}} {
+	}{{53, "v1.3.12"}, {28, "v1.3.12"}, {db.CurrentSchemaVersion + 1, "newer"}, {54, "differs from the released schema"}, {55, "differs from the released schema"}, {56, "differs from the released schema"}, {59, "differs from the released schema"}, {62, "differs from the released schema"}, {57, "not a supported release"}, {58, "not a supported release"}, {60, "not a supported release"}, {61, "not a supported release"}} {
 		database, err := sql.Open("sqlite", path)
 		if err != nil {
 			t.Fatal(err)
@@ -419,7 +421,7 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, database, "UPDATE schema_state SET version=?, release='v1.4.3'", targetSchema)
+	mustExec(t, database, "UPDATE schema_state SET version=?, release='v1.5.0'", targetSchema)
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -453,5 +455,250 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 	}
 	if status, err := Run(t.Context(), path, vault, Options{}); err != nil || status.Status != "ready" {
 		t.Fatal(status, err)
+	}
+}
+
+func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWhaleContinuity(t *testing.T) {
+	path, vault := bootstrapTestPath(t, "schema62.sqlite"), bootstrapTestVault(t)
+	store, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	dbtest.RestoreSchema62Fixture(t, store.DB())
+	assertRetainedManifest(t, store.DB(), legacyddl.Schema62ManifestHash)
+
+	// Production-equivalent Runable Opus 5.5 declaration plus standard Bedrock Anthropic and OpenAI targets.
+	mustExec(t, store.DB(), `INSERT INTO gateway_model_capabilities(base_url,model,policy_json,revision,updated_at) VALUES
+ ('https://gateway.runable.example/v3/ai','anthropic/claude-opus-5.5','{"adapter":"anthropic_always_adaptive","efforts":["low","medium","high","xhigh","max"],"max_output_tokens":128000,"storage":"reject","cache":"anthropic_explicit"}',1,100),
+ ('https://gateway.runable.example/v3/ai','bedrock/us.anthropic.claude-sonnet-4-6-v1:0','{"adapter":"anthropic_adaptive","efforts":["low","medium","high","max"],"max_output_tokens":64000,"storage":"reject","cache":"anthropic_explicit"}',1,100),
+ ('https://gateway.runable.example/v3/ai','openai/gpt-5','{"adapter":"openai_responses","efforts":["none","minimal","low","medium","high","xhigh","max"],"max_output_tokens":128000,"storage":"openai","cache":"reject"}',1,100)`)
+
+	// Create two players and a v1.5.0 storage_version=3 Lake Notes cast that would fail legacy checkpoint re-decoding if scanned.
+	mustExec(t, store.DB(), `INSERT INTO users(discord_id,username,donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at) VALUES
+ ('bw-veteran','veteran',zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),1,1),
+ ('bw-active','active',zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),1,1)`)
+	var veteranID, activeID int64
+	if err := store.DB().QueryRow(`SELECT id FROM users WHERE discord_id='bw-veteran'`).Scan(&veteranID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB().QueryRow(`SELECT id FROM users WHERE discord_id='bw-active'`).Scan(&activeID); err != nil {
+		t.Fatal(err)
+	}
+	castID := "lnc_" + strings.Repeat("c", 21) + "A"
+	mustExec(t, store.DB(), `INSERT INTO lake_notes_casts(id,user_id,rules_id,phase,paused,generation,revision,last_tick,snapshot,reward_plan,held,active_elapsed_ns,created_at,updated_at,terminal_at,storage_version)
+ VALUES(?,?,'lake-notes-v150-binary','cancelled',1,1,1,12,X'0301',X'01',0,100,10,20,20,3)`, castID, veteranID)
+
+	// Record first-clear continuity, completed and playing Blue Whale sessions, and legacy single-score bests.
+	cont, err := continuity.New(store.DB(), vault, store.ReadDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cont.Close()
+	tx, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cont.BindUserTx(t.Context(), tx, veteranID); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	claimed, err := continuity.ClaimEligibilityTx(t.Context(), tx, veteranID, continuity.GameOnboarding, "bluewhale:first_clear:express", "v1", 50, nil)
+	if err != nil || !claimed {
+		tx.Rollback()
+		t.Fatal("claim first clear", claimed, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	completedID := "bw_" + strings.Repeat("1", 21) + "A"
+	playingID := "bw_" + strings.Repeat("2", 21) + "Q"
+	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,ledger_rows_remaining,created_at,expires_at,terminal_at)
+ VALUES(?,?,'express',42,'completed',100000,100000,0,1000000,1,1000000,8500,zeroblob(16),40,86440,50)`, completedID, veteranID)
+	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at)
+ VALUES(?,?,'voyage',77,'playing',100000,0,100000,5000000,X'00000000000000000000000000000001',60,86460)`, playingID, activeID)
+	mustExec(t, store.DB(), `UPDATE credit_capacity SET reserved_future_rows=nbi_u128(1) WHERE id=1`)
+	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_bests(user_id,mode,score,achieved_at) VALUES(?,'express',8500,50),(?,'voyage',4200,55)`, veteranID, activeID)
+
+	// Historical Whale Haven settings lacking the 6 chazuke fields, plus an active visit row.
+	legacySettings := config.Defaults()
+	legacySettings.Enabled = true
+	legacySettings.Values["visit_grams_per_pearl"] = 15
+	for _, k := range []string{"feed_chazuke_price_milli", "feed_chazuke_mood", "feed_chazuke_affection", "feed_chazuke_grams", "feed_chazuke_base_pearls", "feed_chazuke_digest_seconds"} {
+		delete(legacySettings.Values, k)
+	}
+	rawSettings, err := json.Marshal(legacySettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, store.DB(), `INSERT INTO whale_haven_settings(revision,effective_at,document) VALUES(2,100,?)`, string(rawSettings))
+	mustExec(t, store.DB(), `INSERT INTO whale_haven_profiles(user_id,door,is_open,whale_name,revision,snapshot,updated_at) VALUES(?,'door-vet',1,'Nami',1,'{}',10),(?,'door-act',1,'Sora',1,'{}',10)`, veteranID, activeID)
+	mustExec(t, store.DB(), `INSERT INTO whale_haven_visits(guest_id,host_id,started_at,allow_hire,working,work_left_ms,eaten_grams,silver_eaten_grams) VALUES(?,?,20,1,0,0,12,6)`, activeID, veteranID)
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	before := databaseChecksum(t, path)
+	var checkTables []string
+	checkRes, err := Run(t.Context(), path, vault, Options{Apply: false, Progress: func(p Progress) {
+		if p.Table != "" {
+			checkTables = append(checkTables, p.Table)
+		}
+	}})
+	if err != nil || checkRes.Status != "ready" || checkRes.SourceSchemaVersion != 62 || checkRes.TargetSchemaVersion != 63 {
+		t.Fatalf("schema 62 --check failed: %+v %v", checkRes, err)
+	}
+	if slices.Contains(checkTables, "lake_notes_casts") {
+		t.Fatalf("schema 62 --check unexpectedly scanned lake_notes_casts: %v", checkTables)
+	}
+	if databaseChecksum(t, path) != before {
+		t.Fatal("schema 62 --check modified source database")
+	}
+
+	var applySteps []int
+	var applyTables []string
+	applyRes, err := Run(t.Context(), path, vault, Options{Apply: true, Progress: func(p Progress) {
+		if p.Phase == "migration" && p.State == "completed" {
+			applySteps = append(applySteps, p.MigrationVersion)
+			applyTables = append(applyTables, p.Table)
+		}
+	}})
+	if err != nil || applyRes.Status != "converted" || applyRes.SourceSchemaVersion != 62 || applyRes.TargetSchemaVersion != 63 {
+		t.Fatalf("schema 62 --apply failed: %+v %v", applyRes, err)
+	}
+	if got := slices.Compact(applySteps); !slices.Equal(got, []int{63}) || slices.Contains(applyTables, "lake_notes_casts") {
+		t.Fatalf("unexpected schema 62 -> 63 steps=%v tables=%v", applySteps, applyTables)
+	}
+
+	target, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal("open converted schema 63:", err)
+	}
+	defer target.Close()
+
+	var gatewayObjects, bestCount int
+	if err := target.ReadDB().QueryRow(`SELECT (SELECT count(*) FROM sqlite_schema WHERE name GLOB '*gateway_model_capabilities*'), (SELECT count(*) FROM game_bluewhale_bests)`).Scan(&gatewayObjects, &bestCount); err != nil || gatewayObjects != 0 || bestCount != 0 {
+		t.Fatalf("expected retired gateway objects=0 and cleared bests=0, got %d, %d (%v)", gatewayObjects, bestCount, err)
+	}
+
+	var score, rewardMilli, firstClear, elapsed, rankSeq int64
+	if err := target.ReadDB().QueryRow(`SELECT score,reward_milli,first_clear,elapsed_seconds,rank_seq FROM game_bluewhale_sessions WHERE id=?`, completedID).Scan(&score, &rewardMilli, &firstClear, &elapsed, &rankSeq); err != nil || score != 8500 || rewardMilli != 1000000 || firstClear != 1 || elapsed != 0 || rankSeq != 0 {
+		t.Fatalf("completed legacy session altered: score=%d reward=%d clear=%d elapsed=%d seq=%d err=%v", score, rewardMilli, firstClear, elapsed, rankSeq, err)
+	}
+	var playingStatus string
+	if err := target.ReadDB().QueryRow(`SELECT status FROM game_bluewhale_sessions WHERE id=?`, playingID).Scan(&playingStatus); err != nil || playingStatus != "playing" {
+		t.Fatalf("active playing session altered: %q %v", playingStatus, err)
+	}
+
+	verifyTx, err := target.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer verifyTx.Rollback()
+	hasClear, err := continuity.HasEligibilityTx(t.Context(), verifyTx, veteranID, continuity.GameOnboarding, "bluewhale:first_clear:express", "v1", 100)
+	if err != nil || !hasClear {
+		t.Fatalf("continuity first clear lost: %v %v", hasClear, err)
+	}
+	gotSettings, gotRev, err := config.Read(t.Context(), verifyTx)
+	if err != nil || gotRev != 2 || !gotSettings.Enabled || gotSettings.Value("visit_grams_per_pearl") != 15 || gotSettings.Value("feed_chazuke_price_milli") != 20000000 || gotSettings.Value("feed_chazuke_base_pearls") != 20 {
+		t.Fatalf("whale haven settings backfill mismatch: rev=%d settings=%+v err=%v", gotRev, gotSettings, err)
+	}
+	var chazukeVisited float64
+	if err := verifyTx.QueryRow(`SELECT chazuke_eaten_grams FROM whale_haven_visits WHERE guest_id=?`, activeID).Scan(&chazukeVisited); err != nil || chazukeVisited != 0 {
+		t.Fatalf("visit chazuke_eaten_grams mismatch: %v %v", chazukeVisited, err)
+	}
+
+	// Verify active ledger recovery also accounts for a sealed endless session.
+	sealedID := "bw_" + strings.Repeat("3", 21) + "g"
+	if _, err := verifyTx.ExecContext(t.Context(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,score,elapsed_seconds,sealed_snapshot,sealed_at,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'endless',99,'sealed',100000,100000,0,0,1200,300,'{"stage":4}',80,X'00000000000000000000000000000001',70,86470)`, sealedID, veteranID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyTx.ExecContext(t.Context(), `UPDATE credit_capacity SET reserved_future_rows=nbi_u128(2) WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	outstanding, err := ledger.RecoverNonterminal(db.ActiveRecoveryContext(t.Context()), verifyTx)
+	if err != nil || len(outstanding) != 2 {
+		t.Fatalf("expected 2 outstanding bluewhale reservations (playing + sealed), got %+v (%v)", outstanding, err)
+	}
+}
+
+func TestSchema62GatewayCapabilitiesRejectsNonEquivalentDeclarationsWithoutModifyingSource(t *testing.T) {
+	cases := []struct {
+		name    string
+		baseURL string
+		model   string
+		policy  string
+		wantSub string
+	}{
+		{
+			name:    "lossy omit_false storage",
+			baseURL: "https://private-gateway.example/v3/ai",
+			model:   "anthropic/claude-opus-5.5",
+			policy:  `{"adapter":"anthropic_always_adaptive","efforts":["low","medium","high","xhigh","max"],"max_output_tokens":128000,"storage":"omit_false","cache":"anthropic_explicit"}`,
+			wantSub: "omit_false",
+		},
+		{
+			name:    "custom max_output_tokens cap",
+			baseURL: "https://private-gateway.example/v3/ai",
+			model:   "anthropic/claude-opus-5.5",
+			policy:  `{"adapter":"anthropic_always_adaptive","efforts":["low","medium","high","xhigh","max"],"max_output_tokens":4096,"storage":"reject","cache":"anthropic_explicit"}`,
+			wantSub: "max_output_tokens",
+		},
+		{
+			name:    "accidental 1-token cap",
+			baseURL: "https://private-gateway.example/v3/ai",
+			model:   "anthropic/claude-opus-5.5",
+			policy:  `{"adapter":"anthropic_always_adaptive","efforts":["low","medium","high","xhigh","max"],"max_output_tokens":1,"storage":"reject","cache":"anthropic_explicit"}`,
+			wantSub: "max_output_tokens=1",
+		},
+		{
+			name:    "cropped anthropic efforts",
+			baseURL: "https://private-gateway.example/v3/ai",
+			model:   "anthropic/claude-opus-5.5",
+			policy:  `{"adapter":"anthropic_always_adaptive","efforts":["low","high"],"max_output_tokens":128000,"storage":"reject","cache":"anthropic_explicit"}`,
+			wantSub: "effort",
+		},
+		{
+			name:    "non-prefixed model with vendor adapter",
+			baseURL: "https://private-gateway.example/v3/ai",
+			model:   "private-custom-opus",
+			policy:  `{"adapter":"anthropic_always_adaptive","efforts":["low","medium","high","xhigh","max"],"max_output_tokens":128000,"storage":"reject","cache":"anthropic_explicit"}`,
+			wantSub: "standard anthropic/ or openai/ prefix",
+		},
+		{
+			name:    "openai model rejecting store",
+			baseURL: "https://private-gateway.example/v3/ai",
+			model:   "openai/gpt-5",
+			policy:  `{"adapter":"openai_responses","efforts":["none","minimal","low","medium","high","xhigh","max"],"max_output_tokens":128000,"storage":"reject","cache":"reject"}`,
+			wantSub: "store",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path, vault := bootstrapTestPath(t, "reject.sqlite"), bootstrapTestVault(t)
+			store, err := db.Open(path, vault)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dbtest.RestoreSchema62Fixture(t, store.DB())
+			mustExec(t, store.DB(), `INSERT INTO gateway_model_capabilities(base_url,model,policy_json,revision,updated_at) VALUES(?,?,?,1,10)`, tc.baseURL, tc.model, tc.policy)
+			if err := store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			before := databaseChecksum(t, path)
+			for _, apply := range []bool{false, true} {
+				_, err := Run(t.Context(), path, vault, Options{Apply: apply})
+				if err == nil || !strings.Contains(err.Error(), tc.wantSub) {
+					t.Fatalf("apply=%v: expected %q rejection, got %v", apply, tc.wantSub, err)
+				}
+				if strings.Contains(err.Error(), tc.baseURL) || strings.Contains(err.Error(), tc.model) {
+					t.Fatalf("apply=%v: operator error leaked stored target details: %v", apply, err)
+				}
+				if databaseChecksum(t, path) != before {
+					t.Fatalf("apply=%v: rejected source database modified", apply)
+				}
+			}
+		})
 	}
 }

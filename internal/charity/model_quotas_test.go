@@ -17,7 +17,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/donation"
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	upgrade "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
+	upgrade "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
 )
 
 func (e *charityTestEnv) setModelQuota(t *testing.T, model string, limits donationquota.ModelLimits, rules ...donationquota.RuleInput) {

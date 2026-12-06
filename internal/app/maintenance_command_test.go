@@ -22,7 +22,7 @@ func TestSchemaInfoDoesNotLoadEnvironmentOrOpenDatabase(t *testing.T) {
 	if descriptor.FormatVersion != 1 || descriptor.SchemaVersion != db.CurrentSchemaVersion || descriptor.MinimumSchemaVersion != db.MinimumSchemaVersion || descriptor.ManifestHash == "" {
 		t.Fatal(descriptor)
 	}
-	if descriptor.DatabaseRelease != "v1.5.0" || descriptor.StartupPolicy != "exact" || descriptor.UpgradeTool != "scripts/migrations/v1.5.0/migrate.sh" || len(descriptor.OfflineConversions) != 0 || len(descriptor.SourceSchemaVersions) != 0 || len(descriptor.SourceManifestHashes) != 0 {
+	if descriptor.DatabaseRelease != "v1.5.1" || descriptor.StartupPolicy != "exact" || descriptor.UpgradeTool != "scripts/migrations/v1.5.1/migrate.sh" || len(descriptor.OfflineConversions) != 0 || len(descriptor.SourceSchemaVersions) != 0 || len(descriptor.SourceManifestHashes) != 0 {
 		t.Fatal("schema compatibility metadata", descriptor)
 	}
 }

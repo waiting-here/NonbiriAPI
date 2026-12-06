@@ -15,11 +15,11 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
 )
 
-var expectedSourceSchemaVersions = []int{54, 55, 56, 59}
+var expectedSourceSchemaVersions = []int{54, 55, 56, 59, 62}
 
 func TestArgumentErrorsDoNotReadOrExposeEnvironment(t *testing.T) {
 	t.Setenv("NONBIRI_MASTER_KEY", "private-key-value")
@@ -45,7 +45,7 @@ func TestSchemaInfoNeedsNoDatabaseOrSecretEnvironment(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &descriptor); err != nil || descriptor.SchemaVersion != db.CurrentSchemaVersion || len(descriptor.OfflineConversions) != len(expectedSourceSchemaVersions) || descriptor.StartupPolicy != "exact" || descriptor.MinimumSchemaVersion != db.CurrentSchemaVersion {
 		t.Fatal(descriptor, err)
 	}
-	if descriptor.DatabaseRelease != "v1.5.0" {
+	if descriptor.DatabaseRelease != "v1.5.1" {
 		t.Fatal("unexpected target release", descriptor.DatabaseRelease)
 	}
 	sources := []struct{ manifest, commit string }{
@@ -53,9 +53,10 @@ func TestSchemaInfoNeedsNoDatabaseOrSecretEnvironment(t *testing.T) {
 		{legacyddl.Schema55ManifestHash, "b1700f25d7a73535af76cdd15c356d92eff0d8fd"},
 		{legacyddl.Schema56ManifestHash, "1bb01bdb833396fdd25dc2229f3be6265c34bae5"},
 		{legacyddl.Schema59ManifestHash, "e8df00e5c40fa60b0b06b2463d1a0cfadd182e2e"},
+		{legacyddl.Schema62ManifestHash, "6ec2ebffc03e67200bc79dff68ad2a31944413cd"},
 	}
 	for index, source := range descriptor.OfflineConversions {
-		if source.SourceSchemaVersion != expectedSourceSchemaVersions[index] || source.SourceManifestHash != sources[index].manifest || source.SourceCommit != sources[index].commit || source.TargetSchemaVersion != db.CurrentSchemaVersion || source.Tool != "scripts/migrations/v1.5.0/migrate.sh" {
+		if source.SourceSchemaVersion != expectedSourceSchemaVersions[index] || source.SourceManifestHash != sources[index].manifest || source.SourceCommit != sources[index].commit || source.TargetSchemaVersion != db.CurrentSchemaVersion || source.Tool != "scripts/migrations/v1.5.1/migrate.sh" {
 			t.Fatal("unexpected source descriptor", source)
 		}
 	}
@@ -91,7 +92,7 @@ func TestCurrentDatabaseCommandNeedsOnlyEncryptionEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 		var result migration.Result
-		if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Status != "current" || result.SourceSchemaVersion != db.CurrentSchemaVersion || result.Tool != "scripts/migrations/v1.5.0/migrate.sh" || result.TargetSchemaVersion != db.CurrentSchemaVersion || result.TargetManifestHash != db.PinnedGenerationTwoManifestHash || !slices.Equal(result.SupportedSourceSchemaVersions, expectedSourceSchemaVersions) {
+		if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Status != "current" || result.SourceSchemaVersion != db.CurrentSchemaVersion || result.Tool != "scripts/migrations/v1.5.1/migrate.sh" || result.TargetSchemaVersion != db.CurrentSchemaVersion || result.TargetManifestHash != db.PinnedGenerationTwoManifestHash || !slices.Equal(result.SupportedSourceSchemaVersions, expectedSourceSchemaVersions) {
 			t.Fatal(output.String(), err)
 		}
 		decoder := json.NewDecoder(&progress)
