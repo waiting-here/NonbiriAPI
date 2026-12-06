@@ -2186,6 +2186,8 @@
           "available": "Available now"
         },
         "searchPlaceholder": "Model name or public description",
+        "expandDescription": "Read full description",
+        "collapseDescription": "Hide full description",
         "pricingHelp": "Prices are in credits. Request prices apply per billable request; token prices are per million tokens."
       },
       "donationDetailTitle": "Donation details",

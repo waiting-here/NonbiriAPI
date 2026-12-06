@@ -3,7 +3,7 @@ import { useCompanionCopy } from '@shared/companionCopy';
 import { Link } from 'react-router';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { PageHeader, LoadingState, ErrorState } from '@shared/components/States';
-import { Panel, PanelBody, Toggle } from '@shared/components/ui';
+import { Fold, Note, Panel, PanelBody, Toggle } from '@shared/components/ui';
 import {
   companionUploadsAvailable,
   uploadsEnabled,
@@ -26,6 +26,36 @@ function OfficialProgram({ game }: { game: CompanionGame }) {
       <LoadingState />
     );
   const uploadAllowed = companionUploadsAvailable(game, state.data.upload_available);
+  const foldLockedByDefault =
+    !uploadAllowed &&
+    typeof window !== 'undefined' &&
+    ((window.innerWidth > 0 && window.innerWidth < 640) ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(max-width: 39.99rem)').matches));
+  const uploadControls = (
+    <div className="nb-stack">
+      <Toggle
+        label={text('globalUploads')}
+        checked={uploadsEnabled && state.data.upload_global_enabled === true}
+        disabled
+        onChange={() => undefined}
+      />
+      <Toggle
+        label={text('gameUploads')}
+        checked={gameUploadsEnabled[game] && state.data.upload_game_enabled === true}
+        disabled
+        onChange={() => undefined}
+      />
+      <fieldset
+        className="companion-program-settings"
+        disabled={!uploadAllowed}
+        aria-describedby={!uploadAllowed ? 'companion-upload-notice' : undefined}
+      >
+        <legend>{text('officialProgram')}</legend>
+        <ProgramLibrary game={game} programs={state.data} refresh={state.refetch} admin />
+      </fieldset>
+    </div>
+  );
   return (
     <Panel>
       <PanelBody>
@@ -42,27 +72,22 @@ function OfficialProgram({ game }: { game: CompanionGame }) {
               onRetry={setting.variables ? () => setting.mutate(setting.variables!) : undefined}
             />
           )}
-          <Toggle
-            label={text('globalUploads')}
-            checked={uploadsEnabled && state.data.upload_global_enabled === true}
-            disabled
-            onChange={() => undefined}
-          />
-          <Toggle
-            label={text('gameUploads')}
-            checked={gameUploadsEnabled[game] && state.data.upload_game_enabled === true}
-            disabled
-            onChange={() => undefined}
-          />
-          {!uploadAllowed && <p id="companion-upload-notice">{text('uploadNotice')}</p>}
-          <fieldset
-            className="companion-program-settings"
-            disabled={!uploadAllowed}
-            aria-describedby={!uploadAllowed ? 'companion-upload-notice' : undefined}
-          >
-            <legend>{text('officialProgram')}</legend>
-            <ProgramLibrary game={game} programs={state.data} refresh={state.refetch} admin />
-          </fieldset>
+          {!uploadAllowed ? (
+            <>
+              <Note>
+                <span id="companion-upload-notice">{text('uploadNotice')}</span>
+              </Note>
+              <Fold
+                defaultOpen={!foldLockedByDefault}
+                title={text('officialProgram')}
+                meta={text('locked')}
+              >
+                {uploadControls}
+              </Fold>
+            </>
+          ) : (
+            uploadControls
+          )}
         </div>
       </PanelBody>
     </Panel>

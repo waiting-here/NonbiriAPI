@@ -4397,66 +4397,6 @@
       }
     }
   },
-  "gatewayCapabilities": {
-    "capabilities": "模型能力",
-    "title": "Gateway 模型能力",
-    "description": "为精确的 Gateway 地址和上游模型声明已验证能力。保存后立即用于新请求，普通调用和工具压平调用共用。",
-    "add": "添加模型能力",
-    "edit": "编辑模型能力",
-    "editTarget": "编辑 {{model}} 的能力",
-    "deleteTarget": "删除 {{model}} 的能力",
-    "emptyTitle": "尚未声明模型能力",
-    "emptyBody": "需要推理、输出、存储或缓存控制时，添加已验证的目标。",
-    "target": "上游目标",
-    "baseUrl": "Gateway 基础地址",
-    "model": "完整上游模型名",
-    "targetHint": "从绑定复制地址和完整模型名，两项均须匹配。保存时会去掉地址末尾的斜杠。",
-    "adapter": "已验证的适配器",
-    "adapterHint": "选择该上游模型实际使用的适配器。保存声明不会测试提供方，也不能证明上游执行了请求选项。",
-    "adapters": {
-      "openai_chat": "OpenAI Chat Completions",
-      "openai_responses": "OpenAI Responses",
-      "anthropic_effort": "Anthropic 推理强度",
-      "anthropic_adaptive": "Anthropic 自适应推理",
-      "anthropic_always_adaptive": "Anthropic 始终自适应推理"
-    },
-    "efforts": "支持的推理强度",
-    "effortsHint": "只勾选已验证的级别。不勾选时，拒绝请求中指定的推理强度。",
-    "effort": {
-      "none": "无",
-      "minimal": "极低",
-      "low": "低",
-      "medium": "中",
-      "high": "高",
-      "xhigh": "极高",
-      "max": "最高"
-    },
-    "noEfforts": "拒绝指定推理强度",
-    "output": "输出上限（Token）",
-    "outputHint": "0 表示未声明上限。正数上限保留请求原有的输出预算，超出时拒绝请求，不会替换调用方的预算。",
-    "outputAnthropicHint": "Anthropic 必须填写正数上限。保留请求原有的输出预算，超出时拒绝请求，不会替换调用方的预算。",
-    "noCeiling": "未声明上限",
-    "tokenCount": "{{count, number}} Token",
-    "advanced": "存储与缓存控制",
-    "storage": "存储控制",
-    "storageHint": "默认拒绝请求中的 store 控制。OpenAI 映射会将它转给已验证的 OpenAI 适配器。",
-    "storageOptions": {
-      "reject": "拒绝 store 控制（默认）",
-      "openai": "转发给 OpenAI",
-      "omit_false": "为兼容省略 store:false"
-    },
-    "omitWarning": "省略 store:false 后，上游不会收到存储指令。这不能保证提供方不留存数据。",
-    "cache": "提示词缓存控制",
-    "cacheHint": "Anthropic 保留请求指定的缓存点和有效期。末尾缓存点选项会把自动缓存放在最后一段可缓存内容上。是否命中由上游决定。",
-    "cacheOptions": {
-      "reject": "拒绝缓存控制（默认）",
-      "anthropic": "Anthropic 提示词缓存",
-      "anthropic_explicit": "Anthropic：末尾缓存点"
-    },
-    "absent": "该目标尚未声明能力，请求中指定的能力控制可能被拒绝。",
-    "deleteTitle": "删除模型能力？",
-    "deleteDescription": "删除 {{baseUrl}} 上 {{model}} 的声明。新请求将失去这些已声明能力，进行中的请求保留原设置。"
-  },
   "requestAdaptation": {
     "cache": {
       "label": "自动缓存默认值",

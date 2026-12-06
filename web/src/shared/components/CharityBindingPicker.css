@@ -2,6 +2,9 @@
   display: none;
 }
 .charity-binding-picker {
+  display: grid;
+  gap: var(--nb-space-4);
+  min-width: 0;
   container-type: inline-size;
 }
 .binding-workspace,

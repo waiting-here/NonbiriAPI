@@ -684,10 +684,21 @@ tr:first-child td {
   margin-bottom: 0.5rem;
 }
 
+.dialog-description {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .dialog-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 0.7rem;
   margin: 1rem 0;
+}
+
+.nb-dialog__scroll > .dialog-body {
+  margin: 0;
 }
 
 .dialog-actions {
@@ -793,7 +804,7 @@ tr:first-child td {
   min-height: 2.45rem;
 }
 
-@media (width <= 40rem) {
+@media (width < 40rem) {
   .filter-bar {
     grid-template-columns: minmax(0, 1fr);
   }

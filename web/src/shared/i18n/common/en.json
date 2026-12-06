@@ -4397,66 +4397,6 @@
       }
     }
   },
-  "gatewayCapabilities": {
-    "capabilities": "Model capabilities",
-    "title": "Gateway model capabilities",
-    "description": "Declare verified capabilities for an exact Gateway URL and upstream model. Changes apply to new requests immediately, including normal and flattened calls.",
-    "add": "Add model capabilities",
-    "edit": "Edit model capabilities",
-    "editTarget": "Edit capabilities for {{model}}",
-    "deleteTarget": "Delete capabilities for {{model}}",
-    "emptyTitle": "No model capabilities declared",
-    "emptyBody": "Add a verified target when it needs reasoning, output, storage or cache controls.",
-    "target": "Upstream target",
-    "baseUrl": "Gateway base URL",
-    "model": "Complete upstream model name",
-    "targetHint": "Copy the URL and complete model name from the binding. Both must match; trailing URL slashes are removed when saved.",
-    "adapter": "Verified adapter",
-    "adapterHint": "Choose the adapter used by this upstream model. Saving a declaration does not test the provider or prove that it honored a request.",
-    "adapters": {
-      "openai_chat": "OpenAI Chat Completions",
-      "openai_responses": "OpenAI Responses",
-      "anthropic_effort": "Anthropic effort",
-      "anthropic_adaptive": "Anthropic adaptive reasoning",
-      "anthropic_always_adaptive": "Anthropic always-adaptive reasoning"
-    },
-    "efforts": "Supported reasoning efforts",
-    "effortsHint": "Select only verified levels. No selection rejects explicit reasoning-effort controls.",
-    "effort": {
-      "none": "None",
-      "minimal": "Minimal",
-      "low": "Low",
-      "medium": "Medium",
-      "high": "High",
-      "xhigh": "Extra high",
-      "max": "Maximum"
-    },
-    "noEfforts": "Explicit reasoning efforts are rejected",
-    "output": "Maximum output tokens",
-    "outputHint": "Tokens. 0 means no declared ceiling. A positive ceiling keeps the requested output budget and rejects larger requests; it does not replace the caller's budget.",
-    "outputAnthropicHint": "Tokens. Anthropic requires a positive ceiling. It keeps the requested output budget and rejects larger requests; it does not replace the caller's budget.",
-    "noCeiling": "No declared ceiling",
-    "tokenCount": "{{count, number}} tokens",
-    "advanced": "Storage and cache controls",
-    "storage": "Storage control",
-    "storageHint": "The default rejects an explicit store control. OpenAI mapping forwards it to the verified OpenAI adapter.",
-    "storageOptions": {
-      "reject": "Reject store controls (default)",
-      "openai": "Forward to OpenAI",
-      "omit_false": "Omit store:false for compatibility"
-    },
-    "omitWarning": "Omitting store:false sends no storage instruction upstream. It does not guarantee that the provider will avoid retention.",
-    "cache": "Prompt cache control",
-    "cacheHint": "Anthropic preserves explicit cache points and TTLs. The final cache point option places automatic caching on the last eligible content block. Cache hits depend on the upstream.",
-    "cacheOptions": {
-      "reject": "Reject cache controls (default)",
-      "anthropic": "Anthropic prompt caching",
-      "anthropic_explicit": "Anthropic: final cache point"
-    },
-    "absent": "No capabilities declared for this target; explicit capability controls may be rejected.",
-    "deleteTitle": "Delete model capabilities?",
-    "deleteDescription": "Remove the declaration for {{model}} at {{baseUrl}}. New requests lose these declared capabilities; requests already running keep their settings."
-  },
   "requestAdaptation": {
     "cache": {
       "label": "Automatic cache default",

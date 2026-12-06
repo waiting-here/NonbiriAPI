@@ -1,6 +1,5 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@shared/components/ui/Button';
-import './pagePagination.css';
 
 export interface SimplePagerProps {
   page: number;

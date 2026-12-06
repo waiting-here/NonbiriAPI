@@ -130,7 +130,9 @@
 .gacha-admin-roster label span {
   display: flex;
   gap: var(--nb-space-1);
-  align-items: center;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 @media (width < 40rem) {
   .gacha-admin-grid {

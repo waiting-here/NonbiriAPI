@@ -12,16 +12,13 @@ vi.mock('../features/operations/core', async (original) => ({
 }));
 vi.mock('@shared/operations/MaintenancePanel', () => ({ MaintenancePanel: () => null }));
 vi.mock('../features/operations/LegalHoldPanel', () => ({
-  LegalHoldPanel: () => (
-    <input type="password" autoComplete="current-password" aria-label="Hold password" />
-  ),
-}));
-vi.mock('../features/gateway/GatewayCapabilitiesSection', () => ({
-  default: function GatewayDraft() {
+  LegalHoldPanel: function HoldDraft() {
     const [value, setValue] = useState('');
     return (
       <input
-        aria-label="Gateway draft"
+        type="password"
+        autoComplete="current-password"
+        aria-label="Hold password"
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />
@@ -301,17 +298,17 @@ describe('site settings discovery and saving', () => {
   it('keeps independent form drafts when switching groups or searching', async () => {
     const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
     await screen.findByLabelText('Response wait');
-    await view.user.click(screen.getByRole('button', { name: 'Model capabilities (Gateway)' }));
-    await view.user.type(screen.getByRole('textbox', { name: 'Gateway draft' }), 'saved locally');
+    await view.user.click(screen.getByRole('button', { name: /^Legal holds$/ }));
+    await view.user.type(screen.getByLabelText('Hold password'), 'saved locally');
     await view.user.click(screen.getByRole('button', { name: 'Limits' }));
-    expect(screen.getByLabelText('Gateway draft')).not.toBeVisible();
-    await view.user.click(screen.getByRole('button', { name: 'Model capabilities (Gateway)' }));
+    expect(screen.getByLabelText('Hold password')).not.toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: /^Legal holds$/ }));
     await view.user.type(screen.getByRole('searchbox'), 'Response wait');
     await view.user.keyboard('{Enter}');
-    expect(screen.getByLabelText('Gateway draft')).not.toBeVisible();
+    expect(screen.getByLabelText('Hold password')).not.toBeVisible();
     await view.user.clear(screen.getByRole('searchbox'));
     await view.user.keyboard('{Enter}');
-    expect(screen.getByRole('textbox', { name: 'Gateway draft' })).toHaveValue('saved locally');
+    expect(screen.getByLabelText('Hold password')).toHaveValue('saved locally');
     expect(api.patchSiteSettings).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
+import { TimeContextNotice } from '@shared/components/TimeContext';
 import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
 import { PageHeader, ErrorState, LoadingState, EmptyState } from '@shared/components/States';
 import {
@@ -364,15 +365,20 @@ function Filters({
             <TimeInput
               label={t('admin.managementHistory.fields.time_from')}
               station="admin"
+              showZoneHint={false}
               draft={from}
               onChange={setFrom}
             />
             <TimeInput
               label={t('admin.managementHistory.fields.time_to')}
               station="admin"
+              showZoneHint={false}
               draft={to}
               onChange={setTo}
             />
+            <div className="nb-field--span">
+              <TimeContextNotice station="admin" />
+            </div>
             {field('actor_id')}
             {field('authorizer_id')}
             {field('action')}

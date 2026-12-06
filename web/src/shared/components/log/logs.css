@@ -41,7 +41,7 @@
     container: nb-card-table / inline-size;
   }
 }
-@media (width > 48rem) {
+@media (width >= 48rem) {
   .log-table .nb-table td.is-action > .nb-actions {
     flex-direction: column;
     align-items: flex-end;
@@ -92,6 +92,13 @@
   justify-content: space-between;
   gap: var(--nb-space-2) var(--nb-space-3);
 }
+.log-filters__toolbar-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-2);
+  margin-inline-start: auto;
+}
 .log-filters .quick-ranges {
   display: flex;
   flex-wrap: wrap;
@@ -111,9 +118,6 @@
 }
 .log-filters .nb-filter__search > .nb-field {
   flex: 1 1 11rem;
-}
-.log-filters .nb-filter__search:has(> .nb-field--filter ~ .nb-field--filter) {
-  align-items: flex-start;
 }
 .log-filters .time-context-notice {
   margin: var(--nb-space-1) 0 0;
@@ -208,7 +212,7 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
-@media (width <= 48rem) {
+@media (width < 48rem) {
   .log-filters__actions > .nb-btn {
     flex: 1;
   }
@@ -217,7 +221,13 @@
   }
 }
 .log-export {
-  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+}
+.log-export > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
 }
 .log-export[open] .nb-more__menu {
   position: absolute;
@@ -256,6 +266,14 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--nb-space-3);
+}
+.log-lookup:has(.nb-field__error) {
+  align-items: flex-start;
+}
+@media (width >= 32rem) {
+  .log-lookup:has(.nb-field__error) > .nb-btn {
+    margin-top: calc(var(--nb-font-size-sm) * 1.4 + 0.35rem);
+  }
 }
 .log-lookup .nb-field {
   flex: 1 1 15rem;
@@ -391,20 +409,26 @@
 }
 
 .log-filters .nb-filter__more {
-  display: block;
+  display: contents;
 }
 .log-filters .nb-filter__more > summary {
   display: inline-flex;
+  align-items: center;
   min-height: 2.5rem;
 }
 .log-filters .nb-filter__more:not([open]) .nb-filter__fields {
   display: none;
 }
-.log-filters .nb-filter__more[open] {
-  flex-basis: 100%;
+@supports not selector(::details-content) {
+  .log-filters .nb-filter__more {
+    display: block;
+  }
+  .log-filters .nb-filter__more[open] {
+    flex-basis: 100%;
+  }
 }
 .log-filters .nb-filter__fields {
-  padding-top: var(--nb-space-3);
+  padding-top: var(--nb-space-1);
 }
 
 .log-attempt-summary {

@@ -65,10 +65,12 @@ export function ConfirmDialog({
           </Button>
         ) : null}
       </div>
-      <div id={descriptionId} className="dialog-description">
-        {description}
+      <div className="nb-dialog__scroll">
+        <div id={descriptionId} className="dialog-description">
+          {description}
+        </div>
+        {children ? <div className="dialog-body">{children}</div> : null}
       </div>
-      {children ? <div className="dialog-body">{children}</div> : null}
       <div className="dialog-actions nb-dialog-actions">
         <Button
           ref={cancelRef}

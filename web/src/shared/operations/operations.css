@@ -1,5 +1,4 @@
-.nb-toolbar,
-.nb-actions {
+.nb-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -15,19 +14,6 @@ form.nb-toolbar > label {
   min-width: min(100%, 14rem);
 }
 
-.nb-stack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  gap: var(--nb-space-4);
-}
-fieldset.nb-stack {
-  display: block;
-}
-fieldset.nb-stack > :not([hidden], legend) + :not([hidden]) {
-  margin-block-start: var(--nb-space-4);
-}
-
 .announcement-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -40,12 +26,6 @@ fieldset.nb-stack > :not([hidden], legend) + :not([hidden]) {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-3);
-}
-
-.gateway-capability-target {
-  flex: 1 1 16rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .nb-page-stack .card,
@@ -126,6 +106,21 @@ fieldset.nb-stack > :not([hidden], legend) + :not([hidden]) {
   white-space: nowrap;
 }
 
+.announcement-body-editors .nb-field {
+  max-inline-size: none;
+}
+
+.announcement-body-textarea {
+  width: 100%;
+  min-height: clamp(10rem, 24dvh, 16rem);
+  resize: vertical;
+  line-height: var(--nb-line-relaxed);
+}
+
+.announcement-body-textarea[data-active-body='true'] {
+  min-height: clamp(18rem, 52dvh, 34rem);
+}
+
 .announcement-conflict__versions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -177,7 +172,7 @@ fieldset.nb-stack > :not([hidden], legend) + :not([hidden]) {
   min-inline-size: 0;
 }
 
-@media (width <= 40rem) {
+@media (width < 40rem) {
   form.nb-toolbar {
     align-items: stretch;
     flex-direction: column;
@@ -193,14 +188,14 @@ fieldset.nb-stack > :not([hidden], legend) + :not([hidden]) {
     flex: 0 1 auto;
   }
 
-  .nb-actions {
+  .charity-source-browser__actions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     align-items: stretch;
     width: 100%;
   }
 
-  .nb-actions > .nb-btn,
+  .charity-source-browser__actions > .nb-btn,
   .nb-page-stack .card > .nb-btn {
     width: 100%;
     min-width: 0;
@@ -218,22 +213,39 @@ fieldset.nb-stack > :not([hidden], legend) + :not([hidden]) {
   }
 }
 
-.charity-binding-picker {
-  display: grid;
-  gap: var(--nb-space-4);
-}
-
-.charity-model-preview {
+.charity-model-name-preview {
   display: grid;
   gap: var(--nb-space-2);
-  padding: var(--nb-space-3);
+  width: 100%;
+  min-width: 0;
+  padding: var(--nb-space-3) var(--nb-space-4);
   background: var(--nb-color-surface-alt);
+  border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
-  overflow-wrap: anywhere;
 }
 
-.charity-model-preview output {
+.charity-model-name-preview__label {
+  font-size: var(--nb-font-size-xs);
+  font-weight: var(--nb-font-weight-semibold);
+  color: var(--nb-color-text-muted);
+}
+
+.charity-model-name-preview__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2) var(--nb-space-3);
+  min-width: 0;
+}
+
+.charity-model-name-preview__value output {
+  flex: 1 1 16rem;
+  min-width: 0;
   font-family: var(--nb-font-mono);
+  font-size: var(--nb-font-size-sm);
+  font-weight: var(--nb-font-weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .nb-unframed,

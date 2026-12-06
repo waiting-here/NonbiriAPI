@@ -3,13 +3,41 @@
   max-inline-size: 100%;
 }
 
-.connection-summary__text {
+.connection-summary__name,
+.connection-summary__url,
+.connection-summary__note {
   display: block;
   min-inline-size: 0;
-  max-inline-size: min(32rem, calc(100vw - var(--nb-space-16)));
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.connection-summary__note {
+  white-space: pre-line;
+}
+
+.connection-summary__note--clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.connection-summary__note-group {
+  display: grid;
+  gap: var(--nb-space-1);
+  min-inline-size: 0;
+}
+
+.connection-summary__more.nb-fold {
+  margin-block: 0;
+}
+
+.connection-summary__note-full {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .connection-summary__count {

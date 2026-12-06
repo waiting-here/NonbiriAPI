@@ -151,7 +151,6 @@ const SEARCH_PAGES: Partial<
         labelKey: `admin.settings.groups.${group}` as const,
         search: 'group=' + group,
       })),
-      { labelKey: 'admin.settings.gatewayGroup', search: 'group=gateway' },
       { labelKey: 'admin.settings.maintenanceGroup', search: 'group=maintenance' },
       { labelKey: 'admin.settings.legalHoldGroup', search: 'group=legal-hold' },
     ],

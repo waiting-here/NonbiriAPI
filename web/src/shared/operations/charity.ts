@@ -35,10 +35,6 @@ import {
   normalizeSmartBackoffFields,
   type SmartBackoffFields,
 } from '@shared/operations/smartBackoff';
-import {
-  normalizeGatewayCapabilityPolicy,
-  type GatewayCapabilityPolicy,
-} from '@shared/gateway/capabilities';
 import { MODEL_TYPES, normalizeModelTypes, type ModelType } from '@shared/modelTypes';
 import { NATIVE_SERVICES, type NativeService } from '@shared/nativeServices';
 import { apiFetch } from '@shared/query/http';
@@ -761,7 +757,6 @@ interface BindingSource {
 }
 export interface CharityBinding extends BindingSource {
   targets: CharityTarget[];
-  gateway_capabilities?: GatewayCapabilityPolicy | null;
   id: string;
   ord: number;
 }
@@ -1177,17 +1172,6 @@ function normalizeBinding(value: unknown, label: string): CharityBinding {
     ...bindingSource(root, label),
     source_types: normalizeSourceTypes(root.source_types, `${label} source types`),
     targets: array(root.targets, 'binding targets').map(normalizeCharityTarget),
-    ...(root.gateway_capabilities === undefined
-      ? {}
-      : {
-          gateway_capabilities:
-            root.gateway_capabilities === null
-              ? null
-              : normalizeGatewayCapabilityPolicy(
-                  root.gateway_capabilities,
-                  `${label} Gateway capabilities`,
-                ),
-        }),
   };
 }
 
@@ -1635,7 +1619,6 @@ export const deleteManagedBinding = async (
 };
 
 export interface CharityTarget extends ServiceProjection {
-  gateway_capabilities?: GatewayCapabilityPolicy;
   binding_guide?: BindingGuide;
   availability?: BindingAvailability;
   id: string;
@@ -1670,9 +1653,6 @@ function normalizeCharityTarget(value: unknown): CharityTarget {
     upstream_model_id: string(row.upstream_model_id, 'target model'),
     ...normalizeServiceProjection(value),
     availability: normalizeBindingAvailability(row.availability),
-    ...(row.gateway_capabilities
-      ? { gateway_capabilities: normalizeGatewayCapabilityPolicy(row.gateway_capabilities) }
-      : {}),
     binding_guide: normalizeBindingGuide(row.binding_guide),
     uses: array(row.uses, 'approved uses').map((value) => {
       const use = record(
