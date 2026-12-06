@@ -6,16 +6,42 @@ import type { Mode } from './harbor/content';
 const base = '/api/games/bluewhale';
 export const sessionKey = ['user', 'games', 'bluewhale', 'session'] as const;
 export const boardKey = ['user', 'games', 'bluewhale', 'leaderboard'] as const;
+export type BoardKind = 'speedrun' | 'score';
+export type BoardWindow = '7d' | '30d' | 'all';
+export interface BoardRow {
+  rank: string;
+  score: number;
+  elapsed_seconds: number;
+  achieved_at: number;
+  is_me: boolean;
+  identity: unknown;
+}
+export interface BoardResponse {
+  as_of: number;
+  mode: Mode;
+  board: BoardKind;
+  window: BoardWindow;
+  rows: BoardRow[];
+  me: BoardRow | null;
+}
 export interface Voyage {
   id: string;
   mode: Mode;
   seed: number;
-  status: 'playing' | 'completed' | 'returned' | 'failed' | 'abandoned' | 'cancelled';
+  status: 'playing' | 'sealed' | 'completed' | 'returned' | 'failed' | 'abandoned' | 'cancelled';
   score: number;
+  elapsed_seconds?: number;
+  sealed_at?: number | null;
   first_clear: boolean;
   reward: string;
   first_clear_reward: string;
   payment: GamePayment;
+}
+export function formatElapsedSeconds(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(whole / 60);
+  const secs = whole % 60;
+  return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
 }
 export async function latestVoyage(signal?: AbortSignal) {
   return (await gameRequest<Voyage | null>(base + '/session', { signal })).data;

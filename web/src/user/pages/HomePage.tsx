@@ -17,6 +17,8 @@ import {
   type WhaleHomeStatus,
 } from '../games/common/useWhaleHavenOpen';
 import { gachaEntryKey, type GachaEntryState } from '../activities/gacha/entry';
+import { attendanceKeys, getAttendanceEntry } from '@shared/attendance/api';
+import { useSiteMidnightRefetch } from '@shared/attendance/queries';
 import { PageHeader } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui';
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
@@ -59,12 +61,16 @@ const pageCopyKeys = {
   'user.home.whaleStatusForaging': 'user.home.whaleStatusForaging',
   'user.home.whaleStatusVisiting': 'user.home.whaleStatusVisiting',
   'user.home.whaleStatusHungry': 'user.home.whaleStatusHungry',
+  'user.home.whaleStatusNeedsKeeperMeal': 'user.home.whaleStatusNeedsKeeperMeal',
   'user.home.whaleStatusGuestVisiting': 'user.home.whaleStatusGuestVisiting',
   'user.home.whaleStatusHomeOk': 'user.home.whaleStatusHomeOk',
   'user.home.gachaTitle': 'user.home.gachaTitle',
   'user.home.gachaCheckinStandard': 'user.home.gachaCheckinStandard',
   'user.home.gachaCheckinBoth': 'user.home.gachaCheckinBoth',
   'user.home.gachaCheckinLimited': 'user.home.gachaCheckinLimited',
+  'user.home.attendanceTitle': 'user.home.attendanceTitle',
+  'user.home.attendanceReadyOne': 'user.home.attendanceReadyOne',
+  'user.home.attendanceReadyMany': 'user.home.attendanceReadyMany',
   'user.home.dailyCheckins': 'user.home.dailyCheckins',
   'user.home.balanceLimitReached': 'user.home.balanceLimitReached',
   'user.home.checkinReward': 'user.home.checkinReward',
@@ -199,82 +205,151 @@ const WHALE_STATUS_TONES: Record<WhaleHomeStatus, StatusTone> = {
   foraging: 'warn',
   visiting: 'info',
   hungry: 'warn',
+  needs_keeper_meal: 'info',
   guest_visiting: 'accent',
   home_ok: 'ok',
 };
 
-function WhaleHavenEntry({ enabled }: { enabled: boolean }) {
-  const { open, homeStatus } = useWhaleHavenAvailability(enabled);
+function HomeReminders({
+  accountId,
+  sessionReady,
+  gamesAvailable,
+}: {
+  accountId: string;
+  sessionReady: boolean;
+  gamesAvailable: boolean;
+}) {
   const { t } = useRegisteredCopy(pageCopyKeys);
-  if (!open) return null;
-  const statusLabel =
-    homeStatus === 'unadopted'
-      ? t('user.home.whaleStatusUnadopted')
-      : homeStatus === 'foraging'
-        ? t('user.home.whaleStatusForaging')
-        : homeStatus === 'visiting'
-          ? t('user.home.whaleStatusVisiting')
-          : homeStatus === 'hungry'
-            ? t('user.home.whaleStatusHungry')
-            : homeStatus === 'guest_visiting'
-              ? t('user.home.whaleStatusGuestVisiting')
-              : homeStatus === 'home_ok'
-                ? t('user.home.whaleStatusHomeOk')
-                : null;
-  return (
-    <Link
-      className="nb-panel home-whale-entry"
-      to="/games/whale-haven"
-      aria-labelledby="home-whale-title"
-    >
-      <img
-        src="/assets/whale-haven/sprites/whale-home.webp"
-        alt=""
-        width={60}
-        height={64}
-        decoding="async"
-      />
-      <span className="home-whale-entry__copy">
-        <strong id="home-whale-title">{t('user.games.copy.center.whalehaven.title')}</strong>
-        {homeStatus && statusLabel ? (
-          <span className="home-whale-entry__badge">
-            <StatusBadge tone={WHALE_STATUS_TONES[homeStatus]}>{statusLabel}</StatusBadge>
-          </span>
-        ) : (
-          <span>{t('user.home.whaleVisit')}</span>
-        )}
-      </span>
-      <Icon name="chevron-right" />
-    </Link>
-  );
-}
-
-function GachaCheckinCapsule({ accountId, enabled }: { accountId: string; enabled: boolean }) {
-  const { t } = useRegisteredCopy(pageCopyKeys);
-  const entry = useQuery({
+  const whale = useWhaleHavenAvailability(sessionReady);
+  const gachaEntry = useQuery({
     queryKey: gachaEntryKey(accountId),
     queryFn: ({ signal }) => apiFetch<GachaEntryState>('/api/gacha/entry', { signal }),
-    enabled,
+    enabled: sessionReady && gamesAvailable,
     retry: false,
     staleTime: 30_000,
   });
-  const data = entry.data;
-  if (!enabled || !entry.isSuccess || !data?.enabled) return null;
-  const canStandard = data.can_checkin === true;
-  const canLimited = data.can_checkin_limited === true;
-  if (!canStandard && !canLimited) return null;
-  const promptLabel =
+  const attendanceEntry = useQuery({
+    queryKey: attendanceKeys.entry(accountId),
+    queryFn: ({ signal }) => getAttendanceEntry(signal),
+    enabled: sessionReady,
+    retry: false,
+  });
+  useSiteMidnightRefetch(
+    attendanceEntry.data?.site_date,
+    attendanceEntry.data?.timezone_offset_minutes,
+    sessionReady,
+    attendanceEntry.refetch,
+  );
+
+  const whaleStatusLabel =
+    whale.homeStatus === 'unadopted'
+      ? t('user.home.whaleStatusUnadopted')
+      : whale.homeStatus === 'foraging'
+        ? t('user.home.whaleStatusForaging')
+        : whale.homeStatus === 'visiting'
+          ? t('user.home.whaleStatusVisiting')
+          : whale.homeStatus === 'hungry'
+            ? t('user.home.whaleStatusHungry')
+            : whale.homeStatus === 'needs_keeper_meal'
+              ? t('user.home.whaleStatusNeedsKeeperMeal')
+              : whale.homeStatus === 'guest_visiting'
+                ? t('user.home.whaleStatusGuestVisiting')
+                : whale.homeStatus === 'home_ok'
+                  ? t('user.home.whaleStatusHomeOk')
+                  : t('user.home.whaleVisit');
+  const whaleTone: StatusTone = whale.homeStatus ? WHALE_STATUS_TONES[whale.homeStatus] : 'info';
+
+  const gachaData = gachaEntry.data;
+  const canStandard = gachaData?.can_checkin === true;
+  const canLimited = gachaData?.can_checkin_limited === true;
+  const showGacha =
+    sessionReady &&
+    gamesAvailable &&
+    gachaEntry.isSuccess &&
+    gachaData?.enabled === true &&
+    (canStandard || canLimited);
+  const gachaPromptLabel =
     canStandard && canLimited
       ? t('user.home.gachaCheckinBoth')
       : canLimited
         ? t('user.home.gachaCheckinLimited')
         : t('user.home.gachaCheckinStandard');
+
+  const attData = attendanceEntry.data;
+  const showAttendance =
+    sessionReady &&
+    attendanceEntry.isSuccess &&
+    attData?.enabled === true &&
+    attData.signable_count > 0;
+  const attendancePromptLabel = showAttendance
+    ? attData.signable_count === 1
+      ? t('user.home.attendanceReadyOne', { title: attData.first_title })
+      : t('user.home.attendanceReadyMany', { count: String(attData.signable_count) })
+    : '';
+
+  if (!whale.open && !showGacha && !showAttendance) return null;
+
   return (
-    <Link className="nb-panel home-gacha-capsule" to="/activities/gacha">
-      <span className="home-gacha-capsule__title">{t('user.home.gachaTitle')}</span>
-      <StatusBadge tone="accent">{promptLabel}</StatusBadge>
-      <Icon name="chevron-right" />
-    </Link>
+    <div className="nb-panel home-reminders">
+      {whale.open ? (
+        <Link
+          className="home-reminder home-whale-entry"
+          to="/games/whale-haven"
+          aria-labelledby="home-whale-title"
+          aria-describedby="home-whale-status"
+        >
+          <span className="home-reminder__symbol" aria-hidden="true">
+            <img
+              src="/assets/whale-haven/sprites/whale-home.webp"
+              alt=""
+              width={36}
+              height={36}
+              decoding="async"
+            />
+          </span>
+          <span className="home-reminder__body">
+            <strong id="home-whale-title" className="home-reminder__title">
+              {t('user.games.copy.center.whalehaven.title')}
+            </strong>
+            <span id="home-whale-status" className="home-reminder__badge">
+              <StatusBadge tone={whaleTone}>{whaleStatusLabel}</StatusBadge>
+            </span>
+          </span>
+          <Icon name="chevron-right" />
+        </Link>
+      ) : null}
+      {showGacha ? (
+        <Link className="home-reminder" to="/activities/gacha">
+          <span className="home-reminder__symbol home-reminder__symbol--gacha" aria-hidden="true">
+            <Icon name="rewards" />
+          </span>
+          <span className="home-reminder__body">
+            <strong className="home-reminder__title">{t('user.home.gachaTitle')}</strong>
+            <span className="home-reminder__badge">
+              <StatusBadge tone="accent">{gachaPromptLabel}</StatusBadge>
+            </span>
+          </span>
+          <Icon name="chevron-right" />
+        </Link>
+      ) : null}
+      {showAttendance ? (
+        <Link className="home-reminder" to="/activities#attendance">
+          <span
+            className="home-reminder__symbol home-reminder__symbol--attendance"
+            aria-hidden="true"
+          >
+            <Icon name="calendar" />
+          </span>
+          <span className="home-reminder__body">
+            <strong className="home-reminder__title">{t('user.home.attendanceTitle')}</strong>
+            <span className="home-reminder__badge">
+              <StatusBadge tone="ok">{attendancePromptLabel}</StatusBadge>
+            </span>
+          </span>
+          <Icon name="chevron-right" />
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
@@ -839,13 +914,11 @@ export function HomeDashboard({
             ) : null
           }
         />
-        <div className="home-welcome__entries">
-          <WhaleHavenEntry enabled={sessionReady} />
-          <GachaCheckinCapsule
-            accountId={user.id}
-            enabled={sessionReady && adapters.games.state === 'available'}
-          />
-        </div>
+        <HomeReminders
+          accountId={user.id}
+          sessionReady={sessionReady}
+          gamesAvailable={adapters.games.state === 'available'}
+        />
       </div>
       {guide}
       <div className="home-daily">

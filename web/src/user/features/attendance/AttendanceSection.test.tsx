@@ -247,3 +247,41 @@ it('retries the original date and key after an uncertain sign-in across midnight
   expect(screen.getByText('Best streak')).toBeVisible();
   expect(screen.getByText('14 days')).toBeVisible();
 });
+
+it('exposes the #attendance anchor, hides when no active or upcoming period remains, and refetches on wakeup past site midnight', async () => {
+  const view = await renderWithProviders(<AttendanceSection account="7" />, { station: 'user' });
+  view.queryClient.setQueryData(['user', 'session'], attendanceAccount);
+  const entryKey = attendanceKeys.entry('7');
+  view.queryClient.setQueryData(entryKey, { enabled: true, signable_count: 1 });
+
+  const section = await screen.findByRole('region', { name: 'Sign-in activities' });
+  expect(section).toHaveAttribute('id', 'attendance');
+
+  api.sign.mockImplementation(async () => {
+    page.items[0] = { ...page.items[0], signed_today: true, can_sign_in: false };
+    return result();
+  });
+  await view.user.click(within(section).getByRole('button', { name: 'Sign in today' }));
+  await waitFor(() => expect(view.queryClient.getQueryState(entryKey)?.isInvalidated).toBe(true));
+
+  const callsBeforeWakeup = api.list.mock.calls.length;
+  page = attendancePage([]);
+  const afterMidnight = Date.parse('2026-11-03T00:00:00Z') - 480 * 60_000 + 86_400_000 + 5_000;
+  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(afterMidnight);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(callsBeforeWakeup));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Sign-in activities' })).not.toBeInTheDocument(),
+    );
+  } finally {
+    nowSpy.mockRestore();
+  }
+});
+
+it('retains the maintenance notice when attendance is paused with zero items', async () => {
+  page = { ...attendancePage([]), available: false };
+  await renderWithProviders(<AttendanceSection account="7" />, { station: 'user' });
+  expect(await screen.findByText('No sign-in activities yet')).toBeVisible();
+  expect(screen.getByText(/Sign-in activities are temporarily unavailable/)).toBeVisible();
+});

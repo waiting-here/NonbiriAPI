@@ -2582,7 +2582,29 @@
       "reviewSaved": "Review saved.",
       "chooseConnectionFirst": "Choose a key within its service.",
       "bindingEditScope": "Saving changes only the upstream services, models and APIs in this connection.",
-      "protocolSettings": "Protocol and format"
+      "protocolSettings": "Protocol and format",
+      "keyCatalog": {
+        "title": "View models for this key",
+        "scopePending": "Pending submission",
+        "scopeApproved": "Approved version",
+        "stateUnknown": "Not fetched yet",
+        "stateChecking": "Fetching",
+        "stateEmpty": "Fetched (empty list)",
+        "stateCount": "Fetched {{count}} models",
+        "stateFailed": "Last fetch failed",
+        "failedManualHint": "Manually added models are still listed below.",
+        "noDiscoverySource": "No automatic catalog configured; showing manually added models only.",
+        "searchLabel": "Search models",
+        "searchPlaceholder": "Model ID or name",
+        "modelColumn": "Model",
+        "originColumn": "Source",
+        "originPendingDiscovery": "Pending discovery",
+        "originApprovedDiscovery": "Approved discovery",
+        "originDonorManual": "Donor manual",
+        "originCharityManual": "Charity manual",
+        "empty": "No models recorded for this key yet.",
+        "emptySearch": "No matching models."
+      }
     },
     "agent": {
       "quota": {

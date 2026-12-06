@@ -152,6 +152,12 @@ export const router = createBrowserRouter([
         lazy: async () => ({ Component: (await import('./pages/ActivitiesPage')).ActivitiesPage }),
       },
       {
+        path: pathFor('admin-attendance-history'),
+        lazy: async () => ({
+          Component: (await import('./pages/AttendanceHistoryPage')).AttendanceHistoryPage,
+        }),
+      },
+      {
         path: pathFor('admin-reports'),
         lazy: async () => ({ Component: (await import('./pages/ReportsPage')).ReportsPage }),
       },

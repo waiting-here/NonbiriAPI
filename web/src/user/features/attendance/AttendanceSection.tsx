@@ -83,6 +83,7 @@ function AttendanceCard({
       context.assertCurrent();
       if (!error || responseOutcomeUnknown(error)) {
         void client.invalidateQueries({ queryKey: ['user', 'session'] });
+        void client.invalidateQueries({ queryKey: attendanceKeys.entry(account) });
         void client.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });
         void client.invalidateQueries({ queryKey: rewardKeys.user(account) });
         void client.invalidateQueries({ queryKey: limitedActivityKeys.root(account) });
@@ -344,9 +345,16 @@ export function AttendanceSection({ account }: { account: string }) {
   });
   const items = query.data?.items ?? [];
   const paused = query.data?.available === false;
+  if (query.data && query.data.available && query.data.total === 0) {
+    return null;
+  }
   const showPager = !!query.data && (query.data.total > query.data.page_size || pager.page !== '1');
   return (
-    <section className="attendance-section" aria-label={t('user.attendance.title')}>
+    <section
+      id="attendance"
+      className="attendance-section"
+      aria-label={t('user.attendance.title')}
+    >
       <SectionHead title={t('user.attendance.title')} description={t('user.attendance.intro')} />
       {query.isPending ? (
         <LoadingState />

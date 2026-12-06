@@ -3,6 +3,7 @@ import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
 import { DonationSourceContext } from '../DonationSourceContext';
 import { DonationUseReviewResults, DonationUsesPanel } from '../DonationUsesPanel';
+import { DonationKeyCatalogFold } from '../DonationKeyCatalogFold';
 import type { UseReviewResult } from '@shared/operations/donationUses';
 import type { ReviewedUseLabel } from '@shared/operations/donationUsesReview';
 import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
@@ -831,6 +832,13 @@ function DonationKeyPages({
                     if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
                     return { item: current, donationRevision: current.donation_revision };
                   }}
+                  onCapabilityLoss={onCapabilityLoss}
+                />
+                <DonationKeyCatalogFold
+                  role={role}
+                  accountId={accountId}
+                  donationId={item.id}
+                  keyId={key.id}
                   onCapabilityLoss={onCapabilityLoss}
                 />
                 {!key.maintenance_scope_required ? (

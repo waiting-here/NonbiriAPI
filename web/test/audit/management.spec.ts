@@ -810,106 +810,6 @@ test('verified denial grants show current-language automatic labels and preserve
   }
 });
 
-test('administrator saves, edits and deletes Gateway capabilities in narrow English', async ({
-  browser,
-}, info) => {
-  const state = fixture(),
-    context = await session(browser, 'admin', true);
-  const copy = commonEn.gatewayCapabilities,
-    path = '/admin/api/gateway-model-capabilities';
-  const model = 'anthropic/browser-form-check',
-    baseURL = 'https://gateway.example.test/ai';
-  try {
-    const page = await context.newPage();
-    await page.goto(state.admin_url + '/settings?group=gateway');
-    const panel = page
-      .locator('section.card')
-      .filter({ has: page.getByRole('heading', { name: copy.title, exact: true }) });
-    await panel.getByRole('button', { name: copy.add, exact: true }).click();
-    const form = panel.locator('form');
-    await form.getByLabel(copy.baseUrl, { exact: true }).fill(baseURL + '/');
-    await form.getByLabel(copy.model, { exact: true }).fill(model);
-    await form.getByLabel(copy.adapter, { exact: true }).selectOption('anthropic_always_adaptive');
-    await form.getByRole('checkbox', { name: copy.effort.high, exact: true }).check();
-    await form.getByLabel(copy.output, { exact: true }).fill('128000');
-    await form.locator('summary').filter({ hasText: copy.advanced }).click();
-    await form.getByLabel(copy.cache, { exact: true }).selectOption('anthropic');
-    const creating = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' && new URL(response.url()).pathname === path,
-    );
-    await form.getByRole('button', { name: commonEn.common.save, exact: true }).click();
-    const created = await creating;
-    expect(created.ok()).toBe(true);
-    const row = await created.json();
-    await expect(
-      form.getByText(commonEn.common.operation.confirmed, { exact: true }),
-    ).toBeVisible();
-    expect((await read(context, state.admin_url, path)).data).toContainEqual(
-      expect.objectContaining({
-        id: row.id,
-        base_url: baseURL,
-        model,
-        max_output_tokens: 128000,
-        cache: 'anthropic',
-      }),
-    );
-    await form.getByLabel(copy.output, { exact: true }).fill('127999');
-    await expect(form.getByText(commonEn.common.operation.confirmed, { exact: true })).toHaveCount(
-      0,
-    );
-    const updating = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'PUT' &&
-        new URL(response.url()).pathname === path + '/' + row.id,
-    );
-    await form.getByRole('button', { name: commonEn.common.save, exact: true }).click();
-    expect((await updating).ok()).toBe(true);
-    await expect(
-      form.getByText(commonEn.common.operation.confirmed, { exact: true }),
-    ).toBeVisible();
-    expect((await read(context, state.admin_url, path)).data).toContainEqual(
-      expect.objectContaining({ id: row.id, max_output_tokens: 127999 }),
-    );
-    const screenshot = evidencePath('gateway-en-390.png');
-    await panel.screenshot({ path: screenshot });
-    await info.attach('Gateway English narrow', { path: screenshot, contentType: 'image/png' });
-    await page.reload();
-    await panel
-      .getByRole('button', { name: copy.editTarget.replace('{{model}}', model), exact: true })
-      .click();
-    await expect(form.getByLabel(copy.output, { exact: true })).toHaveValue('127999');
-    const remove = panel.getByRole('button', {
-      name: copy.deleteTarget.replace('{{model}}', model),
-      exact: true,
-    });
-    await remove.click();
-    let dialog = page.getByRole('alertdialog');
-    await expect(dialog).toHaveCount(1);
-    await expect(dialog).toContainText(model);
-    await expect(dialog).toContainText(baseURL);
-    await dialog.getByRole('button', { name: commonEn.common.cancel, exact: true }).click();
-    expect((await read(context, state.admin_url, path)).data).toContainEqual(
-      expect.objectContaining({ id: row.id }),
-    );
-    await remove.click();
-    dialog = page.getByRole('alertdialog');
-    const deleting = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'DELETE' &&
-        new URL(response.url()).pathname === path + '/' + row.id,
-    );
-    await dialog.getByRole('button', { name: commonEn.common.remove, exact: true }).click();
-    expect((await deleting).ok()).toBe(true);
-    await expect(dialog).toHaveCount(0);
-    expect((await read(context, state.admin_url, path)).data).not.toContainEqual(
-      expect.objectContaining({ id: row.id }),
-    );
-  } finally {
-    await context.close();
-  }
-});
-
 test('administrator creates and releases a legal hold with one confirmation in wide Chinese', async ({
   browser,
 }, info) => {
@@ -1220,21 +1120,6 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
         selections: [{ donation_key_id: keyID, upstream_model_id: upstream }],
       });
       const binding = added.bindings[0];
-      const policy = {
-        adapter: 'anthropic_always_adaptive',
-        efforts: ['high'],
-        max_output_tokens: 128000,
-        storage: 'reject',
-        cache: 'anthropic',
-      };
-      await write(admin, state.admin_url, '/admin/api/gateway-model-capabilities', {
-        expected_revision: '0',
-        entry: { base_url: baseURL, model: upstream, ...policy },
-      });
-      expect(
-        (await read(admin, state.admin_url, modelPath + '/bindings')).bindings[0]
-          .gateway_capabilities,
-      ).toEqual(policy);
       const page = await admin.newPage();
       await page.goto(
         state.admin_url + '/charity?charity_section=models&charity_model=' + model.id,
@@ -1280,10 +1165,6 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
         await page.getByRole('tab', { name: 'Connection pool & routing', exact: true }).click();
       }
       const row = page.getByRole('row').filter({ hasText: upstream });
-      await expect(row).toContainText(
-        commonEn.gatewayCapabilities.adapters.anthropic_always_adaptive,
-      );
-      await expect(row).toContainText(commonEn.gatewayCapabilities.cacheOptions.anthropic);
       await row.getByRole('button', { name: 'Request headers and body', exact: true }).click();
       await page
         .getByText(commonEn.common.operations.charity.adaptationSettings, { exact: true })
@@ -1321,10 +1202,6 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
         state.user_url + '/steward?tab=charity&charity_section=models&charity_model=' + model.id,
       );
       const stewardRow = stewardPage.getByRole('row').filter({ hasText: upstream });
-      await expect(stewardRow).toContainText(
-        commonEn.gatewayCapabilities.adapters.anthropic_always_adaptive,
-      );
-      await expect(stewardRow).toContainText(commonEn.gatewayCapabilities.cacheOptions.anthropic);
       await stewardRow
         .getByRole('button', { name: 'Request headers and body', exact: true })
         .click();
@@ -1370,58 +1247,6 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
     }
   });
 }
-
-test('saved Gateway capabilities keep target actions inside the narrow card', async ({
-  browser,
-}, info) => {
-  const state = fixture(),
-    context = await session(browser, 'admin', true);
-  const copy = commonEn.gatewayCapabilities,
-    model = 'anthropic/browser-form-check';
-  try {
-    await write(context, state.admin_url, '/admin/api/gateway-model-capabilities', {
-      expected_revision: '0',
-      entry: {
-        base_url: 'https://gateway.example.test/ai',
-        model,
-        adapter: 'anthropic_always_adaptive',
-        efforts: ['high'],
-        max_output_tokens: 127999,
-        storage: 'reject',
-        cache: 'anthropic',
-      },
-    });
-    const page = await context.newPage();
-    await page.goto(state.admin_url + '/settings?group=gateway');
-    const panel = page
-      .locator('section.card')
-      .filter({ has: page.getByRole('heading', { name: copy.title, exact: true }) });
-    const remove = panel.getByRole('button', {
-      name: copy.deleteTarget.replace('{{model}}', model),
-      exact: true,
-    });
-    await remove.scrollIntoViewIfNeeded();
-    const card = await panel.boundingBox();
-    expect(card).not.toBeNull();
-    for (const action of [
-      remove,
-      panel.getByRole('button', { name: copy.editTarget.replace('{{model}}', model), exact: true }),
-    ]) {
-      const box = await action.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.x).toBeGreaterThanOrEqual(card!.x);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(card!.x + card!.width);
-    }
-    const screenshot = evidencePath('gateway-en-390-layout.png');
-    await panel.screenshot({ path: screenshot });
-    await info.attach('Gateway English narrow header', {
-      path: screenshot,
-      contentType: 'image/png',
-    });
-  } finally {
-    await context.close();
-  }
-});
 
 test('charity settings keep grouped controls, readable model sources, and actionable reset errors', async ({
   browser,

@@ -21,3 +21,18 @@ html:has(.harbor-frame[data-harbor-immersive]) body {
 .harbor-page #harbor-last {
   padding: 1rem;
 }
+.harbor-board-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-2) var(--nb-space-3);
+}
+.harbor-board-controls .nb-seg span {
+  white-space: nowrap;
+}
+@media (width < 40rem) {
+  .harbor-board-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

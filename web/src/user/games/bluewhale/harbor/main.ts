@@ -574,7 +574,9 @@ function finish(retired = false) {
         ? 'DeepSeek 啪地合上排班簿：「准点收工，省下的算力留给半夜五折谷电！剩下的堵港件下把再清！」'
         : '救生艇把鳍耳冒白烟的 DeepSeek 捞回了干坞。她倒干工靴里的海水，挂出免战牌：「咳……服务器繁忙，请稍后再试！下把开局先炫两盒热便当！」';
   $('finish-stats').innerHTML =
-    '<span>存活<b>' +
+    '<span>' +
+    (won ? '通关用时' : '存活') +
+    '<b>' +
     clockText(r.time) +
     '</b></span><span>击破<b>' +
     r.kills +
@@ -599,11 +601,17 @@ function receipt(v: Voyage) {
   return (
     (v.status === 'completed'
       ? '通关'
-      : v.status === 'abandoned' || v.status === 'returned'
-        ? '已返航'
-        : v.status === 'cancelled'
-          ? '航次已取消'
-          : '航行中断') +
+      : v.status === 'sealed'
+        ? '已封存'
+        : v.status === 'abandoned' || v.status === 'returned'
+          ? '已返航'
+          : v.status === 'cancelled'
+            ? '航次已取消'
+            : '航行中断') +
+    (typeof v.elapsed_seconds === 'number' &&
+    (v.elapsed_seconds > 0 || v.status === 'completed')
+      ? ' · 用时 ' + clockText(v.elapsed_seconds)
+      : '') +
     ' · 得分 ' +
     fmt(v.score) +
     ' · 门票 ' +

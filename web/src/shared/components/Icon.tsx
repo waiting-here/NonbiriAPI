@@ -1,66 +1,12 @@
 import type { ReactNode, SVGProps } from 'react';
 import {
-  GAME_ICON_NAMES,
   GAME_ICON_PATHS,
   ICON_STROKE_WIDTH,
   type GameIconName,
+  type IconName,
 } from './iconPaths';
 
-export const ICON_NAMES = [
-  'home',
-  'resources',
-  'models',
-  'assistant',
-  'charity',
-  'activities',
-  'games',
-  'diagnostics',
-  'account',
-  'endpoints',
-  'keys',
-  'logs',
-  'issues',
-  'steward',
-  'dashboard',
-  'users',
-  'alerts',
-  'settings',
-  'reports',
-  'announcements',
-  'rewards',
-  'debug',
-  'mainstream',
-  'policies',
-  'blacklist',
-  'inactivity',
-  'audit-trail',
-  'risk',
-  'economy',
-  'limited',
-  'menu',
-  'search',
-  'close',
-  'chevron-down',
-  'chevron-right',
-  'arrow-left',
-  'check',
-  'info',
-  'error',
-  'empty',
-  'maintenance',
-  'plus',
-  'copy',
-  'external-link',
-  'filter',
-  'sun',
-  'moon',
-  'palette',
-  'image',
-  ...GAME_ICON_NAMES,
-  'logout',
-] as const;
-
-export type IconName = (typeof ICON_NAMES)[number];
+export type { IconName } from './iconPaths';
 
 type IconProps = Omit<SVGProps<SVGSVGElement>, 'name'> & {
   name: IconName;
@@ -113,6 +59,13 @@ const PATHS: Record<Exclude<IconName, GameIconName>, ReactNode> = {
       <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" />
       <path d="M20 2v4M22 4h-4" />
       <circle cx="4" cy="20" r="2" />
+    </>
+  ),
+  // calendar-check
+  calendar: (
+    <>
+      <rect width="18" height="18" x="3" y="4" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18m-9 6 2 2 4-4" />
     </>
   ),
   // gamepad-2

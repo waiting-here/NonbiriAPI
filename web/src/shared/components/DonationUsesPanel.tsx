@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DonationUsesReviewAll, DonationUseReviewResults } from './DonationUsesPanelReview';
 export { DonationUseReviewResults } from './DonationUsesPanelReview';
 import { DonationKeyUseControls } from './DonationKeyUseControls';
+import { DonationKeyCatalogFold } from './DonationKeyCatalogFold';
+import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
 import { Fold, Note } from './ui';
 import { ErrorState, LoadingState } from './States';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -106,6 +108,7 @@ export function DonationUsesPanel({
           ]
         : [
             [...root, 'donation-uses', accountId, donationId],
+            donationKeyCatalogKeys.donation(role, accountId, donationId),
             charityKeys.donation(role, donationId),
             charityKeys.badge(role, accountId),
             [...charityKeys.root(role), 'key-pages', accountId, donationId],
@@ -150,6 +153,14 @@ export function DonationUsesPanel({
             uses={query.data}
           />
         )
+      ) : null}
+      {role !== 'owner' && donationKeyId ? (
+        <DonationKeyCatalogFold
+          role={role}
+          accountId={accountId}
+          donationId={donationId}
+          keyId={donationKeyId}
+        />
       ) : null}
       {!onReviewed ? (
         <DonationUseReviewResults results={receipt.results} labels={receipt.labels} />
@@ -237,6 +248,14 @@ export function DonationUsesPanel({
                       rerankURL={rerankURL}
                     />
                   ))}
+                {role !== 'owner' && !donationKeyId ? (
+                  <DonationKeyCatalogFold
+                    role={role}
+                    accountId={accountId}
+                    donationId={donationId}
+                    keyId={group.id}
+                  />
+                ) : null}
               </div>
             );
           })

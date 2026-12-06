@@ -5,7 +5,7 @@ export type WhaleOutfitId =
 
 export type WhaleRenderMode = 'pet' | 'rig' | 'sprite';
 
-export type FeedItemId = 'silver_fish' | 'sweet_shrimp' | 'berry_teacake';
+export type FeedItemId = 'silver_fish' | 'chazuke' | 'sweet_shrimp' | 'berry_teacake';
 
 export type DecorItemId =
   'jelly_lamp' | 'coral_tea' | 'golden_clam' | 'shell_cabinet' | 'pearl_clock' | 'sea_planter';
@@ -113,7 +113,7 @@ export interface SanctuaryBuffsState {
 
 export interface HomeSanctuaryState {
   troughGrams: number; // 0..360
-  troughFeedType: 'silver_fish' | 'sweet_shrimp';
+  troughFeedType: 'silver_fish' | 'chazuke' | 'sweet_shrimp';
   unclaimedPearls: number;
   pearlProgress: number; // 0..100
   recentFedHistory?: FedBucketEntry[]; // 近 48 小时自家投喂消耗记录（累计满 180g 才解锁社交蹭饭鲸币掉落）
@@ -147,7 +147,7 @@ export interface NeighborStation {
   whaleOutfit?: WhaleOutfitId;
   oceanTitle: string;
   troughGrams: number;
-  troughFeedType: 'silver_fish' | 'sweet_shrimp';
+  troughFeedType: 'silver_fish' | 'chazuke' | 'sweet_shrimp';
   whaleSatiety: number;
   whaleAtHome: boolean;
   equippedDecor: DecorItemId[];
@@ -197,7 +197,7 @@ export interface GameSnapshot {
   gameProfilePublic: boolean;
   pinnedNeighborIds?: string[]; // 星标常访好友海湾 ID 列表
   wallet: WalletState;
-  inventory: Record<FeedItemId, number>;
+  inventory: Omit<Record<FeedItemId, number>, 'chazuke'> & { chazuke?: number };
   whale: WhaleState;
   home: HomeSanctuaryState;
   guestVisit: GuestWhaleVisit | null;

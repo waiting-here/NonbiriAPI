@@ -158,6 +158,7 @@ const SEARCH_PAGES: Partial<
   'admin-activities': {
     subpages: [
       { labelKey: 'admin.attendance.title', hash: 'attendance' },
+      { labelKey: 'admin.attendance.historyTitle', routeId: 'admin-attendance-history' },
       {
         labelKey: 'admin.audit.gachaStatistics',
         routeId: 'admin-gacha',
