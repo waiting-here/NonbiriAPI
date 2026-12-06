@@ -126,12 +126,15 @@ export class VoyageRequests {
   }
 }
 
+export type HarborPhase = 'home' | 'sailing' | 'settling';
+
 export interface HarborHost {
   config: GamesSnapshot['bluewhale'];
   open: boolean;
   requests: VoyageRequests;
   refresh: (result: Voyage) => void;
   notifySound: (enabled: boolean) => void;
+  notifyPhase?: (phase: HarborPhase) => void;
 }
 export interface HarborFrame extends HTMLIFrameElement {
   harborHost?: HarborHost;

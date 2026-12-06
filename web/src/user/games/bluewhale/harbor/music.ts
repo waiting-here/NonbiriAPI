@@ -2,6 +2,21 @@ import { musicUrls } from '../../common/audio/assets';
 
 export type HarborTrack = 'lobby' | 'battle' | 'accelerated';
 
+type NetworkConnection = {
+  readonly saveData?: boolean;
+  readonly effectiveType?: string;
+};
+
+function isConstrainedNetwork(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (navigator.onLine === false) return true;
+  const conn = (navigator as Navigator & { readonly connection?: NetworkConnection }).connection;
+  if (!conn) return false;
+  return (
+    conn.saveData === true || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g'
+  );
+}
+
 async function readTrack(track: HarborTrack): Promise<ArrayBuffer> {
   const response = await fetch(musicUrls.light[track]);
   if (!response.ok) throw new Error('Music unavailable: ' + track);
@@ -17,21 +32,53 @@ type MusicVoice = {
 
 export class LikesMusic {
   private readonly buffers = new Map<HarborTrack, Promise<AudioBuffer>>();
+  private readonly failed = new Set<HarborTrack>();
   private readonly voices = new Set<MusicVoice>();
+  private readonly onOnline = () => this.retryFailed();
   private target: HarborTrack | null = 'lobby';
   private audible = false;
   private scheduled?: HarborTrack;
   private waiting?: HarborTrack;
   private epoch?: number;
-  constructor(private ctx: AudioContext, private bus: GainNode) {}
+  private disposed = false;
+  constructor(
+    private ctx: AudioContext,
+    private bus: GainNode,
+  ) {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.onOnline);
+    }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.onOnline);
+    }
+    this.select(null, false);
+  }
+
+  retryFailed() {
+    if (this.disposed || !this.failed.size) return;
+    this.failed.clear();
+    this.refresh();
+  }
 
   private buffer(track: HarborTrack) {
     let load = this.buffers.get(track);
     if (!load) {
-      load = readTrack(track).then(bytes => this.ctx.decodeAudioData(bytes)).catch(error => {
-        this.buffers.delete(track);
-        throw error;
-      });
+      load = readTrack(track)
+        .then((bytes) => this.ctx.decodeAudioData(bytes))
+        .then((decoded) => {
+          this.failed.delete(track);
+          return decoded;
+        })
+        .catch((error) => {
+          this.buffers.delete(track);
+          this.failed.add(track);
+          throw error;
+        });
       this.buffers.set(track, load);
     }
     return load;
@@ -52,22 +99,45 @@ export class LikesMusic {
   }
 
   refresh() {
+    if (this.disposed) return;
     const track = this.target;
-    if (!track || !this.audible || this.ctx.state !== 'running' ||
-      this.scheduled === track || this.waiting === track) return;
+    if (
+      !track ||
+      !this.audible ||
+      this.ctx.state !== 'running' ||
+      this.scheduled === track ||
+      this.waiting === track ||
+      this.failed.has(track)
+    )
+      return;
     this.waiting = track;
-    void this.buffer(track).then(buffer => {
-      if (!this.audible || this.ctx.state !== 'running' ||
-        this.target !== track || this.scheduled === track) return;
-      this.play(buffer);
-      this.scheduled = track;
-      // Only warm the boss arrangement once the player has actually set sail.
-      if (track === 'battle') void this.buffer('accelerated').catch(() => {});
-    }).catch(() => {
-      // The previous arrangement can continue if a music file is unavailable.
-    }).finally(() => {
-      if (this.waiting === track) this.waiting = undefined;
-    });
+    void this.buffer(track)
+      .then((buffer) => {
+        if (
+          this.disposed ||
+          !this.audible ||
+          this.ctx.state !== 'running' ||
+          this.target !== track ||
+          this.scheduled === track
+        )
+          return;
+        this.play(buffer);
+        this.scheduled = track;
+        // Only warm the boss arrangement once the player has set sail on an unconstrained connection.
+        if (
+          track === 'battle' &&
+          !isConstrainedNetwork() &&
+          !this.failed.has('accelerated')
+        ) {
+          void this.buffer('accelerated').catch(() => {});
+        }
+      })
+      .catch(() => {
+        // The previous arrangement can continue if a music file is unavailable.
+      })
+      .finally(() => {
+        if (this.waiting === track) this.waiting = undefined;
+      });
   }
 
   private play(buffer: AudioBuffer) {

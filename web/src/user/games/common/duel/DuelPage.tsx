@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { ErrorState, LoadingState } from '@shared/components/States';
-import { useGamesSnapshot } from '../snapshot';
+import { gameKeys, useGamesSnapshot } from '../snapshot';
 import { isMaintenance } from '../request';
 import { GameBackLink } from '../GameBackLink';
 import type { DuelGame, DuelConfig, DuelLobbyContext } from './types';
@@ -19,7 +20,37 @@ const unavailable: DuelConfig = { enabled: false, available: false, modes: {} };
 
 function DuelPage({ game }: { readonly game: DuelGame }) {
   const [params] = useSearchParams();
-  const snapshot = useGamesSnapshot();
+  const client = useQueryClient();
+  const isCompanion = params.get('opponent') === 'companion';
+  const checkPlaying = useCallback(() => {
+    if (isCompanion) {
+      const home = client.getQueryData<{ active?: unknown | null }>([
+        'user',
+        'games',
+        game,
+        'companion',
+        '',
+      ]);
+      return Boolean(home?.active);
+    }
+    const home = client.getQueryData<{ current?: unknown | null }>(['user', 'games', game, 'state']);
+    return Boolean(home?.current);
+  }, [client, game, isCompanion]);
+  const [playing, setPlaying] = useState(checkPlaying);
+  useEffect(() => {
+    const sync = () => {
+      const next = checkPlaying();
+      setPlaying((prev) => {
+        if (prev && !next) {
+          void client.invalidateQueries({ queryKey: gameKeys.snapshot }, { cancelRefetch: false });
+        }
+        return next;
+      });
+    };
+    sync();
+    return client.getQueryCache().subscribe(sync);
+  }, [checkPlaying, client]);
+  const snapshot = useGamesSnapshot({ paused: playing });
   const { refetch } = snapshot;
   const refreshWallets = useCallback(() => refetch(), [refetch]);
   if (snapshot.isPending)

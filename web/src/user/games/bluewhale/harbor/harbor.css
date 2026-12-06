@@ -801,13 +801,6 @@ h1 img {
   justify-content: flex-end;
   margin-top: 10px;
 }
-.card.dash-card {
-  border-color: #e6ac5a;
-  background: linear-gradient(135deg, #53442c, #262c40 88%);
-}
-.card.dash-card .glyph {
-  color: #ffcd6a;
-}
 .launch {
   border-radius: 3px 13px 3px 13px;
   box-shadow:
@@ -876,6 +869,9 @@ h1 img {
   font-size: clamp(23px, 3vw, 40px);
   line-height: 1.1;
 }
+.sheet h2:focus {
+  outline: none;
+}
 .explain {
   margin: 0 0 14px;
   color: #c4dce1;
@@ -899,13 +895,30 @@ h1 img {
   gap: 7px;
   min-height: 154px;
 }
-.card:hover,
-.card:focus-visible {
-  border-color: var(--gold);
-  background: linear-gradient(155deg, #286067, #133349 85%);
+.card:hover {
+  border-color: var(--aqua);
+  background: linear-gradient(155deg, #246872, #12344b 85%);
+}
+.card.dash-card {
+  border-color: #e6ac5a;
+  background: linear-gradient(135deg, #5c4928, #262c40 88%);
+}
+.card.dash-card:hover {
+  border-color: #ffdf8e;
+  background: linear-gradient(135deg, #70582f, #2f3650 88%);
 }
 .card.rare {
+  border-color: #b98ce0;
   background: linear-gradient(160deg, #5b4570, #291e44);
+}
+.card.rare:hover {
+  border-color: #e2baff;
+  background: linear-gradient(160deg, #6e5388, #332554);
+}
+.card:focus-visible {
+  outline: 3px solid #fffdf2;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px #071527cc;
 }
 .card .glyph {
   color: #89ffed;
@@ -913,12 +926,21 @@ h1 img {
     900 29px/1 Georgia,
     serif;
 }
+.card.dash-card .glyph {
+  color: #ffcd6a;
+}
 .card.rare .glyph {
   color: #ffd69e;
 }
 .card small {
   color: var(--gold);
   font-size: 11px;
+}
+.card.dash-card small {
+  color: #ffe29a;
+}
+.card.rare small {
+  color: #ebd0ff;
 }
 .card b {
   font-size: 17px;

@@ -397,26 +397,6 @@
   display: flex;
   gap: var(--nb-space-3);
 }
-.gacha-card--SP {
-  --rarity-color: #a6e8df;
-  border-color: #d7baef;
-  box-shadow:
-    0 0 0 1px #e2c588,
-    0 5px 22px #a6cfc133;
-}
-.gacha-card--SP .gacha-card__rarity {
-  color: #fff5d8;
-  background: linear-gradient(110deg, #835a9a, #275c61);
-  border-color: #e4c694;
-}
-.gacha-card__rarity {
-  font-size: var(--nb-font-size-lg);
-  font-weight: var(--nb-font-weight-bold);
-  letter-spacing: 0.04em;
-  padding: var(--nb-space-1) var(--nb-space-2);
-  min-width: 40px;
-  text-align: center;
-}
 .gacha-appearance-reward {
   display: flex;
   align-items: center;

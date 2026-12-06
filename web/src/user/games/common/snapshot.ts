@@ -298,8 +298,9 @@ export function normalizeGamesSnapshot(value: unknown): GamesSnapshot {
   };
 }
 
-export function useGamesSnapshot() {
+export function useGamesSnapshot(options?: { readonly paused?: boolean }) {
   const visible = useGameVisibility();
+  const paused = options?.paused === true;
   return useQuery({
     queryKey: gameKeys.snapshot,
     queryFn: async ({ signal }) =>
@@ -312,9 +313,9 @@ export function useGamesSnapshot() {
         ).data,
       ),
     staleTime: 10_000,
-    refetchInterval: visible ? 10_000 : false,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    refetchInterval: visible && !paused ? 10_000 : false,
+    refetchOnWindowFocus: paused ? false : 'always',
+    refetchOnReconnect: paused ? false : 'always',
     retry: false,
   });
 }

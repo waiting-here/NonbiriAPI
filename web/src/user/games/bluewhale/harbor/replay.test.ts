@@ -59,3 +59,16 @@ it('interrupts restoration after a navigation', async () => {
   abort.abort();
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 });
+
+it('exports mid-run checkpoints without splitting active RLE movement spans', () => {
+  const uninterrupted = new RecordedRun('express', 11, 1280, 720);
+  const checkpointed = new RecordedRun('express', 11, 1280, 720);
+  for (let tick = 0; tick < 360; tick++) {
+    uninterrupted.step({ x: 1, y: 0 });
+    checkpointed.step({ x: 1, y: 0 });
+    if (tick === 179 || tick === 240) {
+      expect(checkpointed.body().commands.length).toBeGreaterThan(0);
+    }
+  }
+  expect(checkpointed.body()).toEqual(uninterrupted.body());
+});

@@ -149,6 +149,7 @@ export async function createScene(id, polished = false, options = {}) {
   function lighting(body, dark, time) {
     if (!polished) return body;
     const ctx = lit.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
     ctx.clearRect(0, 0, width, height);
     ctx.save();
     if (!claude && refined) {
@@ -274,8 +275,9 @@ export async function createScene(id, polished = false, options = {}) {
     ctx.restore();
   }
   function paintCharacter(canvas, dark = false, time = 0, forcedBlink = 0) {
-    materials?.setResolution(canvas.width, canvas.height);
+    materials?.setResolution(Math.max(width, canvas.width), Math.max(height, canvas.height));
     const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
@@ -359,7 +361,12 @@ export async function createScene(id, polished = false, options = {}) {
         canvas.height,
         options.characterOnly ? options.momentFrame : undefined,
       ).width / stageWidth;
-    materials?.setResolution(width * scale * sourceScale, height * scale * sourceScale);
+    // Keep character material plates at or above native plate resolution so lighting()
+    // composites 1:1 instead of downsampling to stage size and upsampling back to lit.
+    materials?.setResolution(
+      Math.max(width, width * scale * sourceScale),
+      Math.max(height, height * scale * sourceScale),
+    );
     const { phase, eyelid, body } = pose(time, motion, forcedBlink);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -387,8 +394,8 @@ export async function createScene(id, polished = false, options = {}) {
       background.setProjectionScale?.(Math.max(Math.abs(projection.a), Math.abs(projection.d)));
       if (environment) {
         environmentMaterials?.setResolution(
-          1536 * backdrop.scale * sourceScale,
-          1024 * backdrop.scale * sourceScale,
+          Math.max(1536, 1536 * backdrop.scale * sourceScale),
+          Math.max(1024, 1024 * backdrop.scale * sourceScale),
         );
         environment.draw(ctx, motion ? time : 0, dark);
         dust(ctx, motion ? time : 0, dark, false);

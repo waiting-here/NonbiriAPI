@@ -5,6 +5,7 @@ export type RomanceTheme = 'elopement' | 'heart-thief';
 export function romanceAppearancePlacement(width: number, height: number, theme: RomanceTheme) {
   const desktop = width >= 1024;
   const source = theme === 'elopement' ? [1024, 1536] : [1086, 1448];
+  const reserve = width >= 1280 ? Math.max(288, Math.min(544, width * 0.28)) : Infinity;
   // Keep an adult scale beside the 404 px console, including wide viewports.
   const heroHeight =
     theme === 'heart-thief'
@@ -17,20 +18,25 @@ export function romanceAppearancePlacement(width: number, height: number, theme:
               heartThiefStance.anchor[1],
           )
         : height * 0.86
-      : height * (desktop ? 0.75 : 0.74);
+      : desktop
+        ? Math.min(height * 0.89, ((reserve / 0.765) * 1536) / 1024)
+        : height * (width > height ? 0.9 : 0.86);
   const heroWidth = (heroHeight * source[0]) / source[1];
-  // A tall character plate still leaves room for the flower and hair beside the face.
-  const headMargin = heroWidth * (theme === 'elopement' ? 0.22 : 0.16);
+  // Reserve right margin for Claude's tote bag (x = 638..878 / 1024) and GLM's rotated
+  // invitation envelope corner (x' = 758.7 / 1086 ≈ 0.70) while staying outside the main column.
+  const headMargin = heroWidth * (theme === 'elopement' ? 0.395 : 0.23);
   const sideMargin = Math.max(72, Math.min(184, (width - 1184) / 4));
   const center = desktop
     ? width - Math.max(headMargin, sideMargin + (theme === 'heart-thief' ? 16 : 0))
-    : width * (theme === 'elopement' ? 0.6 : 0.63);
+    : width * (theme === 'elopement' ? 0.58 : 0.63);
   return {
     left: center - heroWidth / 2,
     top:
       theme === 'heart-thief' && desktop
         ? Math.max(height * 0.075, height * 0.995 - heroHeight)
-        : height * 0.975 - heroHeight,
+        : theme === 'elopement'
+          ? height * 0.985 - heroHeight
+          : height * 0.975 - heroHeight,
     width: heroWidth,
     height: heroHeight,
   };

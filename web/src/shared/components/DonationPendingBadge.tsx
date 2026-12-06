@@ -3,7 +3,7 @@ import {
   hasStewardPermission,
   type StewardPermissions,
 } from '@shared/operations/stewardPermissions';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapshot';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,6 +13,44 @@ import { getManagedDonationsPage } from '@shared/operations/donationPages';
 import { clearStationSession } from '@shared/charityManagement';
 import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import './donationPendingBadge.css';
+
+function isTopBarOccluded() {
+  if (typeof document === 'undefined') return false;
+  return (
+    document.fullscreenElement != null ||
+    document.documentElement.dataset.backgroundView === 'true' ||
+    document.querySelector('iframe[data-harbor-immersive]') != null
+  );
+}
+
+function useTopBarOccluded() {
+  const [occluded, setOccluded] = useState(isTopBarOccluded);
+  useEffect(() => {
+    const sync = () => setOccluded(isTopBarOccluded());
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    const rootObserver = new MutationObserver(sync);
+    rootObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-background-view'],
+    });
+    const bodyObserver = new MutationObserver(sync);
+    if (document.body) {
+      bodyObserver.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-harbor-immersive'],
+      });
+    }
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      rootObserver.disconnect();
+      bodyObserver.disconnect();
+    };
+  }, []);
+  return occluded;
+}
 
 export function DonationPendingBadge({
   role,
@@ -45,6 +83,7 @@ export function DonationPendingBadge({
   const identity = `${role}:${accountID}:${revision}`;
   const [revokedIdentity, setRevokedIdentity] = useState('');
   const revoked = revokedIdentity === identity;
+  const occluded = useTopBarOccluded();
   const badge = useQuery({
     queryKey:
       role === 'admin'
@@ -71,10 +110,25 @@ export function DonationPendingBadge({
     enabled: eligible && !revoked && accountID !== '',
     retry: false,
     staleTime: 0,
-    refetchInterval: revoked ? false : 30_000,
+    refetchInterval: revoked || occluded ? false : 30_000,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: 'always',
+    refetchOnWindowFocus: occluded ? false : 'always',
+    refetchOnReconnect: occluded ? false : true,
   });
+  const wasOccluded = useRef(occluded);
+  useEffect(() => {
+    const exited = wasOccluded.current && !occluded;
+    wasOccluded.current = occluded;
+    if (
+      exited &&
+      eligible &&
+      !revoked &&
+      accountID !== '' &&
+      document.visibilityState === 'visible'
+    ) {
+      void badge.refetch();
+    }
+  }, [occluded, eligible, revoked, accountID, badge]);
   const lost = isUnauthorized(badge.error) || isManagementForbidden(badge.error);
   useEffect(() => {
     if (!revoked) return;

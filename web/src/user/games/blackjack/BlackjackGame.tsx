@@ -328,8 +328,15 @@ export function BlackjackGame() {
   const text = useDuelText();
   const { language, text: gameCopy } = useGameCopy();
   const game = useBlackjack();
-  const snapshot = useGamesSnapshot();
   const home = game.query.data;
+  const activeHand = Boolean(
+    home?.you &&
+      (home.you.state === 'playing' || home.you.state === 'seated') &&
+      home.table &&
+      home.table.phase !== 'result' &&
+      home.table.phase !== 'cancelled',
+  );
+  const snapshot = useGamesSnapshot({ paused: activeHand });
   const audioFacts = useSnapshotAudioFacts(home, blackjackAudioFacts);
   const audio = useArcadeAudio('blackjack', {
     facts: audioFacts,

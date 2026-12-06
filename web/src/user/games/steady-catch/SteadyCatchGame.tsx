@@ -140,6 +140,7 @@ function Round({
   openHelp,
   asset,
   coarse,
+  onPlayingChange,
 }: {
   initial: Session | null;
   phrases: readonly Phrase[];
@@ -157,6 +158,7 @@ function Round({
   openHelp: () => void;
   asset: AssetStatus;
   coarse: boolean;
+  onPlayingChange?: (playing: boolean) => void;
 }) {
   const t = useCatchText();
   const [session] = useState(() => (initial ? new CatchSession(initial, phrases, send) : null));
@@ -174,10 +176,17 @@ function Round({
   useEffect(() => {
     collectionRef.current = [];
     controllerRef.current = session;
-    if (!session) return;
+    if (!session) {
+      onPlayingChange?.(false);
+      return;
+    }
     let terminal = session.terminal;
+    const syncPlaying = () =>
+      onPlayingChange?.(!session.terminal && (session.active || session.countdown != null || session.busy));
+    syncPlaying();
     const unsubscribe = session.subscribe(() => {
       update((v) => v + 1);
+      syncPlaying();
       if (!terminal && session.terminal) {
         terminal = true;
         refresh();
@@ -202,12 +211,13 @@ function Round({
     return () => {
       mounted = false;
       unsubscribe();
+      onPlayingChange?.(false);
       controllerRef.current = null;
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('blur', blur);
       void session.pause();
     };
-  }, [session, refresh, autoStart, controllerRef, collectionRef]);
+  }, [session, refresh, autoStart, controllerRef, collectionRef, onPlayingChange]);
   const state = session?.state ?? idle,
     result = session?.authority;
   const terminal = !!session?.terminal,
@@ -679,7 +689,8 @@ function Round({
 export function SteadyCatchGame() {
   const t = useCatchText(),
     cache = useQueryClient();
-  const snapshot = useGamesSnapshot();
+  const [playing, setPlaying] = useState(false);
+  const snapshot = useGamesSnapshot({ paused: playing });
   const { asset, coarse } = usePresentation();
   const catalog = useQuery({
     queryKey: ['user', 'games', 'steadycatch', 'catalog'],
@@ -863,6 +874,7 @@ export function SteadyCatchGame() {
             openHelp={() => openDialog('help')}
             asset={asset}
             coarse={coarse}
+            onPlayingChange={setPlaying}
           />
         )}
         <CatchLeaderboard />

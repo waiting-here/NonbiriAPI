@@ -520,8 +520,12 @@
 }
 .fatfish-admin .fatfish-bottom-actions {
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  gap: var(--nb-space-2);
   flex-wrap: wrap;
+}
+.fatfish-admin .fatfish-bottom-actions > button {
+  white-space: nowrap;
 }
 .fatfish-admin .fatfish-danger,
 .fatfish-admin .nb-more__menu .is-danger {
@@ -587,24 +591,36 @@
     order: 2;
   }
   .fatfish-admin .fatfish-mobile-only {
-    display: block;
+    display: flex;
   }
   .fatfish-admin .fatfish-geometry-mode,
   .fatfish-admin .fatfish-desktop-only {
     display: none;
   }
   .fatfish-admin .fatfish-bottom-bar {
-    gap: 0.4rem;
+    gap: var(--nb-space-2);
     bottom: 0;
-    padding: 0.5rem;
+    padding: var(--nb-space-2);
   }
   .fatfish-admin .fatfish-bottom-actions {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    align-items: stretch;
     width: 100%;
+    gap: var(--nb-space-2);
   }
   .fatfish-admin .fatfish-bottom-actions > button {
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 2.75rem;
     font-size: var(--nb-font-size-sm);
+    white-space: nowrap;
+  }
+  .fatfish-admin .fatfish-bottom-actions > .fatfish-mobile-only {
+    flex: 0 0 auto;
+  }
+  .fatfish-admin .fatfish-bottom-actions > .fatfish-mobile-only .nb-btn {
+    min-height: 2.75rem;
+    font-size: var(--nb-font-size-sm);
+    white-space: nowrap;
   }
   .fatfish-admin .fatfish-readiness {
     flex-basis: 100%;

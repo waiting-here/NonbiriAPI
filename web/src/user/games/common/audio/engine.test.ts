@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { musicUrls } from './assets';
 import { createArcadeAudio, gainAt, nextBeat, type ArcadeAudio } from './engine';
 import { duckLevel, effectMix } from './mix';
 
@@ -305,5 +306,57 @@ describe('sample effects', () => {
     resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
     await settle();
     expect(context.sources).toHaveLength(0);
+  });
+
+  it('negatively caches failed music and effects across unlocks until online or re-enabled, and skips preload on weak networks', async () => {
+    const context = new Context();
+    let failRequests = true;
+    const fetcher = vi.fn<(...args: [RequestInfo | URL, RequestInit?]) => Promise<unknown>>(
+      async () =>
+        failRequests
+          ? { ok: false, arrayBuffer: async () => new ArrayBuffer(0) }
+          : { ok: true, arrayBuffer: async () => new ArrayBuffer(8) },
+    );
+    vi.stubGlobal('fetch', fetcher);
+    Object.defineProperty(navigator, 'connection', {
+      configurable: true,
+      value: { saveData: true, effectiveType: '2g' },
+    });
+    const engine = createArcadeAudio({
+      game: 'likes',
+      quality: 'light',
+      contextFactory: () => context as unknown as AudioContext,
+    });
+    engines.push(engine);
+    const settleAll = async () => {
+      for (let i = 0; i < 240; i++) await Promise.resolve();
+    };
+    try {
+      engine.setMusic('lobby');
+      engine.setEffectsEnabled(true);
+      await engine.unlock();
+      await settleAll();
+      const initialCalls = fetcher.mock.calls.length;
+      expect(initialCalls).toBeGreaterThan(1);
+
+      // Subsequent unlocks from pointer/key gestures must not retry negatively cached assets.
+      await engine.unlock();
+      await engine.unlock();
+      await settleAll();
+      expect(fetcher).toHaveBeenCalledTimes(initialCalls);
+
+      // Coming back online retries failed music and effects without running background 6-track preload under 2g/saveData.
+      failRequests = false;
+      window.dispatchEvent(new Event('online'));
+      await settleAll();
+      expect(fetcher).toHaveBeenCalledTimes(initialCalls * 2);
+      const musicSet = new Set<string>(Object.values(musicUrls.light));
+      const musicFetches = fetcher.mock.calls
+        .slice(initialCalls)
+        .filter((call) => musicSet.has(String(call[0])));
+      expect(musicFetches).toHaveLength(1);
+    } finally {
+      delete (navigator as { connection?: unknown }).connection;
+    }
   });
 });

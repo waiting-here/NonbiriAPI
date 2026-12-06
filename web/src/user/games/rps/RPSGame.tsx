@@ -947,11 +947,14 @@ export function RPSGame() {
   const sound = useGameSound('rps');
   const playSound = sound.play;
   const queryClient = useQueryClient();
-  const snapshot = useGamesSnapshot();
+  const [playing, setPlaying] = useState(false);
+  const snapshot = useGamesSnapshot({ paused: playing });
   const maintenance = isMaintenance(snapshot.error);
   const homeQuery = useRPSState(Boolean(snapshot.data));
   const home = homeQuery.data;
   const session = home?.kind === 'session' ? home.session : null;
+  const activeRound = home?.kind === 'session';
+  if (activeRound !== playing) setPlaying(activeRound);
   const authoritativeMode =
     home?.kind === 'session' ? home.session.mode : home?.kind === 'queue' ? home.queue.mode : null;
   const [selectedMode, setSelectedMode] = useState<RPSMode>('quick');
