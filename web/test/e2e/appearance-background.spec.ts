@@ -67,6 +67,13 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         await expect(page.locator('.nb-user-shell')).toBeHidden();
         const back = view.getByRole('button', { name: '返回页面', exact: true });
         await expect(back).toBeFocused();
+        const artwork = page.locator('.nb-art-stage');
+        if (width === 390) {
+          const full = (await artwork.boundingBox())!;
+          expect(full.width).toBe(width);
+          expect(full.height).toBeCloseTo((width * 9) / 16, 1);
+          expect(full.y + full.height / 2).toBeCloseTo(844 / 2, 1);
+        }
         await page.keyboard.press('Tab');
         await expect(page.locator('.nb-user-shell :focus')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -97,12 +104,47 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         await expect(amount).toHaveValue('2');
         await expect(trigger).toBeFocused();
         await trigger.click();
+        if (design === 'heart-thief' || design === 'elopement') {
+          await expect(view).toBeVisible();
+          // Sample the first frame after returning, before a later reflow can hide a gap.
+          await artwork.evaluate((stage) => {
+            const observer = new ResizeObserver(() => {
+              if (document.documentElement.dataset.backgroundView) return;
+              observer.disconnect();
+              const bounds = stage.getBoundingClientRect();
+              const image = stage.querySelector('.nb-appearance-still')!.getBoundingClientRect();
+              stage.dataset.firstFrameCovered = String(
+                image.top <= bounds.top + 1 &&
+                  image.bottom >= bounds.bottom - 1 &&
+                  image.left <= bounds.left + 1 &&
+                  image.right >= bounds.right - 1,
+              );
+            });
+            observer.observe(stage);
+          });
+        }
         await page.keyboard.press('Escape');
         await expect(view).toHaveCount(0);
         await expect(trigger).toBeFocused();
+        if (design === 'heart-thief' || design === 'elopement') {
+          await expect(artwork).toHaveAttribute('data-first-frame-covered', 'true');
+        }
         if (width < 1024) {
           await page.getByRole('button', { name: '关闭', exact: true }).click();
           await expect(page.locator('.nb-appearance-option').first()).toBeHidden();
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await expect(artwork).toHaveCSS('position', 'fixed');
+          const frame = (await artwork.boundingBox())!;
+          const header = (await page.locator('.nb-user-header').boundingBox())!;
+          expect(frame.x).toBe(0);
+          expect(frame.width).toBe(width);
+          expect(frame.y).toBeCloseTo(header.height, 0);
+          expect(frame.y + frame.height).toBe(844);
+          const main = (await page.locator('main').boundingBox())!;
+          expect(main.y).toBeLessThan(header.height + 48);
+          await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+          await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+          expect(await artwork.boundingBox()).toEqual(frame);
           await page.evaluate(() => window.scrollTo(0, 0));
         }
         if (process.env.NONBIRI_VISUAL_DIR)
@@ -190,11 +232,20 @@ for (const mode of ['light', 'dark']) {
       [1440, 1400],
       [1280, 720],
       [1265, 720],
+      [1120, 720],
+      [1119, 720],
       [768, 720],
+      [844, 390],
       [390, 844],
     ]) {
       await page.setViewportSize({ width, height });
-      if (width >= 768 && width <= 1280) {
+      if (width < 1120) {
+        const stage = page.locator('.nb-art-stage');
+        await expect(stage).toHaveCSS('position', 'fixed');
+        const box = (await stage.boundingBox())!;
+        expect(box.width).toBe(width);
+        expect(box.y + box.height).toBe(height);
+      } else if (width <= 1280) {
         const shell = (await page.locator('.nb-user-shell').boundingBox())!;
         const band = (await page.locator('.nb-art-stage').boundingBox())!;
         expect(band.x).toBe(shell.x);

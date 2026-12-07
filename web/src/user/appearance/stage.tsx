@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { SizeContext, windowSize } from './stage-size';
 import { useBackgroundPlayback } from './playback-context';
 
@@ -21,11 +22,15 @@ export function ArtworkStage({ group, children }: { group: boolean; children: Re
       setSize((old) => (old[0] === w && old[1] === h ? old : [w, h]));
     };
     measure();
+    // The viewer and the workspace share the same layers. Fit them to the new
+    // stage before this paint, otherwise the old landscape crop leaves a gap.
     const observer =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => flushSync(measure));
     observer?.observe(stage);
     if (header) observer?.observe(header);
-    window.addEventListener('resize', measure);
+    if (!observer) window.addEventListener('resize', measure);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);

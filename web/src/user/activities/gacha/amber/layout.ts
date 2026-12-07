@@ -13,7 +13,7 @@ export function amberAppearancePlacement(width: number, height: number) {
     (Math.max(1, available) * 1516) / 1037,
   );
   const heroWidth = (heroHeight * 1037) / 1516;
-  // Move from the centre of the mobile band to the right-hand column
+  // Move from the centre of the mobile background to the right-hand column
   // continuously, including while the wider workspace still uses a band.
   const center = Math.min(
     width * 0.6 + Math.max(0, width - 768),

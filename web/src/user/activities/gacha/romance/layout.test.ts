@@ -42,10 +42,15 @@ it.each(['elopement', 'heart-thief'] as const)(
 
 it.each([
   [390, 208],
+  [320, 780],
+  [390, 782],
+  [430, 870],
+  [1024, 1300],
   [390, (390 * 9) / 16],
   [1440, (1440 * 9) / 16],
 ])('keeps the reaching hand, tote and front shoe inside the %s × %s stage', (width, height) => {
   const box = romanceAppearancePlacement(width, height, 'elopement');
+  expect(box.left + (134 * box.width) / 1024).toBeGreaterThan(8);
   expect(box.left + (277 * box.width) / 1024).toBeGreaterThan(0);
   expect(box.left + (878 * box.width) / 1024).toBeLessThan(width - 8);
   const shoe = box.top + (1518 * box.height) / 1536;

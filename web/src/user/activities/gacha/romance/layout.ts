@@ -2,8 +2,12 @@ import { heartThiefStance } from './heart-thief-stance';
 
 export type RomanceTheme = 'elopement' | 'heart-thief';
 
+// Keep the landscape camera in appreciation mode and on desktop workspaces.
+const fitsSidePlacement = (width: number, height: number) =>
+  width >= 1120 || (width >= 1024 && width >= height);
+
 export function romanceAppearancePlacement(width: number, height: number, theme: RomanceTheme) {
-  const desktop = width >= 1024;
+  const desktop = fitsSidePlacement(width, height);
   const source = theme === 'elopement' ? [1024, 1536] : [1086, 1448];
   const reserve = width >= 1280 ? Math.max(288, Math.min(544, width * 0.28)) : Infinity;
   const heroHeight =
@@ -11,7 +15,10 @@ export function romanceAppearancePlacement(width: number, height: number, theme:
       ? height * (desktop ? 0.91 : 0.86)
       : desktop
         ? Math.min(height * 0.89, ((reserve / 0.765) * 1536) / 1024)
-        : height * (width > height ? 0.9 : 0.86);
+        : Math.min(
+            height * (width > height ? 0.9 : 0.86),
+            (Math.max(1, width - 24) * 1536) / (878 - 134),
+          );
   const heroWidth = (heroHeight * source[0]) / source[1];
   // Reserve right margin for Claude's tote bag (x = 638..878 / 1024) and GLM's rotated
   // invitation envelope corner (x' = 758.7 / 1086 ≈ 0.70) while staying outside the main column.
@@ -19,7 +26,10 @@ export function romanceAppearancePlacement(width: number, height: number, theme:
   const sideMargin = Math.max(72, Math.min(184, (width - 1184) / 4));
   const center = desktop
     ? width - Math.max(headMargin, sideMargin + (theme === 'heart-thief' ? 16 : 0))
-    : width * (theme === 'elopement' ? 0.58 : 0.63);
+    : Math.min(
+        width * (theme === 'elopement' ? 0.58 : 0.63),
+        width - 12 - heroWidth * (theme === 'elopement' ? (878 - 512) / 1024 : 0.2),
+      );
   return {
     left: center - heroWidth / 2,
     top: height * (theme === 'elopement' ? 0.985 : 0.965) - heroHeight,
@@ -35,8 +45,8 @@ export function romanceBackdropPlacement(
   theme: RomanceTheme = 'elopement',
 ) {
   if (theme === 'heart-thief') {
-    const desktop = viewportWidth >= 1024;
     const density = width / viewportWidth;
+    const desktop = fitsSidePlacement(viewportWidth, height / density);
     const hero = romanceAppearancePlacement(viewportWidth, height / density, theme);
     const characterScale = (hero.height * density) / heartThiefStance.contentHeight;
     // The far stiletto is the highest, rightmost point of the two soles.

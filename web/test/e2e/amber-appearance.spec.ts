@@ -73,7 +73,7 @@ for (const width of [1440, 390]) {
       .toBe(1037);
     const before = await still.boundingBox();
     const stage = await page.locator('.nb-art-stage').boundingBox();
-    expect(before!.height * (1516 / 1560)).toBeGreaterThan(width === 390 ? 170 : 590);
+    expect(before!.height * (1516 / 1560)).toBeGreaterThan(width === 390 ? 520 : 590);
     expect(before!.x + before!.width).toBeLessThan(stage!.x + stage!.width - 8);
     expect(before!.y + before!.height).toBeLessThan(stage!.y + stage!.height);
     if (width === 1440) {

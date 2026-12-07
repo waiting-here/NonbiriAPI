@@ -685,7 +685,9 @@ html:not([data-background-view='true'], [data-appearance='heart-moment'])
 html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-composition='group'] {
   top: var(--nb-art-header-height, 0px);
 }
-@media (width < 80rem) {
+/* Keep the artwork fixed behind mobile navigation and scrolling content.
+   Only the compact desktop layout needs a strip above the workspace. */
+@media (70rem <= width < 80rem) {
   html:not([data-background-view='true'])
     .nb-user-shell
     > .nb-art-stage[data-composition='portrait'] {
