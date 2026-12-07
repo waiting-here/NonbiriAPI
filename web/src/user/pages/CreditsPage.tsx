@@ -306,7 +306,12 @@ function CreditHistory({
         ) : null}
         <div className="credit-history__results" aria-busy={busy && data !== undefined}>
           {history.error && data ? (
-            <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+            <>
+              <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+              <p className="nb-small nb-muted" role="status">
+                {copy.previousResult}
+              </p>
+            </>
           ) : null}
           {history.isPending && !data ? (
             <LoadingState />

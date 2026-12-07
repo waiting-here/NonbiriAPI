@@ -847,6 +847,7 @@ it('retries a failed numbered credit page with its current anchor and no false c
   await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   await view.user.click(screen.getByRole('button', { name: 'Next' }));
   await screen.findByText('The query timed out.');
+  expect(screen.getByText(/Showing the last successful result/)).toBeVisible();
   expect(view.container.querySelectorAll('.credit-history__table tbody tr')).toHaveLength(20);
   expect(screen.queryByText('That page is no longer available. Showing page 1.')).toBeNull();
   await view.user.click(screen.getByRole('button', { name: 'Next' }));
@@ -854,5 +855,6 @@ it('retries a failed numbered credit page with its current anchor and no false c
     expect(view.container.querySelector('.credit-change')).toHaveTextContent('−3'),
   );
   expect(secondReads).toBe(2);
+  expect(screen.queryByText(/Showing the last successful result/)).toBeNull();
   expect(anchors).toEqual([anchor, anchor]);
 });
