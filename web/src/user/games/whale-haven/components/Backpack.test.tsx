@@ -234,7 +234,9 @@ describe('Whale Haven bowl precision, status split, and chazuke general-credits 
 
     await view.user.click(within(confirmDialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    expect(await screen.findByRole('status')).toHaveTextContent('Purchased Ochazuke rice bowl ×2.');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Purchased Ochazuke rice bowl ×2 with general credits.',
+    );
     expect(screen.getByText('Nearly full')).toBeInTheDocument();
     expect(view.queryClient.getQueryState(coreKeys.session)?.isInvalidated).toBe(true);
     expect(view.queryClient.getQueryState(meKey)?.isInvalidated).toBe(true);

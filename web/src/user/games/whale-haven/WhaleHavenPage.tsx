@@ -32,7 +32,7 @@ import { Backpack } from './components/Backpack';
 import { ActivityPane, DecorPane, WardrobePane } from './components/Panels';
 import { SocialPane, DepartureDialog } from './components/SocialPane';
 import { ExchangePane } from './components/ExchangePane';
-import { DECOR_CATALOG, OUTFIT_CATALOG } from './game/catalog';
+import { DECOR_CATALOG, OUTFIT_CATALOG, feedPriceMilli } from './game/catalog';
 import type { NeighborStation } from './game/types';
 import type { RigImpulseEvent } from './rig/WhaleRigActor';
 import { DEFAULT_FACE_CALIBRATION } from './rig/calibrator';
@@ -65,7 +65,9 @@ function itemToUnlock(profile: Profile, command: Action) {
 
 function useSmallViewport() {
   const [small, setSmall] = useState(() =>
-    typeof window.matchMedia === 'function' ? window.matchMedia('(max-width:860px)').matches : false,
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width:860px)').matches
+      : false,
   );
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -219,7 +221,11 @@ function WhaleGame() {
       case 'buy_feed': {
         const count = command.quantity ?? 1;
         const name = feedDisplayName(command.feedId, t);
-        return t(`已购入 ${name} ×${count}。`, `Purchased ${name} ×${count}.`);
+        const unit = feedCurrencyUnit(command.feedId, t);
+        return t(
+          `已购入 ${name} ×${count}，使用${unit}支付。`,
+          `Purchased ${name} ×${count} with ${unit}.`,
+        );
       }
       case 'harvest_pearls':
         return t('本次收益已入账。', 'Earnings collected.');
@@ -351,9 +357,7 @@ function WhaleGame() {
     if (command.type === 'buy_feed') {
       title =
         t('购入', 'Buy ') + feedDisplayName(command.feedId, t) + ' ×' + (command.quantity ?? 1);
-      price =
-        values['feed_' + command.feedId + '_price_milli'] ??
-        (command.feedId === 'chazuke' ? 20_000_000 : 10_000_000);
+      price = feedPriceMilli(values, command.feedId);
       unit = feedCurrencyUnit(command.feedId, t);
     } else if (command.type === 'spin_conch_gacha') {
       title = t('转动海螺扭蛋', 'Draw a conch reward');

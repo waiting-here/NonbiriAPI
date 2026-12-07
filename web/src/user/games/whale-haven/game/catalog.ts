@@ -244,6 +244,20 @@ export const OUTFIT_CATALOG: Record<
   },
 };
 
+const DEFAULT_FEED_PRICES_MILLI: Record<FeedItemId, number> = {
+  silver_fish: 10_000_000,
+  chazuke: 20_000_000,
+  sweet_shrimp: 25_000_000,
+  berry_teacake: 3_000_000,
+};
+
+export function feedPriceMilli(values: Record<string, number>, id: FeedItemId): number {
+  const configured = values['feed_' + id + '_price_milli'];
+  return typeof configured === 'number' && Number.isFinite(configured)
+    ? configured
+    : DEFAULT_FEED_PRICES_MILLI[id];
+}
+
 export const FEED_CATALOG: Record<
   FeedItemId,
   Pick<FeedCatalogItem, 'id' | 'name' | 'badge' | 'subtitle'>

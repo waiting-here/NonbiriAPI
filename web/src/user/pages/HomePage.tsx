@@ -5,17 +5,14 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { ApiAddressCopy, markOnboarding, useOnboardingFlag } from '../features/core/onboarding';
 import { useNumberedModels } from '../features/core/modelNumberedQueries';
 import { DEFAULT_CHARITY_CATALOG_FILTERS, useCharityCatalog } from '../features/economy/catalog';
 import { Icon } from '@shared/components/Icon';
-import {
-  useWhaleHavenAvailability,
-  type WhaleHomeStatus,
-} from '../games/common/useWhaleHavenOpen';
+import { useWhaleHavenAvailability, type WhaleHomeStatus } from '../games/common/useWhaleHavenOpen';
 import { gachaEntryKey, type GachaEntryState } from '../activities/gacha/entry';
 import { attendanceKeys, getAttendanceEntry } from '@shared/attendance/api';
 import { useSiteMidnightRefetch } from '@shared/attendance/queries';
@@ -234,11 +231,17 @@ function HomeReminders({
     enabled: sessionReady,
     retry: false,
   });
+  const { refetch: refreshAttendance } = attendanceEntry;
+  const { refetch: refreshTickets } = gachaEntry;
+  const refreshDailyReminders = useCallback(() => {
+    void refreshAttendance({ cancelRefetch: false });
+    if (gamesAvailable) void refreshTickets({ cancelRefetch: false });
+  }, [gamesAvailable, refreshAttendance, refreshTickets]);
   useSiteMidnightRefetch(
     attendanceEntry.data?.site_date,
     attendanceEntry.data?.timezone_offset_minutes,
     sessionReady,
-    attendanceEntry.refetch,
+    refreshDailyReminders,
   );
 
   const whaleStatusLabel =

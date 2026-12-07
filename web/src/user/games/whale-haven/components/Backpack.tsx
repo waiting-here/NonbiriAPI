@@ -15,6 +15,7 @@ import {
   CONCH_GACHA_POOL,
   CONCH_SHARD_ART,
   DECOR_CATALOG,
+  feedPriceMilli,
   getSceneAssetUrl,
 } from '../game/catalog';
 import type { DecorItemId, FeedItemId, GameSnapshot } from '../game/types';
@@ -27,22 +28,6 @@ const FEED_SLOTS: Record<FeedItemId, { art: string; label: [string, string] }> =
   sweet_shrimp: { art: 'props/rice-bowl-token.webp', label: ['Token 盖饭', 'Token rice'] },
   berry_teacake: { art: 'props/rice-onigiri-snack.webp', label: ['小饭团', 'Rice ball'] },
 };
-
-const DEFAULT_FEED_PRICES_MILLI: Record<FeedItemId, number> = {
-  silver_fish: 10_000_000,
-  chazuke: 20_000_000,
-  sweet_shrimp: 25_000_000,
-  berry_teacake: 5_000_000,
-};
-
-function feedPriceMilli(values: Record<string, number>, id: FeedItemId): string {
-  const configured = values['feed_' + id + '_price_milli'];
-  return String(
-    typeof configured === 'number' && Number.isFinite(configured)
-      ? configured
-      : DEFAULT_FEED_PRICES_MILLI[id],
-  );
-}
 
 interface BackpackProps {
   values: Record<string, number>;
@@ -94,7 +79,7 @@ export function Backpack({
   const currencyIcon = selectedGeneral ? 'credits' : 'games';
   const unit =
     selected.kind === 'feed' ? feedCurrencyUnit(selected.id, t) : t('游戏积分', 'game credits');
-  const unitPrice = selected.kind === 'feed' ? feedPriceMilli(values, selected.id) : '';
+  const unitPrice = selected.kind === 'feed' ? String(feedPriceMilli(values, selected.id)) : '';
   const selectedWalletMilli = String(
     (selectedGeneral ? snapshot.wallet.generalMilli : snapshot.wallet.gameMilli) ?? '0',
   );
@@ -128,9 +113,8 @@ export function Backpack({
           {items.map((item) => {
             const isGeneral = item.kind === 'feed' && isGeneralCreditFeed(item.id);
             const slotPrice =
-              item.kind === 'feed' ? formatAmount(feedPriceMilli(values, item.id)) : '';
-            const fullUnit =
-              item.kind === 'feed' ? feedCurrencyUnit(item.id, t) : '';
+              item.kind === 'feed' ? formatAmount(String(feedPriceMilli(values, item.id))) : '';
+            const fullUnit = item.kind === 'feed' ? feedCurrencyUnit(item.id, t) : '';
             return (
               <button
                 key={item.id}

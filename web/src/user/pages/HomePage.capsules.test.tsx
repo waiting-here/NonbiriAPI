@@ -130,7 +130,9 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
       );
       expect(await screen.findByText('Foraging at sea · recallable')).toBeVisible();
       await waitFor(() =>
-        expect(screen.queryByRole('link', { name: /True Gacha Simulator/ })).not.toBeInTheDocument(),
+        expect(
+          screen.queryByRole('link', { name: /True Gacha Simulator/ }),
+        ).not.toBeInTheDocument(),
       );
       expect(entryReads).toBe(2);
       second.unmount();
@@ -265,6 +267,7 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
     expect(document.querySelectorAll('.home-reminder')).toHaveLength(3);
 
     signableCount = 0;
+    gachaReady = false;
     const afterMidnight = Date.parse('2026-11-03T00:00:00Z') - 480 * 60_000 + 86_400_000 + 5_000;
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(afterMidnight);
     try {
@@ -272,7 +275,10 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
       await waitFor(() =>
         expect(screen.queryByRole('link', { name: /Daily attendance/ })).not.toBeInTheDocument(),
       );
-      expect(document.querySelectorAll('.home-reminder')).toHaveLength(2);
+      await waitFor(() =>
+        expect(screen.queryByText('Standard & limited free tickets ready')).not.toBeInTheDocument(),
+      );
+      expect(document.querySelectorAll('.home-reminder')).toHaveLength(1);
     } finally {
       nowSpy.mockRestore();
       threeView.unmount();
