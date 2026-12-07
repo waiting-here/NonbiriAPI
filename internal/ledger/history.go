@@ -106,36 +106,15 @@ func UserHistory(ctx context.Context, tx *sql.Tx, userID, now int64, filter Hist
 	}
 	page := HistoryPage{GameBalance: formatDisplayCredits(gameWallet.Balance.Big()), Data: []HistoryEntry{}, Page: "1", PageSize: filter.PageSize, Total: "0", TotalPages: "1",
 		CurrentBalance: formatDisplayCredits(wallet.Balance.Big()), ServerNow: now}
-	anchorQuery := `SELECT o.id,o.ledger_seq FROM credit_entries e JOIN credit_operations o INDEXED BY idx_credit_operations_history ON o.id=e.operation_id
-WHERE ` + walletWhere + ` AND e.account_kind_snapshot='user' AND e.delta_sign<>0`
-	anchorArgs := append([]any{}, walletArgs...)
-	if filter.Anchor != "" {
-		anchorQuery += ` AND o.id=?`
-		anchorArgs = append(anchorArgs, filter.Anchor)
-	}
-	anchorQuery += ` ORDER BY o.ledger_seq DESC LIMIT 1`
-	var anchor string
-	var sequence int64
-	err = tx.QueryRowContext(ctx, anchorQuery, anchorArgs...).Scan(&anchor, &sequence)
-	if errors.Is(err, sql.ErrNoRows) {
-		if filter.Anchor != "" {
-			return HistoryPage{}, ErrInvalidHistory
-		}
-		return page, nil
-	}
-	if err != nil {
-		return HistoryPage{}, classifySQLError("history anchor", err)
-	}
-	page.Anchor = &anchor
-	where := ` FROM credit_entries e JOIN credit_operations o INDEXED BY idx_credit_operations_history ON o.id=e.operation_id
-WHERE ` + walletWhere + ` AND e.account_kind_snapshot='user' AND e.delta_sign<>0 AND o.ledger_seq<=? AND o.created_at>?`
-	args := append(append([]any{}, walletArgs...), sequence, now-DetailRetentionSeconds)
+	owner := walletWhere + ` AND e.account_kind_snapshot='user' AND e.delta_sign<>0`
+	match := `o.created_at>?`
+	args := []any{now - DetailRetentionSeconds}
 	if filter.From != nil {
-		where += ` AND o.created_at>=?`
+		match += ` AND o.created_at>=?`
 		args = append(args, *filter.From)
 	}
 	if filter.To != nil {
-		where += ` AND o.created_at<?`
+		match += ` AND o.created_at<?`
 		args = append(args, *filter.To)
 	}
 	if filter.Direction != "" {
@@ -143,27 +122,97 @@ WHERE ` + walletWhere + ` AND e.account_kind_snapshot='user' AND e.delta_sign<>0
 		if filter.Direction == "expense" {
 			sign = -1
 		}
-		where += ` AND e.delta_sign=?`
+		match += ` AND e.delta_sign=?`
 		args = append(args, sign)
 	}
 	if kinds := historyCategories[filter.Category]; len(kinds) != 0 {
-		where += ` AND o.kind IN (` + strings.TrimRight(strings.Repeat("?,", len(kinds)), ",") + `)`
+		match += ` AND o.kind IN (` + strings.TrimRight(strings.Repeat("?,", len(kinds)), ",") + `)`
 		for _, kind := range kinds {
 			args = append(args, string(kind))
 		}
 	}
-	var count int64
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)`+where, args...).Scan(&count); err != nil {
-		return HistoryPage{}, classifySQLError("history count", err)
+	// Keep owner-first scans on the two covering indexes. The anchor includes
+	// all nonzero lines in these wallets, even when no line matches the filters.
+	from := ` FROM credit_entries e INDEXED BY idx_credit_entries_history
+CROSS JOIN credit_operations o INDEXED BY idx_credit_operations_history ON o.id=e.operation_id WHERE ` + owner
+	var lastMatch, count int64
+	anchor := filter.Anchor
+	if anchor == "" {
+		query := `WITH lines AS (
+SELECT o.ledger_seq,CASE WHEN ` + match + ` THEN o.ledger_seq END AS matched` + from + `
+), summary AS (
+SELECT MAX(ledger_seq) AS head,COUNT(matched) AS total,COALESCE(MAX(matched),0) AS last_match FROM lines
+)
+SELECT o.id,summary.last_match,summary.total FROM summary JOIN credit_operations o ON o.ledger_seq=summary.head`
+		err = tx.QueryRowContext(ctx, query, append(args, walletArgs...)...).Scan(&anchor, &lastMatch, &count)
+		if errors.Is(err, sql.ErrNoRows) {
+			return page, nil
+		}
+		if err != nil {
+			return HistoryPage{}, classifySQLError("history summary", err)
+		}
+	} else {
+		var sequence int64
+		query := `SELECT o.ledger_seq FROM credit_operations o CROSS JOIN credit_entries e ON e.operation_id=o.id WHERE o.id=? AND ` + owner + ` LIMIT 1`
+		err = tx.QueryRowContext(ctx, query, append([]any{anchor}, walletArgs...)...).Scan(&sequence)
+		if errors.Is(err, sql.ErrNoRows) {
+			return HistoryPage{}, ErrInvalidHistory
+		}
+		if err != nil {
+			return HistoryPage{}, classifySQLError("history anchor", err)
+		}
+		query = `SELECT COUNT(*),COALESCE(MAX(o.ledger_seq),0)` + from + ` AND ` + match + ` AND o.ledger_seq<=?`
+		if err = tx.QueryRowContext(ctx, query, append(append(walletArgs, args...), sequence)...).Scan(&count, &lastMatch); err != nil {
+			return HistoryPage{}, classifySQLError("history count", err)
+		}
 	}
-	pages := int64(1)
-	if count > 0 {
-		pages = (count-1)/int64(filter.PageSize) + 1
+	page.Anchor = &anchor
+	if count == 0 {
+		return page, nil
 	}
+	pages := (count-1)/int64(filter.PageSize) + 1
 	current := min(filter.Page, pages)
 	page.Page, page.Total, page.TotalPages = strconv.FormatInt(current, 10), strconv.FormatInt(count, 10), strconv.FormatInt(pages, 10)
+	offset := (current - 1) * int64(filter.PageSize)
+	limit := min(int64(filter.PageSize), count-offset)
+	params := append(walletArgs, args...)
+
+	// Limit by sequence before applying filters. Otherwise SQLite can choose
+	// a global kind scan even with a narrow sequence range. Sparse results
+	// fall back to the owner query, including any gaps and late events.
+	const probeSize = 256
+	if offset+limit <= probeSize {
+		probe := ` FROM (
+ SELECT id,ledger_seq,created_at,kind FROM credit_operations WHERE ledger_seq<=? ORDER BY ledger_seq DESC LIMIT ?
+) o CROSS JOIN credit_entries e INDEXED BY idx_credit_entries_history ON e.operation_id=o.id
+WHERE ` + owner + ` AND ` + match + ` ORDER BY o.ledger_seq DESC,e.line_no DESC`
+		probeArgs := append([]any{lastMatch, probeSize}, params...)
+		page.Data, err = readHistoryPage(ctx, tx, userID, now, probe, append(probeArgs, limit, offset))
+		if err != nil {
+			return HistoryPage{}, err
+		}
+		if int64(len(page.Data)) == limit {
+			return page, nil
+		}
+	}
+
+	// Start from the closer end so a request for the last page only keeps a
+	// page of sort keys. The outer query always restores newest-first order.
+	order := " ORDER BY o.ledger_seq DESC,e.line_no DESC"
+	if tail := count - offset - limit; tail < offset {
+		offset = tail
+		order = " ORDER BY o.ledger_seq,e.line_no"
+	}
+	page.Data, err = readHistoryPage(ctx, tx, userID, now, from+` AND `+match+` AND o.ledger_seq<=?`+order, append(params, lastMatch, limit, offset))
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	return page, nil
+}
+
+func readHistoryPage(ctx context.Context, tx *sql.Tx, userID, now int64, selection string, args []any) ([]HistoryEntry, error) {
 	// A donor reward never enters the request lookup, even for a self-donation.
-	query := `WITH selected AS MATERIALIZED (SELECT e.operation_id,e.line_no` + where + ` ORDER BY o.ledger_seq DESC,e.line_no DESC LIMIT ? OFFSET ?)
+	query := `WITH selected AS MATERIALIZED (SELECT e.operation_id,e.line_no` + selection + ` LIMIT ? OFFSET ?)
 SELECT o.id,e.line_no,o.kind,o.source_type,o.source_id,o.source_seq,o.created_at,e.asset_type,e.delta_sign,e.delta_mag,
 CASE WHEN o.source_type='logical_request' AND o.kind IN ('forward_reserve','forward_settle','forward_release','charity_reserve','charity_settle','charity_release')
 THEN (SELECT l.logical_request_id FROM request_logs l WHERE l.logical_request_id=o.source_id AND l.user_id=?
@@ -176,13 +225,13 @@ FROM selected
 JOIN credit_entries e ON e.operation_id=selected.operation_id AND e.line_no=selected.line_no
 JOIN credit_operations o ON o.id=e.operation_id
 ORDER BY o.ledger_seq DESC,e.line_no DESC`
-	queryArgs := append(append([]any{}, args...), filter.PageSize, (current-1)*int64(filter.PageSize))
-	queryArgs = append(queryArgs, userID, now-30*24*60*60, userID, now-30*24*60*60)
+	queryArgs := append(args, userID, now-30*24*60*60, userID, now-30*24*60*60)
 	rows, err := tx.QueryContext(ctx, query, queryArgs...)
 	if err != nil {
-		return HistoryPage{}, classifySQLError("history entries", err)
+		return nil, classifySQLError("history entries", err)
 	}
 	defer rows.Close()
+	var entries []HistoryEntry
 	for rows.Next() {
 		var entry HistoryEntry
 		var sourceType, sourceID string
@@ -191,7 +240,7 @@ ORDER BY o.ledger_seq DESC,e.line_no DESC`
 		var requestID sql.NullString
 		if err := rows.Scan(&entry.OperationID, &entry.Line, &entry.Kind, &sourceType, &sourceID, &sourceSeq,
 			&entry.CreatedAt, &entry.Asset, &sign, &magnitude, &requestID); err != nil {
-			return HistoryPage{}, classifySQLError("history row", err)
+			return nil, classifySQLError("history row", err)
 		}
 		valid := validExportOperation(UserExportEntry{OperationID: entry.OperationID, Kind: entry.Kind,
 			SourceType: sourceType, SourceID: sourceID, CreatedAt: entry.CreatedAt}, sourceSeq)
@@ -199,19 +248,19 @@ ORDER BY o.ledger_seq DESC,e.line_no DESC`
 		clear(sourceSeq)
 		clear(magnitude)
 		if !valid || !entry.Asset.valid() || amountErr != nil || !validAssetAmount(entry.Asset, amount) || entry.Line < 0 || entry.Line > 255 {
-			return HistoryPage{}, ErrInvariant
+			return nil, ErrInvariant
 		}
 		entry.Delta = formatDisplayCredits(amount.Big())
 		if requestID.Valid {
 			if !db.ValidateOpaqueID(requestID.String, "req_") {
-				return HistoryPage{}, ErrInvariant
+				return nil, ErrInvariant
 			}
 			entry.RequestID = &requestID.String
 		}
-		page.Data = append(page.Data, entry)
+		entries = append(entries, entry)
 	}
 	if err := rows.Err(); err != nil {
-		return HistoryPage{}, classifySQLError("history rows", err)
+		return nil, classifySQLError("history rows", err)
 	}
-	return page, nil
+	return entries, nil
 }

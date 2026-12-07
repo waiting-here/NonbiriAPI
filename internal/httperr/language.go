@@ -529,6 +529,7 @@ var chineseMessages = map[string]string{
 	"remove the Discord ID from the blacklist before changing its permanent ban":              "请先将此 Discord 账号移出黑名单，再修改永久封禁。",
 	"Check the credit history filters and page number.":                                       "请检查积分记录的筛选条件和页码。",
 	"Credit history could not be loaded. Please try again.":                                   "积分记录加载失败，请重试。",
+	"Credit history query timed out. Please try again shortly.":                               "积分记录查询超时，请稍后重试。",
 	"Credit history is unavailable for this account.":                                         "当前账号无法查看积分记录。",
 	"Sign in to view your credit history.":                                                    "请先登录，再查看积分记录。",
 
