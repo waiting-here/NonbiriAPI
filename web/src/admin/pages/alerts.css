@@ -2,7 +2,8 @@
   gap: var(--nb-space-1) var(--nb-space-5);
   font-variant-numeric: tabular-nums;
 }
-.alerts-schedule > span {
+.alerts-schedule > span,
+.alerts-page .nb-table td[data-cell='title'] {
   text-wrap: balance;
 }
 .alerts-page .nb-table {
@@ -64,6 +65,11 @@
 .alert-trigger-streak,
 .alert-technical-reference {
   overflow-wrap: anywhere;
+}
+@container inspection-list (width >= 52rem) {
+  .alerts-page .nb-table td[data-cell='title'] {
+    min-inline-size: 8em;
+  }
 }
 @container inspection-list (width < 52rem) {
   .alerts-page .nb-table-wrap {

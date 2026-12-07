@@ -899,13 +899,7 @@ export function AlertsPage() {
           <FilterBar
             query={result}
             activeCount={Number(resolved !== 'false') + Number(kind !== 'all')}
-            footer={
-              resolved !== 'false' || kind !== 'all' ? (
-                <Button variant="secondary" onClick={resetFilters}>
-                  {t('common.resetFilter')}
-                </Button>
-              ) : undefined
-            }
+            onReset={resolved !== 'false' || kind !== 'all' ? resetFilters : undefined}
             search={
               <>
                 <Field size="short" label={t('admin.alerts.filterResolved')}>
