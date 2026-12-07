@@ -210,28 +210,63 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 	end := time.Now().Add(budget)
 	// Ended unknown tasks retain no credential or upstream identifier beyond the
 	// finite cleanup window. The separate protection control remains latched.
+	// Skip in-flight jobs without letting one busy task hide the rest of the page.
+	rows, err := s.config.ReadDatabase.QueryContext(ctx, `SELECT id FROM image_activity_tasks
+ WHERE upstream_revision IS NOT NULL AND finance_state<>'reserved' AND cleanup_deadline<=?
+ ORDER BY upstream_revision,accepted_seq LIMIT ?`, now, lifecycle.WorkerBatchLimit)
+	if err != nil {
+		return out, err
+	}
+	var candidates []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return out, err
+		}
+		candidates = append(candidates, id)
+	}
+	if err := rows.Close(); err != nil {
+		return out, err
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	for _, id := range candidates {
+		if out.Processed >= limit || !time.Now().Before(end) {
+			break
+		}
+		if s.hasJob(id) {
+			continue
+		}
+		changed, err := s.finishCleanup(ctx, id, false)
+		if err != nil {
+			return out, err
+		}
+		if changed {
+			out.Processed++
+		}
+	}
+	out.More = len(candidates) == lifecycle.WorkerBatchLimit && out.Processed > 0
+	const expiredTask = `SELECT id FROM image_activity_tasks WHERE user_id IS NULL AND finance_state='deleted'
+ AND upstream_revision IS NULL AND slot_state IN ('none','ignored')
+ UNION ALL SELECT id FROM (SELECT id FROM image_activity_tasks WHERE user_id IS NOT NULL
+ AND finance_state<>'reserved' AND upstream_revision IS NULL AND completed_at<=?
+ ORDER BY completed_at,accepted_seq LIMIT 1) LIMIT 1`
 	for out.Processed < limit && time.Now().Before(end) {
 		var id string
-		err := s.config.ReadDatabase.QueryRowContext(ctx, "SELECT id FROM image_activity_tasks WHERE upstream_revision IS NOT NULL AND finance_state<>'reserved' AND cleanup_deadline<=? ORDER BY accepted_seq LIMIT 1", now).Scan(&id)
+		err := s.config.ReadDatabase.QueryRowContext(ctx, expiredTask, now-taskLifetime).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			break
 		}
 		if err != nil {
 			return out, err
 		}
-		if s.hasJob(id) {
-			break
-		}
-		s.finishCleanup(ctx, id, false)
-		out.Processed++
-	}
-	for out.Processed < limit && time.Now().Before(end) {
 		tx, err := s.config.Database.BeginTx(ctx, nil)
 		if err != nil {
 			return out, err
 		}
-		var id string
-		err = tx.QueryRowContext(ctx, `SELECT id FROM image_activity_tasks WHERE finance_state<>'reserved' AND upstream_revision IS NULL AND ((user_id IS NOT NULL AND completed_at<=?) OR (user_id IS NULL AND slot_state IN ('none','ignored'))) ORDER BY accepted_seq LIMIT 1`, now-taskLifetime).Scan(&id)
+		err = tx.QueryRowContext(ctx, expiredTask, now-taskLifetime).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			tx.Rollback()
 			break
@@ -242,7 +277,7 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 		}
 		err = s.config.Sources.DeleteImageTaskDataTx(ctx, tx, id)
 		if err == nil {
-			_, err = tx.ExecContext(ctx, "DELETE FROM image_activity_tasks WHERE id=?", id)
+			err = requireOne(tx.ExecContext(ctx, "DELETE FROM image_activity_tasks WHERE id=?", id))
 		}
 		if err == nil {
 			err = tx.Commit()
@@ -256,17 +291,34 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 		out.Processed++
 	}
 	// Private snapshots are retained only while referenced by a current setting,
-	// a task, or a discovery receipt. Each deletion shares the same batch budget.
+	// a task, a discovery receipt, or a live capability snapshot.
 	queries := []struct {
 		selectSQL, deleteSQL string
 		args                 []any
 	}{
 		{"SELECT operation_id FROM image_upstream_resume_audits WHERE actor_user_id IS NOT NULL AND created_at<=? ORDER BY created_at,operation_id LIMIT 1", "UPDATE image_upstream_resume_audits SET actor_user_id=NULL WHERE operation_id=?", []any{now - 90*86400}},
 		{"SELECT operation_id FROM image_upstream_resume_audits WHERE created_at<=? ORDER BY created_at,operation_id LIMIT 1", "DELETE FROM image_upstream_resume_audits WHERE operation_id=?", []any{now - 400*86400}},
-		{"SELECT operation_id FROM image_model_refreshes WHERE completed_at<=? ORDER BY operation_id LIMIT 1", "DELETE FROM image_model_refreshes WHERE operation_id=?", []any{now - taskLifetime}},
-		{"SELECT CAST(revision AS TEXT) FROM image_upstream_revisions WHERE revision NOT IN (SELECT upstream_revision FROM image_activity_state WHERE upstream_revision IS NOT NULL) AND revision NOT IN (SELECT upstream_revision FROM image_activity_tasks WHERE upstream_revision IS NOT NULL) AND revision NOT IN (SELECT upstream_revision FROM image_model_refreshes) ORDER BY revision LIMIT 1", "DELETE FROM image_upstream_revisions WHERE revision=?", nil},
+		{"SELECT operation_id FROM image_model_refreshes WHERE completed_at<=? ORDER BY completed_at,operation_id LIMIT 1", "DELETE FROM image_model_refreshes WHERE operation_id=?", []any{now - taskLifetime}},
+		{"SELECT id FROM image_capability_snapshots WHERE expires_at<=? ORDER BY expires_at,id LIMIT 1", "DELETE FROM image_capability_snapshots WHERE id=?", []any{now}},
+		{`SELECT CAST(r.revision AS TEXT) FROM image_upstream_revisions r
+   WHERE NOT EXISTS(SELECT 1 FROM image_activity_state WHERE upstream_revision=r.revision)
+   AND NOT EXISTS(SELECT 1 FROM image_activity_tasks WHERE upstream_revision=r.revision)
+   AND NOT EXISTS(SELECT 1 FROM image_model_refreshes WHERE upstream_revision=r.revision)
+   AND NOT EXISTS(SELECT 1 FROM image_capability_snapshots WHERE upstream_revision=r.revision)
+   ORDER BY r.revision LIMIT 1`, "DELETE FROM image_upstream_revisions WHERE revision=?", nil},
 	}
 	for _, q := range queries {
+		if out.Processed >= limit || !time.Now().Before(end) {
+			break
+		}
+		var present bool
+		if err := s.config.ReadDatabase.QueryRowContext(ctx, "SELECT EXISTS("+q.selectSQL+")", q.args...).Scan(&present); err != nil {
+			return out, err
+		}
+		if !present {
+			continue
+		}
+
 		for out.Processed < limit && time.Now().Before(end) {
 			tx, err := s.config.Database.BeginTx(ctx, nil)
 			if err != nil {
@@ -282,7 +334,7 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 				tx.Rollback()
 				return out, err
 			}
-			_, err = tx.ExecContext(ctx, q.deleteSQL, id)
+			err = requireOne(tx.ExecContext(ctx, q.deleteSQL, id))
 			if err == nil && (q.deleteSQL == "UPDATE image_upstream_resume_audits SET actor_user_id=NULL WHERE operation_id=?" || q.deleteSQL == "DELETE FROM image_upstream_resume_audits WHERE operation_id=?") {
 				_, err = tx.ExecContext(ctx, "UPDATE accepted_operations SET actor_user_id=NULL WHERE id=?", id)
 			}
@@ -297,14 +349,22 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 			out.Processed++
 		}
 	}
+	const oldModel = "SELECT r.model_id,r.revision FROM image_model_revisions r JOIN image_activity_models m ON m.id=r.model_id WHERE r.revision<>m.current_revision AND NOT EXISTS(SELECT 1 FROM image_activity_tasks t WHERE t.model_id=r.model_id AND t.model_revision=r.revision) ORDER BY r.model_id,r.revision LIMIT 1"
 	for out.Processed < limit && time.Now().Before(end) {
+		var present bool
+		if err := s.config.ReadDatabase.QueryRowContext(ctx, "SELECT EXISTS("+oldModel+")").Scan(&present); err != nil {
+			return out, err
+		}
+		if !present {
+			break
+		}
 		tx, err := s.config.Database.BeginTx(ctx, nil)
 		if err != nil {
 			return out, err
 		}
 		var model string
 		var revision int64
-		err = tx.QueryRowContext(ctx, "SELECT r.model_id,r.revision FROM image_model_revisions r JOIN image_activity_models m ON m.id=r.model_id WHERE r.revision<>m.current_revision AND NOT EXISTS(SELECT 1 FROM image_activity_tasks t WHERE t.model_id=r.model_id AND t.model_revision=r.revision) ORDER BY r.model_id,r.revision LIMIT 1").Scan(&model, &revision)
+		err = tx.QueryRowContext(ctx, oldModel).Scan(&model, &revision)
 		if errors.Is(err, sql.ErrNoRows) {
 			tx.Rollback()
 			break
@@ -313,7 +373,7 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 			tx.Rollback()
 			return out, err
 		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM image_model_revisions WHERE model_id=? AND revision=?", model, revision)
+		err = requireOne(tx.ExecContext(ctx, "DELETE FROM image_model_revisions WHERE model_id=? AND revision=?", model, revision))
 		if err == nil {
 			err = tx.Commit()
 		} else {
@@ -325,6 +385,13 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 		out.Processed++
 	}
 	for out.Processed < limit && time.Now().Before(end) {
+		var present bool
+		if err := s.config.ReadDatabase.QueryRowContext(ctx, "SELECT EXISTS("+idleHTTPWindow+")", now-60).Scan(&present); err != nil {
+			return out, err
+		}
+		if !present {
+			break
+		}
 		tx, err := s.config.Database.BeginTx(ctx, nil)
 		if err != nil {
 			return out, err
@@ -343,7 +410,7 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 		}
 		out.Processed++
 	}
-	out.More = out.Processed >= limit || time.Now().After(end)
+	out.More = out.More || out.Processed >= limit || !time.Now().Before(end)
 	return out, nil
 }
 

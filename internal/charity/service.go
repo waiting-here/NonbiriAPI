@@ -1287,6 +1287,12 @@ func (s *Service) Cleanup(ctx context.Context, decisionNow int64, limit int) (in
 	if s == nil || s.db == nil || ctx == nil || !validTime(decisionNow) || limit < 1 || limit > 100 {
 		return 0, claim.ErrInvalidInput
 	}
+	if s.readDB != nil {
+		due, err := s.cleanupDue(ctx, decisionNow)
+		if err != nil || !due {
+			return 0, err
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("charity: begin cleanup: %w", err)

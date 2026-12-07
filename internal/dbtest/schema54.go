@@ -97,7 +97,13 @@ func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
 	}
 }
 
-const schema62RestoreSQL = `CREATE TABLE gateway_model_capabilities (
+const schema62RestoreSQL = `DROP INDEX idx_duel_slots_session;
+DROP INDEX idx_image_tasks_upstream;
+DROP INDEX idx_image_tasks_model;
+DROP INDEX idx_image_refresh_upstream;
+DROP INDEX idx_image_refresh_completed;
+DROP INDEX idx_image_snapshot_upstream;
+CREATE TABLE gateway_model_capabilities (
  id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id>0),
  base_url TEXT NOT NULL,
  model TEXT NOT NULL,

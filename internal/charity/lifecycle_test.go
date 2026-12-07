@@ -2,8 +2,10 @@ package charity
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/usageinfo"
@@ -157,5 +159,31 @@ func TestTerminalReservationCleanupUsesTimeRange(t *testing.T) {
 				t.Fatalf("cleanup must use a bounded ordered time range: %s", plan)
 			}
 		})
+	}
+}
+
+func TestCleanupOnlyWaitsForWriterWhenDue(t *testing.T) {
+	e := newCharityTestEnv(t)
+	id := e.accept(t, e.requestModel, 2400, 1)
+	if _, err := e.store.DB().Exec("UPDATE charity_reservations SET state='released',finalized_at=?,updated_at=? WHERE logical_request_id=?", charityTestNow, charityTestNow, id); err != nil {
+		t.Fatal(err)
+	}
+	due := charityTestNow + terminalRetention
+	writer := beginTestTx(t, e.store.DB())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if n, err := e.service.Cleanup(ctx, due-1, 100); err != nil || n != 0 {
+		t.Fatal("empty batch blocked on writer", n, err)
+	}
+	blocked, stop := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer stop()
+	if n, err := e.service.Cleanup(blocked, due, 100); !errors.Is(err, context.DeadlineExceeded) || n != 0 {
+		t.Fatal("unexpected cleanup during writer contention", n, err)
+	}
+	if err := writer.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.service.Cleanup(t.Context(), due, 100); err != nil || n != 1 {
+		t.Fatal("unable to resume", n, err)
 	}
 }

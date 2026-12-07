@@ -7,8 +7,10 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/calendar"
 )
 
+// Drive the scan from settled receipts. Starting with terminal claims would
+// walk and sort the entire dispatch history even when no receipt is due.
 const cleanupReceiptsQuery = `DELETE FROM donation_quota_receipts WHERE (claim_id,rule_id,epoch) IN (
-SELECT r.claim_id,r.rule_id,r.epoch FROM donation_quota_receipts r INDEXED BY idx_donation_quota_receipts_settled JOIN dispatch_claims c ON c.id=r.claim_id
+SELECT r.claim_id,r.rule_id,r.epoch FROM donation_quota_receipts r INDEXED BY idx_donation_quota_receipts_settled CROSS JOIN dispatch_claims c ON c.id=r.claim_id
 WHERE r.state='settled' AND c.state IN ('committed','released') ORDER BY r.claim_id,r.rule_id,r.epoch LIMIT ?)`
 
 type cleanupSelection struct {
@@ -52,6 +54,19 @@ AND a.rule_id=e.rule_id AND a.epoch=e.epoch AND a.end_at>? AND a.end_at<=COALESC
 CROSS JOIN ` + table + ` a WHERE e.retired_at IS NOT NULL
 AND NOT EXISTS(SELECT 1 FROM donation_quota_receipts r WHERE r.rule_id=e.rule_id AND r.epoch=e.epoch)
 AND a.rule_id=e.rule_id AND a.epoch=e.epoch LIMIT ?`})
+}
+
+// CleanupDue is a conservative read-pool probe. References, outstanding
+// reservations and clock observations are rechecked in the cleanup transaction.
+func CleanupDue(ctx context.Context, q Reader, now int64) (bool, error) {
+	var due bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM donation_quota_receipts WHERE state='settled')
+ OR EXISTS(SELECT 1 FROM donation_quota_periods WHERE end_at<=?)
+ OR EXISTS(SELECT 1 FROM donation_quota_epochs WHERE mode='reset' AND COALESCE(last_observed_at,effective_at)>?)
+ OR EXISTS(SELECT 1 FROM donation_quota_buckets WHERE success_at<=?)
+ OR EXISTS(SELECT 1 FROM donation_quota_epochs WHERE retired_at IS NOT NULL)
+ OR EXISTS(SELECT 1 FROM donation_quota_rules WHERE current_epoch IS NULL)`, now, now, now-calendar.MaxLookbackSeconds).Scan(&due)
+	return due, err
 }
 
 // Cleanup removes at most budget quota rows. Unfinished receipts and their

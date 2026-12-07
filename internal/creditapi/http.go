@@ -118,6 +118,8 @@ func parseFilter(raw string) (ledger.HistoryFilter, error) {
 
 func writeError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		httperr.WriteError(w, httperr.New(httperr.CodeServiceUnavailable, "Credit history query timed out. Please try again shortly."))
 	case errors.Is(err, ledger.ErrInvalidHistory):
 		httperr.WriteError(w, httperr.New(httperr.CodeInvalidRequest, "Check the credit history filters and page number."))
 	case errors.Is(err, ledger.ErrNotFound):

@@ -1,9 +1,12 @@
 package companion
 
 import (
+	"context"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 )
 
 func TestHistoryCountAndSharedByteQuota(t *testing.T) {
@@ -77,5 +80,41 @@ func TestHistoryCountAndSharedByteQuota(t *testing.T) {
 	_, src = capture()
 	if src["personal"].Count != 100 || src["global"].Count != 0 || src["global"].Skipped != 1000 {
 		t.Fatal(src)
+	}
+}
+
+type retainedPrograms struct{ testPrograms }
+
+func (retainedPrograms) Retain(context.Context, string, int64, int) (int, error) { return 0, nil }
+
+func TestRetentionYieldsBetweenCompanionPages(t *testing.T) {
+	s := fixture(t)
+	s.programs = retainedPrograms{}
+	db := s.shared.Database
+	const now = 1800000000
+	if _, err := db.Exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<18)
+ INSERT INTO companion_matches(id,user_id,game,mode,program,program_id,version,difficulty,official,seat,rules_hash,memory,contribute,start_key,start_hash,created_at,ended_at,status,ai_state,position,record)
+ SELECT CAST(n AS TEXT),1,'gwent','standard','official',0,1,1,1,0,'test','none',1,CAST(n AS TEXT),'h',100,
+ CASE WHEN n=18 THEN 0 WHEN n=17 THEN ?+1 ELSE ? END,
+ CASE WHEN n=18 THEN 'active' ELSE 'completed' END,'idle','{}','{}' FROM seq`, now-retention, now-retention); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO companion_history_snapshot VALUES('18','1',1,1,0,2),('18','17',2,1,0,2)"); err != nil {
+		t.Fatal(err)
+	}
+	baseCalls := 0
+	module := s.Attach("gwent", &host.Module{Retain: func(context.Context, int64, int, time.Time) (host.WorkResult, error) {
+		baseCalls++
+		return host.WorkResult{}, nil
+	}})
+	for _, want := range []int{8, 8, 0} {
+		r, err := module.Retain(t.Context(), now, 100, time.Now().Add(2*time.Second))
+		if err != nil || r.Processed != want || r.More != (want > 0) {
+			t.Fatal(r, err)
+		}
+	}
+	var kept, linked int
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM companion_matches),(SELECT count(*) FROM companion_history_snapshot WHERE match_id='18' AND record_id='17')").Scan(&kept, &linked); err != nil || kept != 2 || linked != 1 || baseCalls != 1 {
+		t.Fatal(kept, linked, baseCalls, err)
 	}
 }
