@@ -18,7 +18,8 @@ import (
 
 func TestRegisterRoutesIsIndependentExactSurface(t *testing.T) {
 	environment := newAlertTestEnvironment(t)
-	if len(environment.routes.handlers) != 5 ||
+	if len(environment.routes.handlers) != 6 ||
+		environment.routes.handlers[http.MethodPost+" "+routeResumeRetention] == nil ||
 		environment.routes.handlers[http.MethodGet+" "+routeAlerts] == nil ||
 		environment.routes.handlers[http.MethodGet+" "+routeAlertDetail] == nil ||
 		environment.routes.handlers[http.MethodGet+" "+routeTargetDiagnostic] == nil ||

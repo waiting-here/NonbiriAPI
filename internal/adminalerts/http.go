@@ -20,6 +20,7 @@ const (
 	routeAlertDetail      = "/admin/api/alerts/{id}"
 	routeTargetDiagnostic = "/admin/api/alerts/targets/{kind}/{target_id}"
 	routeResolveAlert     = "/admin/api/alerts/{id}/resolve"
+	routeResumeRetention  = "/admin/api/alerts/retention/resume"
 	maxRawQueryBytes      = 8192
 	maxResolveBodyBytes   = 4096
 )
@@ -42,6 +43,7 @@ func RegisterRoutes(registrar AdminRouteRegistrar, repository *Repository) error
 		{method: http.MethodGet, pattern: routeAlertDetail, handler: api.detail},
 		{method: http.MethodGet, pattern: routeTargetDiagnostic, handler: api.targetDiagnostic},
 		{method: http.MethodPost, pattern: routeResolveAlert, handler: api.resolve},
+		{method: http.MethodPost, pattern: routeResumeRetention, handler: api.resumeRetention},
 		{method: http.MethodPost, pattern: "/admin/api/alerts/resolve", handler: api.resolveMany},
 	}
 	for _, route := range routes {
@@ -283,6 +285,8 @@ func writeError(writer http.ResponseWriter, err error) {
 		httperr.WriteError(writer, httperr.New(httperr.CodeForbidden, "access denied"))
 	case errors.Is(err, ErrNotFound):
 		httperr.WriteError(writer, httperr.New(httperr.CodeNotFound, "not found"))
+	case errors.Is(err, errRetentionChanged):
+		httperr.WriteError(writer, httperr.New(httperr.CodeConflict, "request conflicts with current state"))
 	default:
 		httperr.WriteError(writer, httperr.New(httperr.CodeInternal, "internal error"))
 	}

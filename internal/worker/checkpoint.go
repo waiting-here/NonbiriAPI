@@ -30,8 +30,8 @@ const (
 	maximumBackoff = int64(3600)
 )
 
-// Checkpoint is the exact worker_checkpoints projection. Cursor is a frozen,
-// domain-defined opaque cursor; this package never interprets or enriches it.
+// Checkpoint is the exact worker_checkpoints projection. Shared persistence
+// treats Cursor as opaque. Only its domain-specific codec interprets it.
 type Checkpoint struct {
 	WorkerKey     string
 	Cursor        string

@@ -46,9 +46,10 @@ type AdminAlert struct {
 }
 
 type Page[T any] struct {
-	Data       []T                  `json:"data"`
-	NextCursor *string              `json:"next_cursor"`
-	Pagination *pagination.Metadata `json:"pagination,omitempty"`
+	Maintenance *MaintenanceStatus   `json:"maintenance,omitempty"`
+	Data        []T                  `json:"data"`
+	NextCursor  *string              `json:"next_cursor"`
+	Pagination  *pagination.Metadata `json:"pagination,omitempty"`
 }
 
 type ListQuery struct {

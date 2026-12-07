@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
+	"github.com/waiting-here/NonbiriAPI/internal/worker"
 )
 
 type lifecycleStageError struct {
@@ -29,11 +30,8 @@ func (stage lifecycleStageError) Unwrap() error { return stage.err }
 // FailureDomain returns the coordinator-owned domain label for a failed phase.
 // It does not expose the underlying error, which can contain private data.
 func FailureDomain(err error) string {
-	var stage lifecycleStageError
-	if errors.As(err, &stage) {
-		return stage.domain
-	}
-	return ""
+	_, primary := failureStages(err)
+	return primary.domain
 }
 
 // RecoverBeforeListener runs the full fixed recovery order synchronously.
@@ -114,16 +112,17 @@ func (coordinator *Coordinator) runObservedSchedule(ctx context.Context, retenti
 	if now < 0 || now > maximumUnixSecond {
 		recoveryErr = ErrInvariant
 	} else {
+		retentionState, err := coordinator.loadOrInitializeWorker(ctx, lifecycleRetentionWorkerKey, now)
+		if err != nil {
+			return err
+		}
 		if !retention {
 			var dueErr error
 			runRecovery, dueErr = coordinator.workerDue(ctx, lifecycleRecoveryWorkerKey, now)
 			if dueErr != nil {
 				return dueErr
 			}
-			runRetention, dueErr = coordinator.workerDue(ctx, lifecycleRetentionWorkerKey, now)
-			if dueErr != nil {
-				return dueErr
-			}
+			runRetention = retentionState.NextAttemptAt <= now
 			if runRetention {
 				runRecovery = true
 			}
@@ -136,8 +135,15 @@ func (coordinator *Coordinator) runObservedSchedule(ctx context.Context, retenti
 			recoveryStateErr = coordinator.recordWorkerOutcome(ctx, lifecycleRecoveryWorkerKey, now, recoveryErr)
 		}
 		if runRetention {
-			retentionErr = coordinator.runRetention(ctx, now)
-			retentionStateErr = coordinator.recordWorkerOutcome(ctx, lifecycleRetentionWorkerKey, now, retentionErr)
+			prior, err := retentionState.RetentionFailures()
+			if err != nil {
+				return errors.Join(recoveryErr, recoveryStateErr, err)
+			}
+			if retentionState.LifecycleStatus() == "queued" {
+				prior = nil
+			}
+			retentionErr = coordinator.runRetention(ctx, now, prior)
+			retentionStateErr = coordinator.completeWorker(ctx, retentionState, now, retentionErr)
 		}
 	}
 	overall := errors.Join(recoveryErr, recoveryStateErr, retentionErr, retentionStateErr)
@@ -180,31 +186,32 @@ func (coordinator *Coordinator) runRecovery(ctx context.Context, decisionNow int
 	return errors.Join(failures...)
 }
 
-func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow int64) (resultErr error) {
+func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow int64, prior []worker.RetentionFailure) (resultErr error) {
 	finish := observability.DatabaseOperation(ctx, "lifecycle_retention")
 	defer func() { finish(resultErr) }()
 	var failures []error
-	adapters := coordinator.retention.ordered()
-	for index, stage := range adapters {
-		done := observability.LifecycleStage(ctx, "retention", stage.domain)
-		err := drainMaintenanceBatches(ctx, decisionNow, stage.adapter.Retain)
+	blocked := map[string]bool{}
+	for _, failure := range prior {
+		if failure.Code == string(worker.ErrorInvariant) {
+			blocked[failure.Domain] = true
+		}
+	}
+	run := func(index int, domain string, retain func(context.Context, int64, int, time.Time) (WorkResult, error)) {
+		if blocked[domain] {
+			failures = append(failures, lifecycleStageError{phase: "retention", domain: domain, index: index, err: ErrInvariant})
+			return
+		}
+		done := observability.LifecycleStage(ctx, "retention", domain)
+		err := drainMaintenanceBatches(ctx, decisionNow, retain)
 		done(err)
 		if err != nil {
-			failures = append(failures, lifecycleStageError{phase: "retention", domain: stage.domain, index: index, err: err})
+			failures = append(failures, lifecycleStageError{phase: "retention", domain: domain, index: index, err: err})
 		}
+	}
+	for index, stage := range coordinator.retention.ordered() {
+		run(index, stage.domain, stage.adapter.Retain)
 		if index == 1 {
-			for {
-				holds := observability.LifecycleStage(ctx, "retention", "legal_holds")
-				result, err := coordinator.retainEndedHolds(ctx, decisionNow, WorkerBatchLimit, time.Now().Add(WorkerBudget))
-				holds(err)
-				if err != nil {
-					failures = append(failures, lifecycleStageError{phase: "retain legal holds", domain: "legal_holds", index: -1, err: err})
-					break
-				}
-				if !result.More {
-					break
-				}
-			}
+			run(-1, "legal_holds", coordinator.retainEndedHolds)
 		}
 	}
 	return errors.Join(failures...)

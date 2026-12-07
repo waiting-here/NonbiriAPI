@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/worker"
 )
 
 // AlertDetail keeps immutable event facts separate from live resource state.
@@ -241,6 +242,12 @@ func (repository *Repository) GetDetail(ctx context.Context, adminID, alertID in
 		addLegacyFacts(&detail)
 	}
 	for _, target := range event.Targets {
+		if target.Kind == "worker_checkpoint" {
+			if err := appendWorkerDetail(ctx, tx, &detail, target); err != nil {
+				return AlertDetail{}, err
+			}
+			continue
+		}
 		projected, err := readTarget(ctx, tx, target)
 		if err != nil {
 			return AlertDetail{}, err
@@ -268,11 +275,6 @@ WHERE l.logical_request_id=? AND (l.completed_at IS NULL OR l.completed_at>? OR 
 			detail.TriggerAttempt = &attempt
 		}
 		if err := enrichDonationDetail(ctx, tx, &detail, now); err != nil {
-			return AlertDetail{}, err
-		}
-	}
-	if alert.Kind == KindWorkerCheckpointFailed {
-		if err := enrichWorkerDetail(ctx, tx, &detail); err != nil {
 			return AlertDetail{}, err
 		}
 	}
@@ -337,8 +339,6 @@ func readTarget(ctx context.Context, tx *sql.Tx, target alertEventTarget) (Alert
 		statement = `SELECT COALESCE(caller_result_class,'pending') FROM request_logs WHERE logical_request_id=?`
 	case "maintenance_event":
 		statement = `SELECT CASE WHEN resolved_at IS NULL THEN 'active' ELSE 'ended' END FROM maintenance_events WHERE id=?`
-	case "worker_checkpoint":
-		statement = `SELECT CASE WHEN attempt_count>0 THEN 'retrying' ELSE 'scheduled' END FROM worker_checkpoints WHERE worker_key=?`
 	default:
 		return AlertTarget{}, ErrInvariant
 	}
@@ -469,31 +469,31 @@ func hasTarget(targets []AlertTarget, kind, id string) bool {
 	return false
 }
 
-func enrichWorkerDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail) error {
-	for _, target := range detail.Targets {
-		if target.Kind != "worker_checkpoint" || !target.Available {
-			continue
-		}
-		var attempts int64
-		var nextAt, updatedAt int64
-		var lastError string
-		var lastSuccess sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT attempt_count,next_attempt_at,last_error_class,updated_at,last_success_at FROM worker_checkpoints WHERE worker_key=?`, target.ID).
-			Scan(&attempts, &nextAt, &lastError, &updatedAt, &lastSuccess); err != nil {
-			return fmt.Errorf("administrator alerts: read worker state: %w", err)
-		}
-		lastSuccessText := "unknown"
-		if lastSuccess.Valid {
-			lastSuccessText = strconv.FormatInt(lastSuccess.Int64, 10)
-		}
-		detail.CurrentState = append(detail.CurrentState,
-			AlertFact{Key: "attempt_count", Value: strconv.FormatInt(attempts, 10)},
-			AlertFact{Key: "next_attempt_at", Value: strconv.FormatInt(nextAt, 10)},
-			AlertFact{Key: "last_error_class", Value: lastError},
-			AlertFact{Key: "checkpoint_updated_at", Value: strconv.FormatInt(updatedAt, 10)},
-			AlertFact{Key: "last_success_at", Value: lastSuccessText},
-		)
-		break
+func appendWorkerDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail, target alertEventTarget) error {
+	c, err := worker.Load(ctx, tx, target.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		detail.Targets = append(detail.Targets, AlertTarget{Kind: target.Kind, ID: target.ID, UnavailableReason: "not_found"})
+		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("administrator alerts: read worker state: %w", err)
+	}
+	status := c.LifecycleStatus()
+	detail.Targets = append(detail.Targets, AlertTarget{Kind: target.Kind, ID: target.ID, Available: true, Status: status})
+	lastSuccessText := "unknown"
+	if c.LastSuccessAt != nil {
+		lastSuccessText = strconv.FormatInt(*c.LastSuccessAt, 10)
+	}
+	nextText := strconv.FormatInt(c.NextAttemptAt, 10)
+	if status == "blocked" || status == "queued" {
+		nextText = status
+	}
+	detail.CurrentState = append(detail.CurrentState,
+		AlertFact{Key: "attempt_count", Value: strconv.FormatInt(c.AttemptCount, 10)},
+		AlertFact{Key: "next_attempt_at", Value: nextText},
+		AlertFact{Key: "last_error_class", Value: string(c.LastError)},
+		AlertFact{Key: "checkpoint_updated_at", Value: strconv.FormatInt(c.UpdatedAt, 10)},
+		AlertFact{Key: "last_success_at", Value: lastSuccessText},
+	)
 	return nil
 }

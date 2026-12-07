@@ -13,6 +13,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/worker"
 )
 
 func recoveryAdaptersWithRecorder(record func(string)) RecoveryAdapters {
@@ -336,6 +338,64 @@ FROM admin_alerts WHERE kind='worker_checkpoint_failed' AND ref=?`, lifecycleRec
 	if total != wantTotal || open != wantOpen || resolved != wantResolved {
 		t.Fatalf("worker alerts total/open/resolved=%d/%d/%d, want %d/%d/%d",
 			total, open, resolved, wantTotal, wantOpen, wantResolved)
+	}
+}
+
+func TestRetentionIsolatesStalledDomainAcrossRestartAndKeepsCurrentFailures(t *testing.T) {
+	f := newLifecycleTestFixture(t, 100)
+	now := int64(100)
+	config := f.config
+	config.Now = func() time.Time { return time.Unix(now, 0) }
+	var logs, stalled, later int
+	config.Retention.RequestLogs = testRetentionAdapter{run: func(context.Context, int64, int, time.Time) (WorkResult, error) {
+		logs++
+		if logs == 1 {
+			return WorkResult{}, fmt.Errorf("private detail: %w", context.DeadlineExceeded)
+		}
+		return WorkResult{}, nil
+	}}
+	config.Retention.Bidding = testRetentionAdapter{run: func(context.Context, int64, int, time.Time) (WorkResult, error) {
+		stalled++
+		return WorkResult{More: stalled == 1}, nil
+	}}
+	config.Retention.Ledger = testRetentionAdapter{run: func(context.Context, int64, int, time.Time) (WorkResult, error) {
+		later++
+		return WorkResult{}, nil
+	}}
+	ctx := t.Context()
+	first := mustNewLifecycleCoordinator(t, config)
+	if err := first.RunDue(ctx); !errors.Is(err, ErrInvariant) || FailureDomain(err) != "bidding" {
+		t.Fatalf("misattributed failure: %v", err)
+	}
+	var event string
+	if err := f.store.DB().QueryRow("SELECT context_json FROM admin_alerts WHERE ref=?", worker.RetentionKey).Scan(&event); err != nil ||
+		!strings.Contains(event, `"worker_domain","value":"bidding"`) || !strings.Contains(event, "request_logs / deadline_exceeded") || strings.Contains(event, "private detail") {
+		t.Fatalf("failure context %s, %v", event, err)
+	}
+	assertLifecycleWorkerState(t, f, worker.RetentionKey, 1, 130, "invariant_violation")
+	now = 130
+	restart := mustNewLifecycleCoordinator(t, config)
+	if err := restart.RunDue(ctx); !errors.Is(err, ErrInvariant) || logs != 2 || stalled != 1 || later != 2 {
+		t.Fatalf("restart lost isolation: %v calls %d/%d/%d", err, logs, stalled, later)
+	}
+	c, err := worker.Load(ctx, f.store.ReadDB(), worker.RetentionKey)
+	if err != nil || c.LifecycleStatus() != "partially_blocked" || c.LastSuccessAt != nil ||
+		c.NextAttemptAt != now+21600 || strings.Contains(c.Cursor, "request_logs") {
+		t.Fatalf("partial pass = %+v (%v)", c, err)
+	}
+	if _, err := f.store.DB().Exec("UPDATE worker_checkpoints SET generation=generation+1,next_attempt_at=0 WHERE worker_key=?", worker.RetentionKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := restart.completeWorker(ctx, c, now, nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale outcome overwrote resume: %v", err)
+	}
+	now++
+	if err := restart.RunDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c, err = worker.Load(ctx, f.store.ReadDB(), worker.RetentionKey)
+	if err != nil || c.LifecycleStatus() != "scheduled" || c.LastSuccessAt == nil || *c.LastSuccessAt != now || c.Cursor != "" || stalled != 2 || later != 3 {
+		t.Fatalf("recovered pass %+v, calls %d/%d: %v", c, stalled, later, err)
 	}
 }
 

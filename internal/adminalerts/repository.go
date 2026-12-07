@@ -345,6 +345,9 @@ func (repository *Repository) List(ctx context.Context, adminID int64, query Lis
 		rawRows = rawRows[:limit]
 	}
 	page := Page[AdminAlert]{Data: make([]AdminAlert, 0, len(rawRows)), Pagination: meta}
+	if query.Numbered != nil {
+		page.Maintenance = maintenanceStatus(ctx, tx)
+	}
 	for _, row := range rawRows {
 		value, err := projectAlert(row)
 		if err != nil {
