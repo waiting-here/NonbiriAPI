@@ -93,7 +93,7 @@ management pages keep their own pagination.
 | Tool | Optional selection and included details |
 | --- | --- |
 | `donations` | Donation, owner and status filters; includes safe service-use details and the review signature when a current pending submission exists. |
-| `donation_models` | Donation, key, model/name query and catalog-source filters; each result identifies its donation. Reads saved discovery and manual entries without refreshing upstream discovery. |
+| `donation_models` | Donation, key, model/name query and catalog-source filters; each result identifies its donation. Filter by `manual` (charity), `donor_manual` (donor), or `automatic` (last successful discovery). Automatic rows include the pending or approved scope, source ID, revision and current discovery state. Multiple sources may report the same model. This tool makes no upstream request. |
 | `review_history` | Donation and decision filters; each result identifies its donation. |
 | `charity_models` | Model and name-query filters; includes authorized bindings so a separate detail request is unnecessary. |
 | `charity_binding_presets` | Requires a donation ID; optional channel ID and channel-name query narrow the available saved presets. Custom sources can use other channels' templates, with address/protocol matches recommended first. Includes channel, donation and preset revisions, ordered mappings and current model binding revisions. Conversation only. |
