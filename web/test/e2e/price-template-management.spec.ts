@@ -29,11 +29,15 @@ for (const width of [1440, 390])
       }, theme);
       await mockPublicConfig(page, 'admin');
       await mockRoleSession(page, 'admin', 'admin');
+      const prefix = 'Template international-document-translation-long-context-2026-12-';
       const templates = Array.from({ length: 45 }, (_, index) => ({
         recurring_discount: { enabled: false, time_zone: 'UTC', default_percent: 100, periods: [] },
 
         id: String(index + 1),
-        name: `Template ${String(index + 1).padStart(2, '0')}`,
+        name:
+          index < 2
+            ? prefix + (index === 0 ? 'generate' : 'edit')
+            : `Template ${String(index + 1).padStart(2, '0')}`,
         description: 'Full saved prices',
         enabled: true,
         revision: '1',
@@ -97,14 +101,29 @@ for (const width of [1440, 390])
       await page.getByLabel('Model', { exact: true }).fill('draft-model');
       await page.getByRole('button', { name: 'Choose a template or reference' }).click();
       await page.locator('summary').filter({ hasText: 'Price templates' }).click();
+      const checkNames = async (scope: string) => {
+        for (const suffix of ['generate', 'edit']) {
+          const name = page.locator(scope).getByText(prefix + suffix, { exact: true });
+          await expect(name).toBeVisible();
+          expect(
+            await name.evaluate(
+              (node) =>
+                node.scrollWidth <= node.clientWidth + 1 &&
+                node.scrollHeight <= node.clientHeight + 1,
+            ),
+          ).toBe(true);
+        }
+      };
+      await checkNames('.nb-workflow-price-reference');
       await page
         .getByRole('row')
-        .filter({ hasText: 'Template 01' })
+        .filter({ hasText: prefix + 'edit' })
         .getByRole('button', { name: 'View full prices', exact: true })
         .click();
       await expect(
         page.getByRole('button', { name: 'Fill all prices', exact: true }),
       ).toBeVisible();
+      await expect(page.getByRole('heading').filter({ hasText: prefix + 'edit' })).toBeVisible();
       await page.getByRole('button', { name: 'Maintain price templates', exact: true }).click();
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
       await expect(
@@ -125,6 +144,7 @@ for (const width of [1440, 390])
       };
       await selectedTabVisible('Price templates');
       const templateList = page.locator('.nb-template-list');
+      await checkNames('.nb-template-list');
       await templateList.getByPlaceholder('Search template name or description').fill('Template');
       const searched = page.waitForResponse(
         (response) =>

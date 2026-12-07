@@ -1,3 +1,4 @@
+import { TextSummary } from '../TextSummary';
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
@@ -1530,11 +1531,10 @@ export function DonationsPanel({
                       cell: 'title',
                       render: (item) => (
                         <div className="charity-donation-summary">
-                          <span className="charity-donation-description">
-                            {item.description || t('common.operations.charity.noDescription')}
-                          </span>
-                          {item.description &&
-                          (item.description.length > 90 || item.description.includes('\n')) ? (
+                          <TextSummary
+                            className="charity-donation-description"
+                            text={item.description || t('common.operations.charity.noDescription')}
+                          >
                             <Fold
                               plain
                               lazy
@@ -1543,7 +1543,7 @@ export function DonationsPanel({
                             >
                               <MarkdownText>{item.description}</MarkdownText>
                             </Fold>
-                          ) : null}
+                          </TextSummary>
                           <small
                             className="charity-donation-meta"
                             title={[

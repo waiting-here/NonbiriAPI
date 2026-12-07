@@ -786,3 +786,66 @@ for (const [width, locale, theme] of [
     setup.consoleGuard.assertNone();
   });
 }
+
+test.describe('catalog description disclosure', () => {
+  test.use({ hasTouch: true });
+  test('shows the full text control only for clipped rows as the column changes', async ({
+    context,
+    page,
+  }) => {
+    const fixture = createCatalogFixture();
+    const compact =
+      '同一模型的标准版和扩展版对输入长度和请求计费有不同限制。提交前请确认当前为标准版。';
+    const multiline = 'First paragraph.\n\nSecond paragraph.\n\nLast paragraph.';
+    fixture.models[0].public_description = compact;
+    fixture.models[1].public_description = multiline;
+    const setup = await installCatalogFixture(
+      context,
+      page,
+      fixture,
+      'en',
+      'light',
+      390,
+      'description-text-ephemeral',
+    );
+    await page.goto(`${USER_ORIGIN}/charity`);
+    const rows = page.locator('.charity-catalog-description');
+    const first = rows.nth(0);
+    const second = rows.nth(1);
+    await expect(first).toContainText(compact);
+    await expect(rows.nth(2).getByRole('button')).toHaveCount(0);
+    const url = page.url();
+    await second.getByRole('button').tap();
+    const detail = page.getByRole('region', { name: fixture.models[1].full_name, exact: true });
+    await expect(detail).toBeVisible();
+    expect(await detail.locator('p').first().textContent()).toBe(multiline);
+    await second.getByRole('button').press('Enter');
+    await expect(detail).not.toBeAttached();
+    // Large type makes even the short, single-paragraph description overflow.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '24px';
+    });
+    const firstSummary = first.locator('.charity-catalog-summary');
+    await expect
+      .poll(() => firstSummary.evaluate((node) => node.scrollHeight > node.clientHeight))
+      .toBe(true);
+    await first.getByRole('button').tap();
+    const firstDetail = page.getByRole('region', {
+      name: fixture.models[0].full_name,
+      exact: true,
+    });
+    await expect(firstDetail).toContainText(compact);
+    await first.getByRole('button').press('Space');
+    await expect(firstDetail).not.toBeAttached();
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size');
+    });
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await expect
+      .poll(() => firstSummary.evaluate((node) => node.scrollHeight <= node.clientHeight))
+      .toBe(true);
+    await expect(first.getByRole('button')).toHaveCount(0);
+    expect(page.url()).toBe(url);
+    setup.consoleGuard.assertNone();
+  });
+});

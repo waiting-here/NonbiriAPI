@@ -62,8 +62,35 @@ for (const scenario of cases) {
     const model = page.getByLabel('Model', { exact: true });
     const strategy = page.getByRole('combobox', { name: /Routing strategy/ });
     await expect(strategy).toHaveValue('cache_balanced');
-    await provider.fill('draft-prefix');
-    await model.fill('draft-model');
+    await provider.fill('google-antigravity');
+    await model.fill('gemini-4-hydrogen-high');
+    const preview = page.locator('.charity-model-name-preview');
+    const fullName = '[公益]google-antigravity/gemini-4-hydrogen-high';
+    await expect(preview.locator('output')).toHaveText(fullName);
+    const bounds = await preview.evaluate((node) => {
+      const output = node.querySelector('output')!;
+      return {
+        width: node.getBoundingClientRect().width,
+        available: node.parentElement!.clientWidth,
+        readable:
+          output.scrollWidth <= output.clientWidth + 1 &&
+          output.scrollHeight <= output.clientHeight + 1,
+      };
+    });
+    expect(bounds.width).toBeGreaterThanOrEqual(bounds.available - 2);
+    expect(bounds.readable).toBe(true);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            document.body.dataset.copied = text;
+          },
+        },
+      });
+    });
+    await preview.getByRole('button').click();
+    await expect(page.locator('body')).toHaveAttribute('data-copied', fullName);
     await strategy.selectOption('ordered');
     const reference = page.getByRole('button', { name: 'Choose a template or reference' });
     await reference.focus();
@@ -83,8 +110,8 @@ for (const scenario of cases) {
     await returnToDraft.focus();
     await returnToDraft.press('Enter');
     await expect(page.getByRole('heading', { name: 'Price reference', exact: true })).toBeHidden();
-    await expect(provider).toHaveValue('draft-prefix');
-    await expect(model).toHaveValue('draft-model');
+    await expect(provider).toHaveValue('google-antigravity');
+    await expect(model).toHaveValue('gemini-4-hydrogen-high');
     await expect(strategy).toHaveValue('ordered');
     await expect(page.locator('html')).toHaveAttribute('data-theme', scenario.theme);
     expect(submissions).toBe(0);
@@ -101,7 +128,7 @@ for (const scenario of cases) {
     const leave = page.getByRole('alertdialog', { name: 'Leave this page?' });
     await expect(leave).toBeVisible();
     await leave.getByRole('button', { name: 'Stay here' }).click();
-    await expect(provider).toHaveValue('draft-prefix');
+    await expect(provider).toHaveValue('google-antigravity');
     await page.getByRole('button', { name: 'Return to list', exact: true }).click();
     await leave.getByRole('button', { name: 'Leave page' }).click();
     await expect(provider).toHaveCount(0);

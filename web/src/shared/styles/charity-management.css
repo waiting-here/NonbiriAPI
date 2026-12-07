@@ -98,6 +98,7 @@
 }
 .charity-management .charity-model-description-cell {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 @media (width < 48rem) {
   .charity-management .compact-table {
@@ -158,14 +159,6 @@
   color: var(--nb-color-text-muted);
   overflow-wrap: anywhere;
 }
-.charity-donation-description {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-}
 .charity-donation-fulltext.nb-fold {
   margin-block: 0;
 }
@@ -173,9 +166,7 @@
   padding-top: var(--nb-space-2);
 }
 .charity-donation-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
   font-family: var(--nb-font-mono);
 }
 .charity-batch-menu {
@@ -239,7 +230,10 @@
   }
 }
 
-.charity-model-editor > h3 {
+.charity-model-editor > .nb-unframed > h3,
+.charity-model-summary-bar > .nb-inline,
+.charity-model-summary-bar > .nb-inline > :is(h3, strong) {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .charity-model-call-name {

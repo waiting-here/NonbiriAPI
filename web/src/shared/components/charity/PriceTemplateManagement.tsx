@@ -1,3 +1,4 @@
+import { TextSummary } from '../TextSummary';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -237,9 +238,9 @@ export function PriceTemplateManagement({
                           <strong className="nb-template-name" title={row.name}>
                             {row.name}
                           </strong>
-                          <span className="nb-sub nb-template-description" title={row.description}>
-                            {row.description}
-                          </span>
+                          {row.description ? (
+                            <TextSummary text={row.description} className="nb-small nb-muted" />
+                          ) : null}
                         </>
                       ),
                     },

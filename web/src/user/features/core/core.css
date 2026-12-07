@@ -1274,9 +1274,8 @@
   overflow-wrap: anywhere;
 }
 .models-workspace .model-source-main .nb-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .models-workspace .model-source-list {
   list-style: none;
@@ -1338,12 +1337,6 @@
   }
   .models-workspace .model-source-result > .nb-badge {
     justify-self: start;
-  }
-  .models-workspace .model-source-main .nb-sub {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
   }
 }
 
