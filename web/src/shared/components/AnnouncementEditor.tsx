@@ -1,3 +1,4 @@
+import { AnnouncementContentFields } from './AnnouncementContentFields';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { Field } from '@shared/components/ui/Field';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
@@ -86,7 +87,6 @@ export function AnnouncementEditor({
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const [reason, setReason] = useState('');
   const [reviewContent, setReviewContent] = useState(false);
-  const [activeBodyLang, setActiveBodyLang] = useState<'zh' | 'en' | null>(null);
   const [confirmation, setConfirmation] = useState<LifecycleInput | null>(null);
   const preview = useMutation({
     retry: false,
@@ -242,19 +242,6 @@ export function AnnouncementEditor({
 
   const awaitingAuthority = authority.isPending || !draft || !authority.data;
   const preferZh = Boolean(i18n.resolvedLanguage?.startsWith('zh'));
-  const focusedBodyLang: 'zh' | 'en' =
-    activeBodyLang ??
-    (draft
-      ? draft.body_zh && !draft.body_en
-        ? 'zh'
-        : draft.body_en && !draft.body_zh
-          ? 'en'
-          : preferZh
-            ? 'zh'
-            : 'en'
-      : preferZh
-        ? 'zh'
-        : 'en');
   const title =
     denied || awaitingAuthority
       ? t('management.announcements.detail.loadingTitle')
@@ -431,70 +418,12 @@ export function AnnouncementEditor({
             </dl>
           </section>
         ))}
-        <fieldset disabled={writeLocked} onBlur={() => setReviewContent(true)}>
-          <Fields>
-            <Field label={t('management.announcements.chineseTitle')} size="medium">
-              {(field) => (
-                <input
-                  {...field}
-                  value={draft.title_zh}
-                  maxLength={160}
-                  onFocus={() => setActiveBodyLang('zh')}
-                  onChange={(event) => update('title_zh', event.target.value)}
-                />
-              )}
-            </Field>
-            <Field label={t('management.announcements.englishTitle')} size="medium">
-              {(field) => (
-                <input
-                  {...field}
-                  value={draft.title_en}
-                  maxLength={160}
-                  onFocus={() => setActiveBodyLang('en')}
-                  onChange={(event) => update('title_en', event.target.value)}
-                />
-              )}
-            </Field>
-          </Fields>
-        </fieldset>
-        <fieldset disabled={writeLocked} onBlur={() => setReviewContent(true)}>
-          <Fields columns={1} className="announcement-body-editors">
-            <Field
-              label={t('management.announcements.chineseMarkdown', { bytes: zhBodyBytes })}
-              size="long"
-              span
-            >
-              {(field) => (
-                <textarea
-                  {...field}
-                  className="announcement-body-textarea"
-                  data-active-body={focusedBodyLang === 'zh' ? 'true' : 'false'}
-                  rows={focusedBodyLang === 'zh' ? 14 : 8}
-                  value={draft.body_zh}
-                  onFocus={() => setActiveBodyLang('zh')}
-                  onChange={(event) => update('body_zh', event.target.value)}
-                />
-              )}
-            </Field>
-            <Field
-              label={t('management.announcements.englishMarkdown', { bytes: enBodyBytes })}
-              size="long"
-              span
-            >
-              {(field) => (
-                <textarea
-                  {...field}
-                  className="announcement-body-textarea"
-                  data-active-body={focusedBodyLang === 'en' ? 'true' : 'false'}
-                  rows={focusedBodyLang === 'en' ? 14 : 8}
-                  value={draft.body_en}
-                  onFocus={() => setActiveBodyLang('en')}
-                  onChange={(event) => update('body_en', event.target.value)}
-                />
-              )}
-            </Field>
-          </Fields>
-        </fieldset>
+        <AnnouncementContentFields
+          draft={draft}
+          disabled={writeLocked}
+          onReview={() => setReviewContent(true)}
+          onChange={update}
+        />
         {reviewContent && !draftValid ? (
           <p className="field-error" role="alert">
             {t('management.announcements.validation')}

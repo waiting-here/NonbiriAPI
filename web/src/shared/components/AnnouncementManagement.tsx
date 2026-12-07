@@ -1,3 +1,4 @@
+import { AnnouncementContentFields } from './AnnouncementContentFields';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { useScopedListSearch } from '@shared/operations/useScopedListSearch';
 import { useAnnouncementReturn } from '@shared/operations/useAnnouncementReturn';
@@ -282,60 +283,11 @@ export function AnnouncementManagement({
         <Card>
           <h2>{t('management.announcements.newDraft')}</h2>
           <p>{t('management.announcements.draftHint')}</p>
-          <Fields>
-            <Field label={t('management.announcements.chineseTitle')} size="medium">
-              {(field) => (
-                <input
-                  {...field}
-                  value={draft.title_zh}
-                  onBlur={() => setReviewed(true)}
-                  maxLength={160}
-                  onChange={(event) => setDraft({ ...draft, title_zh: event.target.value })}
-                />
-              )}
-            </Field>
-            <Field label={t('management.announcements.englishTitle')} size="medium">
-              {(field) => (
-                <input
-                  {...field}
-                  value={draft.title_en}
-                  onBlur={() => setReviewed(true)}
-                  maxLength={160}
-                  onChange={(event) => setDraft({ ...draft, title_en: event.target.value })}
-                />
-              )}
-            </Field>
-          </Fields>
-          <Fields>
-            <Field
-              label={t('management.announcements.chineseMarkdown', { bytes: zhBodyBytes })}
-              size="long"
-            >
-              {(field) => (
-                <textarea
-                  {...field}
-                  rows={5}
-                  value={draft.body_zh}
-                  onBlur={() => setReviewed(true)}
-                  onChange={(event) => setDraft({ ...draft, body_zh: event.target.value })}
-                />
-              )}
-            </Field>
-            <Field
-              label={t('management.announcements.englishMarkdown', { bytes: enBodyBytes })}
-              size="long"
-            >
-              {(field) => (
-                <textarea
-                  {...field}
-                  rows={5}
-                  value={draft.body_en}
-                  onBlur={() => setReviewed(true)}
-                  onChange={(event) => setDraft({ ...draft, body_en: event.target.value })}
-                />
-              )}
-            </Field>
-          </Fields>
+          <AnnouncementContentFields
+            draft={draft}
+            onReview={() => setReviewed(true)}
+            onChange={(key, value) => setDraft({ ...draft, [key]: value })}
+          />
           {reviewed && !draftValid ? (
             <p className="field-error" role="alert">
               {t('management.announcements.validation')}

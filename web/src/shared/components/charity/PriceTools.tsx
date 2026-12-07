@@ -286,8 +286,8 @@ function PriceTemplates({
                 cell: 'title',
                 render: (row) => (
                   <>
-                    <strong>{row.name}</strong>
-                    <span className="nb-sub">{row.description}</span>
+                    <strong className="nb-template-name">{row.name}</strong>
+                    <span className="nb-sub nb-workflow-id">{row.description}</span>
                   </>
                 ),
               },
@@ -324,7 +324,7 @@ function PriceTemplates({
       )}
       {selected ? (
         <section aria-label={t('common.workflow.readOnlyPrice')} ref={preview} tabIndex={-1}>
-          <h4>
+          <h4 className="nb-workflow-id">
             {selected.name} · {t('common.workflow.revision', { revision: selected.revision })}
           </h4>
           <PriceConfigSummary config={selected} role={role} />

@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Fold } from '@shared/components/ui';
+import { TextSummary } from '@shared/components/TextSummary';
 import { formatCount } from '@shared/utils/formatNumber';
 import type { Connection } from './types';
 import './connection-summary.css';
@@ -30,31 +30,11 @@ export function ConnectionSummary({
           {entry.base_url}
         </span>
       ) : null}
-      {notes.map((note) => {
-        const isLong = [...note].length > 160 || note.split('\n').length > 3;
-        return isLong ? (
-          <div className="connection-summary__note-group" key={note}>
-            <span
-              className="connection-summary__note connection-summary__note--clamped nb-small nb-muted"
-              title={note}
-            >
-              {note}
-            </span>
-            <Fold
-              plain
-              lazy
-              className="connection-summary__more"
-              title={t('common.operations.management.details')}
-            >
-              <p className="connection-summary__note-full nb-small">{note}</p>
-            </Fold>
-          </div>
-        ) : (
-          <span className="connection-summary__note nb-small nb-muted" key={note} title={note}>
-            {note}
-          </span>
-        );
-      })}
+      {notes.map((note) => (
+        <div className="connection-summary__note-group" key={note}>
+          <TextSummary text={note} className="connection-summary__note nb-small nb-muted" />
+        </div>
+      ))}
       {showEntryCount && BigInt(connection.entry_count) > 1n ? (
         <span className="connection-summary__count nb-small nb-muted">
           {t('common.connections.entryCount', {

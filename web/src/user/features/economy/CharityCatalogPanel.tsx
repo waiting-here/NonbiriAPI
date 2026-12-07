@@ -1,3 +1,4 @@
+import { TextSummary } from '@shared/components/TextSummary';
 import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { contextPriceProps, contextRows } from './contextPrices';
@@ -455,11 +456,10 @@ export function CharityCatalogPanel({
                       <ModelTypesSummary value={model.modelTypes} />
                       {model.publicDescription ? (
                         <div className="charity-catalog-description">
-                          <span className="nb-sub charity-catalog-summary">
-                            {model.publicDescription}
-                          </span>
-                          {Array.from(model.publicDescription).length > 80 ||
-                          model.publicDescription.includes('\n') ? (
+                          <TextSummary
+                            text={model.publicDescription}
+                            className="charity-catalog-summary nb-small nb-muted"
+                          >
                             <button
                               type="button"
                               className="nb-btn nb-btn--link charity-catalog-more"
@@ -473,7 +473,7 @@ export function CharityCatalogPanel({
                                   : 'user.charity.catalog.expandDescription',
                               )}
                             </button>
-                          ) : null}
+                          </TextSummary>
                         </div>
                       ) : null}
                     </>

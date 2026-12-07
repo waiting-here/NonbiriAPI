@@ -77,6 +77,7 @@ const binding = (source: BindingCandidate, id: string, ord: number): Binding => 
     ],
   };
 };
+const modelPrefix = 'international-document-translation-high-throughput-release-2026-12-';
 const original: Model = {
   model_types: ['chat_completions', 'embeddings'],
   id: '101',
@@ -113,15 +114,16 @@ async function fixture(page: Page, empty: boolean, standalone = false) {
           ...original,
           id: '102',
           provider: 'work',
-          full_name: 'work/assistant',
+          model: modelPrefix + 'standard',
+          full_name: 'work/' + modelPrefix + 'standard',
           binding_count: '0',
         },
         {
           ...original,
           id: '103',
-          provider: 'long-prefix',
-          model: 'long-model-name-for-responsiveness',
-          full_name: 'long-prefix/long-model-name-for-responsiveness',
+          provider: 'work',
+          model: modelPrefix + 'extended',
+          full_name: 'work/' + modelPrefix + 'extended',
           binding_count: '1',
           route_strategy: 'random',
         },
@@ -732,6 +734,30 @@ for (const scenario of cases) {
       await picture(page, '1440-en-light-sources');
     } else {
       await expect(page.locator('.nb-table tbody tr')).toHaveCount(3);
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (text: string) => {
+              document.body.dataset.copied = text;
+            },
+          },
+        });
+      });
+      for (const suffix of ['standard', 'extended']) {
+        const expected = 'work/' + modelPrefix + suffix;
+        const name = page.getByRole('button', { name: expected, exact: true });
+        await expect(name).toBeVisible();
+        expect(
+          await name.evaluate(
+            (node) =>
+              node.scrollWidth <= node.clientWidth + 1 &&
+              node.scrollHeight <= node.clientHeight + 1,
+          ),
+        ).toBe(true);
+        await page.locator('tr').filter({ has: name }).locator('.nb-copy-value button').click();
+        await expect(page.locator('body')).toHaveAttribute('data-copied', expected);
+      }
       await picture(page, `${scenario.width}-zh-${scenario.theme}-list`);
       if (scenario.width === 768)
         await page.locator('.nb-table tbody tr').first().locator('[data-cell=meta]').click();
