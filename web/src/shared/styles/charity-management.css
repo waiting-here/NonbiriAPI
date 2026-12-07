@@ -320,7 +320,7 @@
 
 @media (prefers-reduced-transparency: reduce) {
   /* The review decision stays reachable at the bottom of the screen inside its card. */
-.charity-review-actions {
+  .charity-review-actions {
     backdrop-filter: none;
     background: var(--nb-color-surface-raised);
   }

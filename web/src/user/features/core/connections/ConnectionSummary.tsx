@@ -17,8 +17,8 @@ export function ConnectionSummary({
   const { t } = useTranslation();
   const name = connection.display_name;
   const entry = connection.primary_entry;
-  const notes = [...new Set([connection.note, entry?.note])].filter(
-    (note): note is string => Boolean(note && note !== name),
+  const notes = [...new Set([connection.note, entry?.note])].filter((note): note is string =>
+    Boolean(note && note !== name),
   );
   return (
     <div className="connection-summary nb-stack nb-stack--sm">

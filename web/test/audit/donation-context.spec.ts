@@ -222,7 +222,7 @@ for (const actor of ['admin', 'five', 'six'] as const) {
         await expect(
           page.getByRole('heading', { name: copy.common.donationReview.title, exact: true }),
         ).toBeVisible();
-        const keys = await read<{ data: { safe_source: Source }[] }>(
+        const keys = await read<{ data: { id: string; safe_source: Source }[] }>(
           context,
           origin,
           api + '/' + sample.donation_id + '/keys?page=1&page_size=20',
@@ -236,6 +236,29 @@ for (const actor of ['admin', 'five', 'six'] as const) {
             : copy.common.operations.charity.mainstreamApiPlatform
         ).replace('{{name}}', sample.channel_name);
         await expect(editor).toContainText(label);
+        const catalog = page
+          .locator('summary')
+          .filter({ hasText: copy.common.connections.keyCatalog.title })
+          .first();
+        const [catalogResponse] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.request().method() === 'GET' &&
+              new URL(response.url()).pathname ===
+                api + '/' + sample.donation_id + '/keys/' + keys.data[0].id + '/catalog',
+          ),
+          catalog.click(),
+        ]);
+        expect(catalogResponse.status()).toBe(200);
+        const models = (await catalogResponse.json()) as { data: { model_id: string }[] };
+        const panel = catalog.locator('..');
+        await expect(panel.getByRole('searchbox')).toBeVisible();
+        if (models.data.length) {
+          await expect(panel).toContainText(models.data[0].model_id);
+        } else {
+          await expect(panel).toContainText(copy.common.connections.keyCatalog.empty);
+        }
+        await catalog.click();
         const labels = editor.getByLabel(copy.common.operations.charity.currentEndpointTags);
         for (const tag of sample.tags) {
           const text =

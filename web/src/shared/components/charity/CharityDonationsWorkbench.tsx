@@ -112,7 +112,6 @@ type DonationReviewInput = {
   >;
 };
 
-
 interface DonationDetailProps {
   item: ManagedDonation;
   role: CharityRole;
@@ -325,8 +324,8 @@ function DonationReview({
             <>
               <dt>{t('common.operations.charity.review')}</dt>
               <dd>
-                {reviewDecision(item.review_result.decision)} ·{' '}
-                {item.review_result.reason} · {formatDateTime(item.review_result.reviewed_at)}
+                {reviewDecision(item.review_result.decision)} · {item.review_result.reason} ·{' '}
+                {formatDateTime(item.review_result.reviewed_at)}
               </dd>
             </>
           ) : null}
