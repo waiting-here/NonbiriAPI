@@ -194,3 +194,55 @@ func (s *Service) AutomationKey(ctx context.Context, userID, donationID, keyID i
 	}
 	return keys[0], tx.Commit()
 }
+
+// The automation route preserves its candidate fields and shares the same
+// authorized, versioned read as the steward review page.
+type AutomationCatalogItem struct {
+	KeyCatalogOrigins
+	UpstreamModelID     string  `json:"upstream_model_id"`
+	DisplayName         string  `json:"display_name"`
+	Source              string  `json:"source"`
+	Verified            bool    `json:"verified"`
+	ManualEntryID       *string `json:"manual_entry_id"`
+	ManualEntryRevision *string `json:"manual_entry_revision"`
+}
+
+type AutomationCatalog struct {
+	AutomationPage[AutomationCatalogItem]
+	Sources               []KeyCatalogSource `json:"sources"`
+	ManualCatalogRevision string             `json:"manual_catalog_revision"`
+	DiscoveryRevision     string             `json:"discovery_revision"`
+	DiscoveryState        string             `json:"discovery_state"`
+}
+
+func (s *Service) AutomationCatalog(ctx context.Context, userID, donationID, keyID int64, q string, page pagination.Request) (AutomationCatalog, error) {
+	catalog, err := s.KeyCatalogSteward(ctx, userID, donationID, keyID, q, page)
+	if err != nil {
+		return AutomationCatalog{}, err
+	}
+	out := AutomationCatalog{
+		AutomationPage: AutomationPage[AutomationCatalogItem]{Data: make([]AutomationCatalogItem, 0, len(catalog.Data)), Pagination: &catalog.Pagination},
+		Sources:        catalog.Sources, ManualCatalogRevision: catalog.manualRevision,
+		DiscoveryState: "unknown", DiscoveryRevision: "1",
+	}
+	if len(out.Sources) > 0 {
+		out.DiscoveryState = out.Sources[0].DiscoveryState
+		out.DiscoveryRevision = strconv.FormatInt(out.Sources[0].generation, 10)
+	}
+	for _, v := range catalog.Data {
+		item := AutomationCatalogItem{KeyCatalogOrigins: v.KeyCatalogOrigins, UpstreamModelID: v.ModelID, DisplayName: v.DisplayName,
+			Verified: v.InPendingDiscovery || v.InApprovedDiscovery, ManualEntryID: v.manualID, ManualEntryRevision: v.manualRevision}
+		switch {
+		case item.Verified && (v.InCharityManual || v.InDonorManual):
+			item.Source = "both"
+		case item.Verified:
+			item.Source = "automatic"
+		case v.InCharityManual:
+			item.Source = "manual"
+		default:
+			item.Source = "donor_manual"
+		}
+		out.Data = append(out.Data, item)
+	}
+	return out, nil
+}
