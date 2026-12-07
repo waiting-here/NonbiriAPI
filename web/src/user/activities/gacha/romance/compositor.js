@@ -422,6 +422,18 @@ export async function createScene(id, polished = false, options = {}) {
       ctx.restore();
     }
     if (layer !== 'background') {
+      if (appearance && !claude && layer === 'complete') {
+        const { x, y, rx, ry, color } = heartThiefStance.cast;
+        ctx.save();
+        ctx.translate(hero.x + x * scale, hero.y + y * scale);
+        ctx.scale(rx * scale, ry * scale);
+        const cast = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        cast.addColorStop(0, color);
+        cast.addColorStop(1, 'transparent');
+        ctx.fillStyle = cast;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+      }
       shadow(ctx, hero, scale);
       ctx.drawImage(lighting(body, dark, time), hero.x, hero.y, width * scale, height * scale);
     }

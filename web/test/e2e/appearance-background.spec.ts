@@ -5,7 +5,7 @@ import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 import { appearanceFixtures } from './appearance-fixtures';
 
-for (const design of ['celestial', 'wandering', 'amber'])
+for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopement'])
   for (const mode of ['light', 'dark'])
     for (const width of [1440, 390])
       test(`background appreciation preserves page state ${design} ${mode} ${width}`, async ({
@@ -72,6 +72,18 @@ for (const design of ['celestial', 'wandering', 'amber'])
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         );
+        if (design === 'heart-thief') {
+          await expect
+            .poll(() =>
+              page.locator('.nb-romance-still-character').evaluate((element) => {
+                const stage = element.parentElement!.getBoundingClientRect();
+                const box = element.getBoundingClientRect();
+                const toe = box.top + (box.height * 1437) / 1488;
+                return (stage.bottom - toe) / stage.height;
+              }),
+            )
+            .toBeGreaterThan(0.03);
+        }
         if (process.env.NONBIRI_VISUAL_DIR)
           await page.screenshot({
             path: resolve(
@@ -88,6 +100,11 @@ for (const design of ['celestial', 'wandering', 'amber'])
         await page.keyboard.press('Escape');
         await expect(view).toHaveCount(0);
         await expect(trigger).toBeFocused();
+        if (width < 1024) {
+          await page.getByRole('button', { name: '关闭', exact: true }).click();
+          await expect(page.locator('.nb-appearance-option').first()).toBeHidden();
+          await page.evaluate(() => window.scrollTo(0, 0));
+        }
         if (process.env.NONBIRI_VISUAL_DIR)
           await page.screenshot({
             path: resolve(
@@ -95,6 +112,22 @@ for (const design of ['celestial', 'wandering', 'amber'])
               `background-restored-${design}-${mode}-${width}.png`,
             ),
           });
+        if (design === 'heart-thief' || design === 'elopement') {
+          const canvas = page.locator('.nb-appearance-backdrop');
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
+          await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 15000 });
+          const start = Number(await canvas.getAttribute('data-time'));
+          await expect
+            .poll(async () => Number(await canvas.getAttribute('data-time')))
+            .toBeGreaterThan(start);
+          if (process.env.NONBIRI_VISUAL_DIR)
+            await page.screenshot({
+              path: resolve(
+                process.env.NONBIRI_VISUAL_DIR,
+                `background-moving-${design}-${mode}-${width}.png`,
+              ),
+            });
+        }
         guard.assertNone();
       });
 

@@ -64,43 +64,59 @@ const rearFloorEdge = (x: number) => 760 + ((x - 430) * 165) / 970;
 
 it.each([
   [1440, 900],
+  [1440, 838],
+  [1280, 720],
+  [390, 208],
+  [390, 219],
+  [820, 360],
   [390, 844],
   [1024, 900],
   [1920, 900],
   [1440, 831],
   [1920, 532],
   [2560, 720],
-])(
-  'keeps the supporting shoe in frame and the figure at room scale where space permits at %s × %s',
-  (width, height) => {
-    const hero = romanceAppearancePlacement(width, height, 'heart-thief');
-    const background = romanceBackdropPlacement(width, height, width, 'heart-thief');
-    if (width >= 1024) {
-      const supportedHeight =
-        (hero.height * heartThiefStance.anchor[1]) / heartThiefStance.contentHeight;
-      expect(hero.top + supportedHeight).toBeLessThanOrEqual(height * 0.995 + 0.001);
-      // Keep the figure at least twice the room console's height whenever it fits.
-      // If the wide room makes that impossible, keep the largest fully grounded figure.
-      const maximum = (height * 0.92 * heartThiefStance.contentHeight) / heartThiefStance.anchor[1];
-      expect(hero.height).toBeGreaterThanOrEqual(
-        Math.min(2 * 404 * background.scale, maximum) - 0.001,
-      );
-    }
-    for (const [x, y] of [heartThiefStance.anchor, [486, 1382]]) {
-      const point = heartThiefGroundPoint(x, y);
-      const footX =
-        (hero.left + (point[0] * hero.height) / 1448 - background.left) / background.scale;
-      const footY =
-        (hero.top + (point[1] * hero.height) / 1448 - background.top) / background.scale;
-      expect(footY - rearFloorEdge(footX)).toBeGreaterThan(20);
-    }
-    expect(background.top).toBeLessThanOrEqual(0);
-    expect(background.top + 1024 * background.scale).toBeGreaterThanOrEqual(height);
-    const high = romanceBackdropPlacement(width * 2, height * 2, width, 'heart-thief');
-    expect(high.left / 2).toBeCloseTo(background.left);
-    expect(high.top / 2).toBeCloseTo(background.top);
-  },
-);
+])('keeps both boots over open marble and clear of the curtain at %s × %s', (width, height) => {
+  const hero = romanceAppearancePlacement(width, height, 'heart-thief');
+  const background = romanceBackdropPlacement(width, height, width, 'heart-thief');
+  if (width >= 1024) {
+    const supportedHeight =
+      (hero.height * heartThiefStance.anchor[1]) / heartThiefStance.contentHeight;
+    expect(hero.top + supportedHeight).toBeLessThanOrEqual(height * 0.97);
+    expect(hero.height).toBeGreaterThanOrEqual(height * 0.89);
+  }
+  // Measure the rendered boot silhouette, independently of the supporting
+  // toe and heel. Both points on the rear boot used to straddle the wall.
+  const projected = hero.height / 1448;
+  for (const [x, y] of [
+    [594, 1324],
+    [685, 1260],
+  ]) {
+    const shoeX = hero.left + x * projected;
+    const shoeY = hero.top + y * projected;
+    const wall =
+      background.top +
+      rearFloorEdge((shoeX - background.left) / background.scale) * background.scale;
+    expect(shoeY - wall).toBeGreaterThan(height * 0.025);
+    expect(background.left + 1345 * background.scale - shoeX).toBeGreaterThan(height * 0.04);
+  }
+  expect(hero.top + (heartThiefStance.cast.y + heartThiefStance.cast.ry) * projected).toBeLessThan(
+    height,
+  );
+  expect(background.left).toBeLessThanOrEqual(0.001);
+  expect(background.left + 1536 * background.scale).toBeGreaterThanOrEqual(width - 0.001);
+  for (const [x, y] of [heartThiefStance.anchor, [486, 1382]]) {
+    const point = heartThiefGroundPoint(x, y);
+    const footX =
+      (hero.left + (point[0] * hero.height) / 1448 - background.left) / background.scale;
+    const footY = (hero.top + (point[1] * hero.height) / 1448 - background.top) / background.scale;
+    expect(footY - rearFloorEdge(footX)).toBeGreaterThan(20);
+  }
+  expect(background.top).toBeLessThanOrEqual(0);
+  expect(background.top + 1024 * background.scale).toBeGreaterThanOrEqual(height - 0.001);
+  const high = romanceBackdropPlacement(width * 2, height * 2, width, 'heart-thief');
+  expect(high.left / 2).toBeCloseTo(background.left);
+  expect(high.top / 2).toBeCloseTo(background.top);
+});
 
 it.each([false, true])(
   'keeps both supporting contacts on the floor in the landscape camera (cover=%s)',

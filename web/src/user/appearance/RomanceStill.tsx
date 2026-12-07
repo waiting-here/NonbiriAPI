@@ -16,6 +16,8 @@ export function RomanceStill({ theme, dark }: { theme: RomanceTheme; dark: boole
   const hero = `/assets/gacha/motion/${id}/appearance-hero-${mode}.webp`;
   const box = romanceAppearancePlacement(size[0], size[1], theme);
   const background = romanceBackdropPlacement(size[0], size[1], size[0], theme);
+  const { cast } = heartThiefStance;
+  const scale = box.height / heartThiefStance.contentHeight;
   return (
     <>
       <img
@@ -25,7 +27,7 @@ export function RomanceStill({ theme, dark }: { theme: RomanceTheme; dark: boole
         srcSet={artSourceSet(src, theme === 'heart-thief' ? 1536 : 1672)}
         sizes={
           theme === 'heart-thief'
-            ? '(max-aspect-ratio: 3/2) 150vh, 106vw'
+            ? `${Math.ceil(1536 * background.scale)}px`
             : '(max-aspect-ratio: 16/9) 177.78vh, 100vw'
         }
         style={{
@@ -48,6 +50,10 @@ export function RomanceStill({ theme, dark }: { theme: RomanceTheme; dark: boole
           left: box.left,
           top: box.top,
           width: box.width,
+          background:
+            theme === 'heart-thief'
+              ? `radial-gradient(ellipse ${cast.rx * scale}px ${cast.ry * scale}px at ${cast.x * scale}px ${cast.y * scale}px, ${cast.color}, transparent)`
+              : undefined,
           height:
             box.height *
             (theme === 'heart-thief'
