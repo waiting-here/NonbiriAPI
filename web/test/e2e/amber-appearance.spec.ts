@@ -82,6 +82,14 @@ for (const width of [1440, 390]) {
         .first()
         .boundingBox();
       expect(before!.x - heading!.x - heading!.width).toBeGreaterThan(20);
+      const reward = page.getByText('可领取游戏积分', { exact: true });
+      await expect(reward).toBeVisible();
+      expect(
+        await reward.evaluate(
+          (label) =>
+            label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight),
+        ),
+      ).toBeLessThan(1.1);
     }
     await record('staticLight');
     const canvas = page.locator('.nb-appearance-backdrop');
