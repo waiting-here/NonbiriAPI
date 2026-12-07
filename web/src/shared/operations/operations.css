@@ -106,19 +106,20 @@ form.nb-toolbar > label {
   white-space: nowrap;
 }
 
-.announcement-body-editors .nb-field {
-  max-inline-size: none;
+/* Keep each title with its body. Focusing the second language must not
+   shrink the first and move the active line under the pointer. */
+@container nb-fields (width < 64rem) {
+  .announcement-body-editors.nb-fields--columns-2 > .nb-fields__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
-.announcement-body-textarea {
+.announcement-body-editors .announcement-body-textarea {
   width: 100%;
-  min-height: clamp(10rem, 24dvh, 16rem);
+  min-height: clamp(14rem, 50dvh, 34rem);
   resize: vertical;
   line-height: var(--nb-line-relaxed);
-}
-
-.announcement-body-textarea[data-active-body='true'] {
-  min-height: clamp(18rem, 52dvh, 34rem);
+  overflow-wrap: anywhere;
 }
 
 .announcement-conflict__versions {
