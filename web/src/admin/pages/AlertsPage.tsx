@@ -534,7 +534,22 @@ export function AlertsPage() {
         <HeaderCapacitySummary value={maintenance.headers} role="admin" />
       )}
       {maintenance?.unavailable && <Note tone="warn">{copy.statusUnavailable}</Note>}
-      {retention && (retention.status !== 'scheduled' || resume.isSuccess) && (
+      {retention?.status === 'scheduled' && retention.last_success_at != null && (
+        <div className="nb-cluster nb-small nb-muted">
+          <span>
+            {copy.cleanup} · {workerLabel(retention.status)}
+          </span>
+          <span>
+            {copy.lastSuccess} {formatDateTime(retention.last_success_at)}
+          </span>
+          {retention.next_attempt_at != null && (
+            <span>
+              {copy.nextRun} {formatDateTime(retention.next_attempt_at)}
+            </span>
+          )}
+        </div>
+      )}
+      {retention && retention.status !== 'scheduled' && (
         <Note
           tone={paused ? 'warn' : 'info'}
           title={`${copy.cleanup} · ${workerLabel(retention.status)}`}

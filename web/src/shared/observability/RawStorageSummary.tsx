@@ -3,10 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '@shared/query/http';
 import { Fold } from '@shared/components/ui/Fold';
-import type { DiagnosticRole } from './api';
+import { isHeaderCapacity, type DiagnosticRole } from './api';
 import { LoadingState } from '@shared/components/States';
 import { LazyIndependentDiagnostics } from './LazyIndependentDiagnostics';
-import { HeaderCapacitySummary, isHeaderCapacity } from './HeaderCapacitySummary';
+import { HeaderCapacitySummary } from './HeaderCapacitySummary';
 import { Button } from '@shared/components/ui/Button';
 
 interface Capacity {

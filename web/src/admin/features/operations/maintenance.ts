@@ -1,5 +1,5 @@
 import { apiFetch } from '@shared/query/http';
-import { isHeaderCapacity, type HeaderCapacity } from '@shared/observability/HeaderCapacitySummary';
+import { isHeaderCapacity, type HeaderCapacity } from '@shared/observability/api';
 
 export interface Maintenance {
   headers?: HeaderCapacity;

@@ -157,6 +157,49 @@ test('date filters fit their fields across desktop and narrow containers', async
   }
 });
 
+test('header capacity agrees across logs and alerts within each role’s access', async ({
+  browser,
+}) => {
+  const state = fixture();
+  for (const role of ['admin', 5, 6, 1] as const) {
+    const context = await session(browser, role, role === 5, 'zh');
+    try {
+      const admin = role === 'admin';
+      const origin = admin ? state.admin_url : state.user_url;
+      const api = admin ? '/admin/api' : '/api/steward';
+      const page = await context.newPage();
+      const path = api + '/logs/diagnostic-capacity';
+      if (role === 1) {
+        const denied = await context.request.get(origin + path, { headers: { Origin: origin } });
+        expect([403, 404]).toContain(denied.status());
+        await page.goto(origin + '/logs');
+        await expect(page.locator('.nb-filter').first()).toBeVisible();
+        await expect(page.getByText(/请求与响应头已用/)).toHaveCount(0);
+        continue;
+      }
+      const [response] = await Promise.all([
+        page.waitForResponse((response) => new URL(response.url()).pathname === path),
+        page.goto(origin + (admin ? '/logs' : '/steward?tab=logs')),
+      ]);
+      expect(response.status()).toBe(200);
+      const { headers } = await response.json();
+      expect(headers.budget_bytes).toBeGreaterThan(0);
+      expect(headers.remaining_bytes).toBe(Math.max(0, headers.budget_bytes - headers.used_bytes));
+      await expect(page.getByText(/请求与响应头已用/)).toBeVisible();
+      if (admin) {
+        const alerts = await read(
+          context,
+          origin,
+          '/admin/api/alerts?resolved=false&page=1&page_size=20',
+        );
+        expect(alerts.maintenance.headers).toEqual(headers);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test('independent diagnostics retain their filtered window when paging in both stations', async ({
   browser,
 }) => {

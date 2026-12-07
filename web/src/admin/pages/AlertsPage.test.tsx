@@ -110,10 +110,13 @@ describe('administrator alerts page', () => {
                   status: state,
                   revision: state === 'partially_blocked' ? '9007199254740993' : undefined,
                   last_success_at: 1800000000,
-                  failures: [
-                    { domain: 'charity', code: 'deadline_exceeded' },
-                    { domain: 'audits', code: 'invariant_violation' },
-                  ],
+                  failures:
+                    state === 'scheduled'
+                      ? []
+                      : [
+                          { domain: 'charity', code: 'deadline_exceeded' },
+                          { domain: 'audits', code: 'invariant_violation' },
+                        ],
                 },
               },
             });
@@ -138,6 +141,13 @@ describe('administrator alerts page', () => {
       expect(revision).toBe('9007199254740993');
       expect(screen.queryByRole('button', { name: '恢复清理' })).not.toBeInTheDocument();
       expect(screen.getByText(status === 202 ? /后台尚未完成/ : /等待自动重试/)).toBeVisible();
+      if (status === 202) {
+        state = 'scheduled';
+        await view.user.click(screen.getByRole('button', { name: /^刷新$/ }));
+        expect(await screen.findByText(/过期数据清理 · 按计划运行/)).toBeVisible();
+        expect(screen.getByText(/上次全部完成/)).toBeVisible();
+        expect(screen.queryByText(/后台尚未完成/)).not.toBeInTheDocument();
+      }
     },
   );
   it('finds returned requests by type and shows them with resolution controls', async () => {
