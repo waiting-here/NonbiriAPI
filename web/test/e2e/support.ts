@@ -384,6 +384,7 @@ export async function mockRoleSession(
         'America/New_York',
         'Asia/Calcutta',
         'Asia/Kolkata',
+        'Asia/Shanghai',
         'Asia/Tokyo',
         'Australia/Lord_Howe',
         'Europe/Berlin',

@@ -210,6 +210,7 @@ test.describe('Shanghai steward', () => {
     });
     await page.goto(`${USER_ORIGIN}/credits`);
     await expect(page.getByText(timeout, { exact: false })).toBeVisible();
+    await expect(page.locator('.credit-history')).toContainText('Asia/Shanghai');
     const balances = page.locator('.credit-history__overview .nb-stat');
     await expect(balances).toHaveCount(3);
     await expect(balances.last()).toContainText('画笔');
