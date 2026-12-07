@@ -73,8 +73,29 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
     'href',
     `/logs?request_id=${requestID}`,
   );
-  for (const width of [1440, 390]) {
+  for (const width of [1920, 1440, 820, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    const dates = page.locator('.credit-history input[type="datetime-local"]');
+    for (const date of await dates.all()) {
+      const label = await date.evaluate(
+        (input: HTMLInputElement) => input.labels?.[0]?.getBoundingClientRect().bottom,
+      );
+      const box = (await date.boundingBox())!;
+      expect(box.y - label!).toBeLessThanOrEqual(12);
+      expect(box.y - label!).toBeGreaterThanOrEqual(0);
+    }
+    const end = (await dates.last().boundingBox())!;
+    const submit = (await page.getByRole('button', { name: 'Apply filters' }).boundingBox())!;
+    if (width >= 1440) {
+      expect(Math.abs(submit.y - end.y)).toBeLessThanOrEqual(3);
+      expect(submit.x).toBeGreaterThan(end.x + end.width);
+      const buttons = await page
+        .locator('.credit-history__periods button')
+        .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top));
+      expect(new Set(buttons).size).toBe(1);
+    } else {
+      expect(submit.y).toBeGreaterThanOrEqual(end.y + end.height);
+    }
     for (const theme of ['light', 'dark']) {
       await page.evaluate(
         (value) => document.documentElement.setAttribute('data-theme', value),
