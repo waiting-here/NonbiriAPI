@@ -278,7 +278,7 @@ func TestSillyTavernSPresetPlaceholdersAliasesAndHydrogenParallelCalls(t *testin
 					"role": "assistant", "content": "Example text", "thoughtSignature": placeholder,
 					"tool_calls": []any{
 						map[string]any{"id": "p1", "type": "function", "signature": placeholder, "function": map[string]string{"name": "lookup", "arguments": `{"k":1}`}},
-						map[string]any{"id": "p2", "type": "function", "function": map[string]string{"name": "lookup", "arguments": `{"k":2}`}},
+						map[string]any{"id": "p2", "type": "function", "signature": placeholder, "function": map[string]string{"name": "lookup", "arguments": `{"k":2}`}},
 					},
 				},
 				map[string]any{"role": "tool", "tool_call_id": "p1", "name": "", "content": []any{map[string]string{"type": "text", "text": "one"}}},
@@ -291,5 +291,23 @@ func TestSillyTavernSPresetPlaceholdersAliasesAndHydrogenParallelCalls(t *testin
 			t.Fatalf("combined SPreset failed for %s: %v", placeholder, err)
 		}
 		equalJSON(t, compiledCombined, `{"labels":{"safety_identifier":"consumer"},"contents":[{"role":"user","parts":[{"text":"Check both"}]},{"role":"model","parts":[{"text":"Example text"},{"functionCall":{"id":"p1","name":"lookup","args":{"k":1}},"thoughtSignature":"`+placeholder+`"},{"functionCall":{"id":"p2","name":"lookup","args":{"k":2}}}]},{"role":"user","parts":[{"functionResponse":{"id":"p1","name":"lookup","response":{"result":"one"}}},{"functionResponse":{"id":"p2","name":"lookup","response":{"result":["two","three"]}}}]}]}`)
+	}
+}
+
+func TestHydrogenParallelNativePartsRespectSignaturePosition(t *testing.T) {
+	const placeholder = "skip_thought_signature_validator"
+	const body = `{"model":"public","messages":[{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"lookup","arguments":"{}"}},{"id":"b","type":"function","function":{"name":"lookup","arguments":"{}"}}],"extra_content":{"google":{"parts":[{"functionCall":{"id":"a","name":"lookup","args":{}},"thoughtSignature":"skip_thought_signature_validator"},{"functionCall":{"id":"b","name":"lookup","args":{}},"thoughtSignature":"skip_thought_signature_validator"}]}}},{"role":"tool","tool_call_id":"b","content":"B"},{"role":"tool","tool_call_id":"a","content":"A"}]}`
+	for _, tc := range []struct {
+		model string
+		count int
+	}{{"models/gemini-4-hydrogen", 1}, {"gemini-3.8-flash", 2}} {
+		wire, err := Compile(request(t, body), tc.model, contract.AttemptPolicy{})
+		if err != nil || strings.Count(string(wire), placeholder) != tc.count {
+			t.Fatalf("model=%s wire=%s err=%v", tc.model, wire, err)
+		}
+	}
+	conflicting := strings.Replace(body, placeholder, "YWJj", 1)
+	if _, err := Compile(request(t, conflicting), "gemini-4-hydrogen", contract.AttemptPolicy{}); err == nil {
+		t.Fatal("conflicting native signature was silently moved or dropped")
 	}
 }

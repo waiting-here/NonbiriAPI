@@ -483,7 +483,7 @@ func TestStreamDirectCallerInterleavedOrderAndMaxTokensToolTruncation(t *testing
 	}
 
 	// 2. Partial JSON truncated by max_tokens preserves finish_reason="length" and usage without fabricating "{}".
-	for _, partial := range []string{"", `{"path":"a.txt","content":"半截`} {
+	for _, partial := range []string{"", "{}", "{ }", `{"path":"a.txt","content":"半截`} {
 		wire := messageStart(`{"input_tokens":5,"output_tokens":0}`) +
 			namedEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_t","name":"write_file","input":{}}}`)
 		if partial != "" {
@@ -501,7 +501,17 @@ func TestStreamDirectCallerInterleavedOrderAndMaxTokensToolTruncation(t *testing
 		}
 	}
 
-	// 3. Partial JSON followed by stop_reason="tool_use" still fails protocol validation!
+	for _, malformed := range []string{`{bad`, `{"x":1,"x":2}`, `{"x":1}trailing`} {
+		wire := messageStart(`{"input_tokens":5,"output_tokens":0}`) +
+			namedEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call","name":"lookup","input":{}}}`) +
+			inputJSONDelta(malformed) + namedEvent("content_block_stop", `{"type":"content_block_stop","index":0}`) +
+			messageDelta("max_tokens", `{"output_tokens":12}`) + messageStop()
+		if res, rec := runStreamFixture(t, context.Background(), wire); res.Success || strings.Contains(rec.Body.String(), "[DONE]") {
+			t.Fatalf("corrupt tool arguments accepted on max_tokens: %q", malformed)
+		}
+	}
+
+	// Partial JSON followed by stop_reason="tool_use" still fails protocol validation.
 	badToolComplete := messageStart(`{"input_tokens":5,"output_tokens":0}`) +
 		namedEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_bad","name":"write_file","input":{}}}`) +
 		inputJSONDelta(`{"path":"unclosed`) +

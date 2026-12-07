@@ -37,12 +37,13 @@ type Options struct {
 }
 
 type Result struct {
-	Tool                          string `json:"tool"`
-	TargetManifestHash            string `json:"target_manifest_hash"`
-	SupportedSourceSchemaVersions []int  `json:"supported_source_schema_versions"`
-	Status                        string `json:"status"`
-	SourceSchemaVersion           int    `json:"source_schema_version"`
-	TargetSchemaVersion           int    `json:"target_schema_version"`
+	GatewayChanges                []string `json:"gateway_changes,omitempty"`
+	Tool                          string   `json:"tool"`
+	TargetManifestHash            string   `json:"target_manifest_hash"`
+	SupportedSourceSchemaVersions []int    `json:"supported_source_schema_versions"`
+	Status                        string   `json:"status"`
+	SourceSchemaVersion           int      `json:"source_schema_version"`
+	TargetSchemaVersion           int      `json:"target_schema_version"`
 }
 
 var supportedSources = []db.OfflineConversionDescriptor{
@@ -68,7 +69,8 @@ func Run(ctx context.Context, path string, vault *secret.Vault, options Options)
 	}
 	ctx, stop := withProgress(ctx, db.CurrentSchemaVersion, options.Progress, 5*time.Second)
 	defer stop()
-	version, err := convertOffline(ctx, path, vault, options.Apply)
+	var gatewayChanges []string
+	version, err := convertOffline(ctx, path, vault, options.Apply, &gatewayChanges)
 	if err != nil {
 		return Result{}, err
 	}
@@ -83,7 +85,7 @@ func Run(ctx context.Context, path string, vault *secret.Vault, options Options)
 	for i, source := range supportedSources {
 		versions[i] = source.SourceSchemaVersion
 	}
-	return Result{Tool: toolName, TargetManifestHash: db.PinnedGenerationTwoManifestHash,
+	return Result{Tool: toolName, GatewayChanges: gatewayChanges, TargetManifestHash: db.PinnedGenerationTwoManifestHash,
 		SupportedSourceSchemaVersions: versions, Status: status,
 		SourceSchemaVersion: version, TargetSchemaVersion: targetSchema}, nil
 }

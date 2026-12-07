@@ -16,6 +16,7 @@ import (
 func NormalizeModel(model string) string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	m = strings.TrimPrefix(m, "anthropic/")
+	m = strings.TrimPrefix(m, "bedrock/")
 	if idx := strings.Index(m, ".anthropic."); idx > 0 {
 		m = m[idx+len(".anthropic."):]
 	} else {
@@ -51,9 +52,6 @@ func parseClaudeMinor(rest string) (int, bool) {
 // model is on the legacy blacklist that does not support in-place role:"system"
 // inside messages[].
 func RejectsMidConversationSystem(upstreamModel string) bool {
-	if upstreamModel == "placeholder-model" {
-		return false
-	}
 	m := NormalizeModel(upstreamModel)
 	switch {
 	case m == "claude-2" || strings.HasPrefix(m, "claude-2-"),

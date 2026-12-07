@@ -219,8 +219,8 @@ func projectItemsMode(items []json.RawMessage, allowTruncatedTools bool) (map[st
 			if itemIncomplete && !allowTruncatedTools {
 				return nil, chatwire.ErrProtocol
 			}
-			if !(allowTruncatedTools && string(item["status"]) != `"completed"`) {
-				if _, err := chatwire.Object([]byte(args)); err != nil {
+			if _, err := chatwire.Object([]byte(args)); err != nil {
+				if !allowTruncatedTools || string(item["status"]) == `"completed"` || !openai.IncompleteToolArguments([]byte(args)) {
 					return nil, err
 				}
 			}

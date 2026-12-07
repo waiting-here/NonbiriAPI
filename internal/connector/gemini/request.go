@@ -159,7 +159,7 @@ func compile(request *openai.ChatRequest, model string, policy contract.AttemptP
 			return nil, chatwire.Rejection("parallel_tool_calls")
 		}
 	}
-	contents, system, err := messages(root["messages"])
+	contents, system, err := messagesForModel(root["messages"], model)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +392,8 @@ func toolResultResponse(raw []byte, path string) (any, error) {
 	return map[string]any{"result": texts}, nil
 }
 
-func messages(raw []byte) ([]any, []any, error) {
+func messagesForModel(raw []byte, model string) ([]any, []any, error) {
+	hydrogen := strings.TrimPrefix(model, "models/") == "gemini-4-hydrogen"
 	var input []json.RawMessage
 	if json.Unmarshal(raw, &input) != nil || len(input) == 0 || len(input) > 4096 {
 		return nil, nil, chatwire.RejectionReason("messages", "expected 1 to 4096 messages")
@@ -496,10 +497,7 @@ func messages(raw []byte) ([]any, []any, error) {
 			outerOnly := false
 			if rawOuter, present := message["thoughtSignature"]; present && !chatwire.Null(rawOuter) {
 				outerSig, ok := chatwire.String(rawOuter)
-				field := path
-				if message["extra_content"] != nil {
-					field = path + ".extra_content"
-				}
+				field := path + ".thoughtSignature"
 				if !ok || !validClientSignature(outerSig, true) {
 					return nil, nil, chatwire.RejectionReason(field, "invalid Google continuation metadata")
 				}
@@ -558,10 +556,7 @@ func messages(raw []byte) ([]any, []any, error) {
 					}
 					if rawDirectSig, present := call["signature"]; present && !chatwire.Null(rawDirectSig) {
 						directSig, ok := chatwire.String(rawDirectSig)
-						field := callPath
-						if call["extra_content"] != nil {
-							field = callPath + ".extra_content"
-						}
+						field := callPath + ".signature"
 						if !ok || !validClientSignature(directSig, true) {
 							return nil, nil, chatwire.RejectionReason(field, "invalid Google continuation metadata")
 						}
@@ -607,10 +602,25 @@ func messages(raw []byte) ([]any, []any, error) {
 				pendingPlaceholderSig = ""
 				pendingPlaceholderField = ""
 			}
+			if hydrogen && len(callParts) > 1 {
+				// Imported parallel examples may repeat a placeholder on every
+				// call. Hydrogen accepts it only on the first parallel call.
+				first, _ := callParts[0]["thoughtSignature"].(string)
+				for i, part := range callParts[1:] {
+					value, _ := part["thoughtSignature"].(string)
+					if value == "" {
+						continue
+					}
+					if !isFunctionCallPlaceholder(value) || value != first {
+						return nil, nil, chatwire.RejectionReason(fmt.Sprintf("%s.tool_calls[%d].extra_content", path, i+1), "invalid Google continuation metadata")
+					}
+					delete(part, "thoughtSignature")
+				}
+			}
 			for _, part := range callParts {
 				parts = append(parts, part)
 			}
-			parts, err = replayParts(message["extra_content"], parts, sig)
+			parts, err = replayParts(message["extra_content"], parts, sig, hydrogen)
 			if err != nil {
 				return nil, nil, chatwire.RejectionReason(path+".extra_content", "Google continuation parts do not match the assistant history")
 			}

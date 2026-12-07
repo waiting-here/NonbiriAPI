@@ -9,7 +9,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/continuation"
 )
 
-func replayParts(extra []byte, expected []any, messageSignature string) ([]any, error) {
+func replayParts(extra []byte, expected []any, messageSignature string, hydrogen bool) ([]any, error) {
 	if chatwire.Null(extra) {
 		return expected, nil
 	}
@@ -103,8 +103,27 @@ func replayParts(extra []byte, expected []any, messageSignature string) ([]any, 
 		}
 	}
 	out := make([]any, len(parts))
+	firstCall := true
+	var firstSignature string
 	for i, part := range parts {
 		out[i] = part
+		if !hydrogen || len(actual.calls) < 2 {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(part, &fields) != nil || fields["functionCall"] == nil {
+			continue
+		}
+		sig, _ := chatwire.String(fields["thoughtSignature"])
+		if firstCall {
+			firstCall, firstSignature = false, sig
+		} else if sig != "" {
+			if !isFunctionCallPlaceholder(sig) || sig != firstSignature {
+				return nil, chatwire.Rejection("extra_content")
+			}
+			delete(fields, "thoughtSignature")
+			out[i] = fields
+		}
 	}
 	return out, nil
 }

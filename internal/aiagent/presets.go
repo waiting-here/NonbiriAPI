@@ -18,6 +18,7 @@ type presetBundle struct {
 	previousChat           []TemplateMessage
 	v135Chat, v135Auto     []TemplateMessage
 	previousMemoryTool     string
+	previousDonationModels string
 	descriptions           map[string]string
 	autoMemory, chatMemory string
 }
@@ -57,6 +58,7 @@ func loadPresets() presetBundle {
 	value.autoMemory = string(read("auto-review-memory.md"))
 	value.chatMemory = string(read("chat-memory.md"))
 	value.previousMemoryTool = string(read("previous-memory-description.txt"))
+	value.previousDonationModels = string(read("previous-donation-models-description.txt"))
 	return value
 }
 
@@ -66,6 +68,9 @@ func refreshDefaultTemplate(settings *Settings) {
 	}
 	if reflect.DeepEqual(settings.AutoTemplate, builtInPresets.v135Auto) {
 		settings.AutoTemplate = append([]TemplateMessage(nil), builtInPresets.auto...)
+	}
+	if settings.ToolDescriptions["donation_models"] == builtInPresets.previousDonationModels {
+		settings.ToolDescriptions["donation_models"] = builtInPresets.descriptions["donation_models"]
 	}
 	if settings.ToolDescriptions["edit_memory"] == builtInPresets.previousMemoryTool {
 		settings.ToolDescriptions["edit_memory"] = builtInPresets.descriptions["edit_memory"]

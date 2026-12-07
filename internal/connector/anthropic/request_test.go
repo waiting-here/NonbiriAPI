@@ -450,6 +450,7 @@ func TestAnthropicMidConversationSystemBlacklistAndPosition(t *testing.T) {
 		"claude-opus-4-5",
 		"claude-opus-4-6",
 		"anthropic/claude-opus-4.7",
+		"bedrock/anthropic.claude-opus-4-7-v1:0",
 		"claude-sonnet-5",
 		"claude-sonnet-5-20260501",
 		"claude-haiku-5",

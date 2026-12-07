@@ -162,12 +162,24 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 			if !ok || !strings.HasPrefix(name, "models/") || !modelPattern.MatchString(strings.TrimPrefix(name, "models/")) {
 				return result
 			}
-			var methods []string
-			if json.Unmarshal(model["supportedGenerationMethods"], &methods) != nil {
+			// ProtoJSON may omit an empty repeated field or encode it as null.
+			// A null array element, however, is not a method name.
+			rawMethods := model["supportedGenerationMethods"]
+			if chatwire.Null(rawMethods) {
+				continue
+			}
+			var methods []json.RawMessage
+			if json.Unmarshal(rawMethods, &methods) != nil {
+				result.Diagnostic = "models[].supportedGenerationMethods must be an array of strings"
 				return result
 			}
 			supported := false
-			for _, method := range methods {
+			for _, rawMethod := range methods {
+				method, ok := chatwire.String(rawMethod)
+				if !ok {
+					result.Diagnostic = "models[].supportedGenerationMethods must be an array of strings"
+					return result
+				}
 				supported = supported || method == "generateContent"
 			}
 			if !supported || seenModels[name] {

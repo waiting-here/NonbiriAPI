@@ -319,7 +319,7 @@ func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T
 	storedV150.ChatPrefill = "Prefill check"
 	storedV150.ChatTemplate = append([]TemplateMessage(nil), builtInPresets.v150Chat...)
 	storedV150.Tools["refresh_models"] = false
-	storedV150.ToolDescriptions = map[string]string{"donations": "Operator custom description"}
+	storedV150.ToolDescriptions = map[string]string{"donations": "Operator custom description", "donation_models": builtInPresets.previousDonationModels}
 	rawV150, err := json.Marshal(storedV150)
 	if err != nil {
 		t.Fatal(err)
@@ -335,16 +335,21 @@ func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(settings.ChatTemplate, builtInPresets.chat) || !settings.ChatEnabled || settings.ChatPrefill != "Prefill check" ||
-		settings.Tools["refresh_models"] || settings.ToolDescriptions["donations"] != "Operator custom description" {
+		settings.Tools["refresh_models"] || settings.ToolDescriptions["donations"] != "Operator custom description" ||
+		!strings.Contains(settings.ToolDescriptions["donation_models"], "donor_manual") {
 		t.Fatalf("v1.5.0 settings upgrade did not preserve operator settings while refreshing default template: %+v", settings)
 	}
 	mem, err := f.s.Memory(ctx, f.actor, "chat")
 	if err != nil || mem.Content != "Saved site memory" || mem.Revision != 1 {
 		t.Fatalf("saved memory altered by template refresh: %+v err=%v", mem, err)
 	}
+	settings.ToolDescriptions["donation_models"] = builtInPresets.previousDonationModels + " Custom"
 	saved, err := f.s.PutSettings(ctx, f.actor, SettingsUpdate{Settings: settings, ExpectedRevision: settings.Revision})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if reread, err := f.s.Settings(ctx, f.actor); err != nil || reread.ToolDescriptions["donation_models"] != settings.ToolDescriptions["donation_models"] {
+		t.Fatal("custom donation model description was replaced", err)
 	}
 	delete(saved.Tools, "refresh_models")
 	delete(saved.Tools, "management_catalog")

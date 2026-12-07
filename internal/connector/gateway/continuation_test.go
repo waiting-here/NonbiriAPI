@@ -332,6 +332,12 @@ func TestGatewayTruncatedToolCallOnLengthPreservesUsageWithoutFabricatingEmptyOb
 	if err != nil || !usage.Present || !strings.Contains(string(out), `"finish_reason":"length"`) || strings.Contains(string(out), `"arguments":"{}"`) {
 		t.Fatalf("json length truncation: err=%v usage=%+v out=%s", err, usage, out)
 	}
+	for _, input := range []string{"not-json", "{bad", "[]", "{}trailing"} {
+		raw := strings.Replace(jsonWire, `"input":"{}"`, `"input":"`+input+`"`, 1)
+		if _, usage, err := translateChat([]byte(raw), "public", 1); err == nil || !usage.Present {
+			t.Fatalf("malformed length-limited input %q accepted or usage lost: %v %+v", input, err, usage)
+		}
+	}
 	sseWire := sse(
 		`{"type":"tool-input-start","id":"c1","toolName":"lookup"}`,
 		`{"type":"tool-input-delta","id":"c1","delta":"{\"q\":\"unterminated"}`,
@@ -346,4 +352,11 @@ func TestGatewayTruncatedToolCallOnLengthPreservesUsageWithoutFabricatingEmptyOb
 	if !res.Success || !res.Usage.Present || !strings.Contains(w.Body.String(), `"finish_reason":"length"`) || strings.Contains(w.Body.String(), `"arguments":"{}"`) {
 		t.Fatalf("sse length truncation: res=%+v body=%s", res, w.Body.String())
 	}
+	sseWire = strings.Replace(sseWire, `"delta":"{`, `"delta":"{bad`, 1)
+	w = httptest.NewRecorder()
+	res = a.Attempt(context.Background(), w, target(), secret(), req, nil, "")
+	if res.Success || !res.Usage.Present || strings.Contains(w.Body.String(), "[DONE]") {
+		t.Fatalf("invalid length-limited tool stream accepted or usage lost: %+v %s", res, w.Body.String())
+	}
+
 }

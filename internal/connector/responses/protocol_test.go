@@ -226,6 +226,11 @@ func TestResponsesBridgeOptionsCitationsAndTruncatedToolCalls(t *testing.T) {
 		t.Fatalf("fabricated empty JSON object for truncated tool call: %s", outJSON)
 	}
 
+	malformed := strings.Replace(truncJSON, `"arguments":"{\"q\":\"半截"`, `"arguments":"{bad"`, 1)
+	if _, usage, err := NewDecoder("public", time.Unix(1, 0), true).JSON([]byte(malformed)); err == nil || !usage.Present {
+		t.Fatalf("corrupt arguments accepted or usage lost: err=%v usage=%+v", err, usage)
+	}
+
 	truncEvents := []map[string]any{
 		{"type": "response.created", "sequence_number": 0, "response": map[string]any{"id": "resp_t", "status": "in_progress"}},
 		{"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": map[string]any{"id": "m_1", "type": "message", "role": "assistant", "content": []any{}}},

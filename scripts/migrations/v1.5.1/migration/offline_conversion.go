@@ -90,7 +90,7 @@ func inspectVersion(ctx context.Context, q queryer) (int, error) {
 	return version, nil
 }
 
-func convertOffline(ctx context.Context, path string, codec secret.GenerationTwoContextCodec, apply bool) (int, error) {
+func convertOffline(ctx context.Context, path string, codec secret.GenerationTwoContextCodec, apply bool, gatewayChanges *[]string) (int, error) {
 	var source int
 	err := db.InspectContext(ctx, path, codec, func(ctx context.Context, read *sql.DB) error {
 		if err := offlineStep(ctx, "identity", 0, "", "source identity and configuration check", func() error {
@@ -129,7 +129,7 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 		}
 		if !apply {
 			if err := offlineStep(ctx, "audit", 0, "gateway_model_capabilities", "Gateway capability declarations", func() error {
-				return auditGatewayModelCapabilities(ctx, read)
+				return auditGatewayModelCapabilities(ctx, read, gatewayChanges)
 			}); err != nil {
 				return err
 			}
@@ -292,7 +292,7 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 		}
 	}
 	if err := offlineStep(ctx, "migration", targetSchema, "gateway_model_capabilities", "retire Gateway capability declarations", func() error {
-		if err := auditGatewayModelCapabilities(ctx, tx); err != nil {
+		if err := auditGatewayModelCapabilities(ctx, tx, nil); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, legacyddl.RetireGatewayModelCapabilitiesSQL)

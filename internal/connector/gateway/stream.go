@@ -326,6 +326,9 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 			for _, tool := range tools {
 				if !tool.complete {
 					if finish == "length" && tool.index == len(tools)-1 && tool.partIndex == len(parts)-1 {
+						if _, err := parseObject(tool.args.Bytes()); err != nil && !openai.IncompleteToolArguments(tool.args.Bytes()) {
+							return failure("invalid upstream tool arguments", upstreamerror.Detail{})
+						}
 						incompleteTool = true
 						continue
 					}

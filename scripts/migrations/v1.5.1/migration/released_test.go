@@ -548,6 +548,12 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 	if err != nil || checkRes.Status != "ready" || checkRes.SourceSchemaVersion != 62 || checkRes.TargetSchemaVersion != 63 {
 		t.Fatalf("schema 62 --check failed: %+v %v", checkRes, err)
 	}
+	if len(checkRes.GatewayChanges) != 3 || !strings.Contains(checkRes.GatewayChanges[0], "above 128000") ||
+		!strings.Contains(checkRes.GatewayChanges[0], "no longer forces adaptive thinking") ||
+		!strings.Contains(checkRes.GatewayChanges[1], "above 64000") ||
+		strings.Contains(strings.Join(checkRes.GatewayChanges, " "), "runable.example") {
+		t.Fatalf("incomplete or unsafe Gateway change report: %v", checkRes.GatewayChanges)
+	}
 	if slices.Contains(checkTables, "lake_notes_casts") {
 		t.Fatalf("schema 62 --check unexpectedly scanned lake_notes_casts: %v", checkTables)
 	}
@@ -700,5 +706,26 @@ func TestSchema62GatewayCapabilitiesRejectsNonEquivalentDeclarationsWithoutModif
 				}
 			}
 		})
+	}
+}
+
+func TestGatewayRetirementUsesReleasedAdapterDefaults(t *testing.T) {
+	const source = "https://gateway.example/v3/ai"
+	const model = "openai/gpt-5"
+	const chat = `{"adapter":"openai_chat","efforts":["none","minimal","low","medium","high","xhigh"],"storage":"openai"}`
+	for _, tc := range []struct {
+		raw   string
+		valid bool
+	}{
+		{chat, true},
+		{strings.Replace(chat, `,"storage":"openai"`, "", 1), false},
+		{strings.Replace(chat, `"xhigh"`, `"xhigh","max"`, 1), false},
+		{strings.Replace(chat, "openai_chat", "openai_responses", 1), false},
+		{`{}`, false},
+	} {
+		var p legacyGatewayPolicy
+		if err := validateRetirableGatewayRow(source, model, tc.raw, &p); (err == nil) != tc.valid {
+			t.Fatalf("policy=%s valid=%v err=%v", tc.raw, tc.valid, err)
+		}
 	}
 }

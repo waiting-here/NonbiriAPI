@@ -495,3 +495,28 @@ func TestResponsesChatBridgeOptionsCitationsAndToolOutputBlocks(t *testing.T) {
 		t.Fatalf("sseRes=%+v body=%s", sseRes, sseWriter.Body.String())
 	}
 }
+
+func TestResponsesChatToolArgumentsRequireAValidObjectOrLengthPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		finish, arguments string
+		valid             bool
+	}{
+		{"tool_calls", `{"n":1}`, true},
+		{"tool_calls", `{"n":`, false},
+		{"length", `{"n":`, true},
+		{"length", "", true},
+		{"length", `{"n":not-json`, false},
+		{"length", `{"n":1,"n":2}`, false},
+		{"length", `{}garbage`, false},
+		{"length", `[]`, false},
+	} {
+		args, _ := json.Marshal(tc.arguments)
+		raw := fmt.Sprintf(`{"id":"c","object":"chat.completion","created":1,"choices":[{"index":0,"message":{"role":"assistant","tool_calls":[{"id":"call","type":"function","function":{"name":"lookup","arguments":%s}}]},"finish_reason":%q}]}`, args, tc.finish)
+		var state responseChatState
+		err := state.consume([]byte(raw), false)
+		state.clear()
+		if (err == nil) != tc.valid {
+			t.Errorf("finish=%s arguments=%q error=%v", tc.finish, tc.arguments, err)
+		}
+	}
+}
