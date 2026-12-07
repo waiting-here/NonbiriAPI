@@ -20,6 +20,7 @@ export interface DonationKeyCatalogItem {
   in_donor_manual: boolean;
   in_charity_manual: boolean;
   discovery_source_id?: string;
+  discovery_source_revision?: string;
 }
 
 export interface DonationKeyCatalogPage {
@@ -66,6 +67,7 @@ function normalizeCatalogItem(value: unknown): DonationKeyCatalogItem {
       'in_donor_manual',
       'in_charity_manual',
       'discovery_source_id',
+      'discovery_source_revision',
     ],
     'donation key catalog item',
     [
@@ -87,6 +89,11 @@ function normalizeCatalogItem(value: unknown): DonationKeyCatalogItem {
     ...(row.discovery_source_id == null || row.discovery_source_id === ''
       ? {}
       : { discovery_source_id: string(row.discovery_source_id, 'item discovery source') }),
+    ...(row.discovery_source_revision == null
+      ? {}
+      : {
+          discovery_source_revision: string(row.discovery_source_revision, 'item source revision'),
+        }),
   };
 }
 

@@ -75,6 +75,71 @@ function deferred<T>() {
 }
 
 describe('administrator alerts page', () => {
+  it.each([202, 409])(
+    'distinguishes a queued cleanup from a stale revision even without open alerts (%i)',
+    async (status) => {
+      let revision: string | undefined;
+      let state = 'partially_blocked';
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          const path = new URL(
+            input instanceof Request ? input.url : String(input),
+            'http://admin.test',
+          ).pathname;
+          if (path === '/admin/api/session') return jsonResponse(session());
+          if (path === '/admin/api/alerts/retention/resume') {
+            expect(init?.method).toBe('POST');
+            revision = JSON.parse(String(init?.body)).revision;
+            state = status === 202 ? 'queued' : 'retrying';
+            return status === 202
+              ? jsonResponse({ status: 'queued' }, 202)
+              : jsonResponse({ error: { code: 'conflict', message: 'Changed' } }, 409);
+          }
+          if (path === '/admin/api/alerts')
+            return jsonResponse({
+              ...page([]),
+              maintenance: {
+                headers: {
+                  used_bytes: 1048576,
+                  budget_bytes: 1048576,
+                  remaining_bytes: 0,
+                  near_limit: true,
+                },
+                retention: {
+                  status: state,
+                  revision: state === 'partially_blocked' ? '9007199254740993' : undefined,
+                  last_success_at: 1800000000,
+                  failures: [
+                    { domain: 'charity', code: 'deadline_exceeded' },
+                    { domain: 'audits', code: 'invariant_violation' },
+                  ],
+                },
+              },
+            });
+          throw new Error(path);
+        }),
+      );
+      const view = await renderWithProviders(<AlertsPage />, {
+        station: 'admin',
+        role: 'admin',
+        locale: 'zh',
+        route: '/alerts?resolved=false&page=1&page_size=20',
+      });
+      const button = await screen.findByRole('button', { name: '恢复清理' });
+      expect(screen.getByText(/部分模块已暂停/)).toBeVisible();
+      expect(screen.getByText(/执行超时/)).toHaveTextContent('charity');
+      expect(screen.getByRole('link', { name: '查看容量设置' })).toHaveAttribute(
+        'href',
+        '/settings?group=limits',
+      );
+      await view.user.click(button);
+      expect(await screen.findByText(status === 202 ? /已排队/ : /清理状态已变化/)).toBeVisible();
+      expect(revision).toBe('9007199254740993');
+      expect(screen.queryByRole('button', { name: '恢复清理' })).not.toBeInTheDocument();
+      expect(screen.getByText(status === 202 ? /后台尚未完成/ : /等待自动重试/)).toBeVisible();
+    },
+  );
   it('finds returned requests by type and shows them with resolution controls', async () => {
     const returned = alert('4', false, {
       kind: 'forward_error',

@@ -162,6 +162,13 @@ async function mockEmptyDiagnosticHistory(page: Page, station: TestStation): Pro
     method: 'GET',
     path: `${root}/logs/diagnostic-capacity`,
     body: {
+      headers: {
+        budget_bytes: 1_073_741_824,
+        used_bytes: 0,
+        remaining_bytes: 1_073_741_824,
+        near_limit: false,
+      },
+      current_missing: 0,
       budget_bytes: 1_073_741_824,
       used_bytes: 0,
       capacity_omissions: 0,

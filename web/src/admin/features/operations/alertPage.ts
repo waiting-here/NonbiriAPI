@@ -11,12 +11,14 @@ import {
 } from '@shared/operations/pageNumbers';
 import { array, invalidResponse, record } from '@shared/operations/wire';
 import { ALERT_KINDS, normalizeAdminAlert, type AdminAlert } from './core';
+import { maintenanceStatus, type Maintenance } from './maintenance';
 
 export type AdminAlertResolvedFilter = 'all' | 'true' | 'false';
 export type AlertKindFilter = 'all' | AdminAlert['kind'];
 export type AlertResolvedFilter = AdminAlertResolvedFilter;
 
 export interface AdminAlertPageResult {
+  maintenance?: Maintenance;
   data: AdminAlert[];
   next_cursor: null;
   pagination: PageMetadata;
@@ -40,7 +42,8 @@ export function normalizeAdminAlertPageResponse(
   requestedSize: PageSize,
   kind: AlertKindFilter = 'all',
 ): AdminAlertPageResult {
-  const root = record(value, ['data', 'next_cursor', 'pagination'], 'administrator alert page');
+  const base = ['data', 'next_cursor', 'pagination'];
+  const root = record(value, [...base, 'maintenance'], 'administrator alert page', base);
   if (root.next_cursor !== null) invalidResponse('administrator alert page cursor');
 
   const pagination = normalizePageMetadata(root.pagination);
@@ -57,7 +60,7 @@ export function normalizeAdminAlertPageResponse(
     }
   }
 
-  return { data, next_cursor: null, pagination };
+  return { data, next_cursor: null, pagination, maintenance: maintenanceStatus(root.maintenance) };
 }
 
 export const adminAlertPageKeys = {

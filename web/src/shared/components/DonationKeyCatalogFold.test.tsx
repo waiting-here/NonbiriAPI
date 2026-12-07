@@ -66,6 +66,43 @@ afterEach(() => {
 });
 
 describe('Pending donation per-key model catalog viewer', () => {
+  it('keeps same-named models on distinct revisions and labels the last successful result', async () => {
+    const sources = ['2', '1'].map((revision, i) => ({
+      scope: i ? 'approved' : 'pending',
+      discovery_source_id: '501',
+      discovery_source_revision: revision,
+      discovery_state: i ? 'succeeded' : 'failed',
+      discovered_count: 1,
+    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          sources,
+          data: sources.map((s, i) => ({
+            model_id: 'shared-model',
+            display_name: 'shared-model',
+            discovery_source_id: s.discovery_source_id,
+            discovery_source_revision: s.discovery_source_revision,
+            in_pending_discovery: i === 0,
+            in_approved_discovery: i === 1,
+            in_donor_manual: true,
+            in_charity_manual: false,
+          })),
+          pagination: { page: '1', page_size: 20, total_items: '2', total_pages: '1' },
+        }),
+      ),
+    );
+    const view = await renderWithProviders(
+      <DonationKeyCatalogFold role="admin" accountId="1" donationId="42" keyId="11" />,
+      { station: 'admin', locale: 'zh', role: 'admin' },
+    );
+    await view.user.click(screen.getByText('查看该密钥涉及模型'));
+    expect(await screen.findByText(/保留上次成功的 1 个模型/)).toBeVisible();
+    const rows = within(screen.getByRole('table')).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent(/shared-model.*#501 · v2.*本次待审拉取/);
+    expect(rows[2]).toHaveTextContent(/shared-model.*#501 · v1.*已批入口拉取/);
+  });
   it('loads lazily per key in dual-key review details without blocking outer review actions, and distinguishes all origin badges without marking manual-only models as verified', async () => {
     mocks.getUses.mockResolvedValue({
       data: [makeUseRow('101', '11', 'sk-keyA'), makeUseRow('102', '22', 'sk-keyB')],

@@ -8,9 +8,19 @@ import { useTranslation } from 'react-i18next';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { clearStationSession } from '@shared/charityManagement';
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Button, DataTable, Field, FilterBar, Fold, StatusBadge } from '@shared/components/ui';
+import {
+  Button,
+  DataTable,
+  Field,
+  FilterBar,
+  Fold,
+  StatusBadge,
+  Note,
+} from '@shared/components/ui';
+import { HeaderCapacitySummary } from '@shared/observability/HeaderCapacitySummary';
+import { resumeRetention } from '../features/operations/maintenance';
 import './alerts.css';
-import { isForbidden, isUnauthorized } from '@shared/query/http';
+import { ApiError, isForbidden, isUnauthorized } from '@shared/query/http';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { queryPath } from '@shared/operations/api';
 import {
@@ -181,6 +191,8 @@ export function AlertsPage() {
   const timeContext = useDisplayTimeContext();
   const { t, i18n } = useTranslation();
   const copy = i18n.language.startsWith('zh') ? alertDetailCopy.zh : alertDetailCopy.en;
+  const workerLabel = (status: string) =>
+    copy.workerStatus[status as keyof typeof copy.workerStatus] ?? status;
   const client = useQueryClient();
   const session = useAdminSession();
   const [searchParams, setSearchParams] = useSearchState();
@@ -268,6 +280,24 @@ export function AlertsPage() {
     if (isUnauthorized(currentError)) clearStationSession(client, 'admin');
   }, [client, result.error, detail.error, diagnostic.error]);
 
+  const refreshAlerts = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: adminAlertPageKeys.root }),
+      client.invalidateQueries({ queryKey: ['admin', 'operations', 'alert-detail', accountID] }),
+    ]);
+  const resume = useMutation({
+    retry: false,
+    mutationFn: resumeRetention,
+    onError: (error) => {
+      if (isAuthorityError(error)) {
+        setAuthorityError(error);
+        if (isUnauthorized(error)) clearStationSession(client, 'admin');
+      }
+    },
+    onSettled: (_data, error) => {
+      if (!isAuthorityError(error)) return refreshAlerts();
+    },
+  });
   const mutation = useMutation({
     retry: false,
     mutationFn: ({ id, value }: { id: string; value: boolean }) => setAdminAlertResolved(id, value),
@@ -278,8 +308,7 @@ export function AlertsPage() {
       }
     },
     onSettled: (_data, error) => {
-      if (!isAuthorityError(error))
-        return client.invalidateQueries({ queryKey: adminAlertPageKeys.root });
+      if (!isAuthorityError(error)) return refreshAlerts();
     },
   });
 
@@ -307,8 +336,7 @@ export function AlertsPage() {
       }
     },
     onSettled: (_data, error) => {
-      if (!isAuthorityError(error))
-        return client.invalidateQueries({ queryKey: adminAlertPageKeys.root });
+      if (!isAuthorityError(error)) return refreshAlerts();
     },
   });
   const resetFilters = () =>
@@ -460,6 +488,10 @@ export function AlertsPage() {
     </div>
   );
   const pageData = result.data;
+  const maintenance = pageData?.maintenance;
+  const retention = maintenance?.retention;
+  const revision = retention?.revision;
+  const paused = retention?.status === 'blocked' || retention?.status === 'partially_blocked';
   const detailIndex = pageData?.data.findIndex((row) => row.id === focusedID) ?? -1;
   const previousAlert = detailIndex > 0 ? pageData?.data[detailIndex - 1] : undefined;
   const nextAlert = detailIndex >= 0 ? pageData?.data[detailIndex + 1] : undefined;
@@ -481,6 +513,7 @@ export function AlertsPage() {
     if (failed) setAuthorityError(failed.error);
     else {
       mutation.reset();
+      resume.reset();
       bulk.reset();
       setSelection({ scope: '', ids: [] });
       setAuthorityError(null);
@@ -497,6 +530,73 @@ export function AlertsPage() {
   return (
     <div className="page alerts-page">
       <PageHeader title={t('admin.alerts.title')} description={t('admin.alerts.description')} />
+      {maintenance?.headers?.near_limit && (
+        <HeaderCapacitySummary value={maintenance.headers} role="admin" />
+      )}
+      {maintenance?.unavailable && <Note tone="warn">{copy.statusUnavailable}</Note>}
+      {retention && (retention.status !== 'scheduled' || resume.isSuccess) && (
+        <Note
+          tone={paused ? 'warn' : 'info'}
+          title={`${copy.cleanup} · ${workerLabel(retention.status)}`}
+        >
+          <div className="nb-stack nb-stack--sm">
+            {paused && (
+              <span>{retention.status === 'blocked' ? copy.pausedHelp : copy.partialHelp}</span>
+            )}
+            {retention.status === 'queued' && <span>{copy.queuedHelp}</span>}
+            {retention.failures.length > 0 && (
+              <div className="nb-cluster">
+                {retention.failures.map(({ domain, code }) => (
+                  <span key={domain}>
+                    <code>{domain}</code> ·{' '}
+                    {copy.failures[code as keyof typeof copy.failures] ?? code}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="nb-cluster nb-small">
+              {retention.last_success_at != null && (
+                <span>
+                  {copy.lastSuccess} {formatDateTime(retention.last_success_at)}
+                </span>
+              )}
+              {retention.next_attempt_at != null && (
+                <span>
+                  {copy.nextRun} {formatDateTime(retention.next_attempt_at)}
+                </span>
+              )}
+            </div>
+            <div className="nb-actions">
+              {paused && revision && (
+                <Button
+                  size="sm"
+                  disabled={actionDisabled || resume.isPending || result.isError}
+                  onClick={() => resume.mutate(revision)}
+                >
+                  {copy.resume}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy || resume.isPending}
+                onClick={() => {
+                  resume.reset();
+                  void refreshAlerts();
+                }}
+              >
+                {t('common.refresh')}
+              </Button>
+            </div>
+          </div>
+        </Note>
+      )}
+      {resume.error &&
+        (resume.error instanceof ApiError && resume.error.status === 409 ? (
+          <Note tone="warn">{copy.changed}</Note>
+        ) : (
+          <ErrorState error={resume.error} />
+        ))}
       {confirmBulk && (
         <ConfirmDialog
           open
@@ -627,7 +727,11 @@ export function AlertsPage() {
                       return (
                         <li key={`${target.kind}:${target.id}`}>
                           {copy.targetNames[target.kind]} #{target.id} ·{' '}
-                          {target.available ? target.status : copy.missing}{' '}
+                          {target.available
+                            ? target.kind === 'worker_checkpoint'
+                              ? workerLabel(target.status)
+                              : target.status
+                            : copy.missing}{' '}
                           {path ? (
                             <Link
                               to={
@@ -736,7 +840,9 @@ export function AlertsPage() {
                               ? copy.unknown
                               : /_at$/.test(fact.key) && /^[0-9]+$/.test(fact.value)
                                 ? formatDateTime(Number(fact.value))
-                                : fact.value}
+                                : fact.key === 'next_attempt_at'
+                                  ? workerLabel(fact.value)
+                                  : fact.value}
                           </dd>
                         </div>
                       ))}

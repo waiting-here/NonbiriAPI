@@ -1,15 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import {
-  DataTable,
-  Field,
-  FilterBar,
-  Fold,
-  Note,
-  StatusBadge,
-  type DataColumn,
-} from './ui';
+import { DataTable, Field, FilterBar, Fold, Note, StatusBadge, type DataColumn } from './ui';
 import type { StatusTone } from './ui/StatusBadge';
 import { ErrorState, LoadingState } from './States';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -40,10 +32,20 @@ function sourceStateBadge(
     return { tone: 'info', label: t('common.connections.keyCatalog.stateChecking') };
   }
   if (source.discovery_state === 'failed') {
+    if (source.discovered_count !== undefined) {
+      return {
+        tone: 'warn',
+        label: t('common.connections.keyCatalog.lastSuccess', {
+          count: formatCount(source.discovered_count).display,
+        }),
+      };
+    }
     return { tone: 'warn', label: t('common.connections.keyCatalog.stateFailed') };
   }
   if (source.discovery_state === 'succeeded') {
-    const count = source.discovered_count ?? 0;
+    const count = source.discovered_count;
+    if (count === undefined)
+      return { tone: 'ok', label: t('common.connections.keyCatalog.fetched') };
     if (count === 0) {
       return { tone: 'neutral', label: t('common.connections.keyCatalog.stateEmpty') };
     }
@@ -85,7 +87,15 @@ function DonationKeyCatalogBody({
       committedQ,
     ),
     queryFn: ({ signal }) =>
-      getDonationKeyCatalog(role, donationId, keyId, pager.page, pager.pageSize, committedQ, signal),
+      getDonationKeyCatalog(
+        role,
+        donationId,
+        keyId,
+        pager.page,
+        pager.pageSize,
+        committedQ,
+        signal,
+      ),
     retry: false,
   });
 
@@ -96,14 +106,12 @@ function DonationKeyCatalogBody({
 
   const sources = query.data?.sources ?? [];
   const items = query.data?.data ?? [];
-  const distinctSourceIds = new Set<string>();
-  for (const s of sources) {
-    if (s.discovery_source_id) distinctSourceIds.add(s.discovery_source_id);
-  }
-  for (const item of items) {
-    if (item.discovery_source_id) distinctSourceIds.add(item.discovery_source_id);
-  }
-  const showSourceId = distinctSourceIds.size > 1;
+  const showSourceId =
+    new Set(sources.map((s) => `${s.discovery_source_id}:${s.discovery_source_revision}`)).size > 1;
+  const sourceLabel = (item: DonationKeyCatalogItem | DonationKeyCatalogSource) =>
+    showSourceId && item.discovery_source_id
+      ? ` #${item.discovery_source_id}${item.discovery_source_revision ? ` · v${item.discovery_source_revision}` : ''}`
+      : '';
   const hasFailedSource = sources.some((s) => s.discovery_state === 'failed');
   const hasManualItems = items.some((item) => item.in_donor_manual || item.in_charity_manual);
 
@@ -123,7 +131,7 @@ function DonationKeyCatalogBody({
             </span>
           ) : null}
           {showSourceId && item.discovery_source_id ? (
-            <span className="nb-small nb-muted nb-mono">#{item.discovery_source_id}</span>
+            <span className="nb-small nb-muted nb-mono">{sourceLabel(item)}</span>
           ) : null}
         </div>
       ),
@@ -178,9 +186,7 @@ function DonationKeyCatalogBody({
                           ? 'common.connections.keyCatalog.scopePending'
                           : 'common.connections.keyCatalog.scopeApproved',
                       )}
-                      {showSourceId && source.discovery_source_id
-                        ? ` #${source.discovery_source_id}`
-                        : ''}
+                      {sourceLabel(source)}
                     </span>
                     <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
                   </span>
@@ -192,7 +198,9 @@ function DonationKeyCatalogBody({
             ) : null}
           </div>
         ) : (
-          <p className="nb-small nb-muted">{t('common.connections.keyCatalog.noDiscoverySource')}</p>
+          <p className="nb-small nb-muted">
+            {t('common.connections.keyCatalog.noDiscoverySource')}
+          </p>
         )
       ) : null}
 
@@ -229,10 +237,7 @@ function DonationKeyCatalogBody({
       {query.isPending ? (
         <LoadingState />
       ) : query.error ? (
-        <ErrorState
-          error={query.error}
-          onRetry={lost ? undefined : () => void query.refetch()}
-        />
+        <ErrorState error={query.error} onRetry={lost ? undefined : () => void query.refetch()} />
       ) : items.length === 0 ? (
         <p className="nb-small nb-muted">
           {t(
@@ -246,7 +251,9 @@ function DonationKeyCatalogBody({
           dense
           caption={t('common.connections.keyCatalog.title')}
           rows={items}
-          rowKey={(item) => `${item.discovery_source_id ?? ''}:${item.model_id}`}
+          rowKey={(item) =>
+            `${item.discovery_source_id ?? ''}:${item.discovery_source_revision ?? ''}:${item.model_id}`
+          }
           columns={columns}
         />
       )}
