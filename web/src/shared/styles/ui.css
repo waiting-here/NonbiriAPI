@@ -918,7 +918,9 @@
   display: contents;
 }
 @supports selector(::details-content) {
-  .nb-filter__more > summary { display: none; }
+  .nb-filter__more > summary {
+    display: none;
+  }
 }
 .nb-filter__fields {
   display: grid;
@@ -1867,7 +1869,9 @@ button.nb-row:hover {
   padding-inline: 0;
 }
 /* Single-page short lists only announce item count; avoid an empty full-width bar. */
-:is(.nb-pager, .pagination.nb-pager):not(:has(.nb-pager__pages, .nb-pager__size, .nb-pager__notice, button)) {
+:is(.nb-pager, .pagination.nb-pager):not(
+  :has(.nb-pager__pages, .nb-pager__size, .nb-pager__notice, button)
+) {
   justify-content: flex-start;
   width: fit-content;
   border-top: 0;
@@ -1930,6 +1934,9 @@ button.nb-row:hover {
 .nb-stack--sm {
   gap: var(--nb-space-2);
 }
+.nb-stack--xs {
+  gap: var(--nb-space-1);
+}
 /* Blink LayoutNGFieldset drops container-query child geometry on resize when <fieldset> is a CSS grid. */
 fieldset.nb-stack {
   display: block;
@@ -1946,6 +1953,10 @@ fieldset.nb-stack.nb-stack--sm > :not([hidden], legend) + :not([hidden]) {
   gap: var(--nb-space-2);
   align-items: center;
   flex-wrap: wrap;
+}
+span.nb-inline {
+  display: inline-flex;
+  vertical-align: middle;
 }
 .nb-between {
   display: flex;
@@ -2001,8 +2012,8 @@ fieldset.nb-stack.nb-stack--sm > :not([hidden], legend) + :not([hidden]) {
 }
 @media (pointer: coarse) {
   .nb-chip button {
-  min-width: 24px;
-  min-height: 24px;
+    min-width: 24px;
+    min-height: 24px;
     width: 2.5rem;
     height: 2.5rem;
   }
@@ -2171,10 +2182,24 @@ fieldset.nb-stack.nb-stack--sm > :not([hidden], legend) + :not([hidden]) {
   }
 }
 @media (width > 40rem) {
-  [data-density='compact'] .nb-table :is(th, td) { padding-block: var(--nb-space-2); }
-  [data-density='compact'] .nb-fields { row-gap: var(--nb-space-2); }
+  [data-density='compact'] .nb-table :is(th, td) {
+    padding-block: var(--nb-space-2);
+  }
+  [data-density='compact'] .nb-fields {
+    row-gap: var(--nb-space-2);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .nb-navigation-progress { transform-origin: left; animation: nb-route-pending 1.2s ease-in-out infinite alternate; }
-  @keyframes nb-route-pending { from { transform: scaleX(.25); } to { transform: scaleX(.94); } }
+  .nb-navigation-progress {
+    transform-origin: left;
+    animation: nb-route-pending 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes nb-route-pending {
+    from {
+      transform: scaleX(0.25);
+    }
+    to {
+      transform: scaleX(0.94);
+    }
+  }
 }

@@ -478,7 +478,9 @@ export function AttendanceManagement({
   const [editorOpen, setEditorOpen] = useState(false);
   const pendingEditor = editorOpen ? null : editor;
   const blockedEditor = (editorMode: NonNullable<typeof editor>['mode'], id?: string) =>
-    Boolean(pendingEditor && (pendingEditor.mode !== editorMode || pendingEditor.source?.id !== id));
+    Boolean(
+      pendingEditor && (pendingEditor.mode !== editorMode || pendingEditor.source?.id !== id),
+    );
   const openEditor = (next: NonNullable<typeof editor>) => {
     if (blockedEditor(next.mode, next.source?.id)) return;
     setDetailSnapshot(null);
@@ -507,7 +509,7 @@ export function AttendanceManagement({
       header: t('admin.attendance.name'),
       cell: 'title',
       render: (period) => (
-        <div className="nb-cluster">
+        <div className="nb-inline">
           <strong>{period.title}</strong>
           <StatusBadge tone={period.published ? 'ok' : 'neutral'}>
             {t(period.published ? 'admin.attendance.published' : 'admin.attendance.draft')}
@@ -608,7 +610,7 @@ export function AttendanceManagement({
         />
       ) : null}
       {pendingEditor && (
-        <div className="nb-cluster">
+        <div className="nb-inline">
           <span>
             {t('admin.audit.attendancePending', {
               title: pendingEditor.source?.title ?? t('admin.attendance.create'),
@@ -648,10 +650,12 @@ export function AttendanceManagement({
           onClose={() => setDetailSnapshot(null)}
         >
           <div className="attendance-management">
-            <div className="nb-cluster">
+            <div className="nb-inline">
               <StatusBadge tone="neutral">{t('admin.attendance.statusEnded')}</StatusBadge>
               <StatusBadge tone={activeDetail.published ? 'ok' : 'neutral'}>
-                {t(activeDetail.published ? 'admin.attendance.published' : 'admin.attendance.draft')}
+                {t(
+                  activeDetail.published ? 'admin.attendance.published' : 'admin.attendance.draft',
+                )}
               </StatusBadge>
             </div>
             <div className="attendance-management__body">
@@ -666,7 +670,9 @@ export function AttendanceManagement({
                       : 'admin.attendance.cumulative',
                   )}
                 </p>
-                {activeDetail.description && <MarkdownText>{activeDetail.description}</MarkdownText>}
+                {activeDetail.description && (
+                  <MarkdownText>{activeDetail.description}</MarkdownText>
+                )}
                 <ul className="attendance-management__rewards">
                   {activeDetail.tiers.map((tier) => (
                     <li
@@ -774,7 +780,9 @@ export function AttendanceManagement({
                       )}
                     </StatusBadge>
                     <StatusBadge tone={period.published ? 'ok' : 'neutral'}>
-                      {t(period.published ? 'admin.attendance.published' : 'admin.attendance.draft')}
+                      {t(
+                        period.published ? 'admin.attendance.published' : 'admin.attendance.draft',
+                      )}
                     </StatusBadge>
                     <Button
                       type="button"

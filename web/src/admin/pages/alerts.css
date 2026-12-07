@@ -1,3 +1,10 @@
+.alerts-page .alerts-schedule {
+  gap: var(--nb-space-1) var(--nb-space-5);
+  font-variant-numeric: tabular-nums;
+}
+.alerts-schedule > span {
+  text-wrap: balance;
+}
 .alerts-page .nb-table {
   min-width: 0;
 }

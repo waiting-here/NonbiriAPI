@@ -373,7 +373,7 @@ function WhaleGame() {
       <>
         {t('本次花费', 'Cost')}{' '}
         {command.type === 'buy_feed' ? (
-          <span className="nb-cluster">
+          <span className="nb-inline">
             <Icon
               name={isGeneralCreditFeed(command.feedId) ? 'credits' : 'games'}
               width={15}

@@ -141,7 +141,7 @@ function DonationKeyCatalogBody({
       header: t('common.connections.keyCatalog.originColumn'),
       cell: 'status',
       render: (item) => (
-        <div className="nb-cluster">
+        <div className="nb-inline">
           {item.in_pending_discovery ? (
             <StatusBadge tone="info">
               {t('common.connections.keyCatalog.originPendingDiscovery')}
@@ -172,13 +172,13 @@ function DonationKeyCatalogBody({
       {query.data ? (
         sources.length > 0 ? (
           <div className="nb-stack nb-stack--xs">
-            <div className="nb-cluster">
+            <div className="nb-inline">
               {sources.map((source, index) => {
                 const badge = sourceStateBadge(source, t);
                 return (
                   <span
                     key={`${source.scope}:${source.discovery_source_id}:${source.discovery_source_revision}:${index}`}
-                    className="nb-cluster"
+                    className="nb-inline"
                   >
                     <span className="nb-small">
                       {t(

@@ -38,7 +38,7 @@ export function RawStorageSummary({
   if (capacity.isPending) return null;
   return (
     <div className="nb-stack nb-stack--sm">
-      <div className="nb-cluster">
+      <div className="nb-inline">
         {isHeaderCapacity(value?.headers) ? (
           <HeaderCapacitySummary role={role} value={value.headers} />
         ) : (

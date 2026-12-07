@@ -535,7 +535,7 @@ export function AlertsPage() {
       )}
       {maintenance?.unavailable && <Note tone="warn">{copy.statusUnavailable}</Note>}
       {retention?.status === 'scheduled' && retention.last_success_at != null && (
-        <div className="nb-cluster nb-small nb-muted">
+        <div className="nb-inline alerts-schedule nb-small nb-muted">
           <span>
             {copy.cleanup} · {workerLabel(retention.status)}
           </span>
@@ -560,7 +560,7 @@ export function AlertsPage() {
             )}
             {retention.status === 'queued' && <span>{copy.queuedHelp}</span>}
             {retention.failures.length > 0 && (
-              <div className="nb-cluster">
+              <div className="nb-inline">
                 {retention.failures.map(({ domain, code }) => (
                   <span key={domain}>
                     <code>{domain}</code> ·{' '}
@@ -569,7 +569,7 @@ export function AlertsPage() {
                 ))}
               </div>
             )}
-            <div className="nb-cluster nb-small">
+            <div className="nb-inline alerts-schedule nb-small">
               {retention.last_success_at != null && (
                 <span>
                   {copy.lastSuccess} {formatDateTime(retention.last_success_at)}
