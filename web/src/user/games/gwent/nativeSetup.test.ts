@@ -83,3 +83,39 @@ it('boots the native deck editor and card rules without the retired browser engi
   expect(document.querySelector('.rules-guide')).toHaveTextContent('检查点恢复');
   arena.view.closeDialog();
 });
+
+it('boots and changes faction and sound when the storage getter is blocked', async () => {
+  const original = Object.getOwnPropertyDescriptor(window, 'localStorage')!;
+  Object.defineProperty(window, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new DOMException('Blocked', 'SecurityError');
+    },
+  });
+  try {
+    const bootPath = '../../../../public/assets/gwent/interface/src/main.js';
+    const storagePath = '../../../../public/assets/gwent/interface/storage.js';
+    const { boot } = await import(bootPath);
+    const { deckStorage } = await import(storagePath);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(cards)),
+    );
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn() }));
+    await boot(deckStorage('blocked'), { send: vi.fn() });
+    const faction = document.getElementById('player-faction') as HTMLSelectElement;
+    faction.value = 'deepseek';
+    faction.dispatchEvent(new Event('change'));
+    expect(document.documentElement.dataset.faction).toBe('deepseek');
+    const sound = document.getElementById('arena-sound')!;
+    const before = sound.textContent;
+    sound.click();
+    expect(sound.textContent).not.toBe(before);
+    sound.click();
+    expect(sound.textContent).toBe(before);
+    expect(document.getElementById('launch-play')).toBeEnabled();
+  } finally {
+    Object.defineProperty(window, 'localStorage', original);
+    vi.unstubAllGlobals();
+  }
+});

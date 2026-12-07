@@ -1,8 +1,9 @@
 /* eslint-disable */
+import { arenaStorage } from '../../storage.js';
 let audioContext;
 export function tone(kind = 'play') {
   try {
-    if (localStorage.getItem('arena-sound') !== 'on') return;
+    if (arenaStorage.getItem('arena-sound') !== 'on') return;
     audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
     audioContext.resume();
     const oscillator = audioContext.createOscillator(),

@@ -82,6 +82,24 @@ describe('original Gwent deck operations', () => {
     ).toHaveLength(0);
   });
 
+  it('keeps other factions readable after a rejected save and masks a failed removal', () => {
+    const storage = deckStorage('owner', {
+      getItem: (key: string) => (key.endsWith('other') ? 'saved' : 'old'),
+      setItem() {
+        throw new DOMException('Full', 'QuotaExceededError');
+      },
+      removeItem() {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+    });
+    storage.setItem('edited', 'new');
+    expect(storage.getItem('edited')).toBe('new');
+    expect(storage.getItem('other')).toBe('saved');
+    storage.removeItem('edited');
+    expect(storage.getItem('edited')).toBeNull();
+    expect(storage.getItem('other')).toBe('saved');
+  });
+
   it('retains deck edits in memory and silences sound checks when browser storage throws', async () => {
     const brokenBacking = {
       getItem() {

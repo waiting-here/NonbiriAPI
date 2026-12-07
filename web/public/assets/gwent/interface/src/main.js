@@ -1,4 +1,5 @@
 /* eslint-disable */
+import { arenaStorage } from '../storage.js';
 import { ArenaView } from './ui/battlefield.js';
 import { DeckStore } from './cards/decks.js';
 import { installDecisionTimer } from './ui/decision-timer.js';
@@ -17,7 +18,7 @@ export async function boot(storage, host) {
   const response = await fetch('src/cards/cards.json');
   if (!response.ok) throw Error('卡牌数据加载失败');
   const catalog = await response.json(),
-    preferences = loadPreferences(localStorage),
+    preferences = loadPreferences(arenaStorage),
     arena = {
       catalog,
       decks: new DeckStore(catalog, storage),
@@ -37,17 +38,15 @@ export async function boot(storage, host) {
       option.textContent = model.short;
       select.append(option);
     }
-  playerSelect.value =
-    localStorage.getItem('arena-faction') in models
-      ? localStorage.getItem('arena-faction')
-      : 'openai';
+  const faction = arenaStorage.getItem('arena-faction');
+  playerSelect.value = Object.hasOwn(models, faction) ? faction : 'openai';
   opponentSelect.value = 'deepseek';
   const deckEditor = new DeckEditor(arena, playerSelect);
   new CardCatalog(arena);
   function updateFaction() {
     const selected = playerSelect.value,
       model = models[selected];
-    localStorage.setItem('arena-faction', selected);
+    arenaStorage.setItem('arena-faction', selected);
     document
       .querySelectorAll('.faction-tile')
       .forEach((tile) => tile.classList.toggle('chosen', tile.dataset.faction === selected));
@@ -131,12 +130,12 @@ export async function boot(storage, host) {
   });
   const sound = document.getElementById('arena-sound');
   const updateSound = () => {
-    sound.textContent = localStorage.getItem('arena-sound') === 'on' ? '声音 开' : '声音 关';
+    sound.textContent = arenaStorage.getItem('arena-sound') === 'on' ? '声音 开' : '声音 关';
   };
   sound.onclick = () => {
-    localStorage.setItem(
+    arenaStorage.setItem(
       'arena-sound',
-      localStorage.getItem('arena-sound') === 'on' ? 'off' : 'on',
+      arenaStorage.getItem('arena-sound') === 'on' ? 'off' : 'on',
     );
     updateSound();
     tone();

@@ -1,5 +1,5 @@
 import { deckStorage } from './storage.js';
-/* global window, document, localStorage, ResizeObserver */
+/* global window, document, ResizeObserver */
 import { boot } from './src/main.js';
 import { suspendSound, closeSound } from './src/ui/animation.js';
 import { PlatformBattle } from './battle.js';
@@ -37,7 +37,7 @@ async function initialize(snapshot) {
   if (booting || runtime) return;
   booting = true;
   try {
-    const result = await boot(deckStorage(snapshot.accountID, localStorage), host);
+    const result = await boot(deckStorage(snapshot.accountID), host);
     const battle = new PlatformBattle(result.arena, result.catalog, host);
     runtime = { ...result, battle };
     const arena = result.arena;
