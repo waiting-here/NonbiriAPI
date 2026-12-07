@@ -2,18 +2,23 @@ import { amber } from './config';
 import { portraitView } from '../portrait';
 
 export function amberAppearancePlacement(width: number, height: number) {
-  const desktop = width >= 1024;
-  const reserve = width >= 1280 ? Math.max(288, Math.min(544, width * 0.28)) : Infinity;
-  const rightPad = Math.max(16, Math.min(48, (width - 1440) * 0.06 + 16));
-  const heroHeight = desktop
-    ? Math.min(height * 0.72, ((reserve - rightPad) * 1516) / 1037)
-    : height * 0.75;
+  // The staff and open book reach both edges of the 1037 × 1516 plate.
+  // On desktop use at most 24px of the shell's 32px inner margin. Amber's
+  // normal pages restore that margin, while wide tables keep their full width.
+  const desktop = width >= 1280;
+  const edge = 12;
+  const available = desktop ? Math.min(544, width * 0.28) + 24 - edge : width - 2 * edge;
+  const heroHeight = Math.min(
+    height * (desktop ? 0.84 : 0.86),
+    (Math.max(1, available) * 1516) / 1037,
+  );
   const heroWidth = (heroHeight * 1037) / 1516;
-  // The open book reaches x = 1036 / 1037 (99.9% of the plate); keep its right edge
-  // inside the viewport while keeping the left staff edge outside the desktop content column.
-  const center = desktop
-    ? width - Math.max(heroWidth / 2 + rightPad, Math.min(180, (width - 1184) / 4))
-    : width * 0.6;
+  // Move from the centre of the mobile band to the right-hand column
+  // continuously, including while the wider workspace still uses a band.
+  const center = Math.min(
+    width * 0.6 + Math.max(0, width - 768),
+    width - Math.max(heroWidth / 2 + edge, Math.min(180, (width - 1184) / 4)),
+  );
   return {
     left: center - heroWidth / 2,
     top: height * 0.965 - heroHeight,

@@ -1,0 +1,7 @@
+/* Keep the staff clear of text without taking width from wide tables or short stages. */
+@media (width >= 80rem) and (aspect-ratio < 2 / 1) {
+  html[data-appearance='amber']
+    .nb-user-shell:not([data-layout='game']):not(:has(> .nb-user-shell__main > .page--wide)) {
+    --nb-portrait-reserve: calc(clamp(18rem, 28vw, 34rem) + var(--nb-space-6));
+  }
+}

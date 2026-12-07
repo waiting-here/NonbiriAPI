@@ -72,6 +72,17 @@ for (const width of [1440, 390]) {
       .poll(() => still.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
       .toBe(1037);
     const before = await still.boundingBox();
+    const stage = await page.locator('.nb-art-stage').boundingBox();
+    expect(before!.height * (1516 / 1560)).toBeGreaterThan(width === 390 ? 170 : 590);
+    expect(before!.x + before!.width).toBeLessThan(stage!.x + stage!.width - 8);
+    expect(before!.y + before!.height).toBeLessThan(stage!.y + stage!.height);
+    if (width === 1440) {
+      const heading = await page
+        .locator('.nb-user-shell__main .nb-page-header')
+        .first()
+        .boundingBox();
+      expect(before!.x - heading!.x - heading!.width).toBeGreaterThan(20);
+    }
     await record('staticLight');
     const canvas = page.locator('.nb-appearance-backdrop');
     const expectAdvancingFrames = async (from: number) => {
