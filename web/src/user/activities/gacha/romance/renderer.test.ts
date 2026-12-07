@@ -188,12 +188,42 @@ it.each([false, true])(
 );
 
 it.each([
-  { width: 1440, height: 838.4, dpr: 1, highResolution: false, expected: [1440, 838] },
-  { width: 1920, height: 1080, dpr: 1, highResolution: false, expected: [1920, 1080] },
-  { width: 1920, height: 1080, dpr: 2, highResolution: true, expected: [3840, 2160] },
+  { width: 390, height: 208, dpr: 2, highResolution: false, highest: false, expected: [780, 416] },
+  {
+    width: 1440,
+    height: 838.4,
+    dpr: 1,
+    highResolution: false,
+    highest: false,
+    expected: [1440, 838],
+  },
+  {
+    width: 1440,
+    height: 838.4,
+    dpr: 2,
+    highResolution: true,
+    highest: true,
+    expected: [2880, 1677],
+  },
+  {
+    width: 1920,
+    height: 1080,
+    dpr: 1,
+    highResolution: false,
+    highest: false,
+    expected: [1920, 1080],
+  },
+  {
+    width: 1920,
+    height: 1080,
+    dpr: 2,
+    highResolution: true,
+    highest: false,
+    expected: [3840, 2160],
+  },
 ] as const)(
-  'draws landscape desktop stage $width × $height at native 1:1 density up to 3840',
-  async ({ width, height, dpr, highResolution, expected }) => {
+  'draws landscape stage $width × $height at native 1:1 density up to 3840',
+  async ({ width, height, dpr, highResolution, highest, expected }) => {
     vi.stubGlobal('devicePixelRatio', dpr);
     vi.stubGlobal('requestAnimationFrame', vi.fn());
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
@@ -218,6 +248,7 @@ it.each([
       landscape: true,
       variant: 'appearance',
       highResolution,
+      playback: new ArtworkPlayback(highest),
       frozenTime: 0,
     });
     expect([canvas.width, canvas.height]).toEqual(expected);
