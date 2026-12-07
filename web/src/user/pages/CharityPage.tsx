@@ -153,11 +153,7 @@ function CharityContent() {
           { value: 'donate', id: 'charity-tab-donate', label: t('user.charity.tabs.donate') },
         ]}
       />
-      <div
-        className={
-          tab === 'models' ? 'charity-catalog-workspace economy-model-workspace' : undefined
-        }
-      >
+      <div className={tab === 'models' ? 'economy-model-workspace' : undefined}>
         <div
           id="charity-section-panel"
           role="tabpanel"

@@ -1,11 +1,3 @@
-.charity-catalog-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--nb-space-4);
-}
-.charity-catalog-workspace > [role='tabpanel'] {
-  min-width: 0;
-}
 .economy-charity-page > .nb-tabs-root > .nb-tabs {
   margin-bottom: var(--nb-space-5);
 }
