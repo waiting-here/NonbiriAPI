@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { ErrorState, LoadingState } from '@shared/components/States';
-import { gameKeys, useGamesSnapshot } from '../snapshot';
+import { useGamesSnapshot } from '../snapshot';
+import { duelKeys } from './api';
 import { isMaintenance } from '../request';
 import { GameBackLink } from '../GameBackLink';
 import type { DuelGame, DuelConfig, DuelLobbyContext } from './types';
@@ -33,26 +34,23 @@ function DuelPage({ game }: { readonly game: DuelGame }) {
       ]);
       return Boolean(home?.active);
     }
-    const home = client.getQueryData<{ current?: unknown | null }>(['user', 'games', game, 'state']);
+    const home = client.getQueryData<{ current?: unknown }>(duelKeys.state(game));
     return Boolean(home?.current);
   }, [client, game, isCompanion]);
-  const [playing, setPlaying] = useState(checkPlaying);
-  useEffect(() => {
-    const sync = () => {
-      const next = checkPlaying();
-      setPlaying((prev) => {
-        if (prev && !next) {
-          void client.invalidateQueries({ queryKey: gameKeys.snapshot }, { cancelRefetch: false });
-        }
-        return next;
-      });
-    };
-    sync();
-    return client.getQueryCache().subscribe(sync);
-  }, [checkPlaying, client]);
+  const subscribe = useCallback(
+    (changed: () => void) => client.getQueryCache().subscribe(changed),
+    [client],
+  );
+  const playing = useSyncExternalStore(subscribe, checkPlaying);
   const snapshot = useGamesSnapshot({ paused: playing });
   const { refetch } = snapshot;
   const refreshWallets = useCallback(() => refetch(), [refetch]);
+  const wasPlaying = useRef(playing);
+  useEffect(() => {
+    // Join a settlement or reconnect read, and keep network side effects out of render.
+    if (wasPlaying.current && !playing) void refetch({ cancelRefetch: false });
+    wasPlaying.current = playing;
+  }, [playing, refetch]);
   if (snapshot.isPending)
     return (
       <main className="game-page">
