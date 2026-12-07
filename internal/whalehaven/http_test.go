@@ -383,7 +383,7 @@ func TestStationExchangeSharedWalletAndReplay(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
-	// The general balance is insufficient evidence for a feed purchase: only the game wallet pays.
+	// The rice bowl is charged only to the game wallet.
 	snapshot := value["snapshot"].(map[string]any)
 	buy := map[string]any{"type": "buy_feed", "feedId": "silver_fish", "expected_settings_revision": "2", "expected_profile_revision": strconv.Itoa(int(snapshot["revision"].(float64)))}
 	f.call(t, user, "actions", buy, "buy-from-empty-game-wallet", 409)
@@ -646,6 +646,14 @@ func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
 		}
 	}
 
+	// Profiles created before the new staple was introduced have no such key.
+	if _, err := f.store.DB().Exec(`UPDATE whale_haven_profiles SET snapshot=json_remove(snapshot,'$.inventory.chazuke') WHERE user_id=?`, guest); err != nil {
+		t.Fatal(err)
+	}
+	if initial := f.call(t, guest, "profile", nil, "", http.StatusOK)["snapshot"].(map[string]any)["inventory"].(map[string]any); initial["chazuke"] != 0.0 {
+		t.Fatal(initial)
+	}
+
 	// Fund ONLY game wallet (50,000 game credits = 50,000,000 milli) for host: buying chazuke MUST fail with general-credit message!
 	fundWallet(host, ledger.Game, 50_000_000)
 	revHost := strconv.Itoa(int(hostAdopted["snapshot"].(map[string]any)["revision"].(float64)))
@@ -690,6 +698,19 @@ func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
 	guestSnap := replayOne["snapshot"].(map[string]any)
 	if guestSnap["inventory"].(map[string]any)["chazuke"] != 1.0 || guestSnap["wallet"].(map[string]any)["generalMilli"] != "0" {
 		t.Fatalf("unexpected guest chazuke purchase state: %v", guestSnap)
+	}
+
+	// A reused token cannot change the quantity, spend again or switch wallets.
+	buyOne["quantity"] = 2
+	f.call(t, guest, "actions", buyOne, "guest-buy-exact-one-chazuke", http.StatusConflict)
+	tx, err := f.store.ReadDB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := ledger.UserHistory(t.Context(), tx, guest, f.at.Unix(), ledger.HistoryFilter{Asset: "all", Category: "whale_haven", Page: 1, PageSize: 10})
+	tx.Rollback()
+	if err != nil || len(history.Data) != 1 || history.Data[0].Kind != ledger.KindWhaleFeedPurchase || history.Data[0].OperationID != boughtOne["operation_id"] || history.Data[0].Asset != ledger.General || history.Data[0].Delta != "-20000" {
+		t.Fatal(history, err)
 	}
 
 	// Fund 40,000 general credits for host, buy 2 portions of chazuke, and serve 1 portion (180g) into host's bowl.

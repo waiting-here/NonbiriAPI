@@ -264,12 +264,18 @@ func (s *State) refillFood(p Parameters) string {
 		return ""
 	}
 	capacity := p.Value("trough_grams")
+	// A tie keeps the default refill order, including when all yields are zero.
+	var best string
+	var bestYield int64
 	for _, id := range []string{"sweet_shrimp", "chazuke", "silver_fish"} {
-		if s.Inventory[id] > 0 && p.Value("feed_"+id+"_grams") <= capacity {
-			return id
+		if s.Inventory[id] <= 0 || p.Value("feed_"+id+"_grams") > capacity {
+			continue
+		}
+		if yield := p.Value("feed_" + id + "_base_pearls"); best == "" || yield > bestYield {
+			best, bestYield = id, yield
 		}
 	}
-	return ""
+	return best
 }
 
 func (s *State) refill(p Parameters) {
