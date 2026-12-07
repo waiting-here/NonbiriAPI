@@ -279,6 +279,12 @@ func (s *responseChatState) consume(raw []byte, stream bool) error {
 			if call.id == "" || seen[call.id] || !responseFunctionName.MatchString(call.name) {
 				return errInvalidUpstreamResponse
 			}
+			raw := bytes.TrimLeft([]byte(call.arguments), " \t\n\r")
+			if len(raw) == 0 || raw[0] != '{' || !validateDecisionJSON(raw) {
+				if reason != "length" || !IncompleteToolArguments([]byte(call.arguments)) {
+					return errInvalidUpstreamResponse
+				}
+			}
 			seen[call.id] = true
 		}
 		textRunes := int64(utf8.RuneCountInString(s.text))

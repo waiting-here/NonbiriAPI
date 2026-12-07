@@ -12,6 +12,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/continuation"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/upstreamerror"
@@ -423,7 +424,8 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			}
 			if openBlock.kind == "tool_use" {
 				rawArgs := openBlock.arguments.Bytes()
-				if len(rawArgs) == 0 {
+				args, parseErr := strictObject(rawArgs)
+				if len(rawArgs) == 0 || parseErr == nil && len(args) == 0 {
 					// Defer emitting "{}" until message_delta confirms stop_reason="tool_use"
 					// so max_tokens truncation never fabricates valid "{}" arguments.
 					deferredTool = &deferredToolArguments{
@@ -431,7 +433,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 						toolIndex: openBlock.toolIndex,
 						native:    openBlock.native,
 					}
-				} else if _, err := strictObject(rawArgs); err == nil {
+				} else if parseErr == nil {
 					reflected, scanErr := semanticGuard.ContainsJSONStrings(rawArgs)
 					if scanErr != nil {
 						return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
@@ -446,8 +448,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 					}
 					openBlock.native["input"] = append(json.RawMessage(nil), rawArgs...)
 				} else {
-					trimmedLeft := bytes.TrimLeft(rawArgs, " \t\r\n")
-					if len(trimmedLeft) > 0 && trimmedLeft[0] != '{' {
+					if !openai.IncompleteToolArguments(rawArgs) {
 						return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
 					}
 					reflected, scanErr := semanticGuard.ContainsPartialJSONStrings(rawArgs)

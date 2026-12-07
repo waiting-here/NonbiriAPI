@@ -214,3 +214,25 @@ func responsesTransportStream() string {
 	}
 	return out.String()
 }
+
+func TestForcedAnthropicStreamKeepsTruncatedToolAndFinalUsage(t *testing.T) {
+	wire := successfulStream(contract.TypeAnthropicCompatible)
+	wire = strings.Replace(wire, `{"type":"text","text":""}`, `{"type":"tool_use","id":"call","name":"lookup","input":{}}`, 1)
+	wire = strings.Replace(wire, `{"type":"text_delta","text":"Hello"}`, `{"type":"input_json_delta","partial_json":"{"}`, 1)
+	wire = strings.Replace(wire, `"stop_reason":"end_turn"`, `"stop_reason":"max_tokens"`, 1)
+	f := newServiceFixture(t, nil)
+	useRealStreamConnector(t, f, contract.TypeAnthropicCompatible, &delayedStreamBackend{do: func(r *http.Request) (*http.Response, error) {
+		return streamResponse(http.StatusOK, wire), nil
+	}}, 0, false)
+	f.charity.preflight.TransportRule = transportpolicy.ForceStream
+	f.charity.snapshot.TransportRule = transportpolicy.ForceStream
+	request := decodeChatForTest(t, `{"model":"[公益]care/model","stream":false,"max_tokens":8,"messages":[{"role":"user","content":"hello"}]}`)
+	w := httptest.NewRecorder()
+	f.service.Chat(t.Context(), w, 1, request, nil, "application/json", "en")
+	body := w.Body.String()
+	if w.Code != 200 || !json.Valid(w.Body.Bytes()) || !strings.Contains(body, `"finish_reason":"length"`) ||
+		!strings.Contains(body, `"arguments":"{"`) || !strings.Contains(body, `"completion_tokens":1`) ||
+		len(f.claims.outcomes) != 1 || !f.claims.outcomes[0].ProtocolSuccess {
+		t.Fatalf("status=%d outcomes=%+v body=%s", w.Code, f.claims.outcomes, body)
+	}
+}

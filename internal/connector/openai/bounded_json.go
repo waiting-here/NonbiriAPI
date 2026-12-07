@@ -3,6 +3,7 @@ package openai
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"unicode/utf8"
 )
 
@@ -196,4 +197,19 @@ func visitJSONArray(data []byte, visit func([]byte) bool) bool {
 		}
 	}
 	return true
+}
+
+// IncompleteToolArguments distinguishes an unfinished JSON object from corrupt
+// output. Only use it when the upstream explicitly reports a length limit and
+// the complete argument object has already failed normal validation.
+func IncompleteToolArguments(raw []byte) bool {
+	raw = bytes.TrimLeft(raw, " \t\n\r")
+	if len(raw) == 0 {
+		return true
+	}
+	if raw[0] != '{' || !utf8.Valid(raw) {
+		return false
+	}
+	var value json.RawMessage
+	return json.NewDecoder(bytes.NewReader(raw)).Decode(&value) == io.ErrUnexpectedEOF
 }

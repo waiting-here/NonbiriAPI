@@ -263,11 +263,11 @@ func parseToolCallAllowTruncated(value object, allowTruncated bool) (toolCall, e
 	if raw, ok := value["providerExecuted"]; ok && string(raw) != "false" {
 		return call, errResponse
 	}
-	if _, err := parseObject([]byte(input)); err != nil {
-		if !allowTruncated {
+	if args, err := parseObject([]byte(input)); err != nil {
+		if !allowTruncated || !openai.IncompleteToolArguments([]byte(input)) {
 			return call, errResponse
 		}
-	} else if allowTruncated && strings.TrimSpace(input) == "{}" {
+	} else if allowTruncated && len(args) == 0 {
 		// Avoid presenting a truncated max-tokens tool call as an executable empty object.
 		input = ""
 	}
