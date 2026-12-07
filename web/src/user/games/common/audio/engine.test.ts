@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { musicUrls } from './assets';
+import { effectUrls, musicUrls } from './assets';
 import { createArcadeAudio, gainAt, nextBeat, type ArcadeAudio } from './engine';
 import { duckLevel, effectMix } from './mix';
 
@@ -308,6 +308,28 @@ describe('sample effects', () => {
     expect(context.sources).toHaveLength(0);
   });
 
+  it('stops speculative downloads when the tab is hidden mid-load', async () => {
+    const { engine, fetcher } = setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fetcher.mockImplementation(async () => {
+      await gate;
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    });
+    engine.setEffectsEnabled(true);
+    await engine.unlock();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    engine.pause();
+    release();
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await engine.resume();
+    await settle();
+    expect(fetcher.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it('negatively caches failed music and effects across unlocks until online or re-enabled, and skips preload on weak networks', async () => {
     const context = new Context();
     let failRequests = true;
@@ -336,18 +358,30 @@ describe('sample effects', () => {
       engine.setEffectsEnabled(true);
       await engine.unlock();
       await settleAll();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      engine.play('likes_countdown');
+      engine.play('common_lock');
+      await settleAll();
       const initialCalls = fetcher.mock.calls.length;
-      expect(initialCalls).toBeGreaterThan(1);
+      expect(initialCalls).toBe(2);
+      expect(fetcher.mock.calls[1][0]).toBe(effectUrls.common_lock);
 
       // Subsequent unlocks from pointer/key gestures must not retry negatively cached assets.
       await engine.unlock();
       await engine.unlock();
+      context.currentTime++;
+      engine.play('common_lock');
       await settleAll();
       expect(fetcher).toHaveBeenCalledTimes(initialCalls);
 
       // Coming back online retries failed music and effects without running background 6-track preload under 2g/saveData.
       failRequests = false;
       window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('online'));
+      await settleAll();
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      context.currentTime++;
+      engine.play('common_lock');
       await settleAll();
       expect(fetcher).toHaveBeenCalledTimes(initialCalls * 2);
       const musicSet = new Set<string>(Object.values(musicUrls.light));

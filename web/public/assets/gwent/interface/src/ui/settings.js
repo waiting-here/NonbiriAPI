@@ -1,4 +1,5 @@
 /* eslint-disable */
+import { arenaStorage } from '../../storage.js';
 const speeds = [0.5, 0.12];
 export function loadPreferences(storage) {
   let speed = 0.5,
@@ -17,9 +18,5 @@ export function applyMotion(motion) {
   if (motion === 'reduced') document.getAnimations().forEach((animation) => animation.cancel());
 }
 export function savePreference(key, value) {
-  try {
-    localStorage.setItem(`arena-${key}`, String(value));
-  } catch {
-    /* Settings still apply for this session. */
-  }
+  arenaStorage.setItem(`arena-${key}`, String(value));
 }

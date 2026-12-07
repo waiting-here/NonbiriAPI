@@ -17,13 +17,13 @@ it.each(['elopement', 'heart-thief'] as const)(
     expect(desktop.left + desktop.width * 0.47).toBeGreaterThan(contentRight + 150);
     expect(desktop.left + desktop.width * 0.47).toBeLessThan(1410);
     if (theme === 'elopement') {
-      // Reaching hand (x=277/1024) and left hair (x=134/1024) stay right of content; tote bag (x=860/1024) stays in frame.
+      // Reaching hand (x=277/1024) and left hair (x=134/1024) stay right of content; tote bag (x=878/1024) stays in frame.
       expect(desktop.left + (desktop.width * 134) / 1024).toBeGreaterThanOrEqual(contentRight);
       expect(tallDesktop.left + (tallDesktop.width * 134) / 1024).toBeGreaterThanOrEqual(
         contentRight,
       );
-      expect(desktop.left + (desktop.width * 860) / 1024).toBeLessThanOrEqual(1440 - 16);
-      expect(tallDesktop.left + (tallDesktop.width * 860) / 1024).toBeLessThanOrEqual(1440 - 16);
+      expect(desktop.left + (desktop.width * 878) / 1024).toBeLessThanOrEqual(1440 - 16);
+      expect(tallDesktop.left + (tallDesktop.width * 878) / 1024).toBeLessThanOrEqual(1440 - 16);
       expect(desktop.height / 838.4).toBeGreaterThanOrEqual(0.88);
       expect(mobileBand.height / 208).toBeGreaterThanOrEqual(0.88);
     } else {
@@ -39,6 +39,19 @@ it.each(['elopement', 'heart-thief'] as const)(
     expect(desktop.width / desktop.height).toBeCloseTo(mobile.width / mobile.height);
   },
 );
+
+it.each([
+  [390, 208],
+  [390, (390 * 9) / 16],
+  [1440, (1440 * 9) / 16],
+])('keeps the reaching hand, tote and front shoe inside the %s × %s stage', (width, height) => {
+  const box = romanceAppearancePlacement(width, height, 'elopement');
+  expect(box.left + (277 * box.width) / 1024).toBeGreaterThan(0);
+  expect(box.left + (878 * box.width) / 1024).toBeLessThan(width - 8);
+  const shoe = box.top + (1518 * box.height) / 1536;
+  expect(shoe).toBeGreaterThan(height * 0.95);
+  expect(shoe).toBeLessThan(height);
+});
 
 it('preserves mobile background framing at high device pixel ratios', () => {
   const standard = romanceBackdropPlacement(390, 844, 390);

@@ -126,7 +126,7 @@ export function DonationPendingBadge({
       accountID !== '' &&
       document.visibilityState === 'visible'
     ) {
-      void badge.refetch();
+      void badge.refetch({ cancelRefetch: false });
     }
   }, [occluded, eligible, revoked, accountID, badge]);
   const lost = isUnauthorized(badge.error) || isManagementForbidden(badge.error);
