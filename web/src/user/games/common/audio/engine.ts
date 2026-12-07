@@ -33,7 +33,10 @@ function isConstrainedNetwork(): boolean {
   const conn = (navigator as Navigator & { readonly connection?: NetworkConnection }).connection;
   if (!conn) return false;
   return (
-    conn.saveData === true || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g'
+    conn.saveData === true ||
+    conn.effectiveType === 'slow-2g' ||
+    conn.effectiveType === '2g' ||
+    conn.effectiveType === '3g'
   );
 }
 type Ramp = { start: number; end: number; from: number; to: number };
@@ -94,11 +97,11 @@ export function createArcadeAudio(options: {
   let musicAbort = new AbortController();
   const effectsAbort = new AbortController();
   const musicBuffers = new Map<MusicLoop, AudioBuffer>();
-  const effectBuffers = new Map<EffectCue, AudioBuffer>();
+  const effectBuffers = new Map<string, AudioBuffer>();
   const musicLoads = new Map<MusicLoop, Promise<AudioBuffer | null>>();
-  const effectLoads = new Map<EffectCue, Promise<AudioBuffer | null>>();
+  const effectLoads = new Map<string, Promise<AudioBuffer | null>>();
   const failedMusic = new Set<MusicLoop>();
-  const failedEffects = new Set<EffectCue>();
+  const failedEffects = new Set<string>();
   const musicVoices = new Set<Voice>(),
     effectVoices = new Set<Voice>();
   const recentEffects = new Map<EffectCue, number>();
@@ -236,34 +239,37 @@ export function createArcadeAudio(options: {
     return loading;
   };
   const loadEffect = (cue: EffectCue): Promise<AudioBuffer | null> => {
-    const cached = effectBuffers.get(cue);
+    // Countdown and lock cues share the same file. Coalesce loads and failures by URL.
+    const url = effectUrls[cue];
+    const cached = effectBuffers.get(url);
     if (cached) return Promise.resolve(cached);
-    if (failedEffects.has(cue)) return Promise.resolve(null);
-    const pending = effectLoads.get(cue);
+    if (failedEffects.has(url)) return Promise.resolve(null);
+    const pending = effectLoads.get(url);
     if (pending) return pending;
-    const loading = decode(effectUrls[cue], effectsAbort.signal)
+    const loading = decode(url, effectsAbort.signal)
       .then((buffer) => {
         if (closed || effectsAbort.signal.aborted) return null;
         if (!buffer) {
-          failedEffects.add(cue);
+          failedEffects.add(url);
           return null;
         }
-        failedEffects.delete(cue);
-        effectBuffers.set(cue, buffer);
+        failedEffects.delete(url);
+        effectBuffers.set(url, buffer);
         return buffer;
       })
-      .finally(() => effectLoads.delete(cue));
-    effectLoads.set(cue, loading);
+      .finally(() => effectLoads.delete(url));
+    effectLoads.set(url, loading);
     return loading;
   };
   const preloadMusic = async () => {
-    if (preloading || isConstrainedNetwork()) return;
+    if (preloading || paused || isConstrainedNetwork()) return;
     preloading = true;
     const signal = musicAbort.signal;
     try {
       for (const track of musicTracks) {
         if (
           closed ||
+          paused ||
           signal.aborted ||
           !target ||
           target === 'loss' ||
@@ -324,11 +330,11 @@ export function createArcadeAudio(options: {
     void preloadMusic();
   };
   const warmEffects = async () => {
-    if (warmingEffects) return;
+    if (warmingEffects || paused || isConstrainedNetwork()) return;
     warmingEffects = true;
     try {
       for (const cue of Object.keys(effectUrls) as EffectCue[]) {
-        if (closed || !effectsEnabled) return;
+        if (closed || paused || !effectsEnabled || isConstrainedNetwork()) return;
         if (cue.startsWith('common_') || cue.startsWith(`${options.game}_`)) await loadEffect(cue);
       }
     } finally {
