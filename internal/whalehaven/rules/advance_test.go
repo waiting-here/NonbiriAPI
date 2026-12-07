@@ -300,3 +300,29 @@ func TestAutoRefillPriorityOrder(t *testing.T) {
 		t.Fatalf("expected silver_fish third, got type=%s inv=%v", s.Home.TroughFeedType, s.Inventory)
 	}
 }
+
+func TestAutoRefillFollowsConfiguredYieldsAndCapacity(t *testing.T) {
+	p := basic()
+	p["feed_silver_fish_base_pearls"] = 40
+	p["feed_chazuke_base_pearls"] = 30
+	s := NewState(0, "day")
+	s.Home.Buffs.AutoRefillEnabled = true
+	s.Home.Buffs.AutoRefillTickets = 3
+	for _, id := range []string{"sweet_shrimp", "silver_fish", "chazuke"} {
+		s.Inventory[id] = 1
+	}
+	s.Advance(1, p, true, nil)
+	if s.Home.TroughFeedType != "silver_fish" || s.Inventory["silver_fish"] != 0 || s.Home.Buffs.AutoRefillTickets != 2 {
+		t.Fatalf("highest yield not served: %+v", s)
+	}
+	p["feed_chazuke_grams"] = 361
+	if got := s.refillFood(p); got != "sweet_shrimp" {
+		t.Fatalf("oversized portion selected: %s", got)
+	}
+	p["feed_chazuke_grams"] = 180
+	p["feed_sweet_shrimp_base_pearls"] = 0
+	p["feed_chazuke_base_pearls"] = 0
+	if got := s.refillFood(p); got != "sweet_shrimp" {
+		t.Fatalf("lost zero yield or unstable tie: %s", got)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -181,6 +182,10 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 		t.Fatalf("null slice in JSON: %s", string(rawJSON))
 	}
 
+	never, err := e.service.KeyCatalogAdmin(ctx, donationID, dKey2, "", pagination.Default())
+	if err != nil || len(never.Sources) != 1 || never.Sources[0].DiscoveryState != "unknown" || never.Sources[0].DiscoveredCount != nil || len(never.Data) != 1 || !never.Data[0].InDonorManual {
+		t.Fatal("never fetched", never, err)
+	}
 	// Simulate a failed discovery refresh on BOTH Key 1 (has prior last_successful_run_id) and Key 2 (no prior success).
 	for _, srID := range []int64{src1.SourceRevisionID, src2.SourceRevisionID} {
 		res, err := e.store.DB().Exec(`INSERT INTO discovery_runs(source_revision_id,source_revision_snapshot,credential_version_id,result_generation,authorization_kind,state,safe_class,safe_diagnostic,started_at,completed_at,model_count)
@@ -226,6 +231,23 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 		t.Fatalf("AgentRead donor_manual failed: %s, err=%v", string(agentModelsRaw), err)
 	}
 
+	// A successful empty refresh is distinct from a failed or absent result.
+	tx, err = e.store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = testseed.SeedDiscoveryCatalogTx(ctx, tx, testseed.DiscoveryCatalogInput{EndpointKeyID: phys2, ListFormat: "openai", At: donationTestNow + 15}); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	zero, err := e.service.AutomationCatalog(ctx, steward6, donationID, dKey2, "", pagination.Default())
+	if err != nil || len(zero.Sources) != 1 || zero.DiscoveryState != "succeeded" || zero.Sources[0].DiscoveredCount == nil || *zero.Sources[0].DiscoveredCount != 0 || len(zero.Data) != 1 || zero.Data[0].Source != "donor_manual" || zero.Data[0].Verified {
+		t.Fatal("empty discovery", zero, err)
+	}
+
 	// Approve donation, then append a new pending service on Key 1 with a new discovery source revision to verify pending vs approved distinction!
 	approveDiscoveryDonation(t, e, created.Value, 'N')
 	tx2, err := e.store.DB().BeginTx(ctx, nil)
@@ -252,7 +274,7 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 		tx2.Rollback()
 		t.Fatal(err)
 	}
-	resRun2, err := tx2.ExecContext(ctx, `INSERT INTO discovery_runs(source_revision_id,source_revision_snapshot,credential_version_id,result_generation,authorization_kind,state,started_at,completed_at,model_count) VALUES(?,2,?,1,'self','succeeded',?,?,1)`,
+	resRun2, err := tx2.ExecContext(ctx, `INSERT INTO discovery_runs(source_revision_id,source_revision_snapshot,credential_version_id,result_generation,authorization_kind,state,started_at,completed_at,model_count) VALUES(?,2,?,1,'self','succeeded',?,?,2)`,
 		rev2ID, credVer, donationTestNow+20, donationTestNow+20)
 	if err != nil {
 		tx2.Rollback()
@@ -266,6 +288,10 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 	}
 	if _, err := tx2.ExecContext(ctx, `INSERT INTO model_catalog_entries(discovery_run_id,native_service_mask,source_type,source_identity,normalized_model_id,provider,source_revision,created_at,updated_at) VALUES(?,1,'automatic','2:0','pending-v2-only','openai',2,?,?)`,
 		run2ID, donationTestNow+20, donationTestNow+20); err != nil {
+		tx2.Rollback()
+		t.Fatal(err)
+	}
+	if _, err := tx2.ExecContext(ctx, `INSERT INTO model_catalog_entries(discovery_run_id,native_service_mask,source_type,source_identity,normalized_model_id,provider,source_revision,created_at,updated_at) VALUES(?,1,'automatic','2:1','overlap-all','openai',2,?,?)`, run2ID, donationTestNow+20, donationTestNow+20); err != nil {
 		tx2.Rollback()
 		t.Fatal(err)
 	}
@@ -297,6 +323,42 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 	if len(splitPage.Sources) != 2 || splitPage.Sources[0].Scope != "pending" || splitPage.Sources[1].Scope != "approved" {
 		t.Fatalf("expected [pending, approved] sources, got %+v", splitPage.Sources)
 	}
+	if len(splitPage.Data) != 6 || splitPage.Pagination.TotalItems != "6" {
+		t.Fatalf("same name on two submitted revisions lost its origin: %+v", splitPage)
+	}
+
+	overlaps, err := e.service.KeyCatalogAdmin(ctx, donationID, dKey1, "overlap-all", pagination.Default())
+	if err != nil || len(overlaps.Data) != 2 {
+		t.Fatal(overlaps, err)
+	}
+	for i, item := range overlaps.Data {
+		if item.DiscoverySourceRevision != []string{"1", "2"}[i] || item.InApprovedDiscovery != (i == 0) || item.InPendingDiscovery != (i == 1) ||
+			!item.InDonorManual || !item.InCharityManual {
+			t.Fatal("wrong origin", item)
+		}
+	}
+	catalog, err := e.service.AutomationCatalog(ctx, steward6, donationID, dKey1, "overlap", pagination.Default())
+	if err != nil || len(catalog.Data) != 2 || catalog.DiscoveryState != "succeeded" || catalog.DiscoveryRevision != "1" || catalog.Data[0].Source != "both" || catalog.Data[0].ManualEntryID == nil || catalog.Data[1].DiscoverySourceRevision != "2" {
+		t.Fatal("automation origin", catalog, err)
+	}
+	readTx, err = e.store.ReadDB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intel, _, err := e.service.AgentIntelligence(ctx, readTx, donationID)
+	if err != nil || !strings.Contains(string(intel), `"discovery_source_revision":"2"`) || strings.Contains(string(intel), `"auto-only"`) {
+		readTx.Rollback()
+		t.Fatal("agent used unrelated approval", string(intel), err)
+	}
+	raw, err := e.service.AgentRead(ctx, readTx, agentplan.Actor{ID: adminID, Role: "admin"}, "donation_models", json.RawMessage(`{"source":"automatic","query":"overlap-all"}`), allowAgent)
+	readTx.Rollback()
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := decodeAgentReadResult(t, raw, 2)
+	if string(models[0]["scope"]) != `"approved"` || string(models[0]["discovery_state"]) != `"failed"` || string(models[1]["scope"]) != `"pending"` || string(models[1]["discovery_source_revision"]) != `"2"` {
+		t.Fatal(string(raw))
+	}
 	splitByID := map[string]KeyCatalogItem{}
 	for _, it := range splitPage.Data {
 		splitByID[it.ModelID] = it
@@ -308,7 +370,7 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 		t.Fatalf("expected auto-only in approved only: %+v", it)
 	}
 
-	// Steward permissions & scope checks (L5 & L6 with ONLY donations.review!):
+	// Steward permissions and donation-wide scope checks.
 	setReviewOnlyPolicy := func(uid int64, scope string, reviewAllowed bool) {
 		t.Helper()
 		defaults := authz.DefaultStewardPermissions(5)
@@ -327,10 +389,9 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 		}
 	}
 
-	// L6 with ONLY donations.review=true and full scope -> allowed!
-	setReviewOnlyPolicy(steward6, string(authz.DonationScopeFull), true)
-	if st6Page, err := e.service.KeyCatalogSteward(ctx, steward6, donationID, dKey1, "", pagination.Default()); err != nil || len(st6Page.Data) != 5 {
-		t.Fatalf("L6 review-only steward should read catalog, got %+v, err=%v", st6Page, err)
+	// Level six always has full permissions. Exercise delegated review separately at level five.
+	if st6Page, err := e.service.KeyCatalogSteward(ctx, steward6, donationID, dKey1, "", pagination.Default()); err != nil || len(st6Page.Data) != 6 {
+		t.Fatalf("L6 steward should read catalog, got %+v, err=%v", st6Page, err)
 	}
 
 	// L5 with ONLY donations.review=true and standard (mainstream) scope:
@@ -343,19 +404,36 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 	// Qualify ALL keys of the donation as mainstream -> in-scope L5 review-only steward can now read!
 	qualifyStandardDonation(t, e, created.Value.ID)
 	st5Page, err := e.service.KeyCatalogSteward(ctx, steward5, donationID, dKey1, "", pagination.Default())
-	if err != nil || len(st5Page.Data) != 5 {
+	if err != nil || len(st5Page.Data) != 6 {
 		t.Fatalf("in-scope L5 review-only steward should read catalog, got %+v, err=%v", st5Page, err)
 	}
 
+	mux := http.NewServeMux()
+	if err := RegisterStewardRoutes(recurringHTTPRegistrar{mux, steward5}, e.service); err != nil {
+		t.Fatal(err)
+	}
+	getCatalog := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/steward/donations/"+created.Value.ID+"/keys/"+created.Value.Keys[0].ID+"/catalog?page_size=10&q=overlap", nil)
+		req = req.WithContext(authz.WithStewardPermission(req.Context(), authz.StewardRoutePermission(req.Method, req.URL.Path)))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := getCatalog(); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"total_items":"2"`) || strings.Contains(rec.Body.String(), "secret-diag") {
+		t.Fatalf("steward catalog: %d %s", rec.Code, rec.Body.String())
+	}
 	// Revoke donations.review on L5 -> rejected with ErrPermissionDenied (403)!
 	setReviewOnlyPolicy(steward5, string(authz.DonationScopeStandard), false)
 	if _, err := e.service.KeyCatalogSteward(ctx, steward5, donationID, dKey1, "", pagination.Default()); !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatalf("expected ErrPermissionDenied when donations.review revoked, got %v", err)
 	}
 
-	// Verify HTTP route registration & strict top-level JSON keys on both admin and steward routes.
+	if rec := getCatalog(); rec.Code != http.StatusForbidden {
+		t.Fatalf("revoked review %d %s", rec.Code, rec.Body.String())
+	}
+	// Verify the admin response shape.
 	muxAdmin := http.NewServeMux()
-	if err := RegisterAdminRoutes(adminMuxRegistrar{muxAdmin}, e.service); err != nil {
+	if err := RegisterAdminRoutes(recurringHTTPRegistrar{mux: muxAdmin}, e.service); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
@@ -378,18 +456,69 @@ func TestKeyCatalogMergesDualKeyPendingApprovedFailedAndAlignsAgentReads(t *test
 	}
 }
 
-type adminMuxRegistrar struct{ mux *http.ServeMux }
-
-func (r adminMuxRegistrar) RegisterAdminRoute(method, pattern string, h http.Handler) error {
-	r.mux.Handle(method+" "+pattern, h)
-	return nil
-}
-
-func strconvInt(v int64) string {
-	return jsonNumber(v)
-}
-
-func jsonNumber(v int64) string {
-	b, _ := json.Marshal(v)
-	return string(b)
+func TestKeyCatalogPendingPagesAndExpiredMember(t *testing.T) {
+	e := newDonationTestEnv(t)
+	ctx := context.Background()
+	admin := e.seedUser(t, "", nil, true)
+	five := int64(5)
+	actor := e.seedUser(t, "pending-reviewer", &five, false)
+	p := authz.DefaultStewardPermissions(5)
+	for k := range p.Permissions {
+		p.Permissions[k] = k == "donations.review"
+	}
+	p.DonationScope = authz.DonationScopeFull
+	writeDonationPolicy(t, e, actor, p)
+	owner := e.seedUser(t, "pending-donor", nil, false)
+	other := e.seedUser(t, "other-donor", nil, false)
+	_, a := e.seedEndpointKey(t, owner, 'a')
+	_, b := e.seedEndpointKey(t, owner, 'b')
+	_, c := e.seedEndpointKey(t, other, 'c')
+	for i := 0; i < 12; i++ {
+		seedDonorManualModel(t, e, a, fmt.Sprintf("same-prefix-%02d", i))
+	}
+	seedDonorManualModel(t, e, b, "second-key")
+	d := e.createDonation(t, owner, a, b)
+	foreign := e.createDonation(t, other, c)
+	id, ka, kb := parseTestID(t, d.ID), parseTestID(t, d.Keys[0].ID), parseTestID(t, d.Keys[1].ID)
+	if _, err := e.service.KeyCatalogAdmin(ctx, parseTestID(t, foreign.ID), ka, "", pagination.Default()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("foreign parent: %v", err)
+	}
+	// First submission, no approved uses, no charity model or binding yet.
+	page, err := e.service.KeyCatalogSteward(ctx, actor, id, ka, "PREFIX", pagination.Request{Page: 2, Size: 10})
+	if err != nil || page.Pagination.TotalItems != "12" || len(page.Data) != 2 || page.Data[0].ModelID != "same-prefix-10" || page.Data[1].ModelID != "same-prefix-11" {
+		t.Fatalf("pending page: %+v, %v", page, err)
+	}
+	entries, err := e.service.AutomationCatalog(ctx, actor, id, kb, "", pagination.Default())
+	if err != nil || len(entries.Data) != 1 || entries.Data[0].UpstreamModelID != "second-key" || entries.Data[0].Verified || entries.Data[0].Source != "donor_manual" {
+		t.Fatalf("second key: %+v, %v", entries, err)
+	}
+	// The remaining live key qualifies, but an expired custom key must not
+	// expose the owner's personal catalog while cleanup is pending.
+	main := controlModel(t, e, "pending-main", true)
+	e.seedBinding(t, main, ka, "model-a", 0)
+	p.DonationScope = authz.DonationScopeStandard
+	writeDonationPolicy(t, e, actor, p)
+	if _, err := e.service.AutomationCatalog(ctx, actor, id, ka, "", pagination.Default()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("partial qualification: %v", err)
+	}
+	if _, err := e.store.DB().Exec("UPDATE donation_keys SET expires_at=? WHERE id=?", donationTestNow, kb); err != nil {
+		t.Fatal(err)
+	}
+	seedDonorManualModel(t, e, b, "private-after-expiry")
+	entries, err = e.service.AutomationCatalog(ctx, actor, id, kb, "", pagination.Default())
+	if err != nil || len(entries.Data) != 0 || len(entries.Sources) != 0 {
+		t.Fatalf("expired member: %+v, %v", entries, err)
+	}
+	if live, err := e.service.KeyCatalogSteward(ctx, actor, id, ka, "", pagination.Default()); err != nil || len(live.Data) != 12 {
+		t.Fatalf("live member: %+v, %v", live, err)
+	}
+	tx, err := e.store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	got, err := e.service.AgentRead(ctx, tx, agentplan.Actor{ID: admin, Role: "admin"}, "donation_models", json.RawMessage(`{}`), allowAgent)
+	if err != nil || strings.Contains(string(got), "private-after-expiry") || !strings.Contains(string(got), "same-prefix-11") {
+		t.Fatalf("agent mixed key: %s %v", got, err)
+	}
 }

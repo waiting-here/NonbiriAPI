@@ -50,7 +50,7 @@ var (
 var ErrFeedSpill = errors.New("饭碗余量已变，口粮会溢出更多。请重新添饭以查看当前用量。")
 
 // Apply runs on a state loaded inside the host's write transaction. The host
-// checks GameCostMilli against its ledger and commits both the purchase and
+// charges the selected wallet and commits both the purchase and
 // debit together. It supplies the time and advances the state before dispatch.
 func (s *State) Apply(a Action, now int64, p Parameters) (Result, error) {
 	switch a.Type {

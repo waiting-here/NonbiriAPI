@@ -200,7 +200,7 @@ func (s *Service) agentValidateTx(ctx context.Context, tx *sql.Tx, access useAcc
 				}
 			}
 		} else {
-			snap, sig, err := agentPendingTx(ctx, tx, in.id)
+			snap, sig, err := agentPendingTx(ctx, tx, in.id, now)
 			if err != nil {
 				return err
 			}
@@ -318,7 +318,7 @@ func (s *Service) AgentApply(ctx context.Context, tx *sql.Tx, actor agentplan.Ac
 		if in.review.Decision == "force_reject" {
 			err = local.reviewDonationTx(ctx, tx, in.id, actor.ID, audit, ReviewInput{ExpectedRevision: in.expected, Decision: in.review.Decision, Reason: in.review.Reason}, now)
 		} else {
-			snap, _, e := agentPendingTx(ctx, tx, in.id)
+			snap, e := pendingSubmissionTx(ctx, tx, in.id)
 			if e != nil {
 				return nil, e
 			}

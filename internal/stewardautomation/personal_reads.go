@@ -35,7 +35,7 @@ func (s *Service) readAutomation(ctx context.Context, userID int64, route automa
 	case "donation_key":
 		return s.donations.AutomationKey(ctx, userID, ids[0], ids[1])
 	case "donation_catalog":
-		return s.charity.AutomationCatalog(ctx, userID, ids[0], ids[1], q, page)
+		return s.donations.AutomationCatalog(ctx, userID, ids[0], ids[1], q, page)
 	case "charity_models":
 		return s.charity.AutomationModels(ctx, userID, q, page)
 	case "charity-models_one":

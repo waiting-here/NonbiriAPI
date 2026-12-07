@@ -10,7 +10,6 @@ import (
 	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/agentplan"
-	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
 )
 
 // PendingReviewUse pins one member of the complete pending submission.
@@ -33,7 +32,12 @@ type agentPendingVersion struct {
 	DiscoverySourceRevisionID *string `json:"discovery_source_revision_id"`
 	EffectiveSourceRevisionID string  `json:"effective_source_revision_id"`
 	CatalogGeneration         string  `json:"catalog_generation"`
+	DiscoveryState            string  `json:"discovery_state"`
 }
+
+const pendingReviewKeys = `SELECT dk.id AS key_id FROM donation_keys dk WHERE dk.donation_id=?
+ AND EXISTS (SELECT 1 FROM donation_uses u WHERE u.donation_key_id=dk.id AND u.current_pending_revision_id IS NOT NULL)`
+
 type agentPendingSnapshot struct {
 	DonationID string                `json:"donation_id"`
 	Revision   string                `json:"revision"`
@@ -41,33 +45,34 @@ type agentPendingSnapshot struct {
 	Pending    []agentPendingVersion `json:"pending"`
 }
 
-func agentPendingTx(ctx context.Context, tx *sql.Tx, id int64) (agentPendingSnapshot, string, error) {
+func pendingSubmissionTx(ctx context.Context, tx *sql.Tx, id int64) (agentPendingSnapshot, error) {
 	out := agentPendingSnapshot{DonationID: strconv.FormatInt(id, 10), Pending: []agentPendingVersion{}}
 	var revision int64
 	if ctx == nil || tx == nil || id <= 0 {
-		return out, "", ErrInvalidRequest
+		return out, ErrInvalidRequest
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT revision,status FROM donations WHERE id=? AND terminal_at IS NULL`, id).Scan(&revision, &out.Status); errors.Is(err, sql.ErrNoRows) {
-		return out, "", ErrNotFound
+		return out, ErrNotFound
 	} else if err != nil {
-		return out, "", err
+		return out, err
 	}
 	out.Revision = strconv.FormatInt(revision, 10)
-	rows, err := tx.QueryContext(ctx, `SELECT u.id,u.revision,ur.id,ur.grant_revision_id,ur.credential_version,ur.discovery_source_revision_id,rr.revision,`+connectionstore.DiscoverySourceRevisionSQL+`,COALESCE(st.result_generation,0)
+	rows, err := tx.QueryContext(ctx, `SELECT u.id,u.revision,ur.id,ur.grant_revision_id,ur.credential_version,ur.discovery_source_revision_id,rr.revision,COALESCE(`+reviewSourceSQL+`,0),COALESCE(st.result_generation,0),COALESCE(cur.state,'unknown')
  FROM donation_uses u JOIN donation_keys dk ON dk.id=u.donation_key_id JOIN donation_use_revisions ur ON ur.id=u.current_pending_revision_id AND ur.use_id=u.id
  LEFT JOIN donation_key_review_requirements rr ON rr.hmac=ur.key_body_review_hmac
- LEFT JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id LEFT JOIN discovery_source_states st ON st.source_revision_id=`+connectionstore.DiscoverySourceRevisionSQL+`
+ LEFT JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id LEFT JOIN discovery_source_states st ON st.source_revision_id=`+reviewSourceSQL+`
+ LEFT JOIN discovery_runs cur ON cur.id=st.current_run_id AND cur.source_revision_id=st.source_revision_id
  WHERE dk.donation_id=? AND ur.review_state='pending' ORDER BY u.id`, id)
 	if err != nil {
-		return out, "", err
+		return out, err
 	}
 	for rows.Next() {
 		var v agentPendingVersion
 		var use, rev, pending, grant, credential, effective, generation int64
 		var source, review sql.NullInt64
-		if err = rows.Scan(&use, &rev, &pending, &grant, &credential, &source, &review, &effective, &generation); err != nil {
+		if err = rows.Scan(&use, &rev, &pending, &grant, &credential, &source, &review, &effective, &generation, &v.DiscoveryState); err != nil {
 			rows.Close()
-			return out, "", err
+			return out, err
 		}
 		v.UseID = strconv.FormatInt(use, 10)
 		v.ExpectedRevision = strconv.FormatInt(rev, 10)
@@ -83,27 +88,61 @@ func agentPendingTx(ctx context.Context, tx *sql.Tx, id int64) (agentPendingSnap
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return out, "", err
+		return out, err
 	}
 	if len(out.Pending) == 0 {
-		return out, "", ErrConflict
+		return out, ErrConflict
 	}
-	encoded, err := json.Marshal(out)
+	return out, nil
+}
+
+func agentPendingTx(ctx context.Context, tx *sql.Tx, id, now int64) (agentPendingSnapshot, string, error) {
+	out, err := pendingSubmissionTx(ctx, tx, id)
 	if err != nil {
 		return out, "", err
 	}
-	sum := sha256.Sum256(encoded)
-	return out, hex.EncodeToString(sum[:]), nil
+	// Discovery generations do not change when someone edits a manual catalog.
+	// The charity side has a per-key revision. On the donor side, stream the
+	// model IDs seen by the reviewer, independently of unrelated key edits.
+	digest := sha256.New()
+	enc := json.NewEncoder(digest)
+	if err = enc.Encode(out); err != nil {
+		return out, "", err
+	}
+	rows, err := tx.QueryContext(ctx, reviewUsesSQL(pendingReviewKeys, true)+`
+ SELECT dk.id,dk.manual_catalog_revision,c.normalized_model_id
+ FROM selected k JOIN donation_keys dk ON dk.id=k.key_id
+ LEFT JOIN (SELECT DISTINCT key_id,endpoint_key_id FROM submitted) sub ON sub.key_id=k.key_id
+ LEFT JOIN model_catalog_entries c ON c.endpoint_key_id=sub.endpoint_key_id AND c.source_type='manual'
+ ORDER BY dk.id,c.normalized_model_id`, id, now)
+	if err != nil {
+		return out, "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, rev int64
+		var model sql.NullString
+		if err = rows.Scan(&key, &rev, &model); err != nil {
+			return out, "", err
+		}
+		if err = enc.Encode([]any{key, rev, model.String}); err != nil {
+			return out, "", err
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return out, "", err
+	}
+	return out, hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 // AgentIntelligence is a server-owned automatic-review read. Its caller must
 // authorize the configured administrator before exposing this safe projection.
 func (s *Service) AgentIntelligence(ctx context.Context, tx *sql.Tx, donationID int64) (json.RawMessage, string, error) {
-	snapshot, signature, err := agentPendingTx(ctx, tx, donationID)
+	now, err := s.nowUnix()
 	if err != nil {
 		return nil, "", err
 	}
-	now, err := s.nowUnix()
+	snapshot, signature, err := agentPendingTx(ctx, tx, donationID, now)
 	if err != nil {
 		return nil, "", err
 	}
@@ -153,10 +192,14 @@ func (s *Service) AgentIntelligence(ctx context.Context, tx *sql.Tx, donationID 
 		uses = append(uses, values...)
 	}
 	type catalogModel struct {
-		KeyID  string `json:"key_id"`
-		Model  string `json:"model"`
-		Name   string `json:"name"`
-		Source string `json:"source"`
+		KeyID                   string `json:"key_id"`
+		Model                   string `json:"model"`
+		Name                    string `json:"name"`
+		Source                  string `json:"source"`
+		Scope                   string `json:"scope,omitempty"`
+		DiscoverySourceID       string `json:"discovery_source_id,omitempty"`
+		DiscoverySourceRevision string `json:"discovery_source_revision,omitempty"`
+		DiscoveryState          string `json:"discovery_state,omitempty"`
 	}
 	models := []catalogModel{}
 	var budget agentplan.ReadBudget
@@ -167,17 +210,16 @@ func (s *Service) AgentIntelligence(ctx context.Context, tx *sql.Tx, donationID 
 	}{header, snapshot, uses}); err != nil {
 		return nil, signature, err
 	}
-	// Bound catalog data to this donation's charity manual entries, donor manual
-	// entries on pending grants, and pinned pending discovery runs.
-	rows, err := tx.QueryContext(ctx, `SELECT CAST(dk.id AS TEXT),m.normalized_model_id,m.display_name,'manual' FROM donation_key_manual_models m JOIN donation_keys dk ON dk.id=m.donation_key_id WHERE dk.donation_id=?
- UNION SELECT CAST(dk.id AS TEXT),c.normalized_model_id,c.normalized_model_id,'donor_manual' FROM donation_keys dk JOIN donations d ON d.id=dk.donation_id JOIN donation_uses u ON u.donation_key_id=dk.id JOIN donation_use_revisions ur ON ur.id=u.current_pending_revision_id AND ur.use_id=u.id JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id AND a.owner_user_id=d.user_id AND a.relationship_valid=1 JOIN model_catalog_entries c ON c.endpoint_key_id=a.endpoint_key_id AND c.source_type='manual' WHERE dk.donation_id=?
- UNION SELECT CAST(dk.id AS TEXT),c.normalized_model_id,c.normalized_model_id,'automatic' FROM donation_keys dk JOIN donation_uses u ON u.donation_key_id=dk.id JOIN donation_use_revisions ur ON ur.id=u.current_pending_revision_id AND ur.use_id=u.id JOIN endpoint_grant_authorizations a ON a.grant_revision_id=ur.grant_revision_id JOIN discovery_source_states st ON st.source_revision_id=`+connectionstore.DiscoverySourceRevisionSQL+` JOIN discovery_runs r ON r.id=COALESCE(st.last_successful_run_id,st.current_run_id) AND r.source_revision_id=st.source_revision_id AND r.state='succeeded' JOIN model_catalog_entries c INDEXED BY idx_catalog_run_model ON c.discovery_run_id=r.id AND c.source_type='automatic' WHERE dk.donation_id=? ORDER BY 1,2,4`, donationID, donationID, donationID)
+	// An unrelated, already approved key must not influence a new review.
+	rows, err := tx.QueryContext(ctx, agentCatalogSQL(pendingReviewKeys, true)+`
+ SELECT CAST(key_id AS TEXT),model,name,source,scope,source_id,source_revision,state
+ FROM catalog ORDER BY key_id,model,source,scope,source_id,source_revision`, donationID, now)
 	if err != nil {
 		return nil, "", err
 	}
 	for rows.Next() {
 		var v catalogModel
-		if err = rows.Scan(&v.KeyID, &v.Model, &v.Name, &v.Source); err != nil {
+		if err = rows.Scan(&v.KeyID, &v.Model, &v.Name, &v.Source, &v.Scope, &v.DiscoverySourceID, &v.DiscoverySourceRevision, &v.DiscoveryState); err != nil {
 			rows.Close()
 			return nil, "", err
 		}
@@ -203,7 +245,11 @@ func (s *Service) AgentIntelligence(ctx context.Context, tx *sql.Tx, donationID 
 }
 
 func (s *Service) AgentReviewOperations(ctx context.Context, tx *sql.Tx, donationID int64, signature, decision, note string) ([]agentplan.Operation, error) {
-	snap, current, err := agentPendingTx(ctx, tx, donationID)
+	now, err := s.nowUnix()
+	if err != nil {
+		return nil, err
+	}
+	snap, current, err := agentPendingTx(ctx, tx, donationID, now)
 	if err != nil {
 		return nil, err
 	}

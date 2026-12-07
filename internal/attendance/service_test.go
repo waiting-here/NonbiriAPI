@@ -714,3 +714,58 @@ func TestListFilterPushdownAndLightweightEntry(t *testing.T) {
 		t.Fatalf("expected 200 on admin ended list, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestEndingPeriodsLeaveLaterPagesWithoutLosingReceipt(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	var ending Period
+	for i := 0; i < 3; i++ {
+		in := input("cumulative")
+		in.Title = fmt.Sprintf("Ends today %d", i)
+		in.StartDate = "2028-02-27"
+		in.EndDate = "2028-02-28"
+		in.Tiers = in.Tiers[:1]
+		ending = f.create(t, in)
+	}
+	active := f.create(t, input("consecutive"))
+	f.now.Store(time.Date(2028, 2, 28, 15, 59, 59, 0, time.UTC).Unix())
+	last, err := f.s.List(ctx, f.user, false, 2, 2)
+	if err != nil || len(last.Items) != 2 || last.Total != 4 {
+		t.Fatal(last, err)
+	}
+	key := f.key()
+	sign := SignInInput{SiteDate: "2028-02-28"}
+	first, err := f.s.SignIn(ctx, f.user, ending.ID, key, sign)
+	if err != nil || len(first.Awards) != 1 {
+		t.Fatal(first, err)
+	}
+	f.now.Add(1)
+	last, err = f.s.List(ctx, f.user, false, 2, 2)
+	if err != nil || last.Total != 1 || len(last.Items) != 0 {
+		t.Fatal(last, err)
+	}
+	remaining, err := f.s.List(ctx, f.user, false, 1, 2)
+	if err != nil || len(remaining.Items) != 1 || remaining.Items[0].ID != active.ID || !remaining.Items[0].CanSignIn {
+		t.Fatal(remaining, err)
+	}
+	seen := map[string]bool{}
+	for page := 1; page <= 2; page++ {
+		history, err := f.s.ListStatus(ctx, f.admin, true, "ended", page, 2)
+		if err != nil || history.Total != 3 || len(history.Items) != 3-page {
+			t.Fatal(history, err)
+		}
+		for _, period := range history.Items {
+			if period.Status != "ended" || seen[period.ID] || period.ID == active.ID {
+				t.Fatal(history)
+			}
+			seen[period.ID] = true
+		}
+	}
+	replay, err := f.s.SignIn(ctx, f.user, ending.ID, key, sign)
+	if err != nil || !reflect.DeepEqual(first.SignInReceipt, replay.SignInReceipt) || replay.Period.Status != "ended" || f.balance(t, ledger.General) != "2000" {
+		t.Fatal(replay, err)
+	}
+	if _, err = f.s.SignIn(ctx, f.other, ending.ID, f.key(), SignInInput{SiteDate: "2028-02-29"}); !errors.Is(err, ErrClosed) {
+		t.Fatal("new sign-in after ending", err)
+	}
+}

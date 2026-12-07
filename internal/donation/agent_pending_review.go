@@ -55,7 +55,7 @@ func validatePendingReviewTx(ctx context.Context, tx *sql.Tx, id int64, input Pe
 	if err != nil {
 		return nil, err
 	}
-	snap, _, err := agentPendingTx(ctx, tx, id)
+	snap, err := pendingSubmissionTx(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
