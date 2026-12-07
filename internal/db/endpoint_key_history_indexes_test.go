@@ -171,3 +171,19 @@ func TestExactStartupRejectsUnknownOrModifiedHistoricalSources(t *testing.T) {
 		})
 	}
 }
+
+func TestRetentionDeletionUsesReverseIndexes(t *testing.T) {
+	database := openGenerationTwoDDLForTest(t)
+	defer database.Close()
+	for _, query := range []string{
+		"DELETE FROM game_duel_sessions WHERE id=? AND state='terminal'",
+		"DELETE FROM image_upstream_revisions WHERE revision=?",
+		"DELETE FROM image_model_revisions WHERE model_id=? AND revision=1",
+	} {
+		plan := endpointKeyDeletePlan(t, database, query)
+		// image_activity_state is the one-row current configuration.
+		if strings.Contains(strings.ReplaceAll(plan, "SCAN image_activity_state", ""), "SCAN ") {
+			t.Fatalf("retention scans unrelated rows (%s) %s", query, plan)
+		}
+	}
+}

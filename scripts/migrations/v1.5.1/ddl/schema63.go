@@ -18,3 +18,13 @@ ALTER TABLE whale_haven_visits ADD COLUMN chazuke_eaten_grams REAL NOT NULL DEFA
 
 //go:embed schema63.sql
 var BlueWhaleSchema63SQL string
+
+// RetentionIndexesSQL bounds reverse foreign key probes and completed discovery scans.
+const RetentionIndexesSQL = `
+CREATE INDEX idx_duel_slots_session ON game_duel_user_slots(session_id) WHERE session_id IS NOT NULL;
+CREATE INDEX idx_image_tasks_upstream ON image_activity_tasks(upstream_revision) WHERE upstream_revision IS NOT NULL;
+CREATE INDEX idx_image_tasks_model ON image_activity_tasks(model_id,model_revision) WHERE model_id IS NOT NULL;
+CREATE INDEX idx_image_refresh_upstream ON image_model_refreshes(upstream_revision);
+CREATE INDEX idx_image_refresh_completed ON image_model_refreshes(completed_at,operation_id) WHERE completed_at IS NOT NULL;
+CREATE INDEX idx_image_snapshot_upstream ON image_capability_snapshots(upstream_revision);
+`

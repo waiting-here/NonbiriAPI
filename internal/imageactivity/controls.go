@@ -50,13 +50,15 @@ func reserveHTTPTx(ctx context.Context, tx *sql.Tx, control string, nowMS int64)
 	return err == nil, 0, err
 }
 
+const idleHTTPWindow = "SELECT id,http_times FROM image_upstream_control WHERE length(http_times)>0 AND updated_at<=? ORDER BY updated_at,id LIMIT 1"
+
 // pruneHTTPWindowTx revisits idle controls without waiting for another request.
 // Live entries survive a backwards clock adjustment; a scan advances only the
 // housekeeping timestamp and never resets limits or administrative protection.
 func pruneHTTPWindowTx(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
 	var id string
 	var raw []byte
-	err := tx.QueryRowContext(ctx, "SELECT id,http_times FROM image_upstream_control WHERE length(http_times)>0 AND updated_at<=? ORDER BY updated_at,id LIMIT 1", now-60).Scan(&id, &raw)
+	err := tx.QueryRowContext(ctx, idleHTTPWindow, now-60).Scan(&id, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

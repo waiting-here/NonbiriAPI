@@ -42,6 +42,27 @@ func requireIndexedCleanup(t *testing.T, q *sql.DB, now int64) {
 func TestCleanupUsesTimeAndRetirementIndexes(t *testing.T) {
 	q := newQuotaDB(t)
 	requireIndexedCleanup(t, q, testNow)
+	rows, err := q.Query("EXPLAIN QUERY PLAN "+cleanupReceiptsQuery, CleanupBatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var steps []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		steps = append(steps, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	plan := strings.Join(steps, " | ")
+	if !strings.Contains(plan, "idx_donation_quota_receipts_settled") || !strings.Contains(plan, "(id=?)") || strings.Contains(plan, "TEMP B-TREE") {
+		t.Fatalf("expected receipt-driven point lookups of dispatch claims: %s", plan)
+	}
 }
 
 func TestCleanupHonorsObservedExpiryDuringClockRollback(t *testing.T) {

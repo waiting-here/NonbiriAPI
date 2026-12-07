@@ -50,23 +50,24 @@ func (s *Service) Attach(id string, module *host.Module) *host.Module {
 		return next, err
 	}
 	module.Retain = func(ctx context.Context, now int64, limit int, deadline time.Time) (host.WorkResult, error) {
-		n, err := s.drain(ctx, id, now, limit, false)
+		// A single companion record can include a long match and many
+		// cascading history references. Yield the writer between short pages.
+		const matchPage = 8
+		n, err := s.drain(ctx, id, now, min(limit, matchPage), false)
 		if err != nil {
 			return host.WorkResult{}, err
 		}
-		if n < limit {
-			more, err := s.programs.Retain(ctx, id, now, limit-n)
-			if err != nil {
-				return host.WorkResult{}, err
-			}
-			n += more
-		}
-		if n >= limit {
+		if n > 0 {
 			return host.WorkResult{Processed: n, More: true}, nil
 		}
-		next, err := base.Retain(ctx, now, limit-n, deadline)
-		next.Processed += n
-		return next, err
+		n, err = s.programs.Retain(ctx, id, now, limit)
+		if err != nil {
+			return host.WorkResult{}, err
+		}
+		if n > 0 {
+			return host.WorkResult{Processed: n, More: true}, nil
+		}
+		return base.Retain(ctx, now, limit, deadline)
 	}
 	module.HomeSummaryTx = func(ctx context.Context, tx *sql.Tx, user int64) (game.HomeSummary, error) {
 		v, err := base.HomeSummaryTx(ctx, tx, user)
@@ -146,7 +147,7 @@ func (s *Service) Attach(id string, module *host.Module) *host.Module {
 	return module
 }
 func (s *Service) drain(ctx context.Context, game string, now int64, limit int, restart bool) (int, error) {
-	query := "SELECT id FROM companion_matches WHERE game=? AND ended_at>0 AND ended_at<=? ORDER BY ended_at,id LIMIT ?"
+	query := "SELECT id FROM companion_matches WHERE game=? AND ended_at>0 AND ended_at<=? AND status<>'active' ORDER BY ended_at,id LIMIT ?"
 	args := []any{game, now - retention, limit}
 	if restart {
 		query = "SELECT id FROM companion_matches WHERE game=? AND status='active' ORDER BY id LIMIT ?"
@@ -177,7 +178,10 @@ func (s *Service) drain(ctx context.Context, game string, now int64, limit int, 
 	if err != nil {
 		return 0, err
 	}
-	return int(n), tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return int(n), nil
 }
 func (s *Service) CancelUserTx(ctx context.Context, tx *sql.Tx, user, now int64) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `UPDATE companion_matches SET status='cancelled',reason='account_unavailable',ended_at=?,ai_state='idle',record=json_set(record,'$.result.status','cancelled','$.result.reason','account_unavailable') WHERE user_id=? AND status='active' RETURNING id`, now, user)

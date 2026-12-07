@@ -315,6 +315,12 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", targetSchema, "image_activity_tasks", "image and duel retention indexes", func() error {
+		_, err := tx.ExecContext(ctx, legacyddl.RetentionIndexesSQL)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", targetSchema, "schema_state", "v1.5.1 database identity", func() error {
 		_, err := tx.ExecContext(ctx, releaseMarkerSQL)
 		return err

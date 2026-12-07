@@ -1,6 +1,7 @@
 package duel_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
+	"github.com/waiting-here/NonbiriAPI/internal/game/likes"
 	likeengine "github.com/waiting-here/NonbiriAPI/internal/game/likes/engine"
 )
 
@@ -198,6 +200,101 @@ func TestDeleteCancellationRollbackAndDeidentification(t *testing.T) {
 	var originals, archives int
 	if err := f.db.QueryRow(`SELECT (SELECT COUNT(*) FROM game_duel_sessions),(SELECT COUNT(*) FROM game_duel_anonymous)`).Scan(&originals, &archives); err != nil || originals != 0 || archives != 1 {
 		t.Fatal(originals, archives, err)
+	}
+	f.ledger()
+}
+
+func TestRetentionResumesFromCommittedTerminalMatches(t *testing.T) {
+	for _, kind := range []string{"bidding", "gwent"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newFixture(t, kind)
+			for i := range 3 {
+				f.clock.Add(61)
+				f.terminalMatch(false, i%2)
+			}
+			active := f.matched()
+			cutoff := f.clock.Load() + duel.RetentionSeconds
+			retain := func(limit int) duel.WorkResult {
+				t.Helper()
+				r, err := f.s.Retain(f.ctx, cutoff, limit, time.Now().Add(2*time.Second))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			if r := retain(1); r.Processed != 0 || r.More {
+				t.Fatalf("clock rolled back: %+v", r)
+			}
+			f.clock.Store(cutoff)
+			if r := retain(2); r.Processed != 2 || !r.More {
+				t.Fatal(r)
+			}
+			if _, err := f.db.Exec("CREATE TEMP TRIGGER block_archive BEFORE DELETE ON game_duel_sessions BEGIN SELECT RAISE(ABORT,'busy'); END"); err != nil {
+				t.Fatal(err)
+			}
+			if r, err := f.s.Retain(f.ctx, cutoff, 2, time.Now().Add(2*time.Second)); err == nil || r.Processed != 0 {
+				t.Fatal("failed transaction counted", r, err)
+			}
+			if _, err := f.db.Exec("DROP TRIGGER block_archive"); err != nil {
+				t.Fatal(err)
+			}
+			if r := retain(2); r.Processed != 1 || r.More {
+				t.Fatal(r)
+			}
+			if r := retain(2); r.Processed != 0 || r.More {
+				t.Fatal(r)
+			}
+			var archived, stillActive, total int
+			if err := f.db.QueryRow(`SELECT (SELECT count(*) FROM game_duel_anonymous),(SELECT count(*) FROM game_duel_sessions WHERE id=? AND state='active'),(SELECT count(*) FROM game_duel_sessions)`, active.ID).Scan(&archived, &stillActive, &total); err != nil || archived != 3 || stillActive != 1 || total != 1 {
+				t.Fatal(archived, stillActive, total, err)
+			}
+			f.ledger()
+		})
+	}
+}
+
+type archiveProbe struct {
+	duel.Rules
+	onArchive func()
+}
+
+func (r *archiveProbe) Archive(mode string, raw json.RawMessage) (json.RawMessage, error) {
+	if r.onArchive != nil {
+		r.onArchive()
+	}
+	return r.Rules.Archive(mode, raw)
+}
+
+func TestRetentionRechecksAfterReadOnlyProjection(t *testing.T) {
+	rules, err := likes.NewRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := &archiveProbe{Rules: rules}
+	f := newFixture(t, "likes", probe)
+	f.terminalMatch(false, 0)
+	if _, err := f.db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Add(duel.RetentionSeconds)
+	now := f.clock.Load()
+	probe.onArchive = func() {
+		probe.onArchive = nil
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if _, err := f.db.ExecContext(ctx, "UPDATE site_config SET value=value WHERE key='games_enabled'"); err != nil {
+			t.Fatal("projection occupied the writer", err)
+		}
+		f.clock.Add(-1)
+	}
+	r, err := f.s.Retain(f.ctx, now, 100, time.Now().Add(2*time.Second))
+	if err != nil || probe.onArchive != nil || r.Processed != 0 || r.More {
+		t.Fatal("expiry not rechecked", r, err)
+	}
+	f.clock.Store(now)
+	r, err = f.s.Retain(f.ctx, now, 100, time.Now().Add(2*time.Second))
+	if err != nil || r.Processed != 1 || r.More {
+		t.Fatal(r, err)
 	}
 	f.ledger()
 }

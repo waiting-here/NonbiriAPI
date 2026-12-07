@@ -11968,6 +11968,13 @@ CREATE TABLE companion_history_snapshot (
 ) STRICT;
 CREATE INDEX companion_snapshot_record ON companion_history_snapshot(record_id);
 
+CREATE INDEX idx_duel_slots_session ON game_duel_user_slots(session_id) WHERE session_id IS NOT NULL;
+CREATE INDEX idx_image_tasks_upstream ON image_activity_tasks(upstream_revision) WHERE upstream_revision IS NOT NULL;
+CREATE INDEX idx_image_tasks_model ON image_activity_tasks(model_id,model_revision) WHERE model_id IS NOT NULL;
+CREATE INDEX idx_image_refresh_upstream ON image_model_refreshes(upstream_revision);
+CREATE INDEX idx_image_refresh_completed ON image_model_refreshes(completed_at,operation_id) WHERE completed_at IS NOT NULL;
+CREATE INDEX idx_image_snapshot_upstream ON image_capability_snapshots(upstream_revision);
+
 CREATE TABLE game_bluewhale_sessions (
  id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=25 AND substr(id,1,3)='bw_' AND substr(id,4) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(id,-1,1) IN ('A','Q','g','w')),
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
