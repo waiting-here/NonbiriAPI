@@ -14,13 +14,7 @@ afterEach(() => {
 });
 
 function motionPreference(initial = false) {
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
+  vi.stubGlobal('ResizeObserver', undefined);
   const query = new EventTarget() as MediaQueryList;
   Object.defineProperty(query, 'matches', { configurable: true, value: initial });
   vi.stubGlobal('matchMedia', () => query);
@@ -71,32 +65,53 @@ it('releases a late renderer after leaving the account appearance', async () => 
   expect(view.container.querySelector('canvas')).toBeNull();
 });
 
-it('replaces texture quality when crossing the display threshold without restarting on every resize', async () => {
-  motionPreference();
-  vi.stubGlobal('innerWidth', 1440);
-  vi.stubGlobal('innerHeight', 900);
-  vi.stubGlobal('devicePixelRatio', 1);
-  const stop = vi.fn();
-  vi.mocked(renderWallpaper).mockResolvedValue(stop);
-  const view = render(<AppearanceBackdrop selected="celestial" />);
-  await waitFor(() => expect(renderWallpaper).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(renderWallpaper).mock.calls[0][4]).toBe('standard');
-  await act(async () => {
-    vi.stubGlobal('innerWidth', 3840);
-    vi.stubGlobal('innerHeight', 2160);
-    window.dispatchEvent(new Event('resize'));
-  });
-  await waitFor(() => expect(renderWallpaper).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(renderWallpaper).mock.calls[0][3].aborted).toBe(true);
-  expect(stop).toHaveBeenCalledOnce();
-  expect(vi.mocked(renderWallpaper).mock.calls[1][4]).toBe('high');
-  await act(async () => {
-    vi.stubGlobal('innerWidth', 2560);
-    window.dispatchEvent(new Event('resize'));
-  });
-  expect(renderWallpaper).toHaveBeenCalledTimes(2);
-  view.unmount();
-});
+it.each(['stage', 'window fallback'])(
+  'changes texture quality only across the %s size threshold',
+  async (source) => {
+    motionPreference();
+    let resize!: () => void;
+    if (source === 'stage') {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          readonly notify: () => void;
+          constructor(notify: () => void) {
+            this.notify = notify;
+          }
+          observe() {
+            resize = this.notify;
+          }
+          disconnect() {}
+        },
+      );
+    } else {
+      resize = () => window.dispatchEvent(new Event('resize'));
+    }
+    vi.stubGlobal('innerWidth', 1440);
+    vi.stubGlobal('innerHeight', 900);
+    vi.stubGlobal('devicePixelRatio', 1);
+    const stop = vi.fn();
+    vi.mocked(renderWallpaper).mockResolvedValue(stop);
+    const view = render(<AppearanceBackdrop selected="celestial" />);
+    await waitFor(() => expect(renderWallpaper).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(renderWallpaper).mock.calls[0][4]).toBe('standard');
+    await act(async () => {
+      vi.stubGlobal('innerWidth', 3840);
+      vi.stubGlobal('innerHeight', 2160);
+      resize();
+    });
+    await waitFor(() => expect(renderWallpaper).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(renderWallpaper).mock.calls[0][3].aborted).toBe(true);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(vi.mocked(renderWallpaper).mock.calls[1][4]).toBe('high');
+    await act(async () => {
+      vi.stubGlobal('innerWidth', 2560);
+      resize();
+    });
+    expect(renderWallpaper).toHaveBeenCalledTimes(2);
+    view.unmount();
+  },
+);
 
 it.each(['mirrorsea', 'amber', 'elopement', 'heart-thief', 'tomorrow'])(
   'uses matching %s scenery and cancels late renders',
@@ -204,6 +219,8 @@ it('retains the responsive tomorrow layers when animation loading fails', async 
     '/assets/gacha/motion/r-chatgpt/cloud.webp',
     '/assets/gacha/motion/r-chatgpt/hero-dark.webp',
   ]);
+  const hero = (images.at(-1) as HTMLImageElement).style;
+  expect((parseFloat(hero.width) * 390) / (parseFloat(hero.height) * 844)).toBeCloseTo(2 / 3);
   expect(view.container.querySelector('canvas')).toHaveAttribute('data-ready', 'false');
   view.unmount();
 });

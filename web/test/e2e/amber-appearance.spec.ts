@@ -1,25 +1,19 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
-import { mockPublicConfig, mockRoleSession } from './support';
+import {
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+  webGLReadbackWarning,
+} from './support';
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 
 for (const width of [1440, 390]) {
   test(`amber appearance layers and quality transitions ${width}`, async ({ page }) => {
     test.setTimeout(120_000);
-    const errors: string[] = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    page.on('console', (message) => {
-      if (
-        message.type() === 'warning' &&
-        /^\[\.WebGL-0x[0-9a-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels(?: \(this message will no longer repeat\))?$/.test(
-          message.text(),
-        )
-      )
-        return;
-      if (message.type() === 'error' || message.type() === 'warning') errors.push(message.type());
-    });
+    const guard = collectConsoleViolations(page, webGLReadbackWarning);
     const sizes = new Map<string, number>();
     const transfers: Promise<void>[] = [];
     page.on('response', (response) => {
@@ -156,6 +150,6 @@ for (const width of [1440, 390]) {
         JSON.stringify(samples, null, 2) + '\n',
       );
     }
-    expect(errors).toEqual([]);
+    guard.assertNone();
   });
 }

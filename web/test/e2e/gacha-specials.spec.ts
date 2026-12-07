@@ -1,7 +1,12 @@
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
-import { mockPublicConfig, mockRoleSession } from './support';
+import {
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+  webGLReadbackWarning,
+} from './support';
 import { USER_ORIGIN } from './ports';
 import { gachaSnapshot } from '../fixtures/gacha';
 import type { Card } from '../../src/user/activities/gacha/types';
@@ -77,20 +82,7 @@ for (const theme of ['light', 'dark'])
         test(`special ${scene} ${id} ${theme} ${width}`, async ({ page }) => {
           // Wide special scenes cover animation, appreciation and reduced-motion cleanup together.
           if (scene === 'moment' && width === 1920 && specialCards[id]) test.setTimeout(60_000);
-          const errors: string[] = [];
-          page.on('pageerror', (error) => errors.push(error.message));
-          page.on('console', (message) => {
-            // Headless screenshots read GPU pixels and produce this driver diagnostic.
-            if (
-              message.type() === 'warning' &&
-              /^\[\.WebGL-0x[0-9a-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels(?: \(this message will no longer repeat\))?$/.test(
-                message.text(),
-              )
-            )
-              return;
-            if (message.type() === 'error' || message.type() === 'warning')
-              errors.push(message.type());
-          });
+          const guard = collectConsoleViolations(page, webGLReadbackWarning);
           await page.setViewportSize({
             width,
             height: width === 390 ? 844 : width === 1920 ? 1080 : 900,
@@ -441,7 +433,7 @@ for (const theme of ['light', 'dark'])
             ).toBe(true);
           }
           await expect.poll(() => mutations).toBe(scene === 'moment' ? 0 : 1);
-          expect(errors).toEqual([]);
+          guard.assertNone();
         });
       }
     }

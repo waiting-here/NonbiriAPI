@@ -60,7 +60,9 @@ function Wallpaper({ selected }: { selected: string }) {
     });
   }, [selected, theme, high, playback, animated]);
   if (isSpecialTheme(selected))
-    return <SpecialBackdrop theme={selected} dark={theme === 'dark'} high={high} />;
+    return (
+      <SpecialBackdrop theme={selected} dark={theme === 'dark'} high={high} stageSize={size} />
+    );
   if (selected !== 'celestial' && selected !== 'wandering') return null;
   const src = '/assets/gacha/appearances/' + selected + '-' + theme + '.webp?v=7';
   return (

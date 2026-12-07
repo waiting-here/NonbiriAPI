@@ -8,6 +8,7 @@ type Props = {
   walking?: boolean;
   refined?: boolean;
   variant: TomorrowVariant;
+  stageSize?: readonly [number, number];
   dark?: boolean;
   animated?: boolean;
   paused?: boolean;
@@ -25,6 +26,7 @@ export function TomorrowArtwork({
   walking = false,
   refined = false,
   variant,
+  stageSize,
   dark = false,
   animated = true,
   paused = false,
@@ -41,10 +43,12 @@ export function TomorrowArtwork({
   const root = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     pause = useRef(paused);
-  const [size, setSize] = useState({
+  const [measured, setSize] = useState({
     width: variant === 'card' ? 2 : 16,
     height: variant === 'card' ? 3 : 9,
   });
+  // A shared stage changes framing before paint. Only standalone artwork needs its own observer.
+  const size = stageSize ? { width: stageSize[0], height: stageSize[1] } : measured;
   const [ready, setReady] = useState(false);
   const effectiveHigh =
     highResolution || Math.max(size.width, size.height) * (window.devicePixelRatio || 1) > 1920;
@@ -62,14 +66,14 @@ export function TomorrowArtwork({
   }, []);
   useEffect(() => {
     const el = root.current;
-    if (!el) return;
+    if (!el || stageSize) return;
     const observer = new ResizeObserver(() => {
       const rect = el.getBoundingClientRect();
       if (rect.width && rect.height) setSize({ width: rect.width, height: rect.height });
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [stageSize]);
   useEffect(() => {
     if (!canvas.current || !animated || reduced) return;
     const controller = new AbortController();

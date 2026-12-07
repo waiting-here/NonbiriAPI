@@ -1,6 +1,11 @@
 import { resolve } from 'node:path';
 import { expect, test } from './test';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import {
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+  webGLReadbackWarning,
+} from './support';
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 import { appearanceFixtures } from './appearance-fixtures';
@@ -11,7 +16,8 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
       test(`background appreciation preserves page state ${design} ${mode} ${width}`, async ({
         page,
       }) => {
-        const guard = collectConsoleViolations(page);
+        const romance = design === 'heart-thief' || design === 'elopement';
+        const guard = collectConsoleViolations(page, romance ? webGLReadbackWarning : undefined);
         await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.addInitScript((value) => {
@@ -104,7 +110,7 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         await expect(amount).toHaveValue('2');
         await expect(trigger).toBeFocused();
         await trigger.click();
-        if (design === 'heart-thief' || design === 'elopement') {
+        if (romance) {
           await expect(view).toBeVisible();
           // Sample the first frame after returning, before a later reflow can hide a gap.
           await artwork.evaluate((stage) => {
@@ -126,7 +132,7 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         await page.keyboard.press('Escape');
         await expect(view).toHaveCount(0);
         await expect(trigger).toBeFocused();
-        if (design === 'heart-thief' || design === 'elopement') {
+        if (romance) {
           await expect(artwork).toHaveAttribute('data-first-frame-covered', 'true');
         }
         if (width < 1024) {
@@ -154,7 +160,7 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
               `background-restored-${design}-${mode}-${width}.png`,
             ),
           });
-        if (design === 'heart-thief' || design === 'elopement') {
+        if (romance) {
           const canvas = page.locator('.nb-appearance-backdrop');
           await page.emulateMedia({ reducedMotion: 'no-preference' });
           await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 15000 });
@@ -264,6 +270,30 @@ for (const mode of ['light', 'dark']) {
           path: resolve(process.env.NONBIRI_VISUAL_DIR, 'tomorrow-' + mode + '-' + width + '.png'),
         });
     }
+    // The very first portrait frame must already restore the source plate's proportions.
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('button', { name: 'View background', exact: true }).click();
+    const back = page.getByRole('button', { name: 'Return to page', exact: true });
+    await expect(back).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = (await hero.boundingBox())!;
+        return box.width / box.height;
+      })
+      .toBeCloseTo(2 / 3, 2);
+    await hero.evaluate((image) => {
+      const observer = new ResizeObserver(() => {
+        if (document.documentElement.dataset.backgroundView) return;
+        observer.disconnect();
+        const box = image.getBoundingClientRect();
+        image.dataset.firstAspect = String(box.width / box.height);
+      });
+      observer.observe(image.closest('.nb-art-stage')!);
+    });
+    await back.click();
+    await expect(hero).toHaveAttribute('data-first-aspect', /.+/);
+    expect(Number(await hero.getAttribute('data-first-aspect'))).toBeCloseTo(2 / 3, 2);
+    await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 1440, height: 800 });
     // Text scaling or wrapped controls can make the bar taller than the minimum 4.25rem.
     await header.evaluate((el) => {
