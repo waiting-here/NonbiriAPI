@@ -57,6 +57,8 @@ function initial(): Profile {
         stove_required_grams: 180,
         feed_silver_fish_price_milli: 19000,
         feed_silver_fish_grams: 200,
+        feed_chazuke_price_milli: 20000000,
+        feed_chazuke_grams: 180,
         coupon_discount_bp: 2000,
         decor_jelly_lamp_price_pearls: 85,
         decor_coral_tea_price_pearls: 115,
@@ -572,11 +574,25 @@ for (const width of [1440, 390]) {
         await dock.getByRole('button', { name: '背包' }).click();
         const servings = page.getByRole('spinbutton', { name: /购买份数/ });
         const buyFeed = page.getByRole('button', { name: '购买口粮' });
+        const inventory = page.getByRole('region', { name: '物品栏' });
+        const general = inventory.getByRole('button', { name: /茶泡饭/ });
+        const rice = inventory.getByRole('button', { name: /白米饭/ });
+        await expect(general).toContainText('20,000 通用悠哉积分');
+        await expect(rice).toContainText('19 游戏积分');
+        await general.click();
+        await servings.fill('2');
+        const item = page.getByRole('region', { name: '当前道具' });
+        await expect(item).toContainText('合计 40,000 通用悠哉积分');
+        await expect(general.locator('img')).toHaveJSProperty('complete', true);
+        expect(
+          await general.locator('img').evaluate((icon: HTMLImageElement) => icon.naturalWidth),
+        ).toBeGreaterThan(0);
+        await capture('chazuke');
+        await rice.click();
         await servings.fill('100');
         await expect(buyFeed).toBeDisabled();
         await expect(page.getByText('请输入 1–99 的整数。')).toBeVisible();
         await servings.fill('3');
-        const item = page.getByRole('region', { name: '当前道具' });
         await expect(item).toContainText('合计 57 游戏积分');
         await item.scrollIntoViewIfNeeded();
         const field = (await servings.boundingBox())!;

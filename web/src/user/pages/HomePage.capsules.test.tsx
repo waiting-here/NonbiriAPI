@@ -75,7 +75,7 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
               enabled: false,
               signable_count: 0,
               first_title: '',
-              site_date: '2026-11-03',
+              site_date: new Date(Date.now() + 480 * 60_000).toISOString().slice(0, 10),
               timezone_offset_minutes: 480,
             });
           }
@@ -194,7 +194,7 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
             enabled: signableCount > 0,
             signable_count: signableCount,
             first_title: firstTitle,
-            site_date: '2026-11-03',
+            site_date: new Date(Date.now() + 480 * 60_000).toISOString().slice(0, 10),
             timezone_offset_minutes: 480,
           });
         }
@@ -268,7 +268,7 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
 
     signableCount = 0;
     gachaReady = false;
-    const afterMidnight = Date.parse('2026-11-03T00:00:00Z') - 480 * 60_000 + 86_400_000 + 5_000;
+    const afterMidnight = Date.now() + 86_400_000 + 5_000;
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(afterMidnight);
     try {
       fireEvent(document, new Event('visibilitychange'));
