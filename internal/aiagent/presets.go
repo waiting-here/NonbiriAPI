@@ -13,14 +13,14 @@ import (
 var presetFiles embed.FS
 
 type presetBundle struct {
-	auto, chat             []TemplateMessage
-	v150Chat, previewChat  []TemplateMessage
-	previousChat           []TemplateMessage
-	v135Chat, v135Auto     []TemplateMessage
-	previousMemoryTool     string
-	previousDonationModels string
-	descriptions           map[string]string
-	autoMemory, chatMemory string
+	auto, chat                         []TemplateMessage
+	v150Chat, previewChat              []TemplateMessage
+	previousChat                       []TemplateMessage
+	v135Chat, v135Auto                 []TemplateMessage
+	previousMemoryTool                 string
+	previousDonationModels             string
+	descriptions, previousDescriptions map[string]string
+	autoMemory, chatMemory             string
 }
 
 var builtInPresets = loadPresets()
@@ -35,14 +35,15 @@ func loadPresets() presetBundle {
 		return raw
 	}
 	for name, target := range map[string]any{
-		"auto-review.json":       &value.auto,
-		"chat.json":              &value.chat,
-		"v151-preview-chat.json": &value.previewChat,
-		"v150-chat.json":         &value.v150Chat,
-		"previous-chat.json":     &value.previousChat,
-		"v135-chat.json":         &value.v135Chat,
-		"v135-auto-review.json":  &value.v135Auto,
-		"tool-descriptions.json": &value.descriptions,
+		"auto-review.json":                &value.auto,
+		"chat.json":                       &value.chat,
+		"v151-preview-chat.json":          &value.previewChat,
+		"v150-chat.json":                  &value.v150Chat,
+		"previous-chat.json":              &value.previousChat,
+		"v135-chat.json":                  &value.v135Chat,
+		"v135-auto-review.json":           &value.v135Auto,
+		"tool-descriptions.json":          &value.descriptions,
+		"previous-tool-descriptions.json": &value.previousDescriptions,
 	} {
 		if err := json.Unmarshal(read(name), target); err != nil {
 			panic(fmt.Sprintf("ai agent: invalid preset %s: %v", name, err))
@@ -72,6 +73,12 @@ func refreshDefaultTemplate(settings *Settings) {
 	}
 	if reflect.DeepEqual(settings.AutoTemplate, builtInPresets.v135Auto) {
 		settings.AutoTemplate = append([]TemplateMessage(nil), builtInPresets.auto...)
+	}
+	// Each tool can be edited or deliberately cleared independently.
+	for name, description := range settings.ToolDescriptions {
+		if prior, ok := builtInPresets.previousDescriptions[name]; ok && description == prior {
+			settings.ToolDescriptions[name] = builtInPresets.descriptions[name]
+		}
 	}
 	if settings.ToolDescriptions["donation_models"] == builtInPresets.previousDonationModels {
 		settings.ToolDescriptions["donation_models"] = builtInPresets.descriptions["donation_models"]

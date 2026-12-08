@@ -359,7 +359,31 @@ export function OperationSummary({
           ))}
         </Fold>
       )}
-      {operation.kind === 'management.api' && !resourceRoute ? (
+      {operation.kind === 'management.api' && preview?.approval_input ? (
+        <>
+          {preview.approval_input === 'protected_values' ? (
+            <strong>
+              {object(input.path_params).bindingId
+                ? t('common.agent.approvalBinding', {
+                    model: String(object(input.path_params).id),
+                    binding: String(object(input.path_params).bindingId),
+                  })
+                : t('common.agent.approvalModel', { model: String(object(input.path_params).id) })}
+            </strong>
+          ) : null}
+          {preview.approval_destination ? (
+            <div className="nb-stack nb-stack--sm">
+              <span>{t('common.agent.approvalDestination')}</span>
+              <strong className="mono" dir="ltr">
+                {preview.approval_destination}
+              </strong>
+            </div>
+          ) : null}
+          <Fold title={t('common.agent.reviewRequest')} lazy>
+            <pre className="agent-raw">{JSON.stringify(input, null, 2)}</pre>
+          </Fold>
+        </>
+      ) : operation.kind === 'management.api' && !resourceRoute ? (
         <>
           <p>{t('common.agent.managementRequestHelp')}</p>
           <pre className="agent-raw">{JSON.stringify(input, null, 2)}</pre>

@@ -2,9 +2,10 @@ package charityrouting
 
 import (
 	"encoding/json"
-	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"reflect"
 	"strings"
+
+	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 )
 
 // Schema follows the exact request wire types, including nullable fields, so
@@ -60,14 +61,24 @@ func agentTypeSchema(t reflect.Type) map[string]any {
 				name = f.Name
 			}
 			v := agentTypeSchema(f.Type)
-			v["description"] = strings.ReplaceAll(name, "_", " ")
-			if name == "channel_id" {
-				v["description"] = "Exact opaque mch_ channel ID returned by charity_binding_presets; never guess it."
-			} else if name != "upstream_model_id" && (strings.HasSuffix(name, "_id") || strings.Contains(name, "revision")) {
-				if v["type"] == "string" {
-					v["pattern"] = "^[0-9]+$"
+			switch name {
+			case "channel_id":
+				v["description"] = "使用预设查询返回的完整 mch_ 渠道编号。"
+			case "upstream_model_id":
+				v["description"] = "捐赠目录中的完整型号 model。"
+			case "expected_binding_revision":
+				v["description"] = "对应模型的 bindings.binding_revision，初始值可为 0。"
+			case "binding_id":
+				v["description"] = "绑定组的 id，勿用目标或密钥编号。"
+			case "query":
+				if t == reflect.TypeFor[agentPresetReadInput]() {
+					v["maxLength"] = 128
+				} else {
+					v["description"] = "公益模型完整名称中的连续片段，至多 256 字节。"
 				}
-				v["description"] = "Decimal string identifier or exact current revision; never guess or increment a stale version."
+			}
+			if v["type"] == "string" && name != "channel_id" && name != "upstream_model_id" && (strings.HasSuffix(name, "_id") || strings.Contains(name, "revision")) {
+				v["pattern"] = "^[0-9]+$"
 			}
 			props[name] = v
 		}
@@ -83,7 +94,7 @@ func agentTypeSchema(t reflect.Type) map[string]any {
 			out["required"] = []string{"enabled", "percent", "start_at", "end_at"}
 		case "pricingWire":
 			out["required"] = []string{"mode"}
-			out["description"] = "per_request requires user_price and donor_reward; per_token requires user_prices and donor_rewards. Decimal credits have at most three fractional digits; token rates preserve API precision."
+			out["description"] = "per_request 填 user_price 和 donor_reward，积分最多三位小数。per_token 填 user_prices 和 donor_rewards，保留接口费率精度。"
 		}
 		out["type"] = "object"
 		out["properties"] = props
@@ -93,7 +104,9 @@ func agentTypeSchema(t reflect.Type) map[string]any {
 }
 func agentSchema(value any, description string, required []string, keep ...string) json.RawMessage {
 	out := agentTypeSchema(reflect.TypeOf(value))
-	out["description"] = description
+	if description != "" {
+		out["description"] = description
+	}
 	if required == nil {
 		required = []string{}
 	}
@@ -116,18 +129,18 @@ func agentSchema(value any, description string, required []string, keep ...strin
 
 func AgentOperationSchemas() map[string]json.RawMessage {
 	return map[string]json.RawMessage{
-		"charity.model.create":         agentSchema(modelCreateWire{}, "target_id must be empty. Stewards need charity.create. Create a model with the same fields and constraints as the management API. Stewards need charity.affinity to set affinity_ttl_seconds. Transport/model types and role policy retain API defaults when omitted.", []string{"provider", "model", "enabled", "pricing", "discount", "flatten_tool_calls"}),
-		"charity.model.update":         agentSchema(modelPatchWire{}, "target_id is model ID. Change supplied fields atomically at expected_revision. Pricing, settings and role policy each require their own grant. Stewards need charity.affinity to set affinity_ttl_seconds. Null token_reserve_credits clears it; omit other unchanged fields.", []string{"expected_revision"}),
-		"charity.model.delete":         agentSchema(ModelDelete{}, "target_id is model ID. Delete at exact expected_revision; confirmation is a nonempty acknowledgement.", []string{"expected_revision", "confirmation"}),
-		"charity.binding.add":          agentSchema(agentBindingInput{}, "target_id is existing charity model ID. Add one binding group with one or more targets. Each target requires donation_key_id, upstream_model_id and a nonempty native_services array. Different upstream models are allowed. At least one retained service must serve the model; no discovery/network occurs. expected_binding_revision is model binding_revision, initially 0.", []string{"expected_binding_revision", "targets"}, "expected_binding_revision", "targets"),
-		"charity.binding.update":       agentSchema(agentBindingInput{}, "Replace all targets of one binding atomically. target_id is model ID. native_services is an explicit nonempty subset of approved services for each target; retain supported extra services. expected_binding_revision pins the entire model binding collection.", []string{"expected_binding_revision", "binding_id", "targets"}),
-		"charity.binding.delete":       agentSchema(agentBindingInput{}, "Delete one binding and compact order while preserving other bindings. target_id is model ID; expected_binding_revision pins its binding collection.", []string{"expected_binding_revision", "binding_id"}, "expected_binding_revision", "binding_id"),
-		"charity.binding.apply_preset": agentSchema(ApplyBindingPreset{}, "target_id is the donation ID. Apply a current saved channel preset returned by charity_binding_presets. Custom sources may reuse any authorized preset; matching address and connector protocol only determine recommendations. Preserve source identity and donor service grants. Use exact donation/channel/preset revisions and each current mapped charity model binding_revision from charity_binding_presets. Human confirmation is required. Missing upstream models and existing bindings are successful skips; any other matrix status or later operation error rolls back the entire plan. No network discovery occurs.", []string{"channel_id", "expected_channel_revision", "expected_preset_revision", "expected_donation_revision", "models"}),
+		"charity.model.create":         agentSchema(modelCreateWire{}, "按接口约定创建公益模型。协管须有创建权限，设置 affinity_ttl_seconds 另需亲和权限。省略传输方式、模型类型和角色策略时沿用接口默认值。", []string{"provider", "model", "enabled", "pricing", "discount", "flatten_tool_calls"}),
+		"charity.model.update":         agentSchema(modelPatchWire{}, "expected_revision 取 model.revision。仅提交要改的字段，计价、设置、角色策略和亲和时间各需相应权限。token_reserve_credits 传 null 可清除。", []string{"expected_revision"}),
+		"charity.model.delete":         agentSchema(ModelDelete{}, "删除整个公益模型，expected_revision 取 model.revision，confirmation 须有明确的非空确认。", []string{"expected_revision", "confirmation"}),
+		"charity.binding.add":          agentSchema(agentBindingInput{}, "新增一组绑定。每个目标都要列出已批准服务的非空子集，至少一项服务须能服务于该模型。可含不同上游型号，不会联网测试。", []string{"expected_binding_revision", "targets"}, "expected_binding_revision", "targets"),
+		"charity.binding.update":       agentSchema(agentBindingInput{}, "整体替换指定组的所有目标。列全要保留的目标和服务，每个目标的服务须是已批准服务的非空子集。", []string{"expected_binding_revision", "binding_id", "targets"}),
+		"charity.binding.delete":       agentSchema(agentBindingInput{}, "只移除 binding_id 指定的一组并整理顺序。保留其他组，不删除捐赠、密钥或模型。", []string{"expected_binding_revision", "binding_id"}, "expected_binding_revision", "binding_id"),
+		"charity.binding.apply_preset": agentSchema(ApplyBindingPreset{}, "从 charity_binding_presets 取捐赠、渠道、预设和各映射模型的当前版本。只复用映射，不改变来源和授权，不联网。missing_model 表示捐赠目录缺少上游型号，already_bound 表示已有绑定，两者会跳过。其他错误整批回滚。", []string{"channel_id", "expected_channel_revision", "expected_preset_revision", "expected_donation_revision", "models"}),
 	}
 }
 func AgentReadSchemas() map[string]json.RawMessage {
 	return map[string]json.RawMessage{
-		"charity_models":          agentSchema(agentReadInput{}, "Read all authorized charity models matching optional model_id/query filters; query is a literal substring. Includes safe authorized bindings and binding_revision when scope permits. Returns data plus decimal-string total. More than 5000 rows, 1 MiB or available model context fails the whole read; narrow model_id/query and retry.", nil),
-		"charity_binding_presets": agentSchema(agentPresetReadInput{}, "Chat only. For donation_id, discover all authorized enabled, active, nonempty channel presets for its current sources; optionally filter by exact channel_id or literal name substring query (up to 128 characters). Custom sources may choose any candidate. Matching canonical address and connector protocol across declared channel entries produce channel.recommended=true and sort first, then name/ID. Mainstream sources keep their own channel qualification. Returns data plus decimal-string total, donation_revision, safe channel details, saved mappings with each current binding_revision, and donation_key_ids targeted by application. Does not predict support or execute bindings. No pagination; more than 5000 rows, 1 MiB or available context fails the whole read. Use query or an exact channel_id from a previous result to narrow it.", []string{"donation_id"}),
+		"charity_models":          agentSchema(agentReadInput{}, "", nil),
+		"charity_binding_presets": agentSchema(agentPresetReadInput{}, "", []string{"donation_id"}),
 	}
 }

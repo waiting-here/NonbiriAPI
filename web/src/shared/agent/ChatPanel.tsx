@@ -48,6 +48,7 @@ export const ChatMessage = memo(function ChatMessage({
   editable,
   onEdit,
   toolResults,
+  adminAccount,
   plans,
   running,
 }: {
@@ -55,6 +56,7 @@ export const ChatMessage = memo(function ChatMessage({
   editable?: boolean;
   onEdit?: (message: AgentMessage) => void;
   toolResults?: Map<number, AgentMessage>;
+  adminAccount?: string;
   plans?: AgentPlan[];
   running?: boolean;
 }) {
@@ -102,7 +104,13 @@ export const ChatMessage = memo(function ChatMessage({
         <AgentMarkdown>{message.content}</AgentMarkdown>
       ) : null}
       {message.tool_calls != null ? (
-        <ToolActivity message={message} results={toolResults} plans={plans} running={running} />
+        <ToolActivity
+          adminAccount={adminAccount}
+          message={message}
+          results={toolResults}
+          plans={plans}
+          running={running}
+        />
       ) : null}
       {message.role === 'tool' && message.content ? (
         <RawData title={t('common.agent.toolResult')} value={message.content} />
@@ -294,6 +302,7 @@ export function ChatPanel({
               <ChatMessage
                 message={row}
                 toolResults={toolResults.results.get(row.id)}
+                adminAccount={role === 'admin' ? account : undefined}
                 plans={attachedPlans}
                 running={Boolean(
                   running &&

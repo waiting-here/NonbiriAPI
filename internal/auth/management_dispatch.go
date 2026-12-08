@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -154,6 +155,35 @@ func (r *Runtime) ResolveManagement(ctx context.Context, actor authz.Actor, auto
 	return ManagementRoute{}, authz.ErrForbidden
 }
 
+// ManagementDownloadPath produces only a local export path. The browser
+// makes the actual request under its current session and normal route checks.
+func (r *Runtime) ManagementDownloadPath(ctx context.Context, actor authz.Actor, input ManagementRequest) (string, error) {
+	if !ManagementExport(input.Route) {
+		return "", ErrInvalidRoute
+	}
+	if _, err := r.ResolveManagement(ctx, actor, false, input, ManagementRead); err != nil {
+		return "", err
+	}
+	req, err := managementHTTPRequest(ctx, input)
+	if err != nil {
+		return "", err
+	}
+	return req.URL.RequestURI(), nil
+}
+
+func ManagementExport(route string) bool {
+	switch route {
+	case "GET /admin/api/logs/export.csv", "GET /admin/api/logs/export.json",
+		"GET /api/steward/logs/export.csv", "GET /api/steward/logs/export.json",
+		"GET /admin/api/gacha/statistics/pools/{id}/export", "GET /admin/api/gacha/statistics/shop/export",
+		"GET /admin/api/limited-activities/fat-fish/levels/{id}/export",
+		"GET /admin/api/games/bidding/history/download", "GET /admin/api/games/blackjack/history/download",
+		"GET /admin/api/games/gwent/history/download", "GET /admin/api/games/likes/history/download":
+		return true
+	}
+	return false
+}
+
 func managementHTTPRequest(ctx context.Context, in ManagementRequest) (*http.Request, error) {
 	method, pattern, ok := strings.Cut(in.Route, " ")
 	if !ok || len(in.Query) > 100 || len(in.PathParams) > 20 || len(in.Body) > 8<<20 || len(in.BodyBase64) > 12<<20 {
@@ -225,6 +255,7 @@ func managementHTTPRequest(ctx context.Context, in ManagementRequest) (*http.Req
 }
 
 type managementResponse struct {
+	route        string
 	header       http.Header
 	status       int
 	body         bytes.Buffer
@@ -288,7 +319,13 @@ func (r *Runtime) ExecuteManagement(ctx context.Context, actor authz.Actor, auto
 		return nil, err
 	}
 	req.Header.Set("Idempotency-Key", requestKey)
-	response := &managementResponse{header: make(http.Header), cancel: cancel}
+	// Only an interactive caller has a browser session to own a background
+	// search. Keep cursor lists and every other route on their normal path.
+	if !automatic && (input.Route == "GET /admin/api/logs" || input.Route == "GET /api/steward/logs") &&
+		(input.Query["page"] != "" || input.Query["page_size"] != "") {
+		req.Header.Set("Prefer", "respond-async")
+	}
+	response := &managementResponse{route: input.Route, header: make(http.Header), cancel: cancel}
 	if actor.Kind == authz.ActorUserSession && !r.maintenanceAllowed(response, false) {
 		return managementReceipt(response)
 	}
@@ -335,12 +372,34 @@ func managementReceipt(w *managementResponse) (json.RawMessage, error) {
 		w.status = http.StatusOK
 	}
 	result := map[string]any{"status_code": w.status}
+	if n, err := strconv.ParseUint(w.header.Get("Retry-After"), 10, 32); err == nil {
+		result["retry_after_seconds"] = n
+	}
 	if w.streamSample {
 		result["stream_sample"] = true
 	}
 	if w.size > 1<<20 {
 		result["body_omitted"] = "Response exceeds 1 MiB. Narrow the query; do not repeat an already submitted mutation."
 		result["bytes"] = w.size
+	} else if (w.route == "GET /admin/api/ai/codex" || strings.HasPrefix(w.route, "POST /admin/api/ai/codex/")) && w.status < 400 {
+		// Only the interactive browser may see a device code. Keep it out of
+		// model input, plan receipts and history even during a concurrent login.
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(w.body.Bytes(), &body); err != nil || body == nil {
+			result["body_omitted"] = "Invalid connection status."
+		} else {
+			if raw, ok := body["login"]; ok {
+				var login map[string]json.RawMessage
+				if json.Unmarshal(raw, &login) != nil || login == nil {
+					delete(body, "login")
+				} else {
+					delete(login, "user_code")
+					delete(login, "verification_url")
+					body["login"], _ = json.Marshal(login)
+				}
+			}
+			result["body"] = body
+		}
 	} else if json.Valid(w.body.Bytes()) {
 		result["body"] = json.RawMessage(w.body.Bytes())
 	} else if w.body.Len() > 0 {

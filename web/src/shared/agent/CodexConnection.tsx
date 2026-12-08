@@ -1,23 +1,15 @@
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { CopyValue } from '@shared/components/CopyValue';
+import { CodexLogin } from './CodexLogin';
 import { CodexUsageCard } from './CodexUsage';
 import { DriverFailure } from './DriverFailure';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import {
-  Button,
-  Field,
-  FormActions,
-  Note,
-  Panel,
-  PanelBody,
-  PanelHead,
-} from '@shared/components/ui';
+import { Button, FormActions, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { LoadingState } from '@shared/components/States';
 import { useOperation } from '@shared/operations/useOperation';
 import { agentRoot } from './api';
-import { AgentError, AgentTime } from './AgentParts';
+import { AgentError } from './AgentParts';
 import { beginCodex, cancelCodex, disconnectCodex, getCodex } from './codexApi';
 
 type Intent =
@@ -95,39 +87,7 @@ export function CodexConnection({ account, active }: { account: string; active: 
                 {status.connected && status.account_label ? <> · {status.account_label}</> : null}
               </p>
               {pending && status.login ? (
-                <>
-                  <p>{t('common.agent.codex.instruction')}</p>
-                  <a href="https://auth.openai.com/codex/device" target="_blank" rel="noreferrer">
-                    {t('common.agent.codex.openOfficial')}
-                  </a>
-                  {status.login.user_code ? (
-                    <>
-                      <Field label={t('common.agent.codex.code')} size="short">
-                        {(props) => (
-                          <input
-                            {...props}
-                            className="mono"
-                            readOnly
-                            value={status.login?.user_code ?? ''}
-                            autoComplete="off"
-                          />
-                        )}
-                      </Field>
-                      <CopyValue
-                        value={status.login.user_code}
-                        label={t('common.agent.codex.code')}
-                        showValue={false}
-                      />
-                    </>
-                  ) : (
-                    <LoadingState />
-                  )}
-                  <p className="nb-small nb-muted">
-                    {t('common.agent.codex.expires')}{' '}
-                    <AgentTime value={status.login.expires_at * 1000} />
-                  </p>
-                  <Note>{t('common.agent.codex.keepPrivate')}</Note>
-                </>
+                <CodexLogin login={status.login} />
               ) : status.login && ['failed', 'expired'].includes(status.login.state) ? (
                 <Note tone="warn">
                   {t(

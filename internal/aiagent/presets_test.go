@@ -288,6 +288,35 @@ func TestSiteReadDescriptionsUseCompleteFilteredResults(t *testing.T) {
 	}
 }
 
+func TestToolDescriptionsUpgradeOnlyUnchangedEntries(t *testing.T) {
+	f := newFixture(t)
+	old := defaultSettings()
+	old.ToolDescriptions = mergeToolDescriptions(builtInPresets.previousDescriptions, nil)
+	old.ToolDescriptions["review_history"] += " Keep this note."
+	old.ToolDescriptions["management_read"] = ""
+	delete(old.ToolDescriptions, "users")
+	old.Tools["refresh_models"] = false
+	raw, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec("UPDATE ai_agent_settings SET config_json=?,revision=5", string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	current, err := f.s.Settings(t.Context(), f.actor)
+	if err != nil || current.Revision != 5 || current.Tools["refresh_models"] {
+		t.Fatal("settings changed", current.Revision, err)
+	}
+	want := defaultToolDescriptions()
+	want["review_history"] = old.ToolDescriptions["review_history"]
+	want["management_read"] = ""
+	for name, expected := range want {
+		if got, ok := current.ToolDescriptions[name]; !ok || got != expected {
+			t.Errorf("unexpected description for %s: %q", name, got)
+		}
+	}
+}
+
 func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T) {
 	for name, legacyChat := range map[string][]TemplateMessage{
 		"previous":     builtInPresets.previousChat,

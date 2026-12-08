@@ -13,6 +13,17 @@ func objectSchema(properties map[string]any, required ...string) json.RawMessage
 }
 func stringSchema() map[string]any { return map[string]any{"type": "string"} }
 
+func memoryTool(role string) Tool {
+	kinds := []string{"personal"}
+	properties := map[string]any{"action": map[string]any{"type": "string", "enum": []string{"read", "write"}}, "content": stringSchema(), "expected_revision": stringSchema()}
+	if role == "admin" {
+		kinds = append(kinds, "chat", "auto_review")
+		properties["owner_id"] = map[string]any{"type": "string", "description": "仅管理员代他人处理专属记忆时填站内编号，当前对话者可省略。"}
+	}
+	properties["kind"] = map[string]any{"type": "string", "enum": kinds}
+	return Tool{Name: "edit_memory", Description: "Read or propose changes to long-term memories while working with the current interlocutor. Writes show a diff and require one human approval.", Parameters: objectSchema(properties, "action", "kind"), ChatOnly: true}
+}
+
 func (s *Service) tools(ctx context.Context, actor Actor, settings Settings, automatic bool) ([]any, map[string]bool, error) {
 	domain, err := s.config.Operations.Tools(ctx, actor, automatic)
 	if err != nil {
@@ -26,14 +37,7 @@ func (s *Service) tools(ctx context.Context, actor Actor, settings Settings, aut
 		e = s.memoryAccess(ctx, tx, actor, "personal", 0, false)
 		tx.Rollback()
 		if e == nil {
-			kinds := []string{"personal"}
-			properties := map[string]any{"action": map[string]any{"type": "string", "enum": []string{"read", "write"}}, "content": stringSchema(), "expected_revision": stringSchema()}
-			if actor.Role == "admin" {
-				kinds = append(kinds, "chat", "auto_review")
-				properties["owner_id"] = map[string]any{"type": "string", "description": "For personal memory only; omit for the current interlocutor. Administrators may select another existing interlocutor by site ID."}
-			}
-			properties["kind"] = map[string]any{"type": "string", "enum": kinds}
-			domain = append(domain, Tool{Name: "edit_memory", Description: "Read or propose changes to long-term memories while working with the current interlocutor. Writes show a diff and require one human approval.", Parameters: objectSchema(properties, "action", "kind"), ChatOnly: true})
+			domain = append(domain, memoryTool(actor.Role))
 		}
 	}
 	if settings.SearchURL != "" && settings.SearchHasKey && s.config.Search != nil {

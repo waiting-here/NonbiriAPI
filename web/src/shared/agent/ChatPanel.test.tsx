@@ -504,6 +504,58 @@ describe('Agent conversation and plans', () => {
     expect(card).not.toHaveTextContent('Technical description');
     expect(mocks.decide).not.toHaveBeenCalled();
   });
+  it('reads the selected JSON file only for an approved import and clears it on cancel', async () => {
+    const imported: AgentPlan = {
+      ...plan,
+      operations: [
+        {
+          kind: 'management.api',
+          target_id: '',
+          input: { route: 'POST /admin/api/ai/chatgpt/import', approval_input: 'connection_file' },
+        },
+      ],
+      preview: [
+        {
+          title: 'Import',
+          description: '',
+          dangerous: true,
+          requires_elevation: false,
+          approval_input: 'connection_file',
+        },
+      ],
+    };
+    const view = await renderWithProviders(
+      <OperationPlan role="admin" account="synthetic" plan={imported} />,
+      { station: 'admin', role: 'admin' },
+    );
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic' } });
+    const open = () => view.user.click(screen.getByRole('button', { name: 'Approve and run' }));
+    await open();
+    const file = new File(['{"encrypted":"example"}'], 'connection.json', {
+      type: 'application/json',
+    });
+    Object.defineProperty(file, 'text', {
+      value: vi.fn().mockResolvedValue('{"encrypted":"example"}'),
+    });
+    const choose = () =>
+      view.user.upload(screen.getByLabelText('Encrypted connection file (JSON)'), file);
+    await choose();
+    await view.user.keyboard('{Escape}');
+    expect(file.text).not.toHaveBeenCalled();
+    await open();
+    const approve = within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Approve and run',
+    });
+    expect(approve).toBeDisabled();
+    await choose();
+    await view.user.click(approve);
+    await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(1));
+    expect(mocks.decide.mock.calls[0]![2]).toEqual({
+      approve: true,
+      feedback: '',
+      approval_value: '{"encrypted":"example"}',
+    });
+  });
   it('opens identity confirmation when the server requires elevated authority', async () => {
     mocks.decide.mockRejectedValueOnce(
       new ApiError('elevated_required', 'Fresh identity confirmation required', 403),

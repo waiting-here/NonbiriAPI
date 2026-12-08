@@ -365,6 +365,57 @@ func TestAgentCharityCompleteReadIncludesAuthorizedBindings(t *testing.T) {
 	}
 }
 
+func TestAgentBindingScopeDoesNotRevealHiddenBindings(t *testing.T) {
+	e := newRoutingTestEnv(t)
+	admin := e.seedUser(t, true, nil)
+	five := int64(5)
+	steward := e.seedUser(t, false, &five)
+	owner := e.seedUser(t, false, nil)
+	_, key, _ := e.seedCandidate(t, owner, 'k', "upstream")
+	model := e.createModel(t, 'a')
+	p := authz.DefaultStewardPermissions(5)
+	p.Permissions["charity.read"] = true
+	p.Permissions["charity.non_mainstream"] = true
+	check := func(actor agentplan.Actor, id, scope string, count int) {
+		t.Helper()
+		tx, err := e.store.DB().BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		raw, err := e.service.AgentRead(t.Context(), tx, actor, "charity_models", json.RawMessage(`{"model_id":"`+id+`"}`), allowAgent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Scope string `json:"binding_scope"`
+			Data  []struct {
+				Bindings *AdminBindings `json:"bindings"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil || got.Scope != scope || len(got.Data) != 1 {
+			t.Fatalf("scope want %q, got %q (%d rows), err=%v", scope, got.Scope, len(got.Data), err)
+		}
+		b := got.Data[0].Bindings
+		if count < 0 && b != nil || count >= 0 && (b == nil || len(b.Bindings) != count) {
+			t.Fatalf("wrong bindings for %s, expected %d", scope, count)
+		}
+	}
+	level5 := agentplan.Actor{ID: steward, Role: "level5"}
+	p.DonationScope = authz.DonationScopeStandard
+	saveCharityPolicy(t, e, steward, p)
+	check(level5, model.ID, "visible_only", 0)
+	catalogBind(t, e, model, key, 'b')
+	check(agentplan.Actor{ID: admin, Role: "admin"}, model.ID, "full", 1)
+	check(level5, model.ID, "visible_only", 0)
+	p.DonationScope = authz.DonationScopeNone
+	saveCharityPolicy(t, e, steward, p)
+	check(level5, model.ID, "unavailable", -1)
+	p.DonationScope = authz.DonationScopeFull
+	saveCharityPolicy(t, e, steward, p)
+	check(level5, model.ID, "full", 1)
+}
+
 func TestAgentCharityReadBudgetCountsActualJSONBytes(t *testing.T) {
 	e := newRoutingTestEnv(t)
 	actor := agentplan.Actor{ID: e.seedUser(t, true, nil), Role: "admin"}

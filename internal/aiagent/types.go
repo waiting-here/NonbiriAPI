@@ -202,7 +202,7 @@ type Operations interface {
 // they must never run inside PreparedBatch's atomic writer transaction.
 type ManagementOperations interface {
 	PreviewManagement(context.Context, Actor, Operation) (OperationPreview, error)
-	ExecuteManagement(context.Context, Actor, Operation, string) (json.RawMessage, error)
+	ExecuteManagement(context.Context, Actor, Operation, string, string) (json.RawMessage, error)
 }
 
 type SearchSecrets interface {

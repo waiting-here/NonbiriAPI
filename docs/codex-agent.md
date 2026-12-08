@@ -33,6 +33,12 @@ saved connection persists encrypted. The browser reads local status and never
 receives access or refresh tokens. The one-time device code belongs only on the
 official authorization page.
 
+When an administrator starts or checks a login through the assistant, the
+management tool omits the device code. Expand the matching attempt in the
+active conversation to fetch the code directly in the browser. Closing that
+section stops polling. A different attempt cannot supply a replacement code
+to the old conversation entry.
+
 Account/workspace eligibility and model access are determined upstream.
 A successful local status is not evidence
 of a recent successful upstream authentication, model discovery or quota read.

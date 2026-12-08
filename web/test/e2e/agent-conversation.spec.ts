@@ -372,6 +372,179 @@ for (const scenario of [
     await unknownPlan.locator(':scope > summary').click();
     await expect(unknownPlan.getByText(copy.managementOutcomeUnknown)).toBeVisible();
     await expect(page.getByRole('button', { name: copy.approvePlan })).toHaveCount(0);
+    if (station === 'admin') {
+      const input = {
+        route: 'PUT /admin/api/ai/driver',
+        approval_input: 'api_key',
+        body: { expected_revision: '3', base_url: 'https://example.invalid/v1' },
+      };
+      plan.state = 'pending';
+      plan.result = undefined;
+      plan.operations = [{ kind: 'management.api', target_id: '', input }];
+      plan.preview = [
+        {
+          title: '更新助手驱动',
+          approval_destination: 'https://example.invalid/v1',
+          description: '',
+          dangerous: true,
+          requires_elevation: false,
+          approval_input: 'api_key',
+        },
+      ];
+      messages[1]!.tool_calls = [
+        {
+          id: 'read-1',
+          type: 'function',
+          function: {
+            name: 'management_read',
+            arguments: JSON.stringify({ route: 'GET /admin/api/logs/export.csv', download: true }),
+          },
+        },
+      ];
+      messages[2]!.content = JSON.stringify({
+        status: 'ready_to_download',
+        download_path: '/admin/api/logs/export.csv?user_id=51',
+      });
+      messages[3]!.tool_calls = [
+        {
+          id: 'write-1',
+          type: 'function',
+          function: { name: 'propose_management_operation', arguments: JSON.stringify(input) },
+        },
+      ];
+      data.messages = messages;
+      data.job = job;
+      await page.reload();
+      const download = page.getByRole('link', { name: copy.downloadExport });
+      await expect(download).toHaveAttribute('href', '/admin/api/logs/export.csv?user_id=51');
+      await download.scrollIntoViewIfNeeded();
+      await evidence('export');
+      await page.getByRole('button', { name: copy.approvePlan }).click();
+      const dialog = page.getByRole('alertdialog');
+      const approve = dialog.getByRole('button', { name: copy.approvePlan });
+      await expect(approve).toBeDisabled();
+      const key = dialog.getByLabel(copy.approvalInput.api_key);
+      await expect(key).toHaveAttribute('type', 'password');
+      await expect(dialog.getByText('https://example.invalid/v1', { exact: true })).toBeVisible();
+      await dialog.getByText(copy.reviewRequest).click();
+      await expect(dialog.locator('pre')).toContainText(input.route);
+      await dialog.getByText(copy.reviewRequest).click();
+      await key.fill('synthetic-private-value');
+      for (const width of [1440, 390]) {
+        for (const theme of ['light', 'dark']) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.evaluate((value) => {
+            document.documentElement.dataset.theme = value;
+          }, theme);
+          await key.focus();
+          await expect(key).toBeInViewport({ ratio: 1 });
+          await fits(width);
+          await evidence(`private-${width}-${theme}`);
+        }
+      }
+      await approve.click();
+      await expect.poll(() => decisions.length).toBe(5);
+      expect(decisions[4]).toEqual({
+        approve: true,
+        feedback: '',
+        approval_value: 'synthetic-private-value',
+      });
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('body')).not.toContainText('synthetic-private-value');
+
+      plan.state = 'pending';
+      plan.result = undefined;
+      const protectedInput = {
+        route: 'PUT /admin/api/charity-models/{id}/bindings/{bindingId}/request-adaptation',
+        path_params: { id: '23', bindingId: '18' },
+        approval_input: 'protected_values',
+      };
+      plan.operations = [{ kind: 'management.api', target_id: '', input: protectedInput }];
+      const headers = ['fixed_headers · "X-Token"', 'body_forced · "/data" "/auth/0/token"'];
+      plan.preview = [
+        {
+          title: '更新请求适配',
+          description: '',
+          dangerous: true,
+          requires_elevation: false,
+          approval_input: 'protected_values',
+          approval_fields: headers,
+        },
+      ];
+      data.job = job;
+      data.messages = messages;
+      await page.reload();
+      await page.getByRole('button', { name: copy.approvePlan }).click();
+      await expect(dialog.getByText(/#23.*#18/)).toBeVisible();
+      await dialog.getByLabel(headers[1]!).fill('second');
+      await expect(approve).toBeDisabled();
+      await dialog.getByLabel(headers[0]!).fill('first');
+      await fits();
+      await evidence('protected');
+      await approve.click();
+      await expect.poll(() => decisions.length).toBe(6);
+      expect(decisions[5]).toEqual({
+        approve: true,
+        feedback: '',
+        approval_value: '["first","second"]',
+      });
+
+      // Device codes are fetched only in the browser, for the matching login.
+      let attempt = 'matching';
+      let statusReads = 0;
+      await page.route('**/admin/api/ai/codex', (route) => {
+        statusReads++;
+        return route.fulfill({
+          json: {
+            connected: false,
+            revision: '1',
+            account_label: '',
+            account_id: '',
+            expires_at: 0,
+            login: {
+              id: attempt,
+              state: 'pending',
+              expires_at: Math.floor(Date.now() / 1000) + 600,
+              user_code: 'SAMPLE-CODE',
+            },
+          },
+        });
+      });
+      messages[1]!.tool_calls = [
+        {
+          id: 'read-1',
+          type: 'function',
+          function: {
+            name: 'management_read',
+            arguments: JSON.stringify({ route: 'GET /admin/api/ai/codex' }),
+          },
+        },
+      ];
+      messages[2]!.content = JSON.stringify({
+        status_code: 200,
+        body: { login: { id: attempt, state: 'pending' } },
+      });
+      await page.reload();
+      const challenge = page.getByText(copy.codex.showCode, { exact: true });
+      await expect(challenge).toBeVisible();
+      expect(statusReads).toBe(0);
+      await challenge.click();
+      const code = page.getByLabel(copy.codex.code, { exact: true }).and(page.locator('input'));
+      await expect(code).toHaveValue('SAMPLE-CODE');
+      await expect(page.getByRole('link', { name: copy.codex.openOfficial })).toHaveAttribute(
+        'href',
+        'https://auth.openai.com/codex/device',
+      );
+      await code.scrollIntoViewIfNeeded();
+      await fits();
+      await evidence('device');
+      await challenge.click();
+      await expect(code).toHaveCount(0);
+      attempt = 'other';
+      await challenge.click();
+      await expect(page.getByText(copy.codex.attemptEnded)).toBeVisible();
+      await expect(code).toHaveCount(0);
+    }
     expect(errors).toEqual([]);
   });
 }

@@ -5,12 +5,21 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/agentplan"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/charityscope"
+)
+
+// Use the same accepted filter values in model schemas and in the reader.
+// The empty string is the existing unfiltered value.
+var (
+	agentReadStatuses  = []string{"", "pending", "approved", "rejected", "deleted", "expired"}
+	agentReadDecisions = []string{"", "approve", "reject", "force_reject", "limit_update", "enable", "disable", "note_update", "withdraw", "terminate", "expire", "member_removed", "failure_streak_reset", "failure_policy_update"}
+	agentReadSources   = []string{"", "manual", "donor_manual", "automatic"}
 )
 
 type agentReadInput struct {
@@ -63,9 +72,7 @@ func (s *Service) AgentRead(ctx context.Context, tx *sql.Tx, actor agentplan.Act
 	if owner > 0 && access.scope.Redact {
 		return nil, authz.ErrPermissionDenied
 	}
-	switch in.Status {
-	case "", "pending", "approved", "rejected", "deleted", "expired":
-	default:
+	if !slices.Contains(agentReadStatuses, in.Status) {
 		return nil, ErrInvalidRequest
 	}
 	// Every child read starts from the same authorized parent snapshot. A
@@ -92,9 +99,7 @@ func (s *Service) AgentRead(ctx context.Context, tx *sql.Tx, actor agentplan.Act
 		return agentDonationsTx(ctx, tx, access, selection, values, now)
 	}
 	if tool == "review_history" {
-		switch in.Decision {
-		case "", "approve", "reject", "force_reject", "limit_update", "enable", "disable", "note_update", "withdraw", "terminate", "expire", "member_removed", "failure_streak_reset", "failure_policy_update":
-		default:
+		if !slices.Contains(agentReadDecisions, in.Decision) {
 			return nil, ErrInvalidRequest
 		}
 		query := `WITH visible_donations AS (` + selection + `)
@@ -144,7 +149,7 @@ SELECT donation_id,record_id,revision,reviewer_id,role,action,note,at,kind,use_i
 		}
 		return agentReadResult(data, len(data))
 	}
-	if in.Source != "" && in.Source != "manual" && in.Source != "donor_manual" && in.Source != "automatic" {
+	if !slices.Contains(agentReadSources, in.Source) {
 		return nil, ErrInvalidRequest
 	}
 	keys := `SELECT dk.id AS key_id FROM donation_keys dk JOIN (` + selection + `) vd ON vd.id=dk.donation_id`

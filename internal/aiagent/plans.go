@@ -237,8 +237,12 @@ func (p *prepared) Apply(ctx context.Context, tx *sql.Tx) (json.RawMessage, erro
 	return json.Marshal(map[string]any{"status": "completed", "operations": values})
 }
 
-func (s *Service) Decide(ctx context.Context, actor Actor, id int64, approve bool, feedback string) (resultPlan Plan, resultErr error) {
-	if len(feedback) > 1<<20 {
+func (s *Service) Decide(ctx context.Context, actor Actor, id int64, approve bool, feedback string) (Plan, error) {
+	return s.decide(ctx, actor, id, approve, feedback, "")
+}
+
+func (s *Service) decide(ctx context.Context, actor Actor, id int64, approve bool, feedback, approvalValue string) (resultPlan Plan, resultErr error) {
+	if len(feedback) > 1<<20 || approvalValue != "" && (!approve || actor.Role != "admin" || actor.Automatic) {
 		return Plan{}, ErrInvalid
 	}
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -276,7 +280,10 @@ func (s *Service) Decide(ctx context.Context, actor Actor, id int64, approve boo
 		return plan, nil
 	}
 	if approve && len(plan.Operations) == 1 && plan.Operations[0].Kind == "management.api" {
-		return s.decideManagement(ctx, actor, plan, job, feedback)
+		return s.decideManagement(ctx, actor, plan, job, feedback, approvalValue)
+	}
+	if approvalValue != "" {
+		return Plan{}, ErrInvalid
 	}
 	defer func() {
 		resultErr = errors.Join(resultErr, s.historyFailureAfterRollback(ctx, plan.Operations, resultErr))
