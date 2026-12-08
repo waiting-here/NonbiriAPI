@@ -444,6 +444,9 @@ func catalogSemantics(key string, spec keySpec) (zero *localizedCatalogText, nul
 	if isBlackjackAmountKey(key) {
 		zero = catalogTextPtr("投入及步长必须为正数。", "Stakes and step must be positive.")
 	}
+	if meaning := permanentGameZeroSemantics(key); meaning != nil {
+		zero = meaning
+	}
 	if key == "game_blackjack_enabled" {
 		zero = catalogTextPtr("停止新入队并退还候补及未发牌席位，已发牌的局完成结算。", "Stops new entries and refunds waiting and undealt seats; dealt tables finish.")
 	}

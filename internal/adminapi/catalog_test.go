@@ -273,8 +273,8 @@ func TestGameCatalogUsesAuthoritativeRegistryDefaults(t *testing.T) {
 		byKey[entry.Key] = entry
 	}
 	registryKeys := builtinconfig.SiteConfigKeys()
-	if len(registryKeys) != 101 {
-		t.Fatalf("game registry keys=%d, want 101", len(registryKeys))
+	if len(registryKeys) != 113 {
+		t.Fatalf("game registry keys=%d, want 113", len(registryKeys))
 	}
 	for _, key := range registryKeys {
 		entry, ok := byKey[key]
@@ -286,9 +286,6 @@ func TestGameCatalogUsesAuthoritativeRegistryDefaults(t *testing.T) {
 	want := map[string]any{
 		game.GamesEnabledKey:                             false,
 		blueconfig.EnabledKey:                            false,
-		blueconfig.PriceKey:                              strconv.FormatInt(blueconfig.DefaultPriceMilli, 10),
-		blueconfig.ExpressKey:                            strconv.FormatInt(blueconfig.DefaultExpressRewardMilli, 10),
-		blueconfig.VoyageKey:                             strconv.FormatInt(blueconfig.DefaultVoyageRewardMilli, 10),
 		fishingconfig.FishingEnabledKey:                  false,
 		fishingconfig.FishingWormPriceMilliKey:           defaults.BaitPricesMilli[fishing.BaitWorm],
 		fishingconfig.FishingLurePriceMilliKey:           defaults.BaitPricesMilli[fishing.BaitLure],
@@ -303,6 +300,17 @@ func TestGameCatalogUsesAuthoritativeRegistryDefaults(t *testing.T) {
 		fishingconfig.FishingTreasureBottleMultiplierKey: defaults.TreasureMultipliers["bottle"],
 		fishingconfig.FishingTreasureCloverMultiplierKey: defaults.TreasureMultipliers["clover"],
 		fishingconfig.FishingTreasureShellMultiplierKey:  defaults.TreasureMultipliers["shell"],
+	}
+	for key, raw := range blueconfig.DefaultAmounts() {
+		want[key] = raw
+		entry := byKey[key]
+		zeroEffect := "without a credit award"
+		if key == blueconfig.PriceKey {
+			zeroEffect = "free"
+		}
+		if entry.Minimum != "0" || !slices.Contains(entry.IndependentGates, blueconfig.EnabledKey) || !strings.Contains(entry.ZeroSemantics.En, zeroEffect) {
+			t.Fatalf("incorrect Blue Whale amount semantics for %s: %+v", key, entry)
+		}
 	}
 	for key, expected := range want {
 		if spec, ok := knownSiteConfig[key]; ok && (spec.kind == kindAmount || spec.kind == kindOptionalAmount) {
