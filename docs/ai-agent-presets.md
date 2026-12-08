@@ -18,7 +18,7 @@ the job is a conversation or automatic review.
 | Preset | Purpose | Editable source |
 | --- | --- | --- |
 | Automatic review | Check the whole pending submission against current evidence and existing charity targets. | [Messages](../internal/aiagent/presets/auto-review.json), [initial memory](../internal/aiagent/presets/auto-review-memory.md) |
-| Conversation | Answer questions, gather authorized facts, discuss trade-offs, draft messages or propose ordered plans for the operator to approve or reject. | [Messages](../internal/aiagent/presets/chat.json), [initial memory](../internal/aiagent/presets/chat-memory.md) |
+| Conversation | Answer in approachable language, explain the practical impact, and tailor drafts to their recipient. Use authorized tools for evidence and propose changes for approval. | [Messages](../internal/aiagent/presets/chat.json), [initial memory](../internal/aiagent/presets/chat-memory.md) |
 
 Automatic review runs after deterministic approval rules. Its preset asks for
 verified model and service compatibility, at least one valid binding for an
@@ -33,7 +33,10 @@ trade-off discussions, drafting and brief chat while distinguishing listed catal
 models from active charity bindings, proposed plans from executed actions, and
 accepted tasks from completed outcomes. It asks the assistant to use current
 resource IDs and versions, explain material consequences and report completion
-only after a successful execution receipt. Business and model-proposed memory
+only after a successful execution receipt. If that receipt is missing, the
+assistant can verify the current state, while the cause of the change remains
+unconfirmed. An explicit request for a lasting communication preference uses
+the operator's personal memory and preserves its existing content. Business and model-proposed memory
 changes require approval of the exact plan. Server checks enforce current
 authority, resource versions and the final transaction; prompts and model output
 do not guarantee correctness or grant permissions.

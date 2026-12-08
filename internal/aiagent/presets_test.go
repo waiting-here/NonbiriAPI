@@ -290,9 +290,10 @@ func TestSiteReadDescriptionsUseCompleteFilteredResults(t *testing.T) {
 
 func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T) {
 	for name, legacyChat := range map[string][]TemplateMessage{
-		"previous": builtInPresets.previousChat,
-		"v135":     builtInPresets.v135Chat,
-		"v150":     builtInPresets.v150Chat,
+		"previous":     builtInPresets.previousChat,
+		"v135":         builtInPresets.v135Chat,
+		"v150":         builtInPresets.v150Chat,
+		"v151-preview": builtInPresets.previewChat,
 	} {
 		old := defaultSettings()
 		old.ChatTemplate = append([]TemplateMessage(nil), legacyChat...)
@@ -301,16 +302,16 @@ func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T
 		if !reflect.DeepEqual(old.ChatTemplate, builtInPresets.chat) || !reflect.DeepEqual(old.AutoTemplate, builtInPresets.auto) {
 			t.Fatalf("%s unchanged built-ins not refreshed", name)
 		}
+		old.ChatTemplate = append([]TemplateMessage(nil), legacyChat...)
+		old.ChatTemplate[0].Content += "\nCustom operator instruction."
+		want := old.ChatTemplate[0].Content
+		refreshDefaultTemplate(&old)
+		if old.ChatTemplate[0].Content != want {
+			t.Fatalf("%s custom prompt replaced", name)
+		}
 	}
 	if reflect.DeepEqual(builtInPresets.v150Chat, builtInPresets.chat) || !strings.Contains(builtInPresets.chat[0].Content, "你是 NonbiriAPI 的站内 AI 助手") {
 		t.Fatal("new v1.5.1 chat preset not active")
-	}
-	custom := defaultSettings()
-	custom.ChatTemplate[0].Content += "\nCustom operator instruction."
-	want := custom.ChatTemplate[0].Content
-	refreshDefaultTemplate(&custom)
-	if custom.ChatTemplate[0].Content != want {
-		t.Fatal("custom prompt replaced")
 	}
 	f := newFixture(t)
 	ctx := t.Context()
