@@ -1,3 +1,4 @@
+import type { BlueWhaleRewards } from '@shared/games/bluewhale';
 import type { LakeSettings } from '@shared/lakenotes/api';
 import type { DuelConfig } from './duel/types';
 import type { BlackjackSnapshot } from '@shared/games/blackjack';
@@ -82,12 +83,10 @@ export interface GamesSnapshot {
   readonly likes: DuelConfig;
   readonly gwent: DuelConfig;
   readonly lakenotes: LakeSettings;
-  readonly bluewhale: {
+  readonly bluewhale: BlueWhaleRewards & {
     enabled: boolean;
     available: boolean;
     price: string;
-    express_first_clear_reward: string;
-    voyage_first_clear_reward: string;
     express_first_cleared: boolean;
     voyage_first_cleared: boolean;
   };

@@ -5,54 +5,85 @@ import type { Mode } from './harbor/content';
 
 const base = '/api/games/bluewhale';
 export const sessionKey = ['user', 'games', 'bluewhale', 'session'] as const;
-export const boardKey = ['user', 'games', 'bluewhale', 'leaderboard'] as const;
-export type BoardKind = 'speedrun' | 'score';
-export type BoardWindow = '7d' | '30d' | 'all';
-export interface BoardRow {
-  rank: string;
-  score: number;
-  elapsed_seconds: number;
-  achieved_at: number;
-  is_me: boolean;
-  identity: unknown;
+export {
+  boardKey,
+  formatElapsedSeconds,
+  type BoardRow,
+  type BoardWindow,
+  type BoardResponse,
+} from './boardModel';
+export interface HarborProgress {
+  clears: Partial<Record<Mode, number[]>>;
+  badges: string[];
 }
-export interface BoardResponse {
-  as_of: number;
+export interface HarborState {
+  current: Voyage | null;
+  sealed: Voyage[];
+  progress: HarborProgress;
+}
+export interface BoardTarget {
   mode: Mode;
-  board: BoardKind;
-  window: BoardWindow;
-  rows: BoardRow[];
-  me: BoardRow | null;
+  challenge?: number;
 }
-export interface Voyage {
+export interface Outcome {
+  first_clear: boolean;
+  reward: string;
+  score: number;
+  elapsed_centis?: number;
+  elapsed_seconds?: number;
+  personal_best?: boolean;
+}
+export interface Voyage extends Outcome {
   id: string;
   mode: Mode;
   seed: number;
-  status: 'playing' | 'sealed' | 'completed' | 'returned' | 'failed' | 'abandoned' | 'cancelled';
-  score: number;
-  elapsed_seconds?: number;
+  challenge?: number;
+  legacy?: boolean;
+  segment?: number;
+  terminal_at?: number | null;
   sealed_at?: number | null;
-  first_clear: boolean;
-  reward: string;
+  resumed_at?: number | null;
+  sealed_snapshot?: object;
+  standard?: Outcome;
+  mark?: {
+    mode: Mode;
+    challenge: number;
+    progress: number;
+    elapsed_centis: number;
+    score: number;
+    overloads: number;
+    loss_tenths: number;
+    build: string;
+    live: boolean;
+  };
+  progress?: HarborProgress;
+  status: 'playing' | 'sealed' | 'completed' | 'returned' | 'failed' | 'abandoned' | 'cancelled';
   first_clear_reward: string;
+  endless_first_clear_reward?: string;
   payment: GamePayment;
 }
-export function formatElapsedSeconds(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(whole / 60);
-  const secs = whole % 60;
-  return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+// The four slots plus a live voyage each carry at most one bounded snapshot.
+const responseBudget = 3 * 1024 * 1024;
+export async function harborState(signal?: AbortSignal) {
+  return (
+    await gameRequest<HarborState>(base + '/state', { signal, maxResponseBytes: responseBudget })
+  ).data;
 }
-export async function latestVoyage(signal?: AbortSignal) {
-  return (await gameRequest<Voyage | null>(base + '/session', { signal })).data;
-}
-
-type Pending =
-  | { action: 'start'; mode: Mode; key: string }
-  | { action: 'finish' | 'abandon'; id: string; body: object; key: string };
-
+type Action = 'resume' | 'seal' | 'checkpoint' | 'finish' | 'abandon';
+type Mutation = {
+  action: Action;
+  id: string;
+  body: object;
+  key: string;
+  segment: number;
+  checkpoint?: object;
+};
+type Pending = { action: 'start'; mode: Mode; challenge: number; key: string } | Mutation;
 export class VoyageRequests {
-  latest: Voyage | null = null;
+  state: HarborState = { current: null, sealed: [], progress: { clears: {}, badges: [] } };
+  get latest() {
+    return this.state.current;
+  }
   pending: Pending | null = null;
   private readonly storageKey: string;
   constructor(userID: string) {
@@ -63,20 +94,31 @@ export class VoyageRequests {
       /* A restricted browser can retry requests in memory. */
     }
   }
-  reconcile(latest: Voyage | null) {
-    this.latest = latest;
+
+  reconcile(state: HarborState) {
+    this.state = state;
     const op = this.pending;
-    if (!op || !latest) return;
-    if (
-      op.action === 'start'
-        ? latest.status === 'playing'
-        : latest.id !== op.id || latest.status !== 'playing'
-    ) {
-      this.remember(null);
+    if (!op) return;
+    if (op.action === 'start') {
+      if (state.current?.status === 'playing') this.remember(null);
+      return;
     }
+    const active =
+      state.current?.status === 'playing' && state.current.id === op.id ? state.current : null;
+    const sealed = state.sealed?.find((v) => v.id === op.id);
+    if (op.checkpoint && active?.standard && active.segment === op.segment) {
+      this.remember({ ...op, checkpoint: undefined });
+      return;
+    }
+    const current =
+      op.action === 'resume' ? sealed : op.action === 'abandon' ? (sealed ?? active) : active;
+    if (!current || (current.segment ?? 0) > (op.segment ?? 0)) this.remember(null);
   }
   private remember(value: Pending | null) {
     this.pending = value;
+    this.persist(value);
+  }
+  private persist(value: Pending | null) {
     try {
       if (value) sessionStorage.setItem(this.storageKey, JSON.stringify(value));
       else sessionStorage.removeItem(this.storageKey);
@@ -84,74 +126,147 @@ export class VoyageRequests {
       /* Retain the in-memory request. */
     }
   }
-  async start(mode: Mode) {
-    if (this.latest?.status === 'playing') {
-      this.remember(null);
-      return this.latest;
-    }
+
+  private accept(v: Voyage) {
+    const sealed = (this.state.sealed ?? []).filter((item) => item.id !== v.id);
+    if (v.status === 'sealed') sealed.push(v);
+    let current = this.latest;
+    if (v.status !== 'sealed') current = v;
+    else if (current?.id === v.id) current = null;
+    this.state = { current, sealed, progress: v.progress ?? this.state.progress };
+    return v;
+  }
+  async start(mode: Mode, challenge: number) {
+    if (this.latest?.status === 'playing') return this.latest;
     const op =
       this.pending?.action === 'start'
         ? this.pending
-        : { action: 'start' as const, mode, key: createIdempotencyKey() };
+        : { action: 'start' as const, mode, challenge, key: createIdempotencyKey() };
     this.remember(op);
     try {
       const { data } = await gameRequest<Voyage>(base + '/sessions', {
         method: 'POST',
-        json: { mode: op.mode },
+        json: { mode: op.mode, challenge: op.challenge ?? 0 },
         idempotencyKey: op.key,
+        maxResponseBytes: responseBudget,
       });
-      this.latest = data;
       this.remember(null);
-      return data;
+      return this.accept(data);
     } catch (error) {
       if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
         if (error.status === 409) {
-          const active = await latestVoyage();
-          if (active?.status === 'playing') {
-            this.latest = active;
-            this.remember(null);
-            return active;
-          }
+          const state = await harborState();
+          this.reconcile(state);
+          if (state.current?.status === 'playing') return state.current;
         }
         this.remember(null);
       }
       throw error;
     }
   }
-  async finish(id: string, body: object, abandon = false) {
-    const op =
-      this.pending &&
-      this.pending.action !== 'start' &&
-      this.pending.id === id &&
-      (!abandon || this.pending.action === 'abandon')
-        ? this.pending
-        : {
-            action: abandon ? ('abandon' as const) : ('finish' as const),
-            id,
-            body: abandon ? {} : body,
-            key: createIdempotencyKey(),
-          };
-    this.remember(op);
-    let result: Voyage;
-    try {
-      result = (
-        await gameRequest<Voyage>(base + '/sessions/' + encodeURIComponent(id) + '/' + op.action, {
+  private async post(op: Mutation) {
+    return (
+      await gameRequest<Voyage>(
+        base +
+          '/sessions/' +
+          encodeURIComponent(op.id) +
+          '/' +
+          op.action +
+          '?segment=' +
+          (op.segment ?? 0),
+        {
           method: 'POST',
           json: op.body,
           idempotencyKey: op.key,
-        })
-      ).data;
-    } catch (error) {
-      const known = await latestVoyage().catch(() => null);
-      if (!known || known.id !== id || known.status === 'playing') throw error;
-      result = known;
+          maxResponseBytes: responseBudget,
+        },
+      )
+    ).data;
+  }
+  // Record both segments before sending either. Losing a checkpoint response must
+  // never replace an offline dive's terminal commands with just the standard clear.
+  async submit(
+    v: Voyage,
+    action: Action,
+    body: object = {},
+    checkpoint?: object,
+    inFlight?: Promise<Voyage>,
+  ) {
+    const previous = this.pending;
+    const op: Mutation =
+      previous && previous.action === action && previous.id === v.id
+        ? previous
+        : {
+            id: v.id,
+            action,
+            key: createIdempotencyKey(),
+            body,
+            segment: (v.segment ?? 0) + (checkpoint ? 1 : 0),
+            checkpoint,
+          };
+    // A quick dive can end before the standard clear comes back. A reload at
+    // this point must recover both recordings while the first request is live.
+    if (inFlight && checkpoint) {
+      this.persist(op);
+      const standard = await inFlight.catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'VoyageChanged') throw error;
+      });
+      if (standard) {
+        if (standard.status !== 'playing') return standard;
+        op.checkpoint = undefined;
+      }
     }
-    this.latest = result;
-    this.remember(null);
-    return result;
+    this.remember(op);
+    return this.retry(op);
+  }
+  async retry(op: Mutation) {
+    try {
+      if (op.checkpoint) {
+        const standard = await this.post({
+          ...op,
+          action: 'checkpoint',
+          segment: op.segment - 1,
+          body: op.checkpoint,
+        });
+        this.accept(standard);
+        if (standard.status !== 'playing') {
+          this.remember(null);
+          return standard;
+        }
+        op = { ...op, checkpoint: undefined };
+        this.remember(op);
+      }
+      const v = await this.post(op);
+      this.remember(null);
+      return this.accept(v);
+    } catch (error) {
+      const known = await harborState().catch(() => null);
+      if (known) {
+        this.reconcile(known);
+        if (!this.pending) {
+          const v = [known.current, ...(known.sealed ?? [])].find((item) => item?.id === op.id);
+          const at = op.segment ?? 0;
+          if (v && (v.segment ?? 0) === at) {
+            if (op.action === 'seal' && v.status === 'sealed') return v;
+            if (v.status !== 'sealed' && v.status !== 'playing') return v;
+          }
+          if (
+            v?.status === 'playing' &&
+            v.segment === at + 1 &&
+            (op.action === 'resume' || (op.action === 'checkpoint' && !!v.standard))
+          )
+            return v;
+          // A later resume can leave the same id live with a different snapshot.
+          // Don't attach old commands to that newer segment or show a false receipt.
+          const changed = new Error('航次已在其他窗口更新，已返回港口。');
+          changed.name = 'VoyageChanged';
+          throw changed;
+        }
+      }
+      throw error;
+    }
   }
 }
-
 export type HarborPhase = 'home' | 'sailing' | 'settling';
 
 export interface HarborHost {
@@ -159,6 +274,8 @@ export interface HarborHost {
   open: boolean;
   requests: VoyageRequests;
   refresh: (result: Voyage) => void;
+  openBoard: (target: BoardTarget) => void;
+  standing: (target: BoardTarget) => Promise<string | undefined>;
   notifySound: (enabled: boolean) => void;
   notifyPhase?: (phase: HarborPhase) => void;
 }
@@ -166,5 +283,5 @@ export interface HarborFrame extends HTMLIFrameElement {
   harborHost?: HarborHost;
 }
 export interface HarborWindow extends Window {
-  harborControls?: { update(): void; rules(): void; sound(): void };
+  harborControls?: { update(): void; rules(): void; sound(): void; mode(): Mode };
 }

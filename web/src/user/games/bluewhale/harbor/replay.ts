@@ -1,6 +1,6 @@
 import { cardIds, cargoIds, enemies, type EnemyId, type Mode } from './content';
 import type { Point } from './camera';
-import { Run, type Choice, type Foe, type Shot, type Cargo, type Drop } from './run';
+import { Run, type BuildId, type Choice, type Foe, type Shot, type Cargo, type Drop } from './run';
 import { gameWasm, type HarborWasm } from './wasm';
 export { loadReplay } from './wasm';
 
@@ -21,27 +21,53 @@ export interface ReplayBody {
   commands: string;
   retired: boolean;
 }
+export interface Origin {
+  challenge?: number;
+  legacy?: boolean;
+  sealed_snapshot?: object;
+}
+const modes = { voyage: 0, express: 1, endless: 2, bossrush: 3, escort: 4 };
+const builds = { salvo: 0, circuit: 1, wake: 2 };
 let generation = 0;
 export class RecordedRun {
   readonly run = new Run();
   private readonly generation = ++generation;
   private readonly api: HarborWasm;
-  private readonly width: number;
-  private readonly height: number;
+  private width: number;
+  private height: number;
   private viewWidth: number;
   private viewHeight: number;
   private bytes: number[] = [];
   private ticks = 0;
+  get saveSoon() {
+    return !this.run.legacy && this.ticks >= 50 * 60 * 60;
+  }
+  get atLimit() {
+    return this.saveSoon && this.ticks >= 60 * 60 * 60;
+  }
   private lastResizeTick = -6;
   private pendingView?: { w: number; h: number };
   private span = 0;
   private x = 0;
   private y = 0;
-  constructor(mode: Mode, seed: number, width: number, height: number) {
+  constructor(mode: Mode, seed: number, width: number, height: number, origin: Origin = {}) {
     this.api = gameWasm();
     this.width = this.viewWidth = dimension(width);
     this.height = this.viewHeight = dimension(height);
-    this.api.start(mode === 'express' ? 1 : 0, seed, this.width, this.height);
+    this.run.legacy = !!origin.legacy;
+    if (origin.sealed_snapshot) {
+      const bytes = new TextEncoder().encode(JSON.stringify(origin.sealed_snapshot));
+      const address = this.api.restoreBuffer(bytes.byteLength);
+      if (!address) throw new Error('存档过大，无法恢复');
+      new Uint8Array(this.api.memory.buffer, address, bytes.length).set(bytes);
+      if (!this.api.restore()) throw new Error('存档无法恢复，请重新加载航次');
+      this.api.resize(this.width, this.height);
+    } else if (origin.legacy) {
+      this.api.legacyStart(modes[mode], seed, this.width, this.height);
+    } else {
+      if (!this.api.start(modes[mode], seed, this.width, this.height, origin.challenge ?? 0))
+        throw new Error('航次启动失败，请重新读取进度');
+    }
     this.present();
   }
   static async restore(
@@ -49,6 +75,7 @@ export class RecordedRun {
     seed: number,
     body: ReplayBody,
     signal?: AbortSignal,
+    origin: Origin = {},
   ): Promise<RecordedRun> {
     const invalid = () => new Error('航程记录无法恢复');
     if (
@@ -64,7 +91,7 @@ export class RecordedRun {
     signal?.throwIfAborted();
     const raw = atob(body.commands),
       bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-    const saved = new RecordedRun(mode, seed, body.width, body.height);
+    const saved = new RecordedRun(mode, seed, body.width, body.height, origin);
     const api = saved.api;
     let offset = 0,
       ticks = 0,
@@ -111,6 +138,12 @@ export class RecordedRun {
         saved.viewWidth = w;
         saved.viewHeight = h;
         saved.lastResizeTick = ticks;
+      } else if (op === 4) {
+        if (!api.build(next())) throw invalid();
+      } else if (op === 5) {
+        if (!api.intermission(next())) throw invalid();
+      } else if (op === 6) {
+        if (!api.dive()) throw invalid();
       } else throw invalid();
       if (performance.now() >= deadline) await yieldFrame();
     }
@@ -169,6 +202,34 @@ export class RecordedRun {
     this.bytes.push(2, i);
     this.present();
   }
+  build(id: BuildId) {
+    const index = builds[id];
+    if (!this.api.build(index)) return false;
+    this.flush();
+    this.bytes.push(4, index);
+    this.present();
+    return true;
+  }
+  intermission(option: 'upgrade' | 'repair') {
+    const index = option === 'upgrade' ? 0 : 1;
+    if (!this.api.intermission(index)) return false;
+    this.flush();
+    this.bytes.push(5, index);
+    this.present();
+    return true;
+  }
+  // A standard clear and its continuation have separate verification budgets.
+  // Keep the exact viewport at the boundary even if the result view changed size.
+  dive() {
+    if (!this.api.dive()) return false;
+    this.width = this.viewWidth;
+    this.height = this.viewHeight;
+    this.bytes = [6];
+    this.ticks = this.span = 0;
+    this.lastResizeTick = -6;
+    this.present();
+    return true;
+  }
   body(retired = false): ReplayBody {
     const bytes =
       this.span > 0
@@ -185,10 +246,37 @@ export class RecordedRun {
       Run,
       'sounds'
     > & { sounds: Parameters<Run['sounds']['add']>[0][] | null };
-    const { player, ranks, sounds, choices, effects, hazards, ...hud } = header;
+    const {
+      player,
+      ranks,
+      sounds,
+      choices,
+      effects,
+      hazards,
+      escort,
+      lineup,
+      voices,
+      inkPools,
+      lightInk,
+      darkInk,
+      scoreReward,
+      ...hud
+    } = header;
     const r = this.run;
     Object.assign(r, hud);
     Object.assign(r.player, player);
+    if (escort) {
+      // Preserve the sampled boat object between fixed steps for interpolation.
+      if (r.escort) escort.boat = Object.assign(r.escort.boat, escort.boat);
+      escort.threats ??= [];
+    }
+    r.escort = escort;
+    r.lineup = lineup ?? [];
+    r.voices = voices ?? [];
+    r.inkPools = inkPools ?? [];
+    r.lightInk = lightInk ?? [];
+    r.darkInk = darkInk ?? [];
+    r.scoreReward = scoreReward ?? { gain: 0, until: 0 };
     Object.assign(r.ranks, zeroRanks, ranks);
     for (const sound of sounds ?? []) r.sounds.add(sound);
     r.choices = choices ?? [];
@@ -233,6 +321,12 @@ export class RecordedRun {
         f.flash = value();
         f.next = value();
         f.tuning.tier = value();
+        f.exposed = value();
+        f.shield = value();
+        f.frenzy = value();
+        f.committed = value();
+        f.lunge = !!value();
+        f.boatHunter = !!value();
       },
     );
     r.shots = group(

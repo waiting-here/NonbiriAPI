@@ -4,6 +4,11 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
+## Unreleased
+
+- Expand Blue Whale (Test) to five modes with upgrade checkpoints and ten unlockable challenge levels. A standard clear can continue into Endless on the same ticket. Earn up to 35 first-time rewards and four permanent honors. Administrators can set five base rewards and three level bands for each of the three challenge modes.
+- Start fresh Blue Whale leaderboards for qualifying runs. A previous express or standard first clear counts as A0 and unlocks A1. Existing credits and past rewards are preserved.
+
 ## 1.5.0
 
 - Add Blue Whale (Test), a paid survival arcade game with express and standard voyages, separate score boards and one general-credit award per mode. Administrators can open the game and adjust its entry price and awards.

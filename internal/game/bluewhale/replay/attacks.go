@@ -5,25 +5,32 @@ import "math"
 type kit struct{ reach, cycle float64 }
 
 var kits = map[string]kit{
-	"elite":     {305, 4.05},
-	"cache":     {250, 4.25},
-	"retry":     {310, 4.25},
-	"conflict":  {305, 4.15},
-	"inject":    {298, 4.18},
-	"temp":      {312, 4.1},
-	"quant":     {296, 4.2},
-	"boss":      {292, 3.68},
-	"timeout":   {312, 3.52},
-	"overfit":   {322, 3.4},
-	"benchmark": {308, 3.55},
-	"vibe":      {306, 3.62},
-	"rag":       {312, 3.65},
-	"paywall":   {308, 3.58},
-	"probe":     {210, 5.6},
-	"wrap":      {206, 5.9},
-	"spinner":   {60, 5.2},
-	"pressure":  {203, 4.65},
-	"gc":        {230, 4.95},
+	"gradientbarge": {318, 3.7},
+	"leakhare":      {300, 3.66},
+	"rollouteels":   {312, 3.6},
+	"batchmanatee":  {292, 4.18},
+	"balancecrane":  {304, 4.3},
+	"deadlock":      {298, 4.22},
+	"tabskipper":    {180, 5.55},
+	"elite":         {305, 4.05},
+	"cache":         {250, 4.25},
+	"retry":         {310, 4.25},
+	"conflict":      {305, 4.15},
+	"inject":        {298, 4.18},
+	"temp":          {312, 4.1},
+	"quant":         {296, 4.2},
+	"boss":          {292, 3.68},
+	"timeout":       {312, 3.52},
+	"overfit":       {322, 3.4},
+	"benchmark":     {308, 3.55},
+	"vibe":          {306, 3.62},
+	"rag":           {312, 3.65},
+	"paywall":       {308, 3.58},
+	"probe":         {210, 5.6},
+	"wrap":          {206, 5.9},
+	"spinner":       {60, 5.2},
+	"pressure":      {203, 4.65},
+	"gc":            {230, 4.95},
 }
 
 func billboard(p Point, a, half float64) (Point, Point) { return ray(p, a, -half), ray(p, a, half) }
@@ -38,6 +45,7 @@ func rail(origin, delta, size float64) float64 {
 	return math.Inf(1)
 }
 func (r *Run) cast(f *Foe) {
+	start := len(r.Hazards)
 	p := r.Player
 	velocity := Point{r.Heading.X * r.speed(), r.Heading.Y * r.speed()}
 	late, advanced := f.HP < f.MaxHp*.52, f.Tuning.Tier >= 3
@@ -86,6 +94,14 @@ func (r *Run) cast(f *Foe) {
 		a, b := billboard(center, angle, half)
 		mark("stripe", ink, a, b, width, tell, damage, after)
 	}
+	if r.VoyageState != nil {
+		late = f.HP <= f.MaxHp*.5
+		r.planAttack(f, velocity, mark, ahead, charge, stripe)
+		f.committed = timeToLand(r.Hazards[start:])
+		r.finishCast(f, late)
+		return
+	}
+	// Existing tickets use the original attack geometry and recovery windows.
 	switch f.Kind {
 	case "probe":
 		end := ray(f.Point, direction(f.Point, p), 240)
@@ -346,10 +362,14 @@ func (r *Run) cast(f *Foe) {
 			stripe("toll", ahead(.72), f.Seed+pattern*.9, 124, 17, 1.16, 19, 1.52)
 		}
 	}
+	r.finishCast(f, late)
+}
+func (r *Run) finishCast(f *Foe, late bool) {
 	if f.Kind == "boss" && late && f.pattern%4 == 2 {
 		r.spawn("rate", r.random(), 1)
 		r.spawn("token", r.random(), 1)
 	}
 	f.pattern++
-	f.Next = max(f.committed+f.Tuning.recovery, kits[f.Kind].cycle*f.Tuning.cadence*choose(f.data.boss && late, .8, 1.))
+	k, _ := kitFor(f)
+	f.Next = max(f.committed+f.Tuning.recovery, k.cycle*f.Tuning.cadence*choose(f.data.boss && late, .8, 1.))
 }

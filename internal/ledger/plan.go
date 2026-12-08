@@ -104,6 +104,14 @@ func validSourceID(typ sourceType, sourceID string) bool {
 	return validID
 }
 
+// A single paid voyage may earn a standard award (0) and a dive award (1).
+func validSourceSequence(kind Kind, seq db.U128) bool {
+	if operationRules[kind].positiveSequence {
+		return seq != (db.U128{})
+	}
+	return seq == (db.U128{}) || kind == KindBlueWhaleReward && seq == (db.U128{15: 1})
+}
+
 func newPlan(meta Meta, kind Kind, typ sourceType, sourceID string, sourceSeq db.U128) (Plan, error) {
 	if !db.ValidateOpaqueID(meta.OperationID, "op_") || meta.ActorUserID < 0 || !validUnix(meta.CreatedAt) {
 		return Plan{}, ErrInvalidPlan
@@ -115,11 +123,7 @@ func newPlan(meta Meta, kind Kind, typ sourceType, sourceID string, sourceSeq db
 	if !ok || wantType != typ {
 		return Plan{}, ErrInvalidPlan
 	}
-	if operationRules[kind].positiveSequence {
-		if sourceSeq.Big().Sign() <= 0 {
-			return Plan{}, ErrInvalidPlan
-		}
-	} else if sourceSeq.Big().Sign() != 0 {
+	if !validSourceSequence(kind, sourceSeq) {
 		return Plan{}, ErrInvalidPlan
 	}
 	return Plan{spec: &planSpec{

@@ -1,5 +1,134 @@
+import { cellCenter, cellSize } from './ink';
 import { clamp } from './content';
 import type { Hazard } from './attacks';
+import type { Run } from './run';
+import type { CueKind } from './marks';
+
+const cueLabels: Record<CueKind, string> = {
+  fin: '落点',
+  chain: '松链',
+  basket: '货篮',
+  crate: '拆箱',
+  flag: '收旗',
+  pump: '排水',
+  rod: '引雷',
+};
+function landmark(ctx: CanvasRenderingContext2D, x: number, y: number, kind: CueKind) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = '#b2ffe3';
+  ctx.fillStyle = '#103d47';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -11);
+  ctx.lineTo(10, 0);
+  ctx.lineTo(0, 11);
+  ctx.lineTo(-10, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = 'bold 12px system-ui';
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#132638';
+  ctx.fillStyle = '#dbfff1';
+  ctx.strokeText(cueLabels[kind], 0, -15);
+  ctx.fillText(cueLabels[kind], 0, -15);
+  ctx.restore();
+}
+type Encounter = Pick<Run, 'hazards' | 'inkPools'> & {
+  lightInk: Iterable<number>;
+  darkInk: Iterable<number>;
+};
+
+// Old impacts can fade under the ink. New warnings must stay readable over both kinds of ink.
+export function drawAttackField(
+  ctx: CanvasRenderingContext2D,
+  run: Encounter,
+  visible?: (p: { x: number; y: number }) => boolean,
+) {
+  for (const h of run.hazards) if (h.fired) drawWarning(ctx, h);
+  ctx.save();
+  ctx.fillStyle = '#e5b6ffd4';
+  ctx.beginPath();
+  for (const cell of run.lightInk) {
+    const at = cellCenter(cell);
+    if (visible && !visible(at)) continue;
+    ctx.roundRect(at.x - cellSize / 2, at.y - cellSize / 2, cellSize, cellSize, 3);
+  }
+  ctx.fill();
+  ctx.fillStyle = '#5f287fdf';
+  ctx.beginPath();
+  for (const cell of run.darkInk) {
+    const at = cellCenter(cell);
+    if (visible && !visible(at)) continue;
+    ctx.roundRect(at.x - cellSize / 2 - 1, at.y - cellSize / 2 - 1, cellSize + 2, cellSize + 2, 4);
+  }
+  ctx.fill();
+  for (const pool of run.inkPools) {
+    ctx.lineWidth = 2 * pool.radius;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#5f287fdf';
+    ctx.beginPath();
+    ctx.moveTo(pool.from.x, pool.from.y);
+    ctx.lineTo(pool.to.x + 0.01, pool.to.y);
+    ctx.stroke();
+    ctx.fillStyle = '#793b99c0';
+    ctx.beginPath();
+    ctx.arc(pool.from.x, pool.from.y, pool.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  for (const h of run.hazards) if (!h.fired) drawWarning(ctx, h);
+  ctx.save();
+  for (const h of run.hazards) {
+    const c = h.cue;
+    if (!c || h.fired || h.delay > h.warning) continue;
+    if (c.ghosts) {
+      ctx.strokeStyle = '#c8e8e6a8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 5]);
+      for (const ghost of c.ghosts) {
+        ctx.beginPath();
+        ctx.ellipse(ghost.x, ghost.y, 13, 7, 0.3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+    if (c.kind === 'basket' && c.pivot) {
+      const a = c.axis!,
+        nx = -Math.sin(a) * 50,
+        ny = Math.cos(a) * 50;
+      ctx.strokeStyle = '#f4d892';
+      ctx.lineWidth = 2;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(c.pivot.x + s * nx, c.pivot.y + s * ny, 24, 12, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    if (c.kind === 'rod' && c.locked) {
+      ctx.strokeStyle = '#fff4c3';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(h.x, h.y);
+      ctx.lineTo(h.tx, h.ty);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// An enemy can now walk across its own switch while the pilot is trying to reach it.
+export function drawCounterTargets(ctx: CanvasRenderingContext2D, run: Encounter) {
+  const pump = run.inkPools[0]?.pump;
+  if (pump) landmark(ctx, pump.x, pump.y, 'pump');
+  for (const h of run.hazards) {
+    const c = h.cue;
+    if (c && c.kind !== 'pump' && !h.fired && h.delay <= h.warning)
+      landmark(ctx, c.at.x, c.at.y, c.kind);
+  }
+}
 
 const colors: Record<Hazard['ink'], string> = {
   heat: '#ff9876',
@@ -22,10 +151,10 @@ const colors: Record<Hazard['ink'], string> = {
   paper: '#ffdda0',
 };
 
-export function drawWarning(ctx: CanvasRenderingContext2D, h: Hazard) {
+function drawWarning(ctx: CanvasRenderingContext2D, h: Hazard) {
   if (h.delay > h.warning) return;
   const t = clamp(1 - h.delay / h.warning, 0, 1);
-  const color = h.fired ? '#fff2bf' : colors[h.ink];
+  const color = h.fired ? '#fff2bf' : h.cue?.kind === 'pump' ? '#ffa6ef' : colors[h.ink];
   ctx.save();
   ctx.translate(h.x, h.y);
   ctx.strokeStyle = color;

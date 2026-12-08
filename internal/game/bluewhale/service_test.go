@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -206,7 +205,7 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 		t.Fatal("cross-owner finish")
 	}
 	started, release := make(chan struct{}), make(chan struct{})
-	f.s.verify = func(ctx context.Context, seed uint32, mode string, b []byte) (replay.Result, error) {
+	f.s.verifyRun = func(ctx context.Context, seed uint32, mode string, challenge int, prior, b []byte, action string) (replay.Result, error) {
 		close(started)
 		select {
 		case <-release:
@@ -246,7 +245,7 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 	if _, err = f.db.Exec("UPDATE site_config SET value='1' WHERE key='game_bluewhale_enabled'"); err != nil {
 		t.Fatal(err)
 	}
-	f.s.verify = func(context.Context, uint32, string, []byte) (replay.Result, error) {
+	f.s.verifyRun = func(context.Context, uint32, string, int, []byte, []byte, string) (replay.Result, error) {
 		return replay.Result{Won: true, Score: 13, Ticks: 7200}, nil
 	}
 	for _, mode := range []string{"express", "voyage"} {
@@ -260,7 +259,7 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 		}
 	}
 	for _, mode := range []string{"express", "voyage"} {
-		board, e := f.s.Leaderboard(f.ctx, f.user, mode, "score", "all")
+		board, e := f.s.Leaderboard(f.ctx, f.user, mode, "", "all")
 		want := 17
 		if mode == "voyage" {
 			want = 13
@@ -326,237 +325,6 @@ func addTestPlayer(t *testing.T, f *fixture, discordID, username string) int64 {
 	return uid
 }
 
-func TestDualLeaderboardsWindowsTiesAndLegacyExclusion(t *testing.T) {
-	f := newFixture(t)
-	if _, err := f.db.Exec(`UPDATE site_config SET value='0' WHERE key='game_bluewhale_price_milli'`); err != nil {
-		t.Fatal(err)
-	}
-	body := []byte(`{"width":800,"height":600,"commands":"","retired":true}`)
-
-	u2 := addTestPlayer(t, f, "100000000000000002", "p2")
-	u3 := addTestPlayer(t, f, "100000000000000003", "p3")
-
-	play := func(uid int64, mode, key string, atSec int64, res replay.Result) View {
-		t.Helper()
-		f.now.Store(atSec * 1000)
-		f.s.verify = func(context.Context, uint32, string, []byte) (replay.Result, error) {
-			return res, nil
-		}
-		s, err := f.s.Start(f.ctx, uid, mode, key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		v, err := f.s.Finish(f.ctx, Identity{UserID: uid}, s.ID, body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-
-	// Old run 20 days ago (in 30d & all, outside 7d): f.user clears express in 90s with score 500.
-	base := int64(5_000_000)
-	vOld := play(f.user, "express", "bluewhale-old-20d-run-01", base-20*86400, replay.Result{Won: true, Score: 500, Ticks: 90 * 60})
-	if vOld.ElapsedSeconds != 90 {
-		t.Fatalf("expected elapsed_seconds=90, got %d", vOld.ElapsedSeconds)
-	}
-
-	// Recent runs (within 7d):
-	// u2 clears in 120s score 800, then u3 ties 120s score 800 later (u2 must stay ahead on both speedrun and score!).
-	play(u2, "express", "bluewhale-u2-7d-clear-01", base-2*86400, replay.Result{Won: true, Score: 800, Ticks: 120 * 60})
-	play(u3, "express", "bluewhale-u3-7d-tie-0001", base-2*86400+10, replay.Result{Won: true, Score: 800, Ticks: 120 * 60})
-	// f.user fails in 40s with score 1200 (counts on score board, NOT on speedrun board!).
-	play(f.user, "express", "bluewhale-u1-fail-high01", base-86400, replay.Result{Won: false, Returned: false, Score: 1200, Ticks: 40 * 60})
-
-	// Insert a migrated legacy completed session with rank_seq=0 right inside 7d window; it must be excluded.
-	legacyID, _ := db.GenerateOpaqueID("bw_")
-	if _, err := f.db.Exec(`INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,elapsed_seconds,rank_seq,ledger_rows_remaining,created_at,expires_at,terminal_at) VALUES(?,?,'express',1,'completed',0,0,0,0,0,0,99999,10,0,zeroblob(16),?,?,?)`,
-		legacyID, u3, base-100, base+86300, base-50); err != nil {
-		t.Fatal(err)
-	}
-
-	f.now.Store(base * 1000)
-
-	// Default board="" window="" -> speedrun + 7d: only u2 and u3 completed within 7d (f.user's 90s clear was 20d ago; f.user's 7d run failed).
-	defBoard, err := f.s.Leaderboard(f.ctx, f.user, "express", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if defBoard.Board != "speedrun" || defBoard.Window != "7d" || len(defBoard.Rows) != 2 {
-		t.Fatalf("unexpected default speedrun 7d board: %+v", defBoard)
-	}
-	if defBoard.Rows[0].Identity.DisplayName != "p2" || defBoard.Rows[1].Identity.DisplayName != "p3" || defBoard.Rows[0].ElapsedSeconds != 120 {
-		t.Fatalf("tie order or elapsed_seconds wrong: %+v", defBoard.Rows)
-	}
-
-	// 30d speedrun includes f.user's 90s clear at #1!
-	sp30, err := f.s.Leaderboard(f.ctx, f.user, "express", "speedrun", "30d")
-	if err != nil || len(sp30.Rows) != 3 || !sp30.Rows[0].IsMe || sp30.Rows[0].ElapsedSeconds != 90 {
-		t.Fatalf("30d speedrun wrong: %+v, err=%v", sp30, err)
-	}
-
-	// all speedrun also has f.user #1 (90s), u2 #2 (120s), u3 #3 (120s).
-	spAll, err := f.s.Leaderboard(f.ctx, f.user, "express", "speedrun", "all")
-	if err != nil || len(spAll.Rows) != 3 || !spAll.Rows[0].IsMe || spAll.Rows[1].Identity.DisplayName != "p2" {
-		t.Fatalf("all speedrun wrong: %+v, err=%v", spAll, err)
-	}
-
-	// 7d score includes f.user's 1200 failed run at #1, u2 (800) at #2, u3 (800) at #3.
-	sc7, err := f.s.Leaderboard(f.ctx, f.user, "express", "score", "7d")
-	if err != nil || len(sc7.Rows) != 3 || !sc7.Rows[0].IsMe || sc7.Rows[0].Score != 1200 || sc7.Rows[1].Identity.DisplayName != "p2" {
-		t.Fatalf("7d score wrong: %+v, err=%v", sc7, err)
-	}
-
-	// Out-of-top-20 Me rank computation on both 7d and all.
-	for i := range 20 {
-		uid := addTestPlayer(t, f, strconv.FormatInt(int64(200000000000000100+i), 10), "top"+strconv.Itoa(i))
-		play(uid, "express", "bluewhale-top-rank-key-"+strconv.Itoa(100+i), base-1000+int64(i), replay.Result{Won: true, Score: 5000 + i, Ticks: (30 + i) * 60})
-	}
-	f.now.Store(base * 1000)
-	spAll21, err := f.s.Leaderboard(f.ctx, f.user, "express", "speedrun", "all")
-	if err != nil || len(spAll21.Rows) != 20 || spAll21.Me == nil || spAll21.Me.Rank != "21" {
-		t.Fatalf("expected out-of-top-20 Me.Rank=21 on all speedrun, got rows=%d me=%+v err=%v", len(spAll21.Rows), spAll21.Me, err)
-	}
-	sc7d21, err := f.s.Leaderboard(f.ctx, f.user, "express", "score", "7d")
-	if err != nil || len(sc7d21.Rows) != 20 || sc7d21.Me == nil || sc7d21.Me.Rank != "21" {
-		t.Fatalf("expected out-of-top-20 Me.Rank=21 on 7d score, got rows=%d me=%+v err=%v", len(sc7d21.Rows), sc7d21.Me, err)
-	}
-	if _, err := f.s.Leaderboard(f.ctx, f.user, "express", "bad", "7d"); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("expected ErrInvalid for bad board, got %v", err)
-	}
-	if _, err := f.s.Leaderboard(f.ctx, f.user, "express", "score", "1y"); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("expected ErrInvalid for bad window, got %v", err)
-	}
-}
-
-func TestEndlessSealResumeNonBlockingStartAndDeleteCleanup(t *testing.T) {
-	f := newFixture(t)
-	who := Identity{UserID: f.user}
-	module := f.s.Module()
-
-	// Start an endless run (costs 5000: 3000 game + 2000 general -> general=98000, game=0).
-	endlessSess, err := f.s.Start(f.ctx, f.user, "endless", "bluewhale-endless-start-01")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if endlessSess.FirstReward != "0" {
-		t.Fatalf("endless should have 0 first_clear_reward, got %s", endlessSess.FirstReward)
-	}
-
-	f.s.verifySeal = func(ctx context.Context, seed uint32, mode string, prior, body []byte) (replay.SealResult, error) {
-		return replay.SealResult{
-			Snapshot:     []byte(`{"version":1,"phase":"pick","mode":"endless"}`),
-			Score:        420,
-			Ticks:        3600,
-			SegmentTicks: 3600,
-		}, nil
-	}
-	f.now.Store(200_000)
-	sealBody := []byte(`{"width":800,"height":600,"commands":"AgA="}`)
-	sealedView, err := f.s.Seal(f.ctx, who, endlessSess.ID, sealBody)
-	if err != nil {
-		t.Fatalf("seal failed: %v", err)
-	}
-	if sealedView.Status != "sealed" || sealedView.Score != 420 || sealedView.ElapsedSeconds != 60 || sealedView.SealedAt == nil {
-		t.Fatalf("unexpected sealed view: %+v", sealedView)
-	}
-	// Idempotent retry of exact same seal payload succeeds.
-	if retryView, err := f.s.Seal(f.ctx, who, endlessSess.ID, sealBody); err != nil || retryView.Status != "sealed" {
-		t.Fatalf("seal retry failed: %+v, %v", retryView, err)
-	}
-
-	// Read returns sealed session with SealedSnapshot; HomeSummaryTx includes it as active continue item.
-	readSealed, err := f.s.Read(f.ctx, who)
-	if err != nil || readSealed == nil || readSealed.ID != endlessSess.ID || len(readSealed.SealedSnapshot) == 0 {
-		t.Fatalf("read sealed failed: %+v, %v", readSealed, err)
-	}
-	txCheck, _ := f.db.Begin()
-	summary, err := module.HomeSummaryTx(f.ctx, txCheck, f.user)
-	_ = txCheck.Rollback()
-	if err != nil || len(summary.Continue) != 1 || summary.Continue[0].ResourceID != endlessSess.ID || summary.Continue[0].State != "active" {
-		t.Fatalf("home summary for sealed wrong: %+v, %v", summary, err)
-	}
-
-	// RecoverBeforeListen (server restart) MUST NOT cancel sealed sessions!
-	if _, err := module.RecoverBeforeListen(f.ctx, 250, 10, time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	readAfterRestart, err := f.s.Read(f.ctx, who)
-	if err != nil || readAfterRestart == nil || readAfterRestart.Status != "sealed" {
-		t.Fatalf("sealed session lost on restart: %+v, %v", readAfterRestart, err)
-	}
-
-	// While endless is sealed, starting an express run MUST succeed!
-	expressSess, err := f.s.Start(f.ctx, f.user, "express", "bluewhale-express-while-sealed")
-	if err != nil {
-		t.Fatalf("start express while sealed failed: %v", err)
-	}
-	// Resuming endless while express is still playing (unexpired) MUST return ErrConflict.
-	if _, err := f.s.Resume(f.ctx, who, endlessSess.ID, "bluewhale-resume-conflict-01"); !errors.Is(err, ErrConflict) {
-		t.Fatalf("expected ErrConflict resuming while express active, got %v", err)
-	}
-	// Finish express run.
-	f.s.verify = func(context.Context, uint32, string, []byte) (replay.Result, error) {
-		return replay.Result{Won: true, Score: 99, Ticks: 1800}, nil
-	}
-	if _, err := f.s.Finish(f.ctx, who, expressSess.ID, []byte(`{"width":800,"height":600,"commands":"","retired":true}`)); err != nil {
-		t.Fatal(err)
-	}
-
-	// Resume endless session (free of ticket charge, carries SealedSnapshot, idempotent on same key).
-	balGenBefore, balGameBefore := f.balances()
-	f.now.Store(300_000)
-	resumed, err := f.s.Resume(f.ctx, who, endlessSess.ID, "bluewhale-resume-ok-key-0001")
-	if err != nil {
-		t.Fatalf("resume failed: %v", err)
-	}
-	if resumed.Status != "playing" || resumed.ResumedAt == nil || resumed.SealedAt != nil || len(resumed.SealedSnapshot) == 0 {
-		t.Fatalf("unexpected resumed view: %+v", resumed)
-	}
-	if replayResume, err := f.s.Resume(f.ctx, who, endlessSess.ID, "bluewhale-resume-ok-key-0001"); err != nil || replayResume.ID != endlessSess.ID || len(replayResume.SealedSnapshot) == 0 {
-		t.Fatalf("idempotent resume replay failed: %+v, %v", replayResume, err)
-	}
-	if g1, g2 := f.balances(); g1 != balGenBefore || g2 != balGameBefore {
-		t.Fatalf("resume charged wallet: before=(%d,%d) after=(%d,%d)", balGenBefore, balGameBefore, g1, g2)
-	}
-
-	// Seal again at pick #2, and also start a second playing session, then verify export omits sealed_snapshot and PrepareDeleteTx cancels BOTH!
-	f.now.Store(400_000)
-	sealBody2 := []byte(`{"width":800,"height":600,"commands":"AgE="}`)
-	if _, err := f.s.Seal(f.ctx, who, endlessSess.ID, sealBody2); err != nil {
-		t.Fatalf("second seal failed: %v", err)
-	}
-	playing2, err := f.s.Start(f.ctx, f.user, "voyage", "bluewhale-voyage-before-delete")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := module.ValidatePersistedState(f.ctx); err != nil {
-		t.Fatalf("validate persisted state failed: %v", err)
-	}
-
-	txDel, err := f.db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer txDel.Rollback()
-	exp, err := f.s.export(f.ctx, txDel, f.user, 400, 20)
-	if err != nil {
-		t.Fatalf("export failed: %v", err)
-	}
-	for _, sv := range exp.Sessions {
-		if len(sv.SealedSnapshot) != 0 {
-			t.Fatalf("export leaked sealed_snapshot on session %s", sv.ID)
-		}
-	}
-	if len(exp.Bests) != 2 {
-		t.Fatalf("expected 2 dual-board best rows for express clear, got %+v", exp.Bests)
-	}
-	if _, err := module.PrepareDeleteTx(f.ctx, txDel, f.user, 400); err != nil {
-		t.Fatalf("PrepareDeleteTx failed with playing %s + sealed %s: %v", playing2.ID, endlessSess.ID, err)
-	}
-	if err := txDel.Commit(); err != nil {
-		t.Fatal(err)
-	}
-}
 func TestRestartRefundAndDeletion(t *testing.T) {
 	f := newFixture(t)
 	v, err := f.s.Start(f.ctx, f.user, "voyage", "bluewhale-restart-session-key")

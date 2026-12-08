@@ -10,8 +10,57 @@ import (
 var current *replay.Run
 var frame []byte
 
+var snapshot []byte
+
 //go:wasmexport start
-func start(mode, seed, w, h uint32) {
+func start(mode, seed, w, h, challenge uint32) uint32 {
+	names := [...]string{"voyage", "express", "endless", "bossrush", "escort"}
+	if mode >= uint32(len(names)) {
+		return 0
+	}
+	current = replay.NewVoyage(names[mode], seed, int(w), int(h), int(challenge), true)
+	return ok(current != nil)
+}
+func ok(valid bool) uint32 {
+	if valid {
+		return 1
+	}
+	return 0
+}
+
+//go:wasmexport build
+func build(index uint32) uint32 { return ok(current.Build(int(index))) }
+
+//go:wasmexport intermission
+func intermission(index uint32) uint32 { return ok(current.Intermission(int(index))) }
+
+//go:wasmexport dive
+func dive() uint32 { return ok(current.Dive()) }
+
+//go:wasmexport restoreBuffer
+func restoreBuffer(size uint32) uint32 {
+	if size == 0 || size > replay.MaxSnapshotBytes {
+		snapshot = nil
+		return 0
+	}
+	snapshot = make([]byte, size)
+	return uint32(uintptr(unsafe.Pointer(unsafe.SliceData(snapshot))))
+}
+
+//go:wasmexport restore
+func restore() uint32 {
+	r, err := replay.RestoreSnapshot(snapshot)
+	snapshot = nil
+	if err != nil {
+		return 0
+	}
+	current = r
+	current.EnableVisuals()
+	return 1
+}
+
+//go:wasmexport legacyStart
+func legacyStart(mode, seed, w, h uint32) {
 	name := "voyage"
 	switch mode {
 	case 1:

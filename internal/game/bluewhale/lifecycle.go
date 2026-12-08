@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -16,19 +17,12 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 )
 
-type Best struct {
-	Mode           string `json:"mode"`
-	Board          string `json:"board"`
-	Score          int    `json:"score"`
-	ElapsedSeconds int    `json:"elapsed_seconds"`
-	AchievedAt     int64  `json:"achieved_at"`
-	RankSeq        int64  `json:"rank_seq"`
-}
 type Export struct {
-	Sessions            []View `json:"sessions"`
-	Bests               []Best `json:"bests"`
-	ExpressFirstCleared bool   `json:"express_first_cleared"`
-	VoyageFirstCleared  bool   `json:"voyage_first_cleared"`
+	Sessions            []View              `json:"sessions"`
+	Progress            blueconfig.Progress `json:"progress"`
+	Bests               []ExportRank        `json:"bests"`
+	ExpressFirstCleared bool                `json:"express_first_cleared"`
+	VoyageFirstCleared  bool                `json:"voyage_first_cleared"`
 }
 
 func (s *Service) Module() *host.Module {
@@ -116,6 +110,8 @@ func (s *Service) work(ctx context.Context, now int64, limit int, deadline time.
 	predicate := "status='playing' AND expires_at<=?"
 	cutoff := now
 	if restart {
+		// Existing pre-upgrade voyages still use the released replay through expiry.
+		predicate += " AND legacy=0"
 		cutoff = 253402300799
 	}
 	var pending bool
@@ -199,12 +195,14 @@ func (s *Service) Close() error {
 	return nil
 }
 func (s *Service) export(ctx context.Context, tx *sql.Tx, user, now int64, limit int) (Export, error) {
-	out := Export{Sessions: []View{}, Bests: []Best{}}
+	out := Export{Sessions: []View{}, Bests: []ExportRank{}}
 	var err error
-	out.ExpressFirstCleared, out.VoyageFirstCleared, err = s.clearances(ctx, tx, user, now)
+	out.Progress, err = progress(ctx, tx, user)
 	if err != nil {
 		return out, err
 	}
+	out.ExpressFirstCleared = slices.Contains(out.Progress.Clears["express"], 0)
+	out.VoyageFirstCleared = slices.Contains(out.Progress.Clears["voyage"], 0)
 	rows, err := tx.QueryContext(ctx, selectSession+` WHERE user_id=? AND (terminal_at IS NULL OR terminal_at>?) ORDER BY created_at,id LIMIT ?`, user, now-retentionSeconds, limit+1)
 	if err != nil {
 		return out, err
@@ -225,22 +223,8 @@ func (s *Service) export(ctx context.Context, tx *sql.Tx, user, now int64, limit
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT mode,board,score,elapsed_seconds,achieved_at,rank_seq FROM game_bluewhale_bests WHERE user_id=? ORDER BY mode,board`, user)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var best Best
-		if err = rows.Scan(&best.Mode, &best.Board, &best.Score, &best.ElapsedSeconds, &best.AchievedAt, &best.RankSeq); err != nil {
-			return out, err
-		}
-		out.Bests = append(out.Bests, best)
-	}
-	if len(out.Sessions)+len(out.Bests) > limit {
-		return out, host.ErrResourceLimit
-	}
-	return out, rows.Err()
+	out.Bests, err = exportRanks(ctx, tx, user, limit-len(out.Sessions))
+	return out, err
 }
 func (s *Service) deleteUser(ctx context.Context, tx *sql.Tx, user, now int64) error {
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM game_bluewhale_sessions WHERE user_id=? AND status IN ('playing','sealed') ORDER BY created_at,id`, user)
@@ -284,9 +268,13 @@ func (s *Service) deleteUser(ctx context.Context, tx *sql.Tx, user, now int64) e
 	return err
 }
 func (s *Service) retain(ctx context.Context, now int64, limit int, _ time.Time) (host.WorkResult, error) {
+	more, err := s.pruneRanks(ctx, now, limit)
+	if err != nil {
+		return host.WorkResult{}, err
+	}
 	var pending bool
 	if err := s.readDatabase.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_bluewhale_sessions WHERE terminal_at<=?)`, now-retentionSeconds).Scan(&pending); err != nil || !pending {
-		return host.WorkResult{}, err
+		return host.WorkResult{More: more}, err
 	}
 	tx, err := s.database.BeginTx(ctx, nil)
 	if err != nil {
@@ -305,13 +293,14 @@ func (s *Service) retain(ctx context.Context, now int64, limit int, _ time.Time)
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_bluewhale_sessions WHERE terminal_at<=?)`, now-retentionSeconds).Scan(&out.More); err != nil {
 		return out, err
 	}
+	out.More = out.More || more
 	return out, tx.Commit()
 }
 
 func (s *Service) registration() maintenance.ContinuationRegistration {
 	return maintenance.ContinuationRegistration{
 		Authority: func(ctx context.Context, tx *sql.Tx, r maintenance.ContinuationRequest) (bool, error) {
-			if r.Kind != "bluewhale_session" || r.Authority != maintenance.ContinuationSession || r.ResourceRef != r.AcceptedRef || (r.Action != "read" && r.Action != "finish" && r.Action != "abandon" && r.Action != "seal" && r.Action != "resume") {
+			if r.Kind != "bluewhale_session" || r.Authority != maintenance.ContinuationSession || r.ResourceRef != r.AcceptedRef || (r.Action != "read" && r.Action != "finish" && r.Action != "abandon" && r.Action != "seal" && r.Action != "resume" && r.Action != "checkpoint") {
 				return false, nil
 			}
 			now := s.now().Unix()
@@ -353,7 +342,9 @@ func (s *Service) authorizeExisting(ctx context.Context, tx *sql.Tx, r record, i
 func (s *Service) validate(ctx context.Context) error {
 	var invalid bool
 	err := s.readDatabase.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_bluewhale_sessions WHERE status IN ('playing','sealed') AND
- ((price_milli>0 OR first_reward_milli>0)<>(ledger_rows_remaining<>zeroblob(16)) OR
+ (ledger_rows_remaining<>nbi_u128(CASE
+  WHEN legacy=1 OR mode IN ('express','escort') THEN (price_milli>0 OR first_reward_milli>0)
+  ELSE (price_milli>0) + (mode='voyage' AND endless_reward_milli>0) + (rank_mark IS NULL AND first_reward_milli>0) END) OR
  (price_milli>0)<>(entry_operation_id IS NOT NULL)))`).Scan(&invalid)
 	if err == nil && invalid {
 		return host.ErrInvariant

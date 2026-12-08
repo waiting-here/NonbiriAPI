@@ -151,6 +151,7 @@ BEGIN
  ON CONFLICT(event_id,kind,target_id) DO UPDATE SET after_json=excluded.after_json,facts_json=json_patch(facts_json,excluded.facts_json);
 END;
 ALTER TABLE whale_haven_visits DROP COLUMN chazuke_eaten_grams;
+DELETE FROM site_config WHERE key GLOB 'game_bluewhale_*' AND key NOT IN ('game_bluewhale_enabled','game_bluewhale_price_milli','game_bluewhale_express_first_reward_milli','game_bluewhale_voyage_first_reward_milli');
 ALTER TABLE game_rank_counters DROP COLUMN bluewhale_rank_seq;
 DROP TABLE game_bluewhale_bests;
 DROP TABLE game_bluewhale_sessions;

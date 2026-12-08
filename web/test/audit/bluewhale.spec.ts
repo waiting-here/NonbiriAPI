@@ -16,8 +16,9 @@ type Config = Pick<GamesConfig, 'revision' | 'master_enabled' | 'bluewhale'>;
 type Wallets = { balance: string; game_balance: string };
 
 test.skip(process.env.NONBIRI_MANAGEMENT_BROWSER !== '1', 'Requires the management fixture.');
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-test('a paid harbor voyage returns with its verified score on the express leaderboard', async ({
+test('a paid retired voyage records its score without qualifying for a clear', async ({
   browser,
   request,
 }) => {
@@ -32,8 +33,12 @@ test('a paid harbor voyage returns with its verified score on the express leader
   });
   await context.addCookies([
     {
-      name: cookie.Name, value: cookie.Value,
-      domain: new URL(fixture.user_url).hostname, path: '/api', httpOnly: true, sameSite: 'Lax',
+      name: cookie.Name,
+      value: cookie.Value,
+      domain: new URL(fixture.user_url).hostname,
+      path: '/api',
+      httpOnly: true,
+      sameSite: 'Lax',
     },
   ]);
   await context.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
@@ -73,7 +78,16 @@ test('a paid harbor voyage returns with its verified score on the express leader
     await expect(frame.getByRole('button', { name: '暂未开放' })).toBeDisabled();
 
     const ticket = '2.125';
-    const settings = { ...original.bluewhale, enabled: true, price: ticket };
+    const settings = {
+      ...original.bluewhale,
+      enabled: true,
+      price: ticket,
+      express_first_clear_reward_a4: '0.001',
+      voyage_first_clear_reward_a8: '4111',
+      endless_first_clear_reward_a8: '0',
+      bossrush_first_clear_reward: '550',
+      escort_first_clear_reward: '1501',
+    };
     await config({
       expected_revision: original.revision,
       master_enabled: true,
@@ -84,6 +98,20 @@ test('a paid harbor voyage returns with its verified score on the express leader
     const before = await read<Wallets>('/api/games');
     await page.reload();
     await expect(frame.locator('#terms')).toContainText(ticket);
+    await expect(frame.locator('#honors .honor')).toHaveCount(4);
+    const visual = process.env.NONBIRI_VISUAL_DIR;
+    if (visual) await page.screenshot({ path: `${visual}/whale-harbor.png` });
+    await frame.locator('#honors .honor').first().click();
+    await expect(frame.locator('.honor-view')).toContainText('急速航次 · 通关 A10');
+    await frame.locator('.honor-view button').click();
+    await frame.locator('[data-mode="voyage"]').click();
+    await frame.locator('#challenge').click();
+    await expect(frame.locator('[data-level="8"]')).toContainText('4111');
+    if (visual) await page.screenshot({ path: `${visual}/whale-challenges.png` });
+    await frame.locator('[data-level="0"]').press('End');
+    await expect(frame.locator('[data-level="10"]')).toBeInViewport();
+    await frame.locator('[data-action="close"]').click();
+    await frame.locator('[data-mode="express"]').click();
     const sailing = page.waitForResponse(
       (res) =>
         res.request().method() === 'POST' && new URL(res.url()).pathname === base + '/sessions',
@@ -133,16 +161,24 @@ test('a paid harbor voyage returns with its verified score on the express leader
     await expect(frame.locator('#receipt')).toContainText('已返航');
     await page.reload();
     await expect(page.locator('#harbor-last')).toContainText(
-      'Express · Returned to harbor · ' + receipt.score + ' points',
+      'Express A0 · Returned to harbor · ' + receipt.score + ' points',
     );
     const boards = page.locator('#game-rankings');
-    await expect(boards).toContainText('No clears in this time range yet.');
-    await boards.getByRole('radiogroup', { name: 'Board' }).getByText('Best score', { exact: true }).click();
-    const self = boards.getByRole('row').filter({ hasText: ' · you' });
-    await expect(self).toHaveCount(1);
-    await expect(self.getByRole('cell').last()).toHaveText(receipt.score.toLocaleString('en-US'));
-    await boards.getByRole('radiogroup', { name: 'Voyage' }).getByText('Standard', { exact: true }).click();
-    await expect(boards).toContainText('No scores in this time range yet.');
+    await expect(boards).toContainText('No qualifying runs match these filters.');
+    await expect(boards.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio')).toHaveCount(
+      5,
+    );
+    await boards
+      .getByRole('radiogroup', { name: 'Mode' })
+      .getByText('Endless', { exact: true })
+      .click();
+    await boards.getByRole('combobox', { name: 'Challenge level' }).selectOption('0');
+    await expect(boards).toContainText('No qualifying runs match these filters.');
+    await boards
+      .getByRole('radiogroup', { name: 'Mode' })
+      .getByText('Escort', { exact: true })
+      .click();
+    await expect(boards.getByRole('combobox', { name: 'Challenge level' })).toHaveCount(0);
     const lastWallets = await read<Wallets>('/api/games');
     expect([lastWallets.balance, lastWallets.game_balance]).toEqual([
       after.balance,

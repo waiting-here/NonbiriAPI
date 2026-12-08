@@ -28,7 +28,9 @@ it.each(['express-42', 'voyage-42', 'express-idle-42'])(
   'resumes the full %s recording with its verified score',
   async (name) => {
     const game = fixture(name);
-    const saved = await RecordedRun.restore(game.mode, game.seed, game.body);
+    const saved = await RecordedRun.restore(game.mode, game.seed, game.body, undefined, {
+      legacy: true,
+    });
     expect(saved.run.phase).toBe(game.won ? 'won' : 'lost');
     expect(saved.run.score).toBe(game.score);
     expect(saved.body()).toEqual(game.body);
@@ -55,20 +57,60 @@ it('round trips fresh joystick, dash and resize inputs', async () => {
 it('interrupts restoration after a navigation', async () => {
   const game = fixture('voyage-42');
   const abort = new AbortController();
-  const pending = RecordedRun.restore(game.mode, game.seed, game.body, abort.signal);
+  const pending = RecordedRun.restore(game.mode, game.seed, game.body, abort.signal, {
+    legacy: true,
+  });
   abort.abort();
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 });
 
 it('exports mid-run checkpoints without splitting active RLE movement spans', () => {
-  const uninterrupted = new RecordedRun('express', 11, 1280, 720);
-  const checkpointed = new RecordedRun('express', 11, 1280, 720);
-  for (let tick = 0; tick < 360; tick++) {
-    uninterrupted.step({ x: 1, y: 0 });
-    checkpointed.step({ x: 1, y: 0 });
-    if (tick === 179 || tick === 240) {
-      expect(checkpointed.body().commands.length).toBeGreaterThan(0);
+  // The WASM reactor owns one live simulation. Compare two sequential plays.
+  const move = (save: boolean) => {
+    const recorded = new RecordedRun('express', 11, 1280, 720);
+    for (let tick = 0; tick < 90; tick++) {
+      recorded.step({ x: 1, y: 0 });
+      if (save && (tick === 29 || tick === 59)) expect(recorded.body().commands).toBeTruthy();
     }
-  }
-  expect(checkpointed.body()).toEqual(uninterrupted.body());
+    return recorded.body();
+  };
+  const uninterrupted = move(false);
+  expect(Array.from(atob(uninterrupted.commands), (b) => b.charCodeAt(0))).toEqual([
+    0, 90, 0, 127, 0,
+  ]);
+  expect(move(true)).toEqual(uninterrupted);
+});
+
+it.each(['salvo', 'wake', 'circuit'] as const)(
+  'restores boss rush loadout %s before movement',
+  async (id) => {
+    const play = new RecordedRun('bossrush', 42, 1080, 680);
+    expect(play.run.phase).toBe('loadout');
+    const boss = play.run.nextBoss;
+    expect(boss).toBeTruthy();
+    expect(play.build(id)).toBe(true);
+    expect(play.run.level).toBe(12);
+    expect(play.run.maxHp).toBe(id === 'wake' ? 110 : 80);
+    expect(play.run.phase).toBe('play');
+    const saved = await RecordedRun.restore('bossrush', 42, play.body());
+    expect(saved.run.ranks).toEqual(play.run.ranks);
+    expect(saved.run.majors[0]?.kind).toBe(boss);
+  },
+);
+it('shows the rescue boat and a complete departure HUD', () => {
+  const { run } = new RecordedRun('escort', 97, 1334, 750);
+  expect(run.escort?.boat).toMatchObject({ hp: 250, shield: 5000 });
+  expect(run.escort?.beacons).toHaveLength(3);
+  expect(run.escort?.threats).toEqual([]);
+});
+it('restores advanced origins without inheriting choices from a different run', async () => {
+  const play = new RecordedRun('voyage', 42, 1080, 680, { challenge: 9 });
+  expect(play.run.challenge).toBe(9);
+  expect(play.run.stage).toContain('75 秒');
+  const body = play.body();
+  const saved = await RecordedRun.restore('voyage', 42, body, undefined, { challenge: 9 });
+  expect(saved.run.challenge).toBe(9);
+  await expect(
+    RecordedRun.restore('voyage', 42, { ...body, commands: btoa(String.fromCharCode(4, 2)) }),
+  ).rejects.toThrow();
 });

@@ -4,7 +4,7 @@ import {
   isBoss,
   isMajor,
   modes,
-  watchSeconds,
+  type MajorId,
   type BossId,
   type Card,
   type CargoId,
@@ -12,6 +12,7 @@ import {
   type EnemyId,
   type Mode,
 } from './content';
+import type { InkPool } from './ink';
 import type { Hazard } from './attacks';
 import type { Point, ViewSize } from './camera';
 import type { ArcadeCue } from './effects';
@@ -25,13 +26,13 @@ export const supplies = {
     name: '紧急维修',
     tag: '补给',
     glyph: '✚',
-    detail: '当场抢修 45 点生命。「船板敲敲补补，还能再战三百回合！」',
+    detail: '当场回 45 血。船医递来一卷电工胶带，保修到下个浪头。',
   },
   boost: {
     name: '热插拔芯片',
     tag: '补给',
     glyph: 'ϟ',
-    detail: '本航次基础伤害再涨 8%。「带电硬怼一块算力条，猛就完事了！」',
+    detail: '本航次基础伤害 +8%。新芯片刚插上，宿舍跳闸了。',
   },
   haul: {
     name: '金色货单',
@@ -43,6 +44,113 @@ export const supplies = {
 
 export const choiceInfo = (id: Choice) =>
   id in supplies ? supplies[id as keyof typeof supplies] : cards[id as Card];
+export type BuildId = 'salvo' | 'circuit' | 'wake';
+export const trialBuilds = {
+  salvo: {
+    name: '弹幕',
+    title: '弹幕倾泻',
+    tag: '远程火力',
+    glyph: '»',
+    quip: '五连发金弹正面糊脸，站远点照样把首领血条当拉面嗦！',
+    starter: [
+      'chain',
+      'volley',
+      'volley',
+      'pierce',
+      'volley',
+      'fp8',
+      'fp8',
+      'clock',
+      'volley',
+      'fp8',
+      'clock',
+    ],
+    order: ['volley', 'fp8', 'clock', 'echo', 'openweight', 'pierce'],
+  },
+  circuit: {
+    name: '环链',
+    title: '环链电网',
+    tag: '走位刮削',
+    glyph: '◎',
+    quip: '外圈电弧自动索敌、贴身刀环高速修脚，专治多动症恶霸！',
+    starter: [
+      'orbit',
+      'orbit',
+      'chain',
+      'orbit',
+      'volley',
+      'radius',
+      'chain',
+      'radius',
+      'fp8',
+      'chain',
+      'fp8',
+    ],
+    order: ['orbit', 'chain', 'radius', 'paged', 'route', 'fp8', 'volley'],
+  },
+  wake: {
+    name: '冲刺',
+    title: '穿浪破阵',
+    tag: '擦弹暴击',
+    glyph: '✶',
+    quip: '自带 HBM 防弹钢板，穿红圈白嫖算力，一尾巴把首领撞懵！',
+    starter: [
+      'jets',
+      'reflux',
+      'wake',
+      'jets',
+      'wake',
+      'breaker',
+      'reflux',
+      'trawl',
+      'volley',
+      'volley',
+      'hull',
+    ],
+    order: ['jets', 'wake', 'reflux', 'breaker', 'trawl', 'twin', 'hull', 'volley', 'fp8'],
+  },
+} as const;
+export interface EscortBeacon extends Point {
+  index: number;
+  name: string;
+  radius: number;
+  status: 'pending' | 'docking' | 'rescued' | 'missed';
+}
+export interface BoatThreat {
+  id: number;
+  owner: number;
+  from: Point;
+  warning: number;
+  left: number;
+  kind: 'ram' | 'elite' | 'boss';
+}
+export interface EscortState {
+  boat: Point & {
+    hp: number;
+    maxHp: number;
+    heading: number;
+    flash: number;
+    shield: number;
+    maxShield: number;
+    overload: number;
+    disruptLeft: number;
+  };
+  beacons: EscortBeacon[];
+  pier: Point & { name: string; radius: number };
+  leg: number;
+  legSpeed: number;
+  phase: 'sailing' | 'docking' | 'arrived';
+  windowLeft: number;
+  windowMax: number;
+  boarded: number;
+  boardGoal: number;
+  rescued: number;
+  threats: BoatThreat[];
+  ramIn: number;
+  patrolIn: number;
+  blockadeSpawned: boolean;
+  failReason?: 'empty' | 'sunk';
+}
 export interface Foe extends Point {
   id: number;
   kind: EnemyId;
@@ -53,6 +161,12 @@ export interface Foe extends Point {
   flash: number;
   next: number;
   tuning: { tier: number };
+  exposed: number;
+  shield: number;
+  frenzy: number;
+  committed: number;
+  lunge: boolean;
+  boatHunter: boolean;
 }
 export interface Shot extends Point {
   id: number;
@@ -69,7 +183,7 @@ export interface Cargo extends Point {
   kind: CargoId;
 }
 export interface Effect extends Point {
-  kind: 'arc' | 'burst' | 'text' | 'wake' | 'shock' | 'net' | 'callout';
+  kind: 'arc' | 'burst' | 'text' | 'wake' | 'shock' | 'net' | 'callout' | 'bark';
   tx: number;
   ty: number;
   text: string;
@@ -89,7 +203,7 @@ export interface HarborContract extends Point {
 // stable entity objects for interpolation and projects labels from its last frame.
 export class Run {
   declare mode: Mode;
-  declare phase: 'play' | 'pick' | 'won' | 'lost' | 'returned';
+  declare phase: 'play' | 'loadout' | 'intermission' | 'pick' | 'won' | 'lost' | 'returned';
   player: Point = { x: 0, y: 0 };
   declare heading: Point;
   declare dashFrom: Point;
@@ -134,7 +248,38 @@ export class Run {
   declare banner: string;
   declare bannerTime: number;
   declare choices: Choice[];
-  declare nextOrder: number;
+  legacy = false;
+  challenge = 0;
+  dangerZone = -1;
+  warningZone = -1;
+  voices: { kind: MajorId; text: string }[] = [];
+  lineup: Pick<Foe, 'id' | 'kind'>[] = [];
+  declare escort?: EscortState;
+  inkPools: InkPool[] = [];
+  darkInk: number[] = [];
+  lightInk: number[] = [];
+  inkLoad = 0;
+  inkStatus = '';
+  scoreReward = { gain: 0, until: 0 };
+  declare nextArrival: number;
+  declare nextRole: string;
+  declare nextBoss?: BossId;
+  declare pendingUpgrades: number;
+  declare difficulty: number;
+  get rivalSlots() {
+    return this.lineup.length ? this.lineup : this.majors;
+  }
+  get hasInk() {
+    return !!(this.darkInk.length || this.inkPools.length || this.inkLoad);
+  }
+  get canDive() {
+    return !this.legacy && this.mode === 'voyage' && this.phase === 'won' && this.bossesDown === 4;
+  }
+  declare resultScore: number;
+  get cleared() {
+    return this.bossesDown;
+  }
+
   declare needed: number;
   declare power: number;
   sounds = new Set<ArcadeCue>();
@@ -152,23 +297,61 @@ export class Run {
   get hasBoss() {
     return this.foes.some((f) => f.hp > 0 && isBoss(f.kind));
   }
+  get powerText() {
+    const value = this.power;
+    if (value < 1e12) return value.toLocaleString('zh-CN');
+    if (value < Number.MAX_VALUE) return value.toExponential(2);
+    const r = this.ranks;
+    const log =
+      Math.log10(96 + this.kills * 0.8 + this.score * 0.012 + this.dodges * 18) +
+      (this.level - 1) * Math.log10(1.39) +
+      Math.log10(1 + 0.15 * (r.echo + r.route + r.paged + r.offpeak + 2 * r.openweight));
+    return (10 ** (log - Math.floor(log))).toFixed(2) + 'e+' + Math.floor(log);
+  }
   get stage() {
-    if (this.nextOrder > 0) {
-      const tally = '首领 ' + this.bossesDown + '/' + this.route.watches;
-      if (this.mode === 'express') return tally;
-      const watch =
-        this.leadFoe?.tuning.tier ??
-        Math.min(this.route.watches, 1 + Math.floor(this.time / watchSeconds));
-      return '第' + watch + '班 · ' + tally;
+    if (this.legacy)
+      return (
+        this.route.title + ' · 首领 ' + this.bossesDown + (this.mode === 'express' ? '/1' : '/4')
+      );
+    if (this.mode === 'bossrush') {
+      const idx = Math.min(10, this.bossesDown + 1);
+      return '第 ' + idx + '/10 战 · 首领连战';
     }
-    return this.time >= this.route.normal3
-      ? '幻觉回流'
-      : this.time >= this.route.normal2
-        ? '限流潮汐'
-        : '外港引航';
+    if (this.mode === 'escort' && this.escort) {
+      const e = this.escort;
+      const prefix = '已救 ' + e.rescued + '/3';
+      if (e.phase === 'docking') {
+        return (
+          prefix +
+          ' · 接人 ' +
+          Math.floor(e.boarded) +
+          '/' +
+          e.boardGoal +
+          's（剩 ' +
+          Math.ceil(e.windowLeft) +
+          's）'
+        );
+      }
+      const dest = e.leg < 3 ? e.beacons[e.leg].name.slice(0, 4) : '内湾码头';
+      return prefix + ' · 驶向' + dest;
+    }
+    const watch =
+      this.mode === 'endless'
+        ? '深潜 ' + (this.cleared + 1) + ' 班'
+        : '第 ' + (this.cleared + 1) + ' 班';
+    const lead = this.leadFoe;
+    if (lead) return watch + (isBoss(lead.kind) ? ' · 首领战' : ' · 精英战');
+    return (
+      watch +
+      ' · ' +
+      (this.nextRole === 'elite' ? '精英' : '首领') +
+      ' ' +
+      Math.max(0, Math.ceil(this.nextArrival - this.time)) +
+      ' 秒'
+    );
   }
   get ringRadius() {
-    return 44 + this.ranks.radius * 12;
+    return 44 + this.ranks.radius * 12 + (this.legacy ? 0 : this.ranks.magnet * 6);
   }
   get dashCooldown() {
     return 4.2 - 0.6 * this.ranks.reflux;

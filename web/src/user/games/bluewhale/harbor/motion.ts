@@ -13,6 +13,7 @@ function remember(p: Point) {
 }
 export function rememberPose(run: Run) {
   remember(run.player);
+  if (run.escort) remember(run.escort.boat);
   previousAngle = run.angle;
   for (const f of run.foes) remember(f);
   for (const s of run.shots) remember(s);

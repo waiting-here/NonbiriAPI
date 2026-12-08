@@ -9,7 +9,7 @@ complete recovery set before running the explicit offline conversion.
 | --- | --- |
 | Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 63 directly. |
 | v1.5.1, exact schema 63 | Start the service with its matching configuration and master key. |
-| Exact v1.5.0 schema 62 | Run the offline upgrader to audit and retire Gateway capability declarations, backfill Whale Haven chazuke settings and visit tracking, and switch Blue Whale to dual leaderboards and endless seal storage without rescanning Lake Notes casts. |
+| Exact v1.5.0 schema 62 | Run the offline upgrader to audit and retire Gateway capability declarations, backfill Whale Haven chazuke settings and visit tracking, and add five Blue Whale rankings, four save slots and challenge rewards without rescanning Lake Notes casts. |
 | Exact v1.4.3 schema 59 | The same converter also prepares saved Lake Notes casts, caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
 | Exact v1.4.2 schema 56 | Use the v1.5.1 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
 | Exact v1.4.0 / v1.4.1 schema 55 | The same converter also adds sign-in presentation settings. |
@@ -80,7 +80,9 @@ The upgrader lists the accepted source versions and their source identities.
 
 Schema 63 audits stored declarations before retiring `gateway_model_capabilities` and `gateway_model_capabilities_state`. Review `gateway_changes` in the [offline check](gateway-model-controls.md) for changes to standard presets, including removal of their local output ceilings and the switch to on-demand reasoning. Unsupported controls such as lossy `omit_false` storage, custom token caps, or reduced effort sets stop the upgrade and leave the source unchanged.
 
-The converter adds six indexes for cleanup of expired duel history and picture-book configurations. It adds Whale Haven general-credit `chazuke` defaults and `whale_haven_visits.chazuke_eaten_grams`, extends `game_rank_counters` with `bluewhale_rank_seq`, adds endless `sealed` session state and elapsed-time/rank-sequence columns to `game_bluewhale_sessions` (preserving existing sessions, first-clear continuity and ledger history with `rank_seq=0`), and replaces `game_bluewhale_bests` with empty dual `speedrun`/`score` all-time boards. Upgrading from schema 62 skips rescanning Lake Notes checkpoints.
+The converter adds six indexes for cleanup of expired duel history and picture-book configurations. It adds Whale Haven general-credit `chazuke` defaults and `whale_haven_visits.chazuke_eaten_grams`. From schema 62 it skips rescanning Lake Notes checkpoints.
+
+Blue Whale starts five empty rankings. The converter keeps existing tickets, wallet splits, payouts and ledger history. Active legacy voyages can settle under the previous replay rules without entering the new rankings. Each original first clear still counts for A0 and unlocks A1 in that mode. The converter retains the two existing base amounts and adds twelve configurable award amounts. New sessions can save at upgrade choices in four slots, with one shared by standard and endless.
 
 Schema 62 adds Blue Whale sessions, per-mode personal bests and the accounting needed for paid voyages. New and upgraded installations keep Blue Whale closed until enabled. Existing game records retain their balances and ranks.
 
@@ -116,7 +118,7 @@ Model waits start empty. Conversion derives historical log details only where
 retained evidence supports them. Whale Haven and cash-out both start closed.
 Existing game saves and recorded decisions keep their original rules and facts.
 
-Account export uses format 42. It includes retained Blue Whale sessions, dual-board bests and per-mode first-clear flags. It includes the owner's model
+Account export uses format 42. It includes retained Blue Whale sessions, five-mode rank records, first achievements and permanent badges. It includes the owner's model
 consumption limits and usage plus Whale Haven balances, home when adopted and
 currency movements. It also includes retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v42.json`.
 [Account export contract](api-contract.md#9-export-privacy-and-account-deletion)

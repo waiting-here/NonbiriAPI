@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -32,7 +33,7 @@ func TestRecordedGames(t *testing.T) {
 			}
 			got, err := Verify(t.Context(), fixture.Seed, fixture.Mode, fixture.Body)
 			want := Result{Won: fixture.Won, Score: fixture.Score, Ticks: fixture.Ticks}
-			if err != nil || got != want {
+			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %+v, err %v; want %+v", got, err, want)
 			}
 		})
@@ -200,7 +201,7 @@ func TestEndlessCrossesOneHourAndMatchesSegmentedSnapshotReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("final segment verify failed: %v", err)
 	}
-	if gotRes != wantRes {
+	if !reflect.DeepEqual(gotRes, wantRes) {
 		t.Fatalf("segmented mismatch: got %+v, want %+v", gotRes, wantRes)
 	}
 

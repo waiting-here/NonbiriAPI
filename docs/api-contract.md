@@ -1511,17 +1511,35 @@ Each leaderboard returns `{spec,window_days,window_start,as_of,rules_version:2,r
 
 #### Blue Whale (Test)
 
-The game center lists express first and standard second. Their API identifiers are `express` and `voyage`. An administrator can enable the game and set its entry price (default 100 credits) and each mode’s first-clear award (default 1,000 and 5,000 general credits). The default is closed. Starting a voyage fixes its price, funding split and possible first-clear award. Each account earns the award once per mode. Further runs compete for score.
+Blue Whale starts closed. An administrator can set the ticket price (default 100 credits) and 14 general-credit amounts. Starting fixes the funding split and both potential rewards for a standard voyage. An account can play one active voyage and keep four independent saves. Standard and endless share a slot.
 
 | User route | Contract |
 | --- | --- |
-| `POST /api/games/bluewhale/sessions` | Send `{mode}` and an idempotency key. Returns the owner’s session and seed. Each account can have one active voyage. |
-| `GET /api/games/bluewhale/session` | Returns the active session, latest retained result, or `null`. |
-| `POST /api/games/bluewhale/sessions/{id}/finish` | Submit the recorded controls. Server replay determines outcome and score. Retry with the identical recording to retrieve the committed result. |
-| `POST /api/games/bluewhale/sessions/{id}/abandon` | Send `{}` to discard the run. The entry fee is spent and the run stays off the board. |
-| `GET /api/games/bluewhale/leaderboard?mode=express` | Returns that mode’s top 20 personal bests and the reader’s own row when outside the top 20. Standard uses `mode=voyage`. |
+| `POST /api/games/bluewhale/sessions` | Send `{mode,challenge?}` and `Idempotency-Key`. Start `express`, `voyage`, `bossrush` or `escort`. Challenge defaults to 0. Express and standard each unlock levels 1–10 by clearing the previous level. Resume or discard an occupied slot first. |
+| `GET /api/games/bluewhale/state` | Returns `{current,sealed,progress}`. The current session is the active voyage, latest retained terminal result or null. Saved sessions include the verified snapshot with the original hand. Progress lists earned levels by mode in `clears` and permanent badge IDs in `badges`. |
+| `GET /api/games/bluewhale/session` | Compatibility lookup for one active voyage, saved voyage, latest retained result or null, in that order. |
+| `POST /api/games/bluewhale/sessions/{id}/seal` | Submit the current recording segment at an upgrade choice. Saves the hand, combat state and random state. |
+| `POST /api/games/bluewhale/sessions/{id}/resume` | Send `{}` and `Idempotency-Key` when choosing a card. Start the next segment with that choice. Opening the hand leaves the save intact. |
+| `POST /api/games/bluewhale/sessions/{id}/checkpoint` | Submit the four-watch victory segment. Returns the same ticket in `endless` mode with an independent `standard` receipt. Begin the next segment with the dive command or abandon the continuation. |
+| `POST /api/games/bluewhale/sessions/{id}/finish` | Submit controls through the final outcome or voluntary return. A standard victory may also finish here without continuing. |
+| `POST /api/games/bluewhale/sessions/{id}/abandon` | Send `{}` to discard the active or sealed voyage. The ticket stays spent and confirmed awards and ranks stand. |
+| `GET /api/games/bluewhale/leaderboard` | Supply `mode`, optional `window` (`7d` by default, `30d` or `all`) and optionally `challenge=0` through `10` for express, standard or endless. Omitting the level compares all levels. |
 
-Completing the route, losing at sea or returning with a verified score can improve the player’s best. A return at 60 minutes of active play also settles the earned score. Pauses and upgrade choices stop the gameplay clock. Ties sort by the earliest time the score was reached and then by account ID. The existing game-profile visibility setting governs names and avatars. Active sessions expire after 24 hours. A service restart cancels outstanding voyages and refunds the original wallets. Settled sessions remain available to the owner for 30 days.
+Pass `?segment=N` on session mutations using the returned segment number. It starts at 0, which may be omitted, and increments on resume and checkpoint. Replay submissions contain `{width,height,commands,retired}` with base64-encoded controls, up to 2 MiB of JSON. Use the identical body for retries. The server derives the outcome from its seed and verified snapshots. When offline, keep the standard victory recording separate and submit it before the dive segment.
+
+| Mode | First qualifying result | Default A0 or fixed award | Ranking, in order before higher score |
+| --- | --- | ---: | --- |
+| `express` | Clear one watch | 1,000 | Higher level, faster finish |
+| `voyage` | Clear four watches | 5,000 | Higher level, faster finish |
+| `endless` | Defeat the entire fifth elite wave | 1,000 | Higher inherited level, more half-watches, faster arrival |
+| `bossrush` | Defeat one boss | 500 | More bosses defeated, faster arrival |
+| `escort` | Bring at least one rescued group to port | 1,500 | More groups, fewer overloads, less cumulative hull damage, faster finish |
+
+Each stable identity earns each of 35 qualifications once. Express and endless default to 200, 600 and 1,000 per level at A1–3, A4–7 and A8–10. Standard defaults to 1,000, 3,000 and 5,000 per level. A zero award still records completion. A10 clears, defeating all ten bosses and rescuing all three groups grant the badges `express_a10`, `voyage_a10`, `bossrush_10` and `escort_3` without additional payment.
+
+Boards return `{as_of,mode,challenge?,window,rows,me}` with the best qualifying result per player in the selected window, up to 20 rows and the reader’s eligible row outside that set. Tied ranks skip positions (1, 1, 3) and retain confirmation order. Current profile visibility applies. A verified `mark` uses `elapsed_centis` and `loss_tenths`. Endless and boss rush lock score and time at each completed milestone. Qualifying saves can rank immediately with `live=true`. Repeating the same progress keeps the original confirmation time. The receipt’s `personal_best` concerns that level’s all-time record.
+
+Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels new active voyages and refunds their original wallets. Pre-upgrade active tickets can finish under their previous rules until expiry. Terminal results remain available for 30 days.
 
 ### 5.5 Three-player rock-paper-scissors
 
@@ -2742,7 +2760,7 @@ not proof that deletion has finished; read its cleanup status.
 
 ## 9. Export, privacy, and account deletion
 
-`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v42.json`, with `schema_version:42` and `generated_at`. All fields below describe that current format. Blue Whale includes retained voyages (including elapsed seconds and seal/resume timestamps, omitting internal run snapshots), dual-board personal bests (`speedrun|score`) and first-clear records. Whale Haven includes the auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
+`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v42.json`, with `schema_version:42` and `generated_at`. All fields below describe that current format. Blue Whale includes retained voyage receipts, challenge levels, elapsed time, seal and resume timestamps, ranked results for five modes, earned qualifications and badges. Internal run snapshots and raw controls are omitted. Whale Haven includes the auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
 Structured failure/delivery snapshots and restricted raw diagnostics are also
 excluded; the export retains its existing safe request summaries.
 

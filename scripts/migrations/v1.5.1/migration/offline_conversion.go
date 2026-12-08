@@ -158,7 +158,7 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 			if source < 62 {
 				return operationFailure(ctx, "source configuration validation", db.ValidatePreBlueWhaleStorageControls(ctx, read, codec))
 			}
-			return operationFailure(ctx, "source configuration validation", db.ValidateStorageControls(ctx, read, codec))
+			return operationFailure(ctx, "source configuration validation", db.ValidateBlueWhale62StorageControls(ctx, read, codec))
 		}
 		// Release this SQLite reader while retaining the stopped-database lease.
 		if err := read.Close(); err != nil {
@@ -221,7 +221,7 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 		if source < 62 {
 			return db.ValidatePreBlueWhaleStorageControls(ctx, tx, codec)
 		}
-		return db.ValidateStorageControls(ctx, tx, codec)
+		return db.ValidateBlueWhale62StorageControls(ctx, tx, codec)
 	}); err != nil {
 		return err
 	}
@@ -309,7 +309,7 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 	}); err != nil {
 		return err
 	}
-	if err := offlineStep(ctx, "migration", targetSchema, "game_bluewhale_sessions", "Blue Whale dual leaderboards and endless seal state", func() error {
+	if err := offlineStep(ctx, "migration", targetSchema, "game_bluewhale_sessions", "Blue Whale challenge rewards, checkpoints and mode rankings", func() error {
 		_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSchema63SQL)
 		return err
 	}); err != nil {

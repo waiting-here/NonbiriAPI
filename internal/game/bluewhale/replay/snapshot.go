@@ -10,7 +10,14 @@ import (
 )
 
 const MaxSnapshotBytes = 524288
-const SnapshotVersion = 1
+const SnapshotVersion = 2
+
+func snapshotVersion(v *VoyageState) int {
+	if v == nil {
+		return 1
+	}
+	return SnapshotVersion
+}
 
 type snapshotTuning struct {
 	Tier     int     `json:"tier"`
@@ -32,6 +39,7 @@ type snapshotLunge struct {
 }
 
 type snapshotFoe struct {
+	FoeState
 	Point
 	ID        int            `json:"id"`
 	Kind      string         `json:"kind"`
@@ -74,6 +82,7 @@ type snapshotPickup struct {
 }
 
 type snapshotHazard struct {
+	Cue *Cue `json:"cue,omitempty"`
 	Point
 	Shape   string   `json:"shape"`
 	Ink     string   `json:"ink"`
@@ -97,8 +106,9 @@ type snapshotOrder struct {
 }
 
 type runSnapshot struct {
-	Version int `json:"version"`
-	Ticks   int `json:"ticks"`
+	Voyage  *VoyageState `json:"voyage,omitempty"`
+	Version int          `json:"version"`
+	Ticks   int          `json:"ticks"`
 
 	Mode          string `json:"mode"`
 	Phase         string `json:"phase"`
@@ -226,7 +236,7 @@ func (r *Run) MarshalSnapshot() ([]byte, error) {
 	if r == nil {
 		return nil, ErrInvalid
 	}
-	if _, ok := routes[r.Mode]; !ok || (r.Phase != "play" && r.Phase != "pick") {
+	if _, ok := routeFor(r.Mode, r.VoyageState); !ok || (r.Phase != "play" && r.Phase != "pick" && !r.canDive()) {
 		return nil, ErrInvalid
 	}
 	foes := make([]snapshotFoe, len(r.Foes))
@@ -236,7 +246,7 @@ func (r *Run) MarshalSnapshot() ([]byte, error) {
 			lg = &snapshotLunge{Point: f.lunge.Point, Remaining: f.lunge.remaining, Damage: f.lunge.damage, Radius: f.lunge.radius}
 		}
 		foes[i] = snapshotFoe{
-			Point:     f.Point,
+			FoeState: f.FoeState, Point: f.Point,
 			ID:        f.ID,
 			Kind:      f.Kind,
 			HP:        f.HP,
@@ -290,7 +300,7 @@ func (r *Run) MarshalSnapshot() ([]byte, error) {
 			ld = &v
 		}
 		hazards[i] = snapshotHazard{
-			Point:   h.Point,
+			Cue: h.Cue, Point: h.Point,
 			Shape:   h.Shape,
 			Ink:     h.Ink,
 			TX:      h.TX,
@@ -318,7 +328,8 @@ func (r *Run) MarshalSnapshot() ([]byte, error) {
 	ranks := map[string]float64{}
 	maps.Copy(ranks, r.Ranks)
 	snap := runSnapshot{
-		Version:        SnapshotVersion,
+		Voyage:         r.VoyageState,
+		Version:        snapshotVersion(r.VoyageState),
 		Ticks:          r.ticks,
 		Mode:           r.Mode,
 		Phase:          r.Phase,
@@ -421,9 +432,27 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 	if dec.Decode(&struct{}{}) != io.EOF {
 		return nil, ErrInvalid
 	}
-	rt, ok := routes[snap.Mode]
-	if !ok || snap.Version != SnapshotVersion || (snap.Phase != "play" && snap.Phase != "pick") {
+	rt, ok := routeFor(snap.Mode, snap.Voyage)
+	if !ok || snap.Version != snapshotVersion(snap.Voyage) || (snap.Phase != "play" && snap.Phase != "pick" && !(snap.Voyage != nil && snap.Phase == "won" && snap.Mode == "voyage" && snap.BossesDown == 4)) {
 		return nil, ErrInvalid
+	}
+	if v := snap.Voyage; v != nil {
+		// These are the state containers and indexes needed by the next step.
+		// No client-supplied state is accepted as proof of a result.
+		if v.InkCells == nil || v.Bags == nil || v.LastDraw == nil || snap.BossesDown < 0 || v.Challenge < 0 || v.Challenge > 10 {
+			return nil, ErrInvalid
+		}
+		if snap.Mode == "bossrush" && (len(v.BossOrder) != len(voyageBosses) || snap.BossesDown >= len(v.BossOrder)) {
+			return nil, ErrInvalid
+		}
+		if (v.Escort != nil) != (snap.Mode == "escort") {
+			return nil, ErrInvalid
+		}
+		if e := v.Escort; e != nil {
+			if e.Leg < 0 || e.Leg > 3 || e.Leg == 3 && e.Phase == "docking" || slices.Contains(e.Threats, nil) {
+				return nil, ErrInvalid
+			}
+		}
 	}
 	if snap.Ticks < 0 || snap.Level < 1 || snap.Score < 0 || snap.HP <= 0 || snap.MaxHP <= 0 ||
 		snap.Viewport.Width <= 0 || snap.Viewport.Height <= 0 || math.IsNaN(snap.Time) || math.IsInf(snap.Time, 0) ||
@@ -460,6 +489,7 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 			lg = &lunge{Point: sf.Lunge.Point, remaining: sf.Lunge.Remaining, damage: sf.Lunge.Damage, radius: sf.Lunge.Radius}
 		}
 		f := &Foe{
+			FoeState:  sf.FoeState,
 			Point:     sf.Point,
 			ID:        sf.ID,
 			Kind:      sf.Kind,
@@ -518,12 +548,16 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 	}
 	hazards := make([]*Hazard, len(snap.Hazards))
 	for i, sh := range snap.Hazards {
+		if c := sh.Cue; c != nil && c.Kind == "basket" && c.Pivot == nil {
+			return nil, ErrInvalid
+		}
 		var ld *float64
 		if sh.Lead != nil {
 			v := *sh.Lead
 			ld = &v
 		}
 		hazards[i] = &Hazard{
+			Cue:     sh.Cue,
 			Point:   sh.Point,
 			Shape:   sh.Shape,
 			Ink:     sh.Ink,
@@ -542,7 +576,7 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 	}
 	var contractCopy *Contract
 	if snap.Contract != nil {
-		if !slices.Contains(contractKinds, snap.Contract.Kind) {
+		if !slices.Contains(contractKinds, snap.Contract.Kind) && !(snap.Mode == "escort" && snap.Contract.Kind == "shiprepair") {
 			return nil, ErrInvalid
 		}
 		cp := *snap.Contract
@@ -561,6 +595,7 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 		}
 	}
 	return &Run{
+		VoyageState:    snap.Voyage,
 		ticks:          snap.Ticks,
 		Mode:           snap.Mode,
 		Phase:          snap.Phase,

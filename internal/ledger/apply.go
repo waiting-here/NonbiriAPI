@@ -183,11 +183,7 @@ func validatePlan(plan Plan) error {
 	if !validSourceID(spec.sourceType, spec.sourceID) || spec.sourceType == sourceOperation && spec.sourceID != spec.meta.OperationID {
 		return ErrInvalidPlan
 	}
-	if operationRules[spec.kind].positiveSequence {
-		if spec.sourceSeq.Big().Sign() <= 0 {
-			return ErrInvalidPlan
-		}
-	} else if spec.sourceSeq.Big().Sign() != 0 {
+	if !validSourceSequence(spec.kind, spec.sourceSeq) {
 		return ErrInvalidPlan
 	}
 	if spec.reason != "" {
@@ -235,7 +231,7 @@ func validatePlan(plan Plan) error {
 	if spec.capacity.consume != nil && !validReservation(*spec.capacity.consume) {
 		return ErrInvalidPlan
 	}
-	if spec.capacity.consumeAll && (spec.capacity.consume == nil || (spec.kind != KindRPSTerminal && spec.kind != KindRPSRefund) || len(spec.capacity.releaseAll) != 0 || spec.capacity.reserve != nil) {
+	if spec.capacity.consumeAll && (spec.capacity.consume == nil || (spec.kind != KindRPSTerminal && spec.kind != KindRPSRefund && spec.kind != KindBlueWhaleRefund && spec.kind != KindBlueWhaleReward) || len(spec.capacity.releaseAll) != 0 || spec.capacity.reserve != nil) {
 		return ErrInvalidPlan
 	}
 	for _, ref := range spec.capacity.releaseAll {

@@ -588,11 +588,11 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 	}
 
 	var score, rewardMilli, firstClear, elapsed, rankSeq int64
-	if err := target.ReadDB().QueryRow(`SELECT score,reward_milli,first_clear,elapsed_seconds,rank_seq FROM game_bluewhale_sessions WHERE id=?`, completedID).Scan(&score, &rewardMilli, &firstClear, &elapsed, &rankSeq); err != nil || score != 8500 || rewardMilli != 1000000 || firstClear != 1 || elapsed != 0 || rankSeq != 0 {
+	if err := target.ReadDB().QueryRow(`SELECT score,reward_milli,first_clear,elapsed_seconds,rank_seq FROM game_bluewhale_sessions WHERE legacy=1 AND id=?`, completedID).Scan(&score, &rewardMilli, &firstClear, &elapsed, &rankSeq); err != nil || score != 8500 || rewardMilli != 1000000 || firstClear != 1 || elapsed != 0 || rankSeq != 0 {
 		t.Fatalf("completed legacy session altered: score=%d reward=%d clear=%d elapsed=%d seq=%d err=%v", score, rewardMilli, firstClear, elapsed, rankSeq, err)
 	}
 	var playingStatus string
-	if err := target.ReadDB().QueryRow(`SELECT status FROM game_bluewhale_sessions WHERE id=?`, playingID).Scan(&playingStatus); err != nil || playingStatus != "playing" {
+	if err := target.ReadDB().QueryRow(`SELECT status FROM game_bluewhale_sessions WHERE legacy=1 AND id=?`, playingID).Scan(&playingStatus); err != nil || playingStatus != "playing" {
 		t.Fatalf("active playing session altered: %q %v", playingStatus, err)
 	}
 

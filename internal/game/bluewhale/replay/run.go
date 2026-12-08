@@ -128,6 +128,7 @@ type lunge struct {
 	remaining, damage, radius float64
 }
 type Foe struct {
+	FoeState
 	Point
 	ID                                         int
 	Kind                                       string
@@ -161,6 +162,7 @@ type Gate struct {
 	Angle *float64 `json:"angle,omitempty"`
 }
 type Hazard struct {
+	Cue *Cue `json:"cue,omitempty"`
 	Point
 	Shape   string  `json:"shape"`
 	Ink     string  `json:"ink"`
@@ -195,7 +197,10 @@ type Effect struct {
 	Length float64 `json:"length"`
 }
 type Run struct {
+	*VoyageState
 	ticks int
+	// The replay budget resets on a verified save or a dive, not on a pause.
+	SegmentTicks int `json:"segmentTicks"`
 
 	Mode     string `json:"mode"`
 	Phase    string `json:"phase"`
@@ -272,6 +277,10 @@ type Run struct {
 }
 
 func (r *Run) random() float64 {
+	if r.VoyageState != nil {
+		r.rng = r.rng*1664525 + 1013904223
+		return float64(r.rng) / 4294967296
+	}
 	r.rng += 0x6d2b79f5
 	t := r.rng
 	t = (t ^ (t >> 15)) * (t | 1)
@@ -287,7 +296,11 @@ func (r *Run) shuffle(values []string) []string {
 	return v
 }
 func NewRun(mode string, seed uint32, w, h int, visual bool) *Run {
+	return newRun(mode, seed, w, h, visual, nil)
+}
+func newRun(mode string, seed uint32, w, h int, visual bool, v *VoyageState) *Run {
 	r := &Run{
+		VoyageState:    v,
 		Mode:           mode,
 		route:          routes[mode],
 		rng:            seed,
@@ -315,7 +328,11 @@ func NewRun(mode string, seed uint32, w, h int, visual bool) *Run {
 	}
 	r.DashFrom = r.Player
 	r.nextDrillAt = r.route.drillAt
-	if r.route.watches > 0 {
+	if v != nil {
+		if r.initVoyage() {
+			return r
+		}
+	} else if r.route.watches > 0 {
 		elite, boss := r.shuffle(eliteKinds), r.shuffle(bossKinds)
 		for i := 0; i < r.route.watches; i++ {
 			r.orders = append(r.orders, order{elite[i], float64(150*i + 96), i + 1}, order{boss[i], float64(150 * (i + 1)), i + 1})
@@ -339,7 +356,7 @@ func (r *Run) needed() float64 {
 func (r *Run) power() float64 {
 	k := r.Ranks
 	rares := k["echo"] + k["route"] + k["paged"] + k["offpeak"] + k["openweight"]*2
-	return math.Round((96 + float64(r.Kills)*.8 + float64(r.Score)*.012 + float64(r.Dodges)*18) * math.Pow(1.39, float64(r.Level-1)) * (1 + .15*rares))
+	return min(math.MaxFloat64, math.Round((96+float64(r.Kills)*.8+float64(r.Score)*.012+float64(r.Dodges)*18)*math.Pow(1.39, float64(r.Level-1))*(1+.15*rares)))
 }
 func (r *Run) attack() float64 {
 	return (1 + r.Ranks["fp8"]*.22 + r.extraPower) * choose(r.ThinkLeft > 0, 1.28, 1.)
@@ -367,7 +384,7 @@ func (r *Run) speed() float64 {
 	if !r.Moving {
 		return 0
 	}
-	return (141 + r.Ranks["motor"]*12.7) * r.strideFraction
+	return (141 + r.Ranks["motor"]*12.7) * r.strideFraction * r.inkPace()
 }
 func (r *Run) hasBoss() bool {
 	return slices.ContainsFunc(r.majors, func(f *Foe) bool { return f.data.boss })

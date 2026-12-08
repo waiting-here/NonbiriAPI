@@ -110,7 +110,7 @@ export function techPage(section: string, back: string, run?: Run) {
       : '';
   return (
     '<div class="tech-head"><div><h2 id="sheet-title">科技树</h2><p>' +
-    (run ? '本航次 Lv.' + run.level : '船新航前预览') +
+    (run ? '本航次 Lv.' + run.level : '航前预览') +
     ' · ' +
     cardIds.length +
     ' 项神装改装</p></div><button class="ghost" data-action="back">' +

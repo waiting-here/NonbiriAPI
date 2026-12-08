@@ -64,7 +64,19 @@ const INITIAL_CONFIG: GamesConfig = {
     enabled: false,
     price: '100',
     express_first_clear_reward: '1000',
+    express_first_clear_reward_a1: '200',
+    express_first_clear_reward_a4: '600',
+    express_first_clear_reward_a8: '1000',
     voyage_first_clear_reward: '5000',
+    voyage_first_clear_reward_a1: '1000',
+    voyage_first_clear_reward_a4: '3000',
+    voyage_first_clear_reward_a8: '5000',
+    endless_first_clear_reward: '1000',
+    endless_first_clear_reward_a1: '200',
+    endless_first_clear_reward_a4: '600',
+    endless_first_clear_reward_a8: '1000',
+    bossrush_first_clear_reward: '500',
+    escort_first_clear_reward: '1500',
   },
   steadycatch: { enabled: false, price: '0', first_clear_reward: '0' },
   revision: '7',
@@ -623,31 +635,59 @@ for (const width of [390, 1440]) {
   });
 }
 
-test('edit both Blue Whale rewards and save the shared entry price', async ({ context, page }) => {
+test('save all Blue Whale reward bands independently with the shared entry price', async ({
+  context,
+  page,
+}) => {
   const config = {
     current: structuredClone(INITIAL_CONFIG),
     patches: [] as Record<string, unknown>[],
   };
   await prepare(context, page, config);
+  await page.setViewportSize({ width: 1440, height: 1050 });
   await page.goto(ADMIN_ORIGIN + '/games');
   const row = page.locator('.admin-game-row').filter({ hasText: 'Blue Whale (Test)' });
   await row.getByRole('switch').press('Space');
   await row.getByRole('button').click();
   const dialog = page.locator('.nb-expandable-panel:not([hidden])');
-  await dialog.getByRole('spinbutton', { name: 'Entry per voyage' }).fill('9.125');
-  await dialog.getByRole('spinbutton', { name: 'Express first-clear general credits' }).fill('17');
-  await dialog.getByRole('spinbutton', { name: 'Standard first-clear general credits' }).fill('31');
+  const expected: GamesConfig['bluewhale'] = {
+    enabled: true,
+    price: '9.125',
+    express_first_clear_reward: '0',
+    express_first_clear_reward_a1: '0.001',
+    express_first_clear_reward_a4: '33',
+    express_first_clear_reward_a8: '34',
+    voyage_first_clear_reward: '35',
+    voyage_first_clear_reward_a1: '36',
+    voyage_first_clear_reward_a4: '37',
+    voyage_first_clear_reward_a8: '38',
+    endless_first_clear_reward: '39',
+    endless_first_clear_reward_a1: '40',
+    endless_first_clear_reward_a4: '41',
+    endless_first_clear_reward_a8: '42',
+    bossrush_first_clear_reward: '43',
+    escort_first_clear_reward: '44',
+  };
+  const entry = (key: string) => dialog.locator('input[name="bluewhale.' + key + '"]');
+  await expect(dialog.getByRole('spinbutton')).toHaveCount(15);
+  await expect(entry('voyage_first_clear_reward_a4')).toHaveAccessibleName(
+    'Standard A4–A7 per level',
+  );
+  for (const [key, value] of Object.entries(expected))
+    if (typeof value === 'string') await entry(key).fill(value);
+  const visual = process.env.NONBIRI_VISUAL_DIR;
+  if (visual) await page.screenshot({ path: `${visual}/whale-settings.png` });
   await dialog.getByRole('button', { name: 'Save all changes' }).click();
-  await expect
-    .poll(() => config.current.bluewhale)
-    .toEqual({
-      enabled: true,
-      price: '9.125',
-      express_first_clear_reward: '17',
-      voyage_first_clear_reward: '31',
-    });
+  await expect.poll(() => config.current.bluewhale).toEqual(expected);
   expect(config.patches).toHaveLength(1);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await row.getByRole('button').click();
-  await expect(dialog.getByRole('spinbutton', { name: 'Entry per voyage' })).toHaveValue('9.125');
+  for (const [key, value] of Object.entries(expected))
+    if (typeof value === 'string') await expect(entry(key)).toHaveValue(value);
+  await expect(entry('endless_first_clear_reward_a8')).toBeVisible();
+  if (visual) await page.screenshot({ path: `${visual}/whale-settings-mobile.png` });
+  await entry('endless_first_clear_reward_a8').click();
+  await expect(entry('endless_first_clear_reward_a8')).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

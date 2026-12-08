@@ -98,6 +98,10 @@ test('account page downloads the current export with personal session-header set
     expect(exported.bluewhale).toMatchObject({
       sessions: [],
       bests: [],
+      progress: {
+        clears: { express: [], voyage: [], endless: [], bossrush: [], escort: [] },
+        badges: [],
+      },
       express_first_cleared: false,
       voyage_first_cleared: false,
     });

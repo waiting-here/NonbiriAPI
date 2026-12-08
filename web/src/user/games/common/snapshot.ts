@@ -1,3 +1,4 @@
+import { blueWhaleRewardKeys, blueWhaleRewards } from '@shared/games/bluewhale';
 import type { LakeSettings } from '@shared/lakenotes/api';
 import { useQuery } from '@tanstack/react-query';
 import { useGameVisibility } from './visibility';
@@ -130,8 +131,7 @@ export function normalizeGamesSnapshot(value: unknown): GamesSnapshot {
       'enabled',
       'available',
       'price',
-      'express_first_clear_reward',
-      'voyage_first_clear_reward',
+      ...blueWhaleRewardKeys,
       'express_first_cleared',
       'voyage_first_cleared',
     ],
@@ -249,16 +249,7 @@ export function normalizeGamesSnapshot(value: unknown): GamesSnapshot {
       enabled: booleanValue(harbor.enabled, 'harbor enabled'),
       available: booleanValue(harbor.available, 'harbor available'),
       price: creditsValue(harbor.price, {}, 'harbor entry'),
-      express_first_clear_reward: creditsValue(
-        harbor.express_first_clear_reward,
-        {},
-        'express reward',
-      ),
-      voyage_first_clear_reward: creditsValue(
-        harbor.voyage_first_clear_reward,
-        {},
-        'voyage reward',
-      ),
+      ...blueWhaleRewards(harbor, (value, key) => creditsValue(value, {}, key)),
       express_first_cleared: booleanValue(harbor.express_first_cleared, 'express first clear'),
       voyage_first_cleared: booleanValue(harbor.voyage_first_cleared, 'voyage first clear'),
     },

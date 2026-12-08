@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	blueconfig "github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -233,15 +234,28 @@ func ValidateCurrentStorage(ctx context.Context, q queryer, codec secret.Generat
 // ValidateStorageControls checks the seeds, settings and authenticated root shared
 // by the current schema and the supported offline source.
 func ValidateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
-	return validateStorageControls(ctx, q, codec, false)
+	return validateStorageControls(ctx, q, codec, nil)
 }
 
 // ValidatePreBlueWhaleStorageControls checks released source databases against their original configuration key set.
 func ValidatePreBlueWhaleStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
-	return validateStorageControls(ctx, q, codec, true)
+	return validateStorageControls(ctx, q, codec, (blueconfig.Codec{}).Keys())
 }
 
-func validateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec, legacy bool) error {
+// ValidateBlueWhale62StorageControls accepts only the four released Blue Whale keys.
+func ValidateBlueWhale62StorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
+	var missing []string
+	for key := range blueconfig.DefaultAmounts() {
+		switch key {
+		case blueconfig.PriceKey, blueconfig.ExpressKey, blueconfig.VoyageKey:
+		default:
+			missing = append(missing, key)
+		}
+	}
+	return validateStorageControls(ctx, q, codec, missing)
+}
+
+func validateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec, absentKeys []string) error {
 	if err := validateStartupSeed(ctx, q); err != nil {
 		return err
 	}
@@ -249,13 +263,11 @@ func validateStorageControls(ctx context.Context, q queryer, codec secret.Genera
 	if err != nil {
 		return err
 	}
-	if legacy {
-		for _, key := range []string{"game_bluewhale_enabled", "game_bluewhale_price_milli", "game_bluewhale_express_first_reward_milli", "game_bluewhale_voyage_first_reward_milli"} {
-			if _, ok := values[key]; ok {
-				return errors.New("unexpected Blue Whale configuration in migration source")
-			}
-			values[key] = *generationTwoConfigCatalog[key].seed
+	for _, key := range absentKeys {
+		if _, ok := values[key]; ok {
+			return errors.New("unexpected Blue Whale configuration in migration source")
 		}
+		values[key] = *generationTwoConfigCatalog[key].seed
 	}
 	if err := validateGenerationTwoSiteConfigSnapshot(values); err != nil {
 		return err

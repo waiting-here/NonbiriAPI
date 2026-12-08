@@ -17,6 +17,15 @@ func TestBlueWhaleRoutesAndMaintenanceSettlement(t *testing.T) {
 		t.Fatalf("configure: %d %s", configured.Code, configured.Body.String())
 	}
 	headers := map[string]string{"Content-Type": "application/json", "Origin": "http://" + auditUserHost, "Idempotency-Key": strings.Repeat("S", 22)}
+	locked := testApplicationRequest(t, f.app.handler, "POST", auditUserHost, "/api/games/bluewhale/sessions", `{"mode":"express","challenge":1}`, f.cookies, headers)
+	if locked.Code != http.StatusBadRequest {
+		t.Fatalf("locked challenge: %d %s", locked.Code, locked.Body.String())
+	}
+	ranked := testApplicationRequest(t, f.app.handler, "GET", auditUserHost, "/api/games/bluewhale/leaderboard?mode=endless&challenge=0", "", f.cookies, nil)
+	var board bluewhale.Board
+	if ranked.Code != http.StatusOK || json.Unmarshal(ranked.Body.Bytes(), &board) != nil || board.Mode != "endless" || board.Challenge == nil || *board.Challenge != 0 || board.Window != "7d" {
+		t.Fatalf("initial leaderboard: %d %s", ranked.Code, ranked.Body.String())
+	}
 	started := testApplicationRequest(t, f.app.handler, "POST", auditUserHost, "/api/games/bluewhale/sessions", `{"mode":"express"}`, f.cookies, headers)
 	if started.Code != 200 {
 		t.Fatalf("start: %d %s", started.Code, started.Body.String())
@@ -46,6 +55,11 @@ func TestBlueWhaleRoutesAndMaintenanceSettlement(t *testing.T) {
 	if read.Code != 200 {
 		t.Fatalf("continue read: %d %s", read.Code, read.Body.String())
 	}
+	harbor := testApplicationRequest(t, f.app.handler, "GET", auditUserHost, "/api/games/bluewhale/state", "", f.cookies, nil)
+	var state bluewhale.State
+	if harbor.Code != http.StatusOK || json.Unmarshal(harbor.Body.Bytes(), &state) != nil || state.Current == nil || state.Current.ID != session.ID {
+		t.Fatalf("continue from harbor: %d %s", harbor.Code, harbor.Body.String())
+	}
 	settled := testApplicationRequest(t, f.app.handler, "POST", auditUserHost, path, `{"width":800,"height":600,"commands":"","retired":true}`, f.cookies, headers)
 	if settled.Code != http.StatusOK {
 		t.Fatal(settled.Code, settled.Body.String())
@@ -53,5 +67,4 @@ func TestBlueWhaleRoutesAndMaintenanceSettlement(t *testing.T) {
 	if err := json.Unmarshal(settled.Body.Bytes(), &session); err != nil || session.Status != "returned" || session.FirstClear {
 		t.Fatal(session, err)
 	}
-
 }

@@ -127,10 +127,7 @@ func validExportOperation(entry UserExportEntry, sourceSeqRaw []byte) bool {
 	if err != nil {
 		return false
 	}
-	if entry.Kind == KindRPSRoundCut {
-		return sequence.Big().Sign() > 0
-	}
-	return sequence.Big().Sign() == 0
+	return validSourceSequence(entry.Kind, sequence)
 }
 
 func formatDisplayCredits(value *big.Int) string {
