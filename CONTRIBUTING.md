@@ -179,11 +179,19 @@ startup check read-only until it recognizes the current schema or a fresh
 installation. Operators back up the instance and explicitly run the upgrader
 before starting the new service. Test conversion failure and retry against a
 supported source, including outstanding payments and completed receipts.
+Convert historical records before startup. If a time-limited receipt or an
+immutable game record still needs an older reader, identify its owner, the
+facts it preserves and the condition for removing it. Self-hosted receipt
+expiry follows the individual instance's upgrade and its original deadline.
 
 For each input restriction, extra request or confirmation, identify the contract
 or user action it protects. Remove redundant checks from hot paths and handle a
 display failure in the smallest affected part of the view. Preserve server-side
 authorization, resource limits, financial invariants and protocol completion.
+For third-party responses, validate the fields used for routing, paging,
+rendering and settlement. Allow extensions in advisory metadata. Preserve
+unknown output when the target protocol can carry it. Report a conversion
+failure if dropping it would change the meaning of an answer or its finish.
 
 ## Commit and pull request guidance
 
