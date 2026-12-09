@@ -15,6 +15,7 @@ import (
 	"time"
 
 	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
+	"github.com/waiting-here/NonbiriAPI/internal/logapi/logtest"
 	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
 )
 
@@ -93,7 +94,8 @@ func newLogFixture(t *testing.T) *logFixture {
 	}
 	database.SetMaxOpenConns(1)
 	statements := []string{
-		`CREATE TABLE users(id INTEGER PRIMARY KEY,discord_id TEXT,username TEXT NOT NULL DEFAULT '',guild_nick TEXT NOT NULL DEFAULT '',is_admin INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE users(id INTEGER PRIMARY KEY,discord_id TEXT,username TEXT NOT NULL DEFAULT '',guild_nick TEXT NOT NULL DEFAULT '',is_admin INTEGER NOT NULL DEFAULT 0,is_banned INTEGER NOT NULL DEFAULT 0,banned_until INTEGER)`,
+		`INSERT INTO users(id,is_admin) VALUES(101,0),(202,0),(1,1)`,
 		`CREATE TABLE admin_account_deletions(alert_id INTEGER PRIMARY KEY,former_user_id INTEGER UNIQUE)`,
 		`CREATE TABLE charity_models(id INTEGER PRIMARY KEY,full_name TEXT NOT NULL UNIQUE)`,
 		`CREATE TABLE charity_reservations(logical_request_id TEXT NOT NULL UNIQUE,charity_model_id INTEGER)`,
@@ -146,11 +148,12 @@ func newLogFixture(t *testing.T) *logFixture {
 	}
 	clock := newLogTestClock(1_000_000)
 	keys := &logTestKeyDeriver{}
-	repository, err := newRepository(database, keys, clock.Now)
+	repository, err := NewRepositoryWithReader(database, database, keys, logtest.Accounts{AdminID: 1, Now: clock.Now})
 	if err != nil {
 		_ = database.Close()
-		t.Fatalf("newRepository: %v", err)
+		t.Fatalf("NewRepositoryWithReader: %v", err)
 	}
+	repository.now = clock.Now
 	fixture := &logFixture{
 		t: t, db: database, clock: clock, keys: keys, repo: repository,
 		selfID: logOpaqueID("req_", 1), charityID: logOpaqueID("req_", 2),

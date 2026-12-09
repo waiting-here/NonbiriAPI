@@ -17,9 +17,8 @@ import (
 func newNumberedLogFixture(t *testing.T) *logFixture {
 	t.Helper()
 	f := newLogFixture(t)
-	f.mustExec(`ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0`)
-	f.mustExec(`ALTER TABLE users ADD COLUMN banned_until INTEGER`)
-	f.mustExec(`INSERT INTO users(id,is_admin,username,discord_id) VALUES(101,0,'caller','caller-identity'),(202,0,'other','other-identity'),(1,1,'admin',NULL)`)
+	f.mustExec(`UPDATE users SET username='caller',discord_id='caller-identity' WHERE id=101`)
+	f.mustExec(`UPDATE users SET username='other',discord_id='other-identity' WHERE id=202`)
 	for id := int64(100); id < 123; id++ {
 		f.insertLog(id, logOpaqueID("req_", uint64(id)), logUserOne, "paged", string(RouteOpenAIChat),
 			string(ResultSuccess), 201, nil, 1000, 1010, [4]int64{}, 0, 0)
@@ -163,6 +162,9 @@ func TestLogNumberedReadsRecheckCurrentAuthorityAndCancellation(t *testing.T) {
 	if _, err := f.repo.GetUser(ctx, logUserOne, f.selfID, attempts); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("banned detail = %v", err)
 	}
+	if _, err := f.repo.ListUser(ctx, logUserOne, ListFilter{Limit: 10}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("banned cursor list = %v", err)
+	}
 	f.mustExec(`UPDATE users SET banned_until=? WHERE id=101`, f.clock.Now().Unix())
 	if _, err := f.repo.ListUser(ctx, logUserOne, filter); err != nil {
 		t.Fatalf("expired ban: %v", err)
@@ -173,6 +175,12 @@ func TestLogNumberedReadsRecheckCurrentAuthorityAndCancellation(t *testing.T) {
 	}
 	if _, err := f.repo.GetAdmin(ctx, f.selfID, attempts); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("admin detail = %v", err)
+	}
+	if _, err := f.repo.ListAdmin(ctx, ListFilter{Limit: 10}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("former admin cursor list = %v", err)
+	}
+	if _, err := f.repo.ExportAdmin(ctx, ListFilter{}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("former admin export = %v", err)
 	}
 	denied := &logStewardTestAuthorizer{results: []error{ErrForbidden, ErrForbidden}}
 	if _, err := f.repo.ListSteward(ctx, logUserOne, filter, denied); !errors.Is(err, ErrForbidden) {
@@ -246,8 +254,8 @@ func TestLogNumberedHTTPStrictProtocolAndEnvelope(t *testing.T) {
 
 func TestLogNumberedRetentionAndHeldOnlyKnownID(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
+	f.addAdminReader(t)
 	user := seedLifecycleLogUser(t, f.store.DB(), "numbered-retention-owner", false)
-	seedLifecycleLogUser(t, f.store.DB(), "", true)
 	now := int64(1_800_000_000)
 	f.repo.now = func() time.Time { return time.Unix(now, 0) }
 	cutoff := now - requestLogRetentionSeconds
@@ -300,9 +308,9 @@ func TestLogNumberedRetentionAndHeldOnlyKnownID(t *testing.T) {
 
 func TestLogNumberedReadsAtTenThousandRowsUseOrderedIndex(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
+	f.addAdminReader(t)
 	user := seedLifecycleLogUser(t, f.store.DB(), "numbered-scale-owner", false)
 	other := seedLifecycleLogUser(t, f.store.DB(), "numbered-scale-other", false)
-	seedLifecycleLogUser(t, f.store.DB(), "", true)
 	f.repo.now = func() time.Time { return time.Unix(1_800_000_000, 0) }
 	_, err := f.store.DB().Exec(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10018)
 INSERT INTO logical_requests(id,user_id,route_kind,model_snapshot,state,attempt_limit,caller_result_class,caller_status,

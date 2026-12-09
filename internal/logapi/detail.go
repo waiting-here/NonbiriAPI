@@ -17,24 +17,19 @@ func (repository *Repository) GetUser(ctx context.Context, userID int64, request
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, logPageTimeout)
+	defer cancel()
+	tx, err := repository.beginPageRead(ctx, "user", userID)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	now, err := repository.decisionNow()
 	if err != nil {
 		return nil, err
 	}
-	var reader logReadQueryer = repository.readDB
-	if filter.Page != nil || repository.readAuth != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, logPageTimeout)
-		defer cancel()
-		tx, err := repository.beginPageRead(ctx, "user", userID, now)
-		if err != nil {
-			return nil, err
-		}
-		defer tx.Rollback()
-		reader = tx
-	}
 	var model string
-	record, err := scanCommon(reader.QueryRowContext(ctx,
+	record, err := scanCommon(tx.QueryRowContext(ctx,
 		`SELECT `+commonListColumns+`,l.model FROM request_logs l WHERE l.logical_request_id=? AND l.user_id=?`,
 		requestID, userID), &model)
 	if err != nil {
@@ -47,12 +42,12 @@ func (repository *Repository) GetUser(ctx context.Context, userID int64, request
 	if err != nil || !utf8.ValidString(model) || len(model) > 512 {
 		return nil, ErrInvariant
 	}
-	sources, err := readLogPrivacySources(ctx, reader, []int64{record.rowID}, 0)
+	sources, err := readLogPrivacySources(ctx, tx, []int64{record.rowID}, 0)
 	if err != nil {
 		return nil, err
 	}
 	redactor := requestDNSRedactor(sources[record.rowID])
-	delivery, _, err := readDelivery(ctx, reader, record.rowID, false)
+	delivery, _, err := readDelivery(ctx, tx, record.rowID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +63,7 @@ func (repository *Repository) GetUser(ctx context.Context, userID int64, request
 			StartedAt: record.startedAt, CompletedAt: int64Pointer(record.completedAt), Usage: usage,
 			Model: model, AttemptCount: strconv.FormatInt(record.attemptCount, 10),
 		}
-		attempts, err := repository.listUserAttempts(ctx, reader, userID, record.rowID, requestID, filter)
+		attempts, err := repository.listUserAttempts(ctx, tx, userID, record.rowID, requestID, filter)
 		if err != nil {
 			return nil, err
 		}
@@ -107,24 +102,19 @@ func (repository *Repository) GetAdmin(ctx context.Context, requestID string, fi
 	if err != nil {
 		return AdminLogDetail{}, err
 	}
-	now, err := repository.decisionNow()
-	if err != nil {
-		return AdminLogDetail{}, err
-	}
-	if filter.Page != nil || repository.readAuth != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, logPageTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, logPageTimeout)
+	defer cancel()
 	tx, err := repository.db.BeginTx(ctx, nil)
 	if err != nil {
 		return AdminLogDetail{}, translateReadError(ctx, err)
 	}
 	defer tx.Rollback()
-	if filter.Page != nil || repository.readAuth != nil {
-		if err := repository.authorizeRead(ctx, tx, "admin", 0, now); err != nil {
-			return AdminLogDetail{}, err
-		}
+	if err := repository.authorizeRead(ctx, tx, "admin", 0); err != nil {
+		return AdminLogDetail{}, err
+	}
+	now, err := repository.decisionNow()
+	if err != nil {
+		return AdminLogDetail{}, err
 	}
 	var userID sql.NullInt64
 	record, identity, err := scanManagementCommon(tx.QueryRowContext(ctx,
@@ -163,7 +153,7 @@ func (repository *Repository) GetAdmin(ctx context.Context, requestID string, fi
 	if err != nil {
 		return AdminLogDetail{}, err
 	}
-	attempts, err := repository.listAdminAttemptsTx(ctx, tx, record.rowID, requestID, filter)
+	attempts, err := repository.listAdminAttempts(ctx, tx, record.rowID, requestID, filter)
 	if err != nil {
 		return AdminLogDetail{}, err
 	}
@@ -194,20 +184,17 @@ func (repository *Repository) GetSteward(
 	if err != nil {
 		return StewardLogDetail{}, err
 	}
-	now, err := repository.decisionNow()
-	if err != nil {
-		return StewardLogDetail{}, err
-	}
-	if filter.Page != nil || repository.readAuth != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, logPageTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, logPageTimeout)
+	defer cancel()
 	tx, redact, err := repository.beginStewardRead(ctx, stewardUserID, authorizer)
 	if err != nil {
 		return StewardLogDetail{}, err
 	}
 	defer tx.Rollback()
+	now, err := repository.decisionNow()
+	if err != nil {
+		return StewardLogDetail{}, err
+	}
 	var userID sql.NullInt64
 	record, identity, err := scanManagementCommon(tx.QueryRowContext(ctx,
 		`SELECT `+commonListColumns+`,`+callerIdentityColumns+`,l.user_id FROM request_logs l`+callerIdentityJoin+`WHERE l.logical_request_id=?`, requestID), &userID)
@@ -438,32 +425,23 @@ WHERE a.request_log_id=? AND a.attempt_seq>?`
 	return page, nil
 }
 
-func (repository *Repository) listAdminAttempts(ctx context.Context, requestLogID int64, requestID string, filter AttemptFilter) (Page[AdminLogAttempt], error) {
-	return repository.listAdminAttemptsTx(ctx, repository.readDB, requestLogID, requestID, filter)
-}
-
-type adminAttemptQueryer = logReadQueryer
-
-func (repository *Repository) listAdminAttemptsTx(
+func (repository *Repository) listAdminAttempts(
 	ctx context.Context,
-	queryer adminAttemptQueryer,
+	tx *sql.Tx,
 	requestLogID int64,
 	requestID string,
 	filter AttemptFilter,
 ) (Page[AdminLogAttempt], error) {
-	if queryer == nil {
-		return Page[AdminLogAttempt]{}, ErrInvalid
-	}
 	owner := attemptOwner("admin", 0, requestID)
 	cursor, err := repository.decodeAttemptCursor(filter.Cursor, "logapi-admin-attempt-v1", owner)
 	if err != nil {
 		return Page[AdminLogAttempt]{}, err
 	}
-	query, args, metadata, err := logPageQuery(ctx, queryer, managementAttemptsSelect, managementAttemptsCount, ` ORDER BY a.attempt_seq ASC`, []any{requestLogID, cursor}, filter.Page, filter.Limit)
+	query, args, metadata, err := logPageQuery(ctx, tx, managementAttemptsSelect, managementAttemptsCount, ` ORDER BY a.attempt_seq ASC`, []any{requestLogID, cursor}, filter.Page, filter.Limit)
 	if err != nil {
 		return Page[AdminLogAttempt]{}, err
 	}
-	rows, err := queryer.QueryContext(ctx, query, args...)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return Page[AdminLogAttempt]{}, translateReadError(ctx, err)
 	}

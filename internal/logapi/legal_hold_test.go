@@ -31,7 +31,7 @@ id,object_kind,object_ref,state,revision,basis,created_by_user_id,created_at,exp
 func TestHeldRequestLogDeadlineMarkerAggregateAndDeidentification(t *testing.T) {
 	fixture := newLifecycleLogDatabase(t)
 	userID := seedLifecycleLogUser(t, fixture.store.DB(), "held-log-owner", false)
-	adminID := seedLifecycleLogUser(t, fixture.store.DB(), "", true)
+	adminID := fixture.addAdminReader(t)
 	completedAt := int64(1_700_000_100)
 	terminalRequestID, err := db.GenerateOpaqueID("req_")
 	if err != nil {

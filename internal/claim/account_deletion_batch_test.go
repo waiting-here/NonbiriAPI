@@ -13,6 +13,7 @@ import (
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/logapi"
+	"github.com/waiting-here/NonbiriAPI/internal/logapi/logtest"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/requestkind"
 )
@@ -39,7 +40,7 @@ func TestPrepareAccountDeletionAfterRealLogRetention(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	repository, err := logapi.NewRepository(f.db, deletionCursorKeys{})
+	repository, err := logapi.NewRepositoryWithReader(f.db, f.store.ReadDB(), deletionCursorKeys{}, logtest.Accounts{})
 	if err != nil {
 		t.Fatal(err)
 	}

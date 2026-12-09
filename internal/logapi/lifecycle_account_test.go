@@ -13,13 +13,15 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
+	"github.com/waiting-here/NonbiriAPI/internal/logapi/logtest"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
 type lifecycleLogDatabase struct {
-	store *db.Store
-	vault *secret.Vault
-	repo  *Repository
+	store    *db.Store
+	vault    *secret.Vault
+	repo     *Repository
+	accounts *logtest.Accounts
 }
 
 func newLifecycleLogDatabase(t *testing.T) *lifecycleLogDatabase {
@@ -38,7 +40,8 @@ func newLifecycleLogDatabase(t *testing.T) *lifecycleLogDatabase {
 		_ = vault.Close()
 		t.Fatal(err)
 	}
-	repository, err := NewRepository(store.DB(), vault)
+	accounts := &logtest.Accounts{}
+	repository, err := NewRepositoryWithReader(store.DB(), store.ReadDB(), vault, accounts)
 	if err != nil {
 		_ = store.Close()
 		_ = vault.Close()
@@ -48,7 +51,13 @@ func newLifecycleLogDatabase(t *testing.T) *lifecycleLogDatabase {
 		_ = store.Close()
 		_ = vault.Close()
 	})
-	return &lifecycleLogDatabase{store: store, vault: vault, repo: repository}
+	return &lifecycleLogDatabase{store: store, vault: vault, repo: repository, accounts: accounts}
+}
+
+func (f *lifecycleLogDatabase) addAdminReader(t *testing.T) int64 {
+	t.Helper()
+	f.accounts.AdminID = seedLifecycleLogUser(t, f.store.DB(), "", true)
+	return f.accounts.AdminID
 }
 
 func seedLifecycleLogUser(t *testing.T, database *sql.DB, discordID string, admin bool) int64 {
@@ -208,7 +217,7 @@ FROM request_attempts WHERE request_log_id=? ORDER BY attempt_seq`, logID)
 func TestLifecycleLogSummaryRetentionAndHeldDeletion(t *testing.T) {
 	fixture := newLifecycleLogDatabase(t)
 	userID := seedLifecycleLogUser(t, fixture.store.DB(), "lifecycle-log-owner", false)
-	adminID := seedLifecycleLogUser(t, fixture.store.DB(), "", true)
+	adminID := fixture.addAdminReader(t)
 	decisionNow := int64(1_800_000_000)
 	cutoff := decisionNow - requestLogRetentionSeconds
 	heldRequestID, _ := db.GenerateOpaqueID("req_")

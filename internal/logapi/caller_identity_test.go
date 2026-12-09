@@ -17,7 +17,7 @@ func testStewardCallerIdentity(t *testing.T, route RouteKind) {
 	f := newLogFixture(t)
 	f.mustExec(`UPDATE request_logs SET route_kind=? WHERE logical_request_id=?`, route, f.charityID)
 	ctx := context.Background()
-	f.mustExec(`INSERT INTO users(id,discord_id,username,guild_nick) VALUES(?,?,'synced display name','server nickname')`, logUserOne, "123456789012345678901234567890")
+	f.mustExec(`UPDATE users SET discord_id=?,username='synced display name',guild_nick='server nickname' WHERE id=?`, "123456789012345678901234567890", logUserOne)
 	assertIdentity := func(nickname, id *string) {
 		t.Helper()
 		detail, err := f.repo.GetSteward(ctx, 999, f.charityID, AttemptFilter{}, allowLogStewardRead{})

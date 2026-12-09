@@ -155,7 +155,12 @@ func (api *diagnosticAPI) diagnosticCapacity(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer tx.Rollback()
-	value, err := observability.RawCapacityTx(ctx, tx, api.repository.now().Unix())
+	now, err := api.repository.decisionNow()
+	if err != nil {
+		writeLogError(w, err)
+		return
+	}
+	value, err := observability.RawCapacityTx(ctx, tx, now)
 	if err != nil {
 		writeLogError(w, translateReadError(ctx, err))
 		return
@@ -210,10 +215,6 @@ func parseDiagnosticQuery(r *http.Request) (diagnosticQuery, error) {
 func (api *diagnosticAPI) beginDiagnosticRead(ctx context.Context, requestID string, actorID int64) (*sql.Tx, int64, bool, error) {
 	r := api.repository
 	authorizer := api.steward
-	now, err := r.decisionNow()
-	if err != nil {
-		return nil, 0, false, err
-	}
 	tx, redact, err := api.beginAuthorizedRead(ctx, actorID)
 	if err != nil {
 		return nil, 0, false, err
@@ -224,6 +225,10 @@ func (api *diagnosticAPI) beginDiagnosticRead(ctx context.Context, requestID str
 			_ = tx.Rollback()
 		}
 	}()
+	now, err := r.decisionNow()
+	if err != nil {
+		return nil, 0, false, err
+	}
 	var id int64
 	var completed sql.NullInt64
 	if err = tx.QueryRowContext(ctx, `SELECT id,completed_at FROM request_logs WHERE logical_request_id=?`, requestID).Scan(&id, &completed); err != nil {

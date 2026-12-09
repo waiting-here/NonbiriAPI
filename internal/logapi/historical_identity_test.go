@@ -8,6 +8,7 @@ import (
 
 func TestHistoricalOriginSurvivesDeletionButNewAccountCannotReadIt(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
+	f.addAdminReader(t)
 	ctx := context.Background()
 	now := int64(1700000100)
 	f.repo.now = func() time.Time { return time.Unix(now, 0) }

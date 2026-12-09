@@ -19,9 +19,6 @@ import (
 func domainLogFixture(t *testing.T) *logFixture {
 	t.Helper()
 	f := newLogFixture(t)
-	f.mustExec(`ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0`)
-	f.mustExec(`ALTER TABLE users ADD COLUMN banned_until INTEGER`)
-	f.mustExec(`INSERT INTO users(id) VALUES(?)`, logUserOne)
 	f.mustExec(`UPDATE endpoints SET note='example endpoint' WHERE id=201`)
 	f.mustExec(`UPDATE endpoint_keys SET note='EXAMPLE key' WHERE id=301`)
 	f.mustExec(`UPDATE request_logs SET model='example/second',caller_error_code='example_error' WHERE id=1`)

@@ -25,7 +25,7 @@ VALUES(?,?,1,'charity',9007199254740993),(?,?,2,'charity',9007199254740994)`,
 func TestCharityInferenceRouteJoinsPreserveResourceOwnership(t *testing.T) {
 	f := newLogFixture(t)
 	seedLogResourceTargets(f)
-	f.mustExec(`INSERT INTO users(id,username) VALUES(?,'caller')`, logUserOne)
+	f.mustExec(`UPDATE users SET username='caller' WHERE id=?`, logUserOne)
 	for _, operation := range []string{"chat_completions", "embeddings", "images_generations", "decisions", "responses", "responses_compact", "responses_input_tokens", "completions", "images_edits", "images_variations", "audio_speech", "audio_transcriptions", "audio_translations", "moderations", "rerank", "systemone"} {
 		f.mustExec(`UPDATE request_logs SET route_kind=? WHERE logical_request_id=?`, "charity_"+operation, f.charityID)
 		var caller, model, donation int64

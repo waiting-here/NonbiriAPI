@@ -12,6 +12,7 @@ import (
 
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/logapi"
+	"github.com/waiting-here/NonbiriAPI/internal/logapi/logtest"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 )
 
@@ -80,7 +81,7 @@ WHERE endpoint_key_id=? ORDER BY rowid DESC LIMIT 1`, key.keyID).Scan(&state); e
 	}
 	facts := fixture.latestDiscoveryFacts(t)
 	assertFixedDiscoveryRequest(t, facts)
-	logs, err := logapi.NewRepository(fixture.store.DB(), fixture.vault)
+	logs, err := logapi.NewRepositoryWithReader(fixture.store.DB(), fixture.store.ReadDB(), fixture.vault, logtest.Admin(t, fixture.store.DB()))
 	if err != nil {
 		t.Fatal(err)
 	}

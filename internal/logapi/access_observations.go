@@ -15,16 +15,6 @@ func (api *diagnosticAPI) accessObservations(w http.ResponseWriter, r *http.Requ
 	if !requireNoBody(w, r) {
 		return
 	}
-	now, err := api.repository.decisionNow()
-	if err != nil {
-		writeLogError(w, err)
-		return
-	}
-	filter, err := parseAccessFilter(r.URL.RawQuery, now)
-	if err != nil {
-		writeLogError(w, err)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), logPageTimeout)
 	defer cancel()
 	tx, _, err := api.beginAuthorizedReadOn(ctx, api.repository.readDB, actorID)
@@ -42,6 +32,16 @@ func (api *diagnosticAPI) accessObservations(w http.ResponseWriter, r *http.Requ
 			writeLogError(w, translateReadError(ctx, err))
 			return
 		}
+	}
+	now, err := api.repository.decisionNow()
+	if err != nil {
+		writeLogError(w, err)
+		return
+	}
+	filter, err := parseAccessFilter(r.URL.RawQuery, now)
+	if err != nil {
+		writeLogError(w, err)
+		return
 	}
 	var value any
 	if summary {

@@ -34,6 +34,7 @@ func (stub *requestLogHeldReadStub) AuthorizeHeldRequestLogRead(
 
 func TestRequestLogOrdinaryCutoffAndKnownIDHeldRead(t *testing.T) {
 	fixture := newLifecycleLogDatabase(t)
+	fixture.addAdminReader(t)
 	userID := seedLifecycleLogUser(t, fixture.store.DB(), "held-read-log-owner", false)
 	decisionNow := int64(1_790_000_000)
 	requestID, err := db.GenerateOpaqueID("req_")
@@ -121,7 +122,7 @@ func requireRequestLogAggregateCounts(t *testing.T, fixture *lifecycleLogDatabas
 func TestLifecycleRequestLogRetentionBoundariesAggregateHoldAndNonterminal(t *testing.T) {
 	fixture := newLifecycleLogDatabase(t)
 	userID := seedLifecycleLogUser(t, fixture.store.DB(), "retention-owner", false)
-	adminID := seedLifecycleLogUser(t, fixture.store.DB(), "", true)
+	adminID := fixture.addAdminReader(t)
 	decisionNow := int64(1_800_000_000)
 	deadline := time.Now().Add(5 * time.Second)
 

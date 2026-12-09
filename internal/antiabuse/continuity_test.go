@@ -6,6 +6,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/continuity"
 	"github.com/waiting-here/NonbiriAPI/internal/logapi"
+	"github.com/waiting-here/NonbiriAPI/internal/logapi/logtest"
 	"github.com/waiting-here/NonbiriAPI/internal/ratelimit"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
@@ -23,7 +24,7 @@ func TestViolationWindowSurvivesDeletionAndDoesNotExtendOriginalExpiry(t *testin
 		t.Fatal(err)
 	}
 	defer identities.Close()
-	logs, err := logapi.NewRepository(f.store.DB(), vault)
+	logs, err := logapi.NewRepositoryWithReader(f.store.DB(), f.store.ReadDB(), vault, logtest.Accounts{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,8 +14,8 @@ import (
 
 func TestFailureFactsFollowAccountRetirementRetentionAndHold(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
+	admin := f.addAdminReader(t)
 	owner := seedLifecycleLogUser(t, f.store.DB(), "diagnostic-lifecycle", false)
-	admin := seedLifecycleLogUser(t, f.store.DB(), "", true)
 	now := int64(1_900_000_000)
 	f.repo.now = func() time.Time { return time.Unix(now, 0) }
 	recorder, err := observability.NewRepository(f.store.DB())
@@ -73,9 +73,13 @@ SELECT claim_id,request_log_id,'retry_header','key',? FROM request_attempts WHER
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	activeUser := seedLifecycleLogUser(t, f.store.DB(), "other reader", false)
 	for i, id := range ids {
-		if _, err = f.repo.GetUser(t.Context(), owner, id, AttemptFilter{}); !errors.Is(err, ErrNotFound) {
-			t.Fatal("deleted owner still reads", err)
+		if _, err = f.repo.GetUser(t.Context(), owner, id, AttemptFilter{}); !errors.Is(err, ErrForbidden) {
+			t.Fatal("deleted owner retained authority", err)
+		}
+		if _, err = f.repo.GetUser(t.Context(), activeUser, id, AttemptFilter{}); !errors.Is(err, ErrNotFound) {
+			t.Fatal("another account could read the anonymized log", err)
 		}
 		detail, err := f.repo.GetAdmin(t.Context(), id, AttemptFilter{})
 		if err != nil || detail.Request.UserID != nil || detail.Delivery == nil || detail.Attempts.Data[0].ErrorDiagnostics.Message != "safe retained cause" {
