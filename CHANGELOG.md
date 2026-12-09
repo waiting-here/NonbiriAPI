@@ -13,6 +13,8 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Use the station assistant for more administration tasks with confirmation before changes. Recover a stalled background cleanup from the administration station and inspect request-header storage usage.
 - Finished attendance periods move into administrator history. The homepage shows current activities, and Whale Haven keepers can buy chazuke with general credits. Filters, long names, credit history and mobile artwork are easier to use across both stations.
 - Keep assistant drafts through temporary connection failures, limit overlapping game lease requests, and let Fat Fish actions proceed while its background poll is slow. Charity price views refresh once per deadline.
+- Show confirmed connection, credential and model edits immediately while refreshing their lists in the background. Keep catalog search and bulk edits responsive with large model selections.
+- Stop redrawing paused Steady Catch boards, reuse surviving Blue Whale entities, and update Lake Notes controls when their values change. Card animations skip invisible layers, and queued Picture Book tasks load only their still frame.
 - Recover a donation key edit after a connection loss. If the steward's access has changed, the stations show the originally saved values alongside the current settings.
 - Reduce SQLite work in charity availability, fishing rankings, credit history and ledger retention. Lake Notes serves current profiles and casts through its read pool.
 - Preserve existing picture-book model settings and accepted prices when upgrading capability records. Later price or availability edits use the current storage format.
