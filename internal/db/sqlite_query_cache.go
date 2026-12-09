@@ -15,8 +15,10 @@ const queryStatementLimit = 64
 // SQLite still resolves bindings, visibility and rows on every execution.
 type queryConnection struct {
 	sqliteConnection
-	queries  map[string]*list.Element
-	queryLRU list.List
+	readOnly   bool
+	querySlots int
+	queries    map[string]*list.Element
+	queryLRU   list.List
 }
 
 type queryStatement interface {
@@ -40,20 +42,25 @@ type sqliteRows interface {
 	driver.RowsColumnTypeScanType
 }
 
-func reusableQuery(query string) bool {
-	if len(query) > dmlSQLByteLimit || strings.ContainsAny(query, ";\x00") {
+// A reader can reuse the larger live-supply SELECT and materialized page CTEs.
+func reusableQuery(query string, readOnly bool) bool {
+	limit := dmlSQLByteLimit
+	if readOnly {
+		limit *= 2
+	}
+	if len(query) > limit || strings.ContainsAny(query, ";\x00") {
 		return false
 	}
 	trimmed := strings.TrimSpace(query)
 	end := strings.IndexAny(trimmed, " \t\r\n")
-	return end >= 0 && trimmed[:end] == "SELECT"
+	return end >= 0 && (trimmed[:end] == "SELECT" || readOnly && trimmed[:end] == "WITH")
 }
 
 func (c *queryConnection) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !reusableQuery(query) {
+	if !reusableQuery(query, c.readOnly) {
 		return c.sqliteConnection.QueryContext(ctx, query, args)
 	}
 	entry := c.queries[query]
@@ -62,7 +69,10 @@ func (c *queryConnection) QueryContext(ctx context.Context, query string, args [
 		return c.sqliteConnection.QueryContext(ctx, query, args)
 	}
 	if entry == nil {
-		if len(c.queries) == queryStatementLimit {
+		// Charge two slots for a statement larger than the ordinary 16 KiB
+		// limit to preserve the per-connection text and statement bounds.
+		slots := queryCacheSlots(query)
+		for c.querySlots+slots > queryStatementLimit {
 			oldest := c.queryLRU.Back()
 			for oldest != nil && oldest.Value.(*cachedQuery).busy {
 				oldest = oldest.Prev()
@@ -87,6 +97,7 @@ func (c *queryConnection) QueryContext(ctx context.Context, query string, args [
 		}
 		entry = c.queryLRU.PushFront(&cachedQuery{query: query, stmt: prepared})
 		c.queries[query] = entry
+		c.querySlots += slots
 	} else {
 		c.queryLRU.MoveToFront(entry)
 	}
@@ -134,8 +145,13 @@ func (r *cachedQueryRows) Close() error {
 	return err
 }
 
+func queryCacheSlots(query string) int {
+	return 1 + (len(query)-1)/dmlSQLByteLimit
+}
+
 func (c *queryConnection) removeQuery(entry *list.Element) error {
 	statement := entry.Value.(*cachedQuery)
+	c.querySlots -= queryCacheSlots(statement.query)
 	delete(c.queries, statement.query)
 	c.queryLRU.Remove(entry)
 	return statement.stmt.Close()
