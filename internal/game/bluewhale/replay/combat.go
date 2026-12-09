@@ -200,12 +200,7 @@ func (r *Run) damage(f *Foe, amount float64) {
 	if f.HP <= 0 {
 		return
 	}
-	half := f.HP >= f.MaxHp*.52 && f.HP-amount < f.MaxHp*.52
-	if r.VoyageState != nil {
-		amount, half = r.absorb(f, amount)
-	} else {
-		f.HP -= amount
-	}
+	amount, half := r.absorb(f, amount)
 	f.Flash = .105
 	r.sound("hit")
 	crit := r.ThinkLeft > 0
@@ -219,15 +214,11 @@ func (r *Run) damage(f *Foe, amount float64) {
 		}
 	}
 	if f.data.boss && half && f.HP > 0 {
-		if r.VoyageState != nil {
-			r.speak(f, f.data.half)
-		} else {
-			r.message(f.data.half)
-		}
+		r.speak(f, f.data.half)
 		r.sound("phase")
 		if f.Kind == "boss" {
-			r.spawn("rate", r.random(), 1)
-			r.spawn("stack", r.random(), 1)
+			r.spawn("rate", r.random())
+			r.spawn("stack", r.random())
 			f.pattern = 1
 		}
 		f.Next = min(f.Next, max(.5, f.committed+f.Tuning.recovery))
@@ -245,32 +236,8 @@ func (r *Run) damage(f *Foe, amount float64) {
 		r.majors = slices.DeleteFunc(r.majors, func(v *Foe) bool { return v == f })
 		r.sound("boom")
 	}
-	if r.VoyageState != nil {
-		if r.defeated(f) {
-			return
-		}
-	} else if f.data.boss {
-		r.BossesDown++
-		if r.route.watches > 0 && r.BossesDown == r.route.watches {
-			r.Winner = f.Kind
-			r.Phase = "won"
-			r.Score += int(math.Round(r.HP * 12))
-			return
-		}
-		if r.route.watches > 0 {
-			r.message(f.data.clear + "　首领 " + strconv.Itoa(r.BossesDown) + "/" + strconv.Itoa(r.route.watches))
-		} else {
-			r.message(f.data.clear + "　首领 ×" + strconv.Itoa(r.BossesDown))
-		}
-	}
-	if r.VoyageState == nil && f.data.elite {
-		r.ElitesDown++
-		r.HP = min(r.MaxHp, r.HP+choose(r.Mode == "express", 38., 28.))
-		for _, d := range r.Drops {
-			d.pulling = true
-			d.netWait = 0
-		}
-		r.message(f.data.clear)
+	if r.defeated(f) {
+		return
 	}
 	r.milestones()
 	r.dropCrystal(f.Point, max(1, math.Round(f.data.xp*r.route.xp)), major)
@@ -435,7 +402,7 @@ func grouped(n float64) string {
 
 func (r *Run) powerText() string {
 	value := r.power()
-	if value < 1e12 || r.VoyageState == nil {
+	if value < 1e12 {
 		return grouped(value)
 	}
 	if value < math.MaxFloat64 {

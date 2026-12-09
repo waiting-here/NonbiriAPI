@@ -35,33 +35,31 @@ func (r *Run) Frame(dst []byte) []byte {
 		DarkInk     []int   `json:"darkInk"`
 		LightInk    []int   `json:"lightInk"`
 		InkCells    bool    `json:"inkCells,omitempty"`
-	}{Run: r, NextOrder: r.nextOrder, Needed: r.needed(), Power: r.power(), WarningZone: -1, ResultScore: r.resultScore(), DarkInk: []int{}, LightInk: []int{}}
-	if r.VoyageState != nil {
-		header.Difficulty = r.difficulty()
-		if r.Mode == "bossrush" && r.BossesDown < len(r.BossOrder) {
-			header.NextBoss = r.BossOrder[r.BossesDown]
+	}{Run: r, NextOrder: 0, Needed: r.needed(), Power: r.power(), WarningZone: -1, ResultScore: r.resultScore(), DarkInk: []int{}, LightInk: []int{}}
+	header.Difficulty = r.difficulty()
+	if r.Mode == "bossrush" && r.BossesDown < len(r.BossOrder) {
+		header.NextBoss = r.BossOrder[r.BossesDown]
+	}
+	if r.Challenge >= 5 && (r.ticks+300)/3600 > r.TideMinute {
+		header.WarningZone = r.NextZone
+	}
+	for k, c := range r.InkCells {
+		if c == 2 {
+			header.DarkInk = append(header.DarkInk, k)
+		} else {
+			header.LightInk = append(header.LightInk, k)
 		}
-		if r.Challenge >= 5 && (r.ticks+300)/3600 > r.TideMinute {
-			header.WarningZone = r.NextZone
+	}
+	switch r.ground() {
+	case 1:
+		header.InkStatus = "锁定"
+	case 0:
+		if r.InkLoad > 0 {
+			header.InkStatus = "排墨"
 		}
-		for k, c := range r.InkCells {
-			if c == 2 {
-				header.DarkInk = append(header.DarkInk, k)
-			} else {
-				header.LightInk = append(header.LightInk, k)
-			}
-		}
-		switch r.ground() {
-		case 1:
-			header.InkStatus = "锁定"
-		case 0:
-			if r.InkLoad > 0 {
-				header.InkStatus = "排墨"
-			}
-		case 2:
-			if !r.crossed && r.InkLoad >= 100 {
-				header.InkStatus = "掉血"
-			}
+	case 2:
+		if !r.crossed && r.InkLoad >= 100 {
+			header.InkStatus = "掉血"
 		}
 	}
 	meta, err := json.Marshal(header)

@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-func (r *Run) spawn(kind string, side float64, watch int) {
+func (r *Run) spawn(kind string, side float64) {
 	e := bestiary[kind]
 	major := e.boss || e.elite
 	if len(r.Foes) >= crewLimit && !major {
@@ -13,15 +13,8 @@ func (r *Run) spawn(kind string, side float64, watch int) {
 	}
 	margin := choose(major, 128., e.size+10)
 	at := r.entry(margin, side, r.random()*2-1)
-	var t tuning
-	var hp float64
-	difficulty := 0.
-	if r.VoyageState != nil {
-		difficulty = r.difficulty()
-		t, hp = voyageTuning(kind, difficulty, r.Challenge)
-	} else {
-		t, hp = r.legacyTuning(kind, watch)
-	}
+	difficulty := r.difficulty()
+	t, hp := voyageTuning(kind, difficulty, r.Challenge)
 	r.serial++
 	f := &Foe{Point: at, ID: r.serial, Kind: kind, HP: hp, MaxHp: hp, Seed: r.random() * tau, ringHit: -1, pagedHit: -1, Tuning: t, Next: 1.4, data: e}
 	f.Difficulty = difficulty
@@ -33,29 +26,6 @@ func (r *Run) spawn(kind string, side float64, watch int) {
 		r.majors = append(r.majors, f)
 	}
 }
-func (r *Run) legacyTuning(kind string, watch int) (tuning, float64) {
-	e := bestiary[kind]
-	major := e.elite || e.boss
-	t := assigned(kind, r.Mode, watch)
-	strength := 1 + .82*min(1, r.Time/r.finale()) + .25*r.pressure()
-	switch {
-	case e.boss:
-		strength = t.bossHp
-	case e.elite:
-		strength = t.eliteHp
-	case e.heavy:
-		strength = 1 + .04*r.pressure()
-	}
-	endurance, hull := 1., 1.
-	if !major && !e.heavy && t.Tier >= 3 {
-		endurance = choose(kind == "spinner", 1.85, 1.35)
-	}
-	if major {
-		hull += clip(float64(r.Level)-5, 0, 48) * .016
-	}
-	hp := math.Round(e.hp * strength * endurance * hull)
-	return t, hp
-}
 func (r *Run) lightSlot(kind string) bool {
 	n := 0
 	for _, f := range r.Foes {
@@ -66,13 +36,9 @@ func (r *Run) lightSlot(kind string) bool {
 	return n < choose(kind == "wrap", 2, 3)
 }
 func (r *Run) deckhand(roll float64) string {
-	allowHeavy := r.Mode == "voyage" || r.Mode == "endless"
-	fourth := r.Time >= 465
-	if r.VoyageState != nil {
-		d := r.difficulty()
-		allowHeavy = r.Mode != "express" && d >= 30
-		fourth = d >= 41
-	}
+	d := r.difficulty()
+	allowHeavy := r.Mode != "express" && d >= 30
+	fourth := d >= 41
 	if allowHeavy && r.Time >= r.heavyAt && len(r.Foes) < crewLimit {
 
 		n := 0
@@ -84,16 +50,13 @@ func (r *Run) deckhand(roll float64) string {
 		if n < choose(fourth, 2, 1) {
 			k := choose(fourth, r.nextHeavy, "pressure")
 			r.nextHeavy = choose(k == "pressure", "gc", "pressure")
-			r.heavyAt = choose(fourth, r.Time+22, min(r.Time+32, 465))
-			if r.VoyageState != nil && !fourth {
-				r.heavyAt = r.Time + 32
-			}
+			r.heavyAt = choose(fourth, r.Time+22, r.Time+32)
 			return k
 		}
 		r.heavyAt = r.Time + 2
 	}
 	switch {
-	case r.VoyageState != nil && roll >= .89 && roll < .95 && (r.cleared() > 0 || r.Level >= 4) && r.lightSlot("tabskipper"):
+	case roll >= .89 && roll < .95 && (r.cleared() > 0 || r.Level >= 4) && r.lightSlot("tabskipper"):
 		return "tabskipper"
 	case roll < .17 && r.Time >= r.route.normal3:
 		return "stack"
@@ -115,54 +78,22 @@ func (r *Run) spawnDeckhand(roll float64) {
 		return
 	}
 	basic := r.deckhand(roll)
-	if r.VoyageState != nil {
-		r.newFoe(r.drill(basic, r.difficulty()))
-		return
-	}
-	fourth := (r.Mode == "voyage" || r.Mode == "endless") && r.Time >= 450
-	if bestiary[basic].heavy {
-		trained := basic == "pressure" && fourth && !slices.ContainsFunc(r.Foes, func(f *Foe) bool { return f.Kind == "pressure" && f.Tuning.Tier >= 3 && f.HP > 0 })
-		r.spawn(basic, r.random(), choose(trained, 4, 1))
-		return
-	}
-	if r.Time >= r.nextDrillAt && !slices.ContainsFunc(r.Foes, func(f *Foe) bool {
-		return f.HP > 0 && f.Tuning.Tier >= 3 && !f.data.elite && !f.data.boss && !f.data.heavy
-	}) {
-		for i := range lightKinds {
-			idx := (r.drillTurn + i) % len(lightKinds)
-			k := lightKinds[idx]
-			if !r.lightSlot(k) {
-				continue
-			}
-			r.drillTurn = (idx + 1) % len(lightKinds)
-			r.nextDrillAt = r.Time + choose(r.Mode == "express", 16., choose(fourth, 19., 25.))
-			r.spawn(k, r.random(), choose(fourth, 4, 3))
-			return
-		}
-	}
-	r.spawn(basic, r.random(), 1)
+	r.newFoe(r.drill(basic, r.difficulty()))
 }
 func (r *Run) wave() {
-	progress := min(1, r.Time/r.finale())
-	levels := clip(float64(r.Level-4), 0, 48)
 	if r.Mode == "bossrush" {
 		r.rushWave()
 		return
 	}
-	if r.VoyageState != nil {
-		progress = min(1, r.difficulty()/choose(r.Mode == "express", 26., 44.))
-		levels = min(levels, 35)
-	}
+	progress := min(1, r.difficulty()/choose(r.Mode == "express", 26., 44.))
+	levels := clip(float64(r.Level-4), 0, 35)
 	room := clip((12+12*progress+.8*levels-float64(len(r.Foes)))/12, 0, 1)
 	boss := r.hasBoss()
 	relief := 0.
-	share := choose(len(r.majors) > 1, .4, choose(boss, .67, 1.))
-	if r.VoyageState != nil {
-		if len(r.majors) > 0 {
-			relief = clip((r.majors[0].Difficulty-52)/24, 0, 1)
-		}
-		share = choose(boss, .35, choose(len(r.majors) > 0, .48, choose(r.Mode == "escort", .68, .87)))
+	if len(r.majors) > 0 {
+		relief = clip((r.majors[0].Difficulty-52)/24, 0, 1)
 	}
+	share := choose(boss, .35, choose(len(r.majors) > 0, .48, choose(r.Mode == "escort", .68, .87)))
 	r.escortFraction += (.05 + .19*progress + levels*(.014+.082*progress*progress)) * room * share * (1 - .8*relief)
 	escorts := int(r.escortFraction)
 	r.escortFraction -= float64(escorts)
@@ -180,14 +111,10 @@ func (r *Run) wave() {
 			case roll < .56 && r.Time >= r.route.normal2:
 				k = "rate"
 			}
-			r.spawn(k, side, 1)
+			r.spawn(k, side)
 		}
 	}
-	if r.VoyageState != nil {
-		r.spawnIn = (1.05 - .53*progress) * choose(boss, 1.31, 1.) * (1 + 2.5*relief)
-		return
-	}
-	r.spawnIn = (1.05 - .56*progress) * choose(boss, 1.1, 1.)
+	r.spawnIn = (1.05 - .53*progress) * choose(boss, 1.31, 1.) * (1 + 2.5*relief)
 }
 func (r *Run) ringPositions(inner bool) []Point {
 	n := int(r.Ranks["orbit"])
@@ -210,14 +137,11 @@ func (r *Run) ringPositions(inner bool) []Point {
 func (r *Run) tickFoes() {
 	rings, inner := r.ringPositions(false), r.ringPositions(true)
 	cooldown := choose(r.Ranks["paged"] > 0, max(.18, .34-.08*r.Ranks["paged"]), .4)
-	pace := 1 + .17*r.pressure()
 	pending := map[int][]*Hazard{}
 	revealed := r.Mode == "escort" && r.Escort.Boat.Overload > 0
-	if r.VoyageState != nil {
-		for _, h := range r.Hazards {
-			if !h.Fired {
-				pending[h.Owner] = append(pending[h.Owner], h)
-			}
+	for _, h := range r.Hazards {
+		if !h.Fired {
+			pending[h.Owner] = append(pending[h.Owner], h)
 		}
 	}
 	left, top, right, bottom := r.bounds()
@@ -227,10 +151,6 @@ func (r *Run) tickFoes() {
 			continue
 		}
 		f.Age += dt
-		if r.VoyageState == nil {
-			f.Next -= dt
-			f.committed = max(0, f.committed-dt)
-		}
 		f.Flash = max(0, f.Flash-dt)
 		if f.X >= left && f.X <= right && f.Y >= top && f.Y <= bottom {
 			f.arrived = true
@@ -246,17 +166,9 @@ func (r *Run) tickFoes() {
 		}
 		dx /= d
 		dy /= d
-		major := f.data.elite || f.data.boss
-		speed := f.data.speed * f.Tuning.speed * choose(major, 1., pace)
+		speed, bee, wave := r.pursuit(f, pending[f.ID], d, revealed)
+		factor := speedFactor(r.Challenge)
 		charging := false
-		bee := f.Kind == "rate"
-		factor, brake := 1., .4
-		var wave []*Hazard
-		if r.VoyageState != nil {
-			speed, bee, wave = r.pursuit(f, pending[f.ID], d, revealed)
-			factor = speedFactor(r.Challenge)
-			brake = .68
-		}
 		if bee {
 			if f.Next <= 0 {
 				f.dashX = dx
@@ -267,16 +179,8 @@ func (r *Run) tickFoes() {
 			if charging {
 				dx, dy = f.dashX, f.dashY
 				speed = 180 * factor
-			} else if f.Next < brake {
+			} else if f.Next < .68 {
 				speed = 9 * factor
-			}
-		}
-		if kit, ok := kits[f.Kind]; ok && r.VoyageState == nil {
-			if f.Next <= 0 && f.arrived && f.lunge == nil && d <= (kit.reach+f.Tuning.reach)*choose(major && f.pattern > 0, .8, 1.) {
-				r.cast(f)
-			}
-			if f.committed > 0 {
-				speed = 0
 			}
 		}
 		drift := 0.

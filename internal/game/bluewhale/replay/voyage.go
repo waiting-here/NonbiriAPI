@@ -66,31 +66,16 @@ type VoyageState struct {
 	InkCells        map[int]byte        `json:"inkCells"`
 }
 
-func routeFor(mode string, v *VoyageState) (route, bool) {
-	if v != nil {
-		switch mode {
-		case "bossrush":
-			return route{48, 90, 128, 165, 195, 306, 210, 0, 10}, true
-		case "escort":
-			return route{28, 52, 82, 112, 145, 185, 125, 1.35, 3}, true
-		}
-	}
-	rt, ok := routes[mode]
-	return rt, ok
-}
-
 func NewVoyage(mode string, seed uint32, w, h, challenge int, visual bool) *Run {
-	v := &VoyageState{Seed: seed, Challenge: challenge, NextRole: "elite", NextArrival: 75, LastDraw: map[string]string{}, DangerZone: -1, NextZone: drawDistrict(seed, 1, -1), FreshInk: -1, InkCells: make(map[int]byte)}
-	if _, ok := routeFor(mode, v); !ok || mode == "endless" || challenge < 0 || challenge > 10 || (challenge != 0 && mode != "express" && mode != "voyage") || !validView(w, h) {
+	v := VoyageState{Seed: seed, Challenge: challenge, NextRole: "elite", NextArrival: 75, LastDraw: map[string]string{}, DangerZone: -1, NextZone: drawDistrict(seed, 1, -1), FreshInk: -1, InkCells: make(map[int]byte)}
+	if _, ok := routes[mode]; !ok || mode == "endless" || challenge < 0 || challenge > 10 || (challenge != 0 && mode != "express" && mode != "voyage") || !validView(w, h) {
 		return nil
 	}
 	return newRun(mode, seed, w, h, visual, v)
 }
 
 func (r *Run) initVoyage() bool {
-	r.route, _ = routeFor(r.Mode, r.VoyageState)
 	r.nextDrillAt = r.route.drillAt
-	r.heavyAt = 0
 	r.Bags = map[string][]string{"elite": r.shuffle(voyageElites), "boss": r.shuffle(voyageBosses)}
 	switch r.Mode {
 	case "bossrush":
@@ -206,7 +191,7 @@ func (r *Run) sendMajors() {
 		if n == 1 {
 			side = r.random()
 		}
-		r.spawn(k, math.Mod(side+float64(i)/float64(n), 1), 1)
+		r.spawn(k, math.Mod(side+float64(i)/float64(n), 1))
 		f := r.majors[i]
 		f.Next += float64(i) * .65
 		r.speak(f, f.data.arrival)
@@ -216,7 +201,7 @@ func (r *Run) sendMajors() {
 }
 
 func (r *Run) resultScore() int {
-	if r.VoyageState != nil && r.Phase == "won" && (r.Mode == "voyage" || r.Mode == "express") {
+	if r.Phase == "won" && (r.Mode == "voyage" || r.Mode == "express") {
 		return r.Score + int(math.Round(r.HP*12))
 	}
 	return r.Score

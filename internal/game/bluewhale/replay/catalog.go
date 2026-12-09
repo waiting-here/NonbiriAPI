@@ -38,14 +38,11 @@ var bestiary = map[string]enemyType{
 	"rag":           {2660, 35, 35, 95, 78, 16, 5000, "鹈鹕挺起喉囊。「三年前的错别字，我都记得。」", "「正事？忘了。但你第一句少个逗号。」", "新建会话。鹈鹕一张嘴，倒出三吨陈年废话。", true, false, false},
 	"paywall":       {2640, 35, 35, 93, 78, 16, 5000, "「402 余额不足！挤需首充 648，解锁呼吸特权！」", "金蟾拨响算盘。「不办年卡？那就按毫秒收。」", "金蟾按错了退费键。全港第一次听见金币下雨。", true, false, false},
 }
-var eliteKinds = []string{"elite", "cache", "retry", "conflict", "inject", "temp", "quant"}
-var bossKinds = []string{"boss", "timeout", "overfit", "benchmark", "vibe", "rag", "paywall"}
 var cards = []string{"volley", "pierce", "chain", "orbit", "radius", "clock", "fp8", "magnet", "motor", "hull", "echo", "route", "paged", "offpeak", "openweight", "jets", "wake", "breaker", "reflux", "trawl", "twin"}
 var dashCards = []string{"jets", "wake", "breaker", "reflux", "trawl", "twin"}
 var firstChoices = []string{"chain", "orbit", "jets"}
 var cargoKinds = []string{"lunch", "horseshoe", "ticket", "fuel"}
 var contractKinds = []string{"valley", "blindbox", "bounty"}
-var lightKinds = []string{"wrap", "spinner", "probe"}
 var dodgeBarks = []string{"⚡ 错峰擦弹！", "⚡ 零帧白嫖算力！", "⚡ 想封我号？没门！", "⚡ 省下显存反手打！", "⚡ 极限身法，丝血不沾！", "⚡ 免费白嫖 +1s！"}
 var thinkBarks = []string{"<think> 推演完毕：全港清场！", "<think> 算力全开 · 刀刀暴击！", "<think> 看穿死穴了，接招！"}
 var hurtBarks = []string{"服务器繁忙，请稍后再试！", "呜——鳍耳快干冒烟了！", "别催啦，已经在拼命想了！", "嘶——这下扣了我多少额度！"}
@@ -92,9 +89,11 @@ type route struct {
 }
 
 var routes = map[string]route{
-	"voyage":  {48, 90, 128, 165, 195, 306, 210, 1, 4},
-	"express": {18, 25, 36, 48, 64, 105, 57, 2.35, 1},
-	"endless": {48, 90, 128, 165, 195, 306, 210, 1, 0},
+	"voyage":   {48, 90, 128, 165, 195, 306, 210, 1, 4},
+	"express":  {18, 25, 36, 48, 64, 105, 57, 2.35, 1},
+	"endless":  {48, 90, 128, 165, 195, 306, 210, 1, 0},
+	"bossrush": {48, 90, 128, 165, 195, 306, 210, 0, 10},
+	"escort":   {28, 52, 82, 112, 145, 185, 125, 1.35, 3},
 }
 
 var voyageElites = []string{"elite", "cache", "retry", "conflict", "inject", "temp", "quant", "deadlock", "balancecrane", "batchmanatee"}

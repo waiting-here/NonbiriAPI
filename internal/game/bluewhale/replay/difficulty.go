@@ -109,7 +109,7 @@ func voyageTuning(kind string, d float64, challenge int) (tuning, float64) {
 }
 func (r *Run) newFoe(kind string) *Foe {
 	n := len(r.Foes)
-	r.spawn(kind, r.random(), 1)
+	r.spawn(kind, r.random())
 	if len(r.Foes) == n {
 		return nil
 	}
@@ -119,7 +119,7 @@ func (r *Run) rushWave() {
 	r.spawnIn = 2.6 + r.random()*1.2
 	side := r.random()
 	for i := 0; i < 2 && len(r.Foes)-len(r.majors) < 12; i++ {
-		r.spawn([...]string{"token", "packet", "stack", "rate"}[int(r.random()*4)], math.Mod(side+.5*float64(i), 1), 1)
+		r.spawn([...]string{"token", "packet", "stack", "rate"}[int(r.random()*4)], math.Mod(side+.5*float64(i), 1))
 	}
 }
 func (r *Run) majorWave() {

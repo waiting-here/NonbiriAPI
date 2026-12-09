@@ -92,6 +92,35 @@ func TestRestoreOnlyCurrentVoyageSnapshots(t *testing.T) {
 	}
 }
 
+func TestSnapshotKeepsRetiredScheduleEmpty(t *testing.T) {
+	r := NewVoyage("voyage", 42, 800, 600, 0, false)
+	body, err := r.MarshalSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if string(fields["orders"]) != "[]" || string(fields["next_order"]) != "0" {
+		t.Fatal("current snapshot changed its empty schedule")
+	}
+	for _, tc := range []struct{ orders, cursor string }{
+		{`[{"kind":"boss","at":1,"watch":1}]`, "0"},
+		{"[{}]", "0"},
+		{"[]", "1"},
+	} {
+		fields["orders"], fields["next_order"] = json.RawMessage(tc.orders), json.RawMessage(tc.cursor)
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RestoreSnapshot(raw); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted retired schedule %s at %s", tc.orders, tc.cursor)
+		}
+	}
+}
+
 func TestRetiringKeepsVerifiedScore(t *testing.T) {
 	got, err := VerifyRun(t.Context(), 1, "express", 0, nil, []byte(`{"width":800,"height":600,"commands":"ADwAAAA=","retired":true}`), "finish")
 	if err != nil || !got.Returned || got.Won || got.Ticks != 60 {

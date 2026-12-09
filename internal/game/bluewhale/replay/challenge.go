@@ -3,15 +3,12 @@ package replay
 import "math"
 
 func (r *Run) extension(v float64) float64 {
-	if r.VoyageState == nil {
-		return 0
-	}
 	return v * r.Ranks["magnet"]
 }
 func (r *Run) earn(n int) {
 	prior := r.Score / 20000
 	r.Score += n
-	if gain := (r.Score/20000 - prior) * 3; r.VoyageState != nil && gain > 0 && r.HP > 0 {
+	if gain := (r.Score/20000 - prior) * 3; gain > 0 && r.HP > 0 {
 		r.repair(float64(gain), float64(gain))
 		r.ScoreReward = &scoreReward{gain, r.Time + 2}
 	}
@@ -28,7 +25,7 @@ func (r *Run) loseHealth(damage float64) {
 	hp := math.Round(r.HP * 10)
 	lost := min(hp, math.Round(damage*10))
 	r.HP = (hp - lost) / 10
-	if r.VoyageState != nil && r.Challenge >= 10 {
+	if r.Challenge >= 10 {
 		r.MaxHp = (math.Round(r.MaxHp*10) - math.Round(lost/10)) / 10
 	}
 	if r.HP <= 0 {
@@ -139,9 +136,6 @@ func (r *Run) traceInk(a, b Point) {
 	}
 }
 func (r *Run) inkPace() float64 {
-	if r.VoyageState == nil {
-		return 1
-	}
 	return 1 - r.InkLoad*.005
 }
 func (r *Run) drainInk() {

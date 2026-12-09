@@ -77,18 +77,15 @@ func (r *Run) spawnContract() {
 	k := list[r.contractTurn%len(list)]
 	r.contractTurn++
 	a := r.random() * tau
-	anchor, spanX, spanY, clearance := r.Player, 290., 240., 165.
-	if r.VoyageState != nil {
-		if r.Escort != nil {
-			anchor = r.Escort.Boat.Point
-			spanX = 210
-		}
-		spanY = spanX * .84
-		clearance = 135
+	anchor, spanX := r.Player, 290.
+	if r.Escort != nil {
+		anchor = r.Escort.Boat.Point
+		spanX = 210
 	}
+	spanY := spanX * .84
 	dx, dy := math.Cos(a)*spanX, math.Sin(a)*spanY
 	q := onDeck(anchor.X+dx, anchor.Y+dy, 150)
-	if distance(q, r.Player) < clearance {
+	if distance(q, r.Player) < 135 {
 		q = onDeck(anchor.X-dx, anchor.Y-dy, 150)
 	}
 	r.Contract = &Contract{Point: q, Kind: k, Radius: 68, Goal: choose(k == "shiprepair", 2.6, 2.8), TTL: choose(k == "shiprepair", 21., 19.)}
@@ -200,7 +197,7 @@ func (r *Run) rollHand() {
 	var pool, options []string
 	for _, id := range cards {
 		t := techs[id]
-		if id == "hull" && r.VoyageState != nil {
+		if id == "hull" {
 			t.cap = 4
 		}
 		if r.Ranks[id] >= float64(t.cap) || r.Level < t.level {
@@ -250,7 +247,7 @@ func (r *Run) rollHand() {
 	r.sound("level")
 }
 func (r *Run) Pick(i int) bool {
-	if r.VoyageState != nil && r.SegmentTicks >= MaxTicks || r.Phase != "pick" || i < 0 || i >= len(r.Choices) {
+	if r.SegmentTicks >= MaxTicks || r.Phase != "pick" || i < 0 || i >= len(r.Choices) {
 		return false
 	}
 	id := r.Choices[i]
@@ -270,12 +267,7 @@ func (r *Run) Pick(i int) bool {
 		case "twin":
 			r.DashCharges++
 		case "hull":
-			if r.VoyageState != nil {
-				r.repair(40, 30)
-				break
-			}
-			r.MaxHp += 22
-			r.HP = min(r.MaxHp, r.HP+32)
+			r.repair(40, 30)
 		}
 	}
 	r.earn(80)
@@ -341,10 +333,9 @@ func (r *Run) Step(p Point) bool {
 	r.SegmentTicks++
 	// Complete the final active tick before the harbor closes. A boss defeated
 	// on that tick still counts, and pauses or card choices consume no time.
-	legacy := r.VoyageState == nil
-	if legacy && r.Mode != "endless" && r.ticks == MaxTicks || !legacy && r.SegmentTicks == MaxTicks {
+	if r.SegmentTicks == MaxTicks {
 		defer func() {
-			if r.Phase == "play" || legacy && r.Phase == "pick" || r.Phase == "intermission" {
+			if r.Phase == "play" || r.Phase == "intermission" {
 				r.Phase = "returned"
 				r.Choices = nil
 			}
@@ -397,19 +388,17 @@ func (r *Run) Step(p Point) bool {
 			r.Player = onDeck(r.Player.X+p.X*stride, r.Player.Y+p.Y*stride, 19)
 		}
 	}
-	if r.VoyageState != nil {
-		r.crossMarkers(beforeMove)
-		r.tickInk()
-		if r.Phase != "play" {
-			return true
-		}
-		r.tickDanger()
-		if r.Phase != "play" {
-			return true
-		}
-		for len(r.Voices) > 0 && r.Voices[0].Until <= r.Time {
-			r.Voices = r.Voices[1:]
-		}
+	r.crossMarkers(beforeMove)
+	r.tickInk()
+	if r.Phase != "play" {
+		return true
+	}
+	r.tickDanger()
+	if r.Phase != "play" {
+		return true
+	}
+	for len(r.Voices) > 0 && r.Voices[0].Until <= r.Time {
+		r.Voices = r.Voices[1:]
 	}
 	r.Angle += dt * (2.7 + .42*r.Ranks["radius"] + choose(r.Ranks["paged"] > 0, .45, 0.))
 	r.sampleIn -= dt
@@ -420,22 +409,9 @@ func (r *Run) Step(p Point) bool {
 		}
 		r.sampleIn += .45
 	}
-	if r.VoyageState != nil {
-		r.majorWave()
-		if r.Phase != "play" {
-			return true
-		}
-	} else if r.Mode == "endless" && r.nextOrder >= len(r.orders) {
-		r.extendEndlessOrders()
-	}
-	if r.nextOrder < len(r.orders) {
-		o := r.orders[r.nextOrder]
-		if r.Time >= o.at {
-			r.nextOrder++
-			r.spawn(o.kind, r.random(), o.watch)
-			r.message(bestiary[o.kind].arrival)
-			r.sound(choose(bestiary[o.kind].boss, "boss", "alarm"))
-		}
+	r.majorWave()
+	if r.Phase != "play" {
+		return true
 	}
 	r.spawnIn -= dt
 	if r.spawnIn <= 0 {

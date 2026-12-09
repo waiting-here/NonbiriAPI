@@ -202,7 +202,7 @@ func VerifyRun(ctx context.Context, seed uint32, mode string, challenge int, pri
 		}
 	} else {
 		r, err = RestoreSnapshot(priorSnapshot)
-		if err != nil || r.VoyageState == nil || r.Seed != seed || r.Challenge != challenge {
+		if err != nil || r.Seed != seed || r.Challenge != challenge {
 			return Result{}, ErrInvalid
 		}
 		if r.canDive() {

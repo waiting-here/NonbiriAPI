@@ -75,54 +75,6 @@ type tuning struct {
 	eliteHp, bossHp, speed, reach, cadence, tell, impact, recovery float64
 }
 
-var watches = []tuning{
-	{1, 1.02, .76, 1, 0, 1, 1, 1, .7},
-	{2, 2.2, 1.58, 1.2, 20, .82, .94, 1.06, .55},
-	{3, 4.65, 2.65, 1.43, 43, .69, .87, 1.14, .44},
-	{4, 7, 3.35, 1.67, 66, .58, .8, 1.24, .33},
-}
-
-func assigned(kind, mode string, watch int) tuning {
-	e := bestiary[kind]
-	if e.elite || e.boss {
-		v := watches[watch-1]
-		if mode == "express" {
-			v = watches[1]
-			v.eliteHp = 2.12
-			v.bossHp = 2.08
-		}
-		return v
-	}
-	v := watches[0]
-	if watch < 3 || kind != "pressure" && !slices.Contains(lightKinds, kind) {
-		return v
-	}
-	v.Tier = watch
-	v.speed = 1.04
-	v.reach = 8
-	v.cadence = .94
-	v.impact = 1.04
-	v.recovery = .65
-	if watch == 4 {
-		v.speed = 1.1
-		v.reach = 14
-		v.cadence = .84
-		v.tell = .94
-		v.impact = 1.1
-		v.recovery = .54
-	}
-	if kind == "spinner" {
-		v.speed = choose(watch == 4, 1.84, 1.7)
-		v.reach = choose(watch == 4, 42., 36.)
-	}
-	return v
-}
-
-type order struct {
-	kind  string
-	at    float64
-	watch int
-}
 type lunge struct {
 	Point
 	remaining, damage, radius float64
@@ -256,10 +208,8 @@ type Run struct {
 	Choices []string `json:"choices"`
 	Sounds  []string `json:"sounds"`
 
-	route     route
-	orders    []order
-	nextOrder int
-	majors    []*Foe
+	route  route
+	majors []*Foe
 
 	footsteps                                                                              []Point
 	sampleIn, strideFraction                                                               float64
@@ -277,15 +227,8 @@ type Run struct {
 }
 
 func (r *Run) random() float64 {
-	if r.VoyageState != nil {
-		r.rng = r.rng*1664525 + 1013904223
-		return float64(r.rng) / 4294967296
-	}
-	r.rng += 0x6d2b79f5
-	t := r.rng
-	t = (t ^ (t >> 15)) * (t | 1)
-	t ^= t + (t^(t>>7))*(t|61)
-	return float64(t^(t>>14)) / 4294967296
+	r.rng = r.rng*1664525 + 1013904223
+	return float64(r.rng) / 4294967296
 }
 func (r *Run) shuffle(values []string) []string {
 	v := slices.Clone(values)
@@ -298,9 +241,9 @@ func (r *Run) shuffle(values []string) []string {
 func NewRun(mode string, seed uint32, w, h int, visual bool) *Run {
 	return NewVoyage(mode, seed, w, h, 0, visual)
 }
-func newRun(mode string, seed uint32, w, h int, visual bool, v *VoyageState) *Run {
+func newRun(mode string, seed uint32, w, h int, visual bool, v VoyageState) *Run {
 	r := &Run{
-		VoyageState:    v,
+		VoyageState:    &v,
 		Mode:           mode,
 		route:          routes[mode],
 		rng:            seed,
@@ -317,7 +260,6 @@ func newRun(mode string, seed uint32, w, h int, visual bool, v *VoyageState) *Ru
 		DashCharges:    1,
 		strideFraction: 1,
 		spawnIn:        1.2,
-		heavyAt:        315,
 		nextHeavy:      "pressure",
 		fireIn:         .15,
 		chainIn:        1,
@@ -327,21 +269,11 @@ func newRun(mode string, seed uint32, w, h int, visual bool, v *VoyageState) *Ru
 		dashHits:       map[int]bool{},
 	}
 	r.DashFrom = r.Player
-	r.nextDrillAt = r.route.drillAt
-	if v != nil {
-		if r.initVoyage() {
-			return r
-		}
-	} else if r.route.watches > 0 {
-		elite, boss := r.shuffle(eliteKinds), r.shuffle(bossKinds)
-		for i := 0; i < r.route.watches; i++ {
-			r.orders = append(r.orders, order{elite[i], float64(150*i + 96), i + 1}, order{boss[i], float64(150 * (i + 1)), i + 1})
-		}
-	} else {
-		r.extendEndlessOrders()
+	if r.initVoyage() {
+		return r
 	}
 	for i := range 6 {
-		r.spawn("token", (float64(i)+.5)/6, 1)
+		r.spawn("token", (float64(i)+.5)/6)
 	}
 	for i := range 4 {
 		r.dropCrystal(ray(r.Player, float64(i)*math.Pi/2+.16, 103), 2, false)
@@ -364,22 +296,6 @@ func (r *Run) attack() float64 {
 func (r *Run) magnet() float64   { return 62 + r.Ranks["magnet"]*28 }
 func (r *Run) cooldown() float64 { return 4.2 - .6*r.Ranks["reflux"] }
 func (r *Run) maxCharges() int   { return 1 + int(r.Ranks["twin"]) }
-func (r *Run) extendEndlessOrders() {
-	elite, boss := r.shuffle(eliteKinds), r.shuffle(bossKinds)
-	base := len(r.orders) / 2
-	for i := range elite {
-		w := base + i
-		tier := min(4, w+1)
-		r.orders = append(r.orders, order{elite[i], float64(150*w + 96), tier}, order{boss[i], float64(150 * (w + 1)), tier})
-	}
-}
-func (r *Run) finale() float64 {
-	if r.route.watches <= 0 {
-		return 600
-	}
-	return float64(r.route.watches * 150)
-}
-func (r *Run) pressure() float64 { return clip((r.Time/r.finale()-.55)/.45, 0, 1) }
 func (r *Run) speed() float64 {
 	if !r.Moving {
 		return 0
