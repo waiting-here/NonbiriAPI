@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import dynamicCopyKeys from './copy-dynamic-keys.mjs';
+import { nativeLakeCopyKeys } from '../lake-notes-copy.ts';
 
 const webRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -685,6 +686,9 @@ if (!Array.isArray(dynamicCopyKeys)) {
     usedByCatalog.get(catalog).add(key);
   }
 }
+
+// The native fishing scene consumes the release compiler's exact phrase list.
+for (const key of nativeLakeCopyKeys) markCatalogKey(key);
 
 const orphaned = [];
 for (const [name, values] of catalogsByName) {

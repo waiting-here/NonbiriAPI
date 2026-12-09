@@ -2590,7 +2590,7 @@ export function mountLake(root, bridge) {
     }
     renderShop() {
       const rod = GEAR[this.profile.equipped.rod];
-      ui.shopIntro.textContent = `持有 ${this.profile.coins} 金币 · 当前 ${rod.name} · ${rod.tackleSlots} 个渔具格。${this.profile.migrationCredit ? `旧装备已返还 ${this.profile.migrationCredit} 金币。` : ''}`;
+      ui.shopIntro.textContent = `持有 ${this.profile.coins} 金币 · 当前 ${rod.name} · ${rod.tackleSlots} 个渔具格。`;
       ui.shopSummary.textContent = `当前配装：${this.loadoutStats(this.profile.equipped)}。品质由品质浮漂提升；等待时间由鱼饵和旋转亮片缩短。`;
       ui.shopItems.replaceChildren();
       const heading = (text) => {
