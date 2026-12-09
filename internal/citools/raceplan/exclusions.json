@@ -262,7 +262,6 @@
     "reason": "Deterministic rules/replay/geometry over isolated values; ordinary conformance and bounds coverage retained.",
     "tests": [
       "TestDenseRoundAndFullHistoryFitWithoutTruncation",
-      "TestDifferentialCatalogVariantsAndRounds",
       "TestRoundResolutionAndSeparateFullRoundStart",
       "TestOnlyPositiveSharedEnergyQuoteOverloads",
       "TestExactEnergyZeroQuotesAndDoubleOverload",
