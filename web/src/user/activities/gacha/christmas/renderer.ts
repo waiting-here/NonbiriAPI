@@ -24,7 +24,7 @@ export async function renderChristmas(
     throw new DOMException('Aborted', 'AbortError');
   }
   const preference = activity.systemMotion;
-  const cadence = new PaintCadence(undefined, !!options.playback, options.playback?.highest);
+  const cadence = new PaintCadence(undefined, !!options.playback, options.playback);
   let request = 0,
     elapsed = options.frozenTime ?? 0,
     previous: number | undefined,

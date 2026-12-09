@@ -3,6 +3,7 @@ export class ArtworkPlayback extends EventTarget {
   paused = false;
   failed = false;
   offscreen = false;
+  private pausedForPerformance = false;
 
   setOffscreen(offscreen: boolean) {
     if (this.offscreen === offscreen) return;
@@ -10,7 +11,11 @@ export class ArtworkPlayback extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
 
-  readonly getStatus = () => (this.failed ? 'failed' : this.paused ? 'paused' : 'playing');
+  readonly getStatus = () => {
+    if (this.failed) return 'failed';
+    if (this.pausedForPerformance) return 'auto-paused';
+    return this.paused ? 'paused' : 'playing';
+  };
   readonly subscribe = (notify: () => void) => {
     this.addEventListener('status', notify);
     return () => this.removeEventListener('status', notify);
@@ -19,12 +24,27 @@ export class ArtworkPlayback extends EventTarget {
   constructor(
     readonly highest: boolean,
     readonly sceneKey = '',
+    private readonly adaptation?: { enabled: boolean },
   ) {
     super();
   }
 
+  get adaptToSlowFrames() {
+    return this.adaptation?.enabled === true && !this.failed && !this.paused && !this.offscreen;
+  }
+
+  pauseForSlowFrames() {
+    if (!this.adaptToSlowFrames || document.hidden) return;
+    this.pausedForPerformance = true;
+    this.setPaused(true);
+  }
+
   setPaused(paused: boolean) {
     if (this.paused === paused) return;
+    if (!paused && this.pausedForPerformance) {
+      this.pausedForPerformance = false;
+      if (this.adaptation) this.adaptation.enabled = false;
+    }
     this.paused = paused;
     this.dispatchEvent(new Event('status'));
     this.dispatchEvent(new Event('change'));

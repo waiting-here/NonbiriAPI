@@ -84,6 +84,12 @@ export function AppearanceOptions({
         }
       >
         <ThemeToggle />
+        {animated && status === 'auto-paused' && (
+          <div role="status">
+            {t('user.appearance.pausedForPerformance')}{' '}
+            <Button onClick={() => playback.setPaused(false)}>{t('user.appearance.resume')}</Button>
+          </div>
+        )}
         {animated && status === 'failed' && (
           <div role="status">
             {t('user.appearance.staticFallback')}{' '}

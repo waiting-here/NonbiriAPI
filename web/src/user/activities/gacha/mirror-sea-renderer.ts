@@ -107,7 +107,7 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
     dispose();
   }
   const observer = new ResizeObserver(() => resize());
-  const cadence = new PaintCadence(undefined, options.ambient, options.playback?.highest);
+  const cadence = new PaintCadence(undefined, options.ambient, options.playback);
   const dispose = () => {
     if (stopped) return;
     stopped = true;

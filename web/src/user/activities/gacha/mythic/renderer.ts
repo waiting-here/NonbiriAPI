@@ -90,7 +90,7 @@ export async function renderMythicSSR(
     throw error;
   }
   const reduced = activity.systemMotion,
-    cadence = new PaintCadence(undefined, !!options.playback, options.playback?.highest);
+    cadence = new PaintCadence(undefined, !!options.playback, options.playback);
   let raf = 0,
     previous: number | undefined,
     time = options.frozenTime ?? 0,

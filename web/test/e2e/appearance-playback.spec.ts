@@ -73,3 +73,77 @@ test('retries the current scene at highest quality, pauses in place and restores
   if (process.env.NONBIRI_VISUAL_DIR)
     await page.screenshot({ path: resolve(process.env.NONBIRI_VISUAL_DIR, 'desktop-static.png') });
 });
+
+test('pauses a persistently slow background and honors resume and full motion', async ({
+  page,
+}) => {
+  test.setTimeout(75_000);
+  await appearanceFixtures(page, 'celestial');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    localStorage.setItem('nb.lang', 'en');
+    // A reproducible slow display on both hardware-accelerated and software Chromium.
+    const frame = window.requestAnimationFrame.bind(window);
+    const cancel = window.cancelAnimationFrame.bind(window);
+    let sequence = 0;
+    const pending = new Map<number, number>();
+    window.requestAnimationFrame = (callback) => {
+      const id = ++sequence;
+      const earliest = performance.now() + 90;
+      const present = (time: number) => {
+        if (time < earliest) pending.set(id, frame(present));
+        else {
+          pending.delete(id);
+          callback(time);
+        }
+      };
+      pending.set(id, frame(present));
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      const native = pending.get(id);
+      if (native !== undefined) cancel(native);
+      pending.delete(id);
+    };
+  });
+  await page.goto(USER_ORIGIN + '/activities');
+  const canvas = page.locator('.nb-art-stage canvas');
+  const phase = async () => Number(await canvas.getAttribute('data-motion-time'));
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 25_000 });
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Appearance', exact: true });
+  const notice = 'Background animation paused to keep the page responsive.';
+  await expect(sheet.getByText(notice)).toBeVisible({ timeout: 20_000 });
+  const still = await phase();
+  const nextRefreshes = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+        ),
+    );
+  await nextRefreshes();
+  expect(await phase()).toBe(still);
+  if (process.env.NONBIRI_VISUAL_DIR) {
+    mkdirSync(process.env.NONBIRI_VISUAL_DIR, { recursive: true });
+    await page.screenshot({ path: resolve(process.env.NONBIRI_VISUAL_DIR, 'automatic-pause.png') });
+  }
+
+  await sheet.getByRole('button', { name: 'View background' }).click();
+  const viewer = page.getByRole('dialog', { name: 'View background' });
+  await expect(viewer.getByText(notice)).toBeVisible();
+  await viewer.getByRole('button', { name: 'Resume', exact: true }).click();
+  const resumed = await phase();
+  await expect.poll(phase, { timeout: 15_000 }).toBeGreaterThan(resumed + 6);
+  await expect(viewer.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await sheet.getByText('Full motion', { exact: true }).click();
+  await page.reload();
+  await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 25_000 });
+  const full = await phase();
+  await expect.poll(phase, { timeout: 15_000 }).toBeGreaterThan(full + 6);
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await expect(sheet.getByText(notice)).toHaveCount(0);
+});

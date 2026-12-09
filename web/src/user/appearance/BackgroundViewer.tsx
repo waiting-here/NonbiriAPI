@@ -70,6 +70,9 @@ export function BackgroundViewButton({
             aria-label={t('user.appearance.viewBackground')}
           >
             <div className="nb-background-view__actions">
+              {animated && moving && status === 'auto-paused' && (
+                <span role="status">{t('user.appearance.pausedForPerformance')}</span>
+              )}
               {animated &&
                 moving &&
                 (status === 'failed' ? (
@@ -78,9 +81,9 @@ export function BackgroundViewButton({
                     <Button onClick={retry}>{t('user.appearance.retryMotion')}</Button>
                   </>
                 ) : (
-                  <Button onClick={() => playback.setPaused(status !== 'paused')}>
-                    <Icon name={status === 'paused' ? 'play' : 'pause'} />
-                    {t(status === 'paused' ? 'user.appearance.resume' : 'user.appearance.pause')}
+                  <Button onClick={() => playback.setPaused(!playback.paused)}>
+                    <Icon name={playback.paused ? 'play' : 'pause'} />
+                    {t(playback.paused ? 'user.appearance.resume' : 'user.appearance.pause')}
                   </Button>
                 ))}
               <Button autoFocus variant="secondary" onClick={close}>

@@ -1,3 +1,4 @@
+import { ArtworkPlayback, artworkActivity } from '@shared/animation/artwork-playback';
 import { describe, expect, it } from 'vitest';
 import {
   blinkAt,
@@ -70,6 +71,57 @@ describe('wallpaper timing', () => {
     expect(resumed[0]).toBeLessThanOrEqual(667);
     expect(resumed.filter((at) => at >= 700).length).toBeGreaterThanOrEqual(35);
     expect(Math.max(...resumed.slice(1).map((at, i) => at - resumed[i]))).toBeLessThan(18);
+  });
+
+  it('freezes only after sustained slow painting and respects a manual resume for the same scene', () => {
+    const choice = { enabled: true };
+    const playback = new ArtworkPlayback(false, 'scene', choice);
+    const clock = new PaintCadence(undefined, false, playback);
+    for (let t = 0; t < 4000; t += 100) clock.due(t);
+    expect(playback.getStatus()).toBe('playing');
+    for (let t = 4000; t < 6000; t += 100) clock.due(t);
+    expect(playback.getStatus()).toBe('auto-paused');
+    playback.setPaused(false);
+    const resized = new ArtworkPlayback(true, 'scene/highest', choice);
+    const rebuilt = new PaintCadence(undefined, false, resized);
+    for (let t = 6000; t < 20000; t += 100) {
+      clock.due(t);
+      rebuilt.due(t);
+    }
+    expect(playback.getStatus()).toBe('playing');
+    expect(resized.getStatus()).toBe('playing');
+  });
+
+  it('starts a new observation after the stage returns and ignores an isolated long task', () => {
+    const playback = new ArtworkPlayback(false, 'scene', { enabled: true });
+    const clock = new PaintCadence(undefined, false, playback);
+    const activity = artworkActivity(playback);
+    const visibility = () => clock.reset();
+    activity.listen(visibility);
+    try {
+      for (let t = 0; t < 4000; t += 100) clock.due(t);
+      playback.setOffscreen(true);
+      expect(activity.hidden).toBe(true);
+      playback.setOffscreen(false);
+      for (let t = 30000; t < 34000; t += 100) clock.due(t);
+      expect(playback.getStatus()).toBe('playing');
+      for (let t = 34000; t < 39000; t += 17) clock.due(t);
+      for (let t = 45000; t < 51000; t += 17) clock.due(t);
+      expect(playback.getStatus()).toBe('playing');
+    } finally {
+      activity.unlisten(visibility);
+    }
+  });
+
+  it('keeps full motion and the designed quarter-rate cadence playing', () => {
+    const full = new ArtworkPlayback(false, 'full');
+    const fullClock = new PaintCadence(undefined, false, full);
+    const background = new ArtworkPlayback(false, 'slow by design', { enabled: true });
+    const limitedClock = new PaintCadence(1000 / 15, false, background);
+    for (let t = 0; t < 14000; t += 100) fullClock.due(t);
+    for (let t = 0; t < 14000; t += 1000 / 15) limitedClock.due(t);
+    expect(full.getStatus()).toBe('playing');
+    expect(background.getStatus()).toBe('playing');
   });
 
   it('closes continuously and reopens more slowly without a loop seam', () => {

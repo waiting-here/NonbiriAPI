@@ -3880,6 +3880,7 @@
       "highest": "最高",
       "resume": "继续播放",
       "pause": "暂停",
+      "pausedForPerformance": "为保持操作流畅，已自动暂停背景动画。",
       "staticFallback": "动效未能加载，正在显示静态画面。",
       "retryMotion": "重试动效",
       "viewBackground": "欣赏背景",

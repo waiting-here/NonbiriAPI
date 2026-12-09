@@ -35,7 +35,12 @@ export function BackgroundPlayback({
   );
   const [attempt, setAttempt] = useState(0);
   const key = [sceneKey, motion, quality, attempt].join('/');
-  const playback = useMemo(() => new ArtworkPlayback(quality === 'highest', key), [quality, key]);
+  const adaptation = useMemo(() => ({ enabled: true }), [sceneKey]);
+  const playback = useMemo(
+    () =>
+      new ArtworkPlayback(quality === 'highest', key, motion === 'system' ? adaptation : undefined),
+    [quality, key, motion, adaptation],
+  );
   return (
     <PlaybackContext
       value={{

@@ -39,7 +39,7 @@ export async function renderRomance(
   const landscape = options.landscape;
   const independentAppearance = options.polished && options.variant === 'appearance';
   const buffer = document.createElement('canvas');
-  const cadence = new PaintCadence(undefined, options.ambient, options.playback?.highest);
+  const cadence = new PaintCadence(undefined, options.ambient, options.playback);
   let request = 0,
     elapsed = options.frozenTime ?? 0,
     previous = 0,

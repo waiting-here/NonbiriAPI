@@ -133,7 +133,7 @@ export async function renderWallpaper(
     buffers: WebGLBuffer[] = [];
   const program = gl.createProgram();
   // Wallpapers are always page backgrounds.
-  const cadence = new PaintCadence(undefined, true, playback?.highest);
+  const cadence = new PaintCadence(undefined, true, playback);
   const preference = activity.systemMotion;
   let frameID = 0,
     stopped = false,
