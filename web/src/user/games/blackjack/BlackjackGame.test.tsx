@@ -309,11 +309,12 @@ describe('blackjack public state and simultaneous controls', () => {
     expect(screen.getByRole('button', { name: 'Join queue' })).toBeDisabled();
   });
 
-  it('decodes a legacy home without inventing quick stakes and rejects malformed present values', () => {
+  it('accepts the configured empty quick stakes and rejects incomplete or malformed live configuration', () => {
     const home = blackjackWire('seating', null);
     const old: Partial<typeof home.config> = { ...home.config };
     delete old.quick_stakes;
-    expect(blackjackState({ ...home, config: old }).config.quick_stakes).toBeUndefined();
+    expect(() => blackjackState({ ...home, config: old })).toThrow();
+    expect(blackjackState({ ...home, config: { ...old, quick_stakes: [] } }).config.quick_stakes).toEqual([]);
     for (const quick_stakes of [null, '1000', ['1000', '1000'], ['10000', '1000'], ['1001']]) {
       expect(() => blackjackState({ ...home, config: { ...home.config, quick_stakes } })).toThrow();
     }

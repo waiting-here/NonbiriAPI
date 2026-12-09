@@ -329,17 +329,6 @@ function own(v: unknown) {
     legal_actions: actions,
   };
 }
-function legacyHomeConfig(v: unknown) {
-  const r = record(
-    v,
-    configFields,
-    'blackjack configuration',
-    configFields.filter((field) => field !== 'quick_stakes'),
-  );
-  const missing = r.quick_stakes === undefined;
-  const config = blackjackConfig(missing ? { ...r, quick_stakes: [] } : r);
-  return { ...config, quick_stakes: missing ? undefined : config.quick_stakes };
-}
 export function blackjackState(v: unknown) {
   const r = record(
     v,
@@ -362,7 +351,7 @@ export function blackjackState(v: unknown) {
     phase: oneOf(r.phase, phases, 'phase'),
     deadline: unixSecond(r.deadline, 'deadline'),
     next_round_at: unixSecond(r.next_round_at, 'next round'),
-    config: legacyHomeConfig(r.config),
+    config: blackjackConfig(r.config),
     config_hash: hash(r.config_hash),
     queue_count: wide(r.queue_count),
     you: r.you === null ? null : own(r.you),
