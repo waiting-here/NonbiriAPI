@@ -68,6 +68,23 @@ func TestStreamChecksEveryExtensionChannel(t *testing.T) {
 	}
 }
 
+func TestSemanticChannelsRetainOnlyPossibleContinuations(t *testing.T) {
+	g := newResponseGuard([]byte("X"), []byte("MARKER"))
+	defer g.Clear()
+	for i := range 256 {
+		path := fmt.Sprint(i)
+		if g.containsSemanticString(path, "MAR") || g.containsSemanticString(path, "zzzzzzzz") {
+			t.Fatal("incomplete marker")
+		}
+	}
+	if len(g.channels.paths) != 0 {
+		t.Fatal("unrelated metadata retained a rolling history")
+	}
+	if !g.containsSemanticString("one", "abX") {
+		t.Fatal("single-byte marker missed")
+	}
+}
+
 func TestStreamGuardRetainsSeparateSourceAndOutputAfterProjection(t *testing.T) {
 	for _, scenario := range []struct {
 		name, source, output, last string

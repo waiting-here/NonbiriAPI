@@ -155,18 +155,27 @@ type responseGuard struct {
 	wire     *sensitiveGuard
 	template *sensitiveGuard
 	channels *semanticChannels
-	matched  bool
+	// Coarse first-byte classes record how far a candidate could extend.
+	// Each class covers four byte values and stores only a maximum length.
+	startWindow [64]int
+	matched     bool
 }
 
 func newResponseGuard(materials ...[]byte) *responseGuard {
 	longest := 0
+	var starts [64]int
 	for _, material := range materials {
 		longest = max(longest, len(material))
+		if len(material) > 0 {
+			class := material[0] >> 2
+			starts[class] = max(starts[class], len(material))
+		}
 	}
 	return &responseGuard{
-		wire:     newSensitiveGuard(materials...),
-		template: newSensitiveGuard(materials...),
-		channels: newSemanticChannels(longest),
+		wire:        newSensitiveGuard(materials...),
+		template:    newSensitiveGuard(materials...),
+		channels:    newSemanticChannels(longest),
+		startWindow: starts,
 	}
 }
 
@@ -186,7 +195,7 @@ func (g *responseGuard) containsSourceJSON(data []byte) bool {
 	if g == nil {
 		return false
 	}
-	source := &responseGuard{wire: g.template.clone(), template: g.template.clone(), channels: newSemanticChannels(g.channels.longest)}
+	source := &responseGuard{wire: g.template.clone(), template: g.template.clone(), channels: newSemanticChannels(g.channels.longest), startWindow: g.startWindow}
 	defer source.Clear()
 	return source.ContainsJSON(data, data)
 }
@@ -296,10 +305,11 @@ type semanticChannels struct {
 }
 
 type semanticWindow struct {
-	data   []byte
-	prefix []uint64 // polynomial hash immediately before each byte
-	hash   uint64
-	next   int
+	data      []byte
+	prefix    []uint64 // polynomial hash immediately before each byte
+	hash      uint64
+	next      int
+	remaining int
 }
 
 func newSemanticChannels(longest int) *semanticChannels {
@@ -309,7 +319,7 @@ func newSemanticChannels(longest int) *semanticChannels {
 func (c *semanticChannels) clone() *semanticChannels {
 	out := newSemanticChannels(c.longest)
 	for path, w := range c.paths {
-		out.paths[path] = &semanticWindow{slices.Clone(w.data), slices.Clone(w.prefix), w.hash, w.next}
+		out.paths[path] = &semanticWindow{data: slices.Clone(w.data), prefix: slices.Clone(w.prefix), hash: w.hash, next: w.next, remaining: w.remaining}
 	}
 	return out
 }
@@ -321,11 +331,15 @@ func (g *responseGuard) containsSemanticString(path, text string) bool {
 	// A fixed-size key avoids duplicating a long shared JSON path for every leaf.
 	key := sha256.Sum256([]byte(path))
 	w := g.channels.paths[key]
-	if w == nil {
-		w = &semanticWindow{}
-		g.channels.paths[key] = w
-	}
 	for i := 0; i < len(text); i++ {
+		possible := g.startWindow[text[i]>>2]
+		if w == nil {
+			if possible == 0 {
+				continue
+			}
+			w = &semanticWindow{}
+		}
+		w.remaining = max(w.remaining, possible) - 1
 		if len(w.data) < g.channels.longest {
 			w.data = append(w.data, text[i])
 			w.prefix = append(w.prefix, w.hash)
@@ -354,10 +368,24 @@ func (g *responseGuard) containsSemanticString(path, text string) bool {
 			_, _ = detector.hasher.Write(w.data[start : start+n])
 			_, _ = detector.hasher.Write(w.data[:detector.length-n])
 			if subtle.ConstantTimeCompare(detector.hasher.Sum(nil), detector.digest[:]) == 1 {
+				clear(w.data)
+				clear(w.prefix)
 				g.matched = true
 				return true
 			}
 		}
+		// Every possible match that began here has now finished. An unrelated
+		// metadata field need not keep a channel alive for the rest of the stream.
+		if w.remaining == 0 {
+			clear(w.data)
+			clear(w.prefix)
+			w = nil
+		}
+	}
+	if w == nil {
+		delete(g.channels.paths, key)
+	} else {
+		g.channels.paths[key] = w
 	}
 	return false
 }
@@ -373,5 +401,6 @@ func (g *responseGuard) Clear() {
 		clear(window.prefix)
 	}
 	clear(g.channels.paths)
+	g.startWindow = [64]int{}
 	g.matched = false
 }
