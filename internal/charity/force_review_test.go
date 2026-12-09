@@ -49,9 +49,6 @@ func prepareForceReview(t *testing.T, e *charityTestEnv) func() error {
 		t.Fatal(err)
 	}
 	tx := beginTestTx(t, e.store.DB())
-	if _, err = review.CaptureDonationKey(ctx, tx, e.donationKey, e.endpointKey, time.Unix(charityTestNow, 0)); err != nil {
-		t.Fatal(err)
-	}
 	if _, err = tx.Exec(`UPDATE donations SET first_approval_origin='auto' WHERE id=?`, e.donationID); err != nil {
 		t.Fatal(err)
 	}

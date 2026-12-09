@@ -117,30 +117,34 @@ func (r *DonationReview) BackfillEndpointSecrets(ctx context.Context, tx *sql.Tx
 	return nil
 }
 
-// CaptureDonationKey snapshots the exact immutable credential version at submission.
-func (r *DonationReview) CaptureDonationKey(ctx context.Context, tx *sql.Tx, memberID, endpointKeyID int64, now time.Time) (bool, error) {
+// CaptureSubmission snapshots every member's current credential in the submission
+// transaction. A missing identity prevents approval of the entire submission.
+func (r *DonationReview) CaptureSubmission(ctx context.Context, tx *sql.Tx, donationID int64, members int) (bool, error) {
 	key, err := r.load(ctx, tx)
 	if err != nil {
 		return false, err
 	}
 	clear(key)
-	var digest []byte
-	if err = tx.QueryRowContext(ctx, `SELECT s.key_body_review_hmac FROM endpoint_key_current_credentials c
-JOIN endpoint_key_secrets s ON s.id=c.secret_ref_id WHERE c.id=?`, endpointKeyID).Scan(&digest); err != nil {
-		return false, err
-	}
-	defer clear(digest)
-	if len(digest) != sha256.Size {
-		return false, ErrReviewMaterial
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE donation_keys SET key_body_review_hmac=?,
- review_revision=(SELECT revision FROM donation_key_review_requirements WHERE hmac=?) WHERE id=? AND key_body_review_hmac IS NULL`, digest, digest, memberID)
+	_, err = tx.ExecContext(ctx, `UPDATE donation_keys AS dk SET (key_body_review_hmac,review_revision)=(
+ SELECT s.key_body_review_hmac,req.revision FROM endpoint_key_current_credentials c
+ JOIN endpoint_key_secrets s ON s.id=c.secret_ref_id
+ LEFT JOIN donation_key_review_requirements req ON req.hmac=s.key_body_review_hmac
+ WHERE c.id=dk.endpoint_key_id AND length(s.key_body_review_hmac)=?)
+ WHERE dk.donation_id=? AND dk.key_body_review_hmac IS NULL`, sha256.Size, donationID)
 	if err != nil {
 		return false, err
 	}
-	var required int
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(r.required,0) FROM donation_keys dk LEFT JOIN donation_key_review_requirements r ON r.hmac=dk.key_body_review_hmac WHERE dk.id=?`, memberID).Scan(&required)
-	return required != 0, err
+	var captured int
+	var required bool
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(dk.key_body_review_hmac),COALESCE(MAX(req.required),0)
+ FROM donation_keys dk LEFT JOIN donation_key_review_requirements req ON req.hmac=dk.key_body_review_hmac
+ WHERE dk.donation_id=?`, donationID).Scan(&captured, &required); err != nil {
+		return false, err
+	}
+	if members < 1 || captured != members {
+		return false, ErrReviewMaterial
+	}
+	return required, nil
 }
 
 func (r *DonationReview) RequireDonation(ctx context.Context, tx *sql.Tx, donationID int64, now time.Time) error {

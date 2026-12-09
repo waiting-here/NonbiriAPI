@@ -189,12 +189,12 @@ donation_id,endpoint_key_id,display_head,display_tail,canonical_base_url,connect
 price_used_mag,price_reserved_mag,calls_used,calls_reserved,tokens_used,tokens_reserved,
 failure_streak,streak_generation,next_claim_seq,next_fold_seq,created_at,updated_at,
 authorized_expires_at,expires_at,mainstream_channel_id,mainstream_channel_revision,
-mainstream_channel_name,mainstream_channel_category,source_endpoint_key_id,report_fingerprint,failure_disable_threshold)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+mainstream_channel_name,mainstream_channel_category,source_endpoint_key_id,report_fingerprint,failure_disable_threshold,breakdown_started_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			donationID, key.id, key.head, key.tail, key.baseURL, key.connector,
 			zero, zero, zero, zero, zero, zero, zero, db.EncodeU128(one), db.EncodeU128(one), db.EncodeU128(one), now, now,
 			key.expiresAt, key.expiresAt, key.channelID, key.channelRevision, key.channelName, key.channelCategory,
-			key.id, key.reportFingerprint, key.failureDisableThreshold.Decimal())
+			key.id, key.reportFingerprint, key.failureDisableThreshold.Decimal(), now)
 		if err != nil {
 			return Donation{}, classifyWrite("create donation key", err)
 		}
@@ -203,16 +203,6 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			return Donation{}, ErrInvariant
 		}
 		members[key.id] = donationKeyID
-		required, err := s.reviewMaterial.CaptureDonationKey(ctx, tx, donationKeyID, key.id, time.Unix(now, 0))
-		if err != nil {
-			return Donation{}, mapReviewError(err)
-		}
-		if required {
-			autoApprove = false
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE donation_keys SET breakdown_started_at=? WHERE id=?`, now, donationKeyID); err != nil {
-			return Donation{}, err
-		}
 		defaultSettings = append(defaultSettings, KeySetting{
 			DonationKeyID: donationKeyID,
 			Enabled:       true,
@@ -224,6 +214,11 @@ endpoint_key_id,donation_key_id,donation_id,created_at) VALUES(?,?,?,?)`,
 			return Donation{}, classifyWrite("create membership", err)
 		}
 	}
+	required, err := s.reviewMaterial.CaptureSubmission(ctx, tx, donationID, len(keys))
+	if err != nil {
+		return Donation{}, mapReviewError(err)
+	}
+	autoApprove = autoApprove && !required
 	if autoApprove {
 		if err := applyApprovalKeySettingsTx(ctx, tx, donationID, defaultSettings, now); err != nil {
 			return Donation{}, err

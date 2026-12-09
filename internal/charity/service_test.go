@@ -190,7 +190,7 @@ endpoint_key_id,donation_key_id,donation_id,created_at) VALUES(?,?,?,?)`, enviro
 		t.Fatal(err)
 	}
 	if review != nil {
-		if _, err := review.CaptureDonationKey(t.Context(), tx, environment.donationKey, environment.endpointKey, time.Unix(charityTestNow, 0)); err != nil {
+		if _, err := review.CaptureSubmission(t.Context(), tx, environment.donationID, 1); err != nil {
 			t.Fatal(err)
 		}
 	}

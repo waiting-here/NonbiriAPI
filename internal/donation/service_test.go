@@ -386,7 +386,10 @@ func TestCreateMembershipIsolationAndSequenceStartsAtOne(t *testing.T) {
 		t.Fatalf("unexpected donation projection: %+v", donation)
 	}
 	one := db.EncodeU128(db.U128{15: 1})
-	rows, err := environment.store.DB().Query(`SELECT next_claim_seq,next_fold_seq FROM donation_keys WHERE donation_id=? ORDER BY id`, parseTestID(t, donation.ID))
+	rows, err := environment.store.DB().Query(`SELECT dk.next_claim_seq,dk.next_fold_seq,
+ dk.key_body_review_hmac=s.key_body_review_hmac,dk.breakdown_started_at=dk.created_at
+ FROM donation_keys dk JOIN endpoint_key_current_credentials k ON k.id=dk.endpoint_key_id
+ JOIN endpoint_key_secrets s ON s.id=k.secret_ref_id WHERE dk.donation_id=? ORDER BY dk.id`, parseTestID(t, donation.ID))
 	if err != nil {
 		t.Fatalf("read sequences: %v", err)
 	}
@@ -394,8 +397,12 @@ func TestCreateMembershipIsolationAndSequenceStartsAtOne(t *testing.T) {
 	seen := 0
 	for rows.Next() {
 		var claimSeq, foldSeq []byte
-		if err := rows.Scan(&claimSeq, &foldSeq); err != nil {
+		var correctBody, correctStart bool
+		if err := rows.Scan(&claimSeq, &foldSeq, &correctBody, &correctStart); err != nil {
 			t.Fatal(err)
+		}
+		if !correctBody || !correctStart {
+			t.Fatal("member did not capture its own credential and start time")
 		}
 		if !bytes.Equal(claimSeq, one) || !bytes.Equal(foldSeq, one) {
 			t.Fatalf("sequence = %x/%x, want one", claimSeq, foldSeq)
