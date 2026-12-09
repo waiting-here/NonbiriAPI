@@ -98,7 +98,6 @@ describe('credit history time filters', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Apply filters' })).toBeEnabled(),
     );
-    await view.user.click(screen.getByText('More filters', { exact: true }));
     const input = screen.getByLabelText('From');
     fireEvent.change(input, { target: { value: localFrom.slice(0, 16) } });
     await screen.findByRole('button', { name: 'Retry' });
@@ -182,7 +181,6 @@ describe('credit history time filters', () => {
     const view = await renderWithProviders(<SessionCredits />, { station: 'user', role: 'user' });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Records' })).toBeVisible());
 
-    await view.user.click(screen.getByText('More filters', { exact: true }));
     const fromInput = screen.getByLabelText('From');
     const toInput = screen.getByLabelText('Before');
     fireEvent.change(fromInput, { target: { value: localFrom.slice(0, 16) } });
