@@ -4,6 +4,31 @@ Run synthetic experiments against temporary databases and a local mock upstream.
 Never point these tests at a deployed instance. Default admission limits remain
 enabled; a rejected request is not counted as accepted throughput.
 
+## Catalog, fishing and ledger retention
+
+Run the catalog experiments on the same machine, toolchain and fixture for each
+revision.
+
+```sh
+CGO_ENABLED=0 GOMAXPROCS=2 go test -p 1 ./internal/charityrouting -run '^$' -bench BenchmarkBrowseModelProjection -benchmem -benchtime=3x
+NONBIRI_BROWSE_MIXED=1 CGO_ENABLED=0 GOMAXPROCS=2 go test -p 1 ./internal/charityrouting -run '^TestBrowseMixedLoad$' -count=1 -v
+```
+
+With Go 1.26.11 on Windows/amd64, a page of 50 available models with 16 keys
+took 24.40 ms before the v1.5.1 closeout and 4.50 ms afterwards in the
+100-model fixture. At 327 models it took 23.36 and 5.91 ms. First reads on a
+fresh connection took 76.85 and 73.47 ms. The reader caches compiled statements
+within its existing budget and still reads current permissions and availability
+inside each transaction. With four readers, two writers and recurring limits,
+16 catalog reads, 16 capability reads and 32 claims finished in 438 and 175 ms.
+
+For a 12,000-player fishing payout leaderboard, reading the first page and
+the middle-ranked viewer's position took 18.88 and 1.25 ms. The equivalent
+120-player case rose from 0.26 to 0.43 ms. A sweep of 1,600 previously compacted
+check-in awards took a median of 21.41 and 8.36 ms over three passes. The
+sweep preserves the referenced headers. Compaction of new entries still checks
+each operation's conservation and balance before committing the batch.
+
 ## Request log searches
 
 With Go 1.26.11, run the search experiment on a local temporary database.

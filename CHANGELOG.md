@@ -4,10 +4,17 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
-## Unreleased
+## 1.5.1
 
 - Expand Blue Whale (Test) to five modes with upgrade checkpoints and ten unlockable challenge levels. A standard clear can continue into Endless on the same ticket. Earn up to 35 first-time rewards and four permanent honors. Administrators can set five base rewards and three level bands for each of the three challenge modes.
 - Start fresh Blue Whale leaderboards for qualifying runs. A previous express or standard first clear counts as A0 and unlocks A1. Existing credits and past rewards are preserved.
+- The offline upgrade closes unfinished v1.5.0 Blue Whale test voyages. It refunds unexpired tickets to the original wallets and settles expired tickets under their original terms.
+- Browse donated models by key and submission revision. Gemini discovery keeps models that declare generation support. Multi-turn tool conversations retain their reasoning and tool-call context across supported protocols. AI SDK Gateway channels can use the configured endpoint and protocol directly.
+- Use the station assistant for more administration tasks with confirmation before changes. Recover a stalled background cleanup from the administration station and inspect request-header storage usage.
+- Finished attendance periods move into administrator history. The homepage shows current activities, and Whale Haven keepers can buy chazuke with general credits. Filters, long names, credit history and mobile artwork are easier to use across both stations.
+- Keep assistant drafts through temporary connection failures, limit overlapping game lease requests, and let Fat Fish actions proceed while its background poll is slow. Charity price views refresh once per deadline.
+- Reduce SQLite work in charity availability, fishing rankings, credit history and ledger retention. Lake Notes serves current profiles and casts through its read pool.
+- Upgrade storage to schema 63 and account exports to format 42. The standalone converter accepts released schemas 54, 55, 56, 59 and 62. Update DOMPurify and the locked minimatch development dependency.
 
 ## 1.5.0
 
