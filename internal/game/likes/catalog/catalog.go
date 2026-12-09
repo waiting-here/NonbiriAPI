@@ -17,7 +17,7 @@ const SchemaVersion = 17
 const RulesVersion = 1
 const BehaviorVersion = 4
 
-//go:embed balance-v3/quick.json balance-v3/standard.json quick.json standard.json previous/quick.json previous/standard.json legacy/quick.json legacy/standard.json prior-balance/quick.json prior-balance/standard.json
+//go:embed quick.json standard.json
 var presets embed.FS
 
 var ErrCatalog = errors.New("likes: invalid catalog")
@@ -180,39 +180,18 @@ type Config struct {
 
 // Load returns a fresh snapshot; caller mutations never change another game.
 func Load(mode string) (Config, string, error) {
-	return load(mode, "")
-}
-
-// LoadBalanceV3 preserves the previous balance and its persisted identity.
-func LoadBalanceV3(mode string) (Config, string, error) { return load(mode, "balance-v3") }
-
-// LoadHistorical preserves the previous character-passive catalog and its
-// content identity for active games and history created before the time change.
-func LoadHistorical(mode string) (Config, string, error) {
-	return load(mode, "previous")
-}
-
-// LoadPriorBalance preserves the exact catalog preceding the current balance.
-func LoadPriorBalance(mode string) (Config, string, error) { return load(mode, "prior-balance") }
-
-// LoadLegacy loads the exact supported catalog before character passives.
-// Saved JSON is compared with these trusted bytes, never executed as rules.
-func LoadLegacy(mode string) (Config, string, error) {
-	return load(mode, "legacy")
-}
-
-func load(mode, version string) (Config, string, error) {
 	if mode != "quick" && mode != "standard" {
 		return Config{}, "", ErrCatalog
 	}
-	path := mode + ".json"
-	if version != "" {
-		path = version + "/" + path
-	}
-	body, err := presets.ReadFile(path)
+	body, err := presets.ReadFile(mode + ".json")
 	if err != nil {
 		return Config{}, "", err
 	}
+	return Decode(mode, body, "likes@4;triple-speed;locked-burst;debuff-pressure\n", 30)
+}
+
+// Decode validates a trusted catalog release and binds its original bytes to the rule identity.
+func Decode(mode string, body []byte, hashPrefix string, turnSeconds int64) (Config, string, error) {
 	var config Config
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
@@ -222,26 +201,11 @@ func load(mode, version string) (Config, string, error) {
 	if config.Mode != mode {
 		return Config{}, "", ErrCatalog
 	}
-	seconds := int64(30)
-	if version == "previous" || version == "legacy" {
-		seconds = 20
-	}
-	if err := config.Validate(); err != nil || config.Parameters["TURN_SECONDS"] != seconds {
+	if err := config.Validate(); err != nil || config.Parameters["TURN_SECONDS"] != turnSeconds {
 		return Config{}, "", ErrCatalog
 	}
-	// Pin the shared-energy exception, settlement split and manual casting rule.
 	hash := sha256.New()
-	prefix := "likes@1;positive-energy-overload;separate-round-start;manual-main-unless-stunned;overload-state\n"
-	if version != "legacy" {
-		prefix = "likes@2;step-likes;role-passives;layer-resistance;stable-sota\n"
-	}
-	if version == "" || version == "balance-v3" {
-		prefix = "likes@3;ceil-speed-cost;image-shortage;hostile-harness-likes;self-overload\n"
-	}
-	if version == "" {
-		prefix = "likes@4;triple-speed;locked-burst;debuff-pressure\n"
-	}
-	hash.Write([]byte(prefix))
+	hash.Write([]byte(hashPrefix))
 	hash.Write(body)
 	return config, hex.EncodeToString(hash.Sum(nil)), nil
 }

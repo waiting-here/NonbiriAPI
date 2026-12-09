@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
 	"slices"
 	"testing"
 )
@@ -148,7 +149,7 @@ func TestTripleSpeedIncludesImagesAndHistoricalFees(t *testing.T) {
 	if err != nil || next.Players[0].Resources["R_IMAGE"] != 0 || next.Players[0].Likes != e.skills["GPT22"].Effects.Base.Likes*2 {
 		t.Fatal(next.Players[0], err)
 	}
-	old, err := NewBalanceV3("standard")
+	old, err := NewWithCatalog("standard", presets.BalanceV3.Load)
 	if err != nil {
 		t.Fatal(err)
 	}

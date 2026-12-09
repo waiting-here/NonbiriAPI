@@ -1,10 +1,12 @@
-package engine
+package likeshistory
 
 import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"github.com/waiting-here/NonbiriAPI/internal/game/likes/engine"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
 	"io"
 	"os"
 	"reflect"
@@ -13,14 +15,14 @@ import (
 )
 
 type differentialCase struct {
-	Name    string `json:"name"`
-	Mode    string `json:"mode"`
-	Seed    uint32 `json:"seed"`
-	Initial State  `json:"initial"`
+	Name    string       `json:"name"`
+	Mode    string       `json:"mode"`
+	Seed    uint32       `json:"seed"`
+	Initial engine.State `json:"initial"`
 	Steps   []struct {
-		Plans    [2]Plan `json:"plans"`
-		Resolved State   `json:"resolved"`
-		Ready    *State  `json:"ready"`
+		Plans    [2]engine.Plan `json:"plans"`
+		Resolved engine.State   `json:"resolved"`
+		Ready    *engine.State  `json:"ready"`
 		Events   []struct {
 			Kind string         `json:"kind"`
 			Seat *int           `json:"seat"`
@@ -33,7 +35,7 @@ type differentialCase struct {
 	} `json:"steps"`
 }
 
-func stateFacts(s State) State { s.EventSeq = 0; s.DrawSeq = 0; return s }
+func stateFacts(s engine.State) engine.State { s.EventSeq = 0; s.DrawSeq = 0; return s }
 
 // Compare every normalized state field and every data field present in the
 // reference events. Presentation-only fields have their own behavioral tests.
@@ -62,7 +64,7 @@ func TestDifferentialCatalogVariantsAndRounds(t *testing.T) {
 	}
 	for _, item := range fixture.Cases {
 		t.Run(item.Name, func(t *testing.T) {
-			e, err := NewLegacy(item.Mode)
+			e, err := engine.NewWithCatalog(item.Mode, presets.Legacy.Load)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +82,7 @@ func TestDifferentialCatalogVariantsAndRounds(t *testing.T) {
 					t.Fatalf("round %d: %v", index+1, err)
 				}
 				assertJSONEqual(t, fmt.Sprintf("round[%d].resolved", index+1), stateFacts(step.Resolved), stateFacts(next))
-				actualEvents := []Event{}
+				actualEvents := []engine.Event{}
 				for _, event := range record.Events {
 					if event.Kind != "skill-cancelled" {
 						actualEvents = append(actualEvents, event)

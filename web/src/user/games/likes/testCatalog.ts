@@ -1,7 +1,7 @@
 import quick from '../../../../../internal/game/likes/catalog/quick.json' with { type: 'json' };
 import standard from '../../../../../internal/game/likes/catalog/standard.json' with { type: 'json' };
-import oldQuick from '../../../../../internal/game/likes/catalog/legacy/quick.json' with { type: 'json' };
-import oldStandard from '../../../../../internal/game/likes/catalog/legacy/standard.json' with { type: 'json' };
+import oldQuick from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/legacy/quick.json' with { type: 'json' };
+import oldStandard from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/legacy/standard.json' with { type: 'json' };
 import { likesCatalog } from './catalog';
 
 export function catalogWire(hashes = { quick: 'a'.repeat(64), standard: 'b'.repeat(64) }) {
