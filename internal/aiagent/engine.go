@@ -267,14 +267,6 @@ func (s *Service) run(ctx context.Context, id int64) error {
 	if job.Kind == "compact" {
 		return s.compactCommand(ctx, job, actor, settings)
 	}
-	tools, allowed, err := s.tools(ctx, actor, settings, job.Kind == "auto_review")
-	if err != nil {
-		return err
-	}
-	toolJSON, err := json.Marshal(tools)
-	if err != nil {
-		return err
-	}
 	var format []byte
 	if job.Kind == "auto_review" {
 		format = reviewResponseFormat()
@@ -292,11 +284,11 @@ func (s *Service) run(ctx context.Context, id int64) error {
 		}
 		settings.Tools = live.Tools
 		settings.ToolDescriptions = live.ToolDescriptions
-		tools, allowed, err = s.tools(ctx, actor, settings, job.Kind == "auto_review")
+		tools, allowed, err := s.tools(ctx, actor, settings, job.Kind == "auto_review")
 		if err != nil {
 			return err
 		}
-		toolJSON, err = json.Marshal(tools)
+		toolJSON, err := json.Marshal(tools)
 		if err != nil {
 			return err
 		}
@@ -415,11 +407,11 @@ func (s *Service) run(ctx context.Context, id int64) error {
 					Query string `json:"query"`
 				}
 				if e := decodeClosed([]byte(call.Function.Arguments), &args); e != nil {
-					value = toolError(ErrInvalid)
+					value = readToolError(call, toolJSON, ErrInvalid)
 				} else {
 					value, err = s.search(ctx, actor, settings, args.Query)
 					if err != nil {
-						value = readToolError(call.Function.Name, err)
+						value = readToolError(call, toolJSON, err)
 					}
 				}
 			} else {
@@ -428,7 +420,7 @@ func (s *Service) run(ctx context.Context, id int64) error {
 					reviewDiscoveryUsed = true
 				}
 				if err != nil {
-					value = readToolError(call.Function.Name, err)
+					value = readToolError(call, toolJSON, err)
 				}
 			}
 			if len(value) == 0 {

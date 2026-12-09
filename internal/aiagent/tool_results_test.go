@@ -43,6 +43,19 @@ func resultBudgetCall(id, args string) toolCall {
 	return call
 }
 
+func TestReadToolInvalidArgumentsNameOnlyUnsupportedFields(t *testing.T) {
+	catalog := []byte(`[{"type":"function","function":{"name":"users","parameters":{"type":"object","properties":{"query":{}},"additionalProperties":false}}}]`)
+	call := resultBudgetCall("call1", `{"query":"mine","page_size":1,"page":"private-value"}`)
+	call.Function.Name = "users"
+	result := string(readToolError(call, catalog, ErrInvalid))
+	if result != `{"error":"unsupported_tool_fields","fields":["page","page_size"]}` {
+		t.Fatal(result)
+	}
+	if got := string(readToolError(call, catalog, ErrForbidden)); strings.Contains(got, "page") {
+		t.Fatal(got)
+	}
+}
+
 func resultBudgetAssistant(calls ...toolCall) string {
 	raw, _ := json.Marshal(map[string]any{"role": "assistant", "content": "", "tool_calls": calls})
 	return string(raw)

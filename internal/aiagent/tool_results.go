@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,11 +16,56 @@ import (
 
 var errToolContext = errors.New("模型窗口没有足够空间接收工具回执，请增加上下文窗口或减少输出上限、模板及工具配置")
 
-func readToolError(name string, err error) json.RawMessage {
+func readToolError(call toolCall, advertised []byte, err error) json.RawMessage {
 	if agentplan.IsReadLimit(err) {
-		return toolResultTooLarge(name, "read_limit")
+		return toolResultTooLarge(call.Function.Name, "read_limit")
+	}
+	if errors.Is(err, ErrInvalid) {
+		if details := unknownReadFields(call, advertised); details != nil {
+			return details
+		}
 	}
 	return toolError(err)
+}
+
+// Only inspect the advertised schema after a failed read. Field values
+// never enter the retry hint, and authorization errors keep their own result.
+func unknownReadFields(call toolCall, advertised []byte) json.RawMessage {
+	var catalog []struct{ Function Tool }
+	var input map[string]json.RawMessage
+	if json.Unmarshal(advertised, &catalog) != nil || json.Unmarshal([]byte(call.Function.Arguments), &input) != nil {
+		return nil
+	}
+	for _, item := range catalog {
+		if item.Function.Name != call.Function.Name {
+			continue
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage
+			Additional json.RawMessage `json:"additionalProperties"`
+		}
+		if json.Unmarshal(item.Function.Parameters, &schema) != nil || string(schema.Additional) != "false" {
+			return nil
+		}
+		var unknown []string
+		for key := range input {
+			if _, known := schema.Properties[key]; known {
+				continue
+			}
+			if len(key) == 0 || len(key) > 64 || strings.IndexFunc(key, func(r rune) bool {
+				return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_')
+			}) != -1 {
+				return nil
+			}
+			unknown = append(unknown, key)
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			raw, _ := json.Marshal(map[string]any{"error": "unsupported_tool_fields", "fields": unknown[:min(8, len(unknown))]})
+			return raw
+		}
+	}
+	return nil
 }
 
 func toolResultTooLarge(name, reason string) json.RawMessage {
