@@ -72,11 +72,14 @@ func DecodeRequestEnvelope(body io.Reader, limit int64, operation contract.Opera
 				return nil, invalidField("model", "expected a nonempty model name of at most 133 characters without control characters")
 			}
 		case "stream":
+			if isJSONNull(raw) {
+				continue
+			}
 			if operation == contract.OperationEmbeddings {
 				if !bytes.Equal(raw, []byte("false")) {
-					return nil, invalidField("stream", "expected false; embeddings do not support streaming")
+					return nil, invalidField("stream", "expected false or null")
 				}
-			} else if !bytes.Equal(raw, []byte("null")) {
+			} else {
 				if !bytes.Equal(raw, []byte("true")) && !bytes.Equal(raw, []byte("false")) || json.Unmarshal(raw, &result.Stream) != nil {
 					return nil, invalidField("stream", "expected a boolean or null")
 				}

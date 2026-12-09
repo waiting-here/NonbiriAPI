@@ -278,7 +278,7 @@ The table below describes ingress validation and OpenAI-compatible forwarding. G
 | `encoding_format` | Omitted means `float`; otherwise exactly `float` or `base64`. Null is invalid. The service does not transcode vectors. |
 | `dimensions` | Optional JSON integer in `1..2147483647`; null is invalid. The value is forwarded and the returned dimension must match. |
 | `user` | Optional string, at most 512 Unicode runes without control characters. For OpenAI-compatible upstreams, always inserted or overwritten with the server's user-and-canonical-origin-scoped pseudonym. |
-| `stream` | Optional `false` is forwarded; `true`, null and other values are invalid. |
+| `stream` | Omission or JSON `null` leaves this field out of the upstream request. Explicit `false` is forwarded to OpenAI-compatible upstreams. Other values return HTTP 400. |
 | Other fields | For OpenAI-compatible upstreams, bounded valid JSON is preserved semantically for the upstream to interpret. If `safety_identifier` is supplied it is overwritten with the same pseudonym; otherwise it is not added. |
 
 Chat, embedding and image-generation bodies share the configured model-request limit (default 10 MiB), with JSON depth at most 64, at most 1024 top-level fields and field names at most 256 Unicode runes. Duplicate keys, invalid UTF-8, trailing JSON and invalid standard fields are rejected. The platform does not tokenize text or infer a model-specific input limit. Rewritten OpenAI requests are bounded to the configured ingress limit for that request plus 16 KiB for server-generated fields.
