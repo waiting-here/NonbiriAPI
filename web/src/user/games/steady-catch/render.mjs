@@ -1,6 +1,6 @@
 /* global getComputedStyle, matchMedia, Image, window, Path2D */
 import { GAME_ICON_PATHS, ICON_STROKE_WIDTH } from '@shared/components/iconPaths';
-export function createRenderer(canvas, phrases, english) {
+export function createRenderer(canvas, phrases, english, invalidate) {
   const ctx = canvas.getContext('2d'),
     font = getComputedStyle(canvas).fontFamily;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -61,6 +61,7 @@ export function createRenderer(canvas, phrases, english) {
   sprite.onload = () => {
     assetReady = true;
     tile = sprite.naturalWidth / 2;
+    invalidate();
   };
   sprite.src = '/assets/steady-catch/player.webp';
   function roundRect(x, y, ww, hh, r) {

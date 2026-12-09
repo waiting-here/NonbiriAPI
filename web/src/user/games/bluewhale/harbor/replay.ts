@@ -293,11 +293,18 @@ export class RecordedRun {
     ) {
       const count = view.getUint32(offset, true);
       offset += 4;
-      const byId = new Map(old.map((v) => [v.id, v]));
+      let byId: Map<number, T> | undefined;
       const next: T[] = [];
       for (let i = 0; i < count; i++) {
         const id = value();
-        const item = byId.get(id) ?? make(id);
+        let item = old[i];
+        if (item?.id !== id) {
+          if (!byId && i < old.length) {
+            byId = new Map();
+            for (const entity of old) byId.set(entity.id, entity);
+          }
+          item = byId?.get(id) ?? make(id);
+        }
         update(item);
         next.push(item);
       }
