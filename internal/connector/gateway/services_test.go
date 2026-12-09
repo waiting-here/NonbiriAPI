@@ -246,10 +246,13 @@ func TestServiceResponseValidityAndUnknownUsage(t *testing.T) {
 		}
 	}
 	embedding := embeddingRequest(t, `,"encoding_format":"base64","dimensions":2`)
-	for _, raw := range []string{`{"embeddings":[[1]]}`, `{"embeddings":[[1,3.5e38]]}`, `{"embeddings":[[1,null]]}`, `{"embeddings":[[1,2]],"usage":{"tokens":-1}}`, `{"embeddings":[[1,2]],"warnings":null}`} {
+	for _, raw := range []string{`{"embeddings":[[1]]}`, `{"embeddings":[[1,3.5e38]]}`, `{"embeddings":[[1,null]]}`, `{"embeddings":[[1,2]],"usage":{"tokens":-1}}`} {
 		if _, _, err := translateEmbeddingRequest([]byte(raw), embedding); err == nil {
 			t.Fatal(raw)
 		}
+	}
+	if _, _, err := translateEmbeddingRequest([]byte(`{"embeddings":[[1,2]],"warnings":null}`), embedding); err != nil {
+		t.Fatal(err)
 	}
 	request := rerankRequest(t, `[{"title":"a"},{"title":"b"}]`, `,"return_documents":true`)
 	body, u, err := translateRerank([]byte(`{"ranking":[{"index":1,"relevanceScore":-2}],"providerMetadata":{"cohere":{"billedUnits":{"searchUnits":100}}}}`), request)

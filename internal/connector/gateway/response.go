@@ -190,48 +190,6 @@ func finishReason(raw []byte) (string, error) {
 	}
 }
 
-// Provider warnings describe degraded or unsupported settings, not a failed
-// generation. Known warnings retain their shape checks. New advisory types
-// stay private and do not determine completion.
-func warningsOK(raw []byte) bool {
-	if len(raw) == 0 {
-		return true
-	}
-	var values []json.RawMessage
-	if json.Unmarshal(raw, &values) != nil || values == nil {
-		return false
-	}
-	for _, raw := range values {
-		warning, err := parseObject(raw)
-		kind, ok := text(warning["type"])
-		if err != nil || !ok || kind == "" {
-			return false
-		}
-		switch kind {
-		case "unsupported", "compatibility":
-			if _, ok := text(warning["feature"]); !ok {
-				return false
-			}
-			if details, exists := warning["details"]; exists {
-				if _, ok := text(details); !ok {
-					return false
-				}
-			}
-		case "other":
-			if _, ok := text(warning["message"]); !ok {
-				return false
-			}
-		case "deprecated":
-			if _, ok := text(warning["setting"]); !ok {
-				return false
-			}
-			if _, ok := text(warning["message"]); !ok {
-				return false
-			}
-		}
-	}
-	return true
-}
 func responseID() string {
 	var value [12]byte
 	_, _ = rand.Read(value[:])
@@ -276,7 +234,7 @@ func parseToolCallAllowTruncated(value object, allowTruncated bool) (toolCall, e
 
 func translateChat(raw []byte, model string, created int64, continuationIDs ...string) ([]byte, contract.Usage, error) {
 	root, err := parseObject(raw)
-	if err != nil || !warningsOK(root["warnings"]) {
+	if err != nil {
 		return nil, contract.Usage{}, errResponse
 	}
 	usage, err := parseUsage(root["usage"])
@@ -390,7 +348,7 @@ func translateEmbeddingRequest(raw []byte, request *openai.EmbeddingRequest) ([]
 		return nil, contract.Usage{}, errResponse
 	}
 	root, vectors, err := readEmbeddingMatrix(raw, request)
-	if err != nil || !warningsOK(root["warnings"]) {
+	if err != nil {
 		return nil, contract.Usage{}, errResponse
 	}
 	data := make([]any, len(vectors))

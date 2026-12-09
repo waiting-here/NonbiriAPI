@@ -17,7 +17,7 @@ func translateImage(raw []byte, request *openai.ImageRequest, created int64) ([]
 		return invalid()
 	}
 	root, err := parseObject(raw)
-	if err != nil || !warningsOK(root["warnings"]) {
+	if err != nil {
 		return invalid()
 	}
 	if raw, present := root["isRetryable"]; present {
@@ -88,7 +88,7 @@ func translateRerank(raw []byte, request *openai.InferenceRequest) ([]byte, cont
 		return invalid()
 	}
 	root, err := parseObject(raw)
-	if err != nil || !warningsOK(root["warnings"]) {
+	if err != nil {
 		return invalid()
 	}
 	documents, _, err := rerankDocuments(request)
