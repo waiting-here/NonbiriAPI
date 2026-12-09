@@ -1388,6 +1388,128 @@ test('level 5 with full donation scope handles four custom-source keys and edits
   }
 });
 
+test('a steward retries the original note after read access changes and reads the current note separately', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const data = state.management.workflow;
+  const { donation_id, donation_key_id } = data.shortcut_attempt_targets[0]!;
+  const steward = await session(browser, 5);
+  const admin = await session(browser, 'admin');
+  const path = `/donations/${donation_id}/keys/${donation_key_id}`;
+  const keyPath = '/api/steward' + path;
+  const scopePath = keyPath + '?charity_model_id=' + data.shortcut_model_id;
+  const policyPath = `/admin/api/users/${state.users.find((u) => u.level === 5)!.id}/steward-permissions`;
+  const policy = await read(admin, state.admin_url, policyPath);
+  const before = await read(steward, state.user_url, scopePath);
+  const firstNote = 'Reviewed by the steward';
+  const laterNote = 'Updated by the administrator';
+  const setReadAccess = async (allowed: boolean) => {
+    const current = await read(admin, state.admin_url, policyPath);
+    const saved = await admin.request.put(state.admin_url + policyPath, {
+      headers: { Origin: state.admin_url, 'Idempotency-Key': randomUUID() },
+      data: {
+        expected_revision: current.revision,
+        donation_scope: current.donation_scope,
+        permissions: { ...current.permissions, 'donations.read_all': allowed },
+        limits: current.limits,
+      },
+    });
+    expect(saved.status()).toBe(200);
+  };
+  const adminNote = async (note: string) => {
+    const current = await read(admin, state.admin_url, '/admin/api/donations/' + donation_id);
+    const saved = await admin.request.patch(state.admin_url + '/admin/api' + path, {
+      headers: { Origin: state.admin_url, 'Idempotency-Key': randomUUID() },
+      data: { expected_revision: current.revision, safe_note: note },
+    });
+    expect(saved.status()).toBe(200);
+  };
+  let release!: () => void;
+  const pendingRead = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    expect(policy.permissions['donations.read_all']).toBe(false);
+    expect(before.can_manage).toBe(true);
+    const page = await steward.newPage();
+    const writes: { key: string; body: string | null }[] = [];
+    await page.route(
+      (url) => url.pathname === keyPath,
+      async (route) => {
+        const request = route.request();
+        if (request.method() === 'PATCH') {
+          writes.push({ key: request.headers()['idempotency-key']!, body: request.postData() });
+          if (writes.length === 1) {
+            const committed = await route.fetch();
+            expect(committed.status()).toBe(200);
+            expect(await committed.json()).toMatchObject({ key: { safe_note: firstNote } });
+            return route.abort('connectionfailed');
+          }
+        } else if (request.method() === 'GET' && writes.length === 2) {
+          await pendingRead;
+        }
+        return route.continue();
+      },
+    );
+    const query = new URLSearchParams({
+      tab: 'charity',
+      charity_section: 'models',
+      charity_model: data.shortcut_model_id,
+      managed_donation: donation_id,
+      managed_key: donation_key_id,
+    });
+    await page.goto(state.user_url + '/steward?' + query);
+    await page.getByLabel(operations.safeNote, { exact: true }).fill(firstNote);
+    await page.getByRole('button', { name: 'Save key limits', exact: true }).click();
+    const retry = page.getByRole('button', { name: operations.retrySavedModel, exact: true });
+    await expect(retry).toBeVisible();
+
+    await adminNote(laterNote);
+    await setReadAccess(true);
+    const samePath = (url: string) => new URL(url).pathname === keyPath;
+    const replay = page.waitForResponse(
+      (r) => r.request().method() === 'PATCH' && samePath(r.url()),
+    );
+    const detail = page.waitForResponse((r) => r.request().method() === 'GET' && samePath(r.url()));
+    await retry.click();
+    const response = await replay;
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toMatchObject({
+      receipt_kind: 'key_management_result',
+      donation_id,
+      key_id: donation_key_id,
+      result: { safe_note: firstNote },
+    });
+    expect(writes).toHaveLength(2);
+    expect(writes[0]!.key).toBeTruthy();
+    expect(JSON.parse(writes[0]!.body!)).toMatchObject({
+      expected_revision: before.donation_revision,
+      safe_note: firstNote,
+    });
+    expect(writes[1]).toEqual(writes[0]);
+    const receipt = page.getByRole('table', { name: operations.keyReceipt.title });
+    await expect(receipt.getByRole('cell', { name: firstNote, exact: true })).toBeVisible();
+    await expect(
+      receipt.getByRole('columnheader', { name: operations.keyReceipt.current }),
+    ).toHaveCount(0);
+    release();
+    const current = await detail;
+    expect(current.status()).toBe(200);
+    expect(await current.json()).toMatchObject({ key_id: donation_key_id, safe_note: laterNote });
+    const row = receipt.getByRole('row').filter({ hasText: operations.safeNote });
+    await expect(row.getByRole('cell')).toHaveText([operations.safeNote, firstNote, laterNote]);
+  } finally {
+    release();
+    try {
+      await setReadAccess(policy.permissions['donations.read_all']);
+      await adminNote(before.safe_note);
+    } finally {
+      await Promise.all([steward.close(), admin.close()]);
+    }
+  }
+});
+
 test('complete headers stay lazy, preserve duplicates and physical responses, and apply level 5 IPv4 redaction', async ({
   browser,
 }, info) => {
