@@ -9,6 +9,8 @@ import {
   useNumberedEndpoints,
   useNumberedEndpointKeys,
 } from './numberedQueries';
+import { coreKeys } from './queries';
+import { applyConfirmedGrantChange } from './connections/credentialProjection';
 import type { PageWindow } from './pageTypes';
 
 function fixture(path: string): Record<string, unknown> {
@@ -279,4 +281,136 @@ describe('numbered core query hooks', () => {
       [...scope, 'automatic', 'Vendor/Manual', '1', 20],
     ]);
   });
+});
+
+it('keeps known rows of a shifted page, retires an empty last page and cancels older reads', async () => {
+  const client = new QueryClient();
+  client.setQueryData(coreKeys.session, { user: { id: '1' } });
+  const root = [...coreKeys.endpointKeysRoot('1', '11'), 'filters', ''];
+  const first = [...root, 'page', '1', 20];
+  const last = [...root, 'page', '2', 20];
+  const unseen = [...coreKeys.endpointKeysRoot('1', '11'), 'filters', 'q=old', 'page', '1', 20];
+  const focused = coreKeys.focusedEndpointKey('1', '11', '1');
+  const rows = Array.from({ length: 20 }, (_, index) => ({ id: String(index + 1) }));
+  client.setQueryData(first, numbered(rows, { page: '1', pageSize: 20 }, 21, '2'));
+  client.setQueryData(last, numbered([{ id: '21' }], { page: '2', pageSize: 20 }, 21, '2'));
+  client.setQueryData(focused, { id: '1' });
+  let finish!: (value: unknown) => void;
+  const inFlight = client
+    .fetchQuery({
+      queryKey: unseen,
+      queryFn: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    })
+    .catch(() => undefined);
+  applyConfirmedGrantChange(client, '1', null, { kind: 'detach', endpointId: '11', keyId: '1' });
+  expect(client.getQueryData(first)).toEqual(
+    numbered(rows.slice(1), { page: '1', pageSize: 20 }, 20, '1'),
+  );
+  // This other window was read independently and does not contain the deleted ID.
+  expect(client.getQueryData(last)).toEqual(
+    numbered([{ id: '21' }], { page: '2', pageSize: 20 }, 21, '2'),
+  );
+  expect(client.getQueryData(focused)).toBeUndefined();
+  client.setQueryData(first, numbered(rows, { page: '1', pageSize: 20 }, 21, '2'));
+  client.setQueryData(last, numbered([{ id: '21' }], { page: '2', pageSize: 20 }, 21, '2'));
+  applyConfirmedGrantChange(client, '1', null, { kind: 'detach', endpointId: '11', keyId: '21' });
+  expect(client.getQueryData(first)).toEqual(numbered(rows, { page: '1', pageSize: 20 }, 21, '2'));
+  expect(client.getQueryData(last)).toBeUndefined();
+  finish(numbered([{ id: '1' }]));
+  await inFlight;
+  expect(client.getQueryData(unseen)).toBeUndefined();
+  client.clear();
+});
+
+it('a credential purge removes its visible grants, credential and picker rows within the active account', () => {
+  const client = new QueryClient();
+  client.setQueryData(coreKeys.session, { user: { id: '1' } });
+  const key = { id: '21', credential_id: '7', endpoint_id: '11' };
+  const kept = { id: '22', credential_id: '8', endpoint_id: '11' };
+  const other = { ...key, id: '31', endpoint_id: '12' };
+  const pageKey = (account: string, endpoint: string) => [
+    ...coreKeys.endpointKeysRoot(account, endpoint),
+    'filters',
+    '',
+    'page',
+    '1',
+    20,
+  ];
+  const resource = [...coreKeys.account('1'), 'connections', '2'];
+  const credentialPage = [...resource, 'connection-credentials', '', '', '1', 20];
+  const chooserPage = [...resource, 'credential-picker', '', '', '1', 20];
+  const matrix = [...resource, 'key-matrix'];
+  const page = (data: readonly unknown[]) => numbered(data);
+  const rows = [
+    { id: '7', grants: [key, other] },
+    { id: '8', grants: [kept] },
+  ];
+  client.setQueryData(matrix, {
+    paged: false,
+    credentials: rows,
+    orphaned_endpoint_keys: [key, kept],
+  });
+  client.setQueryData(credentialPage, page(rows));
+  client.setQueryData(chooserPage, page(rows));
+  client.setQueryData(pageKey('1', '11'), page([key, kept]));
+  client.setQueryData(pageKey('1', '12'), page([other]));
+  client.setQueryData(coreKeys.focusedEndpointKey('1', '12', '31'), other);
+  client.setQueryData(pageKey('2', '11'), page([key, kept]));
+  applyConfirmedGrantChange(client, '1', '2', { kind: 'purge', credentialId: '7' });
+  expect(client.getQueryData(pageKey('1', '11'))).toEqual(page([kept]));
+  expect(client.getQueryData(pageKey('1', '12'))).toEqual(page([]));
+  expect(client.getQueryData(coreKeys.focusedEndpointKey('1', '12', '31'))).toBeUndefined();
+  expect(client.getQueryData(credentialPage)).toEqual(page([rows[1]]));
+  expect(client.getQueryData(chooserPage)).toEqual(page([rows[1]]));
+  expect(client.getQueryData(matrix)).toEqual({
+    paged: false,
+    credentials: [rows[1]],
+    orphaned_endpoint_keys: [kept],
+  });
+  expect(client.getQueryData(pageKey('2', '11'))).toEqual(page([key, kept]));
+  client.clear();
+});
+
+it('keeps each independently read window accessible while its post-purge read is pending', async () => {
+  const client = new QueryClient();
+  client.setQueryData(coreKeys.session, { user: { id: '1' } });
+  const root = [...coreKeys.endpointKeysRoot('1', '11'), 'filters', '', 'page'];
+  const first = [...root, '1', 10];
+  const later = [...root, '2', 10];
+  const own = (id: string) => ({ id, credential_id: '7' });
+  const other = (id: string) => ({ id, credential_id: '8' });
+  const firstRows = [own('11'), ...Array.from({ length: 9 }, (_, i) => other(String(i + 12)))];
+  const laterRows = [
+    other('73'),
+    own('51'),
+    ...Array.from({ length: 8 }, (_, i) => other(String(i + 80))),
+  ];
+  const laterSurvivors = laterRows.filter((row) => row.credential_id === '8');
+  const firstPage = numbered(firstRows, { page: '1', pageSize: 10 }, 28, '3');
+  const laterPage = numbered(laterRows, { page: '2', pageSize: 10 }, 28, '3');
+  client.setQueryData(first, firstPage, { updatedAt: 1000 });
+  client.setQueryData(later, laterPage, { updatedAt: 2000 });
+  applyConfirmedGrantChange(client, '1', '2', { kind: 'purge', credentialId: '7' });
+  let complete!: (value: typeof laterPage) => void;
+  const refetch = client.fetchQuery({
+    queryKey: later,
+    queryFn: () =>
+      new Promise<typeof laterPage>((resolve) => {
+        complete = resolve;
+      }),
+  });
+  const refilled = numbered([...laterSurvivors, other('88')], { page: '2', pageSize: 10 }, 26, '3');
+  try {
+    expect(client.getQueryData<typeof laterPage>(later)?.data).toEqual(laterSurvivors);
+    expect(client.getQueryData(first)).toEqual({ ...firstPage, data: firstRows.slice(1) });
+    expect(client.getQueryData<typeof laterPage>(later)?.pagination).toEqual(laterPage.pagination);
+  } finally {
+    complete(refilled);
+    await refetch;
+  }
+  expect(client.getQueryData(later)).toEqual(refilled);
+  client.clear();
 });

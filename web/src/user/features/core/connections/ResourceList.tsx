@@ -15,6 +15,7 @@ import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { CoreEmpty, CoreErrorPanel, CoreLoading } from '../components';
 import { coreKeys } from '../queries';
+import { isOutcomeUnknown } from '../request';
 import { useResourceListScroll } from '../useResourceFilters';
 import type { NumberedPage, PageWindow } from '../pageTypes';
 
@@ -150,7 +151,7 @@ export function ConnectionResourceList<T>({
         ) : null}
         {query.isPending ? (
           <CoreLoading />
-        ) : query.data ? (
+        ) : query.data && (!query.error || isOutcomeUnknown(query.error)) ? (
           <>
             {query.data.data.length ? (
               <DataTable caption={title} columns={columns} rows={query.data.data} rowKey={rowKey} />
@@ -171,7 +172,7 @@ export function ConnectionResourceList<T>({
             <PagePagination
               metadata={query.data.pagination}
               requestedPage={pager.page}
-              busy={query.isFetching}
+              busy={query.isPlaceholderData}
               onPageChange={pager.setPage}
               onPageSizeChange={pager.setPageSize}
             />
@@ -183,6 +184,6 @@ export function ConnectionResourceList<T>({
   return embedded ? (
     <div className="nb-stack">{content}</div>
   ) : (
-    <Panel aria-label={title} aria-busy={query.isFetching}>{content}</Panel>
+    <Panel aria-label={title} aria-busy={query.isPlaceholderData}>{content}</Panel>
   );
 }

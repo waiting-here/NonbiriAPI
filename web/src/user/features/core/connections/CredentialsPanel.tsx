@@ -20,7 +20,11 @@ import {
 import { createEndpointKey, deleteEndpointKey } from '../api';
 import { CoreErrorPanel, CoreLoading } from '../components';
 import { coreKeys, invalidateResourceDependents } from '../queries';
-import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { applyConfirmedGrantChange } from './credentialProjection';
+import {
+  useRetainedOperation,
+  type OperationContext,
+} from '@shared/operations/useRetainedOperation';
 import { isOutcomeUnknown } from '../request';
 import type { EndpointKey, EndpointKeyCreateInput } from '../types';
 import { connectionAPI, normalizeCredential, resourcePath } from './api';
@@ -177,8 +181,7 @@ async function writeMatrixAction(action: MatrixAction, key: string, signal: Abor
   const identity = { idempotencyKey: key, actionId: key };
   switch (action.kind) {
     case 'attach':
-      await createEndpointKey(action.endpointId, action.input, identity, signal);
-      break;
+      return createEndpointKey(action.endpointId, action.input, identity, signal);
     case 'detach':
       await deleteEndpointKey(action.endpointId, action.keyId, action.revision, identity, signal);
       break;
@@ -206,13 +209,25 @@ function ServiceKeyMatrixPanel({
     queryKey: [...connectionKeys.root(accountId), connectionId, 'key-matrix'],
     queryFn: ({ signal }) => connectionAPI.keyMatrix(connectionId, signal),
   });
+  const write = async (action: MatrixAction, key: string, context: OperationContext) => {
+    const saved = await writeMatrixAction(action, key, context.signal);
+    context.commit(() => {
+      if (action.kind !== 'attach')
+        applyConfirmedGrantChange(queryClient, accountId, connectionId, action);
+      else if (saved)
+        applyConfirmedGrantChange(queryClient, accountId, connectionId, {
+          kind: 'attach',
+          grant: saved,
+        });
+    });
+  };
   const operation = useRetainedOperation<MatrixAction, void>(
-    (action, key, context) => writeMatrixAction(action, key, context.signal),
+    write,
     async (action, error, context) => {
       const replay = isOutcomeUnknown(error) && context.operationKey;
-      if (replay) await writeMatrixAction(action, replay, context.signal);
+      if (replay) await write(action, replay, context);
       context.assertCurrent();
-      await invalidateResourceDependents(queryClient, accountId, {
+      void invalidateResourceDependents(queryClient, accountId, {
         ...(action.kind === 'purge' ? {} : { endpointId: action.endpointId }),
         modelIds: 'all',
         charity: true,
@@ -230,11 +245,15 @@ function ServiceKeyMatrixPanel({
       revision: grant.revision,
     });
   if (matrix.isPending) return <CoreLoading compact />;
-  if (matrix.error || !matrix.data)
+  if (!matrix.data || (matrix.error && !isOutcomeUnknown(matrix.error)))
     return <CoreErrorPanel compact error={matrix.error} onRetry={() => void matrix.refetch()} />;
+  const readError = matrix.error && (
+    <CoreErrorPanel compact error={matrix.error} onRetry={() => void matrix.refetch()} />
+  );
   if (matrix.data.paged)
     return (
       <div className="nb-stack nb-stack--sm">
+        {readError}
         <ConnectionOperationNotice operation={operation} showSaved={false} />
         <Note>{t('user.services.pagedGrantsHelp')}</Note>
         <button type="button" className="nb-btn nb-btn--secondary" onClick={onOpenEndpoints}>
@@ -245,6 +264,7 @@ function ServiceKeyMatrixPanel({
   const endpoints = matrix.data.endpoints;
   return (
     <div className="nb-stack">
+      {readError}
       <ConnectionOperationNotice operation={operation} showSaved={false} />
       {matrix.data.credentials.length === 0 ? (
         <Note>{t('common.connections.emptyBody')}</Note>
@@ -477,6 +497,7 @@ function CredentialDetails({
     kind: 'disable' | 'delete' | 'purge';
     revision: string;
   } | null>(null);
+  const client = useQueryClient();
   const path = '/api/credentials/' + resourcePath(credential.id);
   const read = (signal: AbortSignal) => connectionAPI.credential(credential.id, signal);
   const patch = useMetadataOperation(
@@ -495,9 +516,13 @@ function CredentialDetails({
   const remove = useMetadataOperation(accountId, path, 'DELETE', read, () =>
     (onDeleted ?? onBack)?.(),
   );
-  const purge = useMetadataOperation(accountId, path + '/purge', 'POST', read, () =>
-    (onDeleted ?? onBack)?.(),
-  );
+  const purge = useMetadataOperation(accountId, path + '/purge', 'POST', read, () => {
+    applyConfirmedGrantChange(client, accountId, credential.connection_id, {
+      kind: 'purge',
+      credentialId: credential.id,
+    });
+    (onDeleted ?? onBack)?.();
+  });
   const action = danger?.kind === 'purge' ? purge : danger?.kind === 'delete' ? remove : patch;
   return (
     <div className="nb-stack">

@@ -526,12 +526,21 @@ describe('connection identification', () => {
         readFileSync(resolve(process.cwd(), '../internal/resources/testdata', name), 'utf8'),
       );
     const endpoint = { ...resourceFixture('endpoint.json'), connection_id: connection.id };
-    const grant = resourceFixture('endpoint_key.json');
+    const grant = { ...resourceFixture('endpoint_key.json'), credential_id: credential.id };
     const sibling = { ...grant, id: '22', note: 'Streaming only' };
     const grants = new Map<string, typeof grant>();
     const requests: { key: string | null; body: string }[] = [];
+    let detached = false;
+    let releaseMatrix!: () => void;
+    const matrixGate = new Promise<void>((resolve) => {
+      releaseMatrix = resolve;
+    });
     fetch.mockImplementation(async (input, init) => {
       const path = new URL(String(input), 'https://fixture.example').pathname;
+      if (path === '/api/connections/2/key-matrix' && !detached && requests.length >= 3)
+        await matrixGate;
+      if (path === '/api/connections/2/key-matrix' && detached)
+        throw new TypeError('Matrix refresh unavailable');
       if (path === '/api/connections/2/key-matrix')
         return json({
           connection,
@@ -553,6 +562,7 @@ describe('connection identification', () => {
       }
       if (init?.method === 'DELETE' && path === '/api/endpoints/11/keys/22') {
         grants.delete(sibling.id);
+        detached = true;
         return new Response(null, { status: 204 });
       }
       return originalRead(input, init);
@@ -566,6 +576,11 @@ describe('connection identification', () => {
     await view.user.click(await screen.findByText('Key & endpoint authorization matrix'));
     await view.user.click(await screen.findByRole('checkbox', { name: endpoint.note }));
     await view.user.click(await screen.findByRole('button', { name: 'Check saved result' }));
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: endpoint.note })).toBeChecked(),
+    );
+    expect(screen.getByRole('checkbox', { name: endpoint.note })).toBeEnabled();
+    releaseMatrix();
     expect(await screen.findByRole('checkbox', { name: endpoint.note + ' · #21' })).toBeChecked();
     const remove = screen.getByRole('checkbox', { name: endpoint.note + ' · #22' });
     expect(remove).toHaveAccessibleDescription(sibling.note);
@@ -580,14 +595,19 @@ describe('connection identification', () => {
     const reads = connectionReads();
     const originalRead = reads.fetch.getMockImplementation()!;
     let purged = false;
+    const survivor = { ...credential, id: '9', note: 'Unrelated credential' };
     const purges: { key: string | null; data: unknown }[] = [];
     reads.fetch.mockImplementation(async (input, init) => {
       const path = new URL(String(input), 'https://fixture.example').pathname;
       if (path === '/api/connections/2/key-matrix') {
+        if (purged) throw new TypeError('Matrix refresh failed after purge');
         return json({
           connection,
           endpoints: [],
-          credentials: purged ? [] : [{ ...credential, grants: [] }],
+          credentials: [
+            { ...credential, grants: [] },
+            { ...survivor, grants: [] },
+          ],
           orphaned_endpoint_keys: [],
         });
       }
@@ -613,7 +633,13 @@ describe('connection identification', () => {
     });
     view.queryClient.setQueryData(['user', 'session'], { user: account });
     await view.user.click(await screen.findByText('Key & endpoint authorization matrix'));
-    const purgeButton = await screen.findByRole('button', { name: 'Purge credential everywhere' });
+    const matrix = screen.getByRole('table', { name: 'Key & endpoint authorization matrix' });
+    const targetRow = (
+      await within(matrix).findByText(credential.note, { selector: 'strong' })
+    ).closest('tr')!;
+    const purgeButton = within(targetRow).getByRole('button', {
+      name: 'Purge credential everywhere',
+    });
     await view.user.click(purgeButton);
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Purge this credential everywhere?',
@@ -622,6 +648,7 @@ describe('connection identification', () => {
       within(dialog).getByRole('button', { name: 'Purge credential everywhere' }),
     );
     await waitFor(() => expect(purgeButton).not.toBeInTheDocument());
+    expect(within(matrix).getByText(survivor.note, { selector: 'strong' })).toBeVisible();
     expect(purges[0].key).toBeTruthy();
     expect(purges).toEqual(Array(2).fill({ key: purges[0].key, data: { expected_revision: '1' } }));
   });

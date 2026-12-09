@@ -63,6 +63,7 @@ import {
   useEndpoint,
 } from './queries';
 import { useNumberedEndpointKeys } from './numberedQueries';
+import { applyConfirmedGrantChange } from './connections/credentialProjection';
 import type { NumberedCatalogView } from './pageTypes';
 import { useManualImpacts } from './manualImpacts';
 import { KeyBrowseSummary } from './ResourceBrowse';
@@ -1134,10 +1135,19 @@ function EndpointKeyCard({
       }
       const removed =
         (intent.kind === 'delete' || intent.kind === 'purge') && (!error || confirmed);
-      if (removed) context.commit(() => onDeleted?.());
       context.assertCurrent();
+      if (removed) {
+        applyConfirmedGrantChange(
+          queryClient,
+          accountId,
+          endpoint.connection_id ?? null,
+          intent.kind === 'purge'
+            ? { kind: 'purge', credentialId: intent.credentialId }
+            : { kind: 'detach', endpointId: endpoint.id, keyId: keyData.id },
+        );
+      }
       void invalidateResourceDependents(queryClient, accountId, {
-        endpointId: endpoint.id,
+        ...(intent.kind === 'purge' ? {} : { endpointId: endpoint.id }),
         queryKeys: [
           coreKeys.endpoint(accountId, endpoint.id),
           coreKeys.catalogRoot(accountId, endpoint.id, keyData.id),
@@ -1147,6 +1157,7 @@ function EndpointKeyCard({
           ? { modelIds: 'all' as const, charity: true }
           : {}),
       });
+      if (removed) context.commit(() => onDeleted?.());
       if (confirmed) {
         context.commit(() => {
           if (intent.kind === 'patch') setEditing(false);
@@ -2245,7 +2256,7 @@ export function EndpointDetail({
             <PagePagination
               metadata={keys.data.pagination}
               requestedPage={keyPager.page}
-              busy={modelsLocked || keys.isFetching || addingKey || busy}
+              busy={modelsLocked || keys.isPlaceholderData || addingKey || busy}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
             />

@@ -77,6 +77,12 @@ export function useMetadataOperation<T extends object>(
         confirmed && cacheKey
           ? client.getQueryCache().find({ queryKey: cacheKey, exact: true })
           : undefined;
+      if (confirmed) {
+        context.commit(() => {
+          if (saved) onConfirmedRead?.(saved);
+          onSaved();
+        });
+      }
       void client.invalidateQueries({
         queryKey: coreKeys.account(accountId),
         predicate: (query) => query !== confirmedDetail,
@@ -84,13 +90,7 @@ export function useMetadataOperation<T extends object>(
       void client.invalidateQueries({
         queryKey: ['user', 'economy', 'endpoint-choices', accountId],
       });
-      if (confirmed) {
-        context.commit(() => {
-          if (saved) onConfirmedRead?.(saved);
-          onSaved();
-        });
-        if (error) return { operationConfirmed: true };
-      }
+      if (confirmed && error) return { operationConfirmed: true };
     },
     coreKeys.all,
   );
