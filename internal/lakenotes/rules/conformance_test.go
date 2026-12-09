@@ -58,14 +58,23 @@ func TestOriginalFullGameConformance(t *testing.T) {
 	for _, v := range fixture.Vectors {
 		// The collection receipt protocol preserves these original physics vectors.
 		v.FinalCast.RulesID = RulesID
-		v.FinalCast.Snapshot.LegacyBarbedFollow = true
+		if v.Plan.FishKind != "" {
+			v.FinalCast.Snapshot.FollowHooks = v.FinalCast.Snapshot.Effects.BarbedCount
+		}
 		t.Run(v.Name, func(t *testing.T) {
 			rng := &sequenceRandom{Values: v.Samples}
 			p, c, e := Start(v.Profile, rng, v.Seed)
 			if e != nil {
 				t.Fatal(e)
 			}
-			c.Snapshot.LegacyBarbedFollow = true
+			modern := 0
+			if fish, ok := Fish(v.Plan.FishKind); ok && fish.Rarity == "common" {
+				modern = c.Snapshot.Effects.BarbedCount
+			}
+			if c.Snapshot.FollowHooks != modern {
+				t.Fatalf("new cast set %d follow hooks, want %d", c.Snapshot.FollowHooks, modern)
+			}
+			c.Snapshot.FollowHooks = v.FinalCast.Snapshot.FollowHooks
 			if !reflect.DeepEqual(c.Plan, v.Plan) {
 				t.Fatalf("plan mismatch: got %#v want %#v", c.Plan, v.Plan)
 			}

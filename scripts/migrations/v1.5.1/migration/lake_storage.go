@@ -12,6 +12,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 )
 
+const lake150Rules = "lake-notes-b01b7204c3eec33dfe679523a2855ede5f782cc7ab967c3809fd06319bfe7601"
+
 const firstLakeRules = "lake-notes-d1be1134679327c43a38766d857cb0d3131659d2049cf7ea667034bcf727255e"
 
 // DecodeSourceLakeCast projects the saved encounter into the release's storage
@@ -38,7 +40,7 @@ func supportedLakeCheckpoint(version int, identity string) bool {
 	switch identity {
 	case firstLakeRules:
 		return version == 1
-	case rules.RulesID,
+	case rules.RulesID, lake150Rules,
 		"lake-notes-ad5825786cb2c4ac97648df2cfa865457de7dd141f51fdc95abcb99b2aec1d97",
 		"lake-notes-69248b547d87b06e1d6279bfbfb27937c0015d514cbdd6040d11ad796977dba3",
 		"lake-notes-b2881b03d0dc7e6fe36fe2aea79dcd67c57e0489fbee6e7e5475232b9768f8de",
@@ -48,40 +50,52 @@ func supportedLakeCheckpoint(version int, identity string) bool {
 	return false
 }
 
+// The target and both hook counts are fixed at cast creation. Older releases
+// followed every fish; v1.5.0 also stored that behavior on imported casts.
+func sourceFollowHooks(identity, fish string, equipped int, imported bool) int {
+	species, ok := rules.Fish(fish)
+	if ok && (species.Rarity == "common" || identity != lake150Rules || imported) {
+		return equipped
+	}
+	return 0
+}
+
 func decodeLakeCheckpoint(identity, phase string, tick uint64, raw []byte) (rules.Cast, error) {
-	// The released converter bounds the projected JSON as well as the input.
-	// Escaping can use six bytes per input byte, and the legacy flag adds
-	// fewer than 32 bytes. Measure the actual projection for larger inputs.
+	// Most stored checkpoints already use exact field names and canonical binary64.
 	if len(raw) <= (65536-32)/6 {
 		var object map[string]any
 		if json.Unmarshal(raw, &object) == nil && object["rules_id"] == identity && object["phase"] != "cancelled" {
-			if identity != rules.RulesID {
-				snapshot, ok := object["snapshot"].(map[string]any)
-				if !ok {
-					return rules.Cast{}, rules.ErrInvalid
-				}
-				snapshot["legacyBarbedFollow"] = true
+			snapshot, ok := object["snapshot"].(map[string]any)
+			if !ok {
+				return rules.Cast{}, rules.ErrInvalid
+			}
+			legacy, valid := snapshot["legacyBarbedFollow"].(bool)
+			if identity != rules.RulesID && (snapshot["legacyBarbedFollow"] == nil || valid) {
+				delete(snapshot, "legacyBarbedFollow")
 				object["rules_id"] = rules.RulesID
 			}
 			if c, err := checkpoint.DecodeObject(object); err == nil {
+				if identity != rules.RulesID {
+					c.Snapshot.FollowHooks = sourceFollowHooks(identity, c.Plan.FishKind, c.Snapshot.Effects.BarbedCount, legacy)
+				}
 				return c, nil
 			}
 		}
 	}
-	// Historical field aliases, extensions and archived cancellation markers
-	// retain the projection and decoding semantics of the released converter.
+	// Preserve the released decoder's accepted field aliases and archived
+	// cancellation marker. The snapshot itself records the unfinished phase.
 	var fields map[string]json.RawMessage
 	var savedID string
 	if json.Unmarshal(raw, &fields) != nil || json.Unmarshal(fields["rules_id"], &savedID) != nil || savedID != identity {
 		return rules.Cast{}, rules.ErrInvalid
 	}
+	var source struct {
+		Legacy bool `json:"legacyBarbedFollow"`
+	}
 	if identity != rules.RulesID {
-		var snapshot map[string]json.RawMessage
-		if json.Unmarshal(fields["snapshot"], &snapshot) != nil || snapshot == nil {
+		if json.Unmarshal(fields["snapshot"], &source) != nil || string(fields["snapshot"]) == "null" {
 			return rules.Cast{}, rules.ErrInvalid
 		}
-		snapshot["legacyBarbedFollow"] = json.RawMessage("true")
-		fields["snapshot"], _ = json.Marshal(snapshot)
 		fields["rules_id"], _ = json.Marshal(rules.RulesID)
 	}
 	if phase == "cancelled" && string(fields["phase"]) == `"cancelled"` {
@@ -100,7 +114,11 @@ func decodeLakeCheckpoint(identity, phase string, tick uint64, raw []byte) (rule
 	if err != nil {
 		return rules.Cast{}, err
 	}
-	return rules.DecodeCast(projected)
+	c, err := rules.DecodeCast(projected)
+	if err == nil && identity != rules.RulesID {
+		c.Snapshot.FollowHooks = sourceFollowHooks(identity, c.Plan.FishKind, c.Snapshot.Effects.BarbedCount, source.Legacy)
+	}
+	return c, err
 }
 
 // MigrateLakeStorage runs inside the stopped-database conversion transaction.
@@ -200,24 +218,28 @@ func processLakeStorage(ctx context.Context, tx *sql.Tx, apply bool) error {
 	}
 	// The profile encoding was stable across these rules identities. Validate
 	// every stored clock and balance before relabelling the rows.
-	rows, err := tx.QueryContext(ctx, "SELECT storage_version,coin_mag,profile FROM lake_notes_profiles")
+	rows, err := tx.QueryContext(ctx, "SELECT storage_version,rules_id,coin_mag,profile FROM lake_notes_profiles")
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var version int
+		var identity string
 		var amount, raw []byte
-		if err = rows.Scan(&version, &amount, &raw); err != nil {
+		if err = rows.Scan(&version, &identity, &amount, &raw); err != nil {
 			break
 		}
 		profile, decodeErr := rules.DecodeProfile(raw)
 		coin, coinErr := db.DecodeU128(amount)
-		if version != 1 || decodeErr != nil || coinErr != nil || coin.Decimal() != string(profile.Coins) {
+		if version != 1 || (identity != firstLakeRules && !supportedLakeCheckpoint(2, identity)) || decodeErr != nil || coinErr != nil || coin.Decimal() != string(profile.Coins) {
 			err = rules.ErrInvalid
 			break
 		}
 	}
 	if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	if err := processLakeReceipts(ctx, tx, apply); err != nil {
 		return err
 	}
 	if !apply {

@@ -3119,6 +3119,8 @@
       "exchangeSaved": "兑换已完成。",
       "exchangeConflict": "配置或余额已改变，请重新预览后确认。",
       "batchInvalid": "请输入有效的完整批次数量。",
+      "rulesChanged": "垂钓规则已更新。请重新载入查看已保存的进度，核对结果后再操作。",
+      "reloadPage": "重新载入页面",
       "saveUnknown": "操作结果尚未确认，请重试或查看已保存进度。",
       "actionSaved": "操作已保存。",
       "catalog": {

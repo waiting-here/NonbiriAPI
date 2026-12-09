@@ -3119,6 +3119,8 @@
       "exchangeSaved": "Exchange completed.",
       "exchangeConflict": "Settings or balances changed. Preview again before confirming.",
       "batchInvalid": "Enter a valid number of complete batches.",
+      "rulesChanged": "The fishing rules have changed. Reload to see your saved progress and check the result before repeating an action.",
+      "reloadPage": "Reload page",
       "saveUnknown": "The action is unconfirmed. Try again or check saved progress.",
       "actionSaved": "Action saved.",
       "catalog": {

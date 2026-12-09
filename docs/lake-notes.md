@@ -66,3 +66,5 @@ Replay lasts 24 hours and rechecks account authorization. Retry the original req
 Permanent `profile.collectionClaims` maps claimed location IDs to Unix timestamps. It survives temporary receipt expiry, is included in account export and is removed with the account. Adding fish later does not reset a claimed reward.
 
 Account export includes the safe profile, casts and entry/exchange receipts. Private encounter/reward randomness and internal checkpoints are excluded. Deletion removes personal game data and links; settled anonymous ledger facts follow the site's financial retention policy.
+
+When a release changes the fishing rules, reload an already-open game page once. Check your saved journal, bait and rewards before repeating an action whose response was lost. Reloading reads the progress confirmed by the server. Unsent controls from the old tab are discarded. The usual server restart refunds unfinished casts and keeps completed catches and prizes.

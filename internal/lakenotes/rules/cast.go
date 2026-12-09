@@ -5,18 +5,18 @@ import (
 )
 
 type Snapshot struct {
-	LegacyBarbedFollow bool    `json:"legacyBarbedFollow,omitempty"`
-	First              string  `json:"first,omitempty"`
-	Second             string  `json:"second,omitempty"`
-	Third              string  `json:"third,omitempty"`
-	Fourth             string  `json:"fourth,omitempty"`
-	Level              int     `json:"level"`
-	HadCaught          bool    `json:"hadCaught"`
-	Rod                string  `json:"rod"`
-	Bait               string  `json:"bait,omitempty"`
-	Location           string  `json:"location"`
-	Effects            Effects `json:"effects"`
-	BarHeight          float64 `json:"barHeight"`
+	FollowHooks int     `json:"followHooks,omitempty"`
+	First       string  `json:"first,omitempty"`
+	Second      string  `json:"second,omitempty"`
+	Third       string  `json:"third,omitempty"`
+	Fourth      string  `json:"fourth,omitempty"`
+	Level       int     `json:"level"`
+	HadCaught   bool    `json:"hadCaught"`
+	Rod         string  `json:"rod"`
+	Bait        string  `json:"bait,omitempty"`
+	Location    string  `json:"location"`
+	Effects     Effects `json:"effects"`
+	BarHeight   float64 `json:"barHeight"`
 }
 type Treasure struct {
 	Y        float64 `json:"y"`
@@ -227,6 +227,9 @@ func Start(p Profile, r Random53, motionSeed uint32) (Profile, Cast, error) {
 			}
 			size = clamp(float64(v+float64(float64(float64(snapshot.Level)/20)*0.25)), 0, 1)
 		}
+		if f.Rarity == "common" {
+			snapshot.FollowHooks = e.BarbedCount
+		}
 		plan.FishKind = f.Kind
 		plan.SizeFactor = size
 		plan.Length = int(round(float64(float64(f.Length[0]) + float64(float64(f.Length[1]-f.Length[0])*size))))
@@ -373,14 +376,14 @@ func step(p *Profile, c *Cast, held bool) error {
 		c.BarVelocity = 0
 	}
 	f, _ := Fish(c.Plan.FishKind)
-	if c.WasHit && e.BarbedCount > 0 && (f.Rarity == "common" || s.LegacyBarbedFollow) {
+	if c.WasHit && s.FollowHooks > 0 {
 		sign := 0.0
 		if c.Fish.Y > c.BarY {
 			sign = 1
 		} else if c.Fish.Y < c.BarY {
 			sign = -1
 		}
-		c.BarVelocity = float64(c.BarVelocity + float64(float64(float64(float64(sign*float64(e.BarbedCount))*0.2)*60)/568))
+		c.BarVelocity = float64(c.BarVelocity + float64(float64(float64(float64(sign*float64(s.FollowHooks))*0.2)*60)/568))
 	}
 	c.BarVelocity = clamp(float64(c.BarVelocity+float64(acceleration*TickSeconds)), -2.4, 2.4)
 	c.BarY = float64(c.BarY + float64(c.BarVelocity*TickSeconds))

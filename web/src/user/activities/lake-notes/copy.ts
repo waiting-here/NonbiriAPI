@@ -26,6 +26,8 @@ const keys = {
   previewFirst: 'user.lakeNotes.previewFirst',
   saving: 'user.lakeNotes.saving',
   reconnecting: 'user.lakeNotes.reconnecting',
+  rulesChanged: 'user.lakeNotes.rulesChanged',
+  reloadPage: 'user.lakeNotes.reloadPage',
   checkSaved: 'user.lakeNotes.checkSaved',
   controllerLost: 'user.lakeNotes.controllerLost',
   start: 'user.lakeNotes.start',

@@ -163,20 +163,14 @@ func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply
 			}); err != nil {
 				return err
 			}
-			table := "lake_notes_casts"
-			if source >= 62 {
-				table = "whale_haven_settings"
-			}
-			if err := offlineStep(ctx, "audit", 0, table, "saved games and settings", func() error {
+			if err := offlineStep(ctx, "audit", 0, "lake_notes_casts", "saved games and settings", func() error {
 				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 				if err != nil {
 					return err
 				}
 				defer tx.Rollback()
-				if source < 62 {
-					if err := processLakeStorage(ctx, tx, false); err != nil {
-						return err
-					}
+				if err := processLakeStorage(ctx, tx, false); err != nil {
+					return err
 				}
 				if source == SourceSchemaVersion {
 					return nil
@@ -309,17 +303,17 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 		}); err != nil {
 			return err
 		}
-		if err := offlineStep(ctx, "migration", 62, "lake_notes_casts", "saved lake checkpoints", func() error {
-			return MigrateLakeStorage(ctx, tx)
-		}); err != nil {
-			return err
-		}
 		if err := offlineStep(ctx, "migration", 62, "game_bluewhale_sessions", "Blue Whale game sessions and score rankings", func() error {
 			_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSQL)
 			return err
 		}); err != nil {
 			return err
 		}
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "lake_notes_casts", "saved lake checkpoints and operation receipts", func() error {
+		return MigrateLakeStorage(ctx, tx)
+	}); err != nil {
+		return err
 	}
 	if err := offlineStep(ctx, "migration", targetSchema, "game_duel_sessions", "retired Likes matches and refunds", func() error { return retireLikes(ctx, tx, true) }); err != nil {
 		return err

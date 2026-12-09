@@ -110,7 +110,7 @@ export interface MotionRandom {
   draw_count: number;
 }
 export interface Snapshot {
-  legacyBarbedFollow?: boolean;
+  followHooks?: number;
   first?: string;
   second?: string;
   third?: string;

@@ -36,7 +36,7 @@ func ValidateCast(c Cast) error {
 			return ErrInvalid
 		}
 	}
-	if s.BarHeight < 0.08 || s.BarHeight > 0.5 || s.Effects.BarHeight < 0 || s.Effects.BarHeight > float64(48.0/568.0) || s.Effects.Acceleration != 1 || s.Effects.ProgressGain != 1 || s.Effects.ProgressLoss <= 0 || s.Effects.ProgressLoss > 1 || s.Effects.BarbedCount < 0 || s.Effects.BarbedCount > 2 || s.Effects.QualityBonus < 0 || s.Effects.QualityBonus > 2 || s.Effects.SpinnerSeconds < 0 || s.Effects.SpinnerSeconds > 25 || s.Effects.BottomBounce <= 0 || s.Effects.BottomBounce > float64(2.0/3.0) {
+	if s.BarHeight < 0.08 || s.BarHeight > 0.5 || s.Effects.BarHeight < 0 || s.Effects.BarHeight > float64(48.0/568.0) || s.Effects.Acceleration != 1 || s.Effects.ProgressGain != 1 || s.Effects.ProgressLoss <= 0 || s.Effects.ProgressLoss > 1 || s.Effects.BarbedCount < 0 || s.Effects.BarbedCount > 2 || s.FollowHooks < 0 || s.FollowHooks > s.Effects.BarbedCount || s.Effects.QualityBonus < 0 || s.Effects.QualityBonus > 2 || s.Effects.SpinnerSeconds < 0 || s.Effects.SpinnerSeconds > 25 || s.Effects.BottomBounce <= 0 || s.Effects.BottomBounce > float64(2.0/3.0) {
 		return ErrInvalid
 	}
 	if c.Plan.WaitSeconds <= 0 || c.Plan.WaitSeconds > 6 || c.Plan.BiteTick < 1 || c.Plan.BiteTick > 360 || c.Plan.BiteDay < 1 || c.Plan.BiteDay > MaxSafeInteger || c.Plan.BiteClockMinutes < 0 || c.Plan.BiteClockMinutes >= 1440 || c.Plan.SizeFactor < 0 || c.Plan.SizeFactor > 1 {

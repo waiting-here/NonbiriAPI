@@ -36,6 +36,7 @@ import {
   getProfile,
   getQuote,
   lakeKeys,
+  LakeRulesChanged,
   startCast,
   terminalPhase,
   type CastResult,
@@ -46,11 +47,32 @@ import {
 
 import './platform.css';
 
+function RulesReload({ text }: { text: LakeText }) {
+  return (
+    <Note
+      tone="warn"
+      action={
+        <button
+          type="button"
+          className="nb-btn nb-btn--secondary"
+          onClick={() => window.location.reload()}
+        >
+          {text('reloadPage')}
+        </button>
+      }
+    >
+      {text('rulesChanged')}
+    </Note>
+  );
+}
+
 export function LakeExchange({
   view,
   account,
   text,
+  onRulesChanged,
 }: {
+  onRulesChanged?: () => void;
   view: ProfileView;
   account: string;
   text: LakeText;
@@ -78,6 +100,10 @@ export function LakeExchange({
       return result;
     },
     async (_input, error, context) => {
+      if (error instanceof LakeRulesChanged) {
+        context.commit(() => onRulesChanged?.());
+        return;
+      }
       if (!error || !responseOutcomeUnknown(error))
         await context.commit(async () => {
           if (error) setQuote(null);
@@ -123,6 +149,7 @@ export function LakeExchange({
       expected_profile_revision: quote.profile_revision,
     });
   };
+  if (operation.error instanceof LakeRulesChanged) return <RulesReload text={text} />;
   if (!enabled.length && !unknown && !saved) return null;
   const insufficientAllowance =
     quote?.daily_source_remaining != null &&
@@ -382,7 +409,13 @@ function LakeContent({ account }: { account: string }) {
     },
     ['user', 'lake-notes'],
   );
-  if (query.isPending || query.error || !query.data)
+  const [exchangeRulesChanged, setExchangeRulesChanged] = useState(false);
+  const reload =
+    exchangeRulesChanged ||
+    [query.error, state.error, action.error, control.error, collection.error].some(
+      (error) => error instanceof LakeRulesChanged,
+    );
+  if (reload || query.isPending || query.error || !query.data)
     return (
       <div className="page lake-page">
         <PageHeader
@@ -393,7 +426,9 @@ function LakeContent({ account }: { account: string }) {
           }
           title={text('title')}
         />
-        {query.isPending ? (
+        {reload ? (
+          <RulesReload text={text} />
+        ) : query.isPending ? (
           <LoadingState />
         ) : (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
@@ -539,7 +574,12 @@ function LakeContent({ account }: { account: string }) {
           </div>
         ) : null}
       </Card>
-      <LakeExchange view={view} account={account} text={text} />
+      <LakeExchange
+        view={view}
+        account={account}
+        text={text}
+        onRulesChanged={() => setExchangeRulesChanged(true)}
+      />
     </div>
   );
 }

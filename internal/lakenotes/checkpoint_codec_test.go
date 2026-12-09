@@ -110,7 +110,7 @@ func BenchmarkPlayingCheckpoint(b *testing.B) {
 
 func TestOfflineCancelledCastProjection(t *testing.T) {
 	c := storedPlayingCast(t)
-	c.Paused, c.Held, c.Snapshot.LegacyBarbedFollow = true, false, false
+	c.Paused, c.Held = true, false
 	for _, phase := range []string{"playing", "waiting"} {
 		if phase == "waiting" {
 			c.Phase, c.Tick, c.WaitRemaining = phase, 0, c.Plan.WaitSeconds
@@ -125,7 +125,7 @@ func TestOfflineCancelledCastProjection(t *testing.T) {
 		for _, b := range [][]byte{prior, bytes.Replace(prior, marker, []byte(`"phase":"cancelled"`), 1)} {
 			got, err := migration.DecodeSourceLakeCast(2, barbedPriorRulesID, "cancelled", c.Tick, b)
 			want := c
-			want.Snapshot.LegacyBarbedFollow = true
+			want.Snapshot.FollowHooks = want.Snapshot.Effects.BarbedCount
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatal("archived encounter changed", phase, err)
 			}

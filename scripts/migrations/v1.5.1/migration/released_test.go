@@ -25,6 +25,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	builtinfinance "github.com/waiting-here/NonbiriAPI/internal/game/builtin/finance"
 	"github.com/waiting-here/NonbiriAPI/internal/game/finance"
+	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
+	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
 	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
@@ -484,7 +486,7 @@ func TestSchema62RequiresItsReleaseMarker(t *testing.T) {
 	}
 }
 
-func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWhaleContinuity(t *testing.T) {
+func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWhaleContinuity(t *testing.T) {
 	path, vault := bootstrapTestPath(t, "schema62.sqlite"), bootstrapTestVault(t)
 	store, err := db.Open(path, vault)
 	if err != nil {
@@ -500,7 +502,7 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
  ('https://gateway.runable.example/v3/ai','bedrock/us.anthropic.claude-sonnet-4-6-v1:0','{"adapter":"anthropic_adaptive","efforts":["low","medium","high","max"],"max_output_tokens":64000,"storage":"reject","cache":"anthropic_explicit"}',1,100),
  ('https://gateway.runable.example/v3/ai','openai/gpt-5','{"adapter":"openai_responses","efforts":["none","minimal","low","medium","high","xhigh","max"],"max_output_tokens":128000,"storage":"openai","cache":"reject"}',1,100)`)
 
-	// Create two players and a v1.5.0 storage_version=3 Lake Notes cast that would fail legacy checkpoint re-decoding if scanned.
+	// v1.5.0 encodeStoredCast output for a previously imported double-hook encounter.
 	mustExec(t, store.DB(), `INSERT INTO users(discord_id,username,donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at) VALUES
  ('bw-veteran','veteran',zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),1,1),
  ('bw-active','active',zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),1,1)`)
@@ -512,8 +514,12 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 		t.Fatal(err)
 	}
 	castID := "lnc_" + strings.Repeat("c", 21) + "A"
+	releasedCast, err := os.ReadFile("testdata/lake-v150-checkpoint.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	mustExec(t, store.DB(), `INSERT INTO lake_notes_casts(id,user_id,rules_id,phase,paused,generation,revision,last_tick,snapshot,reward_plan,held,active_elapsed_ns,created_at,updated_at,terminal_at,storage_version)
- VALUES(?,?,'lake-notes-v150-binary','cancelled',1,1,1,12,X'0301',X'01',0,100,10,20,20,3)`, castID, veteranID)
+ VALUES(?,?,?,'cancelled',1,1,1,83,?,X'7b7d',0,100,10,20,20,2)`, castID, veteranID, lake150Rules, releasedCast)
 
 	// Record first-clear continuity, completed and playing Blue Whale sessions, and legacy single-score bests.
 	cont, err := continuity.New(store.DB(), vault, store.ReadDB())
@@ -635,8 +641,8 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 		strings.Contains(strings.Join(checkRes.GatewayChanges, " "), "runable.example") {
 		t.Fatalf("incomplete or unsafe Gateway change report: %v", checkRes.GatewayChanges)
 	}
-	if slices.Contains(checkTables, "lake_notes_casts") {
-		t.Fatalf("schema 62 --check unexpectedly scanned lake_notes_casts: %v", checkTables)
+	if !slices.Contains(checkTables, "lake_notes_casts") {
+		t.Fatalf("schema 62 --check did not scan lake_notes_casts: %v", checkTables)
 	}
 	if databaseChecksum(t, path) != before {
 		t.Fatal("schema 62 --check modified source database")
@@ -665,7 +671,7 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 	if err != nil || applyRes.Status != "converted" || applyRes.SourceSchemaVersion != 62 || applyRes.TargetSchemaVersion != 63 {
 		t.Fatalf("schema 62 --apply failed: %+v %v", applyRes, err)
 	}
-	if got := slices.Compact(applySteps); !slices.Equal(got, []int{63}) || slices.Contains(applyTables, "lake_notes_casts") {
+	if got := slices.Compact(applySteps); !slices.Equal(got, []int{63}) || !slices.Contains(applyTables, "lake_notes_casts") {
 		t.Fatalf("unexpected schema 62 -> 63 steps=%v tables=%v", applySteps, applyTables)
 	}
 
@@ -680,6 +686,16 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 	}
 	defer target.Close()
 
+	var raw []byte
+	var identity, phase string
+	var tick, generation, revision int
+	if err := target.ReadDB().QueryRow("SELECT rules_id,snapshot,phase,last_tick,generation,revision FROM lake_notes_casts WHERE id=?", castID).Scan(&identity, &raw, &phase, &tick, &generation, &revision); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := checkpoint.Decode(raw)
+	if err != nil || identity != rules.RulesID || phase != "cancelled" || tick != 83 || generation != 1 || revision != 1 || restored.Snapshot.FollowHooks != 2 || restored.Snapshot.Effects.BarbedCount != 2 {
+		t.Fatal("release checkpoint changed", identity, phase, tick, generation, revision, err)
+	}
 	var gatewayObjects, bestCount int
 	if err := target.ReadDB().QueryRow(`SELECT (SELECT count(*) FROM sqlite_schema WHERE name GLOB '*gateway_model_capabilities*'), (SELECT count(*) FROM game_bluewhale_bests)`).Scan(&gatewayObjects, &bestCount); err != nil || gatewayObjects != 0 || bestCount != 0 {
 		t.Fatalf("expected retired gateway objects=0 and cleared bests=0, got %d, %d (%v)", gatewayObjects, bestCount, err)

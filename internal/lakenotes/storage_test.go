@@ -43,7 +43,7 @@ func TestProfileStorageSurvivesCompatibleRuleIdentityChange(t *testing.T) {
 	f := newFixture(t)
 	f.enable(t)
 	profile := f.profile(t)
-	const priorRules = "lake-notes-prior-compatible-catalog"
+	const priorRules = cloningPriorRulesID
 	if _, err := f.database.Exec("UPDATE lake_notes_profiles SET rules_id=? WHERE user_id=?", priorRules, f.user); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestPriorBarbedCastGoldenRetainsOriginalPhysics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cast.Snapshot.LegacyBarbedFollow || cast.Phase != "playing" || cast.Snapshot.Effects.BarbedCount != 2 {
+	if cast.Snapshot.FollowHooks != 2 || cast.Phase != "playing" || cast.Snapshot.Effects.BarbedCount != 2 {
 		t.Fatal("compatibility state missing", cast)
 	}
 	fish, _ := rules.Fish(cast.Plan.FishKind)
@@ -167,7 +167,7 @@ func TestPriorBarbedCastGoldenRetainsOriginalPhysics(t *testing.T) {
 		t.Fatal("old physics changed", err)
 	}
 	currentRules := cast
-	currentRules.Snapshot.LegacyBarbedFollow = false
+	currentRules.Snapshot.FollowHooks = 0
 	newProfile, newCast, err := rules.Advance(profile, currentRules, []bool{saved.Held})
 	if err != nil || rules.StateHash(newProfile, newCast) == saved.NextHash {
 		t.Fatal("new rule did not change non-common following", err)
@@ -177,7 +177,7 @@ func TestPriorBarbedCastGoldenRetainsOriginalPhysics(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored, err := decodeStoredCast(castStorageVersion, rules.RulesID, encoded)
-	if err != nil || !restored.Snapshot.LegacyBarbedFollow || restored.Motion != nextCast.Motion {
-		t.Fatal("compatibility flag lost on save", err)
+	if err != nil || restored.Snapshot.FollowHooks != 2 || restored.Motion != nextCast.Motion {
+		t.Fatal("follow hooks lost on save", err)
 	}
 }
