@@ -162,6 +162,13 @@ async function mockEmptyDiagnosticHistory(page: Page, station: TestStation): Pro
     method: 'GET',
     path: `${root}/logs/diagnostic-capacity`,
     body: {
+      headers: {
+        budget_bytes: 1_073_741_824,
+        used_bytes: 0,
+        remaining_bytes: 1_073_741_824,
+        near_limit: false,
+      },
+      current_missing: 0,
       budget_bytes: 1_073_741_824,
       used_bytes: 0,
       capacity_omissions: 0,
@@ -377,6 +384,7 @@ export async function mockRoleSession(
         'America/New_York',
         'Asia/Calcutta',
         'Asia/Kolkata',
+        'Asia/Shanghai',
         'Asia/Tokyo',
         'Australia/Lord_Howe',
         'Europe/Berlin',
@@ -639,7 +647,11 @@ interface ConsoleViolation {
   length: number;
 }
 
-export function collectConsoleViolations(page: Page, allowedWarning?: string) {
+// Headless screenshots can prompt this driver diagnostic when reading a WebGL canvas.
+export const webGLReadbackWarning =
+  /^\[\.WebGL-0x[0-9a-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels(?: \(this message will no longer repeat\))?$/;
+
+export function collectConsoleViolations(page: Page, allowedWarning?: string | RegExp) {
   const violations: ConsoleViolation[] = [];
   const record = (type: string, value: string) => {
     violations.push({
@@ -648,7 +660,13 @@ export function collectConsoleViolations(page: Page, allowedWarning?: string) {
     });
   };
   page.on('console', (message) => {
-    if (message.type() === 'warning' && message.text() === allowedWarning) return;
+    if (
+      message.type() === 'warning' &&
+      (allowedWarning instanceof RegExp
+        ? allowedWarning.test(message.text())
+        : message.text() === allowedWarning)
+    )
+      return;
     if (message.type() === 'error' || message.type() === 'warning') {
       record(message.type(), message.text());
     }

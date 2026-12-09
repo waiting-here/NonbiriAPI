@@ -263,7 +263,7 @@ func (s *Service) adminSession(ctx context.Context, reader *adminRead, id string
 	if last.ID == id {
 		return *last, nil
 	}
-	v, err := s.scanSession(reader.row(ctx, `SELECT `+sessionColumns+` FROM game_duel_sessions WHERE game_key=? AND id=?`, s.rules.ID(), id))
+	v, err := s.scanSession(ctx, reader.tx, reader.row(ctx, `SELECT `+sessionColumns+` FROM game_duel_sessions WHERE game_key=? AND id=?`, s.rules.ID(), id))
 	if err != nil {
 		return v, err
 	}
@@ -366,7 +366,7 @@ func (s *Service) nextAdminRound(ctx context.Context, reader *adminRead, dataset
 		if err != nil {
 			return item, err
 		}
-		item.Record, err = s.roundView(v.rules, mode, raw, 0, true)
+		item.Record, err = s.roundView(v.projection(), mode, raw, 0, true)
 		if err != nil {
 			return item, err
 		}

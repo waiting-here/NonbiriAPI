@@ -13,7 +13,9 @@ import (
 
 func TestProviderWarningsAreAdvisoryForBothResponseModes(t *testing.T) {
 	for _, warning := range []string{
-		`[]`,
+		`[]`, `null`, `{}`, `"hint"`, `[null]`, `[{}]`, `[{"type":""}]`, `[{"type":"other"}]`, `[{"type":"other","message":2}]`, `[{"type":"unsupported","feature":42}]`, `[{"type":"unsupported","feature":"x","details":false}]`,
+
+		`[{"type":"future","details":{"provider":"private-model"}}]`,
 		`[{"type":"unsupported","feature":"temperature","details":"provider/private-model ignores this setting"}]`,
 		`[{"type":"compatibility","feature":"system","details":"using compatibility mode"}]`,
 		`[{"type":"other","message":"sk-test-credential-long"}]`,
@@ -46,8 +48,8 @@ func TestProviderWarningsAreAdvisoryForBothResponseModes(t *testing.T) {
 	}
 }
 
-func TestInvalidWarningsRemainProtocolFailuresWithPrivateDetails(t *testing.T) {
-	for _, warning := range []string{`null`, `{}`, `"hint"`, `[null]`, `[{}]`, `[{"type":"other"}]`, `[{"type":"other","message":2}]`, `[{"type":"unsupported","feature":42}]`, `[{"type":"unsupported","feature":"x","details":false}]`, `[{"type":"future","message":"hint"}]`, `[{"type":"other","type":"unsupported","message":"hint"}]`} {
+func TestDuplicateWarningFieldsRemainProtocolFailuresWithPrivateDetails(t *testing.T) {
+	for _, warning := range []string{`[{"type":"other","type":"unsupported","message":"hint"}]`} {
 		t.Run(warning, func(t *testing.T) {
 			parts := append([]string{}, textParts...)
 			parts[0] = `{"type":"stream-start","warnings":` + warning + `}`

@@ -41,6 +41,12 @@ func (p soloPort) Start(ctx context.Context, tx *sql.Tx, input ports.SoloStart, 
 	if input.Ticket.Sign() > 0 || input.MayReward {
 		hold, _ = db.U128FromBig(big.NewInt(1))
 	}
+	if input.MilestoneRewards != 0 {
+		if p.game != "bluewhale" || input.MilestoneRewards < 0 || input.MilestoneRewards > 2 || input.MayReward {
+			return ledger.ErrInvalidPlan
+		}
+		hold[15] += byte(input.MilestoneRewards)
+	}
 	mutation := func(ctx context.Context, tx *sql.Tx) error {
 		if err := write(ctx, tx, payment, hold); err != nil {
 			return err
@@ -83,13 +89,22 @@ func (p soloPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish
 	if write == nil || !db.ValidateOpaqueID(input.SessionID, p.prefix) || input.Meta.ActorUserID != 0 || input.Reward.Sign() < 0 || input.Cancelled && !input.Reward.IsZero() {
 		return ledger.ErrInvalidPlan
 	}
-	var user, price, general, game, maxReward int64
+	var user, price, general, game, maxReward, paid int64
+	var mode string
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT user_id,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining FROM `+p.table+` WHERE id=? AND status IN ('playing','paused')`, input.SessionID).Scan(&user, &price, &general, &game, &maxReward, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT user_id,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining FROM `+p.table+` WHERE id=? AND status IN ('playing','paused','sealed')`, input.SessionID).Scan(&user, &price, &general, &game, &maxReward, &raw)
 	if err != nil {
 		return err
 	}
-	if general+game != price || input.Reward.Big().Cmp(big.NewInt(maxReward)) > 0 {
+	if p.game == "bluewhale" {
+		if err = tx.QueryRowContext(ctx, `SELECT mode,reward_milli FROM game_bluewhale_sessions WHERE id=?`, input.SessionID).Scan(&mode, &paid); err != nil {
+			return err
+		}
+	}
+	if input.Intermediate && (p.game != "bluewhale" || input.Cancelled || input.Reward.IsZero() || (mode != "voyage" && mode != "endless" && mode != "bossrush")) {
+		return ledger.ErrInvalidPlan
+	}
+	if general+game != price || input.Reward.Big().Cmp(big.NewInt(maxReward-paid)) > 0 {
 		return ledger.ErrInvalidPlan
 	}
 	hold, err := db.DecodeU128(raw)
@@ -109,8 +124,19 @@ func (p soloPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish
 		if err := write(ctx, tx, op); err != nil {
 			return err
 		}
+		if input.Intermediate {
+			var valid bool
+			err := tx.QueryRowContext(ctx, `SELECT first_clear=1 AND reward_milli=? AND status IN ('playing','sealed') FROM game_bluewhale_sessions WHERE id=?`, input.Reward.Big().Int64(), input.SessionID).Scan(&valid)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return ledger.ErrInvalidPlan
+			}
+			return nil
+		}
 		var n int
-		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+p.table+` WHERE id=? AND status NOT IN ('playing','paused') AND ledger_rows_remaining=zeroblob(16) AND reward_milli=? AND (status='cancelled')=? AND COALESCE(terminal_operation_id,'')=?`, input.SessionID, input.Reward.Big().Int64(), input.Cancelled, op).Scan(&n)
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+p.table+` WHERE id=? AND status NOT IN ('playing','paused','sealed') AND ledger_rows_remaining=zeroblob(16) AND reward_milli=? AND (status='cancelled')=? AND COALESCE(terminal_operation_id,'')=?`, input.SessionID, paid+input.Reward.Big().Int64(), input.Cancelled, op).Scan(&n)
 		if err != nil {
 			return err
 		}
@@ -148,7 +174,11 @@ func (p soloPort) Finish(ctx context.Context, tx *sql.Tx, input ports.SoloFinish
 		if p.rewardAsset == ledger.Game {
 			walletID, externalID = wallets.Game, external.Game
 		}
-		plan, err = p.reward(input.Meta, input.SessionID, walletID, externalID, input.Reward)
+		if p.game == "bluewhale" {
+			plan, err = ledger.NewBlueWhaleAward(input.Meta, input.SessionID, walletID, externalID, input.Reward, mode == "endless", input.Intermediate)
+		} else {
+			plan, err = p.reward(input.Meta, input.SessionID, walletID, externalID, input.Reward)
+		}
 	}
 	if err != nil {
 		return err

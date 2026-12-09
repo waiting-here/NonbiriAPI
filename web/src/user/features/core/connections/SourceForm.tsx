@@ -1,10 +1,11 @@
+import { connectionKeys } from './ResourceList';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
 import { Field, Fields, FormActions, Note } from '@shared/components/ui';
 import { credentialLabel, CredentialPicker } from './CredentialPicker';
 import { ConnectionOperationNotice } from './OperationNotice';
-import { connectionAPI, resourcePath } from './api';
+import { connectionAPI, normalizeDiscoverySource, resourcePath } from './api';
 import { useConnectionOperation } from './useConnectionOperation';
 import { useMetadataOperation } from './useMetadataOperation';
 import type { Credential, DiscoverySource } from './types';
@@ -44,6 +45,12 @@ export function SourceForm({
     (signal) => connectionAPI.source(source!.id, signal),
     () => {
       if (source) onSaved(source);
+    },
+    undefined,
+    source && {
+      key: [...connectionKeys.root(accountId), 'source', source.id],
+      id: source.id,
+      decode: normalizeDiscoverySource,
     },
   );
   const operation = source ? edit : create;

@@ -183,11 +183,7 @@ func validatePlan(plan Plan) error {
 	if !validSourceID(spec.sourceType, spec.sourceID) || spec.sourceType == sourceOperation && spec.sourceID != spec.meta.OperationID {
 		return ErrInvalidPlan
 	}
-	if operationRules[spec.kind].positiveSequence {
-		if spec.sourceSeq.Big().Sign() <= 0 {
-			return ErrInvalidPlan
-		}
-	} else if spec.sourceSeq.Big().Sign() != 0 {
+	if !validSourceSequence(spec.kind, spec.sourceSeq) {
 		return ErrInvalidPlan
 	}
 	if spec.reason != "" {
@@ -235,7 +231,7 @@ func validatePlan(plan Plan) error {
 	if spec.capacity.consume != nil && !validReservation(*spec.capacity.consume) {
 		return ErrInvalidPlan
 	}
-	if spec.capacity.consumeAll && (spec.capacity.consume == nil || (spec.kind != KindRPSTerminal && spec.kind != KindRPSRefund) || len(spec.capacity.releaseAll) != 0 || spec.capacity.reserve != nil) {
+	if spec.capacity.consumeAll && (spec.capacity.consume == nil || (spec.kind != KindRPSTerminal && spec.kind != KindRPSRefund && spec.kind != KindBlueWhaleRefund && spec.kind != KindBlueWhaleReward) || len(spec.capacity.releaseAll) != 0 || spec.capacity.reserve != nil) {
 		return ErrInvalidPlan
 	}
 	for _, ref := range spec.capacity.releaseAll {
@@ -500,63 +496,30 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 }
 
 func findExisting(ctx context.Context, tx *sql.Tx, plan Plan) (Result, bool, error) {
-	idResult, idFound, err := findByID(ctx, tx, plan.spec.meta.OperationID)
+	// The two unique keys may identify a retry with a new operation ID.
+	// Resolve both in this transaction before materializing its ledger lines.
+	var byID, bySource sql.NullString
+	var before int64
+	err := tx.QueryRowContext(ctx, `
+SELECT (SELECT id FROM credit_operations WHERE id=?),
+       (SELECT id FROM credit_operations WHERE kind=? AND source_type=? AND source_id=? AND source_seq=?),
+       details_before
+FROM credit_compaction WHERE id=1`, plan.spec.meta.OperationID, string(plan.spec.kind),
+		string(plan.spec.sourceType), plan.spec.sourceID, db.EncodeU128(plan.spec.sourceSeq)).Scan(&byID, &bySource, &before)
 	if err != nil {
-		return Result{}, false, err
+		return Result{}, false, classifySQLError("find ledger operation", err)
 	}
-	if idFound && (idResult.Kind != plan.spec.kind || idResult.SourceType != string(plan.spec.sourceType) || idResult.SourceID != plan.spec.sourceID || !sameU128(idResult.SourceSeq, plan.spec.sourceSeq)) {
+	if byID.Valid && byID != bySource {
 		return Result{}, false, ErrConflict
 	}
-	sourceResult, sourceFound, err := findBySource(ctx, tx, plan.spec.kind, plan.spec.sourceType, plan.spec.sourceID, plan.spec.sourceSeq)
-	if err != nil {
-		return Result{}, false, err
-	}
-	if idFound && sourceFound && idResult.OperationID != sourceResult.OperationID {
-		return Result{}, false, ErrInvariant
-	}
-	if idFound {
-		return idResult, true, nil
-	}
-	if sourceFound {
-		return sourceResult, true, nil
-	}
-	var before int64
-	if err := tx.QueryRowContext(ctx, `SELECT details_before FROM credit_compaction WHERE id=1`).Scan(&before); err != nil {
-		return Result{}, false, err
+	if bySource.Valid {
+		result, err := loadResult(ctx, tx, bySource.String)
+		return result, err == nil, err
 	}
 	if plan.spec.meta.CreatedAt < before {
 		return Result{}, false, ErrConflict
 	}
 	return Result{}, false, nil
-}
-
-func findByID(ctx context.Context, tx *sql.Tx, operationID string) (Result, bool, error) {
-	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM credit_operations WHERE id=?`, operationID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Result{}, false, nil
-	}
-	if err != nil {
-		return Result{}, false, classifySQLError("find ledger operation", err)
-	}
-	result, err := loadResult(ctx, tx, id)
-	return result, err == nil, err
-}
-
-func findBySource(ctx context.Context, tx *sql.Tx, kind Kind, typ sourceType, sourceID string, seq db.U128) (Result, bool, error) {
-	var id string
-	err := tx.QueryRowContext(ctx, `
-SELECT id FROM credit_operations
-WHERE kind=? AND source_type=? AND source_id=? AND source_seq=?`,
-		string(kind), string(typ), sourceID, db.EncodeU128(seq)).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Result{}, false, nil
-	}
-	if err != nil {
-		return Result{}, false, classifySQLError("find ledger source", err)
-	}
-	result, err := loadResult(ctx, tx, id)
-	return result, err == nil, err
 }
 
 func loadResult(ctx context.Context, tx *sql.Tx, operationID string) (Result, error) {

@@ -1,3 +1,5 @@
+import { codePointEnd } from '../utils/textLimits';
+
 export type UnknownRecord = Record<string, unknown>;
 
 export const MAX_LIST_ITEMS = 1000;
@@ -17,60 +19,30 @@ export function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-/**
- * API list endpoints currently return arrays. Accept the optional `{data,
- * has_more}` envelope as well so pagination remains compatible with a server
- * that later adds an explicit cursor/page flag. The browser never invents
- * records; the inferred flag only controls whether the next page button is
- * available.
- */
-export function isListPayload(value: unknown): boolean {
+/** Paged responses supply has_more. Array endpoints use the caller's fetch limit. */
+export function listResult(value: unknown, pageSize = 20): ListResult | undefined {
   const record = asRecord(value);
-  return Array.isArray(value) || Boolean(record && Array.isArray(record.data));
-}
-
-export function listResult(value: unknown, pageSize = 20): ListResult {
-  const record = asRecord(value);
-  const rawItems = Array.isArray(value) ? value : record ? asArray(record.data) : [];
-  const items = rawItems.slice(0, MAX_LIST_ITEMS);
-  const explicitHasNext = record?.has_more ?? record?.hasNext ?? record?.next_page;
-  const hasNext =
-    typeof explicitHasNext === 'boolean'
-      ? explicitHasNext
-      : typeof explicitHasNext === 'number'
-        ? explicitHasNext > 0
-        : rawItems.length >= pageSize;
-  return { items, hasNext };
+  const items = record ? record.data : value;
+  if (!Array.isArray(items)) return undefined;
+  return {
+    items: items.length <= MAX_LIST_ITEMS ? items : items.slice(0, MAX_LIST_ITEMS),
+    hasNext: typeof record?.has_more === 'boolean' ? record.has_more : items.length >= pageSize,
+  };
 }
 
 export function cleanText(value: string): string {
-  let cleaned = '';
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint === 9 || codePoint === 10 || codePoint === 13) {
-      cleaned += ' ';
-    } else if (codePoint < 32 || codePoint === 127) {
-      continue;
-    } else {
-      cleaned += character;
-    }
-  }
-  return cleaned.trim();
+  // eslint-disable-next-line no-control-regex -- Keep visual whitespace and strip other ASCII controls.
+  return value.replace(/[\x00-\x1f\x7f]/g, (c) => (c === '\t' || c === '\n' || c === '\r' ? ' ' : '')).trim();
 }
 
 export function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint < 32 || codePoint === 127) return true;
-  }
-  return false;
+  // eslint-disable-next-line no-control-regex -- Resource identifiers exclude ASCII controls.
+  return /[\x00-\x1f\x7f]/.test(value);
 }
 
 /**
- * Keep resource identifiers opaque once they enter client state. JSON numbers
- * from the legacy alpha.2 wire are stringified only after a safe-integer
- * check; string identifiers are bounded and control-free but are never
- * trimmed, parsed, or otherwise interpreted here.
+ * Keep identifiers opaque in client state. Routes with numeric IDs must
+ * supply a positive safe integer. String IDs retain their exact contents.
  */
 export function opaqueID(value: unknown, max = 128): string | undefined {
   if (typeof value === 'number') {
@@ -86,8 +58,8 @@ export function text(value: unknown, max = 256, fallback = ''): string {
   if (typeof value !== 'string') return fallback;
   const cleaned = cleanText(value);
   if (!cleaned) return fallback;
-  const characters = Array.from(cleaned);
-  return characters.length > max ? `${characters.slice(0, max).join('')}…` : cleaned;
+  const end = codePointEnd(cleaned, max);
+  return end === cleaned.length ? cleaned : cleaned.slice(0, end) + '…';
 }
 
 export function optionalText(value: unknown, max = 256): string | undefined {
@@ -125,35 +97,23 @@ export function idValue(value: unknown): string {
 }
 
 /**
- * Validate a string at one of the frozen alpha.2 numeric JSON wire boundaries.
- * This helper is deliberately not used by domain/state ID decoders: opaque
- * string IDs must not be interpreted as numbers until the final serializer.
+ * Validate a canonical decimal ID for a route that requires a JSON number.
  */
 export function positiveDecimalID(value: unknown): string | undefined {
   if (typeof value === 'number') {
     return Number.isSafeInteger(value) && value > 0 ? String(value) : undefined;
   }
-  if (typeof value !== 'string' || !/^[1-9][0-9]*$/.test(value)) return undefined;
-  if (value.length > 16) return undefined;
-  try {
-    const parsed = BigInt(value);
-    return parsed > 0n && parsed <= BigInt(Number.MAX_SAFE_INTEGER) ? value : undefined;
-  } catch {
-    return undefined;
-  }
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,15}$/.test(value)) return undefined;
+  return Number.isSafeInteger(Number(value)) ? value : undefined;
 }
 
 /**
- * Encode a previously validated opaque resource id only at a legacy numeric
- * JSON boundary.  Callers must keep ids as canonical strings everywhere else
- * (state, cache keys, URLs and comparisons); this helper is intentionally
- * narrow so a permissive Number() conversion cannot leak into those paths.
+ * Encode an ID at a numeric JSON boundary. State, cache keys and URLs use
+ * the original identifier.
  */
 export function positiveDecimalIDNumber(value: unknown): number | undefined {
   const canonical = positiveDecimalID(value);
-  if (!canonical) return undefined;
-  const numeric = Number(canonical);
-  return Number.isSafeInteger(numeric) && numeric > 0 ? numeric : undefined;
+  return canonical === undefined ? undefined : Number(canonical);
 }
 
 export function errorText(value: unknown, max = 4096): string {

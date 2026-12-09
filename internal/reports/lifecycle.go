@@ -77,8 +77,8 @@ func (repository *Repository) DetachUserForDeletion(
 WHERE owner_user_id=?`, decisionNow, userID); err != nil {
 		return fmt.Errorf("reports: detach target identity: %w", err)
 	}
-	_, err = repository.accountRateTx(ctx, tx, userID, decisionNow)
-	return err
+	// The identity-scoped rate window expires independently of the account.
+	return nil
 }
 
 func readUserPendingCapturesTx(ctx context.Context, tx *sql.Tx, userID int64) ([]pendingCapture, error) {

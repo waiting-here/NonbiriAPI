@@ -30,7 +30,11 @@ func NewCatchRefund(meta Meta, id string, wallets, platforms AccountPair, paymen
 }
 
 func NewBlueWhaleRefund(meta Meta, id string, wallets, platforms AccountPair, payment Payment) (Plan, error) {
-	return newSoloRefund(KindBlueWhaleRefund, sourceBlueWhaleSession, BlueWhaleSessionReservation, meta, id, wallets, platforms, payment)
+	plan, err := newSoloRefund(KindBlueWhaleRefund, sourceBlueWhaleSession, BlueWhaleSessionReservation, meta, id, wallets, platforms, payment)
+	if err == nil {
+		plan.spec.capacity.consumeAll = true
+	}
+	return plan, err
 }
 
 func newSoloRefund(kind Kind, source sourceType, reservation func(string) (ReservationRef, error), meta Meta, id string, wallets, platforms AccountPair, payment Payment) (Plan, error) {
@@ -56,7 +60,19 @@ func NewCatchReward(meta Meta, id string, wallet, external int64, reward Amount)
 }
 
 func NewBlueWhaleReward(meta Meta, id string, wallet, external int64, reward Amount) (Plan, error) {
-	return newSoloReward(KindBlueWhaleReward, sourceBlueWhaleSession, BlueWhaleSessionReservation, General, meta, id, wallet, external, reward)
+	return NewBlueWhaleAward(meta, id, wallet, external, reward, false, false)
+}
+
+// NewBlueWhaleAward leaves capacity for further awards and cancellation at an intermediate checkpoint.
+func NewBlueWhaleAward(meta Meta, id string, wallet, external int64, reward Amount, dive, intermediate bool) (Plan, error) {
+	plan, err := newSoloReward(KindBlueWhaleReward, sourceBlueWhaleSession, BlueWhaleSessionReservation, General, meta, id, wallet, external, reward)
+	if err == nil {
+		plan.spec.capacity.consumeAll = !intermediate
+		if dive {
+			plan.spec.sourceSeq = db.U128{15: 1}
+		}
+	}
+	return plan, err
 }
 
 func newSoloReward(kind Kind, source sourceType, reservation func(string) (ReservationRef, error), asset Asset, meta Meta, id string, wallet, external int64, reward Amount) (Plan, error) {

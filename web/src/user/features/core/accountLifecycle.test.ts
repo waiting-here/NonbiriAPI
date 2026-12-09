@@ -268,9 +268,9 @@ describe('production account lifecycle adapter', () => {
       .mockResolvedValueOnce(exportResponse({ ...exportDocument(), schema_version: 30 }))
       .mockResolvedValueOnce(
         exportResponse(
-          { ...exportDocument(), schema_version: 42 },
+          { ...exportDocument(), schema_version: 43 },
           {
-            'Content-Disposition': 'attachment; filename="nonbiriapi-account-export-v42.json"',
+            'Content-Disposition': 'attachment; filename="nonbiriapi-account-export-v43.json"',
           },
         ),
       )
@@ -292,7 +292,7 @@ describe('production account lifecycle adapter', () => {
 
   it.each([
     12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
-    36, 37, 38, 39, 40, 41,
+    36, 37, 38, 39, 40, 41, 42,
   ])(
     'downloads a v%s attachment and rejects a version mismatch in its filename',
     async (version) => {

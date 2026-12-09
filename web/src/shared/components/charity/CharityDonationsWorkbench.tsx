@@ -1,8 +1,10 @@
+import { TextSummary } from '../TextSummary';
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
 import { DonationSourceContext } from '../DonationSourceContext';
 import { DonationUseReviewResults, DonationUsesPanel } from '../DonationUsesPanel';
+import { DonationKeyCatalogFold } from '../DonationKeyCatalogFold';
 import type { UseReviewResult } from '@shared/operations/donationUses';
 import type { ReviewedUseLabel } from '@shared/operations/donationUsesReview';
 import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
@@ -109,7 +111,6 @@ type DonationReviewInput = {
     ReturnType<typeof keySettingsBody> & { expected_review_revision?: string }
   >;
 };
-
 
 interface DonationDetailProps {
   item: ManagedDonation;
@@ -323,8 +324,8 @@ function DonationReview({
             <>
               <dt>{t('common.operations.charity.review')}</dt>
               <dd>
-                {reviewDecision(item.review_result.decision)} ·{' '}
-                {item.review_result.reason} · {formatDateTime(item.review_result.reviewed_at)}
+                {reviewDecision(item.review_result.decision)} · {item.review_result.reason} ·{' '}
+                {formatDateTime(item.review_result.reviewed_at)}
               </dd>
             </>
           ) : null}
@@ -833,6 +834,13 @@ function DonationKeyPages({
                   }}
                   onCapabilityLoss={onCapabilityLoss}
                 />
+                <DonationKeyCatalogFold
+                  role={role}
+                  accountId={accountId}
+                  donationId={item.id}
+                  keyId={key.id}
+                  onCapabilityLoss={onCapabilityLoss}
+                />
                 {!key.maintenance_scope_required ? (
                   <>
                     <DonationKeyModels
@@ -1221,6 +1229,36 @@ export function DonationsPanel({
                     updateFilters('pending', query, '', userID, discordID);
                 }}
               />
+              <div className="charity-batch-menu">
+                <MoreMenu
+                  label={t('common.operations.charity.batchActions', {
+                    defaultValue: 'Batch actions',
+                  })}
+                  trigger={t('common.operations.charity.batchActions', {
+                    defaultValue: 'Batch actions',
+                  })}
+                  triggerClassName=""
+                  items={[
+                    {
+                      label: t('common.operations.charity.batchDiscovery', {
+                        defaultValue: 'Discover all donations',
+                      }),
+                      onSelect: () => setBatch('discovery'),
+                    },
+                    {
+                      label: t('common.operations.charity.batchFailureReset', {
+                        defaultValue: 'Reset failure streaks',
+                      }),
+                      disabled: !list.data || list.isFetching || Boolean(list.error),
+                      onSelect: () => {
+                        setBatch('reset');
+                        const details = resetBatchRef.current?.querySelector('details');
+                        if (details) details.open = true;
+                      },
+                    },
+                  ]}
+                />
+              </div>
             </div>
             <div className="charity-donation-toolbar">
               <FilterBar
@@ -1430,36 +1468,6 @@ export function DonationsPanel({
                     updateFilters(handling, queryDraft, status, userDraft, discordDraft);
                 }}
               />
-              <div className="charity-batch-menu">
-                <MoreMenu
-                  label={t('common.operations.charity.batchActions', {
-                    defaultValue: 'Batch actions',
-                  })}
-                  trigger={t('common.operations.charity.batchActions', {
-                    defaultValue: 'Batch actions',
-                  })}
-                  triggerClassName=""
-                  items={[
-                    {
-                      label: t('common.operations.charity.batchDiscovery', {
-                        defaultValue: 'Discover all donations',
-                      }),
-                      onSelect: () => setBatch('discovery'),
-                    },
-                    {
-                      label: t('common.operations.charity.batchFailureReset', {
-                        defaultValue: 'Reset failure streaks',
-                      }),
-                      disabled: !list.data || list.isFetching || Boolean(list.error),
-                      onSelect: () => {
-                        setBatch('reset');
-                        const details = resetBatchRef.current?.querySelector('details');
-                        if (details) details.open = true;
-                      },
-                    },
-                  ]}
-                />
-              </div>
             </div>
             <div hidden={batch !== 'discovery'} className="charity-batch-section">
               <DonationDiscoveryControl
@@ -1522,9 +1530,19 @@ export function DonationsPanel({
                       cell: 'title',
                       render: (item) => (
                         <div className="charity-donation-summary">
-                          <span className="charity-donation-description">
-                            {item.description || t('common.operations.charity.noDescription')}
-                          </span>
+                          <TextSummary
+                            className="charity-donation-description"
+                            text={item.description || t('common.operations.charity.noDescription')}
+                          >
+                            <Fold
+                              plain
+                              lazy
+                              className="charity-donation-fulltext"
+                              title={t('common.operations.management.details')}
+                            >
+                              <MarkdownText>{item.description}</MarkdownText>
+                            </Fold>
+                          </TextSummary>
                           <small
                             className="charity-donation-meta"
                             title={[

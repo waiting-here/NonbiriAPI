@@ -13,7 +13,6 @@ import {
   dateValue,
   idValue,
   integerValue,
-  isListPayload,
   listResult,
   optionalText,
   text,
@@ -275,19 +274,12 @@ interface PagePayload {
 }
 
 function pagePayload(payload: unknown, pageSize = ADMIN_PAGE_SIZE): PagePayload {
-  if (!isListPayload(payload)) {
+  const result = listResult(payload, pageSize + 1);
+  if (!result) {
     throw new ApiError('invalid_response', 'The server returned an invalid list.', 200);
   }
-  const record = asRecord(payload);
-  const result = listResult(payload, pageSize + 1);
-  const explicitHasNext = record?.has_more ?? record?.hasMore ?? record?.next_page;
-  const hasNext =
-    typeof explicitHasNext === 'boolean'
-      ? explicitHasNext
-      : typeof explicitHasNext === 'number'
-        ? explicitHasNext > 0
-        : result.items.length > pageSize;
-  const items = result.items.slice(0, pageSize);
+  const hasNext = result.hasNext;
+  const items = result.items.length > pageSize ? result.items.slice(0, pageSize) : result.items;
   const lastRecord = asRecord(items[items.length - 1]);
   const cursor = lastRecord ? idValue(recordValue(lastRecord, 'id')) : undefined;
   return {
@@ -860,10 +852,10 @@ export function useAdminEndpointOverview(
     queryKey: adminKeys.endpoints(page, pageSize, filter),
     queryFn: async () => {
       const payload = await apiFetch<unknown>(`/admin/api/overview/endpoints?${params}`);
-      if (!isListPayload(payload)) {
+      const result = listResult(payload, pageSize);
+      if (!result) {
         throw new ApiError('invalid_response', 'The server returned an invalid list.', 200);
       }
-      const result = listResult(payload, pageSize);
       return {
         items: result.items.map(normalizeEndpointGroup),
         hasMore: result.hasNext,

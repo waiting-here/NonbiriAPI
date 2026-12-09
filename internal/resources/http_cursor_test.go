@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -269,5 +270,48 @@ func TestOversizedIdempotentProjectionFailsClosed(t *testing.T) {
 	var replayRows int
 	if err := environment.store.DB().QueryRow(`SELECT count(*) FROM idempotency_records`).Scan(&replayRows); err != nil || replayRows != 0 {
 		t.Fatalf("oversized projection replay rows = %d, %v", replayRows, err)
+	}
+}
+
+func TestEndpointServiceOriginFromCreateRequest(t *testing.T) {
+	env := newResourceTestEnvironment(t)
+	routes := &resourceTestRegistrar{}
+	if err := RegisterRoutes(routes, env.repository); err != nil {
+		t.Fatal(err)
+	}
+	for i, tc := range []struct {
+		name, field, origin string
+		status              int
+		services            []string
+	}{
+		{"omitted", "", "default", http.StatusCreated, []string{"chat_completions", "embeddings", "images_generations"}},
+		{"explicit", `,"native_services":["embeddings"]`, "user", http.StatusCreated, []string{"embeddings"}},
+		{"empty", `,"native_services":[]`, "", http.StatusBadRequest, nil},
+		{"null", `,"native_services":null`, "", http.StatusBadRequest, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			owner := env.seedUser(t, "origin-"+tc.name)
+			base := "https://example.com/v1"
+			body := `{"source":"custom","connector_type":"openai-compatible","base_url":"` + base + `","note":"","enabled":true` + tc.field + "}"
+			response := resourceHTTPCall(t, routes.handlers["POST /api/endpoints"], UserPrincipal{UserID: owner}, http.MethodPost, "/api/endpoints", body, resourceTestKey(byte('A'+i)), nil)
+			if response.Code != tc.status {
+				t.Fatalf("status %d: %s", response.Code, response.Body.String())
+			}
+			var origin string
+			err := env.store.DB().QueryRow("SELECT capability_origin FROM endpoints WHERE user_id=? AND base_url=?", owner, base).Scan(&origin)
+			if tc.status != http.StatusCreated {
+				if !errors.Is(err, sql.ErrNoRows) {
+					t.Fatal("rejected request persisted", err)
+				}
+				return
+			}
+			var got struct {
+				NativeServices []string       `json:"native_services"`
+				Origin         EndpointOrigin `json:"origin"`
+			}
+			if err != nil || origin != tc.origin || json.Unmarshal(response.Body.Bytes(), &got) != nil || !reflect.DeepEqual(got.NativeServices, tc.services) || got.Origin.Kind != "custom" {
+				t.Fatalf("origin=%q services=%v endpoint origin=%v err=%v response=%s", origin, got.NativeServices, got.Origin, err, response.Body.String())
+			}
+		})
 	}
 }

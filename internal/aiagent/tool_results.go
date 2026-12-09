@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,11 +16,56 @@ import (
 
 var errToolContext = errors.New("模型窗口没有足够空间接收工具回执，请增加上下文窗口或减少输出上限、模板及工具配置")
 
-func readToolError(name string, err error) json.RawMessage {
+func readToolError(call toolCall, advertised []byte, err error) json.RawMessage {
 	if agentplan.IsReadLimit(err) {
-		return toolResultTooLarge(name, "read_limit")
+		return toolResultTooLarge(call.Function.Name, "read_limit")
+	}
+	if errors.Is(err, ErrInvalid) {
+		if details := unknownReadFields(call, advertised); details != nil {
+			return details
+		}
 	}
 	return toolError(err)
+}
+
+// Only inspect the advertised schema after a failed read. Field values
+// never enter the retry hint, and authorization errors keep their own result.
+func unknownReadFields(call toolCall, advertised []byte) json.RawMessage {
+	var catalog []struct{ Function Tool }
+	var input map[string]json.RawMessage
+	if json.Unmarshal(advertised, &catalog) != nil || json.Unmarshal([]byte(call.Function.Arguments), &input) != nil {
+		return nil
+	}
+	for _, item := range catalog {
+		if item.Function.Name != call.Function.Name {
+			continue
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage
+			Additional json.RawMessage `json:"additionalProperties"`
+		}
+		if json.Unmarshal(item.Function.Parameters, &schema) != nil || string(schema.Additional) != "false" {
+			return nil
+		}
+		var unknown []string
+		for key := range input {
+			if _, known := schema.Properties[key]; known {
+				continue
+			}
+			if len(key) == 0 || len(key) > 64 || strings.IndexFunc(key, func(r rune) bool {
+				return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_')
+			}) != -1 {
+				return nil
+			}
+			unknown = append(unknown, key)
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			raw, _ := json.Marshal(map[string]any{"error": "unsupported_tool_fields", "fields": unknown[:min(8, len(unknown))]})
+			return raw
+		}
+	}
+	return nil
 }
 
 func toolResultTooLarge(name, reason string) json.RawMessage {
@@ -47,6 +93,16 @@ func toolResultTooLarge(name, reason string) json.RawMessage {
 	case "web_search":
 		filters = []string{"query"}
 		retry = "请使用更具体的 query 缩小搜索范围后重试。"
+	case "management_catalog":
+		filters = []string{"search", "route", "document", "offset", "limit"}
+		retry = "按具体路由或文档中的路径片段搜索，减小 limit 后续读。"
+	case "management_history":
+		filters = []string{"filter", "page_size"}
+		retry = "查询列表时缩小筛选范围或减小每页条数。"
+	case "management_read":
+		retry = "查接口契约，只使用该路由支持的筛选或分页参数缩小范围。"
+	case "refresh_models":
+		retry = "刷新可能已经发出，请先查询这次的发现状态，不要重复发起。"
 	case "edit_memory":
 		retry = "记忆读取没有范围筛选，请缩短保存的记忆正文或调整模型窗口、输出上限后重试。"
 	}
@@ -57,7 +113,7 @@ func toolResultTooLarge(name, reason string) json.RawMessage {
 	}
 	raw, _ := json.Marshal(map[string]any{"error": map[string]any{
 		"code": "tool_result_too_large", "message": "本次结果超过读取或当前上下文预算，未返回部分数据。",
-		"tool": name, "reason": reason, "retryable": true, "filters": filters, "retry": retry,
+		"tool": name, "reason": reason, "retryable": name != "refresh_models", "filters": filters, "retry": retry,
 		"limits": limits,
 	}})
 	return raw

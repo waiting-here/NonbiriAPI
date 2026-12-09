@@ -48,7 +48,13 @@ import { formatMilliCredits, type NeighborHouse, type Profile } from '../api';
 import { UiSwitch } from './UiMotifs';
 import { MenuPositionButton, type MenuPresentationMode } from './ControlDeck';
 
-import { guestVisitLabel, useWhaleText, visitMealDetail } from '../copy';
+import {
+  bowlRefillStatusLabel,
+  formatBowlGrams,
+  guestVisitLabel,
+  useWhaleText,
+  visitMealDetail,
+} from '../copy';
 
 const CABIN_FURNITURE = ['shell_cabinet', 'pearl_clock', 'sea_planter'] as const;
 
@@ -310,7 +316,9 @@ export function OceanStage({
       ? 'props/rice-bowl-empty.webp'
       : home.troughFeedType === 'sweet_shrimp'
         ? 'props/rice-bowl-token.webp'
-        : 'props/rice-bowl-full.webp',
+        : home.troughFeedType === 'chazuke'
+          ? 'props/rice-bowl-chazuke.webp'
+          : 'props/rice-bowl-full.webp',
   );
   const neighborBowlImgUrl = viewingNeighbor
     ? getSceneAssetUrl(
@@ -318,7 +326,9 @@ export function OceanStage({
           ? 'props/rice-bowl-empty.webp'
           : viewingNeighbor.troughFeedType === 'sweet_shrimp'
             ? 'props/rice-bowl-token.webp'
-            : 'props/rice-bowl-full.webp',
+            : viewingNeighbor.troughFeedType === 'chazuke'
+              ? 'props/rice-bowl-chazuke.webp'
+              : 'props/rice-bowl-full.webp',
       )
     : homeBowlImgUrl;
 
@@ -618,7 +628,7 @@ export function OceanStage({
                   : ourVisitingWhale
                     ? `欢迎「${whale.name}」来我家一起吃${FEED_CATALOG[viewingNeighbor.troughFeedType].name}呀～`
                     : viewingNeighbor.troughGrams > 0
-                      ? `我是「${viewingNeighbor.whaleName}」，我家饭盆还有 ${Math.round(viewingNeighbor.troughGrams)}g 口粮哦！`
+                      ? `我是「${viewingNeighbor.whaleName}」，我家饭盆还有 ${formatBowlGrams(viewingNeighbor.troughGrams)} 口粮哦！`
                       : `呜……我是「${viewingNeighbor.whaleName}」，我家主人也忘记添饭了……`}
               </div>
               <div
@@ -753,7 +763,7 @@ export function OceanStage({
           <div className="diegetic-prop diegetic-prop--right" aria-label="邻家青花鲸鱼饭碗">
             <div className="diegetic-prop__badge">
               <span>{viewingNeighbor.troughGrams > 0 ? '🍚' : '🥣'}</span>
-              <strong>{Math.round(viewingNeighbor.troughGrams)}g</strong>
+              <strong>{formatBowlGrams(viewingNeighbor.troughGrams)}</strong>
               <span className="diegetic-prop__sub">
                 {viewingNeighbor.troughGrams > 0 ? '余粮充足' : '已吃空'}
               </span>
@@ -1141,13 +1151,13 @@ export function OceanStage({
               e.stopPropagation();
               onQuickRefill();
             }}
-            title={`青花金鲸恒温饭碗：${Math.round(home.troughGrams)}g / ${values.trough_grams}g（点击一键添饭）`}
+            title={`青花金鲸恒温饭碗：${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g（点击一键添饭）`}
           >
             <div className="diegetic-prop__badge">
               <span>{home.troughGrams > 0 ? '🍚' : '🥣'}</span>
-              <strong>{Math.round(home.troughGrams)}g</strong>
+              <strong>{formatBowlGrams(home.troughGrams)}</strong>
               <span className="diegetic-prop__sub">
-                {home.troughGrams < values.trough_grams ? '+ 添饭' : '已满碗'}
+                {bowlRefillStatusLabel(home.troughGrams, values.trough_grams, t)}
               </span>
             </div>
 
@@ -1422,7 +1432,7 @@ export function OceanStage({
                   aria-hidden="true"
                 />
                 <strong aria-label={t('余粮', 'Feed remaining')}>
-                  {Math.round(home.troughGrams)}g
+                  {formatBowlGrams(home.troughGrams)}
                 </strong>
                 <button
                   type="button"

@@ -15,21 +15,21 @@
   "algorithms": {
     "internal/lakenotes/rules/actions.go": "8bf4605eeb6c5661fd7b2b3cd2d23f9d9fe6d3ab31a617bc3ff6b69267d1be8d",
     "internal/lakenotes/rules/amount.go": "724bc88c77e02106fc3b2e2646e7af8d0fa31fa54052d20a9e1128cdd3f83d49",
-    "internal/lakenotes/rules/cast.go": "dd5d68864e86609df7d05307bbf871b8e6213068ffd6feccd2b28888d1bb33f1",
+    "internal/lakenotes/rules/cast.go": "53843101105ade248b55bd2bd9ebf79db19eca79c97b90113d11a73e6527cf45",
     "internal/lakenotes/rules/catalog.go": "3e36764f7d7a8bcbbf7a9899f506c7e1129107688d018825c0f6334df1b406fa",
     "internal/lakenotes/rules/doc.go": "a6025efd001d355971422efc45f8434517b8b712a1627a47a98baab9df1345ad",
     "internal/lakenotes/rules/fish.go": "c30b6bf043f4e2bb44f68fbae39f5cb448f12dde666808e4bb695e3e897908e7",
     "internal/lakenotes/rules/profile.go": "7c3f7c4ebf61268c5a02ff9a35a833932fd3da3dd053db2fd96fdc60d2e99e6e",
     "internal/lakenotes/rules/random.go": "0cbfbc9f01a39393f5aeac229661fcee3b93b0b697a857d2dcd8b5e17cd0173d",
-    "internal/lakenotes/rules/state.go": "27bc6eb6d5fb45ba8cae72d9186abe95f66c96ab77b063fd035d9964d68868a9",
+    "internal/lakenotes/rules/state.go": "ab00638e1cd5c67d720538bae9e299a2250091d6093c243da786fcb7f286aa31",
     "internal/lakenotes/rules/validate.go": "28615e9539cc759dc7f2724f8bba23e3f9c872c41298a8e7cb5978975958d31b",
     "web/src/user/activities/lake-notes/rules/actions.ts": "e1427c8c84dba8e359b43e47ccae55c094b64f59ac07f70202b5ca30a51f0739",
-    "web/src/user/activities/lake-notes/rules/cast.ts": "03aa4a951349c6518de9893736b2d36a2cbe1f1f0573f5ac91b14e5f2de46a29",
+    "web/src/user/activities/lake-notes/rules/cast.ts": "bb00f5f7142a812258d64eaf2848a302c2e705357685746e1ef39c03cecacd0c",
     "web/src/user/activities/lake-notes/rules/catalog.ts": "f8df3d476aa23157fa394e8223c96f9b92b149416de8500c30e93e61c4bb87da",
     "web/src/user/activities/lake-notes/rules/index.ts": "f9bed903220db996e4e39970c7ac571ea8be391da9ccedf22ed76fb5b8d189da",
     "web/src/user/activities/lake-notes/rules/profile.ts": "3e41e1bc8f5c92c6eadcea0c5f45593d6168e5c5a071c685c07945daadca5468",
     "web/src/user/activities/lake-notes/rules/state.ts": "6a47f36a37604c436a4f7de53394b33e2cc4471d5606915d7a2c730b85aeae03",
-    "web/src/user/activities/lake-notes/rules/types.ts": "f59e2eb884390cfce9d7a06086101cdc32192d43ea7d93afc6663852bafe6f70",
+    "web/src/user/activities/lake-notes/rules/types.ts": "30dc692c0bd63080d06fc31fc1c46a042468b9ee5958d8d7166947b738074f7e",
     "internal/lakenotes/rules/collection.go": "8aa387ccddc52a8b87c50f8a43ee576d7cb38b4938698511cc0665f6474e271e"
   }
 }

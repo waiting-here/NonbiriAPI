@@ -142,7 +142,7 @@ export async function renderTomorrow(canvas: HTMLCanvasElement, options: Tomorro
     previous = 0,
     stopped = false,
     painted = false;
-  const cadence = new PaintCadence(undefined, options.ambient, options.playback?.highest);
+  const cadence = new PaintCadence(undefined, options.ambient, options.playback);
   function lost(event: Event) {
     event.preventDefault();
     options.playback?.setFailed(true);

@@ -22,7 +22,7 @@ func TestEndpointPagesCountAuthorizedTenThousandRowsAndClampWithoutCursorWalk(t 
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(`INSERT INTO endpoints(user_id,connector_type,base_url,native_service_mask,capability_origin,created_at,updated_at) VALUES(?,'openai-compatible',?,1,'legacy',?,?)`)
+	stmt, err := tx.Prepare(`INSERT INTO endpoints(user_id,connector_type,base_url,native_service_mask,capability_origin,created_at,updated_at) VALUES(?,'openai-compatible',?,1,'default',?,?)`)
 	if err != nil {
 		t.Fatal(err)
 	}

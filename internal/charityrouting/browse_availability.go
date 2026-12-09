@@ -3,14 +3,21 @@ package charityrouting
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/rolepolicy"
 	"github.com/waiting-here/NonbiriAPI/internal/transportpolicy"
 )
+
+// Keep one compiled read across callers with different visible model counts.
+var callerAvailabilitySQL = `SELECT cm.id,cm.transport_rule,cm.role_policy,cm.pricing_mode,
+COALESCE((SELECT amount_milli FROM charity_model_token_reserves WHERE model_id=cm.id),cx.token_reserve),` + availableCandidateThresholdSQL("", true) + `
+FROM charity_models cm CROSS JOIN (SELECT ? AS decision_now,1 AS charity_enabled,? AS caller_id,? AS caller_level,
+(SELECT value FROM site_config WHERE key='charity_token_reserve_milli') AS token_reserve) cx
+WHERE cm.id IN (SELECT value FROM json_each(?))`
 
 // callerAvailabilityTx evaluates all selected models in the caller's existing
 // read snapshot. It never advances donation lifecycle state. Expiry and quota
@@ -20,15 +27,11 @@ func callerAvailabilityTx(ctx context.Context, tx *sql.Tx, userID int64, level i
 	if len(ids) == 0 {
 		return available, nil
 	}
-	args := []any{now, userID, level}
-	for _, id := range ids {
-		args = append(args, id)
+	selected, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT cm.id,cm.transport_rule,cm.role_policy,cm.pricing_mode,
-COALESCE((SELECT amount_milli FROM charity_model_token_reserves WHERE model_id=cm.id),cx.token_reserve),`+availableCandidateThresholdSQL("", true)+`
-FROM charity_models cm CROSS JOIN (SELECT ? AS decision_now,1 AS charity_enabled,? AS caller_id,? AS caller_level,
-(SELECT value FROM site_config WHERE key='charity_token_reserve_milli') AS token_reserve) cx
-WHERE cm.id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, args...)
+	rows, err := tx.QueryContext(ctx, callerAvailabilitySQL, now, userID, level, string(selected))
 	if err != nil {
 		return nil, fmt.Errorf("charity routing: read model availability: %w", err)
 	}

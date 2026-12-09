@@ -74,7 +74,7 @@ export function PresetModelRow({
   initialProvider?: string;
   catalogEntry?: DiscoveryModel['catalogEntry'];
   onState?: (id: string, state: MappingSaveState) => void;
-  register?: (id: string, save: () => Promise<boolean>) => void;
+  register?: (id: string, save: () => Promise<boolean>) => () => void;
   mapping: ModelMapping;
   entries: Record<string, Endpoint>;
   grants: Record<string, EndpointKey>;
@@ -284,7 +284,7 @@ export function PresetModelRow({
     onState?.(identity, { ready, complete, locked, missing });
   }, [onState, identity, ready, complete, locked, missing]);
   useEffect(() => {
-    register?.(identity, save);
+    return register?.(identity, save);
   });
   if (collapsed) return null;
   if (complete)

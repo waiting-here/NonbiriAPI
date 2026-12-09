@@ -325,8 +325,14 @@ matches connection names/notes and any owned entry's URL/note before pagination.
 Batch binding and target changes offer compact receipts. Read the paginated
 resource again for complete materials rather than embedding them in a replay
 response. A stale revision returns a conflict; refresh before constructing a new
-intent. Omitted service fields on legacy APIs preserve their documented original
-scope and never imply every newly supported service.
+intent. Creating an endpoint without `native_services` selects the connector's
+`default_native_services` and records the selection as `default`. An explicit
+list records a user selection. An empty list or `null` returns HTTP 400. The
+endpoint response continues to identify custom and mainstream entries in `origin`.
+A personal or charity binding that infers its
+services uses only defaults authorized by the selected key or approved donation.
+Changing a selection does not grant the key additional services. Historical key
+grants and donation-use approvals retain their original provenance.
 
 An omitted `discovery_source_id` when creating an endpoint key creates its default
 pair-scoped source. Explicit `null` opts out. Sources expose `endpoint_key_id`;

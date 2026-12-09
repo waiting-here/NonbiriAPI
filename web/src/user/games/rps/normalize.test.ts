@@ -348,7 +348,7 @@ describe('RPS strict viewer projection', () => {
     };
     expect(normalizeRPSHome(idle)).toMatchObject({ kind: 'idle', modes: { quick: { base: '0' } } });
     mode.queue_capacity = 4_095;
-    expect(() => normalizeRPSHome(idle)).toThrow(/capacity/i);
+    expect(normalizeRPSHome(idle)).toMatchObject({ modes: { quick: { queueSeconds: 60 } } });
     mode.queue_capacity = 4_096;
     mode.enabled = true;
     expect(() => normalizeRPSHome(idle)).toThrow(/enabled base/i);

@@ -28,9 +28,9 @@ The game and its optional cash-out both start closed. [Whale Haven](docs/api-con
 
 Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in opponents. Leave a game and return while the server is running, or replay it after it ends. A server restart cancels unfinished matches and clears waiting queues. Whale Haven visits, wages and offline production continue under their existing schedules. [Game companions](docs/ai-players.md)
 
-Blue Whale (Test) is a survival arcade game with express and standard voyages, each with its own leaderboard. A voyage costs 100 credits by default. Your first express clear earns 1,000 general credits, and your first standard clear earns 5,000. Administrators can change these amounts and enable the game, which starts closed. On a phone, turn to landscape to set sail. Leaving fullscreen pauses your voyage so you can resume on the same ticket. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
+Blue Whale (Test) offers Express, Standard, Endless, Boss Rush and Escort. Clear Standard to continue into Endless on the same ticket. Save at an upgrade choice and resume from the same hand. Express and Standard unlock A0–A10 independently. Endless uses the Standard level. Each mode has one leaderboard with seven-day, thirty-day and all-time views. First qualifying runs can earn 35 separate rewards, plus four collectible honors for completing the toughest goals. The game starts closed. Administrators can change the shared entry price (100 credits by default), five base rewards and nine level-band amounts. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
 
-v1.5.0 creates a new database or opens an exact v1.5.0 database (schema 62). Account exports use format 41. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
+v1.5.1 creates a new database or opens an exact v1.5.1 database (schema 63). Account exports use format 42. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
 [Database upgrades](docs/database-upgrades.md) · [Changelog](CHANGELOG.md)
 
 ## Architecture
@@ -125,7 +125,7 @@ configuration. Existing AI Gateway mappings remain compatible when no Worker is 
 | --- | --- |
 | Startup, recovery and HTTP composition | `main.go`, `internal/app/` |
 | Stable schema and migrations | `internal/db/`, [database upgrades](docs/database-upgrades.md) |
-| One-time database conversion | `scripts/migrations/v1.5.0/` |
+| One-time database conversion | `scripts/migrations/v1.5.1/` |
 | Accounting, export, deletion and retention | `internal/ledger/`, `internal/lifecycle/`, [lifecycle](docs/data-lifecycle-checklist.md) |
 | Connectors, forwarding and outbound policy | `internal/connector/`, `internal/forward/`, `internal/egress/` |
 | Experimental management assistant | `internal/aiagent/`, `internal/agentrequest/`, [API contract](docs/api-contract.md#78-experimental-ai-assistant) |
@@ -157,7 +157,7 @@ When creating a custom entry, matching mainstream presets show their current
 details. Users may explicitly adopt one entry or continue with the custom draft;
 suggestions grant no credential or donation authorization.
 
-The registry has 13 connector types covering OpenAI-compatible, dedicated Chat and Responses, Anthropic, Gateway v3/v4, Gemini, Decisions, System One and four explicit rerank protocols. Both Gateway versions support native text, image generation, embeddings and rerank with complete base URLs and no version probing. Direct HTTP operations include text, images, audio, embeddings, moderation and rerank, with SSE where supported. Chat Completions and Responses are separate model interface and binding choices, with bounded conversion paths where supported; other services remain independently selectable. See [direct inference](docs/direct-inference.md) for the operation matrix and excluded persistent/realtime resources, and the [API contract](docs/api-contract.md) for ownership, credentials, SSRF, accounting and cancellation rules.
+The registry has 13 connector types covering OpenAI-compatible, dedicated Chat and Responses, Anthropic, Gateway v3/v4, Gemini, Decisions, System One and four explicit rerank protocols. Both Gateway versions support native text, image generation, embeddings and rerank with complete base URLs, zero dedicated capability tables and no version probing. Direct HTTP operations include text, images, audio, embeddings, moderation and rerank, with SSE where supported. Chat Completions and Responses are separate model interface and binding choices, with bounded conversion paths where supported; other services remain independently selectable. See [direct inference](docs/direct-inference.md) for the operation matrix and excluded persistent/realtime resources, and the [API contract](docs/api-contract.md) for ownership, credentials, SSRF, accounting and cancellation rules.
 
 [Decisions](docs/content-protocols.md#decisions) supports up to 400 questions,
 text/image/JSON question content and structured JSON evidence in user messages.
@@ -327,9 +327,9 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [First-run setup](docs/first-run-setup.md) covers private paths, the encryption key, Discord OAuth and public origins. Copy [admin.env.example](admin.env.example) outside the checkout, replace placeholders and load it before starting. Preserve the database with its matching key.
 
-New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.0 migration. It accepts the released layouts used by v1.3.10 through v1.4.3. Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.0/README.md)
+New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.1 migration. It accepts the released layouts used by v1.3.10 through v1.5.0. Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.1/README.md)
 
-Account export uses format 41.
+Account export uses format 42.
 Upgrades are one-way: a server expecting an older or different schema cannot
 open the upgraded database, and there is no schema downgrade migration. Do not overwrite newly accepted data with an
 old snapshot.

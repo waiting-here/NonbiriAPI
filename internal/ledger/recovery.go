@@ -256,7 +256,7 @@ func collectReservations(ctx context.Context, tx *sql.Tx, includeOutstanding, bl
 			case "thursday_period":
 				predicate = "state IN ('configured','open','settling','configuration_error')"
 			case "bluewhale_session":
-				predicate = "status='playing'"
+				predicate = "status IN ('playing','sealed')"
 			case "catch_session":
 				predicate = "status IN ('playing','paused')"
 			case "duel_session":

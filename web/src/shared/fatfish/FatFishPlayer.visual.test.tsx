@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import type { EngineState, Level } from './engine/types';
@@ -37,7 +37,7 @@ function controller(canPlay = true, scene = level, runState = state) {
   const abandon = vi.fn(async () => ({ state: 'abandoned' }));
   const snapshot = { phase: canPlay ? 'running' : 'prepared', challenge: { level: scene, state: 'active' },
     state: runState, canPlay, provisional: null, error: null } as FatFishPlayerSnapshot;
-  const value = { snapshot: () => snapshot, subscribe: () => () => {}, advance: () => {},
+  const value = { canPlay, snapshot: () => snapshot, subscribe: () => () => {}, advance: () => {},
     flush: async () => {}, poll: async () => null, place, returnTool, finish, abandon } as unknown as FatFishSessionController;
   return { value, place, returnTool, finish, abandon };
 }
@@ -54,6 +54,37 @@ function bounds(element: Element, x: number, y: number, width: number, height: n
 afterEach(() => vi.restoreAllMocks());
 
 describe('Fat Fish illustrated player controls', () => {
+  it('coalesces delayed verification reads, resumes on visibility and ignores a late terminal result after exit', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.useFakeTimers();
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const active = controller(false);
+    const advance = vi.spyOn(active.value, 'advance');
+    let finish!: (value: Awaited<ReturnType<typeof active.value.poll>>) => void;
+    const read = vi.spyOn(active.value, 'poll').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const terminal = vi.fn();
+    try {
+      const view = await renderWithProviders(<FatFishPlayer controller={active.value} onTerminal={terminal} />, { station: 'user', role: 'user' });
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(read).not.toHaveBeenCalled();
+      visible.mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(6100);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(advance).not.toHaveBeenCalled();
+      await act(async () => { finish(null); });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(read).toHaveBeenCalledTimes(2);
+      view.unmount();
+      await act(async () => { finish({ state: 'settled_pass' } as NonNullable<Awaited<ReturnType<typeof active.value.poll>>>); });
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(terminal).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the same credited music control in user play and admin playtest', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const active = controller();

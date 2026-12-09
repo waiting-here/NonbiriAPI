@@ -81,12 +81,12 @@ func TestSessionReaderAvoidsWriterForUnchangedExpiry(t *testing.T) {
 }
 
 func TestSessionReaderRenewalRequiresWriterAndPropagatesCancellation(t *testing.T) {
-	for _, changed := range []string{"new second", "different expiry"} {
+	for _, changed := range []string{"renewal interval", "different expiry"} {
 		t.Run(changed, func(t *testing.T) {
 			f := newRuntimeFixture(t, func(c *RuntimeConfig) { c.SessionIdleTTL = 2 * time.Minute })
 			cookie := loginUser(t, f, "renew-reader", "")
-			if changed == "new second" {
-				f.clock.Add(time.Second)
+			if changed == "renewal interval" {
+				f.clock.Add(30 * time.Second)
 			} else {
 				if _, err := f.store.DB().Exec("UPDATE sessions SET expires_at=expires_at-1 WHERE token_hash=?", sessionLookupHash(cookie.Value)); err != nil {
 					t.Fatal(err)
@@ -159,7 +159,7 @@ func TestSessionReaderWriterRechecksChangedAuthority(t *testing.T) {
 			} else {
 				cookie = loginUser(t, f, "changed-authority", "")
 			}
-			f.clock.Add(time.Second)
+			f.clock.Add(30 * time.Second)
 			held, err := f.store.DB().Conn(t.Context())
 			if err != nil {
 				t.Fatal(err)

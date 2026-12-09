@@ -402,44 +402,72 @@ export function CatchFields({ draft, disabled, edit }: Props) {
 
 export function BluewhaleFields({ draft, disabled, edit }: Props) {
   const t = useGameAdminText();
-  const labels = {
-    price: t('每局门票', 'Entry per voyage'),
-    express_first_clear_reward: t('急速首通通用积分', 'Express first-clear general credits'),
-    voyage_first_clear_reward: t('标准首通通用积分', 'Standard first-clear general credits'),
-  };
+  const field = (
+    key: Exclude<keyof GamesConfig['bluewhale'], 'enabled'>,
+    label: string,
+    group?: string,
+  ) => (
+    <Field key={key} label={label} size="short">
+      {(props) => (
+        <Affix
+          {...props}
+          aria-label={group ? group + ' ' + label : label}
+          name={'bluewhale.' + key}
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="0.001"
+          unit={t('积分', 'credits')}
+          value={draft.bluewhale[key]}
+          onChange={(event) => {
+            const value = event.target.value;
+            edit((current) => ({ ...current, bluewhale: { ...current.bluewhale, [key]: value } }));
+          }}
+        />
+      )}
+    </Field>
+  );
+  const groups = [
+    ['express', t('急速航次', 'Express'), t('通关第一班', 'Clear the first watch')],
+    ['voyage', t('标准航次', 'Standard'), t('通关第四班', 'Clear the fourth watch')],
+    [
+      'endless',
+      t('无尽深潜', 'Endless'),
+      t('击破第五班全部精英', 'Defeat every elite in the fifth watch'),
+    ],
+  ] as const;
   return (
-    <fieldset className="nb-fieldset" disabled={disabled}>
-      <legend>{t('门票与首次通关', 'Entry and first clear')}</legend>
-      <p>
-        {t(
-          '两种航次共用门票价格，每位玩家在每个模式仅能领取一次奖励。',
-          'Both modes share an entry price. Each player can earn each reward once.',
-        )}
-      </p>
-      <Fields>
-        {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
-          <Field key={key} label={labels[key]} size="short">
-            {(props) => (
-              <Affix
-                {...props}
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="0.001"
-                unit={t('积分', 'credits')}
-                value={draft.bluewhale[key]}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  edit((current) => ({
-                    ...current,
-                    bluewhale: { ...current.bluewhale, [key]: value },
-                  }));
-                }}
-              />
-            )}
-          </Field>
-        ))}
-      </Fields>
-    </fieldset>
+    <>
+      <fieldset className="nb-fieldset" disabled={disabled}>
+        <legend>{t('门票与单次奖励', 'Entry and one-time rewards')}</legend>
+        <Fields>
+          {field('price', t('每局门票', 'Entry per voyage'))}
+          {field('bossrush_first_clear_reward', t('首领连战 · 首王击破', 'Boss rush · first boss'))}
+          {field(
+            'escort_first_clear_reward',
+            t('护航救援 · 首次救援成功', 'Escort · first rescue'),
+          )}
+        </Fields>
+        <p>
+          {t(
+            '首次护送至少一批抵港即可获得救援奖励。以下通用积分按每级首次达标发放。标准通关后续潜免门票，同一局可领取两份奖励。',
+            'Deliver at least one group to earn the rescue reward. Each level below pays general credits once. Continuing into Endless costs no extra entry and can earn both rewards.',
+          )}
+        </p>
+      </fieldset>
+      {groups.map(([mode, name, goal]) => (
+        <fieldset key={mode} className="nb-fieldset" disabled={disabled}>
+          <legend>
+            {name} · {goal}
+          </legend>
+          <Fields>
+            {field(`${mode}_first_clear_reward`, t('A0 基础', 'A0 base'), name)}
+            {field(`${mode}_first_clear_reward_a1`, t('A1～A3 每级', 'A1–A3 per level'), name)}
+            {field(`${mode}_first_clear_reward_a4`, t('A4～A7 每级', 'A4–A7 per level'), name)}
+            {field(`${mode}_first_clear_reward_a8`, t('A8～A10 每级', 'A8–A10 per level'), name)}
+          </Fields>
+        </fieldset>
+      ))}
+    </>
   );
 }

@@ -35,7 +35,7 @@ export function targetTickWithWall(startAtMS: number, serverNowMS: number,
   return Math.max(0, Math.min(durationSeconds * TICKS_PER_SECOND,
     Math.floor(Math.max(fromServer, fromSaved) * TICKS_PER_SECOND / 1000)));
 }
-const terminalState = (state: string) =>
+export const terminalState = (state: string) =>
   state === 'settled_pass' || state === 'settled_fail' || state === 'abandoned' ||
   state === 'expired' || state === 'cancelled_refunded';
 
@@ -75,6 +75,7 @@ export class FatFishSessionController {
   private inputRevision = 0;
   private durableRevision = 0;
   private pendingWrite: Promise<void> | null = null;
+  private pendingPoll: Promise<FatFishChallenge | null> | null = null;
   private lastRecoveryAttemptMS = -Infinity;
   private writeTail: Promise<void> = Promise.resolve();
   private readonly inFlightFlushes = new Set<Promise<void>>();
@@ -87,11 +88,14 @@ export class FatFishSessionController {
     return () => this.listeners.delete(listener);
   }
   private publish(): void { this.listeners.forEach((listener) => listener()); }
+  get canPlay(): boolean {
+    return this.phase === 'running' && !this.engine?.terminal && !this.permanentlyReadOnly;
+  }
   snapshot(): FatFishPlayerSnapshot {
     return {
       phase: this.phase, challenge: this.view, state: this.engine?.state() ?? null,
       provisional: this.engine?.terminal ? this.engine.result() : null,
-      error: this.error, canPlay: this.phase === 'running' && !this.engine?.terminal && !this.permanentlyReadOnly,
+      error: this.error, canPlay: this.canPlay,
     };
   }
   private fail(error: unknown): never {
@@ -522,12 +526,25 @@ export class FatFishSessionController {
       } catch (error) { return this.fail(error); }
     });
   }
-  async poll(): Promise<FatFishChallenge | null> {
+  poll(signal?: AbortSignal): Promise<FatFishChallenge | null> {
+    if (!this.pendingPoll) {
+      this.pendingPoll = this.readPoll(signal).finally(() => { this.pendingPoll = null; });
+    }
+    return this.pendingPoll;
+  }
+  private async readPoll(signal?: AbortSignal): Promise<FatFishChallenge | null> {
+    const record = this.record;
+    const observed = this.view;
+    if (signal?.aborted || !record || !observed || this.disposed || this.permanentlyReadOnly || this.clearing) return this.view;
+    // A slow GET must leave the action queue available for start or abandon.
+    const read = await this.transport.read(record.id, this.capability, signal).then(
+      (view) => ({ view }), (error: unknown) => ({ error }),
+    );
+    if (signal?.aborted || this.disposed) return this.view;
     return this.queueAction(async () => {
-      const record = this.record;
-      if (!record || !this.view || this.disposed || this.permanentlyReadOnly || this.clearing) return this.view;
-      let view = await this.transport.read(record.id, this.capability);
-      if (this.disposed || this.clearing || this.record !== record) return this.view;
+      if (signal?.aborted || this.clearing || this.permanentlyReadOnly || this.record !== record || this.view !== observed) return this.view;
+      if ('error' in read) throw read.error;
+      let view = read.view;
       if (view.state === 'verifying' && record.accepted && record.submit_key &&
           record.terminal_tick !== null && record.accepted_at_ms !== null &&
           Date.now() <= record.accepted_at_ms + 600000 &&
@@ -539,7 +556,7 @@ export class FatFishSessionController {
             terminal_tick: record.terminal_tick,
           }, record.submit_key);
         } catch { /* The accepted digest stays available for the next bounded retry. */ }
-        if (this.disposed || this.clearing || this.record !== record) return this.view;
+        if (signal?.aborted || this.disposed || this.clearing || this.record !== record) return this.view;
       }
       this.setView(view);
       if (terminalState(view.state)) await this.clear();

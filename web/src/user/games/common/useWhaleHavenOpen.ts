@@ -6,6 +6,7 @@ export const WHALE_HOME_STATUSES = [
   'foraging',
   'visiting',
   'hungry',
+  'needs_keeper_meal',
   'guest_visiting',
   'home_ok',
 ] as const;

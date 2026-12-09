@@ -7,7 +7,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/game/companion/program"
 	"github.com/waiting-here/NonbiriAPI/internal/game/companion/runner"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
 )
 
 func TestBuiltInOpponentsFinishOnLiveService(t *testing.T) {

@@ -115,7 +115,7 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
     dispose();
   }
   const observer = new ResizeObserver(() => resize());
-  const cadence = new PaintCadence(undefined, options.ambient, options.playback?.highest);
+  const cadence = new PaintCadence(undefined, options.ambient, options.playback);
   const dispose = () => {
     if (stopped) return;
     stopped = true;

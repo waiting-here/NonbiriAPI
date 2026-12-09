@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
+import { TimeContextNotice } from '@shared/components/TimeContext';
 import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
 import { PageHeader, ErrorState, LoadingState, EmptyState } from '@shared/components/States';
 import {
@@ -364,15 +365,20 @@ function Filters({
             <TimeInput
               label={t('admin.managementHistory.fields.time_from')}
               station="admin"
+              showZoneHint={false}
               draft={from}
               onChange={setFrom}
             />
             <TimeInput
               label={t('admin.managementHistory.fields.time_to')}
               station="admin"
+              showZoneHint={false}
               draft={to}
               onChange={setTo}
             />
+            <div className="nb-field--span">
+              <TimeContextNotice station="admin" />
+            </div>
             {field('actor_id')}
             {field('authorizer_id')}
             {field('action')}
@@ -409,28 +415,10 @@ export function ManagementHistory({ account }: { account: string }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
   const location = useLocation();
-  const legacySearch = params.get('mh_search');
   const savedSearch = location.state?.managementHistorySearch;
   const filter = readFilter(params);
-  if (account && legacySearch) filter.search = legacySearch;
-  else if (account && savedSearch?.account === account && typeof savedSearch.value === 'string')
+  if (account && savedSearch?.account === account && typeof savedSearch.value === 'string')
     filter.search = savedSearch.value;
-  useEffect(() => {
-    if (!account || legacySearch === null) return;
-    setParams(
-      (previous) => {
-        previous.delete('mh_search');
-        return previous;
-      },
-      {
-        replace: true,
-        state: {
-          ...location.state,
-          managementHistorySearch: legacySearch ? { account, value: legacySearch } : undefined,
-        },
-      },
-    );
-  }, [account, legacySearch, location.state, setParams]);
   const filterKey = JSON.stringify(filter);
   const view = params.get('mh_view') === 'operations' ? 'operations' : 'groups';
   const selected = params.get('mh_detail') ?? '';

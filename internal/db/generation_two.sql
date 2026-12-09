@@ -204,7 +204,7 @@ CREATE TABLE endpoints (
  connection_id INTEGER,
  native_service_mask INTEGER NOT NULL CHECK(typeof(native_service_mask)='integer' AND native_service_mask BETWEEN 1 AND 524287),
  rerank_format TEXT NOT NULL DEFAULT '' CHECK(rerank_format IN ('','generic','cohere','jina','voyage','siliconflow')),
- capability_origin TEXT NOT NULL CHECK(capability_origin IN ('legacy','user')),
+ capability_origin TEXT NOT NULL CHECK(capability_origin IN ('default','user')),
  note TEXT NOT NULL DEFAULT '',
  enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision BETWEEN 1 AND 9223372036854775807),
@@ -285,7 +285,7 @@ CREATE TABLE model_catalog_entries (
    AND CAST(substr(source_identity,instr(source_identity,':')+1) AS INTEGER) BETWEEN 0 AND 9999
    AND CAST(CAST(substr(source_identity,instr(source_identity,':')+1) AS INTEGER) AS TEXT)=substr(source_identity,instr(source_identity,':')+1))),
  normalized_model_id TEXT NOT NULL CHECK(typeof(normalized_model_id)='text' AND length(normalized_model_id) BETWEEN 1 AND 512),
- provider TEXT NOT NULL DEFAULT '' CHECK(typeof(provider)='text' AND length(provider) BETWEEN 0 AND 128),
+ provider TEXT NOT NULL DEFAULT '' CHECK(typeof(provider)='text' AND CASE source_type WHEN 'automatic' THEN length(CAST(provider AS BLOB))<=1048576 ELSE length(provider)<=128 END),
  source_revision INTEGER NOT NULL CHECK(source_revision BETWEEN 1 AND 9223372036854775807),
  created_at INTEGER NOT NULL,
  updated_at INTEGER NOT NULL,
@@ -4402,7 +4402,7 @@ CREATE TRIGGER game_statistics_epoch_no_delete BEFORE DELETE ON game_statistics_
 CREATE TABLE game_rank_counters (
  id INTEGER PRIMARY KEY CHECK(id=1),
  next_event_seq BLOB NOT NULL CHECK(length(next_event_seq)=16 AND next_event_seq>X'00000000000000000000000000000000')
-) STRICT;
+, bluewhale_rank_seq INTEGER NOT NULL DEFAULT 0 CHECK(bluewhale_rank_seq>=0)) STRICT;
 CREATE TABLE game_rank_events (
  seq BLOB NOT NULL PRIMARY KEY CHECK(length(seq)=16 AND seq>X'00000000000000000000000000000000'),
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -5591,15 +5591,15 @@ CREATE TABLE image_capability_candidates (
 CREATE TABLE image_model_capability_revisions (
  model_id TEXT NOT NULL REFERENCES image_activity_models(id) ON DELETE CASCADE,
  revision INTEGER NOT NULL CHECK(revision>0),
- schema_version INTEGER NOT NULL CHECK(schema_version IN (1,2)),
- readiness TEXT NOT NULL CHECK(readiness IN ('legacy','pending','ready')),
+ schema_version INTEGER NOT NULL DEFAULT 2 CHECK(schema_version=2),
+ readiness TEXT NOT NULL CHECK(readiness IN ('pending','ready')),
+ inherited_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(inherited_json) AND json_type(inherited_json)='object' AND length(CAST(inherited_json AS BLOB))<=1024),
  source_json TEXT NOT NULL CHECK(json_valid(source_json) AND json_type(source_json)='object' AND length(CAST(source_json AS BLOB))<=262144),
  manual_json TEXT NOT NULL CHECK(json_valid(manual_json) AND json_type(manual_json)='object' AND length(CAST(manual_json AS BLOB))<=262144),
  effective_json TEXT NOT NULL CHECK(json_valid(effective_json) AND json_type(effective_json)='object' AND length(CAST(effective_json AS BLOB))<=262144),
  candidate_hash BLOB CHECK(candidate_hash IS NULL OR length(candidate_hash)=32),
  created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799),
- PRIMARY KEY(model_id,revision),
- CHECK((schema_version=1)=(readiness='legacy'))
+ PRIMARY KEY(model_id,revision)
 ) STRICT;
 CREATE TRIGGER image_model_capability_immutable BEFORE UPDATE ON image_model_capability_revisions
 BEGIN SELECT RAISE(ABORT,'image capability revision is immutable'); END;
@@ -6361,28 +6361,12 @@ BEGIN
 END;
 CREATE TRIGGER automatic_user_ban_reason_deleted AFTER DELETE ON users
 BEGIN DELETE FROM automatic_reason_metadata WHERE owner_kind='user_ban' AND owner_id=CAST(OLD.id AS TEXT); END;
-CREATE TABLE gateway_model_capabilities (
- id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id>0),
- base_url TEXT NOT NULL,
- model TEXT NOT NULL,
- policy_json TEXT NOT NULL,
- revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9223372036854775807),
- updated_at INTEGER NOT NULL CHECK(typeof(updated_at)='integer' AND updated_at BETWEEN 0 AND 253402300799),
- UNIQUE(base_url,model)
-);
-CREATE TABLE gateway_model_capabilities_state (
- singleton INTEGER PRIMARY KEY CHECK(singleton=1),
- initialized_at INTEGER NOT NULL CHECK(typeof(initialized_at)='integer' AND initialized_at BETWEEN 0 AND 253402300799)
-);
 CREATE INDEX idx_idempotency_recovery ON idempotency_records(state,expires_at,scope,actor_scope_hash,key_hash);
 CREATE TABLE credit_compaction (
  id INTEGER PRIMARY KEY CHECK(id=1),
  through_seq INTEGER NOT NULL DEFAULT 0 CHECK(through_seq>=0),
- details_before INTEGER NOT NULL DEFAULT 0 CHECK(details_before BETWEEN 0 AND 253402300799),
- sweep_at INTEGER NOT NULL DEFAULT 0 CHECK(sweep_at BETWEEN 0 AND 253402300799),
- sweep_after_seq INTEGER NOT NULL DEFAULT 0 CHECK(sweep_after_seq>=0)
-) STRICT;
-INSERT INTO credit_compaction(id,through_seq,details_before,sweep_at,sweep_after_seq) VALUES(1,0,0,0,0);
+ details_before INTEGER NOT NULL DEFAULT 0 CHECK(details_before BETWEEN 0 AND 253402300799)) STRICT;
+INSERT INTO credit_compaction(id,through_seq,details_before) VALUES(1,0,0);
 CREATE TABLE credit_opening_balances (
  account_id INTEGER PRIMARY KEY REFERENCES credit_accounts(id) ON DELETE CASCADE,
  balance_sign INTEGER NOT NULL CHECK(balance_sign IN (-1,0,1)),
@@ -6430,7 +6414,7 @@ CREATE TABLE schema_state (
  version INTEGER NOT NULL CHECK(version>=1),
  release TEXT NOT NULL
 ) STRICT;
-INSERT INTO schema_state(id,version,release) VALUES(1,62,'v1.5.0');
+INSERT INTO schema_state(id,version,release) VALUES(1,63,'v1.5.1');
 CREATE TABLE game_ai_settings (
  game_key TEXT PRIMARY KEY NOT NULL,
  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
@@ -7144,7 +7128,7 @@ CREATE TABLE model_binding_targets (
  endpoint_key_id INTEGER NOT NULL REFERENCES endpoint_keys(id) ON DELETE CASCADE,
  upstream_model_id TEXT NOT NULL CHECK(length(upstream_model_id) BETWEEN 1 AND 512 AND instr(upstream_model_id,char(0))=0),
  native_service_mask INTEGER NOT NULL CHECK(native_service_mask BETWEEN 1 AND 524287),
- selection_origin TEXT NOT NULL CHECK(selection_origin IN ('legacy','user','reviewer','preset','metadata')),
+ selection_origin TEXT NOT NULL CHECK(selection_origin IN ('default','user','reviewer','preset','metadata')),
  selection_revision INTEGER CHECK(selection_revision IS NULL OR selection_revision>0),
  ord INTEGER NOT NULL CHECK(ord BETWEEN 0 AND 511), revision INTEGER NOT NULL DEFAULT 1 CHECK(revision BETWEEN 1 AND 9223372036854775807),
  created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799), updated_at INTEGER NOT NULL CHECK(updated_at BETWEEN 0 AND 253402300799),
@@ -7165,7 +7149,7 @@ CREATE TABLE charity_binding_targets (
  donation_key_id INTEGER NOT NULL REFERENCES donation_keys(id) ON DELETE CASCADE,
  upstream_model_id TEXT NOT NULL CHECK(length(upstream_model_id) BETWEEN 1 AND 512 AND instr(upstream_model_id,char(0))=0),
  native_service_mask INTEGER NOT NULL CHECK(native_service_mask BETWEEN 1 AND 524287),
- selection_origin TEXT NOT NULL CHECK(selection_origin IN ('legacy','user','reviewer','preset','metadata')),
+ selection_origin TEXT NOT NULL CHECK(selection_origin IN ('default','user','reviewer','preset','metadata')),
  selection_revision INTEGER CHECK(selection_revision IS NULL OR selection_revision>0),
  ord INTEGER NOT NULL CHECK(ord BETWEEN 0 AND 511), revision INTEGER NOT NULL DEFAULT 1 CHECK(revision BETWEEN 1 AND 9223372036854775807),
  created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799), updated_at INTEGER NOT NULL CHECK(updated_at BETWEEN 0 AND 253402300799),
@@ -8328,39 +8312,6 @@ BEGIN
  INSERT INTO management_capture_rows(event_id,kind,target_id,before_json,after_json,facts_json)
  SELECT event_id,'charity_routing_settings',CAST(OLD.model_id AS TEXT),json_object('$name',substr(COALESCE(CAST('Model affinity '||OLD.model_id AS TEXT),''),1,512),'affinity_ttl_seconds',substr(CAST(OLD.affinity_ttl_seconds AS TEXT),1,512)),NULL,json_patch('{}',json_object()) FROM management_capture_context WHERE id=1
  AND ((SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_context.event_id)<256 OR EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_context.event_id AND kind='charity_routing_settings' AND target_id=CAST(OLD.model_id AS TEXT)))
- ON CONFLICT(event_id,kind,target_id) DO UPDATE SET after_json=excluded.after_json,facts_json=json_patch(facts_json,excluded.facts_json);
-END;
-CREATE TRIGGER management_capture_gateway_model_capabilities_insert AFTER INSERT ON gateway_model_capabilities
-WHEN EXISTS(SELECT 1 FROM management_capture_context)
-BEGIN
- INSERT INTO management_capture_totals(event_id,kind,created) SELECT event_id,'gateway_model_capabilities',1 FROM management_capture_context WHERE id=1
- ON CONFLICT(event_id,kind) DO UPDATE SET created=created+1;
- UPDATE management_capture_totals SET omitted=omitted+1 WHERE event_id=(SELECT event_id FROM management_capture_context) AND kind='gateway_model_capabilities' AND (SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_totals.event_id)>=256 AND NOT EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_totals.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(NEW.id AS TEXT));
- INSERT INTO management_capture_rows(event_id,kind,target_id,before_json,after_json,facts_json)
- SELECT event_id,'gateway_model_capabilities',CAST(NEW.id AS TEXT),NULL,json_object('$name',substr(COALESCE(CAST(NEW.model AS TEXT),''),1,512),'model',substr(CAST(NEW.model AS TEXT),1,512),'policy_json.adapter',CASE WHEN json_type(NEW.policy_json,'$.adapter') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.adapter') AS TEXT),1,512) ELSE NULL END,'policy_json.max_output_tokens',CASE WHEN json_type(NEW.policy_json,'$.max_output_tokens') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.max_output_tokens') AS TEXT),1,512) ELSE NULL END,'policy_json.storage',CASE WHEN json_type(NEW.policy_json,'$.storage') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.storage') AS TEXT),1,512) ELSE NULL END,'policy_json.cache',CASE WHEN json_type(NEW.policy_json,'$.cache') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.cache') AS TEXT),1,512) ELSE NULL END),json_patch('{}',json_object('policy_json',CASE WHEN 1 THEN 'updated' ELSE NULL END,'base_url',CASE WHEN 1 THEN 'updated' ELSE NULL END)) FROM management_capture_context WHERE id=1
- AND ((SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_context.event_id)<256 OR EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_context.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(NEW.id AS TEXT)))
- ON CONFLICT(event_id,kind,target_id) DO UPDATE SET after_json=excluded.after_json,facts_json=json_patch(facts_json,excluded.facts_json);
-END;
-CREATE TRIGGER management_capture_gateway_model_capabilities_update BEFORE UPDATE ON gateway_model_capabilities
-WHEN EXISTS(SELECT 1 FROM management_capture_context)
-BEGIN
- INSERT INTO management_capture_totals(event_id,kind,updated) SELECT event_id,'gateway_model_capabilities',1 FROM management_capture_context WHERE id=1 AND (OLD.base_url IS NOT NEW.base_url OR OLD.model IS NOT NEW.model OR OLD.policy_json IS NOT NEW.policy_json)
- ON CONFLICT(event_id,kind) DO UPDATE SET updated=updated+1;
- UPDATE management_capture_totals SET omitted=omitted+1 WHERE event_id=(SELECT event_id FROM management_capture_context) AND kind='gateway_model_capabilities' AND (OLD.base_url IS NOT NEW.base_url OR OLD.model IS NOT NEW.model OR OLD.policy_json IS NOT NEW.policy_json) AND (SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_totals.event_id)>=256 AND NOT EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_totals.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(NEW.id AS TEXT));
- INSERT INTO management_capture_rows(event_id,kind,target_id,before_json,after_json,facts_json)
- SELECT event_id,'gateway_model_capabilities',CAST(NEW.id AS TEXT),json_object('$name',substr(COALESCE(CAST(OLD.model AS TEXT),''),1,512),'model',substr(CAST(OLD.model AS TEXT),1,512),'policy_json.adapter',CASE WHEN json_type(OLD.policy_json,'$.adapter') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.adapter') AS TEXT),1,512) ELSE NULL END,'policy_json.max_output_tokens',CASE WHEN json_type(OLD.policy_json,'$.max_output_tokens') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.max_output_tokens') AS TEXT),1,512) ELSE NULL END,'policy_json.storage',CASE WHEN json_type(OLD.policy_json,'$.storage') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.storage') AS TEXT),1,512) ELSE NULL END,'policy_json.cache',CASE WHEN json_type(OLD.policy_json,'$.cache') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.cache') AS TEXT),1,512) ELSE NULL END),json_object('$name',substr(COALESCE(CAST(NEW.model AS TEXT),''),1,512),'model',substr(CAST(NEW.model AS TEXT),1,512),'policy_json.adapter',CASE WHEN json_type(NEW.policy_json,'$.adapter') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.adapter') AS TEXT),1,512) ELSE NULL END,'policy_json.max_output_tokens',CASE WHEN json_type(NEW.policy_json,'$.max_output_tokens') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.max_output_tokens') AS TEXT),1,512) ELSE NULL END,'policy_json.storage',CASE WHEN json_type(NEW.policy_json,'$.storage') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.storage') AS TEXT),1,512) ELSE NULL END,'policy_json.cache',CASE WHEN json_type(NEW.policy_json,'$.cache') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.cache') AS TEXT),1,512) ELSE NULL END),json_patch('{}',json_object('policy_json',CASE WHEN CASE WHEN json_valid(OLD.policy_json) AND json_valid(NEW.policy_json) THEN json_remove(OLD.policy_json,'$.revision','$.expected_revision') IS NOT json_remove(NEW.policy_json,'$.revision','$.expected_revision') ELSE OLD.policy_json IS NOT NEW.policy_json END THEN 'updated' ELSE NULL END,'base_url',CASE WHEN OLD.base_url IS NOT NEW.base_url THEN 'updated' ELSE NULL END)) FROM management_capture_context WHERE id=1
- AND ((SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_context.event_id)<256 OR EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_context.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(NEW.id AS TEXT)))
- ON CONFLICT(event_id,kind,target_id) DO UPDATE SET after_json=excluded.after_json,facts_json=json_patch(facts_json,excluded.facts_json);
-END;
-CREATE TRIGGER management_capture_gateway_model_capabilities_delete BEFORE DELETE ON gateway_model_capabilities
-WHEN EXISTS(SELECT 1 FROM management_capture_context)
-BEGIN
- INSERT INTO management_capture_totals(event_id,kind,deleted) SELECT event_id,'gateway_model_capabilities',1 FROM management_capture_context WHERE id=1
- ON CONFLICT(event_id,kind) DO UPDATE SET deleted=deleted+1;
- UPDATE management_capture_totals SET omitted=omitted+1 WHERE event_id=(SELECT event_id FROM management_capture_context) AND kind='gateway_model_capabilities' AND (SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_totals.event_id)>=256 AND NOT EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_totals.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(OLD.id AS TEXT));
- INSERT INTO management_capture_rows(event_id,kind,target_id,before_json,after_json,facts_json)
- SELECT event_id,'gateway_model_capabilities',CAST(OLD.id AS TEXT),json_object('$name',substr(COALESCE(CAST(OLD.model AS TEXT),''),1,512),'model',substr(CAST(OLD.model AS TEXT),1,512),'policy_json.adapter',CASE WHEN json_type(OLD.policy_json,'$.adapter') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.adapter') AS TEXT),1,512) ELSE NULL END,'policy_json.max_output_tokens',CASE WHEN json_type(OLD.policy_json,'$.max_output_tokens') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.max_output_tokens') AS TEXT),1,512) ELSE NULL END,'policy_json.storage',CASE WHEN json_type(OLD.policy_json,'$.storage') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.storage') AS TEXT),1,512) ELSE NULL END,'policy_json.cache',CASE WHEN json_type(OLD.policy_json,'$.cache') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.cache') AS TEXT),1,512) ELSE NULL END),NULL,json_patch('{}',json_object('policy_json',CASE WHEN 1 THEN 'updated' ELSE NULL END,'base_url',CASE WHEN 1 THEN 'updated' ELSE NULL END)) FROM management_capture_context WHERE id=1
- AND ((SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_context.event_id)<256 OR EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_context.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(OLD.id AS TEXT)))
  ON CONFLICT(event_id,kind,target_id) DO UPDATE SET after_json=excluded.after_json,facts_json=json_patch(facts_json,excluded.facts_json);
 END;
 CREATE TRIGGER management_capture_agent_codex_session_insert AFTER INSERT ON agent_codex_session
@@ -11872,7 +11823,7 @@ CREATE TABLE whale_haven_visits (
  host_id INTEGER NOT NULL REFERENCES whale_haven_profiles(user_id) ON DELETE CASCADE,
  started_at INTEGER NOT NULL, allow_hire INTEGER NOT NULL CHECK(allow_hire IN (0,1)),
  working INTEGER NOT NULL CHECK(working IN (0,1)), work_left_ms INTEGER NOT NULL CHECK(work_left_ms>=0),
- eaten_grams REAL NOT NULL CHECK(eaten_grams>=0), silver_eaten_grams REAL NOT NULL CHECK(silver_eaten_grams>=0), CHECK(guest_id<>host_id)
+ eaten_grams REAL NOT NULL CHECK(eaten_grams>=0), silver_eaten_grams REAL NOT NULL CHECK(silver_eaten_grams>=0), chazuke_eaten_grams REAL NOT NULL DEFAULT 0 CHECK(chazuke_eaten_grams>=0), CHECK(guest_id<>host_id)
 ) STRICT;
 CREATE INDEX idx_whale_visits_host ON whale_haven_visits(host_id,guest_id);
 CREATE TABLE whale_haven_wage_fractions (
@@ -12014,12 +11965,27 @@ CREATE TABLE companion_history_snapshot (
 ) STRICT;
 CREATE INDEX companion_snapshot_record ON companion_history_snapshot(record_id);
 
+CREATE INDEX idx_duel_slots_session ON game_duel_user_slots(session_id) WHERE session_id IS NOT NULL;
+CREATE INDEX idx_image_tasks_upstream ON image_activity_tasks(upstream_revision) WHERE upstream_revision IS NOT NULL;
+CREATE INDEX idx_image_tasks_model ON image_activity_tasks(model_id,model_revision) WHERE model_id IS NOT NULL;
+CREATE INDEX idx_image_refresh_upstream ON image_model_refreshes(upstream_revision);
+CREATE INDEX idx_image_refresh_completed ON image_model_refreshes(completed_at,operation_id) WHERE completed_at IS NOT NULL;
+CREATE INDEX idx_image_snapshot_upstream ON image_capability_snapshots(upstream_revision);
+
 CREATE TABLE game_bluewhale_sessions (
  id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=25 AND substr(id,1,3)='bw_' AND substr(id,4) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(id,-1,1) IN ('A','Q','g','w')),
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
- mode TEXT NOT NULL CHECK(mode IN ('express','voyage')),
+ mode TEXT NOT NULL CHECK(mode IN ('express','voyage','endless','bossrush','escort')),
+ challenge INTEGER NOT NULL DEFAULT 0 CHECK(challenge BETWEEN 0 AND 10 AND (challenge=0 OR mode IN ('express','voyage','endless'))),
+ segment INTEGER NOT NULL DEFAULT 0 CHECK(segment>=0),
+ endless_reward_milli INTEGER NOT NULL DEFAULT 0 CHECK(endless_reward_milli BETWEEN 0 AND 9000000000000000),
+ elapsed_centis INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_centis>=0),
+ standard_result TEXT CHECK(standard_result IS NULL OR (mode='endless' AND json_valid(standard_result) AND json_type(standard_result)='object')),
+ rank_mark TEXT CHECK(rank_mark IS NULL OR (json_valid(rank_mark) AND json_type(rank_mark)='object')),
+ personal_best INTEGER NOT NULL DEFAULT 0 CHECK(personal_best IN (0,1)),
+ checkpoint_hash BLOB CHECK(checkpoint_hash IS NULL OR length(checkpoint_hash)=32),
  seed INTEGER NOT NULL CHECK(seed BETWEEN 0 AND 4294967295),
- status TEXT NOT NULL CHECK(status IN ('playing','completed','returned','failed','abandoned','cancelled')),
+ status TEXT NOT NULL CHECK(status IN ('playing','sealed','completed','returned','failed','abandoned','cancelled')),
  price_milli INTEGER NOT NULL CHECK(price_milli BETWEEN 0 AND 9000000000000000),
  general_paid_milli INTEGER NOT NULL CHECK(general_paid_milli BETWEEN 0 AND price_milli),
  game_paid_milli INTEGER NOT NULL CHECK(game_paid_milli BETWEEN 0 AND price_milli),
@@ -12027,28 +11993,63 @@ CREATE TABLE game_bluewhale_sessions (
  first_clear INTEGER NOT NULL DEFAULT 0 CHECK(first_clear IN (0,1)),
  reward_milli INTEGER NOT NULL DEFAULT 0 CHECK(reward_milli BETWEEN 0 AND first_reward_milli),
  score INTEGER NOT NULL DEFAULT 0 CHECK(score>=0),
+ elapsed_seconds INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_seconds>=0),
+ rank_seq INTEGER NOT NULL DEFAULT 0 CHECK(rank_seq>=0),
+ sealed_snapshot TEXT CHECK(sealed_snapshot IS NULL OR (length(CAST(sealed_snapshot AS BLOB))<=524288 AND json_valid(sealed_snapshot) AND json_type(sealed_snapshot)='object')),
+ sealed_at INTEGER CHECK(sealed_at IS NULL OR sealed_at BETWEEN 0 AND 253402300799),
+ resumed_at INTEGER CHECK(resumed_at IS NULL OR resumed_at BETWEEN 0 AND 253402300799),
  entry_operation_id TEXT,
  terminal_operation_id TEXT,
- ledger_rows_remaining BLOB NOT NULL CHECK(ledger_rows_remaining IN (zeroblob(16),X'00000000000000000000000000000001')),
+ ledger_rows_remaining BLOB NOT NULL CHECK(ledger_rows_remaining IN (zeroblob(16),X'00000000000000000000000000000001',X'00000000000000000000000000000002',X'00000000000000000000000000000003')),
  last_request_hash BLOB CHECK(last_request_hash IS NULL OR length(last_request_hash)=32),
  created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799),
  expires_at INTEGER NOT NULL CHECK(expires_at>created_at),
  terminal_at INTEGER,
  CHECK(general_paid_milli+game_paid_milli=price_milli),
- CHECK((status='playing' AND terminal_at IS NULL AND first_clear=0 AND reward_milli=0 AND score=0)
-    OR (status<>'playing' AND terminal_at IS NOT NULL AND terminal_at>=created_at AND ledger_rows_remaining=zeroblob(16))),
- CHECK(first_clear=0 OR status='completed'),
+ CHECK((status='playing' AND terminal_at IS NULL AND rank_seq=0 AND (sealed_snapshot IS NULL OR (segment>0 AND resumed_at IS NOT NULL)) AND sealed_at IS NULL)
+    OR (status='sealed' AND terminal_at IS NULL AND rank_seq=0 AND sealed_snapshot IS NOT NULL AND sealed_at IS NOT NULL AND sealed_at>=created_at)
+    OR (status NOT IN ('playing','sealed') AND terminal_at IS NOT NULL AND terminal_at>=created_at AND ledger_rows_remaining=zeroblob(16) AND sealed_snapshot IS NULL AND (status NOT IN ('abandoned','cancelled') OR rank_seq=0))),
+ CHECK(first_clear=0 OR status='completed' OR mode IN ('bossrush','endless') OR (mode='voyage' AND status='playing')),
  CHECK(reward_milli=0 OR first_clear=1)
 ) STRICT;
 CREATE UNIQUE INDEX idx_bluewhale_active_user ON game_bluewhale_sessions(user_id) WHERE status='playing';
+CREATE UNIQUE INDEX idx_bluewhale_sealed_user ON game_bluewhale_sessions(user_id,CASE WHEN mode='endless' THEN 'voyage' ELSE mode END) WHERE status='sealed';
+CREATE UNIQUE INDEX idx_bluewhale_rank_seq ON game_bluewhale_sessions(rank_seq) WHERE rank_seq>0;
 CREATE INDEX idx_bluewhale_user_history ON game_bluewhale_sessions(user_id,created_at DESC,id DESC);
+CREATE INDEX idx_bluewhale_recent ON game_bluewhale_sessions(user_id,terminal_at DESC) WHERE terminal_at IS NOT NULL;
 CREATE INDEX idx_bluewhale_expiry ON game_bluewhale_sessions(expires_at,id) WHERE status='playing';
 CREATE INDEX idx_bluewhale_retention ON game_bluewhale_sessions(terminal_at,id) WHERE terminal_at IS NOT NULL;
 CREATE TABLE game_bluewhale_bests (
+ rank_seq INTEGER PRIMARY KEY AUTOINCREMENT CHECK(rank_seq>0),
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
- mode TEXT NOT NULL CHECK(mode IN ('express','voyage')),
- score INTEGER NOT NULL CHECK(score>=0),
+ session_id TEXT NOT NULL CHECK(length(session_id)=25),
+ mode TEXT NOT NULL CHECK(mode IN ('express','voyage','endless','bossrush','escort')),
+ lane INTEGER NOT NULL CHECK(lane BETWEEN -1 AND 10),
+ neg_challenge INTEGER NOT NULL CHECK(neg_challenge BETWEEN -10 AND 0),
+ neg_progress INTEGER NOT NULL CHECK(neg_progress<0),
+ overloads INTEGER NOT NULL CHECK(overloads>=0),
+ loss_tenths INTEGER NOT NULL CHECK(loss_tenths>=0),
+ elapsed_centis INTEGER NOT NULL CHECK(elapsed_centis>=0),
+ neg_score INTEGER NOT NULL CHECK(neg_score<=0),
+ build TEXT NOT NULL CHECK(build IN ('','salvo','circuit','wake')),
+ live INTEGER NOT NULL CHECK(live IN (0,1)),
+ previous INTEGER NOT NULL CHECK(previous>=-1 AND previous<achieved_at),
  achieved_at INTEGER NOT NULL CHECK(achieved_at BETWEEN 0 AND 253402300799),
- PRIMARY KEY(user_id,mode)
+ recent INTEGER NOT NULL DEFAULT 1 CHECK(recent IN (0,1)),
+ CHECK(lane=-1 OR (lane=-neg_challenge AND mode IN ('express','voyage','endless'))),
+ CHECK(live=0 OR mode IN ('endless','bossrush'))
 ) STRICT;
-CREATE INDEX idx_bluewhale_rank ON game_bluewhale_bests(mode,score DESC,achieved_at,user_id);
+CREATE INDEX idx_bluewhale_mine ON game_bluewhale_bests(user_id,mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,rank_seq);
+CREATE INDEX idx_bluewhale_live ON game_bluewhale_bests(session_id,user_id) WHERE live=1;
+CREATE INDEX idx_bluewhale_lifetime ON game_bluewhale_bests(mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,rank_seq,user_id) WHERE previous=-1;
+CREATE INDEX idx_bluewhale_rolling ON game_bluewhale_bests(mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,rank_seq,previous,achieved_at,user_id) WHERE recent=1;
+CREATE INDEX idx_bluewhale_expiring ON game_bluewhale_bests(achieved_at) WHERE recent=1;
+
+CREATE TABLE game_likes_recorded_catalogs (
+ game_key TEXT NOT NULL DEFAULT 'likes' CHECK(game_key='likes'),
+ content_hash TEXT PRIMARY KEY,
+ mode TEXT NOT NULL CHECK(mode IN ('quick','standard')),
+ catalog_order INTEGER NOT NULL UNIQUE CHECK(catalog_order BETWEEN 0 AND 7),
+ snapshot_sha256 TEXT NOT NULL CHECK(length(snapshot_sha256)=64),
+ FOREIGN KEY(game_key,content_hash) REFERENCES game_duel_catalogs(game_key,content_hash) ON DELETE RESTRICT
+) STRICT;

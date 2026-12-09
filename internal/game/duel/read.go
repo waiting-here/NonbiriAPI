@@ -14,7 +14,7 @@ func projectQueue(q queueRecord) *Queue {
 	return &Queue{ID: q.ID, Revision: q.Revision.Decimal(), Mode: q.Mode, Deadline: q.Deadline, Ticket: q.Terms.Ticket, Payment: game.PaymentFromMilli(q.Ticket, q.GamePaid), TermsHash: q.TermsHash, RulesVersion: 1, Loadout: q.Loadout}
 }
 func (s *Service) projectState(v sessionRecord, seat int, now int64) (*State, error) {
-	view, err := v.rules.View(v.Mode, v.Payload.Rules, seat, v.State == "terminal", v.Seats[seat].Action)
+	view, err := v.projection().View(v.Mode, v.Payload.Rules, seat, v.State == "terminal", v.Seats[seat].Action)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (s *Service) projectResult(v sessionRecord, seat int) (*ResultSummary, erro
 		refund = game.PaymentFromMilli(0, 0)
 		prize = "0"
 	}
-	view, err := v.rules.View(v.Mode, v.Payload.Rules, seat, true, nil)
+	view, err := v.projection().View(v.Mode, v.Payload.Rules, seat, true, nil)
 	if err != nil {
 		return nil, err
 	}

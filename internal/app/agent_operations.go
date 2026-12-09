@@ -58,7 +58,7 @@ func (o *agentOperations) Tools(ctx context.Context, actor agentplan.Actor, auto
 		if o.history != nil {
 			schemas["management_history"] = historyReadSchema()
 		}
-		schemas["site_status"] = json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false,"description":"Read current global RPM, concurrency and retained pressure peaks."}`)
+		schemas["site_status"] = json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)
 	}
 	names := make([]string, 0, len(schemas))
 	for name := range schemas {
@@ -73,10 +73,10 @@ func (o *agentOperations) Tools(ctx context.Context, actor agentplan.Actor, auto
 			}
 			return nil, err
 		}
-		out = append(out, aiagent.Tool{Name: name, Description: agentSchemaDescription(schemas[name]), Parameters: schemas[name], ChatOnly: name == "charity_binding_presets" || name == "management_history"})
+		out = append(out, aiagent.Tool{Name: name, Parameters: schemas[name], ChatOnly: name == "charity_binding_presets" || name == "management_history"})
 	}
 	if automatic {
-		return append(out, o.managementTools(true)...), nil
+		return append(out, o.managementTools(true, false)...), nil
 	}
 	ops := donation.AgentOperationSchemas()
 	for name, schema := range charityrouting.AgentOperationSchemas() {
@@ -101,9 +101,14 @@ func (o *agentOperations) Tools(ctx context.Context, actor agentplan.Actor, auto
 			}
 			return nil, err
 		}
-		targetDescription := "Exact existing resource ID; empty only for model creation."
-		if name == "management.cleanup" {
-			targetDescription = "Empty string for site-wide management history."
+		targetDescription := "站内用户编号。"
+		switch {
+		case name == "charity.model.create" || name == "management.cleanup":
+			targetDescription = "填空字符串。"
+		case name == "charity.binding.apply_preset" || strings.HasPrefix(name, "donation."):
+			targetDescription = "捐赠编号。"
+		case strings.HasPrefix(name, "charity."):
+			targetDescription = "公益模型的 model.id。"
 		}
 		variants = append(variants, map[string]any{"type": "object", "properties": map[string]any{
 			"kind": map[string]any{"type": "string", "const": name}, "target_id": map[string]any{"type": "string", "description": targetDescription}, "input": ops[name],
@@ -113,16 +118,9 @@ func (o *agentOperations) Tools(ctx context.Context, actor agentplan.Actor, auto
 		raw, _ := json.Marshal(map[string]any{"type": "object", "properties": map[string]any{"operations": map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "items": map[string]any{"anyOf": variants}}}, "required": []string{"operations"}, "additionalProperties": false})
 		out = append(out, aiagent.Tool{Name: "propose_operations", Description: "Propose the complete ordered plan requested by the human. Every operation requires human confirmation; the whole plan is checked and committed together. Read exact current resource versions first. No operations execute in this tool.", Parameters: raw, ChatOnly: true})
 	}
-	return append(out, o.managementTools(false)...), nil
+	return append(out, o.managementTools(false, actor.Role == "admin")...), nil
 }
 
-func agentSchemaDescription(raw json.RawMessage) string {
-	var value struct {
-		Description string `json:"description"`
-	}
-	_ = json.Unmarshal(raw, &value)
-	return value.Description
-}
 func agentDenied(err error) bool {
 	return errors.Is(err, authz.ErrForbidden) || errors.Is(err, authz.ErrPermissionDenied) || errors.Is(err, authz.ErrUnauthorized)
 }

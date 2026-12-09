@@ -56,14 +56,19 @@
 
 @media (width < 40rem) {
   .nb-section-tabs {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     justify-self: stretch;
   }
 
   .nb-section-tabs a {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
     justify-content: center;
     min-height: 2.5rem;
-    padding-inline: var(--nb-space-2);
+    padding-inline: var(--nb-space-3);
+    white-space: normal;
+    text-align: center;
   }
 }

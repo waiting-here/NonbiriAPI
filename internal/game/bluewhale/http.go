@@ -1,10 +1,12 @@
 package bluewhale
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
@@ -22,7 +24,8 @@ import (
 func (s *Service) registerRoutes(r host.Registrars) error {
 	if err := r.User.RegisterUserRoute("POST", "/api/games/bluewhale/sessions", func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
 		var body struct {
-			Mode string `json:"mode"`
+			Mode      string                    `json:"mode"`
+			Challenge httpapi.RequestField[int] `json:"challenge"`
 		}
 		if !decode(w, request, &body) {
 			return
@@ -32,19 +35,30 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 			respond(w, nil, ErrInvalid)
 			return
 		}
-		v, err := s.Start(request.Context(), p.UserID, body.Mode, keys[0])
+		v, err := s.StartChallenge(request.Context(), p.UserID, body.Mode, body.Challenge.Value, keys[0])
+		respond(w, v, err)
+	}); err != nil {
+		return err
+	}
+	if err := r.Continuation.RegisterContinuationUserRoute("GET", "/api/games/bluewhale/state", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+		v, err := s.State(request.Context(), Identity{UserID: p.UserID, SessionBinding: p.SessionBinding})
 		respond(w, v, err)
 	}); err != nil {
 		return err
 	}
 	if err := r.User.RegisterUserRoute("GET", "/api/games/bluewhale/leaderboard", func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
-		v, err := s.Leaderboard(request.Context(), p.UserID, request.URL.Query().Get("mode"))
+		q := request.URL.Query()
+		if len(q["mode"]) > 1 || len(q["challenge"]) > 1 || len(q["window"]) > 1 {
+			respond(w, nil, ErrInvalid)
+			return
+		}
+		v, err := s.Leaderboard(request.Context(), p.UserID, q.Get("mode"), q.Get("challenge"), q.Get("window"))
 		respond(w, v, err)
 	}); err != nil {
 		return err
 	}
 	if err := r.Continuation.RegisterContinuationUserRoute("GET", "/api/games/bluewhale/session", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
-		v, err := s.Read(request.Context(), Identity{p.UserID, p.SessionBinding})
+		v, err := s.Read(request.Context(), Identity{UserID: p.UserID, SessionBinding: p.SessionBinding})
 		respond(w, v, err)
 	}); err != nil {
 		return err
@@ -54,7 +68,69 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 		if !decode(w, request, &body) {
 			return
 		}
-		v, err := s.Abandon(request.Context(), Identity{p.UserID, p.SessionBinding}, request.PathValue("id"))
+		identity, ok := segmentIdentity(w, request, p)
+		if !ok {
+			return
+		}
+		v, err := s.Abandon(request.Context(), identity, request.PathValue("id"))
+		respond(w, v, err)
+	}); err != nil {
+		return err
+	}
+	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/checkpoint", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+		body, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: replay.MaxBodyBytes})
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		identity, ok := segmentIdentity(w, request, p)
+		if !ok {
+			return
+		}
+		v, err := s.Checkpoint(request.Context(), identity, request.PathValue("id"), body)
+		respond(w, v, err)
+	}); err != nil {
+		return err
+	}
+	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/seal", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+		body, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: replay.MaxBodyBytes})
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		identity, ok := segmentIdentity(w, request, p)
+		if !ok {
+			return
+		}
+		v, err := s.Seal(request.Context(), identity, request.PathValue("id"), body)
+		respond(w, v, err)
+	}); err != nil {
+		return err
+	}
+	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/resume", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+		raw, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: 65536})
+		if err == nil && len(bytes.TrimSpace(raw)) > 0 {
+			var body struct{}
+			err = httpapi.DecodeJSON(raw, &body)
+		}
+		if err != nil {
+			if errors.Is(err, httpapi.ErrTooLarge) {
+				httperr.WriteError(w, httperr.New(httperr.CodePayloadTooLarge, "request body is too large"))
+			} else {
+				respond(w, nil, ErrInvalid)
+			}
+			return
+		}
+		keys := request.Header.Values("Idempotency-Key")
+		if len(keys) != 1 {
+			respond(w, nil, ErrInvalid)
+			return
+		}
+		identity, ok := segmentIdentity(w, request, p)
+		if !ok {
+			return
+		}
+		v, err := s.Resume(request.Context(), identity, request.PathValue("id"), keys[0])
 		respond(w, v, err)
 	}); err != nil {
 		return err
@@ -65,9 +141,27 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 			respond(w, nil, err)
 			return
 		}
-		v, err := s.Finish(request.Context(), Identity{p.UserID, p.SessionBinding}, request.PathValue("id"), body)
+		identity, ok := segmentIdentity(w, request, p)
+		if !ok {
+			return
+		}
+		v, err := s.Finish(request.Context(), identity, request.PathValue("id"), body)
 		respond(w, v, err)
 	})
+}
+
+// Missing segment denotes the original recording, including pre-upgrade games.
+func segmentIdentity(w http.ResponseWriter, r *http.Request, p resources.ContinuationUserPrincipal) (Identity, bool) {
+	n := 0
+	if raw, ok := r.URL.Query()["segment"]; ok {
+		var err error
+		n, err = strconv.Atoi(raw[0])
+		if len(raw) != 1 || err != nil || n < 0 {
+			respond(w, nil, ErrInvalid)
+			return Identity{}, false
+		}
+	}
+	return Identity{UserID: p.UserID, SessionBinding: p.SessionBinding, Segment: &n}, true
 }
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	body, err := httpapi.ReadBody(w, r, httpapi.BodyOptions{MaxBytes: 65536})

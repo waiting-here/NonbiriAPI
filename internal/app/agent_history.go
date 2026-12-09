@@ -24,7 +24,7 @@ func historyFilterSchema() map[string]any {
 	return map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
 }
 func historyReadSchema() json.RawMessage {
-	raw, _ := json.Marshal(map[string]any{"type": "object", "description": "Administrator-only retained management operations. Times are Unix milliseconds; IDs and counts are decimal strings. Reads do not write history.",
+	raw, _ := json.Marshal(map[string]any{"type": "object",
 		"properties": map[string]any{
 			"action":          map[string]any{"type": "string", "enum": []string{"list", "detail", "items", "cleanup_status"}},
 			"filter":          historyFilterSchema(),

@@ -19,8 +19,18 @@ var (
 )
 
 type Result struct {
-	Won, Returned bool
-	Score, Ticks  int
+	BattleScore                                int
+	Mode, Build                                string
+	SegmentTicks, Rescued, Overloads, HullLoss int
+	Snapshot                                   []byte
+	Standard, Progress                         *Milestone
+	Won, Returned                              bool
+	Score, Ticks                               int
+}
+type SealResult struct {
+	Snapshot     []byte
+	Score, Ticks int
+	SegmentTicks int
 }
 type recording struct {
 	Width    int    `json:"width"`
@@ -53,6 +63,9 @@ const (
 	dash
 	pick
 	resize
+	build
+	intermission
+	dive
 )
 
 func axes(a, b byte) Point { return Point{float64(int8(a)) / 127, float64(int8(b)) / 127} }
@@ -72,8 +85,10 @@ func walk(ctx context.Context, commands []byte, r *Run) (int, error) {
 			size = 4
 		case dash:
 			size = 2
-		case pick:
+		case pick, build, intermission:
 			size = 1
+		case dive:
+			size = 0
 		default:
 			return 0, ErrInvalid
 		}
@@ -108,6 +123,18 @@ func walk(ctx context.Context, commands []byte, r *Run) (int, error) {
 			if v[0] > 2 || r != nil && !r.Pick(int(v[0])) {
 				return 0, ErrInvalid
 			}
+		case build:
+			if v[0] > 2 || r != nil && !r.Build(int(v[0])) {
+				return 0, ErrInvalid
+			}
+		case intermission:
+			if v[0] > 1 || r != nil && !r.Intermission(int(v[0])) {
+				return 0, ErrInvalid
+			}
+		case dive:
+			if r != nil && !r.Dive() {
+				return 0, ErrInvalid
+			}
 		case resize:
 			w, h := int(binary.LittleEndian.Uint16(v)), int(binary.LittleEndian.Uint16(v[2:]))
 			if !validView(w, h) || ticks-lastResizeTick < 6 {
@@ -131,10 +158,33 @@ func TickCount(body []byte) (int, error) {
 	}
 	return walk(context.Background(), rec.Commands, nil)
 }
-func Verify(ctx context.Context, seed uint32, mode string, body []byte) (Result, error) {
-	if _, ok := routes[mode]; !ok {
-		return Result{}, ErrInvalid
+func startsWithPick(commands []byte) bool {
+	if len(commands) == 0 {
+		return false
 	}
+	if commands[0] == pick {
+		return len(commands) >= 2
+	}
+	return len(commands) >= 7 && commands[0] == resize && commands[5] == pick
+}
+
+func Verify(ctx context.Context, seed uint32, mode string, body []byte) (Result, error) {
+	return VerifySegment(ctx, seed, mode, nil, body)
+}
+
+func VerifySegment(ctx context.Context, seed uint32, mode string, priorSnapshot, body []byte) (Result, error) {
+	return VerifyRun(ctx, seed, mode, 0, priorSnapshot, body, "finish")
+}
+
+func VerifySeal(ctx context.Context, seed uint32, mode string, priorSnapshot, body []byte) (SealResult, error) {
+	result, err := VerifyRun(ctx, seed, mode, 0, priorSnapshot, body, "seal")
+	return SealResult{Snapshot: result.Snapshot, Score: result.Score, Ticks: result.Ticks, SegmentTicks: result.SegmentTicks}, err
+}
+
+// VerifyRun starts from server-owned settings or a verified checkpoint. Only
+// commands are supplied by the pilot. A dive starts a distinct segment so a
+// failed upload can never undo a previously completed four-watch voyage.
+func VerifyRun(ctx context.Context, seed uint32, mode string, challenge int, priorSnapshot, body []byte, op string) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -144,17 +194,65 @@ func Verify(ctx context.Context, seed uint32, mode string, body []byte) (Result,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	r := NewRun(mode, seed, rec.Width, rec.Height, false)
-	ticks, err := walk(ctx, rec.Commands, r)
+	var r *Run
+	if len(priorSnapshot) == 0 {
+		r = NewVoyage(mode, seed, rec.Width, rec.Height, challenge, false)
+		if r == nil {
+			return Result{}, ErrInvalid
+		}
+	} else {
+		r, err = RestoreSnapshot(priorSnapshot)
+		if err != nil || r.Seed != seed || r.Challenge != challenge {
+			return Result{}, ErrInvalid
+		}
+		if r.canDive() {
+			commands := rec.Commands
+			if len(commands) >= 5 && commands[0] == resize {
+				commands = commands[5:]
+			}
+			if mode != "endless" || len(commands) == 0 || commands[0] != dive {
+				return Result{}, ErrInvalid
+			}
+		} else if r.Mode != mode || r.Phase != "pick" || (len(rec.Commands) > 0 && !startsWithPick(rec.Commands)) {
+			return Result{}, ErrInvalid
+		}
+		r.Resize(rec.Width, rec.Height)
+	}
+	n, err := walk(ctx, rec.Commands, r)
 	if err != nil {
 		return Result{}, err
 	}
-	if rec.Retired {
-		if r.Phase != "play" && r.Phase != "pick" {
-			return Result{}, ErrInvalid
-		}
-	} else if r.Phase != "won" && r.Phase != "lost" && r.Phase != "returned" {
+	if mode != r.Mode {
 		return Result{}, ErrInvalid
 	}
-	return Result{Won: r.Phase == "won", Returned: rec.Retired || r.Phase == "returned", Score: r.Score, Ticks: ticks}, nil
+	result := Result{
+		Mode: r.Mode, Build: r.StarterBuild, Won: r.Phase == "won",
+		Returned: rec.Retired || r.Phase == "returned",
+		Score:    r.resultScore(), BattleScore: r.Score, Ticks: r.ticks, SegmentTicks: n,
+		Progress: r.Progress, Standard: r.Standard,
+		Overloads: r.BoatOverloads, HullLoss: r.lossTenths(),
+	}
+	if r.Escort != nil {
+		result.Rescued = r.Escort.Rescued
+	}
+	switch op {
+	case "seal":
+		if rec.Retired || r.Phase != "pick" || len(rec.Commands) == 0 {
+			return Result{}, ErrInvalid
+		}
+	case "checkpoint":
+		if rec.Retired || !r.canDive() {
+			return Result{}, ErrInvalid
+		}
+	case "finish":
+		terminal := r.Phase == "won" || r.Phase == "lost" || r.Phase == "returned"
+		if terminal == rec.Retired {
+			return Result{}, ErrInvalid
+		}
+		return result, nil
+	default:
+		return Result{}, ErrInvalid
+	}
+	result.Snapshot, err = r.MarshalSnapshot()
+	return result, err
 }

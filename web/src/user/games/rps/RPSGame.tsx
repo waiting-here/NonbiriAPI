@@ -13,7 +13,6 @@ import { useGameCopy } from '../copy';
 import { GameRulesDialog, type GameRulesSection } from '../common/GameRulesDialog';
 import {
   createIdempotencyKey,
-  createOpaqueID,
   isConflict,
   isMaintenance,
   isResponseUnknown,
@@ -32,6 +31,7 @@ import { GameMoney } from '../common/GameMoney';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
 import { GamePayment } from '../common/GamePayment';
 import { spendableGameCredits } from '../common/spendable';
+import { keepGameLease, type GameLeaseState } from '../common/lease';
 import { useGameSettlement } from '../common/useGameSettlement';
 import {
   acknowledgeRPSResult,
@@ -947,11 +947,14 @@ export function RPSGame() {
   const sound = useGameSound('rps');
   const playSound = sound.play;
   const queryClient = useQueryClient();
-  const snapshot = useGamesSnapshot();
+  const [playing, setPlaying] = useState(false);
+  const snapshot = useGamesSnapshot({ paused: playing });
   const maintenance = isMaintenance(snapshot.error);
   const homeQuery = useRPSState(Boolean(snapshot.data));
   const home = homeQuery.data;
   const session = home?.kind === 'session' ? home.session : null;
+  const activeRound = home?.kind === 'session';
+  if (activeRound !== playing) setPlaying(activeRound);
   const authoritativeMode =
     home?.kind === 'session' ? home.session.mode : home?.kind === 'queue' ? home.queue.mode : null;
   const [selectedMode, setSelectedMode] = useState<RPSMode>('quick');
@@ -965,10 +968,7 @@ export function RPSGame() {
   const [operation, setOperation] = useState<Operation | null>(null);
   const [operationState, setOperationState] = useState<'idle' | 'sending' | 'unknown'>('idle');
   const [operationError, setOperationError] = useState<unknown>(null);
-  const [leaseState, setLeaseState] = useState<{
-    readonly sessionID: string;
-    readonly value: 'renewing' | 'active' | 'lost' | 'stopped';
-  } | null>(null);
+  const [leaseState, setLeaseState] = useState<GameLeaseState | null>(null);
   const [stream, setStream] = useState<'connecting' | 'connected' | 'disconnected' | 'gap'>(
     'connecting',
   );
@@ -1083,34 +1083,7 @@ export function RPSGame() {
   }, [replaceHome, reconcile, streamEnabled]);
   useEffect(() => {
     if (!leaseSessionID) return undefined;
-    const leaseID = createOpaqueID('gle_');
-    let disposed = false;
-    const renew = async () => {
-      setLeaseState((current) => ({
-        sessionID: leaseSessionID,
-        value:
-          current?.sessionID === leaseSessionID && current.value === 'active'
-            ? 'active'
-            : 'renewing',
-      }));
-      try {
-        await renewRPSLease(leaseSessionID, leaseID);
-        if (!disposed) setLeaseState({ sessionID: leaseSessionID, value: 'active' });
-      } catch (error) {
-        if (!disposed)
-          setLeaseState({
-            sessionID: leaseSessionID,
-            value: isServiceStopped(error) ? 'stopped' : 'lost',
-          });
-        if (isConflict(error)) reconcile();
-      }
-    };
-    void renew();
-    const timer = window.setInterval(() => void renew(), 5_000);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-    };
+    return keepGameLease(leaseSessionID, renewRPSLease, setLeaseState, reconcile);
   }, [leaseSessionID, reconcile]);
   const refreshAll = useCallback(async () => {
     await refetchHome();

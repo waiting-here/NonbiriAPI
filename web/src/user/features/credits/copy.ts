@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import { useLakeCopy } from '../../activities/lake-notes/copy';
 import type { HistoryEntry, HistoryKind } from './data';
 
 const en = {
@@ -21,6 +20,7 @@ const en = {
   from: 'From',
   to: 'Before',
   refresh: 'Refresh',
+  previousResult: 'Showing the last successful result. Retry to update the balances and records.',
   apply: 'Apply filters',
   today: 'Today',
   lastWeek: 'Last 7 days',
@@ -85,6 +85,7 @@ const zh: typeof en = {
   from: '开始时间',
   to: '结束时间（不含）',
   refresh: '刷新',
+  previousResult: '当前显示上次查询的结果。重试可更新积分余额和记录。',
   apply: '应用筛选',
   today: '今天',
   lastWeek: '近 7 天',
@@ -191,14 +192,13 @@ const reasons: Record<Exclude<HistoryKind, 'lake_entry' | 'lake_exchange'>, [str
   fatfish_refund: ['大肥鱼：门票退还', 'Fat fish: ticket refunded'],
 };
 export function useCreditCopy() {
-  const { t: lakeText } = useLakeCopy();
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const chinese = !i18n.language.startsWith('en');
   return {
-    copy: { ...(chinese ? zh : en), lake_notes: lakeText('title') },
+    copy: { ...(chinese ? zh : en), lake_notes: t('common.lakeNotes.title') },
     reason: (entry: HistoryEntry) => {
-      if (entry.kind === 'lake_entry') return lakeText('ledgerEntry');
-      if (entry.kind === 'lake_exchange') return lakeText('ledgerExchange');
+      if (entry.kind === 'lake_entry') return t('user.lakeNotes.ledgerEntry');
+      if (entry.kind === 'lake_exchange') return t('user.lakeNotes.ledgerExchange');
       if (
         (entry.kind === 'charity_settle' || entry.kind === 'forward_settle') &&
         !entry.delta.startsWith('-')

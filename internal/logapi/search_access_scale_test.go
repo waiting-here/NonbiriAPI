@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
 )
 
 const errorIndexName = "idx_request_logs_caller_error_started"
@@ -24,10 +24,9 @@ func TestLogSearchAccessScale(t *testing.T) {
 	for _, size := range []int{10_000, 100_000} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			f := newLifecycleLogDatabase(t)
+			f.addAdminReader(t)
 			database := f.store.DB()
 			owner := seedLifecycleLogUser(t, database, "search-scale-owner", false)
-			seedLifecycleLogUser(t, database, "", true)
-			f.repo.readDB = f.store.ReadDB()
 			f.repo.now = func() time.Time { return time.Unix(1_800_000_000+int64(size/100)+requestLogRetentionSeconds, 0) }
 			var sqliteVersion string
 			var stat4 int

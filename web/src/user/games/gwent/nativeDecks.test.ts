@@ -81,4 +81,71 @@ describe('original Gwent deck operations', () => {
       reloaded.list('deepseek').filter((profile: { kind: string }) => profile.kind === 'custom'),
     ).toHaveLength(0);
   });
+
+  it('keeps other factions readable after a rejected save and masks a failed removal', () => {
+    const storage = deckStorage('owner', {
+      getItem: (key: string) => (key.endsWith('other') ? 'saved' : 'old'),
+      setItem() {
+        throw new DOMException('Full', 'QuotaExceededError');
+      },
+      removeItem() {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+    });
+    storage.setItem('edited', 'new');
+    expect(storage.getItem('edited')).toBe('new');
+    expect(storage.getItem('other')).toBe('saved');
+    storage.removeItem('edited');
+    expect(storage.getItem('edited')).toBeNull();
+    expect(storage.getItem('other')).toBe('saved');
+  });
+
+  it('retains deck edits in memory and silences sound checks when browser storage throws', async () => {
+    const brokenBacking = {
+      getItem() {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+      setItem() {
+        throw new DOMException('Full', 'QuotaExceededError');
+      },
+      removeItem() {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+    };
+    const storage = deckStorage('quota-user', brokenBacking);
+    const store = new DeckStore(cards, storage);
+    const baseline = store.profile('openai', 'standard-balanced').deck;
+    store.save(baseline, { id: null, name: '离线卡组' });
+    const savedId = store.activeId('openai');
+    expect(
+      new DeckStore(cards, storage)
+        .list('openai')
+        .some((profile: { id: string }) => profile.id === savedId),
+    ).toBe(true);
+    store.remove('openai', savedId);
+    expect(
+      new DeckStore(cards, storage)
+        .list('openai')
+        .some((profile: { id: string }) => profile.id === savedId),
+    ).toBe(false);
+    storage.setItem('temp', '1');
+    expect(storage.getItem('temp')).toBe('1');
+    storage.removeItem('temp');
+    expect(storage.getItem('temp')).toBeNull();
+
+    const animationPath = '../../../../public/assets/gwent/interface/src/ui/animation.js';
+    const { tone } = await import(animationPath);
+    const originalStorage = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+    });
+    try {
+      expect(() => tone('play')).not.toThrow();
+    } finally {
+      if (originalStorage) Object.defineProperty(window, 'localStorage', originalStorage);
+    }
+  });
 });

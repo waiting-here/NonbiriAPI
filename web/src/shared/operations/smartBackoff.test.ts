@@ -17,14 +17,33 @@ describe('automatic backoff response boundary', () => {
         const value = { smart_backoff: { ...state.smart_backoff, state: status, source } };
         expect(normalizeSmartBackoffFields(value)).toEqual(value);
       }
-    for (const invalid of [
-      { smart_backoff: undefined },
-      { smart_backoff: { ...state.smart_backoff, state: 'active' } },
-      { smart_backoff: { ...state.smart_backoff, source: 'upstream' } },
-      { smart_backoff: { ...state.smart_backoff, retry_at: '1900000000' } },
-      { smart_backoff: { ...state.smart_backoff, message: 'raw diagnostics' } },
-    ])
-      expect(() => normalizeSmartBackoffFields(invalid)).toThrow();
+    const extended = normalizeSmartBackoffFields({
+      smart_backoff: {
+        ...state.smart_backoff,
+        state: 'active',
+        source: 'upstream',
+        message: 'raw diagnostics',
+      },
+    });
+    expect(extended.smart_backoff).toEqual({
+      ...state.smart_backoff,
+      state: 'unknown',
+      source: 'unknown',
+    });
+    expect(smartBackoffDeadline(extended.smart_backoff)).toBeNull();
+    expect(normalizeSmartBackoffFields({ smart_backoff: undefined }).smart_backoff).toMatchObject({
+      state: 'unknown',
+      retry_at: null,
+    });
+    const missingTime = normalizeSmartBackoffFields({
+      smart_backoff: { ...state.smart_backoff, retry_at: '1900000000' },
+    }).smart_backoff;
+    expect(missingTime).toMatchObject({ state: 'waiting', retry_at: null });
+    expect(smartBackoffDeadline(missingTime)).toBeNull();
+    expect(
+      normalizeSmartBackoffFields({ smart_backoff: { ...state.smart_backoff, state: '' } })
+        .smart_backoff,
+    ).toMatchObject({ state: 'unknown', retry_at: 1_900_000_000 });
   });
   it('refreshes waiting deadlines without treating ready or in-progress trials as timers', () => {
     expect(smartBackoffDeadline(null)).toBeNull();

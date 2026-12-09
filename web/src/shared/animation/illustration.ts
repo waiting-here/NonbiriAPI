@@ -1,3 +1,4 @@
+import type { ArtworkPlayback } from './artwork-playback';
 import { userBusy } from './activity';
 
 export type EyelidProfile = {
@@ -29,20 +30,50 @@ export function blinkAt(seconds: number): number {
  */
 export class PaintCadence {
   private next = -Infinity;
+  private lastPaint: number | null = null;
+  private sampleStart = 0;
+  private samples = 0;
+  private lateSamples = 0;
+  private previousWindowWasSlow = false;
   constructor(
     private readonly interval = 1000 / 60,
     private readonly ambient = false,
-    private readonly everyRefresh = false,
+    private readonly playback?: ArtworkPlayback,
   ) {}
   reset() {
     this.next = -Infinity;
+    this.lastPaint = null;
+    this.previousWindowWasSlow = false;
+  }
+  private samplePaint(now: number, step: number) {
+    if (this.lastPaint === null) {
+      // Ignore decoding, the first paint and the initial paints after becoming visible.
+      this.sampleStart = now + 1500;
+      this.samples = 0;
+      this.lateSamples = 0;
+    } else if (now >= this.sampleStart) {
+      this.samples++;
+      if (now - this.lastPaint > Math.max(50, step * 1.75)) this.lateSamples++;
+      if (now - this.sampleStart >= 1500 && this.samples >= 8) {
+        const slow = this.lateSamples * 4 >= this.samples * 3;
+        if (slow && this.previousWindowWasSlow) this.playback?.pauseForSlowFrames();
+        this.previousWindowWasSlow = slow;
+        this.sampleStart = now;
+        this.samples = 0;
+        this.lateSamples = 0;
+      }
+    }
+    this.lastPaint = now;
   }
   due(now: number): boolean {
-    if (this.everyRefresh) return true;
-    if (now + 0.5 < this.next) return false;
-    const step = this.ambient && userBusy(now) ? this.interval * 4 : this.interval;
-    if (!Number.isFinite(this.next) || now - this.next > step * 2) this.next = now + step;
-    else this.next += step;
+    const everyRefresh = this.playback?.highest;
+    if (!everyRefresh && now + 0.5 < this.next) return false;
+    const step = !everyRefresh && this.ambient && userBusy(now) ? this.interval * 4 : this.interval;
+    if (!everyRefresh) {
+      if (!Number.isFinite(this.next) || now - this.next > step * 2) this.next = now + step;
+      else this.next += step;
+    }
+    if (this.playback?.adaptToSlowFrames) this.samplePaint(now, step);
     return true;
   }
 }

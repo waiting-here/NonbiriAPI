@@ -1,0 +1,226 @@
+package bluewhale
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
+	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+)
+
+var pickBody = []byte(`{"width":800,"height":600,"commands":"AgA="}`)
+var returnBody = []byte(`{"width":800,"height":600,"commands":"","retired":true}`)
+
+// Stub only CPU-heavy combat. Tickets, reservations, rank writes, identity
+// claims, independent receipts and user balances use real transactions.
+func (f *fixture) result(result replay.Result) {
+	f.s.verifyRun = func(context.Context, uint32, string, int, []byte, []byte, string) (replay.Result, error) {
+		return result, nil
+	}
+}
+func (f *fixture) exec(query string, args ...any) {
+	f.t.Helper()
+	if _, err := f.db.Exec(query, args...); err != nil {
+		f.t.Fatal(err)
+	}
+}
+func (f *fixture) checkRows(remain int) {
+	f.t.Helper()
+	if err := f.s.validate(f.ctx); err != nil {
+		f.t.Fatal(err)
+	}
+	tx, err := f.db.Begin()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer tx.Rollback()
+	outstanding, err := ledger.RecoverNonterminal(db.ActiveRecoveryContext(f.ctx), tx)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	rows := 0
+	for _, r := range outstanding {
+		rows += int(r.Rows.Big().Int64())
+	}
+	if rows != remain {
+		f.t.Fatalf("remaining=%d, want %d", rows, remain)
+	}
+}
+
+func TestStandardAndDiveIndependentCommitAndRecovery(t *testing.T) {
+	f := newFixture(t)
+	who := Identity{UserID: f.user}
+	for _, mode := range []string{"voyage", "express", "escort", "bossrush", "endless"} {
+		if _, e := f.s.StartChallenge(f.ctx, f.user, mode, 1, "forged-challenge-start-01"); !errors.Is(e, ErrInvalid) {
+			t.Fatal(mode, e)
+		}
+	}
+	if _, e := f.s.Start(f.ctx, f.user, "endless", "forged-dive-start-direct"); !errors.Is(e, ErrInvalid) {
+		t.Fatal(e)
+	}
+	v, e := f.s.Start(f.ctx, f.user, "voyage", "whale-standard-dive-01")
+	if e != nil || v.EndlessReward != "1000" {
+		t.Fatal(v, e)
+	}
+	f.checkRows(3)
+	f.exec(`UPDATE site_config SET value='0' WHERE key IN ('game_bluewhale_endless_first_reward_milli','game_bluewhale_voyage_first_reward_milli')`)
+	f.result(replay.Result{Won: true, Score: 1920, Ticks: 72001, Snapshot: []byte(`{"phase":"won"}`)})
+	for range 2 {
+		c, e := f.s.Checkpoint(f.ctx, who, v.ID, pickBody)
+		if e != nil || c.Standard == nil || c.Standard.Reward != "1" || !c.Standard.FirstClear || !c.Standard.PersonalBest || c.Standard.ElapsedCentis != 120002 || c.Mode != "endless" || c.Segment != 1 {
+			t.Fatal(c, e)
+		}
+	}
+	f.checkRows(2)
+	f.result(replay.Result{Score: 2020, Ticks: 82000, Progress: &replay.Milestone{Progress: 9, Score: 2000, Ticks: 81001}, Snapshot: []byte(`{"phase":"pick"}`)})
+	f.exec(`CREATE TRIGGER interrupt_save BEFORE UPDATE OF status ON game_bluewhale_sessions WHEN NEW.status='sealed' BEGIN SELECT RAISE(ABORT,'save interrupted'); END`)
+	if _, e = f.s.Seal(f.ctx, who, v.ID, pickBody); e == nil {
+		t.Fatal("fault did not abort")
+	}
+	f.checkRows(2)
+	state, e := f.s.State(f.ctx, who)
+	if e != nil || state.Current == nil || state.Current.Standard == nil || len(state.Progress.Clears["endless"]) != 0 || len(state.Progress.Clears["voyage"]) != 1 {
+		t.Fatal(state, e)
+	}
+	if general, _ := f.balances(); general != 99000 {
+		t.Fatal(general)
+	}
+	f.exec(`DROP TRIGGER interrupt_save`)
+	for range 2 {
+		c, e := f.s.Seal(f.ctx, who, v.ID, pickBody)
+		if e != nil || c.Status != "sealed" || !c.FirstClear || c.Reward != "1000" || c.Mark == nil || c.Mark.Score != 2000 || c.Mark.Centis != 135002 || !c.Mark.Live {
+			t.Fatal(c, e)
+		}
+	}
+	f.checkRows(1)
+	old := 0
+	if _, err := f.s.Abandon(f.ctx, Identity{UserID: f.user, Segment: &old}, v.ID); !errors.Is(err, ErrConflict) {
+		t.Fatal("stale abandon", err)
+	}
+	f.now.Add(2 * 86400 * 1000)
+	if _, e = f.s.Module().RecoverBeforeListen(f.ctx, f.now.Load()/1000, 10, time.Now().Add(time.Second)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.s.Start(f.ctx, f.user, "voyage", "cannot-restart-standard"); !errors.Is(e, ErrConflict) {
+		t.Fatal(e)
+	}
+	for range 2 {
+		c, e := f.s.Resume(f.ctx, who, v.ID, "resume-whale-dive-after-two-days")
+		if e != nil || c.Status != "playing" || c.Segment != 2 || len(c.SealedSnapshot) == 0 {
+			t.Fatal(c, e)
+		}
+	}
+	f.result(replay.Result{Returned: true, Score: 9020, Ticks: 123456, Progress: &replay.Milestone{Progress: 9, Score: 2000, Ticks: 81001}})
+	for range 2 {
+		c, e := f.s.Finish(f.ctx, who, v.ID, returnBody)
+		if e != nil || c.Mark == nil || c.Mark.Live || c.Mark.Score != 2000 || c.Reward != "1000" || c.Standard == nil || c.Standard.Reward != "1" {
+			t.Fatal(c, e)
+		}
+	}
+	f.checkRows(0)
+	if general, game := f.balances(); general != 1099000 || game != 0 {
+		t.Fatal(general, game)
+	}
+	tx, e := f.db.Begin()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tx.Rollback()
+	rows, e := ledger.ExportUserEntries(f.ctx, tx, f.user, f.now.Load()/1000, 100)
+	if e != nil || len(rows) != 6 {
+		t.Fatal(rows, e)
+	}
+	ex, e := f.s.export(f.ctx, tx, f.user, f.now.Load()/1000, 100)
+	if e != nil || len(ex.Sessions) != 1 || len(ex.Bests) != 4 || len(ex.Progress.Clears["endless"]) != 1 {
+		t.Fatal(ex, e)
+	}
+	for _, b := range ex.Bests {
+		if b.Live || b.AchievedAt != 100 {
+			t.Fatal(b)
+		}
+	}
+}
+
+func TestFirstKingFromCommandsRepeatedUpgradeAndDiscard(t *testing.T) {
+	f := newFixture(t)
+	f.s.seed = func() (uint32, error) { return 42, nil }
+	who := Identity{UserID: f.user}
+	v, err := f.s.Start(f.ctx, f.user, "bossrush", "real-king-committed-commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Salvo, 886 stationary ticks, then choose two upgrades at intermission.
+	body := []byte(`{"width":800,"height":600,"commands":"BAAAdgMAAAUA"}`)
+	if _, err = f.s.Seal(f.ctx, who, v.ID, body); !errors.Is(err, ErrInvalid) {
+		t.Fatal("impossible time", err)
+	}
+	f.now.Add(15000)
+	v, err = f.s.Seal(f.ctx, who, v.ID, body)
+	if err != nil || v.Mark == nil || v.Mark.Progress != 1 || v.Mark.Centis != 1477 || v.Mark.Build != "salvo" || !v.Mark.Live || v.Reward != "500" || !v.FirstClear {
+		t.Fatal(v, err)
+	}
+	first := v.ID
+	f.now.Add(601000)
+	if _, err = f.s.Resume(f.ctx, who, first, "real-king-resume-after-upgrade"); err != nil {
+		t.Fatal(err)
+	}
+	v, err = f.s.Seal(f.ctx, who, first, pickBody)
+	if err != nil || v.Mark == nil || v.Mark.Progress != 1 || v.Mark.Centis != 1477 || !v.Mark.Live {
+		t.Fatal(v, err)
+	}
+	for range 2 {
+		v, err = f.s.Abandon(f.ctx, who, first)
+		if err != nil || v.Mark == nil || v.Mark.Live || v.Status != "abandoned" {
+			t.Fatal(v, err)
+		}
+	}
+	var n, at int
+	if err = f.db.QueryRow(`SELECT count(*),max(achieved_at) FROM game_bluewhale_bests WHERE user_id=? AND mode='bossrush'`, f.user).Scan(&n, &at); err != nil || n != 1 || at != 115 {
+		t.Fatal(n, at, err)
+	}
+	if general, game := f.balances(); general != 598000 || game != 0 {
+		t.Fatal(general, game)
+	}
+	f.checkRows(0)
+}
+
+func TestRepeatCheckpointReleasesUnusedCapacityAndZeroRewardUnlocks(t *testing.T) {
+	f := newFixture(t)
+	who := Identity{UserID: f.user}
+	f.exec(`UPDATE site_config SET value='0' WHERE key IN ('game_bluewhale_price_milli','game_bluewhale_endless_first_reward_milli')`)
+	f.result(replay.Result{Won: true, Score: 789, Ticks: 126, Snapshot: []byte(`{"phase":"won"}`)})
+	for i, key := range []string{"repeat-checkpoint-start-1", "repeat-checkpoint-start-2"} {
+		v, e := f.s.Start(f.ctx, f.user, "voyage", key)
+		if e != nil {
+			t.Fatal(e)
+		}
+		f.checkRows(1)
+		c, e := f.s.Checkpoint(f.ctx, who, v.ID, pickBody)
+		if e != nil || c.Standard == nil || c.Standard.FirstClear != (i == 0) {
+			t.Fatal(c, e)
+		}
+		f.checkRows(0)
+		if _, e = f.s.Abandon(f.ctx, who, v.ID); e != nil {
+			t.Fatal(e)
+		}
+		f.now.Add(61000)
+	}
+	f.exec(`UPDATE site_config SET value='0' WHERE key='game_bluewhale_express_first_reward_milli'`)
+	v, e := f.s.Start(f.ctx, f.user, "express", "zero-first-award-keeps-unlock")
+	if e != nil {
+		t.Fatal(e)
+	}
+	c, e := f.s.Finish(f.ctx, who, v.ID, returnBody)
+	if e != nil || !c.FirstClear || c.Reward != "0" {
+		t.Fatal(c, e)
+	}
+	if _, e = f.s.StartChallenge(f.ctx, f.user, "express", 1, "zero-award-next-challenge"); e != nil {
+		t.Fatal(e)
+	}
+	if general, game := f.balances(); general != 101000 || game != 3000 {
+		t.Fatal(general, game)
+	}
+}

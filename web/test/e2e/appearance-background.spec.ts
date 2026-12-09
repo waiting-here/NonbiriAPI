@@ -1,17 +1,23 @@
 import { resolve } from 'node:path';
 import { expect, test } from './test';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import {
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+  webGLReadbackWarning,
+} from './support';
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 import { appearanceFixtures } from './appearance-fixtures';
 
-for (const design of ['celestial', 'wandering', 'amber'])
+for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopement'])
   for (const mode of ['light', 'dark'])
     for (const width of [1440, 390])
       test(`background appreciation preserves page state ${design} ${mode} ${width}`, async ({
         page,
       }) => {
-        const guard = collectConsoleViolations(page);
+        const romance = design === 'heart-thief' || design === 'elopement';
+        const guard = collectConsoleViolations(page, romance ? webGLReadbackWarning : undefined);
         await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.addInitScript((value) => {
@@ -67,11 +73,30 @@ for (const design of ['celestial', 'wandering', 'amber'])
         await expect(page.locator('.nb-user-shell')).toBeHidden();
         const back = view.getByRole('button', { name: '返回页面', exact: true });
         await expect(back).toBeFocused();
+        const artwork = page.locator('.nb-art-stage');
+        if (width === 390) {
+          const full = (await artwork.boundingBox())!;
+          expect(full.width).toBe(width);
+          expect(full.height).toBeCloseTo((width * 9) / 16, 1);
+          expect(full.y + full.height / 2).toBeCloseTo(844 / 2, 1);
+        }
         await page.keyboard.press('Tab');
         await expect(page.locator('.nb-user-shell :focus')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         );
+        if (design === 'heart-thief') {
+          await expect
+            .poll(() =>
+              page.locator('.nb-romance-still-character').evaluate((element) => {
+                const stage = element.parentElement!.getBoundingClientRect();
+                const box = element.getBoundingClientRect();
+                const toe = box.top + (box.height * 1437) / 1488;
+                return (stage.bottom - toe) / stage.height;
+              }),
+            )
+            .toBeGreaterThan(0.03);
+        }
         if (process.env.NONBIRI_VISUAL_DIR)
           await page.screenshot({
             path: resolve(
@@ -85,9 +110,49 @@ for (const design of ['celestial', 'wandering', 'amber'])
         await expect(amount).toHaveValue('2');
         await expect(trigger).toBeFocused();
         await trigger.click();
+        if (romance) {
+          await expect(view).toBeVisible();
+          // Sample the first frame after returning, before a later reflow can hide a gap.
+          await artwork.evaluate((stage) => {
+            const observer = new ResizeObserver(() => {
+              if (document.documentElement.dataset.backgroundView) return;
+              observer.disconnect();
+              const bounds = stage.getBoundingClientRect();
+              const image = stage.querySelector('.nb-appearance-still')!.getBoundingClientRect();
+              stage.dataset.firstFrameCovered = String(
+                image.top <= bounds.top + 1 &&
+                  image.bottom >= bounds.bottom - 1 &&
+                  image.left <= bounds.left + 1 &&
+                  image.right >= bounds.right - 1,
+              );
+            });
+            observer.observe(stage);
+          });
+        }
         await page.keyboard.press('Escape');
         await expect(view).toHaveCount(0);
         await expect(trigger).toBeFocused();
+        if (romance) {
+          await expect(artwork).toHaveAttribute('data-first-frame-covered', 'true');
+        }
+        if (width < 1024) {
+          await page.getByRole('button', { name: '关闭', exact: true }).click();
+          await expect(page.locator('.nb-appearance-option').first()).toBeHidden();
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await expect(artwork).toHaveCSS('position', 'fixed');
+          const frame = (await artwork.boundingBox())!;
+          const header = (await page.locator('.nb-user-header').boundingBox())!;
+          expect(frame.x).toBe(0);
+          expect(frame.width).toBe(width);
+          expect(frame.y).toBeCloseTo(header.height, 0);
+          expect(frame.y + frame.height).toBe(844);
+          const main = (await page.locator('main').boundingBox())!;
+          expect(main.y).toBeLessThan(header.height + 48);
+          await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+          await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+          expect(await artwork.boundingBox()).toEqual(frame);
+          await page.evaluate(() => window.scrollTo(0, 0));
+        }
         if (process.env.NONBIRI_VISUAL_DIR)
           await page.screenshot({
             path: resolve(
@@ -95,6 +160,22 @@ for (const design of ['celestial', 'wandering', 'amber'])
               `background-restored-${design}-${mode}-${width}.png`,
             ),
           });
+        if (romance) {
+          const canvas = page.locator('.nb-appearance-backdrop');
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
+          await expect(canvas).toHaveAttribute('data-ready', 'true', { timeout: 15000 });
+          const start = Number(await canvas.getAttribute('data-time'));
+          await expect
+            .poll(async () => Number(await canvas.getAttribute('data-time')))
+            .toBeGreaterThan(start);
+          if (process.env.NONBIRI_VISUAL_DIR)
+            await page.screenshot({
+              path: resolve(
+                process.env.NONBIRI_VISUAL_DIR,
+                `background-moving-${design}-${mode}-${width}.png`,
+              ),
+            });
+        }
         guard.assertNone();
       });
 
@@ -157,11 +238,20 @@ for (const mode of ['light', 'dark']) {
       [1440, 1400],
       [1280, 720],
       [1265, 720],
+      [1120, 720],
+      [1119, 720],
       [768, 720],
+      [844, 390],
       [390, 844],
     ]) {
       await page.setViewportSize({ width, height });
-      if (width >= 768 && width <= 1280) {
+      if (width < 1120) {
+        const stage = page.locator('.nb-art-stage');
+        await expect(stage).toHaveCSS('position', 'fixed');
+        const box = (await stage.boundingBox())!;
+        expect(box.width).toBe(width);
+        expect(box.y + box.height).toBe(height);
+      } else if (width <= 1280) {
         const shell = (await page.locator('.nb-user-shell').boundingBox())!;
         const band = (await page.locator('.nb-art-stage').boundingBox())!;
         expect(band.x).toBe(shell.x);
@@ -180,6 +270,30 @@ for (const mode of ['light', 'dark']) {
           path: resolve(process.env.NONBIRI_VISUAL_DIR, 'tomorrow-' + mode + '-' + width + '.png'),
         });
     }
+    // The very first portrait frame must already restore the source plate's proportions.
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('button', { name: 'View background', exact: true }).click();
+    const back = page.getByRole('button', { name: 'Return to page', exact: true });
+    await expect(back).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = (await hero.boundingBox())!;
+        return box.width / box.height;
+      })
+      .toBeCloseTo(2 / 3, 2);
+    await hero.evaluate((image) => {
+      const observer = new ResizeObserver(() => {
+        if (document.documentElement.dataset.backgroundView) return;
+        observer.disconnect();
+        const box = image.getBoundingClientRect();
+        image.dataset.firstAspect = String(box.width / box.height);
+      });
+      observer.observe(image.closest('.nb-art-stage')!);
+    });
+    await back.click();
+    await expect(hero).toHaveAttribute('data-first-aspect', /.+/);
+    expect(Number(await hero.getAttribute('data-first-aspect'))).toBeCloseTo(2 / 3, 2);
+    await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 1440, height: 800 });
     // Text scaling or wrapped controls can make the bar taller than the minimum 4.25rem.
     await header.evaluate((el) => {

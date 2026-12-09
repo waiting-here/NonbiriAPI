@@ -45,6 +45,7 @@ type jsonField struct {
 // and safety_identifier values are replaced at dispatch time. Values are
 // private so they cannot accidentally enter a metadata hook or formatter.
 type ChatRequest struct {
+	borrowed              bool
 	extraRolesPassthrough bool
 	bodyLimit             int64
 	fields                []jsonField
@@ -59,8 +60,10 @@ type ChatRequest struct {
 // order and the protocol features observable in messages/content. The raw
 // request remains private and is never rewritten by this projection.
 type CapabilityRequirements struct {
-	capabilities connectorcontract.CapabilitySet
-	topLevel     []string
+	messageCapabilities connectorcontract.CapabilitySet
+	continuation        messageContinuation
+	capabilities        connectorcontract.CapabilitySet
+	topLevel            []string
 }
 
 // Capabilities returns the connector-neutral fidelity requirements.
@@ -81,6 +84,7 @@ func (r *ChatRequest) Requirements() CapabilityRequirements {
 	}
 	return CapabilityRequirements{
 		capabilities: r.requirements.capabilities,
+		continuation: r.requirements.continuation,
 		topLevel:     append([]string(nil), r.requirements.topLevel...),
 	}
 }
@@ -118,11 +122,8 @@ func (r *ChatRequest) LogicalBody() ([]byte, error) {
 	return body, nil
 }
 
-// SupportsOpenAICompatible preserves the existing OpenAI ingress boundary.
-// In particular, stream:null remains invalid for an OpenAI physical candidate
-// even though an Anthropic candidate can faithfully interpret null as false.
-// Candidate filtering therefore retains mixed-model capability without
-// changing an OpenAI-only request's stable invalid_request result.
+// SupportsOpenAICompatible validates that stream uses a boolean or null value
+// defined by the OpenAI Chat Completions schema.
 func SupportsOpenAICompatible(r *ChatRequest) bool {
 	if r == nil {
 		return false
@@ -133,7 +134,7 @@ func SupportsOpenAICompatible(r *ChatRequest) bool {
 	}
 	defer clear(stream)
 	trimmed := bytes.TrimSpace(stream)
-	return bytes.Equal(trimmed, []byte("true")) || bytes.Equal(trimmed, []byte("false"))
+	return bytes.Equal(trimmed, []byte("true")) || bytes.Equal(trimmed, []byte("false")) || bytes.Equal(trimmed, []byte("null"))
 }
 
 func (*ChatRequest) String() string   { return "[redacted chat request]" }
@@ -201,8 +202,12 @@ func DecodeChatRequest(body io.Reader, limit int64) (*ChatRequest, error) {
 	if !streamSeen {
 		request.Stream = false
 	}
+	return finishChatRequest(request)
+}
+
+func finishChatRequest(request *ChatRequest) (*ChatRequest, error) {
 	if request.Stream {
-		for _, field := range fields {
+		for _, field := range request.fields {
 			if field.name == "stream_options" {
 				merged, ok := withUsageEnabled(field.value)
 				clear(merged)
@@ -214,7 +219,7 @@ func DecodeChatRequest(body io.Reader, limit int64) (*ChatRequest, error) {
 			}
 		}
 	}
-	request.requirements = projectCapabilities(fields, request.Stream)
+	request.requirements = projectCapabilities(request.fields, request.Stream, nil)
 	return request, nil
 }
 
@@ -225,12 +230,27 @@ func (r *ChatRequest) Clear() {
 	if r == nil {
 		return
 	}
+	if r.borrowed {
+		*r = ChatRequest{}
+		return
+	}
 	clearFields(r.fields)
 	r.fields = nil
 	clear(r.excluded)
 	r.excluded = nil
 	clear(r.requirements.topLevel)
 	r.requirements = CapabilityRequirements{}
+}
+
+// BorrowForAttempt creates a physical view valid until its prepared source is
+// changed or cleared. Field selection and scalar settings are local to the view.
+func (r *ChatRequest) BorrowForAttempt() *ChatRequest {
+	if r == nil {
+		return nil
+	}
+	view := *r
+	view.borrowed = true
+	return &view
 }
 
 // CloneForAttempt returns an independent protocol snapshot for one physical
@@ -242,35 +262,28 @@ func (r *ChatRequest) CloneForAttempt() *ChatRequest {
 	if r == nil {
 		return nil
 	}
-	clone := &ChatRequest{
-		bodyLimit:             r.bodyLimit,
-		extraRolesPassthrough: r.extraRolesPassthrough,
-		fields:                make([]jsonField, len(r.fields)),
-		excluded:              append([]string(nil), r.excluded...),
-		requirements: CapabilityRequirements{
-			capabilities: r.requirements.capabilities,
-			topLevel:     append([]string(nil), r.requirements.topLevel...),
-		},
-		Model:  r.Model,
-		Stream: r.Stream,
-	}
+	clone := *r
+	clone.borrowed = false
+	clone.fields = make([]jsonField, len(r.fields))
+	clone.excluded = append([]string(nil), r.excluded...)
+	clone.requirements.topLevel = append([]string(nil), r.requirements.topLevel...)
 	for index, field := range r.fields {
 		clone.fields[index].name = field.name
 		clone.fields[index].value = append(json.RawMessage(nil), field.value...)
 	}
-	return clone
+	return &clone
 }
 
 // ValidReasoningEffort is the common Chat and Responses reasoning effort vocabulary.
 func ValidReasoningEffort(value string) bool {
 	switch value {
-	case "none", "minimal", "low", "medium", "high", "xhigh":
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max":
 		return true
 	}
 	return false
 }
 
-func projectCapabilities(fields []jsonField, stream bool) CapabilityRequirements {
+func projectCapabilities(fields []jsonField, stream bool, sameMessages *CapabilityRequirements) CapabilityRequirements {
 	required := connectorcontract.CapabilitySet(connectorcontract.CapabilityText)
 	projection := CapabilityRequirements{topLevel: make([]string, 0, len(fields))}
 	for _, field := range fields {
@@ -298,7 +311,9 @@ func projectCapabilities(fields []jsonField, stream bool) CapabilityRequirements
 		case "parallel_tool_calls":
 			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityParallelTools)
 		case "reasoning_effort":
-			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityReasoningEffort)
+			if !isJSONNull(field.value) {
+				required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityReasoningEffort)
+			}
 		case "cache_control":
 			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityPromptCache)
 		case "store":
@@ -307,25 +322,35 @@ func projectCapabilities(fields []jsonField, stream bool) CapabilityRequirements
 			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityUnknownOpenAIFields)
 		}
 		if field.name == "messages" {
-			required |= projectMessageCapabilities(field.value)
+			if sameMessages != nil {
+				projection.messageCapabilities = sameMessages.messageCapabilities
+				projection.continuation = sameMessages.continuation
+			} else {
+				projection.messageCapabilities = projectMessageCapabilities(field.value, &projection.continuation)
+			}
+			required |= projection.messageCapabilities
 		}
 	}
 	projection.capabilities = required
 	return projection
 }
 
-func projectMessageCapabilities(raw json.RawMessage) connectorcontract.CapabilitySet {
+func projectMessageCapabilities(raw json.RawMessage, continuation *messageContinuation) connectorcontract.CapabilitySet {
+	continuation.present = true
 	var required connectorcontract.CapabilitySet
 	var messages []json.RawMessage
 	if json.Unmarshal(raw, &messages) != nil {
+		continuation.invalid = true
 		return connectorcontract.CapabilitySet(connectorcontract.CapabilityUnknownOpenAIFields)
 	}
 	for _, messageRaw := range messages {
 		var message map[string]json.RawMessage
 		if json.Unmarshal(messageRaw, &message) != nil {
+			continuation.invalid = true
 			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityUnknownOpenAIFields)
 			continue
 		}
+		continuation.observe(message)
 		var role string
 		if json.Unmarshal(message["role"], &role) != nil {
 			required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityUnknownOpenAIFields)
@@ -364,6 +389,10 @@ func projectMessageCapabilities(raw json.RawMessage) connectorcontract.Capabilit
 			}
 			switch blockType {
 			case "text":
+			case "refusal":
+				if role != "assistant" {
+					required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityUnknownOpenAIFields)
+				}
 			case "image_url":
 				required |= connectorcontract.CapabilitySet(connectorcontract.CapabilityImages)
 			default:
@@ -477,6 +506,9 @@ func (r *ChatRequest) marshalUpstreamWithPolicy(upstreamModel, safetyIdentifier 
 		}
 	}
 	for _, field := range r.fields {
+		if field.name == "stream" && isJSONNull(field.value) {
+			continue
+		}
 		if wrote != 0 {
 			out.WriteByte(',')
 		}

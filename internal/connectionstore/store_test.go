@@ -9,11 +9,12 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	_ "github.com/waiting-here/NonbiriAPI/internal/db" // Register the SQLite functions used by the current schema.
 )
 
 func connectionFixture(t *testing.T) (*sql.DB, *sql.Tx) {
 	t.Helper()
-	database := openConnectionFixtureDatabase(t)
+	database := connectionstore.OpenConnectionFixtureDatabase(t)
 	tx, err := database.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +24,7 @@ func connectionFixture(t *testing.T) (*sql.DB, *sql.Tx) {
 	for _, id := range []int64{1, 2} {
 		execConnection(t, tx, `INSERT INTO users(id,discord_id,username,is_admin,donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at) VALUES(?,?, 'fixture',0,?,?,?,?,?,?,?,?,1,1)`, id, string(rune('a'+id)), zero, zero, zero, zero, zero, zero, zero, zero)
 	}
-	execConnection(t, tx, "INSERT INTO endpoints(id,user_id,connector_type,base_url,native_service_mask,capability_origin,created_at,updated_at) VALUES(1,1,'openai-compatible','https://upstream.example/v1',49,'legacy',1,1)")
+	execConnection(t, tx, "INSERT INTO endpoints(id,user_id,connector_type,base_url,native_service_mask,capability_origin,created_at,updated_at) VALUES(1,1,'openai-compatible','https://upstream.example/v1',49,'default',1,1)")
 	execConnection(t, tx, "INSERT INTO credentials(id,user_id,note,enabled,revision,current_version_id,created_at,updated_at) VALUES(1,1,'',1,1,1,1,1)")
 	seedVersion(t, tx, 1)
 	execConnection(t, tx, "INSERT INTO endpoint_keys(id,endpoint_id,current_grant_revision_id,created_at,updated_at) VALUES(1,1,1,1,1)")

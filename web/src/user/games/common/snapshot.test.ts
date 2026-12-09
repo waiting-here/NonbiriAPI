@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { normalizeGamesSnapshot } from './snapshot';
+import { createElement, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { normalizeGamesSnapshot, useGamesSnapshot } from './snapshot';
 import { gamesSnapshotWire } from './testFixtures';
 
 describe('games snapshot normalizer', () => {
@@ -140,7 +143,7 @@ describe('games snapshot normalizer', () => {
       expect(() => normalizeGamesSnapshot(invalid)).toThrow(/onboarding/i);
   });
 
-  it('ignores extensions and rejects noncanonical money and invalid pump totals', () => {
+  it('reads displayed lobby settings independently of server-side queue and payout rules', () => {
     const extra = { ...gamesSnapshotWire(), extra: true };
     expect(normalizeGamesSnapshot(extra)).toEqual(normalizeGamesSnapshot(gamesSnapshotWire()));
     const money = gamesSnapshotWire();
@@ -148,9 +151,56 @@ describe('games snapshot normalizer', () => {
     expect(() => normalizeGamesSnapshot(money)).toThrow(/invalid game data/i);
     const pumps = gamesSnapshotWire();
     pumps.rps.modes.quick.pumps_bp = { platform: 9_999, welfare: 1, thursday: 0 };
-    expect(() => normalizeGamesSnapshot(pumps)).toThrow(/pump total/i);
+    expect(normalizeGamesSnapshot(pumps).rps.modes.quick.queueSeconds).toBe(pumps.rps.modes.quick.queue_seconds);
     const capacity = gamesSnapshotWire();
     capacity.rps.modes.quick.queue_capacity = 4_095;
-    expect(() => normalizeGamesSnapshot(capacity)).toThrow(/capacity/i);
+    expect(normalizeGamesSnapshot(capacity).rps.modes.quick.base).toBe(capacity.rps.modes.quick.base);
+    capacity.rps.modes.quick.queue_seconds = -1;
+    expect(() => normalizeGamesSnapshot(capacity)).toThrow(/queue seconds/i);
+  });
+
+  it('pauses 10s interval, focus, and reconnect refetches during active play', async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify(gamesSnapshotWire()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+      const view = renderHook(({ paused }: { paused: boolean }) => useGamesSnapshot({ paused }), {
+        initialProps: { paused: true },
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+        window.dispatchEvent(new Event('focus'));
+        window.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      view.rerender({ paused: false });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      view.unmount();
+    } finally {
+      visibility.mockRestore();
+      client.clear();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

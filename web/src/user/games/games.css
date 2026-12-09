@@ -151,7 +151,7 @@
   line-height: var(--nb-line-normal);
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 
@@ -162,9 +162,10 @@
 
 .game-card-heading {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: var(--nb-space-2);
+  gap: var(--nb-space-1) var(--nb-space-2);
   min-width: 0;
 }
 
@@ -173,8 +174,12 @@
   font-size: var(--nb-font-size-lg);
   line-height: var(--nb-line-tight);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.game-card-heading .nb-badge {
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
@@ -638,7 +643,7 @@ button .game-money__unit {
     font-size: var(--nb-font-size-xs);
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
+    -webkit-line-clamp: 2;
     overflow: hidden;
   }
   .game-card-foot {
@@ -697,28 +702,6 @@ button .game-money__unit {
 }
 .likes-loadout-step::details-content {
   content-visibility: visible;
-}
-.likes-tutorial-invite {
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.likes-tutorial-invite .nb-note > div {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--nb-space-2);
-}
-
-@media (width >= 64rem) {
-  .fishing-layout {
-    grid-template-columns: minmax(0, 1fr) 20rem;
-    align-items: start;
-  }
-  .fishing-controls {
-    position: sticky;
-    top: 5rem;
-  }
 }
 
 /* Short-height desktop (1280x720) & short landscape (667x375): keep entry controls & primary Start CTA above the fold */
@@ -854,20 +837,6 @@ button .game-money__unit {
 .likes-game .likes-heading p,
 .bidding-game .bid-heading p {
   display: none;
-}
-.likes-game .likes-tutorial-invite {
-  border: 0;
-  padding: 0;
-  margin: var(--nb-space-2) 0;
-  background: transparent;
-}
-.likes-game .likes-tutorial-invite .duel-actions {
-  margin: 0;
-}
-.likes-game .likes-tutorial-invite .duel-actions button {
-  padding: 0.25rem 0.6rem;
-  min-height: 40px;
-  font-size: var(--nb-font-size-xs);
 }
 .likes-game .game-actionbar {
   background: var(--l-panel);

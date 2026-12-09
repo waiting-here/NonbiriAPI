@@ -8,6 +8,7 @@ import {
 } from '@shared/operations/recurringDiscount';
 import { normalizeSmartBackoffFields } from '@shared/operations/smartBackoff';
 import { responseFields } from '@shared/query/responseFields';
+import { codePointEnd } from '@shared/utils/textLimits';
 import { normalizeModelTypes } from '@shared/modelTypes';
 import { normalizeCharitySuccess } from '@shared/operations/charitySuccess';
 import { normalizeLoanView } from '@shared/operations/loans';
@@ -99,8 +100,8 @@ function text(
 ): string {
   if (
     typeof value !== 'string' ||
-    Array.from(value).length > maximum ||
-    new TextEncoder().encode(value).byteLength > maximumBytes ||
+    codePointEnd(value, maximum) < value.length ||
+    (value.length * 3 > maximumBytes && new TextEncoder().encode(value).byteLength > maximumBytes) ||
     hasForbiddenControl(value)
   )
     invalid(field);
@@ -348,16 +349,6 @@ function normalizeCapabilityTokenPrices(
   };
 }
 
-function requireDiscountProjection(
-  base: string,
-  discounted: string,
-  percent: number,
-  field: string,
-): void {
-  const expected = ((BigInt(base) * BigInt(percent) + 99n) / 100n).toString();
-  if (discounted !== expected) invalid(field);
-}
-
 export function normalizeCharityCapabilityModel(value: unknown): CharityCapabilityModel {
   const item = record(
     value,
@@ -414,10 +405,7 @@ export function normalizeCharityCapabilityModel(value: unknown): CharityCapabili
       'current_user_modalities_milli',
     ],
   );
-  const normalizedPricing: CharityCapabilityModel['pricing'] = normalizeBasePricing(
-    pricing,
-    discountPercent,
-  );
+  const normalizedPricing: CharityCapabilityModel['pricing'] = normalizeBasePricing(pricing);
   if (pricing.long_context != null) {
     const long = record(
       pricing.long_context,
@@ -438,7 +426,7 @@ export function normalizeCharityCapabilityModel(value: unknown): CharityCapabili
       ],
     );
     normalizedPricing.longContext = {
-      ...normalizeBasePricing({ ...long, mode: pricing.mode }, discountPercent),
+      ...normalizeBasePricing({ ...long, mode: pricing.mode }),
       inputThreshold: positiveContextThreshold(long.input_threshold),
     };
   }
@@ -990,7 +978,7 @@ function normalizeThursdayNext(value: unknown): ThursdayNext | null {
   const opensAt = timestamp(item.opens_at, 'Thursday next opens timestamp');
   const closesAt = timestamp(item.closes_at, 'Thursday next closes timestamp');
   const entry = creditAmount(item.entry, 'Thursday next entry', MAX_MONEY_MILLI);
-  if (closesAt !== opensAt + 86_400 || amountToMilli(entry) === 0n) invalid('Thursday next period');
+  if (closesAt <= opensAt || amountToMilli(entry) === 0n) invalid('Thursday next period');
   return {
     periodId: opaquePeriodID(item.period_id, 'Thursday next period id'),
     opensAt,
@@ -1057,9 +1045,6 @@ function normalizeThursday(value: unknown): ActivitiesSnapshot['thursday'] {
   const lastResult = normalizeThursdayLastResult(item.last_result);
   if (!enabled && state !== 'unavailable') invalid('Thursday enabled state');
   if (state !== 'unavailable' && !enabled) invalid('Thursday state');
-  if (current && current.closesAt !== current.opensAt + 86_400) {
-    invalid('Thursday period interval');
-  }
   if (current && current.opensAt > serverNow) invalid('Thursday current period');
   if (next && next.opensAt <= serverNow) invalid('Thursday next period');
   if (current && next && current.periodId === next.periodId) invalid('Thursday period identities');
@@ -1169,7 +1154,6 @@ export function isDimensionExhausted(
 
 function normalizeBasePricing(
   pricing: UnknownRecord,
-  discountPercent: number,
 ): import('./types').CharityBasePricing {
   let normalizedPricing: import('./types').CharityBasePricing;
   if (pricing.mode === 'per_request' || pricing.mode === 'per_search_unit') {
@@ -1183,12 +1167,6 @@ function normalizeBasePricing(
     const userPriceMilli = capabilityMilli(pricing.user_price_milli, 'charity model request price');
     const discountedUserPriceMilli = capabilityMilli(
       pricing.discounted_user_price_milli,
-      'charity model discounted request price',
-    );
-    requireDiscountProjection(
-      userPriceMilli,
-      discountedUserPriceMilli,
-      discountPercent,
       'charity model discounted request price',
     );
     normalizedPricing = {
@@ -1216,14 +1194,6 @@ function normalizeBasePricing(
       pricing.discounted_user_prices_milli,
       'charity model discounted token prices',
     );
-    for (const key of ['uncachedInput', 'cacheWriteInput', 'cacheReadInput', 'output'] as const) {
-      requireDiscountProjection(
-        userPricesMilli[key],
-        discountedUserPricesMilli[key],
-        discountPercent,
-        `charity model discounted ${key} price`,
-      );
-    }
     normalizedPricing = {
       mode: 'per_token',
       userPricesMilli,

@@ -425,21 +425,24 @@ export function EndpointManagement({
           ) : result.data.data.length === 0 ? (
             <EmptyState title={t('common.noResults')} body={t('common.noResultsBody')} />
           ) : (
-            <DataTable
-              caption={t('management.endpoints.title')}
-              rows={result.data.data}
-              rowKey={(group) => group.base_url}
-              columns={[
-                ...(canTag
-                  ? [
-                      {
-                        key: 'select',
-                        header: (
-                          <TableCheckbox
-                            indeterminate={
-                              selected.length > 0 && selected.length < selectable.length
-                            }
-                            aria-label={t('management.endpoints.selectAll')}
+            <div className="nb-wide-table-region">
+              <DataTable
+                caption={t('management.endpoints.title')}
+                rows={result.data.data}
+                rowKey={(group) => group.base_url}
+                columns={[
+                  ...(canTag
+                    ? [
+                        {
+                          key: 'select',
+                          header: (
+                            <TableCheckbox
+                              indeterminate={
+                                selected.length > 0 && selected.length < selectable.length
+                              }
+                              text={t('management.endpoints.selectAll')}
+                              title={t('management.endpoints.selectAll')}
+                              aria-label={t('management.endpoints.selectAll')}
                             checked={
                               selectable.length > 0 &&
                               selectable.every((group) => selected.includes(group.base_url))
@@ -656,7 +659,8 @@ export function EndpointManagement({
                   />
                 ) : null
               }
-            />
+              />
+            </div>
           )}
           {!result.error && result.data ? (
             <PagePagination

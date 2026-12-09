@@ -138,6 +138,14 @@ describe('charity catalog normalizer', () => {
     ).toThrow();
   });
 
+  it('keeps catalog prices when an optional success summary is unreadable', () => {
+    const source = catalogModel({ recent_success: { rate: 'broken' } });
+    const result = normalizeCharityCatalog(catalogPage([source])).models[0];
+    expect(result.recentSuccess).toBeNull();
+    expect(result.fullName).toBe(source.full_name);
+    expect(result.pricing).toEqual(normalizeCharityCatalog(catalogPage()).models[0].pricing);
+  });
+
   it('keeps resource availability independent from the reader level', () => {
     expect(
       normalizeCharityCatalog(

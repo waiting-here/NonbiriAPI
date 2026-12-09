@@ -63,7 +63,7 @@ func TestEmbeddingRejectsInvalidInputsAndNestedDuplicates(t *testing.T) {
 			t.Fatalf("accepted input %s", input)
 		}
 	}
-	for _, extra := range []string{`,"stream":true`, `,"stream":null`, `,"encoding_format":null`, `,"encoding_format":"bytes"`, `,"dimensions":null`, `,"dimensions":0`, `,"dimensions":1e0`, `,"dimensions":2147483648`, `,"user":null`, `,"user":"\u0000"`, `,"user":"` + strings.Repeat("a", 513) + `"`, `,"vendor":{"key":1,"k\u0065y":2}`, `,"vendor":[{"x":1,"x":2}]`, `,"model":"second"`} {
+	for _, extra := range []string{`,"stream":true`, `,"stream":"false"`, `,"stream":0`, `,"stream":null,"stream":false`, `,"encoding_format":null`, `,"encoding_format":"bytes"`, `,"dimensions":null`, `,"dimensions":0`, `,"dimensions":1e0`, `,"dimensions":2147483648`, `,"user":null`, `,"user":"\u0000"`, `,"user":"` + strings.Repeat("a", 513) + `"`, `,"vendor":{"key":1,"k\u0065y":2}`, `,"vendor":[{"x":1,"x":2}]`, `,"model":"second"`} {
 		if r, err := DecodeEmbeddingRequest(strings.NewReader(`{"model":"p/m","input":"a"`+extra+`}`), MaxRequestBodyBytes); err == nil {
 			r.Clear()
 			t.Fatalf("accepted fields %s", extra)

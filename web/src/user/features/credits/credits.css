@@ -4,26 +4,68 @@
   min-width: 0;
 }
 .credit-history__overview .nb-stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   padding: 0;
 }
 .credit-history__overview .nb-stat {
-  display: grid;
-  gap: var(--nb-space-2);
-  min-width: 0;
+  flex: 1 1 12rem;
+  gap: var(--nb-space-1);
+  padding: var(--nb-space-3);
+}
+.credit-history__overview .nb-stat strong {
+  font-size: clamp(var(--nb-font-size-md), 7cqi, var(--nb-font-size-xl));
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .credit-history__overview .nb-stat > span {
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
-.credit-history__supply {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--nb-space-1);
-  margin: var(--nb-space-2) var(--nb-space-4) 0 0;
-  color: var(--nb-color-text-muted);
-  font-size: var(--nb-font-size-sm);
+.credit-history__toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-3) var(--nb-space-6);
+  margin-bottom: var(--nb-space-3);
+}
+.credit-history__periods {
+  gap: var(--nb-space-2);
+}
+.credit-history__periods .nb-btn {
+  min-height: 2.5rem;
+}
+.credit-history .nb-filter__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.credit-history .nb-filter__row .nb-filter__search > .nb-field--filter {
+  grid-row: auto;
+  max-inline-size: none;
+}
+.credit-history .nb-filter__actions {
+  grid-row: auto;
+  grid-column: 1 / -1;
+}
+@container nb-filter (width >= 68rem) {
+  .credit-history .nb-filter__row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) repeat(2, minmax(15rem, 1.25fr)) auto;
+  }
+  .credit-history .nb-filter__actions {
+    grid-column: auto;
+  }
+}
+@container nb-filter (width < 32rem) {
+  .credit-history .nb-filter__row .nb-field:has(input[type='datetime-local']) {
+    grid-column: 1 / -1;
+  }
+}
+@media (width < 32rem) {
+  .credit-history__toolbar .credit-history__periods {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .credit-history__time-note {
   color: var(--nb-color-text-muted);
@@ -73,11 +115,11 @@
   margin-top: var(--nb-space-5);
 }
 @media (width < 48rem) {
-  .credit-history__overview .nb-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .credit-history__overview .nb-stat {
+    flex-basis: calc(50% - var(--nb-space-2));
   }
-  .credit-history__balance--long {
-    grid-column: 1 / -1;
+  .credit-history__overview .credit-history__balance--long {
+    flex-basis: 100%;
   }
 }
 @media (width < 40rem) {

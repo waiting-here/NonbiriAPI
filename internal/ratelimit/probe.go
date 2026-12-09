@@ -81,7 +81,8 @@ type ProbeDecision struct {
 // ProbeLimiter is a bounded per-user sliding-window limiter. It does not use a
 // global counter, so one user's probes cannot consume another user's budget.
 type ProbeLimiter struct {
-	mu sync.Mutex
+	nextExpiry time.Time
+	mu         sync.Mutex
 
 	clock              Clock
 	window             time.Duration
@@ -204,6 +205,7 @@ func (p *ProbeLimiter) Allow(userID int64, limit int) (ProbeDecision, error) {
 		}
 	}
 	records = append(records, now)
+	rememberExpiry(&p.nextExpiry, now.Add(p.window))
 	p.hits[userID] = records
 	return ProbeDecision{
 		Allowed: true,
@@ -231,11 +233,16 @@ func (p *ProbeLimiter) earliestExpiryLocked(records []time.Time, now time.Time) 
 }
 
 func (p *ProbeLimiter) purgeLocked(now time.Time) {
+	if p.nextExpiry.IsZero() || now.Before(p.nextExpiry) {
+		return
+	}
+	p.nextExpiry = time.Time{}
 	cutoff := now.Add(-p.window)
 	for userID, records := range p.hits {
 		write := 0
 		for _, record := range records {
 			if record.After(cutoff) {
+				rememberExpiry(&p.nextExpiry, record.Add(p.window))
 				records[write] = record
 				write++
 			}

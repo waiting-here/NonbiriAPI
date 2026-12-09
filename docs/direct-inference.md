@@ -7,7 +7,7 @@ accounting and log rules in the [HTTP contract](api-contract.md).
 
 New or edited service and donation submissions authorize the selected protocol's
 complete service set. Existing grants and approved donations keep their saved
-scope until explicitly edited; omission on legacy APIs does not mean all services.
+scope until explicitly edited. On endpoint creation, omitting `native_services` selects the defaults for that connector type.
 At model binding, choose the upstream native services to use. New bindings start
 with all currently authorized services selected, while edits preserve the saved
 subset. At least one retained service must serve the target model through the
@@ -22,14 +22,14 @@ failure. Each upstream model must also support the requested operation.
 
 | Connector type | Supported platform operations |
 | --- | --- |
-| `openai-compatible` | Explicit OpenAI family services below; legacy omission authorizes Chat, embeddings and image generation. |
-| `openai-chat-completions` | The same explicit OpenAI family services; legacy omission authorizes Chat. |
-| `openai-responses` | The same explicit OpenAI family services; legacy omission authorizes Responses. |
+| `openai-compatible` | Explicit OpenAI family services below. The default selection authorizes Chat, embeddings and image generation. |
+| `openai-chat-completions` | The same explicit OpenAI family services. The default selection authorizes Chat. |
+| `openai-responses` | The same explicit OpenAI family services. The default selection authorizes Responses. |
 | `anthropic-compatible` | The supported Chat-to-Messages subset. |
 | `ai-sdk-gateway-v3` | Chat, bounded Responses conversion, image generation, text embeddings and rerank using specification v3. |
 | `ai-sdk-gateway-v4` | The same four service families using specification v4, including common reasoning and embedding dimensions. |
 | `google-gemini` | The supported Chat-to-GenerateContent subset. |
-| `openai-decisions` | The same explicit OpenAI family services; legacy omission authorizes Decisions. |
+| `openai-decisions` | The same explicit OpenAI family services. The default selection authorizes Decisions. |
 | `typesafe-systemone` | Native System One, with separate model discovery. |
 | `cohere-rerank` | Cohere rerank request, result and billed-unit format. |
 | `jina-rerank` | Jina rerank request, result and token format. |
@@ -46,8 +46,7 @@ bounded Chat/Responses conversion, and no failed call probes another protocol.
 For example, an `openai-responses` binding explicitly authorized for embeddings
 can use `/embeddings`; an `openai-chat-completions` binding authorized for
 `responses` uses `/responses` directly. The upstream model must support that
-service. Gateway omission keeps its legacy text service; other services require
-selection. Omitted legacy API fields never expand existing grants.
+service. Gateway defaults to its text service. Select other services explicitly. Existing grants keep their authorized scope.
 
 For OpenAI-shaped direct calls, configure the complete upstream API mount: a base
 such as `https://provider.example/v1` receives `/responses`, `/rerank` or the
@@ -164,21 +163,22 @@ sending upstream.
 Gateway v3/v4 uses the bounded Responses-to-Chat subset before compiling its
 native language-model request, then projects validated Chat output to Responses.
 It does not add compact/input-token routes or arbitrary Responses parameters.
-The required `store:false` must pass an explicit target storage policy; see
-[Gateway model controls](gateway-model-controls.md#storage).
+The required `store:false` maps to `providerOptions.openai.store` on `openai/*`
+targets and rejects on other prefixes; see
+[Gateway model controls](gateway-model-controls.md).
 
-When Chat uses the Responses service, messages support text, HTTPS/data images, function
-tools and complete matched results, tool choice, parallel tools, temperature,
-top-p, reasoning effort, cache key/retention and supported text/JSON formats.
+When Chat uses the Responses service, messages support text (including `[{"type":"text",...}]` tool outputs and assistant `refusal` blocks), HTTPS/data images (`auto`, `low`, `high`, `original`), function
+tools (including omitted zero-arg `parameters`) and complete matched results, tool choice, parallel tools, temperature,
+top-p, `verbosity`, reasoning effort (`none` through `max`), `prompt_cache_key`, cache retention, `url_citation` annotations and supported text/JSON formats.
 Output limits map to `max_output_tokens`. Omitted Chat function `strict` remains
-false. Stop sequences, penalties, logit bias, multiple candidates and built-in
+false. Stop sequences, penalties, non-empty logit bias, multiple candidates and built-in
 tools cannot be converted. Bounded encrypted reasoning continuation uses the
 explicit extension described in [Responses Chat](content-protocols.md#responses-chat).
 
 When Responses uses the Chat service, input supports inline text and URL/data
-images, `instructions`, complete function-call/output history, function tools
-and choice, `max_output_tokens`, `temperature`, `top_p`, `parallel_tool_calls`
-and representable `text.format` values (`text`, `json_object`, `json_schema`).
+images (`auto`, `low`, `high`, `original`), `instructions`, complete function-call/output history (including `[{"type":"input_text",...}]` outputs and `url_citation` annotations), function tools
+and choice, `max_output_tokens`, `temperature`, `top_p`, `text.verbosity`, `prompt_cache_key`, `parallel_tool_calls`
+and representable `text.format` values (`text`, `json_object`, `json_schema`), without injecting `n:1`.
 Text-only content blocks in Chat replies also map to Responses output text.
 Omitted Responses function `strict` uses supported strict-schema normalization;
 schemas outside that subset need an explicit representable strict setting.

@@ -22,44 +22,72 @@ export type SessionHeaderDraft = Omit<SessionHeader, 'idle_seconds'> & {
   idle_seconds: number | '';
 };
 
+interface UnavailableSessionHeader {
+  unavailable: true;
+  name?: string;
+  format?: string;
+  idle_seconds?: number;
+}
+export type StoredSessionHeader = SessionHeader | UnavailableSessionHeader;
+export const isUnavailableSessionHeader = (
+  row: StoredSessionHeader,
+): row is UnavailableSessionHeader => 'unavailable' in row;
+
+export function normalizeSessionHeaders(value: unknown, kind: 'input'): SessionHeader[];
+export function normalizeSessionHeaders(value: unknown): StoredSessionHeader[];
 export function normalizeSessionHeaders(
   value: unknown,
   kind: 'response' | 'input' = 'response',
-): SessionHeader[] {
-  const invalid = (): never => {
-    throw new ApiError(
-      kind === 'input' ? 'invalid_request' : 'invalid_response',
-      'Invalid session header configuration.',
-      kind === 'input' ? 400 : 200,
-    );
+): StoredSessionHeader[] {
+  const unavailable = (
+    details: Omit<UnavailableSessionHeader, 'unavailable'> = {},
+  ): UnavailableSessionHeader => {
+    if (kind === 'input')
+      throw new ApiError('invalid_request', 'Invalid session header configuration.', 400);
+    return { unavailable: true, ...details };
   };
   if (value === undefined && kind === 'response') return [];
-  if (!Array.isArray(value) || value.length > 16) return invalid();
+  if (!Array.isArray(value) || value.length > 16) return [unavailable()];
   return value.map((item: unknown) => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return invalid();
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return unavailable();
     const entry = item as Record<string, unknown>;
-    if (Object.keys(entry).some((key) => !['name', 'idle_seconds', 'format'].includes(key)))
-      return invalid();
+    if (
+      kind === 'input' &&
+      Object.keys(entry).some((key) => !['name', 'idle_seconds', 'format'].includes(key))
+    )
+      return unavailable();
     const idle =
       entry.idle_seconds === undefined ? DEFAULT_SESSION_HEADER_IDLE : entry.idle_seconds;
     const format = entry.format === undefined ? 'uuid_v4' : entry.format;
+    const name =
+      typeof entry.name === 'string' && entry.name.trim() && entry.name.length <= 128
+        ? entry.name
+        : undefined;
+    const idleSeconds =
+      typeof idle === 'number' && Number.isInteger(idle) && idle >= 0 && idle <= 86400
+        ? idle
+        : undefined;
     if (
-      typeof entry.name !== 'string' ||
-      !entry.name.trim() ||
-      entry.name.length > 128 ||
-      typeof idle !== 'number' ||
-      !Number.isInteger(idle) ||
-      idle < 0 ||
-      idle > 86400 ||
+      !name ||
+      idleSeconds === undefined ||
       !SESSION_HEADER_FORMATS.includes(format as SessionHeaderFormat)
-    )
-      return invalid();
-    return { name: entry.name, idle_seconds: idle, format: format as SessionHeaderFormat };
+    ) {
+      return unavailable({
+        ...(name ? { name } : {}),
+        ...(idleSeconds === undefined ? {} : { idle_seconds: idleSeconds }),
+        ...(typeof format === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(format) ? { format } : {}),
+      });
+    }
+    return { name, idle_seconds: idleSeconds, format: format as SessionHeaderFormat };
   });
 }
 
-export const sessionHeaderDraft = (value: readonly SessionHeader[] = []): SessionHeaderDraft[] =>
-  value.map((row) => ({ ...row }));
+export const sessionHeaderDraft = (
+  value: readonly StoredSessionHeader[] = [],
+): SessionHeaderDraft[] =>
+  value
+    .filter((row): row is SessionHeader => !isUnavailableSessionHeader(row))
+    .map((row) => ({ ...row }));
 export const validSessionHeaderDraft = (value: readonly SessionHeaderDraft[]) =>
   value.every(
     (row) =>
@@ -78,8 +106,8 @@ export function buildSessionHeaders(value: readonly SessionHeaderDraft[]): Sessi
   );
 }
 export function sameSessionHeaders(
-  left: readonly (SessionHeaderInput | SessionHeaderDraft)[] = [],
-  right: readonly (SessionHeaderInput | SessionHeaderDraft)[] = [],
+  left: readonly (StoredSessionHeader | SessionHeaderInput | SessionHeaderDraft)[] = [],
+  right: readonly (StoredSessionHeader | SessionHeaderInput | SessionHeaderDraft)[] = [],
 ): boolean {
   const signature = (values: readonly (SessionHeaderInput | SessionHeaderDraft)[]) =>
     values
@@ -92,5 +120,12 @@ export function sameSessionHeaders(
         format: row.format ?? 'uuid_v4',
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  return JSON.stringify(signature(left)) === JSON.stringify(signature(right));
+  const readable = (
+    row: StoredSessionHeader | SessionHeaderInput | SessionHeaderDraft,
+  ): row is SessionHeaderInput | SessionHeaderDraft => !('unavailable' in row);
+  return (
+    left.every(readable) &&
+    right.every(readable) &&
+    JSON.stringify(signature(left)) === JSON.stringify(signature(right))
+  );
 }

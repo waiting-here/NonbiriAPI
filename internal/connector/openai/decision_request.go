@@ -15,6 +15,7 @@ import (
 // DecisionRequest is an independently validated, non-streaming Decisions
 // request. Its evidence and questions never enter a chat transformation.
 type DecisionRequest struct {
+	borrowed  bool
 	fields    []jsonField
 	bodyLimit int64
 	excluded  []string
@@ -307,8 +308,9 @@ func validDecisionInput(raw []byte, images *int) bool {
 		case "function_call", "custom_tool_call":
 			payload := "arguments"
 			maxName := 128
+			maxNamespace := 128
 			if kind == "custom_tool_call" {
-				payload, maxName = "input", 64
+				payload, maxName, maxNamespace = "input", 64, 64
 			}
 			if _, ok := decisionObject(raw, "type", "call_id", "name", "id", "namespace", "status", payload); !ok {
 				return false
@@ -316,7 +318,7 @@ func validDecisionInput(raw []byte, images *int) bool {
 			if _, ok := decisionString(object["name"], 1, maxName); !ok {
 				return false
 			}
-			if _, ok := decisionString(object[payload], 0, 1<<20); !ok || !optionalDecisionString(object["namespace"], 1, 64, true) || calls[id] != "" {
+			if _, ok := decisionString(object[payload], 0, 1<<20); !ok || !optionalDecisionString(object["namespace"], 1, maxNamespace, true) || calls[id] != "" {
 				return false
 			}
 			calls[id] = kind
@@ -443,6 +445,10 @@ func (r *DecisionRequest) Clear() {
 	if r == nil {
 		return
 	}
+	if r.borrowed {
+		*r = DecisionRequest{}
+		return
+	}
 	clearFields(r.fields)
 	for _, question := range r.questions {
 		clear(question.name)
@@ -452,6 +458,18 @@ func (r *DecisionRequest) Clear() {
 	}
 	*r = DecisionRequest{}
 }
+
+// BorrowForAttempt creates a physical view valid until its prepared source is
+// changed or cleared. Field selection and scalar settings are local to the view.
+func (r *DecisionRequest) BorrowForAttempt() *DecisionRequest {
+	if r == nil {
+		return nil
+	}
+	view := *r
+	view.borrowed = true
+	return &view
+}
+
 func (r *DecisionRequest) CloneForAttempt() *DecisionRequest {
 	if r == nil {
 		return nil
@@ -486,7 +504,7 @@ func (r *DecisionRequest) ExcludeFields(names []string) error {
 		return err
 	}
 	r.excluded = fields
-	r.fields = excludeRequestFields(r.fields, fields)
+	r.fields = excludeRequestFields(r.fields, fields, r.borrowed)
 	return nil
 }
 func (r *DecisionRequest) marshalUpstream(model, identifier string) ([]byte, error) {

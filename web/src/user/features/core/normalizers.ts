@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { keyQueueFields, normalizeKeyQueue } from '@shared/operations/keyQueue';
 import {
   normalizeNativeServices,
@@ -14,12 +15,12 @@ import { normalizeCloudflareProxyMode } from '@shared/cloudflareProxy';
 import { responseFields } from '@shared/query/responseFields';
 import { normalizeModelTypes } from '@shared/modelTypes';
 import { automaticRestrictions } from '@shared/operations/restrictions';
-import { oneOf } from '@shared/operations/wire';
+import { cursor as wireCursor, oneOf } from '@shared/operations/wire';
 import { ApiError } from '@shared/query/http';
 import { normalizeRolePolicy } from '@shared/rolePolicy';
 import { normalizeStewardPermissions } from '@shared/operations/stewardPermissions';
 import { INFERENCE_LIMITS, type ManagedLimitKey } from '@shared/operations/userInferenceLimits';
-import { normalizeTransportRule } from '@shared/transportRule';
+import { readTransportRule } from '@shared/transportRule';
 import { normalizeAnnouncementSummary } from '../operations/data';
 import {
   CONNECTOR_TYPES,
@@ -266,7 +267,6 @@ export function normalizePage<T>(
 ): Page<T> {
   const record = responseRecord(value, ['data', 'next_cursor'], [], `${label} page`);
   const data = boundedArray(record.data, normalize, label);
-  uniqueBy(data, (item) => JSON.stringify(item), `${label} page`);
   return { data, next_cursor: nullableCursor(record.next_cursor) };
 }
 
@@ -530,7 +530,11 @@ export function normalizeHomeGameSummary(value: unknown): HomeGameSummary[] {
 }
 
 export function normalizeHomeAnnouncementPage(value: unknown): Page<HomeAnnouncementSummary> {
-  const result = normalizePage(value, normalizeAnnouncementSummary, 'announcements');
+  const page = responseRecord(value, ['data', 'next_cursor'], [], 'announcements page');
+  const result = {
+    data: boundedArray(page.data, normalizeAnnouncementSummary, 'announcements'),
+    next_cursor: wireCursor(page.next_cursor, 'home announcement cursor'),
+  };
   uniqueBy(result.data, (item) => item.id, 'announcement page');
   return result;
 }
@@ -1409,12 +1413,7 @@ export function normalizeModel(value: unknown): Model {
   const model = logicalName(record.model, 'logical model name');
   const fullName = scalarString(record.full_name, 'logical model full name');
   if (fullName !== `${provider}/${model}`) invalid('logical model full name');
-  if (
-    record.route_strategy !== 'ordered' &&
-    record.route_strategy !== 'random' &&
-    record.route_strategy !== 'cache_balanced'
-  )
-    invalid('route strategy');
+  const strategy = scalarString(record.route_strategy, 'route strategy');
   const createdAt = unixTime(record.created_at, 'logical model creation time');
   const updatedAt = unixTime(record.updated_at, 'logical model update time');
   if (updatedAt < createdAt) invalid('logical model update time');
@@ -1434,8 +1433,8 @@ export function normalizeModel(value: unknown): Model {
     provider,
     model,
     full_name: fullName,
-    transport_rule: normalizeTransportRule(record.transport_rule),
-    route_strategy: record.route_strategy,
+    transport_rule: readTransportRule(record.transport_rule),
+    route_strategy: strategy,
     model_types: normalizeModelTypes(record.model_types),
     silent_retry: exactBoolean(record.silent_retry, 'silent retry setting'),
     flatten_tool_calls: exactBoolean(record.flatten_tool_calls, 'tool call setting'),
@@ -1616,7 +1615,7 @@ export function canonicalBaseURLPreview(
   const trimmed = value.trim();
   if (
     trimmed.length === 0 ||
-    Array.from(trimmed).length > 4_096 ||
+    exceedsCodePointLimit(trimmed, 4_096) ||
     new TextEncoder().encode(trimmed).byteLength > 4_096 ||
     hasForbiddenScalar(trimmed)
   ) {
@@ -1719,7 +1718,7 @@ function clientScalarString(
     typeof value !== 'string' ||
     hasForbiddenScalar(value) ||
     (!allowEmpty && value.length === 0) ||
-    Array.from(value).length > maximum
+    exceedsCodePointLimit(value, maximum)
   ) {
     throw new ApiError('invalid_request', `Invalid ${label}.`, 400);
   }

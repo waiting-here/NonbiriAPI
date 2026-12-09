@@ -25,23 +25,10 @@ type Engine struct {
 	passives          map[string]catalog.Passive
 }
 
-func New(mode string) (*Engine, error) {
-	return newEngine(mode, catalog.Load)
-}
+func New(mode string) (*Engine, error) { return NewWithCatalog(mode, catalog.Load) }
 
-func NewBalanceV3(mode string) (*Engine, error) { return newEngine(mode, catalog.LoadBalanceV3) }
-
-func NewPriorBalance(mode string) (*Engine, error) { return newEngine(mode, catalog.LoadPriorBalance) }
-
-func NewHistorical(mode string) (*Engine, error) {
-	return newEngine(mode, catalog.LoadHistorical)
-}
-
-func NewLegacy(mode string) (*Engine, error) {
-	return newEngine(mode, catalog.LoadLegacy)
-}
-
-func newEngine(mode string, load func(string) (catalog.Config, string, error)) (*Engine, error) {
+// NewWithCatalog uses an explicitly selected, validated catalog for this simulation.
+func NewWithCatalog(mode string, load func(string) (catalog.Config, string, error)) (*Engine, error) {
 	c, hash, err := load(mode)
 	if err != nil {
 		return nil, err

@@ -1,9 +1,10 @@
+import { connectionKeys } from './ResourceList';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormActions, Note } from '@shared/components/ui';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ConnectionOperationNotice } from './OperationNotice';
-import { connectionAPI, resourcePath } from './api';
+import { connectionAPI, normalizeConnection, resourcePath } from './api';
 import { useMetadataOperation } from './useMetadataOperation';
 import type { Connection } from './types';
 
@@ -25,7 +26,11 @@ export function ConnectionEditor({
   const [deleting, setDeleting] = useState<string | null>(null);
   const path = '/api/connections/' + resourcePath(connection.id);
   const read = (signal: AbortSignal) => connectionAPI.get(connection.id, signal);
-  const save = useMetadataOperation(accountId, path, 'PATCH', read, onSaved);
+  const save = useMetadataOperation(accountId, path, 'PATCH', read, onSaved, undefined, {
+    key: [...connectionKeys.root(accountId), 'connection', connection.id],
+    id: connection.id,
+    decode: normalizeConnection,
+  });
   const remove = useMetadataOperation(accountId, path, 'DELETE', read, onDeleted);
   const locked = save.isPending || save.outcome === 'unknown';
   return (

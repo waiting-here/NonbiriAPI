@@ -234,12 +234,34 @@ test('protocol unlink preserves a shared credential and deletion refreshes donat
       exact: true,
     });
     await expect(unlinkDialog).toContainText(core['endpoints.deleteKeyBody']);
-    const unlinked = responseFor(page, 'DELETE', `/api/endpoints/${openai.id}/keys/${removed.id}`);
-    await unlinkDialog
-      .getByRole('button', { name: core['endpoints.deleteKey'], exact: true })
-      .click();
-    expect((await unlinked).status()).toBe(204);
-    await expect(removedRow).toHaveCount(0);
+    let releaseKeyList!: () => void;
+    const keyListGate = new Promise<void>((resolve) => {
+      releaseKeyList = resolve;
+    });
+    let waitingForKeyList = false;
+    const keyListPath = (url: URL) => url.pathname === `/api/endpoints/${openai.id}/keys`;
+    await page.route(keyListPath, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      waitingForKeyList = true;
+      await keyListGate;
+      await route.continue();
+    });
+    try {
+      const unlinked = responseFor(
+        page,
+        'DELETE',
+        `/api/endpoints/${openai.id}/keys/${removed.id}`,
+      );
+      await unlinkDialog
+        .getByRole('button', { name: core['endpoints.deleteKey'], exact: true })
+        .click();
+      expect((await unlinked).status()).toBe(204);
+      await expect.poll(() => waitingForKeyList).toBe(true);
+      await expect(removedRow).toHaveCount(0);
+    } finally {
+      releaseKeyList();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
     expect(await api<Credential>(owner, state, '/api/credentials/' + shared.id)).toMatchObject({
       revision: shared.revision,
       credential_version: shared.credential_version,

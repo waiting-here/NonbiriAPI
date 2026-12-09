@@ -9,98 +9,42 @@ import (
 )
 
 type Rules struct {
-	engines      map[string]*engine.Engine
-	legacy       bool
-	historical   bool
-	balanceV3    bool
-	priorBalance bool
-	supported    map[string]*Rules
+	engines       map[string]*engine.Engine
+	designVersion string
 }
 
 var _ duel.Rules = (*Rules)(nil)
 
 func NewRules() (*Rules, error) {
-	r := &Rules{engines: map[string]*engine.Engine{}, supported: map[string]*Rules{}}
+	r := &Rules{engines: make(map[string]*engine.Engine), designVersion: catalog.DesignVersion}
 	for _, mode := range []string{"quick", "standard"} {
 		e, err := engine.New(mode)
 		if err != nil {
 			return nil, err
 		}
 		r.engines[mode] = e
-		r.supported[e.ContentHash()] = r
-		v3, err := engine.NewBalanceV3(mode)
-		if err != nil {
-			return nil, err
-		}
-		r.supported[v3.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: v3}, balanceV3: true}
-		prior, err := engine.NewPriorBalance(mode)
-		if err != nil {
-			return nil, err
-		}
-		r.supported[prior.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: prior}, priorBalance: true}
-		previous, err := engine.NewHistorical(mode)
-		if err != nil {
-			return nil, err
-		}
-		r.supported[previous.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: previous}, historical: true}
-		old, err := engine.NewLegacy(mode)
-		if err != nil {
-			return nil, err
-		}
-		r.supported[old.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: old}, legacy: true}
 	}
 	return r, nil
 }
-func (*Rules) ID() string { return "likes" }
 
-func (r *Rules) CompatibleCatalogs() ([]duel.Catalog, error) {
-	result := []duel.Catalog{}
-	for _, mode := range []string{"quick", "standard"} {
-		for _, public := range []func(string) (catalog.Snapshot, error){catalog.PublicBalanceV3, catalog.PublicPriorBalance, catalog.PublicHistorical, catalog.PublicLegacy} {
-			old, err := public(mode)
-			if err != nil {
-				return nil, err
-			}
-			body, err := duel.Encode(old)
-			if err != nil {
-				return nil, err
-			}
-			result = append(result, duel.Catalog{Hash: old.ContentHash, DesignVersion: old.DesignVersion, SchemaVersion: old.SchemaVersion, JSON: body})
-		}
-	}
-	return result, nil
+// RulesForMode binds a single catalog's engine and presentation version.
+func RulesForMode(mode string, e *engine.Engine, design string) *Rules {
+	return &Rules{engines: map[string]*engine.Engine{mode: e}, designVersion: design}
 }
 
-// ResolveCatalog selects only embedded, supported content. The service also
-// compares the saved public JSON and metadata with the selected snapshot.
+func (*Rules) ID() string { return "likes" }
 func (r *Rules) ResolveCatalog(mode, hash string) (duel.Rules, error) {
-	if own := r.engines[mode]; own != nil && own.ContentHash() == hash {
+	if e := r.engines[mode]; e != nil && e.ContentHash() == hash {
 		return r, nil
 	}
-	selected := r.supported[hash]
-	if selected == nil || selected.engines[mode] == nil || selected.engines[mode].ContentHash() != hash {
-		return nil, duel.ErrInvariant
-	}
-	return selected, nil
+	return nil, duel.ErrInvariant
 }
 func (r *Rules) Catalog(mode string) (duel.Catalog, error) {
 	if r.engines[mode] == nil {
 		return duel.Catalog{}, duel.ErrInvalidRequest
 	}
-	public := catalog.Public
-	if r.legacy {
-		public = catalog.PublicLegacy
-	} else if r.balanceV3 {
-		public = catalog.PublicBalanceV3
-	} else if r.priorBalance {
-		public = catalog.PublicPriorBalance
-	} else if r.historical {
-		public = catalog.PublicHistorical
-	}
-	c, err := public(mode)
-	if err != nil {
-		return duel.Catalog{}, duel.ErrInvariant
-	}
+	e := r.engines[mode]
+	c := catalog.PublicSnapshot(e.Catalog(), e.ContentHash(), r.designVersion)
 	body, err := duel.Encode(c)
 	return duel.Catalog{Hash: c.ContentHash, DesignVersion: c.DesignVersion, SchemaVersion: c.SchemaVersion, JSON: body}, err
 }

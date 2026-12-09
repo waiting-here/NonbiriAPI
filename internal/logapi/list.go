@@ -63,29 +63,19 @@ func listLogs[T any](ctx context.Context, r *Repository, scope logSearchScope, f
 		return Page[T]{}, err
 	}
 	ctx = logListContext(ctx, scope.role, filter)
-	if filter.Page != nil || r.readAuth != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, logPageTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, logPageTimeout)
+	defer cancel()
 	owner := filterOwner(scope.role, scope.actorID, filter)
 	tokenScope := "logapi-" + scope.role + "-list-v1"
-	now, err := r.decisionNow()
-	if err != nil {
-		return Page[T]{}, err
-	}
-	var tx *sql.Tx
-	if filter.Page == nil && r.readAuth == nil && scope.role != "steward" {
-		// Legacy embedded repositories rely on the caller for cursor authorization.
-		tx, err = r.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		err = translateReadError(ctx, err)
-	} else {
-		tx, err = r.beginSearchRead(ctx, scope, now)
-	}
+	tx, err := r.beginSearchRead(ctx, scope)
 	if err != nil {
 		return Page[T]{}, err
 	}
 	defer tx.Rollback()
+	now, err := r.decisionNow()
+	if err != nil {
+		return Page[T]{}, err
+	}
 	cursor, err := r.decodeListCursor(filter.Cursor, tokenScope, owner)
 	if err != nil {
 		return Page[T]{}, err

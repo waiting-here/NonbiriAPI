@@ -107,48 +107,6 @@ func (s *Service) AutomationCandidates(ctx context.Context, userID, modelID int6
 	return out, err
 }
 
-type AutomationCatalog struct {
-	AutomationPage[ManualCandidate]
-	ManualCatalogRevision string `json:"manual_catalog_revision"`
-	DiscoveryRevision     string `json:"discovery_revision"`
-	DiscoveryState        string `json:"discovery_state"`
-}
-
-func (s *Service) AutomationCatalog(ctx context.Context, userID, donationID, keyID int64, q string, page pagination.Request) (AutomationCatalog, error) {
-	out := AutomationCatalog{}
-	tx, scope, err := s.beginManagementTx(ctx, roleSteward, userID, 0, false, true)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	now, err := s.nowUnix()
-	if err != nil {
-		return out, err
-	}
-	if err = scope.RequireKey(ctx, tx, donationID, keyID, now, false); err != nil {
-		return out, managementScopeError(err)
-	}
-	var owned bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM donation_keys WHERE id=? AND donation_id=?)`, keyID, donationID).Scan(&owned)
-	if err != nil {
-		return out, err
-	}
-	if !owned {
-		return out, ErrNotFound
-	}
-	out.Data, out.Pagination, out.ManualCatalogRevision, err = readManualCandidatesTx(ctx, tx, keyID, q, page)
-	if err != nil {
-		return out, err
-	}
-	var revision int64
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(e.revision,1),COALESCE(e.state,'unknown') FROM donation_keys dk LEFT JOIN model_discovery_evidence e ON e.endpoint_key_id=dk.endpoint_key_id WHERE dk.id=?`, keyID).Scan(&revision, &out.DiscoveryState)
-	if err != nil {
-		return out, err
-	}
-	out.DiscoveryRevision = strconv.FormatInt(revision, 10)
-	return out, tx.Commit()
-}
-
 func (s *Service) AutomationModels(ctx context.Context, actorID int64, query string, page pagination.Request) (AutomationPage[StewardCharityModel], error) {
 	var empty AutomationPage[StewardCharityModel]
 	if ctx == nil || !page.Valid() || !utf8.ValidString(query) || utf8.RuneCountInString(query) > 200 {

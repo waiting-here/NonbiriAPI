@@ -35,7 +35,7 @@ function Wallpaper({ selected }: { selected: string }) {
   const { playback, animated } = useBackgroundPlayback();
   const [theme, setTheme] = useState(colorMode);
   const size = useStageSize();
-  const high = playback.highest || Math.max(...size) * (window.devicePixelRatio || 1) > 1920;
+  const high = playback.highest || Math.max(...size) * (window.devicePixelRatio || 1) >= 1920;
   useEffect(() => {
     const observer = new MutationObserver(() => setTheme(colorMode()));
     observer.observe(document.documentElement, {
@@ -60,7 +60,9 @@ function Wallpaper({ selected }: { selected: string }) {
     });
   }, [selected, theme, high, playback, animated]);
   if (isSpecialTheme(selected))
-    return <SpecialBackdrop theme={selected} dark={theme === 'dark'} high={high} />;
+    return (
+      <SpecialBackdrop theme={selected} dark={theme === 'dark'} high={high} stageSize={size} />
+    );
   if (selected !== 'celestial' && selected !== 'wandering') return null;
   const src = '/assets/gacha/appearances/' + selected + '-' + theme + '.webp?v=7';
   return (

@@ -1,36 +1,38 @@
-import { heartThiefGroundPoint, heartThiefStance } from './heart-thief-stance';
+import { heartThiefStance } from './heart-thief-stance';
 
 export type RomanceTheme = 'elopement' | 'heart-thief';
 
+// Keep the landscape camera in appreciation mode and on desktop workspaces.
+const fitsSidePlacement = (width: number, height: number) =>
+  width >= 1120 || (width >= 1024 && width >= height);
+
 export function romanceAppearancePlacement(width: number, height: number, theme: RomanceTheme) {
-  const desktop = width >= 1024;
+  const desktop = fitsSidePlacement(width, height);
   const source = theme === 'elopement' ? [1024, 1536] : [1086, 1448];
-  // Keep an adult scale beside the 404 px console, including wide viewports.
+  const reserve = width >= 1280 ? Math.max(288, Math.min(544, width * 0.28)) : Infinity;
   const heroHeight =
     theme === 'heart-thief'
-      ? desktop
-        ? Math.min(
-            Math.max(height * 0.92, Math.max(width / 1536, height / 1024) * 1.06 * 1448 * 0.58),
-            // The room can fill a wide, short stage long before the standing figure fits.
-            // Use its registered supporting foot when limiting the visible height.
-            (height * (0.995 - 0.075) * heartThiefStance.contentHeight) /
-              heartThiefStance.anchor[1],
-          )
-        : height * 0.86
-      : height * (desktop ? 0.75 : 0.74);
+      ? height * (desktop ? 0.91 : 0.86)
+      : desktop
+        ? Math.min(height * 0.89, ((reserve / 0.765) * 1536) / 1024)
+        : Math.min(
+            height * (width > height ? 0.9 : 0.86),
+            (Math.max(1, width - 24) * 1536) / (878 - 134),
+          );
   const heroWidth = (heroHeight * source[0]) / source[1];
-  // A tall character plate still leaves room for the flower and hair beside the face.
-  const headMargin = heroWidth * (theme === 'elopement' ? 0.22 : 0.16);
+  // Reserve right margin for Claude's tote bag (x = 638..878 / 1024) and GLM's rotated
+  // invitation envelope corner (x' = 758.7 / 1086 ≈ 0.70) while staying outside the main column.
+  const headMargin = heroWidth * (theme === 'elopement' ? 0.395 : 0.26);
   const sideMargin = Math.max(72, Math.min(184, (width - 1184) / 4));
   const center = desktop
     ? width - Math.max(headMargin, sideMargin + (theme === 'heart-thief' ? 16 : 0))
-    : width * (theme === 'elopement' ? 0.6 : 0.63);
+    : Math.min(
+        width * (theme === 'elopement' ? 0.58 : 0.63),
+        width - 12 - heroWidth * (theme === 'elopement' ? (878 - 512) / 1024 : 0.2),
+      );
   return {
     left: center - heroWidth / 2,
-    top:
-      theme === 'heart-thief' && desktop
-        ? Math.max(height * 0.075, height * 0.995 - heroHeight)
-        : height * 0.975 - heroHeight,
+    top: height * (theme === 'elopement' ? 0.985 : 0.965) - heroHeight,
     width: heroWidth,
     height: heroHeight,
   };
@@ -43,28 +45,30 @@ export function romanceBackdropPlacement(
   theme: RomanceTheme = 'elopement',
 ) {
   if (theme === 'heart-thief') {
-    const desktop = viewportWidth >= 1024;
-    const scale = Math.max(width / 1536, height / 1024) * (desktop ? 1.06 : 1);
     const density = width / viewportWidth;
+    const desktop = fitsSidePlacement(viewportWidth, height / density);
     const hero = romanceAppearancePlacement(viewportWidth, height / density, theme);
-    const characterScale = (hero.height * density) / 1448;
-    const heel = heartThiefGroundPoint(486, 1382);
-    const heelX = (hero.left * density + heel[0] * characterScale) / scale;
-    // The rear edge of the marble floor runs from (430,760) to (1400,925).
-    const floorY = 760 + ((heelX - 430) * 165) / 970;
-    const heelY = hero.top * density + heel[1] * characterScale;
-    const top =
-      viewportWidth >= 640
-        ? Math.max(
-            height - 1024 * scale,
-            Math.min((height - 1024 * scale) * 0.43, heelY - (floorY + 52) * scale),
-          )
-        : 0;
-    return {
-      left: desktop ? 0 : (width - 1536 * scale) * 0.48,
-      top,
-      scale,
-    };
+    const characterScale = (hero.height * density) / heartThiefStance.contentHeight;
+    // The far stiletto is the highest, rightmost point of the two soles.
+    // Use its position on the finished plate, after the character rotation.
+    const heelX = hero.left * density + 686 * characterScale;
+    const heelY = hero.top * density + 1264 * characterScale;
+    // The wall meets the floor along (430,760)–(1400,925). Solve for a
+    // uniform room scale that leaves marble behind the lifted boot even
+    // when the lower edge of the painting is flush with the stage.
+    const pan = desktop ? 0 : 0.48;
+    const slope = 165 / 970;
+    const floorAtHeel = heelY - height * 0.032;
+    const floorScale =
+      (height - floorAtHeel + slope * (heelX - pan * width)) /
+      (1024 - 760 + slope * (430 - pan * 1536));
+    // The curtain sweeps furthest into the room at x=1345.
+    const curtainScale = (heelX + height * 0.05 - pan * width) / (1345 - pan * 1536);
+    const scale = Math.max(width / 1536, height / 1024, floorScale, curtainScale);
+    const left = (width - 1536 * scale) * pan;
+    const floor = 760 * scale + slope * (heelX - left - 430 * scale);
+    const top = Math.max(height - 1024 * scale, Math.min(0, floorAtHeel - floor));
+    return { left, top, scale };
   }
   const scale = Math.max(width / 1536, height / 864);
   return {

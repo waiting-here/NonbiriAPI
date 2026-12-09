@@ -22,11 +22,10 @@ import (
 )
 
 const (
-	MaxDiscoveredModels        = 1000
-	MaxDiscoveredModelIDRunes  = 512
-	MaxDiscoveredProviderRunes = 128
-	MaxModelsBodyBytes         = 1 << 20
-	maxDiscoveryDiagnostic     = 512
+	MaxDiscoveredModels       = 1000
+	MaxDiscoveredModelIDRunes = 512
+	MaxModelsBodyBytes        = connectorcontract.OpenAIModelListBytes
+	maxDiscoveryDiagnostic    = 512
 )
 
 var (
@@ -35,7 +34,6 @@ var (
 	ErrEmptyModelID            = errors.New("model id is empty")
 	ErrModelIDTooLong          = errors.New("model id is too long")
 	ErrInvalidModelID          = errors.New("model id contains invalid characters")
-	ErrProviderTooLong         = errors.New("model provider is too long")
 	ErrInvalidProvider         = errors.New("model provider contains invalid characters")
 	errSensitiveModels         = errors.New("models response contains credential material")
 	ErrModelsResponseTruncated = errors.New("models response is truncated")
@@ -297,9 +295,6 @@ func parseModels(body []byte, guard *sensitiveGuard) ([]connectorcontract.Discov
 			return nil, ErrInvalidModelID
 		}
 		provider := strings.TrimSpace(entry.OwnedBy)
-		if utf8.RuneCountInString(entry.OwnedBy) > MaxDiscoveredProviderRunes {
-			return nil, ErrProviderTooLong
-		}
 		if !validDiscoveryText(entry.OwnedBy) {
 			return nil, ErrInvalidProvider
 		}

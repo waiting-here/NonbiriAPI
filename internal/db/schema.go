@@ -1,7 +1,13 @@
 // Package db owns the current SQLite schema and its validation.
 package db
 
-import _ "embed"
+import (
+	_ "embed"
+
+	"github.com/waiting-here/NonbiriAPI/internal/db/creditretention"
+)
 
 //go:embed generation_two.sql
-var generationTwoSchema string
+var generationTwoBaseSchema string
+
+var generationTwoSchema = generationTwoBaseSchema + "\n" + creditretention.Schema()

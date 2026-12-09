@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/binary"
 	"errors"
 	"time"
 )
@@ -118,96 +117,34 @@ func (r *DonationReview) BackfillEndpointSecrets(ctx context.Context, tx *sql.Tx
 	return nil
 }
 
-// BackfillLegacySecrets proves historical members from retained immutable bodies.
-// The caller commits each batch and resumes from secrets without body identity.
-func (r *DonationReview) BackfillLegacySecrets(ctx context.Context, tx *sql.Tx, ids []int64, now time.Time) error {
-	if len(ids) > 1000 {
-		return ErrReviewMaterial
-	}
-	key, err := r.load(ctx, tx)
-	if err != nil {
-		return err
-	}
-	defer clear(key)
-	legacyKey, err := r.vault.DeriveGenerationTwoSubkey([]byte("credential-report-fingerprint/v1"))
-	if err != nil {
-		return ErrReviewMaterial
-	}
-	defer clear(legacyKey)
-	for _, id := range ids {
-		if id <= 0 {
-			return ErrReviewMaterial
-		}
-		var contextID []byte
-		var encoded, connector, canonicalURL string
-		var createdAt int64
-		var present int
-		if err = tx.QueryRowContext(ctx, `SELECT context_id,encrypted_secret,COALESCE(connector_type,''),COALESCE(canonical_base_url,''),created_at,key_body_review_hmac IS NOT NULL
-FROM endpoint_key_secrets WHERE id=?`, id).Scan(&contextID, &encoded, &connector, &canonicalURL, &createdAt, &present); err != nil {
-			return err
-		}
-		if present != 0 {
-			clear(contextID)
-			continue
-		}
-		credentialContext, err := NewGenerationTwoEndpointKeyContext(contextID)
-		clear(contextID)
-		if err != nil {
-			return ErrReviewMaterial
-		}
-		plaintext, err := r.vault.OpenForGenerationTwoContext(encoded, credentialContext)
-		if err != nil {
-			return ErrReviewMaterial
-		}
-		bodyMAC := hmac.New(sha256.New, key)
-		_, _ = bodyMAC.Write(plaintext)
-		bodyDigest := bodyMAC.Sum(nil)
-		legacyMAC := hmac.New(sha256.New, legacyKey)
-		for _, field := range [][]byte{[]byte(connector), []byte(canonicalURL), plaintext} {
-			var length [4]byte
-			binary.BigEndian.PutUint32(length[:], uint32(len(field)))
-			_, _ = legacyMAC.Write(length[:])
-			_, _ = legacyMAC.Write(field)
-		}
-		legacyDigest := legacyMAC.Sum(nil)
-		clear(plaintext)
-		_, err = tx.ExecContext(ctx, `UPDATE donation_keys SET key_body_review_hmac=?,
-review_revision=(SELECT revision FROM donation_key_review_requirements WHERE hmac=?)
-WHERE report_fingerprint=? AND created_at>=? AND key_body_review_hmac IS NULL`, bodyDigest, bodyDigest, legacyDigest, createdAt)
-		clear(legacyDigest)
-		if err == nil {
-			_, err = tx.ExecContext(ctx, `UPDATE endpoint_key_secrets SET key_body_review_hmac=? WHERE id=? AND key_body_review_hmac IS NULL`, bodyDigest, id)
-		}
-		clear(bodyDigest)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// CaptureDonationKey snapshots the exact immutable credential version at submission.
-func (r *DonationReview) CaptureDonationKey(ctx context.Context, tx *sql.Tx, memberID, endpointKeyID int64, now time.Time) (bool, error) {
+// CaptureSubmission snapshots every member's current credential in the submission
+// transaction. A missing identity prevents approval of the entire submission.
+func (r *DonationReview) CaptureSubmission(ctx context.Context, tx *sql.Tx, donationID int64, members int) (bool, error) {
 	key, err := r.load(ctx, tx)
 	if err != nil {
 		return false, err
 	}
 	clear(key)
-	var secretID int64
-	if err = tx.QueryRowContext(ctx, `SELECT secret_ref_id FROM endpoint_key_current_credentials WHERE id=?`, endpointKeyID).Scan(&secretID); err != nil {
-		return false, err
-	}
-	if err = r.BackfillEndpointSecrets(ctx, tx, []int64{secretID}, now); err != nil {
-		return false, err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE donation_keys SET key_body_review_hmac=(SELECT key_body_review_hmac FROM endpoint_key_secrets WHERE id=?),
- review_revision=(SELECT revision FROM donation_key_review_requirements WHERE hmac=(SELECT key_body_review_hmac FROM endpoint_key_secrets WHERE id=?)) WHERE id=? AND key_body_review_hmac IS NULL`, secretID, secretID, memberID)
+	_, err = tx.ExecContext(ctx, `UPDATE donation_keys AS dk SET (key_body_review_hmac,review_revision)=(
+ SELECT s.key_body_review_hmac,req.revision FROM endpoint_key_current_credentials c
+ JOIN endpoint_key_secrets s ON s.id=c.secret_ref_id
+ LEFT JOIN donation_key_review_requirements req ON req.hmac=s.key_body_review_hmac
+ WHERE c.id=dk.endpoint_key_id AND length(s.key_body_review_hmac)=?)
+ WHERE dk.donation_id=? AND dk.key_body_review_hmac IS NULL`, sha256.Size, donationID)
 	if err != nil {
 		return false, err
 	}
-	var required int
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(r.required,0) FROM donation_keys dk LEFT JOIN donation_key_review_requirements r ON r.hmac=dk.key_body_review_hmac WHERE dk.id=?`, memberID).Scan(&required)
-	return required != 0, err
+	var captured int
+	var required bool
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(dk.key_body_review_hmac),COALESCE(MAX(req.required),0)
+ FROM donation_keys dk LEFT JOIN donation_key_review_requirements req ON req.hmac=dk.key_body_review_hmac
+ WHERE dk.donation_id=?`, donationID).Scan(&captured, &required); err != nil {
+		return false, err
+	}
+	if members < 1 || captured != members {
+		return false, ErrReviewMaterial
+	}
+	return required, nil
 }
 
 func (r *DonationReview) RequireDonation(ctx context.Context, tx *sql.Tx, donationID int64, now time.Time) error {
@@ -310,35 +247,6 @@ func (r *DonationReview) RewrapMaterial(ctx context.Context, tx *sql.Tx, target 
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE donation_review_material SET envelope=?,updated_at=? WHERE id=1`, []byte(encoded), now.Unix())
 	return err
-}
-
-// DonationReviewSnapshot names an original immutable source proven by migration.
-type DonationReviewSnapshot struct {
-	DonationKeyID int64
-	SecretRefID   int64
-}
-
-func (r *DonationReview) BackfillDonationKeys(ctx context.Context, tx *sql.Tx, snapshots []DonationReviewSnapshot, now time.Time) error {
-	if len(snapshots) > 1000 {
-		return ErrReviewMaterial
-	}
-	key, err := r.load(ctx, tx)
-	if err != nil {
-		return err
-	}
-	clear(key)
-	for _, snapshot := range snapshots {
-		if snapshot.DonationKeyID <= 0 || snapshot.SecretRefID <= 0 {
-			return ErrReviewMaterial
-		}
-		if err = r.BackfillEndpointSecrets(ctx, tx, []int64{snapshot.SecretRefID}, now); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE donation_keys SET key_body_review_hmac=(SELECT key_body_review_hmac FROM endpoint_key_secrets WHERE id=?),review_revision=(SELECT revision FROM donation_key_review_requirements WHERE hmac=(SELECT key_body_review_hmac FROM endpoint_key_secrets WHERE id=?)) WHERE id=? AND key_body_review_hmac IS NULL`, snapshot.SecretRefID, snapshot.SecretRefID, snapshot.DonationKeyID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // ApproveUseRevision checks only the exact pending authorization's body.

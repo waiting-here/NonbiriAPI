@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { invalidResponse, oneOf, record } from '@shared/operations/wire';
 
 export const roleActions = [
@@ -58,7 +59,7 @@ export function buildRolePolicy(
     if (
       !rule.role ||
       rule.role.trim() !== rule.role ||
-      Array.from(rule.role).length > 64 ||
+      exceedsCodePointLimit(rule.role, 64) ||
       /\p{Cc}/u.test(rule.role)
     ) {
       return { error: { kind: 'name', row } };

@@ -86,13 +86,6 @@
   border: 1px solid var(--nb-color-border);
   border-radius: 0.6rem;
 }
-.loan-card .loan-actions {
-  justify-content: flex-start;
-  margin-block: 0.75rem;
-}
-.loan-card select {
-  max-width: 100%;
-}
 .penalty-reference {
   display: flex;
   flex-wrap: wrap;

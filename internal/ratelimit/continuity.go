@@ -27,7 +27,7 @@ func (r *RPM) SnapshotUser(userKey string) (time.Time, []WindowFact, error) {
 	now := r.clock.Now()
 	r.pruneLocked(now)
 	facts := []WindowFact{}
-	for _, event := range r.users[userKey] {
+	for event := range r.users[userKey].events {
 		if event.state.Load() != uint32(rpmEventCommitted) {
 			return time.Time{}, nil, ErrCapacity
 		}
@@ -56,8 +56,11 @@ func (r *RPM) MergeUser(userKey string, facts []WindowFact) error {
 	}
 	now := r.clock.Now()
 	r.pruneLocked(now)
-	seen := make(map[string]WindowFact, len(facts)+len(r.users[userKey]))
-	for _, event := range r.users[userKey] {
+	if len(facts) == 0 {
+		return nil
+	}
+	seen := make(map[string]WindowFact, len(facts)+r.users[userKey].count())
+	for event := range r.users[userKey].events {
 		seen[event.id] = WindowFact{ID: event.id, At: event.at, Expires: event.expires, Charity: event.charity, Light: event.light}
 	}
 	added := []*rpmEvent{}
@@ -76,17 +79,19 @@ func (r *RPM) MergeUser(userKey string, facts []WindowFact) error {
 			continue
 		}
 		seen[fact.ID] = fact
-		event := &rpmEvent{id: fact.ID, at: fact.At, expires: fact.Expires, user: userKey, charity: fact.Charity, light: fact.Light}
+		event := &rpmEvent{globalIndex: -1, id: fact.ID, at: fact.At, expires: fact.Expires, user: userKey, charity: fact.Charity, light: fact.Light}
 		event.state.Store(uint32(rpmEventCommitted))
 		added = append(added, event)
 	}
 	if len(added) == 0 {
 		return nil
 	}
-	if len(r.users[userKey]) == 0 && len(r.users) >= r.maxUserKeys || len(added) > r.maxEvents-r.eventCount {
+	if r.users[userKey].count() == 0 && len(r.users) >= r.maxUserKeys || len(added) > r.maxEvents-r.eventCount {
 		return ErrCapacity
 	}
-	r.users[userKey] = append(r.users[userKey], added...)
+	for _, event := range added {
+		r.addUserEventLocked(event)
+	}
 	r.eventCount += len(added)
 	return nil
 }

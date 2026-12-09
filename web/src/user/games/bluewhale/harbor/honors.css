@@ -1,0 +1,210 @@
+/* A permanent place on the title screen for all four honors. */
+#honors {
+  --medal-size: clamp(46px, min(6.8vw, 11.5vh), 98px);
+  position: absolute;
+  bottom: max(3.4%, env(safe-area-inset-bottom));
+  right: max(3%, env(safe-area-inset-right));
+  display: grid;
+  grid-template-columns: repeat(4, var(--medal-size));
+  gap: 0 clamp(2px, 0.55vw, 10px);
+  padding: 0 clamp(5px, 1.1vw, 19px) clamp(5px, 1vh, 12px);
+  background: linear-gradient(100deg, #04132ceb, #102d47f7 47%, #041127f5);
+  border: 1px solid #bd9452;
+  border-radius: 18px 4px;
+  box-shadow:
+    inset 0 0 0 3px #051527,
+    inset 0 0 0 4px #ffe59633,
+    0 6px 18px #0008;
+  font-size: clamp(11px, 1.04vw, 15px);
+  color: #ffd77d;
+}
+.honor-label {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 10px;
+  align-items: center;
+  letter-spacing: 0.28em;
+  font-weight: 850;
+  padding: 4px 8px 0;
+  line-height: 1.4;
+  text-shadow: 0 2px 3px #020816;
+}
+.honor-label::before,
+.honor-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #f1c879);
+}
+.honor-label::after {
+  transform: rotate(180deg);
+}
+#honors .honor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #c5d8e8;
+  font-size: inherit;
+  text-shadow: 0 2px 4px #000;
+  font-weight: 750;
+  background: none;
+  border: 0;
+  padding: 0;
+  white-space: nowrap;
+  line-height: 1.35;
+  min-height: 44px;
+}
+.honor-art {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 1;
+  isolation: isolate;
+}
+.honor-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.honor:not(.is-earned) svg {
+  filter: grayscale(1) brightness(0.88) contrast(0.96);
+  opacity: 0.64;
+}
+.honor-art i {
+  position: absolute;
+  background: #dcf5ff;
+  border: 2px solid #0e243b;
+  right: 9%;
+  bottom: 8%;
+  width: 24%;
+  height: 21%;
+  border-radius: 3px;
+}
+.honor-art i::after {
+  content: '';
+  position: absolute;
+  box-sizing: border-box;
+  width: 80%;
+  height: 90%;
+  bottom: 90%;
+  left: 10%;
+  border: 2px solid #dcf5ff;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  filter: drop-shadow(0 -1px 1px #061a31);
+}
+#honors .honor.is-earned {
+  color: #fff1b6;
+}
+.honor.is-earned .honor-art,
+.honor-view .honor-art {
+  background: radial-gradient(closest-side, var(--shine), transparent);
+}
+.honor.is-earned svg,
+.honor-view svg {
+  filter: drop-shadow(0 0 3px var(--shine));
+}
+.honor.is-earned .honor-art::before,
+.honor-view .honor-art::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -12%;
+  background: repeating-conic-gradient(var(--shine) 0 2deg, transparent 4deg 18deg);
+  mask-image: radial-gradient(closest-side, #000 30%, transparent 99%);
+}
+.honor-view {
+  color: #ecfbff;
+  background: radial-gradient(
+    ellipse at 50% 20%,
+    color-mix(in srgb, var(--shine) 20%, #03132c),
+    #061426 75%
+  );
+  text-align: center;
+  border: 2px solid #f1bc64;
+  border-radius: 24px 5px;
+  padding: clamp(16px, 4vh, 36px);
+  max-width: min(94vw, 420px);
+  max-height: 94dvh;
+  box-shadow:
+    inset 0 0 0 4px #051527,
+    inset 0 0 0 5px #ffe59644,
+    0 16px 38px #0008;
+  margin: auto;
+  font-size: 16px;
+}
+.honor-view::backdrop {
+  background: #01081ad6;
+}
+.honor-view .honor-art {
+  width: min(48vw, 34vh, 216px);
+  margin: 0 auto 6px;
+}
+.honor-view h2 {
+  color: #ffdf82;
+  font-size: clamp(22px, 4.5vh, 32px);
+  margin: 0.15em 0 0.4em;
+  letter-spacing: 0.1em;
+}
+.honor-view p {
+  color: #c3d7e9;
+  line-height: 1.6;
+  margin: 1em 0;
+  text-wrap: pretty;
+}
+.honor-view small {
+  color: #bcf4ff;
+  letter-spacing: 0.13em;
+}
+.honor-view .ghost {
+  min-height: 44px;
+  padding: 6px 28px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .honor .honor-art {
+    transition: transform 0.22s ease-out;
+  }
+  .honor:is(:hover, :focus-visible) .honor-art {
+    transform: translateY(-3px) scale(1.08);
+  }
+  .honor-view .honor-art::before {
+    animation: honor-rays 26s linear infinite;
+  }
+  @keyframes honor-rays {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .honor-view[open] {
+    display: flex;
+    gap: 22px;
+    align-items: center;
+    max-width: min(92vw, 560px);
+    font-size: 14px;
+  }
+  .honor-view .honor-art {
+    flex: 0 0 min(30vw, 48vh);
+  }
+  .honor-view p {
+    margin: 0.65em 0;
+  }
+  #honors {
+    bottom: max(2%, env(safe-area-inset-bottom));
+    right: max(1.8%, env(safe-area-inset-right));
+  }
+}
+@media (max-width: 620px), (orientation: portrait) {
+  #honors {
+    position: relative;
+    inset: auto;
+    flex: none;
+    align-self: center;
+    order: 3;
+    --medal-size: clamp(52px, 18vw, 82px);
+    margin: 0 auto;
+  }
+}

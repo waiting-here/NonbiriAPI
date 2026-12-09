@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { creditsFromMilli, formatCredits } from '../../user/games/common/strict';
 import { formatCount } from '@shared/utils/formatNumber';
 import { NATIVE_SERVICE_LABEL_KEYS, type NativeService } from '@shared/nativeServices';
-import { AgentTime } from './AgentParts';
+import { AgentTime, MemoryDiff } from './AgentParts';
 import type { OperationPreview, PlanOperation } from './api';
 
 const operationNames: Record<string, string> = {
@@ -213,6 +213,19 @@ export function OperationSummary({
         return fields(object(next), object(old[key]), name + ' · ');
       const previous =
         key === 'level' && typeof old.level === 'object' ? object(old.level).manual : old[key];
+      const isLongString =
+        typeof next === 'string' &&
+        (next.includes('\n') ||
+          next.length > 160 ||
+          (typeof previous === 'string' && (previous.includes('\n') || previous.length > 160)));
+      if (isLongString) {
+        return [
+          <div key={prefix + key} className="agent-field-diff">
+            <strong>{name}</strong>
+            <MemoryDiff before={typeof previous === 'string' ? previous : ''} after={next} />
+          </div>,
+        ];
+      }
       return [
         <p key={prefix + key}>
           <strong>{name}: </strong>
@@ -262,7 +275,7 @@ export function OperationSummary({
           : 'common.agent.operationNames.rejectReview'
       : operationNames[operation.kind];
   return (
-    <div className="nb-stack nb-stack--sm">
+    <div className="agent-operation-summary nb-stack nb-stack--sm">
       <strong>{name ? t(name) : preview?.title || operation.kind}</strong>
       {operation.target_id && !resourceRoute ? (
         <p>
@@ -346,7 +359,31 @@ export function OperationSummary({
           ))}
         </Fold>
       )}
-      {operation.kind === 'management.api' && !resourceRoute ? (
+      {operation.kind === 'management.api' && preview?.approval_input ? (
+        <>
+          {preview.approval_input === 'protected_values' ? (
+            <strong>
+              {object(input.path_params).bindingId
+                ? t('common.agent.approvalBinding', {
+                    model: String(object(input.path_params).id),
+                    binding: String(object(input.path_params).bindingId),
+                  })
+                : t('common.agent.approvalModel', { model: String(object(input.path_params).id) })}
+            </strong>
+          ) : null}
+          {preview.approval_destination ? (
+            <div className="nb-stack nb-stack--sm">
+              <span>{t('common.agent.approvalDestination')}</span>
+              <strong className="mono" dir="ltr">
+                {preview.approval_destination}
+              </strong>
+            </div>
+          ) : null}
+          <Fold title={t('common.agent.reviewRequest')} lazy>
+            <pre className="agent-raw">{JSON.stringify(input, null, 2)}</pre>
+          </Fold>
+        </>
+      ) : operation.kind === 'management.api' && !resourceRoute ? (
         <>
           <p>{t('common.agent.managementRequestHelp')}</p>
           <pre className="agent-raw">{JSON.stringify(input, null, 2)}</pre>

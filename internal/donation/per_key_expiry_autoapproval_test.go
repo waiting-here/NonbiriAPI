@@ -43,7 +43,7 @@ VALUES(?,?,?,1,'active',1,?,?)`,
 		id, name, category, donationTestNow, donationTestNow); err != nil {
 		t.Fatalf("seed mainstream channel: %v", err)
 	}
-	services, err := contract.LegacyNativeServices(contract.TypeOpenAICompatible)
+	services, err := contract.DefaultNativeServices(contract.TypeOpenAICompatible)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +104,7 @@ VALUES(?,?,'openai-compatible',?,?)`, contextID, baseURL, encoded, now)
 	if err != nil {
 		t.Fatal(err)
 	}
+	environment.recordTestSecret(t, tx, secretID, plaintext)
 	key, err := testseed.InsertEndpointKeyTx(context.Background(), tx, testseed.KeyInput{EndpointID: endpointID, SecretRefID: secretID, Fingerprint: fingerprint, DisplayHead: "head", DisplayTail: "tail", Note: "private key note", At: now})
 	if err != nil {
 		t.Fatalf("seed endpoint key %d: %v", index, err)

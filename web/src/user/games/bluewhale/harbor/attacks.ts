@@ -1,6 +1,7 @@
 import type { Point } from './camera';
-
+import type { EncounterCue } from './marks';
 export interface Hazard extends Point {
+  cue?: EncounterCue;
   shape: 'disc' | 'lane' | 'stripe' | 'ring';
   ink:
     | 'heat'

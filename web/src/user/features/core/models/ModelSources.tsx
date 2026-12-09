@@ -25,7 +25,6 @@ import type {
   BindingSelection,
   BindingsResponse,
   Model,
-  RouteStrategy,
 } from '../types';
 import { useModelText } from './copy';
 import { PersonalBindingPicker } from './PersonalBindingPicker';
@@ -760,7 +759,7 @@ export function ModelSources({
 }: {
   accountId: string;
   model: Model;
-  strategy: RouteStrategy;
+  strategy: string;
   focusSearch?: boolean;
   onSearchFocused?: () => void;
 }) {
@@ -775,7 +774,11 @@ export function ModelSources({
             {t('models.strategy')} ·{' '}
             {strategy === 'cache_balanced'
               ? text('balancedSummary')
-              : t(strategy === 'ordered' ? 'models.ordered' : 'models.random')}
+              : strategy === 'ordered'
+                ? t('models.ordered')
+                : strategy === 'random'
+                  ? t('models.random')
+                  : strategy}
           </span>
         }
       />

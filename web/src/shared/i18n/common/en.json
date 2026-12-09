@@ -286,6 +286,8 @@
       "invalid": "Enter a valid consecutive failure threshold."
     },
     "smartBackoff": {
+      "unavailableTime": "Retry time unavailable",
+      "other": "Other",
       "states": {
         "waiting": "Waiting for recovery",
         "ready": "Ready for a trial request",
@@ -679,6 +681,12 @@
           "seconds": "{{seconds}} seconds",
           "storage": "Error text storage",
           "storageSummary": "{{used}} / {{budget}} MiB used · {{count}} bodies omitted over time",
+          "headerBudget": "Request and response headers use {{used}} of {{budget}} · {{remaining}} left",
+          "headersNearLimit": "At least 90% used. Requests will continue, but some headers may no longer fit.",
+          "headersFull": "Storage is full. Requests will continue. Saving headers will resume when space is available or the limit increases.",
+          "headerSettings": "View storage settings",
+          "capacityUnavailable": "Some storage usage figures are temporarily unavailable.",
+          "refreshCapacity": "Refresh usage",
           "storageFailures": "{{capacity}} omitted for capacity, {{count}} read/write failures in total; {{current}} missing records remain queryable.",
           "retryHint": "Retry later, or add a second source to the model.",
           "charityUpstreamHint": "Try again later or choose another charity model. If the problem persists, include this request ID when reporting it.",
@@ -939,6 +947,19 @@
           "admin": "Administrator",
           "steward": "Steward"
         },
+        "keyReceipt": {
+          "title": "Result of the original save",
+          "field": "Setting",
+          "saved": "Originally saved",
+          "current": "Current details",
+          "revision": "Donation revision",
+          "limitsRevision": "Shared limit revision",
+          "streakGeneration": "Failure streak generation",
+          "streakCount": "Consecutive failures",
+          "streakDisabled": "Paused after failures",
+          "loading": "Loading current details…",
+          "noFields": "The original receipt has no recorded fields available to display."
+        },
         "safeNote": "Review note",
         "saveModel": "Save model",
         "sectionsLabel": "Charity management sections",
@@ -1013,6 +1034,7 @@
           "usageHelp": "Thresholds use only reported usage, including cache reads and writes."
         },
         "sessionHeaders": {
+          "readOnly": "Some stored header rules cannot be edited here. You can save other model settings while keeping these rules.",
           "title": "Managed session headers",
           "help": "Generate request header values automatically. Managed values override fixed and forwarded headers with the same name.",
           "name": "Header {{n}} name",
@@ -1124,7 +1146,6 @@
     "lakeNotes": {
       "title": "Lake notes",
       "coverAlt": "A carp leaps beside a fishing float on a peaceful lake",
-      "description": "Fish by the water, collect equipment and discover fish across three waters.",
       "coins": "Coins",
       "general": "General credits",
       "game": "Game credits",
@@ -2582,7 +2603,31 @@
       "reviewSaved": "Review saved.",
       "chooseConnectionFirst": "Choose a key within its service.",
       "bindingEditScope": "Saving changes only the upstream services, models and APIs in this connection.",
-      "protocolSettings": "Protocol and format"
+      "protocolSettings": "Protocol and format",
+      "keyCatalog": {
+        "title": "View models for this key",
+        "scopePending": "Pending submission",
+        "scopeApproved": "Approved version",
+        "stateUnknown": "Not fetched yet",
+        "stateChecking": "Fetching",
+        "stateEmpty": "Fetched (empty list)",
+        "stateCount": "Fetched {{count}} models",
+        "stateFailed": "Last fetch failed",
+        "lastSuccess": "Last fetch failed. Showing {{count}} models from the last successful fetch.",
+        "fetched": "Fetched",
+        "failedManualHint": "Manually added models are still listed below.",
+        "noDiscoverySource": "No automatic catalog configured; showing manually added models only.",
+        "searchLabel": "Search models",
+        "searchPlaceholder": "Model ID or name",
+        "modelColumn": "Model",
+        "originColumn": "Source",
+        "originPendingDiscovery": "Pending discovery",
+        "originApprovedDiscovery": "Approved discovery",
+        "originDonorManual": "Donor manual",
+        "originCharityManual": "Charity manual",
+        "empty": "No models recorded for this key yet.",
+        "emptySearch": "No matching models."
+      }
     },
     "agent": {
       "quota": {
@@ -2685,6 +2730,21 @@
       "changes": "Changes",
       "plan": "Operation plan",
       "operationDetails": "Operation details",
+      "approvalDestination": "Check where this key will be used",
+      "reviewRequest": "Review the full request",
+      "approvalBinding": "For charity model #{{model}}, binding #{{binding}}",
+      "approvalModel": "For charity model #{{model}} and all bindings that inherit these settings",
+      "approvalInput": {
+        "api_key": "New driver API key",
+        "search_api_key": "New search API key",
+        "picture_book_secret": "New picture book API key",
+        "connection_file": "Encrypted connection file (JSON)",
+        "level_file": "Level file (JSON)"
+      },
+      "approvalSecretHelp": "Approval sends the key directly to the site. It stays out of the chat and model requests.",
+      "approvalFileHelp": "Choose the file to import. The site receives it on approval. Only the result goes to the assistant.",
+      "approvalFileError": "Cannot read this JSON file. Check its contents and choose it again.",
+      "downloadExport": "Download export with current permissions",
       "executionResult": "Execution result",
       "feedback": "Feedback",
       "approvePlan": "Approve and run",
@@ -3136,6 +3196,8 @@
         "disconnect": "Disconnect Codex",
         "instruction": "Open the official page and enter this code to approve the connection.",
         "openOfficial": "Open OpenAI sign-in",
+        "showCode": "Show code for this Codex sign-in",
+        "attemptEnded": "This sign-in has ended. Check the latest connection status.",
         "code": "One-time code",
         "expires": "Expires:",
         "keepPrivate": "Keep this code private. Only approve the connection you started here.",
@@ -3600,6 +3662,7 @@
       "expected a number from -2 to 2": "expected a number from -2 to 2",
       "expected 1 to 4096 messages": "expected 1 to 4096 messages",
       "message attribute cannot be preserved by Gemini": "message attribute cannot be preserved by Gemini",
+      "the native message cannot represent a participant name": "the native message cannot represent a participant name",
       "message contains an unsupported attribute": "message contains an unsupported attribute",
       "expected a supported message role": "expected a supported message role",
       "tool results must follow their assistant call before the next turn": "tool results must follow their assistant call before the next turn",
@@ -3661,6 +3724,7 @@
       "required field is missing": "required field is missing",
       "expected a nonempty model name of at most 133 characters without control characters": "expected a nonempty model name of at most 133 characters without control characters",
       "expected a boolean or null": "expected a boolean or null",
+      "expected false or null": "expected false or null",
       "expected false; embeddings do not support streaming": "expected false; embeddings do not support streaming",
       "expected a nonempty string, token array, or batch of at most 2048 inputs": "expected a nonempty string, token array, or batch of at most 2048 inputs",
       "expected float or base64": "expected float or base64",
@@ -3866,6 +3930,7 @@
       "Check function definitions and select a tool declared in the request.": "Check function definitions and select a tool declared in the request.",
       "Set a positive integer within the model limit and keep output-token limits consistent.": "Set a positive integer within the model limit and keep output-token limits consistent.",
       "Use a supported streaming value and valid stream options.": "Use a supported streaming value and valid stream options.",
+      "Embeddings return one response. Omit stream or set it to false or null.": "Embeddings return one response. Omit stream or set it to false or null.",
       "Correct the field type or value according to the stated requirement.": "Correct the field type or value according to the stated requirement.",
       "Omit this option. To keep it, choose a model that supports it or ask an operator to check the model's upstream bindings.": "Omit this option. To keep it, choose a model that supports it or ask an operator to check the model's upstream bindings.",
       "Use complete Chat messages or choose a model with native Responses support.": "Use complete Chat messages or choose a model with native Responses support.",
@@ -4396,66 +4461,6 @@
         "whale": "Whale Haven"
       }
     }
-  },
-  "gatewayCapabilities": {
-    "capabilities": "Model capabilities",
-    "title": "Gateway model capabilities",
-    "description": "Declare verified capabilities for an exact Gateway URL and upstream model. Changes apply to new requests immediately, including normal and flattened calls.",
-    "add": "Add model capabilities",
-    "edit": "Edit model capabilities",
-    "editTarget": "Edit capabilities for {{model}}",
-    "deleteTarget": "Delete capabilities for {{model}}",
-    "emptyTitle": "No model capabilities declared",
-    "emptyBody": "Add a verified target when it needs reasoning, output, storage or cache controls.",
-    "target": "Upstream target",
-    "baseUrl": "Gateway base URL",
-    "model": "Complete upstream model name",
-    "targetHint": "Copy the URL and complete model name from the binding. Both must match; trailing URL slashes are removed when saved.",
-    "adapter": "Verified adapter",
-    "adapterHint": "Choose the adapter used by this upstream model. Saving a declaration does not test the provider or prove that it honored a request.",
-    "adapters": {
-      "openai_chat": "OpenAI Chat Completions",
-      "openai_responses": "OpenAI Responses",
-      "anthropic_effort": "Anthropic effort",
-      "anthropic_adaptive": "Anthropic adaptive reasoning",
-      "anthropic_always_adaptive": "Anthropic always-adaptive reasoning"
-    },
-    "efforts": "Supported reasoning efforts",
-    "effortsHint": "Select only verified levels. No selection rejects explicit reasoning-effort controls.",
-    "effort": {
-      "none": "None",
-      "minimal": "Minimal",
-      "low": "Low",
-      "medium": "Medium",
-      "high": "High",
-      "xhigh": "Extra high",
-      "max": "Maximum"
-    },
-    "noEfforts": "Explicit reasoning efforts are rejected",
-    "output": "Maximum output tokens",
-    "outputHint": "Tokens. 0 means no declared ceiling. A positive ceiling keeps the requested output budget and rejects larger requests; it does not replace the caller's budget.",
-    "outputAnthropicHint": "Tokens. Anthropic requires a positive ceiling. It keeps the requested output budget and rejects larger requests; it does not replace the caller's budget.",
-    "noCeiling": "No declared ceiling",
-    "tokenCount": "{{count, number}} tokens",
-    "advanced": "Storage and cache controls",
-    "storage": "Storage control",
-    "storageHint": "The default rejects an explicit store control. OpenAI mapping forwards it to the verified OpenAI adapter.",
-    "storageOptions": {
-      "reject": "Reject store controls (default)",
-      "openai": "Forward to OpenAI",
-      "omit_false": "Omit store:false for compatibility"
-    },
-    "omitWarning": "Omitting store:false sends no storage instruction upstream. It does not guarantee that the provider will avoid retention.",
-    "cache": "Prompt cache control",
-    "cacheHint": "Anthropic preserves explicit cache points and TTLs. The final cache point option places automatic caching on the last eligible content block. Cache hits depend on the upstream.",
-    "cacheOptions": {
-      "reject": "Reject cache controls (default)",
-      "anthropic": "Anthropic prompt caching",
-      "anthropic_explicit": "Anthropic: final cache point"
-    },
-    "absent": "No capabilities declared for this target; explicit capability controls may be rejected.",
-    "deleteTitle": "Delete model capabilities?",
-    "deleteDescription": "Remove the declaration for {{model}} at {{baseUrl}}. New requests lose these declared capabilities; requests already running keep their settings."
   },
   "requestAdaptation": {
     "cache": {

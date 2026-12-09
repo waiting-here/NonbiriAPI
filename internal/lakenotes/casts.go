@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
@@ -135,7 +136,7 @@ func saveCastTx(ctx context.Context, tx *sql.Tx, c *castRow, now time.Time, ack 
 	state.Reward = nil
 
 	encode := lakePhase(ctx, "encode")
-	raw, e := encodeStoredCast(state)
+	raw, e := storedcheckpoint.Encode(state)
 	encode(e)
 	if e != nil {
 		return e
@@ -286,7 +287,7 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 		}
 		deadline := now.Add(LeaseDuration).UnixNano()
 		encode := lakePhase(ctx, "encode")
-		raw, e := encodeStoredCast(state)
+		raw, e := storedcheckpoint.Encode(state)
 		encode(e)
 		if e != nil {
 			return CastResult{}, e
@@ -309,40 +310,72 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 	return result, e
 }
 
-func (s *Service) Cast(ctx context.Context, user int64, id string) (_ CastResult, resultErr error) {
-	ctx = context.WithValue(ctx, lakeOperationContextKey{}, "lake_profile")
+func (s *Service) Cast(ctx context.Context, user int64, id string) (CastResult, error) {
 	if !db.ValidateOpaqueID(id, "lnc_") {
 		return CastResult{}, ErrInvalid
 	}
-	now, e := s.clock()
-	if e != nil {
-		return CastResult{}, e
+	return s.readCastProfile(ctx, user, id)
+}
+
+// A current session and admission are required in whichever snapshot supplies
+// the view. Only a lease that must actually be paused needs the writer.
+func (s *Service) readCastProfile(ctx context.Context, user int64, id string) (CastResult, error) {
+	ctx = context.WithValue(ctx, lakeOperationContextKey{}, "lake_profile")
+	now, err := s.clock()
+	if err != nil {
+		return CastResult{}, err
 	}
-	tx, finish, e := observability.BeginMeasuredTx(ctx, s.database, nil, "lake_profile")
-	if e != nil {
-		return CastResult{}, e
+	out, needsPause, err := s.readCastProfileAt(ctx, user, id, now, true)
+	if err == nil && needsPause {
+		out, _, err = s.readCastProfileAt(ctx, user, id, now, false)
+	}
+	return out, err
+}
+
+func (s *Service) readCastProfileAt(ctx context.Context, user int64, id string, now time.Time, readOnly bool) (_ CastResult, needsPause bool, resultErr error) {
+	pool := s.database
+	if readOnly {
+		pool = s.readDatabase
+	}
+	tx, finish, err := observability.BeginMeasuredTx(ctx, pool, &sql.TxOptions{ReadOnly: readOnly}, "lake_profile")
+	if err != nil {
+		return CastResult{}, false, err
 	}
 	defer func() { finish(resultErr) }()
-	if e = s.authorize(ctx, tx, user, false); e != nil {
-		return CastResult{}, e
+	if err = s.authorize(ctx, tx, user, false); err != nil {
+		return CastResult{}, false, err
 	}
 	settings, gateErr := s.qualifiedTx(ctx, tx, user, now.Unix())
 	if gateErr != nil && !closedError(gateErr) {
-		return CastResult{}, gateErr
+		return CastResult{}, false, gateErr
 	}
-	if e = s.expireUserTx(ctx, tx, user, now, gateErr != nil); e != nil {
-		return CastResult{}, e
+	closed := gateErr != nil
+	if readOnly {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM lake_notes_casts
+WHERE user_id=? AND phase IN ('waiting','playing') AND paused=0 AND (? OR lease_until_ns<=?))`, user, closed, now.UnixNano()).Scan(&needsPause)
+		if err != nil || needsPause {
+			return CastResult{}, needsPause, err
+		}
+	} else if err := s.expireUserTx(ctx, tx, user, now, closed); err != nil {
+		return CastResult{}, false, err
 	}
-	c, e := castTx(ctx, tx, user, id)
-	if e != nil {
-		return CastResult{}, e
+	known := profileProjection{settings: &settings, readonly: closed}
+	var out CastResult
+	if id == "" {
+		out.Profile, err = s.profileViewFromTx(ctx, tx, user, now, known)
+	} else {
+		var cast castRow
+		cast, err = castTx(ctx, tx, user, id)
+		if err == nil {
+			out, err = s.castResultTx(ctx, tx, cast, now, known)
+		}
 	}
-	out, e := s.castResultTx(ctx, tx, c, now, profileProjection{settings: &settings, readonly: gateErr != nil})
-	if e != nil {
-		return out, e
+	if err != nil {
+		return out, false, err
 	}
-	return out, tx.Commit()
+	return out, false, tx.Commit()
 }
+
 func decodeEdges(c castRow, in CheckpointInput) ([]bool, error) {
 	if in.FromTick != c.state.Tick+1 || in.ToTick < in.FromTick || in.ToTick > rules.MaxSafeInteger || in.ToTick-in.FromTick >= MaxCheckpointTicks || len(in.Edges) > 120 || in.InitialHeld != c.state.Held {
 		return nil, ErrConflict

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
 	"reflect"
 	"testing"
 )
@@ -29,7 +30,7 @@ func TestHistoricalCharacterMainUsesSharedSnapshotAndNominalBase(t *testing.T) {
 	for _, mode := range []string{"quick", "standard"} {
 		for leader := range 2 {
 			e, s := fixture(t, mode, Selection{Role: "Claude", Harness: ptr("H01"), Skills: []string{"CLA01", "CLA23"}}, Selection{Role: "Claude", Harness: ptr("H01"), Skills: []string{"CLA01", "CLA23"}})
-			e, _ = NewBalanceV3(mode)
+			e, _ = NewWithCatalog(mode, presets.BalanceV3.Load)
 			s.Players[leader].Likes = 1
 			s.LikesAtStart = [2]int64{s.Players[0].Likes, s.Players[1].Likes}
 			next, record, err := e.Resolve(s, [2]Plan{plan("CLA01"), plan("CLA01")}, nil)

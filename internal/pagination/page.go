@@ -1,5 +1,5 @@
-// Package pagination implements optional page-number windows alongside legacy
-// cursors. Domain handlers retain responsibility for query and authorization scopes.
+// Package pagination implements numbered windows for collections that also support
+// cursor pagination. Domain handlers retain responsibility for query and authorization scopes.
 package pagination
 
 import (

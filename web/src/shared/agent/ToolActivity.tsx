@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { useMemo } from 'react';
 import { Icon, type IconName } from '@shared/components/Icon';
-import { Fold } from '@shared/components/ui';
+import { Button, Fold } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
+import { ChatCodexLogin } from './CodexLogin';
 import { AgentData, RawData } from './AgentParts';
 import type { AgentMessage, AgentPlan } from './api';
 import { readToolCalls } from './toolActivityData';
@@ -69,14 +70,27 @@ function object(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function downloadTarget(target: unknown) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(target, null, 2) + '\n'], { type: 'application/json' }),
+  );
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'instance-target.json';
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function ToolActivity({
   message,
   results,
+  adminAccount,
   plans = [],
   running = false,
 }: {
   message: AgentMessage;
   results?: Map<number, AgentMessage>;
+  adminAccount?: string;
   plans?: AgentPlan[];
   running?: boolean;
 }) {
@@ -105,6 +119,30 @@ export function ToolActivity({
         const output = object(outputValue);
         const plan = plans.find((item) => call.id && item.tool_call_ids?.includes(call.id));
         const planStatus = object(plan?.result).status;
+        const download =
+          call.name === 'management_read' &&
+          output.status === 'ready_to_download' &&
+          typeof output.download_path === 'string' &&
+          /^\/(admin\/api|api\/steward)\//.test(output.download_path)
+            ? output.download_path
+            : undefined;
+        const target =
+          call.name === 'propose_management_operation' &&
+          input.route === 'POST /admin/api/ai/chatgpt/target' &&
+          output.status === 'completed'
+            ? object(output.result).body
+            : undefined;
+        const login = object(
+          object(
+            call.name === 'management_read' && input.route === 'GET /admin/api/ai/codex'
+              ? output.body
+              : call.name === 'propose_management_operation' &&
+                  input.route === 'POST /admin/api/ai/codex/login' &&
+                  output.status === 'completed'
+                ? object(output.result).body
+                : undefined,
+          ).login,
+        );
         const errorInfo = object(output.error ?? object(output.body).error);
         const error =
           typeof output.error === 'string'
@@ -190,52 +228,72 @@ export function ToolActivity({
                   })
                 : '');
         return (
-          <Fold
-            key={index}
-            className={'agent-tool-activity agent-tool-activity--' + tone}
-            title={
-              <span className="agent-tool-title">
-                <Icon name={toolIcons[call.name] ?? 'settings'} />
-                {title}
-              </span>
-            }
-            summary={
-              subject || detail ? (
-                <span
-                  className="agent-tool-summary"
-                  title={[subject, detail].filter(Boolean).join(' · ')}
-                >
-                  {[subject, detail].filter(Boolean).join(' · ')}
+          <div key={index} className="nb-stack nb-stack--sm">
+            <Fold
+              className={'agent-tool-activity agent-tool-activity--' + tone}
+              title={
+                <span className="agent-tool-title">
+                  <Icon name={toolIcons[call.name] ?? 'settings'} />
+                  {title}
                 </span>
-              ) : undefined
-            }
-            meta={
-              <span className={'agent-tool-status agent-tool-status--' + tone}>
-                <Icon
-                  name={
-                    tone === 'ok'
-                      ? 'check'
-                      : tone === 'bad'
-                        ? 'error'
-                        : state === 'rejected'
-                          ? 'close'
-                          : 'info'
-                  }
-                />
-                {t(activityLabels[state])}
-              </span>
-            }
-            lazy
-          >
-            <h4>{inputTitle}</h4>
-            <AgentData title={inputTitle} value={showRaw ? call.raw : inputValue} />
-            {response ? (
-              <>
-                <h4>{t('common.agent.toolResult')}</h4>
-                <AgentData title={t('common.agent.toolResult')} value={outputValue} />
-              </>
+              }
+              summary={
+                subject || detail ? (
+                  <span
+                    className="agent-tool-summary"
+                    title={[subject, detail].filter(Boolean).join(' · ')}
+                  >
+                    {[subject, detail].filter(Boolean).join(' · ')}
+                  </span>
+                ) : undefined
+              }
+              meta={
+                <span className={'agent-tool-status agent-tool-status--' + tone}>
+                  <Icon
+                    name={
+                      tone === 'ok'
+                        ? 'check'
+                        : tone === 'bad'
+                          ? 'error'
+                          : state === 'rejected'
+                            ? 'close'
+                            : 'info'
+                    }
+                  />
+                  {t(activityLabels[state])}
+                </span>
+              }
+              lazy
+            >
+              <h4>{inputTitle}</h4>
+              <AgentData title={inputTitle} value={showRaw ? call.raw : inputValue} />
+              {response ? (
+                <>
+                  <h4>{t('common.agent.toolResult')}</h4>
+                  <AgentData title={t('common.agent.toolResult')} value={outputValue} />
+                </>
+              ) : null}
+            </Fold>
+            {adminAccount &&
+            typeof login.id === 'string' &&
+            (login.state === 'pending' || login.state === 'starting') ? (
+              <ChatCodexLogin account={adminAccount} id={login.id} />
             ) : null}
-          </Fold>
+            {download ? (
+              <div className="nb-actions">
+                <a className="nb-btn nb-btn--secondary" download href={download}>
+                  {t('common.agent.downloadExport')}
+                </a>
+              </div>
+            ) : null}
+            {target && typeof target === 'object' ? (
+              <div className="nb-actions">
+                <Button variant="secondary" onClick={() => downloadTarget(target)}>
+                  {t('common.agent.drivers.downloadTarget')}
+                </Button>
+              </div>
+            ) : null}
+          </div>
         );
       })}
     </div>

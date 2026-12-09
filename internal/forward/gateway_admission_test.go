@@ -9,7 +9,6 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 )
 
 func TestGatewayAdmissionChecksEachModelBeforeClaim(t *testing.T) {
@@ -26,11 +25,7 @@ func TestGatewayAdmissionChecksEachModelBeforeClaim(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				f := newServiceFixture(t, nil)
-				models, err := gatewaypolicy.Parse(`{"models":[{"base_url":"https://upstream.example/v1","model":"verified","adapter":"openai_responses","efforts":["max"],"storage":"openai"}]}`)
-				if err != nil {
-					t.Fatal(err)
-				}
-				f.service.registry = connector.NewDefaultRegistryWithGatewayModels(models)
+				f.service.registry = connector.NewDefaultRegistry()
 				first := f.personal.snapshot.Candidates[0]
 				model := "provider/model"
 				if charity {
@@ -43,7 +38,7 @@ func TestGatewayAdmissionChecksEachModelBeforeClaim(t *testing.T) {
 				if allowed {
 					second := first
 					second.EndpointKeyID++
-					second.UpstreamModelID = "verified"
+					second.UpstreamModelID = "openai/verified"
 					candidates = append(candidates, second)
 					f.addDispatch(second)
 				}
@@ -54,7 +49,7 @@ func TestGatewayAdmissionChecksEachModelBeforeClaim(t *testing.T) {
 				}
 				gateway := f.service.connectors[contract.TypeAISDKGatewayV3].(*fakeConnector)
 				gateway.attempt = func(_ context.Context, input connector.AttemptInput) contract.AttemptResult {
-					if input.Target.UpstreamModel() != "verified" {
+					if input.Target.UpstreamModel() != "openai/verified" {
 						t.Error("unverified model dispatched")
 					}
 					return contract.AttemptResult{Success: true, Committed: true, Failure: contract.FailureNone, UpstreamStatus: 200, ClientStatus: 200}

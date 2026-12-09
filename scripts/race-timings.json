@@ -29,7 +29,7 @@
     "github.com/waiting-here/NonbiriAPI/internal/charity",
     "github.com/waiting-here/NonbiriAPI/internal/connectionstore",
     "github.com/waiting-here/NonbiriAPI/internal/game/duel",
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration"
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
   ],
   "split_test_counts": {
     "github.com/waiting-here/NonbiriAPI/internal/db": 153,
@@ -58,11 +58,11 @@
     "github.com/waiting-here/NonbiriAPI/internal/charity": 88,
     "github.com/waiting-here/NonbiriAPI/internal/connectionstore": 13,
     "github.com/waiting-here/NonbiriAPI/internal/game/duel": 62,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration": 49
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration": 49
   },
   "split_group_caps": {
     "github.com/waiting-here/NonbiriAPI/internal/db": 1,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration": 2
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration": 2
   },
   "test_seconds": {
     "github.com/waiting-here/NonbiriAPI/internal/db": {
@@ -1719,7 +1719,6 @@
       "TestHistoricalCharacterMainUsesSharedSnapshotAndNominalBase": 0.19,
       "TestDeepSeekHitsGLMWithoutDrawAndFailureLeavesInputIntact": 0.14,
       "TestDenseRoundAndFullHistoryFitWithoutTruncation": 1.11,
-      "TestDifferentialCatalogVariantsAndRounds": 31.33,
       "TestDistilledRandomCleanseReplaysFromRoundSeed": 0.09,
       "TestExactEnergyZeroQuotesAndDoubleOverload": 0.07,
       "TestExistingOverloadExpiresWithoutCancellingOtherZeroCostEffects": 0.04,
@@ -2200,7 +2199,7 @@
       "TestMiddlewareMetersOnlyChatCompletions": 0.001,
       "TestConcurrencySiteDefaultsHotUpdateOverridesAndInFlightRelease": 17.66
     },
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration": {
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration": {
       "TestRelationshipScopeUnitesExactSourceAndTargetMetadata": 0.03,
       "TestMigrationRejectsMissingImpactAndUndeclaredRebuild": 0.22,
       "TestModelCloudflareUpgradeDefaultsExistingModels": 199.24,
@@ -2723,7 +2722,7 @@
       "TestPenaltyReadRetentionEvidenceAndParentOwnership": 11.92,
       "TestPersonalPenaltyExportOwnProjectionAndIndependentExpiry": 11.67
     },
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0": {
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1": {
       "TestCurrentDatabaseCommandNeedsOnlyEncryptionEnvironment": 15.87,
       "TestSchemaInfoNeedsNoDatabaseOrSecretEnvironment": 0.001,
       "TestCLISurvivesClosedStderrPipe": 10.97,
@@ -4932,11 +4931,11 @@
     "github.com/waiting-here/NonbiriAPI/cmd/nonbiri-upgrade-rc7": 13.175,
     "github.com/waiting-here/NonbiriAPI/internal/textprivacy": 1.017,
     "github.com/waiting-here/NonbiriAPI/internal/modeltype": 1.025,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0/migration": 11048.311000000002,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration": 11048.311000000002,
     "github.com/waiting-here/NonbiriAPI/internal/smartbackoff": 1.021,
     "github.com/waiting-here/NonbiriAPI/internal/usageinfo": 1.024,
     "github.com/waiting-here/NonbiriAPI/internal/headerfacts": 2.597,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.0": 27.919,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1": 27.919,
     "github.com/waiting-here/NonbiriAPI/internal/totp": 1.02,
     "github.com/waiting-here/NonbiriAPI/internal/connector/chatwire": 1.234,
     "github.com/waiting-here/NonbiriAPI/internal/charitydiscount": 1.041,

@@ -84,7 +84,7 @@ func TestPrivilegedLogHTTPPreservesSavedFields(t *testing.T) {
 	f := newLogFixture(t)
 	nick := "peer 198.51.100.2"
 	diag := "peer 192.0.2.7 person@example.invalid https://upstream.invalid/x?token=saved Authorization: Bearer saved <script> " + strings.Repeat("x", 3900)
-	if _, err := f.db.Exec(`INSERT INTO users(id,guild_nick) VALUES(?,?)`, logUserOne, nick); err != nil {
+	if _, err := f.db.Exec(`UPDATE users SET guild_nick=? WHERE id=?`, nick, logUserOne); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.db.Exec(`UPDATE request_attempts SET diag=?,canonical_base_url='https://192.0.2.7/v1' WHERE request_log_id=(SELECT id FROM request_logs WHERE logical_request_id=?)`, diag, f.selfID); err != nil {

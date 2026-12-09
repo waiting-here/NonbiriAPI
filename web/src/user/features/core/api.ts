@@ -236,9 +236,11 @@ export async function beginElevation(signal?: AbortSignal): Promise<string> {
 export async function patchGameProfile(
   isPublic: boolean,
   operation: OperationIdentity,
+  signal?: AbortSignal,
 ): Promise<UserEnvelope> {
   const response = await coreRequest('/api/me', {
     method: 'PATCH',
+    signal,
     headers: operationHeaders(operation),
     json: { game_profile_public: exactBooleanInput(isPublic, 'game profile visibility') },
   });
@@ -250,9 +252,11 @@ const MAX_ACCOUNT_EXPORT_BYTES = 16 * 1024 * 1024;
 export async function patchCharityProfile(
   isPublic: boolean,
   operation: OperationIdentity,
+  signal?: AbortSignal,
 ): Promise<UserEnvelope> {
   const response = await coreRequest('/api/me', {
     method: 'PATCH',
+    signal,
     headers: operationHeaders(operation),
     json: { charity_profile_public: exactBooleanInput(isPublic, 'charity profile visibility') },
   });
@@ -1401,28 +1405,6 @@ export async function regenerateCallerKey(
   });
   expectedStatus(response.status, 200, 'CallerKey generation');
   return normalizeCallerKeySecret(response.payload, expectedGeneration);
-}
-
-export async function collectAllModels(signal?: AbortSignal): Promise<Model[]> {
-  const models: Model[] = [];
-  const modelIds = new Set<string>();
-  const cursors = new Set<string>();
-  let cursor: string | undefined;
-  for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
-    const page = await listModels(cursor, signal, 100);
-    for (const model of page.data) {
-      if (modelIds.has(model.id))
-        throw new ApiError('invalid_response', 'The model list repeated an item.', 200);
-      modelIds.add(model.id);
-      models.push(model);
-    }
-    if (!page.next_cursor) return models;
-    if (cursors.has(page.next_cursor))
-      throw new ApiError('invalid_response', 'The model list repeated a cursor.', 200);
-    cursors.add(page.next_cursor);
-    cursor = page.next_cursor;
-  }
-  throw new ApiError('invalid_response', 'The model list exceeded the supported page bound.', 200);
 }
 
 export async function replaceBindingTargets(

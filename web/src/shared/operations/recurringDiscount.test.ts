@@ -3,6 +3,7 @@ import {
   defaultRecurringDiscount,
   normalizeEffectiveDiscount,
   normalizeRecurringDiscount,
+  validRecurringDiscount,
 } from './recurringDiscount';
 
 describe('recurring discount DTO', () => {
@@ -19,13 +20,18 @@ describe('recurring discount DTO', () => {
         { weekdays: [2, 4], start_time: '00:00', end_time: '24:00', percent: 0 },
       ],
     };
-    expect(normalizeRecurringDiscount(config)).toEqual(config);
+    expect(normalizeRecurringDiscount({ ...config, extra: true })).toEqual(config);
+    const extended = {
+      ...config,
+      periods: [{ ...config.periods[0]!, weekdays: [2, 1], percent: 50.125 }],
+    };
+    expect(normalizeRecurringDiscount(extended)).toEqual(extended);
+    expect(validRecurringDiscount(extended)).toBe(false);
   });
   it.each([
     null,
     {},
     { ...defaultRecurringDiscount(), enabled: undefined },
-    { ...defaultRecurringDiscount(), unknown: true },
     {
       ...defaultRecurringDiscount(),
       periods: Array(17).fill({
@@ -36,7 +42,6 @@ describe('recurring discount DTO', () => {
       }),
     },
     ...[
-      { weekdays: [2, 1], start_time: '00:00', end_time: '24:00', percent: 50 },
       { weekdays: [1, 1], start_time: '00:00', end_time: '24:00', percent: 50 },
       { weekdays: [], start_time: '00:00', end_time: '24:00', percent: 50 },
       { weekdays: [1], start_time: '24:00', end_time: '01:00', percent: 50 },
@@ -52,8 +57,8 @@ describe('recurring discount DTO', () => {
       normalizeEffectiveDiscount({ source: 'recurring', percent: 0, next_change_at: 1 }),
     ).toEqual({ source: 'recurring', percent: 0, next_change_at: 1 });
     expect(() => normalizeEffectiveDiscount({ source: 'recurring', percent: 50 })).toThrow();
-    expect(() =>
-      normalizeEffectiveDiscount({ source: 'weekly', percent: 50, next_change_at: null }),
-    ).toThrow();
+    expect(
+      normalizeEffectiveDiscount({ source: 'weekly', percent: 50, next_change_at: null }).percent,
+    ).toBe(50);
   });
 });

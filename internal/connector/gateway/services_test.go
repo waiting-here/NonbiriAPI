@@ -16,7 +16,6 @@ import (
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 )
 
 const tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1sAAAAASUVORK5CYII="
@@ -158,18 +157,18 @@ func TestV4PromptFilesAndReasoningPreserveTheirMeaning(t *testing.T) {
 	if !SupportsRequestForType(contract.TypeAISDKGatewayV4, request) {
 		t.Fatal("v4 preflight rejected standard reasoning")
 	}
-	body, err := CompileWithModelForType(contract.TypeAISDKGatewayV4, request, "", gatewaypolicy.Model{}, nil)
+	body, err := CompileForTarget(contract.TypeAISDKGatewayV4, request, "", "custom-model", nil)
 	if err != nil || !bytes.Contains(body, []byte(`"reasoning":"high"`)) || !bytes.Contains(body, []byte(`"data":{"type":"url","url":"https://images.example/a.png"}`)) || !bytes.Contains(body, []byte(`"data":{"data":"aGk=","type":"data"}`)) || bytes.Contains(body, []byte("reasoningEffort")) {
 		t.Fatalf("%s %v", body, err)
 	}
 	clear(body)
-	body, err = CompileWithModel(request, "", gatewaypolicy.Model{}, nil)
+	body, err = CompileForTarget(contract.TypeAISDKGatewayV3, request, "", "custom-model", nil)
 	clear(body)
 	if err == nil {
 		t.Fatal("v3 lost model-specific reasoning preflight")
 	}
 	for _, path := range []string{"/reasoning", "/providerOptions/openai/reasoningEffort"} {
-		body, err = CompileWithModelForType(contract.TypeAISDKGatewayV4, request, "", gatewaypolicy.Model{}, map[string]json.RawMessage{path: json.RawMessage(`"low"`)})
+		body, err = CompileForTarget(contract.TypeAISDKGatewayV4, request, "", "custom-model", map[string]json.RawMessage{path: json.RawMessage(`"low"`)})
 		clear(body)
 		if err == nil {
 			t.Fatal("conflicting native reasoning accepted", path)
@@ -247,10 +246,13 @@ func TestServiceResponseValidityAndUnknownUsage(t *testing.T) {
 		}
 	}
 	embedding := embeddingRequest(t, `,"encoding_format":"base64","dimensions":2`)
-	for _, raw := range []string{`{"embeddings":[[1]]}`, `{"embeddings":[[1,3.5e38]]}`, `{"embeddings":[[1,null]]}`, `{"embeddings":[[1,2]],"usage":{"tokens":-1}}`, `{"embeddings":[[1,2]],"warnings":null}`} {
+	for _, raw := range []string{`{"embeddings":[[1]]}`, `{"embeddings":[[1,3.5e38]]}`, `{"embeddings":[[1,null]]}`, `{"embeddings":[[1,2]],"usage":{"tokens":-1}}`} {
 		if _, _, err := translateEmbeddingRequest([]byte(raw), embedding); err == nil {
 			t.Fatal(raw)
 		}
+	}
+	if _, _, err := translateEmbeddingRequest([]byte(`{"embeddings":[[1,2]],"warnings":null}`), embedding); err != nil {
+		t.Fatal(err)
 	}
 	request := rerankRequest(t, `[{"title":"a"},{"title":"b"}]`, `,"return_documents":true`)
 	body, u, err := translateRerank([]byte(`{"ranking":[{"index":1,"relevanceScore":-2}],"providerMetadata":{"cohere":{"billedUnits":{"searchUnits":100}}}}`), request)

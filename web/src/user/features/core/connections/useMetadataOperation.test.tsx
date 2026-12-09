@@ -1,3 +1,4 @@
+import { QueryObserver } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { screen, waitFor } from '@testing-library/react';
@@ -34,6 +35,44 @@ function Edit({ onSaved }: { onSaved: () => void }) {
   );
 }
 describe('metadata unknown-result recovery', () => {
+  it('confirms a successful write while its active resource list is still loading', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ ok: true })),
+    );
+    const onSaved = vi.fn();
+    const view = await renderWithProviders(<Edit onSaved={onSaved} />, {
+      station: 'user',
+      role: 'level4',
+    });
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '1', username: 'reader', effective_level: 4 },
+    });
+    const key = ['user', 'economy', 'endpoint-choices', '1'];
+    view.queryClient.setQueryData(key, []);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchPage = vi.fn(async () => {
+      await pending;
+      return [];
+    });
+    const observer = new QueryObserver(view.queryClient, {
+      queryKey: key,
+      queryFn: fetchPage,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      await view.user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(onSaved).toHaveBeenCalledOnce(), { timeout: 350 });
+    } finally {
+      release();
+      unsubscribe();
+    }
+  });
   it('replays the original canonical body and key, then rereads authorized metadata with canonical service order', async () => {
     const writes: { body: unknown; key: string | null }[] = [];
     const reads: string[] = [];

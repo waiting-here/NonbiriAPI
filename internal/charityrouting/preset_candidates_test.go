@@ -24,7 +24,7 @@ func seedCandidatePresetChannel(t *testing.T, e *routingTestEnv, name, base stri
 		t.Fatal(err)
 	}
 	seedRoutingChannel(t, e, id, name, base)
-	services, err := contract.LegacyNativeServices(connector)
+	services, err := contract.DefaultNativeServices(connector)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestCustomPresetCandidatesRecommendationsFiltersAndPagination(t *testing.T)
 	e, original, did, _, models := presetSourceFixture(t, false)
 	savePresetFixture(t, e, original, models)
 	secondary := seedCandidatePresetChannel(t, e, "A secondary", "https://other.routing.test/v1", contract.TypeAnthropicCompatible, models[0])
-	services, _ := contract.LegacyNativeServices(contract.TypeOpenAICompatible)
+	services, _ := contract.DefaultNativeServices(contract.TypeOpenAICompatible)
 	presetExec(t, e, `INSERT INTO mainstream_channel_entries(channel_id,ord,connector_type,canonical_base_url,native_service_mask) VALUES(?,1,'openai-compatible','https://preset.routing.test/v1',?)`, secondary, services.Mask())
 	seedCandidatePresetChannel(t, e, "A address", "https://elsewhere.routing.test/v1", contract.TypeOpenAICompatible, models[0])
 	seedCandidatePresetChannel(t, e, "B protocol", "https://preset.routing.test/v1", contract.TypeAnthropicCompatible, models[0])
@@ -157,7 +157,7 @@ func TestCustomPresetApplicationPreservesSourceAndGrants(t *testing.T) {
 			case "other_address":
 				presetExec(t, e, `UPDATE mainstream_channel_entries SET canonical_base_url='https://unrelated.routing.test/v1' WHERE channel_id=?`, channel)
 			case "other_protocol":
-				services, _ := contract.LegacyNativeServices(contract.TypeAnthropicCompatible)
+				services, _ := contract.DefaultNativeServices(contract.TypeAnthropicCompatible)
 				presetExec(t, e, `UPDATE mainstream_channel_entries SET connector_type='anthropic-compatible',native_service_mask=? WHERE channel_id=?`, services.Mask(), channel)
 			}
 			before := presetSourceSnapshot(t, e, did)

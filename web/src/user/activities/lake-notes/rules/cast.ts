@@ -241,16 +241,17 @@ export function start(p: Profile, r: Random53, seed: number): { profile: Profile
       snapshot.rod === 'trainingRod'
         ? 0
         : clamp(random(r, 0.08, 0.68) + (snapshot.level / 20) * 0.25, 0, 1);
+    if (f.rarity === 'common' && effects.barbedCount) snapshot.followHooks = effects.barbedCount;
     plan.fishKind = f.kind;
     plan.sizeFactor = size;
     plan.length = round(f.length[0] + (f.length[1] - f.length[0]) * size);
     plan.challenge = makeChallenge(f, plan.length);
     if (p.third === 'reader') plan.challenge.tempo *= 0.92;
-    const effects = bait(baitId)?.effects as
+    const baitEffects = bait(baitId)?.effects as
       { fishSpeed?: number; progressLoss?: number } | undefined;
     if (baitId) {
-      plan.challenge.fishSpeed *= effects?.fishSpeed || 1;
-      plan.challenge.loss *= effects?.progressLoss || 1;
+      plan.challenge.fishSpeed *= baitEffects?.fishSpeed || 1;
+      plan.challenge.loss *= baitEffects?.progressLoss || 1;
     }
     if (snapshot.hadCaught && sample(r) < 0.15) plan.treasureY = random(r, 0.15, 0.85);
   }
@@ -359,8 +360,8 @@ export function step(p: Profile, c: Cast, held: boolean) {
     (c.wasHit ? (e.barbedCount ? 0.3 : 0.6) : 1);
   const halfBar = s.barHeight / 2;
   if (held && (c.barY <= halfBar || c.barY >= 1 - halfBar)) c.barVelocity = 0;
-  if (c.wasHit && e.barbedCount && (f.rarity === 'common' || s.legacyBarbedFollow))
-    c.barVelocity += (Math.sign(c.fish.y - c.barY) * e.barbedCount * 0.2 * 60) / 568;
+  if (c.wasHit && s.followHooks)
+    c.barVelocity += (Math.sign(c.fish.y - c.barY) * s.followHooks * 0.2 * 60) / 568;
   c.barVelocity = clamp(c.barVelocity + acceleration * dt, -2.4, 2.4);
   c.barY += c.barVelocity * dt;
   if (c.barY < halfBar) {

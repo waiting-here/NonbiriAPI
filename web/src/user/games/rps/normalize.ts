@@ -1,4 +1,5 @@
-import { RPS_MODES, type RPSMode, type RPSModeConfig } from '../common/types';
+import { rpsLobbyMode } from './lobbyMode';
+import { RPS_MODES, type RPSMode } from '../common/types';
 import {
   booleanValue,
   creditsValue,
@@ -73,37 +74,6 @@ function normalizePumps(value: unknown, field: string) {
   if (result.platform + result.welfare + result.thursday >= 10_000)
     invalidResponse(`${field} total`);
   return result;
-}
-
-function normalizeModeConfig(value: unknown, field: string): RPSModeConfig {
-  const record = responseRecord(
-    value,
-    [
-      'enabled',
-      'base',
-      'pumps_bp',
-      'queue_seconds',
-      'gesture_seconds',
-      'dealer_seconds',
-      'follower_seconds',
-      'queue_capacity',
-    ],
-    [],
-    field,
-  );
-  const enabled = booleanValue(record.enabled, `${field} enabled`);
-  const base = creditsValue(record.base, {}, `${field} base`);
-  if (enabled && base === '0') invalidResponse(`${field} enabled base`);
-  return {
-    enabled,
-    base,
-    pumpsBP: normalizePumps(record.pumps_bp, `${field} pumps`),
-    queueSeconds: safeInteger(record.queue_seconds, 30, 120, `${field} queue seconds`),
-    gestureSeconds: safeInteger(record.gesture_seconds, 5, 20, `${field} gesture seconds`),
-    dealerSeconds: safeInteger(record.dealer_seconds, 5, 15, `${field} dealer seconds`),
-    followerSeconds: safeInteger(record.follower_seconds, 5, 15, `${field} follower seconds`),
-    queueCapacity: safeInteger(record.queue_capacity, 4_096, 4_096, `${field} capacity`),
-  };
 }
 
 export function normalizeRPSQueue(value: unknown): RPSQueue {
@@ -807,9 +777,9 @@ export function normalizeRPSHome(value: unknown): RPSHomeState {
       kind: 'idle',
       tutorialSeen: booleanValue(record.tutorial_seen, 'RPS tutorial seen'),
       modes: {
-        quick: normalizeModeConfig(modes.quick, 'quick mode'),
-        standard: normalizeModeConfig(modes.standard, 'standard mode'),
-        deathmatch: normalizeModeConfig(modes.deathmatch, 'deathmatch mode'),
+        quick: rpsLobbyMode(modes.quick, 'quick mode'),
+        standard: rpsLobbyMode(modes.standard, 'standard mode'),
+        deathmatch: rpsLobbyMode(modes.deathmatch, 'deathmatch mode'),
       },
     };
   }

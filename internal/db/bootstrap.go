@@ -896,9 +896,6 @@ func seedGenerationTwo(ctx context.Context, tx *sql.Tx, announcementEpoch string
 	if _, err := tx.ExecContext(ctx, `INSERT INTO credit_capacity(id,last_ledger_seq,reserved_future_rows,revision) VALUES(1,0,?,?)`, zero, zero); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO gateway_model_capabilities_state(singleton,initialized_at) VALUES(1,0)"); err != nil {
-		return err
-	}
 	accountIDs := make(map[string]int64, 6)
 	for _, account := range []struct{ code, kind string }{
 		{code: "platform", kind: "platform"},

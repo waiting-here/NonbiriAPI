@@ -1082,7 +1082,6 @@
       "customValue": "自定义值",
       "unsaved": "未保存",
       "original": "原来 {{value}}",
-      "gatewayGroup": "模型接口能力（Gateway）",
       "legalHoldGroup": "法律保全",
       "maintenanceGroup": "维护模式",
       "gameRewardRange": "游戏积分签到奖励",
@@ -1096,6 +1095,11 @@
       "otherConfiguration": "其他配置",
       "confirmationHint": "包含需谨慎的设置，保存前会再确认一次。",
       "confirmTitle": "保存需谨慎的设置？",
+      "legalDocument": "文种",
+      "privacyPolicy": "隐私政策",
+      "termsOfService": "服务条款",
+      "documentLanguage": "语言",
+      "markdownPreview": "排版预览",
       "restoreDefault": "恢复默认",
       "levelThresholds": "自动晋级阈值",
       "levelThreshold": "等级 {{level}} 自动晋级阈值"
@@ -2177,7 +2181,16 @@
       },
       "statusActive": "进行中",
       "statusUpcoming": "未开始",
-      "statusEnded": "已结束"
+      "statusEnded": "已结束",
+      "endedHistory": "已结束期次",
+      "historyTitle": "已结束签到活动",
+      "historyDescription": "查看已结束期次的日期、规则与奖励，调整展示信息，或复制为新期次。",
+      "backToActivities": "返回活动与共享池",
+      "viewDetails": "查看详情",
+      "copyAsNew": "复制为新期次",
+      "historyEmpty": "暂无已结束的签到活动",
+      "historyEmptyBody": "期次结束后会自动归入此处，供查看与复制。",
+      "actionsColumn": "操作"
     }
   },
   "user": {

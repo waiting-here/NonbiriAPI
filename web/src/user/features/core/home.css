@@ -1,92 +1,114 @@
 .home-page {
   container: home-dashboard / inline-size;
 }
-.home-welcome,
+.home-welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-3);
+}
 .home-daily {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
-}
-@container home-dashboard (width >= 46rem) {
-  .home-welcome:has(.home-whale-entry, .home-gacha-capsule) {
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
-    align-items: center;
-  }
-}
-.home-welcome__entries {
-  display: grid;
-  gap: var(--nb-space-2);
-  min-width: 0;
-}
-.home-welcome__entries:empty {
-  display: none;
 }
 @container home-dashboard (width >= 52rem) {
   .home-daily:has(.home-checkins) {
     grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
   }
 }
-.home-page .home-whale-entry {
+.home-reminders {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+.home-reminders:empty {
+  display: none;
+}
+.home-reminder {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--nb-space-3);
-  padding: var(--nb-space-2) var(--nb-space-4);
+  padding: var(--nb-space-3) var(--nb-space-4);
+  min-width: 0;
   color: var(--nb-color-text);
   text-decoration: none;
-  background: linear-gradient(115deg, var(--nb-color-accent-quiet), var(--nb-color-surface) 85%);
+  transition: background-color 140ms ease;
 }
-.home-page .home-whale-entry:hover,
-.home-page .home-whale-entry:focus-visible {
-  border-color: var(--nb-color-accent);
+.home-reminder + .home-reminder {
+  border-block-start: 1px solid var(--nb-color-border);
 }
-.home-whale-entry img {
-  width: 3.5rem;
-  height: 3.75rem;
+@container home-dashboard (width >= 48rem) {
+  .home-reminders {
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  }
+  .home-reminder + .home-reminder {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--nb-color-border);
+  }
+}
+.home-reminder:hover,
+.home-reminder:focus-visible {
+  background: var(--nb-color-accent-quiet);
+}
+.home-reminder:focus-visible {
+  outline: 2px solid var(--nb-color-accent);
+  outline-offset: -2px;
+}
+.home-reminder__symbol {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-accent-quiet);
+  color: var(--nb-color-accent);
+  overflow: hidden;
+}
+.home-reminder__symbol--gacha {
+  background: var(--nb-color-highlight-soft);
+  color: var(--nb-color-highlight, var(--nb-color-accent));
+}
+.home-reminder__symbol--attendance {
+  background: var(--nb-color-ok-soft, var(--nb-color-accent-quiet));
+  color: var(--nb-color-ok, var(--nb-color-accent));
+}
+.home-reminder__symbol img {
+  width: 2.25rem;
+  height: 2.25rem;
   object-fit: contain;
 }
-.home-whale-entry__copy {
-  display: grid;
-  gap: var(--nb-space-1);
+.home-reminder__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-1) var(--nb-space-2);
+  min-width: 0;
 }
-.home-whale-entry__copy strong {
-  font-size: var(--nb-font-size-lg);
+.home-reminder__title {
+  font-size: var(--nb-font-size-md);
+  font-weight: var(--nb-font-weight-semibold);
   line-height: var(--nb-line-tight);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.home-whale-entry__copy > span:not(.home-whale-entry__badge) {
-  font-size: var(--nb-font-size-sm);
-  color: var(--nb-color-text-muted);
-}
-.home-whale-entry__badge {
+.home-reminder__badge {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
-.home-whale-entry > .nb-icon {
-  color: var(--nb-color-accent);
+.home-reminder__badge .nb-status {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.home-page .home-gacha-capsule {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: var(--nb-space-2);
-  padding: var(--nb-space-2) var(--nb-space-3);
-  min-height: 2.5rem;
-  color: var(--nb-color-text);
-  text-decoration: none;
-  background: linear-gradient(115deg, var(--nb-color-highlight-soft), var(--nb-color-surface) 85%);
+.home-reminder > .nb-icon {
+  color: var(--nb-color-text-muted);
 }
-.home-page .home-gacha-capsule:hover,
-.home-page .home-gacha-capsule:focus-visible {
-  border-color: var(--nb-color-accent);
-}
-.home-gacha-capsule__title {
-  font-size: var(--nb-font-size-sm);
-  font-weight: var(--nb-font-weight-semibold);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.home-gacha-capsule > .nb-icon {
+.home-reminder:hover > .nb-icon,
+.home-reminder:focus-visible > .nb-icon {
   color: var(--nb-color-accent);
 }
 .home-page .nb-page-header {
@@ -373,7 +395,7 @@
 }
 @media (width < 48rem) {
   .home-page .nb-btn,
-  .home-page .home-announcement-card__actions :is(.btn, .nb-btn) {
+  .home-page .home-announcement-card__actions .nb-btn {
     min-height: 40px;
   }
   .home-wallet > .nb-between > a,

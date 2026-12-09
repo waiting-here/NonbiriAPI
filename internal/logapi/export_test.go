@@ -11,6 +11,8 @@ import (
 
 func TestAdminExportGoldenOrderingFiltersAndPrivacy(t *testing.T) {
 	fixture := newLogFixture(t)
+	// This export includes a charity receipt whose caller profile is unavailable.
+	fixture.mustExec(`DELETE FROM users WHERE id=?`, logUserOne)
 	rows, err := fixture.repo.ExportAdmin(context.Background(), ListFilter{})
 	if err != nil {
 		t.Fatalf("ExportAdmin: %v", err)

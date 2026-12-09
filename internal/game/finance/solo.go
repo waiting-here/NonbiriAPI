@@ -9,22 +9,24 @@ import (
 )
 
 type SoloStart struct {
-	Meta      ledger.Meta
-	SessionID string
-	UserID    int64
-	Ticket    ledger.Amount
-	MayReward bool
+	Meta             ledger.Meta
+	SessionID        string
+	UserID           int64
+	Ticket           ledger.Amount
+	MayReward        bool
+	MilestoneRewards int
 }
 type SoloFinish struct {
-	Meta      ledger.Meta
-	SessionID string
-	Reward    ledger.Amount
-	Cancelled bool
+	Meta         ledger.Meta
+	SessionID    string
+	Reward       ledger.Amount
+	Cancelled    bool
+	Intermediate bool
 }
 type SoloStartMutation func(context.Context, *sql.Tx, ledger.Payment, db.U128) error
 type SoloTerminalMutation func(context.Context, *sql.Tx, string) error
 
-// Solo charges a ticket and reserves capacity for one first-clear reward or refund.
+// Solo charges a ticket and reserves capacity for rewards and cancellation.
 type Solo interface {
 	Start(context.Context, *sql.Tx, SoloStart, SoloStartMutation) error
 	Finish(context.Context, *sql.Tx, SoloFinish, SoloTerminalMutation) error

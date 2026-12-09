@@ -221,3 +221,47 @@ func TestStreamAcceptsUsageBeforeValidatedOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestNullStreamSupportedAndOmittedOutbound(t *testing.T) {
+	chatReq, err := DecodeChatRequest(strings.NewReader(`{"model":"p/m","messages":[{"role":"user","content":"hi"}],"stream":null}`), MaxRequestBodyBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer chatReq.Clear()
+	if chatReq.Stream || !SupportsOpenAICompatible(chatReq) {
+		t.Fatalf("Chat stream:null not accepted: Stream=%v", chatReq.Stream)
+	}
+	chatWire, err := chatReq.marshalUpstreamWithPolicy("upstream-m", "safe_id", connectorcontract.AttemptPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(chatWire)
+	var chatMap map[string]json.RawMessage
+	if err := json.Unmarshal(chatWire, &chatMap); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := chatMap["stream"]; exists {
+		t.Fatalf("outbound Chat retained null stream: %s", chatWire)
+	}
+
+	respReq, err := DecodeInferenceRequest(strings.NewReader(`{"model":"p/m","input":"hi","stream":null}`), connectorcontract.OperationResponses, MaxRequestBodyBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer respReq.Clear()
+	if respReq.Stream {
+		t.Fatal("Responses stream:null set Stream=true")
+	}
+	respWire, _, err := respReq.marshalInference("upstream-m", connectorcontract.TypeOpenAICompatible, connectorcontract.AttemptPolicy{SafetyIdentifier: "safe_id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(respWire)
+	var respMap map[string]json.RawMessage
+	if err := json.Unmarshal(respWire, &respMap); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := respMap["stream"]; exists {
+		t.Fatalf("outbound Responses retained null stream: %s", respWire)
+	}
+}

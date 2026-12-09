@@ -1,4 +1,5 @@
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
+import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
 import { ServiceHealth } from './ResourceHealth';
 import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
@@ -146,20 +147,6 @@ function sameQueryFamily(
 function singleParameter(searchParams: URLSearchParams, name: string): string | undefined {
   const values = searchParams.getAll(name);
   return values.length === 1 ? values[0] : undefined;
-}
-
-function validSearch(value: string): boolean {
-  if (Array.from(value).length > 128 || new TextEncoder().encode(value).byteLength > 512) {
-    return false;
-  }
-  return Array.from(value).every((character) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    return (
-      codePoint >= 0x20 &&
-      !(codePoint >= 0x7f && codePoint <= 0x9f) &&
-      !(codePoint >= 0xd800 && codePoint <= 0xdfff)
-    );
-  });
 }
 
 function isCanonicalSourceKey(value: string): boolean {

@@ -75,7 +75,7 @@ func TestNativeServicesValidationAndSetBoundaries(t *testing.T) {
 	}
 }
 
-func TestNativeServicesLegacyPermissions(t *testing.T) {
+func TestDefaultNativeServicePermissions(t *testing.T) {
 	for _, test := range []struct {
 		kind Type
 		mask int64
@@ -95,15 +95,15 @@ func TestNativeServicesLegacyPermissions(t *testing.T) {
 		{TypeTypeSafeSystemOne, 1 << 15},
 	} {
 		t.Run(string(test.kind), func(t *testing.T) {
-			legacy, err := LegacyNativeServices(test.kind)
+			defaults, err := DefaultNativeServices(test.kind)
 			supported, supportErr := SupportedNativeServices(test.kind)
-			if err != nil || supportErr != nil || legacy.Mask() != test.mask || !legacy.IsSubsetOf(supported) || ValidateNativeServices(test.kind, legacy, "") != nil {
-				t.Fatalf("legacy permission widened: legacy=%v supported=%v errors=%v/%v", legacy.Services(), supported.Services(), err, supportErr)
+			if err != nil || supportErr != nil || defaults.Mask() != test.mask || !defaults.IsSubsetOf(supported) || ValidateNativeServices(test.kind, defaults, "") != nil {
+				t.Fatalf("default permission widened: defaults=%v supported=%v errors=%v/%v", defaults.Services(), supported.Services(), err, supportErr)
 			}
 		})
 	}
-	if _, err := LegacyNativeServices("unknown"); !errors.Is(err, ErrInvalidNativeServices) {
-		t.Fatal("unknown legacy connector accepted")
+	if _, err := DefaultNativeServices("unknown"); !errors.Is(err, ErrInvalidNativeServices) {
+		t.Fatal("unknown connector accepted")
 	}
 }
 

@@ -3,14 +3,13 @@ package reports
 import (
 	"context"
 	"errors"
-	"strconv"
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/continuity"
 )
 
-func TestReportAccountWindowMergesLegacyOnceAndSurvivesRegistration(t *testing.T) {
+func TestReportAccountWindowSurvivesDeletionAndRegistration(t *testing.T) {
 	e := newReportTestEnvironment(t)
 	ctx := context.Background()
 	actor := e.seedActor(t, false, 1)
@@ -20,10 +19,6 @@ func TestReportAccountWindowMergesLegacyOnceAndSurvivesRegistration(t *testing.T
 	}
 	now := e.clock.Load()
 	start := now - now%600
-	legacy, _ := e.repository.keys.rateDigest("account", []byte(strconv.FormatInt(actor.UserID, 10)))
-	if _, err := e.store.DB().Exec(`INSERT INTO report_rate_buckets VALUES('account',?,?,6,?,?)`, legacy[:], start, now, start+1200); err != nil {
-		t.Fatal(err)
-	}
 	accept := func(actor authz.Actor, sequence byte, at int64) error {
 		tx, err := e.store.DB().BeginTx(ctx, nil)
 		if err != nil {
@@ -36,13 +31,10 @@ func TestReportAccountWindowMergesLegacyOnceAndSurvivesRegistration(t *testing.T
 		}
 		return tx.Commit()
 	}
-	for i := byte(1); i <= 4; i++ {
+	for i := byte(1); i <= 10; i++ {
 		if err := accept(actor, i, now); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if e.rowCount(t, `SELECT count(*) FROM report_rate_buckets WHERE scope='account' AND scope_hash=?`, legacy[:]) != 0 {
-		t.Fatal("legacy rows survived merge")
 	}
 	tx, err := e.store.DB().BeginTx(ctx, nil)
 	if err != nil {

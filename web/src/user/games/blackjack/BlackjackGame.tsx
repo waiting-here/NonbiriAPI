@@ -246,13 +246,12 @@ function QueueForm({
   } catch {
     /* Invalid input remains editable. */
   }
-  const current = config.quick_stakes !== undefined;
   return (
     <form
       id={formID}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!blocked && valid && accepting && current) onQueue(stake);
+        if (!blocked && valid && accepting) onQueue(stake);
       }}
     >
       <Field label={text('blackjack.baseStake')}>
@@ -270,7 +269,7 @@ function QueueForm({
           />
         )}
       </Field>
-      {!!config.quick_stakes?.length && (
+      {!!config.quick_stakes.length && (
         <div
           className="bj-quick-stakes"
           role="group"
@@ -314,12 +313,11 @@ function QueueForm({
           className="nb-btn nb-btn--primary"
           type="submit"
           form={formID}
-          disabled={blocked || !accepting || !valid || !current}
+          disabled={blocked || !accepting || !valid}
         >
           {accepting ? text('blackjack.joinQueue') : text('blackjack.gameClosed')}
         </button>
       </GameActionBar>
-      {!current && <p role="status">{text('blackjack.refreshingStakeConfiguration')}</p>}
       {!valid && <p role="status">{text('blackjack.chooseAStakeWithinTheCurrentLimits')}</p>}
     </form>
   );
@@ -328,8 +326,15 @@ export function BlackjackGame() {
   const text = useDuelText();
   const { language, text: gameCopy } = useGameCopy();
   const game = useBlackjack();
-  const snapshot = useGamesSnapshot();
   const home = game.query.data;
+  const activeHand = Boolean(
+    home?.you &&
+      (home.you.state === 'playing' || home.you.state === 'seated') &&
+      home.table &&
+      home.table.phase !== 'result' &&
+      home.table.phase !== 'cancelled',
+  );
+  const snapshot = useGamesSnapshot({ paused: activeHand });
   const audioFacts = useSnapshotAudioFacts(home, blackjackAudioFacts);
   const audio = useArcadeAudio('blackjack', {
     facts: audioFacts,

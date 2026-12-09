@@ -1,4 +1,4 @@
-import { guestVisitLabel, useWhaleText, visitMealDetail } from '../copy';
+import { formatBowlGrams, guestVisitLabel, useWhaleText, visitMealDetail } from '../copy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -413,7 +413,7 @@ export function SocialPane({
                     <strong>{displayNeighborName(n, t('匿名饲养员', 'Anonymous keeper'))}</strong>
                     <p>
                       {n.whaleName} · {n.whaleAtHome ? t('在家', 'At home') : t('已外出', 'Away')} ·{' '}
-                      {t('余粮', 'Feed left')} {Math.floor(n.troughGrams)} g
+                      {t('余粮', 'Feed left')} {formatBowlGrams(n.troughGrams, true)}
                     </p>
                   </div>
                   <div className="wh-buttons">

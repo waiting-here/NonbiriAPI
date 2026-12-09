@@ -52,7 +52,7 @@ export interface CharityCapabilityDiscount {
 
 export interface CharityCapabilityModel {
   modelTypes: import('@shared/modelTypes').ModelType[];
-  recentSuccess?: import('@shared/operations/charitySuccess').CharitySuccess;
+  recentSuccess?: import('@shared/operations/charitySuccess').CharitySuccess | null;
   id: string;
   provider: string;
   model: string;

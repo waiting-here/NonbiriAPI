@@ -129,13 +129,6 @@ func (repository *Repository) authorizeStewardRead(
 	return nil
 }
 
-func NewRepository(database *sql.DB, cursorKeys CursorKeyDeriver) (*Repository, error) {
-	if database == nil || cursorKeys == nil {
-		return nil, ErrInvalid
-	}
-	return &Repository{db: database, readDB: database, cursorKeys: cursorKeys, now: time.Now}, nil
-}
-
 // NewRepositoryWithReader keeps retention and held-log audit writes on the
 // writer while ordinary browsing uses an independently bounded read pool.
 func NewRepositoryWithReader(database, reader *sql.DB, cursorKeys CursorKeyDeriver, authorizer ReadAuthorizer) (*Repository, error) {
@@ -143,13 +136,6 @@ func NewRepositoryWithReader(database, reader *sql.DB, cursorKeys CursorKeyDeriv
 		return nil, ErrInvalid
 	}
 	return &Repository{db: database, readDB: reader, readAuth: authorizer, cursorKeys: cursorKeys, now: time.Now}, nil
-}
-
-func newRepository(database *sql.DB, cursorKeys CursorKeyDeriver, now func() time.Time) (*Repository, error) {
-	if database == nil || cursorKeys == nil || now == nil {
-		return nil, ErrInvalid
-	}
-	return &Repository{db: database, readDB: database, cursorKeys: cursorKeys, now: now}, nil
 }
 
 type listCursor struct {

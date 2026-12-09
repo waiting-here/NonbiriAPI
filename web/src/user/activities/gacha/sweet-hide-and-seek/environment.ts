@@ -5,7 +5,7 @@ export function createSweetEnvironment(background: HTMLImageElement, id: SweetCa
   const source = make(),
     sx = source.getContext('2d', { willReadFrequently: true })!;
   sx.drawImage(background, 0, 0, 512, 768);
-  const pixels = sx.getImageData(0, 0, 512, 768);
+  const { data } = sx.getImageData(0, 0, 512, 768);
   const lamps = make(),
     glass = make(),
     sweep = make();
@@ -14,7 +14,9 @@ export function createSweetEnvironment(background: HTMLImageElement, id: SweetCa
   for (let y = 0; y < 768; y++)
     for (let x = 0; x < 512; x++) {
       const p = (y * 512 + x) * 4,
-        [r, g, b] = pixels.data.slice(p, p + 3),
+        r = data[p],
+        g = data[p + 1],
+        b = data[p + 2],
         px = x * 2,
         py = y * 2;
       const lamp =
@@ -24,17 +26,22 @@ export function createSweetEnvironment(background: HTMLImageElement, id: SweetCa
             (px > 820 && px < 1013 && py > 268 && py < 312) ||
             (px > 824 && px < 867 && py > 391 && py < 455) ||
             (px > 919 && px < 951 && py > 481 && py < 511);
-      if (lamp && r > 145 && g > 96 && r > b * 1.35)
-        lampPixels.data.set([255, 181, 90, Math.round(Math.min(1, (r - 120) / 110) * 190)], p);
+      if (lamp && r > 145 && g > 96 && r > b * 1.35) {
+        lampPixels.data[p] = 255;
+        lampPixels.data[p + 1] = 181;
+        lampPixels.data[p + 2] = 90;
+        lampPixels.data[p + 3] = Math.round(Math.min(1, (r - 120) / 110) * 190);
+      }
       const window =
         id === 's-chatgpt'
           ? (px < 285 && py < 930) || (px > 660 && py < 1000)
           : px < 250 && py < 1010;
-      if (window && r > 185 && g > 165 && b > 100)
-        glassPixels.data.set(
-          [236, 226, 196, Math.round(Math.min(1, (Math.min(r, g) - 160) / 80) * 90)],
-          p,
-        );
+      if (window && r > 185 && g > 165 && b > 100) {
+        glassPixels.data[p] = 236;
+        glassPixels.data[p + 1] = 226;
+        glassPixels.data[p + 2] = 196;
+        glassPixels.data[p + 3] = Math.round(Math.min(1, (Math.min(r, g) - 160) / 80) * 90);
+      }
     }
   lamps.getContext('2d')!.putImageData(lampPixels, 0, 0);
   glass.getContext('2d')!.putImageData(glassPixels, 0, 0);

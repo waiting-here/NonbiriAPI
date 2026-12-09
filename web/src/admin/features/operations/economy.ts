@@ -1,3 +1,8 @@
+import {
+  blueWhaleAmountKeys,
+  blueWhaleRewards,
+  type BlueWhaleRewards,
+} from '@shared/games/bluewhale';
 import { lakeDraft, lakeWire } from '../lakenotes/LakeFields';
 import type { LakeSettings } from '@shared/lakenotes/api';
 import { isActivityLiterature } from '@shared/utils/activityLiterature';
@@ -289,11 +294,9 @@ interface GamesConfig {
   likes: DuelGameConfig;
   gwent: DuelGameConfig;
   lakenotes: LakeSettings;
-  bluewhale: {
+  bluewhale: BlueWhaleRewards & {
     enabled: boolean;
     price: string;
-    express_first_clear_reward: string;
-    voyage_first_clear_reward: string;
   };
   steadycatch: { enabled: boolean; price: string; first_clear_reward: string };
   blackjack: BlackjackConfig;
@@ -347,7 +350,7 @@ export function normalizeGamesConfig(value: unknown): GamesConfig {
   );
   const harbor = record(
     root.bluewhale,
-    ['enabled', 'price', 'express_first_clear_reward', 'voyage_first_clear_reward'],
+    ['enabled', ...blueWhaleAmountKeys],
     'blue whale configuration',
   );
   const catchGame = record(
@@ -397,12 +400,7 @@ export function normalizeGamesConfig(value: unknown): GamesConfig {
     bluewhale: {
       enabled: boolean(harbor.enabled, 'blue whale enabled'),
       price: amount(harbor.price, 'blue whale price', false),
-      express_first_clear_reward: amount(
-        harbor.express_first_clear_reward,
-        'express reward',
-        false,
-      ),
-      voyage_first_clear_reward: amount(harbor.voyage_first_clear_reward, 'voyage reward', false),
+      ...blueWhaleRewards(harbor, (value, key) => amount(value, key, false)),
     },
     steadycatch: {
       enabled: boolean(catchGame.enabled, 'catch enabled'),

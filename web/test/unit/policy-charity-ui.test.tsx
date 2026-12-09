@@ -1466,13 +1466,19 @@ describe('experimental policy and charity controls', () => {
         model_types: ['chat_completions', 'embeddings'],
         provider: 'provider',
         model: 'model',
-        route_strategy: 'ordered',
         silent_retry: false,
-        transport_rule: 'passthrough',
         flatten_tool_calls: true,
         role_policy: { default_action: 'native', rules: {} },
-        session_headers: [],
         expected_revision: '1',
+      }),
+    );
+    await waitFor(() =>
+      expect(rendered.queryClient.getQueryData(coreKeys.model('1', '3'))).toMatchObject({
+        revision: '2',
+        route_strategy: coreModel.route_strategy,
+        transport_rule: coreModel.transport_rule,
+        session_headers: [],
+        flatten_tool_calls: true,
       }),
     );
   });
@@ -3666,71 +3672,221 @@ describe('experimental policy and charity controls', () => {
     expect(client.getQueryData(charityManagementKeys.capability('steward'))).toBe(false);
   });
 
-  test('treats a 204 key deletion as authoritative and removes the key projection', async () => {
-    let deleted = false;
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const path = requestPath(input);
-      const method = (
-        init?.method ?? (input instanceof Request ? input.method : 'GET')
-      ).toUpperCase();
-      if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
-      if (method === 'GET' && path === '/api/endpoints/1') {
-        return jsonResponse(
-          deleted ? { ...coreEndpoint, revision: '2', key_count: '0' } : coreEndpoint,
-        );
-      }
-      if (method === 'GET' && path === '/api/endpoints/1/keys?page=1&page_size=20') {
-        return jsonResponse(coreNumberedPage(deleted ? [] : [coreEndpointKey]));
-      }
-      if (method === 'GET' && path === '/api/models?page=1&page_size=20')
-        return jsonResponse(coreNumberedPage([]));
-      if (
-        method === 'GET' &&
-        /^\/api\/endpoints\/1\/keys\/2\/models\?page=1&page_size=20&source=(automatic|manual)$/.test(
-          path,
+  test.each([21, 22])(
+    'keeps known rows after a 204 key deletion from %i results while the page refills',
+    async (total) => {
+      const others = Array.from({ length: total - 1 }, (_, index) => ({
+        ...coreEndpointKey,
+        id: String(10 + index),
+        note: 'kept ' + index,
+        display_tail: String(index).padStart(4, '0'),
+      }));
+      let reread: 'fail' | 'ok' | 'forbidden' = 'fail';
+      let deleted = false;
+      let holdPriorRead = false;
+      let releasePrior!: () => void;
+      const priorRead = new Promise<void>((resolve) => {
+        releasePrior = resolve;
+      });
+      let releaseRefresh!: () => void;
+      const refresh = new Promise<void>((resolve) => {
+        releaseRefresh = resolve;
+      });
+      let refreshStarted = false;
+      const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = requestPath(input);
+        const method = (
+          init?.method ?? (input instanceof Request ? input.method : 'GET')
+        ).toUpperCase();
+        if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
+        if (method === 'GET' && path === '/api/endpoints/1') {
+          return jsonResponse({
+            ...coreEndpoint,
+            revision: deleted ? '2' : '1',
+            key_count: String(deleted ? total - 1 : total),
+          });
+        }
+        if (method === 'GET' && path === '/api/endpoints/1/keys?page=1&page_size=20') {
+          if (deleted) {
+            refreshStarted = true;
+            await refresh;
+            if (reread === 'forbidden')
+              return jsonResponse({ error: { code: 'forbidden', message: 'Access denied.' } }, 403);
+            if (reread === 'fail')
+              throw new TypeError('Endpoint key list temporarily unavailable.');
+            return jsonResponse({
+              ...coreNumberedPage(others.slice(0, 20)),
+              pagination: {
+                page: '1',
+                page_size: 20,
+                total_items: String(total - 1),
+                total_pages: total === 21 ? '1' : '2',
+              },
+            });
+          }
+          if (holdPriorRead) await priorRead;
+          return jsonResponse({
+            ...coreNumberedPage([coreEndpointKey, ...others.slice(0, 19)]),
+            pagination: { page: '1', page_size: 20, total_items: String(total), total_pages: '2' },
+          });
+        }
+        if (method === 'GET' && path === '/api/models?page=1&page_size=20')
+          return jsonResponse(coreNumberedPage([]));
+        if (
+          method === 'GET' &&
+          /^\/api\/endpoints\/1\/keys\/2\/models\?page=1&page_size=20&source=(automatic|manual)$/.test(
+            path,
+          )
         )
-      )
-        return jsonResponse(coreNumberedCatalog(coreCatalogUnknown));
-      if (method === 'DELETE' && path === '/api/endpoints/1/keys/2') {
-        deleted = true;
-        return new Response(null, { status: 204 });
+          return jsonResponse(coreNumberedCatalog(coreCatalogUnknown));
+        if (method === 'DELETE' && path === '/api/endpoints/1/keys/2') {
+          deleted = true;
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected fixture request: ${method} ${path}`);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const rendered = await renderWithProviders(endpointRouteTree(), {
+        station: 'user',
+        role: 'user',
+        route: '/endpoints/1',
+      });
+      await screen.findByText('sk-a…tail');
+      const endpointList = [...coreKeys.endpointsRoot('1'), 'filters', '', 'page', '1', 20];
+      const keyPage = [...coreKeys.endpointKeysRoot('1', '1'), 'filters', '', 'page', '1', 20];
+      const foreignPage = [...coreKeys.endpointKeysRoot('7', '1'), 'filters', '', 'page', '1', 20];
+      rendered.queryClient.setQueryData(endpointList, coreNumberedPage([coreEndpoint]));
+      rendered.queryClient.setQueryData(foreignPage, coreNumberedPage([coreEndpointKey]));
+      expect(rendered.queryClient.getQueryState(endpointList)?.isInvalidated).toBe(false);
+      holdPriorRead = true;
+      const stale = rendered.queryClient.refetchQueries({ queryKey: keyPage, exact: true });
+      await rendered.user.click(screen.getByRole('button', { name: 'More actions · key note' }));
+      await rendered.user.click(
+        await screen.findByRole('menuitem', { name: 'Remove key from endpoint…' }),
+      );
+      const dialog = screen.getByRole('alertdialog');
+      await rendered.user.click(
+        within(dialog).getByRole('button', { name: 'Remove key from endpoint' }),
+      );
+      await waitFor(() => expect(screen.queryByText('sk-a…tail')).toBeNull());
+      expect(lastBody(fetchMock, 'DELETE', '/api/endpoints/1/keys/2')).toEqual({
+        expected_revision: '1',
+      });
+      expect(
+        new Headers(
+          (
+            fetchMock.mock.calls.find(
+              (call) =>
+                requestPath(call[0] as string) === '/api/endpoints/1/keys/2' &&
+                (call[1] as RequestInit | undefined)?.method === 'DELETE',
+            )?.[1] as RequestInit | undefined
+          )?.headers,
+        ).get('Idempotency-Key'),
+      ).toMatch(/^[A-Za-z0-9_-]{22,128}$/);
+      expect(screen.getAllByRole('button', { name: /^More actions · kept/ })).toHaveLength(19);
+      expect(screen.getByRole('button', { name: 'More actions · kept 18' })).toBeEnabled();
+      expect(rendered.queryClient.getQueryData(keyPage)).toMatchObject({
+        data: others.slice(0, 19).map(({ id }) => ({ id })),
+        pagination: { total_items: String(total - 1), total_pages: total === 21 ? '1' : '2' },
+      });
+      expect(rendered.queryClient.getQueryData(foreignPage)).toEqual(
+        coreNumberedPage([coreEndpointKey]),
+      );
+      expect(rendered.queryClient.getQueryState(endpointList)?.isInvalidated).toBe(true);
+      await waitFor(() => expect(refreshStarted).toBe(true));
+      const pager = screen.getByRole('navigation', { name: 'Pagination' });
+      if (total === 21) expect(within(pager).queryByRole('button', { name: 'Next' })).toBeNull();
+      else expect(within(pager).getByRole('button', { name: 'Next' })).toBeEnabled();
+      await rendered.user.click(screen.getByRole('button', { name: 'More actions · kept 18' }));
+      expect(
+        await screen.findByRole('menuitem', { name: 'Remove key from endpoint…' }),
+      ).toBeVisible();
+      await rendered.user.keyboard('{Escape}');
+      releasePrior();
+      await stale;
+      releaseRefresh();
+      await waitFor(() =>
+        expect(rendered.queryClient.getQueryState(keyPage)?.status).toBe('error'),
+      );
+      expect(screen.queryByText('sk-a…tail')).toBeNull();
+      expect(screen.getAllByRole('button', { name: /^More actions · kept/ })).toHaveLength(19);
+      expect(screen.getByRole('button', { name: 'More actions · kept 18' })).toBeEnabled();
+      reread = 'ok';
+      await act(() => rendered.queryClient.refetchQueries({ queryKey: keyPage, exact: true }));
+      expect(await screen.findByRole('button', { name: 'More actions · kept 19' })).toBeEnabled();
+      expect(screen.getAllByRole('button', { name: /^More actions · kept/ })).toHaveLength(20);
+      reread = 'forbidden';
+      await act(() => rendered.queryClient.refetchQueries({ queryKey: keyPage, exact: true }));
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'More actions · kept 0' })).toBeNull(),
+      );
+    },
+  );
+
+  test.each(['rejected', 'unknown', 'confirmed absent'] as const)(
+    'preserves key deletion evidence when the DELETE is %s',
+    async (outcome) => {
+      let deletes = 0;
+      let detailReads = 0;
+      const list = coreNumberedPage([coreEndpointKey]);
+      const fallback = installJsonFetchFixtures([
+        { method: 'GET', path: '/api/session', body: coreSession },
+        { method: 'GET', path: '/api/endpoints/1', body: coreEndpoint },
+        { method: 'GET', path: '/api/endpoints/1/keys?page=1&page_size=20', body: list },
+        { method: 'GET', path: '/api/models?page=1&page_size=20', body: coreNumberedPage([]) },
+      ]);
+      vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path === '/api/endpoints/1/keys/2' && init?.method === 'DELETE') {
+          deletes++;
+          if (outcome === 'rejected')
+            return jsonResponse(
+              { error: { code: 'invalid_request', message: 'Delete rejected.' } },
+              400,
+            );
+          throw new TypeError('Delete response lost.');
+        }
+        if (path === '/api/endpoints/1/keys/2') {
+          detailReads++;
+          if (outcome === 'confirmed absent')
+            return jsonResponse({ error: { code: 'not_found', message: 'Key removed.' } }, 404);
+          throw new TypeError('Key state unavailable.');
+        }
+        if (
+          outcome === 'confirmed absent' &&
+          deletes &&
+          path === '/api/endpoints/1/keys?page=1&page_size=20'
+        )
+          throw new TypeError('List temporarily unavailable.');
+        if (/^\/api\/endpoints\/1\/keys\/2\/models\?/.test(path))
+          return jsonResponse(coreNumberedCatalog(coreCatalogUnknown));
+        return fallback(input, init);
+      });
+      const view = await renderWithProviders(endpointRouteTree(), {
+        station: 'user',
+        role: 'user',
+        route: '/endpoints/1',
+      });
+      await view.user.click(await screen.findByRole('button', { name: 'More actions · key note' }));
+      await view.user.click(
+        await screen.findByRole('menuitem', { name: 'Remove key from endpoint…' }),
+      );
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Remove key from endpoint',
+        }),
+      );
+      if (outcome === 'confirmed absent') {
+        await waitFor(() => expect(screen.queryByText('sk-a…tail')).toBeNull());
+      } else {
+        await waitFor(() => expect(deletes).toBe(1));
+        if (outcome === 'unknown') await waitFor(() => expect(detailReads).toBe(1));
+        expect(screen.getByText('sk-a…tail')).toBeVisible();
       }
-      throw new Error(`Unexpected fixture request: ${method} ${path}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(endpointRouteTree(), {
-      station: 'user',
-      role: 'user',
-      route: '/endpoints/1',
-    });
-    rendered.queryClient.setQueryData(coreKeys.endpoints('1'), corePage([coreEndpoint]));
-    expect(rendered.queryClient.getQueryState(coreKeys.endpoints('1'))?.isInvalidated).toBe(false);
-    await screen.findByText('sk-a…tail');
-    await rendered.user.click(screen.getByRole('button', { name: 'More actions · key note' }));
-    await rendered.user.click(
-      await screen.findByRole('menuitem', { name: 'Remove key from endpoint…' }),
-    );
-    const dialog = screen.getByRole('alertdialog');
-    await rendered.user.click(
-      within(dialog).getByRole('button', { name: 'Remove key from endpoint' }),
-    );
-    await waitFor(() => expect(screen.queryByText('sk-a…tail')).toBeNull());
-    expect(lastBody(fetchMock, 'DELETE', '/api/endpoints/1/keys/2')).toEqual({
-      expected_revision: '1',
-    });
-    expect(
-      new Headers(
-        (
-          fetchMock.mock.calls.find(
-            (call) =>
-              requestPath(call[0] as string) === '/api/endpoints/1/keys/2' &&
-              (call[1] as RequestInit | undefined)?.method === 'DELETE',
-          )?.[1] as RequestInit | undefined
-        )?.headers,
-      ).get('Idempotency-Key'),
-    ).toMatch(/^[A-Za-z0-9_-]{22,128}$/);
-    expect(rendered.queryClient.getQueryState(coreKeys.endpoints('1'))?.isInvalidated).toBe(true);
-  });
+      expect(deletes).toBe(1);
+      expect(detailReads).toBe(outcome === 'rejected' ? 0 : 1);
+    },
+  );
 
   test('invalidates the H1 endpoint list after an authoritative endpoint deletion', async () => {
     let deleted = false;

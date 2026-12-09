@@ -134,7 +134,7 @@ type AdminModel struct {
 }
 
 // AdminParameterCapability describes the accepted rule's persisted origin.
-// Unknown and legacy are explicit when no trustworthy source lineage exists.
+// Inherited rules are distinct from manually entered or discovered rules.
 type AdminParameterCapability struct {
 	Key        ParameterKey      `json:"key"`
 	Source     string            `json:"source"`

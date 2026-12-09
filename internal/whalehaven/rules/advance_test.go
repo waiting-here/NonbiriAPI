@@ -20,9 +20,11 @@ func basic() settings {
 		"fed_satiety_gain_milli_per_second": 90, "fed_mood_gain_milli_per_second": 30, "hungry_mood_loss_milli_per_second": 25,
 		"hungry_satiety_loss_milli_per_second": 45, "sleep_satiety_loss_milli_per_second": 12, "sleep_mood_gain_milli_per_second": 140,
 		"trough_grams": 360, "bank_base_pearls": 25, "bank_upgraded_pearls": 60,
-		"feed_silver_fish_grams": 180, "feed_sweet_shrimp_grams": 180, "feed_silver_fish_base_pearls": 10, "feed_sweet_shrimp_base_pearls": 25,
-		"feed_silver_fish_digest_seconds": 9000, "feed_sweet_shrimp_digest_seconds": 14400,
-		"feed_silver_fish_price_milli": 10000000, "feed_sweet_shrimp_price_milli": 25000000, "feed_berry_teacake_price_milli": 3000000,
+		"feed_silver_fish_grams": 180, "feed_sweet_shrimp_grams": 180, "feed_chazuke_grams": 180,
+		"feed_silver_fish_base_pearls": 10, "feed_sweet_shrimp_base_pearls": 25, "feed_chazuke_base_pearls": 20,
+		"feed_silver_fish_digest_seconds": 9000, "feed_sweet_shrimp_digest_seconds": 14400, "feed_chazuke_digest_seconds": 12600,
+		"feed_silver_fish_price_milli": 10000000, "feed_sweet_shrimp_price_milli": 25000000, "feed_chazuke_price_milli": 20000000,
+		"feed_chazuke_mood": 8, "feed_chazuke_affection": 7, "feed_berry_teacake_price_milli": 3000000,
 		"feed_berry_teacake_satiety": 45, "feed_berry_teacake_mood": 22, "feed_berry_teacake_affection": 12,
 		"aroma_grams": 180, "aroma_speed_bonus_bp": 3500, "guest_worker_mg_per_second": 14, "guest_sneak_mg_per_second": 6,
 		"daily_social_pearls": 5, "daily_conch_shards": 10, "stove_required_grams": 180, "stove_window_seconds": 172800,
@@ -48,7 +50,7 @@ func mustApply(t *testing.T, s *State, p Parameters, a Action) Result {
 // persisted reloads and long absences must not drop elapsed milliseconds.
 func TestBowlsAndPolling(t *testing.T) {
 	p := basic()
-	for _, id := range []string{"silver_fish", "sweet_shrimp"} {
+	for _, id := range []string{"silver_fish", "sweet_shrimp", "chazuke"} {
 		end := p.Value("feed_"+id+"_digest_seconds") * 1000
 		newBowl := func() *State {
 			s := NewState(1234, "day")
@@ -269,5 +271,58 @@ func TestFeedingRestrictionTracksWhichWhaleAteTheKeeperServing(t *testing.T) {
 	s.ShareMeal(183000, s.Home.TroughGrams)
 	if s.Home.KeeperFeedGrams != 0 || !s.Whale.NeedsKeeperMeal {
 		t.Fatal("treat left a stale keeper serving")
+	}
+}
+
+func TestAutoRefillPriorityOrder(t *testing.T) {
+	p := basic()
+	p["bank_base_pearls"] = 200
+	s := NewState(0, "day")
+	s.Inventory["silver_fish"] = 1
+	s.Inventory["chazuke"] = 1
+	s.Inventory["sweet_shrimp"] = 1
+	s.Home.Buffs.AutoRefillTickets = 3
+	s.Home.Buffs.AutoRefillEnabled = true
+
+	// Step 1ms: bowl empty -> refills sweet_shrimp first (base_pearls=25).
+	s.Advance(1, p, true, nil)
+	if s.Home.TroughFeedType != "sweet_shrimp" || s.Inventory["sweet_shrimp"] != 0 || s.Inventory["chazuke"] != 1 || s.Inventory["silver_fish"] != 1 {
+		t.Fatalf("expected sweet_shrimp first, got type=%s inv=%v", s.Home.TroughFeedType, s.Inventory)
+	}
+	// Finish sweet_shrimp (14400s) + 1s -> refills chazuke second (base_pearls=20).
+	s.Advance(14_401_000, p, true, nil)
+	if s.Home.TroughFeedType != "chazuke" || s.Inventory["chazuke"] != 0 || s.Inventory["silver_fish"] != 1 {
+		t.Fatalf("expected chazuke second, got type=%s inv=%v", s.Home.TroughFeedType, s.Inventory)
+	}
+	// Finish chazuke (12600s) + 1s -> refills silver_fish third (base_pearls=10).
+	s.Advance(14_401_000+12_601_000, p, true, nil)
+	if s.Home.TroughFeedType != "silver_fish" || s.Inventory["silver_fish"] != 0 {
+		t.Fatalf("expected silver_fish third, got type=%s inv=%v", s.Home.TroughFeedType, s.Inventory)
+	}
+}
+
+func TestAutoRefillFollowsConfiguredYieldsAndCapacity(t *testing.T) {
+	p := basic()
+	p["feed_silver_fish_base_pearls"] = 40
+	p["feed_chazuke_base_pearls"] = 30
+	s := NewState(0, "day")
+	s.Home.Buffs.AutoRefillEnabled = true
+	s.Home.Buffs.AutoRefillTickets = 3
+	for _, id := range []string{"sweet_shrimp", "silver_fish", "chazuke"} {
+		s.Inventory[id] = 1
+	}
+	s.Advance(1, p, true, nil)
+	if s.Home.TroughFeedType != "silver_fish" || s.Inventory["silver_fish"] != 0 || s.Home.Buffs.AutoRefillTickets != 2 {
+		t.Fatalf("highest yield not served: %+v", s)
+	}
+	p["feed_chazuke_grams"] = 361
+	if got := s.refillFood(p); got != "sweet_shrimp" {
+		t.Fatalf("oversized portion selected: %s", got)
+	}
+	p["feed_chazuke_grams"] = 180
+	p["feed_sweet_shrimp_base_pearls"] = 0
+	p["feed_chazuke_base_pearls"] = 0
+	if got := s.refillFood(p); got != "sweet_shrimp" {
+		t.Fatalf("lost zero yield or unstable tie: %s", got)
 	}
 }

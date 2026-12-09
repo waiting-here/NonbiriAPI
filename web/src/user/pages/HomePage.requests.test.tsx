@@ -67,7 +67,17 @@ describe('home onboarding requests', () => {
                     },
                   };
             if (result === 'failed') status = 500;
-          } else if (path === '/api/charity/models')
+          } else if (path === '/api/games/whale-haven/availability')
+            body = { enabled: false, exchange_enabled: false };
+          else if (path === '/api/attendance/entry')
+            body = {
+              enabled: false,
+              signable_count: 0,
+              first_title: '',
+              site_date: '2026-11-03',
+              timezone_offset_minutes: 480,
+            };
+          else if (path === '/api/charity/models')
             body = {
               models: [],
               donation_intake: 'closed',

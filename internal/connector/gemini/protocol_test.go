@@ -153,3 +153,43 @@ func TestGeminiUsageUnknownIsSticky(t *testing.T) {
 		}
 	}
 }
+
+func TestGeminiNeutralOptionsAndOmittedPartsTerminals(t *testing.T) {
+	req := request(t, `{"model":"m","messages":[{"role":"user","content":"x"}],"tool_choice":"auto","logit_bias":{},"logprobs":false,"reasoning_effort":null,"response_format":{"type":"text"}}`)
+	body, err := Compile(req, "gemini-3.8-flash", contract.AttemptPolicy{SafetyIdentifier: "consumer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equalJSON(t, body, `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"labels":{"safety_identifier":"consumer"}}`)
+
+	for _, bad := range []string{`{"logit_bias":{"1":2}}`, `{"logprobs":true}`, `{"tool_choice":"required"}`} {
+		if _, err := Compile(request(t, `{"model":"m","messages":[{"role":"user","content":"x"}],`+strings.TrimPrefix(bad, "{")), "gemini-3.8-flash", contract.AttemptPolicy{}); err == nil {
+			t.Fatalf("accepted unsupported option %s", bad)
+		}
+	}
+
+	for _, tc := range []struct {
+		name, payload, wantFinish string
+	}{
+		{"max_tokens omitted parts", `{"candidates":[{"content":{"role":"model"},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":0,"totalTokenCount":12}}`, "length"},
+		{"safety omitted parts", `{"candidates":[{"content":{"role":"model"},"finishReason":"SAFETY"}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":0,"totalTokenCount":9}}`, "content_filter"},
+		{"escalation finish", `{"candidates":[{"content":{"role":"model"},"finishReason":"ESCALATION"}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":0,"totalTokenCount":9}}`, "content_filter"},
+		{"escalation prompt block", `{"promptFeedback":{"blockReason":"ESCALATION"},"usageMetadata":{"promptTokenCount":7,"totalTokenCount":7}}`, "content_filter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := NewDecoder("public", time.Unix(1, 0), true)
+			out, usage, err := d.JSON([]byte(tc.payload))
+			if err != nil || !usage.Present || !strings.Contains(string(out), `"finish_reason":"`+tc.wantFinish+`"`) {
+				t.Fatalf("json err=%v usage=%+v out=%s", err, usage, out)
+			}
+			sd := NewDecoder("public", time.Unix(1, 0), true)
+			if _, err := sd.Event("", []byte(tc.payload)); err != nil {
+				t.Fatal(err)
+			}
+			frames, err := sd.Finish()
+			if err != nil || !sd.Usage().Present || len(frames) != 2 || !strings.Contains(string(frames[0]), `"finish_reason":"`+tc.wantFinish+`"`) {
+				t.Fatalf("stream err=%v usage=%+v frames=%q", err, sd.Usage(), frames)
+			}
+		})
+	}
+}

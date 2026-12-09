@@ -11,15 +11,14 @@ import {
   nullableInteger,
   nullableOpaqueID,
   nullableUnixSecond,
-  oneOf,
   opaqueID,
   record,
+  string,
   unixSecond,
 } from './wire';
 
 export const penaltyKinds = ['deduction', 'ban', 'charity_suspend'] as const;
 export const penaltyStates = ['active', 'ended'] as const;
-const reasons = ['charity_rpm', 'charity_short_content', 'redemption_code'] as const;
 export const ruleFields = [
   'rpm_ban_threshold',
   'rpm_ban_window_seconds',
@@ -51,24 +50,14 @@ export function normalizePenalty(value: unknown) {
   );
   const result = {
     id: opaqueID(r.id, 'abc_', 'penalty id'),
-    kind: oneOf(r.kind, penaltyKinds, 'penalty kind'),
-    reason_code: oneOf(r.reason_code, reasons, 'penalty reason'),
+    kind: string(r.kind, 'penalty kind', { min: 1 }),
+    reason_code: string(r.reason_code, 'penalty reason', { min: 1 }),
     started_at: unixSecond(r.started_at, 'penalty start'),
     ends_at: nullableUnixSecond(r.ends_at, 'scheduled end'),
     ended_at: nullableUnixSecond(r.ended_at, 'actual end'),
-    state: oneOf(r.state, penaltyStates, 'penalty state'),
-    result: oneOf(
-      r.result,
-      ['applied', 'extended', 'expired', 'released', 'adjusted'] as const,
-      'penalty result',
-    ),
+    state: string(r.state, 'penalty state', { min: 1 }),
+    result: string(r.result, 'penalty result', { min: 1 }),
   };
-  if (
-    (result.state === 'active') !== (result.ended_at === null) ||
-    (result.ended_at !== null && result.ended_at < result.started_at) ||
-    (result.ends_at !== null && result.ends_at < result.started_at)
-  )
-    invalidResponse('penalty interval');
   return result;
 }
 export type Penalty = ReturnType<typeof normalizePenalty>;
@@ -93,11 +82,7 @@ export function normalizePenaltyAction(value: unknown) {
   );
   const result = {
     id: decimalID(r.id, 'action id'),
-    action: oneOf(
-      r.action,
-      ['trigger', 'extend', 'adjust', 'release', 'expire'] as const,
-      'penalty action',
-    ),
+    action: string(r.action, 'penalty action', { min: 1 }),
     occurred_at: unixSecond(r.occurred_at, 'action time'),
     request_id: nullableOpaqueID(r.request_id, 'req_', 'request id'),
     request_log_available: boolean(r.request_log_available, 'request availability'),
@@ -105,15 +90,9 @@ export function normalizePenaltyAction(value: unknown) {
     actor_user_id: nullableDecimalID(r.actor_user_id, 'actor id'),
     previous_ends_at: nullableUnixSecond(r.previous_ends_at, 'previous end'),
     ends_at: nullableUnixSecond(r.ends_at, 'new end'),
-    reason_code: oneOf(
-      r.reason_code,
-      [...reasons, 'manual_release', 'manual_adjustment', 'expired'] as const,
-      'action reason',
-    ),
+    reason_code: string(r.reason_code, 'action reason', { min: 1 }),
     evidence_count: integer(r.evidence_count, 'evidence count', 0, 4096),
   };
-  if (result.request_log_available && result.request_id === null)
-    invalidResponse('request availability');
   return result;
 }
 export type PenaltyAction = ReturnType<typeof normalizePenaltyAction>;
@@ -158,15 +137,20 @@ export function normalizePenaltyEvidence(value: unknown, page: string, size: Pag
   const r = record(value, ['rules', 'statistics', 'members'], 'penalty evidence');
   const rules = record(r.rules, ['version', ...ruleFields], 'rule snapshot', []);
   const parsedRules: Partial<Record<(typeof ruleFields)[number] | 'version', number>> = {};
+  let partialRules = false;
   if (Object.keys(rules).length) {
-    parsedRules.version = integer(rules.version, 'rule version', 1, 2);
-    const fields =
-      parsedRules.version === 1
-        ? ruleFields.filter((key) => !key.startsWith('redemption_'))
-        : ruleFields;
-    if (Object.keys(rules).length !== fields.length + 1)
-      invalidResponse('incomplete rule snapshot');
-    for (const key of fields) parsedRules[key] = integer(rules[key], 'rule value');
+    parsedRules.version = integer(rules.version, 'rule version', 1);
+    partialRules = parsedRules.version > 2;
+    for (const key of ruleFields) {
+      if (!(key in rules)) {
+        if (parsedRules.version !== 1 || !key.startsWith('redemption_')) partialRules = true;
+      } else {
+        const ruleValue = rules[key];
+        if (typeof ruleValue === 'number' && Number.isSafeInteger(ruleValue) && ruleValue >= 0)
+          parsedRules[key] = ruleValue;
+        else partialRules = true;
+      }
+    }
   }
   const stats = record(
     r.statistics,
@@ -194,18 +178,7 @@ export function normalizePenaltyEvidence(value: unknown, page: string, size: Pag
     direct_seconds?: number;
   } = {};
   if (Object.keys(stats).length) {
-    statistics.rule = oneOf(
-      stats.rule,
-      [
-        'rpm_window',
-        'redemption_window',
-        'short_content_direct',
-        'short_content_window',
-        'short_content_suspend_window',
-        'short_content_deduction',
-      ] as const,
-      'statistic rule',
-    );
+    statistics.rule = string(stats.rule, 'statistic rule', { min: 1 });
     statistics.window_start = integer(stats.window_start, 'window start', -315360000, 253402300799);
     statistics.window_end = unixSecond(stats.window_end, 'window end');
     statistics.threshold = integer(stats.threshold, 'threshold');
@@ -227,18 +200,19 @@ export function normalizePenaltyEvidence(value: unknown, page: string, size: Pag
       return {
         occurred_at: unixSecond(e.occurred_at, 'evidence time'),
         request_id: opaqueID(e.request_id, 'req_', 'evidence request'),
-        violation_kind: oneOf(
-          e.violation_kind,
-          ['rpm', 'short_content', 'redemption_code'] as const,
-          'violation kind',
-        ),
+        violation_kind: string(e.violation_kind, 'violation kind', { min: 1 }),
         content_chars: nullableInteger(e.content_chars, 'content length'),
         request_log_available: boolean(e.request_log_available, 'request availability'),
       };
     },
     (e) => e.request_id,
   );
-  return { rules: parsedRules, statistics, members };
+  return {
+    rules: parsedRules,
+    ...(partialRules ? { partialRules: true } : {}),
+    statistics,
+    members,
+  };
 }
 
 function base(role: PenaltyRole, userID: string) {

@@ -5,6 +5,8 @@ export const rejectionDescriptionKeys: Record<string, string> = {
   'expected 1 to 4096 messages': 'logs.rejectionDescriptions.expected 1 to 4096 messages',
   'message attribute cannot be preserved by Gemini':
     'logs.rejectionDescriptions.message attribute cannot be preserved by Gemini',
+  'the native message cannot represent a participant name':
+    'logs.rejectionDescriptions.the native message cannot represent a participant name',
   'message contains an unsupported attribute':
     'logs.rejectionDescriptions.message contains an unsupported attribute',
   'expected a supported message role':
@@ -163,6 +165,7 @@ export const rejectionDescriptionKeys: Record<string, string> = {
   'expected a nonempty model name of at most 133 characters without control characters':
     'logs.rejectionDescriptions.expected a nonempty model name of at most 133 characters without control characters',
   'expected a boolean or null': 'logs.rejectionDescriptions.expected a boolean or null',
+  'expected false or null': 'logs.rejectionDescriptions.expected false or null',
   'expected false; embeddings do not support streaming':
     'logs.rejectionDescriptions.expected false; embeddings do not support streaming',
   'expected a nonempty string': 'logs.rejectionDescriptions.expected a nonempty string',
@@ -421,6 +424,8 @@ export const rejectionDescriptionKeys: Record<string, string> = {
     'logs.rejectionSuggestions.Set a positive integer within the model limit and keep output-token limits consistent.',
   'Use a supported streaming value and valid stream options.':
     'logs.rejectionSuggestions.Use a supported streaming value and valid stream options.',
+  'Embeddings return one response. Omit stream or set it to false or null.':
+    'logs.rejectionSuggestions.Embeddings return one response. Omit stream or set it to false or null.',
   'Correct the field type or value according to the stated requirement.':
     'logs.rejectionSuggestions.Correct the field type or value according to the stated requirement.',
   "Omit this option. To keep it, choose a model that supports it or ask an operator to check the model's upstream bindings.":

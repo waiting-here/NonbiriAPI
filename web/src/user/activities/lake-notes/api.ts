@@ -69,14 +69,24 @@ export interface ActionInput extends Action {
   expected_profile_revision: string;
 }
 
+export class LakeRulesChanged extends ApiError {
+  constructor() {
+    super('invalid_response', 'The fishing rules have changed.', 200);
+  }
+}
+function checkRules(id: unknown) {
+  if (id === RULES_ID) return;
+  if (typeof id === 'string' && /^lake-notes-[0-9a-f]{64}$/.test(id)) throw new LakeRulesChanged();
+  invalidResponse('rules identity');
+}
 export function decodeCast(value: unknown): CastView {
   const cast = value as CastView;
-  if (cast.rules_id !== RULES_ID) invalidResponse('rules identity');
+  checkRules(cast.rules_id);
   return cast;
 }
 export function decodeProfile(value: unknown): ProfileView {
   const profile = value as ProfileView;
-  if (profile.rules_id !== RULES_ID) invalidResponse('rules identity');
+  checkRules(profile.rules_id);
   return {
     ...profile,
     cast: profile.cast === null ? null : decodeCast(profile.cast),

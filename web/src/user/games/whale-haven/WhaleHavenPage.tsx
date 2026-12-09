@@ -1,12 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
-import { conchRewardCopy, unlockPriceText, useWhaleText } from './copy';
+import {
+  conchRewardCopy,
+  feedCurrencyUnit,
+  feedDisplayName,
+  isGeneralCreditFeed,
+  unlockPriceText,
+  useWhaleText,
+} from './copy';
 import { Link } from 'react-router';
 import { Amount } from '@shared/components/Amount';
+import { Icon } from '@shared/components/Icon';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { GameBackLink } from '../common/GameBackLink';
 import { UserPageGate } from '../../components/UserPageGate';
+import { useUserSession } from '../../data';
+import { creditHistoryKeys } from '../../features/credits/queries';
+import { coreKeys } from '../../features/core/queries';
 import { act, exchange, fetchProfile, fetchNeighborHouse, type Action, type Profile } from './api';
 import { soundEngine } from './audio/soundEngine';
 import { WhaleNamingModal } from './components/WhaleNamingModal';
@@ -21,7 +32,7 @@ import { Backpack } from './components/Backpack';
 import { ActivityPane, DecorPane, WardrobePane } from './components/Panels';
 import { SocialPane, DepartureDialog } from './components/SocialPane';
 import { ExchangePane } from './components/ExchangePane';
-import { DECOR_CATALOG, FEED_CATALOG, OUTFIT_CATALOG } from './game/catalog';
+import { DECOR_CATALOG, OUTFIT_CATALOG, feedPriceMilli } from './game/catalog';
 import type { NeighborStation } from './game/types';
 import type { RigImpulseEvent } from './rig/WhaleRigActor';
 import { DEFAULT_FACE_CALIBRATION } from './rig/calibrator';
@@ -53,8 +64,13 @@ function itemToUnlock(profile: Profile, command: Action) {
 }
 
 function useSmallViewport() {
-  const [small, setSmall] = useState(() => window.matchMedia('(max-width:860px)').matches);
+  const [small, setSmall] = useState(() =>
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width:860px)').matches
+      : false,
+  );
   useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
     const media = window.matchMedia('(max-width:860px)');
     const change = () => setSmall(media.matches);
     media.addEventListener('change', change);
@@ -65,6 +81,7 @@ function useSmallViewport() {
 function WhaleGame() {
   const t = useWhaleText();
   const client = useQueryClient();
+  const sessionAccountId = useUserSession().data?.user.id;
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
@@ -163,6 +180,18 @@ function WhaleGame() {
       void client.invalidateQueries({ queryKey: ['user', 'games', 'whale-haven', 'neighbors'] });
       if (door) void visit.refetch();
       void client.invalidateQueries({ queryKey: ['user', 'games', 'snapshot'] });
+      void client.invalidateQueries({ queryKey: ['user', 'games', 'whale-haven', 'availability'] });
+      void client.invalidateQueries({ queryKey: coreKeys.session });
+      const accountId =
+        sessionAccountId ||
+        (updated.snapshot.playerUid !== undefined ? String(updated.snapshot.playerUid) : '');
+      if (accountId) {
+        void client.invalidateQueries({ queryKey: coreKeys.me(accountId) });
+        void client.invalidateQueries({ queryKey: creditHistoryKeys.account(accountId) });
+      } else {
+        void client.invalidateQueries({ queryKey: coreKeys.all });
+        void client.invalidateQueries({ queryKey: ['user', 'credit-history'] });
+      }
       if (message) setFeedback({ message, error: false });
       return updated;
     } catch (err) {
@@ -191,8 +220,12 @@ function WhaleGame() {
     switch (command.type) {
       case 'buy_feed': {
         const count = command.quantity ?? 1;
-        const name = FEED_CATALOG[command.feedId].name;
-        return t(`已购入 ${name} ×${count}。`, `Purchased ${name} ×${count}.`);
+        const name = feedDisplayName(command.feedId, t);
+        const unit = feedCurrencyUnit(command.feedId, t);
+        return t(
+          `已购入 ${name} ×${count}，使用${unit}支付。`,
+          `Purchased ${name} ×${count} with ${unit}.`,
+        );
       }
       case 'harvest_pearls':
         return t('本次收益已入账。', 'Earnings collected.');
@@ -291,11 +324,11 @@ function WhaleGame() {
     if (command.type === 'use_feed' && command.feedId !== 'berry_teacake') {
       const { troughGrams, troughFeedType } = snapshot.home;
       const room = values.trough_grams - troughGrams;
-      const serving = values['feed_' + command.feedId + '_grams'];
+      const serving = values['feed_' + command.feedId + '_grams'] ?? 180;
       const spill = Math.ceil(serving - room);
       // An occupied bowl rejects mixed staples and leaves its last 10 g of space alone.
       const canFill = troughGrams === 0 || (troughFeedType === command.feedId && room > 10);
-      if (canFill && spill > 0 && snapshot.inventory[command.feedId] > 0) {
+      if (canFill && spill > 0 && (snapshot.inventory[command.feedId] ?? 0) > 0) {
         ask(
           { ...command, maxSpillGrams: spill },
           t('饭碗装不下整份口粮', 'The whole serving won’t fit'),
@@ -323,9 +356,9 @@ function WhaleGame() {
     let title: string, price: number, unit: string;
     if (command.type === 'buy_feed') {
       title =
-        t('购入', 'Buy ') + FEED_CATALOG[command.feedId].name + ' ×' + (command.quantity ?? 1);
-      price = values['feed_' + command.feedId + '_price_milli'];
-      unit = t('游戏积分', 'game credits');
+        t('购入', 'Buy ') + feedDisplayName(command.feedId, t) + ' ×' + (command.quantity ?? 1);
+      price = feedPriceMilli(values, command.feedId);
+      unit = feedCurrencyUnit(command.feedId, t);
     } else if (command.type === 'spin_conch_gacha') {
       title = t('转动海螺扭蛋', 'Draw a conch reward');
       price = values.conch_cost_shards;
@@ -340,7 +373,14 @@ function WhaleGame() {
       <>
         {t('本次花费', 'Cost')}{' '}
         {command.type === 'buy_feed' ? (
-          <Amount value={String(BigInt(price) * BigInt(command.quantity ?? 1))} unit={unit} />
+          <span className="nb-inline">
+            <Icon
+              name={isGeneralCreditFeed(command.feedId) ? 'credits' : 'games'}
+              width={15}
+              height={15}
+            />
+            <Amount value={String(BigInt(price) * BigInt(command.quantity ?? 1))} unit={unit} />
+          </span>
         ) : (
           price + ' ' + unit
         )}
@@ -361,11 +401,11 @@ function WhaleGame() {
       );
     };
     resize();
-    const observer = new ResizeObserver(resize);
-    if (host.previousElementSibling) observer.observe(host.previousElementSibling);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    if (observer && host.previousElementSibling) observer.observe(host.previousElementSibling);
     window.addEventListener('resize', resize);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener('resize', resize);
     };
   }, [adopted]);
@@ -508,10 +548,10 @@ function WhaleGame() {
               const id =
                 snap.home.troughGrams > 0
                   ? snap.home.troughFeedType
-                  : snap.inventory.silver_fish > 0
-                    ? 'silver_fish'
-                    : 'sweet_shrimp';
-              if (snap.inventory[id] > 0) choose({ type: 'use_feed', feedId: id });
+                  : ((['silver_fish', 'chazuke', 'sweet_shrimp'] as const).find(
+                      (k) => (snap.inventory[k] ?? 0) > 0,
+                    ) ?? 'silver_fish');
+              if ((snap.inventory[id] ?? 0) > 0) choose({ type: 'use_feed', feedId: id });
               else deck('feed');
             }}
             onToggleSleep={(forceSleep) => void dispatch({ type: 'toggle_sleep', forceSleep })}

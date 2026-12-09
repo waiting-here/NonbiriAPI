@@ -26,9 +26,14 @@ describe('penalty boundary', () => {
     expect(normalizePenaltyList({ ...value, data: [{ ...penalty, rules: {} }] }, '1', 20)).toEqual(
       normalizePenaltyList(value, '1', 20),
     );
-    expect(() =>
-      normalizePenaltyList({ ...value, data: [{ ...penalty, state: 'active' }] }, '1', 20),
-    ).toThrow();
+    expect(
+      normalizePenaltyList({ ...value, data: [{ ...penalty, state: 'appealed' }] }, '1', 20).data[0]
+        .state,
+    ).toBe('appealed');
+    expect(
+      normalizePenaltyList({ ...value, data: [{ ...penalty, state: 'active' }] }, '1', 20).data[0]
+        .state,
+    ).toBe('active');
     expect(
       normalizePenaltyDetail({ case: penalty, actions: penaltyPage([penaltyAction]) }, '1', 20)
         .actions.data[0].request_log_available,
@@ -38,7 +43,11 @@ describe('penalty boundary', () => {
     const value = evidencePage();
     expect(normalizePenaltyEvidence(value, '1', 20).members.data).toHaveLength(20);
     expect(normalizePenaltyEvidence(evidencePage('2'), '2', 20).members.data).toHaveLength(1);
-    expect(() => normalizePenaltyEvidence({ ...value, rules: { version: 1 } }, '1', 20)).toThrow();
+    expect(normalizePenaltyEvidence({ ...value, rules: { version: 1 } }, '1', 20)).toMatchObject({
+      partialRules: true,
+      rules: { version: 1 },
+      members: { data: value.members.data },
+    });
     expect(
       normalizePenaltyEvidence(
         { ...value, statistics: { ...value.statistics, raw_body: 'secret' } },
@@ -110,8 +119,22 @@ it('reads redemption penalties and preserves the original fields of historical r
   ).toBe('redemption_code');
   const { redemption_ban_threshold: omitted, ...incomplete } = newer.rules;
   expect(omitted).toBe(5);
-  expect(() => normalizePenaltyEvidence({ ...newer, rules: incomplete }, '1', 20)).toThrow();
-  expect(() =>
-    normalizePenaltyEvidence({ ...newer, rules: { ...newer.rules, version: 1 } }, '1', 20),
-  ).toThrow();
+  expect(normalizePenaltyEvidence({ ...newer, rules: incomplete }, '1', 20)).toMatchObject({
+    partialRules: true,
+    rules: incomplete,
+  });
+  const future = {
+    ...newer,
+    rules: { ...newer.rules, version: 3 },
+    statistics: { ...newer.statistics, rule: 'future_window' },
+    members: {
+      ...newer.members,
+      data: newer.members.data.map((member) => ({ ...member, violation_kind: 'future' })),
+    },
+  };
+  expect(normalizePenaltyEvidence(future, '1', 20)).toEqual({ ...future, partialRules: true });
+  const extendedRules = { ...newer.rules, version: 1 };
+  expect(normalizePenaltyEvidence({ ...newer, rules: extendedRules }, '1', 20).rules).toEqual(
+    extendedRules,
+  );
 });

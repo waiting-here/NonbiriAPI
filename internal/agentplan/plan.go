@@ -27,12 +27,15 @@ type Operation struct {
 }
 
 type Preview struct {
-	Title             string `json:"title"`
-	Description       string `json:"description"`
-	Before            string `json:"before,omitempty"`
-	After             string `json:"after,omitempty"`
-	Dangerous         bool   `json:"dangerous"`
-	RequiresElevation bool   `json:"requires_elevation"`
+	Title               string   `json:"title"`
+	Description         string   `json:"description"`
+	Before              string   `json:"before,omitempty"`
+	After               string   `json:"after,omitempty"`
+	Dangerous           bool     `json:"dangerous"`
+	RequiresElevation   bool     `json:"requires_elevation"`
+	ApprovalInput       string   `json:"approval_input,omitempty"`
+	ApprovalDestination string   `json:"approval_destination,omitempty"`
+	ApprovalFields      []string `json:"approval_fields,omitempty"`
 }
 
 type Prepared interface {

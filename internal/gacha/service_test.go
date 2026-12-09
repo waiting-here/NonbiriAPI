@@ -59,6 +59,7 @@ func (r *testRecorder) RecordLimitedActivityTx(context.Context, *sql.Tx, int64, 
 }
 
 type fixture struct {
+	store              *db.Store
 	db                 *sql.DB
 	s                  *Service
 	at                 atomic.Int64
@@ -82,7 +83,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	f := &fixture{db: store.DB(), gate: &testGate{}, recorder: &testRecorder{}}
+	f := &fixture{store: store, db: store.DB(), gate: &testGate{}, recorder: &testRecorder{}}
 	f.at.Store(1800000000)
 	if _, err = f.db.Exec("INSERT INTO site_config(key,value,updated_at) VALUES('site_timezone_offset_minutes','480',0) ON CONFLICT(key) DO UPDATE SET value='480'"); err != nil {
 		t.Fatal(err)

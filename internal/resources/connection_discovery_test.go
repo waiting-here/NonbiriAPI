@@ -22,7 +22,7 @@ func seedConnectionProjection(t *testing.T, env *resourceTestEnvironment, owner,
 
 func seedConnectionProjectionEntry(t *testing.T, env *resourceTestEnvironment, owner, connection, id int64, base, note string, createdAt int64) {
 	t.Helper()
-	if _, err := env.store.DB().Exec(`INSERT INTO endpoints(id,user_id,connection_id,connector_type,base_url,native_service_mask,capability_origin,note,created_at,updated_at) VALUES(?,?,?,'openai-compatible',?,1,'legacy',?,?,?)`, id, owner, connection, base, note, createdAt, createdAt); err != nil {
+	if _, err := env.store.DB().Exec(`INSERT INTO endpoints(id,user_id,connection_id,connector_type,base_url,native_service_mask,capability_origin,note,created_at,updated_at) VALUES(?,?,?,'openai-compatible',?,1,'default',?,?,?)`, id, owner, connection, base, note, createdAt, createdAt); err != nil {
 		t.Fatal(err)
 	}
 }

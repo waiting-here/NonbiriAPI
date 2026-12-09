@@ -50,6 +50,15 @@ export interface OperationPreview {
   after?: string;
   dangerous: boolean;
   requires_elevation: boolean;
+  approval_destination?: string;
+  approval_fields?: string[];
+  approval_input?:
+    | 'api_key'
+    | 'search_api_key'
+    | 'picture_book_secret'
+    | 'protected_values'
+    | 'connection_file'
+    | 'level_file';
 }
 export interface AgentPlan {
   id: string;
@@ -81,6 +90,7 @@ export interface PlanDecision {
   approve: boolean;
   feedback: string;
   elevation_token?: string;
+  approval_value?: string;
 }
 export interface AgentMemory {
   kind: MemoryKind;

@@ -20,7 +20,7 @@ type logReadQueryer interface {
 
 // The route establishes the session identity; page reads repeat its current
 // account check in the same snapshot as the authorized count and rows.
-func (r *Repository) beginPageRead(ctx context.Context, role string, actorID, now int64) (*sql.Tx, error) {
+func (r *Repository) beginPageRead(ctx context.Context, role string, actorID int64) (*sql.Tx, error) {
 	acquired := observeLogRead(ctx, "acquire")
 	tx, err := r.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	acquired(err)
@@ -28,7 +28,7 @@ func (r *Repository) beginPageRead(ctx context.Context, role string, actorID, no
 		return nil, translateReadError(ctx, err)
 	}
 	authorized := observeLogRead(ctx, "authorize")
-	err = r.authorizeRead(ctx, tx, role, actorID, now)
+	err = r.authorizeRead(ctx, tx, role, actorID)
 	authorized(err)
 	if err != nil {
 		_ = tx.Rollback()
@@ -37,35 +37,9 @@ func (r *Repository) beginPageRead(ctx context.Context, role string, actorID, no
 	return tx, nil
 }
 
-func (r *Repository) authorizeRead(ctx context.Context, tx *sql.Tx, role string, actorID, now int64) error {
-	if r.readAuth == nil {
-		return authorizePageAccount(ctx, tx, role, actorID, now)
-	}
+func (r *Repository) authorizeRead(ctx context.Context, tx *sql.Tx, role string, actorID int64) error {
 	if err := r.readAuth.AuthorizeLogRead(ctx, tx, role, actorID); err != nil {
 		if ctx.Err() == nil && (errors.Is(err, authz.ErrUnauthorized) || errors.Is(err, authz.ErrForbidden)) {
-			return ErrForbidden
-		}
-		return translateReadError(ctx, err)
-	}
-	return nil
-}
-
-func authorizePageAccount(ctx context.Context, tx *sql.Tx, role string, actorID, now int64) error {
-	var allowed int
-	var err error
-	if role == "admin" {
-		query := `SELECT 1 FROM users WHERE is_admin=1 AND (is_banned=0 OR banned_until<=?)`
-		args := []any{now}
-		if actorID > 0 {
-			query += " AND id=?"
-			args = append(args, actorID)
-		}
-		err = tx.QueryRowContext(ctx, query, args...).Scan(&allowed)
-	} else {
-		err = tx.QueryRowContext(ctx, `SELECT 1 FROM users WHERE id=? AND is_admin=0 AND (is_banned=0 OR banned_until<=?)`, actorID, now).Scan(&allowed)
-	}
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
 			return ErrForbidden
 		}
 		return translateReadError(ctx, err)

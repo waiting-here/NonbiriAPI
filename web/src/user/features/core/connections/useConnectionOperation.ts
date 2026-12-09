@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { OperationContext } from '@shared/operations/useRetainedOperation';
 import { useOperation } from '@shared/operations/useOperation';
-import { coreKeys } from '../queries';
+import { coreKeys, storeConfirmedResource } from '../queries';
 import { isOutcomeUnknown } from '../request';
 import { resourceStatus, type ResourceStatus } from '../resourceOperation';
 import {
@@ -51,11 +51,43 @@ export function useConnectionOperation(
         });
         result = await readConnectionResult(intent, status, context.signal);
       }
-      await client.invalidateQueries({
+      context.assertCurrent();
+      if (result) {
+        const root = [...coreKeys.account(accountId), 'connections'];
+        if (result.kind === 'connection') {
+          storeConfirmedResource(
+            client,
+            [...root, 'connection', result.connection.id],
+            result.connection,
+          );
+        } else if (result.kind === 'credential' || result.kind === 'credential_version') {
+          storeConfirmedResource(
+            client,
+            [...root, 'credential', result.credential.id],
+            result.credential,
+          );
+        } else if (result.kind === 'discovery_source' || result.kind === 'source_refresh') {
+          storeConfirmedResource(client, [...root, 'source', result.source.id], result.source);
+        } else if (result.kind === 'endpoint') {
+          storeConfirmedResource(
+            client,
+            coreKeys.endpoint(accountId, result.endpoint.id),
+            result.endpoint,
+          );
+        } else if (result.kind === 'model' || result.kind === 'binding') {
+          storeConfirmedResource(client, coreKeys.model(accountId, result.model.id), result.model);
+        } else if (result.kind === 'key') {
+          storeConfirmedResource(
+            client,
+            coreKeys.focusedEndpointKey(accountId, result.endpointId, result.keyId),
+            result.key,
+          );
+        }
+      }
+      void client.invalidateQueries({
         queryKey: coreKeys.account(accountId),
         refetchType: options.deferRefetch?.() ? 'none' : 'active',
       });
-      context.assertCurrent();
       if (result) {
         context.commit(() => onSaved(result));
         if (error) return { operationConfirmed: true };

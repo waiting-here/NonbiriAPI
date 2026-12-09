@@ -85,7 +85,18 @@ model list reports `capability_readiness` and `capability_issues`;
 report capability and pricing revisions as `"0"`. Administrators cannot edit
 these capability or parameter fields. A newly discovered model with unsupported
 or incomplete metadata remains pending and cannot be newly enabled for quotes
-or tasks. Existing valid model settings are preserved across refreshes.
+or tasks. A configured model reports `ready` or `pending`. Models carried
+forward from an earlier installation keep their working parameters, prices
+and enabled state. The administrator's `parameter_capabilities[].source`
+reports `inherited` for these parameters. Changing a price or toggling a
+model preserves each parameter's source. A later accepted capability can
+supply a new source for the fields it identifies.
+
+Each settings save advances the model revision. The capability and pricing
+revision numbers identify the accepted rules and price schedule independently.
+Changing only the price retains the capability revision. Toggling availability
+retains both. Use the revision numbers returned by the server when submitting
+a task.
 
 The user model list exposes each model's available parameters and size
 capability. Task requests may include `prompt`, `negative_prompt`, `n`,

@@ -665,19 +665,25 @@ func (s *Service) settle(ctx context.Context, id, state, code string, images []i
 	}
 	return false
 }
-func (s *Service) finishCleanup(ctx context.Context, id string, confirmed bool) {
+func (s *Service) finishCleanup(ctx context.Context, id string, confirmed bool) (bool, error) {
 	now, err := s.now()
 	if err != nil {
-		return
+		return false, err
 	}
 	tx, err := s.config.Database.BeginTx(ctx, nil)
 	if err != nil {
-		return
+		return false, err
 	}
 	defer tx.Rollback()
 	row, err := taskTx(ctx, tx, id)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
 	if err != nil {
-		return
+		return false, err
+	}
+	if row.upstreamRevision == 0 || row.finance == "reserved" || (!confirmed && row.cleanupDeadline.Valid && row.cleanupDeadline.Int64 > now) {
+		return false, nil
 	}
 	// A confirmed late completion frees the physical slot, but never changes
 	// refund outcome or clears the administrator protection latch.
@@ -687,7 +693,7 @@ func (s *Service) finishCleanup(ctx context.Context, id string, confirmed bool) 
 	}
 	if !confirmed && row.finance == "deleted" && slot == "held" {
 		if err = pauseControlTx(ctx, tx, row.controlID, "receipt_unknown", now); err != nil {
-			return
+			return false, err
 		}
 		slot = "uncertain"
 	}
@@ -699,10 +705,12 @@ func (s *Service) finishCleanup(ctx context.Context, id string, confirmed bool) 
 	if slot == "none" {
 		control = nil
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE image_activity_tasks SET state=?,slot_state=?,control_id=?,upstream_revision=NULL,upstream_task_id=NULL,next_poll_at=NULL,cleanup_deadline=NULL,completed_at=COALESCE(completed_at,?),updated_at=? WHERE id=?", state, slot, control, now, now, id)
-	if err == nil {
-		_ = tx.Commit()
+	err = requireOne(tx.ExecContext(ctx, "UPDATE image_activity_tasks SET state=?,slot_state=?,control_id=?,upstream_revision=NULL,upstream_task_id=NULL,next_poll_at=NULL,cleanup_deadline=NULL,completed_at=COALESCE(completed_at,?),updated_at=? WHERE id=?", state, slot, control, now, now, id))
+	if err != nil {
+		return false, err
 	}
+	err = tx.Commit()
+	return err == nil, err
 }
 func (s *Service) reconcileMemory(ctx context.Context, now int64) error {
 	for _, id := range s.memory.ids() {

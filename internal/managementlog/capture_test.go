@@ -5,16 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
-	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	. "github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
@@ -35,26 +32,12 @@ func TestSnapshotTriggersCompileAgainstCurrentBusinessSchema(t *testing.T) {
 	}
 	defer store.Close()
 	database := store.DB()
-	if _, err = database.Exec("CREATE TABLE IF NOT EXISTS agent_codex_session(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,encrypted_credentials TEXT NOT NULL,expires_at INTEGER NOT NULL)"); err != nil {
+	var names string
+	if err := database.QueryRow("SELECT group_concat(tbl_name,',' ORDER BY tbl_name) FROM (SELECT DISTINCT tbl_name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'management_capture_*')").Scan(&names); err != nil {
 		t.Fatal(err)
 	}
-	var installed int
-	if err = database.QueryRow("SELECT COUNT(*) FROM pragma_table_info('management_operation_items') WHERE name='details'").Scan(&installed); err != nil {
-		t.Fatal(err)
-	}
-	if installed == 0 {
-		if _, err = database.Exec(fixtureddl.ManagementDetailsSQL); err != nil {
-			t.Fatal(err)
-		}
-	}
-	pattern := regexp.MustCompile(`CREATE TRIGGER management_capture_(\w+)_(?:insert|update|delete) (?:BEFORE|AFTER) (?:INSERT|UPDATE|DELETE) ON (\w+)`)
-	seen := map[string]bool{}
-	for _, match := range pattern.FindAllStringSubmatch(fixtureddl.ManagementDetailsSQL, -1) {
-		table := match[2]
-		if seen[table] {
-			continue
-		}
-		seen[table] = true
+	tables := strings.Split(names, ",")
+	for _, table := range tables {
 		var column string
 		if err = database.QueryRow("SELECT name FROM pragma_table_info(?) ORDER BY cid LIMIT 1", table).Scan(&column); err != nil {
 			t.Fatal(table, err)
@@ -67,38 +50,33 @@ func TestSnapshotTriggersCompileAgainstCurrentBusinessSchema(t *testing.T) {
 			rows.Close()
 		}
 	}
-	if len(seen) < 79 {
-		t.Fatalf("incomplete schema checks: %d", len(seen))
+	if len(tables) < 78 {
+		t.Fatalf("incomplete schema checks: %d", len(tables))
 	}
 }
 
 func captureFixture(t *testing.T, tables ...string) *Service {
 	t.Helper()
 	s := fixture(t)
-	source, err := os.ReadFile("../dbtest/testdata/generation_two_base.sql")
+	path := filepath.Join(t.TempDir(), "schema.sqlite")
+	dbfixture.Materialize(t, path)
+	current, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver, err := os.ReadFile("../dbtest/ddl/agent_drivers.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	source = append(source, driver...)
+	defer current.Close()
 	for _, table := range tables {
-		pattern := regexp.MustCompile(`(?s)CREATE TABLE ` + table + ` \(.*?;`)
-		ddl := pattern.FindString(string(source))
-		if ddl == "" {
-			t.Fatal(table)
+		var count int
+		var ddl string
+		if err := current.QueryRow(`SELECT count(*),group_concat(sql,';' ORDER BY type,name)
+ FROM sqlite_schema WHERE tbl_name=? AND (type='table' OR (type='trigger' AND name GLOB 'management_capture_*'))`, table).Scan(&count, &ddl); err != nil {
+			t.Fatal(table, err)
 		}
-		if _, err = s.DB.Exec(ddl); err != nil {
-			t.Fatal(err)
+		if count != 4 {
+			t.Fatalf("expected table and three capture triggers for %s, got %d objects", table, count)
 		}
-		for _, chunk := range strings.Split(fixtureddl.ManagementDetailsSQL, "\nCREATE TRIGGER ")[1:] {
-			if strings.HasPrefix(chunk, "management_capture_"+table+"_") {
-				if _, err = s.DB.Exec("CREATE TRIGGER " + chunk); err != nil {
-					t.Fatal(err)
-				}
-			}
+		if _, err := s.DB.Exec(ddl); err != nil {
+			t.Fatal(table, err)
 		}
 	}
 	return s

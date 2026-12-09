@@ -29,7 +29,7 @@ func requireManagementLogEqual(t *testing.T, admin, steward any) {
 func TestManagementLogIdentityChargeAndAttemptSnapshotsAgree(t *testing.T) {
 	f := newLogFixture(t)
 	ctx := context.Background()
-	f.mustExec(`INSERT INTO users(id,discord_id,username,guild_nick) VALUES(?,?,'caller','current nickname')`, logUserOne, "12345678901234567890")
+	f.mustExec(`UPDATE users SET discord_id=?,username='caller',guild_nick='current nickname' WHERE id=?`, "12345678901234567890", logUserOne)
 	f.mustExec(`UPDATE credit_operations SET source_id=? WHERE id='op-self'`, f.charityID)
 	f.mustExec(`UPDATE request_attempts SET endpoint_key_id_snapshot=999 WHERE request_log_id=2 AND attempt_seq=2`)
 	assertDetail := func() {
@@ -82,7 +82,7 @@ func TestManagementLogIdentityChargeAndAttemptSnapshotsAgree(t *testing.T) {
 func TestStewardExportParityFinalAuthorizationAndCSVIdentitySafety(t *testing.T) {
 	f := newLogFixture(t)
 	ctx := context.Background()
-	f.mustExec(`INSERT INTO users(id,discord_id,username) VALUES(?,?,'=1+1')`, logUserOne, "@identity")
+	f.mustExec(`UPDATE users SET discord_id=?,username='=1+1' WHERE id=?`, "@identity", logUserOne)
 	admin, err := f.repo.ExportAdmin(ctx, ListFilter{})
 	if err != nil {
 		t.Fatal(err)

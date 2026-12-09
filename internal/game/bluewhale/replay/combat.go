@@ -35,7 +35,7 @@ func (r *Run) dodge() {
 	r.Dodges++
 	r.DashRecharge = max(0, r.DashRecharge-1.05)
 	r.ChargeGlow = .28
-	r.Score += 120
+	r.earn(120)
 	r.sound("dodge")
 	prev := r.ThinkLeft
 	r.gainThink(34)
@@ -74,16 +74,18 @@ func crosses(h *Hazard, from, to Point) bool {
 	case "ring":
 		return segment(h.Point, from, to) < h.Radius+8 && max(distance(from, h.Point), distance(to, h.Point)) > h.Inner-8
 	}
-	b := Point{h.TX, h.TY}
-	dx, dy, sx, sy := to.X-from.X, to.Y-from.Y, b.X-h.X, b.Y-h.Y
+	return segmentGap(from, to, h.Point, Point{h.TX, h.TY}) < h.Radius+choose(h.Shape == "lane", 7., 8.)
+}
+func segmentGap(from, to, a, b Point) float64 {
+	dx, dy, sx, sy := to.X-from.X, to.Y-from.Y, b.X-a.X, b.Y-a.Y
 	if det := dx*sy - dy*sx; det != 0 {
-		ox, oy := h.X-from.X, h.Y-from.Y
+		ox, oy := a.X-from.X, a.Y-from.Y
 		t, u := (ox*sy-oy*sx)/det, (ox*dy-oy*dx)/det
 		if t >= 0 && t <= 1 && u >= 0 && u <= 1 {
-			return true
+			return 0
 		}
 	}
-	return min(segment(from, h.Point, b), segment(to, h.Point, b), segment(h.Point, from, to), segment(b, from, to)) < h.Radius+choose(h.Shape == "lane", 7., 8.)
+	return min(segment(from, a, b), segment(to, a, b), segment(a, from, to), segment(b, from, to))
 }
 func (r *Run) dashStep() {
 	from := r.Player
@@ -91,6 +93,9 @@ func (r *Run) dashStep() {
 	r.Player = onDeck(from.X+r.dashDirection.X*travel, from.Y+r.dashDirection.Y*travel, 19)
 	r.DashLeft = max(0, r.DashLeft-dt)
 	r.Moving = true
+	if r.Mode == "escort" && from != r.Player {
+		r.intercept(from)
+	}
 	if !r.dodged && from != r.Player {
 		for _, h := range r.Hazards {
 			if !h.Fired && h.Delay > 0 && h.Delay <= h.Warning && crosses(h, from, r.Player) {
@@ -120,7 +125,7 @@ func (r *Run) dashStep() {
 		r.bark("一尾串 "+strconv.Itoa(len(r.dashHits))+" 只！省电！", "#96fff2", .72, false)
 	}
 	if r.Ranks["breaker"] > 0 {
-		radius := 70 + 24*r.Ranks["breaker"]
+		radius := 70 + 24*r.Ranks["breaker"] + r.extension(20)
 		r.effect("shock", r.Player, .34, "#ffc75e", integer(radius), r.Player)
 		for i := 0; i < len(r.Foes); i++ {
 			f := r.Foes[i]
@@ -133,7 +138,7 @@ func (r *Run) dashStep() {
 		}
 	}
 	if r.Ranks["trawl"] > 0 {
-		radius := 95 + 55*r.Ranks["trawl"]
+		radius := 95 + 55*r.Ranks["trawl"] + r.extension(12)
 		r.sound("trawl")
 		r.effect("net", r.Player, .76, "#72f1df", integer(radius), r.Player)
 		for _, group := range [][]*Pickup{r.Drops, r.Cargo} {
@@ -150,7 +155,7 @@ func (r *Run) dashStep() {
 		}
 	}
 }
-func (r *Run) hurt(amount float64, source Point, graze bool) {
+func (r *Run) hurt(amount float64, source Point, graze bool, attacker ...string) {
 	if r.Phase != "play" {
 		return
 	}
@@ -174,8 +179,12 @@ func (r *Run) hurt(amount float64, source Point, graze bool) {
 	if guard {
 		return
 	}
-	r.HPLost = min(r.HP, amount)
-	r.HP -= r.HPLost
+	before := r.HP
+	r.loseHealth(amount)
+	if len(attacker) > 0 && attacker[0] == "leakhare" && r.HP > 0 && r.HP < before {
+		r.addInk(50)
+	}
+	r.HPLost = math.Round((before-r.HP)*10) / 10
 	r.Hurt = .77
 	r.Pulse = .15
 	r.sound("hurt")
@@ -191,8 +200,7 @@ func (r *Run) damage(f *Foe, amount float64) {
 	if f.HP <= 0 {
 		return
 	}
-	first := f.HP >= f.MaxHp*.52
-	f.HP -= amount
+	amount, half := r.absorb(f, amount)
 	f.Flash = .105
 	r.sound("hit")
 	crit := r.ThinkLeft > 0
@@ -205,12 +213,12 @@ func (r *Run) damage(f *Foe, amount float64) {
 			r.effect("text", f.Point, choose(crit, .48, .42), choose(crit, "#ffd859", "#ffe898"), choose(crit && major, "✦", "")+integer(math.Ceil(amount)), f.Point)
 		}
 	}
-	if f.data.boss && first && f.HP > 0 && f.HP < f.MaxHp*.52 {
-		r.message(f.data.half)
+	if f.data.boss && half && f.HP > 0 {
+		r.speak(f, f.data.half)
 		r.sound("phase")
 		if f.Kind == "boss" {
-			r.spawn("rate", r.random(), 1)
-			r.spawn("stack", r.random(), 1)
+			r.spawn("rate", r.random())
+			r.spawn("stack", r.random())
 			f.pattern = 1
 		}
 		f.Next = min(f.Next, max(.5, f.committed+f.Tuning.recovery))
@@ -219,7 +227,7 @@ func (r *Run) damage(f *Foe, amount float64) {
 		return
 	}
 	r.Kills++
-	r.Score += int(f.data.score)
+	r.earn(int(f.data.score))
 	r.effect("burst", f.Point, .28, choose(f.Kind == "rate", "#ff9678", "#77f5ea"), "", f.Point)
 	if f.committed > 0 || major {
 		r.clearHazards(f.ID)
@@ -228,24 +236,8 @@ func (r *Run) damage(f *Foe, amount float64) {
 		r.majors = slices.DeleteFunc(r.majors, func(v *Foe) bool { return v == f })
 		r.sound("boom")
 	}
-	if f.data.boss {
-		r.BossesDown++
-		if r.BossesDown == r.route.watches {
-			r.Winner = f.Kind
-			r.Phase = "won"
-			r.Score += int(math.Round(r.HP * 12))
-			return
-		}
-		r.message(f.data.clear + "　首领 " + strconv.Itoa(r.BossesDown) + "/" + strconv.Itoa(r.route.watches))
-	}
-	if f.data.elite {
-		r.ElitesDown++
-		r.HP = min(r.MaxHp, r.HP+choose(r.Mode == "express", 38., 28.))
-		for _, d := range r.Drops {
-			d.pulling = true
-			d.netWait = 0
-		}
-		r.message(f.data.clear)
+	if r.defeated(f) {
+		return
 	}
 	r.milestones()
 	r.dropCrystal(f.Point, max(1, math.Round(f.data.xp*r.route.xp)), major)
@@ -256,10 +248,13 @@ func (r *Run) damage(f *Foe, amount float64) {
 	r.sinceRepair++
 	if r.sinceRepair >= 32 {
 		r.sinceRepair = 0
-		if heal := min(7, r.MaxHp-r.HP); heal > 0 {
-			r.HP += heal
+		if heal := r.repair(7, 0); heal > 0 {
 			r.effect("text", r.Player, .8, "#91ffc9", "维修 +"+integer(heal), r.Player)
 		}
+	}
+	// A scheduled repair on the winning hit counts towards the hull bonus.
+	if r.canDive() {
+		r.Standard = r.record(4)
 	}
 }
 func (r *Run) clearHazards(id int) {
@@ -403,4 +398,18 @@ func grouped(n float64) string {
 		result.WriteRune(c)
 	}
 	return result.String()
+}
+
+func (r *Run) powerText() string {
+	value := r.power()
+	if value < 1e12 {
+		return grouped(value)
+	}
+	if value < math.MaxFloat64 {
+		return strconv.FormatFloat(value, 'e', 2, 64)
+	}
+	k := r.Ranks
+	rares := k["echo"] + k["route"] + k["paged"] + k["offpeak"] + k["openweight"]*2
+	log := math.Log10(96+float64(r.Kills)*.8+float64(r.Score)*.012+float64(r.Dodges)*18) + float64(r.Level-1)*math.Log10(1.39) + math.Log10(1+.15*rares)
+	return strconv.FormatFloat(math.Pow(10, log-math.Floor(log)), 'f', 2, 64) + "e+" + integer(math.Floor(log))
 }

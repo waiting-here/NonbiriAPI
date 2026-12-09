@@ -13,7 +13,11 @@ func object(description string, properties schema, required ...string) schema {
 	if required == nil {
 		required = []string{}
 	}
-	return schema{"type": "object", "description": description, "properties": properties, "required": required, "additionalProperties": false}
+	out := schema{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
+	if description != "" {
+		out["description"] = description
+	}
+	return out
 }
 func stringField(description string) schema {
 	return schema{"type": "string", "description": description}
@@ -81,7 +85,7 @@ func OperationSchemas() map[string]json.RawMessage {
 	}
 }
 func ReadSchema() json.RawMessage {
-	return encode(object("Read safe managed account information. Profile search returns all matching identity/status summaries and current revisions as data plus decimal-string total; exact user_id returns the complete selected object. More than 5000 rows, 1 MiB or available model context fails the whole read; narrow query or select user_id and retry. MFA requires an administrator; key metadata never includes key fragments.", schema{
+	return encode(object("", schema{
 		"user_id": schema{"type": "string", "pattern": "^[1-9][0-9]*$"},
 		"kind":    schema{"type": "string", "enum": []string{"profile", "caller_key", "permissions", "mfa"}},
 		"query":   schema{"type": "string", "maxLength": 512},

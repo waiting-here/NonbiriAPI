@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import priorQuick from '../../../../../internal/game/likes/catalog/prior-balance/quick.json';
-import priorStandard from '../../../../../internal/game/likes/catalog/prior-balance/standard.json';
-import balanceQuick from '../../../../../internal/game/likes/catalog/balance-v3/quick.json';
-import balanceStandard from '../../../../../internal/game/likes/catalog/balance-v3/standard.json';
-import previousQuick from '../../../../../internal/game/likes/catalog/previous/quick.json';
-import previousStandard from '../../../../../internal/game/likes/catalog/previous/standard.json';
+import priorQuick from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/prior-balance/quick.json';
+import priorStandard from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/prior-balance/standard.json';
+import balanceQuick from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/balance-v3/quick.json';
+import balanceStandard from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/balance-v3/standard.json';
+import previousQuick from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/previous/quick.json';
+import previousStandard from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/previous/standard.json';
 import { catalogWire, legacyCatalogWire } from './testCatalog';
 import { likesCatalog, matchingCatalog } from './catalog';
 

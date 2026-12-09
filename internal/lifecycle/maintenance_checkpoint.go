@@ -14,7 +14,7 @@ import (
 
 const (
 	lifecycleRecoveryWorkerKey  = "lifecycle_recovery_v1"
-	lifecycleRetentionWorkerKey = "lifecycle_retention_v1"
+	lifecycleRetentionWorkerKey = worker.RetentionKey
 )
 
 func (coordinator *Coordinator) workerDue(ctx context.Context, workerKey string, decisionNow int64) (bool, error) {
@@ -33,18 +33,19 @@ func (coordinator *Coordinator) loadOrInitializeWorker(
 	if coordinator == nil || ctx == nil || workerKey == "" || decisionNow < 0 || decisionNow > maximumUnixSecond {
 		return worker.Checkpoint{}, ErrInvalid
 	}
+	checkpoint, err := worker.Load(ctx, coordinator.readDB, workerKey)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return checkpoint, err
+	}
 	tx, finish, err := observability.BeginMeasuredTx(ctx, coordinator.database, nil, "lifecycle_checkpoint")
 	if err != nil {
 		return worker.Checkpoint{}, fmt.Errorf("lifecycle: begin worker checkpoint: %w", err)
 	}
 	defer func() { finish(resultErr) }()
-	checkpoint, err := worker.Load(ctx, tx, workerKey)
-	if errors.Is(err, sql.ErrNoRows) {
-		checkpoint, err = worker.Initialize(ctx, tx, worker.Checkpoint{
-			WorkerKey: workerKey, Cursor: "", Generation: 1,
-			NextAttemptAt: 0, UpdatedAt: decisionNow,
-		})
-	}
+	checkpoint, err = worker.Initialize(ctx, tx, worker.Checkpoint{
+		WorkerKey: workerKey, Cursor: "", Generation: 1,
+		NextAttemptAt: 0, UpdatedAt: decisionNow,
+	})
 	if err != nil {
 		return worker.Checkpoint{}, fmt.Errorf("lifecycle: load worker checkpoint: %w", err)
 	}
@@ -67,7 +68,19 @@ func (coordinator *Coordinator) recordWorkerOutcome(
 	if err != nil {
 		return err
 	}
+	return coordinator.completeWorker(ctx, previous, decisionNow, runErr)
+}
+
+// Retention passes use the snapshot read before starting work. A concurrent
+// administrator resume must never be lost to a late result from an older pass.
+func (coordinator *Coordinator) completeWorker(ctx context.Context, previous worker.Checkpoint, decisionNow int64, runErr error) (resultErr error) {
+	if ctx.Err() != nil {
+		return nil
+	}
+	workerKey := previous.WorkerKey
 	var next worker.Checkpoint
+	var err error
+	stages, primary := failureStages(runErr)
 	if runErr == nil {
 		interval := MaintenanceInterval
 		if workerKey == lifecycleRecoveryWorkerKey {
@@ -83,10 +96,33 @@ func (coordinator *Coordinator) recordWorkerOutcome(
 			next.LastSuccessAt = &decisionNow
 		}
 	} else {
-		next, err = worker.Retry(previous, classifyLifecycleWorkerError(runErr), decisionNow)
+		next, err = worker.Retry(previous, classifyLifecycleWorkerError(primary.err), decisionNow)
 	}
 	if err != nil {
 		return fmt.Errorf("lifecycle: build worker checkpoint: %w", err)
+	}
+	if workerKey == lifecycleRetentionWorkerKey {
+		next.Generation++
+		next.Cursor = ""
+		if len(stages) > 0 {
+			failures := make([]worker.RetentionFailure, 0, len(stages))
+			delay := int64(MaintenanceInterval.Seconds())
+			for _, stage := range stages {
+				code := stage.failureCode()
+				failures = append(failures, worker.RetentionFailure{Domain: stage.domain, Code: code})
+				if code != string(worker.ErrorInvariant) {
+					delay = worker.RetryDelay(next.AttemptCount)
+				}
+			}
+			body, err := json.Marshal(failures)
+			if err != nil {
+				return err
+			}
+			next.Cursor = string(body)
+			// Only the failed invariant's domain stops. Healthy adapters keep
+			// their six-hour sweep, and transient failures still get backoff.
+			next.NextAttemptAt = min(maximumUnixSecond, decisionNow+delay)
+		}
 	}
 	tx, finish, err := observability.BeginMeasuredTx(ctx, coordinator.database, nil, "lifecycle_checkpoint")
 	if err != nil {
@@ -112,9 +148,8 @@ WHERE kind='worker_checkpoint_failed' AND ref=? AND resolved=0`, decisionNow, wo
 		if workerKey == lifecycleRetentionWorkerKey {
 			phase = "retention"
 		}
-		var stage lifecycleStageError
-		if errors.As(runErr, &stage) {
-			phase, domain = stage.phase, stage.domain
+		if primary.domain != "" {
+			phase, domain = primary.phase, primary.domain
 		}
 		type target struct {
 			Kind string `json:"kind"`
@@ -124,18 +159,25 @@ WHERE kind='worker_checkpoint_failed' AND ref=? AND resolved=0`, decisionNow, wo
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		}
+		facts := []fact{
+			{Key: "worker_module", Value: "account_lifecycle"},
+			{Key: "worker_stage", Value: phase},
+			{Key: "worker_domain", Value: domain},
+			{Key: "safe_error_code", Value: string(next.LastError)},
+			{Key: "retry_attempt", Value: fmt.Sprint(next.AttemptCount)},
+		}
+		for _, stage := range stages {
+			reason := stage.failureCode()
+			if len(facts) < 32 && (stage.domain != domain || reason != string(next.LastError)) {
+				facts = append(facts, fact{Key: "worker_failure", Value: stage.domain + " / " + reason})
+			}
+		}
 		contextBody, err := json.Marshal(struct {
 			Targets []target `json:"targets"`
 			Facts   []fact   `json:"occurred_facts"`
 		}{
 			Targets: []target{{Kind: "worker_checkpoint", ID: workerKey}},
-			Facts: []fact{
-				{Key: "worker_module", Value: "account_lifecycle"},
-				{Key: "worker_stage", Value: phase},
-				{Key: "worker_domain", Value: domain},
-				{Key: "safe_error_code", Value: string(next.LastError)},
-				{Key: "retry_attempt", Value: fmt.Sprint(next.AttemptCount)},
-			},
+			Facts:   facts,
 		})
 		if err != nil {
 			return fmt.Errorf("lifecycle: encode worker alert: %w", err)
@@ -151,6 +193,45 @@ WHERE NOT EXISTS(SELECT 1 FROM admin_alerts
 		return fmt.Errorf("lifecycle: commit worker outcome: %w", err)
 	}
 	return nil
+}
+
+// A joined error can contain failures from several adapters. Select the
+// primary stage and its classification as a pair, in stable execution order.
+func failureStages(err error) ([]lifecycleStageError, lifecycleStageError) {
+	var stages []lifecycleStageError
+	var visit func(error)
+	visit = func(e error) {
+		switch v := e.(type) {
+		case lifecycleStageError:
+			stages = append(stages, v)
+		case interface{ Unwrap() []error }:
+			for _, child := range v.Unwrap() {
+				visit(child)
+			}
+		case interface{ Unwrap() error }:
+			visit(v.Unwrap())
+		}
+	}
+	visit(err)
+	selected := lifecycleStageError{err: err}
+	for _, stage := range stages {
+		if selected.domain == "" || classifyLifecycleWorkerError(stage.err) == worker.ErrorInvariant ||
+			(classifyLifecycleWorkerError(stage.err) == worker.ErrorDBBusy && classifyLifecycleWorkerError(selected.err) == worker.ErrorRetryable) {
+			selected = stage
+		}
+		if errors.Is(selected.err, ErrInvariant) {
+			break
+		}
+	}
+	return stages, selected
+}
+
+func (stage lifecycleStageError) failureCode() string {
+	class := classifyLifecycleWorkerError(stage.err)
+	if class == worker.ErrorRetryable && errors.Is(stage.err, context.DeadlineExceeded) {
+		return "deadline_exceeded"
+	}
+	return string(class)
 }
 
 func classifyLifecycleWorkerError(err error) worker.ErrorClass {

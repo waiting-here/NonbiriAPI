@@ -43,7 +43,6 @@ export function ServiceModelSetup({
   const [selected, setSelected] = useState<DiscoveryModel[]>([]);
   const [manageManual, setManageManual] = useState(true);
   const [listSettingsOpen, setListSettingsOpen] = useState(false);
-  const [searchDraft, setSearchDraft] = useState('');
   const [search, setSearch] = useState('');
   const [selectionError, setSelectionError] = useState<Error>();
   const [selecting, setSelecting] = useState(false);
@@ -268,6 +267,14 @@ export function ServiceModelSetup({
             )}
           </button>
         ) : null}
+        <CatalogSearch
+          visible={!editingManual}
+          search={search}
+          onApply={(value) => {
+            changeScope();
+            setSearch(value);
+          }}
+        />
         {editingManual ? (
           <PairManualCatalog
             accountId={accountId}
@@ -278,42 +285,6 @@ export function ServiceModelSetup({
           />
         ) : (
           <>
-            <form
-              className="nb-actions"
-              onSubmit={(event) => {
-                event.preventDefault();
-                changeScope();
-                setSearch(searchDraft.trim());
-              }}
-            >
-              <Field label={t('user.charity.searchModels')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    type="search"
-                    maxLength={512}
-                    value={searchDraft}
-                    onChange={(event) => setSearchDraft(event.target.value)}
-                  />
-                )}
-              </Field>
-              <button type="submit" className="nb-btn nb-btn--secondary">
-                {t('common.search')}
-              </button>
-              {search || searchDraft ? (
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--ghost"
-                  onClick={() => {
-                    changeScope();
-                    setSearch('');
-                    setSearchDraft('');
-                  }}
-                >
-                  {t('common.resetFilter')}
-                </button>
-              ) : null}
-            </form>
             {selectionError ? (
               <CoreErrorPanel compact error={selectionError} onRetry={() => void selectMatches()} />
             ) : null}
@@ -425,5 +396,55 @@ export function ServiceModelSetup({
         ) : null}
       </Tabs>
     </div>
+  );
+}
+
+function CatalogSearch({
+  visible,
+  search,
+  onApply,
+}: {
+  visible: boolean;
+  search: string;
+  onApply: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [searchDraft, setSearchDraft] = useState('');
+  if (!visible) return null;
+  return (
+    <form
+      className="nb-actions"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onApply(searchDraft.trim());
+      }}
+    >
+      <Field label={t('user.charity.searchModels')}>
+        {(props) => (
+          <input
+            {...props}
+            type="search"
+            maxLength={512}
+            value={searchDraft}
+            onChange={(event) => setSearchDraft(event.target.value)}
+          />
+        )}
+      </Field>
+      <button type="submit" className="nb-btn nb-btn--secondary">
+        {t('common.search')}
+      </button>
+      {search || searchDraft ? (
+        <button
+          type="button"
+          className="nb-btn nb-btn--ghost"
+          onClick={() => {
+            onApply('');
+            setSearchDraft('');
+          }}
+        >
+          {t('common.resetFilter')}
+        </button>
+      ) : null}
+    </form>
   );
 }

@@ -42,7 +42,7 @@ describe('model transport API', () => {
       transport_rule: rule,
     });
   });
-  it('keeps omitted patch transport omitted and rejects invalid read values', async () => {
+  it('preserves an unedited transport extension and requires a readable transport label', async () => {
     const mock = vi
       .fn<typeof fetch>()
       .mockResolvedValue(response({ ...raw, transport_rule: 'force_stream' }, 200));
@@ -52,7 +52,10 @@ describe('model transport API', () => {
         .transport_rule,
     ).toBe('force_stream');
     expect(JSON.parse(String(mock.mock.calls[0][1]!.body))).not.toHaveProperty('transport_rule');
-    for (const value of [null, '', 'unknown'])
+    expect(normalizeModel({ ...raw, transport_rule: 'future_stream' }).transport_rule).toBe(
+      'future_stream',
+    );
+    for (const value of [null, ''])
       expect(() => normalizeModel({ ...raw, transport_rule: value })).toThrow();
   });
 });

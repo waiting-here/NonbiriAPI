@@ -173,6 +173,30 @@ independently so a legal partial state or multiline note cannot invalidate the
 whole page. Keep unfinished inputs, filters, selections and return positions
 through ordinary navigation and recoverable failures.
 
+The server and both stations use the current storage and wire formats. Put
+released-format conversions in the standalone offline upgrader. Keep the service
+startup check read-only until it recognizes the current schema or a fresh
+installation. Operators back up the instance and explicitly run the upgrader
+before starting the new service. Test conversion failure and retry against a
+supported source, including outstanding payments and completed receipts.
+Run historical conversions and verification in the explicit offline upgrade.
+Never migrate, repair or recompute old records at startup or on a live request.
+If a published contract still requires a historical reader, document the facts
+it preserves, its maintainer, and the date or observable condition for deleting
+it. Remove the reader when that condition is met. For a time-limited receipt,
+use its original expiry on each instance.
+
+For each input restriction, extra request or confirmation, identify the contract
+or user action it protects. Remove redundant checks from hot paths and handle a
+display failure in the smallest affected part of the view. Preserve server-side
+authorization, resource limits, financial invariants and protocol completion.
+For upstream and other third-party responses, validate the fields the operation
+uses for routing, paging, rendering, protocol completion or settlement. Accept
+new fields and enum values in unused metadata without failing the response.
+Preserve unknown output when the target protocol can carry it. Report a
+conversion failure if dropping it would change the meaning of an answer or
+its finish.
+
 ## Commit and pull request guidance
 
 `master` is protected and PR-only; never commit or push directly to it, including for emergency fixes. Maintainers may designate a version integration branch, merge reviewed short-lived work branches into it locally, and open one final GitHub pull request to `master` after the complete version passes its gates. Contributors should confirm the intended base branch before starting work.

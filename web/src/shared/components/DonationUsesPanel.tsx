@@ -1,9 +1,13 @@
+import { invalidResponse } from '@shared/operations/wire';
+import { mapConcurrent } from '@shared/query/mapConcurrent';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DonationUsesReviewAll, DonationUseReviewResults } from './DonationUsesPanelReview';
 export { DonationUseReviewResults } from './DonationUsesPanelReview';
 import { DonationKeyUseControls } from './DonationKeyUseControls';
+import { DonationKeyCatalogFold } from './DonationKeyCatalogFold';
+import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
 import { Fold, Note } from './ui';
 import { ErrorState, LoadingState } from './States';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -61,20 +65,22 @@ export function DonationUsesPanel({
     ],
     enabled: materialsOpen || (role === 'owner' && Boolean(donationKeyId)),
     queryFn: async ({ signal }) => {
-      const rows: DonationUse[] = [];
-      let last = 1;
-      for (let page = 1; page <= last; page++) {
-        const value = await getDonationUses(
-          role,
-          donationId,
-          String(page),
-          100,
-          '',
-          signal,
-          donationKeyId,
-        );
-        rows.push(...value.data);
-        last = Math.min(19, Number(value.pagination.total_pages));
+      const load = (page: number) =>
+        getDonationUses(role, donationId, String(page), 100, '', signal, donationKeyId);
+      const first = await load(1);
+      const rows = [...first.data];
+      let page = 2;
+      let last = Number(first.pagination.total_pages);
+      while (page <= last) {
+        // A donation can contain 100 physical keys and 19 uses per key.
+        if (last > 19) invalidResponse('donation materials page count');
+        const pages = Array.from({ length: Math.min(4, last - page + 1) }, (_, i) => page + i);
+        const batch = await mapConcurrent(pages, signal, load);
+        for (const result of batch) {
+          rows.push(...result.data);
+          last = Number(result.pagination.total_pages);
+        }
+        page += batch.length;
       }
       return rows;
     },
@@ -106,6 +112,7 @@ export function DonationUsesPanel({
           ]
         : [
             [...root, 'donation-uses', accountId, donationId],
+            donationKeyCatalogKeys.donation(role, accountId, donationId),
             charityKeys.donation(role, donationId),
             charityKeys.badge(role, accountId),
             [...charityKeys.root(role), 'key-pages', accountId, donationId],
@@ -150,6 +157,14 @@ export function DonationUsesPanel({
             uses={query.data}
           />
         )
+      ) : null}
+      {role !== 'owner' && donationKeyId ? (
+        <DonationKeyCatalogFold
+          role={role}
+          accountId={accountId}
+          donationId={donationId}
+          keyId={donationKeyId}
+        />
       ) : null}
       {!onReviewed ? (
         <DonationUseReviewResults results={receipt.results} labels={receipt.labels} />
@@ -237,6 +252,14 @@ export function DonationUsesPanel({
                       rerankURL={rerankURL}
                     />
                   ))}
+                {role !== 'owner' && !donationKeyId ? (
+                  <DonationKeyCatalogFold
+                    role={role}
+                    accountId={accountId}
+                    donationId={donationId}
+                    keyId={group.id}
+                  />
+                ) : null}
               </div>
             );
           })

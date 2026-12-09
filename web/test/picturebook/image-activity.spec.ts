@@ -709,11 +709,8 @@ test('real linked size editors preserve drafts and quote all four modes without 
       expect(accepted.size_capability).toEqual(capability);
       expect(accepted.capability_readiness).toBe('ready');
       expect(accepted.capability_issues).toEqual([]);
-      expect(
-        accepted.parameter_capabilities.every(
-          (entry: { source: string }) => entry.source === 'discovered',
-        ),
-      ).toBe(true);
+      expect(accepted.parameter_capabilities).toEqual(model.parameter_capabilities);
+      if (model.configured) expect(accepted.capability_revision).toBe(model.capability_revision);
       expect(accepted.display_name).toBe(model.display_name);
       expect(accepted.description).toBe(model.description);
       await expect(

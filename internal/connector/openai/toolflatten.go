@@ -80,7 +80,8 @@ func (r *ChatRequest) ReverseFlatten() (*ChatRequest, error) {
 	if !changed {
 		return clone, nil
 	}
+	clear(clone.fields[messagesIndex].value)
 	clone.fields[messagesIndex].value, _ = json.Marshal(transformed)
-	clone.requirements = projectCapabilities(clone.fields, clone.Stream)
+	clone.requirements = projectCapabilities(clone.fields, clone.Stream, nil)
 	return clone, nil
 }

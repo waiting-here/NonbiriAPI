@@ -1,11 +1,10 @@
-import { world } from './content';
+import { hatchRadius, world } from './content';
 import type { cameraBounds, Point } from './camera';
 
 type View = ReturnType<typeof cameraBounds>;
 const { width, height } = world;
 const cx = width / 2,
-  cy = height / 2,
-  hatchRadius = 148;
+  cy = height / 2;
 const tileSpan = 248;
 const turn = Math.PI * 2;
 
@@ -55,7 +54,8 @@ function quayMarks() {
   const swells = new Path2D();
   for (const y of [29, 37]) {
     swells.moveTo(-82, y);
-    for (let x = -82; x < 78; x += 32) swells.bezierCurveTo(x + 12, y - 8, x + 20, y + 8, x + 32, y);
+    for (let x = -82; x < 78; x += 32)
+      swells.bezierCurveTo(x + 12, y - 8, x + 20, y + 8, x + 32, y);
   }
   return [
     { wash: '#1d9a9220', ink: '#67bac055', solid: loading, line: new Path2D() },
@@ -240,6 +240,54 @@ function createDeck(plates: HTMLImageElement, crest: HTMLImageElement, fixtures:
       ctx.stroke(rim);
     }
   };
+}
+
+// Draw on the live canvas so a stationary camera sees both the warning and the changeover.
+export function drawDanger(
+  ctx: CanvasRenderingContext2D,
+  view: View,
+  zone: number,
+  warning: boolean,
+  time: number,
+  quiet: boolean,
+) {
+  if (zone < 0) return;
+  const x = (zone % 2) * cx,
+    y = Math.floor(zone / 2) * cy;
+  const left = Math.max(view.left - 8, x),
+    right = Math.min(view.right + 8, x + cx);
+  const top = Math.max(view.top - 8, y),
+    bottom = Math.min(view.bottom + 8, y + cy);
+  if (right <= left || bottom <= top) return;
+  const glow = warning && !quiet ? 0.8 + 0.2 * Math.cos(time * Math.PI * 2) : 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, cx, cy);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.rect(x, y, cx, cy);
+  ctx.moveTo(cx + hatchRadius, cy);
+  ctx.arc(cx, cy, hatchRadius, 0, turn);
+  ctx.clip('evenodd');
+  ctx.globalAlpha = glow;
+  ctx.fillStyle = warning ? '#ffb52c34' : '#ea153b46';
+  ctx.fillRect(left, top, right - left, bottom - top);
+  ctx.beginPath();
+  for (let i = Math.floor((left + top) / 42) * 42; i < right + bottom; i += 42) {
+    ctx.moveTo(i - top, top);
+    ctx.lineTo(i - bottom, bottom);
+  }
+  ctx.strokeStyle = warning ? '#ffd95750' : '#ff566636';
+  ctx.lineWidth = warning ? 9 : 5;
+  ctx.stroke();
+  ctx.strokeStyle = warning ? '#ffdd66' : '#ff5465';
+  ctx.lineWidth = 7;
+  if (warning) ctx.setLineDash([13, 7]);
+  ctx.strokeRect(x, y, cx, cy);
+  ctx.beginPath();
+  ctx.arc(cx, cy, hatchRadius, 0, turn);
+  ctx.stroke();
+  ctx.restore();
 }
 
 export function createDeckLayer(

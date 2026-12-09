@@ -130,7 +130,7 @@ func (s *Service) PutBindingTargetsSteward(ctx context.Context, actorID, modelID
 func (s *Service) putBindingTargets(ctx context.Context, role roleKind, actorID, modelID, bindingID int64, mutation resources.ControlMutation, input BindingTargetsUpdate) (resources.MutationResult[BindingTargetsReceipt], error) {
 	var empty resources.MutationResult[BindingTargetsReceipt]
 	expected, err := parseNonnegativeRevision(input.ExpectedBindingRevision)
-	targets, targetErr := targetInputs(input.Targets, false)
+	targets, targetErr := targetInputs(input.Targets)
 	if s == nil || ctx == nil || modelID <= 0 || bindingID <= 0 || err != nil || targetErr != nil {
 		return empty, ErrInvalidRequest
 	}

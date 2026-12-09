@@ -23,6 +23,15 @@ func JsonString(raw json.RawMessage, dst *string) bool {
 	return len(trimmed) > 0 && trimmed[0] == '"' && json.Unmarshal(trimmed, dst) == nil
 }
 
+func emptyToolCalls(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return true
+	}
+	return len(trimmed) >= 2 && trimmed[0] == '[' && trimmed[len(trimmed)-1] == ']' &&
+		len(bytes.TrimSpace(trimmed[1:len(trimmed)-1])) == 0
+}
+
 // FlattenCompletion converts only a structurally valid OpenAI completion. It
 // returns the original bytes when no choice carries tool_calls and never
 // reserializes arguments (the function.arguments string is copied verbatim).
@@ -52,6 +61,13 @@ func FlattenCompletion(body []byte) ([]byte, error) {
 		}
 		callsRaw, ok := message["tool_calls"]
 		if !ok {
+			continue
+		}
+		if emptyToolCalls(callsRaw) {
+			var finish string
+			if rawFinish, hasFinish := choice["finish_reason"]; hasFinish && json.Unmarshal(rawFinish, &finish) == nil && finish == "tool_calls" {
+				return nil, ErrToolFlatten
+			}
 			continue
 		}
 		blocks, calls, err := FlattenToolCallsWithBudget(callsRaw, &totalCalls, &totalArguments)
@@ -542,7 +558,7 @@ func AccumulateStreamChunk(data []byte, states map[int]*StreamChoiceState) (map[
 		}
 		state.accumulateReasoning(delta)
 		callsRaw, ok := delta["tool_calls"]
-		if !ok {
+		if !ok || emptyToolCalls(callsRaw) {
 			continue
 		}
 		var calls []json.RawMessage

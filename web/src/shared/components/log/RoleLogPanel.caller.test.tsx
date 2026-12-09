@@ -407,41 +407,69 @@ describe('preflight rejection details', () => {
     expect(rows[3]).toHaveTextContent('temporary write lock');
   });
 
-  it('explains an unknown top-level field by its safe position', async () => {
-    const row = {
-      ...stewardRow(null),
-      phase: 'pre_handler',
-      rejection_stage: 'preflight',
-      rejection_reason: 'invalid_request',
-      request_method: 'POST',
-      request_path: '/v1/chat/completions',
-      caller_result_class: 'failed',
-      caller_status: 400,
-      caller_error_code: 'invalid_request',
-      attempt_count: '0',
-      usage: { ...usage, output_tokens: '0', total_tokens: '0' },
-      rejection_detail: {
+  it.each([
+    {
+      path: '/v1/chat/completions',
+      detail: {
         field: 'request.fields[3]',
         reason: 'unsupported top-level field',
         suggestion:
           'The field name is omitted for privacy. Check its position in the top-level request fields after configured overrides; numbering starts at 1.',
       },
-    };
-    installFixtures('admin', row);
-    const view = await renderWithProviders(<RoleLogPanel accountId="viewer" role="admin" />, {
-      station: 'admin',
-      role: 'admin',
-      locale: 'zh',
-    });
-    await view.user.click(await screen.findByRole('button', { name: '详情' }));
-    expect(await screen.findByText('第 3 个顶层字段: 不支持此顶层字段')).toBeInTheDocument();
-    expect(
-      screen.getByText(
+      explanation: '第 3 个顶层字段: 不支持此顶层字段',
+      action:
         '为保护隐私，未保存自定义字段名。请检查应用参数覆盖后的请求中对应的顶层字段，序号从 1 开始。',
-      ),
-    ).toBeInTheDocument();
-    view.unmount();
-  });
+    },
+    {
+      path: '/v1/chat/completions',
+      detail: {
+        field: 'messages[1].name',
+        reason: 'the native message cannot represent a participant name',
+        suggestion:
+          'Remove the unsupported attribute if it is optional, or choose a protocol that preserves it.',
+      },
+      explanation: '第 2 条消息（messages[1].name）: 此协议无法保留消息中的发言者名称',
+      action: '若该属性可省略，请移除它；如需保留，请选择支持该属性的协议。',
+    },
+    {
+      path: '/v1/embeddings',
+      detail: {
+        field: 'stream',
+        reason: 'expected false or null',
+        suggestion: 'Embeddings return one response. Omit stream or set it to false or null.',
+      },
+      explanation: 'stream: 需要 false 或 null',
+      action: '向量接口一次返回完整结果。请省略 stream，或将它设为 false 或 null。',
+    },
+  ])(
+    'explains $detail.field and its next action in Chinese',
+    async ({ path, detail, explanation, action }) => {
+      const row = {
+        ...stewardRow(null),
+        phase: 'pre_handler',
+        rejection_stage: 'preflight',
+        rejection_reason: 'invalid_request',
+        request_method: 'POST',
+        request_path: path,
+        caller_result_class: 'failed',
+        caller_status: 400,
+        caller_error_code: 'invalid_request',
+        attempt_count: '0',
+        usage: { ...usage, output_tokens: '0', total_tokens: '0' },
+        rejection_detail: detail,
+      };
+      installFixtures('admin', row);
+      const view = await renderWithProviders(<RoleLogPanel accountId="viewer" role="admin" />, {
+        station: 'admin',
+        role: 'admin',
+        locale: 'zh',
+      });
+      await view.user.click(await screen.findByRole('button', { name: '详情' }));
+      expect(await screen.findByText(explanation)).toBeInTheDocument();
+      expect(screen.getByText(action)).toBeInTheDocument();
+      view.unmount();
+    },
+  );
 
   it.each(['admin', 'steward'] as const)(
     'shows the recorded check for %s and keeps markup as text',

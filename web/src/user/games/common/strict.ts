@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { ApiError } from '@shared/query/http';
 import { responseFields } from '@shared/query/responseFields';
 
@@ -188,7 +189,7 @@ export function formatCredits(value: string): string {
 }
 
 export function textValue(value: unknown, maximumRunes: number, field: string): string {
-  if (typeof value !== 'string' || value.length === 0 || Array.from(value).length > maximumRunes) {
+  if (typeof value !== 'string' || value.length === 0 || exceedsCodePointLimit(value, maximumRunes)) {
     invalidResponse(field);
   }
   for (const character of value) {

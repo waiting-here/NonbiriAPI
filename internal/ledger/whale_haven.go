@@ -2,15 +2,20 @@ package ledger
 
 // NewWhaleFeedPurchase spends only the player's game credits.
 func NewWhaleFeedPurchase(meta Meta, wallet, platform int64, cost Amount) (Plan, error) {
-	if meta.ActorUserID <= 0 || wallet <= 0 || platform <= 0 || !positive(cost) || !validPrimitive(cost) {
+	return NewWhaleFeedAssetPurchase(meta, wallet, platform, Game, cost)
+}
+
+// NewWhaleFeedAssetPurchase spends only the selected wallet asset (General or Game) without cross-wallet fallback.
+func NewWhaleFeedAssetPurchase(meta Meta, wallet, platform int64, asset Asset, cost Amount) (Plan, error) {
+	if (asset != Game && asset != General) || meta.ActorUserID <= 0 || wallet <= 0 || platform <= 0 || !positive(cost) || !validPrimitive(cost) {
 		return Plan{}, ErrInvalidPlan
 	}
 	p, err := operationPlan(meta, KindWhaleFeedPurchase)
 	if err != nil {
 		return Plan{}, err
 	}
-	return p.add(roleForAsset(userRole(wallet), Game), negate(cost)).
-		add(roleForAsset(platformRole(platform), Game), cost).requireAvailable(wallet), nil
+	return p.add(roleForAsset(userRole(wallet), asset), negate(cost)).
+		add(roleForAsset(platformRole(platform), asset), cost).requireAvailable(wallet), nil
 }
 
 // NewWhaleExchange issues the exact gross and pays the configured cuts.

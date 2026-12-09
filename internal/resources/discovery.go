@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 )
 
@@ -271,22 +272,24 @@ func (r *Repository) completeDiscovery(ctx context.Context, keyID int64, operati
 
 func validDiscoveryOutcome(outcome DiscoveryClaimResult) bool {
 	if outcome.Succeeded {
-		if outcome.FailureClass != "" || outcome.SafeDiagnostic != "" || len(outcome.Models) > maxDiscoveryRows {
-			return false
-		}
-		counts := make(map[string]int)
-		for _, model := range outcome.Models {
-			if !validateCatalogText(model.UpstreamModelID, 1, 512) || !validateCatalogText(model.Provider, 0, 128) {
-				return false
-			}
-			counts[model.UpstreamModelID]++
-			if counts[model.UpstreamModelID] > maxCatalogPairRows {
-				return false
-			}
-		}
-		return true
+		return outcome.FailureClass == "" && outcome.SafeDiagnostic == "" && ValidDiscoveredModels(outcome.Models)
 	}
 	return len(outcome.Models) == 0 && validFailureClass(outcome.FailureClass) && validSafeDiagnostic(outcome.SafeDiagnostic)
+}
+
+// ValidDiscoveredModels checks the connector result before dispatch settlement or catalog persistence.
+func ValidDiscoveredModels(models []DiscoveredModel) bool {
+	if len(models) > MaxDiscoveryModels {
+		return false
+	}
+	remaining := contract.OpenAIModelListBytes
+	for _, model := range models {
+		if len(model.Provider) > remaining || !validateCatalogText(model.UpstreamModelID, 1, 512) || !validateCatalogText(model.Provider, 0, remaining) {
+			return false
+		}
+		remaining -= len(model.Provider)
+	}
+	return true
 }
 
 func validFailureClass(value DiscoveryFailureClass) bool {

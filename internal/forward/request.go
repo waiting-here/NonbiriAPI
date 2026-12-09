@@ -133,23 +133,31 @@ func (r *validatedRequest) Clear() {
 	*r = validatedRequest{}
 }
 
-func (r *validatedRequest) CloneForAttempt() *validatedRequest {
+// The caller keeps the prepared source alive until this physical attempt finishes.
+// Logical authority, adaptation secrets and role metadata stay with the prepared request.
+func (r *validatedRequest) borrowForAttempt() *validatedRequest {
 	if !r.valid() {
 		return nil
 	}
-	var result *validatedRequest
-	if r.inference != nil {
-		result = inferenceRequest(r.inference.CloneForAttempt())
-	} else if r.chat != nil {
-		result = chatRequest(r.chat.CloneForAttempt())
-	} else if r.image != nil {
-		result = imageRequest(r.image.CloneForAttempt())
-	} else if r.decision != nil {
-		result = decisionRequest(r.decision.CloneForAttempt())
-	} else {
-		result = embeddingRequest(r.embedding.CloneForAttempt())
+	switch {
+	case r.inference != nil:
+		return inferenceRequest(r.inference.BorrowForAttempt())
+	case r.chat != nil:
+		return chatRequest(r.chat.BorrowForAttempt())
+	case r.image != nil:
+		return imageRequest(r.image.BorrowForAttempt())
+	case r.decision != nil:
+		return decisionRequest(r.decision.BorrowForAttempt())
+	default:
+		return embeddingRequest(r.embedding.BorrowForAttempt())
 	}
-	r.copyMetadata(result)
+}
+
+func (r *validatedRequest) cloneWithPolicy() *validatedRequest {
+	result := r.borrowForAttempt()
+	if result != nil {
+		r.copyMetadata(result)
+	}
 	return result
 }
 

@@ -1,0 +1,27 @@
+export const blueWhaleRewardKeys = [
+  'express_first_clear_reward',
+  'express_first_clear_reward_a1',
+  'express_first_clear_reward_a4',
+  'express_first_clear_reward_a8',
+  'voyage_first_clear_reward',
+  'voyage_first_clear_reward_a1',
+  'voyage_first_clear_reward_a4',
+  'voyage_first_clear_reward_a8',
+  'endless_first_clear_reward',
+  'endless_first_clear_reward_a1',
+  'endless_first_clear_reward_a4',
+  'endless_first_clear_reward_a8',
+  'bossrush_first_clear_reward',
+  'escort_first_clear_reward',
+] as const;
+export const blueWhaleAmountKeys = ['price', ...blueWhaleRewardKeys] as const;
+export type BlueWhaleRewards = Record<(typeof blueWhaleRewardKeys)[number], string>;
+
+export function blueWhaleRewards(
+  source: Record<string, unknown>,
+  read: (value: unknown, key: string) => string,
+): BlueWhaleRewards {
+  return Object.fromEntries(
+    blueWhaleRewardKeys.map((key) => [key, read(source[key], key)]),
+  ) as BlueWhaleRewards;
+}

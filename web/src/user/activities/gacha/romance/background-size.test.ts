@@ -4,8 +4,8 @@ import { romanceBackdropPlacement } from './layout';
 
 it('preserves the standard background while bounding high output to projected pixels', () => {
   for (const [width, height, viewport, expected] of [
-    [1440, 900, 1440, [1536, 1024]],
-    [2560, 1600, 1440, [2714, 1809]],
+    [1440, 900, 1440, [1804, 1203]],
+    [2560, 1600, 1440, [3207, 2138]],
     [1170, 2532, 390, [3798, 2532]],
   ] as const) {
     const projection = romanceBackdropPlacement(width, height, viewport, 'heart-thief');

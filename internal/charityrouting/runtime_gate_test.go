@@ -147,7 +147,7 @@ func TestBindingPresetChannelUsesPrimaryEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedRoutingChannel(t, e, channel, "primary-entry", "https://primary.routing.test/v1")
-	services, err := contract.LegacyNativeServices(contract.TypeAnthropicCompatible)
+	services, err := contract.DefaultNativeServices(contract.TypeAnthropicCompatible)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,14 +26,7 @@ func (repository *Repository) ExportAdmin(ctx context.Context, filter ListFilter
 	ctx = logReadContext(ctx, "admin")
 	ctx, cancel := context.WithTimeout(ctx, logPageTimeout)
 	defer cancel()
-	if repository.readAuth == nil {
-		return repository.exportManagement(ctx, repository.readDB, filter)
-	}
-	now, err := repository.decisionNow()
-	if err != nil {
-		return nil, err
-	}
-	tx, err := repository.beginPageRead(ctx, "admin", 0, now)
+	tx, err := repository.beginPageRead(ctx, "admin", 0)
 	if err != nil {
 		return nil, err
 	}

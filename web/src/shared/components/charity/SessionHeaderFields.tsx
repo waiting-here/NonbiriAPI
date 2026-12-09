@@ -4,14 +4,21 @@ import { Field } from '@shared/components/ui/Field';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { Fold } from '@shared/components/ui/Fold';
 import { Button } from '@shared/components/ui/Button';
-import { DEFAULT_SESSION_HEADER_IDLE, type SessionHeaderDraft } from '@shared/sessionHeaders';
+import {
+  DEFAULT_SESSION_HEADER_IDLE,
+  isUnavailableSessionHeader,
+  type StoredSessionHeader,
+  type SessionHeaderDraft,
+} from '@shared/sessionHeaders';
 
 export function SessionHeaderFields({
   value,
   onChange,
+  stored,
   disabled = false,
 }: {
   value: SessionHeaderDraft[];
+  stored?: readonly StoredSessionHeader[];
   onChange: (headers: SessionHeaderDraft[]) => void;
   disabled?: boolean;
 }) {
@@ -19,6 +26,32 @@ export function SessionHeaderFields({
   const idleHelpID = useId();
   const update = (index: number, patch: Partial<SessionHeaderDraft>) =>
     onChange(value.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  if (stored?.some(isUnavailableSessionHeader)) {
+    return (
+      <Fold title={t('common.operations.charity.sessionHeaders.title')} defaultOpen>
+        <p className="nb-sub">{t('common.operations.charity.sessionHeaders.readOnly')}</p>
+        <ol>
+          {stored.map((row, i) => (
+            <li key={i}>
+              {row.name ?? t('common.operations.charity.sessionHeaders.rule', { n: i + 1 })}
+              {row.format ? (
+                <>
+                  {' '}
+                  · <code>{row.format}</code>
+                </>
+              ) : null}
+              {row.idle_seconds !== undefined ? (
+                <>
+                  {' '}
+                  · {t('common.operations.charity.sessionHeaders.idle')}: {row.idle_seconds}
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      </Fold>
+    );
+  }
   return (
     <Fold
       title={t('common.operations.charity.sessionHeaders.title')}

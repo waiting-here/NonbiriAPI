@@ -1,4 +1,4 @@
-import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
+import { codePointEnd } from '@shared/utils/textLimits';
 import { clearStationSession } from '@shared/charityManagement';
 import {
   isPageNumber,
@@ -109,7 +109,6 @@ const CATALOG_AVAILABILITIES: readonly CatalogAvailability[] = [
   'available',
 ];
 const MAX_QUERY_CODE_POINTS = 128;
-const MAX_QUERY_BYTES = 512;
 
 function invalidRequest(field: string): never {
   throw new ApiError('invalid_request', `Invalid ${field}.`, 400);
@@ -127,8 +126,7 @@ function catalogQuery(value: string): string {
   if (
     typeof value !== 'string' ||
     !wellFormedUTF8(value) ||
-    Array.from(value).length > MAX_QUERY_CODE_POINTS ||
-    new TextEncoder().encode(value).byteLength > MAX_QUERY_BYTES ||
+    codePointEnd(value, MAX_QUERY_CODE_POINTS) < value.length ||
     value.includes('\u0000')
   ) {
     invalidRequest('catalog search');
@@ -529,13 +527,6 @@ export function useCharityCatalog(
     retry: false,
     staleTime: 15_000,
   });
-  usePriceRefresh(
-    query.data?.serverNow,
-    query.data?.models.map((model) => model.effectiveDiscount.next_change_at) ?? [],
-    query.dataUpdatedAt,
-    () => query.refetch({ throwOnError: true }),
-    enabled && Boolean(accountID) && !query.isPlaceholderData,
-  );
   useEffect(() => {
     if (accountID === undefined) {
       handledError.current = null;

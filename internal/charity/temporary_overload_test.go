@@ -10,6 +10,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/logapi"
+	"github.com/waiting-here/NonbiriAPI/internal/logapi/logtest"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 	"github.com/waiting-here/NonbiriAPI/internal/upstreamerror"
 )
@@ -79,7 +80,7 @@ func TestGoogleOverloadCooldownPreservesStreakAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer keys.Close()
-	logs, err := logapi.NewRepository(e.store.DB(), keys)
+	logs, err := logapi.NewRepositoryWithReader(e.store.DB(), e.store.ReadDB(), keys, logtest.Admin(t, e.store.DB()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,9 @@ package adminalerts
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -324,5 +326,40 @@ retain_until=expires_at+34560000 WHERE id=?`, holdID)
 	}
 	if detail.RelatedLogs != nil {
 		t.Fatalf("revoked key retained log navigation: %+v", detail.RelatedLogs)
+	}
+	// Apply the same parent deletion/cascade as donation retention. The
+	// physical endpoint key and original recorded event survive.
+	must("DELETE FROM donations WHERE id=?", donationID)
+	var event alertEventContext
+	if err := json.Unmarshal([]byte(captured), &event); err != nil {
+		t.Fatal(err)
+	}
+	for _, omitAnchor := range []bool{false, true} {
+		if omitAnchor {
+			event.Targets = []alertEventTarget{{Kind: "endpoint_key", ID: strconv.FormatInt(endpointKeys[1], 10)}}
+			body, err := json.Marshal(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			must("UPDATE admin_alerts SET context_json=? WHERE id=?", string(body), alertID)
+		}
+		lost, err := environment.repository.GetDetail(t.Context(), environment.adminID, alertID)
+		if err != nil || lost.RelatedLogs != nil || !slices.Equal(lost.OccurredFacts, event.OccurredFacts) || len(lost.Targets) != len(event.Targets) {
+			t.Fatalf("lost donation association: %+v, %v", lost, err)
+		}
+		for i, target := range lost.Targets {
+			if target.Kind != event.Targets[i].Kind || target.ID != event.Targets[i].ID || target.Available || target.Status != "" {
+				t.Fatalf("unverified target: %+v", target)
+			}
+		}
+		for _, target := range lost.Targets {
+			reason := "association_changed"
+			if target.Kind == "donation_key" {
+				reason = "not_found"
+			}
+			if target.UnavailableReason != reason {
+				t.Fatalf("target %s: got reason %q, want %q", target.Kind, target.UnavailableReason, reason)
+			}
+		}
 	}
 }

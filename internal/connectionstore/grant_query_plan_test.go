@@ -1,45 +1,12 @@
 package connectionstore
 
 import (
-	"database/sql"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
-	_ "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
 )
 
 func TestGrantQueriesBoundAuthorizationMaterialization(t *testing.T) {
-	schema, err := os.ReadFile(filepath.Join("..", "dbtest", "testdata", "generation_two_base.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	database, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	database.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = database.Close() })
-	if _, err := database.ExecContext(t.Context(), string(schema)); err != nil {
-		t.Fatal(err)
-	}
-	routingSQL, _, ok := strings.Cut(fixtureddl.RerankPathSQL, "\nDROP TRIGGER management_capture_donation_uses_update;")
-	if !ok {
-		t.Fatal("missing management extension boundary")
-	}
-	if _, err = database.ExecContext(t.Context(), routingSQL); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := database.ExecContext(t.Context(), `CREATE TABLE discovery_source_keys (
- source_id INTEGER PRIMARY KEY REFERENCES discovery_sources(id) ON DELETE CASCADE,
- endpoint_key_id INTEGER NOT NULL REFERENCES endpoint_keys(id) ON DELETE CASCADE
-) STRICT;
-CREATE INDEX idx_discovery_source_keys_key ON discovery_source_keys(endpoint_key_id,source_id);`); err != nil {
-		t.Fatal(err)
-	}
+	database := OpenConnectionFixtureDatabase(t)
 	for _, test := range []struct {
 		name  string
 		query string

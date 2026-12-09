@@ -7,11 +7,40 @@ import (
 )
 
 type RawCapacity struct {
-	BudgetBytes       int64 `json:"budget_bytes"`
-	UsedBytes         int64 `json:"used_bytes"`
-	CapacityOmissions int64 `json:"capacity_omissions"`
-	Unavailable       int64 `json:"unavailable"`
-	CurrentMissing    int64 `json:"current_missing"`
+	Headers            *HeaderCapacity `json:"headers,omitempty"`
+	HeadersUnavailable bool            `json:"headers_unavailable,omitempty"`
+	BudgetBytes        int64           `json:"budget_bytes"`
+	UsedBytes          int64           `json:"used_bytes"`
+	CapacityOmissions  int64           `json:"capacity_omissions"`
+	Unavailable        int64           `json:"unavailable"`
+	CurrentMissing     int64           `json:"current_missing"`
+}
+
+type HeaderCapacity struct {
+	BudgetBytes    int64 `json:"budget_bytes"`
+	UsedBytes      int64 `json:"used_bytes"`
+	RemainingBytes int64 `json:"remaining_bytes"`
+	NearLimit      bool  `json:"near_limit"`
+}
+
+// HeaderCapacityTx reads the counter maintained by the insert/delete triggers.
+// A budget reduction can put existing records over the new limit.
+func HeaderCapacityTx(ctx context.Context, tx *sql.Tx) (*HeaderCapacity, error) {
+	var h HeaderCapacity
+	var mib int64
+	err := tx.QueryRowContext(ctx, `SELECT c.value,s.header_bytes
+FROM observability_state s JOIN site_config c ON c.key='request_header_budget_mib'
+WHERE s.id=1`).Scan(&mib, &h.UsedBytes)
+	if err != nil {
+		return nil, err
+	}
+	if mib < 1 || mib > 65536 || h.UsedBytes < 0 {
+		return nil, ErrUnavailable
+	}
+	h.BudgetBytes = mib << 20
+	h.RemainingBytes = max(0, h.BudgetBytes-h.UsedBytes)
+	h.NearLimit = h.RemainingBytes <= h.BudgetBytes/10
+	return &h, nil
 }
 
 // RawCapacityTx is a management-only projection of logical payload bytes. It
@@ -28,6 +57,8 @@ func RawCapacityTx(ctx context.Context, tx *sql.Tx, now int64) (RawCapacity, err
 		return value, ErrUnavailable
 	}
 	value.BudgetBytes = budget * (1 << 20)
+	value.Headers, err = HeaderCapacityTx(ctx, tx)
+	value.HeadersUnavailable = err != nil
 	err = tx.QueryRowContext(ctx, "SELECT COUNT(*)"+diagnosticJoins+" WHERE e.save_state<>'saved' AND "+diagnosticLive+" AND e.created_at>=?", now, now-RetentionSeconds, now-RetentionSeconds, now-RetentionSeconds, now-RetentionSeconds+1).Scan(&value.CurrentMissing)
 	return value, err
 }

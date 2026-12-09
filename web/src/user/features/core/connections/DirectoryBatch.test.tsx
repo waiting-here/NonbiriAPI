@@ -346,3 +346,34 @@ describe('directory model batch', () => {
     });
   });
 });
+
+it('keeps bulk drafts when one row remains and only applies them to unedited models', async () => {
+  const c = common.common.connections;
+  const rows = ['same-prefix-a', 'same-prefix-b'].map((name) => ({
+    id: name,
+    upstream_model_id: name,
+    provider: 'old',
+    native_services: [],
+    service_evidence: 'unknown' as const,
+    needs_service_selection: true,
+  }));
+  const batch = (count: number) => <DirectoryBatch rows={rows.slice(0, count)} accountId="1" />;
+  const view = await renderWithProviders(batch(2), { station: 'user', role: 'user', locale: 'en' });
+  const row = (name: string) => screen.getByText(name, { selector: 'strong' }).closest('details')!;
+  const bulk = () =>
+    screen.getByText(c.bulkModelSettings, { selector: 'strong' }).closest('details')!;
+  const first = within(row('same-prefix-a')).getByLabelText(c.provider);
+  await view.user.clear(first);
+  await view.user.type(first, 'hand-edited');
+  await view.user.click(within(bulk()).getByText(c.bulkModelSettings));
+  await view.user.type(within(bulk()).getByLabelText(c.provider), 'next');
+  view.rerender(batch(1));
+  expect(screen.queryByText(c.bulkModelSettings)).toBeNull();
+  view.rerender(batch(2));
+  await view.user.click(within(bulk()).getByText(c.bulkModelSettings));
+  expect(within(bulk()).getByLabelText(c.provider)).toHaveValue('next');
+  expect(within(row('same-prefix-b')).getByLabelText(c.provider)).toHaveValue('old');
+  await view.user.click(within(bulk()).getByRole('button', { name: c.applyToUnedited }));
+  expect(within(row('same-prefix-a')).getByLabelText(c.provider)).toHaveValue('hand-edited');
+  expect(within(row('same-prefix-b')).getByLabelText(c.provider)).toHaveValue('next');
+});

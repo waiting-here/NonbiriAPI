@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"container/heap"
 	"context"
 	"time"
 )
@@ -58,9 +59,13 @@ func (r *RPM) transition(event *rpmEvent, state rpmEventState) bool {
 		return false
 	}
 	now := r.clock.Now()
+	if event.globalOnly {
+		r.waitingGlobal--
+	}
 	if event.globalOnly && state == rpmEventCommitted {
 		event.at = now
 		event.expires = now.Add(r.window)
+		heap.Push(&r.expiries, event)
 	}
 	kind := "commit"
 	if state == rpmEventReleased {
@@ -68,6 +73,7 @@ func (r *RPM) transition(event *rpmEvent, state rpmEventState) bool {
 	}
 	r.observeLocked(event.observer, kind, now, event.at, event.decision)
 	if state == rpmEventReleased && !r.closed {
+		r.removeLocked(event)
 		r.pruneLocked(now)
 	}
 	return true

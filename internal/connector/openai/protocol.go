@@ -82,6 +82,8 @@ type streamResponseIdentity struct {
 	bytes     int64
 	projected bool
 	finishes  chatStreamFinishes
+	hasOutput bool
+	filter    bool
 }
 
 func (s *streamResponseIdentity) withinBounds(data []byte, maxEvent, maxLine int, maxStream int64) bool {
@@ -104,7 +106,7 @@ func validateChunk(data []byte) ([]byte, Usage, bool, error) {
 	return validateStreamChunk(data, nil, nil)
 }
 
-func validateStreamChunk(data []byte, identity *streamResponseIdentity, sourceGuard *responseGuard) ([]byte, Usage, bool, error) {
+func validateStreamChunk(data []byte, identity *streamResponseIdentity, guards *streamGuards) ([]byte, Usage, bool, error) {
 	fields, err := decodeJSONObject(data, maxProtocolFields)
 	if err != nil {
 		return nil, Usage{}, false, errInvalidUpstreamResponse
@@ -119,12 +121,17 @@ func validateStreamChunk(data []byte, identity *streamResponseIdentity, sourceGu
 	// null, absent IDs and non-string values must never enter repair mode.
 	idString := len(idRaw) > 0 && idRaw[0] == '"' && json.Unmarshal(idRaw, &sourceID) == nil
 	idValid := idString && validOpaqueText(sourceID, maxResponseIDRunes, true)
+	// Azure filter annotations carry zeroed completion identity. They must
+	// never initialize the stream ID or establish billable output.
+	filterEnvelope := idString && sourceID == "" && exactString(root, "model", "") &&
+		bytes.Equal(root["created"], []byte("0")) &&
+		(exactString(root, "object", "") || exactString(root, "object", "chat.completion.chunk"))
 	repairInitial := identity != nil && !identity.seen && idString && !idValid
 	repairString := identity != nil && identity.id != "" && idString
-	if (!idValid && !repairInitial && !repairString) ||
+	if !filterEnvelope && ((!idValid && !repairInitial && !repairString) ||
 		!exactString(root, "object", "chat.completion.chunk") ||
 		!requiredNonNegativeInt(root, "created") ||
-		!requiredString(root, "model", MaxUpstreamModelRunes, true) {
+		!requiredString(root, "model", MaxUpstreamModelRunes, true)) {
 		return nil, Usage{}, false, errInvalidUpstreamResponse
 	}
 	usage, err := parseUsage(root["usage"])
@@ -135,12 +142,16 @@ func validateStreamChunk(data []byte, identity *streamResponseIdentity, sourceGu
 	if err != nil && !malformed {
 		return nil, Usage{}, false, errInvalidUpstreamResponse
 	}
-	var probe *chatTrailerProbe
+	probe := chatTrailerProbe{root: root, hasUsage: usage.Present}
 	if identity != nil {
-		probe = &chatTrailerProbe{finishes: &identity.finishes, root: root, hasUsage: usage.Present}
+		probe.finishes = &identity.finishes
 	}
-	choices, err := validateChoices(root["choices"], true, probe)
+	choices, err := validateChoices(root["choices"], true, &probe)
 	if err != nil {
+		return nil, Usage{}, false, errInvalidUpstreamResponse
+	}
+	filter := !probe.output && (probe.filter || jsonFieldStarts(root["prompt_filter_results"], '[') || jsonFieldStarts(root["prompt_annotations"], '['))
+	if filterEnvelope && (!filter || root["usage"] != nil && !isJSONNull(root["usage"])) {
 		return nil, Usage{}, false, errInvalidUpstreamResponse
 	}
 
@@ -149,13 +160,15 @@ func validateStreamChunk(data []byte, identity *streamResponseIdentity, sourceGu
 	if err := json.Compact(&compact, data); err != nil {
 		return nil, Usage{}, false, errInvalidUpstreamResponse
 	}
-	// Scan original source bytes and decoded strings before replacing metadata.
-	// The independent wire guard still checks the projected output afterwards.
-	if sourceGuard.ContainsJSON(compact.Bytes(), compact.Bytes()) {
+	unchanged := probe.result == ordinaryChatChunk && choices == nil && (filter || !repairInitial && (identity == nil || identity.id == ""))
+	flattenPasses := filter || probe.output && !probe.hasTools && (root["usage"] == nil || isJSONNull(root["usage"]))
+	if guards != nil && guards.checkSource(compact.Bytes(), unchanged, flattenPasses) {
 		clear(compact.Bytes())
 		return nil, Usage{}, false, errStreamSourceRejected
 	}
 	if identity != nil {
+		identity.hasOutput = probe.output && probe.result == ordinaryChatChunk
+		identity.filter = filter
 		switch probe.result {
 		case separateChatUsage:
 			choices = []byte("[]")
@@ -163,13 +176,13 @@ func validateStreamChunk(data []byte, identity *streamResponseIdentity, sourceGu
 			clear(compact.Bytes())
 			return nil, usage, malformed, nil
 		}
-		if repairInitial {
+		if repairInitial && !filter {
 			identity.id = "chatcmpl-" + rand.Text()
 		}
-		identity.seen = true
+		identity.seen = identity.seen || !filter
 		identity.projected = identity.projected || choices != nil
 	}
-	if choices != nil || identity != nil && identity.id != "" {
+	if choices != nil || identity != nil && identity.id != "" && !filter {
 		clear(compact.Bytes())
 		compact.Reset()
 		var rewritten bytes.Buffer
@@ -203,12 +216,9 @@ func validateStreamChunk(data []byte, identity *streamResponseIdentity, sourceGu
 	return compact.Bytes(), usage, malformed, nil
 }
 
-// A usage-only chunk cannot establish a successful response on its own.
-func chunkHasChoices(data []byte) bool {
-	var root struct {
-		Choices []json.RawMessage `json:"choices"`
-	}
-	return json.Unmarshal(data, &root) == nil && len(root.Choices) != 0
+func jsonFieldStarts(raw json.RawMessage, first byte) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && trimmed[0] == first
 }
 
 func hasUpstreamError(root map[string]json.RawMessage) bool {
@@ -289,13 +299,27 @@ func validateChoice(raw json.RawMessage, field string, probe *chatTrailerProbe, 
 	if !requiredNonNegativeInt(choice, "index") {
 		return nil, errInvalidUpstreamResponse
 	}
+	if field == "delta" && jsonFieldStarts(choice["content_filter_results"], '{') &&
+		(choice["finish_reason"] == nil || isJSONNull(choice["finish_reason"])) &&
+		(choice["delta"] == nil || bytes.Equal(bytes.TrimSpace(choice["delta"]), []byte("{}"))) {
+		if probe != nil {
+			probe.filter = true
+		}
+		return nil, nil
+	}
 	fields, err = decodeJSONObject(choice[field], maxProtocolFields)
 	if err != nil {
 		return nil, errInvalidUpstreamResponse
 	}
 	defer clearFields(fields)
 	message := fieldsByName(fields)
-	probe.observe(choice, onlyChoice)
+	if probe != nil {
+		probe.output = true
+		probe.hasTools = probe.hasTools || message["tool_calls"] != nil || message["function_call"] != nil
+		if probe.finishes != nil {
+			probe.observe(choice, onlyChoice)
+		}
+	}
 	if !normalizeChatContentParts(message) {
 		return nil, nil
 	}

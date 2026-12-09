@@ -43,6 +43,19 @@ func resultBudgetCall(id, args string) toolCall {
 	return call
 }
 
+func TestReadToolInvalidArgumentsNameOnlyUnsupportedFields(t *testing.T) {
+	catalog := []byte(`[{"type":"function","function":{"name":"users","parameters":{"type":"object","properties":{"query":{}},"additionalProperties":false}}}]`)
+	call := resultBudgetCall("call1", `{"query":"mine","page_size":1,"page":"private-value"}`)
+	call.Function.Name = "users"
+	result := string(readToolError(call, catalog, ErrInvalid))
+	if result != `{"error":"unsupported_tool_fields","fields":["page","page_size"]}` {
+		t.Fatal(result)
+	}
+	if got := string(readToolError(call, catalog, ErrForbidden)); strings.Contains(got, "page") {
+		t.Fatal(got)
+	}
+}
+
 func resultBudgetAssistant(calls ...toolCall) string {
 	raw, _ := json.Marshal(map[string]any{"role": "assistant", "content": "", "tool_calls": calls})
 	return string(raw)
@@ -117,18 +130,27 @@ func TestWritePlansDoNotConsumeReadFailureBudget(t *testing.T) {
 }
 
 func TestWritePreviewFailureKeepsMixedRoundRecoverable(t *testing.T) {
-	for _, mixed := range []bool{false, true} {
-		t.Run(fmt.Sprint(mixed), func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mixed  bool
+		narrow bool
+	}{
+		{"write only", false, false},
+		{"mixed with default preset", true, false},
+		{"mixed with default preset and small window", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			// Keep room for thirty distinct failure receipts independently of the
-			// evolving built-in prompt. The oversized read must still be rejected.
-			f.driver.settings = &agentrequest.Settings{ContextWindow: 10000, MaxOutputTokens: 1024, OutputReserveTokens: 1024}
+			f.driver.settings = &agentrequest.Settings{ContextWindow: 32768, MaxOutputTokens: 4096, OutputReserveTokens: 4096}
+			if tc.narrow {
+				f.driver.settings = &agentrequest.Settings{ContextWindow: 10000, MaxOutputTokens: 1024, OutputReserveTokens: 1024}
+			}
 			f.s.config.Operations = resultBudgetOperations{Operations: f.ops, read: func(json.RawMessage) (json.RawMessage, error) {
-				raw, _ := json.Marshal(map[string]string{"data": strings.Repeat("x", 20000)})
+				raw, _ := json.Marshal(map[string]string{"data": strings.Repeat("x", 4*f.driver.settings.ContextWindow)})
 				return raw, nil
 			}, preview: func([]Operation) ([]OperationPreview, error) { return nil, ErrConflict }}
 			calls := []toolCall{}
-			if mixed {
+			if tc.mixed {
 				calls = append(calls, resultBudgetCall("read", `{}`))
 			}
 			for i := range 30 {
@@ -151,6 +173,9 @@ func TestWritePreviewFailureKeepsMixedRoundRecoverable(t *testing.T) {
 			}
 			last := f.driver.inputs[len(f.driver.inputs)-1]
 			assertResultBudgetProtocol(t, last.Messages)
+			if tc.mixed && !strings.Contains(string(last.Messages), "tool_result_too_large") {
+				t.Fatal("oversized read was not replaced with its own failure receipt")
+			}
 			var dispatched []json.RawMessage
 			driver, _ := f.driver.ResolveSettings(t.Context(), jobAttribution(job, "model"))
 			if json.Unmarshal(last.Messages, &dispatched) != nil || !modelInputFits(dispatched, last.Tools, last.ResponseFormat, driver) {
@@ -279,6 +304,23 @@ func TestReadResultFailureListsOnlySupportedFilters(t *testing.T) {
 		raw := toolResultTooLarge(name, "read_limit")
 		if err := json.Unmarshal(raw, &receipt); err != nil || receipt.Error.Code != "tool_result_too_large" || strings.Join(receipt.Error.Filters, ",") != want || strings.Contains(string(raw), `"total"`) {
 			t.Fatal(name, string(raw), err)
+		}
+	}
+}
+
+func TestOversizedDiscoveryReceiptDoesNotInviteReplay(t *testing.T) {
+	for _, reason := range []string{"context_budget", "read_limit"} {
+		for _, tool := range []string{"refresh_models", "management_read"} {
+			var result struct {
+				Error struct {
+					Retryable *bool  `json:"retryable"`
+					Retry     string `json:"retry"`
+				} `json:"error"`
+			}
+			raw := toolResultTooLarge(tool, reason)
+			if err := json.Unmarshal(raw, &result); err != nil || result.Error.Retryable == nil || *result.Error.Retryable != (tool == "management_read") || result.Error.Retry == "" {
+				t.Fatalf("%s: %s (%v)", tool, raw, err)
+			}
 		}
 	}
 }

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { ApiError, apiFetch } from './http';
 import { asRecord, type UnknownRecord } from './normalize';
 
@@ -174,19 +174,22 @@ export function normalizePublicConfig(payload: unknown): PublicConfig {
   };
 }
 
-export function usePublicConfig(enabled = true, path = '/api/config') {
-  return useQuery({
+export function publicConfigOptions(path = '/api/config') {
+  return queryOptions({
     queryKey: ['public-config', path] as const,
-    queryFn: async () => {
-      const payload = await apiFetch<unknown>(path);
+    queryFn: async ({ signal }) => {
+      const payload = await apiFetch<unknown>(path, { signal });
       if (payload === undefined)
         throw new ApiError('invalid_response', 'The server returned an invalid response.', 200);
       return normalizePublicConfig(payload);
     },
-    enabled,
     // Operator changes are infrequent and the response is no-store; a short
     // staleTime keeps a name/logo flip visible on reload without hammering.
     staleTime: 60_000,
     retry: 1,
   });
+}
+
+export function usePublicConfig(enabled = true, path = '/api/config') {
+  return useQuery({ ...publicConfigOptions(path), enabled });
 }

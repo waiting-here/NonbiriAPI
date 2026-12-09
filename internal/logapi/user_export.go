@@ -19,17 +19,17 @@ func (r *Repository) ExportUser(ctx context.Context, user int64, filter ListFilt
 	if err != nil {
 		return nil, err
 	}
-	now, err := r.decisionNow()
-	if err != nil {
-		return nil, err
-	}
 	ctx, cancel := context.WithTimeout(ctx, logPageTimeout)
 	defer cancel()
-	tx, err := r.beginPageRead(ctx, "user", user, now)
+	tx, err := r.beginPageRead(ctx, "user", user)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	now, err := r.decisionNow()
+	if err != nil {
+		return nil, err
+	}
 	query := `WHERE l.user_id=? AND (l.completed_at IS NULL OR l.completed_at>?)` + phaseFilter(filter.Phase) + outcomeFilter(filter.Outcome)
 	args := []any{user, now - requestLogRetentionSeconds}
 	if useOperationRange(filter) {

@@ -1188,7 +1188,7 @@ user_charge_milli=?,finalized_at=?,updated_at=? WHERE logical_request_id=? AND s
 	if err := persistCallerPricing(ctx, tx, input.RequestID, charge.pricing); err != nil {
 		return err
 	}
-	if err := sessionheader.Finish(ctx, tx, input.RequestID, input.CompletedAt); err != nil {
+	if err := sessionheader.Charity.Finish(ctx, tx, input.RequestID, input.CompletedAt); err != nil {
 		return err
 	}
 	if input.Disposition == claim.AccountingCommit {
@@ -1286,6 +1286,12 @@ WHERE model_id=? AND next_slot=? AND sample_count=? AND success_count=?`,
 func (s *Service) Cleanup(ctx context.Context, decisionNow int64, limit int) (int, error) {
 	if s == nil || s.db == nil || ctx == nil || !validTime(decisionNow) || limit < 1 || limit > 100 {
 		return 0, claim.ErrInvalidInput
+	}
+	if s.readDB != nil {
+		due, err := s.cleanupDue(ctx, decisionNow)
+		if err != nil || !due {
+			return 0, err
+		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -110,22 +110,22 @@ func TestAdminCapabilityOriginsFromAcceptedSourceAndOrdinarySave(t *testing.T) {
 func TestUnprovenAndLegacyManualMirrorsAreNotClaimedAsOverrides(t *testing.T) {
 	rule := ParameterRule{Key: Prompt, Supported: true, Required: true, Type: "string", LengthUnit: "utf8_bytes"}
 	manual := effectivePolicy{Parameters: []ParameterRule{rule}}
-	legacy := parameterCapabilityView(CompiledCapability{}, manual, []ParameterRule{rule}, true)
-	if len(legacy) != 1 || legacy[0].Source != "legacy" || legacy[0].Overridden {
+	legacy := parameterCapabilityView(CompiledCapability{}, manual, []ParameterRule{rule}, []ParameterKey{Prompt})
+	if len(legacy) != 1 || legacy[0].Source != "inherited" || legacy[0].Overridden {
 		t.Fatalf("generated legacy mirror was claimed as an override: %+v", legacy)
 	}
-	unknown := parameterCapabilityView(CompiledCapability{}, effectivePolicy{}, []ParameterRule{rule}, false)
+	unknown := parameterCapabilityView(CompiledCapability{}, effectivePolicy{}, []ParameterRule{rule}, nil)
 	if len(unknown) != 1 || unknown[0].Source != "unknown" || unknown[0].Overridden {
 		t.Fatalf("unproven origin was invented: %+v", unknown)
 	}
 	unresolved := rule
 	unresolved.Supported, unresolved.Required = false, false
 	source := CompiledCapability{Parameters: []CapabilityField{{Rule: unresolved, Support: CapabilityUnknown, Source: "discovered"}}}
-	withoutManual := parameterCapabilityView(source, effectivePolicy{}, []ParameterRule{unresolved}, false)
+	withoutManual := parameterCapabilityView(source, effectivePolicy{}, []ParameterRule{unresolved}, nil)
 	if len(withoutManual) != 1 || withoutManual[0].Source != "discovered" || withoutManual[0].Support != CapabilityUnknown {
 		t.Fatalf("unresolved source was claimed unsupported: %+v", withoutManual)
 	}
-	withManual := parameterCapabilityView(source, effectivePolicy{Parameters: []ParameterRule{unresolved}}, []ParameterRule{unresolved}, false)
+	withManual := parameterCapabilityView(source, effectivePolicy{Parameters: []ParameterRule{unresolved}}, []ParameterRule{unresolved}, nil)
 	if len(withManual) != 1 || withManual[0].Source != "manual" || !withManual[0].Overridden || withManual[0].Support != CapabilityUnsupported {
 		t.Fatalf("explicit support resolution was lost behind an identical rule: %+v", withManual)
 	}
@@ -184,7 +184,7 @@ func TestBusinessOnlySavePreservesAcceptedCapabilitySourceAndManualProvenance(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceBefore, manualBefore, hashBefore := capabilityPolicyRow(t, f, accepted.Revision)
+	sourceBefore, manualBefore, hashBefore := capabilityPolicyRow(t, f, accepted.CapabilityRevision)
 	if len(manualBefore.Parameters) >= len(accepted.Parameters) || len(hashBefore) != 32 {
 		t.Fatalf("fixture needs an accepted source-only field and hash: manual=%d effective=%d hash=%d", len(manualBefore.Parameters), len(accepted.Parameters), len(hashBefore))
 	}
@@ -202,8 +202,8 @@ func TestBusinessOnlySavePreservesAcceptedCapabilitySourceAndManualProvenance(t 
 	if err != nil || after.DisplayName != input.DisplayName || after.Price != input.Price {
 		t.Fatalf("business save failed: %+v %v", after, err)
 	}
-	sourceAfter, manualAfter, hashAfter := capabilityPolicyRow(t, f, after.Revision)
-	if sourceAfter != sourceBefore || !reflect.DeepEqual(manualAfter, manualBefore) || !reflect.DeepEqual(hashAfter, hashBefore) {
+	sourceAfter, manualAfter, hashAfter := capabilityPolicyRow(t, f, after.CapabilityRevision)
+	if after.CapabilityRevision != accepted.CapabilityRevision || sourceAfter != sourceBefore || !reflect.DeepEqual(manualAfter, manualBefore) || !reflect.DeepEqual(hashAfter, hashBefore) {
 		t.Fatalf("business-only save changed provenance: source=%t manual=%t hash=%t", sourceAfter == sourceBefore, reflect.DeepEqual(manualAfter, manualBefore), reflect.DeepEqual(hashAfter, hashBefore))
 	}
 	batchInput := input
@@ -223,8 +223,8 @@ func TestBusinessOnlySavePreservesAcceptedCapabilitySourceAndManualProvenance(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceAfter, manualAfter, hashAfter = capabilityPolicyRow(t, f, after.Revision)
-	if sourceAfter != sourceBefore || !reflect.DeepEqual(manualAfter, manualBefore) || !reflect.DeepEqual(hashAfter, hashBefore) {
+	sourceAfter, manualAfter, hashAfter = capabilityPolicyRow(t, f, after.CapabilityRevision)
+	if after.CapabilityRevision != accepted.CapabilityRevision || sourceAfter != sourceBefore || !reflect.DeepEqual(manualAfter, manualBefore) || !reflect.DeepEqual(hashAfter, hashBefore) {
 		t.Fatalf("batch business-only save changed provenance: source=%t manual=%t hash=%t", sourceAfter == sourceBefore, reflect.DeepEqual(manualAfter, manualBefore), reflect.DeepEqual(hashAfter, hashBefore))
 	}
 	review = refreshCapabilityFixture(t, f)
@@ -235,10 +235,10 @@ func TestBusinessOnlySavePreservesAcceptedCapabilitySourceAndManualProvenance(t 
 		t.Fatal(err)
 	}
 	final, err := f.service.GetAdminModel(f.ctx(f.admin), f.admin, f.model)
-	if err != nil || final.DisplayName != batchInput.DisplayName || final.Price != batchInput.Price {
+	if err != nil || final.DisplayName != batchInput.DisplayName || final.Price != batchInput.Price || final.CapabilityRevision != accepted.CapabilityRevision || final.PricingRevision != after.PricingRevision {
 		t.Fatalf("refresh/apply changed business values: %+v %v", final, err)
 	}
-	_, manualFinal, _ := capabilityPolicyRow(t, f, final.Revision)
+	_, manualFinal, _ := capabilityPolicyRow(t, f, final.CapabilityRevision)
 	if !reflect.DeepEqual(manualFinal, manualBefore) {
 		t.Fatalf("refresh/apply changed manual overrides: %+v", manualFinal)
 	}
@@ -266,7 +266,7 @@ func TestManualSizeSurvivesRefreshAndConflictingSourceFailsClosed(t *testing.T) 
 	if err != nil || accepted.SizeCapability == nil {
 		t.Fatalf("source size not accepted: %+v %v", accepted, err)
 	}
-	_, sourceManual, _ := capabilityPolicyRow(t, f, accepted.Revision)
+	_, sourceManual, _ := capabilityPolicyRow(t, f, accepted.CapabilityRevision)
 	if sourceManual.Size != nil {
 		t.Fatalf("accepted source size was incorrectly marked manual: %+v", sourceManual.Size)
 	}
@@ -284,7 +284,7 @@ func TestManualSizeSurvivesRefreshAndConflictingSourceFailsClosed(t *testing.T) 
 	if err != nil || !reflect.DeepEqual(manualSaved.SizeCapability, manualSize) {
 		t.Fatalf("manual size save: %+v %v", manualSaved.SizeCapability, err)
 	}
-	_, recordedManual, _ := capabilityPolicyRow(t, f, manualSaved.Revision)
+	_, recordedManual, _ := capabilityPolicyRow(t, f, manualSaved.CapabilityRevision)
 	if !reflect.DeepEqual(recordedManual.Size, manualSize) {
 		t.Fatalf("manual size origin was not recorded: %+v", recordedManual.Size)
 	}

@@ -139,33 +139,47 @@ describe('multi-target donation binding recovery', () => {
         next_cursor: null,
         pagination: { page, page_size: size, total_items: '3', total_pages: '2' },
       }));
+    const started: string[] = [];
+    let continueReads!: () => void;
+    const pause = new Promise<void>((resolve) => {
+      continueReads = resolve;
+    });
     vi.spyOn(candidatePages, 'getManagedBindingCandidatesPage').mockImplementation(
-      async (_role, id, _filter, page, size) => ({
-        data: [
-          {
-            ...chatProjection,
-            ...unboundCandidate,
-            native_services: ['chat_completions', 'responses'],
-            donation_id: '7',
-            donation_key_id: '21',
-            upstream_model_id: id === '31' ? 'uni' : 'dup',
-            source_types: ['automatic'],
-            source: {
-              connector_type: 'openai-chat-completions',
-              canonical_base_url: 'https://example.test',
-              display_head: 'head',
-              display_tail: 'tail',
+      async (_role, id, _filter, page, size) => {
+        started.push(id);
+        await pause;
+        return {
+          data: [
+            {
+              ...chatProjection,
+              ...unboundCandidate,
+              native_services: ['chat_completions', 'responses'],
+              donation_id: '7',
+              donation_key_id: '21',
+              upstream_model_id: id === '31' ? 'uni' : 'dup',
+              source_types: ['automatic'],
+              source: {
+                connector_type: 'openai-chat-completions',
+                canonical_base_url: 'https://example.test',
+                display_head: 'head',
+                display_tail: 'tail',
+              },
             },
-          },
-        ],
-        next_cursor: null,
-        pagination: { page, page_size: size, total_items: '1', total_pages: '1' },
-      }),
+          ],
+          next_cursor: null,
+          pagination: { page, page_size: size, total_items: '1', total_pages: '1' },
+        };
+      },
     );
     const write = vi.fn(async () => json({}));
     const view = await setup(write);
     await screen.findByRole('row', { name: /provider\/uni/ });
     await view.user.click(screen.getByRole('button', { name: /Find same-name candidates/ }));
+    try {
+      await waitFor(() => expect(started).toEqual(['31', '32']));
+    } finally {
+      continueReads();
+    }
     await view.user.click(
       await screen.findByRole('button', { name: 'Select unambiguous matches' }),
     );

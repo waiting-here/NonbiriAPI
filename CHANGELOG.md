@@ -4,6 +4,33 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
+## 1.5.1
+
+- Expand Blue Whale (Test) to five modes with upgrade checkpoints and ten unlockable challenge levels. A standard clear can continue into Endless on the same ticket. Earn up to 35 first-time rewards and four permanent honors. Administrators can set five base rewards and three level bands for each of the three challenge modes.
+- Start fresh Blue Whale leaderboards for qualifying runs. A previous express or standard first clear counts as A0 and unlocks A1. Existing credits and past rewards are preserved.
+- The offline upgrade closes unfinished v1.5.0 Blue Whale test voyages. It refunds unexpired tickets to the original wallets and settles expired tickets under their original terms.
+- The offline upgrade verifies retired turn-based duel reports with their original rules and saves their player views. It discards unpublished Fat Fish drafts and keeps published levels and player progress.
+- Browse donated models by key and submission revision. Gemini discovery keeps models that declare generation support. Multi-turn tool conversations retain their reasoning and tool-call context across supported protocols. AI SDK Gateway channels can use the configured endpoint and protocol directly.
+- Use the station assistant for more administration tasks with confirmation before changes. Recover a stalled background cleanup from the administration station and inspect request-header storage usage.
+- Finished attendance periods move into administrator history. The homepage shows current activities, and Whale Haven keepers can buy chazuke with general credits. Filters, long names, credit history and mobile artwork are easier to use across both stations.
+- Keep assistant drafts through temporary connection failures, limit overlapping game lease requests, and let Fat Fish actions proceed while its background poll is slow. Charity price views refresh once per deadline.
+- Show confirmed connection, credential and model edits immediately. Unlinking a key removes its row as soon as the server confirms, and the other keys remain usable while the list refreshes. Catalog search and bulk edits stay responsive with large model selections.
+- Closing a home announcement reveals the next notice already loaded. When another page is needed, the remaining cards stay readable while it loads or retries.
+- Stop redrawing paused Steady Catch boards, reuse surviving Blue Whale entities, and update Lake Notes controls when their values change. Card animations skip invisible layers, and queued Picture Book tasks load only their still frame.
+- Reload an open Lake Notes tab once after upgrading. Confirmed progress and rewards carry over, and interrupted casts receive the usual bait refund.
+- Recover a donation key edit after a connection loss. If the steward's access has changed, the stations show the originally saved values alongside the current settings.
+- Reduce SQLite work in charity availability, fishing rankings and credit history. Ledger retention revisits an old entry when its references change. Lake Notes serves current profiles and casts through its read pool.
+- Batch queued access observations and mark the selected session header once after dispatch. Expire request-rate counters by deadline.
+- Reuse validated request bodies and continuation metadata across eligible upstreams. Retries keep their own field selections and transport changes.
+- Preserve existing Picture Book model availability, settings and accepted prices. Inherited settings keep their recorded source when an administrator changes only a price or toggles availability.
+- Record connector defaults separately from explicit service selections when creating endpoints or binding models. Scripts that omit endpoint services continue to use their connector's defaults.
+- Accept extended Anthropic model catalogs and complete provider names in automatic OpenAI catalogs. Embeddings accept a null streaming option. Gateway vectors support up to 65,536 dimensions, and translated text streams preserve characters split between provider messages.
+- Gateway errors identify the message whose name cannot be forwarded. The station assistant receives the misspelled parameter name when a read-only tool rejects a request.
+- Preserve Azure filtering decisions when expanding tool calls, omitting offsets that no longer describe the displayed text. OpenAI streams can use more than 64 metadata fields while retaining credential checks across chunks.
+- Pause ambient artwork when automatic playback sustains a low frame rate. Viewers can resume it manually or select full motion.
+- Browser sessions renew their stored idle deadline at most once every 30 seconds. Idle expiry can occur up to 29 seconds earlier.
+- Upgrade storage to schema 63 and account exports to format 42. The standalone converter accepts released schemas 54, 55, 56, 59 and 62. Update DOMPurify and the locked minimatch development dependency.
+
 ## 1.5.0
 
 - Add Blue Whale (Test), a paid survival arcade game with express and standard voyages, separate score boards and one general-credit award per mode. Administrators can open the game and adjust its entry price and awards.

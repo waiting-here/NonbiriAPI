@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { oneOf, record } from '@shared/operations/wire';
 import { ApiError, apiFetch, isApiError } from '@shared/query/http';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
@@ -35,7 +36,7 @@ function requireRevision(value: string): void {
 }
 
 function requireDonationDescription(value: string): void {
-  if (typeof value !== 'string' || Array.from(value).length > 1024) {
+  if (typeof value !== 'string' || exceedsCodePointLimit(value, 1024)) {
     invalidRequest('Invalid donation description.');
   }
   for (const character of value) {

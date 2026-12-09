@@ -462,3 +462,63 @@ func TestStreamRejectsUnsupportedContainerAndUnknownCurrentUsageFields(t *testin
 		})
 	}
 }
+
+func TestStreamDirectCallerInterleavedOrderAndMaxTokensToolTruncation(t *testing.T) {
+	// 1. Direct caller + unsigned Text A -> tool_use -> Text B in SSE emits extra_content without continuation_id.
+	interleaved := messageStart(`{"input_tokens":3,"output_tokens":0}`) +
+		namedEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"A"}}`) +
+		namedEvent("content_block_stop", `{"type":"content_block_stop","index":0}`) +
+		namedEvent("content_block_start", `{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call","name":"lookup","input":{},"caller":{"type":"direct"}}}`) +
+		namedEvent("content_block_delta", `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"k\":1}"}}`) +
+		namedEvent("content_block_stop", `{"type":"content_block_stop","index":1}`) +
+		namedEvent("content_block_start", `{"type":"content_block_start","index":2,"content_block":{"type":"text","text":"B"}}`) +
+		namedEvent("content_block_stop", `{"type":"content_block_stop","index":2}`) +
+		messageDelta("tool_use", `{"output_tokens":9}`) + messageStop()
+	res, rec := runStreamFixture(t, context.Background(), interleaved)
+	if !res.Success || !res.Usage.Present || res.Usage.OutputTokens != 9 {
+		t.Fatalf("interleaved stream failed: %+v %s", res, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"extra_content":{"anthropic":{"content":`) || strings.Contains(rec.Body.String(), "continuation_id") {
+		t.Fatalf("interleaved stream extra_content mismatch: %s", rec.Body.String())
+	}
+
+	// 2. Partial JSON truncated by max_tokens preserves finish_reason="length" and usage without fabricating "{}".
+	for _, partial := range []string{"", "{}", "{ }", `{"path":"a.txt","content":"半截`} {
+		wire := messageStart(`{"input_tokens":5,"output_tokens":0}`) +
+			namedEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_t","name":"write_file","input":{}}}`)
+		if partial != "" {
+			wire += inputJSONDelta(partial)
+		}
+		wire += namedEvent("content_block_stop", `{"type":"content_block_stop","index":0}`) +
+			messageDelta("max_tokens", `{"output_tokens":40}`) + messageStop()
+		res, rec := runStreamFixture(t, context.Background(), wire)
+		body := rec.Body.String()
+		if !res.Success || !res.Usage.Present || res.Usage.UncachedInputTokens != 5 || res.Usage.OutputTokens != 40 {
+			t.Fatalf("partial=%q result=%+v body=%s", partial, res, body)
+		}
+		if !strings.Contains(body, `"finish_reason":"length"`) || strings.Contains(body, `"arguments":"{}"`) || !strings.HasSuffix(body, "data: [DONE]\n\n") {
+			t.Fatalf("partial=%q unexpected stream output: %s", partial, body)
+		}
+	}
+
+	for _, malformed := range []string{`{bad`, `{"x":1,"x":2}`, `{"x":1}trailing`} {
+		wire := messageStart(`{"input_tokens":5,"output_tokens":0}`) +
+			namedEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call","name":"lookup","input":{}}}`) +
+			inputJSONDelta(malformed) + namedEvent("content_block_stop", `{"type":"content_block_stop","index":0}`) +
+			messageDelta("max_tokens", `{"output_tokens":12}`) + messageStop()
+		if res, rec := runStreamFixture(t, context.Background(), wire); res.Success || strings.Contains(rec.Body.String(), "[DONE]") {
+			t.Fatalf("corrupt tool arguments accepted on max_tokens: %q", malformed)
+		}
+	}
+
+	// Partial JSON followed by stop_reason="tool_use" still fails protocol validation.
+	badToolComplete := messageStart(`{"input_tokens":5,"output_tokens":0}`) +
+		namedEvent("content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_bad","name":"write_file","input":{}}}`) +
+		inputJSONDelta(`{"path":"unclosed`) +
+		namedEvent("content_block_stop", `{"type":"content_block_stop","index":0}`) +
+		messageDelta("tool_use", `{"output_tokens":10}`) + messageStop()
+	badRes, _ := runStreamFixture(t, context.Background(), badToolComplete)
+	if badRes.Success {
+		t.Fatal("accepted incomplete tool arguments with stop_reason=tool_use")
+	}
+}

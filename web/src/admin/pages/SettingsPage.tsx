@@ -22,9 +22,10 @@ import {
 } from '@shared/components/ui';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Icon } from '@shared/components/Icon';
+import { MarkdownText } from '@shared/components/MarkdownText';
+import { MemoryDiff } from '@shared/agent/AgentParts';
 import './settings/settings.css';
 import { MaintenancePanel } from '@shared/operations/MaintenancePanel';
-import GatewayCapabilitiesSection from '../features/gateway/GatewayCapabilitiesSection';
 import {
   adminCoreKeys,
   getSiteConfigBundle,
@@ -37,14 +38,14 @@ import { useRetainedOperation } from '../features/operations/useRetainedOperatio
 import { humanReadableSeconds } from '../utils/catalogDisplay';
 
 const DANGEROUS_GROUPS = new Set(['access', 'abuse', 'legal']);
-const MULTILINE_KEYS = new Set([
+const LEGAL_OVERRIDE_KEYS = [
   'legal_privacy_override_zh',
   'legal_privacy_override_en',
   'legal_terms_override_zh',
   'legal_terms_override_en',
-  'charity_donation_notice_zh',
-  'charity_donation_notice_en',
-]);
+] as const;
+const DONATION_NOTICE_KEYS = ['charity_donation_notice_zh', 'charity_donation_notice_en'] as const;
+const MULTILINE_KEYS = new Set<string>([...LEGAL_OVERRIDE_KEYS, ...DONATION_NOTICE_KEYS]);
 const MAX_AMOUNT_MILLI = 9_000_000_000_000_000n;
 
 type CatalogValue = string | number | boolean | null;
@@ -337,7 +338,8 @@ function SettingField({
     ) : entry.type === 'text' ? (
       <textarea
         {...props}
-        rows={MULTILINE_KEYS.has(entry.key) ? 8 : 4}
+        className={MULTILINE_KEYS.has(entry.key) ? 'settings-multiline-textarea' : undefined}
+        rows={MULTILINE_KEYS.has(entry.key) ? 16 : 4}
         spellCheck={false}
         value={draft.text}
         disabled={busy || draft.isNull}
@@ -354,10 +356,15 @@ function SettingField({
       : entry.type === 'integer' || entry.type === 'amount'
         ? 'short'
         : 'medium';
+  const isMultiline = MULTILINE_KEYS.has(entry.key);
+  const longOriginal =
+    isMultiline ||
+    (typeof draft.original === 'string' &&
+      (draft.original.includes('\n') || draft.original.length > 80));
   return (
     <div
       id={`site-setting-${entry.key}`}
-      className={`nb-setting nb-field--${size}${dirty ? ' is-dirty' : ''}`}
+      className={`nb-setting${size === 'long' ? ' nb-field--span' : ''}${dirty ? ' is-dirty' : ''}`}
     >
       {entry.type === 'boolean' ? (
         <Toggle
@@ -485,14 +492,20 @@ function SettingField({
         ) : null}
         {dirty ? (
           <Button variant="ghost" disabled={busy} onClick={() => onReset(entry.key)}>
-            {t('admin.settings.original', {
-              defaultValue: 'Previously {{value}}',
-              value: scalar(draft.original),
-            })}{' '}
-            · {t('admin.settings.restoreAuthorityValue')}
+            {longOriginal
+              ? t('admin.settings.restoreAuthorityValue')
+              : `${t('admin.settings.original', {
+                  defaultValue: 'Previously {{value}}',
+                  value: scalar(draft.original),
+                })} · ${t('admin.settings.restoreAuthorityValue')}`}
           </Button>
         ) : null}
       </div>
+      {isMultiline && !draft.isNull && draft.text.trim() ? (
+        <Fold plain lazy className="settings-markdown-preview" title={t('admin.settings.markdownPreview')}>
+          <MarkdownText>{draft.text}</MarkdownText>
+        </Fold>
+      ) : null}
     </div>
   );
 }
@@ -515,7 +528,6 @@ const GROUP_ORDER = [
   'identity',
   'limits',
   'reports',
-  'gateway',
   'access',
   'abuse',
   'legal',
@@ -523,14 +535,21 @@ const GROUP_ORDER = [
   'maintenance',
 ];
 const EXTRA_GROUP_LABELS: Record<string, string> = {
-  gateway: 'admin.settings.gatewayGroup',
   'legal-hold': 'admin.settings.legalHoldGroup',
   maintenance: 'admin.settings.maintenanceGroup',
 };
 const extraGroupDefaults: Record<string, string> = {
-  gateway: 'Gateway model capabilities',
   'legal-hold': 'Legal holds',
   maintenance: 'Maintenance mode',
+};
+type MultilineSelection = {
+  searching: boolean;
+  legalDoc: 'privacy' | 'terms';
+  setLegalDoc: (doc: 'privacy' | 'terms') => void;
+  legalLang: 'zh' | 'en';
+  setLegalLang: (lang: 'zh' | 'en') => void;
+  noticeLang: 'zh' | 'en';
+  setNoticeLang: (lang: 'zh' | 'en') => void;
 };
 function navigationLabel(t: TFunction, name: string) {
   return EXTRA_GROUP_LABELS[name]
@@ -540,8 +559,13 @@ function navigationLabel(t: TFunction, name: string) {
 function Group({
   name,
   entries,
+  multiline,
   ...editor
-}: EditorProps & { name: string; entries: SiteConfigCatalogEntry[] }) {
+}: EditorProps & {
+  name: string;
+  entries: SiteConfigCatalogEntry[];
+  multiline: MultilineSelection;
+}) {
   const { t } = useTranslation();
   const field = (entry: SiteConfigCatalogEntry) => (
     <SettingField key={entry.key} entry={entry} {...editor} />
@@ -555,6 +579,19 @@ function Group({
   const names = LEVEL_NAMES.map((key) => byKey.get(key)).filter(
     (entry): entry is SiteConfigCatalogEntry => Boolean(entry),
   );
+  const legalEntries = LEGAL_OVERRIDE_KEYS.map((key) => byKey.get(key)).filter(
+    (entry): entry is SiteConfigCatalogEntry => Boolean(entry),
+  );
+  const noticeEntries = DONATION_NOTICE_KEYS.map((key) => byKey.get(key)).filter(
+    (entry): entry is SiteConfigCatalogEntry => Boolean(entry),
+  );
+  const isEntryDirty = (key: string) => {
+    const entry = byKey.get(key);
+    const draft = editor.drafts[key];
+    if (!entry || !draft) return false;
+    const parsed = parsedDraft(entry, draft, t);
+    return parsed.error !== null || parsed.value !== editor.values[key];
+  };
   return (
     <Panel tone={DANGEROUS_GROUPS.has(name) ? 'danger' : undefined}>
       <PanelHead
@@ -562,15 +599,104 @@ function Group({
         description={t('admin.settings.groupCount', { count: entries.length })}
       />
       <PanelBody>
-        <Fields>
+        <Fields columns={2}>
           {entries.map((entry) => {
             if (used.has(entry.key)) return null;
+            if (!multiline.searching && legalEntries.length >= 2 && LEGAL_OVERRIDE_KEYS.includes(entry.key as never)) {
+              legalEntries.forEach((item) => used.add(item.key));
+              const hasPrivacy =
+                byKey.has('legal_privacy_override_zh') || byKey.has('legal_privacy_override_en');
+              const hasTerms =
+                byKey.has('legal_terms_override_zh') || byKey.has('legal_terms_override_en');
+              const doc =
+                (multiline.legalDoc === 'privacy' && hasPrivacy) || !hasTerms ? 'privacy' : 'terms';
+              const zhEntry = byKey.get(`legal_${doc}_override_zh`);
+              const enEntry = byKey.get(`legal_${doc}_override_en`);
+              const lang =
+                (multiline.legalLang === 'zh' && zhEntry) || !enEntry ? 'zh' : 'en';
+              const activeEntry = (lang === 'zh' ? zhEntry : enEntry)!;
+              const privacyDirty =
+                isEntryDirty('legal_privacy_override_zh') ||
+                isEntryDirty('legal_privacy_override_en');
+              const termsDirty =
+                isEntryDirty('legal_terms_override_zh') || isEntryDirty('legal_terms_override_en');
+              return (
+                <div key="legal-overrides" className="settings-multiline-editor nb-field--span">
+                  <div className="settings-multiline-toolbar">
+                    {hasPrivacy && hasTerms ? (
+                      <Segmented
+                        label={t('admin.settings.legalDocument')}
+                        value={doc}
+                        onChange={multiline.setLegalDoc}
+                        options={[
+                          {
+                            value: 'privacy',
+                            label: `${t('admin.settings.privacyPolicy')}${privacyDirty ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                          },
+                          {
+                            value: 'terms',
+                            label: `${t('admin.settings.termsOfService')}${termsDirty ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                          },
+                        ]}
+                      />
+                    ) : null}
+                    {zhEntry && enEntry ? (
+                      <Segmented
+                        label={t('admin.settings.documentLanguage')}
+                        value={lang}
+                        onChange={multiline.setLegalLang}
+                        options={[
+                          {
+                            value: 'zh',
+                            label: `${t('admin.settings.enumValues.zh')}${isEntryDirty(zhEntry.key) ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                          },
+                          {
+                            value: 'en',
+                            label: `${t('admin.settings.enumValues.en')}${isEntryDirty(enEntry.key) ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                          },
+                        ]}
+                      />
+                    ) : null}
+                  </div>
+                  {field(activeEntry)}
+                </div>
+              );
+            }
+            if (!multiline.searching && noticeEntries.length === 2 && DONATION_NOTICE_KEYS.includes(entry.key as never)) {
+              noticeEntries.forEach((item) => used.add(item.key));
+              const zhEntry = byKey.get('charity_donation_notice_zh')!;
+              const enEntry = byKey.get('charity_donation_notice_en')!;
+              const activeEntry = multiline.noticeLang === 'zh' ? zhEntry : enEntry;
+              return (
+                <div key="donation-notices" className="settings-multiline-editor nb-field--span">
+                  <div className="settings-multiline-toolbar">
+                    <Segmented
+                      label={t('admin.settings.documentLanguage')}
+                      value={multiline.noticeLang}
+                      onChange={multiline.setNoticeLang}
+                      options={[
+                        {
+                          value: 'zh',
+                          label: `${t('admin.settings.enumValues.zh')}${isEntryDirty(zhEntry.key) ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                        },
+                        {
+                          value: 'en',
+                          label: `${t('admin.settings.enumValues.en')}${isEntryDirty(enEntry.key) ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                        },
+                      ]}
+                    />
+                  </div>
+                  {field(activeEntry)}
+                </div>
+              );
+            }
             const pair = pairs.find((keys) => keys.includes(entry.key as never));
             if (pair) {
               pair.forEach((key) => used.add(key));
               return (
                 <Fields
-                  className="settings-composite"
+                  columns={2}
+                  className="settings-composite nb-field--span"
                   key={pair[0]}
                   legend={t(
                     pair[0].startsWith('game_')
@@ -587,7 +713,8 @@ function Group({
               thresholds.forEach((item) => used.add(item.key));
               return (
                 <Fields
-                  className="settings-composite"
+                  columns={2}
+                  className="settings-composite nb-field--span"
                   key="level-thresholds"
                   legend={t('admin.settings.levelThresholds')}
                 >
@@ -599,7 +726,8 @@ function Group({
               names.forEach((name) => used.add(name.key));
               return (
                 <Fields
-                  className="settings-composite"
+                  columns={2}
+                  className="settings-composite nb-field--span"
                   key="level-names"
                   legend={t('admin.settings.levelNames')}
                   hint={t('admin.settings.levelNamesHelp')}
@@ -735,6 +863,13 @@ export function SettingsPage() {
   };
   const [search, setSearch] = useState('');
   const [searchDraft, setSearchDraft] = useState('');
+  const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms'>('privacy');
+  const [legalLang, setLegalLang] = useState<'zh' | 'en'>(() =>
+    catalogLocale(i18n.resolvedLanguage ?? i18n.language),
+  );
+  const [noticeLang, setNoticeLang] = useState<'zh' | 'en'>(() =>
+    catalogLocale(i18n.resolvedLanguage ?? i18n.language),
+  );
   const saveErrorMessage =
     save.error instanceof ApiError ? save.error.message.replace(/^\[NonbiriAPI\]\s*/, '') : '';
   const locale = catalogLocale(i18n.resolvedLanguage ?? i18n.language);
@@ -800,11 +935,25 @@ export function SettingsPage() {
     requestedGroup && navigationGroups.includes(requestedGroup)
       ? requestedGroup
       : (navigationGroups[0] ?? 'economy');
-  const hiddenErrors = invalidDrafts.filter(({ entry }) =>
-    search.trim()
-      ? !groups.get(entry.group)?.some((visible) => visible.key === entry.key)
-      : entry.group !== activeGroup,
-  );
+  const hiddenErrors = invalidDrafts.filter(({ entry }) => {
+    if (search.trim())
+      return !groups.get(entry.group)?.some((visible) => visible.key === entry.key);
+    if (entry.group !== activeGroup) return true;
+    const groupEntries = groups.get(entry.group) ?? [];
+    if (
+      LEGAL_OVERRIDE_KEYS.includes(entry.key as never) &&
+      groupEntries.filter((item) => LEGAL_OVERRIDE_KEYS.includes(item.key as never)).length >= 2
+    ) {
+      return entry.key !== `legal_${legalDoc}_override_${legalLang}`;
+    }
+    if (
+      DONATION_NOTICE_KEYS.includes(entry.key as never) &&
+      groupEntries.filter((item) => DONATION_NOTICE_KEYS.includes(item.key as never)).length === 2
+    ) {
+      return entry.key !== `charity_donation_notice_${noticeLang}`;
+    }
+    return false;
+  });
   const editedGroups = [
     ...new Set(
       (authority.data?.catalog ?? [])
@@ -836,7 +985,7 @@ export function SettingsPage() {
     pendingFocus.current = null;
     control.focus();
     field?.scrollIntoView?.({ block: 'center' });
-  }, [activeGroup, search]);
+  }, [activeGroup, legalDoc, legalLang, noticeLang, search]);
   const dangerousChanges = editedGroups.some((name) => DANGEROUS_GROUPS.has(name));
   const saveDisabled =
     invalidDrafts.length > 0 ||
@@ -858,6 +1007,15 @@ export function SettingsPage() {
     onReset: resetField,
     language: i18n.language,
     catalogLabels,
+  };
+  const multiline: MultilineSelection = {
+    searching: Boolean(search.trim()),
+    legalDoc,
+    setLegalDoc,
+    legalLang,
+    setLegalLang,
+    noticeLang,
+    setNoticeLang,
   };
   const initialFailure = !authority.data && authority.error;
 
@@ -1007,7 +1165,13 @@ export function SettingsPage() {
                       </Button>
                     ))}
                     {[...groups].map(([name, entries]) => (
-                      <Group key={name} name={name} entries={entries} {...editor} />
+                      <Group
+                        key={name}
+                        name={name}
+                        entries={entries}
+                        multiline={multiline}
+                        {...editor}
+                      />
                     ))}
                   </>
                 ) : (
@@ -1017,11 +1181,13 @@ export function SettingsPage() {
                   />
                 )
               ) : !EXTRA_GROUP_LABELS[activeGroup] ? (
-                <Group name={activeGroup} entries={groups.get(activeGroup) ?? []} {...editor} />
+                <Group
+                  name={activeGroup}
+                  entries={groups.get(activeGroup) ?? []}
+                  multiline={multiline}
+                  {...editor}
+                />
               ) : null}
-              <RetainedSettingsPanel active={!search.trim() && activeGroup === 'gateway'}>
-                <GatewayCapabilitiesSection />
-              </RetainedSettingsPanel>
               <RetainedSettingsPanel active={!search.trim() && activeGroup === 'legal-hold'}>
                 <LegalHoldPanel />
               </RetainedSettingsPanel>
@@ -1041,6 +1207,15 @@ export function SettingsPage() {
                         variant="ghost"
                         onClick={() => {
                           pendingFocus.current = { key: entry.key, group: entry.group };
+                          if (entry.key.startsWith('legal_privacy_')) setLegalDoc('privacy');
+                          else if (entry.key.startsWith('legal_terms_')) setLegalDoc('terms');
+                          if (entry.key.endsWith('_zh')) {
+                            setLegalLang('zh');
+                            setNoticeLang('zh');
+                          } else if (entry.key.endsWith('_en')) {
+                            setLegalLang('en');
+                            setNoticeLang('en');
+                          }
                           selectGroup(entry.group);
                         }}
                       >
@@ -1121,15 +1296,41 @@ export function SettingsPage() {
             }}
           >
             {confirmation && (
-              <dl>
-                {Object.entries(confirmation.values).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{catalogLabels[key] ?? key}</dt>
-                    <dd>
-                      {scalar(authority.data?.values[key] ?? null)} → {scalar(value)}
-                    </dd>
-                  </div>
-                ))}
+              <dl className="settings-confirm-list">
+                {Object.entries(confirmation.values).map(([key, value]) => {
+                  const previous = authority.data?.values[key] ?? null;
+                  const beforeText = previous === null ? '' : String(previous);
+                  const afterText = value === null ? '' : String(value);
+                  const isLong =
+                    MULTILINE_KEYS.has(key) ||
+                    (typeof value === 'string' && (value.includes('\n') || value.length > 160)) ||
+                    (typeof previous === 'string' &&
+                      (previous.includes('\n') || previous.length > 160));
+                  return (
+                    <div
+                      key={key}
+                      className={`settings-confirm-item${isLong ? ' settings-confirm-item--long' : ''}`}
+                    >
+                      <dt>{catalogLabels[key] ?? key}</dt>
+                      <dd>
+                        {isLong ? (
+                          <Fold
+                            plain
+                            defaultOpen={Object.keys(confirmation.values).length === 1}
+                            title={t('common.agent.changes')}
+                            meta={`${utf8Bytes(beforeText)} → ${utf8Bytes(afterText)} B`}
+                          >
+                            <MemoryDiff before={beforeText} after={afterText} />
+                          </Fold>
+                        ) : (
+                          <span className="settings-confirm-scalar">
+                            {scalar(previous)} → {scalar(value)}
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                  );
+                })}
               </dl>
             )}
           </ConfirmDialog>

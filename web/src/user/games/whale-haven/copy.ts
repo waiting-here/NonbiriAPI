@@ -1,11 +1,56 @@
 import { useTranslation } from 'react-i18next';
 import { costWithCoupon, type Profile } from './api';
-import { CONCH_GACHA_POOL } from './game/catalog';
+import { CONCH_GACHA_POOL, FEED_CATALOG } from './game/catalog';
+import type { FeedItemId } from './game/types';
 
 export function useWhaleText() {
   const { i18n } = useTranslation();
   const english = (i18n.resolvedLanguage ?? i18n.language).startsWith('en');
   return (zh: string, en: string) => (english ? en : zh);
+}
+
+export function formatBowlGrams(grams: number, spaced = false): string {
+  const unit = spaced ? ' g' : 'g';
+  if (!Number.isFinite(grams) || grams <= 0) return '0' + unit;
+  if (grams < 1) return '<1' + unit;
+  return Math.round(grams) + unit;
+}
+
+export function bowlRefillStatusLabel(
+  troughGrams: number,
+  troughCapacity: number,
+  t: ReturnType<typeof useWhaleText>,
+): string {
+  if (troughGrams >= troughCapacity) return t('已满碗', 'Bowl full');
+  if (troughGrams > 0 && troughCapacity - troughGrams <= 10) {
+    return t('接近满碗', 'Nearly full');
+  }
+  return t('+ 添饭', '+ Refill');
+}
+
+export function isGeneralCreditFeed(id: FeedItemId): boolean {
+  return id === 'chazuke';
+}
+
+export function feedDisplayName(id: FeedItemId, t: ReturnType<typeof useWhaleText>): string {
+  if (id === 'chazuke') return t('茶泡饭', 'Ochazuke rice bowl');
+  return FEED_CATALOG[id].name;
+}
+
+export function feedSubtitleText(id: FeedItemId, t: ReturnType<typeof useWhaleText>): string {
+  if (id === 'chazuke') {
+    return t(
+      FEED_CATALOG.chazuke.subtitle,
+      'Savory dashi tea over hot rice (180g, base 20 coins, +8 mood / +7 Bond XP at home).',
+    );
+  }
+  return FEED_CATALOG[id].subtitle;
+}
+
+export function feedCurrencyUnit(id: FeedItemId, t: ReturnType<typeof useWhaleText>): string {
+  return isGeneralCreditFeed(id)
+    ? t('通用悠哉积分', 'general credits')
+    : t('游戏积分', 'game credits');
 }
 
 export function conchRewardCopy(id: string | undefined, t: ReturnType<typeof useWhaleText>) {

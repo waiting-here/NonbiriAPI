@@ -1,6 +1,22 @@
 import { apiFetch } from '@shared/query/http';
 
 export type DiagnosticRole = 'admin' | 'steward';
+export interface HeaderCapacity {
+  budget_bytes: number;
+  used_bytes: number;
+  remaining_bytes: number;
+  near_limit: boolean;
+}
+
+export function isHeaderCapacity(value: unknown): value is HeaderCapacity {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<HeaderCapacity>;
+  return (
+    [item.budget_bytes, item.used_bytes, item.remaining_bytes].every(Number.isFinite) &&
+    typeof item.near_limit === 'boolean'
+  );
+}
+
 export type HeaderSaveState =
   'saved' | 'not_recorded' | 'capacity_exhausted' | 'too_large' | 'unavailable';
 export interface HeaderEntry {

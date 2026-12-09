@@ -133,7 +133,12 @@ func TestCodexRetainedUsageAndBoundedRecordScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	usage := f.runtime.codexLocalUsage(t.Context())
+	read, err := f.runtime.beginAdminRead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	usage := f.runtime.codexLocalUsage(t.Context(), read)
+	read.Rollback()
 	tx.Rollback()
 	if usage.Data == nil || usage.Data.Requests != 2 || usage.Data.InputTokens != 20 || usage.Data.UnknownCount != 1 || usage.Data.Scope != "all_codex_connections" {
 		t.Fatal(usage)

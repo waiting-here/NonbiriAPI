@@ -41,7 +41,7 @@ func TestStartupFailureLogOmitsPrivateCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	guide, _ := fields["storage_guidance"].(string)
-	if fields["database_release"] != "v1.5.0" || !strings.Contains(guide, "required schema 62, actual 59") || !strings.Contains(guide, "offline migration") || strings.Contains(output.String(), "private cleanup details") {
+	if fields["database_release"] != "v1.5.1" || !strings.Contains(guide, "required schema 63, actual 59") || !strings.Contains(guide, "offline migration") || strings.Contains(output.String(), "private cleanup details") {
 		t.Fatal("missing or unsafe migration guidance", fields)
 	}
 }

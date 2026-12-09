@@ -69,7 +69,7 @@
   inline-size: 100%;
 }
 
-@media (width <= 32rem) {
+@media (width < 32rem) {
   .core-checkin-grid > .core-checkin-card {
     padding: var(--nb-space-3);
   }
@@ -81,9 +81,7 @@
   .core-checkin-card h2 {
     font-size: var(--nb-font-size-md);
   }
-}
 
-@media (width <= 32rem) {
   .core-checkin-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -643,7 +641,7 @@
   border-radius: var(--nb-radius-pill);
 }
 
-@media (width <= 48rem) {
+@media (width < 48rem) {
   .core-detail-list > div,
   .core-selector__sources {
     grid-template-columns: minmax(0, 1fr);
@@ -663,7 +661,7 @@
   }
 }
 
-@media (width <= 32rem) {
+@media (width < 32rem) {
   .core-page {
     inline-size: 100%;
   }
@@ -706,7 +704,7 @@
   }
 }
 
-@media (pointer: coarse), (width <= 32rem) {
+@media (pointer: coarse), (width < 32rem) {
   .core-page :is(.btn, .nb-btn),
   .core-page button,
   .core-page input,
@@ -833,6 +831,18 @@
 .services-list .nb-row__facts span:first-child {
   white-space: normal;
 }
+/* A tablet-width workspace has room for the actions but not for five table columns. */
+@media (48rem <= width < 60rem) {
+  .services-key-table {
+    container: nb-card-table / inline-size;
+  }
+  .services-key-table tr.core-key-card {
+    display: grid;
+  }
+  .services-key-table td[data-cell='title'] {
+    min-width: 0;
+  }
+}
 .services-key-table tr.core-key-card {
   display: table-row;
   border: 0;
@@ -868,7 +878,7 @@
 .services-key-actions > * {
   flex: none;
 }
-@media (width <= 48rem) {
+@media (width < 48rem) {
   .services-key-table .services-key-actions {
     justify-content: flex-start;
     flex-wrap: wrap;
@@ -911,13 +921,20 @@
   margin-inline: auto;
 }
 .services-page .nb-filter__more {
-  display: block;
+  display: contents;
 }
 .services-page .nb-filter__more > summary {
   display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
 }
 .services-page .nb-filter__more:not([open]) .nb-filter__fields {
   display: none;
+}
+@supports not selector(::details-content) {
+  .services-page .nb-filter__more {
+    display: block;
+  }
 }
 .services-page .nb-filter__fields {
   padding-top: var(--nb-space-3);
@@ -1194,7 +1211,7 @@
   align-content: start;
   min-width: 0;
 }
-@media (width > 64rem) {
+@media (width >= 64rem) {
   .models-workspace .model-detail-layout {
     grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
     align-items: start;
@@ -1208,10 +1225,8 @@
 }
 .models-workspace .model-name-link {
   display: block;
-  max-width: min(32rem, 100%);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
   border: 0;
   padding: 0;
   background: transparent;
@@ -1271,9 +1286,8 @@
   overflow-wrap: anywhere;
 }
 .models-workspace .model-source-main .nb-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .models-workspace .model-source-list {
   list-style: none;
@@ -1335,12 +1349,6 @@
   }
   .models-workspace .model-source-result > .nb-badge {
     justify-self: start;
-  }
-  .models-workspace .model-source-main .nb-sub {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
   }
 }
 

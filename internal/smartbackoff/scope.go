@@ -7,7 +7,7 @@ import (
 )
 
 // The receipt fixes the state machine's scope. A service marker alone cannot
-// distinguish a new service probe from a probe granted by a legacy gate.
+// distinguish a new service probe from a probe granted by a key-wide gate.
 type stateScope struct{ keyID, healthID int64 }
 
 func (s stateScope) name() string {
@@ -55,22 +55,22 @@ func writeScope(ctx context.Context, tx *sql.Tx, scope stateScope, before, after
 }
 
 func prepareScope(ctx context.Context, tx *sql.Tx, keyID int64, claimID string, now int64) (stateScope, stored, error) {
-	legacy := stateScope{keyID: keyID}
-	previous, err := readScope(ctx, tx, legacy)
+	keyScope := stateScope{keyID: keyID}
+	previous, err := readScope(ctx, tx, keyScope)
 	if err != nil {
-		return legacy, previous, err
+		return keyScope, previous, err
 	}
 	if previous.RetryAt.Valid && (previous.RetryAt.Int64 > now || previous.Trial.Valid) {
-		return legacy, previous, ErrUnavailable
+		return keyScope, previous, ErrUnavailable
 	}
 	var health sql.NullInt64
 	err = tx.QueryRowContext(ctx, `SELECT health_id FROM dispatch_service_health WHERE claim_id=?`, claimID).Scan(&health)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return legacy, previous, err
+		return keyScope, previous, err
 	}
 	if err == nil {
 		if !health.Valid {
-			return legacy, previous, ErrUnavailable
+			return keyScope, previous, ErrUnavailable
 		}
 		service := stateScope{keyID: keyID, healthID: health.Int64}
 		current, err := readScope(ctx, tx, service)
@@ -80,7 +80,7 @@ func prepareScope(ctx context.Context, tx *sql.Tx, keyID int64, claimID string, 
 		if current.Generation <= 0 || (current.RetryAt.Valid && (current.RetryAt.Int64 > now || current.Trial.Valid)) {
 			return service, current, ErrUnavailable
 		}
-		// A proven legacy probe retains its original receipt scope. Its service
+		// A proven key-wide probe retains its original receipt scope. Its service
 		// event is still folded independently through dispatch_service_health.
 		if !previous.RetryAt.Valid {
 			return service, current, nil
@@ -88,11 +88,11 @@ func prepareScope(ctx context.Context, tx *sql.Tx, keyID int64, claimID string, 
 	}
 	if previous.Generation == 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO donation_key_backoffs(donation_key_id,generation,episode,stage,updated_at) VALUES(?,1,0,0,?) ON CONFLICT(donation_key_id) DO NOTHING`, keyID, now); err != nil {
-			return legacy, previous, err
+			return keyScope, previous, err
 		}
-		previous, err = readScope(ctx, tx, legacy)
+		previous, err = readScope(ctx, tx, keyScope)
 	}
-	return legacy, previous, err
+	return keyScope, previous, err
 }
 
 type dispatchFact struct {
@@ -112,7 +112,7 @@ func readFact(ctx context.Context, tx *sql.Tx, claimID string) (dispatchFact, er
 	return f, err
 }
 
-// ServiceUntilSQL uses the same waiting/probing semantics as the legacy gate.
+// ServiceUntilSQL uses the same waiting/probing semantics as the key-wide gate.
 // The alias is supplied only by repository-owned SQL, never request data.
 func ServiceUntilSQL(alias string) string {
 	return `max(` + ServiceRetryAfterSQL(alias) + `,CASE WHEN ` + alias + `.trial_claim_id IS NOT NULL THEN 253402300799 ELSE COALESCE(` + alias + `.backoff_retry_at,0) END)`

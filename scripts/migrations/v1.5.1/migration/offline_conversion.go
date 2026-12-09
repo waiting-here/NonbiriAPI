@@ -1,0 +1,494 @@
+package migration
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+	"github.com/waiting-here/NonbiriAPI/internal/secret"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
+)
+
+//go:embed release.sql
+var releaseMarkerSQL string
+
+// operatorMessage contains only application-owned descriptions. SQLite and
+// codec errors can contain stored values or paths and must not reach the CLI.
+type operatorMessage string
+
+func (m operatorMessage) Error() string { return string(m) }
+
+func operationFailure(ctx context.Context, topic string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	for _, known := range []error{context.Canceled, context.DeadlineExceeded, db.ErrDatabaseInUse} {
+		if errors.Is(err, known) {
+			return known
+		}
+	}
+	var startup *db.StartupError
+	if errors.As(err, &startup) {
+		return startup
+	}
+	var safe operatorMessage
+	if errors.As(err, &safe) {
+		return safe
+	}
+	return operatorMessage("offline upgrade: " + topic + " failed; preserve the database and check a matching recovery copy")
+}
+
+func offlineStep(ctx context.Context, phase string, version int, table, topic string, work func() error) error {
+	return operationFailure(ctx, topic, progressStep(ctx, phase, version, table, work))
+}
+
+// The version marker and the full manifest must agree before any write.
+func inspectVersion(ctx context.Context, q queryer) (int, error) {
+	var version int
+	if err := q.QueryRowContext(ctx, "SELECT version FROM schema_state WHERE id=1").Scan(&version); err != nil {
+		return 0, err
+	}
+	want := db.PinnedGenerationTwoManifestHash
+	if version != db.CurrentSchemaVersion {
+		want = ""
+		for _, source := range supportedSources {
+			if source.SourceSchemaVersion == version {
+				want = source.SourceManifestHash
+				break
+			}
+		}
+		if want == "" {
+			switch {
+			case version < SourceSchemaVersion:
+				return 0, operatorMessage(fmt.Sprintf("schema %d is outside this v1.5.1 migration; earlier registered sources can use the v1.3.12 bridge", version))
+			case version > targetSchema:
+				return 0, operatorMessage(fmt.Sprintf("schema %d is newer than v1.5.1; use its matching release", version))
+			default:
+				return 0, operatorMessage(fmt.Sprintf("schema %d is not a supported release; use a matching recovery set", version))
+			}
+		}
+	}
+	hash, err := db.SchemaManifestHash(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	if hash != want {
+		return 0, operatorMessage(fmt.Sprintf("schema %d: database structure differs from the released schema; preserve the database and use a matching recovery set", version))
+	}
+	// Schema 62 introduced a release marker separate from the layout.
+	if version == 62 {
+		var release string
+		if err := q.QueryRowContext(ctx, "SELECT release FROM schema_state WHERE id=1").Scan(&release); err != nil {
+			return 0, err
+		}
+		if release != "v1.5.0" {
+			return 0, operatorMessage("schema 62: release marker must match v1.5.0; preserve the database and use a matching recovery set")
+		}
+	}
+	return version, nil
+}
+
+func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply bool, gatewayChanges *[]string) (int, error) {
+	var source int
+	err := db.InspectContext(ctx, path, codec, func(ctx context.Context, read *sql.DB) error {
+		if err := offlineStep(ctx, "identity", 0, "", "source identity and configuration check", func() error {
+			var err error
+			source, err = inspectVersion(ctx, read)
+			if err == nil {
+				setProgressSource(ctx, source)
+			}
+			return err
+		}); err != nil {
+			return err
+		}
+		if !apply {
+			if err := offlineStep(ctx, "audit", 0, "endpoint_key_secrets", "stored credential audit", func() error { return db.ValidateStoredEndpointCredentials(ctx, read, codec) }); err != nil {
+				return err
+			}
+			if err := offlineStep(ctx, "audit", 0, "", "SQLite integrity and foreign key audit", func() error { return checkIntegrity(ctx, read) }); err != nil {
+				return err
+			}
+			if err := offlineStep(ctx, "audit", 0, "credit_accounts", "ledger and reservation audit", func() error {
+				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback()
+				if source < 62 {
+					return ledger.ValidatePreBlueWhaleRecovery(ctx, tx)
+				}
+				return ledger.ValidateRecovery(ctx, tx)
+			}); err != nil {
+				return err
+			}
+		}
+		if source == db.CurrentSchemaVersion {
+			return offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error { return db.ValidateCurrentStorage(ctx, read, codec) })
+		}
+		if !apply {
+			if err := offlineStep(ctx, "audit", 0, "game_duel_sessions", "retired Likes matches", func() error {
+				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback()
+				return retireLikes(ctx, tx, false)
+			}); err != nil {
+				return err
+			}
+			if err := offlineStep(ctx, "audit", 0, "report_rate_buckets", "active account report windows", func() error {
+				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback()
+				return convertReportWindows(ctx, tx, read, codec, time.Now().Unix(), false)
+			}); err != nil {
+				return err
+			}
+			if err := offlineStep(ctx, "audit", 0, "gateway_model_capabilities", "Gateway capability declarations", func() error {
+				return auditGatewayModelCapabilities(ctx, read, gatewayChanges)
+			}); err != nil {
+				return err
+			}
+			if err := offlineStep(ctx, "audit", 0, "lake_notes_casts", "saved games and settings", func() error {
+				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback()
+				if err := processLakeStorage(ctx, tx, false); err != nil {
+					return err
+				}
+				if source == SourceSchemaVersion {
+					return nil
+				} // Whale Haven was introduced in schema 55.
+				return migrateWhaleSettings(ctx, tx, false)
+			}); err != nil {
+				return err
+			}
+			if source < 62 {
+				return operationFailure(ctx, "source configuration validation", db.ValidatePreBlueWhaleStorageControls(ctx, read, codec))
+			}
+			return operationFailure(ctx, "source configuration validation", db.ValidateBlueWhale62StorageControls(ctx, read, codec))
+		}
+		// Release this SQLite reader while retaining the stopped-database lease.
+		if err := read.Close(); err != nil {
+			return err
+		}
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		slash := filepath.ToSlash(absolute)
+		if runtime.GOOS == "windows" && !strings.HasPrefix(slash, "/") {
+			slash = "/" + slash
+		}
+		u := url.URL{Scheme: "file", Path: slash}
+		database, err := sql.Open("sqlite", u.String()+"?mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=locking_mode(EXCLUSIVE)&_txlock=exclusive")
+		if err != nil {
+			return err
+		}
+		database.SetMaxOpenConns(1)
+		defer database.Close()
+		return applyUpgrade(ctx, database, codec, source)
+	})
+	if err != nil {
+		return 0, operationFailure(ctx, "database access", err)
+	}
+	return source, nil
+}
+
+func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, source int) (result error) {
+	// Roll back synchronously before releasing the ownership lease on cancellation.
+	tx, err := database.BeginTx(context.WithoutCancel(ctx), nil)
+	if err != nil {
+		return operationFailure(ctx, "exclusive database access", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			finish := beginProgress(ctx, "rollback", 0, "")
+			rollback := tx.Rollback()
+			if errors.Is(rollback, sql.ErrTxDone) {
+				rollback = nil
+			}
+			finish(rollback)
+			if rollback != nil {
+				result = operationFailure(ctx, "transaction rollback", rollback)
+			}
+		}
+	}()
+	if err := offlineStep(ctx, "identity", 0, "", "source identity and configuration check", func() error {
+		if err := db.ValidateDatabaseIdentity(ctx, tx); err != nil {
+			return err
+		}
+		version, err := inspectVersion(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if version != source {
+			return errors.New("conversion source changed before exclusive access")
+		}
+		if source < 62 {
+			return db.ValidatePreBlueWhaleStorageControls(ctx, tx, codec)
+		}
+		return db.ValidateBlueWhale62StorageControls(ctx, tx, codec)
+	}); err != nil {
+		return err
+	}
+	if source == SourceSchemaVersion {
+		if err := migrateSchema54(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if source < 56 {
+		if err := offlineStep(ctx, "migration", 56, "attendance_periods", "attendance presentation", func() error {
+			_, err := tx.ExecContext(ctx, legacyddl.AttendancePresentationSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	if source < 59 {
+		if err := offlineStep(ctx, "migration", 59, "dispatch_caller_parameter_errors", "Google caller error receipts", func() error {
+			_, err := tx.ExecContext(ctx, legacyddl.GoogleCallerParameterSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+		if err := offlineStep(ctx, "migration", 59, "charity_reservations", "fractional discount snapshots", func() error {
+			_, err := tx.ExecContext(ctx, legacyddl.CharityDiscountPrecisionSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+		if err := offlineStep(ctx, "migration", 59, "whale_haven_settings", "Whale Haven visit reward rate", func() error {
+			return updateVisitRewardRate(ctx, tx, time.Now().UnixMilli())
+		}); err != nil {
+			return err
+		}
+		if err := offlineStep(ctx, "migration", 59, "request_logs", "caller error log index", func() error {
+			_, err := tx.ExecContext(ctx, legacyddl.RequestLogCallerErrorIndexSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+		if err := offlineStep(ctx, "migration", 59, "companion_matches", "companion games and restart settlement", func() error {
+			if err := UpgradeGameCancellation(ctx, tx); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, legacyddl.CompanionProgramsSQL+"\n"+legacyddl.CompanionMatchesSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	if source < 62 {
+		if err := offlineStep(ctx, "migration", 62, "dispatch_caller_parameter_errors", "reported input validation receipts", func() error {
+			_, err := tx.ExecContext(ctx, legacyddl.CallerValidationSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+		if err := offlineStep(ctx, "migration", 62, "game_bluewhale_sessions", "Blue Whale game sessions and score rankings", func() error {
+			_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSQL)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "lake_notes_casts", "saved lake checkpoints and operation receipts", func() error {
+		return MigrateLakeStorage(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "game_duel_sessions", "retired Likes matches and refunds", func() error { return retireLikes(ctx, tx, true) }); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "fatfish_levels", "unpublished Fat Fish level drafts", func() error {
+		return discardFatFishDrafts(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "gateway_model_capabilities", "retire Gateway capability declarations", func() error {
+		if err := auditGatewayModelCapabilities(ctx, tx, nil); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, legacyddl.RetireGatewayModelCapabilitiesSQL)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "whale_haven_settings", "Whale Haven settings history and chazuke visit tracking", func() error {
+		if err := migrateWhaleSettings(ctx, tx, true); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, legacyddl.WhaleHavenChazukeVisitSQL)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "game_bluewhale_sessions", "Blue Whale challenge rewards, checkpoints and mode rankings", func() error {
+		if _, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSchema63SQL); err != nil {
+			return err
+		}
+		return closeTestVoyages(ctx, tx, time.Now().Unix())
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "image_activity_tasks", "image and duel retention indexes", func() error {
+		_, err := tx.ExecContext(ctx, legacyddl.RetentionIndexesSQL)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "image_model_capability_revisions", "picture-book capability storage", func() error {
+		return migrateImageCapabilities(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "model_catalog_entries", "discovered provider labels", func() error {
+		return migrateDiscoveredProviders(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "endpoint_key_secrets", "credential comparison material", func() error {
+		return fillCredentialReviewMaterial(ctx, tx, codec)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "report_rate_buckets", "active account report windows", func() error {
+		return convertReportWindows(ctx, tx, database, codec, time.Now().Unix(), true)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "endpoints", "default service selection origins", func() error {
+		return migrateDefaultOrigins(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "credit_operations", "ledger retention references", func() error { return migrateCreditRetention(ctx, tx) }); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "schema_state", "v1.5.1 database identity", func() error {
+		_, err := tx.ExecContext(ctx, releaseMarkerSQL)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error {
+		if err := checkForeignKeys(ctx, tx, "PRAGMA foreign_key_check"); err != nil {
+			return err
+		}
+		return db.ValidateCurrentStorage(ctx, tx, codec)
+	}); err != nil {
+		return err
+	}
+	return offlineStep(ctx, "commit", 0, "", "transaction commit", func() error {
+		err := tx.Commit()
+		committed = err == nil
+		return err
+	})
+}
+
+// Append a prospective correction to the old defaults without rewriting
+// historical meals or changing a site's customized reward or meal size.
+func updateVisitRewardRate(ctx context.Context, tx *sql.Tx, at int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO whale_haven_settings(revision,effective_at,document)
+		SELECT revision+1,MAX(effective_at,?),json_set(document,'$.values.visit_grams_per_pearl',28)
+		FROM (SELECT revision,effective_at,document FROM whale_haven_settings ORDER BY revision DESC LIMIT 1)
+		WHERE json_extract(document,'$.values.guest_full_grams')=28
+		AND json_extract(document,'$.values.visit_grams_per_pearl')=35`, at)
+	return err
+}
+
+func migrateSchema54(ctx context.Context, tx *sql.Tx) error {
+	if err := offlineStep(ctx, "migration", 55, "whale_haven_profiles", "create Whale Haven wallets and houses", func() error {
+		_, err := tx.ExecContext(ctx, legacyddl.WhaleHavenSQL)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 55, "donation_model_quotas", "model quota conversion", func() error {
+		if _, err := tx.ExecContext(ctx, legacyddl.ModelConsumptionSQL+legacyddl.DonationExpiryIndexSQL+legacyddl.GoogleModelCooldownSQL); err != nil {
+			return err
+		}
+		return backfillModelConsumption(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 55, "request_attempts", "attempt health conversion", func() error {
+		if _, err := tx.ExecContext(ctx, legacyddl.AttemptHealthSQL); err != nil {
+			return err
+		}
+		if err := backfillAttemptStreaks(ctx, tx); err != nil {
+			return err
+		}
+		return backfillAttemptBackoffs(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+func checkIntegrity(ctx context.Context, q queryer) error {
+	rows, err := q.QueryContext(ctx, "PRAGMA quick_check")
+	if err != nil {
+		return err
+	}
+	count := 0
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			rows.Close()
+			return err
+		}
+		if value != "ok" {
+			rows.Close()
+			return errors.New("source integrity check failed")
+		}
+		count++
+	}
+	err = errors.Join(rows.Err(), rows.Close())
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return errors.New("source integrity result is missing")
+	}
+	return checkForeignKeys(ctx, q, "PRAGMA foreign_key_check")
+}
+
+type queryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func checkForeignKeys(ctx context.Context, q queryer, query string) error {
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	invalid := rows.Next()
+	err = errors.Join(rows.Err(), rows.Close())
+	if err != nil {
+		return err
+	}
+	if invalid {
+		return errors.New("schema migration left invalid references")
+	}
+	return nil
+}

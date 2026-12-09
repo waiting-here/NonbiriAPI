@@ -1,4 +1,5 @@
 {
+  "alerts/retention.resume": {"zh": "恢复已阻塞的过期数据清理", "en": "Resume blocked retention cleanup"},
   "donations/keys.models.manual.create": {"zh": "手动添加捐赠密钥的上游模型", "en": "Add an upstream model to a donated key"},
   "donations/keys.models.manual.update": {"zh": "编辑捐赠密钥的手动模型", "en": "Edit a donated key’s manual model entry"},
   "donations/keys.models.manual.delete": {"zh": "移除捐赠密钥的手动模型", "en": "Remove a donated key’s manual model entry"},

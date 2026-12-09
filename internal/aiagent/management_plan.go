@@ -7,13 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
 
-func (s *Service) decideManagement(ctx context.Context, actor Actor, plan Plan, job Job, feedback string) (Plan, error) {
+func (s *Service) decideManagement(ctx context.Context, actor Actor, plan Plan, job Job, feedback, approvalValue string) (Plan, error) {
 	manager, ok := s.config.Operations.(ManagementOperations)
 	if !ok || actor.Automatic {
 		return Plan{}, ErrForbidden
@@ -21,6 +22,25 @@ func (s *Service) decideManagement(ctx context.Context, actor Actor, plan Plan, 
 	preview, err := manager.PreviewManagement(ctx, actor, plan.Operations[0])
 	if err != nil {
 		return s.planFailed(ctx, actor, plan.ID, err)
+	}
+	if (preview.ApprovalInput == "") != (approvalValue == "") {
+		return Plan{}, ErrInvalid
+	}
+	if preview.ApprovalInput == "connection_file" || preview.ApprovalInput == "level_file" {
+		if !json.Valid([]byte(approvalValue)) || !strings.HasPrefix(strings.TrimSpace(approvalValue), "{") {
+			return Plan{}, ErrInvalid
+		}
+	}
+	if preview.ApprovalInput == "protected_values" {
+		var values []string
+		if json.Unmarshal([]byte(approvalValue), &values) != nil || len(values) == 0 || len(values) != len(preview.ApprovalFields) {
+			return Plan{}, ErrInvalid
+		}
+		for _, value := range values {
+			if value == "" {
+				return Plan{}, ErrInvalid
+			}
+		}
 	}
 	if preview.RequiresElevation && actor.Elevation == "" {
 		return Plan{}, authz.ErrElevatedRequired
@@ -83,7 +103,7 @@ func (s *Service) decideManagement(ctx context.Context, actor Actor, plan Plan, 
 		_ = guard.Rollback()
 	}
 	if executeErr == nil {
-		result, executeErr = executeManagementSafely(work, manager, actor, plan.Operations[0], requestKey)
+		result, executeErr = executeManagementSafely(work, manager, actor, plan.Operations[0], requestKey, approvalValue)
 	}
 	status, state := "completed", "approved"
 	var receipt struct {
@@ -114,6 +134,7 @@ func (s *Service) decideManagement(ctx context.Context, actor Actor, plan Plan, 
 	if executeErr != nil {
 		payload["reason"] = executeErr.Error()
 		payload["retry_automatically"] = false
+		payload["next_step"] = unknownManagementGuidance
 	}
 	raw, _ := json.Marshal(payload)
 	// Persist the receipt even after HTTP disconnect/cancellation. It is evidence,
@@ -164,18 +185,20 @@ func (s *Service) decideManagement(ctx context.Context, actor Actor, plan Plan, 
 	return plan, nil
 }
 
-func executeManagementSafely(ctx context.Context, manager ManagementOperations, actor Actor, op Operation, key string) (result json.RawMessage, err error) {
+func executeManagementSafely(ctx context.Context, manager ManagementOperations, actor Actor, op Operation, key, approvalValue string) (result json.RawMessage, err error) {
 	defer func() {
 		if recover() != nil {
 			result = nil
 			err = errors.New("management handler interrupted; verify actual state before retrying")
 		}
 	}()
-	return manager.ExecuteManagement(ctx, actor, op, key)
+	return manager.ExecuteManagement(ctx, actor, op, key, approvalValue)
 }
+
+const unknownManagementGuidance = "只读核对相关对象。先说明目前看到了什么，再说明无法确认本次执行结果。未查过的对象不要断言，勿再次提交。"
 
 // No executable work is reconstructed from an interrupted external operation.
 func (s *Service) recoverManagement(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `UPDATE ai_agent_plans SET state='failed',result=json_set(result,'$.status','unknown','$.reason','服务在管理操作返回结果前中断，请查询实际状态；不会自动重试。','$.retry_automatically',json('false')) WHERE state='approved' AND json_extract(result,'$.status')='executing'`)
+	_, err := tx.ExecContext(ctx, `UPDATE ai_agent_plans SET state='failed',result=json_set(result,'$.status','unknown','$.reason','服务在管理操作返回结果前中断，请查询实际状态；不会自动重试。','$.retry_automatically',json('false'),'$.next_step',?) WHERE state='approved' AND json_extract(result,'$.status')='executing'`, unknownManagementGuidance)
 	return err
 }

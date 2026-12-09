@@ -58,10 +58,12 @@ import { useCoreCopy } from './copy';
 import {
   applyManualUpdateToCache,
   coreKeys,
+  storeConfirmedResource,
   invalidateResourceDependents,
   useEndpoint,
 } from './queries';
 import { useNumberedEndpointKeys } from './numberedQueries';
+import { applyConfirmedGrantChange } from './connections/credentialProjection';
 import type { NumberedCatalogView } from './pageTypes';
 import { useManualImpacts } from './manualImpacts';
 import { KeyBrowseSummary } from './ResourceBrowse';
@@ -199,11 +201,11 @@ function AddEndpointKeyForm({
           confirmed = true;
         }
       }
-      await invalidateResourceDependents(queryClient, accountId, {
+      context.assertCurrent();
+      void invalidateResourceDependents(queryClient, accountId, {
         endpointId: endpoint.id,
         queryKeys: [coreKeys.endpoint(accountId, endpoint.id)],
       });
-      context.assertCurrent();
       if ((!error || confirmed) && savedKey.current) {
         const saved = savedKey.current;
         context.commit(() => onSaved(saved));
@@ -478,7 +480,6 @@ function ManualEntryRow({
           retryAllowed.current = current.pair_revision === intent.input.expected_pair_revision;
         }
       }
-      await invalidateResourceDependents(queryClient, accountId, { endpointId, modelIds: 'all' });
       context.assertCurrent();
       if (!(await onChanged())) throw new Error(t('common.errorBody'));
       context.assertCurrent();
@@ -807,9 +808,9 @@ export function PairManualCatalog({
         : null;
   const hasAttempt = busy || operation.outcome === 'unknown';
   const refresh = async (): Promise<boolean> => {
-    await invalidateResourceDependents(queryClient, accountId, {
-      endpointId,
-      queryKeys: [coreKeys.catalogRoot(accountId, endpointId, keyId)],
+    void invalidateResourceDependents(queryClient, accountId, { endpointId, modelIds: 'all' });
+    await queryClient.invalidateQueries({
+      queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId),
     });
     return !queryClient
       .getQueryCache()
@@ -1046,11 +1047,29 @@ function EndpointKeyCard({
       const identity = { idempotencyKey: key, actionId: key };
       if (intent.kind === 'refresh')
         await refreshDiscovery(endpoint.id, keyData.id, identity, context.signal);
-      else if (intent.kind === 'patch')
-        await patchEndpointKey(endpoint.id, keyData.id, intent.input, identity, context.signal);
-      else if (intent.kind === 'purge') {
+      else if (intent.kind === 'patch') {
+        const saved = await patchEndpointKey(
+          endpoint.id,
+          keyData.id,
+          intent.input,
+          identity,
+          context.signal,
+        );
+        context.commit(() =>
+          storeConfirmedResource(
+            queryClient,
+            coreKeys.focusedEndpointKey(accountId, endpoint.id, keyData.id),
+            saved,
+          ),
+        );
+      } else if (intent.kind === 'purge') {
         const cred = await connectionAPI.credential(intent.credentialId, context.signal);
-        await connectionAPI.purgeCredential(intent.credentialId, cred.revision, key, context.signal);
+        await connectionAPI.purgeCredential(
+          intent.credentialId,
+          cred.revision,
+          key,
+          context.signal,
+        );
       } else
         await deleteEndpointKey(
           endpoint.id,
@@ -1116,9 +1135,19 @@ function EndpointKeyCard({
       }
       const removed =
         (intent.kind === 'delete' || intent.kind === 'purge') && (!error || confirmed);
-      if (removed) context.commit(() => onDeleted?.());
-      await invalidateResourceDependents(queryClient, accountId, {
-        endpointId: endpoint.id,
+      context.assertCurrent();
+      if (removed) {
+        applyConfirmedGrantChange(
+          queryClient,
+          accountId,
+          endpoint.connection_id ?? null,
+          intent.kind === 'purge'
+            ? { kind: 'purge', credentialId: intent.credentialId }
+            : { kind: 'detach', endpointId: endpoint.id, keyId: keyData.id },
+        );
+      }
+      void invalidateResourceDependents(queryClient, accountId, {
+        ...(intent.kind === 'purge' ? {} : { endpointId: endpoint.id }),
         queryKeys: [
           coreKeys.endpoint(accountId, endpoint.id),
           coreKeys.catalogRoot(accountId, endpoint.id, keyData.id),
@@ -1128,12 +1157,7 @@ function EndpointKeyCard({
           ? { modelIds: 'all' as const, charity: true }
           : {}),
       });
-      context.assertCurrent();
-      const failed = queryClient
-        .getQueryCache()
-        .findAll({ queryKey: coreKeys.endpointKeysRoot(accountId, endpoint.id) })
-        .find((query) => query.state.status === 'error');
-      if (failed) throw failed.state.error;
+      if (removed) context.commit(() => onDeleted?.());
       if (confirmed) {
         context.commit(() => {
           if (intent.kind === 'patch') setEditing(false);
@@ -1757,9 +1781,12 @@ export function EndpointDetail({
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
-      if (intent.kind === 'patch')
-        await patchEndpoint(endpointId, intent.input, identity, context.signal);
-      else await deleteEndpoint(endpointId, intent.expectedRevision, identity, context.signal);
+      if (intent.kind === 'patch') {
+        const saved = await patchEndpoint(endpointId, intent.input, identity, context.signal);
+        context.commit(() =>
+          storeConfirmedResource(queryClient, coreKeys.endpoint(accountId, endpointId), saved),
+        );
+      } else await deleteEndpoint(endpointId, intent.expectedRevision, identity, context.signal);
       context.commit(() => {
         if (intent.kind === 'patch') setEntryScopeOpen(false);
         else setDeleteOpen(false);
@@ -1788,26 +1815,18 @@ export function EndpointDetail({
         }
       }
       const deleted = intent.kind === 'delete' && (!error || confirmed);
-      await invalidateResourceDependents(queryClient, accountId, {
+      context.assertCurrent();
+      void invalidateResourceDependents(queryClient, accountId, {
         endpointId,
         queryKeys: deleted ? [] : [coreKeys.endpoint(accountId, endpointId)],
         ...(intent.kind === 'delete' ? { modelIds: 'all' as const, charity: true } : {}),
       });
-      context.assertCurrent();
       if (deleted) {
         context.commit(() => {
           queryClient.removeQueries({ queryKey: coreKeys.endpoint(accountId, endpointId) });
           navigate(returnTo, { state: endpointReturnState(location.state, returnTo) });
         });
       } else {
-        const currentError = queryClient.getQueryState(
-          coreKeys.endpoint(accountId, endpointId),
-        )?.error;
-        const keyError = queryClient
-          .getQueryCache()
-          .findAll({ queryKey: coreKeys.endpointKeysRoot(accountId, endpointId), type: 'active' })
-          .find((query) => query.state.status === 'error')?.state.error;
-        if (currentError || keyError) throw currentError ?? keyError;
         if (!error || confirmed) context.commit(() => setEntryScopeOpen(false));
       }
       if (confirmed) return { operationConfirmed: true };
@@ -2237,7 +2256,7 @@ export function EndpointDetail({
             <PagePagination
               metadata={keys.data.pagination}
               requestedPage={keyPager.page}
-              busy={modelsLocked || keys.isFetching || addingKey || busy}
+              busy={modelsLocked || keys.isPlaceholderData || addingKey || busy}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
             />

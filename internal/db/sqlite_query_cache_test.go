@@ -1,11 +1,13 @@
 package db
 
 import (
+	"container/list"
 	"context"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -199,7 +201,7 @@ func TestQueryReuseFailureCancellationAndConnectionClose(t *testing.T) {
 
 func TestQueryReuseSelectionAndConcurrentTransactions(t *testing.T) {
 	for _, query := range []string{"SELECT; SELECT 1", "select 1", "WITH t AS(SELECT 1) SELECT * FROM t", "SELECT\x00 1", "SELECT 1 /*" + strings.Repeat("x", dmlSQLByteLimit) + "*/"} {
-		if reusableQuery(query) {
+		if reusableQuery(query, false) {
 			t.Fatal("unexpected reusable query", query[:6])
 		}
 	}
@@ -229,5 +231,69 @@ func TestQueryReuseSelectionAndConcurrentTransactions(t *testing.T) {
 		if err := <-errs; err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestReaderReusesLargeCTEWithinCacheBudget(t *testing.T) {
+	store := openTestStore(t, filepath.Join(privateDBDir(t), "large-query.sqlite"))
+	ctx := t.Context()
+	conn, err := store.ReadDB().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	padding := strings.Repeat(" ", dmlSQLByteLimit)
+	query := "WITH value AS (SELECT " + padding + "?) SELECT * FROM value"
+	var original *list.Element
+	for _, want := range []int{7, 0} {
+		var got int
+		if err := conn.QueryRowContext(ctx, query, want).Scan(&got); err != nil || got != want {
+			t.Fatal(got, err)
+		}
+		if err := conn.Raw(func(raw any) error {
+			entry := raw.(*queryConnection).queries[query]
+			if entry == nil || original != nil && entry != original {
+				t.Fatal("large CTE did not reuse its compiled statement")
+			}
+			original = entry
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Oversized queries still execute directly. Large cached statements use
+	// two of the same 64 slots as ordinary reads, including after cancellation.
+	tooLong := query + padding
+	var got int
+	if err := conn.QueryRowContext(ctx, tooLong, 1).Scan(&got); err != nil || got != 1 {
+		t.Fatal(got, err)
+	}
+	slow := "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<?) SELECT sum(x) FROM n"
+	if err := conn.QueryRowContext(ctx, slow, 3).Scan(&got); err != nil || got != 6 {
+		t.Fatal(got, err)
+	}
+	budget, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer cancel()
+	if err := conn.QueryRowContext(budget, slow, 100000000).Scan(&got); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("cached CTE cancellation: %v", err)
+	}
+	for i := range queryStatementLimit/2 + 1 {
+		if err := conn.QueryRowContext(ctx, query+fmt.Sprintf(" /* %d */", i), i).Scan(&got); err != nil || got != i {
+			t.Fatal(got, err)
+		}
+	}
+	if err := conn.Raw(func(raw any) error {
+		c := raw.(*queryConnection)
+		if len(c.queries) != queryStatementLimit/2 || c.querySlots != queryStatementLimit ||
+			c.queries[query] != nil || c.queries[tooLong] != nil || c.queries[slow] != nil {
+			t.Fatalf("retained %d statements in %d slots", len(c.queries), c.querySlots)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A WITH prefix cannot make a write legal on the read-only database.
+	if err := conn.QueryRowContext(ctx, "WITH v AS (SELECT 'blocked') UPDATE site_config SET value=(SELECT * FROM v) WHERE key='site_name' RETURNING value").Scan(new(string)); err == nil {
+		t.Fatal("read pool accepted a write")
 	}
 }

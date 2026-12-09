@@ -2,18 +2,19 @@
 
 ## Supported databases
 
-v1.5.0 uses schema 62 and requires the release marker `v1.5.0`. Stop the existing instance and preserve its
+v1.5.1 uses schema 63 and requires the release marker `v1.5.1`. Stop the existing instance and preserve its
 complete recovery set before running the explicit offline conversion.
 
-| Starting state | How to use v1.5.0 |
+| Starting state | How to use v1.5.1 |
 | --- | --- |
-| Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 62 directly. |
-| v1.5.0, exact schema 62 | Start the service with its matching configuration and master key. |
-| Exact v1.4.3 schema 59 | Run the offline upgrader to prepare saved games, caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
-| Exact v1.4.2 schema 56 | Use the v1.5.0 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
+| Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 63 directly. |
+| v1.5.1, exact schema 63 | Start the service with its matching configuration and master key. |
+| Exact v1.5.0 schema 62 | Run the offline upgrader. It converts saved Lake Notes data to the new rule identifier, retires Gateway capability declarations, updates Whale Haven visits, and adds five Blue Whale rankings, four save slots and challenge rewards. |
+| Exact v1.4.3 schema 59 | The same converter also prepares caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
+| Exact v1.4.2 schema 56 | Use the v1.5.1 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
 | Exact v1.4.0 / v1.4.1 schema 55 | The same converter also adds sign-in presentation settings. |
 | Exact v1.3.10 through v1.3.12 schema 54 | The same converter also applies the model-usage conversion. |
-| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.5.0. |
+| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.5.1. |
 
 For conversions from schema 56 or earlier on sites using the former Whale Haven defaults of 28 g per meal and 35 g per visit coin,
 conversion adds a settings revision with a rate of 28 g per coin. Earlier meals
@@ -28,6 +29,7 @@ The converter identifies each source layout by its schema manifest.
 | v1.4.1 (`b1700f25`), shared by v1.4.0 and v1.4.1 | 55 | `a4c97524571580d8b513789c2a4d1b1ec80c1bdedec8d1eace14bcdcbc291ee4` |
 | v1.4.2 (`1bb01bdb`) | 56 | `5bfd5783118b05d6a6970bdf269bf6f3816aeeeed152ca0fcaa916b33a425358` |
 | v1.4.3 (`e8df00e5`) | 59 | `635ba234295c6253362179f1cbf0dcf15c5fb90dde6e28f96adfaf4817089d98` |
+| v1.5.0 (`6ec2ebff`) | 62 | `f67b4cb44752ca8c6243b2db47fc65fe3159b1c2f92b70bdf540356c0931ba56` |
 
 For earlier releases, check the v1.3.12 source matrix before the first conversion.
 Unregistered, damaged and newer layouts require separate investigation.
@@ -40,17 +42,23 @@ The SQLite application ID stays `0x4E425249` and its `user_version` stays 2.
 
 ## One-time conversion
 
+While the service is open, rehearse the upgrade on a recent, consistent SQLite
+backup in isolation with its matching configuration and master key. Use the
+candidate converter and record the time for each migration stage and commit.
+At cutover, verify the source release and account for data growth since the
+rehearsal when budgeting the maintenance window.
+
 1. Stop the service. Preserve the database and any sidecars, matching master
    key, environment, application and deployment configuration as a complete
    recovery set.
-2. Use the [v1.5.0 migration script](../scripts/migrations/v1.5.0/README.md) from the target service revision. Supply the existing master key through the protected deployment
+2. Use the [v1.5.1 migration script](../scripts/migrations/v1.5.1/README.md) from the target service revision. Supply the existing master key through the protected deployment
    environment and run the conversion with exclusive access.
 3. Start the target on the converted database. Current-schema validation and
    unfinished-work recovery run before normal service resumes.
 
 ```sh
-./scripts/migrations/v1.5.0/migrate.sh --check --database /path/to/database.sqlite
-./scripts/migrations/v1.5.0/migrate.sh --apply --database /path/to/database.sqlite
+./scripts/migrations/v1.5.1/migrate.sh --check --database /path/to/database.sqlite
+./scripts/migrations/v1.5.1/migrate.sh --apply --database /path/to/database.sqlite
 ```
 
 Use `--check` for an optional offline audit of credentials, integrity and
@@ -60,15 +68,29 @@ go forward only. Preserve any new data accepted after reopening. Service startup
 and deployment hooks never invoke `--apply`.
 
 The following commands print their compiled identities without loading
-configuration or opening storage. The service declares release `v1.5.0` and exact schema 62.
+configuration or opening storage. The service declares release `v1.5.1` and exact schema 63.
 The upgrader lists the accepted source versions and their source identities.
 
 ```sh
 ./nonbiriapi maintenance schema-info --json
-./scripts/migrations/v1.5.0/migrate.sh --schema-info --json
+./scripts/migrations/v1.5.1/migrate.sh --schema-info --json
 ```
 
 ## Schema changes
+
+Schema 63 audits stored declarations before retiring `gateway_model_capabilities` and `gateway_model_capabilities_state`. Review `gateway_changes` in the [offline check](gateway-model-controls.md) for changes to standard presets, including removal of their local output ceilings and the switch to on-demand reasoning. Unsupported controls such as lossy `omit_false` storage, custom token caps, or reduced effort sets stop the upgrade and leave the source unchanged.
+
+The converter adds six indexes for cleanup of expired duel history and picture-book configurations. It adds Whale Haven general-credit `chazuke` defaults and `whale_haven_visits.chazuke_eaten_grams`.
+
+Existing Picture Book models keep their availability, effective settings and prices. An inherited setting retains its source when an administrator changes a price or toggles availability. Accepted tasks keep their model and price revisions.
+
+Lake Notes uses a new rule identifier. The offline upgrade preserves confirmed progress, rewards and valid operation receipts. At startup, unfinished casts follow the usual restart policy and return the bait spent. Players with a tab open during the upgrade must reload it once to see their saved state. Inputs still waiting in the browser are lost when the page reloads.
+
+The converter merges unexpired account report windows that it can match to the original account's stable identity. It retains their counts and original expiration. It also fills missing donation credential comparison material from each retained, non-orphaned key's authenticated ciphertext. Historical donation records with no proven body remain unchanged.
+
+For Likes matches on retired catalogs, the offline converter releases queued entries and refunds unfinished matches to their original wallets. Participants can still open completed matches and their rounds with the original catalog. The converter preserves finalized payments, request receipts and existing anonymous reports. An unknown catalog or invalid saved game stops the conversion and rolls back the transaction.
+
+Blue Whale starts five empty rankings. The converter keeps existing tickets, wallet splits, payouts and ledger history. The converter closes unfinished test voyages. Unexpired tickets are refunded to the original wallets. Expired voyages retain their entry charges. Both release their unused reservations. Each original first clear still counts for A0 and unlocks A1 in that mode. The converter retains the two existing base amounts and adds twelve configurable award amounts. New sessions can save at upgrade choices in four slots, with one shared by standard and endless.
 
 Schema 62 adds Blue Whale sessions, per-mode personal bests and the accounting needed for paid voyages. New and upgraded installations keep Blue Whale closed until enabled. Existing game records retain their balances and ranks.
 
@@ -104,9 +126,9 @@ Model waits start empty. Conversion derives historical log details only where
 retained evidence supports them. Whale Haven and cash-out both start closed.
 Existing game saves and recorded decisions keep their original rules and facts.
 
-Account export uses format 41. It includes retained Blue Whale sessions, bests and per-mode first-clear flags. It includes the owner's model
+Account export uses format 42. It includes retained Blue Whale sessions, five-mode rank records, first achievements and permanent badges. It includes the owner's model
 consumption limits and usage plus Whale Haven balances, home when adopted and
-currency movements. It also includes retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v41.json`.
+currency movements. It also includes retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v42.json`.
 [Account export contract](api-contract.md#9-export-privacy-and-account-deletion)
 [Earlier schema changes](https://github.com/waiting-here/NonbiriAPI/blob/v1.3.12/docs/database-upgrades.md#schema-changes)
 

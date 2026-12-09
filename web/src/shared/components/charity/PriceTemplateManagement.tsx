@@ -1,3 +1,5 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
+import { TextSummary } from '../TextSummary';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -237,9 +239,9 @@ export function PriceTemplateManagement({
                           <strong className="nb-template-name" title={row.name}>
                             {row.name}
                           </strong>
-                          <span className="nb-sub nb-template-description" title={row.description}>
-                            {row.description}
-                          </span>
+                          {row.description ? (
+                            <TextSummary text={row.description} className="nb-small nb-muted" />
+                          ) : null}
                         </>
                       ),
                     },
@@ -394,7 +396,7 @@ function PriceTemplateEditor({
     !!metadata.name.trim() &&
     Array.from(metadata.name.trim()).length <= 80 &&
     !/[\p{Cc}\p{Cf}]/u.test(metadata.name);
-  const descriptionValid = Array.from(metadata.description).length <= 500;
+  const descriptionValid = !exceedsCodePointLimit(metadata.description, 500);
   const valid = nameValid && descriptionValid && !validation;
   const dirty = signature() !== saved;
   const resetOutcome = () => {

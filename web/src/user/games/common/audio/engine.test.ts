@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { effectUrls, musicUrls } from './assets';
 import { createArcadeAudio, gainAt, nextBeat, type ArcadeAudio } from './engine';
 import { duckLevel, effectMix } from './mix';
 
@@ -305,5 +306,91 @@ describe('sample effects', () => {
     resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
     await settle();
     expect(context.sources).toHaveLength(0);
+  });
+
+  it('stops speculative downloads when the tab is hidden mid-load', async () => {
+    const { engine, fetcher } = setup();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fetcher.mockImplementation(async () => {
+      await gate;
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    });
+    engine.setEffectsEnabled(true);
+    await engine.unlock();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    engine.pause();
+    release();
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await engine.resume();
+    await settle();
+    expect(fetcher.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('negatively caches failed music and effects across unlocks until online or re-enabled, and skips preload on weak networks', async () => {
+    const context = new Context();
+    let failRequests = true;
+    const fetcher = vi.fn<(...args: [RequestInfo | URL, RequestInit?]) => Promise<unknown>>(
+      async () =>
+        failRequests
+          ? { ok: false, arrayBuffer: async () => new ArrayBuffer(0) }
+          : { ok: true, arrayBuffer: async () => new ArrayBuffer(8) },
+    );
+    vi.stubGlobal('fetch', fetcher);
+    Object.defineProperty(navigator, 'connection', {
+      configurable: true,
+      value: { saveData: true, effectiveType: '2g' },
+    });
+    const engine = createArcadeAudio({
+      game: 'likes',
+      quality: 'light',
+      contextFactory: () => context as unknown as AudioContext,
+    });
+    engines.push(engine);
+    const settleAll = async () => {
+      for (let i = 0; i < 240; i++) await Promise.resolve();
+    };
+    try {
+      engine.setMusic('lobby');
+      engine.setEffectsEnabled(true);
+      await engine.unlock();
+      await settleAll();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      engine.play('likes_countdown');
+      engine.play('common_lock');
+      await settleAll();
+      const initialCalls = fetcher.mock.calls.length;
+      expect(initialCalls).toBe(2);
+      expect(fetcher.mock.calls[1][0]).toBe(effectUrls.common_lock);
+
+      // Subsequent unlocks from pointer/key gestures must not retry negatively cached assets.
+      await engine.unlock();
+      await engine.unlock();
+      context.currentTime++;
+      engine.play('common_lock');
+      await settleAll();
+      expect(fetcher).toHaveBeenCalledTimes(initialCalls);
+
+      // Coming back online retries failed music and effects without running background 6-track preload under 2g/saveData.
+      failRequests = false;
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('online'));
+      await settleAll();
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      context.currentTime++;
+      engine.play('common_lock');
+      await settleAll();
+      expect(fetcher).toHaveBeenCalledTimes(initialCalls * 2);
+      const musicSet = new Set<string>(Object.values(musicUrls.light));
+      const musicFetches = fetcher.mock.calls
+        .slice(initialCalls)
+        .filter((call) => musicSet.has(String(call[0])));
+      expect(musicFetches).toHaveLength(1);
+    } finally {
+      delete (navigator as { connection?: unknown }).connection;
+    }
   });
 });

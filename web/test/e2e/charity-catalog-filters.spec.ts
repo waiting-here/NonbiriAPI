@@ -315,6 +315,31 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(layout.bodyWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
 }
 
+test('one delayed catalog refresh covers a discount boundary', async ({ context, page }) => {
+  const fixture = createCatalogFixture();
+  await installCatalogFixture(context, page, fixture, 'en', 'light', 1440, 'catalog-discount-boundary');
+  // Keep the two-second deadline independent of the browser's wall-clock offset.
+  await page.clock.install({ time: new Date('2025-01-01T00:00:00.400Z') });
+  fixture.models[0]!.effective_discount = { source: 'fixed', percent: 80, next_change_at: NOW + 2 };
+  let reads = 0;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/charity/models?view=catalog&**', async (route) => {
+    reads++;
+    if (reads > 1) await held;
+    await route.fallback();
+  });
+  await page.goto(`${USER_ORIGIN}/charity?allowed_for_me=all&currently_available=all`);
+  await expect(page.locator('.charity-model-name')).toHaveCount(20);
+  await page.clock.fastForward(3000);
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  expect(reads).toBe(2);
+  fixture.models[0]!.effective_discount = { source: 'fixed', percent: 80, next_change_at: null };
+  release();
+  await expect.poll(() => fixture.requests.length).toBe(2);
+  await expect(page.locator('.charity-model-name')).toHaveCount(20);
+});
+
 for (const locale of ['zh', 'en'] as const) {
   test(`catalog shows the charity board beside or below the models ${locale}`, async ({
     context,
@@ -786,3 +811,66 @@ for (const [width, locale, theme] of [
     setup.consoleGuard.assertNone();
   });
 }
+
+test.describe('catalog description disclosure', () => {
+  test.use({ hasTouch: true });
+  test('shows the full text control only for clipped rows as the column changes', async ({
+    context,
+    page,
+  }) => {
+    const fixture = createCatalogFixture();
+    const compact =
+      '同一模型的标准版和扩展版对输入长度和请求计费有不同限制。提交前请确认当前为标准版。';
+    const multiline = 'First paragraph.\n\nSecond paragraph.\n\nLast paragraph.';
+    fixture.models[0].public_description = compact;
+    fixture.models[1].public_description = multiline;
+    const setup = await installCatalogFixture(
+      context,
+      page,
+      fixture,
+      'en',
+      'light',
+      390,
+      'description-text-ephemeral',
+    );
+    await page.goto(`${USER_ORIGIN}/charity`);
+    const rows = page.locator('.charity-catalog-description');
+    const first = rows.nth(0);
+    const second = rows.nth(1);
+    await expect(first).toContainText(compact);
+    await expect(rows.nth(2).getByRole('button')).toHaveCount(0);
+    const url = page.url();
+    await second.getByRole('button').tap();
+    const detail = page.getByRole('region', { name: fixture.models[1].full_name, exact: true });
+    await expect(detail).toBeVisible();
+    expect(await detail.locator('p').first().textContent()).toBe(multiline);
+    await second.getByRole('button').press('Enter');
+    await expect(detail).not.toBeAttached();
+    // Large type makes even the short, single-paragraph description overflow.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '24px';
+    });
+    const firstSummary = first.locator('.charity-catalog-summary');
+    await expect
+      .poll(() => firstSummary.evaluate((node) => node.scrollHeight > node.clientHeight))
+      .toBe(true);
+    await first.getByRole('button').tap();
+    const firstDetail = page.getByRole('region', {
+      name: fixture.models[0].full_name,
+      exact: true,
+    });
+    await expect(firstDetail).toContainText(compact);
+    await first.getByRole('button').press('Space');
+    await expect(firstDetail).not.toBeAttached();
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size');
+    });
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await expect
+      .poll(() => firstSummary.evaluate((node) => node.scrollHeight <= node.clientHeight))
+      .toBe(true);
+    await expect(first.getByRole('button')).toHaveCount(0);
+    expect(page.url()).toBe(url);
+    setup.consoleGuard.assertNone();
+  });
+});

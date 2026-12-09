@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/chatwire"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
@@ -16,6 +17,7 @@ import (
 type partState struct {
 	kind           string
 	text           strings.Builder
+	annotations    []chatAnnotation
 	textDone, done bool
 	wrapped        bool
 }
@@ -24,6 +26,7 @@ type itemState struct {
 	args                         strings.Builder
 	toolIndex                    int
 	argsObserved, argsDone, done bool
+	incomplete                   bool
 	parts                        []*partState
 	reasoningParts               []*partState
 	final                        json.RawMessage
@@ -36,6 +39,7 @@ type decoder struct {
 	sentinelSeen                                                  bool
 	items                                                         []*itemState
 	toolCount                                                     int
+	priorTextRunes                                                int64
 	reasoningBytes                                                int
 	replaySize, replayEnvelope                                    int
 	usage                                                         contract.Usage
@@ -116,7 +120,16 @@ func projectResponse(raw []byte) (map[string]any, string, contract.Usage, error)
 	if json.Unmarshal(root["output"], &items) != nil || chatwire.Null(root["output"]) || len(items) > 256 {
 		return nil, "", usage, chatwire.ErrProtocol
 	}
-	message, err := projectItems(items)
+	status, _ := chatwire.String(root["status"])
+	allowTruncatedTools := false
+	if status == "incomplete" {
+		if details, derr := chatwire.Object(root["incomplete_details"]); derr == nil {
+			if reason, _ := chatwire.String(details["reason"]); reason == "max_output_tokens" {
+				allowTruncatedTools = true
+			}
+		}
+	}
+	message, err := projectItemsMode(items, allowTruncatedTools)
 	if err != nil {
 		return nil, "", usage, err
 	}
@@ -128,7 +141,12 @@ func projectResponse(raw []byte) (map[string]any, string, contract.Usage, error)
 	return message, finish, usage, nil
 }
 func projectItems(items []json.RawMessage) (map[string]any, error) {
+	return projectItemsMode(items, false)
+}
+func projectItemsMode(items []json.RawMessage, allowTruncatedTools bool) (map[string]any, error) {
 	var text, refusal, summary strings.Builder
+	var textRunes int64
+	var annotations []any
 	calls := []any{}
 	reasoning := []any{}
 	seen := map[string]bool{}
@@ -169,11 +187,16 @@ func projectItems(items []json.RawMessage) (map[string]any, error) {
 				return nil, chatwire.ErrProtocol
 			}
 			for _, raw := range parts {
-				kind, value, err := parsePart(raw, "")
+				kind, value, cits, err := parsePartWithAnnotations(raw, "")
 				if err != nil {
 					return nil, err
 				}
 				if kind == "output_text" {
+					if len(annotations)+len(cits) > 256 {
+						return nil, chatwire.ErrProtocol
+					}
+					annotations = append(annotations, chatCitationsJSON(cits, textRunes)...)
+					textRunes += int64(utf8.RuneCountInString(value))
 					text.WriteString(value)
 				} else {
 					refusal.WriteString(value)
@@ -192,8 +215,14 @@ func projectItems(items []json.RawMessage) (map[string]any, error) {
 				return nil, chatwire.ErrProtocol
 			}
 			seen["call:"+callID] = true
+			itemIncomplete := string(item["status"]) == `"incomplete"`
+			if itemIncomplete && !allowTruncatedTools {
+				return nil, chatwire.ErrProtocol
+			}
 			if _, err := chatwire.Object([]byte(args)); err != nil {
-				return nil, err
+				if !allowTruncatedTools || string(item["status"]) == `"completed"` || !openai.IncompleteToolArguments([]byte(args)) {
+					return nil, err
+				}
 			}
 			calls = append(calls, map[string]any{"id": callID, "type": "function", "function": map[string]string{"name": name, "arguments": args}})
 		default:
@@ -201,12 +230,15 @@ func projectItems(items []json.RawMessage) (map[string]any, error) {
 		}
 	}
 	message := map[string]any{"role": "assistant", "content": text.String()}
+	if len(annotations) > 0 {
+		message["annotations"] = annotations
+	}
 	if refusal.Len() != 0 {
 		message["refusal"] = refusal.String()
 	}
 	if len(calls) > 0 {
 		message["tool_calls"] = calls
-		if text.Len() == 0 {
+		if text.Len() == 0 && len(annotations) == 0 {
 			message["content"] = nil
 		}
 	}
@@ -226,44 +258,105 @@ func validItemStatus(item map[string]json.RawMessage) bool {
 // reasoningKind selects the exact part type of a reasoning item's summary or content array.
 // An empty kind selects ordinary message content.
 func parsePart(raw []byte, reasoningKind string) (string, string, error) {
+	kind, text, _, err := parsePartWithAnnotations(raw, reasoningKind)
+	return kind, text, err
+}
+
+func parseResponseAnnotation(raw []byte) (chatAnnotation, error) {
+	obj, err := chatwire.Object(raw)
+	if err != nil || !chatwire.Keys(obj, "type", "url", "title", "start_index", "end_index") || string(obj["type"]) != `"url_citation"` {
+		return chatAnnotation{}, chatwire.ErrProtocol
+	}
+	u, ok := validCitationURL(obj["url"])
+	start, startOK := chatwire.Integer(obj["start_index"])
+	end, endOK := chatwire.Integer(obj["end_index"])
+	if !ok || !startOK || !endOK || start > end {
+		return chatAnnotation{}, chatwire.ErrProtocol
+	}
+	var title *string
+	if titleRaw, hasTitle := obj["title"]; hasTitle && !chatwire.Null(titleRaw) {
+		t, ok := chatwire.String(titleRaw)
+		if !ok || len(t) > 8192 {
+			return chatAnnotation{}, chatwire.ErrProtocol
+		}
+		title = &t
+	}
+	return chatAnnotation{url: u, title: title, start: start, end: end}, nil
+}
+
+func chatCitationsJSON(cits []chatAnnotation, offset int64) []any {
+	out := make([]any, 0, len(cits))
+	for _, cit := range cits {
+		inner := map[string]any{
+			"url":         cit.url,
+			"start_index": offset + cit.start,
+			"end_index":   offset + cit.end,
+		}
+		if cit.title != nil {
+			inner["title"] = *cit.title
+		}
+		out = append(out, map[string]any{"type": "url_citation", "url_citation": inner})
+	}
+	return out
+}
+
+func parsePartWithAnnotations(raw []byte, reasoningKind string) (string, string, []chatAnnotation, error) {
 	part, err := chatwire.Object(raw)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	kind, _ := chatwire.String(part["type"])
 	field := "text"
+	var cits []chatAnnotation
 	if reasoningKind != "" {
 		if kind != reasoningKind || !chatwire.Keys(part, "type", "text") {
-			return "", "", chatwire.ErrProtocol
+			return "", "", nil, chatwire.ErrProtocol
 		}
 	} else {
 		switch kind {
 		case "output_text":
 			if !chatwire.Keys(part, "type", "text", "annotations", "logprobs") {
-				return "", "", chatwire.ErrProtocol
+				return "", "", nil, chatwire.ErrProtocol
 			}
-			for _, key := range []string{"annotations", "logprobs"} {
-				if raw, ok := part[key]; ok && !chatwire.Null(raw) {
-					var values []json.RawMessage
-					if json.Unmarshal(raw, &values) != nil || len(values) > 0 {
-						return "", "", chatwire.ErrProtocol
+			if rawLP, ok := part["logprobs"]; ok && !chatwire.Null(rawLP) {
+				var values []json.RawMessage
+				if json.Unmarshal(rawLP, &values) != nil || len(values) > 0 {
+					return "", "", nil, chatwire.ErrProtocol
+				}
+			}
+			if rawAnn, ok := part["annotations"]; ok && !chatwire.Null(rawAnn) {
+				var values []json.RawMessage
+				if json.Unmarshal(rawAnn, &values) != nil || values == nil || len(values) > 256 {
+					return "", "", nil, chatwire.ErrProtocol
+				}
+				for _, v := range values {
+					cit, err := parseResponseAnnotation(v)
+					if err != nil {
+						return "", "", nil, err
 					}
+					cits = append(cits, cit)
 				}
 			}
 		case "refusal":
 			field = "refusal"
 			if !chatwire.Keys(part, "type", "refusal") {
-				return "", "", chatwire.ErrProtocol
+				return "", "", nil, chatwire.ErrProtocol
 			}
 		default:
-			return "", "", chatwire.ErrProtocol
+			return "", "", nil, chatwire.ErrProtocol
 		}
 	}
 	text, ok := chatwire.String(part[field])
 	if !ok {
-		return "", "", chatwire.ErrProtocol
+		return "", "", nil, chatwire.ErrProtocol
 	}
-	return kind, text, nil
+	textRunes := int64(utf8.RuneCountInString(text))
+	for _, cit := range cits {
+		if cit.end > textRunes {
+			return "", "", nil, chatwire.ErrProtocol
+		}
+	}
+	return kind, text, cits, nil
 }
 func sameJSON(a, b []byte) bool {
 	var x, y any
@@ -474,7 +567,8 @@ func (d *decoder) Event(name string, raw []byte) ([][]byte, error) {
 			if err != nil || id != item.id || string(final["type"]) != fmt.Sprintf("%q", item.kind) {
 				return nil, chatwire.ErrProtocol
 			}
-			message, err := projectItems([]json.RawMessage{root["item"]})
+			isIncomplete := string(final["status"]) == `"incomplete"`
+			message, err := projectItemsMode([]json.RawMessage{root["item"]}, isIncomplete)
 			if err != nil {
 				return nil, err
 			}
@@ -486,10 +580,17 @@ func (d *decoder) Event(name string, raw []byte) ([][]byte, error) {
 					return nil, chatwire.ErrProtocol
 				}
 				if !item.argsObserved && !item.argsDone {
-					delta = item.argumentsDelta(args)
+					if args != "" {
+						delta = item.argumentsDelta(args)
+					}
+				} else if isIncomplete {
+					if args != item.args.String() {
+						return nil, chatwire.ErrProtocol
+					}
 				} else if !item.argsDone || args != item.args.String() {
 					return nil, chatwire.ErrProtocol
 				}
+				item.incomplete = isIncomplete
 			} else if item.kind == "reasoning" {
 				if !finalPartsMatch(final["summary"], item.parts, "summary_text") ||
 					!finalPartsMatch(final["content"], item.reasoningParts, "reasoning_text") {
@@ -503,9 +604,21 @@ func (d *decoder) Event(name string, raw []byte) ([][]byte, error) {
 				}
 				delta, err = d.snapshotDelta(message, 0)
 			} else if len(item.parts) == 0 {
+				if d.priorTextRunes > 0 {
+					shiftMessageAnnotations(message, d.priorTextRunes)
+				}
+				if msgText, ok := message["content"].(string); ok {
+					d.priorTextRunes += int64(utf8.RuneCountInString(msgText))
+				}
 				delta, err = d.snapshotDelta(message, 0)
 			} else if !finalPartsMatch(final["content"], item.parts, "") {
 				return nil, chatwire.ErrProtocol
+			} else {
+				for _, p := range item.parts {
+					if p.kind == "output_text" {
+						d.priorTextRunes += int64(utf8.RuneCountInString(p.text.String()))
+					}
+				}
 			}
 			if err != nil {
 				return nil, err
@@ -529,10 +642,7 @@ func (d *decoder) Event(name string, raw []byte) ([][]byte, error) {
 				if !ok || item.argsObserved && value != item.args.String() {
 					return nil, chatwire.ErrProtocol
 				}
-				if _, err := chatwire.Object([]byte(value)); err != nil {
-					return nil, err
-				}
-				if !item.argsObserved {
+				if !item.argsObserved && value != "" {
 					delta = item.argumentsDelta(value)
 					item.args.WriteString(value)
 				}
@@ -543,11 +653,29 @@ func (d *decoder) Event(name string, raw []byte) ([][]byte, error) {
 				return nil, chatwire.ErrProtocol
 			}
 			partIndex, ok := chatwire.Integer(root["content_index"])
-			kind, text, err := parsePart(root["part"], "")
-			if !ok || partIndex != int64(len(item.parts)) || err != nil || text != "" {
+			kind, text, cits, err := parsePartWithAnnotations(root["part"], "")
+			if !ok || partIndex != int64(len(item.parts)) || err != nil || text != "" || len(cits) != 0 {
 				return nil, chatwire.ErrProtocol
 			}
 			item.parts = append(item.parts, &partState{kind: kind})
+		case "response.output_text.annotation.added":
+			if item.kind != "message" {
+				return nil, chatwire.ErrProtocol
+			}
+			partIndex, ok := chatwire.Integer(root["content_index"])
+			annIndex, annOK := chatwire.Integer(root["annotation_index"])
+			if !ok || !annOK || partIndex >= int64(len(item.parts)) {
+				return nil, chatwire.ErrProtocol
+			}
+			part := item.parts[partIndex]
+			if part.done || part.kind != "output_text" || annIndex != int64(len(part.annotations)) || len(part.annotations) >= 256 {
+				return nil, chatwire.ErrProtocol
+			}
+			cit, err := parseResponseAnnotation(root["annotation"])
+			if err != nil {
+				return nil, err
+			}
+			part.annotations = append(part.annotations, cit)
 		case "response.output_text.delta", "response.output_text.done", "response.refusal.delta", "response.refusal.done", "response.content_part.done":
 			if item.kind != "message" {
 				return nil, chatwire.ErrProtocol
@@ -562,9 +690,30 @@ func (d *decoder) Event(name string, raw []byte) ([][]byte, error) {
 			}
 			switch kind {
 			case "response.content_part.done":
-				partKind, text, err := parsePart(root["part"], "")
+				partKind, text, cits, err := parsePartWithAnnotations(root["part"], "")
 				if err != nil || partKind != part.kind || text != part.text.String() || !part.textDone {
 					return nil, chatwire.ErrProtocol
+				}
+				if len(part.annotations) > 0 && len(cits) > 0 && !reflect.DeepEqual(part.annotations, cits) {
+					return nil, chatwire.ErrProtocol
+				}
+				if len(part.annotations) == 0 && len(cits) > 0 {
+					part.annotations = cits
+				}
+				textRunes := int64(utf8.RuneCountInString(text))
+				for _, cit := range part.annotations {
+					if cit.end > textRunes {
+						return nil, chatwire.ErrProtocol
+					}
+				}
+				if len(part.annotations) > 0 {
+					offset := d.priorTextRunes
+					for p := 0; p < int(partIndex); p++ {
+						if item.parts[p].kind == "output_text" {
+							offset += int64(utf8.RuneCountInString(item.parts[p].text.String()))
+						}
+					}
+					delta = map[string]any{"annotations": chatCitationsJSON(part.annotations, offset)}
 				}
 				part.done = true
 			default:

@@ -3,8 +3,8 @@ package forward
 import "github.com/waiting-here/NonbiriAPI/internal/transportpolicy"
 
 func (r *validatedRequest) withTransport(rule transportpolicy.Rule) (*validatedRequest, error) {
-	if r.chat == nil || rule == transportpolicy.Passthrough {
-		return r.CloneForAttempt(), nil
+	if r.chat == nil || rule.UpstreamStream(r.Stream) == r.Stream {
+		return r, nil
 	}
 	physical, err := r.chat.WithStream(rule.UpstreamStream(r.Stream))
 	if err != nil {
@@ -42,6 +42,10 @@ func freezeTransport(request *validatedRequest, plan *executionPlan) error {
 			continue
 		}
 		previous := candidate.prepared
+		if physical == source {
+			prepared[previous] = previous
+			continue
+		}
 		if previous == nil {
 			candidate.prepared = &preparedAttempt{}
 		} else {

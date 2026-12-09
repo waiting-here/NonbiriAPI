@@ -114,6 +114,7 @@ for (const scenario of [
       }
       if (path === api + '/announcements' && request.method() === 'POST') {
         const body = request.postDataJSON();
+        notice.draft.zh = { title: body.title_zh, body: body.body_zh };
         notice.draft.en = { title: body.title_en, body: body.body_en };
         await route.fulfill({ status: 201, json: { id, revision: '1' } });
         return;
@@ -165,9 +166,42 @@ for (const scenario of [
     await page
       .getByLabel(copy.announcements.englishTitle, { exact: true })
       .fill('Shared editor notice');
-    await page
-      .getByLabel(copy.announcements.englishMarkdown, { exact: true })
-      .fill('Managed from the shared editor.');
+    const zhBody = page.getByLabel(copy.announcements.chineseMarkdown, { exact: true });
+    const enBody = page.getByLabel(copy.announcements.englishMarkdown, { exact: true });
+    const chinese = Array.from(
+      { length: 8 },
+      (_, i) => `第${i + 1}段。${'请按服务名称核对模型版本和计费方式。'.repeat(7)}`,
+    ).join('\n\n');
+    const english = Array.from(
+      { length: 8 },
+      (_, i) =>
+        `Part ${i + 1}. ${'Compare the model versions before applying the new price. '.repeat(3).trim()}`,
+    ).join('\n\n');
+    await page.getByLabel(copy.announcements.chineseTitle, { exact: true }).fill('共享编辑器公告');
+    await zhBody.fill(chinese);
+    await enBody.fill(english);
+    const checkDraft = async () => {
+      await expect(zhBody).toHaveValue(chinese);
+      await expect(enBody).toHaveValue(english);
+      for (const field of [zhBody, enBody]) {
+        await field.focus();
+        const box = await field.evaluate((node) => ({
+          height: node.clientHeight,
+          overflows: node.scrollWidth > node.clientWidth + 1,
+          top: node.getBoundingClientRect().top + window.scrollY,
+        }));
+        expect(box.height).toBeGreaterThanOrEqual(360);
+        expect(box.overflows).toBe(false);
+        await (field === enBody ? zhBody : enBody).focus();
+        expect(
+          Math.abs(
+            (await field.evaluate((node) => node.getBoundingClientRect().top + window.scrollY)) -
+              box.top,
+          ),
+        ).toBeLessThanOrEqual(1);
+      }
+    };
+    await checkDraft();
     await page
       .getByRole('button', { name: copy.announcements.createPrivateDraft, exact: true })
       .click();
@@ -177,6 +211,7 @@ for (const scenario of [
     await expect(page.getByLabel(copy.announcements.englishTitle, { exact: true })).toHaveValue(
       'Shared editor notice',
     );
+    await checkDraft();
     expect(writes[1].path).toBe(api + '/announcements');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,

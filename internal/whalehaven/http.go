@@ -93,7 +93,7 @@ func writeFailure(w http.ResponseWriter, err error) {
 		p = e
 		status = 400
 		switch p.code {
-		case "conflict":
+		case "conflict", "insufficient_balance":
 			status = 409
 		case "feature_disabled":
 			status = 403
@@ -381,7 +381,12 @@ func (s *Service) apply(w *world, r *resident, a actionRequest, op string) error
 		return invalid(err.Error())
 	}
 	if result.GameCostMilli > 0 {
-		if err = purchase(w, r, op, result.GameCostMilli); err != nil {
+		if err = purchase(w, r, op, ledger.Game, result.GameCostMilli); err != nil {
+			return err
+		}
+	}
+	if result.GeneralCostMilli > 0 {
+		if err = purchase(w, r, op, ledger.General, result.GeneralCostMilli); err != nil {
 			return err
 		}
 	}
@@ -390,7 +395,7 @@ func (s *Service) apply(w *world, r *resident, a actionRequest, op string) error
 	switch a.Type {
 	case "buy_feed", "use_feed":
 		category = "feed"
-		food := map[string]string{"silver_fish": "热腾腾大碗白米饭", "sweet_shrimp": "精炼 Token 盖浇白米饭", "berry_teacake": "海苔流心小饭团"}[a.FeedID]
+		food := map[string]string{"silver_fish": "热腾腾大碗白米饭", "sweet_shrimp": "精炼 Token 盖浇白米饭", "chazuke": "茶泡饭", "berry_teacake": "海苔流心小饭团"}[a.FeedID]
 		if a.Type == "buy_feed" {
 			note = "购入口粮 · " + noteCount(food, quantity)
 		} else {
@@ -487,8 +492,11 @@ func availabilityHomeStatus(ctx context.Context, tx *sql.Tx, userID, nowMS int64
 	if isGuest {
 		return "visiting", nil
 	}
-	if st.Whale.NeedsKeeperMeal || st.Whale.Satiety <= 24 || st.Home.TroughGrams <= 0 {
+	if st.Home.TroughGrams <= 0 {
 		return "hungry", nil
+	}
+	if st.Whale.NeedsKeeperMeal {
+		return "needs_keeper_meal", nil
 	}
 	if hasGuest {
 		return "guest_visiting", nil

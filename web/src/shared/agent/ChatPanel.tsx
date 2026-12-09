@@ -1,3 +1,4 @@
+import { isApiError } from '@shared/query/http';
 import { compactInstructions, roleLabels } from './presentation';
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -48,6 +49,7 @@ export const ChatMessage = memo(function ChatMessage({
   editable,
   onEdit,
   toolResults,
+  adminAccount,
   plans,
   running,
 }: {
@@ -55,6 +57,7 @@ export const ChatMessage = memo(function ChatMessage({
   editable?: boolean;
   onEdit?: (message: AgentMessage) => void;
   toolResults?: Map<number, AgentMessage>;
+  adminAccount?: string;
   plans?: AgentPlan[];
   running?: boolean;
 }) {
@@ -102,7 +105,13 @@ export const ChatMessage = memo(function ChatMessage({
         <AgentMarkdown>{message.content}</AgentMarkdown>
       ) : null}
       {message.tool_calls != null ? (
-        <ToolActivity message={message} results={toolResults} plans={plans} running={running} />
+        <ToolActivity
+          adminAccount={adminAccount}
+          message={message}
+          results={toolResults}
+          plans={plans}
+          running={running}
+        />
       ) : null}
       {message.role === 'tool' && message.content ? (
         <RawData title={t('common.agent.toolResult')} value={message.content} />
@@ -110,6 +119,11 @@ export const ChatMessage = memo(function ChatMessage({
     </article>
   );
 });
+function transientConversationError(error: unknown) {
+  return isApiError(error) &&
+    (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500);
+}
+
 export function ChatPanel({
   role,
   account,
@@ -128,6 +142,7 @@ export function ChatPanel({
     enabled: active,
     retry: false,
     refetchInterval: ({ state }) =>
+      (!state.error || transientConversationError(state.error)) &&
       state.data?.job &&
       ['pending', 'running', 'waiting_confirmation'].includes(state.data.job.state)
         ? 1500
@@ -294,6 +309,7 @@ export function ChatPanel({
               <ChatMessage
                 message={row}
                 toolResults={toolResults.results.get(row.id)}
+                adminAccount={role === 'admin' ? account : undefined}
                 plans={attachedPlans}
                 running={Boolean(
                   running &&
@@ -364,7 +380,7 @@ export function ChatPanel({
         actions={
           <Button
             variant="secondary"
-            disabled={locked || !query.data?.id || query.data.id === '0'}
+            disabled={locked || Boolean(query.error) || !query.data?.id || query.data.id === '0'}
             onClick={() => setConfirmClear(true)}
           >
             {t('common.agent.clearChat')}
@@ -374,10 +390,11 @@ export function ChatPanel({
       <PanelBody>
         {query.isPending ? (
           <LoadingState />
-        ) : query.error ? (
+        ) : !query.data || (query.error && !transientConversationError(query.error)) ? (
           <AgentError error={query.error} onRetry={() => void query.refetch()} />
         ) : (
           <>
+            {query.error ? <AgentError error={query.error} onRetry={() => void query.refetch()} /> : null}
             {!enabled ? <Note tone="warn">{t('common.agent.chatUnavailable')}</Note> : null}
             {query.data.summary ? (
               <Fold title={t('common.agent.compactedContext')}>

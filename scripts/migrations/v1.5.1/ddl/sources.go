@@ -1,0 +1,11 @@
+package ddl
+
+const Schema62ManifestHash = "f67b4cb44752ca8c6243b2db47fc65fe3159b1c2f92b70bdf540356c0931ba56"
+
+const Schema59ManifestHash = "635ba234295c6253362179f1cbf0dcf15c5fb90dde6e28f96adfaf4817089d98"
+
+const Schema56ManifestHash = "5bfd5783118b05d6a6970bdf269bf6f3816aeeeed152ca0fcaa916b33a425358"
+
+const Schema55ManifestHash = "a4c97524571580d8b513789c2a4d1b1ec80c1bdedec8d1eace14bcdcbc291ee4"
+
+const Schema54ManifestHash = "ca682daf10a780b8ab38d4095301324a1f007af3fb2ac159fbbbf0daef0107b5"

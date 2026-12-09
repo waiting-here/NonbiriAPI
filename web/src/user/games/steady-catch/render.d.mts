@@ -8,6 +8,7 @@ export function createRenderer(
   canvas: HTMLCanvasElement,
   phrases: readonly Phrase[],
   english: boolean,
+  invalidate: () => void,
 ): {
   resize(): void;
   paint(state: State | null, active: boolean, elapsed: number, event?: RenderEvent): void;

@@ -117,6 +117,9 @@ func escrow(ctx context.Context, tx *sql.Tx, generalID, gameID int64, code strin
 func (s *Service) validateCatalog(ctx context.Context, tx *sql.Tx, mode, hash string) error {
 	selected, err := s.rulesFor(mode, hash)
 	if err != nil {
+		if s.rules.ID() == "likes" {
+			_, err = recordedLikesCatalog(ctx, tx, mode, hash)
+		}
 		return err
 	}
 	c, err := selected.Catalog(mode)
@@ -162,13 +165,15 @@ func (s *Service) validateSession(ctx context.Context, tx *sql.Tx, v sessionReco
 		return err
 	}
 	general, game := int64(0), int64(0)
-	info, err := v.rules.Inspect(v.Mode, v.Payload.Rules)
+	info, err := v.projection().Inspect(v.Mode, v.Payload.Rules)
 	if err != nil {
 		return err
 	}
 	for seat, p := range v.Seats {
-		if _, err := v.rules.Loadout(v.Mode, p.Loadout); err != nil {
-			return fmt.Errorf("duel seat loadout: %w", ErrInvariant)
+		if !v.Payload.Recorded {
+			if _, err := v.rules.Loadout(v.Mode, p.Loadout); err != nil {
+				return fmt.Errorf("duel seat loadout: %w", ErrInvariant)
+			}
 		}
 		if v.State == "active" {
 			general += p.GeneralPaid
@@ -238,15 +243,15 @@ func (s *Service) validateSession(ctx context.Context, tx *sql.Tx, v sessionReco
 		if Decode(body, &r) != nil || r.Round != n {
 			return ErrInvariant
 		}
-		before, err := v.rules.Inspect(v.Mode, r.Before)
+		before, err := v.projection().Inspect(v.Mode, r.Before)
 		if err != nil || before.Round != n || before.Result != nil {
 			return ErrInvariant
 		}
-		after, err := v.rules.Inspect(v.Mode, r.After)
+		after, err := v.projection().Inspect(v.Mode, r.After)
 		if err != nil || after.Round < n || after.Round > n+1 {
 			return ErrInvariant
 		}
-		if _, err := s.roundView(v.rules, v.Mode, body, 0, true); err != nil {
+		if _, err := s.roundView(v.projection(), v.Mode, body, 0, true); err != nil {
 			return err
 		}
 		var facts struct {
@@ -284,6 +289,9 @@ func (s *Service) validateArchives(ctx context.Context, tx *sql.Tx) error {
 			if err := s.validateCatalog(ctx, tx, mode, hash); err != nil {
 				return ErrInvariant
 			}
+			if s.rules.ID() == "likes" && (validateLikesBoard(h.Initial) != nil || validateLikesBoard(h.Final) != nil) {
+				return ErrInvariant
+			}
 			previous, round = id, 0
 		}
 		if n.Valid {
@@ -292,11 +300,24 @@ func (s *Service) validateArchives(ctx context.Context, tx *sql.Tx) error {
 			if int(n.Int64) != round || !record.Valid || Decode([]byte(record.String), &r) != nil || r.Round != round {
 				return ErrInvariant
 			}
+			if s.rules.ID() == "likes" {
+				var fact struct {
+					Round int `json:"round"`
+				}
+				if validateLikesBoard(r.Before) != nil || validateLikesBoard(r.After) != nil || json.Unmarshal(r.Facts, &fact) != nil || fact.Round != round {
+					return ErrInvariant
+				}
+			}
+			var p projection
 			selected, err := s.rulesFor(mode, hash)
-			if err != nil {
+			if err == nil {
+				p = selected
+			} else if s.rules.ID() == "likes" {
+				p = recordedLikes{}
+			} else {
 				return err
 			}
-			if _, err := selected.RoundView(mode, r.Facts, 0, true); err != nil {
+			if _, err := p.RoundView(mode, r.Facts, 0, true); err != nil {
 				return err
 			}
 		}

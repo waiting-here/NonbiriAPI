@@ -61,10 +61,18 @@ activities switch. There is no background sign-in or reward-grant timer.
 ## API and storage
 
 `GET /api/attendance` and `GET /admin/api/attendance` accept bounded `page` and
-`page_size` parameters. User results contain published periods, the authoritative
+`page_size` parameters. The administrator list defaults to periods that have
+not ended, including future periods. Use `status=ended` for history or
+`status=active` for the default view. User results contain unexpired published periods, the authoritative
 site date, progress, reward receipts and current sign-in availability.
 A period with all its rewards delivered reports `rewards_complete: true` and
 `can_sign_in: false`.
+
+`GET /api/attendance/entry` returns `enabled`, `signable_count`, `first_title`,
+`site_date` and `timezone_offset_minutes` for the signed-in user. The home page
+uses the count for its reminder and refreshes at the next site midnight.
+An ended period leaves the user list. Replaying an existing sign-in key still
+returns its original receipt without awarding the reward again.
 
 `POST /api/attendance/{id}/sign-in` requires an `Idempotency-Key` and the server
 date as `{ "site_date": "YYYY-MM-DD" }`. Its receipt includes the original

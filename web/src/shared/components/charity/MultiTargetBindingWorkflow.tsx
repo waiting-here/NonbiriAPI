@@ -1,3 +1,4 @@
+import { mapConcurrent } from '@shared/query/mapConcurrent';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -89,7 +90,9 @@ export function MultiTargetBindingWorkflow({
   const [pickerBlocked, setPickerBlocked] = useState(true);
   const candidateFilters = useState<CandidateFilters>();
   const [reading, setReading] = useState(false);
-  const [readError, setReadError] = useState<unknown>(null);
+  const [readError, setReadError] = useState<{ error: unknown; task: 'match' | 'recheck' } | null>(
+    null,
+  );
   const pager = usePagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'donation-binding-targets',
@@ -135,7 +138,7 @@ export function MultiTargetBindingWorkflow({
     refresh,
     charityKeys.root(role),
   );
-  const lost = [models.error, initial.error, add.error, readError].some(
+  const lost = [models.error, initial.error, add.error, readError?.error].some(
     (error) => isManagementForbidden(error) || isUnauthorized(error),
   );
   useEffect(() => {
@@ -168,34 +171,23 @@ export function MultiTargetBindingWorkflow({
   );
   const { listRef, detailRef, remember } = useDetailNavigation(target?.charity_model_id ?? '');
   const reread = async () => {
+    matching.current?.abort();
+    const controller = new AbortController();
+    matching.current = controller;
     setReading(true);
     setReadError(null);
     try {
       const ids = [...new Set(entries.map(([, entry]) => entry.target.charity_model_id))];
-      const donation = await getManagedDonation(role, item.donation_id);
-      const targets = new Array<readonly [string, string | undefined]>(ids.length);
-      let next = 0;
-      let failed = false;
-      let failure: unknown;
-      await Promise.all(
-        Array.from({ length: Math.min(4, ids.length) }, async () => {
-          while (next < ids.length && !failed) {
-            const index = next++;
-            const id = ids[index]!;
-            try {
-              const model = await getManagedCharityModel(role, id);
-              targets[index] = [id, model.binding_revision];
-            } catch (error) {
-              if (isNotFoundError(error)) targets[index] = [id, undefined];
-              else {
-                failed = true;
-                failure = error;
-              }
-            }
-          }
-        }),
-      );
-      if (failed) throw failure;
+      const donation = await getManagedDonation(role, item.donation_id, controller.signal);
+      const targets = await mapConcurrent(ids, controller.signal, async (id) => {
+        try {
+          const model = await getManagedCharityModel(role, id, controller.signal);
+          return [id, model.binding_revision] as const;
+        } catch (error) {
+          if (isNotFoundError(error)) return [id, undefined] as const;
+          throw error;
+        }
+      });
       const revisions = new Map(targets);
       setDonationRevision(donation.revision);
       setBasket((previous) =>
@@ -221,11 +213,15 @@ export function MultiTargetBindingWorkflow({
       )
         setTarget(null);
       await refresh();
-      add.reset();
+      if (!controller.signal.aborted) add.reset();
     } catch (error) {
-      setReadError(error);
+      if (!controller.signal.aborted) {
+        setReadError({ error, task: 'recheck' });
+        setReading(false);
+        controller.abort();
+      }
     } finally {
-      setReading(false);
+      if (!controller.signal.aborted) setReading(false);
     }
   };
   const submit = (input: Submission) =>
@@ -268,6 +264,14 @@ export function MultiTargetBindingWorkflow({
       },
     });
   const identityFor = (row: Selection) => row.target.charity_model_id + ':' + row.upstream_model_id;
+  const changeSearch = (query: string) => {
+    if (query === q) return;
+    matching.current?.abort();
+    setReading(false);
+    setReadError(null);
+    setMatchedQuery(null);
+    setQ(query);
+  };
   const findMatches = async () => {
     matching.current?.abort();
     const controller = new AbortController();
@@ -289,10 +293,11 @@ export function MultiTargetBindingWorkflow({
           100,
           controller.signal,
         );
-        for (const model of options.data) {
+        const matched = await mapConcurrent(options.data, controller.signal, async (model) => {
+          const rows: Selection[] = [];
           const full = model.full_name.replace(/^\[公益\]/, '');
           const short = full.slice(full.indexOf('/') + 1);
-          if (!short) continue;
+          if (!short) return rows;
           let page = 1;
           for (;;) {
             const result = await getManagedBindingCandidatesPage(
@@ -321,7 +326,7 @@ export function MultiTargetBindingWorkflow({
                 note: item.safe_note ?? '',
                 selected_native_services: suggestedBindingServices(row),
               };
-              matches.push({
+              rows.push({
                 target: model,
                 candidate,
                 full_name: model.full_name,
@@ -331,7 +336,9 @@ export function MultiTargetBindingWorkflow({
             if (page >= Number(result.pagination.total_pages)) break;
             page++;
           }
-        }
+          return rows;
+        });
+        for (const rows of matched) matches.push(...rows);
         if (targetPage >= Number(options.pagination.total_pages)) break;
       }
       if (!controller.signal.aborted) {
@@ -339,7 +346,11 @@ export function MultiTargetBindingWorkflow({
         setMatchedQuery(q);
       }
     } catch (error) {
-      if (!controller.signal.aborted) setReadError(error);
+      if (!controller.signal.aborted) {
+        setReadError({ error, task: 'match' });
+        setReading(false);
+        controller.abort();
+      }
     } finally {
       if (!controller.signal.aborted) setReading(false);
     }
@@ -514,10 +525,10 @@ export function MultiTargetBindingWorkflow({
             activeCount={q ? 1 : 0}
             onReset={() => {
               setDraft('');
-              setQ('');
+              changeSearch('');
             }}
             onSubmit={() => {
-              if (validManagementSearch(draft)) setQ(draft.trim());
+              if (validManagementSearch(draft)) changeSearch(draft.trim());
             }}
             search={
               <>
@@ -800,7 +811,12 @@ export function MultiTargetBindingWorkflow({
           {t('common.workflow.bindingConflict')}
         </Note>
       ) : null}
-      {readError ? <ErrorState error={readError} onRetry={() => void reread()} /> : null}
+      {readError ? (
+        <ErrorState
+          error={readError.error}
+          onRetry={() => void (readError.task === 'match' ? findMatches() : reread())}
+        />
+      ) : null}
       {add.error && add.outcome !== 'conflict' ? <ErrorState error={add.error} /> : null}
       <OutcomeNote
         outcome={

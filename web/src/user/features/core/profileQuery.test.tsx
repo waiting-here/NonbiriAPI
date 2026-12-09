@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { useProfileVisibility } from '../../games/common/useProfileVisibility';
 import { coreKeys, useCoreMe } from './queries';
 import { normalizeUserEnvelope } from './normalizers';
 
@@ -125,4 +126,23 @@ describe('profile reuse from the current session', () => {
     view.unmount();
     client.clear();
   });
+});
+
+it('rechecks the session when a privacy save returns a different account', async () => {
+  const client = new QueryClient();
+  const current = envelope('1');
+  client.setQueryData(coreKeys.session, current);
+  setupFetch('2');
+  const view = renderHook(() => useProfileVisibility('game_profile_public'), {
+    wrapper: harness(client),
+  });
+  await act(async () => {
+    await expect(view.result.current.save.mutateAsync(true)).rejects.toMatchObject({
+      code: 'invalid_response',
+    });
+  });
+  expect(client.getQueryData(coreKeys.session)).toEqual(current);
+  expect(client.getQueryState(coreKeys.session)?.isInvalidated).toBe(true);
+  expect(client.getQueryData(coreKeys.me('2'))).toBeUndefined();
+  view.unmount();
 });

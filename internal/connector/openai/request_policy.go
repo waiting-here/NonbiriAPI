@@ -15,6 +15,7 @@ import (
 // RequestEnvelope retains bounded ingress JSON before optional parameter
 // validation. It exposes no input value to policy lookup or ordinary logging.
 type RequestEnvelope struct {
+	operation contract.Operation
 	bodyLimit int64
 	fields    []jsonField
 	Model     string
@@ -49,6 +50,19 @@ func DecodeRequestEnvelope(body io.Reader, limit int64, operation contract.Opera
 		return nil, err
 	}
 	defer clear(data)
+	return InspectRequestEnvelope(data, limit, operation)
+}
+
+// InspectRequestEnvelope reads an already bounded ingress buffer. The envelope
+// owns its parsed fields, so its lifetime is independent from data.
+func InspectRequestEnvelope(data []byte, limit int64, operation contract.Operation) (*RequestEnvelope, error) {
+	if !operation.Valid() {
+		return nil, invalidField("body", "expected one valid UTF-8 JSON object")
+	}
+	limit = requestbody.DecoderLimit(limit)
+	if int64(len(data)) > limit {
+		return nil, ErrPayloadTooLarge
+	}
 	if operation == contract.OperationEmbeddings && !validateEmbeddingJSON(data) {
 		return nil, invalidField("body", "expected one valid UTF-8 JSON object")
 	}
@@ -56,7 +70,7 @@ func DecodeRequestEnvelope(body io.Reader, limit int64, operation contract.Opera
 	if err != nil {
 		return nil, err
 	}
-	result := &RequestEnvelope{fields: fields, bodyLimit: limit}
+	result := &RequestEnvelope{fields: fields, bodyLimit: limit, operation: operation}
 	valid := false
 	defer func() {
 		if !valid {
@@ -72,11 +86,14 @@ func DecodeRequestEnvelope(body io.Reader, limit int64, operation contract.Opera
 				return nil, invalidField("model", "expected a nonempty model name of at most 133 characters without control characters")
 			}
 		case "stream":
+			if isJSONNull(raw) {
+				continue
+			}
 			if operation == contract.OperationEmbeddings {
 				if !bytes.Equal(raw, []byte("false")) {
-					return nil, invalidField("stream", "expected false; embeddings do not support streaming")
+					return nil, invalidField("stream", "expected false or null")
 				}
-			} else if !bytes.Equal(raw, []byte("null")) {
+			} else {
 				if !bytes.Equal(raw, []byte("true")) && !bytes.Equal(raw, []byte("false")) || json.Unmarshal(raw, &result.Stream) != nil {
 					return nil, invalidField("stream", "expected a boolean or null")
 				}
@@ -112,6 +129,17 @@ func DecodeRequestEnvelope(body io.Reader, limit int64, operation contract.Opera
 	}
 	valid = true
 	return result, nil
+}
+
+// TakeChatRequest transfers the validated envelope fields into a chat request.
+// The caller must have retained the original field set without exclusions.
+func (r *RequestEnvelope) TakeChatRequest() (*ChatRequest, error) {
+	if r == nil || r.operation != contract.OperationChatCompletions || r.fields == nil {
+		return nil, ErrInvalidRequest
+	}
+	request := &ChatRequest{fields: r.fields, bodyLimit: r.bodyLimit, Model: r.Model, Stream: r.Stream}
+	r.fields = nil
+	return finishChatRequest(request)
 }
 
 func (r *RequestEnvelope) Clear() {
@@ -164,16 +192,26 @@ func excludedField(fields []string, name string) bool {
 	return false
 }
 
-func excludeRequestFields(fields []jsonField, names []string) []jsonField {
+func excludeRequestFields(fields []jsonField, names []string, borrowed bool) []jsonField {
+	if len(names) == 0 {
+		return fields
+	}
 	result := fields[:0]
+	if borrowed {
+		result = make([]jsonField, 0, len(fields))
+	}
 	for _, field := range fields {
 		if excludedField(names, field.name) {
-			clear(field.value)
+			if !borrowed {
+				clear(field.value)
+			}
 		} else {
 			result = append(result, field)
 		}
 	}
-	clear(fields[len(result):])
+	if !borrowed {
+		clear(fields[len(result):])
+	}
 	return result
 }
 
@@ -186,8 +224,10 @@ func (r *ChatRequest) ExcludeFields(names []string) error {
 		return err
 	}
 	r.excluded = fields
-	r.fields = excludeRequestFields(r.fields, fields)
-	r.requirements = projectCapabilities(r.fields, r.Stream)
+	r.fields = excludeRequestFields(r.fields, fields, r.borrowed)
+	if len(fields) > 0 {
+		r.requirements = projectCapabilities(r.fields, r.Stream, &r.requirements)
+	}
 	return nil
 }
 
@@ -204,7 +244,7 @@ func (r *EmbeddingRequest) ExcludeFields(names []string) error {
 		return err
 	}
 	r.excluded = fields
-	r.fields = excludeRequestFields(r.fields, fields)
+	r.fields = excludeRequestFields(r.fields, fields, r.borrowed)
 	if r.FieldExcluded("dimensions") {
 		r.Dimensions = 0
 	}

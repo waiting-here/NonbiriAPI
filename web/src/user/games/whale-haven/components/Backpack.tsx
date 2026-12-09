@@ -1,21 +1,30 @@
-import { conchRewardCopy, useWhaleText } from '../copy';
+import {
+  conchRewardCopy,
+  feedCurrencyUnit,
+  feedDisplayName,
+  feedSubtitleText,
+  isGeneralCreditFeed,
+  useWhaleText,
+} from '../copy';
 import { useState } from 'react';
-import { Amount } from '@shared/components/Amount';
+import { Amount, formatAmount } from '@shared/components/Amount';
+import { Icon } from '@shared/components/Icon';
 import { Sparkles } from './Icons';
 import {
   CONCH_GACHA_ART,
   CONCH_GACHA_POOL,
   CONCH_SHARD_ART,
   DECOR_CATALOG,
-  FEED_CATALOG,
+  feedPriceMilli,
   getSceneAssetUrl,
 } from '../game/catalog';
 import type { DecorItemId, FeedItemId, GameSnapshot } from '../game/types';
 import { UiSwitch } from './UiMotifs';
 
-const FEEDS: readonly FeedItemId[] = ['silver_fish', 'sweet_shrimp', 'berry_teacake'];
+const FEEDS: readonly FeedItemId[] = ['silver_fish', 'chazuke', 'sweet_shrimp', 'berry_teacake'];
 const FEED_SLOTS: Record<FeedItemId, { art: string; label: [string, string] }> = {
   silver_fish: { art: 'props/rice-bowl-full.webp', label: ['白米饭', 'Rice'] },
+  chazuke: { art: 'props/rice-bowl-chazuke.webp', label: ['茶泡饭', 'Ochazuke'] },
   sweet_shrimp: { art: 'props/rice-bowl-token.webp', label: ['Token 盖饭', 'Token rice'] },
   berry_teacake: { art: 'props/rice-onigiri-snack.webp', label: ['小饭团', 'Rice ball'] },
 };
@@ -59,16 +68,21 @@ export function Backpack({
   const items: ItemSlot[] = FEEDS.map((id) => ({
     kind: 'feed',
     id,
-    name: FEED_CATALOG[id].name,
+    name: feedDisplayName(id, t),
     count: snapshot.inventory[id] ?? 0,
   }));
   for (const id of snapshot.home.ownedDecor) {
     items.push({ kind: 'decor', id, name: DECOR_CATALOG[id].name, count: 1 });
   }
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
-  const unit = t('游戏积分', 'game credits');
-  const unitPrice =
-    selected.kind === 'feed' ? String(values['feed_' + selected.id + '_price_milli']) : '';
+  const selectedGeneral = selected.kind === 'feed' && isGeneralCreditFeed(selected.id);
+  const currencyIcon = selectedGeneral ? 'credits' : 'games';
+  const unit =
+    selected.kind === 'feed' ? feedCurrencyUnit(selected.id, t) : t('游戏积分', 'game credits');
+  const unitPrice = selected.kind === 'feed' ? String(feedPriceMilli(values, selected.id)) : '';
+  const selectedWalletMilli = String(
+    (selectedGeneral ? snapshot.wallet.generalMilli : snapshot.wallet.gameMilli) ?? '0',
+  );
   const equipped = selected.kind === 'decor' && snapshot.home.equippedDecor.includes(selected.id);
   const totalFood = FEEDS.reduce((total, id) => total + (snapshot.inventory[id] ?? 0), 0);
   const buffs = snapshot.home.buffs ?? {
@@ -96,20 +110,45 @@ export function Backpack({
           <span>{t(`口粮 ${totalFood} 份`, `${totalFood} feed servings`)}</span>
         </header>
         <div className="backpack-grid">
-          {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="backpack-slot"
-              aria-pressed={item.id === selected.id}
-              title={item.name}
-              onClick={() => setSelectedId(item.id)}
-            >
-              <BackpackArt item={item} />
-              <span>{item.kind === 'feed' ? t(...FEED_SLOTS[item.id].label) : item.name}</span>
-              <span className="backpack-slot__count">×{item.count}</span>
-            </button>
-          ))}
+          {items.map((item) => {
+            const isGeneral = item.kind === 'feed' && isGeneralCreditFeed(item.id);
+            const slotPrice =
+              item.kind === 'feed' ? formatAmount(String(feedPriceMilli(values, item.id))) : '';
+            const fullUnit = item.kind === 'feed' ? feedCurrencyUnit(item.id, t) : '';
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="backpack-slot"
+                aria-pressed={item.id === selected.id}
+                title={item.name}
+                onClick={() => setSelectedId(item.id)}
+              >
+                <BackpackArt item={item} />
+                <span className="backpack-slot__label">
+                  {item.kind === 'feed' ? t(...FEED_SLOTS[item.id].label) : item.name}
+                </span>
+                {item.kind === 'feed' && (
+                  <span
+                    className={
+                      isGeneral
+                        ? 'backpack-slot__price backpack-slot__price--general'
+                        : 'backpack-slot__price backpack-slot__price--game'
+                    }
+                  >
+                    <Icon name={isGeneral ? 'credits' : 'games'} width={12} height={12} />
+                    <span aria-hidden="true">
+                      {slotPrice} {isGeneral ? t('通用', 'General') : t('游戏', 'Game')}
+                    </span>
+                    <span className="sr-only">
+                      {slotPrice} {fullUnit}
+                    </span>
+                  </span>
+                )}
+                <span className="backpack-slot__count">×{item.count}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -119,10 +158,24 @@ export function Backpack({
             <BackpackArt item={selected} />
           </span>
           <div>
-            <h3>{selected.name}</h3>
+            <div className="backpack-selection__title-row">
+              <h3>{selected.name}</h3>
+              {selected.kind === 'feed' && (
+                <span
+                  className={
+                    selectedGeneral
+                      ? 'backpack-currency-badge backpack-currency-badge--general'
+                      : 'backpack-currency-badge backpack-currency-badge--game'
+                  }
+                >
+                  <Icon name={currencyIcon} width={13} height={13} />
+                  <span>{unit}</span>
+                </span>
+              )}
+            </div>
             <p>
               {selected.kind === 'feed'
-                ? FEED_CATALOG[selected.id].subtitle
+                ? feedSubtitleText(selected.id, t)
                 : DECOR_CATALOG[selected.id].description}
             </p>
           </div>
@@ -178,6 +231,12 @@ export function Backpack({
                 aria-describedby={!validQuantity ? 'whale-feed-range' : undefined}
                 onChange={(event) => setQuantity(event.target.value)}
               />
+              <span className="backpack-purchase__wallet">
+                <Icon name={currencyIcon} width={14} height={14} />
+                <span>
+                  {t('当前可用', 'Balance')} <Amount value={selectedWalletMilli} unit={unit} />
+                </span>
+              </span>
             </div>
             {!validQuantity && (
               <p id="whale-feed-range">
@@ -186,13 +245,19 @@ export function Backpack({
             )}
             <div className="backpack-purchase__checkout">
               <div className="backpack-purchase__price">
-                <span>
-                  {t('每份', 'Per serving')} <Amount value={unitPrice} unit={unit} />
+                <span className="backpack-purchase__line">
+                  <Icon name={currencyIcon} width={14} height={14} />
+                  <span>
+                    {t('每份', 'Per serving')} <Amount value={unitPrice} unit={unit} />
+                  </span>
                 </span>
                 {validQuantity && Number(quantity) > 1 && (
-                  <strong>
-                    {t('合计', 'Total')}{' '}
-                    <Amount value={BigInt(unitPrice) * BigInt(quantity)} unit={unit} />
+                  <strong className="backpack-purchase__line">
+                    <Icon name={currencyIcon} width={14} height={14} />
+                    <span>
+                      {t('合计', 'Total')}{' '}
+                      <Amount value={BigInt(unitPrice) * BigInt(quantity)} unit={unit} />
+                    </span>
                   </strong>
                 )}
               </div>
@@ -289,6 +354,7 @@ export function Backpack({
                 </small>
               </UiSwitch>
               {(values.feed_silver_fish_grams > values.trough_grams ||
+                (values.feed_chazuke_grams ?? 0) > values.trough_grams ||
                 values.feed_sweet_shrimp_grams > values.trough_grams) && (
                 <small className="wh-detail">
                   {t(

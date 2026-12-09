@@ -61,6 +61,13 @@ describe('Whale Haven economics', () => {
     expect(
       exchangePreview({
         ...sampleValues,
+        feed_chazuke_base_pearls: 20,
+        feed_chazuke_price_milli: 20_000_000,
+      }).bestReturnPct,
+    ).toBeCloseTo(109.2);
+    expect(
+      exchangePreview({
+        ...sampleValues,
         lot_gross_milli: 1003,
         platform_cut_bp: 3333,
         welfare_cut_bp: 100,

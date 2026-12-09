@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { normalizeDelivery, type DeliveryDiagnostics } from '@shared/observability/failure';
 import { normalizeRouteDecision } from './routeDecision';
 import {
@@ -140,7 +141,7 @@ function invalidRequest(label: string): never {
 }
 
 function requestString(value: unknown, label: string, maximum: number): string {
-  if (typeof value !== 'string' || value.length === 0 || Array.from(value).length > maximum) {
+  if (typeof value !== 'string' || value.length === 0 || exceedsCodePointLimit(value, maximum)) {
     invalidRequest(label);
   }
   for (const character of value) {

@@ -110,13 +110,17 @@ var rejectionFieldsAllowed = map[string]bool{
 	"n":                                true,
 	"request controls":                 true,
 	"messages[role=tool].content":      true,
+	"messages[role=tool].name":         true,
 	"messages[role=tool].content[].cache_control": true,
+	"messages[].thoughtSignature":                 true,
+	"messages[].tool_calls[].signature":           true,
 }
 
 var rejectionReasonsAllowed = map[string]bool{
 	"expected a number from -2 to 2":                                                  true,
 	"expected 1 to 4096 messages":                                                     true,
 	"message attribute cannot be preserved by Gemini":                                 true,
+	"the native message cannot represent a participant name":                          true,
 	"message contains an unsupported attribute":                                       true,
 	"expected a supported message role":                                               true,
 	"tool results must follow their assistant call before the next turn":              true,
@@ -291,6 +295,7 @@ var rejectionReasonsAllowed = map[string]bool{
 	"required field is missing":                                                           true,
 	"expected a nonempty model name of at most 133 characters without control characters": true,
 	"expected a boolean or null":                                                          true,
+	"expected false or null":                                                              true,
 	"expected false; embeddings do not support streaming":                                 true,
 	"expected a nonempty string, token array, or batch of at most 2048 inputs":            true,
 	"expected float or base64":                                                            true,
@@ -324,6 +329,13 @@ var rejectionReasonsAllowed = map[string]bool{
 	"OpenAI key storage policy is incompatible with this connector":                       true,
 	"stream options cannot be converted":                                                  true,
 	"role cannot be passed through to this connector":                                     true,
+	"expected a nonempty opaque signature":                                                true,
+	"expected a nonempty opaque thought signature":                                        true,
+	"expected a boolean strict setting":                                                   true,
+	"strict schema enforcement is not verified for this model":                            true,
+	"developer role requires role_policy conversion for this connector":                   true,
+	"expected a string tool name":                                                         true,
+	"tool result name does not match paired tool call":                                    true,
 
 	string(AdmissionRPM):          true,
 	string(AdmissionConcurrency):  true,
@@ -372,12 +384,12 @@ func validRejectionField(field string) bool {
 		return false
 	}
 	switch suffix {
-	case "", ".role", ".content", ".name", ".refusal", ".audio", ".annotations", ".function_call", ".tool_calls", ".tool_call_id", ".reasoning_content", ".extra_content":
+	case "", ".role", ".content", ".name", ".refusal", ".audio", ".annotations", ".function_call", ".tool_calls", ".tool_call_id", ".reasoning_content", ".extra_content", ".thoughtSignature", ".extra_content.google.thoughtSignature", ".extra_content.google.thought_signature":
 		return true
 	}
 	if sub, ok := indexedFieldSuffix(suffix, ".tool_calls[", 128); ok {
 		switch sub {
-		case "", ".type", ".id", ".function", ".function.name", ".function.arguments", ".extra_content":
+		case "", ".type", ".id", ".function", ".function.name", ".function.arguments", ".extra_content", ".signature", ".extra_content.google.thoughtSignature", ".extra_content.google.thought_signature":
 			return true
 		}
 	}

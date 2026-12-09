@@ -238,7 +238,7 @@ func (s *Service) cancelAIQueue(ctx context.Context, in CancelInput) (MutationRe
 	return finish(ctx, tx, d, 204, nil)
 }
 
-func (s *Service) clearLegacyAIQueue(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
+func (s *Service) cleanAIQueue(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
 	if s.aiAdapter == nil {
 		return false, nil
 	}

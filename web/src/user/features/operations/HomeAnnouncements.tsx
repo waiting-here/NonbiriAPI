@@ -2,18 +2,20 @@ import { useAnnouncementReturn } from '@shared/operations/useAnnouncementReturn'
 import {
   CancelledError,
   notifyManager,
+  useInfiniteQuery,
   useQueries,
-  useQuery,
   useQueryClient,
+  type InfiniteData,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   captureStationSession,
   clearStationSession,
   stationSessionMatches,
 } from '@shared/charityManagement';
 import { StatusBadge } from '@shared/components/ui';
+import { QUERY_DEFAULTS } from '@shared/query/client';
 import { ApiError, isUnauthorized } from '@shared/query/http';
 import { Link } from 'react-router';
 import { SafeAnnouncementBody } from './SafeAnnouncementBody';
@@ -22,7 +24,7 @@ import {
   normalizeAnnouncementDetail,
   type AnnouncementDetail,
 } from './data';
-import { collectHomeAnnouncementSummaries } from './homeAnnouncementsData';
+import { loadHomeAnnouncementWindow, visibleHomeAnnouncements } from './homeAnnouncementsData';
 import { CoreErrorPanel, CoreLoading, CoreTime, CoreUnavailable } from '../core/components';
 import { useCoreCopy } from '../core/copy';
 import { coreSessionMatchesAccount } from '../core/queries';
@@ -30,6 +32,7 @@ import { createHomeBodyLoader } from './homeAnnouncementBodies';
 import type {
   AccountLanguage,
   HomeAnnouncementCapability,
+  HomeAnnouncementPage,
   HomeAnnouncementSummary,
 } from '../core/types';
 import './homeAnnouncements.css';
@@ -44,6 +47,7 @@ const LANGUAGE_KEYS = {
   zh: 'home.announcement.language.zh',
   en: 'home.announcement.language.en',
 } as const;
+const noDismissals: ReadonlySet<string> = new Set();
 
 async function readForAccount<T>(
   queryClient: ReturnType<typeof useQueryClient>,
@@ -136,7 +140,9 @@ function AnnouncementCard({
         </div>
       </div>
       <h3 className="home-announcement-card__title">
-        <Link {...linkProps} id={`home-title-${summary.id}`} to={title}>{summary.title}</Link>
+        <Link {...linkProps} id={`home-title-${summary.id}`} to={title}>
+          {summary.title}
+        </Link>
       </h3>
       <div className="home-announcement-preview">
         {detail?.isSuccess ? (
@@ -158,7 +164,12 @@ function AnnouncementCard({
         </div>
       ) : null}
       <div className="home-announcement-card__actions">
-        <Link {...linkProps} id={`home-read-${summary.id}`} className="nb-btn nb-btn--secondary" to={title}>
+        <Link
+          {...linkProps}
+          id={`home-read-${summary.id}`}
+          className="nb-btn nb-btn--secondary"
+          to={title}
+        >
           {t('home.announcement.viewFull')}
         </Link>
         {summary.dismissible ? (
@@ -208,16 +219,18 @@ export function HomeAnnouncements({
     scope: '',
     keys: new Set(),
   });
-  const memoryDismissals = memoryScope.scope === accountId ? memoryScope.keys : new Set<string>();
+  const memoryDismissals = memoryScope.scope === accountId ? memoryScope.keys : noDismissals;
   const loader = capability.state === 'available' ? capability.load : null;
   const queryRoot = ['user', 'core', 'account', accountId, 'home', identity, language];
-  const announcementQuery = useQuery({
-    queryKey: [...queryRoot, 'announcements', ...[...memoryDismissals].sort()],
-    queryFn: ({ signal }) =>
+  const announcementKey = [...queryRoot, 'announcements'];
+  const announcementQuery = useInfiniteQuery({
+    queryKey: announcementKey,
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) =>
       readForAccount(queryClient, accountId, signal, async (guard) => {
         if (!loader)
           throw new ApiError('capability_unavailable', 'Announcements are unavailable.', 503);
-        return collectHomeAnnouncementSummaries(
+        return loadHomeAnnouncementWindow(
           async (cursor, pageSignal) => {
             guard();
             const result = await loader(cursor, pageSignal);
@@ -227,14 +240,31 @@ export function HomeAnnouncements({
           accountId,
           memoryDismissals,
           signal,
+          pageParam,
         );
       }),
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
     enabled: active && capability.state === 'available',
+    staleTime: QUERY_DEFAULTS.staleTime,
     gcTime: 0,
     retry: false,
   });
-  const summaries = active ? (announcementQuery.data ?? []) : [];
-  const batchLoader = useMemo(() => createHomeBodyLoader(() => identity !== '' && sessionIdentity() === identity), [identity, sessionIdentity]);
+  const summaries = useMemo(
+    () =>
+      active
+        ? visibleHomeAnnouncements(announcementQuery.data?.pages ?? [], accountId, memoryDismissals)
+        : [],
+    [active, announcementQuery.data, accountId, memoryDismissals],
+  );
+  const { hasNextPage, fetchNextPage, isFetching, isError } = announcementQuery;
+  useEffect(() => {
+    if (active && loader && summaries.length < 3 && hasNextPage && !isFetching && !isError)
+      void fetchNextPage({ cancelRefetch: false });
+  }, [active, loader, summaries.length, hasNextPage, isFetching, isError, fetchNextPage]);
+  const batchLoader = useMemo(
+    () => createHomeBodyLoader(() => identity !== '' && sessionIdentity() === identity),
+    [identity, sessionIdentity],
+  );
   const detailLoader = loadDetail ?? batchLoader;
   const detailQueries = useQueries({
     queries: summaries.map((summary) => ({
@@ -273,18 +303,46 @@ export function HomeAnnouncements({
     active && announcementQuery.isSuccess && !detailQueries.some((query) => query.isFetching),
   );
   if (!active) return null;
-  if (capability.state === 'available' && announcementQuery.isSuccess && summaries.length === 0)
-    return <Link className="nb-btn nb-btn--ghost home-announcements__archive" to="/announcements">{t('home.announcement.viewAll')}</Link>;
+  if (
+    capability.state === 'available' &&
+    announcementQuery.isSuccess &&
+    !hasNextPage &&
+    summaries.length === 0
+  )
+    return (
+      <Link className="nb-btn nb-btn--ghost home-announcements__archive" to="/announcements">
+        {t('home.announcement.viewAll')}
+      </Link>
+    );
 
   const dismiss = (summary: HomeAnnouncementSummary) => {
     if (sessionIdentity() !== identity) return;
     const key = announcementDismissalKey(accountId, summary);
     writeDismissal(key);
-    setMemoryScope((current) => {
-      const keys = current.scope === accountId ? new Set(current.keys) : new Set<string>();
-      keys.add(key);
-      return { scope: accountId, keys };
-    });
+    setMemoryScope((current) => ({
+      scope: accountId,
+      keys: new Set(current.scope === accountId ? current.keys : []).add(key),
+    }));
+    if ((announcementQuery.data?.pages.length ?? 0) > 1) {
+      // Keep the surviving notices and the last cursor as one window. A later
+      // refetch starts at the head so newly published revisions can surface.
+      queryClient.setQueryData<InfiniteData<HomeAnnouncementPage, string | null>>(
+        announcementKey,
+        (cached) => {
+          if (!cached) return cached;
+          const data = visibleHomeAnnouncements(
+            cached.pages,
+            accountId,
+            new Set(memoryDismissals).add(key),
+            Infinity,
+          );
+          const next_cursor = cached.pages[cached.pages.length - 1].next_cursor;
+          return { pages: [{ data, next_cursor }], pageParams: [null] };
+        },
+        { updatedAt: queryClient.getQueryState(announcementKey)?.dataUpdatedAt },
+      );
+    }
+    if (announcementQuery.isStale) void announcementQuery.refetch({ cancelRefetch: false });
   };
   const retryDetail = async (summary: HomeAnnouncementSummary, index: number) => {
     if (sessionIdentity() !== identity) return;
@@ -292,8 +350,12 @@ export function HomeAnnouncements({
     if (sessionIdentity() !== identity || refreshed.isError) return;
     // A changed revision gets its own detail query. An unchanged summary
     // still needs a manual retry because automatic error retries are disabled.
-    if (refreshed.data?.some((next) => sameSummary(next, summary)))
-      await detailQueries[index]?.refetch();
+    const visible = visibleHomeAnnouncements(
+      refreshed.data?.pages ?? [],
+      accountId,
+      memoryDismissals,
+    );
+    if (visible.some((next) => sameSummary(next, summary))) await detailQueries[index]?.refetch();
   };
 
   return (
@@ -310,7 +372,7 @@ export function HomeAnnouncements({
         <CoreUnavailable compact />
       ) : announcementQuery.isPending ? (
         <CoreLoading compact />
-      ) : announcementQuery.error ? (
+      ) : announcementQuery.error && !announcementQuery.isFetchNextPageError ? (
         <CoreErrorPanel
           compact
           error={announcementQuery.error}
@@ -330,6 +392,13 @@ export function HomeAnnouncements({
             />
           ))}
         </ul>
+      )}
+      {announcementQuery.isFetchNextPageError && (
+        <CoreErrorPanel
+          compact
+          error={announcementQuery.error}
+          onRetry={() => void fetchNextPage()}
+        />
       )}
     </section>
   );

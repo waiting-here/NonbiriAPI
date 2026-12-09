@@ -36,9 +36,13 @@ export function CatchBoard({
     live = useRef<HTMLDivElement>(null),
     keys = useRef(new Set<string>());
   useEffect(() => {
+    let frame: number | null = null;
     const node = canvas.current!,
-      renderer = createRenderer(node, phrases, english);
-    const observer = new ResizeObserver(renderer.resize);
+      renderer = createRenderer(node, phrases, english, schedule);
+    const observer = new ResizeObserver(() => {
+      renderer.resize();
+      schedule();
+    });
     observer.observe(node);
     renderer.resize();
     const text = (zh: string, en: string) => (english ? en : zh);
@@ -54,6 +58,7 @@ export function CatchBoard({
     };
     const off = session?.subscribe(() => {
       if (!session.active && session.countdown === null) clear();
+      schedule();
     });
     const keydown = (e: KeyboardEvent) => {
       if (
@@ -95,7 +100,6 @@ export function CatchBoard({
     window.addEventListener('blur', clear);
     let previous = session?.state,
       wasActive = false,
-      frame = 0,
       lastTime = 0,
       toastUntil = 0,
       bubbleUntil = 0,
@@ -112,8 +116,11 @@ export function CatchBoard({
       toast.current!.className = 'toast visible' + (danger ? ' danger-toast' : '');
       toastUntil = activeTime + duration;
     };
+    function schedule() {
+      if (frame === null) frame = requestAnimationFrame(paint);
+    }
     function paint(now: number) {
-      frame = requestAnimationFrame(paint);
+      frame = null;
       const dt = lastTime ? Math.min(0.045, (now - lastTime) / 1000) : 0.016;
       lastTime = now;
       session?.frame();
@@ -251,11 +258,15 @@ export function CatchBoard({
           renderer.paint(drawing ?? null, !!session?.active, index === 0 ? dt : 0, event),
         );
       else renderer.paint(drawing ?? null, !!session?.active, dt);
+      if (!session || session.active || session.countdown !== null) schedule();
+      else lastTime = 0;
     }
-    frame = requestAnimationFrame(paint);
+    document.fonts?.addEventListener('loadingdone', schedule);
+    schedule();
     return () => {
       clear();
-      cancelAnimationFrame(frame);
+      if (frame !== null) cancelAnimationFrame(frame);
+      document.fonts?.removeEventListener('loadingdone', schedule);
       observer.disconnect();
       renderer.destroy();
       off?.();

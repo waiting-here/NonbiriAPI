@@ -181,7 +181,7 @@ describe('charity catalog panel', () => {
     expect(screen.getByRole('button', { name: 'Remove access filter' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Remove availability filter' })).toBeVisible();
     expect(screen.getByText(/<b>plain<\/b>/)).toBeVisible();
-    expect(rendered.container.querySelector('.charity-model-preview b')).toBeNull();
+    expect(rendered.container.querySelector('.charity-catalog-summary b')).toBeNull();
     expect(screen.getByText('L1, L3, L5')).toBeVisible();
     expect(screen.getAllByText('Available now').length).toBeGreaterThanOrEqual(1);
     const toggle = screen.getByRole('button', { name: '[公益]provider/plain' });

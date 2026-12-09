@@ -13,10 +13,12 @@ export function SpecialBackdrop({
   theme,
   dark,
   high,
+  stageSize,
 }: {
   theme: SpecialTheme;
   dark: boolean;
   high: boolean;
+  stageSize: readonly [number, number];
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { playback, animated } = useBackgroundPlayback();
@@ -45,6 +47,7 @@ export function SpecialBackdrop({
         <TomorrowArtwork
           walking
           variant="appearance"
+          stageSize={stageSize}
           dark={dark}
           animated={false}
           className="nb-tomorrow-still"

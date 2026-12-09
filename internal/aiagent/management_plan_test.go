@@ -25,7 +25,7 @@ func (o *managementTestOperations) Tools(ctx context.Context, a Actor, automatic
 func (o *managementTestOperations) PreviewManagement(context.Context, Actor, Operation) (OperationPreview, error) {
 	return OperationPreview{Title: "Synthetic management change"}, nil
 }
-func (o *managementTestOperations) ExecuteManagement(ctx context.Context, _ Actor, _ Operation, _ string) (json.RawMessage, error) {
+func (o *managementTestOperations) ExecuteManagement(ctx context.Context, _ Actor, _ Operation, _, _ string) (json.RawMessage, error) {
 	o.calls.Add(1)
 	if o.execute != nil {
 		return o.execute(ctx)
@@ -111,7 +111,7 @@ func TestManagementPlanRecoveryAndRevokedAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, err := f.s.Decide(context.Background(), f.actor, plan.ID, true, "retry after restart")
-	if err != nil || after.State != "failed" || !strings.Contains(string(after.Result), "unknown") || ops.calls.Load() != 0 {
+	if err != nil || after.State != "failed" || !strings.Contains(string(after.Result), "unknown") || !strings.Contains(string(after.Result), unknownManagementGuidance) || ops.calls.Load() != 0 {
 		t.Fatal("recovery repeated an uncertain operation", after, err)
 	}
 }
@@ -134,7 +134,7 @@ func TestManagementHandlerPanicIsUncertainAndNeverReplayed(t *testing.T) {
 	f, ops, _, plan := managementPlanFixture(t)
 	ops.execute = func(context.Context) (json.RawMessage, error) { panic("synthetic interruption") }
 	result, err := f.s.Decide(t.Context(), f.actor, plan.ID, true, "")
-	if err != nil || result.State != "failed" || !strings.Contains(string(result.Result), "unknown") {
+	if err != nil || result.State != "failed" || !strings.Contains(string(result.Result), "unknown") || !strings.Contains(string(result.Result), unknownManagementGuidance) {
 		t.Fatal(result, err)
 	}
 	if _, err = f.s.Decide(t.Context(), f.actor, plan.ID, true, ""); err != nil || ops.calls.Load() != 1 {

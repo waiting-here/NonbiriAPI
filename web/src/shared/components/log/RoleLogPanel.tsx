@@ -1663,7 +1663,9 @@ function ScopedRoleLogPanel({
                         <UserFailureRecoveryLinks
                           request={detailRequest}
                           hasAttempts={Boolean(
-                            detailData && 'attempts' in detailData && detailData.attempts.data.length > 0,
+                            detailData &&
+                            'attempts' in detailData &&
+                            detailData.attempts.data.length > 0,
                           )}
                         />
                       ) : null}
@@ -1838,7 +1840,9 @@ function ScopedRoleLogPanel({
             />
           </div>
         ) : null}
-        {role !== 'user' ? <RawStorageSummary key={`${role}:${accountID}`} role={role} /> : null}
+        {role !== 'user' && accountID ? (
+          <RawStorageSummary key={`${role}:${accountID}`} role={role} accountID={accountID} />
+        ) : null}
       </InspectionWorkspace>
     </Card>
   );

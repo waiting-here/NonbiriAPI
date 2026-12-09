@@ -52,3 +52,46 @@ func TestGlobalOnlySharesWindowWithoutPersonalBucketAndStartsAtDispatch(t *testi
 		t.Fatal("dispatched hit never expired", current)
 	}
 }
+
+func TestGlobalRetryDeadlineWithImportedUserAndWaitingDispatch(t *testing.T) {
+	clock := newFakeClock()
+	cfg := rpmTestConfig()
+	cfg.GlobalLimit = 2
+	r, err := NewRPM(cfg, WithClock(clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	wait, d, err := r.ReserveGlobal(t.Context())
+	if err != nil || !d.Allowed {
+		t.Fatal(d, err)
+	}
+	clock.Advance(2 * time.Second)
+	if d, err := r.Record("person"); err != nil || !d.Allowed {
+		t.Fatal(d, err)
+	}
+	now := clock.Now()
+	if err := r.MergeUser("recovered", []WindowFact{{ID: "user-only", At: now.Add(-9 * time.Second), Expires: now.Add(time.Second)}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want time.Duration) {
+		t.Helper()
+		_, d, err := r.ReserveGlobal(t.Context())
+		if err != nil || d.Allowed || d.Reason != RPMGlobalLimit || d.RetryAfter != want {
+			t.Fatal(d, err, want)
+		}
+	}
+	check(8 * time.Second)
+	clock.Advance(8 * time.Second)
+	check(2 * time.Second)
+	if !wait.Commit() {
+		t.Fatal("dispatch failed")
+	}
+	check(2 * time.Second)
+	clock.Advance(2 * time.Second)
+	h, d, err := r.ReserveGlobal(t.Context())
+	if err != nil || !d.Allowed {
+		t.Fatal(d, err)
+	}
+	h.Release()
+}

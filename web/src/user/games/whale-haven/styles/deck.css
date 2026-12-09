@@ -801,6 +801,77 @@
     color: var(--nb-color-accent);
     font-size: 0.69rem;
   }
+  .backpack-slot__label {
+    font-weight: var(--nb-font-weight-semibold);
+    line-height: 1.25;
+    text-align: center;
+  }
+  .backpack-slot__price {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    max-width: 100%;
+    padding: 0.1rem 0.36rem;
+    border-radius: 999px;
+    border: 1px solid var(--nb-color-border);
+    background: var(--nb-color-surface);
+    color: var(--nb-color-text-muted);
+    font-size: 0.66rem;
+    font-weight: 660;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .backpack-slot__price--general {
+    border-color: color-mix(in srgb, var(--champagne-gold) 65%, var(--nb-color-border));
+    background: color-mix(in srgb, var(--champagne-gold) 16%, var(--nb-color-surface));
+    color: var(--nb-color-text);
+  }
+  .backpack-slot__price svg,
+  .backpack-currency-badge svg,
+  .backpack-purchase__wallet svg,
+  .backpack-purchase__line svg {
+    flex: none;
+  }
+  .backpack-selection__title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+  }
+  .backpack-currency-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.24rem;
+    padding: 0.12rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid var(--nb-color-border);
+    background: var(--nb-color-accent-quiet);
+    color: var(--nb-color-accent);
+    font-size: var(--nb-font-size-xs);
+    font-weight: var(--nb-font-weight-semibold);
+    white-space: nowrap;
+  }
+  .backpack-currency-badge--general {
+    border-color: color-mix(in srgb, var(--champagne-gold) 65%, var(--nb-color-border));
+    background: color-mix(in srgb, var(--champagne-gold) 18%, var(--nb-color-surface));
+    color: var(--nb-color-text);
+  }
+  .backpack-purchase__wallet,
+  .backpack-purchase__line {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.28rem;
+    min-width: 0;
+  }
+  .backpack-purchase__wallet {
+    margin-inline-start: auto;
+    color: var(--nb-color-text-muted);
+    font-size: var(--nb-font-size-xs);
+    font-variant-numeric: tabular-nums;
+  }
   .backpack-selection {
     display: grid;
     gap: var(--nb-space-3);

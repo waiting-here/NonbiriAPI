@@ -10,20 +10,13 @@ import (
 	"testing"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 )
-
-func explicitCacheModel() gatewaypolicy.Model {
-	model := cacheModel()
-	model.Cache = gatewaypolicy.AnthropicExplicitCache
-	return model
-}
 
 func compiledTree(t *testing.T, raw string, native map[string]json.RawMessage) map[string]any {
 	t.Helper()
 	req := chat(t, raw)
 	defer req.Clear()
-	body, err := CompileWithModel(req, "", explicitCacheModel(), native)
+	body, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", anthropicCacheModel, native)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +58,7 @@ func TestExplicitCacheMergeAndBreakpointLimit(t *testing.T) {
 		`{"model":"x","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":""}]}`,
 	} {
 		req := chat(t, raw)
-		_, err := CompileWithModel(req, "", explicitCacheModel(), nil)
+		_, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", anthropicCacheModel, nil)
 		req.Clear()
 		var rejection *contract.RequestRejection
 		if !errors.As(err, &rejection) || rejection.Stage != "native compile" || rejection.Field != "cache_control" {
@@ -107,7 +100,7 @@ func TestToolTextArraysPreserveIdentityAndCachePosition(t *testing.T) {
 	raw := toolHistory + `[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}},{"type":"text","text":"b"}]}]}`
 	req := chat(t, raw)
 	defer req.Clear()
-	_, err := CompileWithModel(req, "", explicitCacheModel(), nil)
+	_, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", anthropicCacheModel, nil)
 	var rejection *contract.RequestRejection
 	if !errors.As(err, &rejection) || rejection.Field != "messages[role=tool].content[].cache_control" {
 		t.Fatalf("%v", err)
@@ -140,7 +133,7 @@ func TestExplicitNativeCacheLoweringAndProtectedMappings(t *testing.T) {
 		{"/prompt": json.RawMessage(`[]`)},
 		{"/tools": json.RawMessage(`[]`)},
 	} {
-		_, err := CompileWithModel(req, "", explicitCacheModel(), native)
+		_, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", anthropicCacheModel, native)
 		var rejection *contract.RequestRejection
 		if !errors.As(err, &rejection) || rejection.Stage != "native adaptation" {
 			t.Fatalf("%v", err)
@@ -148,7 +141,7 @@ func TestExplicitNativeCacheLoweringAndProtectedMappings(t *testing.T) {
 	}
 	req2 := chat(t, `{"model":"x","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call-a","type":"function","function":{"name":"lookup","arguments":"{\"id\":9007199254740993}"}}]}]}`)
 	defer req2.Clear()
-	body, err := CompileWithModel(req2, "", explicitCacheModel(), map[string]json.RawMessage{"/providerOptions/anthropic/effort": json.RawMessage(`"low"`)})
+	body, err := CompileForTarget(contract.TypeAISDKGatewayV3, req2, "", anthropicCacheModel, map[string]json.RawMessage{"/providerOptions/anthropic/effort": json.RawMessage(`"low"`)})
 	if err != nil || !strings.Contains(string(body), "9007199254740993") {
 		t.Fatalf("%s %v", body, err)
 	}
@@ -202,13 +195,13 @@ func TestNativeCacheAliasesCannotBypassPolicyOrMarkers(t *testing.T) {
 	for _, name := range []string{"cacheControl", "cache_control"} {
 		path := "/providerOptions/anthropic/" + name
 		for _, raw := range []string{`null`, `false`, `{"type":"ephemeral","ttl":"2h"}`, `{"type":"ephemeral","extra":1}`} {
-			_, err := CompileWithModel(request, "", explicitCacheModel(), map[string]json.RawMessage{path: json.RawMessage(raw)})
+			_, err := CompileForTarget(contract.TypeAISDKGatewayV3, request, "", anthropicCacheModel, map[string]json.RawMessage{path: json.RawMessage(raw)})
 			var rejection *contract.RequestRejection
 			if !errors.As(err, &rejection) {
 				t.Fatalf("invalid native marker accepted: %s %v", name, err)
 			}
 		}
-		_, err := CompileWithModel(request, "", gatewaypolicy.Model{}, map[string]json.RawMessage{path: json.RawMessage(`{"type":"ephemeral"}`)})
+		_, err := CompileForTarget(contract.TypeAISDKGatewayV3, request, "", "custom-model", map[string]json.RawMessage{path: json.RawMessage(`{"type":"ephemeral"}`)})
 		var rejection *contract.RequestRejection
 		if !errors.As(err, &rejection) || rejection.Stage != "model preflight" {
 			t.Fatalf("policy bypassed: %v", err)
@@ -221,28 +214,28 @@ func TestNativeCacheAliasesCannotBypassPolicyOrMarkers(t *testing.T) {
 	}
 	explicit := chat(t, `{"model":"x","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"hello"}]}`)
 	defer explicit.Clear()
-	_, err := CompileWithModel(explicit, "", explicitCacheModel(), map[string]json.RawMessage{"/providerOptions/anthropic/cache_control": json.RawMessage(`{"type":"ephemeral","ttl":"1h"}`)})
+	_, err := CompileForTarget(contract.TypeAISDKGatewayV3, explicit, "", anthropicCacheModel, map[string]json.RawMessage{"/providerOptions/anthropic/cache_control": json.RawMessage(`{"type":"ephemeral","ttl":"1h"}`)})
 	var rejection *contract.RequestRejection
 	if !errors.As(err, &rejection) || rejection.Stage != "native adaptation" {
 		t.Fatalf("translated cache overwritten: %v", err)
 	}
 }
 
-func TestRootNativeCacheKeepsRootAndMergesFinalBreakpointSlot(t *testing.T) {
+func TestBedrockAnthropicPrefixLowersExplicitCacheAndMergesFinalSlot(t *testing.T) {
 	req := chat(t, `{"model":"x","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":[{"type":"text","text":"a","cache_control":{"type":"ephemeral"}},{"type":"text","text":"b","cache_control":{"type":"ephemeral"}},{"type":"text","text":"c","cache_control":{"type":"ephemeral"}},{"type":"text","text":"d","cache_control":{"type":"ephemeral","ttl":"5m"}}]}]}`)
 	defer req.Clear()
-	body, err := CompileWithModel(req, "", cacheModel(), nil)
+	body, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", "bedrock/anthropic.claude-opus-5-5-v1:0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var tree map[string]any
-	if json.Unmarshal(body, &tree) != nil || nativeCache(tree) == nil {
-		t.Fatal("existing root-native mode changed")
+	if json.Unmarshal(body, &tree) != nil || nativeCache(tree) != nil {
+		t.Fatalf("Bedrock Anthropic root marker was not lowered: %s", body)
 	}
 }
 
 func TestMixedCacheTTLsFollowEffectiveBreakpointOrder(t *testing.T) {
-	for _, model := range []gatewaypolicy.Model{explicitCacheModel(), cacheModel()} {
+	for _, model := range []string{anthropicCacheModel, "bedrock/anthropic.claude-sonnet-5-5-v1:0"} {
 		for _, tc := range []struct {
 			name, raw string
 			valid     bool
@@ -256,10 +249,10 @@ func TestMixedCacheTTLsFollowEffectiveBreakpointOrder(t *testing.T) {
 			{"tools-long-before-prompt-short", `{"model":"x","messages":[{"role":"user","content":[{"type":"text","text":"last","cache_control":{"type":"ephemeral","ttl":"5m"}}]}],"tools":[{"type":"function","cache_control":{"type":"ephemeral","ttl":"1h"},"function":{"name":"lookup","parameters":{"type":"object"}}}]}`, true},
 			{"tools-short-before-prompt-long", `{"model":"x","messages":[{"role":"user","content":[{"type":"text","text":"last","cache_control":{"type":"ephemeral","ttl":"1h"}}]}],"tools":[{"type":"function","cache_control":{"type":"ephemeral"},"function":{"name":"lookup","parameters":{"type":"object"}}}]}`, false},
 		} {
-			t.Run(model.Cache+"/"+tc.name, func(t *testing.T) {
+			t.Run(model+"/"+tc.name, func(t *testing.T) {
 				req := chat(t, tc.raw)
 				defer req.Clear()
-				_, err := CompileWithModel(req, "", model, nil)
+				_, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", model, nil)
 				if tc.valid {
 					if err != nil {
 						t.Fatal(err)
@@ -277,7 +270,7 @@ func TestMixedCacheTTLsFollowEffectiveBreakpointOrder(t *testing.T) {
 	req := chat(t, `{"model":"x","messages":[{"role":"system","content":[{"type":"text","text":"system","cache_control":{"type":"ephemeral"}}]},{"role":"user","content":"last"}]}`)
 	defer req.Clear()
 	for _, name := range []string{"cacheControl", "cache_control"} {
-		_, err := CompileWithModel(req, "", explicitCacheModel(), map[string]json.RawMessage{"/providerOptions/anthropic/" + name: json.RawMessage(`{"type":"ephemeral","ttl":"1h"}`)})
+		_, err := CompileForTarget(contract.TypeAISDKGatewayV3, req, "", anthropicCacheModel, map[string]json.RawMessage{"/providerOptions/anthropic/" + name: json.RawMessage(`{"type":"ephemeral","ttl":"1h"}`)})
 		var rejection *contract.RequestRejection
 		if !errors.As(err, &rejection) || rejection.Stage != "native compile" || rejection.Field != "cache_control" {
 			t.Fatalf("native TTL-order bypass: %v", err)

@@ -1,3 +1,4 @@
+import { blueWhaleAmountKeys } from '@shared/games/bluewhale';
 import { useAdminSession } from '../data';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -350,8 +351,7 @@ function canonicalGamesDraft(draft: GamesConfig): GamesConfig {
     if (milli === null) return value;
     return `${milli / 1000n}${milli % 1000n ? '.' + (milli % 1000n).toString().padStart(3, '0').replace(/0+$/, '') : ''}`;
   };
-  for (const key of ['price', 'express_first_clear_reward', 'voyage_first_clear_reward'] as const)
-    result.bluewhale[key] = canonical(result.bluewhale[key]);
+  for (const key of blueWhaleAmountKeys) result.bluewhale[key] = canonical(result.bluewhale[key]);
   result.steadycatch.price = canonical(result.steadycatch.price);
   result.steadycatch.first_clear_reward = canonical(result.steadycatch.first_clear_reward);
   for (const bait of ['worm', 'lure', 'premium'] as const)
@@ -435,11 +435,7 @@ function GamesEditor({
         game: 'bluewhale',
         message: text('请先开启小游戏总开关。', 'Enable the games master switch first.'),
       };
-    if (
-      (['price', 'express_first_clear_reward', 'voyage_first_clear_reward'] as const).some(
-        (key) => amountMilli(draft.bluewhale[key]) === null,
-      )
-    )
+    if (blueWhaleAmountKeys.some((key) => amountMilli(draft.bluewhale[key]) === null))
       return {
         game: 'bluewhale',
         message: text(
@@ -572,10 +568,7 @@ function GamesEditor({
     if (game === 'lakenotes')
       return text('免费常驻 · 四向兑换', 'Free play · four exchange directions');
     if (game === 'bluewhale')
-      return text(
-        '两种航次各发一次首通通用积分',
-        'Each mode awards general credits on its first clear',
-      );
+      return text('五种玩法 · 每个进阶独立发奖', 'Five modes · one reward per challenge level');
     if (game === 'steadycatch')
       return text(
         '90 秒接物挑战 · 仅首通奖励',
@@ -677,7 +670,9 @@ function GamesEditor({
         onDiscard={restore}
         saveLabel={t('admin.games.save')}
         discardLabel={t('admin.games.restoreAuthorityValues')}
-        dirtyLabel={(count) => text(`${count} 项未保存`, `${count} unsaved changes`)}
+        dirtyLabel={(count) =>
+          text(`${count} 项未保存`, count === 1 ? '1 unsaved change' : `${count} unsaved changes`)
+        }
       />
       {confirmPause && (
         <ConfirmDialog

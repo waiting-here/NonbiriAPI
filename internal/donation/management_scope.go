@@ -75,7 +75,7 @@ func scopeHandler(next AuthorizedUserHandler) AuthorizedUserHandler {
 
 func scopedDonationRoute(route string) bool {
 	switch route {
-	case routeStewardSources, routeStewardSourceKeys, routeStewardKeys, routeStewardKey,
+	case routeStewardSources, routeStewardSourceKeys, routeStewardKeys, routeStewardKey, routeStewardKeyCatalog,
 		routeStewardRecurring, routeStewardModelLimits, routeStewardFailurePolicy, routeStewardFailureReset,
 		routeStewardFailureReset + "/selection", routeStewardDiscoverySelection:
 		return true
@@ -188,6 +188,8 @@ func (s *Service) ManageKeySession(ctx context.Context, userID, donationID, keyI
 	var value any = result.steward
 	if result.trainee != nil {
 		value = *result.trainee
+	} else if result.originalKey != nil {
+		value = *result.originalKey
 	}
 	return resources.MutationResult[any]{Value: value, Status: result.status, Body: result.body, Replayed: result.replayed}, nil
 }

@@ -55,7 +55,7 @@ func testCompatibleActiveCast(t *testing.T, savedRulesID string) {
 		t.Fatal(err)
 	}
 	migrateFixtureLake(t, f)
-	state.Snapshot.LegacyBarbedFollow = true
+	state.Snapshot.FollowHooks = state.Snapshot.Effects.BarbedCount
 	draws := f.random.draws.Load()
 	current, err := f.service.Cast(f.ctx(f.user), f.user, id)
 	if err != nil || !reflect.DeepEqual(current.Cast.State, state) || !reflect.DeepEqual(current.Profile.Profile, paused.Value.Profile.Profile) {

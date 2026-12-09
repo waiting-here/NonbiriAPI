@@ -39,7 +39,7 @@ func (s *Service) decodeIngress(ctx context.Context, user int64, body []byte, op
 	if err != nil {
 		return nil, nil, false, err
 	}
-	envelope, err := openai.DecodeRequestEnvelope(bytes.NewReader(body), limit, operation)
+	envelope, err := openai.InspectRequestEnvelope(body, limit, operation)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -63,29 +63,34 @@ func (s *Service) decodeEnvelope(ctx context.Context, user int64, body []byte, e
 	var now int64
 	var personal PersonalPreflight
 	var adaptation *requestadaptation.Snapshot
+	var exclusions []string
 	if !charity && s.adaptations != nil {
 		personal, adaptation, err = s.personalIngressPolicy(ctx, user, envelope.Model)
 		if err != nil {
 			return nil, nil, false, err
 		}
 		defer adaptation.Clear()
-		filtered, err = envelope.WithoutFields(adaptation.Document.ExcludedRequestFields)
-		if err != nil {
-			return nil, nil, false, err
-		}
+		exclusions = adaptation.Document.ExcludedRequestFields
 	}
 	if charity {
 		policy, now, err = s.ingressPolicy(ctx, user, envelope.Model)
 		if err != nil {
 			return nil, nil, true, err
 		}
-		filtered, err = envelope.WithoutFields(policy.ExcludedRequestFields)
+		exclusions = policy.ExcludedRequestFields
+	}
+	if len(exclusions) > 0 {
+		filtered, err = envelope.WithoutFields(exclusions)
 		if err != nil {
-			return nil, nil, true, err
+			return nil, nil, charity, err
 		}
 	}
 	var request *validatedRequest
-	if len(multipart) == 1 && multipart[0] != nil {
+	if operation == contract.OperationChatCompletions && len(exclusions) == 0 {
+		var chat *openai.ChatRequest
+		chat, err = envelope.TakeChatRequest()
+		request = chatRequest(chat)
+	} else if len(multipart) == 1 && multipart[0] != nil {
 		var decoded *openai.InferenceRequest
 		decoded, err = multipart[0].Decode(filtered, operation, limit)
 		request = inferenceRequest(decoded)
@@ -111,7 +116,7 @@ func (s *Service) decodeEnvelope(ctx context.Context, user int64, body []byte, e
 		if request != nil {
 			request.Clear()
 		}
-		if charity || adaptation != nil {
+		if len(exclusions) > 0 {
 			clear(filtered)
 		}
 		return nil, nil, charity, err
@@ -174,7 +179,7 @@ func (s *Service) bindDirectPolicy(ctx context.Context, user int64, request *val
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	copy := request.CloneForAttempt()
+	copy := request.cloneWithPolicy()
 	copy.policyModelID, copy.policyDecisionNow = policy.ModelID, now
 	role := policy.RolePolicy.Clone()
 	copy.roleSnapshot = &role
@@ -186,7 +191,7 @@ func (s *Service) bindDirectPolicy(ctx context.Context, user int64, request *val
 	}
 	filtered := body
 	if len(policy.ExcludedRequestFields) > 0 {
-		envelope, decodeErr := openai.DecodeRequestEnvelope(bytes.NewReader(body), request.bodyLimit(), request.operation)
+		envelope, decodeErr := openai.InspectRequestEnvelope(body, request.bodyLimit(), request.operation)
 		if decodeErr != nil {
 			copy.Clear()
 			return nil, nil, nil, decodeErr
@@ -243,7 +248,7 @@ func (s *Service) bindDirectPersonalPolicy(ctx context.Context, user int64, requ
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	copy := request.CloneForAttempt()
+	copy := request.cloneWithPolicy()
 	copy.personalAdaptation = snapshot
 	copy.policyModelID = policy.ModelID
 	copy.personalPolicy = &policy
@@ -254,7 +259,7 @@ func (s *Service) bindDirectPersonalPolicy(ctx context.Context, user int64, requ
 	}
 	filtered := body
 	if len(fields) > 0 {
-		envelope, err := openai.DecodeRequestEnvelope(bytes.NewReader(body), request.bodyLimit(), request.operation)
+		envelope, err := openai.InspectRequestEnvelope(body, request.bodyLimit(), request.operation)
 		if err != nil {
 			copy.Clear()
 			return nil, nil, nil, err

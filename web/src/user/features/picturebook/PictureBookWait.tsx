@@ -43,10 +43,12 @@ export function PictureBookWait({ status }: { readonly status: TaskStatus }) {
   }, [playing]);
   if ((!active && status !== 'queued') || (failed & 1) !== 0) return null;
   const shown = reduced || !active || failed !== 0 ? 0 : frame;
+  const sources =
+    (active && visible && !reduced) || (loaded & 14) !== 0 ? frames : frames.slice(0, 1);
   return (
     <div className="picturebook-wait">
       <div className="picturebook-wait__frames" aria-hidden="true">
-        {frames.map((src, index) => (
+        {sources.map((src, index) => (
           <img
             key={src}
             src={src}

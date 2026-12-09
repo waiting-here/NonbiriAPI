@@ -259,7 +259,7 @@ func TestCapabilityFilterPrecedesAcceptanceAndKeepsOnlySupportedCandidates(t *te
 		Success: true, Committed: true, Failure: connectorcontract.FailureNone,
 		UpstreamStatus: http.StatusOK, ClientStatus: http.StatusOK,
 	}}
-	request := decodeChatForTest(t, `{"model":"provider/model","messages":[{"role":"user","content":"hi"}],"n":1}`)
+	request := decodeChatForTest(t, `{"model":"provider/model","messages":[{"role":"user","content":"hi"}],"n":2}`)
 	recorder := httptest.NewRecorder()
 
 	fixture.service.Chat(context.Background(), recorder, 1, request, []byte(`{}`), "application/json", "en")

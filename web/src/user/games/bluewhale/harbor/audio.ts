@@ -37,7 +37,7 @@ export class HarborAudio {
   dispose() {
     this.audible = false;
     this.activated = false;
-    this.score?.select(null, false);
+    this.score?.dispose();
     if (this.ctx) void this.ctx.close().catch(() => {});
   }
 
@@ -47,6 +47,8 @@ export class HarborAudio {
 
   present(scene: HarborTrack, quiet: boolean, enabled: boolean, { musicVolume, effectsVolume }: VolumeLevels) {
     const audible = enabled && (musicVolume > 0 || effectsVolume > 0);
+    const wasMusicAudible = this.audible && this.musicVolume > 0;
+    const isMusicAudible = audible && musicVolume > 0;
     const outputChanged = audible !== this.audible;
     const dimChanged = quiet !== this.quiet;
     const musicChanged = musicVolume !== this.musicVolume || dimChanged;
@@ -57,6 +59,9 @@ export class HarborAudio {
     this.audible = audible;
     this.musicVolume = musicVolume;
     this.effectsVolume = effectsVolume;
+    if (!wasMusicAudible && isMusicAudible) {
+      this.score?.retryFailed();
+    }
     this.score?.select(musicVolume > 0 ? scene : null, audible);
     if (!this.ctx || !this.master || !this.musicBus || !this.effectsBus) return;
     if (musicChanged) setGain(this.musicBus, this.musicGain, audible ? (dimChanged ? 0.15 : volumeFade) : 0);

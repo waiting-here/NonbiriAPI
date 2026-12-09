@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/agentplan"
+	"github.com/waiting-here/NonbiriAPI/internal/authz"
 )
 
 type agentReadInput struct {
@@ -77,6 +78,13 @@ func (s *Service) AgentRead(ctx context.Context, tx *sql.Tx, actor agentplan.Act
 		return nil, err
 	}
 	s.attachModelCloudflareMode(models)
+	// Describe the grant, never whether a particular hidden binding exists.
+	bindingScope := "full"
+	if scope.DonationScope == authz.DonationScopeNone {
+		bindingScope = "unavailable"
+	} else if scope.RestrictedKeys() {
+		bindingScope = "visible_only"
+	}
 	type item struct {
 		Model    any            `json:"model"`
 		Bindings *AdminBindings `json:"bindings,omitempty"`
@@ -95,7 +103,7 @@ func (s *Service) AgentRead(ctx context.Context, tx *sql.Tx, actor agentplan.Act
 		if role != roleAdmin {
 			v.Model = stewardModel(model)
 		}
-		if scope.DonationScope != "none" {
+		if scope.DonationScope != authz.DonationScopeNone {
 			bindings, err := readAdminBindingsTx(ctx, tx, id)
 			if err != nil {
 				return nil, err
@@ -127,9 +135,10 @@ func (s *Service) AgentRead(ctx context.Context, tx *sql.Tx, actor agentplan.Act
 		data = append(data, encoded)
 	}
 	return agentplan.MarshalRead(struct {
-		Data  []json.RawMessage `json:"data"`
-		Total string            `json:"total"`
-	}{data, strconv.Itoa(len(data))})
+		Data         []json.RawMessage `json:"data"`
+		Total        string            `json:"total"`
+		BindingScope string            `json:"binding_scope"`
+	}{data, strconv.Itoa(len(data)), bindingScope})
 }
 func stripAgentCredentialHints(value any) {
 	switch v := value.(type) {

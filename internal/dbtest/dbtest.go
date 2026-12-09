@@ -6,6 +6,7 @@
 package dbtest
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,4 +49,19 @@ func EnsureOwnerOnlyParent(t testing.TB, path string) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatalf("dbtest: chmod database parent %s to 0700: %v", dir, err)
 	}
+}
+
+// SnapshotForOfflineUpgrade copies a populated fixture into a private source
+// database with the same filesystem permissions used for an offline upgrade.
+func SnapshotForOfflineUpgrade(t testing.TB, source *sql.DB) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "source.db")
+	EnsureOwnerOnlyParent(t, path)
+	if _, err := source.ExecContext(t.Context(), "VACUUM INTO ?", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

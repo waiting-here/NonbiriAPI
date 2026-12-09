@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"strings"
 	"testing"
 
@@ -47,15 +45,12 @@ func TestGenerationEffortDispatchMatchesPreflight(t *testing.T) {
 	}{
 		{contract.TypeGoogleGemini, contract.OperationChatCompletions, "models/gemini-3.8-flash", `{"model":"public","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"medium"}`, "MEDIUM"},
 		{contract.TypeGoogleGemini, contract.OperationChatCompletions, "gemini-3.8-flash", `{"model":"public","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"xhigh"}`, ""},
-		{contract.TypeAISDKGatewayV4, contract.OperationResponses, "private", `{"model":"public","input":"hi","reasoning":{"effort":"medium"}}`, "medium"},
+		{contract.TypeAISDKGatewayV4, contract.OperationResponses, "openai/private", `{"model":"public","input":"hi","reasoning":{"effort":"medium"}}`, "medium"},
 		{contract.TypeOpenAIChatCompletions, contract.OperationResponses, "private", `{"model":"public","input":"hi","reasoning":{"effort":"medium"}}`, "medium"},
 	} {
 		t.Run(string(tc.kind)+"/"+tc.want, func(t *testing.T) {
 			input := gatewayWiringInput(t, tc.kind, tc.operation, tc.input)
 			input.Target = contract.NewTarget(tc.kind, input.Target.BaseURL(), tc.model)
-			if tc.kind == contract.TypeAISDKGatewayV4 {
-				input.Policy.GatewayModel = &gatewaypolicy.Model{Storage: gatewaypolicy.OmitFalse}
-			}
 			preflight := gatewayWiringCheck(reg, input)
 			if (preflight == nil) != (tc.want != "") {
 				t.Fatalf("unexpected preflight: %v", preflight)

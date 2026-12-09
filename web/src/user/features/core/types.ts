@@ -19,6 +19,8 @@ export type CreditAsset = 'general' | 'game';
 export type AccountLanguage = '' | 'zh' | 'en';
 export type ExplicitLanguage = Exclude<AccountLanguage, ''>;
 export type RouteStrategy = 'ordered' | 'random' | 'cache_balanced';
+export const isRouteStrategy = (value: string): value is RouteStrategy =>
+  value === 'ordered' || value === 'random' || value === 'cache_balanced';
 export type CatalogSourceType = 'automatic' | 'manual';
 export type SuspensionState = 'none' | 'security_processing';
 
@@ -258,16 +260,16 @@ export interface CatalogView {
 }
 
 export interface Model {
-  session_headers?: import('@shared/sessionHeaders').SessionHeader[];
+  session_headers?: import('@shared/sessionHeaders').StoredSessionHeader[];
   cloudflare_proxy_enabled: boolean;
   cloudflare_proxy_mode: import('@shared/cloudflareProxy').CloudflareProxyMode;
   model_types: import('@shared/modelTypes').ModelType[];
-  transport_rule: TransportRule;
+  transport_rule: string;
   id: string;
   provider: string;
   model: string;
   full_name: string;
-  route_strategy: RouteStrategy;
+  route_strategy: string;
   silent_retry: boolean;
   flatten_tool_calls: boolean;
   revision: string;
@@ -599,7 +601,7 @@ export type LifecycleIntent = 'export' | 'delete';
 
 export const ACCOUNT_EXPORT_VERSIONS = [
   11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
-  35, 36, 37, 38, 39, 40, 41,
+  35, 36, 37, 38, 39, 40, 41, 42,
 ] as const;
 
 export interface AccountExportAttachment {

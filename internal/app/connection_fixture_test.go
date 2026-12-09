@@ -144,7 +144,7 @@ func appFixtureCatalog(t *testing.T, store *db.Store, in testseed.DiscoveryCatal
 
 func appFixtureMainstreamChannel(t *testing.T, store *db.Store, id, name, base string, kind connectorcontract.Type, at int64) int64 {
 	t.Helper()
-	services, err := connectorcontract.LegacyNativeServices(kind)
+	services, err := connectorcontract.DefaultNativeServices(kind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func mustAppFixtureID(t *testing.T, value string) int64 {
 // refresh under test. Sharing is explicit in the subsequent real donation POST.
 func appFixtureSharedCatalog(t *testing.T, store *db.Store, key string, models []string, at int64) map[string]any {
 	t.Helper()
-	services, err := connectorcontract.LegacyNativeServices(connectorcontract.TypeOpenAICompatible)
+	services, err := connectorcontract.DefaultNativeServices(connectorcontract.TypeOpenAICompatible)
 	if err != nil {
 		t.Fatal(err)
 	}

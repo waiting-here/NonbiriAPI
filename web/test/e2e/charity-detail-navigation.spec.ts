@@ -1624,7 +1624,7 @@ for (const scenario of [
         const save = key.getByRole('button', { name: 'Save key limits', exact: true });
         await save.click();
         await expect(key.getByRole('alert')).toBeVisible();
-        await save.click();
+        await key.getByRole('button', { name: 'Retry the last save', exact: true }).click();
         await expect.poll(() => attempts.length).toBe(2);
         expect(attempts[1]).toBe(attempts[0]);
         await expect(key.getByRole('alert')).toHaveCount(0);

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/worker"
 )
 
 // AlertDetail keeps immutable event facts separate from live resource state.
@@ -102,9 +103,6 @@ func validFact(fact AlertFact) bool {
 }
 
 func decodeEventContext(version int, body string) (alertEventContext, error) {
-	if version == 0 {
-		return alertEventContext{Targets: []alertEventTarget{}, OccurredFacts: []AlertFact{}}, nil
-	}
 	if version != 1 || len(body) > 16384 {
 		return alertEventContext{}, ErrInvariant
 	}
@@ -143,16 +141,17 @@ func decodeEventContext(version int, body string) (alertEventContext, error) {
 	return event, nil
 }
 
-func legacyEvent(kind Kind, ref string, subject *string, alertID string) alertEventContext {
+// Alerts without a recorded event context still use their typed references.
+func eventFromAlert(alert AdminAlert, ref string) alertEventContext {
 	event := alertEventContext{Targets: []alertEventTarget{}, OccurredFacts: []AlertFact{}}
 	add := func(targetKind, id string) {
 		if targetIDValid(targetKind, id) {
 			event.Targets = append(event.Targets, alertEventTarget{Kind: targetKind, ID: id})
 		}
 	}
-	switch kind {
+	switch alert.Kind {
 	case KindAccountDeleted:
-		add("deleted_account", alertID)
+		add("deleted_account", alert.ID)
 	case KindDonationFailureDisabled:
 		if match := donationGenerationRef.FindStringSubmatch(ref); match != nil {
 			add("donation_key", match[1])
@@ -163,14 +162,27 @@ func legacyEvent(kind Kind, ref string, subject *string, alertID string) alertEv
 		}
 	case KindReportRetryExhausted:
 		add("report_case", ref)
+		parts := strings.Split(alert.Message, ":")
+		if len(parts) == 3 && parts[2] == "attempt_10" && validFact(AlertFact{Key: "operation", Value: parts[0]}) && validFact(AlertFact{Key: "error_class", Value: parts[1]}) {
+			event.OccurredFacts = append(event.OccurredFacts, AlertFact{Key: "operation", Value: parts[0]}, AlertFact{Key: "error_class", Value: parts[1]}, AlertFact{Key: "attempts", Value: "10"})
+		}
 	case KindIssueProjectionIncomplete:
 		if targetIDValid("issue", ref) {
 			add("issue", ref)
-		} else if subject != nil {
-			add("user", *subject)
+		} else if alert.SubjectUserID != nil {
+			add("user", *alert.SubjectUserID)
 		}
 	case KindMaintenanceEnabled:
 		add("maintenance_event", ref)
+		var value struct {
+			Role       string `json:"role"`
+			Reason     string `json:"reason"`
+			OccurredAt int64  `json:"occurred_at"`
+			Result     string `json:"result"`
+		}
+		if json.Unmarshal([]byte(alert.Message), &value) == nil && value.Result == "enabled" {
+			event.OccurredFacts = append(event.OccurredFacts, AlertFact{Key: "actor_role", Value: value.Role}, AlertFact{Key: "reason", Value: value.Reason})
+		}
 	case KindFishingRetryExhausted:
 		add("fishing_batch", ref)
 	case KindRPSTerminalRetrying:
@@ -222,12 +234,14 @@ func (repository *Repository) GetDetail(ctx context.Context, adminID, alertID in
 	if resolution != "" && resolution != "manual" && resolution != "automatic_blacklist" && resolution != "worker_recovered" && resolution != "legacy" {
 		return AlertDetail{}, ErrInvariant
 	}
-	event, err := decodeEventContext(version, body)
-	if err != nil {
-		return AlertDetail{}, err
-	}
+	var event alertEventContext
 	if version == 0 {
-		event = legacyEvent(alert.Kind, row.ref, alert.SubjectUserID, alert.ID)
+		event = eventFromAlert(alert, row.ref)
+	} else {
+		event, err = decodeEventContext(version, body)
+		if err != nil {
+			return AlertDetail{}, err
+		}
 	}
 	if event.TriggerAttempt != nil && (alert.Kind != KindDonationFailureDisabled || donationPolicyRef.MatchString(row.ref)) {
 		return AlertDetail{}, ErrInvariant
@@ -237,10 +251,31 @@ func (repository *Repository) GetDetail(ctx context.Context, adminID, alertID in
 		Targets: make([]AlertTarget, 0, len(event.Targets)+2), CurrentState: []AlertFact{},
 		ResolutionKind: resolution,
 	}
-	if version == 0 {
-		addLegacyFacts(&detail)
-	}
+	donationKeyIndex := -1
 	for _, target := range event.Targets {
+		if alert.AccountDeletion != nil && target.Kind == "deleted_account" && target.ID == alert.ID {
+			detail.Targets = append(detail.Targets, AlertTarget{Kind: target.Kind, ID: target.ID, Available: true, Status: "retained"})
+			continue
+		}
+		if alert.Kind == KindDonationFailureDisabled {
+			// The first key anchors live navigation. Keep event IDs visible even
+			// when the current donation or physical key no longer matches.
+			if target.Kind == "donation_key" && donationKeyIndex == -1 {
+				donationKeyIndex = len(detail.Targets)
+				detail.Targets = append(detail.Targets, AlertTarget{Kind: target.Kind, ID: target.ID, UnavailableReason: "not_found"})
+				continue
+			}
+			if target.Kind == "donation" || target.Kind == "endpoint_key" {
+				detail.Targets = append(detail.Targets, AlertTarget{Kind: target.Kind, ID: target.ID, UnavailableReason: "association_changed"})
+				continue
+			}
+		}
+		if target.Kind == "worker_checkpoint" {
+			if err := appendWorkerDetail(ctx, tx, &detail, target); err != nil {
+				return AlertDetail{}, err
+			}
+			continue
+		}
 		projected, err := readTarget(ctx, tx, target)
 		if err != nil {
 			return AlertDetail{}, err
@@ -267,12 +302,7 @@ WHERE l.logical_request_id=? AND (l.completed_at IS NULL OR l.completed_at>? OR 
 			}
 			detail.TriggerAttempt = &attempt
 		}
-		if err := enrichDonationDetail(ctx, tx, &detail, now); err != nil {
-			return AlertDetail{}, err
-		}
-	}
-	if alert.Kind == KindWorkerCheckpointFailed {
-		if err := enrichWorkerDetail(ctx, tx, &detail); err != nil {
+		if err := enrichDonationDetail(ctx, tx, &detail, donationKeyIndex, now); err != nil {
 			return AlertDetail{}, err
 		}
 	}
@@ -289,25 +319,7 @@ WHERE l.logical_request_id=? AND (l.completed_at IS NULL OR l.completed_at>? OR 
 	return detail, nil
 }
 
-func addLegacyFacts(detail *AlertDetail) {
-	if detail.Alert.Kind == KindMaintenanceEnabled {
-		var value struct {
-			Role       string `json:"role"`
-			Reason     string `json:"reason"`
-			OccurredAt int64  `json:"occurred_at"`
-			Result     string `json:"result"`
-		}
-		if json.Unmarshal([]byte(detail.Alert.Message), &value) == nil && value.Result == "enabled" {
-			detail.OccurredFacts = append(detail.OccurredFacts, AlertFact{Key: "actor_role", Value: value.Role}, AlertFact{Key: "reason", Value: value.Reason})
-		}
-	}
-	if detail.Alert.Kind == KindReportRetryExhausted {
-		parts := strings.Split(detail.Alert.Message, ":")
-		if len(parts) == 3 && parts[2] == "attempt_10" && validFact(AlertFact{Key: "operation", Value: parts[0]}) && validFact(AlertFact{Key: "error_class", Value: parts[1]}) {
-			detail.OccurredFacts = append(detail.OccurredFacts, AlertFact{Key: "operation", Value: parts[0]}, AlertFact{Key: "error_class", Value: parts[1]}, AlertFact{Key: "attempts", Value: "10"})
-		}
-	}
-}
+const donationKeyAlertStatus = `CASE WHEN ended_at IS NOT NULL THEN 'ended' WHEN failure_disabled=1 THEN 'failure_disabled' WHEN enabled=0 THEN 'disabled' ELSE 'enabled' END`
 
 func readTarget(ctx context.Context, tx *sql.Tx, target alertEventTarget) (AlertTarget, error) {
 	result := AlertTarget{Kind: target.Kind, ID: target.ID, UnavailableReason: "not_found"}
@@ -318,7 +330,7 @@ func readTarget(ctx context.Context, tx *sql.Tx, target alertEventTarget) (Alert
 	case "donation":
 		statement = `SELECT status FROM donations WHERE id=?`
 	case "donation_key":
-		statement = `SELECT CASE WHEN ended_at IS NOT NULL THEN 'ended' WHEN failure_disabled=1 THEN 'failure_disabled' WHEN enabled=0 THEN 'disabled' ELSE 'enabled' END FROM donation_keys WHERE id=?`
+		statement = `SELECT ` + donationKeyAlertStatus + ` FROM donation_keys WHERE id=?`
 	case "endpoint_key":
 		statement = `SELECT CASE WHEN k.enabled=0 THEN 'disabled' WHEN e.enabled=0 THEN 'endpoint_disabled' ELSE 'enabled' END FROM endpoint_keys k JOIN endpoints e ON e.id=k.endpoint_id WHERE k.id=?`
 	case "endpoint":
@@ -337,8 +349,6 @@ func readTarget(ctx context.Context, tx *sql.Tx, target alertEventTarget) (Alert
 		statement = `SELECT COALESCE(caller_result_class,'pending') FROM request_logs WHERE logical_request_id=?`
 	case "maintenance_event":
 		statement = `SELECT CASE WHEN resolved_at IS NULL THEN 'active' ELSE 'ended' END FROM maintenance_events WHERE id=?`
-	case "worker_checkpoint":
-		statement = `SELECT CASE WHEN attempt_count>0 THEN 'retrying' ELSE 'scheduled' END FROM worker_checkpoints WHERE worker_key=?`
 	default:
 		return AlertTarget{}, ErrInvariant
 	}
@@ -357,30 +367,26 @@ func readTarget(ctx context.Context, tx *sql.Tx, target alertEventTarget) (Alert
 	return result, nil
 }
 
-func enrichDonationDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail, now int64) error {
-	var keyID string
-	for _, target := range detail.Targets {
-		if target.Kind == "donation_key" {
-			keyID = target.ID
-			break
-		}
-	}
-	if keyID == "" {
+func enrichDonationDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail, keyIndex int, now int64) error {
+	if keyIndex < 0 {
 		return nil
 	}
+	key := &detail.Targets[keyIndex]
 	var donationID, sourceKeyID int64
 	var endpointKeyID sql.NullInt64
 	var currentStreak []byte
 	var currentThreshold string
 	var currentGeneration []byte
-	err := tx.QueryRowContext(ctx, `SELECT donation_id,endpoint_key_id,source_endpoint_key_id,failure_streak,failure_disable_threshold,streak_generation FROM donation_keys WHERE id=?`, keyID).
-		Scan(&donationID, &endpointKeyID, &sourceKeyID, &currentStreak, &currentThreshold, &currentGeneration)
+	err := tx.QueryRowContext(ctx, `SELECT donation_id,endpoint_key_id,source_endpoint_key_id,failure_streak,failure_disable_threshold,streak_generation,`+donationKeyAlertStatus+` FROM donation_keys WHERE id=?`, key.ID).
+		Scan(&donationID, &endpointKeyID, &sourceKeyID, &currentStreak, &currentThreshold, &currentGeneration, &key.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("administrator alerts: read donation key context: %w", err)
 	}
+	key.Available = true
+	key.UnavailableReason = ""
 	streak, err := db.DecodeU128(currentStreak)
 	if err != nil {
 		return ErrInvariant
@@ -399,42 +405,25 @@ func enrichDonationDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail, 
 	if endpointKeyID.Valid && endpointKeyID.Int64 == sourceKeyID {
 		verifiedEndpointID = strconv.FormatInt(endpointKeyID.Int64, 10)
 	}
-	// A stored event describes what was believed at occurrence. Only the
-	// current key association may authorize a live navigation target.
-	for index := range detail.Targets {
-		target := &detail.Targets[index]
-		if target.Kind == "donation" && target.ID != verifiedDonationID ||
-			target.Kind == "endpoint_key" && target.ID != verifiedEndpointID {
-			target.Available = false
-			target.Status = ""
-			target.UnavailableReason = "association_changed"
-		}
+	if _, err := projectDonationLink(ctx, tx, detail, "donation", verifiedDonationID); err != nil {
+		return err
 	}
-	if !hasTarget(detail.Targets, "donation", verifiedDonationID) && len(detail.Targets) < 8 {
-		donation, err := readTarget(ctx, tx, alertEventTarget{Kind: "donation", ID: strconv.FormatInt(donationID, 10)})
-		if err != nil {
-			return err
-		}
-		detail.Targets = append(detail.Targets, donation)
-	}
-	if len(detail.Targets) >= 8 {
-		return nil
-	}
+	full := len(detail.Targets) >= 8
 	// source_endpoint_key_id is a historical marker. It is never used as a
 	// live link after endpoint_key_id is cleared on deletion.
 	if verifiedEndpointID == "" {
+		if full {
+			return nil
+		}
 		detail.CurrentState = append(detail.CurrentState, AlertFact{Key: "endpoint_key", Value: "unavailable"})
 		return nil
 	}
 	endpointID := verifiedEndpointID
-	endpoint, err := readTarget(ctx, tx, alertEventTarget{Kind: "endpoint_key", ID: endpointID})
+	endpoint, err := projectDonationLink(ctx, tx, detail, "endpoint_key", endpointID)
 	if err != nil {
 		return err
 	}
-	if !hasTarget(detail.Targets, "endpoint_key", endpointID) {
-		detail.Targets = append(detail.Targets, endpoint)
-	}
-	if !endpoint.Available {
+	if full || !endpoint.Available {
 		return nil
 	}
 	from, to := detail.Alert.CreatedAt-900, detail.Alert.CreatedAt+300
@@ -460,40 +449,55 @@ func enrichDonationDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail, 
 	return nil
 }
 
-func hasTarget(targets []AlertTarget, kind, id string) bool {
-	for _, target := range targets {
+// Read only verified live links, keeping the recorded order and target limit.
+func projectDonationLink(ctx context.Context, tx *sql.Tx, detail *AlertDetail, kind, id string) (AlertTarget, error) {
+	index := len(detail.Targets)
+	for i, target := range detail.Targets {
 		if target.Kind == kind && target.ID == id {
-			return true
+			index = i
+			break
 		}
 	}
-	return false
+	if index >= 8 {
+		return AlertTarget{}, nil
+	}
+	target, err := readTarget(ctx, tx, alertEventTarget{Kind: kind, ID: id})
+	if err != nil {
+		return AlertTarget{}, err
+	}
+	if index == len(detail.Targets) {
+		detail.Targets = append(detail.Targets, target)
+	} else {
+		detail.Targets[index] = target
+	}
+	return target, nil
 }
 
-func enrichWorkerDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail) error {
-	for _, target := range detail.Targets {
-		if target.Kind != "worker_checkpoint" || !target.Available {
-			continue
-		}
-		var attempts int64
-		var nextAt, updatedAt int64
-		var lastError string
-		var lastSuccess sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT attempt_count,next_attempt_at,last_error_class,updated_at,last_success_at FROM worker_checkpoints WHERE worker_key=?`, target.ID).
-			Scan(&attempts, &nextAt, &lastError, &updatedAt, &lastSuccess); err != nil {
-			return fmt.Errorf("administrator alerts: read worker state: %w", err)
-		}
-		lastSuccessText := "unknown"
-		if lastSuccess.Valid {
-			lastSuccessText = strconv.FormatInt(lastSuccess.Int64, 10)
-		}
-		detail.CurrentState = append(detail.CurrentState,
-			AlertFact{Key: "attempt_count", Value: strconv.FormatInt(attempts, 10)},
-			AlertFact{Key: "next_attempt_at", Value: strconv.FormatInt(nextAt, 10)},
-			AlertFact{Key: "last_error_class", Value: lastError},
-			AlertFact{Key: "checkpoint_updated_at", Value: strconv.FormatInt(updatedAt, 10)},
-			AlertFact{Key: "last_success_at", Value: lastSuccessText},
-		)
-		break
+func appendWorkerDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail, target alertEventTarget) error {
+	c, err := worker.Load(ctx, tx, target.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		detail.Targets = append(detail.Targets, AlertTarget{Kind: target.Kind, ID: target.ID, UnavailableReason: "not_found"})
+		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("administrator alerts: read worker state: %w", err)
+	}
+	status := c.LifecycleStatus()
+	detail.Targets = append(detail.Targets, AlertTarget{Kind: target.Kind, ID: target.ID, Available: true, Status: status})
+	lastSuccessText := "unknown"
+	if c.LastSuccessAt != nil {
+		lastSuccessText = strconv.FormatInt(*c.LastSuccessAt, 10)
+	}
+	nextText := strconv.FormatInt(c.NextAttemptAt, 10)
+	if status == "blocked" || status == "queued" {
+		nextText = status
+	}
+	detail.CurrentState = append(detail.CurrentState,
+		AlertFact{Key: "attempt_count", Value: strconv.FormatInt(c.AttemptCount, 10)},
+		AlertFact{Key: "next_attempt_at", Value: nextText},
+		AlertFact{Key: "last_error_class", Value: string(c.LastError)},
+		AlertFact{Key: "checkpoint_updated_at", Value: strconv.FormatInt(c.UpdatedAt, 10)},
+		AlertFact{Key: "last_success_at", Value: lastSuccessText},
+	)
 	return nil
 }

@@ -39,7 +39,7 @@ func TestLedgerCompactionPreservesActivityReceiptsAndDonationOnlyRewards(t *test
 	}
 	drained := false
 	for range 10 {
-		result, err := ledger.RetainDetails(t.Context(), f.db, f.at.Load(), 100)
+		result, err := ledger.RetainDetails(t.Context(), f.store, f.at.Load(), 100)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,5 +1,5 @@
 import { normalizeCloudflareProxyMode, type CloudflareProxyMode } from '@shared/cloudflareProxy';
-import { normalizeTransportRule, type TransportRule } from '@shared/transportRule';
+import { readTransportRule, type TransportRule } from '@shared/transportRule';
 import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapshot';
 import { clearResourceNavigation } from '@shared/operations/resourceNavigation';
 import { useEffect, useRef } from 'react';
@@ -15,8 +15,6 @@ import {
 import {
   asRecord,
   hasControlCharacters,
-  isListPayload,
-  listResult,
   opaqueID,
   positiveDecimalIDNumber,
   text,
@@ -42,7 +40,7 @@ export interface ManagementPriceSet {
 export interface ManagementCharityModel {
   cloudflare_proxy_enabled: boolean;
   cloudflare_proxy_mode: CloudflareProxyMode;
-  transport_rule: TransportRule;
+  transport_rule: string;
   id: string;
   provider: string;
   model: string;
@@ -107,12 +105,6 @@ export interface ManagementBinding {
   endpoint_base_url: string;
   key_display?: string;
   donation_key_enabled: boolean;
-}
-
-export interface ManagementList<T> {
-  items: T[];
-  hasMore: boolean;
-  total: number;
 }
 
 export const charityManagementKeys = {
@@ -965,24 +957,6 @@ function fragment(record: UnknownRecord): string | undefined {
   return head || tail ? `${head}${head && tail ? '…' : ''}${tail}` : undefined;
 }
 
-function listPayload(value: unknown): { items: unknown[]; hasMore: boolean; total: number } {
-  if (!isListPayload(value))
-    throw new ApiError('invalid_response', 'The server returned an invalid list.', 200);
-  const record = asRecord(value);
-  if (record) {
-    if (!Array.isArray(record.data)) return invalidResponse('list data');
-    if (typeof record.has_more !== 'boolean') return invalidResponse('list has_more');
-    if (!Number.isSafeInteger(record.total) || (record.total as number) < 0)
-      return invalidResponse('list total');
-  }
-  const result = listResult(value, 100);
-  return {
-    items: result.items,
-    hasMore: record ? (record.has_more as boolean) : result.hasNext,
-    total: record ? (record.total as number) : result.items.length,
-  };
-}
-
 function dataArrayPayload(value: unknown, field: string): unknown[] {
   const record = requiredRecord(value, field);
   // managementRead checks authority; callers project each binding before caching it.
@@ -1030,7 +1004,7 @@ export function normalizeManagementCharityModel(value: unknown): ManagementChari
     ...(record.role_policy
       ? { role_policy: record.role_policy as ManagementCharityModel['role_policy'] }
       : {}),
-    transport_rule: normalizeTransportRule(recordValue(record, 'transport_rule')),
+    transport_rule: readTransportRule(recordValue(record, 'transport_rule')),
     flatten_tool_calls: requiredPolicyBoolean(
       recordValue(record, 'flatten_tool_calls'),
       'charity tool-call policy',
@@ -1192,37 +1166,6 @@ function normalizeBinding(value: unknown): ManagementBinding {
   };
 }
 
-export function useManagementDonations(
-  frame: CharityManagementFrame,
-  page: number,
-  status: string,
-) {
-  const { client, enabled } = useManagementReadEnabled(frame, true);
-  const query = useQuery({
-    queryKey: charityManagementKeys.donations(frame, page, status),
-    queryFn: async (): Promise<ManagementList<ManagementDonation>> => {
-      const params = new URLSearchParams({ page: String(page), page_size: '20' });
-      if (status) params.set('status', status);
-      const result = listPayload(
-        await managementRead(client, frame, () =>
-          apiFetch<unknown>(path(frame, `/donations?${params}`)),
-        ),
-      );
-      return {
-        items: result.items.map((item) => normalizeManagementDonation(item, false)),
-        hasMore: result.hasMore,
-        total: result.total,
-      };
-    },
-    enabled,
-    retry: false,
-  });
-  useEffect(() => {
-    handleManagementReadError(client, frame, query.error);
-  }, [client, frame, query.error]);
-  return query;
-}
-
 export function useManagementDonation(frame: CharityManagementFrame, id: string | undefined) {
   const { client, enabled } = useManagementReadEnabled(frame, Boolean(id));
   const query = useQuery({
@@ -1238,27 +1181,6 @@ export function useManagementDonation(frame: CharityManagementFrame, id: string 
         ),
         true,
       );
-    },
-    enabled,
-    retry: false,
-  });
-  useEffect(() => {
-    handleManagementReadError(client, frame, query.error);
-  }, [client, frame, query.error]);
-  return query;
-}
-
-export function useManagementModels(frame: CharityManagementFrame) {
-  const { client, enabled } = useManagementReadEnabled(frame, true);
-  const query = useQuery({
-    queryKey: charityManagementKeys.models(frame),
-    queryFn: async () => {
-      const result = listPayload(
-        await managementRead(client, frame, () =>
-          apiFetch<unknown>(path(frame, '/charity-models?page=1&page_size=100')),
-        ),
-      );
-      return result.items.map(normalizeManagementCharityModel);
     },
     enabled,
     retry: false,

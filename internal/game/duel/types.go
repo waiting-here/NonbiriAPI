@@ -156,6 +156,7 @@ type ActionInput struct {
 }
 
 type storedPayload struct {
+	Recorded         bool               `json:"recorded,omitempty"`
 	FormatVersion    int                `json:"format_version,omitempty"`
 	Sources          [2]string          `json:"sources,omitempty"`
 	Actions          []ActionSource     `json:"actions,omitempty"`

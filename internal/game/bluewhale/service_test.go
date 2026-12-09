@@ -205,7 +205,7 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 		t.Fatal("cross-owner finish")
 	}
 	started, release := make(chan struct{}), make(chan struct{})
-	f.s.verify = func(ctx context.Context, seed uint32, mode string, b []byte) (replay.Result, error) {
+	f.s.verifyRun = func(ctx context.Context, seed uint32, mode string, challenge int, prior, b []byte, action string) (replay.Result, error) {
 		close(started)
 		select {
 		case <-release:
@@ -245,8 +245,8 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 	if _, err = f.db.Exec("UPDATE site_config SET value='1' WHERE key='game_bluewhale_enabled'"); err != nil {
 		t.Fatal(err)
 	}
-	f.s.verify = func(context.Context, uint32, string, []byte) (replay.Result, error) {
-		return replay.Result{Won: true, Score: 13}, nil
+	f.s.verifyRun = func(context.Context, uint32, string, int, []byte, []byte, string) (replay.Result, error) {
+		return replay.Result{Won: true, Score: 13, Ticks: 7200}, nil
 	}
 	for _, mode := range []string{"express", "voyage"} {
 		session, e := f.s.Start(f.ctx, f.user, mode, key+mode)
@@ -259,7 +259,7 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 		}
 	}
 	for _, mode := range []string{"express", "voyage"} {
-		board, e := f.s.Leaderboard(f.ctx, f.user, mode)
+		board, e := f.s.Leaderboard(f.ctx, f.user, mode, "", "all")
 		want := 17
 		if mode == "voyage" {
 			want = 13
@@ -269,6 +269,62 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 		}
 	}
 }
+
+func addTestPlayer(t *testing.T, f *fixture, discordID, username string) int64 {
+	t.Helper()
+	tx, err := f.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	zero := db.EncodeU128(db.U128{})
+	res, err := tx.Exec(`INSERT INTO users(discord_id,username,game_profile_public,donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at) VALUES(?,?,1,?,?,?,?,?,?,?,?,100,100)`,
+		discordID, username, zero, zero, zero, zero, zero, zero, zero, zero)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := continuity.New(f.db, testAuth{}, f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err = c.BindUserTx(f.ctx, tx, uid); err != nil {
+		t.Fatal(err)
+	}
+	for _, asset := range []ledger.Asset{ledger.General, ledger.Game} {
+		wallet, err := ledger.CreateUserAssetAccount(f.ctx, tx, uid, asset, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		external, err := ledger.CodedAssetAccount(f.ctx, tx, "external", asset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, _ := db.GenerateOpaqueID("op_")
+		meta := ledger.Meta{OperationID: op, ActorUserID: uid, CreatedAt: 100}
+		var plan ledger.Plan
+		if asset == ledger.Game {
+			plan, err = ledger.NewAdminGameAdjustment(meta, wallet.ID, external.ID, ledger.AmountFromMilli(10000), "funding")
+		} else {
+			plan, err = ledger.NewAdminUserAdjustment(meta, wallet.ID, external.ID, ledger.AmountFromMilli(100000), 0, ledger.Amount{}, "funding")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = ledger.Apply(f.ctx, tx, plan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	return uid
+}
+
 func TestRestartRefundAndDeletion(t *testing.T) {
 	f := newFixture(t)
 	v, err := f.s.Start(f.ctx, f.user, "voyage", "bluewhale-restart-session-key")

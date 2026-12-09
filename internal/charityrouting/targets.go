@@ -11,7 +11,6 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/donationstate"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"github.com/waiting-here/NonbiriAPI/internal/modeltype"
 )
 
@@ -61,18 +60,17 @@ type ServiceProjection struct {
 
 type BindingTarget struct {
 	ServiceProjection
-	GatewayCapabilities *gatewaypolicy.Policy `json:"gateway_capabilities,omitempty"`
-	Availability        *BindingAvailability  `json:"availability,omitempty"`
-	ID                  string                `json:"id"`
-	Revision            string                `json:"revision"`
-	DonationID          string                `json:"donation_id"`
-	DonationKeyID       string                `json:"donation_key_id"`
-	UpstreamModelID     string                `json:"upstream_model_id"`
-	EndpointID          string                `json:"endpoint_id"`
-	ConnectorType       contract.Type         `json:"connector_type"`
-	ConfigurationType   contract.Type         `json:"configuration_type"`
-	BaseURL             string                `json:"base_url"`
-	Uses                []BindingTargetUse    `json:"uses"`
+	Availability      *BindingAvailability `json:"availability,omitempty"`
+	ID                string               `json:"id"`
+	Revision          string               `json:"revision"`
+	DonationID        string               `json:"donation_id"`
+	DonationKeyID     string               `json:"donation_key_id"`
+	UpstreamModelID   string               `json:"upstream_model_id"`
+	EndpointID        string               `json:"endpoint_id"`
+	ConnectorType     contract.Type        `json:"connector_type"`
+	ConfigurationType contract.Type        `json:"configuration_type"`
+	BaseURL           string               `json:"base_url"`
+	Uses              []BindingTargetUse   `json:"uses"`
 }
 
 type BindingTargetsUpdate struct {
@@ -81,13 +79,13 @@ type BindingTargetsUpdate struct {
 }
 
 type validatedTarget struct {
-	keyID    int64
-	upstream string
-	services contract.NativeServiceSet
-	legacy   bool
+	keyID              int64
+	upstream           string
+	services           contract.NativeServiceSet
+	useDefaultServices bool
 }
 
-func targetInputs(inputs []BindingTargetInput, legacy bool) ([]validatedTarget, error) {
+func targetInputs(inputs []BindingTargetInput) ([]validatedTarget, error) {
 	if len(inputs) == 0 || len(inputs) > maxBindingBatch {
 		return nil, ErrInvalidRequest
 	}
@@ -103,14 +101,11 @@ func targetInputs(inputs []BindingTargetInput, legacy bool) ([]validatedTarget, 
 			return nil, ErrInvalidRequest
 		}
 		seen[identity] = true
-		var services contract.NativeServiceSet
-		if !legacy {
-			services, err = contract.ParseNativeServices(input.NativeServices)
-			if err != nil || services.Empty() {
-				return nil, ErrInvalidRequest
-			}
+		services, err := contract.ParseNativeServices(input.NativeServices)
+		if err != nil || services.Empty() {
+			return nil, ErrInvalidRequest
 		}
-		out = append(out, validatedTarget{id, input.UpstreamModelID, services, legacy})
+		out = append(out, validatedTarget{keyID: id, upstream: input.UpstreamModelID, services: services})
 	}
 	return out, nil
 }
@@ -157,12 +152,12 @@ func validateTargetsTx(ctx context.Context, tx *sql.Tx, scope charityscope.Scope
 		}
 		selected := []contract.NativeService{}
 		for _, use := range uses[target.keyID] {
-			if target.legacy {
-				legacy, err := contract.LegacyNativeServices(use.Grant.ConfiguredType)
+			if target.useDefaultServices {
+				defaults, err := contract.DefaultNativeServices(use.Grant.ConfiguredType)
 				if err != nil {
 					return ErrInvariant
 				}
-				if !legacy.Has(use.NativeService) {
+				if !defaults.Has(use.NativeService) {
 					continue
 				}
 			} else if !target.services.Has(use.NativeService) {
@@ -174,7 +169,7 @@ func validateTargetsTx(ctx context.Context, tx *sql.Tx, scope charityscope.Scope
 		if err != nil || services.Empty() {
 			return ErrNotFound
 		}
-		if !target.legacy && services.Mask() != target.services.Mask() {
+		if !target.useDefaultServices && services.Mask() != target.services.Mask() {
 			return ErrNotFound
 		}
 		target.services = services
@@ -196,7 +191,7 @@ func validateTargetsTx(ctx context.Context, tx *sql.Tx, scope charityscope.Scope
 		if !compatible {
 			return ErrInvalidRequest
 		}
-		if target.legacy {
+		if target.useDefaultServices {
 			var exists bool
 			if err := tx.QueryRowContext(ctx, catalogSupportQuery(), target.keyID, target.upstream).Scan(&exists); err != nil {
 				return err
@@ -220,8 +215,8 @@ func insertBindingGroupTx(ctx context.Context, tx *sql.Tx, modelID int64, ord in
 	}
 	for index, target := range targets {
 		origin := "reviewer"
-		if target.legacy {
-			origin = "legacy"
+		if target.useDefaultServices {
+			origin = "default"
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO charity_binding_targets(binding_id,donation_key_id,upstream_model_id,native_service_mask,selection_origin,ord,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?)`, id, target.keyID, target.upstream, target.services.Mask(), origin, index, now, now); err != nil {
 			return 0, err

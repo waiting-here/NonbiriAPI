@@ -1197,6 +1197,82 @@ describe('CharityManagement corrective controls', () => {
     expect(requests.idempotencyKeys).toEqual([expect.stringMatching(operationKeyPattern)]);
   });
 
+  it('retries the original key edit after a newer revision and shows its receipt before the current read completes', async () => {
+    const initial = approvedDonation();
+    const current = {
+      ...initial,
+      revision: '3',
+      keys: [managedKey({ safe_note: 'Needs another check' })],
+    };
+    installDonationFetch(initial);
+    const ordinaryFetch = fetch;
+    const requests: { body: string; key: string | null }[] = [];
+    const currentRead = deferred<void>();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = new URL(String(input), 'https://example.test');
+        const path = url.pathname;
+        if (init?.method === 'PATCH' && path.endsWith('/donations/1/keys/11')) {
+          requests.push({
+            body: String(init.body),
+            key: new Headers(init.headers).get('Idempotency-Key'),
+          });
+          if (requests.length === 1) throw new TypeError('Connection lost after save');
+          return jsonResponse({
+            receipt_kind: 'key_management_result',
+            donation_id: '1',
+            key_id: '11',
+            donation_revision: '2',
+            result: { safe_note: 'Checked' },
+          });
+        }
+        if (requests.length && (init?.method ?? 'GET') === 'GET') {
+          if (requests.length === 2 && path.endsWith('/donations/1')) await currentRead.promise;
+          if (path.endsWith('/donations/1')) return jsonResponse(current);
+          if (path.endsWith('/donations/1/keys'))
+            return jsonResponse(
+              numberedPage(
+                current.keys.map((key) => keySummary(current, key)),
+                url,
+              ),
+            );
+        }
+        return ordinaryFetch(input, init);
+      }),
+    );
+    try {
+      const view = await renderWithProviders(<SessionBackedManagement frame="steward" />, {
+        station: 'user',
+        role: 'level6',
+      });
+      await view.user.click(await screen.findByRole('button', { name: 'Review' }));
+      const note = await screen.findByLabelText('Review note');
+      await view.user.clear(note);
+      await view.user.type(note, 'Checked');
+      await view.user.click(screen.getByRole('button', { name: 'Save key limits' }));
+      await view.user.click(await screen.findByRole('button', { name: 'Retry the last save' }));
+      const receipt = within(
+        await screen.findByRole('table', { name: 'Result of the original save' }),
+      );
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toEqual(requests[0]);
+      expect(JSON.parse(requests[1]!.body)).toMatchObject({
+        expected_revision: '1',
+        safe_note: 'Checked',
+      });
+      expect(receipt.getByText('Checked')).toBeVisible();
+      expect(receipt.queryByText('Needs another check')).toBeNull();
+      currentRead.resolve();
+      expect(await receipt.findByText('Needs another check')).toBeVisible();
+      expect(receipt.getByRole('columnheader', { name: 'Current details' })).toBeVisible();
+      expect(receipt.getByText('2')).toBeVisible();
+      expect(receipt.getByText('3')).toBeVisible();
+    } finally {
+      currentRead.resolve();
+    }
+  });
+
   it.each(['approved', 'pending'] as const)(
     'confirms force rejection once for a %s parent with approved uses',
     async (status) => {

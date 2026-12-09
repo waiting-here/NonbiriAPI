@@ -328,49 +328,47 @@ export function makeCharacterRenderer(image, repairImage, materialLayers = false
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const layers = makeArmLayers(image, repairImage);
-  const data = [],
-    xs = [...Array.from({ length: 182 }, (_, i) => Math.min(1086, i * 6))],
-    ys = [...Array.from({ length: 243 }, (_, i) => Math.min(1448, i * 6))];
-  const weightCache = new Map();
-  const add = (x, y) => {
-    const arm = smooth(315, 357, y),
-      key = y * 1087 + x;
-    let w = weightCache.get(key);
-    if (!w) {
-      w = { ...inspectMotionWeight(x, y), rest: inspectRestWeight(x, y) };
-      weightCache.set(key, w);
+  const columns = Math.ceil(ART_WIDTH / 6) + 1;
+  const rows = Math.ceil(ART_HEIGHT / 6) + 1;
+  const data = new Float32Array(columns * rows * 9);
+  const indexCount = (columns - 1) * (rows - 1) * 6;
+  // The native grid has 44,226 shared vertices and fits WebGL 1 unsigned shorts.
+  const indices = new Uint16Array(indexCount);
+  let vertexOffset = 0,
+    indexOffset = 0;
+  for (let row = 0; row < rows; row++) {
+    const y = Math.min(ART_HEIGHT, row * 6);
+    const arm = smooth(315, 357, y);
+    for (let col = 0; col < columns; col++) {
+      const x = Math.min(ART_WIDTH, col * 6);
+      const motion = materialLayers ? null : inspectMotionWeight(x, y);
+      const rest = inspectRestWeight(x, y);
+      data[vertexOffset++] = x;
+      data[vertexOffset++] = y;
+      data[vertexOffset++] = arm;
+      data[vertexOffset++] = motion?.hair ?? 0;
+      data[vertexOffset++] = motion?.tail ?? 0;
+      data[vertexOffset++] = rest.head;
+      data[vertexOffset++] = rest.ribs;
+      data[vertexOffset++] = materialLayers ? 0 : rest.left;
+      data[vertexOffset++] = materialLayers ? 0 : rest.right;
+      if (row < rows - 1 && col < columns - 1) {
+        const top = row * columns + col;
+        const bottom = top + columns;
+        indices[indexOffset++] = top;
+        indices[indexOffset++] = top + 1;
+        indices[indexOffset++] = bottom;
+        indices[indexOffset++] = top + 1;
+        indices[indexOffset++] = bottom + 1;
+        indices[indexOffset++] = bottom;
+      }
     }
-    const rest = w.rest;
-    data.push(
-      x,
-      y,
-      arm,
-      materialLayers ? 0 : w.hair,
-      materialLayers ? 0 : w.tail,
-      rest.head,
-      rest.ribs,
-      materialLayers ? 0 : rest.left,
-      materialLayers ? 0 : rest.right,
-    );
-  };
-  for (let r = 0; r < ys.length - 1; r++)
-    for (let c = 0; c < xs.length - 1; c++) {
-      const x = xs[c],
-        y = ys[r],
-        xx = xs[c + 1],
-        yy = ys[r + 1];
-      [
-        [x, y],
-        [xx, y],
-        [x, yy],
-        [xx, y],
-        [xx, yy],
-        [x, yy],
-      ].forEach((p) => add(...p));
-    }
+  }
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
   for (const [name, size, offset] of [
     ['point', 2, 0],
     ['weight', 3, 8],
@@ -547,11 +545,11 @@ export function makeCharacterRenderer(image, repairImage, materialLayers = false
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, baseTexture);
       gl.uniform1f(layerPass, 0);
-      gl.drawArrays(gl.TRIANGLES, 0, data.length / 9);
+      gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
       if (layers.hasRepair) {
         gl.bindTexture(gl.TEXTURE_2D, artTexture);
         gl.uniform1f(layerPass, 1);
-        gl.drawArrays(gl.TRIANGLES, 0, data.length / 9);
+        gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
       }
       return surface;
     },

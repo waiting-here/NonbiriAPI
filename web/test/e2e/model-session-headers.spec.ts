@@ -52,7 +52,12 @@ const projection = () => ({
   native_extension_paths: { mode: 'replace', values: [] },
   excluded_request_fields: [],
 });
-async function fixture(page: Page, kind: Kind, configured = false) {
+async function fixture(
+  page: Page,
+  kind: Kind,
+  configured = false,
+  overrides: Record<string, unknown> = {},
+) {
   const station = kind === 'admin' ? 'admin' : 'user';
   const origin = kind === 'admin' ? ADMIN_ORIGIN : USER_ORIGIN;
   const root = kind === 'personal' ? '/api' : kind === 'admin' ? '/admin/api' : '/api/steward';
@@ -73,6 +78,7 @@ async function fixture(page: Page, kind: Kind, configured = false) {
           { name: 'x-session-1', idle_seconds: 300, format: 'opencode_session' },
         ]
       : [],
+    ...overrides,
   };
   let created = configured;
   let adaptation: Record<string, unknown> = projection();
@@ -109,9 +115,13 @@ async function fixture(page: Page, kind: Kind, configured = false) {
           ...body,
           revision: String(BigInt(String(current.revision)) + 1n),
           full_name: `${kind === 'personal' ? '' : '[公益]'}${body.provider ?? current.provider}/${body.model ?? current.model}`,
-          session_headers: (body.session_headers as Row[])
-            .map((row) => ({ ...row, name: row.name.trim().toLowerCase() }))
-            .sort((a, b) => a.name.localeCompare(b.name)),
+          ...(body.session_headers
+            ? {
+                session_headers: (body.session_headers as Row[])
+                  .map((row) => ({ ...row, name: row.name.trim().toLowerCase() }))
+                  .sort((a, b) => a.name.localeCompare(b.name)),
+              }
+            : {}),
         };
         delete current.expected_revision;
         created = true;
@@ -454,9 +464,7 @@ for (const kind of ['admin', 'steward'] as const) {
         });
       };
       await capture(sessionFold, 'session');
-      await page
-        .getByRole('tab', { name: /Connection pool & routing|连接池与路由/ })
-        .click();
+      await page.getByRole('tab', { name: /Connection pool & routing|连接池与路由/ }).click();
       await page.locator('summary').filter({ hasText: modelCopy.title }).first().click();
       for (const name of [modelCopy.headers, modelCopy.body]) {
         expect(
@@ -480,4 +488,70 @@ for (const kind of ['admin', 'steward'] as const) {
       );
     });
   }
+}
+
+for (const kind of ['personal', 'admin'] as const) {
+  test(
+    kind + ' keeps stored header extensions while saving another model field',
+    async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+      const stored = [
+        { name: 'x-supported', idle_seconds: 0, format: 'hex_32' },
+        { name: 'x-generation', idle_seconds: 34, format: 'future_id' },
+        null,
+      ];
+      const recurring = { ...charityBase.recurring_discount, default_percent: 12.345 };
+      const f = await fixture(page, kind, true, {
+        route_strategy: 'future_balanced',
+        transport_rule: 'future_transport',
+        session_headers: stored,
+        ...(kind === 'admin' ? { recurring_discount: recurring } : {}),
+      });
+      const path =
+        kind === 'personal'
+          ? '/models?model_id=' + f.current.id
+          : '/charity?charity_section=models&charity_model=31';
+      const open = async () => {
+        await page.goto(f.origin + path);
+        if (kind === 'personal')
+          await page.getByRole('button', { name: 'Edit model', exact: true }).click();
+        else await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
+        await expect(
+          page.getByText(commonEn.common.operations.charity.sessionHeaders.readOnly),
+        ).toBeVisible();
+        await expect(page.getByText('future_id', { exact: true })).toBeVisible();
+        await expect(page.getByText('hex_32', { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Add managed header' })).toHaveCount(0);
+      };
+      await open();
+      const label =
+        kind === 'personal' ? userEn.user.core['models.model'] : userEn.user.steward.model;
+      const field = () =>
+        (kind === 'personal' ? page.locator('.model-editor') : page).getByLabel(label, {
+          exact: true,
+        });
+      await field().fill('renamed-example');
+      await page
+        .getByRole('button', {
+          name:
+            kind === 'personal'
+              ? 'Save'
+              : commonEn.common.workflow.saveTarget.replace('{{id}}', String(f.current.id)),
+          exact: true,
+        })
+        .click();
+      await expect.poll(() => f.state.writes.length).toBe(1);
+      expect(f.state.writes[0]).toMatchObject({ model: 'renamed-example' });
+      expect(f.state.writes[0]).not.toHaveProperty('route_strategy');
+      expect(f.current.route_strategy).toBe('future_balanced');
+      expect(f.state.writes[0]).not.toHaveProperty('transport_rule');
+      expect(f.current.transport_rule).toBe('future_transport');
+      expect(f.state.writes[0]).not.toHaveProperty('session_headers');
+      expect(f.state.writes[0]).not.toHaveProperty('recurring_discount');
+      expect(f.current.session_headers).toEqual(stored);
+      if (kind === 'admin') expect(f.current.recurring_discount).toEqual(recurring);
+      await open();
+      await expect(field()).toHaveValue('renamed-example');
+    },
+  );
 }

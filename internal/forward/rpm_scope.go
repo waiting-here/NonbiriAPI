@@ -1,7 +1,6 @@
 package forward
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -99,7 +98,7 @@ func prepareIngress(r *http.Request) *preparedIngress {
 		}
 	}
 	if err == nil {
-		p.envelope, err = openai.DecodeRequestEnvelope(bytes.NewReader(p.body), limit, requestkind.OperationForPath(r.URL.Path))
+		p.envelope, err = openai.InspectRequestEnvelope(p.body, limit, requestkind.OperationForPath(r.URL.Path))
 	}
 	if err != nil {
 		if errors.Is(err, openai.ErrPayloadTooLarge) {

@@ -43,10 +43,13 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .economy-activities-page .economy-stat-grid > section {
-  padding: var(--nb-space-3);
+  padding: var(--nb-space-3) var(--nb-space-2);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-alt);
   min-width: 0;
+}
+.economy-activities-page .economy-stat-grid > section > span {
+  text-wrap: balance;
 }
 .economy-activities-page .economy-stat-grid:has(> section:only-child) {
   grid-template-columns: minmax(0, 1fr);

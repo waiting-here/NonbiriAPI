@@ -41,7 +41,6 @@ func TestParseModelsValidatesDuplicatesAndRawLimits(t *testing.T) {
 		row  map[string]any
 		want error
 	}{
-		{"provider limit", map[string]any{"id": "model", "owned_by": strings.Repeat("p", 129)}, ErrProviderTooLong},
 		{"provider control", map[string]any{"id": "model", "owned_by": "bad\nprovider"}, ErrInvalidProvider},
 		{"discarded C1 control", map[string]any{"id": "model", "owned_by": "bad\u0085provider"}, ErrInvalidProvider},
 		{"trimmed ID control", map[string]any{"id": "model\t"}, ErrInvalidModelID},
@@ -67,13 +66,16 @@ func TestParseModelsValidatesDuplicatesAndRawLimits(t *testing.T) {
 	if got, err := ParseModels(wire(append(entries, valid))); !errors.Is(err, ErrTooManyModels) || got != nil {
 		t.Fatalf("1001 originals: %+v %v", got, err)
 	}
-	boundary := []map[string]any{{"id": strings.Repeat("界", 512), "owned_by": strings.Repeat("源", 128)}}
-	if got, err := ParseModels(wire(boundary)); err != nil || len(got) != 1 {
+	owner := strings.Repeat("源", 256) + "末"
+	boundary := []map[string]any{{"id": strings.Repeat("界", 512), "owned_by": owner}}
+	if got, err := ParseModels(wire(boundary)); err != nil || len(got) != 1 || got[0].Provider != owner {
 		t.Fatalf("field boundaries: %+v %v", got, err)
 	}
-	body := []byte(`{"data":[]}`)
-	body = append(body, []byte(strings.Repeat(" ", MaxModelsBodyBytes-len(body)))...)
-	if _, err := ParseModels(body); err != nil {
+	prefix := `{"data":[{"id":"a","owned_by":"`
+	suffix := `"}]}`
+	owner = strings.Repeat("x", MaxModelsBodyBytes-len(prefix)-len(suffix))
+	body := []byte(prefix + owner + suffix)
+	if got, err := ParseModels(body); err != nil || len(got) != 1 || got[0].Provider != owner {
 		t.Fatal(err)
 	}
 	if _, err := ParseModels(append(body, ' ')); !errors.Is(err, ErrModelsResponseTruncated) {

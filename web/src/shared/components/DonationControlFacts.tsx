@@ -38,10 +38,16 @@ export function DonationKeyNotes({
   );
 }
 
-export function RecentCharitySuccess({ value }: { value?: CharitySuccess }) {
+export function RecentCharitySuccess({ value }: { value?: CharitySuccess | null }) {
   const { i18n } = useTranslation();
   const copy = charityControlCopy(i18n.language);
-  if (!value) return null;
+  if (value === undefined) return null;
+  if (value === null)
+    return (
+      <p className="muted">
+        {copy.recent} · {copy.unavailable}
+      </p>
+    );
   return (
     <div className="muted" aria-label={copy.recent}>
       <p>

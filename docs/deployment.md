@@ -344,15 +344,15 @@ own status in the details and do not acquire the site's login/session semantics.
 
 ## Database compatibility and version changes
 
-A fresh installation creates v1.5.0 schema 62 directly. Stop an existing service and
-preserve the matching recovery set before running the v1.5.0
-[standalone upgrader](../scripts/migrations/v1.5.0/README.md) on the matching released database from v1.3.10 through v1.4.3. Earlier registered databases first use the
-v1.3.12 tool. Account exports use format 41. See [database upgrades](database-upgrades.md)
+A fresh installation creates v1.5.1 schema 63 directly. Stop an existing service and
+preserve the matching recovery set before running the v1.5.1
+[standalone upgrader](../scripts/migrations/v1.5.1/README.md) on the matching released database from v1.3.10 through v1.5.0. Earlier registered databases first use the
+v1.3.12 tool. Account exports use format 42. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via
 `maintenance schema-info --json` and `--schema-info --json`, respectively.
-The service requires the v1.5.0 release marker and exact schema 62 and declares no conversions. The tool
+The service requires the v1.5.1 release marker and exact schema 63 and declares no conversions. The tool
 lists the supported release fingerprints. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
@@ -391,7 +391,7 @@ separate operator action.
    An unchanged stopped-state retry reuses that snapshot.
 4. If the schema differs, verify that the matching upgrader declares the exact
    source. After the recovery set is ready, deliberately invoke
-   `./scripts/migrations/v1.5.0/migrate.sh --apply --database /path/to/database.sqlite` under
+   `./scripts/migrations/v1.5.1/migrate.sh --apply --database /path/to/database.sqlite` under
    exclusive database access with the existing key. Use `--check` instead for a
    full offline audit; reuse an already-valid audit rather than repeat it without
    a new reason.

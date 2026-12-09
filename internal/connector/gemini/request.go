@@ -64,13 +64,24 @@ func compile(request *openai.ChatRequest, model string, policy contract.AttemptP
 	if err != nil {
 		return nil, chatwire.Rejection("request")
 	}
-	if err := request.CheckTopLevelFields("model", "messages", "stream", "stream_options", "max_tokens", "max_completion_tokens", "temperature", "top_p", "top_k", "presence_penalty", "frequency_penalty", "seed", "reasoning_effort", "stop", "n", "tools", "tool_choice", "parallel_tool_calls", "response_format", "safety_identifier"); err != nil {
+	if err := request.CheckTopLevelFields("model", "messages", "stream", "stream_options", "max_tokens", "max_completion_tokens", "temperature", "top_p", "top_k", "presence_penalty", "frequency_penalty", "seed", "reasoning_effort", "stop", "n", "logit_bias", "logprobs", "tools", "tool_choice", "parallel_tool_calls", "response_format", "safety_identifier"); err != nil {
 		return nil, err
 	}
 	if !chatwire.Null(root["n"]) {
 		n, ok := chatwire.Integer(root["n"])
 		if !ok || n != 1 {
 			return nil, chatwire.RejectionReason("n", "expected the integer 1")
+		}
+	}
+	if !chatwire.Null(root["logit_bias"]) {
+		bias, err := chatwire.Object(root["logit_bias"])
+		if err != nil || len(bias) != 0 {
+			return nil, chatwire.RejectionReason("logit_bias", "field cannot be represented by this connector")
+		}
+	}
+	if !chatwire.Null(root["logprobs"]) {
+		if !bytes.Equal(bytes.TrimSpace(root["logprobs"]), []byte("false")) {
+			return nil, chatwire.RejectionReason("logprobs", "expected false for this connector")
 		}
 	}
 	if !chatwire.Null(root["stream_options"]) {
@@ -148,7 +159,7 @@ func compile(request *openai.ChatRequest, model string, policy contract.AttemptP
 			return nil, chatwire.Rejection("parallel_tool_calls")
 		}
 	}
-	contents, system, err := messages(root["messages"])
+	contents, system, err := messagesForModel(root["messages"], model)
 	if err != nil {
 		return nil, err
 	}
@@ -190,14 +201,16 @@ func compile(request *openai.ChatRequest, model string, policy contract.AttemptP
 			}
 			mode = "ANY"
 		}
-		if len(names) == 0 && mode != "NONE" {
+		if len(names) == 0 && mode == "ANY" {
 			return nil, chatwire.Rejection("tool_choice")
 		}
-		choice := map[string]any{"mode": mode}
-		if name != "" {
-			choice["allowedFunctionNames"] = []string{name}
+		if len(names) > 0 || mode == "NONE" {
+			choice := map[string]any{"mode": mode}
+			if name != "" {
+				choice["allowedFunctionNames"] = []string{name}
+			}
+			out["toolConfig"] = map[string]any{"functionCallingConfig": choice}
 		}
-		out["toolConfig"] = map[string]any{"functionCallingConfig": choice}
 	}
 	extensions := policy.NativeExtensions
 	if !chatwire.Null(root["reasoning_effort"]) {
@@ -274,7 +287,23 @@ func tools(raw []byte) ([]any, map[string]bool, error) {
 	return out, names, nil
 }
 
-func signature(raw []byte, allowParts bool) (string, error) {
+func isFunctionCallPlaceholder(value string) bool {
+	return value == "skip_thought_signature_validator" || value == "context_engineering_is_the_way_to_go"
+}
+
+func validClientSignature(value string, allowPlaceholder bool) bool {
+	if len(value) == 0 || len(value) > 64<<10 {
+		return false
+	}
+	if allowPlaceholder && isFunctionCallPlaceholder(value) {
+		return true
+	}
+	decoded, err := base64.StdEncoding.Strict().DecodeString(value)
+	clear(decoded)
+	return err == nil
+}
+
+func signature(raw []byte, allowParts, allowPlaceholder bool) (string, error) {
 	if openai.EmptyMessageOption("extra_content", raw) {
 		return "", nil
 	}
@@ -283,25 +312,88 @@ func signature(raw []byte, allowParts bool) (string, error) {
 		return "", chatwire.Rejection("extra_content")
 	}
 	google, err := chatwire.Object(outer["google"])
-	if allowParts && err == nil && chatwire.Keys(google, "parts") && len(google["parts"]) > 0 {
-		return "", nil
-	}
-	if err != nil || !chatwire.Keys(google, "thought_signature") {
+	if err != nil || len(google) == 0 {
 		return "", chatwire.Rejection("extra_content")
 	}
-	value, ok := chatwire.String(google["thought_signature"])
-	if !ok || len(value) == 0 || len(value) > 64<<10 {
+	allowed := []string{"thought_signature", "thoughtSignature"}
+	if allowParts {
+		allowed = append(allowed, "parts")
+	}
+	if !chatwire.Keys(google, allowed...) {
 		return "", chatwire.Rejection("extra_content")
 	}
-	if decoded, err := base64.StdEncoding.Strict().DecodeString(value); err != nil {
-		return "", chatwire.Rejection("extra_content")
-	} else {
-		clear(decoded)
+	hasParts := false
+	if allowParts {
+		if partsRaw, present := google["parts"]; present {
+			if chatwire.Null(partsRaw) || len(partsRaw) == 0 {
+				return "", chatwire.Rejection("extra_content")
+			}
+			hasParts = true
+		}
 	}
-	return value, nil
+	resolved := ""
+	for _, key := range []string{"thought_signature", "thoughtSignature"} {
+		rawValue, present := google[key]
+		if !present {
+			continue
+		}
+		value, ok := chatwire.String(rawValue)
+		if !ok || !validClientSignature(value, allowPlaceholder) {
+			return "", chatwire.Rejection("extra_content")
+		}
+		if resolved != "" && resolved != value {
+			return "", chatwire.Rejection("extra_content")
+		}
+		resolved = value
+	}
+	if resolved == "" && !hasParts {
+		return "", chatwire.Rejection("extra_content")
+	}
+	return resolved, nil
 }
 
-func messages(raw []byte) ([]any, []any, error) {
+func toolResultResponse(raw []byte, path string) (any, error) {
+	if text, ok := chatwire.String(raw); ok {
+		if response, err := chatwire.Object([]byte(text)); err == nil {
+			return response, nil
+		}
+		return map[string]string{"result": text}, nil
+	}
+	var input []json.RawMessage
+	if chatwire.Null(raw) || json.Unmarshal(raw, &input) != nil || len(input) == 0 || len(input) > 4096 {
+		return nil, chatwire.RejectionReason(path, "expected text or text blocks")
+	}
+	texts := make([]string, 0, len(input))
+	for index, item := range input {
+		block := fmt.Sprintf("%s[%d]", path, index)
+		part, err := chatwire.Object(item)
+		if err != nil {
+			return nil, chatwire.RejectionReason(block, "expected a content block object")
+		}
+		kind, _ := chatwire.String(part["type"])
+		if kind != "text" {
+			return nil, chatwire.RejectionReason(block+".type", "unsupported Gemini content block type")
+		}
+		if !chatwire.Keys(part, "type", "text") {
+			return nil, chatwire.RejectionReason(block, "content block contains an unsupported attribute")
+		}
+		value, ok := chatwire.String(part["text"])
+		if !ok {
+			return nil, chatwire.RejectionReason(block+".text", "text block must contain a string")
+		}
+		texts = append(texts, value)
+	}
+	if len(texts) == 1 {
+		if response, err := chatwire.Object([]byte(texts[0])); err == nil {
+			return response, nil
+		}
+		return map[string]string{"result": texts[0]}, nil
+	}
+	return map[string]any{"result": texts}, nil
+}
+
+func messagesForModel(raw []byte, model string) ([]any, []any, error) {
+	hydrogen := strings.TrimPrefix(model, "models/") == "gemini-4-hydrogen"
 	var input []json.RawMessage
 	if json.Unmarshal(raw, &input) != nil || len(input) == 0 || len(input) > 4096 {
 		return nil, nil, chatwire.RejectionReason("messages", "expected 1 to 4096 messages")
@@ -310,6 +402,8 @@ func messages(raw []byte) ([]any, []any, error) {
 	pending := map[string]string{}
 	seen := map[string]bool{}
 	pendingMessage := 0
+	pendingPlaceholderSig := ""
+	pendingPlaceholderField := ""
 	for index, raw := range input {
 		path := fmt.Sprintf("messages[%d]", index)
 		message, err := chatwire.Object(raw)
@@ -322,12 +416,12 @@ func messages(raw []byte) ([]any, []any, error) {
 				delete(message, field)
 			}
 		}
-		for _, field := range []string{"name", "refusal", "audio", "annotations", "function_call"} {
+		for _, field := range []string{"refusal", "audio", "annotations", "function_call"} {
 			if message[field] != nil {
 				return nil, nil, chatwire.RejectionReason(path+"."+field, "message attribute cannot be preserved by Gemini")
 			}
 		}
-		if !chatwire.Keys(message, "role", "content", "tool_calls", "tool_call_id", "extra_content", "reasoning_content") {
+		if !chatwire.Keys(message, "role", "content", "name", "tool_calls", "tool_call_id", "extra_content", "reasoning_content", "thoughtSignature") {
 			return nil, nil, chatwire.RejectionReason(path, "message contains an unsupported attribute")
 		}
 		role, _ := chatwire.String(message["role"])
@@ -335,6 +429,15 @@ func messages(raw []byte) ([]any, []any, error) {
 		case "system", "developer", "user", "assistant", "tool":
 		default:
 			return nil, nil, chatwire.RejectionReason(path+".role", "expected a supported message role")
+		}
+		if role != "tool" && message["name"] != nil {
+			return nil, nil, chatwire.RejectionReason(path+".name", "message attribute cannot be preserved by Gemini")
+		}
+		if role != "assistant" && message["thoughtSignature"] != nil {
+			return nil, nil, chatwire.RejectionReason(path, "message attribute is not valid for this role")
+		}
+		if role != "assistant" && pendingPlaceholderSig != "" {
+			return nil, nil, chatwire.RejectionReason(pendingPlaceholderField, "invalid Google continuation metadata")
 		}
 		if role != "tool" && len(pending) > 0 {
 			return nil, nil, chatwire.RejectionReason(path+".role", "tool results must follow their assistant call before the next turn")
@@ -362,15 +465,19 @@ func messages(raw []byte) ([]any, []any, error) {
 			if !ok || name == "" {
 				return nil, nil, chatwire.RejectionReason(path+".tool_call_id", "tool result must match an unanswered tool call")
 			}
-			delete(pending, id)
-			text, ok := chatwire.String(message["content"])
-			if !ok {
-				return nil, nil, chatwire.RejectionReason(path+".content", "tool result content must be a string")
+			if rawName, present := message["name"]; present {
+				provided, ok := chatwire.String(rawName)
+				if !ok || !functionPattern.MatchString(provided) {
+					return nil, nil, chatwire.RejectionReason(path+".name", "expected a supported function name")
+				}
+				if provided != name {
+					return nil, nil, chatwire.RejectionReason(path+".name", "tool result must match an unanswered tool call")
+				}
 			}
-			response, err := chatwire.Object([]byte(text))
-			var result any = response
+			delete(pending, id)
+			result, err := toolResultResponse(message["content"], path+".content")
 			if err != nil {
-				result = map[string]string{"result": text}
+				return nil, nil, err
 			}
 			parts = []any{map[string]any{"functionResponse": map[string]any{"id": id, "name": name, "response": result}}}
 			role = "user"
@@ -382,26 +489,39 @@ func messages(raw []byte) ([]any, []any, error) {
 				}
 				parts = append([]any{map[string]any{"text": text, "thought": true}}, parts...)
 			}
-			sig, err := signature(message["extra_content"], true)
+			sig, err := signature(message["extra_content"], true, true)
 			if err != nil {
 				return nil, nil, chatwire.RejectionReason(path+".extra_content", "invalid Google continuation metadata")
 			}
-			if sig != "" {
-				if len(parts) == 0 {
-					return nil, nil, chatwire.RejectionReason(path+".extra_content", "thought signature has no matching message part")
+			sigField := path + ".extra_content"
+			outerOnly := false
+			if rawOuter, present := message["thoughtSignature"]; present && !chatwire.Null(rawOuter) {
+				outerSig, ok := chatwire.String(rawOuter)
+				field := path + ".thoughtSignature"
+				if !ok || !validClientSignature(outerSig, true) {
+					return nil, nil, chatwire.RejectionReason(field, "invalid Google continuation metadata")
 				}
-				parts[len(parts)-1].(map[string]any)["thoughtSignature"] = sig
+				if sig != "" && sig != outerSig {
+					return nil, nil, chatwire.RejectionReason(path+".extra_content", "invalid Google continuation metadata")
+				}
+				if sig == "" {
+					sig = outerSig
+					sigField = field
+					outerOnly = true
+				}
 			}
+			var callParts []map[string]any
 			if !chatwire.Null(message["tool_calls"]) {
 				var calls []json.RawMessage
 				if json.Unmarshal(message["tool_calls"], &calls) != nil || len(calls) > 128 {
 					return nil, nil, chatwire.RejectionReason(path+".tool_calls", "expected an array of up to 128 function calls")
 				}
 				pendingMessage = index
+				callParts = make([]map[string]any, 0, len(calls))
 				for callIndex, raw := range calls {
 					callPath := fmt.Sprintf("%s.tool_calls[%d]", path, callIndex)
 					call, err := chatwire.Object(raw)
-					if err != nil || !chatwire.Keys(call, "id", "type", "function", "extra_content") {
+					if err != nil || !chatwire.Keys(call, "id", "type", "function", "extra_content", "signature") {
 						return nil, nil, chatwire.RejectionReason(callPath, "expected a function call with supported attributes")
 					}
 					if string(call["type"]) != `"function"` {
@@ -430,17 +550,77 @@ func messages(raw []byte) ([]any, []any, error) {
 					}
 					pending[id] = name
 					part := map[string]any{"functionCall": map[string]any{"id": id, "name": name, "args": arguments}}
-					sig, err := signature(call["extra_content"], false)
+					callSig, err := signature(call["extra_content"], false, true)
 					if err != nil {
 						return nil, nil, chatwire.RejectionReason(callPath+".extra_content", "invalid Google continuation metadata")
 					}
-					if sig != "" {
-						part["thoughtSignature"] = sig
+					if rawDirectSig, present := call["signature"]; present && !chatwire.Null(rawDirectSig) {
+						directSig, ok := chatwire.String(rawDirectSig)
+						field := callPath + ".signature"
+						if !ok || !validClientSignature(directSig, true) {
+							return nil, nil, chatwire.RejectionReason(field, "invalid Google continuation metadata")
+						}
+						if callSig != "" && callSig != directSig {
+							return nil, nil, chatwire.RejectionReason(callPath+".extra_content", "invalid Google continuation metadata")
+						}
+						callSig = directSig
 					}
-					parts = append(parts, part)
+					if callSig != "" {
+						part["thoughtSignature"] = callSig
+					}
+					callParts = append(callParts, part)
 				}
 			}
-			parts, err = replayParts(message["extra_content"], parts)
+			if isFunctionCallPlaceholder(sig) {
+				if pendingPlaceholderSig != "" && pendingPlaceholderSig != sig {
+					return nil, nil, chatwire.RejectionReason(sigField, "invalid Google continuation metadata")
+				}
+				pendingPlaceholderSig = sig
+				pendingPlaceholderField = sigField
+			} else if sig != "" {
+				if len(parts) > 0 {
+					parts[len(parts)-1].(map[string]any)["thoughtSignature"] = sig
+				} else if outerOnly && len(callParts) > 0 && callParts[0]["thoughtSignature"] == sig {
+					// Deduplicate outer thoughtSignature matching the first tool call on a tool-only turn.
+				} else {
+					return nil, nil, chatwire.RejectionReason(sigField, "thought signature has no matching message part")
+				}
+			}
+			if pendingPlaceholderSig != "" && len(callParts) > 0 {
+				anySigned := false
+				for callIndex, part := range callParts {
+					if existing, ok := part["thoughtSignature"].(string); ok && existing != "" {
+						anySigned = true
+						if existing != pendingPlaceholderSig {
+							return nil, nil, chatwire.RejectionReason(fmt.Sprintf("%s.tool_calls[%d].extra_content", path, callIndex), "invalid Google continuation metadata")
+						}
+					}
+				}
+				if !anySigned {
+					callParts[0]["thoughtSignature"] = pendingPlaceholderSig
+				}
+				pendingPlaceholderSig = ""
+				pendingPlaceholderField = ""
+			}
+			if hydrogen && len(callParts) > 1 {
+				// Imported parallel examples may repeat a placeholder on every
+				// call. Hydrogen accepts it only on the first parallel call.
+				first, _ := callParts[0]["thoughtSignature"].(string)
+				for i, part := range callParts[1:] {
+					value, _ := part["thoughtSignature"].(string)
+					if value == "" {
+						continue
+					}
+					if !isFunctionCallPlaceholder(value) || value != first {
+						return nil, nil, chatwire.RejectionReason(fmt.Sprintf("%s.tool_calls[%d].extra_content", path, i+1), "invalid Google continuation metadata")
+					}
+					delete(part, "thoughtSignature")
+				}
+			}
+			for _, part := range callParts {
+				parts = append(parts, part)
+			}
+			parts, err = replayParts(message["extra_content"], parts, sig, hydrogen)
 			if err != nil {
 				return nil, nil, chatwire.RejectionReason(path+".extra_content", "Google continuation parts do not match the assistant history")
 			}
@@ -458,6 +638,9 @@ func messages(raw []byte) ([]any, []any, error) {
 			}
 		}
 		contents = append(contents, map[string]any{"role": role, "parts": parts})
+	}
+	if pendingPlaceholderSig != "" {
+		return nil, nil, chatwire.RejectionReason(pendingPlaceholderField, "invalid Google continuation metadata")
 	}
 	if len(pending) > 0 {
 		return nil, nil, chatwire.RejectionReason(fmt.Sprintf("messages[%d].tool_calls", pendingMessage), "assistant tool calls are missing one or more results")

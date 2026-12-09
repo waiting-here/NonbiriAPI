@@ -291,7 +291,9 @@ export function LogFilters({
             </Button>
           ))}
         </div>
-        {toolbarActions}
+        {toolbarActions ? (
+          <div className="log-filters__toolbar-actions">{toolbarActions}</div>
+        ) : null}
       </div>
       {state.range && <p className="nb-small">{t('common.logRolling')}</p>}
       <FilterBar

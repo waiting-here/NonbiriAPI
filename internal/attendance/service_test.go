@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+	"github.com/waiting-here/NonbiriAPI/internal/limitedactivities"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 	"github.com/waiting-here/NonbiriAPI/internal/rewardasset"
 	"github.com/waiting-here/NonbiriAPI/internal/rewards"
@@ -535,5 +538,234 @@ func TestLargePeriodConfigurationReplayKeepsCompactReceipts(t *testing.T) {
 	edit.Title = "Conflicting request"
 	if _, err = f.s.Update(t.Context(), f.admin, p.ID, editKey, edit); !errors.Is(err, ErrConflict) {
 		t.Fatal("changed body reused a replay key", err)
+	}
+}
+
+type routeCapture struct {
+	users  map[string]limitedactivities.AuthorizedUserHandler
+	admins map[string]limitedactivities.AuthorizedAdminHandler
+}
+
+func (rc *routeCapture) RegisterUserRoute(method, path string, h limitedactivities.AuthorizedUserHandler) error {
+	rc.users[method+" "+path] = h
+	return nil
+}
+func (rc *routeCapture) RegisterAdminRoute(method, path string, h limitedactivities.AuthorizedAdminHandler) error {
+	rc.admins[method+" "+path] = h
+	return nil
+}
+
+func TestListFilterPushdownAndLightweightEntry(t *testing.T) {
+	f := setup(t)
+	// Period A: 2028-02-27 .. 2028-02-28 (2 days, 1-day tier so rewards_complete after 1 sign-in).
+	inA := input("cumulative")
+	inA.Title = "Alpha Short"
+	inA.StartDate = "2028-02-27"
+	inA.EndDate = "2028-02-28"
+	inA.Tiers = []TierInput{{Days: 1, Rewards: []rewardasset.Item{{Asset: "general", Quantity: "1"}}}}
+	pA := f.create(t, inA)
+
+	// Period B: 2028-02-28 .. 2028-03-05 (overlapping, later start_date -> FirstTitle when both signable).
+	inB := input("cumulative")
+	inB.Title = "Beta Overlap"
+	inB.StartDate = "2028-02-28"
+	inB.EndDate = "2028-03-05"
+	pB := f.create(t, inB)
+
+	// Draft period (unpublished) and FarUpcoming period.
+	inDraft := input("cumulative")
+	inDraft.Title = "Draft Unpublished"
+	inDraft.StartDate = "2028-02-28"
+	inDraft.EndDate = "2028-03-05"
+	inDraft.Published = false
+	f.create(t, inDraft)
+
+	inUp := input("cumulative")
+	inUp.Title = "Gamma Upcoming"
+	inUp.StartDate = "2028-03-10"
+	inUp.EndDate = "2028-03-15"
+	f.create(t, inUp)
+
+	// On 2028-02-28 (both pA and pB active, neither signed yet):
+	f.now.Store(pB.startsAt)
+	entry, err := f.s.Entry(t.Context(), f.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !entry.Enabled || entry.SignableCount != 2 || entry.FirstTitle != "Beta Overlap" || entry.TimezoneOffsetMinutes != 480 {
+		t.Fatalf("unexpected entry with two overlapping active periods: %+v", entry)
+	}
+
+	// Sign pB today -> SignableCount becomes 1 (only pA left today), FirstTitle="Alpha Short".
+	f.sign(t, pB)
+	entry, err = f.s.Entry(t.Context(), f.user)
+	if err != nil || entry.SignableCount != 1 || entry.FirstTitle != "Alpha Short" {
+		t.Fatalf("after signing pB: %+v, err=%v", entry, err)
+	}
+
+	// Sign pA today (which also completes all tiers of pA -> rewards_complete=true!).
+	rA := f.sign(t, pA)
+	if !rA.Period.RewardsComplete {
+		t.Fatalf("expected pA rewards_complete, got %+v", rA.Period)
+	}
+	entry, err = f.s.Entry(t.Context(), f.user)
+	if err != nil || !entry.Enabled || entry.SignableCount != 0 || entry.FirstTitle != "" {
+		t.Fatalf("after signing all today: %+v, err=%v", entry, err)
+	}
+
+	// One second BEFORE pA ends (2028-02-28 23:59:59 site time -> pA.endsAt - 1):
+	// Even if pA weren't signed today, let's check f.other who has NOT signed pA or pB!
+	f.now.Store(pA.endsAt - 1)
+	otherEntryBefore, err := f.s.Entry(t.Context(), f.other)
+	if err != nil || otherEntryBefore.SignableCount != 2 {
+		t.Fatalf("one second before pA ends, expected 2 signable for other user, got %+v, err=%v", otherEntryBefore, err)
+	}
+	// f.user on next day if pA had another day: test rewards_complete exclusion by creating a 2-day period with 1-day tier signed yesterday!
+	// Wait: let's check at exact pA.endsAt (2028-02-29 00:00:00 site time):
+	// pA is now ended (ends_at <= at), while pB is on day 2 (f.user signed pB yesterday, NOT today, and pB has 3-day tier remaining!).
+	f.now.Store(pA.endsAt)
+	otherEntryAtEnd, err := f.s.Entry(t.Context(), f.other)
+	if err != nil || otherEntryAtEnd.SignableCount != 1 || otherEntryAtEnd.FirstTitle != "Beta Overlap" {
+		t.Fatalf("at exact pA.endsAt, expected pA excluded from Entry, got %+v, err=%v", otherEntryAtEnd, err)
+	}
+	userEntryDay2, err := f.s.Entry(t.Context(), f.user)
+	if err != nil || userEntryDay2.SignableCount != 1 || userEntryDay2.FirstTitle != "Beta Overlap" {
+		t.Fatalf("day 2 user entry wrong: %+v, err=%v", userEntryDay2, err)
+	}
+
+	// Verify user List hides ended pA (only active pB + upcoming Gamma = 2 items, active pB ordered before upcoming Gamma).
+	uPage, err := f.s.List(t.Context(), f.user, false, 1, 20)
+	if err != nil || uPage.Total != 2 || len(uPage.Items) != 2 || uPage.Items[0].ID != pB.ID || uPage.Items[0].Status != "active" || uPage.Items[1].Status != "upcoming" {
+		t.Fatalf("user list failed to exclude ended period or order active first: %+v, err=%v", uPage, err)
+	}
+
+	// Verify rewards_complete on a still-active period excludes it from Entry on subsequent days!
+	// Complete pB for f.user (sign day 2 and day 3 of pB while pB still runs until day 7).
+	f.sign(t, pB)
+	f.now.Add(86400)
+	rB3 := f.sign(t, pB)
+	if !rB3.Period.RewardsComplete {
+		t.Fatalf("expected pB rewards_complete on day 3, got %+v", rB3.Period)
+	}
+	// Advance to day 4 (pB is still active and NOT signed today, but rewards_complete == true).
+	f.now.Add(86400)
+	userEntryAfterComplete, err := f.s.Entry(t.Context(), f.user)
+	if err != nil || !userEntryAfterComplete.Enabled || userEntryAfterComplete.SignableCount != 0 || userEntryAfterComplete.FirstTitle != "" {
+		t.Fatalf("expected rewards_complete active period excluded from Entry, got %+v, err=%v", userEntryAfterComplete, err)
+	}
+
+	// Disabled / Maintenance checks on Entry.
+	f.a.maintenance.Store(true)
+	mEntry, err := f.s.Entry(t.Context(), f.other)
+	if err != nil || mEntry.Enabled || mEntry.SignableCount != 0 || mEntry.FirstTitle != "" {
+		t.Fatalf("maintenance entry wrong: %+v, err=%v", mEntry, err)
+	}
+	f.a.maintenance.Store(false)
+	f.exec(t, "UPDATE site_config SET value='0' WHERE key='activities_enabled'")
+	dEntry, err := f.s.Entry(t.Context(), f.other)
+	if err != nil || dEntry.Enabled || dEntry.SignableCount != 0 || dEntry.FirstTitle != "" {
+		t.Fatalf("disabled entry wrong: %+v, err=%v", dEntry, err)
+	}
+	f.exec(t, "UPDATE site_config SET value='1' WHERE key='activities_enabled'")
+
+	// Admin ListStatus("", "active", "ended") + HTTP route query validation.
+	admActive, err := f.s.ListStatus(t.Context(), f.admin, true, "active", 1, 20)
+	if err != nil || admActive.Total != 3 || len(admActive.Items) != 3 {
+		t.Fatalf("expected 3 non-ended admin periods (pB, Draft, Gamma), got %+v, err=%v", admActive, err)
+	}
+	admEnded, err := f.s.ListStatus(t.Context(), f.admin, true, "ended", 1, 20)
+	if err != nil || admEnded.Total != 1 || len(admEnded.Items) != 1 || admEnded.Items[0].ID != pA.ID {
+		t.Fatalf("expected 1 ended admin period (pA), got %+v, err=%v", admEnded, err)
+	}
+
+	rc := &routeCapture{
+		users:  map[string]limitedactivities.AuthorizedUserHandler{},
+		admins: map[string]limitedactivities.AuthorizedAdminHandler{},
+	}
+	if err := RegisterRoutes(rc, rc, f.s); err != nil {
+		t.Fatal(err)
+	}
+	// GET /api/attendance/entry rejects query string.
+	rec := httptest.NewRecorder()
+	rc.users["GET /api/attendance/entry"](rec, httptest.NewRequest("GET", "/api/attendance/entry?foo=1", nil), limitedactivities.UserPrincipal{UserID: f.other})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on entry query, got %d", rec.Code)
+	}
+	// GET /api/attendance/entry succeeds with clean request.
+	rec = httptest.NewRecorder()
+	rc.users["GET /api/attendance/entry"](rec, httptest.NewRequest("GET", "/api/attendance/entry", nil), limitedactivities.UserPrincipal{UserID: f.other})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on entry, got %d: %s", rec.Code, rec.Body.String())
+	}
+	// User GET /api/attendance rejects admin-only status param; admin accepts status=ended and rejects status=unknown.
+	rec = httptest.NewRecorder()
+	rc.users["GET /api/attendance"](rec, httptest.NewRequest("GET", "/api/attendance?status=ended", nil), limitedactivities.UserPrincipal{UserID: f.other})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on user status param, got %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	rc.admins["GET /admin/api/attendance"](rec, httptest.NewRequest("GET", "/admin/api/attendance?status=invalid", nil), limitedactivities.AdminPrincipal{UserID: f.admin})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid admin status, got %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	rc.admins["GET /admin/api/attendance"](rec, httptest.NewRequest("GET", "/admin/api/attendance?status=ended&page=1&page_size=10", nil), limitedactivities.AdminPrincipal{UserID: f.admin})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on admin ended list, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEndingPeriodsLeaveLaterPagesWithoutLosingReceipt(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	var ending Period
+	for i := 0; i < 3; i++ {
+		in := input("cumulative")
+		in.Title = fmt.Sprintf("Ends today %d", i)
+		in.StartDate = "2028-02-27"
+		in.EndDate = "2028-02-28"
+		in.Tiers = in.Tiers[:1]
+		ending = f.create(t, in)
+	}
+	active := f.create(t, input("consecutive"))
+	f.now.Store(time.Date(2028, 2, 28, 15, 59, 59, 0, time.UTC).Unix())
+	last, err := f.s.List(ctx, f.user, false, 2, 2)
+	if err != nil || len(last.Items) != 2 || last.Total != 4 {
+		t.Fatal(last, err)
+	}
+	key := f.key()
+	sign := SignInInput{SiteDate: "2028-02-28"}
+	first, err := f.s.SignIn(ctx, f.user, ending.ID, key, sign)
+	if err != nil || len(first.Awards) != 1 {
+		t.Fatal(first, err)
+	}
+	f.now.Add(1)
+	last, err = f.s.List(ctx, f.user, false, 2, 2)
+	if err != nil || last.Total != 1 || len(last.Items) != 0 {
+		t.Fatal(last, err)
+	}
+	remaining, err := f.s.List(ctx, f.user, false, 1, 2)
+	if err != nil || len(remaining.Items) != 1 || remaining.Items[0].ID != active.ID || !remaining.Items[0].CanSignIn {
+		t.Fatal(remaining, err)
+	}
+	seen := map[string]bool{}
+	for page := 1; page <= 2; page++ {
+		history, err := f.s.ListStatus(ctx, f.admin, true, "ended", page, 2)
+		if err != nil || history.Total != 3 || len(history.Items) != 3-page {
+			t.Fatal(history, err)
+		}
+		for _, period := range history.Items {
+			if period.Status != "ended" || seen[period.ID] || period.ID == active.ID {
+				t.Fatal(history)
+			}
+			seen[period.ID] = true
+		}
+	}
+	replay, err := f.s.SignIn(ctx, f.user, ending.ID, key, sign)
+	if err != nil || !reflect.DeepEqual(first.SignInReceipt, replay.SignInReceipt) || replay.Period.Status != "ended" || f.balance(t, ledger.General) != "2000" {
+		t.Fatal(replay, err)
+	}
+	if _, err = f.s.SignIn(ctx, f.other, ending.ID, f.key(), SignInInput{SiteDate: "2028-02-29"}); !errors.Is(err, ErrClosed) {
+		t.Fatal("new sign-in after ending", err)
 	}
 }

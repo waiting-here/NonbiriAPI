@@ -1,0 +1,121 @@
+// The seal art is self-contained so it also works in the offline file:// build.
+export const honors = [
+  {
+    id: 'express_a10',
+    mode: 'express',
+    name: '破晓流星',
+    goal: '急速航次 · 通关 A10',
+    line: '第一声汽笛还没停，港口已经只剩一道金光。',
+    light: '#fff99a',
+    tone: '#ffab22',
+    shade: '#b4340b',
+  },
+  {
+    id: 'voyage_a10',
+    mode: 'voyage',
+    name: '四海定星',
+    goal: '标准航次 · 通关 A10',
+    line: '四班灯火，万顷深蓝。你是溢出港永不偏航的北极星。',
+    light: '#c2ffff',
+    tone: '#19e6f7',
+    shade: '#1251bc',
+  },
+  {
+    id: 'bossrush_10',
+    mode: 'bossrush',
+    name: '十王尽黯',
+    goal: '首领连战 · 一局击破全部十王',
+    line: '十张加班申请齐齐作废。今夜的王座，只留一席。',
+    light: '#fbe2ff',
+    tone: '#c57aff',
+    shade: '#6b1abb',
+  },
+  {
+    id: 'escort_3',
+    mode: 'escort',
+    name: '万家归航',
+    goal: '护航救援 · 三批全部获救并抵港',
+    line: '三声回笛，三盏归灯。今夜的点名册上，一个也没少。',
+    light: '#fff6c6',
+    tone: '#ff7869',
+    shade: '#c31c50',
+  },
+] as const;
+type Honor = (typeof honors)[number];
+function seal(h: Honor, large = false) {
+  const id = 'medal-' + h.id + (large ? '-view' : '');
+  const gold = 'url(#' + id + '-gold)',
+    gem = 'url(#' + id + '-gem)',
+    glass = 'url(#' + id + '-glass)';
+  const symbol = {
+    express: `<path d="M50 24 31 55h14l-4 21 26-34H52l8-18z" fill="${gold}" stroke="#fffbd3" stroke-width="2.4"/><path d="M49 35 38 51h13l-5 14 15-19H48z" fill="#fffbd1"/>`,
+    voyage: `<path d="m50 19 6 21 19 10-19 7-6 20-6-20-19-7 19-10Z" fill="#6df4ff" opacity=".55"/><g fill="none" stroke="${gold}" stroke-width="5" stroke-linecap="round"><circle cx="50" cy="34" r="6"/><path d="M50 40v27M39 45h22M32 54q2 9 18 15 16-6 18-15"/></g><path d="m28 58 3-10 9 6zm44 0-3-10-9 6z" fill="${gold}"/>`,
+    bossrush: `<path fill="${gold}" stroke="#fff6bb" stroke-width="1.6" d="m28 32 14 8 8-14 8 14 14-8-7 17H35zM35 52h9l6 7 6-7h9L55 63l7 9h-9l-3-4-3 4h-9l7-9z"/><path fill="#8b1abf" d="m50 35 4 6-4 5-4-5z"/>`,
+    escort: `<circle cx="50" cy="51" r="20" fill="none" stroke="#fff3dd" stroke-width="6"/><circle cx="50" cy="51" r="20" fill="none" stroke="#ff5841" stroke-width="6" stroke-dasharray="15.7 15.7" transform="rotate(23 50 51)"/><path fill="${gold}" stroke="#fff" stroke-width="1.5" d="M50 64C23 46 44 37 50 46 56 37 77 46 50 64Z"/>`,
+  }[h.mode];
+  const wing =
+    h.mode === 'express'
+      ? 'M35 44 3 26l5 16 14 4-12-1 6 10 9 1-5 3 11 6Z'
+      : h.mode === 'voyage'
+        ? 'M36 39 16 19l3 23-14 7 14 8-3 22 20-15Z'
+        : h.mode === 'bossrush'
+          ? 'M34 39 8 18l4 26 8-6-5 24 12 6Z'
+          : 'M29 44 5 32q-1 13 14 18l-10-1q3 9 15 10l-8 3 14 4Z';
+  const flourish = `<path d="${wing}" fill="${gold}" stroke="#643914" stroke-width="1.5"/><path fill="${gem}" d="m13 36 15 7-3 7Z"/><path fill="${gold}" d="M50 89Q16 80 15 59q7 0 12 11l-1-8 9 10-6 2Q39 83 50 82Z"/>`;
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="${id}-gold" x1=".15" x2=".8" y2="1"><stop stop-color="#ffce53"/><stop offset=".2" stop-color="#ffffdc"/><stop offset=".38" stop-color="#ffbf32"/><stop offset=".56" stop-color="#be5b11"/><stop offset=".78" stop-color="#ffec91"/><stop offset="1" stop-color="#f09611"/></linearGradient>
+      <linearGradient id="${id}-gem" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="${h.light}"/><stop offset=".42" stop-color="${h.tone}"/><stop offset=".74" stop-color="${h.shade}"/><stop offset="1" stop-color="${h.tone}"/></linearGradient>
+      <radialGradient id="${id}-glass" cy=".7"><stop stop-color="${h.tone}"/><stop offset=".55" stop-color="${h.shade}"/><stop offset="1" stop-color="#08132f"/></radialGradient>
+    </defs>
+    <path fill="${gem}" stroke="${gold}" stroke-width="2" d="m30 62-9 29 14-5 7 9 8-23 8 23 7-9 14 5-9-29Z"/>
+    ${flourish}<g transform="translate(100) scale(-1 1)">${flourish}</g>
+    <path d="M50 4 60 16 78 20 80 36 90 49 80 64 74 75 60 78 50 94 40 78 26 75 20 64 10 49 20 36 22 20 40 16Z" fill="${gem}" stroke="${gold}" stroke-width="3"/>
+    <circle cx="50" cy="49" r="32" fill="#482003" stroke="${gold}" stroke-width="5"/>
+    <circle cx="50" cy="49" r="28" fill="${glass}" stroke="${h.light}" stroke-width="1.4"/>
+    <path fill="white" opacity=".14" d="M24 52a26 26 0 0 1 50-13L27 60Z"/>
+    ${symbol}
+    <path d="m50 4 7 11-7 7-7-7zm0 71 6 6-6 10-6-10z" fill="${gem}" stroke="${gold}" stroke-width="2.5"/>
+    <path fill="white" d="m28 14 2 7 8 2-8 2-2 8-2-8-8-2 8-2zm45 40 1.5 6 6 1.5-6 1.5-1.5 6-1.5-6-6-1.5 6-1.5Z"/>
+    ${h.mode === 'escort' ? '<path fill="#fffad5" d="m35 17 2 4 5 1-4 3 1 5-4-3-5 3 1-5-4-3 5-1zm30 0 2 4 5 1-4 3 1 5-4-3-5 3 1-5-4-3 5-1Z"/>' : ''}
+  </svg>`;
+}
+function openHonor(host: HTMLElement, h: Honor, earned: boolean) {
+  const dialog = host.ownerDocument.createElement('dialog');
+  dialog.className = 'honor-view';
+  dialog.style.setProperty('--shine', h.tone);
+  dialog.setAttribute('aria-labelledby', 'honor-title');
+  dialog.innerHTML = `<div class="honor-art">${seal(h, true)}</div>
+    <div><small>${earned ? '已获殊荣' : '尚未获得 · 徽章预览'}</small>
+    <h2 id="honor-title">${h.name}</h2><strong>${h.goal}</strong><p>${h.line}</p>
+    <button class="ghost" type="button" autofocus>回到港口</button></div>`;
+  dialog.addEventListener('keydown', (e) => e.stopPropagation());
+  dialog.querySelector('button')?.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  host.append(dialog);
+  dialog.showModal();
+}
+export function renderHonors(host: HTMLElement, badges: readonly string[]) {
+  const key = honors.map((h) => Number(badges.includes(h.id))).join('');
+  if (host.dataset.medals === key) return;
+  host.dataset.medals = key;
+  host.setAttribute('role', 'group');
+  host.setAttribute('aria-label', '港口殊荣');
+  host.innerHTML = '<div class="honor-label" aria-hidden="true">港口殊荣</div>';
+  for (const h of honors) {
+    const earned = badges.includes(h.id);
+    const button = host.ownerDocument.createElement('button');
+    button.type = 'button';
+    button.className = 'honor' + (earned ? ' is-earned' : '');
+    button.style.setProperty('--shine', h.tone);
+    button.setAttribute(
+      'aria-label',
+      h.name + '，' + (earned ? '已获得' : '未获得') + '，' + h.goal,
+    );
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.title = h.goal;
+    button.innerHTML = `<span class="honor-art">${seal(h)}${earned ? '' : '<i aria-hidden="true"></i>'}</span><span>${h.name}</span>`;
+    button.addEventListener('click', () => openHonor(host, h, earned));
+    host.append(button);
+  }
+}

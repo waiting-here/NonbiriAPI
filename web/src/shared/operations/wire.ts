@@ -3,7 +3,7 @@ import { responseFields } from '@shared/query/responseFields';
 
 export type WireRecord = Record<string, unknown>;
 
-const MAX_UNIX_SECOND = 253_402_300_799;
+export const MAX_UNIX_SECOND = 253_402_300_799;
 const U128_MAX = (1n << 128n) - 1n;
 const SM128_MAX = (1n << 127n) - 1n;
 

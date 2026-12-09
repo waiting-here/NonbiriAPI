@@ -8,7 +8,7 @@ import (
 
 func seedRoutingChannel(t *testing.T, e *routingTestEnv, id, name, baseURL string) {
 	t.Helper()
-	services, err := contract.LegacyNativeServices(contract.TypeOpenAICompatible)
+	services, err := contract.DefaultNativeServices(contract.TypeOpenAICompatible)
 	if err != nil {
 		t.Fatal(err)
 	}

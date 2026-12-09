@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -206,6 +207,27 @@ func (s *Service) ApplyCapabilities(ctx context.Context, admin int64, key, model
 		return out, ErrConflict
 	}
 	manual := manualFromModel(model)
+	savedManual := model.manualPolicy
+	savedManual.Parameters = slices.DeleteFunc(slices.Clone(savedManual.Parameters), func(rule ParameterRule) bool {
+		return slices.Contains(model.inherited.Parameters, rule.Key)
+	})
+	inherited := inheritedPolicy{}
+	// A candidate replaces only the inherited fields for which it supplies a decision.
+	known := map[ParameterKey]bool{}
+	for _, field := range candidate.Source.Parameters {
+		known[field.Rule.Key] = field.Support != CapabilityUnknown
+	}
+	for _, rule := range model.input.Parameters {
+		if !slices.Contains(model.inherited.Parameters, rule.Key) || known[rule.Key] {
+			continue
+		}
+		support := CapabilityUnsupported
+		if rule.Supported {
+			support = CapabilitySupported
+		}
+		manual = append(manual, ManualCapability{Rule: rule, Support: support})
+		inherited.Parameters = append(inherited.Parameters, rule.Key)
+	}
 	compiled, err := CompileCapability(*profile.Profile, metadata, manual)
 	if err != nil {
 		return out, err
@@ -234,11 +256,17 @@ func (s *Service) ApplyCapabilities(ctx context.Context, admin int64, key, model
 	combinations, _ := json.Marshal(model.input.Combinations)
 	mapping, _ := json.Marshal(model.input.Mapping)
 	modelType := compiled.CatalogType
-	if model.manualPolicy.CatalogType != "" {
-		modelType = model.manualPolicy.CatalogType
+	if model.inherited.CatalogType != "" {
+		savedManual.CatalogType = ""
+		if modelType == "unknown" {
+			modelType = model.inherited.CatalogType
+			inherited.CatalogType = modelType
+		}
+	} else if savedManual.CatalogType != "" {
+		modelType = savedManual.CatalogType
 	}
 	effective, _ := json.Marshal(effectivePolicy{rules, model.input.Combinations, model.input.Mapping, effectiveSize, modelType})
-	manualRaw, _ := json.Marshal(model.manualPolicy)
+	manualRaw, _ := json.Marshal(savedManual)
 	sourceRaw, _ := json.Marshal(candidate.Source)
 	if len(effective) > 262144 || len(manualRaw) > 262144 || len(sourceRaw) > 262144 {
 		return out, ErrInvalid
@@ -254,22 +282,17 @@ func (s *Service) ApplyCapabilities(ctx context.Context, admin int64, key, model
 	if err != nil {
 		return out, err
 	}
-	readiness := compiled.Readiness
-	_, err = tx.ExecContext(ctx, `INSERT INTO image_model_capability_revisions
-	 (model_id,revision,schema_version,readiness,source_json,manual_json,effective_json,candidate_hash,created_at)
-	 VALUES(?,?,?,?,?,?,?,?,?)`, modelID, next, 2, readiness, string(sourceRaw), string(manualRaw), string(effective), candidateHash, now)
-	if err != nil {
+	policy := preparedModelPolicy{pricingRevision: model.pricingRevision, readiness: compiled.Readiness, inherited: inherited,
+		sourceRaw: string(sourceRaw), manualRaw: string(manualRaw), effectiveRaw: string(effective), candidateHash: candidateHash}
+	if err = policy.reuseRecordedCapabilityTx(ctx, tx, modelID, model.capabilityRevision); err != nil {
 		return out, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO image_model_revision_policies(model_id,model_revision,capability_revision,pricing_revision)
-	 VALUES(?,?,?,?)`, modelID, next, next, model.pricingRevision)
-	if err != nil {
+	if out.Value, err = storePreparedModelPolicyTx(ctx, tx, modelID, next, policy, now); err != nil {
 		return out, err
 	}
 	if err = requireOne(tx.ExecContext(ctx, `UPDATE image_activity_models SET current_revision=? WHERE id=? AND current_revision=?`, next, modelID, expected)); err != nil {
 		return out, err
 	}
-	out.Value = ModelReceipt{ID: modelID, Revision: strconv.FormatInt(next, 10), CapabilityRevision: strconv.FormatInt(next, 10), PricingRevision: strconv.FormatInt(model.pricingRevision, 10)}
 	if err = finishReplay(ctx, tx, d, out.Value); err != nil {
 		return out, err
 	}

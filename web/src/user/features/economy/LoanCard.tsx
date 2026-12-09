@@ -34,25 +34,27 @@ export function LoanCard({
   const text = useLoanText(),
     client = useQueryClient();
   const [tier, setTier] = useState<'1' | '2' | '3'>('1');
-  const [quote, setQuote] = useState<{ value: LoanQuote; received: number } | null>(null);
+  const [quote, setQuote] = useState<{ value: LoanQuote; deadline: number } | null>(null);
   const [receipt, setReceipt] = useState<LoanReceipt | null>(null);
   const [reason, setReason] = useState<number | null>(null);
-  const [now, setNow] = useState(Date.now);
+  const [expiredQuote, setExpiredQuote] = useState<LoanQuote | null>(null);
   const [conflict, setConflict] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   useEffect(() => {
     if (!quote) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const timer = window.setTimeout(
+      () => setExpiredQuote(quote.value),
+      Math.max(0, quote.deadline - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
   }, [quote]);
   const request = useMutation({
     mutationFn: () => economySessionRequest(client, () => quoteLoan(tier), account),
     retry: false,
     onSuccess: (value) => {
-      const received = Date.now();
-      setQuote({ value, received });
-      setNow(received);
+      setQuote({ value, deadline: Date.now() + (value.expires_at - value.as_of) * 1000 });
+      setExpiredQuote(null);
       setReason(null);
       setUncertain(false);
       setDialogOpen(true);
@@ -71,8 +73,7 @@ export function LoanCard({
     ['user', 'economy'],
   );
   const busy = request.isPending || borrow.isPending;
-  const expired =
-    quote !== null && now - quote.received >= (quote.value.expires_at - quote.value.as_of) * 1000;
+  const expired = quote !== null && expiredQuote === quote.value;
   const renew = () => {
     setConflict(true);
     setReason(null);
@@ -83,7 +84,7 @@ export function LoanCard({
     if (!quote || busy) return;
     // A retry of an uncertain response must preserve the exact signed quote
     // and mutation identity, including after its ordinary acceptance expiry.
-    if (expired && !uncertain) {
+    if (!uncertain && (expired || Date.now() >= quote.deadline)) {
       renew();
       return;
     }

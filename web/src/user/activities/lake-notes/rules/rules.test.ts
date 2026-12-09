@@ -34,7 +34,12 @@ describe('Lake Notes source conformance', () => {
         () => vector.samples[at++],
         vector.seed,
       );
-      cast.snapshot.legacyBarbedFollow = true;
+      const target = catalog.FISH_TYPES.find((fish) => fish.kind === cast.plan.fishKind);
+      expect(cast.snapshot.followHooks ?? 0).toBe(
+        target?.rarity === 'common' ? cast.snapshot.effects.barbedCount : 0,
+      );
+      if (cast.plan.fishKind && cast.snapshot.effects.barbedCount)
+        cast.snapshot.followHooks = cast.snapshot.effects.barbedCount;
       expect(cast.plan).toEqual(vector.plan);
       const hash = createHash('sha256');
       for (const held of vector.held) {
@@ -50,7 +55,10 @@ describe('Lake Notes source conformance', () => {
       expect(JSON.parse(JSON.stringify(cast)), vector.name).toEqual({
         ...vector.finalCast,
         rules_id: RULES_ID,
-        snapshot: { ...vector.finalCast.snapshot, legacyBarbedFollow: true },
+        snapshot: {
+          ...vector.finalCast.snapshot,
+          ...(cast.snapshot.followHooks ? { followHooks: cast.snapshot.followHooks } : {}),
+        },
       });
       expect(terminal(cast)).toBe(true);
       if (cast.reward) {
@@ -145,7 +153,7 @@ it('applies barbed following only to common fish while preserving the independen
     if (seen.has(f.rarity)) continue;
     seen.add(f.rarity);
     for (const count of [1, 2]) {
-      for (const legacy of [false, true]) {
+      for (const follow of [0, count]) {
         const profile = initialProfile();
         const { cast } = start(profile, () => 0.5, 123);
         cast.phase = 'playing';
@@ -155,7 +163,7 @@ it('applies barbed following only to common fish while preserving the independen
         cast.progress = 0.5;
         cast.bitePreparationRemaining = 0;
         cast.snapshot.barHeight = 0.2;
-        cast.snapshot.legacyBarbedFollow = legacy;
+        cast.snapshot.followHooks = follow;
         cast.snapshot.effects.barbedCount = count;
         cast.plan.fishKind = f.kind;
         cast.fish = {
@@ -169,11 +177,11 @@ it('applies barbed following only to common fish while preserving the independen
         };
         step(profile, cast, false);
         let expected = (((0.25 * 60 * 60) / 568) * 0.3) / 60;
-        if (f.rarity === 'common' || legacy) expected = (count * 0.2 * 60) / 568 + expected;
-        expect(cast.barVelocity, `${f.rarity}/${count}/${legacy}`).toBe(expected);
+        if (follow) expected = (count * 0.2 * 60) / 568 + expected;
+        expect(cast.barVelocity, `${f.rarity}/${count}/${follow}`).toBe(expected);
       }
     }
   }
   expect([...seen].sort()).toEqual(['common', 'epic', 'legendary', 'rare', 'uncommon']);
-  expect(start(initialProfile(), () => 0.5, 123).cast.snapshot.legacyBarbedFollow).toBeUndefined();
+  expect(start(initialProfile(), () => 0.5, 123).cast.snapshot.followHooks).toBeUndefined();
 });

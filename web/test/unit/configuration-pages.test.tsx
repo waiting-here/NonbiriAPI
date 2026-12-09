@@ -29,9 +29,11 @@ import {
   normalizeEndpointKey,
   normalizePlatformModel,
   normalizeUpstreamModel,
-  normalizeUserSummary,
 } from '../../src/user/data';
-import { normalizeEndpoint as normalizeCoreEndpoint } from '../../src/user/features/core/normalizers';
+import {
+  normalizeEndpoint as normalizeCoreEndpoint,
+  normalizeUserProfile,
+} from '../../src/user/features/core/normalizers';
 import { CharityPage } from '../../src/user/pages/CharityPage';
 import { HomePage } from '../../src/user/pages/HomePage';
 import { duelConfigFixture } from '../duelConfigFixture';
@@ -1002,7 +1004,19 @@ const initialGameConfig: GamesConfig = {
     enabled: false,
     price: '100',
     express_first_clear_reward: '1000',
+    express_first_clear_reward_a1: '200',
+    express_first_clear_reward_a4: '600',
+    express_first_clear_reward_a8: '1000',
     voyage_first_clear_reward: '5000',
+    voyage_first_clear_reward_a1: '1000',
+    voyage_first_clear_reward_a4: '3000',
+    voyage_first_clear_reward_a8: '5000',
+    endless_first_clear_reward: '1000',
+    endless_first_clear_reward_a1: '200',
+    endless_first_clear_reward_a4: '600',
+    endless_first_clear_reward_a8: '1000',
+    bossrush_first_clear_reward: '500',
+    escort_first_clear_reward: '1500',
   },
   steadycatch: { enabled: false, price: '0', first_clear_reward: '0' },
   revision: '7',
@@ -1566,7 +1580,7 @@ function charityModelFixture(id: unknown, overrides: Record<string, unknown> = {
 
 describe('B1 and U3-U5 additive wire normalizers', () => {
   test('keeps nullable raw limits distinct from required effective limits', () => {
-    const normalizedUser = normalizeUserSummary(coreBaseUser);
+    const normalizedUser = normalizeUserProfile(coreBaseUser);
     expect(normalizedUser.endpoint_limit).toBeNull();
     expect(normalizedUser.rpm_limit).toBeNull();
     expect(normalizedUser.concurrency_limit).toBeNull();
@@ -1787,6 +1801,20 @@ describe('B1 and U3-U5 additive wire normalizers', () => {
         status: 'failed',
       }),
     ).toThrow(/upstream model status/i);
+  });
+
+  test('preserves the full provider label in fetched model previews', () => {
+    const prefix = '供'.repeat(256);
+    for (const provider of [prefix + '甲', prefix + '乙', '']) {
+      expect(
+        normalizeUpstreamModel({
+          upstream_model_id: 'model',
+          provider,
+          status: 'ok',
+          fetched_at: 1,
+        }).provider,
+      ).toBe(provider);
+    }
   });
 
   test('normalizes omitted reviews and Unix zero but rejects invalid timestamps', () => {

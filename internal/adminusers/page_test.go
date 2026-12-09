@@ -48,13 +48,13 @@ SELECT 'user',id,NULL,asset,0,?,?,? FROM users CROSS JOIN (SELECT 'general' AS a
 	if err != nil {
 		t.Fatal(err)
 	}
-	services, err := connectorcontract.LegacyNativeServices(connectorcontract.TypeOpenAICompatible)
+	services, err := connectorcontract.DefaultNativeServices(connectorcontract.TypeOpenAICompatible)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, base := range []string{`printf('https://scale.example/%05d',id-1000)`, `'https://shared.example/v1'`} {
 		_, err = tx.Exec(`INSERT INTO endpoints(user_id,connector_type,base_url,note,enabled,revision,native_service_mask,capability_origin,created_at,updated_at)
-SELECT id,'openai-compatible',`+base+`,'private note',1,1,?,'legacy',?,? FROM users WHERE id>1000`, services.Mask(), adminUsersTestNow, adminUsersTestNow)
+SELECT id,'openai-compatible',`+base+`,'private note',1,1,?,'default',?,? FROM users WHERE id>1000`, services.Mask(), adminUsersTestNow, adminUsersTestNow)
 		if err != nil {
 			t.Fatal(err)
 		}

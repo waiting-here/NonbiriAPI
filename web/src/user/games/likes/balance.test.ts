@@ -1,8 +1,8 @@
 import { duelCopyKeys } from '../common/duel/copy';
 import { testDuelText } from '../common/duel/copy.test-support';
 import { expect, it } from 'vitest';
-import oldQuick from '../../../../../internal/game/likes/catalog/prior-balance/quick.json' with { type: 'json' };
-import oldStandard from '../../../../../internal/game/likes/catalog/prior-balance/standard.json' with { type: 'json' };
+import oldQuick from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/prior-balance/quick.json' with { type: 'json' };
+import oldStandard from '../../../../../scripts/migrations/v1.5.1/likeshistory/presets/prior-balance/standard.json' with { type: 'json' };
 import { likesCatalog } from './catalog';
 import { catalogWire, testCatalog } from './testCatalog';
 import { knowledge } from './knowledge';

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/activities"
+	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/game/rating"
@@ -185,11 +186,11 @@ type anonymousHeader struct {
 }
 
 func (s *Service) anonymousHeader(v sessionRecord) (anonymousHeader, error) {
-	initial, err := v.rules.Archive(v.Mode, v.Initial)
+	initial, err := v.projection().Archive(v.Mode, v.Initial)
 	if err != nil {
 		return anonymousHeader{}, err
 	}
-	final, err := v.rules.Archive(v.Mode, v.Payload.Rules)
+	final, err := v.projection().Archive(v.Mode, v.Payload.Rules)
 	if err != nil {
 		return anonymousHeader{}, err
 	}
@@ -199,58 +200,81 @@ func (s *Service) anonymousHeader(v sessionRecord) (anonymousHeader, error) {
 	}
 	return anonymousHeader{Economy: v.Economy, AI: archiveAI(v), Sources: publicActionSources(v, true), Game: s.rules.ID(), Mode: v.Mode, RulesVersion: 1, ContentHash: v.Terms.ContentHash, Initial: initial, Final: final, TerminalActions: v.Payload.TerminalActions, RoundStartEvents: v.Payload.RoundStartEvents, Outcome: outcome, Reason: v.Reason, Winner: v.Winner, Scores: v.Scores, Ticket: v.Terms.Ticket, Rake: v.Terms.Rake, Prize: game.FormatAmount(v.Prize), Cuts: RakeAmounts{Platform: game.FormatAmount(v.Platform), Welfare: game.FormatAmount(v.Welfare), Thursday: game.FormatAmount(v.Thursday)}}, nil
 }
-func (s *Service) anonymize(ctx context.Context, tx *sql.Tx, v sessionRecord) error {
+
+type archivedRound struct {
+	number int
+	body   string
+}
+
+type anonymousMatch struct {
+	header string
+	rounds []archivedRound
+}
+
+func (s *Service) prepareArchive(ctx context.Context, tx *sql.Tx, v sessionRecord) (anonymousMatch, error) {
+	var out anonymousMatch
 	if v.State != "terminal" {
-		return ErrInvariant
+		return out, ErrInvariant
 	}
 	header, err := s.anonymousHeader(v)
 	if err != nil {
-		return err
+		return out, err
 	}
 	body, err := Encode(header)
 	if err != nil {
+		return out, err
+	}
+	out.header = string(body)
+	rows, err := tx.QueryContext(ctx, `SELECT round_no,record_json FROM game_duel_rounds WHERE session_id=? ORDER BY round_no`, v.ID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var number int
+		var raw []byte
+		if err := rows.Scan(&number, &raw); err != nil {
+			return out, err
+		}
+		view, err := s.roundView(v.projection(), v.Mode, raw, 0, true)
+		if err != nil {
+			return out, err
+		}
+		encoded, err := Encode(view)
+		if err != nil {
+			return out, err
+		}
+		out.rounds = append(out.rounds, archivedRound{number, string(encoded)})
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) anonymize(ctx context.Context, tx *sql.Tx, v sessionRecord) error {
+	archive, err := s.prepareArchive(ctx, tx, v)
+	if err != nil {
 		return err
 	}
+	return s.storeArchive(ctx, tx, v, archive)
+}
+
+func (s *Service) storeArchive(ctx context.Context, tx *sql.Tx, v sessionRecord, data anonymousMatch) error {
 	archive, err := s.generate("dah_")
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO game_duel_anonymous(archive_id,game_key,mode,content_hash,header_json,economy) VALUES(?,?,?,?,?,?)`, archive, s.rules.ID(), v.Mode, v.Terms.ContentHash, string(body), v.Economy); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO game_duel_anonymous(archive_id,game_key,mode,content_hash,header_json,economy) VALUES(?,?,?,?,?,?)`, archive, s.rules.ID(), v.Mode, v.Terms.ContentHash, data.header, v.Economy); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT round_no,record_json FROM game_duel_rounds WHERE session_id=? ORDER BY round_no`, v.ID)
-	if err != nil {
-		return err
-	}
-	type item struct {
-		round int
-		body  []byte
-	}
-	records := []item{}
-	for rows.Next() {
-		var value item
-		if err := rows.Scan(&value.round, &value.body); err != nil {
-			rows.Close()
-			return err
-		}
-		records = append(records, value)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, record := range records {
-		view, err := s.roundView(v.rules, v.Mode, record.body, 0, true)
+	if len(data.rounds) > 0 {
+		insert, err := tx.PrepareContext(ctx, `INSERT INTO game_duel_anonymous_rounds(archive_id,round_no,record_json) VALUES(?,?,?)`)
 		if err != nil {
 			return err
 		}
-		encoded, err := Encode(view)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO game_duel_anonymous_rounds(archive_id,round_no,record_json) VALUES(?,?,?)`, archive, record.round, string(encoded)); err != nil {
-			return err
+		defer insert.Close()
+		for _, record := range data.rounds {
+			if _, err := insert.ExecContext(ctx, archive, record.number, record.body); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM game_duel_rounds WHERE session_id=?`, v.ID); err != nil {
@@ -259,14 +283,67 @@ func (s *Service) anonymize(ctx context.Context, tx *sql.Tx, v sessionRecord) er
 	if _, err := tx.ExecContext(ctx, `DELETE FROM game_duel_seats WHERE session_id=?`, v.ID); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM game_duel_sessions WHERE id=? AND state='terminal'`, v.ID)
+	res, err := tx.ExecContext(ctx, `DELETE FROM game_duel_sessions WHERE id=? AND state='terminal'`, v.ID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n != 1 {
+		return ErrInvariant
+	}
 	return err
 }
+
+// Terminal game facts and rounds are immutable. Project a single match on
+// the read pool; participant deletion can still win before the writer recheck.
+func (s *Service) retainMatch(ctx context.Context, id string, now int64) (bool, error) {
+	read, observed, err := s.beginRead(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer read.Rollback()
+	v, err := s.session(ctx, read, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if v.State != "terminal" || v.DeleteAt == nil || *v.DeleteAt > min(now, observed) {
+		return false, nil
+	}
+	data, err := s.prepareArchive(ctx, read, v)
+	if err != nil {
+		return false, err
+	}
+	if err = read.Rollback(); err != nil {
+		return false, err
+	}
+	tx, actual, err := s.begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if *v.DeleteAt > actual {
+		return false, nil
+	}
+	var eligible bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_duel_sessions WHERE id=? AND game_key=? AND state='terminal' AND delete_at=? AND revision=?)`, id, s.rules.ID(), *v.DeleteAt, db.EncodeU128(v.Revision)).Scan(&eligible)
+	if err != nil || !eligible {
+		return false, err
+	}
+	if err = s.storeArchive(ctx, tx, v, data); err != nil {
+		return false, err
+	}
+	err = tx.Commit()
+	return err == nil, err
+}
+
 func (s *Service) Retain(ctx context.Context, now int64, limit int, deadline time.Time) (WorkResult, error) {
 	if now < 0 || now > maxDecisionTime || limit < 1 || limit > 100 || deadline.IsZero() {
 		return WorkResult{}, ErrInvalidRequest
 	}
-	rows, err := s.readDatabase.QueryContext(ctx, `SELECT id FROM game_duel_sessions WHERE game_key=? AND state='terminal' AND delete_at<=? ORDER BY delete_at,id LIMIT ?`, s.rules.ID(), now, limit+1)
+	rows, err := s.readDatabase.QueryContext(ctx, `SELECT id FROM game_duel_sessions WHERE game_key=? AND state='terminal' AND delete_at<=? ORDER BY delete_at,id LIMIT ?`, s.rules.ID(), min(now, s.now().UTC().Unix()), limit+1)
 	if err != nil {
 		return WorkResult{}, err
 	}
@@ -297,36 +374,23 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, deadline tim
 		j := int(pick.Int64())
 		ids[i], ids[j] = ids[j], ids[i]
 	}
+	// Leave the next match for a fresh batch if the remaining slice is
+	// shorter than a match already processed. Never split an archive commit.
+	var longest time.Duration
 	for _, id := range ids {
-		if !time.Now().Before(deadline) {
+		if time.Until(deadline) <= longest {
 			result.More = true
 			break
 		}
-		err := func() error {
-			tx, actual, err := s.begin(ctx)
-			if err != nil {
-				return err
-			}
-			defer tx.Rollback()
-			v, err := s.session(ctx, tx, id)
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if v.State != "terminal" || v.DeleteAt == nil || *v.DeleteAt > actual {
-				return nil
-			}
-			if err := s.anonymize(ctx, tx, v); err != nil {
-				return err
-			}
-			return tx.Commit()
-		}()
+		started := time.Now()
+		committed, err := s.retainMatch(ctx, id, now)
 		if err != nil {
 			return result, err
 		}
-		result.Processed++
+		if committed {
+			result.Processed++
+			longest = max(longest, time.Since(started))
+		}
 	}
 	return result, nil
 }
@@ -433,7 +497,7 @@ func (s *Service) ExportTx(ctx context.Context, tx *sql.Tx, user, now int64, lim
 			if err := rows.Scan(&body); err != nil {
 				return nil, err
 			}
-			item, err := s.roundView(v.rules, v.Mode, body, seat, v.State == "terminal")
+			item, err := s.roundView(v.projection(), v.Mode, body, seat, v.State == "terminal")
 			if err != nil {
 				return nil, err
 			}

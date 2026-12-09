@@ -45,7 +45,7 @@ func (c pooledSQLiteConnector) Connect(ctx context.Context) (driver.Conn, error)
 	if !ok {
 		return nil, errors.Join(errors.New("SQLite connection interfaces unavailable"), conn.Close())
 	}
-	queries := &queryConnection{sqliteConnection: base}
+	queries := &queryConnection{sqliteConnection: base, readOnly: c.readOnly}
 	if c.readOnly {
 		return queries, nil
 	}

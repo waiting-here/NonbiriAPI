@@ -217,7 +217,7 @@ func TestPendingReviewHTTPCompleteSetRollbackAndReplay(t *testing.T) {
 	ctx := context.Background()
 	tx, _ := e.store.DB().BeginTx(ctx, nil)
 	defer tx.Rollback()
-	snap, _, err := agentPendingTx(ctx, tx, parseTestID(t, d.ID))
+	snap, _, err := agentPendingTx(ctx, tx, parseTestID(t, d.ID), donationTestNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,4 +617,32 @@ func TestAgentIntelligenceKeepsCompleteCatalog(t *testing.T) {
 		t.Fatal("narrow catalog retry failed", err)
 	}
 	decodeAgentReadResult(t, raw, 1)
+}
+
+func TestAgentReviewRejectsChangedManualEvidence(t *testing.T) {
+	e, actor, d := agentReviewFixture(t)
+	op := agentReviewOperation(t, e, d, "approve")
+	var physical int64
+	if err := e.store.DB().QueryRow("SELECT endpoint_key_id FROM donation_keys WHERE id=?", d.Keys[0].ID).Scan(&physical); err != nil {
+		t.Fatal(err)
+	}
+	seedDonorManualModel(t, e, physical, "added-after-review")
+	checkConflict := func(op agentplan.Operation) {
+		t.Helper()
+		tx, err := e.store.DB().BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err = e.service.AgentApply(t.Context(), tx, actor, op, allowAgent); !errors.Is(err, ErrConflict) {
+			t.Fatal("stale approval applied after catalog change", err)
+		}
+	}
+	checkConflict(op)
+	op = agentReviewOperation(t, e, d, "approve")
+	seedCharityManualModel(t, e, parseTestID(t, d.Keys[1].ID), "other", "Other")
+	if _, err := e.store.DB().Exec("UPDATE donation_keys SET manual_catalog_revision=manual_catalog_revision+1 WHERE id=?", d.Keys[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	checkConflict(op)
 }

@@ -7,11 +7,15 @@
 .economy-charity-page {
   container: charity-page / inline-size;
 }
+.economy-model-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+.economy-model-workspace > [role='tabpanel'] {
+  min-width: 0;
+}
 @container charity-page (width >= 64rem) {
   .economy-model-workspace {
-    display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
-    gap: var(--nb-space-5);
     align-items: start;
   }
 }

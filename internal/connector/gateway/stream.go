@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
@@ -17,6 +18,13 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/upstreamerror"
 )
+
+type streamText struct {
+	index   int
+	content strings.Builder
+	high    rune
+	closed  bool
+}
 
 type streamTool struct {
 	name            string
@@ -37,11 +45,10 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 	generated := int64(0)
 	usage := contract.Usage{}
 	finish := ""
-	texts := map[string]bool{}
+	incompleteTool := false
+	texts := map[string]*streamText{}
 	tools := map[string]*streamTool{}
 	parts := []map[string]any{}
-	textIndices := map[string]int{}
-	textContent := map[string]*strings.Builder{}
 	defer func() {
 		for _, tool := range tools {
 			clear(tool.args.Bytes())
@@ -155,7 +162,7 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 		if terminal && strings.TrimSpace(event.Data) == "[DONE]" {
 			continue
 		}
-		part, err := parseObject([]byte(event.Data))
+		part, low, high, err := parseStreamPart([]byte(event.Data), errorContext.ContainsSecret)
 		kind, ok := text(part["type"])
 		if err != nil || !ok {
 			return failure("upstream stream event was invalid", upstreamerror.Detail{})
@@ -176,9 +183,6 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 			if started || len(texts) > 0 || len(tools) > 0 {
 				return failure("upstream stream start was out of order", upstreamerror.Detail{})
 			}
-			if !warningsOK(part["warnings"]) {
-				return failure("upstream stream warnings were malformed", upstreamerror.Detail{})
-			}
 			started = true
 		case "response-metadata":
 			if metadataSeen {
@@ -194,9 +198,7 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 			if _, seen := texts[id]; seen {
 				return failure("duplicate upstream text block", upstreamerror.Detail{})
 			}
-			texts[id] = false
-			textIndices[id] = len(parts)
-			textContent[id] = &strings.Builder{}
+			texts[id] = &streamText{index: len(parts)}
 			preserved := map[string]any{"type": strings.TrimSuffix(kind, "-start"), "text": ""}
 			if mergeContinuationMetadata(preserved, part["providerMetadata"]) != nil {
 				return failure("upstream continuation metadata was invalid", upstreamerror.Detail{})
@@ -206,29 +208,35 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 			id, ok := text(part["id"])
 			value, valid := text(part["delta"])
 			id = strings.TrimSuffix(kind, "-delta") + ":" + id
-			closed, exists := texts[id]
-			if !ok || !valid || !exists || closed {
+			block := texts[id]
+			if !ok || !valid || block == nil || block.closed || (block.high != 0) != (low != 0) {
 				return failure("invalid upstream text delta", upstreamerror.Detail{})
 			}
+			if low != 0 {
+				value = string(utf16.DecodeRune(block.high, low)) + value
+			}
+			block.high = high
 			field := "content"
 			if kind == "reasoning-delta" {
 				field = "reasoning_content"
 			}
-			delta = map[string]any{field: value}
-			textContent[id].WriteString(value)
-			if mergeContinuationMetadata(parts[textIndices[id]], part["providerMetadata"]) != nil {
+			if value != "" || high == 0 {
+				delta = map[string]any{field: value}
+			}
+			block.content.WriteString(value)
+			if mergeContinuationMetadata(parts[block.index], part["providerMetadata"]) != nil {
 				return failure("upstream continuation metadata was invalid", upstreamerror.Detail{})
 			}
 		case "text-end", "reasoning-end":
 			id, ok := text(part["id"])
 			id = strings.TrimSuffix(kind, "-end") + ":" + id
-			closed, exists := texts[id]
-			if !ok || !exists || closed || !noCitations(part["citations"]) {
+			block := texts[id]
+			if !ok || block == nil || block.closed || block.high != 0 || !noCitations(part["citations"]) {
 				return failure("invalid upstream text end", upstreamerror.Detail{})
 			}
-			texts[id] = true
-			parts[textIndices[id]]["text"] = textContent[id].String()
-			if mergeContinuationMetadata(parts[textIndices[id]], part["providerMetadata"]) != nil {
+			block.closed = true
+			parts[block.index]["text"] = block.content.String()
+			if mergeContinuationMetadata(parts[block.index], part["providerMetadata"]) != nil {
 				return failure("upstream continuation metadata was invalid", upstreamerror.Detail{})
 			}
 		case "tool-input-start":
@@ -310,21 +318,31 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 			if err != nil {
 				return failure("upstream usage was invalid", upstreamerror.Detail{})
 			}
-			for _, closed := range texts {
-				if !closed {
+			for _, block := range texts {
+				if !block.closed {
 					return failure("upstream text block was incomplete", upstreamerror.Detail{})
-				}
-			}
-			for _, tool := range tools {
-				if !tool.complete {
-					return failure("upstream tool call was incomplete", upstreamerror.Detail{})
 				}
 			}
 			finish, err = finishReason(part["finishReason"])
 			if errors.Is(err, errUnsuccessfulFinish) {
 				return failure(unsuccessfulFinishDiagnostic, unsuccessfulFinishDetail(part["finishReason"], errorContext))
 			}
-			if err != nil || (finish == "tool_calls") != (len(tools) > 0) || len(texts)+len(tools) == 0 && finish != "content_filter" {
+			if err != nil {
+				return failure("upstream finish was invalid", upstreamerror.Detail{})
+			}
+			for _, tool := range tools {
+				if !tool.complete {
+					if finish == "length" && tool.index == len(tools)-1 && tool.partIndex == len(parts)-1 {
+						if _, err := parseObject(tool.args.Bytes()); err != nil && !openai.IncompleteToolArguments(tool.args.Bytes()) {
+							return failure("invalid upstream tool arguments", upstreamerror.Detail{})
+						}
+						incompleteTool = true
+						continue
+					}
+					return failure("upstream tool call was incomplete", upstreamerror.Detail{})
+				}
+			}
+			if finish == "tool_calls" && len(tools) == 0 || len(tools) > 0 && finish != "tool_calls" && finish != "length" || len(texts)+len(tools) == 0 && finish != "content_filter" {
 				return failure("upstream finish was invalid", upstreamerror.Detail{})
 			}
 			terminal = true
@@ -357,8 +375,10 @@ func (a *Adapter) stream(ctx context.Context, w http.ResponseWriter, response *h
 		return failure("upstream stream ended without a finish", upstreamerror.Detail{})
 	}
 	finalDelta := map[string]any{}
-	if extra := gatewayExtra(parts, continuationID); extra != nil {
-		finalDelta["extra_content"] = extra
+	if !incompleteTool {
+		if extra := gatewayExtra(parts, continuationID); extra != nil {
+			finalDelta["extra_content"] = extra
+		}
 	}
 	if err := emit(finalDelta, finish, false); err != nil {
 		return contract.ConfirmedSuccess(sinkFailure(committed, usage), response.StatusCode)

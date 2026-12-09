@@ -1,4 +1,6 @@
 import { defaultBindingServices } from '../nativeServices';
+import { codePointEnd } from '@shared/utils/textLimits';
+import { readKeyManagementReceipt } from './keyManagementReceipt';
 import {
   keyQueueFields,
   normalizeKeyQueue,
@@ -22,7 +24,7 @@ import {
   type ServiceStatus,
   type BindingAvailability,
 } from './resourceHealth';
-import { normalizeSessionHeaders, type SessionHeader } from '@shared/sessionHeaders';
+import { normalizeSessionHeaders, type StoredSessionHeader } from '@shared/sessionHeaders';
 export type { SessionHeader } from '@shared/sessionHeaders';
 import { normalizeCloudflareProxyMode, type CloudflareProxyMode } from '@shared/cloudflareProxy';
 import {
@@ -35,16 +37,12 @@ import {
   normalizeSmartBackoffFields,
   type SmartBackoffFields,
 } from '@shared/operations/smartBackoff';
-import {
-  normalizeGatewayCapabilityPolicy,
-  type GatewayCapabilityPolicy,
-} from '@shared/gateway/capabilities';
 import { MODEL_TYPES, normalizeModelTypes, type ModelType } from '@shared/modelTypes';
 import { NATIVE_SERVICES, type NativeService } from '@shared/nativeServices';
 import { apiFetch } from '@shared/query/http';
 import { asRecord } from '@shared/query/normalize';
 import { normalizeRolePolicy, type RolePolicy } from '@shared/rolePolicy';
-import { normalizeTransportRule, type TransportRule } from '@shared/transportRule';
+import { readTransportRule } from '@shared/transportRule';
 import { decoded, idempotentOptions, queryPath } from './api';
 import { excludedFields } from './charityScope';
 import {
@@ -643,13 +641,13 @@ export const normalizeStewardDonation = normalizeManagementDonation;
 export interface CharityModel {
   cloudflare_proxy_enabled: boolean;
   cloudflare_proxy_mode: CloudflareProxyMode;
-  session_headers?: SessionHeader[];
+  session_headers?: StoredSessionHeader[];
   model_types: import('@shared/modelTypes').ModelType[];
-  transport_rule: TransportRule;
+  transport_rule: string;
   role_policy?: RolePolicy;
   is_mainstream?: boolean;
   excluded_request_fields?: string[];
-  route_strategy: 'ordered' | 'random' | 'expiry_weighted' | 'cache_balanced';
+  route_strategy: string;
   affinity_ttl_seconds?: number;
   id: string;
   provider: string;
@@ -761,7 +759,6 @@ interface BindingSource {
 }
 export interface CharityBinding extends BindingSource {
   targets: CharityTarget[];
-  gateway_capabilities?: GatewayCapabilityPolicy | null;
   id: string;
   ord: number;
 }
@@ -1026,11 +1023,7 @@ function normalizeModel(value: unknown, label: string): CharityModel {
     route_strategy:
       root.route_strategy === undefined
         ? 'expiry_weighted'
-        : oneOf(
-            root.route_strategy,
-            ['ordered', 'random', 'expiry_weighted', 'cache_balanced'] as const,
-            `${label} route strategy`,
-          ),
+        : string(root.route_strategy, 'charity model route strategy', { min: 1 }),
     affinity_ttl_seconds:
       root.affinity_ttl_seconds === undefined
         ? 300
@@ -1041,7 +1034,7 @@ function normalizeModel(value: unknown, label: string): CharityModel {
     ...priceConfig,
     effective_discount: normalizeEffectiveDiscount(root.effective_discount),
     server_now: unixSecond(root.server_now, `${label} server time`),
-    transport_rule: normalizeTransportRule(root.transport_rule),
+    transport_rule: readTransportRule(root.transport_rule),
     flatten_tool_calls: boolean(root.flatten_tool_calls, `${label} flatten tool calls`),
     role_policy: normalizeRolePolicy(root.role_policy, `${label} role policy`),
     revision: decimal(root.revision, `${label} revision`, { positive: true }),
@@ -1085,12 +1078,9 @@ export function normalizePublicDescription(value: unknown, label: string): strin
   if (typeof value !== 'string') invalidResponse(label);
   const normalized = value.replace(/\r\n/g, '\n');
   if (
-    Array.from(normalized).length > 1_024 ||
-    new TextEncoder().encode(normalized).byteLength > 4_096 ||
-    Array.from(normalized).some((character) => {
-      const point = character.codePointAt(0) ?? 0;
-      return (point < 0x20 && point !== 0x09 && point !== 0x0a) || (point >= 0x7f && point <= 0x9f);
-    })
+    codePointEnd(normalized, 1_024) < normalized.length ||
+    // eslint-disable-next-line no-control-regex -- Public descriptions allow tabs and line feeds.
+    /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(normalized)
   ) {
     invalidResponse(label);
   }
@@ -1177,17 +1167,6 @@ function normalizeBinding(value: unknown, label: string): CharityBinding {
     ...bindingSource(root, label),
     source_types: normalizeSourceTypes(root.source_types, `${label} source types`),
     targets: array(root.targets, 'binding targets').map(normalizeCharityTarget),
-    ...(root.gateway_capabilities === undefined
-      ? {}
-      : {
-          gateway_capabilities:
-            root.gateway_capabilities === null
-              ? null
-              : normalizeGatewayCapabilityPolicy(
-                  root.gateway_capabilities,
-                  `${label} Gateway capabilities`,
-                ),
-        }),
   };
 }
 
@@ -1395,11 +1374,12 @@ export const patchManagedDonationKey = (
   keyID: string,
   body: unknown,
   key: string,
-): Promise<AdminDonation | StewardDonation> =>
+  signal?: AbortSignal,
+) =>
   decoded(
     `${base(role)}/donations/${encodeURIComponent(decimalID(id, `${role} donation id`))}/keys/${encodeURIComponent(decimalID(keyID, `${role} donation key id`))}`,
-    normalizeManagementDonation,
-    idempotentOptions(key, { method: 'PATCH', json: body }),
+    (value) => readKeyManagementReceipt(value, id, keyID),
+    idempotentOptions(key, { method: 'PATCH', json: body, signal }),
   );
 export const getManagedCharityModels = (
   role: CharityRole,
@@ -1635,7 +1615,6 @@ export const deleteManagedBinding = async (
 };
 
 export interface CharityTarget extends ServiceProjection {
-  gateway_capabilities?: GatewayCapabilityPolicy;
   binding_guide?: BindingGuide;
   availability?: BindingAvailability;
   id: string;
@@ -1670,9 +1649,6 @@ function normalizeCharityTarget(value: unknown): CharityTarget {
     upstream_model_id: string(row.upstream_model_id, 'target model'),
     ...normalizeServiceProjection(value),
     availability: normalizeBindingAvailability(row.availability),
-    ...(row.gateway_capabilities
-      ? { gateway_capabilities: normalizeGatewayCapabilityPolicy(row.gateway_capabilities) }
-      : {}),
     binding_guide: normalizeBindingGuide(row.binding_guide),
     uses: array(row.uses, 'approved uses').map((value) => {
       const use = record(

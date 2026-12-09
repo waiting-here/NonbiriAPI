@@ -134,8 +134,8 @@ func TestFrozenAdaptationsSharePreparationButNotDispatchData(t *testing.T) {
 			// Removing one unsupported candidate must not clear the request
 			// that a remaining candidate will dispatch.
 			plan.clearUnusedPrepared(plan.candidates[1:])
-			first := shared.source(request).CloneForAttempt()
-			second := shared.source(request).CloneForAttempt()
+			first := shared.source(request).borrowForAttempt()
+			second := shared.source(request).borrowForAttempt()
 			first.Clear()
 			defer second.Clear()
 			if raw, err := second.chat.LogicalBody(); err != nil || !json.Valid(raw) {

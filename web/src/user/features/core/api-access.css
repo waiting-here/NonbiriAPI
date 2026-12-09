@@ -239,10 +239,22 @@
     justify-items: start;
     gap: var(--nb-space-1);
   }
-  .api-model-example .nb-copy-value,
-  .api-access-check .nb-copy-value {
+  .api-model-example .nb-copy-value {
     grid-template-columns: minmax(0, 1fr);
     justify-items: start;
+  }
+  .api-access-check .nb-copy-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .api-access-check .nb-copy-value code {
+    flex: 1 1 11rem;
+    min-width: 0;
+  }
+  .api-access-check .nb-copy-value [role='status'] {
+    flex-basis: 100%;
   }
 }
 @media (width < 48rem) {
@@ -362,7 +374,18 @@
 @media (width < 32rem) {
   .api-client-preset-card .nb-copy-value,
   .api-preflight-model-bar .nb-copy-value {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .api-client-preset-card .nb-copy-value code,
+  .api-preflight-model-bar .nb-copy-value code {
+    flex: 1 1 11rem;
+    min-width: 0;
+  }
+  .api-client-preset-card .nb-copy-value [role='status'],
+  .api-preflight-model-bar .nb-copy-value [role='status'] {
+    flex-basis: 100%;
   }
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/diagnostic"
 	"github.com/waiting-here/NonbiriAPI/internal/logapi"
+	"github.com/waiting-here/NonbiriAPI/internal/logapi/logtest"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
@@ -76,7 +77,7 @@ func TestAttemptDiagnosticsCommitRollbackReplayAndLogRead(t *testing.T) {
 	if err = recorder.RecordDelivery(t.Context(), request.ID, diagnostic.Delivery{HTTPStatus: 200, Bytes: 47}); err != nil {
 		t.Fatal(err)
 	}
-	reader, err := logapi.NewRepository(f.db, diagnosticCursorKey{})
+	reader, err := logapi.NewRepositoryWithReader(f.db, f.store.ReadDB(), diagnosticCursorKey{}, logtest.Admin(t, f.db))
 	if err != nil {
 		t.Fatal(err)
 	}

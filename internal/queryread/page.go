@@ -33,7 +33,7 @@ func Window(ctx context.Context, tx *sql.Tx, selection string, args []any, reque
 	return request.Window(total)
 }
 
-// Page supports exact numbered pages and legacy lookahead cursors. The caller
+// Page supports exact numbered pages and lookahead cursors. The caller
 // places the cursor predicate in selection. Empty resultOrder is reserved for
 // a narrow ID selection embedded by the caller in its own materialized CTE,
 // followed by page-only detail lookup and an explicit final ORDER BY.

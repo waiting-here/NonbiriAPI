@@ -103,6 +103,35 @@ FROM dispatch_claims c JOIN request_attempt_service_facts f ON f.claim_id=c.id W
 	}
 }
 
+func TestLastClaimReleaseRetiresDeletedCredential(t *testing.T) {
+	f, input := connectionClaimInput(t)
+	ctx := t.Context()
+	handle, err := f.service.Claim(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var versionID, secretID int64
+	if err := f.db.QueryRow(`SELECT t.credential_version_id,c.secret_ref_id FROM dispatch_claims c
+ JOIN dispatch_claim_targets t ON t.claim_id=c.id WHERE c.id=?`, handle.ClaimID()).Scan(&versionID, &secretID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`UPDATE credentials SET current_version_id=NULL,connection_id=NULL,enabled=0,
+ deleted_at=?,updated_at=?,revision=revision+1 WHERE id=?`, f.clock.Load(), f.clock.Load(), input.Candidate.Authorization.CredentialID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := f.service.ReleaseUndispatched(ctx, handle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var retired, orphaned bool
+	if err := f.db.QueryRow(`SELECT v.secret_ref_id IS NULL AND v.retired_at IS NOT NULL,
+ s.orphaned_at IS NOT NULL FROM credential_versions v JOIN endpoint_key_secrets s ON s.id=? WHERE v.id=?`, secretID, versionID).
+		Scan(&retired, &orphaned); err != nil || !retired || !orphaned {
+		t.Fatalf("release left the last reference live: retired=%t orphaned=%t err=%v", retired, orphaned, err)
+	}
+}
+
 // Dispatch reuses only the authority read inside its own transaction.
 func TestConnectionDispatchRechecksCurrentForceStorePolicy(t *testing.T) {
 	f, input := connectionClaimInput(t)

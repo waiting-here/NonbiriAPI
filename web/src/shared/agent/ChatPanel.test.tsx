@@ -116,6 +116,24 @@ async function mount(role: 'admin' | 'steward' = 'admin') {
   return { ...view, messageInput };
 }
 describe('Agent conversation and plans', () => {
+  it.each(['admin', 'steward'] as const)('retains the %s draft and focus on a failed refresh and hides the transcript on denial', async (role) => {
+    mocks.get.mockResolvedValue(conversation([message('1', 'user', 'Previous question')]));
+    const view = await mount(role);
+    const chatKey = [role === 'admin' ? 'admin' : 'user', 'ai', 'synthetic-operator', 'chat'];
+    await view.user.type(view.messageInput, 'Next question');
+    mocks.get.mockRejectedValueOnce(new ApiError('network_error', 'Connection interrupted', 0));
+    await act(async () => { await view.queryClient.invalidateQueries({ queryKey: chatKey }); });
+    expect(await screen.findByText('Previous question')).toBeVisible();
+    expect(await screen.findByRole('button', { name: /retry/i })).toBeEnabled();
+    expect(view.messageInput).toHaveFocus();
+    await view.user.type(view.messageInput, ' continued');
+    expect(view.messageInput).toHaveValue('Next question continued');
+    mocks.get.mockRejectedValueOnce(new ApiError('forbidden', 'Permission denied', 403));
+    await act(async () => { await view.queryClient.invalidateQueries({ queryKey: chatKey }); });
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull());
+    expect(screen.queryByText('Previous question')).toBeNull();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
   it('keeps loaded history indexes stable while composing and refreshes them for a delivered message', async () => {
     const history = Array.from({ length: 100 }, (_, index) => {
       const id = index * 3 + 1;
@@ -503,6 +521,58 @@ describe('Agent conversation and plans', () => {
     expect(card).not.toHaveTextContent('expected_revision');
     expect(card).not.toHaveTextContent('Technical description');
     expect(mocks.decide).not.toHaveBeenCalled();
+  });
+  it('reads the selected JSON file only for an approved import and clears it on cancel', async () => {
+    const imported: AgentPlan = {
+      ...plan,
+      operations: [
+        {
+          kind: 'management.api',
+          target_id: '',
+          input: { route: 'POST /admin/api/ai/chatgpt/import', approval_input: 'connection_file' },
+        },
+      ],
+      preview: [
+        {
+          title: 'Import',
+          description: '',
+          dangerous: true,
+          requires_elevation: false,
+          approval_input: 'connection_file',
+        },
+      ],
+    };
+    const view = await renderWithProviders(
+      <OperationPlan role="admin" account="synthetic" plan={imported} />,
+      { station: 'admin', role: 'admin' },
+    );
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic' } });
+    const open = () => view.user.click(screen.getByRole('button', { name: 'Approve and run' }));
+    await open();
+    const file = new File(['{"encrypted":"example"}'], 'connection.json', {
+      type: 'application/json',
+    });
+    Object.defineProperty(file, 'text', {
+      value: vi.fn().mockResolvedValue('{"encrypted":"example"}'),
+    });
+    const choose = () =>
+      view.user.upload(screen.getByLabelText('Encrypted connection file (JSON)'), file);
+    await choose();
+    await view.user.keyboard('{Escape}');
+    expect(file.text).not.toHaveBeenCalled();
+    await open();
+    const approve = within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Approve and run',
+    });
+    expect(approve).toBeDisabled();
+    await choose();
+    await view.user.click(approve);
+    await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(1));
+    expect(mocks.decide.mock.calls[0]![2]).toEqual({
+      approve: true,
+      feedback: '',
+      approval_value: '{"encrypted":"example"}',
+    });
   });
   it('opens identity confirmation when the server requires elevated authority', async () => {
     mocks.decide.mockRejectedValueOnce(

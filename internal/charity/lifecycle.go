@@ -147,6 +147,26 @@ ORDER BY created_at,id LIMIT ?`, userID, cutoff, limit+1)
 	}, nil
 }
 
+// A positive probe only requests a writer. CleanupTx rechecks all predicates,
+// including active header uses and unfinished quota receipts.
+func (s *Service) cleanupDue(ctx context.Context, now int64) (bool, error) {
+	read, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return false, err
+	}
+	defer read.Rollback()
+	var due bool
+	cutoff := now - terminalRetention
+	err = read.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM charity_header_sessions WHERE expires_at<=?)
+ OR EXISTS(SELECT 1 FROM personal_header_sessions WHERE expires_at<=?)
+ OR EXISTS(SELECT 1 FROM donation_usage_reservations INDEXED BY idx_donation_usage_retention WHERE state IN ('committed','released') AND finalized_at<=?)
+ OR EXISTS(SELECT 1 FROM charity_reservations INDEXED BY idx_charity_reservations_retention WHERE state IN ('committed','released') AND finalized_at<=?)`, now, now, cutoff, cutoff).Scan(&due)
+	if err != nil || due {
+		return due, err
+	}
+	return donationquota.CleanupDue(ctx, read, now)
+}
+
 // CleanupTx performs one bounded terminal-reservation cleanup batch in the
 // caller-owned transaction. In-flight rows are never age-deleted.
 func (s *Service) CleanupTx(ctx context.Context, tx *sql.Tx, decisionNow int64, limit int) (int, error) {
@@ -170,9 +190,6 @@ func (s *Service) CleanupTx(ctx context.Context, tx *sql.Tx, decisionNow int64, 
 	}
 	limit -= quotaCount
 	cutoff := decisionNow - terminalRetention
-	if cutoff < 0 {
-		cutoff = 0
-	}
 	result, err := tx.ExecContext(ctx, cleanupUsageReservationsSQL, cutoff, limit)
 	if err != nil {
 		return 0, fmt.Errorf("charity: delete terminal usage: %w", err)

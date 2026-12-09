@@ -213,6 +213,7 @@ func (a *httpAPI) decision(w http.ResponseWriter, r *http.Request, actor Actor) 
 	var input struct {
 		Approve        *bool  `json:"approve"`
 		Feedback       string `json:"feedback"`
+		ApprovalValue  string `json:"approval_value,omitempty"`
 		ElevationToken string `json:"elevation_token,omitempty"`
 	}
 	if !readBody(w, r, &input) {
@@ -229,7 +230,7 @@ func (a *httpAPI) decision(w http.ResponseWriter, r *http.Request, actor Actor) 
 	if actor.Role == "admin" {
 		actor.Elevation = input.ElevationToken
 	}
-	v, e := a.s.Decide(r.Context(), actor, id, *input.Approve, input.Feedback)
+	v, e := a.s.decide(r.Context(), actor, id, *input.Approve, input.Feedback, input.ApprovalValue)
 	writeResult(w, v, e)
 }
 func (a *httpAPI) messages(w http.ResponseWriter, r *http.Request, actor Actor) {

@@ -162,3 +162,93 @@ func TestResponsesTextRefusalSummaryAndIncomplete(t *testing.T) {
 		}
 	}
 }
+
+func TestResponsesBridgeOptionsCitationsAndTruncatedToolCalls(t *testing.T) {
+	// Cross-segment non-ASCII url_citation coalesces adjacent output_text blocks;
+	// zero-arg tool omits parameters; role=tool carries matching name and text blocks;
+	// image_url detail="original", verbosity="medium", logit_bias={}, logprobs=false, reasoning_effort="max".
+	r := request(t, `{"model":"public","verbosity":"medium","logit_bias":{},"logprobs":false,"reasoning_effort":"max",`+
+		`"tools":[{"type":"function","function":{"name":"ping"}}],`+
+		`"messages":[`+
+		`{"role":"user","content":[{"type":"text","text":"看图"},{"type":"image_url","image_url":{"url":"https://example.com/a.png","detail":"original"}}]},`+
+		`{"role":"assistant","content":[{"type":"text","text":"你好，"},{"type":"text","text":"世界和平"},{"type":"refusal","refusal":"部分受限"}],"annotations":[{"type":"url_citation","url_citation":{"url":"https://example.com/w","title":"世界","start_index":1,"end_index":5}}],"tool_calls":[{"id":"c1","type":"function","function":{"name":"ping","arguments":"{}"}}]},`+
+		`{"role":"tool","tool_call_id":"c1","name":"ping","content":[{"type":"text","text":"段A"},{"type":"text","text":"段B"}]}`+
+		`]}`)
+	compiled, err := Compile(r, "private", contract.AttemptPolicy{SafetyIdentifier: "consumer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"verbosity":"medium"`,
+		`"effort":"max"`,
+		`"parameters":{"properties":{},"type":"object"}`,
+		`"detail":"original"`,
+		`"text":"你好，世界和平"`,
+		`"start_index":1`,
+		`"end_index":5`,
+		`"refusal":"部分受限"`,
+		`"output":[{"text":"段A","type":"input_text"},{"text":"段B","type":"input_text"}]`,
+	} {
+		if !strings.Contains(string(compiled), want) {
+			t.Fatalf("missing %s in %s", want, compiled)
+		}
+	}
+	// tool_choice:"auto" without tools is accepted and omitted.
+	autoNoTools, err := Compile(request(t, `{"model":"m","tool_choice":"auto","messages":[{"role":"user","content":"hi"}]}`), "m", contract.AttemptPolicy{SafetyIdentifier: "c"})
+	if err != nil || strings.Contains(string(autoNoTools), `"tool_choice"`) {
+		t.Fatalf("auto without tools: %s %v", autoNoTools, err)
+	}
+	// Rejections: mismatched tool name, user name, non-empty logit_bias, logprobs:true, out-of-bounds citation.
+	for _, badBody := range []string{
+		`{"model":"m","logit_bias":{"1":2},"messages":[{"role":"user","content":"x"}]}`,
+		`{"model":"m","logprobs":true,"messages":[{"role":"user","content":"x"}]}`,
+		`{"model":"m","messages":[{"role":"user","name":"alice","content":"x"}]}`,
+		`{"model":"m","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"ping","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c1","name":"wrong","content":"ok"}]}`,
+		`{"model":"m","messages":[{"role":"assistant","content":"短","annotations":[{"type":"url_citation","url_citation":{"url":"https://example.com","start_index":0,"end_index":5}}]}]}`,
+	} {
+		if _, err := Compile(request(t, badBody), "m", contract.AttemptPolicy{}); err == nil {
+			t.Fatalf("accepted invalid %s", badBody)
+		}
+	}
+
+	// Responses -> Chat JSON & SSE url_citation shift + incomplete truncated function_call without fabricating "{}"!
+	truncJSON := `{"id":"resp_1","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","id":"m_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"前缀，","annotations":[]},{"type":"output_text","text":"引用处","annotations":[{"type":"url_citation","url":"https://example.com/c","title":"引","start_index":0,"end_index":3}]}]},{"type":"function_call","id":"fc_1","call_id":"call_trunc","name":"lookup","arguments":"{\"q\":\"半截","status":"incomplete"}],"usage":{"input_tokens":10,"output_tokens":20,"total_tokens":30}}`
+	outJSON, usage, err := NewDecoder("public", time.Unix(1, 0), true).JSON([]byte(truncJSON))
+	if err != nil || !usage.Present || usage.OutputTokens != 20 {
+		t.Fatalf("truncated JSON failed: %v %+v", err, usage)
+	}
+	for _, want := range []string{`"finish_reason":"length"`, `"arguments":"{\"q\":\"半截"`, `"start_index":3`, `"end_index":6`} {
+		if !strings.Contains(string(outJSON), want) {
+			t.Fatalf("missing %s in %s", want, outJSON)
+		}
+	}
+	if strings.Contains(string(outJSON), `"arguments":"{}"`) {
+		t.Fatalf("fabricated empty JSON object for truncated tool call: %s", outJSON)
+	}
+
+	malformed := strings.Replace(truncJSON, `"arguments":"{\"q\":\"半截"`, `"arguments":"{bad"`, 1)
+	if _, usage, err := NewDecoder("public", time.Unix(1, 0), true).JSON([]byte(malformed)); err == nil || !usage.Present {
+		t.Fatalf("corrupt arguments accepted or usage lost: err=%v usage=%+v", err, usage)
+	}
+
+	truncEvents := []map[string]any{
+		{"type": "response.created", "sequence_number": 0, "response": map[string]any{"id": "resp_t", "status": "in_progress"}},
+		{"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": map[string]any{"id": "m_1", "type": "message", "role": "assistant", "content": []any{}}},
+		{"type": "response.content_part.added", "sequence_number": 2, "output_index": 0, "item_id": "m_1", "content_index": 0, "part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}}},
+		{"type": "response.output_text.delta", "sequence_number": 3, "output_index": 0, "item_id": "m_1", "content_index": 0, "delta": "你好世界"},
+		{"type": "response.output_text.done", "sequence_number": 4, "output_index": 0, "item_id": "m_1", "content_index": 0, "text": "你好世界"},
+		{"type": "response.output_text.annotation.added", "sequence_number": 5, "output_index": 0, "item_id": "m_1", "content_index": 0, "annotation_index": 0, "annotation": map[string]any{"type": "url_citation", "url": "https://example.com/s", "start_index": 2, "end_index": 4}},
+		{"type": "response.content_part.done", "sequence_number": 6, "output_index": 0, "item_id": "m_1", "content_index": 0, "part": map[string]any{"type": "output_text", "text": "你好世界", "annotations": []any{map[string]any{"type": "url_citation", "url": "https://example.com/s", "start_index": 2, "end_index": 4}}}},
+		{"type": "response.output_item.done", "sequence_number": 7, "output_index": 0, "item": map[string]any{"id": "m_1", "type": "message", "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": "你好世界", "annotations": []any{map[string]any{"type": "url_citation", "url": "https://example.com/s", "start_index": 2, "end_index": 4}}}}}},
+		{"type": "response.output_item.added", "sequence_number": 8, "output_index": 1, "item": map[string]any{"id": "fc_t", "type": "function_call", "call_id": "call_empty", "name": "lookup", "arguments": ""}},
+		{"type": "response.output_item.done", "sequence_number": 9, "output_index": 1, "item": map[string]any{"id": "fc_t", "type": "function_call", "call_id": "call_empty", "name": "lookup", "arguments": "", "status": "incomplete"}},
+		{"type": "response.incomplete", "sequence_number": 10, "response": map[string]any{"id": "resp_t", "status": "incomplete", "incomplete_details": map[string]any{"reason": "max_output_tokens"}, "usage": map[string]any{"input_tokens": 5, "output_tokens": 8, "total_tokens": 13}}},
+	}
+	sseOut, sseUsage, err := feed(t, truncEvents)
+	if err != nil || !sseUsage.Present || sseUsage.OutputTokens != 8 {
+		t.Fatalf("truncated SSE failed: %v %+v", err, sseUsage)
+	}
+	if !strings.Contains(sseOut, `"finish_reason":"length"`) || !strings.Contains(sseOut, `"url":"https://example.com/s"`) || strings.Contains(sseOut, `"arguments":"{}"`) {
+		t.Fatalf("unexpected truncated SSE output: %s", sseOut)
+	}
+}

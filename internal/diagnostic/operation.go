@@ -78,7 +78,12 @@ func RetainOperations(ctx context.Context, database *sql.DB, now time.Time) erro
  ) OR id IN (SELECT id FROM agent_operation_diagnostics ORDER BY created_at DESC,id DESC LIMIT 1000 OFFSET 1000)`, now.Add(-30*24*time.Hour).UnixMilli())
 	return err
 }
-func ReadOperation(ctx context.Context, database *sql.DB, id string) (OperationError, error) {
+
+type operationReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func ReadOperation(ctx context.Context, database operationReader, id string) (OperationError, error) {
 	var value OperationError
 	var raw string
 	if len(id) != 32 {

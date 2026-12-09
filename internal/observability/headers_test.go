@@ -65,6 +65,11 @@ func TestHeaderFactsSameTransactionBudgetCascadeAndLateCallback(t *testing.T) {
 		t.Fatal(saved, omitted, used)
 	}
 	tx, _ := r.db.Begin()
+	capacity, err := RawCapacityTx(ctx, tx, r.now().Unix())
+	if err != nil || capacity.Headers == nil || capacity.Headers.UsedBytes != used ||
+		capacity.Headers.BudgetBytes != 1048576 || capacity.Headers.RemainingBytes != 1048576-used || capacity.UsedBytes != 0 {
+		t.Fatalf("separate budgets: %+v %v", capacity, err)
+	}
 	if err := RecordRequestHeadersTx(ctx, tx, ids[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +110,7 @@ func TestHeaderFactsSameTransactionBudgetCascadeAndLateCallback(t *testing.T) {
 	if scalar(t, r.db, "SELECT count(*) FROM request_header_facts WHERE save_state='saved'") != 1 {
 		t.Fatal("reclaimed capacity not reusable")
 	}
-	tx, err := r.db.Begin()
+	tx, err = r.db.Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +128,40 @@ func TestHeaderFactsSameTransactionBudgetCascadeAndLateCallback(t *testing.T) {
 		t.Fatal("account anonymization changed retained root facts")
 	}
 
+}
+
+func TestHeaderCapacityThresholdAndBudgetReduction(t *testing.T) {
+	r, _ := newObservedDatabase(t)
+	tx, err := r.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("UPDATE site_config SET value='10' WHERE key='request_header_budget_mib'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		used      int64
+		remaining int64
+		warn      bool
+	}{
+		{9<<20 - 1, 1<<20 + 1, false}, {9 << 20, 1 << 20, true}, {10<<20 - 38, 38, true}, {10 << 20, 0, true}, {11 << 20, 0, true},
+	} {
+		if _, err := tx.Exec("UPDATE observability_state SET header_bytes=? WHERE id=1", test.used); err != nil {
+			t.Fatal(err)
+		}
+		h, err := HeaderCapacityTx(t.Context(), tx)
+		if err != nil || h.RemainingBytes != test.remaining || h.NearLimit != test.warn || h.UsedBytes != test.used {
+			t.Fatal(test, h, err)
+		}
+	}
+	if _, err := tx.Exec("UPDATE site_config SET value='0' WHERE key='request_header_budget_mib'"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := RawCapacityTx(t.Context(), tx, r.now().Unix())
+	if err != nil || raw.Headers != nil || !raw.HeadersUnavailable || raw.BudgetBytes <= 0 {
+		t.Fatalf("independent raw diagnostics: %+v, %v", raw, err)
+	}
 }
 
 func TestHeaderFactsResponseCollectionAndMissingHistory(t *testing.T) {

@@ -170,8 +170,6 @@ export const duelCopyKeys = {
   'blackjack.joinQueue': 'user.games.duel.blackjack.joinQueue',
   'blackjack.gameClosed': 'user.games.duel.blackjack.gameClosed',
   'blackjack.quickStakeSelection': 'user.games.duel.blackjack.quickStakeSelection',
-  'blackjack.refreshingStakeConfiguration':
-    'user.games.duel.blackjack.refreshingStakeConfiguration',
   'blackjack.chooseAStakeWithinTheCurrentLimits':
     'user.games.duel.blackjack.chooseAStakeWithinTheCurrentLimits',
   'blackjack.hit': 'user.games.duel.blackjack.hit',

@@ -722,7 +722,8 @@ export function FishingGame() {
   const sound = useGameSound('fishing');
   const playSound = sound.play;
   const queryClient = useQueryClient();
-  const snapshot = useGamesSnapshot();
+  const [casting, setCasting] = useState(false);
+  const snapshot = useGamesSnapshot({ paused: casting });
   const maintenance = isMaintenance(snapshot.error);
   const state = useFishingState(Boolean(snapshot.data) && !maintenance);
   const runtimeMaintenance = maintenance || isMaintenance(state.error);
@@ -1000,6 +1001,13 @@ export function FishingGame() {
     result,
     revealed,
   });
+  const activeCast = Boolean(
+    pondBusy ||
+      pending ||
+      effectiveActionState !== 'idle' ||
+      (result && (revealed < outcomeCount || ackState === 'sending')),
+  );
+  if (activeCast !== casting) setCasting(activeCast);
   const acceptPondReceipts = useCallback(
     (receipts: readonly FishingPondReceipt[]) => {
       const update = (batch: FishingBatchResult | null): FishingBatchResult | null =>

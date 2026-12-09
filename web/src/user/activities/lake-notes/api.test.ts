@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { checkpoint } from './api';
+import { checkpoint, decodeProfile, LakeRulesChanged } from './api';
+import { responseOutcomeUnknown } from '@shared/operations/api';
 
 const input = {
   generation: '1',
@@ -46,4 +47,12 @@ test('leaving the page retains caller cancellation instead of reporting a networ
   const rejected = expect(request).rejects.toMatchObject({ name: 'AbortError' });
   owner.abort();
   await rejected;
+});
+
+test('only a valid different rules identity asks for a page reload and preserves an unconfirmed write', () => {
+  const decode = (rules_id: string) => decodeProfile({ rules_id, cast: null });
+  expect(() => decode('old')).not.toThrow(LakeRulesChanged);
+  expect(() => decode('old')).toThrow();
+  expect(() => decode('lake-notes-' + 'a'.repeat(64))).toThrow(LakeRulesChanged);
+  expect(responseOutcomeUnknown(new LakeRulesChanged())).toBe(true);
 });

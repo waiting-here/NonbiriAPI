@@ -112,7 +112,8 @@ type ipEntry struct {
 // no cleanup goroutine: every operation prunes expired entries while holding
 // the same mutex used for admission.
 type IPThrottle struct {
-	mu sync.Mutex
+	nextExpiry time.Time
+	mu         sync.Mutex
 
 	clock         Clock
 	limit         int
@@ -188,6 +189,7 @@ func (t *IPThrottle) Allow(identity string) (IPDecision, error) {
 	if len(entry.hits) >= t.limit {
 		entry.hits = nil
 		entry.blockUntil = now.Add(t.penalty)
+		rememberExpiry(&t.nextExpiry, entry.blockUntil)
 		return IPDecision{
 			Allowed:           false,
 			Reason:            IPPenalty,
@@ -197,6 +199,7 @@ func (t *IPThrottle) Allow(identity string) (IPDecision, error) {
 		}, nil
 	}
 	entry.hits = append(entry.hits, now)
+	rememberExpiry(&t.nextExpiry, now.Add(t.window))
 	return IPDecision{
 		Allowed: true,
 		Reason:  IPAllowed,
@@ -259,10 +262,15 @@ func (t *IPThrottle) Purge() error {
 }
 
 func (t *IPThrottle) purgeLocked(now time.Time) {
+	if t.nextExpiry.IsZero() || now.Before(t.nextExpiry) {
+		return
+	}
+	t.nextExpiry = time.Time{}
 	cutoff := now.Add(-t.window)
 	for identity, entry := range t.entries {
 		if !entry.blockUntil.IsZero() {
 			if now.Before(entry.blockUntil) {
+				rememberExpiry(&t.nextExpiry, entry.blockUntil)
 				continue
 			}
 			entry.blockUntil = time.Time{}
@@ -271,6 +279,7 @@ func (t *IPThrottle) purgeLocked(now time.Time) {
 		write := 0
 		for _, hit := range entry.hits {
 			if hit.After(cutoff) {
+				rememberExpiry(&t.nextExpiry, hit.Add(t.window))
 				entry.hits[write] = hit
 				write++
 			}
@@ -370,6 +379,7 @@ func (t *IPThrottle) Reconfigure(config IPThrottleConfig) error {
 	t.limit = config.Limit
 	t.window = config.Window
 	t.penalty = config.Penalty
+	t.nextExpiry = now
 	t.purgeLocked(now)
 	return nil
 }

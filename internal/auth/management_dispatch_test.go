@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/waiting-here/NonbiriAPI/internal/authz"
 )
 
 func TestManagementEffectFailsClosed(t *testing.T) {
@@ -50,6 +52,55 @@ func TestManagementStreamAndLargeReceiptsRemainExplicit(t *testing.T) {
 	raw, err = managementReceipt(w)
 	if err != nil || !strings.Contains(string(raw), `"status_code":202`) || !strings.Contains(string(raw), "body_omitted") || len(raw) > 1024 {
 		t.Fatal("large receipt invented a failed submission", string(raw), err)
+	}
+}
+
+func TestManagementDeviceLoginNeverSharesTheCode(t *testing.T) {
+	for _, route := range []string{"GET /admin/api/ai/codex", "POST /admin/api/ai/codex/login", "POST /admin/api/ai/codex/cancel", "POST /admin/api/ai/codex/logout"} {
+		w := &managementResponse{route: route, header: make(http.Header)}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"revision":"6","login":{"id":"attempt","state":"pending","user_code":"private-code","verification_url":"https://private.invalid"}}`))
+		raw, err := managementReceipt(w)
+		if err != nil || strings.Contains(string(raw), "private") || !strings.Contains(string(raw), `"id":"attempt"`) || !strings.Contains(string(raw), `"state":"pending"`) || !strings.Contains(string(raw), `"revision":"6"`) {
+			t.Fatal(route, "unexpected connection receipt", err)
+		}
+	}
+}
+
+func TestManagementNumberedLogSearch(t *testing.T) {
+	f := newRuntimeFixture(t, nil)
+	r := f.runtime
+	raw, _, err := r.ensureAdminAndSession(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := r.authenticate(t.Context(), raw, authz.ActorAdminSession, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.captureManagementRoute("GET", "/admin/api/logs", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("Prefer") == "respond-async" {
+			w.Header().Set("Retry-After", "3")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"search_id":"fixture"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	for _, tc := range []struct {
+		query map[string]string
+		async bool
+	}{
+		{map[string]string{"page": "1", "page_size": "5"}, true},
+		{map[string]string{"cursor": "next"}, false},
+	} {
+		input := ManagementRequest{Route: "GET /admin/api/logs", Query: tc.query}
+		result, err := r.ExecuteManagement(t.Context(), admin.actor, false, input, ManagementRead, "fixture")
+		if err != nil || strings.Contains(string(result), `"retry_after_seconds":3`) != tc.async ||
+			strings.Contains(string(result), `"search_id":"fixture"`) != tc.async ||
+			strings.Contains(string(result), `"status_code":200`) == tc.async {
+			t.Fatal(tc.query, string(result), err)
+		}
 	}
 }
 

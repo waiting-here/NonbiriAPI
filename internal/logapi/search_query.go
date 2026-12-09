@@ -104,24 +104,20 @@ func listPredicates(ctx context.Context, reader logReadQueryer, scope logSearchS
 	return query, args, nil
 }
 
-func (r *Repository) beginSearchRead(ctx context.Context, scope logSearchScope, now int64) (*sql.Tx, error) {
+func (r *Repository) beginSearchRead(ctx context.Context, scope logSearchScope) (*sql.Tx, error) {
 	if scope.role == "steward" {
 		tx, _, err := r.beginStewardReadOn(ctx, r.readDB, scope.actorID, scope.steward)
 		return tx, err
 	}
-	return r.beginPageRead(ctx, scope.role, scope.actorID, now)
+	return r.beginPageRead(ctx, scope.role, scope.actorID)
 }
 
 func (r *Repository) authorizeSearch(ctx context.Context, scope logSearchScope) error {
 	if ctx == nil || r == nil || !scope.valid() {
 		return ErrInvalid
 	}
-	now, err := r.decisionNow()
-	if err != nil {
-		return err
-	}
 	ctx = logReadContext(ctx, scope.role)
-	tx, err := r.beginSearchRead(ctx, scope, now)
+	tx, err := r.beginSearchRead(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -140,15 +136,15 @@ func (r *Repository) collectSearchIDs(ctx context.Context, scope logSearchScope,
 		return err
 	}
 	ctx = logListContext(ctx, scope.role, filter)
-	now, err := r.decisionNow()
-	if err != nil {
-		return err
-	}
-	tx, err := r.beginSearchRead(ctx, scope, now)
+	tx, err := r.beginSearchRead(ctx, scope)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	now, err := r.decisionNow()
+	if err != nil {
+		return err
+	}
 	where, args, err := listPredicates(ctx, tx, scope, now, filter, listCursor{})
 	if err != nil {
 		return err
@@ -191,19 +187,15 @@ func (r *Repository) readSearchPage(ctx context.Context, scope logSearchScope, w
 	if ctx == nil || r == nil || !scope.valid() || window == nil {
 		return nil, ErrInvalid
 	}
-	now, err := r.decisionNow()
-	if err != nil {
-		return nil, err
-	}
 	ctx = logReadContext(ctx, scope.role)
-	tx, err := r.beginSearchRead(ctx, scope, now)
+	tx, err := r.beginSearchRead(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 	// Waiting for the authorized snapshot may cross a retention boundary.
 	// Count, choose the window and project using one decision time.
-	now, err = r.decisionNow()
+	now, err := r.decisionNow()
 	if err != nil {
 		return nil, err
 	}

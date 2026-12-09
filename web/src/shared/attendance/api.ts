@@ -55,6 +55,14 @@ export interface AttendancePage {
   available: boolean;
   unavailable_reason?: string;
 }
+export type AttendanceListStatus = 'active' | 'ended';
+export interface AttendanceEntryState {
+  enabled: boolean;
+  signable_count: number;
+  first_title: string;
+  site_date: string;
+  timezone_offset_minutes: number;
+}
 export interface SignInResult {
   period: AttendancePeriod;
   already_signed: boolean;
@@ -66,15 +74,23 @@ export interface SignInResult {
 export const attendanceKeys = {
   root: (admin: boolean, account: string) =>
     [admin ? 'admin' : 'user', 'attendance', account] as const,
+  entry: (account: string) => ['user', 'attendance-entry', account] as const,
 };
+export const getAttendanceEntry = (signal?: AbortSignal) =>
+  apiFetch<AttendanceEntryState>('/api/attendance/entry', { signal });
 export const listAttendance = (
   admin: boolean,
   page: string,
   size: PageSize,
   signal?: AbortSignal,
+  status?: AttendanceListStatus,
 ) =>
   apiFetch<AttendancePage>(
-    queryPath((admin ? '/admin' : '') + '/api/attendance', { page, page_size: size }),
+    queryPath((admin ? '/admin' : '') + '/api/attendance', {
+      page,
+      page_size: size,
+      ...(admin && status ? { status } : {}),
+    }),
     { signal },
   );
 export const signIn = (id: string, siteDate: string, key: string, signal?: AbortSignal) =>

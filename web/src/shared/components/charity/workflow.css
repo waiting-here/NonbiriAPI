@@ -176,17 +176,8 @@
 
 .nb-template-name {
   display: block;
-  max-inline-size: 24rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nb-template-list .nb-template-description {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+  max-inline-size: 100%;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -201,12 +192,6 @@
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-@media (width < 48rem) {
-  .nb-template-name {
-    max-inline-size: 100%;
-  }
 }
 
 .nb-recurring-discount .nb-recurring-discount__period {

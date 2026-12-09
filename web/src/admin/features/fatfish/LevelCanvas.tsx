@@ -143,6 +143,10 @@ export function LevelCanvas({
   onGridChange,
 }: Props) {
   const text = useFatFishText();
+  const bowlLabel = useCallback(
+    (required: number, capacity: number) => text('bowl_capacity', { required, capacity }),
+    [text],
+  );
   const svg = useRef<SVGSVGElement>(null),
     viewport = useRef<HTMLDivElement>(null);
   const pan = useRef<{ pointer: number; x: number; y: number; left: number; top: number } | null>(
@@ -633,7 +637,7 @@ export function LevelCanvas({
               level={shown}
               selectedTool={selected?.kind === 'tools' ? selected.id : null}
               decorative
-              bowlLabel={(required, capacity) => text('bowl_capacity', { required, capacity })}
+              bowlLabel={bowlLabel}
             />
             <svg
               ref={svg}

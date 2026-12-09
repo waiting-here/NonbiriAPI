@@ -152,14 +152,29 @@
 .agent-markdown > :first-child {
   margin-top: 0;
 }
+.agent-operation-summary,
+.agent-field-diff {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-field-diff {
+  display: grid;
+  gap: var(--nb-space-1);
+}
 .agent-raw,
 .agent-diff pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  word-break: break-word;
   max-width: 100%;
   padding: var(--nb-space-3);
   background: var(--nb-color-surface-muted);
   font-size: var(--nb-font-size-sm);
+}
+.agent-raw {
+  max-height: min(36dvh, 18rem);
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .agent-number {
   white-space: nowrap;
@@ -248,7 +263,9 @@
 }
 .agent-diff {
   max-width: 100%;
-  overflow-x: auto;
+  max-height: min(36dvh, 18rem);
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .agent-diff pre {
   margin: 0;

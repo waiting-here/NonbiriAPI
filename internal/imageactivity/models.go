@@ -20,6 +20,7 @@ type modelSnapshot struct {
 	capabilityRevision        int64
 	pricingRevision           int64
 	readiness                 string
+	inherited                 inheritedPolicy
 	size                      *SizeCapability
 	pricing                   PricingPolicy
 	manual                    []ManualCapability
@@ -100,7 +101,7 @@ func adminModelView(m modelSnapshot) AdminModel {
 		out.CapabilityRevision, out.PricingRevision = "0", "0"
 		out.DisplayName = fixedDisplayName(m.upstreamID, capability.name)
 		out.Parameters, out.Combinations, out.Mapping = capability.rules, []CombinationRule{}, fixedMapping()
-		out.ParameterCapabilities = parameterCapabilityView(capability.compiled, effectivePolicy{}, capability.rules, false)
+		out.ParameterCapabilities = parameterCapabilityView(capability.compiled, effectivePolicy{}, capability.rules, nil)
 		out.SizeCapability, out.CatalogType, out.CapabilityReadiness = capability.compiled.Size, capability.compiled.CatalogType, capability.compiled.Readiness
 		out.CapabilityIssues = fixedCapabilityIssues(m.id, capability.compiled)
 	}
@@ -149,7 +150,7 @@ func (s *Service) ListModels(ctx context.Context, user int64, admin bool, limit 
 	}
 	query := `SELECT m.id FROM image_activity_models m LEFT JOIN image_model_revisions r ON r.model_id=m.id AND r.revision=m.current_revision WHERE m.control_id=? AND m.id>?`
 	if !admin {
-		query += " AND r.enabled=1 AND EXISTS (SELECT 1 FROM image_model_revision_policies p JOIN image_model_capability_revisions c ON c.model_id=p.model_id AND c.revision=p.capability_revision WHERE p.model_id=m.id AND p.model_revision=m.current_revision AND c.readiness IN ('legacy','ready'))"
+		query += " AND r.enabled=1 AND EXISTS (SELECT 1 FROM image_model_revision_policies p JOIN image_model_capability_revisions c ON c.model_id=p.model_id AND c.revision=p.capability_revision WHERE p.model_id=m.id AND p.model_revision=m.current_revision AND c.readiness='ready')"
 	}
 	query += " ORDER BY m.id LIMIT ?"
 	rows, err := tx.QueryContext(ctx, query, upstream.controlID, after, limit+1)
@@ -260,13 +261,15 @@ func (s *Service) PutModel(ctx context.Context, admin int64, id, key string, inp
 		return out, ErrCapacity
 	}
 	if input.automatic {
-		input, err = automaticModelInput(old, input, true)
+		input, err = automaticModelInput(old, input, nil)
 		if err != nil {
 			return out, err
 		}
-		snapshot, err = ensureFixedUpstreamTx(ctx, tx, snapshot, now)
-		if err != nil {
-			return out, err
+		if input.automaticSource != nil && input.automaticSource.Readiness == "ready" {
+			snapshot, err = ensureFixedUpstreamTx(ctx, tx, snapshot, now)
+			if err != nil {
+				return out, err
+			}
 		}
 	}
 	if expected == 0 {
@@ -301,7 +304,11 @@ func (s *Service) PutModel(ctx context.Context, admin int64, id, key string, inp
 	if err != nil {
 		return out, err
 	}
-	if err = storeModelPolicyTx(ctx, tx, id, next, old, input, now); err != nil {
+	prepared, err := prepareModelPolicyTx(ctx, tx, id, old, input)
+	if err != nil {
+		return out, err
+	}
+	if out.Value, err = storePreparedModelPolicyTx(ctx, tx, id, next, prepared, now); err != nil {
 		return out, err
 	}
 	if err = requireOne(tx.ExecContext(ctx, "UPDATE image_activity_models SET current_revision=? WHERE id=?", next, id)); err != nil {
@@ -314,7 +321,6 @@ func (s *Service) PutModel(ctx context.Context, admin int64, id, key string, inp
 			return out, err
 		}
 	}
-	out.Value = ModelReceipt{ID: id, Revision: strconv.FormatInt(next, 10), CapabilityRevision: strconv.FormatInt(next, 10), PricingRevision: strconv.FormatInt(next, 10)}
 	if err = finishReplay(ctx, tx, d, out.Value); err != nil {
 		return out, err
 	}

@@ -3,6 +3,7 @@ package dbtest
 import (
 	"database/sql"
 	_ "embed"
+	"fmt"
 	"testing"
 )
 
@@ -91,7 +92,211 @@ var schema59Games string
 
 func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
+	RestoreSchema62Fixture(t, source)
 	if _, err := source.ExecContext(t.Context(), schema59Games+schema59CallerErrors); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const schema62RestoreSQL = `CREATE TEMP TABLE retained_compaction AS SELECT id,through_seq,details_before FROM credit_compaction;
+DROP TABLE credit_compaction;
+CREATE TABLE credit_compaction (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ through_seq INTEGER NOT NULL DEFAULT 0 CHECK(through_seq>=0),
+ details_before INTEGER NOT NULL DEFAULT 0 CHECK(details_before BETWEEN 0 AND 253402300799),
+ sweep_at INTEGER NOT NULL DEFAULT 0 CHECK(sweep_at BETWEEN 0 AND 253402300799),
+ sweep_after_seq INTEGER NOT NULL DEFAULT 0 CHECK(sweep_after_seq>=0)
+) STRICT;
+INSERT INTO credit_compaction(id,through_seq,details_before) SELECT id,through_seq,details_before FROM retained_compaction;
+DROP TABLE retained_compaction;
+DROP TABLE game_likes_recorded_catalogs;
+DROP INDEX idx_duel_slots_session;
+DROP INDEX idx_image_tasks_upstream;
+DROP INDEX idx_image_tasks_model;
+DROP INDEX idx_image_refresh_upstream;
+DROP INDEX idx_image_refresh_completed;
+DROP INDEX idx_image_snapshot_upstream;
+CREATE TABLE gateway_model_capabilities (
+ id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id>0),
+ base_url TEXT NOT NULL,
+ model TEXT NOT NULL,
+ policy_json TEXT NOT NULL,
+ revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9223372036854775807),
+ updated_at INTEGER NOT NULL CHECK(typeof(updated_at)='integer' AND updated_at BETWEEN 0 AND 253402300799),
+ UNIQUE(base_url,model)
+);
+CREATE TABLE gateway_model_capabilities_state (
+ singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+ initialized_at INTEGER NOT NULL CHECK(typeof(initialized_at)='integer' AND initialized_at BETWEEN 0 AND 253402300799)
+);
+INSERT INTO gateway_model_capabilities_state(singleton,initialized_at) VALUES(1,0);
+CREATE TRIGGER management_capture_gateway_model_capabilities_insert AFTER INSERT ON gateway_model_capabilities
+WHEN EXISTS(SELECT 1 FROM management_capture_context)
+BEGIN
+ INSERT INTO management_capture_totals(event_id,kind,created) SELECT event_id,'gateway_model_capabilities',1 FROM management_capture_context WHERE id=1
+ ON CONFLICT(event_id,kind) DO UPDATE SET created=created+1;
+ UPDATE management_capture_totals SET omitted=omitted+1 WHERE event_id=(SELECT event_id FROM management_capture_context) AND kind='gateway_model_capabilities' AND (SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_totals.event_id)>=256 AND NOT EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_totals.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(NEW.id AS TEXT));
+ INSERT INTO management_capture_rows(event_id,kind,target_id,before_json,after_json,facts_json)
+ SELECT event_id,'gateway_model_capabilities',CAST(NEW.id AS TEXT),NULL,json_object('$name',substr(COALESCE(CAST(NEW.model AS TEXT),''),1,512),'model',substr(CAST(NEW.model AS TEXT),1,512),'policy_json.adapter',CASE WHEN json_type(NEW.policy_json,'$.adapter') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.adapter') AS TEXT),1,512) ELSE NULL END,'policy_json.max_output_tokens',CASE WHEN json_type(NEW.policy_json,'$.max_output_tokens') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.max_output_tokens') AS TEXT),1,512) ELSE NULL END,'policy_json.storage',CASE WHEN json_type(NEW.policy_json,'$.storage') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.storage') AS TEXT),1,512) ELSE NULL END,'policy_json.cache',CASE WHEN json_type(NEW.policy_json,'$.cache') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.cache') AS TEXT),1,512) ELSE NULL END),json_patch('{}',json_object('policy_json',CASE WHEN 1 THEN 'updated' ELSE NULL END,'base_url',CASE WHEN 1 THEN 'updated' ELSE NULL END)) FROM management_capture_context WHERE id=1
+ AND ((SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_context.event_id)<256 OR EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_context.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(NEW.id AS TEXT)))
+ ON CONFLICT(event_id,kind,target_id) DO UPDATE SET after_json=excluded.after_json,facts_json=json_patch(facts_json,excluded.facts_json);
+END;
+CREATE TRIGGER management_capture_gateway_model_capabilities_update BEFORE UPDATE ON gateway_model_capabilities
+WHEN EXISTS(SELECT 1 FROM management_capture_context)
+BEGIN
+ INSERT INTO management_capture_totals(event_id,kind,updated) SELECT event_id,'gateway_model_capabilities',1 FROM management_capture_context WHERE id=1 AND (OLD.base_url IS NOT NEW.base_url OR OLD.model IS NOT NEW.model OR OLD.policy_json IS NOT NEW.policy_json)
+ ON CONFLICT(event_id,kind) DO UPDATE SET updated=updated+1;
+ UPDATE management_capture_totals SET omitted=omitted+1 WHERE event_id=(SELECT event_id FROM management_capture_context) AND kind='gateway_model_capabilities' AND (OLD.base_url IS NOT NEW.base_url OR OLD.model IS NOT NEW.model OR OLD.policy_json IS NOT NEW.policy_json) AND (SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_totals.event_id)>=256 AND NOT EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_totals.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(NEW.id AS TEXT));
+ INSERT INTO management_capture_rows(event_id,kind,target_id,before_json,after_json,facts_json)
+ SELECT event_id,'gateway_model_capabilities',CAST(NEW.id AS TEXT),json_object('$name',substr(COALESCE(CAST(OLD.model AS TEXT),''),1,512),'model',substr(CAST(OLD.model AS TEXT),1,512),'policy_json.adapter',CASE WHEN json_type(OLD.policy_json,'$.adapter') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.adapter') AS TEXT),1,512) ELSE NULL END,'policy_json.max_output_tokens',CASE WHEN json_type(OLD.policy_json,'$.max_output_tokens') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.max_output_tokens') AS TEXT),1,512) ELSE NULL END,'policy_json.storage',CASE WHEN json_type(OLD.policy_json,'$.storage') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.storage') AS TEXT),1,512) ELSE NULL END,'policy_json.cache',CASE WHEN json_type(OLD.policy_json,'$.cache') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.cache') AS TEXT),1,512) ELSE NULL END),json_object('$name',substr(COALESCE(CAST(NEW.model AS TEXT),''),1,512),'model',substr(CAST(NEW.model AS TEXT),1,512),'policy_json.adapter',CASE WHEN json_type(NEW.policy_json,'$.adapter') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.adapter') AS TEXT),1,512) ELSE NULL END,'policy_json.max_output_tokens',CASE WHEN json_type(NEW.policy_json,'$.max_output_tokens') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.max_output_tokens') AS TEXT),1,512) ELSE NULL END,'policy_json.storage',CASE WHEN json_type(NEW.policy_json,'$.storage') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.storage') AS TEXT),1,512) ELSE NULL END,'policy_json.cache',CASE WHEN json_type(NEW.policy_json,'$.cache') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(NEW.policy_json,'$.cache') AS TEXT),1,512) ELSE NULL END),json_patch('{}',json_object('policy_json',CASE WHEN CASE WHEN json_valid(OLD.policy_json) AND json_valid(NEW.policy_json) THEN json_remove(OLD.policy_json,'$.revision','$.expected_revision') IS NOT json_remove(NEW.policy_json,'$.revision','$.expected_revision') ELSE OLD.policy_json IS NOT NEW.policy_json END THEN 'updated' ELSE NULL END,'base_url',CASE WHEN OLD.base_url IS NOT NEW.base_url THEN 'updated' ELSE NULL END)) FROM management_capture_context WHERE id=1
+ AND ((SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_context.event_id)<256 OR EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_context.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(NEW.id AS TEXT)))
+ ON CONFLICT(event_id,kind,target_id) DO UPDATE SET after_json=excluded.after_json,facts_json=json_patch(facts_json,excluded.facts_json);
+END;
+CREATE TRIGGER management_capture_gateway_model_capabilities_delete BEFORE DELETE ON gateway_model_capabilities
+WHEN EXISTS(SELECT 1 FROM management_capture_context)
+BEGIN
+ INSERT INTO management_capture_totals(event_id,kind,deleted) SELECT event_id,'gateway_model_capabilities',1 FROM management_capture_context WHERE id=1
+ ON CONFLICT(event_id,kind) DO UPDATE SET deleted=deleted+1;
+ UPDATE management_capture_totals SET omitted=omitted+1 WHERE event_id=(SELECT event_id FROM management_capture_context) AND kind='gateway_model_capabilities' AND (SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_totals.event_id)>=256 AND NOT EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_totals.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(OLD.id AS TEXT));
+ INSERT INTO management_capture_rows(event_id,kind,target_id,before_json,after_json,facts_json)
+ SELECT event_id,'gateway_model_capabilities',CAST(OLD.id AS TEXT),json_object('$name',substr(COALESCE(CAST(OLD.model AS TEXT),''),1,512),'model',substr(CAST(OLD.model AS TEXT),1,512),'policy_json.adapter',CASE WHEN json_type(OLD.policy_json,'$.adapter') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.adapter') AS TEXT),1,512) ELSE NULL END,'policy_json.max_output_tokens',CASE WHEN json_type(OLD.policy_json,'$.max_output_tokens') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.max_output_tokens') AS TEXT),1,512) ELSE NULL END,'policy_json.storage',CASE WHEN json_type(OLD.policy_json,'$.storage') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.storage') AS TEXT),1,512) ELSE NULL END,'policy_json.cache',CASE WHEN json_type(OLD.policy_json,'$.cache') IN ('text','integer','real','true','false') THEN substr(CAST(json_extract(OLD.policy_json,'$.cache') AS TEXT),1,512) ELSE NULL END),NULL,json_patch('{}',json_object('policy_json',CASE WHEN 1 THEN 'updated' ELSE NULL END,'base_url',CASE WHEN 1 THEN 'updated' ELSE NULL END)) FROM management_capture_context WHERE id=1
+ AND ((SELECT COUNT(*) FROM management_capture_rows WHERE event_id=management_capture_context.event_id)<256 OR EXISTS(SELECT 1 FROM management_capture_rows WHERE event_id=management_capture_context.event_id AND kind='gateway_model_capabilities' AND target_id=CAST(OLD.id AS TEXT)))
+ ON CONFLICT(event_id,kind,target_id) DO UPDATE SET after_json=excluded.after_json,facts_json=json_patch(facts_json,excluded.facts_json);
+END;
+ALTER TABLE whale_haven_visits DROP COLUMN chazuke_eaten_grams;
+DELETE FROM site_config WHERE key GLOB 'game_bluewhale_*' AND key NOT IN ('game_bluewhale_enabled','game_bluewhale_price_milli','game_bluewhale_express_first_reward_milli','game_bluewhale_voyage_first_reward_milli');
+ALTER TABLE game_rank_counters DROP COLUMN bluewhale_rank_seq;
+DROP TABLE game_bluewhale_bests;
+DROP TABLE game_bluewhale_sessions;
+CREATE TABLE game_bluewhale_sessions (
+ id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=25 AND substr(id,1,3)='bw_' AND substr(id,4) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(id,-1,1) IN ('A','Q','g','w')),
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ mode TEXT NOT NULL CHECK(mode IN ('express','voyage')),
+ seed INTEGER NOT NULL CHECK(seed BETWEEN 0 AND 4294967295),
+ status TEXT NOT NULL CHECK(status IN ('playing','completed','returned','failed','abandoned','cancelled')),
+ price_milli INTEGER NOT NULL CHECK(price_milli BETWEEN 0 AND 9000000000000000),
+ general_paid_milli INTEGER NOT NULL CHECK(general_paid_milli BETWEEN 0 AND price_milli),
+ game_paid_milli INTEGER NOT NULL CHECK(game_paid_milli BETWEEN 0 AND price_milli),
+ first_reward_milli INTEGER NOT NULL CHECK(first_reward_milli BETWEEN 0 AND 9000000000000000),
+ first_clear INTEGER NOT NULL DEFAULT 0 CHECK(first_clear IN (0,1)),
+ reward_milli INTEGER NOT NULL DEFAULT 0 CHECK(reward_milli BETWEEN 0 AND first_reward_milli),
+ score INTEGER NOT NULL DEFAULT 0 CHECK(score>=0),
+ entry_operation_id TEXT,
+ terminal_operation_id TEXT,
+ ledger_rows_remaining BLOB NOT NULL CHECK(ledger_rows_remaining IN (zeroblob(16),X'00000000000000000000000000000001')),
+ last_request_hash BLOB CHECK(last_request_hash IS NULL OR length(last_request_hash)=32),
+ created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799),
+ expires_at INTEGER NOT NULL CHECK(expires_at>created_at),
+ terminal_at INTEGER,
+ CHECK(general_paid_milli+game_paid_milli=price_milli),
+ CHECK((status='playing' AND terminal_at IS NULL AND first_clear=0 AND reward_milli=0 AND score=0)
+    OR (status<>'playing' AND terminal_at IS NOT NULL AND terminal_at>=created_at AND ledger_rows_remaining=zeroblob(16))),
+ CHECK(first_clear=0 OR status='completed'),
+ CHECK(reward_milli=0 OR first_clear=1)
+) STRICT;
+CREATE UNIQUE INDEX idx_bluewhale_active_user ON game_bluewhale_sessions(user_id) WHERE status='playing';
+CREATE INDEX idx_bluewhale_user_history ON game_bluewhale_sessions(user_id,created_at DESC,id DESC);
+CREATE INDEX idx_bluewhale_expiry ON game_bluewhale_sessions(expires_at,id) WHERE status='playing';
+CREATE INDEX idx_bluewhale_retention ON game_bluewhale_sessions(terminal_at,id) WHERE terminal_at IS NOT NULL;
+CREATE TABLE game_bluewhale_bests (
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ mode TEXT NOT NULL CHECK(mode IN ('express','voyage')),
+ score INTEGER NOT NULL CHECK(score>=0),
+ achieved_at INTEGER NOT NULL CHECK(achieved_at BETWEEN 0 AND 253402300799),
+ PRIMARY KEY(user_id,mode)
+) STRICT;
+CREATE INDEX idx_bluewhale_rank ON game_bluewhale_bests(mode,score DESC,achieved_at,user_id);
+UPDATE schema_state SET version=62, release='v1.5.0';`
+
+// Restore the released CHECK vocabulary around populated business fixtures.
+func restoreReleasedOriginChecks(t *testing.T, d *sql.DB) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var cookie int32
+	if err := tx.QueryRowContext(ctx, "PRAGMA schema_version").Scan(&cookie); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, "PRAGMA writable_schema=ON"); err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Exec("PRAGMA writable_schema=RESET")
+	result, err := tx.ExecContext(ctx, `UPDATE sqlite_schema SET sql=replace(sql,'''default''','''legacy''')
+ WHERE type='table' AND name IN ('endpoints','model_binding_targets','charity_binding_targets') AND instr(sql,'''default''')>0`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 3 {
+		t.Fatal("released origin fixture definitions", n, err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA schema_version=%d", cookie+1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `PRAGMA writable_schema=RESET;
+ UPDATE endpoints SET capability_origin='legacy' WHERE capability_origin='default';
+ UPDATE model_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';
+ UPDATE charity_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// RestoreSchema62Fixture reinstates the released v1.5.0 layout around test data.
+func RestoreSchema62Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	restoreReleasedOriginChecks(t, source)
+	var catalog, objects string
+	if err := source.QueryRowContext(t.Context(), `SELECT
+ (SELECT replace(sql,'CASE source_type WHEN ''automatic'' THEN length(CAST(provider AS BLOB))<=1048576 ELSE length(provider)<=128 END','length(provider) BETWEEN 0 AND 128') FROM sqlite_schema WHERE name='model_catalog_entries'),
+ (SELECT group_concat(sql,';' ORDER BY type,name) FROM sqlite_schema WHERE tbl_name='model_catalog_entries' AND type IN ('trigger','index') AND sql IS NOT NULL)`).Scan(&catalog, &objects); err != nil {
+		t.Fatalf("read model catalog fixture definition: %v", err)
+	}
+	if _, err := source.ExecContext(t.Context(), `CREATE TEMP TABLE saved_catalog AS SELECT * FROM model_catalog_entries;
+CREATE TEMP TABLE saved_catalog_sequence AS SELECT name,seq FROM sqlite_sequence WHERE name='model_catalog_entries';
+DROP TABLE model_catalog_entries;`+catalog+`;
+INSERT INTO model_catalog_entries SELECT * FROM saved_catalog;
+DELETE FROM sqlite_sequence WHERE name='model_catalog_entries';
+INSERT INTO sqlite_sequence(name,seq) SELECT name,seq FROM saved_catalog_sequence;
+DROP TABLE saved_catalog;
+DROP TABLE saved_catalog_sequence;`+objects); err != nil {
+		t.Fatal(err)
+	}
+	var triggers string
+	if err := source.QueryRowContext(t.Context(), `SELECT group_concat(sql,';' ORDER BY name) FROM sqlite_schema
+ WHERE type='trigger' AND tbl_name='image_model_capability_revisions'
+ AND NOT EXISTS(SELECT 1 FROM image_model_capability_revisions)`).Scan(&triggers); err != nil {
+		t.Fatalf("restore empty picture-book fixture: %v", err)
+	}
+	if _, err := source.ExecContext(t.Context(), `DROP TABLE image_model_capability_revisions;
+CREATE TABLE image_model_capability_revisions (
+ model_id TEXT NOT NULL REFERENCES image_activity_models(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL CHECK(revision>0),
+ schema_version INTEGER NOT NULL CHECK(schema_version IN (1,2)),
+ readiness TEXT NOT NULL CHECK(readiness IN ('legacy','pending','ready')),
+ source_json TEXT NOT NULL CHECK(json_valid(source_json) AND json_type(source_json)='object' AND length(CAST(source_json AS BLOB))<=262144),
+ manual_json TEXT NOT NULL CHECK(json_valid(manual_json) AND json_type(manual_json)='object' AND length(CAST(manual_json AS BLOB))<=262144),
+ effective_json TEXT NOT NULL CHECK(json_valid(effective_json) AND json_type(effective_json)='object' AND length(CAST(effective_json AS BLOB))<=262144),
+ candidate_hash BLOB CHECK(candidate_hash IS NULL OR length(candidate_hash)=32),
+ created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799),
+ PRIMARY KEY(model_id,revision),
+ CHECK((schema_version=1)=(readiness='legacy'))
+) STRICT;`+triggers); err != nil {
+		t.Fatal(err)
+	}
+	var retentionTriggers string
+	if err := source.QueryRowContext(t.Context(), `SELECT group_concat('DROP TRIGGER '||name,';') FROM sqlite_schema WHERE type='trigger' AND name GLOB 'credit_retention_*'`).Scan(&retentionTriggers); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.ExecContext(t.Context(), retentionTriggers+";DROP TABLE credit_retention_work"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.ExecContext(t.Context(), schema62RestoreSQL); err != nil {
 		t.Fatal(err)
 	}
 }

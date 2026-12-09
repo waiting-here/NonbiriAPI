@@ -3,6 +3,7 @@ package likes
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
 	"os"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestPassiveFeedbackFixtures(t *testing.T) {
 		}
 		e, err := engine.New(mode)
 		if name == "legacy" {
-			e, err = engine.NewLegacy(mode)
+			e, err = engine.NewWithCatalog(mode, presets.Legacy.Load)
 		}
 		if err != nil {
 			t.Fatal(err)

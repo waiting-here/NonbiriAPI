@@ -14,9 +14,9 @@ v1.4.0 改进用户站与管理站的服务接入、模型发现、公益绑定�
 
 《竞标对决》《回合制对战小游戏（测试）》和《AI 昆特牌》各提供一款可免费挑战的内置陪玩。服务持续运行时可以关页后继续，结束后可从自己的席位逐步复盘。服务重启会取消未完局、清退候场。鲸鱼湾的串门、工资与离线生产仍按原有时间结算。[游戏陪玩](docs/ai-players.md)
 
-《贪玩蓝鲸（测试）》有急速和标准两条航线，各设得分榜。默认每次出航收取 100 悠哉积分，急速首通奖励 1,000 通用悠哉积分，标准首通奖励 5,000 通用悠哉积分。管理员可调整票价和两项奖励，游戏默认关闭。手机横屏后可出航，退出全屏会暂停，继续同一航次无需再购票。[玩法与结算](docs/api-contract.md#blue-whale-test)
+《贪玩蓝鲸（测试）》有急速航次、标准航次、无尽深潜、首领连战和护航救援五种玩法。标准通关可用同一张门票续潜，升级选卡时能保存退出。急速和标准分别解锁 A0～A10，无尽沿用标准进阶。每种玩法各有一张排行榜，可查近 7 天、近 30 天和总榜。首次达到参排条件可领对应奖励，共 35 份，另有四枚纪念徽章。游戏默认关闭，管理员可设置门票（默认 100 悠哉积分）、五项基础奖励和九项分段奖励。[玩法与结算](docs/api-contract.md#blue-whale-test)
 
-v1.5.0 支持空白启动，或打开带有本版标记、结构匹配的数据库（schema 62）。从 v1.4.3 升级时，管理员须在停服后单独执行随源码提供的迁移脚本。[数据库升级](docs/database-upgrades.md) · [版本记录](CHANGELOG.md)
+v1.5.1 支持空白启动，或打开带有本版标记、结构匹配的数据库（schema 63）。从 v1.5.0 及更早受支持正式版升级时，管理员须在停服后单独执行随源码提供的迁移脚本。[数据库升级](docs/database-upgrades.md) · [版本记录](CHANGELOG.md)
 
 ## 架构
 
@@ -38,7 +38,7 @@ v1.5.0 支持空白启动，或打开带有本版标记、结构匹配的数据�
 | --- | --- |
 | 启动、恢复与 HTTP 接线 | `main.go`、`internal/app/` |
 | 正式结构与迁移 | `internal/db/`、[数据库升级](docs/database-upgrades.md) |
-| 一次性数据库转换 | `scripts/migrations/v1.5.0/` |
+| 一次性数据库转换 | `scripts/migrations/v1.5.1/` |
 | 账务、导出、删除与留存 | `internal/ledger/`、`internal/lifecycle/`、[生命周期](docs/data-lifecycle-checklist.md) |
 | 连接器、转发与出站策略 | `internal/connector/`、`internal/forward/`、`internal/egress/` |
 | 实验性管理助手 | `internal/aiagent/`、`internal/agentrequest/`、[API 契约](docs/api-contract.md#78-experimental-ai-assistant) |
@@ -53,7 +53,7 @@ v1.5.0 支持空白启动，或打开带有本版标记、结构匹配的数据�
 
 创建自定义入口时会显示地址相符的当前主流预置详情，可明确采用其中一个入口，也可继续使用自定义草稿。提示不会自动授权凭据或批准捐赠。
 
-注册表包含 13 种连接器，覆盖 OpenAI-compatible、专用 Chat 与 Responses、Anthropic、Gateway v3/v4、Gemini、Decisions、System One 及四种明确选择的 rerank 协议。两种 Gateway 版本均支持文本生成、图像生成、embeddings 和 rerank，使用完整端点地址，不自动探测版本。直接 HTTP 接口支持文本、图像、音频、嵌入、内容审核和重排，部分操作支持 SSE。Chat Completions 与 Responses 是独立的模型接口和绑定选项，已有有限双向转换按支持范围保留；其余服务仍可独立多选。[直接推理](docs/direct-inference.md)列出接口、转换限制和排除的持久资源／实时能力；所有权、凭据、SSRF、账务和取消规则见 [API 契约](docs/api-contract.md)。
+注册表包含 13 种连接器，覆盖 OpenAI-compatible、专用 Chat 与 Responses、Anthropic、Gateway v3/v4、Gemini、Decisions、System One 及四种明确选择的 rerank 协议。两种 Gateway 版本均支持文本生成、图像生成、embeddings 和 rerank，使用完整端点地址，无需维护专用模型能力表，也不自动探测版本。直接 HTTP 接口支持文本、图像、音频、嵌入、内容审核和重排，部分操作支持 SSE。Chat Completions 与 Responses 是独立的模型接口和绑定选项，已有有限双向转换按支持范围保留；其余服务仍可独立多选。[直接推理](docs/direct-inference.md)列出接口、转换限制和排除的持久资源／实时能力；所有权、凭据、SSRF、账务和取消规则见 [API 契约](docs/api-contract.md)。
 
 公益价格支持按次、按 Token 和按 search unit 计费，可分别设置输入／输出模态价格、捐赠奖励和长上下文档位。标准分类不完整时，对应一侧使用聚合价格。[定价说明](docs/charity-context-pricing.md)解释精度、预留和失败生成的有效用量。轻重型请求各有一个自用与公益共用的并发池，公益 RPM 也分为两个窗口；所有请求继续共同受全局限额约束。
 
@@ -135,7 +135,7 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [首次配置](docs/first-run-setup.md) 涵盖私有目录、加密密钥、Discord OAuth 和公共域名。将 [admin.env.example](admin.env.example) 复制到检出目录外，替换占位值并在启动前加载。数据库与对应密钥须配套保留。
 
-新库使用 schema 62，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.5.0 的脚本支持从 v1.3.10 至 v1.4.3 正式版升级，并核对来源结构指纹。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 41。[迁移脚本及使用说明](scripts/migrations/v1.5.0/README.md)
+新库使用 schema 63，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.5.1 的脚本支持从 v1.3.10 至 v1.5.0 正式版升级，并核对来源结构指纹。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 42。[迁移脚本及使用说明](scripts/migrations/v1.5.1/README.md)
 
 [部署指南](docs/deployment.md) 说明 systemd、代理、不可变产物、升级和完整快照恢复；启动变量及在线设置统一维护在 [配置参考](docs/configuration.md)。
 

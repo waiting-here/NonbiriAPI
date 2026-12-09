@@ -1,4 +1,5 @@
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { TextSummary } from '@shared/components/TextSummary';
+import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { contextPriceProps, contextRows } from './contextPrices';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
@@ -12,6 +13,7 @@ import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ModelPreflightSheet } from '../core/ModelPreflightSheet';
 import { Icon } from '@shared/components/Icon';
+import { codePointEnd } from '@shared/utils/textLimits';
 import { RecentCharitySuccess } from '@shared/components/DonationControlFacts';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -40,7 +42,6 @@ import {
 import './catalog.css';
 
 const MAX_QUERY_CODE_POINTS = 128;
-const MAX_QUERY_BYTES = 512;
 const AVAILABILITY_COPY: Record<CatalogAvailability, string> = {
   feature_disabled: 'user.charity.catalog.availability.feature_disabled',
   model_disabled: 'user.charity.catalog.availability.model_disabled',
@@ -57,19 +58,7 @@ const AVAILABILITY_TONE: Record<CatalogAvailability, StatusTone> = {
 };
 
 function boundQueryDraft(value: string): string {
-  const encoder = new TextEncoder();
-  let result = '';
-  let codePoints = 0;
-  let bytes = 0;
-  for (const character of value) {
-    if (codePoints >= MAX_QUERY_CODE_POINTS) break;
-    const characterBytes = encoder.encode(character).byteLength;
-    if (bytes + characterBytes > MAX_QUERY_BYTES) break;
-    result += character;
-    codePoints += 1;
-    bytes += characterBytes;
-  }
-  return result;
+  return value.slice(0, codePointEnd(value, MAX_QUERY_CODE_POINTS));
 }
 
 function priceRows(model: CatalogModel, translate: (key: string) => string): CharityPriceRow[] {
@@ -186,7 +175,7 @@ function CatalogFilters({
                   type="search"
                   placeholder={t('user.charity.catalog.searchPlaceholder')}
                   value={queryDraft}
-                  maxLength={MAX_QUERY_BYTES}
+                  maxLength={MAX_QUERY_CODE_POINTS * 2}
                   onChange={(event) => setQueryDraft(boundQueryDraft(event.target.value))}
                 />
               )}
@@ -306,16 +295,12 @@ export function CharityCatalogPanel({
 
   const pageData = catalog.data;
   const busy = catalog.isFetching;
-  useRateLimitRefresh(
-    enabled && pageData && !catalog.isPlaceholderData
-      ? pageData.models.map(({ effectiveDiscount }) => {
-          const next = effectiveDiscount.next_change_at;
-          return next === null || next <= pageData.serverNow
-            ? null
-            : Math.ceil(catalog.dataUpdatedAt / 1000) + next - pageData.serverNow;
-        })
-      : [],
-    () => catalog.refetch({ throwOnError: true }),
+  usePriceRefresh(
+    pageData?.serverNow,
+    pageData?.models.map(({ effectiveDiscount }) => effectiveDiscount.next_change_at) ?? [],
+    catalog.dataUpdatedAt,
+    () => catalog.refetch({ throwOnError: true, cancelRefetch: false }),
+    enabled && Boolean(accountID) && !catalog.isPlaceholderData,
   );
   const toggleDescription = (modelID: string) => {
     setExpanded((current) => {
@@ -454,10 +439,26 @@ export function CharityCatalogPanel({
                       </button>
                       <ModelTypesSummary value={model.modelTypes} />
                       {model.publicDescription ? (
-                        <span className="nb-sub charity-model-preview">
-                          {Array.from(model.publicDescription).slice(0, 60).join('')}
-                          {Array.from(model.publicDescription).length > 60 && '…'}
-                        </span>
+                        <div className="charity-catalog-description">
+                          <TextSummary
+                            text={model.publicDescription}
+                            className="charity-catalog-summary nb-small nb-muted"
+                          >
+                            <button
+                              type="button"
+                              className="nb-btn nb-btn--link charity-catalog-more"
+                              aria-expanded={expanded.has(model.id)}
+                              aria-controls={`charity-model-${model.id}`}
+                              onClick={() => toggleDescription(model.id)}
+                            >
+                              {t(
+                                expanded.has(model.id)
+                                  ? 'user.charity.catalog.collapseDescription'
+                                  : 'user.charity.catalog.expandDescription',
+                              )}
+                            </button>
+                          </TextSummary>
+                        </div>
                       ) : null}
                     </>
                   ),

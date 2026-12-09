@@ -156,6 +156,27 @@ func bindProfile(t *testing.T, f *fixture, scope string, actor, id int64) Driver
 	return v
 }
 
+type driverSettingsReads struct {
+	*sql.DB
+	defaults int
+}
+
+func (r *driverSettingsReads) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if strings.Contains(query, "FROM agent_request_settings") {
+		r.defaults++
+	}
+	return r.DB.QueryRowContext(ctx, query, args...)
+}
+
+func TestUnboundDriverReadsDefaultSettingsOnce(t *testing.T) {
+	f := newFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("resolving a profile contacted upstream") })
+	reader := &driverSettingsReads{DB: f.database}
+	settings, _, err := f.runtime.resolve(t.Context(), reader, Attribution{Source: "admin_chat"})
+	if err != nil || settings.DriverID != 0 || settings.Concurrency < 1 || reader.defaults != 1 {
+		t.Fatalf("driver=%d concurrency=%d default reads=%d err=%v", settings.DriverID, settings.Concurrency, reader.defaults, err)
+	}
+}
+
 func TestDriverInheritanceAuthorizationAndDispatchSnapshot(t *testing.T) {
 	started := make(chan string, 1)
 	release := make(chan struct{})

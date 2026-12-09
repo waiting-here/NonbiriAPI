@@ -10,8 +10,11 @@ import (
 )
 
 func endpointServiceSelection(kind contract.Type, selected *[]contract.NativeService, format contract.RerankFormat) (contract.NativeServiceSet, error) {
-	services, err := contract.LegacyNativeServices(kind)
-	if selected != nil {
+	var services contract.NativeServiceSet
+	var err error
+	if selected == nil {
+		services, err = contract.DefaultNativeServices(kind)
+	} else {
 		services, err = contract.ParseNativeServices(*selected)
 	}
 	if err != nil || contract.ValidateNativeServices(kind, services, format) != nil {
@@ -27,7 +30,7 @@ func (r *Repository) nativeServiceOptions() ([]NativeServiceOptions, error) {
 		if err != nil {
 			return nil, ErrUnavailable
 		}
-		legacy, err := contract.LegacyNativeServices(kind)
+		defaults, err := contract.DefaultNativeServices(kind)
 		if err != nil {
 			return nil, ErrUnavailable
 		}
@@ -37,7 +40,7 @@ func (r *Repository) nativeServiceOptions() ([]NativeServiceOptions, error) {
 		}
 		options = append(options, NativeServiceOptions{
 			ConnectorType: kind, ConfigurationType: kind.ConfigurationType(), NativeServices: supported.Services(),
-			DefaultNativeServices: legacy.Services(), RerankFormats: formats,
+			DefaultNativeServices: defaults.Services(), RerankFormats: formats,
 		})
 	}
 	return options, nil

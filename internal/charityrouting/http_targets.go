@@ -36,7 +36,7 @@ func parseBindingTargetWires(wire []bindingTargetWire) ([]BindingTargetInput, er
 		}
 		items = append(items, BindingTargetInput{item.DonationKeyID.Value, item.UpstreamModelID.Value, services.Services()})
 	}
-	if _, err := targetInputs(items, false); err != nil {
+	if _, err := targetInputs(items); err != nil {
 		return nil, err
 	}
 	return items, nil

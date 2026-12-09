@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import {
   normalizeDiscoveryPreset,
   normalizeNativeServiceOption,
@@ -179,7 +180,7 @@ function requestError(message: string): never {
 }
 
 function requestText(value: unknown, label: string, maximum: number): string {
-  if (typeof value !== 'string' || value.length === 0 || Array.from(value).length > maximum) {
+  if (typeof value !== 'string' || value.length === 0 || exceedsCodePointLimit(value, maximum)) {
     return requestError(`Invalid ${label}.`);
   }
   if (new TextEncoder().encode(value).byteLength > 4_096) return requestError(`Invalid ${label}.`);

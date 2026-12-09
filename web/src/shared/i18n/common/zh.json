@@ -286,6 +286,8 @@
       "invalid": "请填写有效的连续失败阈值。"
     },
     "smartBackoff": {
+      "unavailableTime": "重试时间暂不可用",
+      "other": "其他",
       "states": {
         "waiting": "等待恢复",
         "ready": "可以发起试用请求",
@@ -679,6 +681,12 @@
           "seconds": "{{seconds}} 秒",
           "storage": "错误原文存储",
           "storageSummary": "已用 {{used}} / {{budget}} MiB · 历史累计 {{count}} 条未保存",
+          "headerBudget": "请求与响应头已用 {{used}} / {{budget}}，剩余 {{remaining}}",
+          "headersNearLimit": "已用至少 90%。剩余空间不足时，新请求仍会处理，部分头信息无法保存。",
+          "headersFull": "容量已满。新请求仍会处理，头信息将暂停保存，直到释放空间或提高上限。",
+          "headerSettings": "查看容量设置",
+          "capacityUnavailable": "部分存储用量暂时无法读取。",
+          "refreshCapacity": "刷新用量",
           "storageFailures": "容量不足累计 {{capacity}} 条，读写失败累计 {{count}} 条；当前仍可查询 {{current}} 条缺失记录。",
           "retryHint": "稍后重试，或在模型里添加第二个来源。",
           "charityUpstreamHint": "稍后重试，或换一个公益模型。如果问题持续，反馈时请附上这条请求 ID。",
@@ -939,6 +947,19 @@
           "admin": "管理员",
           "steward": "协管员"
         },
+        "keyReceipt": {
+          "title": "上次保存的结果",
+          "field": "设置项",
+          "saved": "当时保存",
+          "current": "当前详情",
+          "revision": "捐赠修订号",
+          "limitsRevision": "共享限额修订号",
+          "streakGeneration": "连续失败计数批次",
+          "streakCount": "连续失败次数",
+          "streakDisabled": "因连续失败暂停",
+          "loading": "正在读取当前详情…",
+          "noFields": "原收据中没有可显示的已记录字段。"
+        },
         "safeNote": "审核备注",
         "saveModel": "保存模型",
         "sectionsLabel": "公益管理分区",
@@ -1013,6 +1034,7 @@
           "usageHelp": "仅以上游返回的用量判断门槛，包含缓存读写。"
         },
         "sessionHeaders": {
+          "readOnly": "此处无法编辑部分已保存的请求头规则。你仍可保存其他模型设置，原有规则会保留。",
           "title": "会话请求头代管",
           "help": "自动生成请求头值。代管值会覆盖同名固定和转发头。",
           "name": "请求头 {{n}} 名称",
@@ -1124,7 +1146,6 @@
     "lakeNotes": {
       "title": "垂钓手记",
       "coverAlt": "湖边的鲤鱼跃起，浮漂在平静的水面轻晃",
-      "description": "在湖边垂钓，搭配渔具，收集不同水域的鱼。",
       "coins": "金币",
       "general": "通用积分",
       "game": "游戏积分",
@@ -2582,7 +2603,31 @@
       "reviewSaved": "审核已保存。",
       "chooseConnectionFirst": "请在服务内选择密钥。",
       "bindingEditScope": "本次保存只修改这条连接中的上游服务、模型和接口。",
-      "protocolSettings": "协议与格式"
+      "protocolSettings": "协议与格式",
+      "keyCatalog": {
+        "title": "查看该密钥涉及模型",
+        "scopePending": "本次待审版本",
+        "scopeApproved": "既有已批版本",
+        "stateUnknown": "尚未拉取",
+        "stateChecking": "拉取中",
+        "stateEmpty": "已拉取但列表为空",
+        "stateCount": "已拉取 {{count}} 个模型",
+        "stateFailed": "最近拉取失败",
+        "lastSuccess": "最近拉取失败，保留上次成功的 {{count}} 个模型",
+        "fetched": "已拉取",
+        "failedManualHint": "手动登记的模型仍正常列出。",
+        "noDiscoverySource": "未配置自动拉取目录，仅显示手动添加的模型。",
+        "searchLabel": "搜索模型",
+        "searchPlaceholder": "输入模型 ID 或名称",
+        "modelColumn": "上游模型",
+        "originColumn": "来源",
+        "originPendingDiscovery": "本次待审拉取",
+        "originApprovedDiscovery": "已批入口拉取",
+        "originDonorManual": "捐赠者手动添加",
+        "originCharityManual": "公益手动候选",
+        "empty": "当前没有已记录的模型。",
+        "emptySearch": "没有匹配的模型。"
+      }
     },
     "agent": {
       "quota": {
@@ -2685,6 +2730,21 @@
       "changes": "修改对比",
       "plan": "操作计划",
       "operationDetails": "操作详情",
+      "approvalDestination": "请核对密钥将用于哪个地址",
+      "reviewRequest": "核对完整请求参数",
+      "approvalBinding": "用于公益模型 #{{model}} 的绑定 #{{binding}}",
+      "approvalModel": "用于公益模型 #{{model}}，所有继承这些设置的绑定都会受影响",
+      "approvalInput": {
+        "api_key": "新的驱动密钥",
+        "search_api_key": "新的搜索密钥",
+        "picture_book_secret": "新的绘本上游密钥",
+        "connection_file": "加密连接文件（JSON）",
+        "level_file": "关卡文件（JSON）"
+      },
+      "approvalSecretHelp": "确认后直接交给站内接口。密钥不会发给模型，也不会写入对话。",
+      "approvalFileHelp": "请选择要导入的文件。确认后直接交给站内接口，助手只接收操作结果。",
+      "approvalFileError": "无法读取这个 JSON 文件，请检查内容后重新选择。",
+      "downloadExport": "按当前权限下载导出文件",
       "executionResult": "执行结果",
       "feedback": "反馈",
       "approvePlan": "同意执行",
@@ -3136,6 +3196,8 @@
         "disconnect": "断开Codex",
         "instruction": "打开官方页面，输入下方代码并授权连接。",
         "openOfficial": "打开OpenAI登录页",
+        "showCode": "查看本次 Codex 登录码",
+        "attemptEnded": "这次登录已结束。请查看最新的连接状态。",
         "code": "一次性代码",
         "expires": "有效期至：",
         "keepPrivate": "请勿分享代码，只批准你在本站发起的连接。",
@@ -3600,6 +3662,7 @@
       "expected a number from -2 to 2": "需要 -2 至 2 之间的数字（含两端）",
       "expected 1 to 4096 messages": "需要 1 至 4096 条消息",
       "message attribute cannot be preserved by Gemini": "Gemini 无法保留该消息属性",
+      "the native message cannot represent a participant name": "此协议无法保留消息中的发言者名称",
       "message contains an unsupported attribute": "消息含有 Gemini 不支持的属性",
       "expected a supported message role": "需要 Gemini 支持的消息角色",
       "tool results must follow their assistant call before the next turn": "进入下一轮前须先补齐上一条助手工具调用的结果",
@@ -3661,6 +3724,7 @@
       "required field is missing": "缺少必填字段",
       "expected a nonempty model name of at most 133 characters without control characters": "需要非空模型名，最多133个字符，不能包含控制字符",
       "expected a boolean or null": "需要布尔值或 null",
+      "expected false or null": "需要 false 或 null",
       "expected false; embeddings do not support streaming": "需要 false；嵌入请求不支持流式响应",
       "expected a nonempty string, token array, or batch of at most 2048 inputs": "需要非空文本、词元数组或最多2048条输入的批次",
       "expected float or base64": "需要 float 或 base64",
@@ -3866,6 +3930,7 @@
       "Check function definitions and select a tool declared in the request.": "请检查函数定义，并选择已在请求中声明的工具。",
       "Set a positive integer within the model limit and keep output-token limits consistent.": "请设置模型允许范围内的正整数，并保持输出 token 上限一致。",
       "Use a supported streaming value and valid stream options.": "请使用受支持的流式开关值，并检查流式选项格式。",
+      "Embeddings return one response. Omit stream or set it to false or null.": "向量接口一次返回完整结果。请省略 stream，或将它设为 false 或 null。",
       "Correct the field type or value according to the stated requirement.": "请按上述要求修改字段类型或值。",
       "Omit this option. To keep it, choose a model that supports it or ask an operator to check the model's upstream bindings.": "可移除此参数。需要保留时，请换用支持它的模型，或请维护者检查模型的上游绑定。",
       "Use complete Chat messages or choose a model with native Responses support.": "请发送完整的聊天消息，或选择原生支持 Responses 的模型。",
@@ -4396,66 +4461,6 @@
         "whale": "鲸鱼湾小筑"
       }
     }
-  },
-  "gatewayCapabilities": {
-    "capabilities": "模型能力",
-    "title": "Gateway 模型能力",
-    "description": "为精确的 Gateway 地址和上游模型声明已验证能力。保存后立即用于新请求，普通调用和工具压平调用共用。",
-    "add": "添加模型能力",
-    "edit": "编辑模型能力",
-    "editTarget": "编辑 {{model}} 的能力",
-    "deleteTarget": "删除 {{model}} 的能力",
-    "emptyTitle": "尚未声明模型能力",
-    "emptyBody": "需要推理、输出、存储或缓存控制时，添加已验证的目标。",
-    "target": "上游目标",
-    "baseUrl": "Gateway 基础地址",
-    "model": "完整上游模型名",
-    "targetHint": "从绑定复制地址和完整模型名，两项均须匹配。保存时会去掉地址末尾的斜杠。",
-    "adapter": "已验证的适配器",
-    "adapterHint": "选择该上游模型实际使用的适配器。保存声明不会测试提供方，也不能证明上游执行了请求选项。",
-    "adapters": {
-      "openai_chat": "OpenAI Chat Completions",
-      "openai_responses": "OpenAI Responses",
-      "anthropic_effort": "Anthropic 推理强度",
-      "anthropic_adaptive": "Anthropic 自适应推理",
-      "anthropic_always_adaptive": "Anthropic 始终自适应推理"
-    },
-    "efforts": "支持的推理强度",
-    "effortsHint": "只勾选已验证的级别。不勾选时，拒绝请求中指定的推理强度。",
-    "effort": {
-      "none": "无",
-      "minimal": "极低",
-      "low": "低",
-      "medium": "中",
-      "high": "高",
-      "xhigh": "极高",
-      "max": "最高"
-    },
-    "noEfforts": "拒绝指定推理强度",
-    "output": "输出上限（Token）",
-    "outputHint": "0 表示未声明上限。正数上限保留请求原有的输出预算，超出时拒绝请求，不会替换调用方的预算。",
-    "outputAnthropicHint": "Anthropic 必须填写正数上限。保留请求原有的输出预算，超出时拒绝请求，不会替换调用方的预算。",
-    "noCeiling": "未声明上限",
-    "tokenCount": "{{count, number}} Token",
-    "advanced": "存储与缓存控制",
-    "storage": "存储控制",
-    "storageHint": "默认拒绝请求中的 store 控制。OpenAI 映射会将它转给已验证的 OpenAI 适配器。",
-    "storageOptions": {
-      "reject": "拒绝 store 控制（默认）",
-      "openai": "转发给 OpenAI",
-      "omit_false": "为兼容省略 store:false"
-    },
-    "omitWarning": "省略 store:false 后，上游不会收到存储指令。这不能保证提供方不留存数据。",
-    "cache": "提示词缓存控制",
-    "cacheHint": "Anthropic 保留请求指定的缓存点和有效期。末尾缓存点选项会把自动缓存放在最后一段可缓存内容上。是否命中由上游决定。",
-    "cacheOptions": {
-      "reject": "拒绝缓存控制（默认）",
-      "anthropic": "Anthropic 提示词缓存",
-      "anthropic_explicit": "Anthropic：末尾缓存点"
-    },
-    "absent": "该目标尚未声明能力，请求中指定的能力控制可能被拒绝。",
-    "deleteTitle": "删除模型能力？",
-    "deleteDescription": "删除 {{baseUrl}} 上 {{model}} 的声明。新请求将失去这些已声明能力，进行中的请求保留原设置。"
   },
   "requestAdaptation": {
     "cache": {

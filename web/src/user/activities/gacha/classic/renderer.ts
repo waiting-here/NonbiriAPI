@@ -23,7 +23,7 @@ export async function renderClassicSSR(
   const { signal, frozenTime, paused, highResolution } = options;
   signal?.throwIfAborted();
   const preference = activity.systemMotion;
-  const cadence = new PaintCadence(undefined, !!options.playback, options.playback?.highest);
+  const cadence = new PaintCadence(undefined, !!options.playback, options.playback);
   const frame =
     options.characterOnly && options.momentFrame?.mode === 'expanded-layer'
       ? options.momentFrame

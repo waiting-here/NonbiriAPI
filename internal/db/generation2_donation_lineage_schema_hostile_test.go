@@ -181,34 +181,34 @@ func TestGenerationTwoHostileEndpointChannelSnapshotMatrix(t *testing.T) {
 	hostileMustFail(t, db, `
 INSERT INTO endpoints(user_id,connector_type,base_url,note,enabled,revision,native_service_mask,capability_origin,
  mainstream_channel_id,mainstream_channel_revision,mainstream_channel_category,created_at,updated_at)
-VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'legacy',?,1,'subscription',0,0)`,
+VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'default',?,1,'subscription',0,0)`,
 		userID, channelID)
 	hostileMustFail(t, db, `
 INSERT INTO endpoints(user_id,connector_type,base_url,note,enabled,revision,native_service_mask,capability_origin,
  mainstream_channel_id,mainstream_channel_revision,mainstream_channel_name,created_at,updated_at)
-VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'legacy',?,1,'name',0,0)`,
+VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'default',?,1,'name',0,0)`,
 		userID, channelID)
 	hostileMustFail(t, db, `
 INSERT INTO endpoints(user_id,connector_type,base_url,note,enabled,revision,native_service_mask,capability_origin,
  mainstream_channel_id,mainstream_channel_revision,mainstream_channel_name,mainstream_channel_category,created_at,updated_at)
-VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'legacy',?,1,'name','other',0,0)`,
+VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'default',?,1,'name','other',0,0)`,
 		userID, channelID)
 	hostileMustFail(t, db, `
 INSERT INTO endpoints(user_id,connector_type,base_url,note,enabled,revision,native_service_mask,capability_origin,
  mainstream_channel_id,mainstream_channel_revision,mainstream_channel_name,mainstream_channel_category,created_at,updated_at)
-VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'legacy',?,0,'name','subscription',0,0)`,
+VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'default',?,0,'name','subscription',0,0)`,
 		userID, channelID)
 	hostileMustFail(t, db, `
 INSERT INTO endpoints(user_id,connector_type,base_url,note,enabled,revision,native_service_mask,capability_origin,
  mainstream_channel_id,mainstream_channel_revision,mainstream_channel_name,mainstream_channel_category,created_at,updated_at)
-VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'legacy',?,?,?,'subscription',0,0)`,
+VALUES(?,'openai-compatible','https://main.example/v1','',1,1,49,'default',?,?,?,'subscription',0,0)`,
 		userID, hostileBadOID("mch_"), 1, "bad-channel-oid")
 
 	// Canonical mainstream snapshot.
 	hostileMustExec(t, db, `
 INSERT INTO endpoints(user_id,connector_type,base_url,note,enabled,revision,native_service_mask,capability_origin,
  mainstream_channel_id,mainstream_channel_revision,mainstream_channel_name,mainstream_channel_category,created_at,updated_at)
-VALUES(?,'openai-compatible','https://channel.example/v1','',1,1,49,'legacy',?,1,'name','subscription',0,0)`,
+VALUES(?,'openai-compatible','https://channel.example/v1','',1,1,49,'default',?,1,'name','subscription',0,0)`,
 		userID, channelID)
 	endpointID := hostileNextPK64(t, db, "endpoints") - 1
 

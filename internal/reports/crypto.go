@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/reports/ratekey"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 	idempotencyInfo = "credential-report-idempotency/v1"
 	targetInfo      = "credential-report-target-ref/v1"
 	sourceIPInfo    = "credential-report-source-ip/v1"
-	rateInfo        = "credential-report-rate-scope/v1"
+	rateInfo        = ratekey.Purpose
 	cursorInfo      = "pagination-cursor/v1"
 	envelopeVersion = byte(1)
 	envelopeBytes   = 1 + 12 + 16 + 16
@@ -206,7 +207,7 @@ func (keys *reportKeys) rateDigest(scope string, value []byte) ([32]byte, error)
 	if keys.closed {
 		return [32]byte{}, ErrClosed
 	}
-	return keyedDigest(&keys.rate, false, framed([]byte(scope)), framed(value)), nil
+	return ratekey.Digest(keys.rate[:], []byte(scope), value), nil
 }
 
 func (keys *reportKeys) acceptanceActorDigest() ([32]byte, error) {

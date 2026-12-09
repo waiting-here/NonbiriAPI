@@ -30,11 +30,22 @@ func TestMessageDiagnosticsKeepPositionsWithoutRequestValues(t *testing.T) {
 		{"[" + tool + "]", "messages[0].tool_calls", "assistant tool calls are missing one or more results"},
 		{"[" + tool + `,{"role":"user","content":"PRIVATE_TEXT"}]`, "messages[1].role", "tool results must follow their assistant call before the next turn"},
 		{"[" + tool + `,{"role":"tool","tool_call_id":"OTHER_PRIVATE","content":"ok"}]`, "messages[1].tool_call_id", "tool result must match an unanswered tool call"},
-		{"[" + tool + `,{"role":"tool","tool_call_id":"PRIVATE_ID","content":[]}]`, "messages[1].content", "tool result content must be a string"},
+		{"[" + tool + `,{"role":"tool","tool_call_id":"PRIVATE_ID","name":"other","content":"ok"}]`, "messages[1].name", "tool result must match an unanswered tool call"},
+		{"[" + tool + `,{"role":"tool","tool_call_id":"PRIVATE_ID","name":"9bad","content":"ok"}]`, "messages[1].name", "expected a supported function name"},
+		{"[" + tool + `,{"role":"tool","tool_call_id":"PRIVATE_ID","content":"ok"},{"role":"tool","tool_call_id":"PRIVATE_ID","name":"read","content":"dup"}]`, "messages[2].tool_call_id", "tool result must match an unanswered tool call"},
+		{`[{"role":"user","name":"PRIVATE_NAME","content":"ok"}]`, "messages[0].name", "message attribute cannot be preserved by Gemini"},
+		{`[{"role":"assistant","name":"PRIVATE_NAME","content":"ok"}]`, "messages[0].name", "message attribute cannot be preserved by Gemini"},
+		{`[{"role":"user","thoughtSignature":"YWJj","content":"ok"}]`, "messages[0]", "message attribute is not valid for this role"},
+		{`[{"role":"assistant","content":"PRIVATE_TEXT","thoughtSignature":"skip_thought_signature_validator"}]`, "messages[0].thoughtSignature", "invalid Google continuation metadata"},
+		{`[{"role":"assistant","content":"PRIVATE_TEXT","extra_content":{"google":{"thought_signature":"skip_thought_signature_validator"}}}]`, "messages[0].extra_content", "invalid Google continuation metadata"},
+		{`[{"role":"assistant","content":"PRIVATE_TEXT","thoughtSignature":"YWJj","extra_content":{"google":{"thoughtSignature":"ZGVm"}}}]`, "messages[0].extra_content", "invalid Google continuation metadata"},
+		{`[{"role":"assistant","tool_calls":[{"type":"function","id":"PRIVATE_ID","signature":"YWJj","extra_content":{"google":{"thoughtSignature":"ZGVm"}},"function":{"name":"read","arguments":"{}"}}]},{"role":"tool","tool_call_id":"PRIVATE_ID","content":"ok"}]`, "messages[0].tool_calls[0].extra_content", "invalid Google continuation metadata"},
+		{"[" + tool + `,{"role":"tool","tool_call_id":"PRIVATE_ID","content":[]}]`, "messages[1].content", "expected text or text blocks"},
+		{"[" + tool + `,{"role":"tool","tool_call_id":"PRIVATE_ID","content":[{"type":"PRIVATE_TYPE"}]}]`, "messages[1].content[0].type", "unsupported Gemini content block type"},
 		{`[{"role":"system","content":"PRIVATE_TEXT"}]`, "messages", "at least one conversation turn must follow the instructions"},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
-			_, _, err := messages([]byte(tc.messages))
+			_, _, err := messagesForModel([]byte(tc.messages), "gemini")
 			var rejection *contract.RequestRejection
 			if !errors.As(err, &rejection) || rejection.Field != tc.field || rejection.Reason != tc.reason {
 				t.Fatalf("unexpected rejection: %v", err)
@@ -56,7 +67,7 @@ func TestEmptyOptionalMessagePlaceholdersPreserveInstructionsAndConversation(t *
 		},"function_call":null},
 		{"role":"assistant","content":"reply","annotations":[   ],"tool_call_id":""}
 	]`
-	contents, system, err := messages([]byte(raw))
+	contents, system, err := messagesForModel([]byte(raw), "gemini")
 	if err != nil {
 		t.Fatal(err)
 	}

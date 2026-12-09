@@ -168,7 +168,7 @@ func callerUsage(value contract.Usage) any {
 func finishReason(raw []byte) (string, error) {
 	value, err := parseObject(raw)
 	reason, ok := text(value["unified"])
-	if err != nil || !ok || !only(value, "unified", "raw") {
+	if err != nil || !ok {
 		return "", errResponse
 	}
 	if raw, exists := value["raw"]; exists && !isNull(raw) {
@@ -190,49 +190,6 @@ func finishReason(raw []byte) (string, error) {
 	}
 }
 
-// Provider warnings describe degraded or unsupported settings, not a failed
-// generation. Validate the known v3/v4 shapes without exposing private details.
-func warningsOK(raw []byte) bool {
-	if len(raw) == 0 {
-		return true
-	}
-	var values []json.RawMessage
-	if json.Unmarshal(raw, &values) != nil || values == nil {
-		return false
-	}
-	for _, raw := range values {
-		warning, err := parseObject(raw)
-		kind, ok := text(warning["type"])
-		if err != nil || !ok {
-			return false
-		}
-		switch kind {
-		case "unsupported", "compatibility":
-			if _, ok := text(warning["feature"]); !ok {
-				return false
-			}
-			if details, exists := warning["details"]; exists {
-				if _, ok := text(details); !ok {
-					return false
-				}
-			}
-		case "other":
-			if _, ok := text(warning["message"]); !ok {
-				return false
-			}
-		case "deprecated":
-			if _, ok := text(warning["setting"]); !ok {
-				return false
-			}
-			if _, ok := text(warning["message"]); !ok {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
-}
 func responseID() string {
 	var value [12]byte
 	_, _ = rand.Read(value[:])
@@ -249,6 +206,10 @@ type toolCall struct {
 }
 
 func parseToolCall(value object) (toolCall, error) {
+	return parseToolCallAllowTruncated(value, false)
+}
+
+func parseToolCallAllowTruncated(value object, allowTruncated bool) (toolCall, error) {
 	var call toolCall
 	id, idOK := text(value["toolCallId"])
 	name, nameOK := text(value["toolName"])
@@ -259,8 +220,13 @@ func parseToolCall(value object) (toolCall, error) {
 	if raw, ok := value["providerExecuted"]; ok && string(raw) != "false" {
 		return call, errResponse
 	}
-	if _, err := parseObject([]byte(input)); err != nil {
-		return call, errResponse
+	if args, err := parseObject([]byte(input)); err != nil {
+		if !allowTruncated || !openai.IncompleteToolArguments([]byte(input)) {
+			return call, errResponse
+		}
+	} else if allowTruncated && len(args) == 0 {
+		// Avoid presenting a truncated max-tokens tool call as an executable empty object.
+		input = ""
 	}
 	call.ID, call.Type, call.Function.Name, call.Function.Arguments = id, "function", name, input
 	return call, nil
@@ -268,7 +234,7 @@ func parseToolCall(value object) (toolCall, error) {
 
 func translateChat(raw []byte, model string, created int64, continuationIDs ...string) ([]byte, contract.Usage, error) {
 	root, err := parseObject(raw)
-	if err != nil || !warningsOK(root["warnings"]) {
+	if err != nil {
 		return nil, contract.Usage{}, errResponse
 	}
 	usage, err := parseUsage(root["usage"])
@@ -287,17 +253,21 @@ func translateChat(raw []byte, model string, created int64, continuationIDs ...s
 	calls := []toolCall{}
 	seen := map[string]bool{}
 	parts := []map[string]any{}
-	for _, raw := range content {
+	truncatedTool := false
+	for i, raw := range content {
 		part, err := parseObject(raw)
 		kind, ok := text(part["type"])
 		if err != nil || !ok {
 			return nil, usage, errResponse
 		}
-		preserved, err := continuationPart(part, false)
-		if err != nil {
-			return nil, usage, err
+		allowTruncated := kind == "tool-call" && reason == "length" && i == len(content)-1
+		if !allowTruncated {
+			preserved, err := continuationPart(part, false)
+			if err != nil {
+				return nil, usage, err
+			}
+			parts = append(parts, preserved)
 		}
-		parts = append(parts, preserved)
 		switch kind {
 		case "text", "reasoning":
 			value, ok := text(part["text"])
@@ -310,9 +280,20 @@ func translateChat(raw []byte, model string, created int64, continuationIDs ...s
 				textContent.WriteString(value)
 			}
 		case "tool-call":
-			call, err := parseToolCall(part)
+			call, err := parseToolCallAllowTruncated(part, allowTruncated)
 			if err != nil || seen[call.ID] || len(calls) >= 128 {
 				return nil, usage, errResponse
+			}
+			if allowTruncated {
+				if _, validErr := parseObject([]byte(call.Function.Arguments)); validErr != nil {
+					truncatedTool = true
+				} else {
+					preserved, partErr := continuationPart(part, false)
+					if partErr != nil {
+						return nil, usage, partErr
+					}
+					parts = append(parts, preserved)
+				}
 			}
 			seen[call.ID] = true
 			calls = append(calls, call)
@@ -320,7 +301,7 @@ func translateChat(raw []byte, model string, created int64, continuationIDs ...s
 			return nil, usage, errResponse
 		}
 	}
-	if (reason == "tool_calls") != (len(calls) > 0) {
+	if reason == "tool_calls" && len(calls) == 0 || len(calls) > 0 && reason != "tool_calls" && reason != "length" {
 		return nil, usage, errResponse
 	}
 	message := map[string]any{"role": "assistant", "content": textContent.String()}
@@ -328,8 +309,10 @@ func translateChat(raw []byte, model string, created int64, continuationIDs ...s
 	if len(continuationIDs) > 0 {
 		id = continuationIDs[0]
 	}
-	if extra := gatewayExtra(parts, id); extra != nil {
-		message["extra_content"] = extra
+	if !truncatedTool {
+		if extra := gatewayExtra(parts, id); extra != nil {
+			message["extra_content"] = extra
+		}
 	}
 	if reasoningContent.Len() != 0 {
 		message["reasoning_content"] = reasoningContent.String()
@@ -364,33 +347,16 @@ func translateEmbeddingRequest(raw []byte, request *openai.EmbeddingRequest) ([]
 	if request == nil || request.InputCount < 1 || (request.EncodingFormat != "float" && request.EncodingFormat != "base64") {
 		return nil, contract.Usage{}, errResponse
 	}
-	root, err := parseObject(raw)
-	if err != nil || !warningsOK(root["warnings"]) {
+	root, vectors, err := readEmbeddingMatrix(raw, request)
+	if err != nil {
 		return nil, contract.Usage{}, errResponse
 	}
-	var vectors [][]json.RawMessage
-	if json.Unmarshal(root["embeddings"], &vectors) != nil || len(vectors) != request.InputCount {
-		return nil, contract.Usage{}, errResponse
-	}
-	dimensions := 0
 	data := make([]any, len(vectors))
 	for i, vector := range vectors {
-		if len(vector) == 0 || len(vector) > 65536 || dimensions != 0 && dimensions != len(vector) || request.Dimensions > 0 && len(vector) != request.Dimensions {
-			return nil, contract.Usage{}, errResponse
-		}
-		dimensions = len(vector)
-		converted := make([]float64, len(vector))
-		for j, rawNumber := range vector {
-			var n float64
-			if isNull(rawNumber) || json.Unmarshal(rawNumber, &n) != nil || math.IsNaN(n) || math.IsInf(n, 0) {
-				return nil, contract.Usage{}, errResponse
-			}
-			converted[j] = n
-		}
-		var value any = converted
+		var value any = vector
 		if request.EncodingFormat == "base64" {
-			encoded := make([]byte, 4*len(converted))
-			for j, n := range converted {
+			encoded := make([]byte, 4*len(vector))
+			for j, n := range vector {
 				f := float32(n)
 				if math.IsInf(float64(f), 0) {
 					clear(encoded)

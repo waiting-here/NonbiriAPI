@@ -21,10 +21,12 @@ const endpoints = Array.from({ length: 23 }, (_, index) => ({
   created_at: 1_700_000_000,
   updated_at: 1_700_000_001,
 }));
+const connectionNote =
+  'Shared endpoint for the translation team. For extended documents use the version tagged December. Current release: standard.';
 const connections = Array.from({ length: 23 }, (_, index) => ({
   id: String(index + 1),
   name: 'Needle connection ' + (index + 1),
-  note: '',
+  note: index === 10 ? connectionNote : '',
   revision: '1',
   entry_count: index === 18 ? String(endpoints.length) : '0',
   credential_count: index === 18 ? '12' : '0',
@@ -128,6 +130,18 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(
       page.getByRole('link', { name: 'Needle connection 11', exact: true }),
     ).toBeVisible();
+    const note = connectionList
+      .locator('.connection-summary__note-group')
+      .filter({ hasText: connectionNote });
+    const disclosure = note.locator('summary');
+    await disclosure.press('Enter');
+    await expect(note.locator('p')).toHaveText(connectionNote);
+    await expect(note.locator('p')).toBeVisible();
+    expect(
+      await note.locator('p').evaluate((item) => item.scrollWidth <= item.clientWidth + 1),
+    ).toBe(true);
+    await disclosure.press('Space');
+    await expect(note.locator('p')).toBeHidden();
     await connectionList.getByRole('searchbox').fill(' Needle ');
     await connectionList.getByRole('button', { name: searchLabel, exact: true }).click();
     await expect.poll(() => new URL(page.url()).searchParams.get('connections_page')).toBe('1');

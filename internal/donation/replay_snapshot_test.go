@@ -3,65 +3,187 @@ package donation
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 )
 
 func TestManagedKeyReplayKeepsStoredSnapshotAfterLaterEdit(t *testing.T) {
-	for _, full := range []bool{false, true} {
-		name := "redacted"
-		if full {
-			name = "full"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, initialFull := range []bool{false, true} {
+		t.Run(fmt.Sprintf("initialFull=%t", initialFull), func(t *testing.T) {
 			e := newDonationTestEnv(t)
 			e.seedUser(t, "", nil, true)
 			five := int64(5)
 			actor := e.seedUser(t, "receipt-maintainer", &five, false)
 			owner := e.seedUser(t, "receipt-donor", nil, false)
-			_, key := e.seedEndpointKey(t, owner, 'S')
-			d := approvedResetDonation(t, e, owner, key)
-			did, kid := parseTestID(t, d.ID), parseTestID(t, d.Keys[0].ID)
+			_, first := e.seedEndpointKey(t, owner, 'A')
+			_, second := e.seedEndpointKey(t, owner, 'B')
+			d := approvedResetDonation(t, e, owner, first, second)
+			target := d.Keys[1].ID
 			p := authz.DefaultStewardPermissions(5)
 			p.DonationScope = authz.DonationScopeFull
-			p.Permissions["donations.read_all"] = full
+			p.Permissions["donations.read_all"] = initialFull
 			writeDonationPolicy(t, e, actor, p)
-			ctx := authz.WithStewardPermission(context.Background(), "donations.manage_keys")
-			firstNote := "Original maintenance decision"
-			first := KeyManagementInput{ExpectedRevision: 2, SafeNote: &firstNote}
-			mutation := donationMutation(t, '1', http.MethodPatch, routeStewardKey, []int64{did, kid}, first)
-			saved, err := e.service.ManageKeySession(ctx, actor, did, kid, mutation, first)
+			api := httpAPI{service: e.service}
+			ctx := authz.WithStewardPermission(t.Context(), "donations.manage_keys")
+			path := fmt.Sprintf("/api/steward/donations/%s/keys/%s", d.ID, target)
+			patch := func(key, body string) *httptest.ResponseRecorder {
+				r := httptest.NewRequestWithContext(ctx, http.MethodPatch, path, strings.NewReader(body))
+				r.SetPathValue("id", d.ID)
+				r.SetPathValue("keyId", target)
+				r.Header.Set("Idempotency-Key", strings.Repeat(key, 22))
+				w := httptest.NewRecorder()
+				api.manageKeySteward(w, r, UserPrincipal{UserID: actor})
+				return w
+			}
+			const original = `{"expected_revision":"2","expected_key_limits_revision":"1","safe_note":"first note","calls_limit":"37","input_tokens_limit":"9007199254740993","input_token_reserve":"1","output_token_reserve":"0","max_rpm":12}`
+			const later = `{"expected_revision":"3","expected_key_limits_revision":"2","safe_note":"later note","calls_limit":null,"input_tokens_limit":null,"max_rpm":0}`
+			saved := patch("1", original)
+			followup := patch("2", later)
+			if saved.Code != 200 || followup.Code != 200 {
+				t.Fatal(saved.Code, saved.Body, followup.Code, followup.Body)
+			}
+			if initialFull {
+				var v StewardDonation
+				if json.Unmarshal(saved.Body.Bytes(), &v) != nil || len(v.Keys) != 2 || v.Owner == nil {
+					t.Fatal("initial full receipt", saved.Body)
+				}
+			} else {
+				var v ManagedKeyReceipt
+				if json.Unmarshal(saved.Body.Bytes(), &v) != nil || v.KeyID != target || v.Key.EndpointKeyID != nil || bytes.Contains(saved.Body.Bytes(), []byte("receipt-donor")) {
+					t.Fatal("initial narrow receipt", saved.Body)
+				}
+			}
+			if same := patch("1", original); same.Code != 200 || !bytes.Equal(saved.Body.Bytes(), same.Body.Bytes()) {
+				t.Fatal("unchanged authority replay", same.Code, same.Body)
+			}
+			p.Permissions["donations.read_all"] = !initialFull
+			writeDonationPolicy(t, e, actor, p)
+			hash, err := idempotency.KeyHash(strings.Repeat("1", 22))
 			if err != nil {
 				t.Fatal(err)
 			}
-			laterNote := "Later maintenance decision"
-			later := KeyManagementInput{ExpectedRevision: 3, SafeNote: &laterNote}
-			if _, err := e.service.ManageKeySession(ctx, actor, did, kid, donationMutation(t, '2', http.MethodPatch, routeStewardKey, []int64{did, kid}, later), later); err != nil {
+			storedBody := bytes.Clone(saved.Body.Bytes())
+			type ledger struct {
+				Changes, ReviewRows, Operations, Entries, Created, Expires int64
+				HTTP                                                       int
+			}
+			state := func() ledger {
+				var v ledger
+				var raw []byte
+				err := e.store.DB().QueryRow(`SELECT total_changes(),(SELECT COUNT(*) FROM donation_reviews),(SELECT COUNT(*) FROM credit_operations),(SELECT COUNT(*) FROM credit_entries),created_at,expires_at,http_status,response_body FROM idempotency_records WHERE scope='control_mutation' AND key_hash=? AND state='completed'`, hash[:]).Scan(&v.Changes, &v.ReviewRows, &v.Operations, &v.Entries, &v.Created, &v.Expires, &v.HTTP, &raw)
+				if err != nil || !bytes.Equal(raw, storedBody) || v.HTTP != 200 || v.Expires-v.Created != 86400 {
+					t.Fatal("stored receipt changed", v, err)
+				}
+				return v
+			}
+			before := state()
+			replayed := patch("1", original)
+			want := fmt.Sprintf(`{"receipt_kind":"key_management_result","donation_id":%q,"key_id":%q,"donation_revision":"3","result":{"safe_note":"first note","input_token_reserve":"1","output_token_reserve":"0","limits":{"calls":"37","input_tokens":"9007199254740993"},"max_rpm":12,"key_limits_revision":"2"}}`, d.ID, target)
+			var got, expected map[string]any
+			if err := json.Unmarshal([]byte(want), &expected); err != nil {
 				t.Fatal(err)
 			}
-			replayed, err := e.service.ManageKeySession(ctx, actor, did, kid, mutation, first)
-			if err != nil || !replayed.Replayed || !bytes.Equal(saved.Body, replayed.Body) {
-				t.Fatalf("stored decision replaced by current data: %s != %s, %v", saved.Body, replayed.Body, err)
+			if replayed.Code != 200 || json.Unmarshal(replayed.Body.Bytes(), &got) != nil || !reflect.DeepEqual(got, expected) || before != state() {
+				t.Fatal("cross-permission receipt", replayed.Code, replayed.Body)
 			}
-			p.Permissions["donations.read_all"] = false
-			writeDonationPolicy(t, e, actor, p)
-			redacted, err := e.service.ManageKeySession(ctx, actor, did, kid, mutation, first)
+			current := httptest.NewRecorder()
+			if initialFull {
+				r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+				r.SetPathValue("id", d.ID)
+				r.SetPathValue("keyId", target)
+				api.keySteward(current, r, UserPrincipal{UserID: actor})
+				var v ManagedKeySummary
+				if current.Code != 200 || json.Unmarshal(current.Body.Bytes(), &v) != nil || v.DonationRevision != "4" || v.SafeNote != "later note" || v.MaxRPM == nil || *v.MaxRPM != 0 || v.Limits.Calls != nil || v.EndpointKeyID != nil {
+					t.Fatal("current narrow detail", current.Code, current.Body)
+				}
+			} else {
+				readCtx := authz.WithStewardPermission(t.Context(), "donations.read_all")
+				r := httptest.NewRequestWithContext(readCtx, http.MethodGet, "/api/steward/donations/"+d.ID, nil)
+				r.SetPathValue("id", d.ID)
+				api.getSteward(current, r, UserPrincipal{UserID: actor})
+				var v StewardDonation
+				if current.Code != 200 || json.Unmarshal(current.Body.Bytes(), &v) != nil || v.Revision != "4" || len(v.Keys) != 2 || v.Keys[1].SafeNote != "later note" || v.Keys[1].MaxRPM == nil || *v.Keys[1].MaxRPM != 0 || v.Keys[1].Limits.Calls != nil || v.CanForceReject {
+					t.Fatal("current full detail", current.Code, current.Body)
+				}
+			}
+			// Seed a sparse historical snapshot without changing its original expiry.
+			// A completed row cannot be updated by the application.
+			var archived map[string]any
+			if err := json.Unmarshal(storedBody, &archived); err != nil {
+				t.Fatal(err)
+			}
+			var recordedKey map[string]any
+			if initialFull {
+				delete(archived, "revision")
+				recordedKey = archived["keys"].([]any)[1].(map[string]any)
+			} else {
+				delete(archived, "donation_revision")
+				recordedKey = archived["key"].(map[string]any)
+				delete(recordedKey, "donation_revision")
+			}
+			delete(recordedKey, "max_rpm")
+			delete(recordedKey, "key_limits_revision")
+			delete(recordedKey, "input_token_reserve")
+			delete(recordedKey, "output_token_reserve")
+			recordedKey["safe_note"] = ""
+			recordedKey["limits"] = map[string]any{"calls": nil}
+			storedBody, err = json.Marshal(archived)
 			if err != nil {
 				t.Fatal(err)
 			}
-			value, ok := redacted.Value.(ManagedKeyReceipt)
-			if !ok || value.Key.EndpointKeyID != nil || bytes.Contains(redacted.Body, []byte("receipt-donor")) {
-				t.Fatalf("narrowed replay exposes identity: %s", redacted.Body)
+			_, err = e.store.DB().Exec(`INSERT OR REPLACE INTO idempotency_records(scope,actor_scope_hash,key_hash,request_hash,state,http_status,response_body,created_at,expires_at) SELECT scope,actor_scope_hash,key_hash,request_hash,state,http_status,?,created_at,expires_at FROM idempotency_records WHERE scope='control_mutation' AND key_hash=?`, storedBody, hash[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			sparseBefore := state()
+			e.clock.Store(sparseBefore.Expires - 1)
+			sparse := patch("1", original)
+			want = fmt.Sprintf(`{"receipt_kind":"key_management_result","donation_id":%q,"key_id":%q,"result":{"safe_note":"","limits":{"calls":null}}}`, d.ID, target)
+			got, expected = nil, nil
+			if sparse.Code != 200 || json.Unmarshal(sparse.Body.Bytes(), &got) != nil || json.Unmarshal([]byte(want), &expected) != nil || !reflect.DeepEqual(got, expected) || sparseBefore != state() {
+				t.Fatal("sparse original snapshot", sparse.Code, sparse.Body)
 			}
 			p.Permissions["donations.manage_keys"] = false
 			writeDonationPolicy(t, e, actor, p)
-			if _, err := e.service.ManageKeySession(ctx, actor, did, kid, mutation, first); !errors.Is(err, authz.ErrPermissionDenied) {
-				t.Fatal("revoked action replayed", err)
+			deniedBefore := state()
+			if denied := patch("1", original); denied.Code != 403 || deniedBefore != state() {
+				t.Fatal("revoked action", denied.Code, denied.Body)
 			}
+			p.Permissions["donations.manage_keys"] = true
+			writeDonationPolicy(t, e, actor, p)
+			e.clock.Store(sparseBefore.Expires)
+			if expired := patch("1", original); expired.Code != http.StatusConflict {
+				t.Fatal("expired key replayed the old success", expired.Code, expired.Body)
+			}
+			var revision int64
+			if err := e.store.DB().QueryRow("SELECT revision FROM donations WHERE id=?", d.ID).Scan(&revision); err != nil || revision != 4 {
+				t.Fatal("expiry executed a stale decision", revision, err)
+			}
+
 		})
+	}
+}
+
+func TestKeyManagementResultRequiresRecordedTarget(t *testing.T) {
+	for _, body := range []string{
+		`{"id":"1","keys":[{"id":"4","safe_note":"another key"}]}`,
+		`{"id":"9","keys":[{"id":"2"}]}`,
+		`{"donation_id":"1","key_id":"2","key":{"id":"4"}}`,
+		`{"id":"1","keys":[{"id":"2"},{"id":"2"}]}`,
+	} {
+		decision := idempotency.Decision{ResponseBody: []byte(body)}
+		if _, err := replayKeyManagementResult(decision, 1, 2, []byte(`{"safe_note":"note"}`)); !errors.Is(err, ErrInvariant) {
+			t.Fatalf("unproven target accepted: %s, %v", body, err)
+		}
 	}
 }
 

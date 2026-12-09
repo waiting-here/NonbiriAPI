@@ -2,6 +2,14 @@
 .economy-catalog-results {
   min-width: 0;
 }
+.economy-catalog-results {
+  container: charity-catalog / inline-size;
+}
+@container charity-catalog (width < 48rem) {
+  .economy-catalog-results .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
+}
 .economy-catalog-card > h2 {
   margin-top: 0;
 }
@@ -9,7 +17,7 @@
   margin-block: var(--nb-space-4);
 }
 .economy-catalog-filters .nb-filter__more {
-  display: block;
+  display: contents;
 }
 .economy-catalog-filters .nb-filter__more > summary {
   display: inline-flex;
@@ -19,11 +27,16 @@
 .economy-catalog-filters .nb-filter__more:not([open]) .nb-filter__fields {
   display: none;
 }
-.economy-catalog-filters .nb-filter__more[open] {
-  flex-basis: 100%;
+@supports not selector(::details-content) {
+  .economy-catalog-filters .nb-filter__more {
+    display: block;
+  }
+  .economy-catalog-filters .nb-filter__more[open] {
+    flex-basis: 100%;
+  }
 }
 .economy-catalog-filters .nb-filter__fields {
-  padding-top: var(--nb-space-4);
+  padding-top: var(--nb-space-2);
 }
 .economy-catalog-filters input,
 .economy-catalog-filters select {
@@ -36,7 +49,7 @@
 }
 /* The four filters open from More filters; applied ones stay visible as chips. On phones the
  * opened filters share rows so the models start sooner. */
-@media (22rem <= width <= 32rem) {
+@media (width < 32rem) {
   .economy-catalog-filters .nb-filter__fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--nb-space-3);
@@ -71,25 +84,32 @@
   height: 1rem;
   color: var(--nb-color-text-muted);
 }
-.charity-model-preview {
-  display: block;
-  overflow: hidden;
-  max-width: 30ch;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.charity-catalog-description {
+  display: grid;
+  justify-items: start;
+  gap: var(--nb-space-1);
+  min-width: 0;
+  margin-top: var(--nb-space-1);
+}
+.charity-catalog-summary {
+  justify-self: stretch;
+}
+.charity-catalog-more.nb-btn {
+  font-size: var(--nb-font-size-xs);
 }
 .charity-model-detail {
   min-width: 0;
   padding-block: var(--nb-space-3);
 }
 .charity-model-detail > p {
+  max-inline-size: var(--nb-content-readable);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .economy-catalog-pagination {
   margin-top: var(--nb-space-4);
 }
-@media (width < 48rem) {
+@container nb-card-table (width >= 0rem) {
   .economy-catalog-card .nb-table td[data-cell='title'] {
     grid-column: 1 / -1;
     padding-right: 0;
@@ -122,8 +142,5 @@
   }
   .economy-catalog-card .nb-copy-value {
     display: block;
-  }
-  .charity-model-preview {
-    max-width: 100%;
   }
 }

@@ -158,7 +158,7 @@ for (const width of [1440, 768, 390])
               await page
                 .locator('.game-center-grid')
                 .evaluate((el) => el.getBoundingClientRect().height),
-            ).toBeLessThan(1500);
+            ).toBeLessThan((await cards.count()) * 180);
             for (const card of await cards.all()) {
               const hero = await card.locator('.game-center-card__hero').boundingBox();
               const body = await card.locator('.game-center-card__body').boundingBox();
@@ -430,12 +430,22 @@ test('game anonymity keeps the existing idempotent profile save', async ({ page 
   await mockPublicConfig(page, 'user');
   const session = userSession('user'),
     writes: unknown[] = [];
+  let releaseSave!: () => void;
+  const heldSave = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
   await page.route('**/api/session', (route) => route.fulfill({ json: session }));
-  await page.route('**/api/me', (route) => {
+  await page.route('**/api/me', async (route) => {
     if (route.request().method() === 'PATCH') {
       const body = route.request().postDataJSON();
       writes.push(body);
       expect(route.request().headers()['idempotency-key']).toHaveLength(22);
+      await heldSave;
+      if (writes.length > 1)
+        return route.fulfill({
+          status: 409,
+          json: { error: { code: 'conflict', message: 'Conflict.' } },
+        });
       session.user.game_profile_public = body.game_profile_public;
     }
     return route.fulfill({ json: session });
@@ -451,9 +461,21 @@ test('game anonymity keeps the existing idempotent profile save', async ({ page 
   await expect(toggle).toBeChecked();
   await toggle.focus();
   await toggle.press('Space');
-  await expect(toggle).not.toBeChecked();
+  try {
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeDisabled();
+    expect(session.user.game_profile_public).toBe(false);
+  } finally {
+    releaseSave();
+  }
+  await expect(toggle).toBeEnabled();
   expect(writes).toEqual([{ game_profile_public: true }]);
   expect(session.user.charity_profile_public).toBe(false);
+  await toggle.press('Space');
+  await expect.poll(() => writes.length).toBe(2);
+  await expect(toggle).not.toBeChecked();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
 });
 
 for (const scenario of [

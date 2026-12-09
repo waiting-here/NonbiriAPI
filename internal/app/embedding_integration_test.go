@@ -272,7 +272,7 @@ func (f *embeddingHTTPFixture) seedModels(t *testing.T, vault *secret.Vault, bas
 	f.exec(t, `UPDATE site_config SET value='1000' WHERE key='charity_min_chars'`)
 	f.exec(t, `INSERT INTO site_config(key,value,updated_at) VALUES('charity_token_reserve_milli','100',?) ON CONFLICT(key) DO UPDATE SET value='100',updated_at=excluded.updated_at`, now)
 	kind := connectorcontract.Type(connectorType)
-	services, err := connectorcontract.LegacyNativeServices(kind)
+	services, err := connectorcontract.DefaultNativeServices(kind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,6 +355,77 @@ func (f *embeddingHTTPFixture) postWithID(t *testing.T, path, body string) (int,
 		t.Fatal(err)
 	}
 	return response.StatusCode, data, response.Header.Get("X-Request-ID")
+}
+
+func TestEmbeddingHTTPStreamField(t *testing.T) {
+	for _, kind := range []string{"openai-compatible", "ai-sdk-gateway-v3", "ai-sdk-gateway-v4"} {
+		t.Run(kind, func(t *testing.T) {
+			sent := make(chan map[string]json.RawMessage, 1)
+			f := newModelHTTPFixture(t, nil, kind, func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+					w.WriteHeader(400)
+					return
+				}
+				sent <- body
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/v1/embeddings":
+					io.WriteString(w, `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[1]}],"model":"private-model","usage":{"prompt_tokens":3,"total_tokens":3}}`)
+				case "/v1/embedding-model":
+					io.WriteString(w, `{"embeddings":[[1]],"usage":{"tokens":3}}`)
+				default:
+					w.WriteHeader(404)
+				}
+			})
+			if kind != "openai-compatible" {
+				f.exec(t, "UPDATE endpoint_keys SET force_store_false=0")
+				f.exec(t, "UPDATE models SET flatten_tool_calls=0")
+				f.exec(t, "UPDATE charity_models SET flatten_tool_calls=0")
+			}
+			for _, model := range []string{"provider/self", "[公益]provider/per_token"} {
+				for _, tc := range []struct {
+					field  string
+					status int
+				}{
+					{"", 200}, {`,"stream":null`, 200}, {`,"stream":false`, 200},
+					{`,"stream":true`, 400}, {`,"stream":"false"`, 400},
+				} {
+					body := `{"model":"` + model + `","input":"hello"` + tc.field + `}`
+					status, reply := f.post(t, "/v1/embeddings", body)
+					if status != tc.status {
+						t.Fatalf("%s %s: HTTP %d: %s", model, tc.field, status, reply)
+					}
+					select {
+					case wire := <-sent:
+						if status != 200 {
+							t.Fatalf("dispatched rejected request: %s", tc.field)
+						}
+						want := ""
+						if kind == "openai-compatible" && tc.field == `,"stream":false` {
+							want = "false"
+						}
+						if string(wire["stream"]) != want {
+							t.Fatalf("%s %s: upstream stream=%s want %q", model, tc.field, wire["stream"], want)
+						}
+						f.assertLatest(t, model, 3, false, true)
+					default:
+						if status == 200 {
+							t.Fatal("missing upstream request")
+						}
+						if !bytes.Contains(reply, []byte("stream: expected false or null. Embeddings return one response.")) {
+							t.Fatalf("%s %s: missing stream guidance in %s", model, tc.field, reply)
+						}
+					}
+				}
+			}
+			var claims, reservations int
+			if err := f.store.DB().QueryRow(`SELECT (SELECT count(*) FROM dispatch_claims),(SELECT count(*) FROM charity_reservations)`).Scan(&claims, &reservations); err != nil || claims != 6 || reservations != 3 {
+				t.Fatalf("claims=%d reservations=%d err=%v", claims, reservations, err)
+			}
+		})
+	}
 }
 
 func TestEmbeddingHTTPAccountingAndProjection(t *testing.T) {

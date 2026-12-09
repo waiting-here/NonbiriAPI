@@ -191,3 +191,18 @@ it('keeps the original sound and feedback when releasing a charged shield', asyn
   expect(beep).toHaveBeenCalledWith('prop', 0);
   expect(session.state.charge).toBe(0);
 });
+
+it('paints a suspended board once and schedules again on resume', async () => {
+  const session = fixture();
+  await session.pause();
+  mount(session);
+  vi.mocked(requestAnimationFrame).mockClear();
+  await tick(17);
+  expect(requestAnimationFrame).not.toHaveBeenCalled();
+  await act(async () => {
+    await session.resume();
+  });
+  expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+  await tick(34);
+  expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
+});

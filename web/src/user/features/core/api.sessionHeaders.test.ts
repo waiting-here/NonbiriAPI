@@ -61,10 +61,13 @@ describe('personal model session header API', () => {
     ]);
     expect(normalizeModel(raw).session_headers).toEqual([]);
   });
-  it('rejects explicit null before dispatch instead of silently clearing', async () => {
+  it('keeps a model with unreadable headers and rejects an explicit null write', async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal('fetch', fetchMock);
-    expect(() => normalizeModel({ ...raw, session_headers: null })).toThrow();
+    expect(normalizeModel({ ...raw, session_headers: null })).toMatchObject({
+      id: raw.id,
+      session_headers: [{ unavailable: true }],
+    });
     await expect(
       patchModel(raw.id, { expected_revision: '1', session_headers: null } as never, identity),
     ).rejects.toMatchObject({ code: 'invalid_request' });

@@ -1,25 +1,19 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
-import { mockPublicConfig, mockRoleSession } from './support';
+import {
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+  webGLReadbackWarning,
+} from './support';
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 
 for (const width of [1440, 390]) {
   test(`amber appearance layers and quality transitions ${width}`, async ({ page }) => {
     test.setTimeout(120_000);
-    const errors: string[] = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    page.on('console', (message) => {
-      if (
-        message.type() === 'warning' &&
-        /^\[\.WebGL-0x[0-9a-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels(?: \(this message will no longer repeat\))?$/.test(
-          message.text(),
-        )
-      )
-        return;
-      if (message.type() === 'error' || message.type() === 'warning') errors.push(message.type());
-    });
+    const guard = collectConsoleViolations(page, webGLReadbackWarning);
     const sizes = new Map<string, number>();
     const transfers: Promise<void>[] = [];
     page.on('response', (response) => {
@@ -72,6 +66,25 @@ for (const width of [1440, 390]) {
       .poll(() => still.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
       .toBe(1037);
     const before = await still.boundingBox();
+    const stage = await page.locator('.nb-art-stage').boundingBox();
+    expect(before!.height * (1516 / 1560)).toBeGreaterThan(width === 390 ? 520 : 590);
+    expect(before!.x + before!.width).toBeLessThan(stage!.x + stage!.width - 8);
+    expect(before!.y + before!.height).toBeLessThan(stage!.y + stage!.height);
+    if (width === 1440) {
+      const heading = await page
+        .locator('.nb-user-shell__main .nb-page-header')
+        .first()
+        .boundingBox();
+      expect(before!.x - heading!.x - heading!.width).toBeGreaterThan(20);
+      const reward = page.getByText('可领取游戏积分', { exact: true });
+      await expect(reward).toBeVisible();
+      expect(
+        await reward.evaluate(
+          (label) =>
+            label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight),
+        ),
+      ).toBeLessThan(1.1);
+    }
     await record('staticLight');
     const canvas = page.locator('.nb-appearance-backdrop');
     const expectAdvancingFrames = async (from: number) => {
@@ -137,6 +150,6 @@ for (const width of [1440, 390]) {
         JSON.stringify(samples, null, 2) + '\n',
       );
     }
-    expect(errors).toEqual([]);
+    guard.assertNone();
   });
 }

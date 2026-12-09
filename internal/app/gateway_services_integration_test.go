@@ -3,15 +3,12 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/waiting-here/NonbiriAPI/internal/db"
-	"github.com/waiting-here/NonbiriAPI/internal/gatewaypolicy"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
@@ -148,27 +145,22 @@ func assertGatewayServiceSettlement(t *testing.T, f *embeddingHTTPFixture, kind,
 }
 
 func TestGatewayV4HTTPResponsesPreserveTerminalUsage(t *testing.T) {
-	f := newModelHTTPFixture(t, func(store *db.Store, base string) {
-		policy, err := gatewaypolicy.Parse(fmt.Sprintf(`{"models":[{"base_url":%q,"model":"private-model","adapter":"openai_responses","storage":"omit_false"}]}`, base))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range policy.Entries() {
-			body, err := json.Marshal(entry.Policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.DB().Exec("INSERT INTO gateway_model_capabilities(base_url,model,policy_json,revision,updated_at) VALUES(?,?,?,1,0)", entry.BaseURL, entry.Model, string(body)); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}, "ai-sdk-gateway-v4", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/language-model" || r.Header.Get("ai-language-model-specification-version") != "4" {
+	f := newModelHTTPFixture(t, nil, "ai-sdk-gateway-v4", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/language-model" || r.Header.Get("ai-language-model-specification-version") != "4" || r.Header.Get("ai-language-model-id") != "openai/private-model" {
 			t.Error("wrong native Responses route")
+		}
+		var body struct {
+			Options map[string]map[string]json.RawMessage `json:"providerOptions"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || string(body.Options["openai"]["store"]) != "false" {
+			t.Error("missing OpenAI store=false mapping")
+			w.WriteHeader(http.StatusBadRequest)
+			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, "data: {\"type\":\"reasoning-start\",\"id\":\"r\"}\n\ndata: {\"type\":\"reasoning-delta\",\"id\":\"r\",\"delta\":\"brief thought\"}\n\ndata: {\"type\":\"reasoning-end\",\"id\":\"r\"}\n\ndata: {\"type\":\"text-start\",\"id\":\"t\"}\n\ndata: {\"type\":\"text-delta\",\"id\":\"t\",\"delta\":\"ok\"}\n\ndata: {\"type\":\"text-end\",\"id\":\"t\"}\n\ndata: {\"type\":\"finish\",\"finishReason\":{\"unified\":\"stop\"},\"usage\":{\"inputTokens\":{\"total\":3,\"noCache\":3,\"cacheRead\":0,\"cacheWrite\":0},\"outputTokens\":{\"total\":2,\"text\":1,\"reasoning\":1}}}\n\n")
 	})
+	setGatewayFixtureUpstreamModel(t, f, "openai/private-model")
 	f.exec(t, "UPDATE endpoint_keys SET force_store_false=0")
 	f.exec(t, "UPDATE models SET model_types=16,flatten_tool_calls=0,cloudflare_proxy_enabled=0")
 	f.exec(t, "UPDATE charity_models SET model_types=16,flatten_tool_calls=0,cloudflare_proxy_enabled=0")

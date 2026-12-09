@@ -16,19 +16,23 @@ export function taskStatusLabel(status: TaskStatus, t: PictureBookText) {
     unknown_refunded: t('结果未知，已退款', 'Unknown result, refunded'),
   }[status];
 }
-export function parameterLabel(key: ParameterKey, t: PictureBookText) {
-  return {
-    prompt: t('提示词', 'Prompt'),
-    negative_prompt: t('反向提示词', 'Negative prompt'),
-    n: t('生成张数', 'Image count'),
-    size: t('尺寸', 'Size'),
-    aspect_ratio: t('宽高比', 'Aspect ratio'),
-    resolution: t('分辨率', 'Resolution'),
-    seed: t('随机种子', 'Seed'),
-    steps: t('步数', 'Steps'),
-    guidance: t('引导强度', 'Guidance'),
-    quality: t('质量', 'Quality'),
-  }[key];
+const parameterLabels = {
+  prompt: ['提示词', 'Prompt'],
+  negative_prompt: ['反向提示词', 'Negative prompt'],
+  n: ['生成张数', 'Image count'],
+  size: ['尺寸', 'Size'],
+  aspect_ratio: ['宽高比', 'Aspect ratio'],
+  resolution: ['分辨率', 'Resolution'],
+  seed: ['随机种子', 'Seed'],
+  steps: ['步数', 'Steps'],
+  guidance: ['引导强度', 'Guidance'],
+  quality: ['质量', 'Quality'],
+} as const satisfies Record<ParameterKey, readonly [string, string]>;
+
+export function parameterLabel(key: string, t: PictureBookText) {
+  if (!Object.hasOwn(parameterLabels, key)) return key;
+  const [zh, en] = parameterLabels[key as ParameterKey];
+  return t(zh, en);
 }
 export function taskErrorLabel(code: string | null, t: PictureBookText) {
   const labels: Record<string, string> = {

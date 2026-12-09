@@ -197,7 +197,7 @@ func (s *Service) workOne(ctx context.Context, recovery bool) (bool, error) {
 				return false, err
 			}
 			if !matched {
-				matched, err = s.clearLegacyAIQueue(ctx, tx, now)
+				matched, err = s.cleanAIQueue(ctx, tx, now)
 				if err != nil {
 					return false, err
 				}

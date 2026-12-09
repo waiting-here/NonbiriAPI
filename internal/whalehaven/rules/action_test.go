@@ -310,3 +310,27 @@ func TestFreeInteractionAffectionSharedAcrossActions(t *testing.T) {
 		t.Fatal("saturation consumed an award")
 	}
 }
+
+func TestChazukeServingHeadroomAndSpill(t *testing.T) {
+	p := basic()
+	s := NewState(1, "today")
+	s.Inventory["chazuke"] = 1
+	s.Home.TroughFeedType = "chazuke"
+	s.Home.TroughGrams = 350
+	maxSpill := uint64(170)
+	action := Action{Type: "use_feed", FeedID: "chazuke", MaxSpillGrams: &maxSpill}
+	if _, err := s.Apply(action, 1, p); err == nil || s.Home.TroughGrams != 350 || s.Inventory["chazuke"] != 1 {
+		t.Fatal("spent a serving on the last 10 g", s)
+	}
+	s.Home.TroughGrams = 349.99
+	maxSpill = 169
+	if _, err := s.Apply(action, 1, p); err != ErrFeedSpill || s.Home.TroughGrams != 349.99 || s.Inventory["chazuke"] != 1 {
+		t.Fatal("exceeded confirmed spill", s, err)
+	}
+	maxSpill = 170
+	got := mustApply(t, s, p, action)
+	near(t, got.AddedGrams, 10.01)
+	if s.Home.TroughGrams != 360 || s.Inventory["chazuke"] != 0 || s.Whale.Mood != 92 || s.Whale.Affection != 127 {
+		t.Fatal(s)
+	}
+}

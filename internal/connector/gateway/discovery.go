@@ -114,23 +114,25 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 	seen := map[string]bool{}
 	for _, raw := range models {
 		entry, err := parseObject(raw)
-		kind, ok := text(entry["modelType"])
 		if err != nil {
 			result.Models = nil
 			return result
 		}
-		if len(entry["modelType"]) == 0 || isNull(entry["modelType"]) {
-			continue
+		var kind string
+		if rawKind, present := entry["modelType"]; present && len(rawKind) > 0 && !isNull(rawKind) {
+			var ok bool
+			kind, ok = text(rawKind)
+			if !ok {
+				result.Models = nil
+				return result
+			}
+			// Unrelated and future explicit catalog services are not inference candidates;
+			// omitted or empty modelType remains available for explicit service selection.
+			if kind != "" && kind != "language" && kind != "embedding" && kind != "image" && kind != "reranking" {
+				continue
+			}
 		}
-		if !ok {
-			result.Models = nil
-			return result
-		}
-		// Unrelated and future catalog services are not inference candidates.
-		if kind != "language" && kind != "embedding" && kind != "image" && kind != "reranking" {
-			continue
-		}
-		if raw, present := entry["specification"]; present {
+		if raw, present := entry["specification"]; present && !isNull(raw) {
 			spec, err := parseObject(raw)
 			version, ok := text(spec["specificationVersion"])
 			if err != nil || !ok {
@@ -158,8 +160,11 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 			result.Models = nil
 			return result
 		}
-		service := map[string]contract.NativeService{"language": contract.NativeServiceGatewayText, "embedding": contract.NativeServiceEmbeddings, "image": contract.NativeServiceImagesGenerations, "reranking": contract.NativeServiceRerank}[kind]
-		services, _ := contract.ParseNativeServices([]contract.NativeService{service})
+		var services contract.NativeServiceSet
+		if kind != "" {
+			service := map[string]contract.NativeService{"language": contract.NativeServiceGatewayText, "embedding": contract.NativeServiceEmbeddings, "image": contract.NativeServiceImagesGenerations, "reranking": contract.NativeServiceRerank}[kind]
+			services, _ = contract.ParseNativeServices([]contract.NativeService{service})
+		}
 		result.Models = append(result.Models, contract.DiscoveredModel{ID: id, Provider: provider, NativeServices: services})
 	}
 	result.Failure = contract.DiscoveryFailureNone

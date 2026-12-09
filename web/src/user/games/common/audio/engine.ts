@@ -21,6 +21,24 @@ const RELEASE = 0.012;
 const BEATS = 192;
 const MAX_EFFECTS = 6;
 const STEPS = 32;
+
+type NetworkConnection = {
+  readonly saveData?: boolean;
+  readonly effectiveType?: string;
+};
+
+function isConstrainedNetwork(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (navigator.onLine === false) return true;
+  const conn = (navigator as Navigator & { readonly connection?: NetworkConnection }).connection;
+  if (!conn) return false;
+  return (
+    conn.saveData === true ||
+    conn.effectiveType === 'slow-2g' ||
+    conn.effectiveType === '2g' ||
+    conn.effectiveType === '3g'
+  );
+}
 type Ramp = { start: number; end: number; from: number; to: number };
 type Voice = {
   source: AudioBufferSourceNode;
@@ -79,14 +97,17 @@ export function createArcadeAudio(options: {
   let musicAbort = new AbortController();
   const effectsAbort = new AbortController();
   const musicBuffers = new Map<MusicLoop, AudioBuffer>();
-  const effectBuffers = new Map<EffectCue, AudioBuffer>();
+  const effectBuffers = new Map<string, AudioBuffer>();
   const musicLoads = new Map<MusicLoop, Promise<AudioBuffer | null>>();
-  const effectLoads = new Map<EffectCue, Promise<AudioBuffer | null>>();
+  const effectLoads = new Map<string, Promise<AudioBuffer | null>>();
+  const failedMusic = new Set<MusicLoop>();
+  const failedEffects = new Set<string>();
   const musicVoices = new Set<Voice>(),
     effectVoices = new Set<Voice>();
   const recentEffects = new Map<EffectCue, number>();
   const cancelledEffects = new Map<EffectCue, number>();
   let preloading = false;
+  let warmingEffects = false;
 
   const fail = () => {
     if (!closed) options.onError?.();
@@ -190,16 +211,23 @@ export function createArcadeAudio(options: {
   const loadMusic = (track: MusicLoop): Promise<AudioBuffer | null> => {
     const cached = musicBuffers.get(track);
     if (cached) return Promise.resolve(cached);
+    if (failedMusic.has(track)) return Promise.resolve(null);
     const pending = musicLoads.get(track);
     if (pending) return pending;
     const signal = musicAbort.signal;
     const loading = decode(musicUrls[options.quality][track], signal)
       .then((buffer) => {
-        if (!buffer || signal.aborted) return null;
+        if (closed || signal.aborted) return null;
+        if (!buffer) {
+          failedMusic.add(track);
+          return null;
+        }
         if (duration && Math.abs(buffer.duration - duration) > 0.5 / buffer.sampleRate) {
+          failedMusic.add(track);
           fail();
           return null;
         }
+        failedMusic.delete(track);
         duration ||= buffer.duration;
         musicBuffers.set(track, buffer);
         return buffer;
@@ -211,26 +239,43 @@ export function createArcadeAudio(options: {
     return loading;
   };
   const loadEffect = (cue: EffectCue): Promise<AudioBuffer | null> => {
-    const cached = effectBuffers.get(cue);
+    // Countdown and lock cues share the same file. Coalesce loads and failures by URL.
+    const url = effectUrls[cue];
+    const cached = effectBuffers.get(url);
     if (cached) return Promise.resolve(cached);
-    const pending = effectLoads.get(cue);
+    if (failedEffects.has(url)) return Promise.resolve(null);
+    const pending = effectLoads.get(url);
     if (pending) return pending;
-    const loading = decode(effectUrls[cue], effectsAbort.signal)
+    const loading = decode(url, effectsAbort.signal)
       .then((buffer) => {
-        if (buffer) effectBuffers.set(cue, buffer);
+        if (closed || effectsAbort.signal.aborted) return null;
+        if (!buffer) {
+          failedEffects.add(url);
+          return null;
+        }
+        failedEffects.delete(url);
+        effectBuffers.set(url, buffer);
         return buffer;
       })
-      .finally(() => effectLoads.delete(cue));
-    effectLoads.set(cue, loading);
+      .finally(() => effectLoads.delete(url));
+    effectLoads.set(url, loading);
     return loading;
   };
   const preloadMusic = async () => {
-    if (preloading) return;
+    if (preloading || paused || isConstrainedNetwork()) return;
     preloading = true;
     const signal = musicAbort.signal;
     try {
       for (const track of musicTracks) {
-        if (closed || signal.aborted || !target || target === 'loss') break;
+        if (
+          closed ||
+          paused ||
+          signal.aborted ||
+          !target ||
+          target === 'loss' ||
+          isConstrainedNetwork()
+        )
+          break;
         if (track !== 'loss-stinger') await loadMusic(track);
       }
     } finally {
@@ -285,9 +330,15 @@ export function createArcadeAudio(options: {
     void preloadMusic();
   };
   const warmEffects = async () => {
-    for (const cue of Object.keys(effectUrls) as EffectCue[]) {
-      if (closed || !effectsEnabled) return;
-      if (cue.startsWith('common_') || cue.startsWith(`${options.game}_`)) await loadEffect(cue);
+    if (warmingEffects || paused || isConstrainedNetwork()) return;
+    warmingEffects = true;
+    try {
+      for (const cue of Object.keys(effectUrls) as EffectCue[]) {
+        if (closed || paused || !effectsEnabled || isConstrainedNetwork()) return;
+        if (cue.startsWith('common_') || cue.startsWith(`${options.game}_`)) await loadEffect(cue);
+      }
+    } finally {
+      warmingEffects = false;
     }
   };
   const unlock = async () => {
@@ -317,10 +368,25 @@ export function createArcadeAudio(options: {
       fail();
     }
   };
+  const onOnline = () => {
+    if (closed) return;
+    const retryMusic = failedMusic.size > 0;
+    const retryEffects = failedEffects.size > 0;
+    failedMusic.clear();
+    failedEffects.clear();
+    if (!paused && context?.state === 'running') {
+      if (retryMusic) void ensureMusic();
+      if (retryEffects && effectsEnabled) void warmEffects();
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', onOnline);
+  }
   return {
     unlock,
     setMusic(scene) {
       if (closed || target === scene) return;
+      const wasOff = target === null;
       target = scene;
       if (!scene || scene === 'loss') {
         scheduled = null;
@@ -331,18 +397,26 @@ export function createArcadeAudio(options: {
           musicAbort = new AbortController();
           musicLoads.clear();
           musicBuffers.clear();
+          failedMusic.clear();
           duration = 0;
           epoch = null;
           preloading = false;
         }
-      } else void ensureMusic();
+      } else {
+        if (wasOff) failedMusic.clear();
+        void ensureMusic();
+      }
     },
     setEffectsEnabled(enabled) {
+      const wasEnabled = effectsEnabled;
       effectsEnabled = enabled;
       if (!enabled) {
         effectGeneration++;
         silence(effectVoices, true);
-      } else if (context?.state === 'running') void warmEffects();
+      } else {
+        if (!wasEnabled) failedEffects.clear();
+        if (context?.state === 'running') void warmEffects();
+      }
     },
     play(cue, variation) {
       if (closed || paused || !effectsEnabled || context?.state !== 'running') return;
@@ -410,6 +484,9 @@ export function createArcadeAudio(options: {
     close() {
       if (closed) return;
       closed = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onOnline);
+      }
       effectGeneration++;
       musicAbort.abort();
       effectsAbort.abort();
@@ -419,6 +496,8 @@ export function createArcadeAudio(options: {
       effectLoads.clear();
       musicBuffers.clear();
       effectBuffers.clear();
+      failedMusic.clear();
+      failedEffects.clear();
       recentEffects.clear();
       cancelledEffects.clear();
       master?.disconnect();

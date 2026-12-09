@@ -48,6 +48,7 @@ it.each([
     } as unknown as CanvasRenderingContext2D);
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const canvas = document.createElement('canvas');
+    const measure = vi.spyOn(canvas, 'getBoundingClientRect');
     const dispose = await renderRomance(
       canvas,
       'elopement',
@@ -62,6 +63,7 @@ it.each([
         : undefined,
     );
     for (let time = 1; time <= 1000; time += 1000 / 144) callback?.(time);
+    expect(measure).toHaveBeenCalledOnce();
     expect(scene.paint.mock.calls.length).toBeGreaterThanOrEqual(min);
     expect(scene.paint.mock.calls.length).toBeLessThanOrEqual(max);
     const time = Number(canvas.dataset.time);
@@ -183,6 +185,77 @@ it.each([false, true])(
     expect(canvas.width).toBe(600);
     expect(canvas.height).toBe(characterOnly ? 600 : 900);
     expect(scene.paint.mock.calls[0][7]).toBe(characterOnly ? 400 : 600);
+    dispose();
+  },
+);
+
+it.each([
+  { width: 390, height: 208, dpr: 2, highResolution: false, highest: false, expected: [780, 416] },
+  {
+    width: 1440,
+    height: 838.4,
+    dpr: 1,
+    highResolution: false,
+    highest: false,
+    expected: [1440, 838],
+  },
+  {
+    width: 1440,
+    height: 838.4,
+    dpr: 2,
+    highResolution: true,
+    highest: true,
+    expected: [2880, 1677],
+  },
+  {
+    width: 1920,
+    height: 1080,
+    dpr: 1,
+    highResolution: false,
+    highest: false,
+    expected: [1920, 1080],
+  },
+  {
+    width: 1920,
+    height: 1080,
+    dpr: 2,
+    highResolution: true,
+    highest: false,
+    expected: [3840, 2160],
+  },
+] as const)(
+  'draws landscape stage $width × $height at native 1:1 density up to 3840',
+  async ({ width, height, dpr, highResolution, highest, expected }) => {
+    vi.stubGlobal('devicePixelRatio', dpr);
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    const canvas = document.createElement('canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      width,
+      height,
+    } as DOMRect);
+    const dispose = await renderRomance(canvas, 'elopement', {
+      polished: true,
+      landscape: true,
+      variant: 'appearance',
+      highResolution,
+      playback: new ArtworkPlayback(highest),
+      frozenTime: 0,
+    });
+    expect([canvas.width, canvas.height]).toEqual(expected);
+    const buffer = scene.paint.mock.calls[0][0] as HTMLCanvasElement;
+    expect([buffer.width, buffer.height]).toEqual(expected);
     dispose();
   },
 );

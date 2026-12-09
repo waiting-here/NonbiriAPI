@@ -59,7 +59,7 @@ func attachSubmissionUsesTx(ctx context.Context, tx *sql.Tx, ownerID int64, inpu
 		}
 		services := contract.NativeServiceSet{}
 		if input.NativeServices == nil {
-			services, err = contract.LegacyNativeServices(grant.ConfiguredType)
+			services, err = contract.DefaultNativeServices(grant.ConfiguredType)
 			services = services.Intersect(grant.EffectiveServices)
 		} else {
 			services, err = contract.ParseNativeServices(input.NativeServices)

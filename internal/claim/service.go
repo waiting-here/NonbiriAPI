@@ -627,13 +627,17 @@ SET state='dispatched',dispatched_at=? WHERE id=? AND state='claimed'`, at, hand
 	credential := connectorcontract.NewShortLivedSecret(plaintext, encrypted)
 	var sent func()
 	if len(managedHeaders) > 0 {
+		scope := sessionheader.Personal
+		if RouteKind(requestRoute).IsCharity() {
+			scope = sessionheader.Charity
+		}
 		var once sync.Once
 		sent = func() {
 			once.Do(func() {
 				checkpoint, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				// A failed cache checkpoint may shorten reuse; it cannot change billing.
-				_ = sessionheader.MarkSent(checkpoint, s.db, requestID)
+				_ = scope.MarkSent(checkpoint, s.db, requestID)
 			})
 		}
 	}

@@ -17,6 +17,7 @@ func TestCompileRequestTextAndSystemGolden(t *testing.T) {
 		"model":"public/model",
 		"messages":[
 			{"role":"system","content":"system"},
+			{"role":"developer","content":"lead-dev"},
 			{"role":"user","content":"hello"},
 			{"role":"developer","content":[{"type":"text","text":"developer"}]}
 		],
@@ -28,7 +29,7 @@ func TestCompileRequestTextAndSystemGolden(t *testing.T) {
 		t.Fatalf("compileRequest: %v", err)
 	}
 	defer clear(body)
-	want := `{"model":"claude-test","max_tokens":65536,"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],"system":"system\ndeveloper","metadata":{"user_id":"nbu_v3_test"}}`
+	want := `{"model":"claude-test","max_tokens":65536,"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]},{"role":"system","content":[{"type":"text","text":"developer"}]}],"system":"system\nlead-dev","metadata":{"user_id":"nbu_v3_test"}}`
 	if string(body) != want {
 		t.Fatalf("body=%s\nwant=%s", body, want)
 	}
@@ -258,15 +259,14 @@ func TestSamplingParametersUseExactDecimalRange(t *testing.T) {
 	}
 }
 
-func TestToolHistoryTracksIDsAndAllowsSystemWhileResultsPending(t *testing.T) {
+func TestToolHistoryTracksIDsAndInPlaceSystemAfterToolResults(t *testing.T) {
 	accepted := mustChatRequest(t, `{"model":"p/m","messages":[
 		{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"f","arguments":"{}"}}]},
+		{"role":"tool","tool_call_id":"call_1","name":"f","content":"done"},
 		{"role":"system","content":"mid-system"},
-		{"role":"developer","content":"mid-developer"},
-		{"role":"tool","tool_call_id":"call_1","content":"done"},
-		{"role":"user","content":"continue"}
+		{"role":"developer","content":"mid-developer"}
 	]}`)
-	body, err := compileRequest(accepted, "claude", "nbu", BuiltInDefaultMaxTokens)
+	body, err := compileRequest(accepted, "claude-opus-5-5", "nbu", BuiltInDefaultMaxTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,8 +275,18 @@ func TestToolHistoryTracksIDsAndAllowsSystemWhileResultsPending(t *testing.T) {
 	if err := json.Unmarshal(body, &outbound); err != nil {
 		t.Fatal(err)
 	}
-	if outbound.System != "mid-system\nmid-developer" {
-		t.Fatalf("system=%q", outbound.System)
+	if outbound.System != "" || len(outbound.Messages) != 3 || outbound.Messages[2].Role != "system" || len(outbound.Messages[2].Content) != 2 {
+		t.Fatalf("outbound=%+v", outbound)
+	}
+
+	whilePending := mustChatRequest(t, `{"model":"p/m","messages":[
+		{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"f","arguments":"{}"}}]},
+		{"role":"system","content":"mid-system"},
+		{"role":"tool","tool_call_id":"call_1","content":"done"}
+	]}`)
+	if b, err := compileRequest(whilePending, "claude-opus-5-5", "nbu", BuiltInDefaultMaxTokens); err == nil {
+		clear(b)
+		t.Fatal("accepted mid-conversation system while tool results were pending")
 	}
 
 	reused := mustChatRequest(t, `{"model":"p/m","messages":[
@@ -341,7 +351,14 @@ func TestAnthropicRequestRejectionMatrix(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "unknown top level", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"n":1}`},
+		{name: "unknown top level", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"service_tier":"auto"}`},
+		{name: "multiple choices", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"n":2}`},
+		{name: "json_object response_format", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"response_format":{"type":"json_object"}}`},
+		{name: "non-empty logit_bias", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"logit_bias":{"1":2}}`},
+		{name: "logprobs true", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"logprobs":true}`},
+		{name: "strict tool true", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","strict":true,"parameters":{"type":"object"}}}]}`},
+		{name: "malformed tool schema type", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","parameters":{"type":"string"}}}]}`},
+		{name: "mismatched tool result name", body: `{"model":"p/m","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_1","name":"other","content":"x"}]}`},
 		{name: "OpenAI thinking extension", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"enabled","budget_tokens":4096}}`},
 		{name: "OpenAI reasoning effort", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"reasoning_effort":"low"}`},
 		{name: "unified reasoning effort", body: `{"model":"p/m","messages":[{"role":"user","content":"hi"}],"reasoning":{"effort":"medium"}}`},
@@ -374,5 +391,116 @@ func TestAnthropicRequestRejectionMatrix(t *testing.T) {
 				t.Fatalf("err=%v want invalid request", err)
 			}
 		})
+	}
+}
+
+func TestAnthropicNeutralInputsAndPairedToolName(t *testing.T) {
+	req := mustChatRequest(t, `{
+		"model":"p/m",
+		"n":1,
+		"response_format":{"type":"text"},
+		"logit_bias":{},
+		"logprobs":false,
+		"reasoning_effort":null,
+		"tools":[{"type":"function","function":{"name":"ping","strict":false}}],
+		"messages":[
+			{"role":"user","content":"go"},
+			{"role":"assistant","content":"hi","refusal":null,"tool_calls":null},
+			{"role":"user","content":"call"},
+			{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"ping","arguments":"{}"}}]},
+			{"role":"tool","tool_call_id":"c1","name":"ping","content":"pong"}
+		]
+	}`)
+	if !SupportsRequest(req) {
+		t.Fatal("neutral options rejected by SupportsRequest")
+	}
+	body, err := compileRequest(req, "claude-sonnet-5-5", "nbu", BuiltInDefaultMaxTokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(body)
+	if !strings.Contains(string(body), `"input_schema":{"type":"object","properties":{}}`) {
+		t.Fatalf("missing default input_schema in %s", body)
+	}
+}
+
+func TestAnthropicMidConversationSystemBlacklistAndPosition(t *testing.T) {
+	validMid := mustChatRequest(t, `{"model":"p/m","messages":[
+		{"role":"system","content":"top"},
+		{"role":"user","content":"u1"},
+		{"role":"system","content":"mid-1"},
+		{"role":"developer","content":"mid-2"},
+		{"role":"assistant","content":"a1"},
+		{"role":"user","content":"u2"}
+	]}`)
+	if err := ValidateRequest(validMid); err != nil {
+		t.Fatalf("ValidateRequest should accept valid mid-conversation system before physical target selection: %v", err)
+	}
+	blacklisted := []string{
+		"claude-2.1",
+		"claude-instant-1.2",
+		"claude-3-5-sonnet-20241022",
+		"us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+		"claude-sonnet-4-5@20250929",
+		"claude-sonnet-4-6",
+		"claude-haiku-4-5-20251001",
+		"claude-opus-4",
+		"claude-opus-4-20250514",
+		"claude-opus-4-1-20250805",
+		"claude-opus-4-5",
+		"claude-opus-4-6",
+		"anthropic/claude-opus-4.7",
+		"bedrock/anthropic.claude-opus-4-7-v1:0",
+		"claude-sonnet-5",
+		"claude-sonnet-5-20260501",
+		"claude-haiku-5",
+		"claude-haiku-5-20260501",
+	}
+	for _, model := range blacklisted {
+		err := ValidateTarget(connectorcontract.NewTarget(connectorcontract.TypeAnthropicCompatible, "https://api.example", model), validMid, connectorcontract.AttemptPolicy{})
+		var rej *connectorcontract.RequestRejection
+		if !errors.As(err, &rej) || rej.Field != "messages[2].role" {
+			t.Fatalf("blacklisted model %s: got err=%v rej=%+v, want messages[2].role", model, err, rej)
+		}
+	}
+	allowed := []string{
+		"anthropic/claude-opus-4.8",
+		"claude-opus-4-8-20261001",
+		"claude-opus-5",
+		"us.anthropic.claude-opus-5-5-v1:0",
+		"claude-sonnet-5.5",
+		"claude-sonnet-5-5@20261022",
+		"claude-haiku-5.5",
+		"claude-fable-5",
+		"claude-mythos-5-1",
+		"claude-sonnet-6",
+		"custom-claude-gateway",
+	}
+	for _, model := range allowed {
+		body, err := compileRequest(validMid, model, "nbu", BuiltInDefaultMaxTokens)
+		if err != nil {
+			t.Fatalf("allowed model %s rejected: %v", model, err)
+		}
+		var out outboundRequest
+		if err := json.Unmarshal(body, &out); err != nil {
+			clear(body)
+			t.Fatal(err)
+		}
+		clear(body)
+		if out.System != "top" || len(out.Messages) != 4 || out.Messages[1].Role != "system" || len(out.Messages[1].Content) != 2 {
+			t.Fatalf("allowed model %s unexpected output: %+v", model, out)
+		}
+	}
+	// Position violations on allowed models still reject with exact messages[i].role.
+	afterAssistant := mustChatRequest(t, `{"model":"p/m","messages":[{"role":"user","content":"u"},{"role":"assistant","content":"a"},{"role":"system","content":"bad"}]}`)
+	err := ValidateTarget(connectorcontract.NewTarget(connectorcontract.TypeAnthropicCompatible, "https://api.example", "claude-opus-5-5"), afterAssistant, connectorcontract.AttemptPolicy{})
+	var rej *connectorcontract.RequestRejection
+	if !errors.As(err, &rej) || rej.Field != "messages[2].role" {
+		t.Fatalf("afterAssistant got err=%v rej=%+v", err, rej)
+	}
+	beforeUser := mustChatRequest(t, `{"model":"p/m","messages":[{"role":"user","content":"u1"},{"role":"system","content":"bad"},{"role":"user","content":"u2"}]}`)
+	err = ValidateTarget(connectorcontract.NewTarget(connectorcontract.TypeAnthropicCompatible, "https://api.example", "claude-opus-5-5"), beforeUser, connectorcontract.AttemptPolicy{})
+	if !errors.As(err, &rej) || rej.Field != "messages[1].role" {
+		t.Fatalf("beforeUser got err=%v rej=%+v", err, rej)
 	}
 }

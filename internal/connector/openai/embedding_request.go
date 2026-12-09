@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strconv"
 	"unicode"
 	"unicode/utf8"
@@ -18,6 +19,7 @@ const MaxEmbeddingBatch = 2048
 // EmbeddingRequest owns one validated protocol snapshot. It never represents
 // a chat message or guesses model capabilities from a model name.
 type EmbeddingRequest struct {
+	borrowed       bool
 	bodyLimit      int64
 	fields         []jsonField
 	excluded       []string
@@ -83,7 +85,8 @@ func DecodeEmbeddingRequest(body io.Reader, limit int64) (*EmbeddingRequest, err
 		return nil, invalidField("body", "expected one valid UTF-8 JSON object")
 	}
 	r := &EmbeddingRequest{EncodingFormat: "float", bodyLimit: limit}
-	for _, field := range fields {
+	nullStream := -1
+	for i, field := range fields {
 		switch field.name {
 		case "model":
 			if json.Unmarshal(field.value, &r.Model) != nil || !validOpaqueText(r.Model, MaxPlatformModelRunes, true) {
@@ -115,8 +118,10 @@ func DecodeEmbeddingRequest(body io.Reader, limit int64) (*EmbeddingRequest, err
 				}
 			}
 		case "stream":
-			if !bytes.Equal(field.value, []byte("false")) {
-				return nil, invalidField("stream", "expected false; embeddings do not support streaming")
+			if isJSONNull(field.value) {
+				nullStream = i
+			} else if !bytes.Equal(field.value, []byte("false")) {
+				return nil, invalidField("stream", "expected false or null")
 			}
 		}
 	}
@@ -125,6 +130,9 @@ func DecodeEmbeddingRequest(body io.Reader, limit int64) (*EmbeddingRequest, err
 	}
 	if r.Model == "" {
 		return nil, invalidField("model", "required field is missing")
+	}
+	if nullStream >= 0 {
+		fields = slices.Delete(fields, nullStream, nullStream+1)
 	}
 	r.fields = make([]jsonField, len(fields))
 	for i, field := range fields {
@@ -198,6 +206,10 @@ func (r *EmbeddingRequest) Clear() {
 	if r == nil {
 		return
 	}
+	if r.borrowed {
+		*r = EmbeddingRequest{}
+		return
+	}
 	clearFields(r.fields)
 	r.fields = nil
 	clear(r.excluded)
@@ -206,11 +218,23 @@ func (r *EmbeddingRequest) Clear() {
 	r.InputCount, r.Dimensions = 0, 0
 }
 
+// BorrowForAttempt creates a physical view valid until its prepared source is
+// changed or cleared. Field selection and scalar settings are local to the view.
+func (r *EmbeddingRequest) BorrowForAttempt() *EmbeddingRequest {
+	if r == nil {
+		return nil
+	}
+	view := *r
+	view.borrowed = true
+	return &view
+}
+
 func (r *EmbeddingRequest) CloneForAttempt() *EmbeddingRequest {
 	if r == nil {
 		return nil
 	}
 	clone := *r
+	clone.borrowed = false
 	clone.excluded = append([]string(nil), r.excluded...)
 	clone.fields = make([]jsonField, len(r.fields))
 	for i, field := range r.fields {

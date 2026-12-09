@@ -282,3 +282,49 @@ func seedHistoryUser(t *testing.T, tx *sql.Tx, label string) (int64, Account) {
 	}
 	return user, wallet
 }
+
+func TestUserHistorySparseRangeUsesUnfilteredAnchor(t *testing.T) {
+	store := openLedgerTestStore(t)
+	ctx := t.Context()
+	tx := beginLedgerTestTx(t, store.DB())
+	defer tx.Rollback()
+	user, wallet := seedHistoryUser(t, tx, "sparse")
+	_, other := seedHistoryUser(t, tx, "unrelated")
+	// Isolate the read model. A burst of unrelated operations separates the
+	// two newest matching lines from the rest. A late event at the retention
+	// cutoff advances the wallet's anchor but must never appear on a page.
+	_, err := tx.Exec(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<300)
+INSERT INTO credit_operations(id,ledger_seq,kind,source_type,source_id,source_seq,donation_credit_delta_sign,donation_credit_delta_mag,created_at)
+SELECT printf('op_%021dA',i),i,'checkin_award','operation',printf('op_%021dA',i),zeroblob(16),0,zeroblob(16),
+ CASE WHEN i=300 THEN ? ELSE ?-i END FROM seq`, ledgerTestNow-DetailRetentionSeconds, ledgerTestNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.Exec(`INSERT INTO credit_entries(operation_id,line_no,account_id,account_kind_snapshot,delta_sign,delta_mag)
+SELECT id,0,CASE WHEN ledger_seq<=11 OR ledger_seq>=298 THEN ? ELSE ? END,'user',1,nbi_u128(1) FROM credit_operations`, wallet.ID, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := HistoryFilter{Page: 1, PageSize: 10, Asset: "all", Category: "checkin", Direction: "income"}
+	first, err := UserHistory(ctx, tx, user, ledgerTestNow, filter)
+	if err != nil || first.Total != "13" || first.Anchor == nil || *first.Anchor != "op_000000000000000000300A" || len(first.Data) != 10 {
+		t.Fatalf("first page: %+v %v", first, err)
+	}
+	for i, seq := range []int64{299, 298, 11, 10, 9, 8, 7, 6, 5, 4} {
+		if first.Data[i].CreatedAt != ledgerTestNow-seq {
+			t.Fatalf("line %d: %+v", i, first.Data[i])
+		}
+	}
+	filter.Page = 2
+	filter.Anchor = *first.Anchor
+	last, err := UserHistory(ctx, tx, user, ledgerTestNow, filter)
+	if err != nil || last.Total != "13" || len(last.Data) != 3 || last.Data[0].CreatedAt != ledgerTestNow-3 || last.Data[2].CreatedAt != ledgerTestNow-1 {
+		t.Fatalf("last page: %+v %v", last, err)
+	}
+	filter.Anchor = ""
+	filter.Direction = "expense"
+	empty, err := UserHistory(ctx, tx, user, ledgerTestNow, filter)
+	if err != nil || empty.Anchor == nil || *empty.Anchor != *first.Anchor || empty.Total != "0" || empty.Data == nil || len(empty.Data) != 0 {
+		t.Fatalf("empty filter: %+v %v", empty, err)
+	}
+}

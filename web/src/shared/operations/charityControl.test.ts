@@ -82,9 +82,21 @@ describe('charity control boundaries', () => {
       insufficient_sample: false,
       capture_started_at: 0,
     };
-    expect(normalizeCharitySuccess(value)).toEqual(value);
-    expect(() => normalizeCharitySuccess({ ...value, sample_count: 25 })).toThrow();
-    expect(() => normalizeCharitySuccess({ ...value, insufficient_sample: true })).toThrow();
+    expect(normalizeCharitySuccess(value)).toEqual({
+      cancelled: 5,
+      sample_count: 20,
+      rate: 0.9,
+      insufficient_sample: false,
+    });
+    expect(
+      normalizeCharitySuccess({
+        ...value,
+        sample_count: 25,
+        rate: 0.891,
+        insufficient_sample: true,
+      }),
+    ).toMatchObject({ sample_count: 25, rate: 0.891, insufficient_sample: true });
+    expect(normalizeCharitySuccess({ ...value, rate: 'unreadable' })).toBeNull();
     expect(
       normalizeCharitySuccess({
         ...value,
@@ -93,7 +105,7 @@ describe('charity control boundaries', () => {
         sample_count: 0,
         rate: null,
         insufficient_sample: true,
-      }).rate,
+      })?.rate,
     ).toBeNull();
   });
 });

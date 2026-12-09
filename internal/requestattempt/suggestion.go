@@ -12,7 +12,7 @@ func rejectionSuggestion(field, reason string) string {
 		return "Set the penalty to a number from -2 through 2."
 	case "expected 1 to 4096 messages":
 		return "Send a nonempty messages array with at most 4096 entries."
-	case "message attribute cannot be preserved by Gemini", "message contains an unsupported attribute", "content block contains an unsupported attribute":
+	case "the native message cannot represent a participant name", "message attribute cannot be preserved by Gemini", "message contains an unsupported attribute", "content block contains an unsupported attribute":
 		return "Remove the unsupported attribute if it is optional, or choose a protocol that preserves it."
 	case "expected a supported message role":
 		return "Use user, assistant, tool, system or developer under the configured role policy."
@@ -26,8 +26,14 @@ func rejectionSuggestion(field, reason string) string {
 		return "Send the tool output as a string, serializing any structured result as JSON."
 	case "assistant reasoning content must be a string":
 		return "Send reasoning_content as text or omit the empty field."
-	case "invalid Google continuation metadata", "thought signature has no matching message part", "Google continuation parts do not match the assistant history":
+	case "invalid Google continuation metadata", "thought signature has no matching message part", "Google continuation parts do not match the assistant history", "expected a nonempty opaque signature", "expected a nonempty opaque thought signature":
 		return "Replay the original assistant response with its matching Google parts, tool calls and signatures."
+	case "expected a string tool name", "tool result name does not match paired tool call":
+		return "Omit the tool message name or set it to the exact function name from the paired assistant tool call."
+	case "expected a boolean strict setting":
+		return "Set strict to true or false, or omit it."
+	case "expected false or null":
+		return "Embeddings return one response. Omit stream or set it to false or null."
 	case "expected an array of up to 128 function calls", "expected a function call with supported attributes", "expected a function object containing name and arguments":
 		return "Use a tool_calls array of function entries with an ID, function name and arguments."
 	case "expected a supported function name":

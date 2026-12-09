@@ -161,7 +161,7 @@ func (repository *Repository) acceptRatesTx(
 		return err
 	}
 	if reporter != nil {
-		digest, err := repository.accountRateTx(ctx, tx, reporter.UserID, now)
+		digest, err := repository.accountRateTx(ctx, tx, reporter.UserID)
 		if err != nil {
 			return err
 		}

@@ -238,7 +238,6 @@ export function decodeAdminModel(value: unknown) {
     [
       'id',
       'upstream_model_id',
-      'metadata',
       'configured',
       'revision',
       'display_name',
@@ -248,7 +247,6 @@ export function decodeAdminModel(value: unknown) {
       'parameters',
       'parameter_capabilities',
       'combinations',
-      'mapping',
       'capability_revision',
       'capability_readiness',
       'capability_issues',
@@ -262,7 +260,6 @@ export function decodeAdminModel(value: unknown) {
     [
       'id',
       'upstream_model_id',
-      'metadata',
       'configured',
       'revision',
       'display_name',
@@ -270,57 +267,30 @@ export function decodeAdminModel(value: unknown) {
       'enabled',
       'price',
       'parameters',
-      'parameter_capabilities',
       'combinations',
-      'mapping',
       'capability_issues',
     ],
   );
-  jsonSize(v.metadata, 32768, 'model metadata');
-  const parameters = decodeParameters(v.parameters);
-  const parameterCapabilities = array(v.parameter_capabilities, 'parameter capabilities', 11).map(
-    (item) => {
-      const entry = record(
-        item,
-        ['key', 'source', 'support', 'overridden', 'conflict'],
-        'parameter capability',
-      );
-      const result = {
-        key: oneOf(entry.key, parameterKeys, 'parameter key'),
-        source: oneOf(
-          entry.source,
-          ['discovered', 'profile', 'manual', 'unknown', 'legacy'],
-          'parameter source',
-        ),
-        support: oneOf(entry.support, ['supported', 'unsupported', 'unknown'], 'parameter support'),
-        overridden: boolean(entry.overridden, 'manual override'),
-        conflict: boolean(entry.conflict, 'capability conflict'),
-      };
-      if (result.conflict && (!result.overridden || result.source !== 'manual'))
-        invalidResponse('capability conflict without a manual override');
-      return result;
-    },
-  );
-  if (
-    parameterCapabilities.length !== parameters.length ||
-    parameterCapabilities.some((entry, index) => entry.key !== parameters[index]?.key)
-  )
-    invalidResponse('parameter capability alignment');
+  const parameterCapabilities: { key: string; source: string }[] = [];
+  if (Array.isArray(v.parameter_capabilities)) {
+    for (const entry of v.parameter_capabilities) {
+      if (typeof entry?.key === 'string' && typeof entry.source === 'string')
+        parameterCapabilities.push({ key: entry.key, source: entry.source });
+    }
+  }
   return {
     id: opaqueID(v.id, 'imdl_', 'image model'),
     upstream_model_id: string(v.upstream_model_id, 'upstream model', { min: 1 }),
-    metadata: v.metadata,
     configured: boolean(v.configured, 'configured model'),
     revision: revision(v.revision, true),
     display_name: string(v.display_name, 'display name'),
     description: string(v.description, 'model description', { multiline: true }),
     enabled: boolean(v.enabled, 'model availability'),
     price: decodePrice(v.price),
-    parameters,
+    parameters: decodeParameters(v.parameters),
     parameter_capabilities: parameterCapabilities,
     capability_issues: array(v.capability_issues, 'capability issues', 64).map(decodeIssue),
     combinations: decodeCombinations(v.combinations),
-    mapping: decodeMapping(v.mapping),
     ...(Object.hasOwn(v, 'capability_revision')
       ? { capability_revision: revision(v.capability_revision, true) }
       : {}),
@@ -328,7 +298,7 @@ export function decodeAdminModel(value: unknown) {
       ? {
           capability_readiness: oneOf(
             v.capability_readiness,
-            ['legacy', 'pending', 'ready'],
+            ['pending', 'ready'],
             'capability readiness',
           ),
         }

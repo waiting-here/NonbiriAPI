@@ -3,13 +3,19 @@
   max-inline-size: 100%;
 }
 
-.connection-summary__text {
+.connection-summary__name,
+.connection-summary__url {
   display: block;
   min-inline-size: 0;
-  max-inline-size: min(32rem, calc(100vw - var(--nb-space-16)));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.connection-summary__note-group {
+  display: grid;
+  gap: var(--nb-space-1);
+  min-inline-size: 0;
 }
 
 .connection-summary__count {

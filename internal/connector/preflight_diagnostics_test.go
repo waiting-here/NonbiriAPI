@@ -61,11 +61,18 @@ func TestInferencePreflightPreservesSpecificChecks(t *testing.T) {
 
 func TestChatPreflightReportsFidelityAndTypedValidation(t *testing.T) {
 	registry := NewDefaultRegistry()
+	nullStream, err := openai.DecodeChatRequest(strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"PRIVATE_INPUT"}],"stream":null}`), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nullStream.Clear()
+	if err := registry.CheckTargetRequest(contract.NewTarget(contract.TypeOpenAICompatible, "https://upstream.example", "model"), contract.OperationChatCompletions, nullStream, nil, contract.AttemptPolicy{}); err != nil {
+		t.Fatalf("stream null rejected on OpenAI-compatible: %v", err)
+	}
 	for _, tc := range []struct {
 		name, body, field, reason string
 		kind                      contract.Type
 	}{
-		{"stream null", `{"model":"m","messages":[{"role":"user","content":"PRIVATE_INPUT"}],"stream":null}`, "stream", "expected a boolean", contract.TypeOpenAICompatible},
 		{"untranslatable Google field", `{"model":"m","messages":[{"role":"assistant","content":"PRIVATE_INPUT","extra_content":{"google":{"thoughtSignature":"PRIVATE_SIGNATURE"}}}]}`, "messages[0].extra_content", "invalid Google continuation metadata", contract.TypeGoogleGemini},
 		{"parallel tools type", `{"model":"m","messages":[{"role":"user","content":"PRIVATE_INPUT"}],"parallel_tool_calls":"PRIVATE_VALUE"}`, "parallel_tool_calls", "expected a boolean or null", contract.TypeAnthropicCompatible},
 		{"gateway logit bias", `{"model":"m","messages":[{"role":"user","content":"PRIVATE_INPUT"}],"logit_bias":{"PRIVATE_VALUE":1}}`, "logit_bias", "field cannot be represented by this connector", contract.TypeAISDKGatewayV4},

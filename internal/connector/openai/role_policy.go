@@ -126,7 +126,7 @@ func (r *ChatRequest) ApplyRolePolicy(policy rolepolicy.Policy) (*ChatRequest, e
 	if !found {
 		return fail()
 	}
-	clone.requirements = projectCapabilities(clone.fields, clone.Stream)
+	clone.requirements = projectCapabilities(clone.fields, clone.Stream, nil)
 	encoded, err := clone.LogicalBody()
 	tooLarge := int64(len(encoded)) > clone.RequestBodyLimit()
 	clear(encoded)

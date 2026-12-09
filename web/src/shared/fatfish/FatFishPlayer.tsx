@@ -5,7 +5,7 @@ const toolLabels = {
   light: 'common.coolingFins',
   cup: 'common.cachePuck',
 } as const;
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { useActivityText } from '@shared/limitedactivities/copy';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { normalizeLevel } from './engine/canonical';
@@ -23,7 +23,7 @@ import { drawableDraft, drawFatFishScene } from './scene';
 import { workspacePoint, toolPosition, WORKSPACE_WIDTH, WORKSPACE_HEIGHT } from './workspace';
 import { formatScoreUnits, type FatFishChallenge } from './api';
 import { loadFatFishArt, type FatFishArt } from './art';
-import type { FatFishSessionController } from './session';
+import { terminalState, type FatFishSessionController } from './session';
 import { useFatFishMusic } from './useFatFishMusic';
 import './player.css';
 const unit = 64;
@@ -82,7 +82,7 @@ export function FatFishCanvas({
   bowlLabel?: (required: number, capacity: number) => string;
   keyboardHelpID?: string;
   onPointerDown?: (point: Point, event: React.PointerEvent<HTMLCanvasElement>) => boolean | void;
-  onPointerMove?: (point: Point, event: React.PointerEvent<HTMLCanvasElement>) => void;
+  onPointerMove?: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerEnd?: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerCancel?: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onKeyDown?: (key: string, shift: boolean) => void;
@@ -171,7 +171,7 @@ export function FatFishCanvas({
           event.currentTarget.setPointerCapture?.(event.pointerId);
       }}
       onPointerMove={(event) => {
-        if (onPointerMove && event.isPrimary) onPointerMove(point(event), event);
+        if (event.isPrimary) onPointerMove?.(event);
       }}
       onPointerUp={(event) => onPointerEnd?.(event)}
       onPointerCancel={(event) => onPointerCancel?.(event)}
@@ -214,63 +214,64 @@ export function FatFishPlayer({
     () => controller.subscribe(() => setObserved({ controller, snapshot: controller.snapshot() })),
     [controller],
   );
+  const advancing = snapshot.phase === 'waiting' || snapshot.phase === 'running';
   useEffect(() => {
+    if (!advancing) return;
     let frame = 0;
     const run = () => {
       controller.advance();
       frame = requestAnimationFrame(run);
     };
     frame = requestAnimationFrame(run);
-    const save = window.setInterval(() => {
-      if (controller.snapshot().canPlay)
-        void controller
-          .flush()
-          .catch((error: unknown) =>
-            setActionError(error instanceof Error ? error.message : String(error)),
-          );
-    }, 1000);
     const preserve = () => {
-      if (controller.snapshot().canPlay)
+      if (controller.canPlay)
         void controller
           .flush()
           .catch((error: unknown) =>
             setActionError(error instanceof Error ? error.message : String(error)),
           );
     };
+    const save = window.setInterval(preserve, 1000);
     const visibility = () => {
       if (document.visibilityState === 'hidden') preserve();
     };
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('pagehide', preserve);
-    const poll = window.setInterval(() => {
-      if (['prepared', 'verifying'].includes(controller.snapshot().phase))
-        void controller
-          .poll()
-          .then((view) => {
-            if (
-              view &&
-              [
-                'settled_pass',
-                'settled_fail',
-                'abandoned',
-                'expired',
-                'cancelled_refunded',
-              ].includes(view.state)
-            )
-              onTerminal?.(view);
-          })
-          .catch((error: unknown) =>
-            setActionError(error instanceof Error ? error.message : String(error)),
-          );
-    }, 2000);
     return () => {
       cancelAnimationFrame(frame);
       clearInterval(save);
-      clearInterval(poll);
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', preserve);
     };
-  }, [controller, onTerminal]);
+  }, [advancing, controller]);
+
+  const waitingForServer = useEffectEvent(
+    () => snapshot.phase === 'prepared' || snapshot.phase === 'verifying',
+  );
+  const notifyTerminal = useEffectEvent((view: FatFishChallenge) => onTerminal?.(view));
+  useEffect(() => {
+    let pending = false;
+    const lifetime = new AbortController();
+    const poll = async () => {
+      if (pending || document.visibilityState !== 'visible' || !waitingForServer()) return;
+      pending = true;
+      try {
+        const view = await controller.poll(lifetime.signal);
+        if (!lifetime.signal.aborted && view && terminalState(view.state)) notifyTerminal(view);
+      } catch (error) {
+        if (!lifetime.signal.aborted) setActionError(error instanceof Error ? error.message : String(error));
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 2000);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      lifetime.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', poll);
+    };
+  }, [controller]);
   useEffect(() => {
     const blur = () => {
       drag.current = null;
@@ -395,7 +396,7 @@ export function FatFishPlayer({
       return;
     }
     const active = drag.current;
-    if (!active || active.pointerID !== pointerID || !controller.snapshot().canPlay) return;
+    if (!active || active.pointerID !== pointerID || !controller.canPlay) return;
     if (Math.hypot(clientX - active.startX, clientY - active.startY) > 4) active.moved = true;
     if (!active.moved) return;
     const point = boardPoint(clientX, clientY);
@@ -408,7 +409,7 @@ export function FatFishPlayer({
     }
     const active = drag.current;
     if (!active || active.pointerID !== pointerID) return;
-    if (!cancelled && controller.snapshot().canPlay && active.moved) {
+    if (!cancelled && controller.canPlay && active.moved) {
       const point = boardPoint(clientX, clientY);
       if (point) queuePlacement(placementAt(active, point));
       flushPlacement();
@@ -421,7 +422,7 @@ export function FatFishPlayer({
   const startBoard = (point: Point, event: React.PointerEvent<HTMLCanvasElement>) => {
     if (drag.current || pan.current) return false;
     const hit = pickTool(point, event.pointerType);
-    if (!hit || !controller.snapshot().canPlay) {
+    if (!hit || !controller.canPlay) {
       if (event.pointerType === 'touch' && zoomed && viewportRef.current) {
         pan.current = {
           pointerID: event.pointerId,
@@ -560,9 +561,7 @@ export function FatFishPlayer({
                 selectedTool={selectedTool}
                 keyboardHelpID={keyboardHelpID}
                 onPointerDown={startBoard}
-                onPointerMove={(_point, event) =>
-                  moveDrag(event.clientX, event.clientY, event.pointerId)
-                }
+                onPointerMove={(event) => moveDrag(event.clientX, event.clientY, event.pointerId)}
                 onPointerEnd={(event) => endDrag(event.clientX, event.clientY, event.pointerId)}
                 onPointerCancel={(event) =>
                   endDrag(event.clientX, event.clientY, event.pointerId, true)

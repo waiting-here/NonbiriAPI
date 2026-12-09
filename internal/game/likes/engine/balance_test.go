@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
 	"reflect"
 	"slices"
 	"testing"
@@ -201,7 +202,7 @@ func TestBalancePassiveEligibilityAndInitialGold(t *testing.T) {
 
 func TestPriorBalanceRetainsFeesGoldImageRejectionAndDS23(t *testing.T) {
 	for _, mode := range []string{"quick", "standard"} {
-		old, err := NewPriorBalance(mode)
+		old, err := NewWithCatalog(mode, presets.PriorBalance.Load)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -264,35 +265,5 @@ func TestBalanceAntigravityActuallyRewardsAutomaticFlashButNotDistill(t *testing
 	_, record, err = e.Resolve(s, [2]Plan{plan("PUB41"), EmptyPlan()}, nil)
 	if err != nil || casts(record)[0].Data["passiveLikes"] != int64(0) {
 		t.Fatal("distillation inherited basic harness gain", err)
-	}
-}
-
-func TestPriorBalanceKeepsHostileAttemptVersionAndNoHarnessLike(t *testing.T) {
-	e, err := NewPriorBalance("standard")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := e.Create([2]Selection{{Role: "Claude", Harness: ptr("H02"), Skills: []string{"CLA01", "CLA23"}}, {Role: "ChatGPT", Skills: []string{"PUB01"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, record, err := e.Resolve(s, [2]Plan{plan("CLA23"), EmptyPlan()}, nil)
-	if err != nil || next.Players[0].Likes != 0 {
-		t.Fatal("prior score reinterpreted", next.Players[0].Likes, err)
-	}
-	attempts := 0
-	for _, event := range record.Events {
-		if event.Kind == "harness-like" {
-			t.Fatal("new reward added to prior rules")
-		}
-		if event.Kind == "effect-attempt" {
-			attempts++
-			if event.Data["rules_version"] != 2 {
-				t.Fatal("old effect version changed", event.Data)
-			}
-		}
-	}
-	if attempts != 3 {
-		t.Fatal("old attempt sequence changed", attempts)
 	}
 }

@@ -363,7 +363,7 @@ func (r *Repository) CreateEndpointInTransaction(ctx context.Context, tx *sql.Tx
 	if err != nil {
 		return Endpoint{}, err
 	}
-	origin := "legacy"
+	origin := "default"
 	if input.NativeServices != nil {
 		origin = "user"
 	}

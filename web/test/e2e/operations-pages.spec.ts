@@ -412,6 +412,112 @@ test('user announcement detail explains the Chinese-to-English authority fallbac
   await assertRouteClean(page, setup, scenario);
 });
 
+test('cleanup status and dates stay distinct across resolution filters', async ({
+  context,
+  page,
+}) => {
+  const scenario: Scenario = {
+    role: 'admin',
+    station: 'admin',
+    locale: 'zh',
+    theme: 'dark',
+    viewport: 'desktop',
+  };
+  const setup = await prepare(context, page, scenario);
+  for (const paused of [false, true]) {
+    await mockJson(page, {
+      origin: ADMIN_ORIGIN,
+      method: 'GET',
+      path: `/admin/api/alerts?resolved=${paused}&page=1&page_size=20`,
+      body: {
+        data: [
+          {
+            id: '1',
+            kind: 'issue_projection_incomplete',
+            message: '问题记录尚未完整汇总，请查看详情。',
+            ref: null,
+            subject_user_id: '2',
+            created_at: 1800000000,
+            resolved: paused,
+            resolved_at: paused ? 1800000010 : null,
+          },
+        ],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
+        maintenance: {
+          headers: {
+            used_bytes: paused ? 1048576 : 0,
+            budget_bytes: 1048576,
+            remaining_bytes: paused ? 0 : 1048576,
+            near_limit: paused,
+          },
+          retention: {
+            status: paused ? 'partially_blocked' : 'scheduled',
+            revision: paused ? '8' : undefined,
+            last_success_at: 1800000000,
+            next_attempt_at: 1800021600,
+            failures: paused
+              ? [
+                  { domain: 'charity', code: 'deadline_exceeded' },
+                  { domain: 'audits', code: 'invariant_violation' },
+                ]
+              : [],
+          },
+        },
+      },
+    });
+    await page.goto(`${ADMIN_ORIGIN}/alerts?resolved=${paused}`);
+    const schedule = page.locator('.alerts-schedule');
+    await expect(schedule).toContainText('上次全部完成');
+    await expect(schedule).toContainText('下次调度');
+    await expect(page.getByRole('button', { name: '恢复清理' })).toHaveCount(paused ? 1 : 0);
+    if (paused) await expect(page.getByRole('link', { name: '查看容量设置' })).toBeVisible();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      if (width === 1280) {
+        const title = page.getByRole('cell', { name: '告警信息不全' });
+        expect(
+          await title.evaluate((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return range.getClientRects().length;
+          }),
+        ).toBe(1);
+        if (paused) {
+          const kind = (await page.getByLabel('告警类型').boundingBox())!;
+          const reset = (await page
+            .getByRole('button', { name: '重置', exact: true })
+            .boundingBox())!;
+          expect(Math.abs(reset.y - kind.y)).toBeLessThan(2);
+          expect(reset.x).toBeGreaterThan(kind.x + kind.width);
+        }
+      }
+      const boxes = await schedule
+        .locator('span')
+        .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON()));
+      for (let i = 1; i < boxes.length; i++) {
+        const previous = boxes[i - 1];
+        const current = boxes[i];
+        expect(
+          Math.max(current.left - previous.right, current.top - previous.bottom),
+        ).toBeGreaterThanOrEqual(4);
+      }
+      await assertRouteClean(page, setup, scenario);
+      if (process.env.NONBIRI_VISUAL_DIR)
+        await page.screenshot({
+          path:
+            process.env.NONBIRI_VISUAL_DIR +
+            `/cleanup-${paused ? 'paused' : 'scheduled'}-${width}.png`,
+        });
+    }
+  }
+  await page.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(page.getByLabel('解决状态')).toHaveValue('false');
+  await expect(page.getByRole('button', { name: '重置', exact: true })).toHaveCount(0);
+  await expect(page.locator('.alerts-schedule')).toContainText('按计划运行');
+  await assertRouteClean(page, setup, scenario);
+});
+
 test('administrator dashboard accepts the runtime activity day contract', async ({
   context,
   page,

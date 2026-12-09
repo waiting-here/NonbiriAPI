@@ -117,3 +117,79 @@ describe('request diagnostics', () => {
     expect(screen.getByText(/truncated at 1 MiB/)).toBeInTheDocument();
   });
 });
+
+it('formats a closed long preview and reuses its complete text when opened', () => {
+  const raw = JSON.stringify({ message: 'x'.repeat(17_000) + 'tail' });
+  const postMessage = vi.fn();
+  const terminate = vi.fn();
+  vi.stubGlobal(
+    'Worker',
+    class {
+      postMessage = postMessage;
+      terminate = terminate;
+    },
+  );
+  const decode = vi.spyOn(TextDecoder.prototype, 'decode');
+  const decodedBodies = () =>
+    decode.mock.calls.filter(([input]) => input?.byteLength === raw.length);
+  const { container, unmount } = render(
+    <RawErrorViewer
+      body={
+        { body: raw, bytes_saved: raw.length, encoding: 'utf-8', truncated: false } as ErrorBody
+      }
+    />,
+  );
+  expect(decodedBodies()).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Format JSON' }));
+  expect(postMessage).toHaveBeenCalledWith({ raw, truncated: false });
+  expect(decodedBodies()).toHaveLength(1);
+  expect(container.querySelector('pre')).toBeNull();
+  fireEvent.click(screen.getByText('Body preview'));
+  expect(container.querySelector('pre')?.textContent).toBe(raw);
+  expect(decodedBodies()).toHaveLength(1);
+  unmount();
+  expect(terminate).toHaveBeenCalled();
+});
+
+it('downloads the exact saved bytes without decoding a closed binary preview', async () => {
+  const bytes = Uint8Array.from({ length: 17_000 }, (_, i) => i % 256);
+  let file: Blob | undefined;
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL(value: Blob) {
+        file = value;
+        return 'blob:diagnostic';
+      }
+      static override revokeObjectURL = revoke;
+    },
+  );
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const decode = vi.spyOn(TextDecoder.prototype, 'decode');
+  render(
+    <RawErrorViewer
+      body={
+        {
+          body: btoa(String.fromCharCode(...bytes)),
+          bytes_saved: bytes.length,
+          encoding: 'base64',
+          truncated: false,
+          event_seq: 3,
+        } as ErrorBody
+      }
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Download error body' }));
+  expect(click).toHaveBeenCalledTimes(1);
+  expect(file).toBeDefined();
+  const reader = new FileReader();
+  const result = new Promise<ArrayBuffer>((resolve, reject) => {
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+  });
+  reader.readAsArrayBuffer(file!);
+  expect(new Uint8Array(await result)).toEqual(bytes);
+  expect(decode.mock.calls.some(([input]) => input?.byteLength === bytes.length)).toBe(false);
+  await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:diagnostic'));
+});

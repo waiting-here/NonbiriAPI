@@ -4,6 +4,33 @@ Run synthetic experiments against temporary databases and a local mock upstream.
 Never point these tests at a deployed instance. Default admission limits remain
 enabled; a rejected request is not counted as accepted throughput.
 
+## Catalog, fishing and ledger retention
+
+Run the catalog experiments on the same machine, toolchain and fixture for each
+revision.
+
+```sh
+CGO_ENABLED=0 GOMAXPROCS=2 go test -p 1 ./internal/charityrouting -run '^$' -bench BenchmarkBrowseModelProjection -benchmem -benchtime=3x
+NONBIRI_BROWSE_MIXED=1 CGO_ENABLED=0 GOMAXPROCS=2 go test -p 1 ./internal/charityrouting -run '^TestBrowseMixedLoad$' -count=1 -v
+```
+
+With Go 1.26.11 on Windows/amd64, a page of 50 available models with 16 keys
+took 24.40 ms before the v1.5.1 closeout and 4.50 ms afterwards in the
+100-model fixture. At 327 models it took 23.36 and 5.91 ms. First reads on a
+fresh connection took 76.85 and 73.47 ms. The reader caches compiled statements
+within its existing SQL text and statement-count budgets and reads current
+permissions and availability inside each transaction. On the warmed fixture,
+SQLite reported 41,301 bytes of compiled statements on one reader before the
+change and 374,365 bytes afterwards. With four readers, two writers and recurring limits,
+16 catalog reads, 16 capability reads and 32 claims finished in 438 and 175 ms.
+
+For a 12,000-player fishing payout leaderboard, reading the first page and
+the middle-ranked viewer's position took 18.88 and 1.25 ms. The equivalent
+120-player case rose from 0.26 to 0.43 ms. A sweep of 1,600 previously compacted
+check-in awards took a median of 21.41 and 8.36 ms over three passes. The
+sweep preserves the referenced headers. Compaction of new entries still checks
+each operation's conservation and balance before committing the batch.
+
 ## Request log searches
 
 With Go 1.26.11, run the search experiment on a local temporary database.
@@ -379,12 +406,15 @@ real schema query before the timed work; `Ping` alone does not load the schema.
 Keep those setup costs separate from operation latency, and measure cold starts
 separately. Do not extend production deadlines to cover test instrumentation.
 
-Session validation uses a read snapshot when the current second and exact idle
-expiry have already been persisted. Renewal and stale-session cleanup close that
-snapshot, acquire the writer and recheck current authority before changing data.
+Session validation checks current authority in a read snapshot. Both browser
+stations persist idle renewal at most once every 30 seconds of activity.
+For idle lifetimes shorter than a minute the interval is half the lifetime,
+with one-second resolution. Clients receive the stored expiry, which can be
+up to 29 seconds earlier than renewal on every request. Renewal and stale-session
+cleanup acquire the writer and recheck current authority before changing data.
 The session-reader regressions hold the writer while checking unchanged sessions,
 then revoke or change authority between the read and renewal phases. They measure
-writer acquisitions without relaxing idle expiry or caching authentication.
+writer acquisitions, the renewal boundary and immediate revocation.
 Steward model details, cursor lists and price-template reads use the existing
 reader pool; mutation and expiry-materialization paths retain their writer.
 

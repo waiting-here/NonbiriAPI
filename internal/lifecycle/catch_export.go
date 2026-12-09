@@ -15,7 +15,12 @@ type CatchExporter interface {
 	ExportCatch(context.Context, *sql.Tx, ExportRequest) (CatchExport, ExportFinalizer, error)
 }
 
+type BlueWhaleProgress struct {
+	Clears map[string][]int `json:"clears"`
+	Badges []string         `json:"badges"`
+}
 type BlueWhaleExport struct {
+	Progress            BlueWhaleProgress `json:"progress"`
 	ExpressFirstCleared bool              `json:"express_first_cleared"`
 	VoyageFirstCleared  bool              `json:"voyage_first_cleared"`
 	Sessions            []json.RawMessage `json:"sessions"`

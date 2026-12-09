@@ -1,7 +1,12 @@
 export interface HarborWasm {
   memory: WebAssembly.Memory;
   _initialize(): void;
-  start(mode: number, seed: number, w: number, h: number): void;
+  start(mode: number, seed: number, w: number, h: number, challenge: number): number;
+  build(index: number): number;
+  intermission(index: number): number;
+  dive(): number;
+  restoreBuffer(size: number): number;
+  restore(): number;
   move(x: number, y: number): number;
   dash(x: number, y: number): number;
   pick(index: number): number;
@@ -55,6 +60,7 @@ async function instantiate(): Promise<HarborWasm> {
     },
     fd_fdstat_set_flags: unavailable,
     fd_close: unavailable,
+    fd_read: unavailable,
     fd_prestat_get: unavailable,
     fd_prestat_dir_name: unavailable,
     poll_oneoff: () => 52,

@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '@shared/theme/ThemeProvider';
 import { ToastProvider } from '@shared/components/Toast';
 import { TimeContextProvider } from '@shared/components/TimeContext';
+import { publicConfigOptions } from '@shared/query/publicConfig';
 import { createQueryClient } from '@shared/query/client';
 import '@shared/styles/index.css';
 import '@shared/styles/stations/user-shell.css';
@@ -17,6 +18,10 @@ if (!root) {
   throw new Error('Root element not found');
 }
 
+const queryClient = createQueryClient();
+// The public site identity and maintenance state are needed on every user route.
+void queryClient.prefetchQuery(publicConfigOptions());
+
 createRoot(root).render(
   <StrictMode>
     <AriaProvider
@@ -26,7 +31,7 @@ createRoot(root).render(
     >
       <ThemeProvider>
         <ToastProvider>
-          <QueryClientProvider client={createQueryClient()}>
+          <QueryClientProvider client={queryClient}>
             <TimeContextProvider station="user">
               <RouterProvider router={router} />
             </TimeContextProvider>

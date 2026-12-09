@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { TextSummary } from '@shared/components/TextSummary';
 import { formatCount } from '@shared/utils/formatNumber';
 import type { Connection } from './types';
 import './connection-summary.css';
@@ -16,23 +17,23 @@ export function ConnectionSummary({
   const { t } = useTranslation();
   const name = connection.display_name;
   const entry = connection.primary_entry;
-  const notes = [...new Set([connection.note, entry?.note])].filter(
-    (note) => note && note !== name,
+  const notes = [...new Set([connection.note, entry?.note])].filter((note): note is string =>
+    Boolean(note && note !== name),
   );
   return (
     <div className="connection-summary nb-stack nb-stack--sm">
-      <strong className="connection-summary__text" title={name}>
+      <strong className="connection-summary__name" title={name}>
         {to ? <Link to={to}>{name}</Link> : name}
       </strong>
       {entry ? (
-        <span className="connection-summary__text mono nb-small nb-muted" title={entry.base_url}>
+        <span className="connection-summary__url mono nb-small nb-muted" title={entry.base_url}>
           {entry.base_url}
         </span>
       ) : null}
       {notes.map((note) => (
-        <span className="connection-summary__text nb-small nb-muted" title={note} key={note}>
-          {note}
-        </span>
+        <div className="connection-summary__note-group" key={note}>
+          <TextSummary text={note} className="connection-summary__note nb-small nb-muted" />
+        </div>
       ))}
       {showEntryCount && BigInt(connection.entry_count) > 1n ? (
         <span className="connection-summary__count nb-small nb-muted">

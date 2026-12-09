@@ -161,8 +161,8 @@ function CreditHistory({
         <div className="credit-history__overview" aria-label={copy.asset}>
           <div className="nb-stats">
             {[
-              [copy.balance, history.isError ? '—' : (data?.current_balance ?? '—')],
-              [copy.game, history.isError ? '—' : (data?.game_balance ?? '—')],
+              [copy.balance, data?.current_balance ?? '—'],
+              [copy.game, data?.game_balance ?? '—'],
             ].map(([label, value]) => (
               <div
                 className={`nb-stat${value.length > 12 ? ' credit-history__balance--long' : ''}`}
@@ -172,36 +172,64 @@ function CreditHistory({
                 <strong>{value === '—' ? value : <ExactCredits value={value} />}</strong>
               </div>
             ))}
+            {(['sketch_paper', 'sketch_brush'] as const).map((asset) => {
+              const value = wallet.isError ? undefined : wallet.data?.[asset];
+              if (!wallet.isError && url.filter.asset_type !== asset && (!value || value === '0'))
+                return null;
+              return (
+                <div
+                  className={`nb-stat${value && value.length > 12 ? ' credit-history__balance--long' : ''}`}
+                  key={asset}
+                >
+                  <span>{copy[asset]}</span>
+                  <strong>{value === undefined ? '—' : <ExactCount value={value} />}</strong>
+                </div>
+              );
+            })}
           </div>
-          {(['sketch_paper', 'sketch_brush'] as const).map((asset) => {
-            const value = wallet.isError ? undefined : wallet.data?.[asset];
-            if (!wallet.isError && url.filter.asset_type !== asset && (!value || value === '0'))
-              return null;
-            return (
-              <span className="credit-history__supply" key={asset}>
-                <span>{copy[asset]}</span>{' '}
-                <span>{value === undefined ? '—' : <ExactCount value={value} />}</span>
-              </span>
-            );
-          })}
         </div>
         {wallet.isError ? (
           <ErrorState error={wallet.error} onRetry={() => void wallet.refetch()} />
         ) : null}
         <p className="credit-history__time-note">{copy.note}</p>
-        <Segmented
-          label={copy.asset}
-          value={url.filter.asset_type ?? 'all'}
-          options={['all', ...HISTORY_ASSET_FILTERS.filter((asset) => asset !== 'all')].map(
-            (value) => ({
-              value: value as (typeof HISTORY_ASSET_FILTERS)[number],
-              label: copy[value as (typeof HISTORY_ASSET_FILTERS)[number]],
-            }),
-          )}
-          onChange={(asset_type) => url.apply({ ...url.filter, asset_type })}
-        />
+        <div className="credit-history__toolbar">
+          <Segmented
+            label={copy.asset}
+            value={url.filter.asset_type ?? 'all'}
+            options={['all', ...HISTORY_ASSET_FILTERS.filter((asset) => asset !== 'all')].map(
+              (value) => ({
+                value: value as (typeof HISTORY_ASSET_FILTERS)[number],
+                label: copy[value as (typeof HISTORY_ASSET_FILTERS)[number]],
+              }),
+            )}
+            onChange={(asset_type) => url.apply({ ...url.filter, asset_type })}
+          />
+          <div className="nb-actions credit-history__periods">
+            {([1, 7, 30] as const).map((days) => (
+              <button
+                key={days}
+                type="button"
+                className="nb-btn nb-btn--ghost nb-btn--sm"
+                onClick={() => setPeriod(days)}
+              >
+                {days === 1 ? copy.today : days === 7 ? copy.lastWeek : copy.lastMonth}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="nb-btn nb-btn--ghost nb-btn--sm"
+              onClick={() => {
+                setFromTimeDraft(createTimeDraft(null));
+                setToTimeDraft(createTimeDraft(null));
+                setValidation(null);
+              }}
+            >
+              {copy.clearTime}
+            </button>
+          </div>
+        </div>
         <FilterBar
-          query={{ ...history, data, retained: history.data === undefined && data !== undefined }}
+          query={{ ...history, data, retained: history.isError && data !== undefined }}
           onSubmit={apply}
           onReset={reset}
           submitDisabled={busy}
@@ -243,47 +271,28 @@ function CreditHistory({
                   </select>
                 )}
               </Field>
-            </>
-          }
-          secondary={
-            <>
-              <div className="nb-actions">
-                {([1, 7, 30] as const).map((days) => (
-                  <button
-                    key={days}
-                    type="button"
-                    className="nb-btn nb-btn--ghost nb-btn--sm"
-                    onClick={() => setPeriod(days)}
-                  >
-                    {days === 1 ? copy.today : days === 7 ? copy.lastWeek : copy.lastMonth}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--ghost nb-btn--sm"
-                  onClick={() => {
-                    setFromTimeDraft(createTimeDraft(null));
-                    setToTimeDraft(createTimeDraft(null));
-                    setValidation(null);
-                  }}
-                >
-                  {copy.clearTime}
-                </button>
-              </div>
-              <TimeInput
-                station="user"
-                label={copy.from}
-                showZoneHint={false}
-                draft={fromTimeDraft}
-                onChange={setFromTimeDraft}
-              />
-              <TimeInput
-                station="user"
-                label={copy.to}
-                showZoneHint={false}
-                draft={toTimeDraft}
-                onChange={setToTimeDraft}
-              />
+              <Field label={copy.from}>
+                {(props) => (
+                  <TimeInput
+                    {...props}
+                    station="user"
+                    showZoneHint={false}
+                    draft={fromTimeDraft}
+                    onChange={setFromTimeDraft}
+                  />
+                )}
+              </Field>
+              <Field label={copy.to}>
+                {(props) => (
+                  <TimeInput
+                    {...props}
+                    station="user"
+                    showZoneHint={false}
+                    draft={toTimeDraft}
+                    onChange={setToTimeDraft}
+                  />
+                )}
+              </Field>
             </>
           }
         />
@@ -297,7 +306,12 @@ function CreditHistory({
         ) : null}
         <div className="credit-history__results" aria-busy={busy && data !== undefined}>
           {history.error && data ? (
-            <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+            <>
+              <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+              <p className="nb-small nb-muted" role="status">
+                {copy.previousResult}
+              </p>
+            </>
           ) : null}
           {history.isPending && !data ? (
             <LoadingState />

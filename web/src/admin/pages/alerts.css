@@ -1,3 +1,11 @@
+.alerts-page .alerts-schedule {
+  gap: var(--nb-space-1) var(--nb-space-5);
+  font-variant-numeric: tabular-nums;
+}
+.alerts-schedule > span,
+.alerts-page .nb-table td[data-cell='title'] {
+  text-wrap: balance;
+}
 .alerts-page .nb-table {
   min-width: 0;
 }
@@ -58,6 +66,11 @@
 .alert-technical-reference {
   overflow-wrap: anywhere;
 }
+@container inspection-list (width >= 52rem) {
+  .alerts-page .nb-table td[data-cell='title'] {
+    min-inline-size: 8em;
+  }
+}
 @container inspection-list (width < 52rem) {
   .alerts-page .nb-table-wrap {
     container: nb-card-table / inline-size;
@@ -72,31 +85,6 @@
   }
   .alerts-page .nb-table td[data-cell='status'] {
     max-width: 9rem;
-    white-space: normal;
-  }
-}
-
-.alerts-page th.is-select .nb-table-check > span {
-  display: none;
-}
-@container nb-card-table (width >= 0rem) {
-  .alerts-page .nb-table:has(th.is-select) thead {
-    display: block;
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-  }
-  .alerts-page .nb-table:has(th.is-select) thead th:not(.is-select) {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  .alerts-page th.is-select .nb-table-check > span {
-    display: inline;
     white-space: normal;
   }
 }

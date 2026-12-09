@@ -1082,7 +1082,6 @@
       "customValue": "Custom value",
       "unsaved": "Unsaved",
       "original": "Previously {{value}}",
-      "gatewayGroup": "Model capabilities (Gateway)",
       "legalHoldGroup": "Legal holds",
       "maintenanceGroup": "Maintenance mode",
       "gameRewardRange": "Game check-in reward",
@@ -1096,6 +1095,11 @@
       "otherConfiguration": "Other configuration",
       "confirmationHint": "Settings requiring care will be confirmed before saving.",
       "confirmTitle": "Save settings requiring care?",
+      "legalDocument": "Legal document",
+      "privacyPolicy": "Privacy policy",
+      "termsOfService": "Terms of service",
+      "documentLanguage": "Language",
+      "markdownPreview": "Formatted preview",
       "restoreDefault": "Restore default",
       "levelThresholds": "Auto-promotion thresholds",
       "levelThreshold": "Level {{level}} auto-promotion threshold"
@@ -2177,7 +2181,16 @@
       },
       "statusActive": "Active",
       "statusUpcoming": "Upcoming",
-      "statusEnded": "Ended"
+      "statusEnded": "Ended",
+      "endedHistory": "Ended periods",
+      "historyTitle": "Ended sign-in activities",
+      "historyDescription": "Review ended periods, adjust their display details, or copy one as a new period.",
+      "backToActivities": "Back to activities",
+      "viewDetails": "View details",
+      "copyAsNew": "Copy as new period",
+      "historyEmpty": "No ended sign-in activities",
+      "historyEmptyBody": "Periods appear here automatically once they end.",
+      "actionsColumn": "Actions"
     }
   },
   "user": {

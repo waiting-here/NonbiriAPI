@@ -1,3 +1,4 @@
+@import './scrollbars.css';
 .harbor-frame {
   display: block;
   width: 100%;
@@ -20,4 +21,53 @@ html:has(.harbor-frame[data-harbor-immersive]) body {
 }
 .harbor-page #harbor-last {
   padding: 1rem;
+}
+.harbor-board-controls,
+.harbor-board-filters,
+.harbor-contender {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2) var(--nb-space-3);
+}
+.harbor-board-controls {
+  justify-content: space-between;
+  margin-block-end: var(--nb-space-3);
+}
+.harbor-board-controls .nb-seg {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.harbor-board-controls .nb-seg span,
+.harbor-live {
+  white-space: nowrap;
+}
+.harbor-board-filters select {
+  width: auto;
+  min-width: 7rem;
+}
+.harbor-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.25em 0.65em;
+  border-radius: 2em;
+  color: var(--nb-color-accent);
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, currentColor 13%, transparent),
+    var(--nb-color-surface),
+    color-mix(in srgb, var(--nb-color-success) 11%, transparent)
+  );
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.harbor-live::before {
+  content: '';
+  width: 0.5em;
+  height: 0.5em;
+  transform: rotate(45deg);
+  background: currentColor;
+  box-shadow: 0 0 0.55em currentColor;
 }

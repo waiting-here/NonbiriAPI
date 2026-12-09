@@ -5,7 +5,7 @@ import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { Fold, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { DiscoveryFailureNotice, CoreErrorPanel, CoreLoading, CoreTime } from '../components';
-import { connectionAPI, resourcePath } from './api';
+import { connectionAPI, normalizeDiscoverySource, resourcePath } from './api';
 import { connectionKeys } from './ResourceList';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
@@ -89,6 +89,12 @@ function SourceDetails({
     'PATCH',
     (signal) => connectionAPI.source(source.id, signal),
     () => undefined,
+    undefined,
+    {
+      key: [...connectionKeys.root(accountId), 'source', source.id],
+      id: source.id,
+      decode: normalizeDiscoverySource,
+    },
   );
   const remove = useMetadataOperation(
     accountId,

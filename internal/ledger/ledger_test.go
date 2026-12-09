@@ -136,6 +136,18 @@ WHERE id=? AND state IN ('accepted','running') AND ledger_rows_remaining=?`,
 	if err != nil || called || replayed.OperationID != settled.OperationID || replayed.LedgerSeq != settled.LedgerSeq {
 		t.Fatalf("source replay = (%+v,%v), called=%v", replayed, err, called)
 	}
+	replayMeta.OperationID = fundMeta.OperationID
+	collision, err := NewForwardSettle(replayMeta, requestID, forward.ID, platform.ID, destination, AmountFromMilli(100), AmountFromMilli(80))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ConsumeReserved(ctx, tx, ref, collision, func(context.Context, *sql.Tx) error {
+		t.Fatal("conflicting replay applied a second settlement")
+		return nil
+	})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("operation ID and source identify different receipts: %v", err)
+	}
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}

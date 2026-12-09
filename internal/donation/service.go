@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
-	"github.com/waiting-here/NonbiriAPI/internal/smartbackoff"
 	"math/big"
 	"net/http"
 	"reflect"
@@ -190,12 +189,12 @@ donation_id,endpoint_key_id,display_head,display_tail,canonical_base_url,connect
 price_used_mag,price_reserved_mag,calls_used,calls_reserved,tokens_used,tokens_reserved,
 failure_streak,streak_generation,next_claim_seq,next_fold_seq,created_at,updated_at,
 authorized_expires_at,expires_at,mainstream_channel_id,mainstream_channel_revision,
-mainstream_channel_name,mainstream_channel_category,source_endpoint_key_id,report_fingerprint,failure_disable_threshold)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+mainstream_channel_name,mainstream_channel_category,source_endpoint_key_id,report_fingerprint,failure_disable_threshold,breakdown_started_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			donationID, key.id, key.head, key.tail, key.baseURL, key.connector,
 			zero, zero, zero, zero, zero, zero, zero, db.EncodeU128(one), db.EncodeU128(one), db.EncodeU128(one), now, now,
 			key.expiresAt, key.expiresAt, key.channelID, key.channelRevision, key.channelName, key.channelCategory,
-			key.id, key.reportFingerprint, key.failureDisableThreshold.Decimal())
+			key.id, key.reportFingerprint, key.failureDisableThreshold.Decimal(), now)
 		if err != nil {
 			return Donation{}, classifyWrite("create donation key", err)
 		}
@@ -204,16 +203,6 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			return Donation{}, ErrInvariant
 		}
 		members[key.id] = donationKeyID
-		required, err := s.reviewMaterial.CaptureDonationKey(ctx, tx, donationKeyID, key.id, time.Unix(now, 0))
-		if err != nil {
-			return Donation{}, mapReviewError(err)
-		}
-		if required {
-			autoApprove = false
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE donation_keys SET breakdown_started_at=? WHERE id=?`, now, donationKeyID); err != nil {
-			return Donation{}, err
-		}
 		defaultSettings = append(defaultSettings, KeySetting{
 			DonationKeyID: donationKeyID,
 			Enabled:       true,
@@ -225,6 +214,11 @@ endpoint_key_id,donation_key_id,donation_id,created_at) VALUES(?,?,?,?)`,
 			return Donation{}, classifyWrite("create membership", err)
 		}
 	}
+	required, err := s.reviewMaterial.CaptureSubmission(ctx, tx, donationID, len(keys))
+	if err != nil {
+		return Donation{}, mapReviewError(err)
+	}
+	autoApprove = autoApprove && !required
 	if autoApprove {
 		if err := applyApprovalKeySettingsTx(ctx, tx, donationID, defaultSettings, now); err != nil {
 			return Donation{}, err
@@ -458,12 +452,13 @@ func (s *Service) ReviewSteward(
 }
 
 type roleDonationMutation struct {
-	trainee  *ManagedKeyReceipt
-	admin    AdminDonation
-	steward  StewardDonation
-	status   int
-	body     []byte
-	replayed bool
+	trainee     *ManagedKeyReceipt
+	originalKey *KeyManagementResult
+	admin       AdminDonation
+	steward     StewardDonation
+	status      int
+	body        []byte
+	replayed    bool
 }
 
 func (result roleDonationMutation) adminResult() resources.MutationResult[AdminDonation] {
@@ -778,12 +773,11 @@ func (s *Service) ManageKeySteward(
 	actorUserID, donationID, keyID int64,
 	mutation resources.ControlMutation,
 	input KeyManagementInput,
-) (resources.MutationResult[StewardDonation], error) {
+) (resources.MutationResult[any], error) {
 	if actorUserID <= 0 || !validMutation(mutation, http.MethodPatch, routeStewardKey, donationID, keyID) {
-		return resources.MutationResult[StewardDonation]{}, ErrInvalidRequest
+		return resources.MutationResult[any]{}, ErrInvalidRequest
 	}
-	result, err := s.manageKey(ctx, reviewerSteward, actorUserID, donationID, keyID, mutation, input)
-	return result.stewardResult(), err
+	return s.ManageKeySession(ctx, actorUserID, donationID, keyID, mutation, input)
 }
 
 func (s *Service) manageKey(
@@ -829,43 +823,21 @@ func (s *Service) manageKey(
 			if stored.DonationID != "" {
 				return replayManagedKeyReceipt(ctx, tx, decision, scope, stored)
 			}
-			key, err := s.managedKeyTx(ctx, tx, scope, donationID, keyID, now)
-			if err != nil {
-				return roleDonationMutation{}, err
+		} else {
+			var stored struct {
+				ID string `json:"id"`
 			}
-			out := resources.MutationResult[ManagedKeyReceipt]{Value: ManagedKeyReceipt{DonationID: key.DonationID, KeyID: key.KeyID, DonationRevision: key.DonationRevision, Key: key}, Status: decision.HTTPStatus, Replayed: true}
-			impact, err := scope.Impact(ctx, tx, keyID)
-			if err != nil {
-				return roleDonationMutation{}, err
+			if err := json.Unmarshal(decision.ResponseBody, &stored); err != nil {
+				return roleDonationMutation{}, ErrInvariant
 			}
-			out.Value.Key.BindingCount, out.Value.Key.Idle = impact.BindingCount, impact.BindingCount == "0"
-			out.Value.Key.VisibleModels, out.Value.Key.VisibleModelsTruncated = impact.VisibleModels, impact.VisibleModelsTruncated
-			body, err := json.Marshal(out.Value)
-			return roleDonationMutation{trainee: &out.Value, status: out.Status, body: body, replayed: true}, err
+			if stored.ID != "" {
+				return replayRoleDonation(ctx, tx, decision, role, actorID, donationID)
+			}
 		}
-		var stored struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(decision.ResponseBody, &stored); err != nil {
+		if role == reviewerAdmin {
 			return roleDonationMutation{}, ErrInvariant
 		}
-		if stored.ID != "" {
-			return replayRoleDonation(ctx, tx, decision, role, actorID, donationID)
-		}
-		// Older redacted receipts contain only one key and cannot supply a full donation.
-		value, err := getAdminDonationTx(ctx, tx, donationID, now)
-		if err != nil {
-			return roleDonationMutation{}, err
-		}
-		result := roleDonationMutation{status: decision.HTTPStatus, replayed: true}
-		if role == reviewerAdmin {
-			result.admin = value
-			result.body, err = json.Marshal(value)
-		} else {
-			result.steward = stewardFromAdmin(value, actorID)
-			result.body, err = json.Marshal(result.steward)
-		}
-		return result, err
+		return replayKeyManagementResult(decision, donationID, keyID, mutation.CanonicalBody)
 	}
 	expiry, err := materializeDonationExpiryStateTx(ctx, tx, donationID, now)
 	if err != nil {
@@ -934,17 +906,10 @@ func (s *Service) manageKey(
 }
 
 func replayRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.Decision, role reviewerRole, actorID, donationID int64) (roleDonationMutation, error) {
-	stored, _, err := unwrapReviewReceipt(decision.ResponseBody)
-	if err != nil {
-		return roleDonationMutation{}, err
-	}
-	body, err := smartbackoff.ProjectReceipt(stored)
-	if err != nil {
-		return roleDonationMutation{}, ErrInvariant
-	}
-	result := roleDonationMutation{status: decision.HTTPStatus, body: body, replayed: true}
+	stored := decision.ResponseBody
+	result := roleDonationMutation{status: decision.HTTPStatus, replayed: true}
 	if role == reviewerSteward || role == reviewerGranted || role == reviewerTrainee {
-		if err := json.Unmarshal(stored, &result.steward); err != nil {
+		if err := json.Unmarshal(stored, &result.steward); err != nil || result.steward.ID == "" {
 			return roleDonationMutation{}, ErrInvariant
 		}
 		if result.steward.Handling.State == "" {
@@ -993,7 +958,9 @@ func replayRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.De
 		}
 		return result, nil
 	}
-	if err := json.Unmarshal(stored, &result.admin); err != nil {
+	var err error
+	result.body, err = adminReceiptFields.decode(stored, &result.admin)
+	if err != nil || result.admin.ID == "" {
 		return roleDonationMutation{}, ErrInvariant
 	}
 	changed := false
@@ -1021,7 +988,6 @@ func replayRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.De
 		}
 	}
 	if changed {
-		var err error
 		result.body, err = json.Marshal(result.admin)
 		if err != nil {
 			return roleDonationMutation{}, ErrInvariant
@@ -1413,19 +1379,20 @@ func beginMutation(ctx context.Context, tx *sql.Tx, actorKind string, actorID in
 
 func replay[T any](decision idempotency.Decision) (resources.MutationResult[T], error) {
 	var value T
-	if len(decision.ResponseBody) != 0 {
-		if err := json.Unmarshal(decision.ResponseBody, &value); err != nil {
-			return resources.MutationResult[T]{}, ErrInvariant
+	body := decision.ResponseBody
+	var err error
+	switch v := any(&value).(type) {
+	case *Donation:
+		body, err = ownerReceiptFields.decode(body, v)
+	case *FailurePolicy:
+		body, err = policyReceiptFields.decode(body, v)
+	default:
+		if len(body) != 0 {
+			err = json.Unmarshal(body, &value)
 		}
 	}
-	body := append([]byte(nil), decision.ResponseBody...)
-	switch any(value).(type) {
-	case Donation, FailurePolicy, ManagedKeyReceipt:
-		var err error
-		body, err = smartbackoff.ProjectReceipt(body)
-		if err != nil {
-			return resources.MutationResult[T]{}, ErrInvariant
-		}
+	if err != nil {
+		return resources.MutationResult[T]{}, ErrInvariant
 	}
 	return resources.MutationResult[T]{Value: value, Status: decision.HTTPStatus,
 		Body: body, Replayed: true}, nil

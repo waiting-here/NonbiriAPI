@@ -1,12 +1,15 @@
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { clearStationSession } from '@shared/charityManagement';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState, SectionHead } from '@shared/components/States';
+import { isForbidden, isUnauthorized } from '@shared/query/http';
 import {
   Button,
   ChoiceRow,
+  DataTable,
   Field,
   Fields,
   FormActions,
@@ -19,7 +22,9 @@ import {
   Sheet,
   StatusBadge,
   Toggle,
+  type DataColumn,
 } from '@shared/components/ui';
+import { ButtonLink } from '../operations/ButtonLink';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { assetName } from '@shared/rewards/copy';
@@ -453,50 +458,159 @@ function AttendanceEditor({
   );
 }
 
-export function AttendanceManagement({ account, enabled }: { account: string; enabled: boolean }) {
+export function AttendanceManagement({
+  account,
+  enabled,
+  mode = 'active',
+}: {
+  account: string;
+  enabled: boolean;
+  mode?: 'active' | 'ended';
+}) {
   const { t } = useTranslation();
+  const client = useQueryClient();
+  const isEnded = mode === 'ended';
+  const [detailSnapshot, setDetailSnapshot] = useState<AttendancePeriod | null>(null);
   const [editor, setEditor] = useState<{
     mode: 'new' | 'copy' | 'edit';
     source?: AttendancePeriod;
   } | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const pendingEditor = editorOpen ? null : editor;
-  const blockedEditor = (mode: NonNullable<typeof editor>['mode'], id?: string) =>
-    Boolean(pendingEditor && (pendingEditor.mode !== mode || pendingEditor.source?.id !== id));
+  const blockedEditor = (editorMode: NonNullable<typeof editor>['mode'], id?: string) =>
+    Boolean(
+      pendingEditor && (pendingEditor.mode !== editorMode || pendingEditor.source?.id !== id),
+    );
   const openEditor = (next: NonNullable<typeof editor>) => {
     if (blockedEditor(next.mode, next.source?.id)) return;
+    setDetailSnapshot(null);
     if (!pendingEditor) setEditor(next);
     setEditorOpen(true);
   };
-  const { query, pager } = useAttendancePage(true, account, enabled);
+  const { query, pager } = useAttendancePage(true, account, enabled, mode);
   const assets = useQuery({
     queryKey: [...rewardKeys.admin, account, 'assets'],
     queryFn: ({ signal }) => getAssets(true, signal),
     enabled,
   });
+  useEffect(() => {
+    if (isUnauthorized(query.error) || isUnauthorized(assets.error)) {
+      clearStationSession(client, 'admin');
+    }
+  }, [assets.error, client, query.error]);
+
+  const activeDetail = detailSnapshot
+    ? (query.data?.items.find((item) => item.id === detailSnapshot.id) ?? detailSnapshot)
+    : null;
+
+  const historyColumns: DataColumn<AttendancePeriod>[] = [
+    {
+      key: 'name',
+      header: t('admin.attendance.name'),
+      cell: 'title',
+      render: (period) => (
+        <div className="nb-inline">
+          <strong>{period.title}</strong>
+          <StatusBadge tone={period.published ? 'ok' : 'neutral'}>
+            {t(period.published ? 'admin.attendance.published' : 'admin.attendance.draft')}
+          </StatusBadge>
+        </div>
+      ),
+    },
+    {
+      key: 'schedule',
+      header: t('admin.attendance.schedule'),
+      cell: 'meta',
+      render: (period) => (
+        <span>
+          <time dateTime={period.start_date}>{period.start_date}</time> —{' '}
+          <time dateTime={period.end_date}>{period.end_date}</time>
+        </span>
+      ),
+    },
+    {
+      key: 'mode',
+      header: t('admin.attendance.mode'),
+      cell: 'meta',
+      render: (period) =>
+        t(
+          period.mode === 'consecutive'
+            ? 'admin.attendance.consecutive'
+            : 'admin.attendance.cumulative',
+        ),
+    },
+    {
+      key: 'rewards',
+      header: t('admin.attendance.rewards'),
+      cell: 'meta',
+      align: 'num',
+      render: (period) => formatCount(period.tiers.length).display,
+    },
+    {
+      key: 'actions',
+      header: t('admin.attendance.actionsColumn'),
+      cell: 'action',
+      render: (period) => (
+        <div className="nb-actions">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => setDetailSnapshot(period)}
+          >
+            {t('admin.attendance.viewDetails')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={blockedEditor('edit', period.id)}
+            onClick={() => openEditor({ mode: 'edit', source: period })}
+          >
+            {t('admin.attendance.edit')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={blockedEditor('copy', period.id)}
+            onClick={() => openEditor({ mode: 'copy', source: period })}
+          >
+            {t('admin.attendance.copyAsNew')}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <section
-      id="attendance"
+      id={isEnded ? 'attendance-history' : 'attendance'}
       className="attendance-management"
-      aria-label={t('admin.attendance.title')}
+      aria-label={t(isEnded ? 'admin.attendance.historyTitle' : 'admin.attendance.title')}
     >
-      <SectionHead
-        title={t('admin.attendance.title')}
-        actions={
-          query.data && (
-            <Button
-              type="button"
-              variant="primary"
-              disabled={blockedEditor('new')}
-              onClick={() => openEditor({ mode: 'new' })}
-            >
-              {t('admin.attendance.create')}
-            </Button>
-          )
-        }
-      />
+      {!isEnded ? (
+        <SectionHead
+          title={t('admin.attendance.title')}
+          actions={
+            <div className="nb-actions">
+              <ButtonLink variant="secondary" size="sm" to="/activities/attendance/history">
+                {t('admin.attendance.endedHistory')}
+              </ButtonLink>
+              {query.data && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={blockedEditor('new')}
+                  onClick={() => openEditor({ mode: 'new' })}
+                >
+                  {t('admin.attendance.create')}
+                </Button>
+              )}
+            </div>
+          }
+        />
+      ) : null}
       {pendingEditor && (
-        <div className="nb-cluster">
+        <div className="nb-inline">
           <span>
             {t('admin.audit.attendancePending', {
               title: pendingEditor.source?.title ?? t('admin.attendance.create'),
@@ -527,12 +641,89 @@ export function AttendanceManagement({ account, enabled }: { account: string; en
           assetsReady={!!assets.data && !assets.error}
         />
       )}
+      {activeDetail && !editorOpen && (
+        <Sheet
+          open
+          size="lg"
+          title={activeDetail.title}
+          closeLabel={t('common.close')}
+          onClose={() => setDetailSnapshot(null)}
+        >
+          <div className="attendance-management">
+            <div className="nb-inline">
+              <StatusBadge tone="neutral">{t('admin.attendance.statusEnded')}</StatusBadge>
+              <StatusBadge tone={activeDetail.published ? 'ok' : 'neutral'}>
+                {t(
+                  activeDetail.published ? 'admin.attendance.published' : 'admin.attendance.draft',
+                )}
+              </StatusBadge>
+            </div>
+            <div className="attendance-management__body">
+              <CampaignCover cover={activeDetail.cover} className="attendance-management__cover" />
+              <div className="attendance-management__summary">
+                <p>
+                  <time dateTime={activeDetail.start_date}>{activeDetail.start_date}</time> —{' '}
+                  <time dateTime={activeDetail.end_date}>{activeDetail.end_date}</time> ·{' '}
+                  {t(
+                    activeDetail.mode === 'consecutive'
+                      ? 'admin.attendance.consecutive'
+                      : 'admin.attendance.cumulative',
+                  )}
+                </p>
+                {activeDetail.description && (
+                  <MarkdownText>{activeDetail.description}</MarkdownText>
+                )}
+                <ul className="attendance-management__rewards">
+                  {activeDetail.tiers.map((tier) => (
+                    <li
+                      className={
+                        tier.featured
+                          ? 'attendance-management__tier attendance-milestone--featured'
+                          : 'attendance-management__tier'
+                      }
+                      key={tier.days}
+                    >
+                      <MilestoneHeading days={tier.days} featured={tier.featured} />
+                      <RewardSummary items={tier.rewards} assets={assets.data ?? []} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <FormActions>
+              <Button
+                type="button"
+                disabled={blockedEditor('edit', activeDetail.id)}
+                onClick={() => openEditor({ mode: 'edit', source: activeDetail })}
+              >
+                {t('admin.attendance.edit')}
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={blockedEditor('copy', activeDetail.id)}
+                onClick={() => openEditor({ mode: 'copy', source: activeDetail })}
+              >
+                {t('admin.attendance.copyAsNew')}
+              </Button>
+            </FormActions>
+          </div>
+        </Sheet>
+      )}
       {query.isPending ? (
         <LoadingState />
       ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        <ErrorState
+          error={query.error}
+          onRetry={isForbidden(query.error) ? undefined : () => void query.refetch()}
+        />
       ) : null}
-      {assets.error && <ErrorState error={assets.error} onRetry={() => void assets.refetch()} />}
+      {assets.error && (
+        <ErrorState
+          error={assets.error}
+          onRetry={isForbidden(assets.error) ? undefined : () => void assets.refetch()}
+        />
+      )}
       {query.data && (
         <p className="nb-small nb-muted">
           {t('admin.attendance.siteDate', {
@@ -542,90 +733,112 @@ export function AttendanceManagement({ account, enabled }: { account: string; en
         </p>
       )}
       {query.data?.items.length === 0 && (
-        <EmptyState title={t('admin.attendance.empty')} body={t('admin.attendance.emptyBody')} />
+        <EmptyState
+          title={t(isEnded ? 'admin.attendance.historyEmpty' : 'admin.attendance.empty')}
+          body={t(isEnded ? 'admin.attendance.historyEmptyBody' : 'admin.attendance.emptyBody')}
+        />
       )}
-      <div className="attendance-management__list">
-        {query.data?.items.map((period) => (
-          <Panel key={period.id} aria-label={period.title} className="attendance-management__card">
-            <PanelHead
-              level={3}
-              title={period.title}
-              actions={
-                <>
-                  <StatusBadge
-                    tone={
-                      period.status === 'active'
-                        ? 'ok'
-                        : period.status === 'upcoming'
-                          ? 'info'
-                          : 'neutral'
-                    }
-                  >
-                    {t(
-                      period.status === 'active'
-                        ? 'admin.attendance.statusActive'
-                        : period.status === 'upcoming'
-                          ? 'admin.attendance.statusUpcoming'
-                          : 'admin.attendance.statusEnded',
-                    )}
-                  </StatusBadge>
-                  <StatusBadge tone={period.published ? 'ok' : 'neutral'}>
-                    {t(period.published ? 'admin.attendance.published' : 'admin.attendance.draft')}
-                  </StatusBadge>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={blockedEditor('edit', period.id)}
-                    onClick={() => openEditor({ mode: 'edit', source: period })}
-                  >
-                    {t('admin.attendance.edit')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={blockedEditor('copy', period.id)}
-                    onClick={() => openEditor({ mode: 'copy', source: period })}
-                  >
-                    {t('admin.audit.copyAttendance')}
-                  </Button>
-                </>
-              }
+      {isEnded ? (
+        query.data && query.data.items.length > 0 ? (
+          <Panel>
+            <DataTable
+              caption={t('admin.attendance.historyTitle')}
+              rows={query.data.items}
+              rowKey={(period) => period.id}
+              columns={historyColumns}
             />
-            <PanelBody>
-              <div className="attendance-management__body">
-                <CampaignCover cover={period.cover} className="attendance-management__cover" />
-                <div className="attendance-management__summary">
-                  <p>
-                    <time dateTime={period.start_date}>{period.start_date}</time> —{' '}
-                    <time dateTime={period.end_date}>{period.end_date}</time> ·{' '}
-                    {t(
-                      period.mode === 'consecutive'
-                        ? 'admin.attendance.consecutive'
-                        : 'admin.attendance.cumulative',
-                    )}
-                  </p>
-                  {period.description && <MarkdownText>{period.description}</MarkdownText>}
-                  <ul className="attendance-management__rewards">
-                    {period.tiers.map((tier) => (
-                      <li
-                        className={
-                          tier.featured
-                            ? 'attendance-management__tier attendance-milestone--featured'
-                            : 'attendance-management__tier'
-                        }
-                        key={tier.days}
-                      >
-                        <MilestoneHeading days={tier.days} featured={tier.featured} />
-                        <RewardSummary items={tier.rewards} assets={assets.data ?? []} />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </PanelBody>
           </Panel>
-        ))}
-      </div>
+        ) : null
+      ) : (
+        <div className="attendance-management__list">
+          {query.data?.items.map((period) => (
+            <Panel
+              key={period.id}
+              aria-label={period.title}
+              className="attendance-management__card"
+            >
+              <PanelHead
+                level={3}
+                title={period.title}
+                actions={
+                  <>
+                    <StatusBadge
+                      tone={
+                        period.status === 'active'
+                          ? 'ok'
+                          : period.status === 'upcoming'
+                            ? 'info'
+                            : 'neutral'
+                      }
+                    >
+                      {t(
+                        period.status === 'active'
+                          ? 'admin.attendance.statusActive'
+                          : period.status === 'upcoming'
+                            ? 'admin.attendance.statusUpcoming'
+                            : 'admin.attendance.statusEnded',
+                      )}
+                    </StatusBadge>
+                    <StatusBadge tone={period.published ? 'ok' : 'neutral'}>
+                      {t(
+                        period.published ? 'admin.attendance.published' : 'admin.attendance.draft',
+                      )}
+                    </StatusBadge>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={blockedEditor('edit', period.id)}
+                      onClick={() => openEditor({ mode: 'edit', source: period })}
+                    >
+                      {t('admin.attendance.edit')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={blockedEditor('copy', period.id)}
+                      onClick={() => openEditor({ mode: 'copy', source: period })}
+                    >
+                      {t('admin.audit.copyAttendance')}
+                    </Button>
+                  </>
+                }
+              />
+              <PanelBody>
+                <div className="attendance-management__body">
+                  <CampaignCover cover={period.cover} className="attendance-management__cover" />
+                  <div className="attendance-management__summary">
+                    <p>
+                      <time dateTime={period.start_date}>{period.start_date}</time> —{' '}
+                      <time dateTime={period.end_date}>{period.end_date}</time> ·{' '}
+                      {t(
+                        period.mode === 'consecutive'
+                          ? 'admin.attendance.consecutive'
+                          : 'admin.attendance.cumulative',
+                      )}
+                    </p>
+                    {period.description && <MarkdownText>{period.description}</MarkdownText>}
+                    <ul className="attendance-management__rewards">
+                      {period.tiers.map((tier) => (
+                        <li
+                          className={
+                            tier.featured
+                              ? 'attendance-management__tier attendance-milestone--featured'
+                              : 'attendance-management__tier'
+                          }
+                          key={tier.days}
+                        >
+                          <MilestoneHeading days={tier.days} featured={tier.featured} />
+                          <RewardSummary items={tier.rewards} assets={assets.data ?? []} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </PanelBody>
+            </Panel>
+          ))}
+        </div>
+      )}
       {query.data && (
         <PagePagination
           metadata={attendanceMetadata(query.data)}

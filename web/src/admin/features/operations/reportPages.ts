@@ -211,18 +211,8 @@ export function getReportPage(
       page: window.page,
       page_size: window.pageSize,
     }),
-    (value) => {
-      const result = normalizedPage(
-        value,
-        'report case page',
-        window,
-        normalizeReportSummary,
-        (item) => item.id,
-      );
-      if (safeStatus && result.data.some((item) => item.status !== safeStatus))
-        invalidResponse('report status filter');
-      return result;
-    },
+    (value) =>
+      normalizedPage(value, 'report case page', window, normalizeReportSummary, (item) => item.id),
     { signal },
   );
 }

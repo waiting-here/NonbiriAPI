@@ -647,7 +647,7 @@ FROM dispatch_claims WHERE logical_request_id=?`, request.ID).Scan(&nonterminalC
 			}
 		}
 		if !request.Route.IsCharity() {
-			if err := sessionheader.Finish(callbackCtx, callbackTx, request.ID, at); err != nil {
+			if err := sessionheader.Personal.Finish(callbackCtx, callbackTx, request.ID, at); err != nil {
 				return err
 			}
 		}

@@ -1,3 +1,4 @@
+import './amber.css';
 import { useStageSize } from './stage-size';
 import { useBackgroundSources } from './sources';
 import { amberAppearancePlacement } from '../activities/gacha/amber/layout';
