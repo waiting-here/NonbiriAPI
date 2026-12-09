@@ -260,7 +260,7 @@ test('protocol unlink preserves a shared credential and deletion refreshes donat
       await expect(removedRow).toHaveCount(0);
     } finally {
       releaseKeyList();
-      await page.unroute(keyListPath);
+      await page.unrouteAll({ behavior: 'wait' });
     }
     expect(await api<Credential>(owner, state, '/api/credentials/' + shared.id)).toMatchObject({
       revision: shared.revision,
