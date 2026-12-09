@@ -249,6 +249,8 @@ it('retries the original date and key after an uncertain sign-in across midnight
 });
 
 it('exposes the #attendance anchor, hides when no active or upcoming period remains, and refetches on wakeup past site midnight', async () => {
+  const midnight = Date.parse('2026-11-04T00:00:00+08:00');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(midnight - 60_000);
   const view = await renderWithProviders(<AttendanceSection account="7" />, { station: 'user' });
   view.queryClient.setQueryData(['user', 'session'], attendanceAccount);
   const entryKey = attendanceKeys.entry('7');
@@ -265,18 +267,15 @@ it('exposes the #attendance anchor, hides when no active or upcoming period rema
   await waitFor(() => expect(view.queryClient.getQueryState(entryKey)?.isInvalidated).toBe(true));
 
   const callsBeforeWakeup = api.list.mock.calls.length;
+  fireEvent(document, new Event('visibilitychange'));
+  expect(api.list).toHaveBeenCalledTimes(callsBeforeWakeup);
   page = attendancePage([]);
-  const afterMidnight = Date.parse('2026-11-03T00:00:00Z') - 480 * 60_000 + 86_400_000 + 5_000;
-  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(afterMidnight);
-  try {
-    fireEvent(document, new Event('visibilitychange'));
-    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(callsBeforeWakeup));
-    await waitFor(() =>
-      expect(screen.queryByRole('region', { name: 'Sign-in activities' })).not.toBeInTheDocument(),
-    );
-  } finally {
-    nowSpy.mockRestore();
-  }
+  clock.mockReturnValue(midnight + 5_000);
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(callsBeforeWakeup));
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'Sign-in activities' })).not.toBeInTheDocument(),
+  );
 });
 
 it('retains the maintenance notice when attendance is paused with zero items', async () => {
