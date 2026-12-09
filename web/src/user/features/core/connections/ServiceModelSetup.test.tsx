@@ -143,3 +143,21 @@ it('opens manual entry for a new key without an automatic catalog', async () => 
   expect(screen.getByText('Manual catalog editor')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Fetch models' })).not.toBeInTheDocument();
 });
+
+it('keeps the unsubmitted search when returning from manual list maintenance', async () => {
+  const view = await renderWithProviders(
+    <ServiceModelSetup
+      accountId="1"
+      entry={fixture('endpoint.json')}
+      entryKey={fixture('endpoint_key.json')}
+    />,
+    { station: 'user', role: 'user', locale: 'en' },
+  );
+  const query = screen.getByRole('searchbox');
+  await view.user.type(query, 'same-prefix-target-b');
+  await view.user.click(screen.getByRole('tab', { name: 'Manual models' }));
+  expect(screen.getByText('Manual catalog editor')).toBeVisible();
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  await view.user.click(screen.getByRole('tab', { name: userEn.user.services.pulledModels }));
+  expect(screen.getByRole('searchbox')).toHaveValue('same-prefix-target-b');
+});

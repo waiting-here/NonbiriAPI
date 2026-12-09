@@ -34,9 +34,6 @@ export function DirectoryBatch({
   const saves = useRef<Record<string, () => Promise<boolean>>>({});
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
-  const [provider, setProvider] = useState('');
-  const [types, setTypes] = useState<ModelType[]>([]);
-  const [services, setServices] = useState<NativeService[]>([]);
   const availableServices = [
     ...new Set(Object.values(grants).flatMap((key) => key.native_services ?? [])),
   ];
@@ -59,6 +56,9 @@ export function DirectoryBatch({
   }, []);
   const register = useCallback((id: string, save: () => Promise<boolean>) => {
     saves.current[id] = save;
+    return () => {
+      delete saves.current[id];
+    };
   }, []);
   const [expansions, setExpansions] = useState<Record<string, boolean>>({});
   const remaining = rows.filter((row) => !states[row.id]?.complete);
@@ -84,44 +84,14 @@ export function DirectoryBatch({
           />
         </Fold>
       ) : null}
-      {rows.length > 1 ? (
-        <Fold title={t('common.connections.bulkModelSettings')}>
-          <Field label={t('common.connections.provider')}>
-            {(props) => (
-              <input
-                {...props}
-                value={provider}
-                disabled={locked}
-                onChange={(event) => setProvider(event.target.value)}
-              />
-            )}
-          </Field>
-          <ModelTypesField value={types} onChange={setTypes} disabled={locked} />
-          {availableServices.length > 0 && (
-            <NativeServicesField
-              options={availableServices}
-              value={services}
-              onChange={setServices}
-              disabled={locked}
-            />
-          )}
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            disabled={locked || (!provider.trim() && !types.length && !services.length)}
-            onClick={() =>
-              setBulk((previous) => ({
-                provider,
-                types,
-                services,
-                generation: previous.generation + 1,
-              }))
-            }
-          >
-            {t('common.connections.applyToUnedited')}
-          </button>
-        </Fold>
-      ) : null}
+      <BatchDefaults
+        visible={rows.length > 1}
+        locked={locked}
+        availableServices={availableServices}
+        onApply={(value) =>
+          setBulk((previous) => ({ ...value, generation: previous.generation + 1 }))
+        }
+      />
       <fieldset disabled={busy} className="nb-stack connection-model-batch">
         {rows.map((row) => (
           <div key={row.id} id={'mapping-' + row.id}>
@@ -241,5 +211,54 @@ export function DirectoryBatch({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function BatchDefaults({
+  visible,
+  locked,
+  availableServices,
+  onApply,
+}: {
+  visible: boolean;
+  locked: boolean;
+  availableServices: NativeService[];
+  onApply: (value: { provider: string; types: ModelType[]; services: NativeService[] }) => void;
+}) {
+  const { t } = useTranslation();
+  const [provider, setProvider] = useState('');
+  const [types, setTypes] = useState<ModelType[]>([]);
+  const [services, setServices] = useState<NativeService[]>([]);
+  if (!visible) return null;
+  return (
+    <Fold title={t('common.connections.bulkModelSettings')}>
+      <Field label={t('common.connections.provider')}>
+        {(props) => (
+          <input
+            {...props}
+            value={provider}
+            disabled={locked}
+            onChange={(event) => setProvider(event.target.value)}
+          />
+        )}
+      </Field>
+      <ModelTypesField value={types} onChange={setTypes} disabled={locked} />
+      {availableServices.length > 0 && (
+        <NativeServicesField
+          options={availableServices}
+          value={services}
+          onChange={setServices}
+          disabled={locked}
+        />
+      )}
+      <button
+        type="button"
+        className="nb-btn nb-btn--secondary"
+        disabled={locked || (!provider.trim() && !types.length && !services.length)}
+        onClick={() => onApply({ provider, types, services })}
+      >
+        {t('common.connections.applyToUnedited')}
+      </button>
+    </Fold>
   );
 }

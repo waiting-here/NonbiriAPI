@@ -262,12 +262,12 @@ export function RawErrorViewer({
   const decoded = useMemo(() => {
     try {
       const bytes = errorBytes(body);
-      return { bytes, text: new TextDecoder().decode(bytes) };
+      let text: string | undefined;
+      return { bytes, text: () => (text ??= new TextDecoder().decode(bytes)) };
     } catch {
       return null;
     }
   }, [body]);
-  const raw = decoded?.text ?? '';
   const synthetic = body.content_type === 'application/vnd.nonbiriapi.image-diagnostic+json';
   const emptyBody =
     body.save_state === 'saved' && body.bytes_saved === 0 && decoded?.bytes.length === 0;
@@ -285,6 +285,7 @@ export function RawErrorViewer({
     [],
   );
   function format() {
+    if (!decoded) return;
     worker.current?.terminate();
     if (timer.current) clearTimeout(timer.current);
     setFormatting(true);
@@ -314,7 +315,7 @@ export function RawErrorViewer({
         finish();
         setNotice(t('common.diagnostics.formattingTimedOut'));
       }, 2000);
-      current.postMessage({ raw, truncated: body.truncated });
+      current.postMessage({ raw: decoded.text(), truncated: body.truncated });
     } catch {
       setFormatting(false);
       setNotice(t('common.diagnostics.formattingIsUnavailable'));
@@ -332,6 +333,7 @@ export function RawErrorViewer({
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
   if (!decoded) return <p role="alert">{t('common.diagnostics.couldNotLoadTheErrorBody')}</p>;
+  const displayText = () => (showRaw ? decoded.text() : (formatted ?? decoded.text()));
   return (
     <div className="request-diagnostics">
       {body.ipv4_redacted && (
@@ -376,7 +378,7 @@ export function RawErrorViewer({
           className="nb-btn nb-btn--secondary"
           type="button"
           onClick={() => {
-            void copyText(showRaw ? raw : (formatted ?? raw)).then((ok) =>
+            void copyText(displayText()).then((ok) =>
               setNotice(ok ? t('common.diagnostics.copied') : t('common.diagnostics.copyFailed')),
             );
           }}
@@ -397,10 +399,14 @@ export function RawErrorViewer({
         {emptyBody && !synthetic ? (
           <p>{t('common.diagnostics.savedBodyEmpty')}</p>
         ) : (
-          <pre>{showRaw ? raw : (formatted ?? raw)}</pre>
+          <BodyPreview text={displayText} />
         )}
       </Fold>
       {notice && <p role="status">{notice}</p>}
     </div>
   );
+}
+
+function BodyPreview({ text }: { text: () => string }) {
+  return <pre>{text()}</pre>;
 }
