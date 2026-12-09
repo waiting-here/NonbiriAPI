@@ -23,6 +23,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Batch queued access observations and mark the selected session header once after dispatch. Expire request-rate counters by deadline.
 - Reuse validated request bodies and continuation metadata across eligible upstreams. Retries keep their own field selections and transport changes.
 - Preserve existing Picture Book model availability, settings and accepted prices. Inherited settings keep their recorded source when an administrator changes only a price or toggles availability.
+- Record connector defaults separately from explicit service selections when creating endpoints or binding models. Scripts that omit endpoint services continue to use their connector's defaults.
 - Accept extended Anthropic model catalogs and complete provider names in automatic OpenAI catalogs. Embeddings accept a null streaming option. Gateway vectors support up to 65,536 dimensions, and translated text streams preserve characters split between provider messages.
 - Gateway errors identify the message whose name cannot be forwarded. The station assistant receives the misspelled parameter name when a read-only tool rejects a request.
 - Preserve Azure filtering decisions when expanding tool calls, omitting offsets that no longer describe the displayed text. OpenAI streams can use more than 64 metadata fields while retaining credential checks across chunks.
