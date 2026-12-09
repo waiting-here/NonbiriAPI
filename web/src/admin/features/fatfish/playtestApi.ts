@@ -16,7 +16,8 @@ export const abandonPlaytest = (id: string, revision: string, key: string) => ap
 );
 export function adminPlaytestTransport(versionID: string): FatFishChallengeTransport {
   const path = (id: string) => `${base}/${encodeURIComponent(id)}`;
-  const read = (id: string, capability: string) => apiFetch<FatFishChallenge>(path(id), {
+  const read = (id: string, capability: string, signal?: AbortSignal) => apiFetch<FatFishChallenge>(path(id), {
+    signal,
     headers: { 'X-FatFish-Tab-Capability': capability },
   });
   return {

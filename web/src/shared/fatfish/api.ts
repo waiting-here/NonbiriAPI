@@ -148,7 +148,7 @@ export interface FatFishChallengeTransport {
   autoSubmit?: boolean;
   prepare(tabCapabilityHash: string, idempotencyKey: string): Promise<FatFishChallenge>;
   start(challengeID: string, tabCapability: string, idempotencyKey: string): Promise<FatFishChallenge>;
-  read(challengeID: string, tabCapability: string): Promise<FatFishChallenge>;
+  read(challengeID: string, tabCapability: string, signal?: AbortSignal): Promise<FatFishChallenge>;
   submit(challengeID: string, payload: FatFishSubmission, idempotencyKey: string): Promise<FatFishChallenge>;
   current?(tabCapability: string): Promise<FatFishChallenge | null>;
   abandon?(challengeID: string, tabCapability: string, idempotencyKey: string, expectedRevision?: string): Promise<FatFishChallenge>;
@@ -163,7 +163,8 @@ export function userChallengeTransport(periodID: string, nodeID: string, revisio
       tab_capability_hash: tabCapabilityHash,
     }, key),
     start: (id, tabCapability, key) => mutation(`${challengePath(id)}/start`, { tab_capability: tabCapability }, key),
-    read: (id, tabCapability) => apiFetch(challengePath(id), {
+    read: (id, tabCapability, signal) => apiFetch(challengePath(id), {
+      signal,
       headers: { 'X-FatFish-Tab-Capability': tabCapability },
     }),
     submit: (id, payload, key) => mutation(`${challengePath(id)}/submit`, payload, key),
