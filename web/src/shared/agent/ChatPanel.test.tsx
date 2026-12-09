@@ -116,6 +116,24 @@ async function mount(role: 'admin' | 'steward' = 'admin') {
   return { ...view, messageInput };
 }
 describe('Agent conversation and plans', () => {
+  it.each(['admin', 'steward'] as const)('retains the %s draft and focus on a failed refresh and hides the transcript on denial', async (role) => {
+    mocks.get.mockResolvedValue(conversation([message('1', 'user', 'Previous question')]));
+    const view = await mount(role);
+    const chatKey = [role === 'admin' ? 'admin' : 'user', 'ai', 'synthetic-operator', 'chat'];
+    await view.user.type(view.messageInput, 'Next question');
+    mocks.get.mockRejectedValueOnce(new ApiError('network_error', 'Connection interrupted', 0));
+    await act(async () => { await view.queryClient.invalidateQueries({ queryKey: chatKey }); });
+    expect(await screen.findByText('Previous question')).toBeVisible();
+    expect(await screen.findByRole('button', { name: /retry/i })).toBeEnabled();
+    expect(view.messageInput).toHaveFocus();
+    await view.user.type(view.messageInput, ' continued');
+    expect(view.messageInput).toHaveValue('Next question continued');
+    mocks.get.mockRejectedValueOnce(new ApiError('forbidden', 'Permission denied', 403));
+    await act(async () => { await view.queryClient.invalidateQueries({ queryKey: chatKey }); });
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull());
+    expect(screen.queryByText('Previous question')).toBeNull();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
   it('keeps loaded history indexes stable while composing and refreshes them for a delivered message', async () => {
     const history = Array.from({ length: 100 }, (_, index) => {
       const id = index * 3 + 1;

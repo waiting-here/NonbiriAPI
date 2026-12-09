@@ -1,3 +1,4 @@
+import { rpsLobbyMode } from '../rps/lobbyMode';
 import { blueWhaleRewardKeys, blueWhaleRewards } from '@shared/games/bluewhale';
 import type { LakeSettings } from '@shared/lakenotes/api';
 import { useQuery } from '@tanstack/react-query';
@@ -8,7 +9,6 @@ import { configValue } from './duel/normalize';
 import {
   booleanValue,
   creditsValue,
-  enumValue,
   responseRecord,
   invalidResponse,
   safeInteger,
@@ -29,49 +29,6 @@ import {
 export const gameKeys = {
   snapshot: ['user', 'games', 'snapshot', 'beta1'] as const,
 };
-
-function normalizeMode(value: unknown, field: string): RPSModeConfig {
-  const record = responseRecord(
-    value,
-    [
-      'enabled',
-      'base',
-      'pumps_bp',
-      'queue_seconds',
-      'gesture_seconds',
-      'dealer_seconds',
-      'follower_seconds',
-      'queue_capacity',
-    ],
-    [],
-    field,
-  );
-  const pumps = responseRecord(
-    record.pumps_bp,
-    ['platform', 'welfare', 'thursday'],
-    [],
-    `${field} pumps`,
-  );
-  const platform = safeInteger(pumps.platform, 0, 9_999, `${field} platform cut`);
-  const welfare = safeInteger(pumps.welfare, 0, 9_999, `${field} welfare cut`);
-  const thursday = safeInteger(pumps.thursday, 0, 9_999, `${field} Thursday cut`);
-  if (platform + welfare + thursday >= 10_000) {
-    invalidResponse(`${field} pump total`);
-  }
-  const enabled = booleanValue(record.enabled, `${field} enabled`);
-  const base = creditsValue(record.base, {}, `${field} base`);
-  if (enabled && base === '0') invalidResponse(`${field} enabled base`);
-  return {
-    enabled,
-    base,
-    pumpsBP: { platform, welfare, thursday },
-    queueSeconds: safeInteger(record.queue_seconds, 30, 120, `${field} queue seconds`),
-    gestureSeconds: safeInteger(record.gesture_seconds, 5, 20, `${field} gesture seconds`),
-    dealerSeconds: safeInteger(record.dealer_seconds, 5, 15, `${field} dealer seconds`),
-    followerSeconds: safeInteger(record.follower_seconds, 5, 15, `${field} follower seconds`),
-    queueCapacity: safeInteger(record.queue_capacity, 4_096, 4_096, `${field} capacity`),
-  };
-}
 
 function normalizeOnboarding(
   value: unknown,
@@ -188,8 +145,7 @@ export function normalizeGamesSnapshot(value: unknown): GamesSnapshot {
   const modes = responseRecord(rps.modes, RPS_MODES, [], 'RPS modes');
   const normalizedModes = {} as Record<RPSMode, RPSModeConfig>;
   for (const mode of RPS_MODES) {
-    enumValue(mode, RPS_MODES, 'RPS mode key');
-    normalizedModes[mode] = normalizeMode(modes[mode], `${mode} mode`);
+    normalizedModes[mode] = rpsLobbyMode(modes[mode], `${mode} mode`);
   }
   const onboarding = record.onboarding as Record<string, unknown>;
   const gamesEnabled = booleanValue(record.games_enabled, 'games enabled');

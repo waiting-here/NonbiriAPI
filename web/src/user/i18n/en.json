@@ -423,7 +423,6 @@
           "joinQueue": "Join queue",
           "gameClosed": "Game closed",
           "quickStakeSelection": "Quick stake selection",
-          "refreshingStakeConfiguration": "Refreshing stake configuration…",
           "chooseAStakeWithinTheCurrentLimits": "Choose a stake within the current limits and step.",
           "hit": "Hit",
           "stand": "Stand",

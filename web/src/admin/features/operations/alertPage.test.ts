@@ -50,30 +50,13 @@ describe('administrator alert page contract', () => {
       alert('2', false, { kind: 'account_deleted', account_deletion: deletionSnapshots.v1 }),
       alert('1', false, { kind: 'account_deleted', account_deletion: deletionSnapshots.legacy }),
     ];
-    expect(normalizeAdminAlertPageResponse(page(data), 'all', '1', 20, 'all').data).toEqual(data);
+    expect(normalizeAdminAlertPageResponse(page(data), '1', 20).data).toEqual(data);
   });
-
-  it.each(['all', 'true', 'false'] as const)(
-    'preserves deletion snapshots for the %s status filter',
-    (resolved) => {
-      const rows = [
-        alert('2', true, { kind: 'account_deleted', account_deletion: deletionSnapshots.v2 }),
-        alert('1', false, { kind: 'account_deleted', account_deletion: deletionSnapshots.v1 }),
-      ].filter((row) => resolved === 'all' || row.resolved === (resolved === 'true'));
-      expect(
-        normalizeAdminAlertPageResponse(page(rows), resolved, '1', 20, 'account_deleted').data,
-      ).toEqual(rows);
-      expect(() =>
-        normalizeAdminAlertPageResponse(page(rows), resolved, '1', 20, 'fetch_failed'),
-      ).toThrow();
-    },
-  );
 
   it('preserves normalized alert fields and accepts a complete page window', () => {
     expect(
       normalizeAdminAlertPageResponse(
         page([alert('1', true, { ref: '<safe text>', subject_user_id: '7' })]),
-        'true',
         '1',
         20,
       ),
@@ -97,7 +80,6 @@ describe('administrator alert page contract', () => {
     expect(
       normalizeAdminAlertPageResponse(
         page([], { page: '1', page_size: 20, total_items: '0', total_pages: '1' }),
-        'all',
         '1',
         20,
       ),
@@ -106,7 +88,6 @@ describe('administrator alert page contract', () => {
     expect(
       normalizeAdminAlertPageResponse(
         page([alert('2', true)], { page: '2', page_size: 20, total_items: '21', total_pages: '2' }),
-        'true',
         '2147483647',
         20,
       ),
@@ -124,14 +105,13 @@ describe('administrator alert page contract', () => {
     ],
     ['an unknown alert field', page([{ ...alert(), private_detail: 'secret' }])],
   ])('ignores response extension: %s', (_label, value) => {
-    expect(normalizeAdminAlertPageResponse(value, 'false', '1', 20)).toEqual(
-      normalizeAdminAlertPageResponse(page([alert()]), 'false', '1', 20),
+    expect(normalizeAdminAlertPageResponse(value, '1', 20)).toEqual(
+      normalizeAdminAlertPageResponse(page([alert()]), '1', 20),
     );
   });
 
   it.each([
     ['a non-null cursor', page([alert()], undefined, 'cursor')],
-    ['a row from a different resolution filter', page([alert('2', true)])],
     [
       'duplicate alert identities',
       page([alert(), alert()], { page: '1', page_size: 20, total_items: '2', total_pages: '1' }),
@@ -141,7 +121,7 @@ describe('administrator alert page contract', () => {
       page([alert()], { page: '1', page_size: 50, total_items: '1', total_pages: '1' }),
     ],
   ])('rejects %s', (_label, value) => {
-    expect(() => normalizeAdminAlertPageResponse(value, 'false', '1', 20)).toThrow();
+    expect(() => normalizeAdminAlertPageResponse(value, '1', 20)).toThrow();
   });
 });
 
@@ -174,6 +154,23 @@ describe('administrator alert page requests', () => {
     );
     expect(fetchMock.mock.calls[0]?.[0]).not.toContain('cursor=');
     expect(fetchMock.mock.calls[0]?.[0]).not.toContain('limit=');
+  });
+
+  it('displays the returned alert status and kind when filtering a page', async () => {
+    const row = alert('2', true, {
+      kind: 'account_deleted',
+      account_deletion: deletionSnapshots.v2,
+    });
+    installJsonFetchFixtures([
+      {
+        method: 'GET',
+        path: '/admin/api/alerts?resolved=false&page=1&page_size=20&kind=fetch_failed',
+        body: page([row]),
+      },
+    ]);
+    expect((await getAdminAlertPage('false', '1', 20, undefined, 'fetch_failed')).data).toEqual([
+      row,
+    ]);
   });
 
   it.each([

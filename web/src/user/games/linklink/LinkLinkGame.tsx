@@ -10,17 +10,16 @@ import { useGameCopy } from '../copy';
 import { GameRulesDialog, type GameRulesSection } from '../common/GameRulesDialog';
 import {
   createIdempotencyKey,
-  createOpaqueID,
   isConflict,
   isMaintenance,
   isResponseUnknown,
-  isServiceStopped,
 } from '../common/request';
 import { creditsToMilli, formatCredits } from '../common/strict';
 import { useAuthoritativeCountdown } from '../common/countdown';
 import { useGameSound } from '../common/useGameSound';
 import { GameHeader } from '../common/GameHeader';
 import { RandomnessProof } from '../common/RandomnessProof';
+import { keepGameLease, type GameLeaseState } from '../common/lease';
 import { useGameSettlement } from '../common/useGameSettlement';
 import { GameMoney } from '../common/GameMoney';
 import { GamePayment } from '../common/GamePayment';
@@ -333,10 +332,7 @@ export function LinkLinkGame() {
     readonly identity: string;
     readonly value: LinkFeedback;
   } | null>(null);
-  const [leaseState, setLeaseState] = useState<{
-    readonly sessionID: string;
-    readonly value: 'renewing' | 'active' | 'lost' | 'stopped';
-  } | null>(null);
+  const [leaseState, setLeaseState] = useState<GameLeaseState | null>(null);
   const state: LinkLinkState | null = isActiveLinkLink(current.data) ? current.data : null;
   const summary: LinkLinkSummary | null = isLinkLinkSummary(current.data) ? current.data : null;
   useGameSettlement(summary?.sessionID);
@@ -360,32 +356,7 @@ export function LinkLinkGame() {
 
   useEffect(() => {
     if (!sessionID) return undefined;
-    const leaseID = createOpaqueID('gle_');
-    let disposed = false;
-    const renew = async () => {
-      setLeaseState((current) => ({
-        sessionID,
-        value:
-          current?.sessionID === sessionID && current.value === 'active' ? 'active' : 'renewing',
-      }));
-      try {
-        await renewLinkLinkLease(sessionID, leaseID);
-        if (!disposed) setLeaseState({ sessionID, value: 'active' });
-      } catch (error) {
-        if (!disposed)
-          setLeaseState({
-            sessionID,
-            value: isServiceStopped(error) ? 'stopped' : 'lost',
-          });
-        if (isConflict(error)) void refetchCurrent();
-      }
-    };
-    void renew();
-    const timer = window.setInterval(() => void renew(), 5_000);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-    };
+    return keepGameLease(sessionID, renewLinkLinkLease, setLeaseState, refetchCurrent);
   }, [refetchCurrent, sessionID]);
 
   const adopt = useCallback(

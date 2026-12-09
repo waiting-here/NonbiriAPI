@@ -90,10 +90,15 @@ export async function sendRPSAction(intent: RPSActionIntent): Promise<RPSHomeSta
     throw new ApiError('invalid_response', 'The server returned a different RPS session.', 200);
   return result;
 }
-export async function renewRPSLease(sessionID: string, leaseID: string): Promise<number> {
+export async function renewRPSLease(
+  sessionID: string,
+  leaseID: string,
+  signal: AbortSignal,
+): Promise<number> {
   const value = (
     await gameRequest<unknown>(`/api/games/rps/sessions/${encodeURIComponent(sessionID)}/lease`, {
       method: 'POST',
+      signal,
       json: { lease_id: leaseID },
       expectedStatuses: [200],
     })

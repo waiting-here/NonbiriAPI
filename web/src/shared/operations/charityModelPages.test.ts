@@ -91,14 +91,18 @@ describe('managed charity model pages', () => {
 
   it.each([
     response([model(), model()]),
-    response([model('1', { enabled: false })]),
-    response([model('1', { provider: 'else', full_name: '[公益]else/model' })]),
     { ...response([model()]), next_cursor: 'old-cursor' },
-  ])('rejects inconsistent or wrong-filter model pages', async (payload) => {
+  ])('rejects duplicate identities and cursor pagination on numbered pages', async (payload) => {
     mock(payload);
     await expect(
       getManagedCharityModelsPage('admin', 'provider', 'true', '1', 20),
     ).rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  });
+
+  it.each(['admin', 'steward'] as const)('displays the %s search result as returned', async (role) => {
+    mock(response([model('1', { enabled: false, public_description: 'temporary provider' })]));
+    const result = await getManagedCharityModelsPage(role, 'temporary', 'true', '1', 20);
+    expect(result.data[0]).toMatchObject({ id: '1', enabled: false });
   });
 
   it('drops fields outside the managed model projection', async () => {

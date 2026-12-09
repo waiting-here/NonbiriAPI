@@ -37,10 +37,8 @@ function normalizedFilter(value: AdminAlertResolvedFilter): AdminAlertResolvedFi
 
 export function normalizeAdminAlertPageResponse(
   value: unknown,
-  resolved: AdminAlertResolvedFilter,
   requestedPage: string,
   requestedSize: PageSize,
-  kind: AlertKindFilter = 'all',
 ): AdminAlertPageResult {
   const base = ['data', 'next_cursor', 'pagination'];
   const root = record(value, [...base, 'maintenance'], 'administrator alert page', base);
@@ -54,10 +52,6 @@ export function normalizeAdminAlertPageResponse(
   for (const alert of data) {
     if (ids.has(alert.id)) invalidResponse('administrator alert identities');
     ids.add(alert.id);
-    if (kind !== 'all' && alert.kind !== kind) invalidResponse('alert kind filter');
-    if (resolved !== 'all' && alert.resolved !== (resolved === 'true')) {
-      invalidResponse('administrator alert resolution filter');
-    }
   }
 
   return { data, next_cursor: null, pagination, maintenance: maintenanceStatus(root.maintenance) };
@@ -92,7 +86,7 @@ export async function getAdminAlertPage(
       page_size: pageSize,
       kind: kind === 'all' ? undefined : kind,
     }),
-    (value) => normalizeAdminAlertPageResponse(value, normalizedResolved, page, pageSize, kind),
+    (value) => normalizeAdminAlertPageResponse(value, page, pageSize),
     { signal },
   );
 }
