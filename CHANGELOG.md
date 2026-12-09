@@ -18,7 +18,8 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Closing a home announcement reveals the next notice already loaded. When another page is needed, the remaining cards stay readable while it loads or retries.
 - Stop redrawing paused Steady Catch boards, reuse surviving Blue Whale entities, and update Lake Notes controls when their values change. Card animations skip invisible layers, and queued Picture Book tasks load only their still frame.
 - Recover a donation key edit after a connection loss. If the steward's access has changed, the stations show the originally saved values alongside the current settings.
-- Reduce SQLite work in charity availability, fishing rankings, credit history and ledger retention. Lake Notes serves current profiles and casts through its read pool.
+- Reduce SQLite work in charity availability, fishing rankings and credit history. Ledger retention revisits an old entry when its references change. Lake Notes serves current profiles and casts through its read pool.
+- Batch queued access observations and mark the selected session header once after dispatch. Expire request-rate counters by deadline.
 - Reuse validated request bodies and continuation metadata across eligible upstreams. Retries keep their own field selections and transport changes.
 - Preserve existing picture-book model settings and accepted prices when upgrading capability records. Later price or availability edits use the current storage format.
 - Accept extended Anthropic model catalogs and complete provider names in automatic OpenAI catalogs. Embeddings accept a null streaming option. Gateway vectors support up to 65,536 dimensions, and translated text streams preserve characters split between provider messages.
