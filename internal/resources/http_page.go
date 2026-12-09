@@ -8,8 +8,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
-// Return false only when the legacy handler should interpret its own cursor
-// query. Even empty cursor/limit parameters cannot be mixed with page mode.
+// Return false only when the caller should serve its cursor query.
+// Even empty cursor/limit parameters cannot be mixed with page mode.
 func serveNumberedPage[T any](writer http.ResponseWriter, request *http.Request, fields []string, read func(context.Context, url.Values, pagination.Request) (T, error)) bool {
 	values, ok := requestQuery(writer, request)
 	if !ok {

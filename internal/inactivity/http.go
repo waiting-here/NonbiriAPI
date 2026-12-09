@@ -160,7 +160,7 @@ func (s *Service) historyHTTP(w http.ResponseWriter, r *http.Request, audits boo
 		reply(w, nil, err)
 		return
 	}
-	// page_size alone retains the legacy cursor protocol and its 1..100 range.
+	// With no page, page_size is the cursor batch size (1..100).
 	if values.Has("page") {
 		page, _, err := pagination.Parse(values)
 		if err != nil {
