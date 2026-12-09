@@ -205,7 +205,6 @@ function AddEndpointKeyForm({
         endpointId: endpoint.id,
         queryKeys: [coreKeys.endpoint(accountId, endpoint.id)],
       });
-      context.assertCurrent();
       if ((!error || confirmed) && savedKey.current) {
         const saved = savedKey.current;
         context.commit(() => onSaved(saved));
@@ -480,8 +479,6 @@ function ManualEntryRow({
           retryAllowed.current = current.pair_revision === intent.input.expected_pair_revision;
         }
       }
-      context.assertCurrent();
-      void invalidateResourceDependents(queryClient, accountId, { endpointId, modelIds: 'all' });
       context.assertCurrent();
       if (!(await onChanged())) throw new Error(t('common.errorBody'));
       context.assertCurrent();
@@ -810,9 +807,9 @@ export function PairManualCatalog({
         : null;
   const hasAttempt = busy || operation.outcome === 'unknown';
   const refresh = async (): Promise<boolean> => {
-    await invalidateResourceDependents(queryClient, accountId, {
-      endpointId,
-      queryKeys: [coreKeys.catalogRoot(accountId, endpointId, keyId)],
+    void invalidateResourceDependents(queryClient, accountId, { endpointId, modelIds: 'all' });
+    await queryClient.invalidateQueries({
+      queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId),
     });
     return !queryClient
       .getQueryCache()
@@ -1150,7 +1147,6 @@ function EndpointKeyCard({
           ? { modelIds: 'all' as const, charity: true }
           : {}),
       });
-      context.assertCurrent();
       if (confirmed) {
         context.commit(() => {
           if (intent.kind === 'patch') setEditing(false);
@@ -1814,7 +1810,6 @@ export function EndpointDetail({
         queryKeys: deleted ? [] : [coreKeys.endpoint(accountId, endpointId)],
         ...(intent.kind === 'delete' ? { modelIds: 'all' as const, charity: true } : {}),
       });
-      context.assertCurrent();
       if (deleted) {
         context.commit(() => {
           queryClient.removeQueries({ queryKey: coreKeys.endpoint(accountId, endpointId) });

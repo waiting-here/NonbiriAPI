@@ -144,7 +144,6 @@ function ModelDetail({
       }
       context.assertCurrent();
       void invalidateResourceDependents(queryClient, accountId);
-      context.assertCurrent();
       if (deleted) {
         context.commit(onDeleted);
         if (error) return { operationConfirmed: true };

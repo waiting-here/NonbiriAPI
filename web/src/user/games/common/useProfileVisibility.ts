@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidResponse } from '@shared/operations/wire';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useUserSession, userKeys, type UserSessionResponse } from '../../data';
 import { patchCharityProfile, patchGameProfile } from '../../features/core/api';
@@ -12,7 +13,7 @@ export function useProfileVisibility(field: 'game_profile_public' | 'charity_pro
       const patch = field === 'game_profile_public' ? patchGameProfile : patchCharityProfile;
       const { user } = await patch(value, { idempotencyKey: key, actionId: key }, context.signal);
       context.commit(() => {
-        if (session.data?.user.id !== user.id) return;
+        if (session.data?.user.id !== user.id) invalidResponse('saved profile identity');
         const checkingSession = client.getQueryState(userKeys.session)?.fetchStatus === 'fetching';
         for (const queryKey of [userKeys.session, coreKeys.me(user.id)]) {
           void client.cancelQueries({ queryKey, exact: true });

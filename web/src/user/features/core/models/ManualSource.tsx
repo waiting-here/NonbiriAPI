@@ -64,12 +64,6 @@ export function ManualSource({
         endpointId,
         queryKeys: [coreKeys.catalogRoot(accountId, endpointId, keyId)],
       });
-      context.assertCurrent();
-      const failed = queryClient
-        .getQueryCache()
-        .findAll({ queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId) })
-        .find((query) => query.state.status === 'error');
-      if (failed) throw failed.state.error;
       if (confirmed) {
         context.commit(() => {
           onCreated(input.upstream_model_id);

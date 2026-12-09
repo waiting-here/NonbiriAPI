@@ -187,7 +187,6 @@ export function ModelEditor({
       void invalidateResourceDependents(queryClient, accountId, {
         queryKeys: initial ? [coreKeys.model(accountId, initial.id)] : [],
       });
-      context.assertCurrent();
       if (!error || confirmed) {
         const saved = savedResult.current;
         if (saved) context.commit(() => onSaved(saved));
