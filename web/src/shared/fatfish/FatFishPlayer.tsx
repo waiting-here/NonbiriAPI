@@ -82,7 +82,7 @@ export function FatFishCanvas({
   bowlLabel?: (required: number, capacity: number) => string;
   keyboardHelpID?: string;
   onPointerDown?: (point: Point, event: React.PointerEvent<HTMLCanvasElement>) => boolean | void;
-  onPointerMove?: (point: Point, event: React.PointerEvent<HTMLCanvasElement>) => void;
+  onPointerMove?: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerEnd?: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerCancel?: (event: React.PointerEvent<HTMLCanvasElement>) => void;
   onKeyDown?: (key: string, shift: boolean) => void;
@@ -171,7 +171,7 @@ export function FatFishCanvas({
           event.currentTarget.setPointerCapture?.(event.pointerId);
       }}
       onPointerMove={(event) => {
-        if (onPointerMove && event.isPrimary) onPointerMove(point(event), event);
+        if (event.isPrimary) onPointerMove?.(event);
       }}
       onPointerUp={(event) => onPointerEnd?.(event)}
       onPointerCancel={(event) => onPointerCancel?.(event)}
@@ -561,9 +561,7 @@ export function FatFishPlayer({
                 selectedTool={selectedTool}
                 keyboardHelpID={keyboardHelpID}
                 onPointerDown={startBoard}
-                onPointerMove={(_point, event) =>
-                  moveDrag(event.clientX, event.clientY, event.pointerId)
-                }
+                onPointerMove={(event) => moveDrag(event.clientX, event.clientY, event.pointerId)}
                 onPointerEnd={(event) => endDrag(event.clientX, event.clientY, event.pointerId)}
                 onPointerCancel={(event) =>
                   endDrag(event.clientX, event.clientY, event.pointerId, true)
