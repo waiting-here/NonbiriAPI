@@ -299,16 +299,21 @@ type rankIdentity struct {
 	Username, GuildNick, DiscordID, Avatar, GuildAvatar string
 }
 
+// The ranking sources reference users. Exclude the single administrator
+// before numbering, then read current privacy and identity for at most 21 rows.
+const projectRankedAnglers = `
+SELECT r.*,CASE WHEN u.is_banned=1 AND (u.banned_until IS NULL OR u.banned_until>?) THEN 0 ELSE COALESCE(p.game_profile_public,u.game_profile_public) END,
+u.username,u.guild_nick,COALESCE(u.discord_id,''),u.avatar,u.guild_avatar_url
+FROM ranked r CROSS JOIN users u ON u.id=r.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
+WHERE r.rank<=20 OR r.user_id=? ORDER BY r.rank`
+
 func querySingleLeaderboard(ctx context.Context, tx *sql.Tx, userID, queryNow int64) (FishingLeaderboard, error) {
 	rows, err := tx.QueryContext(ctx, `WITH ranked AS (
 SELECT b.user_id,b.species_key,b.size_cm,CASE WHEN l.kind='blue' THEN l.length_cm END AS blue_length,CASE WHEN l.kind='milk' THEN l.length_cm END AS milk_length,ROW_NUMBER() OVER(
 ORDER BY length(COALESCE(l.length_cm,CAST(b.size_cm AS TEXT))) DESC,
-COALESCE(l.length_cm,CAST(b.size_cm AS TEXT)) COLLATE BINARY DESC,b.caught_at ASC,b.public_tie_key ASC) AS rank,
-CASE WHEN u.is_banned=1 AND (u.banned_until IS NULL OR u.banned_until>?) THEN 0 ELSE COALESCE(p.game_profile_public,u.game_profile_public) END AS game_profile_public,u.username,u.guild_nick,COALESCE(u.discord_id,'') AS discord_id,u.avatar,u.guild_avatar_url
-FROM game_fishing_best b CROSS JOIN users u ON u.id=b.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
-LEFT JOIN game_fishing_best_lengths l ON l.user_id=b.user_id
-WHERE u.is_admin=0)
-SELECT user_id,species_key,size_cm,blue_length,milk_length,rank,game_profile_public,username,guild_nick,discord_id,avatar,guild_avatar_url FROM ranked WHERE rank<=20 OR user_id=? ORDER BY rank`, queryNow, userID)
+COALESCE(l.length_cm,CAST(b.size_cm AS TEXT)) COLLATE BINARY DESC,b.caught_at ASC,b.public_tie_key ASC) AS rank
+FROM game_fishing_best b LEFT JOIN game_fishing_best_lengths l ON l.user_id=b.user_id
+WHERE b.user_id NOT IN (SELECT id FROM users WHERE is_admin=1))`+projectRankedAnglers, queryNow, userID)
 	return scanLengthLeaderboard(rows, err, userID, "single", nil)
 }
 
@@ -330,11 +335,8 @@ CROSS JOIN game_fishing_length_facts l ON l.batch_id_text=(
  candidate.caught_at ASC,candidate.batch_id_text ASC,candidate.ordinal ASC LIMIT 1)), ranked AS (
 SELECT c.user_id,c.species_key,c.size_cm,c.blue_length,c.milk_length,ROW_NUMBER() OVER(ORDER BY
 length(COALESCE(c.blue_length,c.milk_length,CAST(c.size_cm AS TEXT))) DESC,
-COALESCE(c.blue_length,c.milk_length,CAST(c.size_cm AS TEXT)) COLLATE BINARY DESC,c.caught_at ASC,c.public_tie_key ASC) AS rank,
-CASE WHEN u.is_banned=1 AND (u.banned_until IS NULL OR u.banned_until>?) THEN 0 ELSE COALESCE(p.game_profile_public,u.game_profile_public) END AS game_profile_public,u.username,u.guild_nick,COALESCE(u.discord_id,'') AS discord_id,u.avatar,u.guild_avatar_url
-FROM candidates c CROSS JOIN users u ON u.id=c.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
-WHERE u.is_admin=0)
-SELECT user_id,species_key,size_cm,blue_length,milk_length,rank,game_profile_public,username,guild_nick,discord_id,avatar,guild_avatar_url FROM ranked WHERE rank<=20 OR user_id=? ORDER BY rank`
+COALESCE(c.blue_length,c.milk_length,CAST(c.size_cm AS TEXT)) COLLATE BINARY DESC,c.caught_at ASC,c.public_tie_key ASC) AS rank
+FROM candidates c WHERE c.user_id NOT IN (SELECT id FROM users WHERE is_admin=1))` + projectRankedAnglers
 
 func scanLengthLeaderboard(rows *sql.Rows, err error, userID int64, board string, window *int64) (FishingLeaderboard, error) {
 	if err != nil {
@@ -366,12 +368,23 @@ func scanLengthLeaderboard(rows *sql.Rows, err error, userID int64, board string
 }
 
 func queryTotalLeaderboard(ctx context.Context, tx *sql.Tx, userID, queryNow int64) (FishingLeaderboard, error) {
-	rows, err := tx.QueryContext(ctx, `WITH ranked AS (
-SELECT a.user_id,a.total_payout,ROW_NUMBER() OVER(ORDER BY a.total_payout DESC,a.score_achieved_at ASC,a.public_tie_key ASC) AS rank,
-CASE WHEN u.is_banned=1 AND (u.banned_until IS NULL OR u.banned_until>?) THEN 0 ELSE COALESCE(p.game_profile_public,u.game_profile_public) END AS game_profile_public,u.username,u.guild_nick,COALESCE(u.discord_id,'') AS discord_id,u.avatar,u.guild_avatar_url
-FROM game_fishing_rank_aggregates a CROSS JOIN users u ON u.id=a.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id
-WHERE u.is_admin=0)
-SELECT user_id,total_payout,rank,game_profile_public,username,guild_nick,discord_id,avatar,guild_avatar_url FROM ranked WHERE rank<=20 OR user_id=? ORDER BY rank`, queryNow, userID)
+	// The ordered aggregate index can stop at twenty. Only a participating
+	// caller outside that page needs an exact count of better rows.
+	rows, err := tx.QueryContext(ctx, `WITH admins AS (SELECT id FROM users WHERE is_admin=1),
+top AS MATERIALIZED (
+ SELECT user_id,total_payout,score_achieved_at,public_tie_key FROM game_fishing_rank_aggregates
+ WHERE user_id NOT IN admins ORDER BY total_payout DESC,score_achieved_at,public_tie_key LIMIT 20
+), ranked AS (
+ SELECT user_id,total_payout,ROW_NUMBER() OVER(ORDER BY total_payout DESC,score_achieved_at,public_tie_key) AS rank FROM top
+ UNION ALL
+ SELECT me.user_id,me.total_payout,
+ (SELECT COUNT(*) FROM game_fishing_rank_aggregates b WHERE b.total_payout>me.total_payout AND b.user_id NOT IN admins)+
+ (SELECT place FROM (
+   SELECT b.user_id,ROW_NUMBER() OVER(ORDER BY b.score_achieved_at,b.public_tie_key) AS place
+   FROM game_fishing_rank_aggregates b WHERE b.total_payout=me.total_payout AND b.user_id NOT IN admins
+ ) WHERE user_id=me.user_id)
+ FROM game_fishing_rank_aggregates me WHERE me.user_id=? AND me.user_id NOT IN admins
+ AND NOT EXISTS(SELECT 1 FROM top WHERE user_id=me.user_id))`+projectRankedAnglers, userID, queryNow, userID)
 	if err != nil {
 		return FishingLeaderboard{}, classifyDB(err)
 	}

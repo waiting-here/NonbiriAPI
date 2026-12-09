@@ -383,33 +383,11 @@ func (s *Service) profileViewFromTx(ctx context.Context, tx *sql.Tx, user int64,
 	}
 	return out, nil
 }
-func (s *Service) Profile(ctx context.Context, user int64) (_ ProfileView, resultErr error) {
-	ctx = context.WithValue(ctx, lakeOperationContextKey{}, "lake_profile")
-	now, e := s.clock()
-	if e != nil {
-		return ProfileView{}, e
-	}
-	tx, finish, e := observability.BeginMeasuredTx(ctx, s.database, nil, "lake_profile")
-	if e != nil {
-		return ProfileView{}, e
-	}
-	defer func() { finish(resultErr) }()
-	if e = s.authorize(ctx, tx, user, false); e != nil {
-		return ProfileView{}, e
-	}
-	settings, gateErr := s.qualifiedTx(ctx, tx, user, now.Unix())
-	if gateErr != nil && !closedError(gateErr) {
-		return ProfileView{}, gateErr
-	}
-	if e = s.expireUserTx(ctx, tx, user, now, gateErr != nil); e != nil {
-		return ProfileView{}, e
-	}
-	out, e := s.profileViewFromTx(ctx, tx, user, now, profileProjection{settings: &settings, readonly: gateErr != nil})
-	if e != nil {
-		return out, e
-	}
-	return out, tx.Commit()
+func (s *Service) Profile(ctx context.Context, user int64) (ProfileView, error) {
+	out, err := s.readCastProfile(ctx, user, "")
+	return out.Profile, err
 }
+
 func (s *Service) Action(ctx context.Context, user int64, key string, input ActionInput) (MutationResult[ActionResult], error) {
 	expected, e := revision(input.ExpectedProfileRevision, false)
 	if e != nil {
