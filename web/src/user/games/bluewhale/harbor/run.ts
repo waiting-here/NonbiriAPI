@@ -248,7 +248,6 @@ export class Run {
   declare banner: string;
   declare bannerTime: number;
   declare choices: Choice[];
-  legacy = false;
   challenge = 0;
   dangerZone = -1;
   warningZone = -1;
@@ -273,7 +272,7 @@ export class Run {
     return !!(this.darkInk.length || this.inkPools.length || this.inkLoad);
   }
   get canDive() {
-    return !this.legacy && this.mode === 'voyage' && this.phase === 'won' && this.bossesDown === 4;
+    return this.mode === 'voyage' && this.phase === 'won' && this.bossesDown === 4;
   }
   declare resultScore: number;
   get cleared() {
@@ -309,10 +308,6 @@ export class Run {
     return (10 ** (log - Math.floor(log))).toFixed(2) + 'e+' + Math.floor(log);
   }
   get stage() {
-    if (this.legacy)
-      return (
-        this.route.title + ' · 首领 ' + this.bossesDown + (this.mode === 'express' ? '/1' : '/4')
-      );
     if (this.mode === 'bossrush') {
       const idx = Math.min(10, this.bossesDown + 1);
       return '第 ' + idx + '/10 战 · 首领连战';
@@ -351,7 +346,7 @@ export class Run {
     );
   }
   get ringRadius() {
-    return 44 + this.ranks.radius * 12 + (this.legacy ? 0 : this.ranks.magnet * 6);
+    return 44 + this.ranks.radius * 12 + this.ranks.magnet * 6;
   }
   get dashCooldown() {
     return 4.2 - 0.6 * this.ranks.reflux;

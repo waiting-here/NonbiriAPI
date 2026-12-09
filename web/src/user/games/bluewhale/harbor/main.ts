@@ -333,7 +333,7 @@ function homeControls() {
     terms +
       '\n' +
       bonus +
-      (mode === 'voyage' && !active?.legacy
+      (mode === 'voyage'
         ? (bonus ? ' · ' : '') + '首次深潜达标 ' + reward('endless', selected, platform, active)
         : ''),
   );
@@ -773,7 +773,7 @@ function displayPanel(kind: Panel, focus = true) {
       '　' +
       clockText(run?.time ?? 0) +
       '　·　切出去回个消息？按 Esc 或 P 随时续上。</p>' +
-      (run && !run.legacy
+      (run
         ? `<p class="explain">实战 ${fmt(run.score)} 分 · 再攒 ${fmt(scoreStep - (run.score % scoreStep))} 分，生命和上限 +${scoreHealth}</p>`
         : '') +
       options() +
@@ -786,7 +786,7 @@ function displayPanel(kind: Panel, focus = true) {
     html =
       '<h2 id="sheet-title">这就收工啦？</h2><p class="explain">' +
       '现在返航将结算本局，门票不退。已达成的战绩和奖励保留。' +
-      (run?.legacy ? '' : '想下次接着玩，可在升级选卡时保存。') +
+      '想下次接着玩，可在升级选卡时保存。' +
       '</p><div class="actions">' +
       uiButton('继续航行', 'cancel-leave', 'gold') +
       uiButton('现在返航', 'retire') +
@@ -832,11 +832,9 @@ function displayPanel(kind: Panel, focus = true) {
         .join('') +
       '</div><div class="pick-tech">' +
       uiButton('科技树', 'tree') +
-      (session?.legacy
-        ? ''
-        : session?.status === 'sealed'
-          ? uiButton('保留存档并回港', 'shelve')
-          : uiButton('保存并退出', 'seal')) +
+      (session?.status === 'sealed'
+        ? uiButton('保留存档并回港', 'shelve')
+        : uiButton('保存并退出', 'seal')) +
       (recorded?.atLimit ? uiButton('结束本局', 'retire') : '') +
       '</div><p id="seal-status" role="status"></p>';
   }
@@ -1122,7 +1120,7 @@ function receipt(v: Voyage) {
 }
 function recordStanding(v: Voyage) {
   const r = run;
-  if (!r || v.legacy) return;
+  if (!r) return;
   const standard = r.mode === 'voyage' && v.standard;
   const mark = standard ? undefined : v.mark;
   const mode = r.mode;

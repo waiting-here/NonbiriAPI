@@ -65,7 +65,7 @@ func (s *Service) submit(ctx context.Context, i Identity, id string, body []byte
 	if r.Status != "playing" {
 		return View{}, ErrConflict
 	}
-	if r.Legacy && action != "finish" || action == "checkpoint" && r.Mode != "voyage" {
+	if action == "checkpoint" && r.Mode != "voyage" {
 		return View{}, ErrInvalid
 	}
 	if err = tx.Rollback(); err != nil {
@@ -95,12 +95,7 @@ func (s *Service) submit(ctx context.Context, i Identity, id string, body []byte
 	if int64(ticks) > (ms/1000-start+2)*60 {
 		return View{}, ErrInvalid
 	}
-	var result replay.Result
-	if r.Legacy {
-		result, err = replay.Verify(ctx, r.Seed, r.Mode, body)
-	} else {
-		result, err = s.verifyRun(ctx, r.Seed, r.Mode, r.Challenge, r.SnapshotRaw, body, action)
-	}
+	result, err := s.verifyRun(ctx, r.Seed, r.Mode, r.Challenge, r.SnapshotRaw, body, action)
 	if err != nil {
 		return View{}, err
 	}

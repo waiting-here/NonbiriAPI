@@ -9,7 +9,6 @@ CREATE TABLE game_bluewhale_sessions (
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
  mode TEXT NOT NULL CHECK(mode IN ('express','voyage','endless','bossrush','escort')),
  challenge INTEGER NOT NULL DEFAULT 0 CHECK(challenge BETWEEN 0 AND 10 AND (challenge=0 OR mode IN ('express','voyage','endless'))),
- legacy INTEGER NOT NULL DEFAULT 0 CHECK(legacy IN (0,1) AND (legacy=0 OR (challenge=0 AND mode IN ('express','voyage')))),
  segment INTEGER NOT NULL DEFAULT 0 CHECK(segment>=0),
  endless_reward_milli INTEGER NOT NULL DEFAULT 0 CHECK(endless_reward_milli BETWEEN 0 AND 9000000000000000),
  elapsed_centis INTEGER NOT NULL DEFAULT 0 CHECK(elapsed_centis>=0),
@@ -40,13 +39,13 @@ CREATE TABLE game_bluewhale_sessions (
  terminal_at INTEGER,
  CHECK(general_paid_milli+game_paid_milli=price_milli),
  CHECK((status='playing' AND terminal_at IS NULL AND rank_seq=0 AND (sealed_snapshot IS NULL OR (segment>0 AND resumed_at IS NOT NULL)) AND sealed_at IS NULL)
-    OR (status='sealed' AND legacy=0 AND terminal_at IS NULL AND rank_seq=0 AND sealed_snapshot IS NOT NULL AND sealed_at IS NOT NULL AND sealed_at>=created_at)
+    OR (status='sealed' AND terminal_at IS NULL AND rank_seq=0 AND sealed_snapshot IS NOT NULL AND sealed_at IS NOT NULL AND sealed_at>=created_at)
     OR (status NOT IN ('playing','sealed') AND terminal_at IS NOT NULL AND terminal_at>=created_at AND ledger_rows_remaining=zeroblob(16) AND sealed_snapshot IS NULL AND (status NOT IN ('abandoned','cancelled') OR rank_seq=0))),
  CHECK(first_clear=0 OR status='completed' OR mode IN ('bossrush','endless') OR (mode='voyage' AND status='playing')),
  CHECK(reward_milli=0 OR first_clear=1)
 ) STRICT;
-INSERT INTO game_bluewhale_sessions(id,user_id,mode,legacy,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,elapsed_seconds,rank_seq,entry_operation_id,terminal_operation_id,ledger_rows_remaining,last_request_hash,created_at,expires_at,terminal_at)
- SELECT id,user_id,mode,1,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,0,0,entry_operation_id,terminal_operation_id,ledger_rows_remaining,last_request_hash,created_at,expires_at,terminal_at
+INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,elapsed_seconds,rank_seq,entry_operation_id,terminal_operation_id,ledger_rows_remaining,last_request_hash,created_at,expires_at,terminal_at)
+ SELECT id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,0,0,entry_operation_id,terminal_operation_id,ledger_rows_remaining,last_request_hash,created_at,expires_at,terminal_at
  FROM saved_bluewhale_sessions;
 DROP TABLE saved_bluewhale_sessions;
 CREATE UNIQUE INDEX idx_bluewhale_active_user ON game_bluewhale_sessions(user_id) WHERE status='playing';

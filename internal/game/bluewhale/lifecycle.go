@@ -107,11 +107,9 @@ func (s *Service) clearances(ctx context.Context, tx *sql.Tx, user, now int64) (
 }
 func (s *Service) work(ctx context.Context, now int64, limit int, deadline time.Time, restart bool) (host.WorkResult, error) {
 	out := host.WorkResult{}
-	predicate := "status='playing' AND expires_at<=?"
+	const predicate = "status='playing' AND expires_at<=?"
 	cutoff := now
 	if restart {
-		// Existing pre-upgrade voyages still use the released replay through expiry.
-		predicate += " AND legacy=0"
 		cutoff = 253402300799
 	}
 	var pending bool
@@ -343,7 +341,7 @@ func (s *Service) validate(ctx context.Context) error {
 	var invalid bool
 	err := s.readDatabase.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_bluewhale_sessions WHERE status IN ('playing','sealed') AND
  (ledger_rows_remaining<>nbi_u128(CASE
-  WHEN legacy=1 OR mode IN ('express','escort') THEN (price_milli>0 OR first_reward_milli>0)
+  WHEN mode IN ('express','escort') THEN (price_milli>0 OR first_reward_milli>0)
   ELSE (price_milli>0) + (mode='voyage' AND endless_reward_milli>0) + (rank_mark IS NULL AND first_reward_milli>0) END) OR
  (price_milli>0)<>(entry_operation_id IS NOT NULL)))`).Scan(&invalid)
 	if err == nil && invalid {

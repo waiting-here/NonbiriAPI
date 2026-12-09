@@ -1,50 +1,13 @@
 package bluewhale
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
 )
-
-func TestOldPaidRunFinishesAfterUpgradeWithoutNewRank(t *testing.T) {
-	f := newFixture(t)
-	who := Identity{UserID: f.user}
-	f.s.seed = func() (uint32, error) { return 42, nil }
-	v, err := f.s.Start(f.ctx, f.user, "express", "old-express-recording-42")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.exec(`UPDATE game_bluewhale_sessions SET legacy=1 WHERE id=?`, v.ID)
-	f.now.Add(200000)
-	if _, err = f.s.Module().RecoverBeforeListen(f.ctx, 300, 10, time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile("replay/testdata/express-42.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var recording struct{ Body json.RawMessage }
-	if err = json.Unmarshal(data, &recording); err != nil {
-		t.Fatal(err)
-	}
-	v, err = f.s.Finish(f.ctx, who, v.ID, recording.Body)
-	if err != nil || !v.Legacy || !v.FirstClear || v.Reward != "1" || v.Score != 41909 || v.Mark != nil {
-		t.Fatal(v, err)
-	}
-	board, err := f.s.Leaderboard(f.ctx, f.user, "express", "", "all")
-	if err != nil || len(board.Rows) > 0 {
-		t.Fatal(board, err)
-	}
-	if _, err = f.s.StartChallenge(f.ctx, f.user, "express", 1, "next-challenge-after-upgrade"); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestAllIndependentAwardsBadgesAndChangedAmount(t *testing.T) {
 	f := newFixture(t)

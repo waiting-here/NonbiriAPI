@@ -38,7 +38,6 @@ export interface Voyage extends Outcome {
   mode: Mode;
   seed: number;
   challenge?: number;
-  legacy?: boolean;
   segment?: number;
   terminal_at?: number | null;
   sealed_at?: number | null;

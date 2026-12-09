@@ -2,7 +2,6 @@ export interface HarborWasm {
   memory: WebAssembly.Memory;
   _initialize(): void;
   start(mode: number, seed: number, w: number, h: number, challenge: number): number;
-  legacyStart(mode: number, seed: number, w: number, h: number): void;
   build(index: number): number;
   intermission(index: number): number;
   dive(): number;

@@ -12,13 +12,6 @@ import (
 const MaxSnapshotBytes = 524288
 const SnapshotVersion = 2
 
-func snapshotVersion(v *VoyageState) int {
-	if v == nil {
-		return 1
-	}
-	return SnapshotVersion
-}
-
 type snapshotTuning struct {
 	Tier     int     `json:"tier"`
 	EliteHP  float64 `json:"elite_hp"`
@@ -329,7 +322,7 @@ func (r *Run) MarshalSnapshot() ([]byte, error) {
 	maps.Copy(ranks, r.Ranks)
 	snap := runSnapshot{
 		Voyage:         r.VoyageState,
-		Version:        snapshotVersion(r.VoyageState),
+		Version:        SnapshotVersion,
 		Ticks:          r.ticks,
 		Mode:           r.Mode,
 		Phase:          r.Phase,
@@ -433,7 +426,7 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 		return nil, ErrInvalid
 	}
 	rt, ok := routeFor(snap.Mode, snap.Voyage)
-	if !ok || snap.Version != snapshotVersion(snap.Voyage) || (snap.Phase != "play" && snap.Phase != "pick" && !(snap.Voyage != nil && snap.Phase == "won" && snap.Mode == "voyage" && snap.BossesDown == 4)) {
+	if !ok || snap.Voyage == nil || snap.Version != SnapshotVersion || (snap.Phase != "play" && snap.Phase != "pick" && !(snap.Voyage != nil && snap.Phase == "won" && snap.Mode == "voyage" && snap.BossesDown == 4)) {
 		return nil, ErrInvalid
 	}
 	if v := snap.Voyage; v != nil {

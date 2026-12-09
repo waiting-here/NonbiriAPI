@@ -22,6 +22,9 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/donation"
+	"github.com/waiting-here/NonbiriAPI/internal/game"
+	builtinfinance "github.com/waiting-here/NonbiriAPI/internal/game/builtin/finance"
+	"github.com/waiting-here/NonbiriAPI/internal/game/finance"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
 	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
@@ -458,6 +461,29 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 	}
 }
 
+func TestSchema62RequiresItsReleaseMarker(t *testing.T) {
+	path, vault := bootstrapTestPath(t, "release.sqlite"), bootstrapTestVault(t)
+	store, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbtest.RestoreSchema62Fixture(t, store.DB())
+	mustExec(t, store.DB(), "UPDATE schema_state SET release='unrecognized'")
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := databaseChecksum(t, path)
+	for _, apply := range []bool{false, true} {
+		_, err := Run(t.Context(), path, vault, Options{Apply: apply})
+		if err == nil || !strings.Contains(err.Error(), "release marker") {
+			t.Errorf("apply=%v: want source release mismatch, got %v", apply, err)
+		}
+	}
+	if databaseChecksum(t, path) != before {
+		t.Fatal("wrong-release source changed")
+	}
+}
+
 func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWhaleContinuity(t *testing.T) {
 	path, vault := bootstrapTestPath(t, "schema62.sqlite"), bootstrapTestVault(t)
 	store, err := db.Open(path, vault)
@@ -513,12 +539,67 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 	}
 	completedID := "bw_" + strings.Repeat("1", 21) + "A"
 	playingID := "bw_" + strings.Repeat("2", 21) + "Q"
-	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,ledger_rows_remaining,created_at,expires_at,terminal_at)
- VALUES(?,?,'express',42,'completed',100000,100000,0,1000000,1,1000000,8500,zeroblob(16),40,86440,50)`, completedID, veteranID)
+	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,ledger_rows_remaining,last_request_hash,created_at,expires_at,terminal_at)
+ VALUES(?,?,'express',42,'completed',100000,100000,0,1000000,1,1000000,8500,zeroblob(16),zeroblob(32),40,86440,50)`, completedID, veteranID)
 	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at)
  VALUES(?,?,'voyage',77,'playing',100000,0,100000,5000000,X'00000000000000000000000000000001',60,86460)`, playingID, activeID)
 	mustExec(t, store.DB(), `UPDATE credit_capacity SET reserved_future_rows=nbi_u128(1) WHERE id=1`)
 	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_bests(user_id,mode,score,achieved_at) VALUES(?,'express',8500,50),(?,'voyage',4200,55)`, veteranID, activeID)
+
+	// Give the veteran an unexpired ticket bought from both wallets.
+	liveID := "bw_" + strings.Repeat("4", 21) + "A"
+	tx, err = store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, asset := range []ledger.Asset{ledger.General, ledger.Game} {
+		wallet, err := ledger.CreateUserAssetAccount(t.Context(), tx, veteranID, asset, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		external, err := ledger.CodedAssetAccount(t.Context(), tx, "external", asset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, err := db.GenerateOpaqueID("op_")
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta := ledger.Meta{OperationID: op, ActorUserID: veteranID, CreatedAt: 100}
+		var plan ledger.Plan
+		if asset == ledger.Game {
+			plan, err = ledger.NewAdminGameAdjustment(meta, wallet.ID, external.ID, ledger.AmountFromMilli(50000), "funding")
+		} else {
+			plan, err = ledger.NewAdminUserAdjustment(meta, wallet.ID, external.ID, ledger.AmountFromMilli(50000), 0, ledger.Amount{}, "funding")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = ledger.Apply(t.Context(), tx, plan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ports, err := builtinfinance.ForModule(game.BlueWhaleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := db.GenerateOpaqueID("op_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	err = ports.Solo.Start(t.Context(), tx, finance.SoloStart{Meta: ledger.Meta{OperationID: op, ActorUserID: veteranID, CreatedAt: now},
+		UserID: veteranID, SessionID: liveID, Ticket: ledger.AmountFromMilli(80000), MayReward: true}, func(ctx context.Context, tx *sql.Tx, paid ledger.Payment, hold db.U128) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,entry_operation_id,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'express',42,'playing',80000,?,?,1000000,?,?,?,?)", liveID, veteranID, paid.General.Big().Int64(), paid.Game.Big().Int64(), op, db.EncodeU128(hold), now, now+86400)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Historical Whale Haven settings lacking the 6 chazuke fields, plus an active visit row.
 	legacySettings := config.Defaults()
@@ -561,6 +642,18 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 		t.Fatal("schema 62 --check modified source database")
 	}
 
+	// Cancel after the refund but before the target identity is committed.
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err = Run(cancelCtx, path, vault, Options{Apply: true, Progress: func(p Progress) {
+		if p.Table == "game_bluewhale_sessions" && p.State == "completed" {
+			cancel()
+		}
+	}})
+	if !errors.Is(err, context.Canceled) || databaseChecksum(t, path) != before {
+		t.Fatalf("interrupted conversion did not preserve the source: %v", err)
+	}
+
 	var applySteps []int
 	var applyTables []string
 	applyRes, err := Run(t.Context(), path, vault, Options{Apply: true, Progress: func(p Progress) {
@@ -576,6 +669,11 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 		t.Fatalf("unexpected schema 62 -> 63 steps=%v tables=%v", applySteps, applyTables)
 	}
 
+	rerun, err := Run(t.Context(), path, vault, Options{Apply: true})
+	if err != nil || rerun.Status != "current" {
+		t.Fatal("retry after committed conversion", rerun, err)
+	}
+
 	target, err := db.Open(path, vault)
 	if err != nil {
 		t.Fatal("open converted schema 63:", err)
@@ -588,12 +686,17 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 	}
 
 	var score, rewardMilli, firstClear, elapsed, rankSeq int64
-	if err := target.ReadDB().QueryRow(`SELECT score,reward_milli,first_clear,elapsed_seconds,rank_seq FROM game_bluewhale_sessions WHERE legacy=1 AND id=?`, completedID).Scan(&score, &rewardMilli, &firstClear, &elapsed, &rankSeq); err != nil || score != 8500 || rewardMilli != 1000000 || firstClear != 1 || elapsed != 0 || rankSeq != 0 {
+	if err := target.ReadDB().QueryRow(`SELECT score,reward_milli,first_clear,elapsed_seconds,rank_seq FROM game_bluewhale_sessions WHERE id=? AND last_request_hash=zeroblob(32)`, completedID).Scan(&score, &rewardMilli, &firstClear, &elapsed, &rankSeq); err != nil || score != 8500 || rewardMilli != 1000000 || firstClear != 1 || elapsed != 0 || rankSeq != 0 {
 		t.Fatalf("completed legacy session altered: score=%d reward=%d clear=%d elapsed=%d seq=%d err=%v", score, rewardMilli, firstClear, elapsed, rankSeq, err)
 	}
 	var playingStatus string
-	if err := target.ReadDB().QueryRow(`SELECT status FROM game_bluewhale_sessions WHERE legacy=1 AND id=?`, playingID).Scan(&playingStatus); err != nil || playingStatus != "playing" {
-		t.Fatalf("active playing session altered: %q %v", playingStatus, err)
+	if err := target.ReadDB().QueryRow(`SELECT status FROM game_bluewhale_sessions WHERE id=?`, playingID).Scan(&playingStatus); err != nil || playingStatus != "abandoned" {
+		t.Fatalf("expired test voyage not closed: %q %v", playingStatus, err)
+	}
+
+	var refund, wallets, active int
+	if err := target.ReadDB().QueryRow("SELECT (SELECT count(*) FROM game_bluewhale_sessions WHERE id=? AND status='cancelled' AND terminal_operation_id IS NOT NULL AND ledger_rows_remaining=zeroblob(16)), (SELECT count(*) FROM credit_accounts WHERE user_id=? AND asset_type IN ('general','game') AND balance_sign=1 AND balance_mag=nbi_u128(50000)), (SELECT count(*) FROM game_bluewhale_sessions WHERE terminal_at IS NULL)", liveID, veteranID).Scan(&refund, &wallets, &active); err != nil || refund != 1 || wallets != 2 || active != 0 {
+		t.Fatalf("refund=%d restored wallets=%d active=%d: %v", refund, wallets, active, err)
 	}
 
 	verifyTx, err := target.DB().BeginTx(t.Context(), nil)
@@ -619,12 +722,12 @@ func TestSchema62To63UpgradeSkipsLakeScanRetiresRunableGatewayAndPreservesBlueWh
 	if _, err := verifyTx.ExecContext(t.Context(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,score,elapsed_seconds,sealed_snapshot,sealed_at,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'endless',99,'sealed',100000,100000,0,0,1200,300,'{"stage":4}',80,X'00000000000000000000000000000001',70,86470)`, sealedID, veteranID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyTx.ExecContext(t.Context(), `UPDATE credit_capacity SET reserved_future_rows=nbi_u128(2) WHERE id=1`); err != nil {
+	if _, err := verifyTx.ExecContext(t.Context(), `UPDATE credit_capacity SET reserved_future_rows=nbi_u128(1) WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
 	outstanding, err := ledger.RecoverNonterminal(db.ActiveRecoveryContext(t.Context()), verifyTx)
-	if err != nil || len(outstanding) != 2 {
-		t.Fatalf("expected 2 outstanding bluewhale reservations (playing + sealed), got %+v (%v)", outstanding, err)
+	if err != nil || len(outstanding) != 1 {
+		t.Fatalf("expected only the new sealed session reservation, got %+v (%v)", outstanding, err)
 	}
 }
 
