@@ -7,15 +7,31 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes"
-	"github.com/waiting-here/NonbiriAPI/internal/game/likes/catalog"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
 )
 
-func TestSavedLegacyCatalogSupportsRecoveryHistoryAndArchival(t *testing.T) {
-	current, err := likes.NewRules()
+func retireFixture(t *testing.T, f *fixture, rules duel.Rules) {
+	t.Helper()
+	tx, err := f.db.BeginTx(f.ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := catalog.PublicLegacy("quick")
+	defer tx.Rollback()
+	if err := duel.RetireLikesRecords(f.ctx, tx, rules, f.options.Finance, f.clock.Load(), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSavedLegacyCatalogSupportsRecoveryHistoryAndArchival(t *testing.T) {
+	current, err := likeshistory.NewRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := presets.Legacy.Public("quick")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +44,12 @@ func TestSavedLegacyCatalogSupportsRecoveryHistoryAndArchival(t *testing.T) {
 	f.action(0, state, basicPlan)
 	f.action(1, state, basicPlan)
 	f.s.Close()
-	f.rules, f.options.Rules = current, current
+	retireFixture(t, f, current)
+	currentRuntime, err := likes.NewRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.rules, f.options.Rules = currentRuntime, currentRuntime
 	f.s, err = duel.New(f.options)
 	if err != nil {
 		t.Fatal(err)
@@ -115,11 +136,11 @@ func TestSavedLegacyCatalogSupportsRecoveryHistoryAndArchival(t *testing.T) {
 }
 
 func TestPreviousLikesCatalogKeepsStoredDeadlineAndTwentySecondRounds(t *testing.T) {
-	current, err := likes.NewRules()
+	current, err := likeshistory.NewRules()
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous, err := catalog.PublicHistorical("quick")
+	previous, err := presets.Previous.Public("quick")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,11 +180,11 @@ func TestPreviousLikesCatalogKeepsStoredDeadlineAndTwentySecondRounds(t *testing
 }
 
 func TestPriorBalanceCatalogRecoversWithoutChangingGoldOrDeadline(t *testing.T) {
-	current, err := likes.NewRules()
+	current, err := likeshistory.NewRules()
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous, err := catalog.PublicPriorBalance("quick")
+	previous, err := presets.PriorBalance.Public("quick")
 	if err != nil {
 		t.Fatal(err)
 	}

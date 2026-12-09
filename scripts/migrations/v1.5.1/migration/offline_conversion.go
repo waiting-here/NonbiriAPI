@@ -138,6 +138,16 @@ func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply
 			return offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error { return db.ValidateCurrentStorage(ctx, read, codec) })
 		}
 		if !apply {
+			if err := offlineStep(ctx, "audit", 0, "game_duel_sessions", "retired Likes matches", func() error {
+				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback()
+				return retireLikes(ctx, tx, false)
+			}); err != nil {
+				return err
+			}
 			if err := offlineStep(ctx, "audit", 0, "report_rate_buckets", "active account report windows", func() error {
 				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 				if err != nil {
@@ -310,6 +320,9 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 		}); err != nil {
 			return err
 		}
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "game_duel_sessions", "retired Likes matches and refunds", func() error { return retireLikes(ctx, tx, true) }); err != nil {
+		return err
 	}
 	if err := offlineStep(ctx, "migration", targetSchema, "fatfish_levels", "unpublished Fat Fish level drafts", func() error {
 		return discardFatFishDrafts(ctx, tx)

@@ -1,6 +1,7 @@
 package duel
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
@@ -98,7 +99,7 @@ func (s *Service) RegisterRoutes(user resources.UserRouteRegistrar, continuation
 						return
 					}
 					_ = tx.Rollback()
-					value, err := s.PublicCatalog()
+					value, err := s.publicCatalog(r.Context())
 					writeValue(w, value, err)
 					return
 				}
@@ -164,6 +165,9 @@ func (s *Service) RegisterRoutes(user resources.UserRouteRegistrar, continuation
 	return nil
 }
 func (s *Service) PublicCatalog() (json.RawMessage, error) {
+	return s.publicCatalog(context.Background())
+}
+func (s *Service) publicCatalog(ctx context.Context) (json.RawMessage, error) {
 	if s.rules.ID() != "likes" && s.rules.ID() != "gwent" {
 		return nil, ErrNotFound
 	}
@@ -189,7 +193,12 @@ func (s *Service) PublicCatalog() (json.RawMessage, error) {
 		return nil, err
 	}
 	compatible := []json.RawMessage{}
-	if provider, ok := s.rules.(interface{ CompatibleCatalogs() ([]Catalog, error) }); ok {
+	if s.rules.ID() == "likes" {
+		compatible, err = s.recordedLikesCatalogs(ctx)
+		if err != nil {
+			return nil, err
+		}
+	} else if provider, ok := s.rules.(interface{ CompatibleCatalogs() ([]Catalog, error) }); ok {
 		items, err := provider.CompatibleCatalogs()
 		if err != nil {
 			return nil, err

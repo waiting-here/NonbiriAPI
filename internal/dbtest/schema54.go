@@ -97,7 +97,8 @@ func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
 	}
 }
 
-const schema62RestoreSQL = `DROP INDEX idx_duel_slots_session;
+const schema62RestoreSQL = `DROP TABLE game_likes_recorded_catalogs;
+DROP INDEX idx_duel_slots_session;
 DROP INDEX idx_image_tasks_upstream;
 DROP INDEX idx_image_tasks_model;
 DROP INDEX idx_image_refresh_upstream;

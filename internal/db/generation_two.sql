@@ -12046,3 +12046,12 @@ CREATE INDEX idx_bluewhale_live ON game_bluewhale_bests(session_id,user_id) WHER
 CREATE INDEX idx_bluewhale_lifetime ON game_bluewhale_bests(mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,rank_seq,user_id) WHERE previous=-1;
 CREATE INDEX idx_bluewhale_rolling ON game_bluewhale_bests(mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,rank_seq,previous,achieved_at,user_id) WHERE recent=1;
 CREATE INDEX idx_bluewhale_expiring ON game_bluewhale_bests(achieved_at) WHERE recent=1;
+
+CREATE TABLE game_likes_recorded_catalogs (
+ game_key TEXT NOT NULL DEFAULT 'likes' CHECK(game_key='likes'),
+ content_hash TEXT PRIMARY KEY,
+ mode TEXT NOT NULL CHECK(mode IN ('quick','standard')),
+ catalog_order INTEGER NOT NULL UNIQUE CHECK(catalog_order BETWEEN 0 AND 7),
+ snapshot_sha256 TEXT NOT NULL CHECK(length(snapshot_sha256)=64),
+ FOREIGN KEY(game_key,content_hash) REFERENCES game_duel_catalogs(game_key,content_hash) ON DELETE RESTRICT
+) STRICT;

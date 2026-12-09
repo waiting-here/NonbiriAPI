@@ -73,7 +73,7 @@ func (s *Service) insertQueue(ctx context.Context, tx *sql.Tx, q queueRecord) er
 
 const sessionColumns = `id,mode,state,phase,terms_json,terms_hash,content_hash,ticket_milli,platform_bp,welfare_bp,thursday_bp,revision,phase_seq,round,started_at,phase_deadline,general_account_id,game_account_id,ledger_rows_remaining,server_state_json,initial_state_json,terminal_at,delete_at,outcome,reason,winner_seat,score0,score1,prize_milli,platform_milli,welfare_milli,thursday_milli,terminal_operation_id,economy`
 
-func (s *Service) scanSession(row scanner) (sessionRecord, error) {
+func (s *Service) scanSession(ctx context.Context, tx *sql.Tx, row scanner) (sessionRecord, error) {
 	var v sessionRecord
 	var terms, content, payload, initial string
 	var revision, phaseSeq, remaining []byte
@@ -117,15 +117,23 @@ func (s *Service) scanSession(row scanner) (sessionRecord, error) {
 	} else if len(v.Payload.RoundStartEvents) != 0 && string(v.Payload.RoundStartEvents) != "null" {
 		return v, ErrInvariant
 	}
-	v.rules, err = s.rulesFor(v.Mode, v.Terms.ContentHash)
+	if v.Payload.Recorded {
+		if s.rules.ID() != "likes" || v.State != "terminal" {
+			return v, ErrInvariant
+		}
+		var marker int
+		err = tx.QueryRowContext(ctx, `SELECT 1 FROM game_likes_recorded_catalogs WHERE mode=? AND content_hash=?`, v.Mode, v.Terms.ContentHash).Scan(&marker)
+	} else {
+		v.rules, err = s.rulesFor(v.Mode, v.Terms.ContentHash)
+	}
 	if err != nil {
 		return v, err
 	}
-	info, err := v.rules.Inspect(v.Mode, v.Payload.Rules)
+	info, err := v.projection().Inspect(v.Mode, v.Payload.Rules)
 	if err != nil || info.Round != v.Round {
 		return v, ErrInvariant
 	}
-	if _, err := v.rules.Inspect(v.Mode, v.Initial); err != nil {
+	if _, err := v.projection().Inspect(v.Mode, v.Initial); err != nil {
 		return v, ErrInvariant
 	}
 	hold, err := db.DecodeU128(remaining)
@@ -176,7 +184,7 @@ func (s *Service) scanSession(row scanner) (sessionRecord, error) {
 	return v, nil
 }
 func (s *Service) session(ctx context.Context, tx *sql.Tx, id string) (sessionRecord, error) {
-	v, err := s.scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM game_duel_sessions WHERE game_key=? AND id=?`, s.rules.ID(), id))
+	v, err := s.scanSession(ctx, tx, tx.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM game_duel_sessions WHERE game_key=? AND id=?`, s.rules.ID(), id))
 	if err != nil {
 		return v, err
 	}
