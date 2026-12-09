@@ -108,6 +108,33 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('fat fish tab session', () => {
+  it.each(['response', 'error'])('starts during a slow poll and ignores its stale %s', async (outcome) => {
+    let finishRead!: () => void;
+    const read = vi.fn(() => new Promise<FatFishChallenge>((resolve, reject) => {
+      finishRead = () => outcome === 'response' ? resolve(base) : reject(new Error('connection lost'));
+    }));
+    const start = vi.fn(async () => active);
+    const session = createFatFishSessionController({
+      prepareScope: 'user:ffp_test:ffn_test:1', prepare: async () => base,
+      start, read, submit: async () => active,
+    });
+    await session.prepare();
+    const polling = session.poll();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    const starting = session.start();
+    try {
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce(), { timeout: 300 });
+      await starting;
+      finishRead();
+      expect((await polling)?.state).toBe('active');
+      expect(session.snapshot().challenge?.state).toBe('active');
+    } finally {
+      finishRead();
+      await Promise.allSettled([starting, polling]);
+      session.dispose();
+    }
+  });
+
   it('anchors ticks to server time and monotonic elapsed, including the exact start boundary', () => {
     expect(targetTick(4000, 1000, 10, 3009, 10)).toBe(0);
     expect(targetTick(4000, 1000, 10, 3010, 10)).toBe(0);
