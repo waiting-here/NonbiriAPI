@@ -567,7 +567,11 @@ test('existing recovery states and independent upstream waits remain visible acr
               .getByRole('region', { name: backoff.statusTitle });
             await expect(status).toBeVisible();
             if (key.smart_backoff)
-              await expect(status).toContainText(backoff.states[key.smart_backoff.state]);
+              await expect(status).toContainText(
+                key.smart_backoff.state === 'unknown'
+                  ? backoff.other
+                  : backoff.states[key.smart_backoff.state],
+              );
             if (key.rate_limited_until !== null)
               await expect(status).toContainText(backoff.headerTitle);
           }

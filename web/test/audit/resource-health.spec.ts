@@ -85,7 +85,12 @@ test('current service failures are visible to owner and managers and recover thr
       if (role === 'admin') {
         await page.goto(`${origin}/charity?charity_section=models&charity_model=${ids.model_id}`);
         await expect(page.getByText('health-upstream', { exact: true })).toBeVisible();
-        const bindingHealth = page.getByRole('region', { name: 'Service health' }).first();
+        const binding = page
+          .locator('.charity-binding-main')
+          .filter({ hasText: 'health-upstream' })
+          .first();
+        await binding.locator('summary').filter({ hasText: 'Details' }).click();
+        const bindingHealth = binding.getByRole('region', { name: 'Service health' }).first();
         await expect(bindingHealth).toContainText('Paused after consecutive failures');
         for (const width of [1440, 390]) {
           await page.setViewportSize({ width, height: 1000 });
@@ -219,7 +224,12 @@ test('current service failures are visible to owner and managers and recover thr
     await page.goto(
       `${fixture.admin_url}/charity?charity_section=models&charity_model=${ids.model_id}`,
     );
-    const modelStatus = page.getByRole('region', { name: 'Service health' }).first();
+    const binding = page
+      .locator('.charity-binding-main')
+      .filter({ hasText: 'health-upstream' })
+      .first();
+    await binding.locator('summary').filter({ hasText: 'Details' }).click();
+    const modelStatus = binding.getByRole('region', { name: 'Service health' }).first();
     await expect(modelStatus).toContainText('Google model daily request quota exhausted');
     await expect(modelStatus).toContainText('Rate limit wait until');
     await expect(modelStatus).not.toContainText('Paused after consecutive failures');

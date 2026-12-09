@@ -58,6 +58,7 @@ import { useCoreCopy } from './copy';
 import {
   applyManualUpdateToCache,
   coreKeys,
+  storeConfirmedResource,
   invalidateResourceDependents,
   useEndpoint,
 } from './queries';
@@ -199,7 +200,8 @@ function AddEndpointKeyForm({
           confirmed = true;
         }
       }
-      await invalidateResourceDependents(queryClient, accountId, {
+      context.assertCurrent();
+      void invalidateResourceDependents(queryClient, accountId, {
         endpointId: endpoint.id,
         queryKeys: [coreKeys.endpoint(accountId, endpoint.id)],
       });
@@ -478,7 +480,8 @@ function ManualEntryRow({
           retryAllowed.current = current.pair_revision === intent.input.expected_pair_revision;
         }
       }
-      await invalidateResourceDependents(queryClient, accountId, { endpointId, modelIds: 'all' });
+      context.assertCurrent();
+      void invalidateResourceDependents(queryClient, accountId, { endpointId, modelIds: 'all' });
       context.assertCurrent();
       if (!(await onChanged())) throw new Error(t('common.errorBody'));
       context.assertCurrent();
@@ -1046,11 +1049,29 @@ function EndpointKeyCard({
       const identity = { idempotencyKey: key, actionId: key };
       if (intent.kind === 'refresh')
         await refreshDiscovery(endpoint.id, keyData.id, identity, context.signal);
-      else if (intent.kind === 'patch')
-        await patchEndpointKey(endpoint.id, keyData.id, intent.input, identity, context.signal);
-      else if (intent.kind === 'purge') {
+      else if (intent.kind === 'patch') {
+        const saved = await patchEndpointKey(
+          endpoint.id,
+          keyData.id,
+          intent.input,
+          identity,
+          context.signal,
+        );
+        context.commit(() =>
+          storeConfirmedResource(
+            queryClient,
+            coreKeys.focusedEndpointKey(accountId, endpoint.id, keyData.id),
+            saved,
+          ),
+        );
+      } else if (intent.kind === 'purge') {
         const cred = await connectionAPI.credential(intent.credentialId, context.signal);
-        await connectionAPI.purgeCredential(intent.credentialId, cred.revision, key, context.signal);
+        await connectionAPI.purgeCredential(
+          intent.credentialId,
+          cred.revision,
+          key,
+          context.signal,
+        );
       } else
         await deleteEndpointKey(
           endpoint.id,
@@ -1117,7 +1138,8 @@ function EndpointKeyCard({
       const removed =
         (intent.kind === 'delete' || intent.kind === 'purge') && (!error || confirmed);
       if (removed) context.commit(() => onDeleted?.());
-      await invalidateResourceDependents(queryClient, accountId, {
+      context.assertCurrent();
+      void invalidateResourceDependents(queryClient, accountId, {
         endpointId: endpoint.id,
         queryKeys: [
           coreKeys.endpoint(accountId, endpoint.id),
@@ -1129,11 +1151,6 @@ function EndpointKeyCard({
           : {}),
       });
       context.assertCurrent();
-      const failed = queryClient
-        .getQueryCache()
-        .findAll({ queryKey: coreKeys.endpointKeysRoot(accountId, endpoint.id) })
-        .find((query) => query.state.status === 'error');
-      if (failed) throw failed.state.error;
       if (confirmed) {
         context.commit(() => {
           if (intent.kind === 'patch') setEditing(false);
@@ -1757,9 +1774,12 @@ export function EndpointDetail({
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
-      if (intent.kind === 'patch')
-        await patchEndpoint(endpointId, intent.input, identity, context.signal);
-      else await deleteEndpoint(endpointId, intent.expectedRevision, identity, context.signal);
+      if (intent.kind === 'patch') {
+        const saved = await patchEndpoint(endpointId, intent.input, identity, context.signal);
+        context.commit(() =>
+          storeConfirmedResource(queryClient, coreKeys.endpoint(accountId, endpointId), saved),
+        );
+      } else await deleteEndpoint(endpointId, intent.expectedRevision, identity, context.signal);
       context.commit(() => {
         if (intent.kind === 'patch') setEntryScopeOpen(false);
         else setDeleteOpen(false);
@@ -1788,7 +1808,8 @@ export function EndpointDetail({
         }
       }
       const deleted = intent.kind === 'delete' && (!error || confirmed);
-      await invalidateResourceDependents(queryClient, accountId, {
+      context.assertCurrent();
+      void invalidateResourceDependents(queryClient, accountId, {
         endpointId,
         queryKeys: deleted ? [] : [coreKeys.endpoint(accountId, endpointId)],
         ...(intent.kind === 'delete' ? { modelIds: 'all' as const, charity: true } : {}),
@@ -1800,14 +1821,6 @@ export function EndpointDetail({
           navigate(returnTo, { state: endpointReturnState(location.state, returnTo) });
         });
       } else {
-        const currentError = queryClient.getQueryState(
-          coreKeys.endpoint(accountId, endpointId),
-        )?.error;
-        const keyError = queryClient
-          .getQueryCache()
-          .findAll({ queryKey: coreKeys.endpointKeysRoot(accountId, endpointId), type: 'active' })
-          .find((query) => query.state.status === 'error')?.state.error;
-        if (currentError || keyError) throw currentError ?? keyError;
         if (!error || confirmed) context.commit(() => setEntryScopeOpen(false));
       }
       if (confirmed) return { operationConfirmed: true };

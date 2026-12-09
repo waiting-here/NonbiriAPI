@@ -5,11 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 
 const stateKeys = {
+  unknown: 'common.smartBackoff.other',
   waiting: 'common.smartBackoff.states.waiting',
   ready: 'common.smartBackoff.states.ready',
   probing: 'common.smartBackoff.states.probing',
 } as const;
 const reasonKeys = {
+  unknown: 'common.smartBackoff.other',
   five_hour_quota: 'common.smartBackoff.reasons.five_hour_quota',
   day_quota: 'common.smartBackoff.reasons.day_quota',
   week_quota: 'common.smartBackoff.reasons.week_quota',
@@ -17,6 +19,7 @@ const reasonKeys = {
   quota: 'common.smartBackoff.reasons.quota',
 } as const;
 const sourceKeys = {
+  unknown: 'common.smartBackoff.other',
   builtin: 'common.smartBackoff.sources.builtin',
   custom_rule: 'common.smartBackoff.sources.custom_rule',
 } as const;

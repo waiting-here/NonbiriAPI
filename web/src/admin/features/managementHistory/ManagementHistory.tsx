@@ -415,28 +415,10 @@ export function ManagementHistory({ account }: { account: string }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
   const location = useLocation();
-  const legacySearch = params.get('mh_search');
   const savedSearch = location.state?.managementHistorySearch;
   const filter = readFilter(params);
-  if (account && legacySearch) filter.search = legacySearch;
-  else if (account && savedSearch?.account === account && typeof savedSearch.value === 'string')
+  if (account && savedSearch?.account === account && typeof savedSearch.value === 'string')
     filter.search = savedSearch.value;
-  useEffect(() => {
-    if (!account || legacySearch === null) return;
-    setParams(
-      (previous) => {
-        previous.delete('mh_search');
-        return previous;
-      },
-      {
-        replace: true,
-        state: {
-          ...location.state,
-          managementHistorySearch: legacySearch ? { account, value: legacySearch } : undefined,
-        },
-      },
-    );
-  }, [account, legacySearch, location.state, setParams]);
   const filterKey = JSON.stringify(filter);
   const view = params.get('mh_view') === 'operations' ? 'operations' : 'groups';
   const selected = params.get('mh_detail') ?? '';

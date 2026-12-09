@@ -1,19 +1,13 @@
 import {
-  CancelledError,
   matchQuery,
   useQuery,
   useQueryClient,
   type QueryClient,
   type QueryKey,
 } from '@tanstack/react-query';
-import {
-  captureStationSession,
-  stationSessionMatches,
-  clearManagementSession,
-  clearStationSession,
-} from '@shared/charityManagement';
-import { ApiError, isMfaRequired } from '@shared/query/http';
-import { userKeys } from '../../data';
+import { clearManagementSession } from '@shared/charityManagement';
+import { ApiError } from '@shared/query/http';
+import { useUserSession, userKeys } from '../../data';
 import {
   getBindings,
   getBindingCandidates,
@@ -23,7 +17,6 @@ import {
   getEndpointCreateOptions,
   getMe,
   getModel,
-  getSession,
   listEndpointKeys,
   listEndpoints,
   listModels,
@@ -156,6 +149,26 @@ export function normalizeCoreSessionBoundary(value: unknown): CoreSessionBoundar
   }
 }
 
+// Stop an older in-flight detail read before publishing the confirmed server projection.
+export function storeConfirmedResource<T>(client: QueryClient, key: QueryKey, value: T): void {
+  const previous = client.getQueryData<T>(key);
+  // Concurrent editors can receive an older success after a newer one.
+  if (previous && value && typeof previous === 'object' && typeof value === 'object') {
+    for (const field of ['revision', 'binding_revision'] as const) {
+      const before = (previous as Record<string, unknown>)[field];
+      const after = (value as Record<string, unknown>)[field];
+      if (
+        typeof before === 'string' &&
+        typeof after === 'string' &&
+        (before.length > after.length || (before.length === after.length && before > after))
+      )
+        return;
+    }
+  }
+  void client.cancelQueries({ queryKey: key, exact: true });
+  client.setQueryData<T>(key, value);
+}
+
 export function coreSessionMatchesAccount(queryClient: QueryClient, accountId: string): boolean {
   try {
     return coreSessionAccountId(queryClient.getQueryData(coreKeys.session)) === accountId;
@@ -204,63 +217,8 @@ export function updateCoreSessionLanguage(
   return true;
 }
 
-export async function fetchCoreSession(
-  queryClient: QueryClient,
-  signal?: AbortSignal,
-): Promise<unknown> {
-  const initial = queryClient.getQueryData(coreKeys.session);
-  const initialBoundary = initial === undefined ? undefined : normalizeCoreSessionBoundary(initial);
-  let snapshot: ReturnType<typeof captureStationSession> | undefined;
-  if (initialBoundary) {
-    try {
-      snapshot = captureStationSession(queryClient, 'steward');
-    } catch {
-      // A partial bootstrap cache still needs an authoritative read.
-    }
-  }
-  let envelope;
-  try {
-    envelope = await getSession(signal);
-  } catch (error) {
-    if (
-      isMfaRequired(error) &&
-      initialBoundary &&
-      snapshot &&
-      stationSessionMatches(queryClient, 'steward', snapshot)
-    )
-      return initial;
-    throw error;
-  }
-  const current = queryClient.getQueryData(coreKeys.session);
-  if (current === null || (current === undefined && initial !== undefined))
-    throw new CancelledError();
-  if (current !== undefined) {
-    const currentBoundary = normalizeCoreSessionBoundary(current);
-    if (
-      currentBoundary === null ||
-      initialBoundary === null ||
-      (initialBoundary && currentBoundary.accountId !== initialBoundary.accountId) ||
-      (initialBoundary === undefined && currentBoundary.accountId !== envelope.user.id)
-    ) {
-      throw new CancelledError();
-    }
-  }
-  if (initialBoundary && initialBoundary.accountId !== envelope.user.id) {
-    clearStationSession(queryClient, 'steward', true);
-  }
-  return envelope;
-}
-
 export function useCoreSession(enabled = true) {
-  const queryClient = useQueryClient();
-  return useQuery<unknown, Error, CoreSessionBoundary | null>({
-    queryKey: coreKeys.session,
-    queryFn: ({ signal }) => fetchCoreSession(queryClient, signal),
-    select: normalizeCoreSessionBoundary,
-    enabled,
-    staleTime: 15_000,
-    retry: false,
-  });
+  return useUserSession(enabled, normalizeCoreSessionBoundary);
 }
 
 export function useCoreMe(accountId: string, enabled = true) {

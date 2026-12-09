@@ -338,7 +338,11 @@ describe('connection identification', () => {
             finish = resolve;
           });
         revision++;
-        return json({});
+        return json({
+          ...connection,
+          name: JSON.parse(String(init.body)).name,
+          revision: String(revision),
+        });
       }
       if (
         revision > 1 &&

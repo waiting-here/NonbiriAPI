@@ -1,6 +1,6 @@
 import { CancelledError } from '@tanstack/react-query';
-import { array, cursor as decodeCursor, invalidResponse, record } from '@shared/operations/wire';
-import { announcementDismissalKey, normalizeAnnouncementSummary } from './data';
+import { invalidResponse } from '@shared/operations/wire';
+import { announcementDismissalKey } from './data';
 import type { HomeAnnouncementLoader, HomeAnnouncementSummary } from '../core/types';
 
 export function readAnnouncementDismissal(key: string): boolean {
@@ -29,14 +29,8 @@ export async function collectHomeAnnouncementSummaries(
   let span = 0;
   for (;;) {
     if (signal?.aborted) throw new CancelledError();
-    const page = record(
-      await loader(cursor, signal),
-      ['data', 'next_cursor'],
-      'home announcement page',
-    );
+    const { data, next_cursor: next } = await loader(cursor, signal);
     if (signal?.aborted) throw new CancelledError();
-    const data = array(page.data, 'home announcement page', 100).map(normalizeAnnouncementSummary);
-    const next = decodeCursor(page.next_cursor, 'home announcement cursor');
     for (const item of data) {
       if (selected.some((current) => current.id === item.id)) continue;
       const key = announcementDismissalKey(accountId, item);

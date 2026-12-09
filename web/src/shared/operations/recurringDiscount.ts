@@ -1,11 +1,10 @@
 import {
   array,
   boolean,
-  exactRecord,
+  record,
   integer,
   invalidResponse,
   nullableUnixSecond,
-  oneOf,
   string,
 } from './wire';
 
@@ -22,7 +21,7 @@ export interface RecurringDiscount {
   periods: DiscountPeriod[];
 }
 export interface EffectiveDiscount {
-  source: 'none' | 'fixed' | 'recurring';
+  source: string;
   percent: number;
   next_change_at: number | null;
 }
@@ -36,18 +35,12 @@ export function validPeriodTime(value: string, end = false): boolean {
   return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value) || (end && value === '24:00');
 }
 function discountPercent(value: unknown, label: string): number {
-  if (
-    typeof value !== 'number' ||
-    !Number.isFinite(value) ||
-    value < 0 ||
-    value > 100 ||
-    value !== Math.round(value * 100) / 100
-  )
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100)
     return invalidResponse(label);
   return value;
 }
 export function normalizeRecurringDiscount(value: unknown): RecurringDiscount {
-  const item = exactRecord(
+  const item = record(
     value,
     ['enabled', 'time_zone', 'default_percent', 'periods'],
     'recurring discount',
@@ -59,7 +52,7 @@ export function normalizeRecurringDiscount(value: unknown): RecurringDiscount {
     time_zone: timeZone,
     default_percent: discountPercent(item.default_percent, 'default discount percent'),
     periods: array(item.periods, 'discount periods', 16).map((value) => {
-      const period = exactRecord(
+      const period = record(
         value,
         ['weekdays', 'start_time', 'end_time', 'percent'],
         'discount period',
@@ -71,7 +64,7 @@ export function normalizeRecurringDiscount(value: unknown): RecurringDiscount {
       const end = string(period.end_time, 'discount end time', { ascii: true });
       if (
         !weekdays.length ||
-        weekdays.some((day, index) => index > 0 && day <= weekdays[index - 1]!) ||
+        new Set(weekdays).size !== weekdays.length ||
         !validPeriodTime(start) ||
         !validPeriodTime(end, true) ||
         start === end
@@ -87,17 +80,22 @@ export function normalizeRecurringDiscount(value: unknown): RecurringDiscount {
   };
 }
 export function normalizeEffectiveDiscount(value: unknown): EffectiveDiscount {
-  const item = exactRecord(value, ['source', 'percent', 'next_change_at'], 'effective discount');
+  const item = record(value, ['source', 'percent', 'next_change_at'], 'effective discount');
   return {
-    source: oneOf(item.source, ['none', 'fixed', 'recurring'] as const, 'discount source'),
+    source: string(item.source, 'discount source', { min: 1 }),
     percent: discountPercent(item.percent, 'effective discount percent'),
     next_change_at: nullableUnixSecond(item.next_change_at, 'next price change'),
   };
 }
 export function validRecurringDiscount(value: RecurringDiscount): boolean {
   try {
-    normalizeRecurringDiscount(value);
-    return true;
+    const config = normalizeRecurringDiscount(value);
+    const writablePercent = (percent: number) =>
+      Math.abs(percent * 100 - Math.round(percent * 100)) < 1e-8;
+    return (
+      writablePercent(config.default_percent) &&
+      config.periods.every((period) => writablePercent(period.percent))
+    );
   } catch {
     return false;
   }

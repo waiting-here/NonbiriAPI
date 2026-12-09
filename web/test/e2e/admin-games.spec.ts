@@ -595,6 +595,12 @@ for (const width of [390, 1440]) {
         name: zh ? '开放新的陪玩对局' : 'Allow new companion matches',
       });
       await expect(toggle).toBeChecked();
+      const programs = page.locator('details').filter({
+        has: page.getByText(zh ? '官方陪玩程序' : 'Official companion program', { exact: true }),
+      });
+      if (!(await programs.evaluate((el) => (el as HTMLDetailsElement).open))) {
+        await programs.locator('summary').click();
+      }
       for (const name of zh
         ? ['全站程序上传', '本游戏程序上传']
         : ['Site-wide program uploads', 'Program uploads for this game']) {

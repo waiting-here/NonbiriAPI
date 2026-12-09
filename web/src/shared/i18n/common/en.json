@@ -286,6 +286,7 @@
       "invalid": "Enter a valid consecutive failure threshold."
     },
     "smartBackoff": {
+      "other": "Other",
       "states": {
         "waiting": "Waiting for recovery",
         "ready": "Ready for a trial request",

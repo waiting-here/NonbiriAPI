@@ -29,9 +29,11 @@ import {
   normalizeEndpointKey,
   normalizePlatformModel,
   normalizeUpstreamModel,
-  normalizeUserSummary,
 } from '../../src/user/data';
-import { normalizeEndpoint as normalizeCoreEndpoint } from '../../src/user/features/core/normalizers';
+import {
+  normalizeEndpoint as normalizeCoreEndpoint,
+  normalizeUserProfile,
+} from '../../src/user/features/core/normalizers';
 import { CharityPage } from '../../src/user/pages/CharityPage';
 import { HomePage } from '../../src/user/pages/HomePage';
 import { duelConfigFixture } from '../duelConfigFixture';
@@ -1578,7 +1580,7 @@ function charityModelFixture(id: unknown, overrides: Record<string, unknown> = {
 
 describe('B1 and U3-U5 additive wire normalizers', () => {
   test('keeps nullable raw limits distinct from required effective limits', () => {
-    const normalizedUser = normalizeUserSummary(coreBaseUser);
+    const normalizedUser = normalizeUserProfile(coreBaseUser);
     expect(normalizedUser.endpoint_limit).toBeNull();
     expect(normalizedUser.rpm_limit).toBeNull();
     expect(normalizedUser.concurrency_limit).toBeNull();

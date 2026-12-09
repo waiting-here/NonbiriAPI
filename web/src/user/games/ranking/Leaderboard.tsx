@@ -1,44 +1,28 @@
+import { useProfileVisibility } from '../common/useProfileVisibility';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { Illustration } from '@shared/components/Illustration';
 import { useTranslation } from 'react-i18next';
 import { Toggle, Fold, Field } from '@shared/components/ui';
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
-import { stationSessionWrite } from '@shared/charityManagement';
-import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
-import { useUserSession, userKeys } from '../../data';
-import { patchCharityProfile } from '../../features/core/api';
+import { useUserSession } from '../../data';
 import { useDuelText } from '../common/duel/copy';
 import { formatCredits } from '../common/strict';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
 import { isNetProfitBoard, loadRanking, type RankBoard, type RankWindow } from './api';
 import './ranking.css';
 function CharityPrivacy() {
-  const session = useUserSession(false),
-    client = useQueryClient(),
-    text = useDuelText();
-  const save = useRetainedOperation(
-    (isPublic: boolean, key) =>
-      stationSessionWrite(client, 'steward', () =>
-        patchCharityProfile(isPublic, { idempotencyKey: key, actionId: key }),
-      ),
-    () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: userKeys.session }),
-        client.invalidateQueries({ queryKey: userKeys.me }),
-        client.invalidateQueries({ queryKey: ['user', 'games', 'rankings'] }),
-      ]),
-    ['user'],
-  );
+  const { session, save, visible } = useProfileVisibility('charity_profile_public');
+  const text = useDuelText();
   if (!session.data?.user || session.error) return null;
   return (
     <div className="rank-privacy">
       <Toggle
         label={text('ranking.stayAnonymousOnTheTrueCharityLeaderboard')}
         description={text('ranking.thisChoiceAppliesOnlyToTrueCharity')}
-        checked={!session.data.user.charity_profile_public}
+        checked={!visible}
         disabled={save.isPending}
         onChange={(checked) => save.mutate(!checked)}
       />

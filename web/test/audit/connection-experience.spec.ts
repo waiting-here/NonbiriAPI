@@ -294,7 +294,16 @@ test('connection search exposes entry context and separate System One setup', as
     await expect(table.getByRole('row')).toHaveCount(2);
     const row = table.getByRole('row').filter({ hasText: name });
     await expect(row.getByText(primaryURL, { exact: true })).toBeVisible();
-    await expect(row.getByText(primaryNote, { exact: true })).toHaveAttribute('title', primaryNote);
+    const entryNote = row.locator('.connection-summary__note').filter({ hasText: primaryNote });
+    await expect(entryNote).toHaveText(primaryNote);
+    const moreNote = entryNote.locator('..').locator('summary');
+    if (await entryNote.evaluate((el) => el.scrollHeight > el.clientHeight)) {
+      await moreNote.click();
+      await expect(entryNote.locator('..').locator('.nb-text-summary-full')).toHaveText(
+        primaryNote,
+      );
+      await moreNote.click();
+    }
     for (const width of [1440, 390]) {
       for (const theme of ['light', 'dark'] as const) {
         await screenshot(page, info, 'connection-identification', width, theme, row, {
@@ -307,6 +316,35 @@ test('connection search exposes entry context and separate System One setup', as
     await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible();
     await page.getByRole('tab', { name: c.editConnection, exact: true }).click();
     await expect(page.getByRole('textbox', { name: c.name, exact: true })).toHaveValue(name);
+    const savedName = name + ' updated';
+    let releaseRead!: () => void;
+    const heldRead = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    let refreshStarted = false;
+    const entriesPath = '/api/connections/' + group.id + '/entries';
+    await page.route('**' + entriesPath + '*', async (route) => {
+      refreshStarted = true;
+      await heldRead;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+    });
+    try {
+      await page.getByRole('textbox', { name: c.name, exact: true }).fill(savedName);
+      await page.getByRole('button', { name: c.save, exact: true }).click();
+      await expect.poll(() => refreshStarted).toBe(true);
+      await expect(
+        page.getByRole('heading', { name: savedName, level: 1, exact: true }),
+      ).toBeVisible();
+      await expect(page.getByRole('tab', { name: c.entries, exact: true })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    } finally {
+      releaseRead();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+    await page.reload();
+    await expect(page.getByRole('heading', { name: savedName, exact: true })).toBeVisible();
     await page.getByRole('tab', { name: c.entries, exact: true }).click();
     await page.getByRole('button', { name: c.addEntry, exact: true }).click();
     const form = page.getByRole('dialog', { name: c.addEntry, exact: true });
@@ -327,7 +365,7 @@ test('connection search exposes entry context and separate System One setup', as
     await form.getByRole('button', { name: c.close, exact: true }).first().click();
     await page.getByRole('link', { name: c.backToConnections, exact: true }).click();
     await expect(page.getByPlaceholder(c.connectionSearch)).toHaveValue(marker);
-    await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: savedName, exact: true })).toBeVisible();
   } finally {
     await owner.close();
   }

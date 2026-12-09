@@ -831,6 +831,18 @@
 .services-list .nb-row__facts span:first-child {
   white-space: normal;
 }
+/* A tablet-width workspace has room for the actions but not for five table columns. */
+@media (48rem <= width < 60rem) {
+  .services-key-table {
+    container: nb-card-table / inline-size;
+  }
+  .services-key-table tr.core-key-card {
+    display: grid;
+  }
+  .services-key-table td[data-cell='title'] {
+    min-width: 0;
+  }
+}
 .services-key-table tr.core-key-card {
   display: table-row;
   border: 0;

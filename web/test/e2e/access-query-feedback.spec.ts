@@ -152,3 +152,27 @@ for (const variant of [
     }
   });
 }
+
+test('loads public site configuration while the home page module is still downloading', async ({
+  page,
+}) => {
+  await mockPublicConfig(page, 'user');
+  const download = deferred();
+  const chunk = page.waitForRequest((request) =>
+    /\/assets\/HomePage-[^/]+\.js$/.test(new URL(request.url()).pathname),
+  );
+  await page.route('**/assets/HomePage-*.js', async (route) => {
+    await download.promise;
+    await route.continue();
+  });
+  const config = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/config',
+  );
+  try {
+    await page.goto(USER_ORIGIN + '/', { waitUntil: 'commit' });
+    await chunk;
+    expect((await config).ok()).toBe(true);
+  } finally {
+    download.release();
+  }
+});

@@ -1,3 +1,4 @@
+import { fetchUserSession } from '../../data';
 import { CancelledError, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,9 +12,9 @@ import {
   clearCoreUserSession,
   coreKeys,
   coreSessionAccountId,
-  fetchCoreSession,
   invalidateResourceDependents,
   normalizeCoreSessionBoundary,
+  storeConfirmedResource,
   updateCoreSessionLanguage,
 } from './queries';
 import type { Binding, Model, Page } from './types';
@@ -151,7 +152,7 @@ describe('core query identity and cache projections', () => {
           ),
       ),
     );
-    expect(await fetchCoreSession(client)).toEqual(previous);
+    expect(await fetchUserSession(client)).toEqual(previous);
     expect(client.getQueryData(coreKeys.session)).toEqual(previous);
   });
 
@@ -161,7 +162,7 @@ describe('core query identity and cache projections', () => {
     const response = deferred<Response>();
     const fetchMock = vi.fn(() => response.promise);
     vi.stubGlobal('fetch', fetchMock);
-    const pending = fetchCoreSession(client);
+    const pending = fetchUserSession(client);
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     clearCoreUserSession(client);
@@ -384,4 +385,12 @@ describe('core query identity and cache projections', () => {
       enabled: false,
     });
   });
+});
+
+it('keeps a newer confirmed revision when an earlier save completes late', () => {
+  const client = new QueryClient();
+  const key = coreKeys.model('1', '5');
+  client.setQueryData(key, { ...model('5'), revision: '10' });
+  storeConfirmedResource(client, key, { ...model('5'), revision: '9' });
+  expect(client.getQueryData<Model>(key)?.revision).toBe('10');
 });

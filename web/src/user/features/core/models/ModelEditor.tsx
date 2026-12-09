@@ -25,7 +25,7 @@ import { createModel, getModel, patchModel } from '../api';
 import { CoreErrorPanel } from '../components';
 import { useCoreCopy } from '../copy';
 import { validateLogicalName, validatePersonalProviderName } from '../normalizers';
-import { coreKeys, invalidateResourceDependents } from '../queries';
+import { coreKeys, invalidateResourceDependents, storeConfirmedResource } from '../queries';
 import { isOutcomeUnknown } from '../request';
 import { readResourceResult, resourceStatus } from '../resourceOperation';
 import type { Model, ModelCreateInput, ModelPatchInput, RouteStrategy } from '../types';
@@ -125,7 +125,7 @@ export function ModelEditor({
           : await createModel(input as ModelCreateInput, identity, context.signal);
         context.commit(() => {
           savedResult.current = saved;
-          queryClient.setQueryData(coreKeys.model(accountId, saved.id), saved);
+          storeConfirmedResource(queryClient, coreKeys.model(accountId, saved.id), saved);
         });
         return saved;
       } catch (error) {
@@ -152,7 +152,11 @@ export function ModelEditor({
         if (result?.kind === 'model') {
           context.commit(() => {
             savedResult.current = result.model;
-            queryClient.setQueryData(coreKeys.model(accountId, result.model.id), result.model);
+            storeConfirmedResource(
+              queryClient,
+              coreKeys.model(accountId, result.model.id),
+              result.model,
+            );
           });
           confirmed = true;
         }
@@ -179,7 +183,8 @@ export function ModelEditor({
             savedResult.current = current;
           });
       }
-      await invalidateResourceDependents(queryClient, accountId, {
+      context.assertCurrent();
+      void invalidateResourceDependents(queryClient, accountId, {
         queryKeys: initial ? [coreKeys.model(accountId, initial.id)] : [],
       });
       context.assertCurrent();

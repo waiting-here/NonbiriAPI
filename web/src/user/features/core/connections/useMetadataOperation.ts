@@ -1,7 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { isNotFoundError } from '@shared/query/http';
-import { coreKeys } from '../queries';
+import { coreKeys, storeConfirmedResource } from '../queries';
+import { invalidResponse } from '@shared/operations/wire';
 import { isOutcomeUnknown } from '../request';
 import { connectionWrite } from './api';
 
@@ -12,12 +13,32 @@ export function useMetadataOperation<T extends object>(
   read: (signal: AbortSignal) => Promise<T>,
   onSaved: () => void,
   onConfirmedRead?: (saved: T) => void,
+  projection?: {
+    key: QueryKey;
+    id: string;
+    decode: (value: unknown) => T & { id: string };
+  },
 ) {
   const client = useQueryClient();
+  const cacheKey = projection?.key;
   const isDeletion = method === 'DELETE' || path.endsWith('/purge');
   return useRetainedOperation<Record<string, unknown>, void>(
     async (input, key, context) => {
-      await connectionWrite(path, method, input, key, () => undefined, context.signal);
+      const saved = await connectionWrite(
+        path,
+        method,
+        input,
+        key,
+        (value) => projection?.decode(value),
+        context.signal,
+      );
+      if (saved && projection && cacheKey) {
+        if (saved.id !== projection.id) invalidResponse('saved resource identity');
+        context.commit(() => {
+          storeConfirmedResource(client, cacheKey, saved);
+          onConfirmedRead?.(client.getQueryData<T>(cacheKey) ?? saved);
+        });
+      }
     },
     async (input, error, context) => {
       let confirmed = !error;
@@ -43,11 +64,24 @@ export function useMetadataOperation<T extends object>(
         }
       }
       const saved =
-        confirmed && !isDeletion && (error || onConfirmedRead)
+        confirmed && !isDeletion && (error || (onConfirmedRead && !projection))
           ? await read(context.signal)
           : undefined;
-      await client.invalidateQueries({ queryKey: coreKeys.account(accountId) });
-      await client.invalidateQueries({
+      context.assertCurrent();
+      if (error && saved && cacheKey && projection) {
+        if (!('id' in saved) || saved.id !== projection.id)
+          invalidResponse('current resource identity');
+        storeConfirmedResource(client, cacheKey, saved);
+      }
+      const confirmedDetail =
+        confirmed && cacheKey
+          ? client.getQueryCache().find({ queryKey: cacheKey, exact: true })
+          : undefined;
+      void client.invalidateQueries({
+        queryKey: coreKeys.account(accountId),
+        predicate: (query) => query !== confirmedDetail,
+      });
+      void client.invalidateQueries({
         queryKey: ['user', 'economy', 'endpoint-choices', accountId],
       });
       if (confirmed) {

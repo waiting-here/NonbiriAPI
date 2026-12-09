@@ -1229,6 +1229,36 @@ export function DonationsPanel({
                     updateFilters('pending', query, '', userID, discordID);
                 }}
               />
+              <div className="charity-batch-menu">
+                <MoreMenu
+                  label={t('common.operations.charity.batchActions', {
+                    defaultValue: 'Batch actions',
+                  })}
+                  trigger={t('common.operations.charity.batchActions', {
+                    defaultValue: 'Batch actions',
+                  })}
+                  triggerClassName=""
+                  items={[
+                    {
+                      label: t('common.operations.charity.batchDiscovery', {
+                        defaultValue: 'Discover all donations',
+                      }),
+                      onSelect: () => setBatch('discovery'),
+                    },
+                    {
+                      label: t('common.operations.charity.batchFailureReset', {
+                        defaultValue: 'Reset failure streaks',
+                      }),
+                      disabled: !list.data || list.isFetching || Boolean(list.error),
+                      onSelect: () => {
+                        setBatch('reset');
+                        const details = resetBatchRef.current?.querySelector('details');
+                        if (details) details.open = true;
+                      },
+                    },
+                  ]}
+                />
+              </div>
             </div>
             <div className="charity-donation-toolbar">
               <FilterBar
@@ -1438,36 +1468,6 @@ export function DonationsPanel({
                     updateFilters(handling, queryDraft, status, userDraft, discordDraft);
                 }}
               />
-              <div className="charity-batch-menu">
-                <MoreMenu
-                  label={t('common.operations.charity.batchActions', {
-                    defaultValue: 'Batch actions',
-                  })}
-                  trigger={t('common.operations.charity.batchActions', {
-                    defaultValue: 'Batch actions',
-                  })}
-                  triggerClassName=""
-                  items={[
-                    {
-                      label: t('common.operations.charity.batchDiscovery', {
-                        defaultValue: 'Discover all donations',
-                      }),
-                      onSelect: () => setBatch('discovery'),
-                    },
-                    {
-                      label: t('common.operations.charity.batchFailureReset', {
-                        defaultValue: 'Reset failure streaks',
-                      }),
-                      disabled: !list.data || list.isFetching || Boolean(list.error),
-                      onSelect: () => {
-                        setBatch('reset');
-                        const details = resetBatchRef.current?.querySelector('details');
-                        if (details) details.open = true;
-                      },
-                    },
-                  ]}
-                />
-              </div>
             </div>
             <div hidden={batch !== 'discovery'} className="charity-batch-section">
               <DonationDiscoveryControl

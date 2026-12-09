@@ -15,7 +15,7 @@ import { normalizeCloudflareProxyMode } from '@shared/cloudflareProxy';
 import { responseFields } from '@shared/query/responseFields';
 import { normalizeModelTypes } from '@shared/modelTypes';
 import { automaticRestrictions } from '@shared/operations/restrictions';
-import { oneOf } from '@shared/operations/wire';
+import { cursor as wireCursor, oneOf } from '@shared/operations/wire';
 import { ApiError } from '@shared/query/http';
 import { normalizeRolePolicy } from '@shared/rolePolicy';
 import { normalizeStewardPermissions } from '@shared/operations/stewardPermissions';
@@ -267,7 +267,6 @@ export function normalizePage<T>(
 ): Page<T> {
   const record = responseRecord(value, ['data', 'next_cursor'], [], `${label} page`);
   const data = boundedArray(record.data, normalize, label);
-  uniqueBy(data, (item) => JSON.stringify(item), `${label} page`);
   return { data, next_cursor: nullableCursor(record.next_cursor) };
 }
 
@@ -531,7 +530,11 @@ export function normalizeHomeGameSummary(value: unknown): HomeGameSummary[] {
 }
 
 export function normalizeHomeAnnouncementPage(value: unknown): Page<HomeAnnouncementSummary> {
-  const result = normalizePage(value, normalizeAnnouncementSummary, 'announcements');
+  const page = responseRecord(value, ['data', 'next_cursor'], [], 'announcements page');
+  const result = {
+    data: boundedArray(page.data, normalizeAnnouncementSummary, 'announcements'),
+    next_cursor: wireCursor(page.next_cursor, 'home announcement cursor'),
+  };
   uniqueBy(result.data, (item) => item.id, 'announcement page');
   return result;
 }

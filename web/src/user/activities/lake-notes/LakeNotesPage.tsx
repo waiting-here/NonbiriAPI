@@ -17,7 +17,8 @@ import { directions, directionUnits, unitsToNatural, type Direction } from '@sha
 import { GameWallets } from '../../games/common/GameWallets';
 import { formatCredits } from '../../games/common/strict';
 import { UserPageGate } from '../../components/UserPageGate';
-import { useUserSession, userKeys } from '../../data';
+import { coreKeys } from '../../features/core/queries';
+import { useUserSession } from '../../data';
 import { economySessionRequest } from '../../features/economy/queries';
 import { type Action } from './rules';
 import { LakeController } from './controller';
@@ -336,14 +337,15 @@ function LakeContent({ account }: { account: string }) {
   const collection = useRetainedOperation(
     async (location: string, key, context) => {
       const result = await claimCollection(location, key, { signal: context.signal });
-      await context.commit(async () => {
+      context.commit(() => {
         update(result);
-        await client.invalidateQueries({ queryKey: userKeys.me });
+        void client.invalidateQueries({ queryKey: coreKeys.me(account) });
+        void client.invalidateQueries({ queryKey: coreKeys.session, exact: true });
       });
       return result;
     },
     async (_input, error, context) => {
-      if (!error || !responseOutcomeUnknown(error)) await context.commit(() => query.refetch());
+      if (error && !responseOutcomeUnknown(error)) await context.commit(() => query.refetch());
     },
     ['user', 'lake-notes'],
   );

@@ -425,7 +425,7 @@ test('admin pending badge opens the shared queue and processing survives refresh
   expect(listReads).toContain('?page=1&page_size=20');
   expect(listReads).toContain('?handling=pending&page=1&page_size=20');
   const filterLayout = await page.locator('.charity-donations .nb-filter').evaluate((element) => ({
-    search: element.querySelector('.nb-filter__search')!.getBoundingClientRect().toJSON(),
+    search: element.querySelector('.nb-filter__search .nb-field')!.getBoundingClientRect().toJSON(),
     fields: [...element.querySelectorAll('.nb-filter__fields .nb-field')].map((field) =>
       field.getBoundingClientRect().toJSON(),
     ),

@@ -2,7 +2,7 @@ import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { supportsChatStoragePolicy } from '@shared/operations/connectorPolicy';
 import { normalizeCloudflareProxyMode, type CloudflareProxyMode } from '@shared/cloudflareProxy';
 import { CancelledError } from '@tanstack/react-query';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch, isMfaRequired, isNotFoundError } from '@shared/query/http';
 import {
   beginManagementSessionRequest,
@@ -30,7 +30,6 @@ import {
 import {
   normalizeEndpoint as normalizeCoreEndpoint,
   normalizeUserEnvelope as normalizeCoreUserEnvelope,
-  normalizeUserProfile as normalizeCoreUserProfile,
 } from './features/core/normalizers';
 import type {
   Endpoint as CoreEndpoint,
@@ -41,13 +40,6 @@ export type UserSummary = CoreUserProfile;
 
 export interface UserSessionResponse {
   user: UserSummary;
-}
-
-export interface UsageSummary {
-  total_requests: number;
-  total_prompt_tokens: number;
-  total_completion_tokens: number;
-  total_unknown_usage_requests: number;
 }
 
 export type Endpoint = CoreEndpoint;
@@ -221,8 +213,6 @@ export interface StewardLogPage {
 export const userKeys = {
   all: ['user'] as const,
   session: ['user', 'session'] as const,
-  me: ['user', 'me'] as const,
-  usage: ['user', 'usage'] as const,
   endpoints: ['user', 'endpoints'] as const,
   endpointKeysRoot: ['user', 'endpoint-keys'] as const,
   endpointKeys: (endpointId: string) => ['user', 'endpoint-keys', endpointId] as const,
@@ -409,31 +399,8 @@ function requiredBoolean(value: unknown, field: string): boolean {
 
 export type StorePolicy = boolean | 'not_applicable';
 
-export function normalizeUserSummary(value: unknown): UserSummary {
-  return normalizeCoreUserProfile(value);
-}
-
 function normalizeSession(value: unknown): UserSessionResponse {
   return normalizeCoreUserEnvelope(value);
-}
-
-function normalizeUsage(value: unknown): UsageSummary {
-  const record = asRecord(value);
-  if (!record)
-    throw new ApiError('invalid_response', 'The server returned an invalid usage summary.', 200);
-  const required = (key: string): number => {
-    const raw = recordValue(record, key);
-    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
-      throw new ApiError('invalid_response', 'The server returned an invalid usage summary.', 200);
-    }
-    return Math.max(0, Math.trunc(raw));
-  };
-  return {
-    total_requests: required('total_requests'),
-    total_prompt_tokens: required('total_prompt_tokens'),
-    total_completion_tokens: required('total_completion_tokens'),
-    total_unknown_usage_requests: required('total_unknown_usage_requests'),
-  };
 }
 
 function listPayload(value: unknown): unknown[] {
@@ -808,6 +775,42 @@ export function normalizeSecret(value: unknown): CallerKeySecret {
   return { secret };
 }
 
+export async function fetchUserSession(
+  queryClient: QueryClient,
+  signal?: AbortSignal,
+): Promise<UserSessionResponse> {
+  const previous = queryClient.getQueryData<UserSessionResponse>(userKeys.session);
+  let snapshot: ReturnType<typeof captureStationSession> | undefined;
+  if (previous) {
+    try {
+      snapshot = captureStationSession(queryClient, 'steward');
+    } catch {
+      // A partial bootstrap cache still needs an authoritative read.
+    }
+  }
+  const generation = beginManagementSessionRequest(queryClient, 'steward');
+  try {
+    const value = normalizeSession(await apiFetch<unknown>('/api/session', { signal }));
+    if (!noteManagementSessionSuccess(queryClient, 'steward', value, generation)) {
+      // An older response must not replace the current session projection
+      // after a logout/login or same-level account switch.
+      throw new CancelledError();
+    }
+    return value;
+  } catch (error) {
+    // An MFA challenge pauses this account without replacing its mounted forms.
+    if (
+      isMfaRequired(error) &&
+      previous &&
+      snapshot &&
+      stationSessionMatches(queryClient, 'steward', snapshot)
+    )
+      return previous;
+    failManagementSessionRequest(queryClient, 'steward', generation, error);
+    throw error;
+  }
+}
+
 export function useUserSession<T = UserSessionResponse>(
   enabled = true,
   select?: (session: UserSessionResponse) => T,
@@ -815,79 +818,11 @@ export function useUserSession<T = UserSessionResponse>(
   const queryClient = useQueryClient();
   return useQuery({
     queryKey: userKeys.session,
-    queryFn: async () => {
-      const previous = queryClient.getQueryData<UserSessionResponse>(userKeys.session);
-      let snapshot: ReturnType<typeof captureStationSession> | undefined;
-      if (previous) {
-        try {
-          snapshot = captureStationSession(queryClient, 'steward');
-        } catch {
-          // A partial bootstrap cache still needs an authoritative read.
-        }
-      }
-      const generation = beginManagementSessionRequest(queryClient, 'steward');
-      try {
-        const value = normalizeSession(await apiFetch<unknown>('/api/session'));
-        if (!noteManagementSessionSuccess(queryClient, 'steward', value, generation)) {
-          // An older response must not replace the current session projection
-          // after a logout/login or same-level account switch.
-          throw new CancelledError();
-        }
-        return value;
-      } catch (error) {
-        // An MFA challenge pauses this account without replacing its mounted forms.
-        if (
-          isMfaRequired(error) &&
-          previous &&
-          snapshot &&
-          stationSessionMatches(queryClient, 'steward', snapshot)
-        )
-          return previous;
-        failManagementSessionRequest(queryClient, 'steward', generation, error);
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => fetchUserSession(queryClient, signal),
     staleTime: 15_000,
     retry: false,
     enabled,
     select,
-  });
-}
-
-export function useUserMe(enabled = true) {
-  return useQuery({
-    queryKey: userKeys.me,
-    queryFn: async () => {
-      const payload = asRecord(await apiFetch<unknown>('/api/me'));
-      return normalizeUserSummary(payload?.user ?? payload);
-    },
-    enabled,
-  });
-}
-
-/**
- * Session-only self-service profile update (lang only). Per-user RPM
- * limits are administrator-set; the browser never sends rpm_limit.
- * endpoint_limit / admin / ban fields are rejected by the server.
- */
-export function useUpdateUserProfile() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (values: { lang?: 'zh' | 'en' }) =>
-      stationSessionWrite(queryClient, 'steward', () =>
-        apiFetch<unknown>('/api/me', { method: 'PATCH', json: values }),
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: userKeys.me });
-    },
-  });
-}
-
-export function useUserUsage(enabled = true) {
-  return useQuery({
-    queryKey: userKeys.usage,
-    queryFn: async () => normalizeUsage(await apiFetch<unknown>('/api/me/usage')),
-    enabled,
   });
 }
 

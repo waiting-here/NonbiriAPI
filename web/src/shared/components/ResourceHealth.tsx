@@ -87,8 +87,14 @@ function ServiceHealthRow({ status }: { status: ServiceStatus }) {
       {backoff ? (
         <p>
           {t('common.resourceHealth.backoff', {
-            reason: t(`common.smartBackoff.reasons.${backoff.reason}`),
-            state: t(`common.smartBackoff.states.${backoff.state}`),
+            reason:
+              backoff.reason === 'unknown'
+                ? t('common.smartBackoff.other')
+                : t(`common.smartBackoff.reasons.${backoff.reason}`),
+            state:
+              backoff.state === 'unknown'
+                ? t('common.smartBackoff.other')
+                : t(`common.smartBackoff.states.${backoff.state}`),
           })}
         </p>
       ) : null}

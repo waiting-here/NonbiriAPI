@@ -20,6 +20,11 @@ describe('managed session header contract', () => {
     ).toEqual([{ name: 'X-Session-ID', idle_seconds: 300, format: 'hex_32' }]);
     expect(normalizeSessionHeaders(undefined)).toEqual([]);
     expect(buildSessionHeaders([])).toEqual([]);
+    const extended = [{ name: 'X-Session-ID', rotation_hint: 'future' }];
+    expect(normalizeSessionHeaders(extended)).toEqual(
+      normalizeSessionHeaders([{ name: 'X-Session-ID' }]),
+    );
+    expect(() => normalizeSessionHeaders(extended, 'input')).toThrow();
   });
   it.each([
     null,

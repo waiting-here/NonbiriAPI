@@ -298,11 +298,12 @@ describe('management history workflows', () => {
   });
   it('marks the actual view when a search requires individual operations', async () => {
     mocks.list.mockResolvedValue(history('operations'));
-    await renderWithProviders(<ManagementHistory account="synthetic" />, {
+    const view = await renderWithProviders(<ManagementHistory account="synthetic" />, {
       station: 'admin',
       role: 'admin',
-      route: '/management-operations?mh_search=event-1',
+      route: '/management-operations',
     });
+    await view.user.type(screen.getByRole('searchbox', { name: 'Find records' }), 'event-1{Enter}');
     await screen.findByRole('button', { name: 'Details · 9007199254740993' });
     expect(screen.getByRole('tab', { name: 'Individual operations' })).toHaveAttribute(
       'aria-selected',

@@ -8,7 +8,9 @@ import type { DiscoverySource } from './types';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormActions, Fold, Note } from '@shared/components/ui';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
-import { useEndpointCreateOptions } from '../queries';
+import { coreKeys, useEndpointCreateOptions } from '../queries';
+import { normalizeEndpoint, normalizeEndpointKey } from '../normalizers';
+import { invalidResponse } from '@shared/operations/wire';
 import { getEndpoint } from '../api';
 import { readEndpointKey } from '../resourceOperation';
 import type { Endpoint, EndpointKey } from '../types';
@@ -62,6 +64,7 @@ function EntryScopeEditor({ accountId, endpoint }: { accountId: string; endpoint
       setFormat(saved.rerank_format || null);
       setRerankPath(saved.rerank_path ?? '');
     },
+    { key: coreKeys.endpoint(accountId, endpoint.id), id: endpoint.id, decode: normalizeEndpoint },
   );
   const locked =
     operation.isPending ||
@@ -215,6 +218,15 @@ export function PairListSettings({
       setCreated(null);
     },
     (saved) => setExpected(saved.revision),
+    {
+      key: coreKeys.focusedEndpointKey(accountId, endpoint.id, entryKey.id),
+      id: entryKey.id,
+      decode: (value) => {
+        const saved = normalizeEndpointKey(value);
+        if (saved.endpoint_id !== endpoint.id) invalidResponse('saved endpoint key');
+        return saved;
+      },
+    },
   );
   const attach = (saved: DiscoverySource) => {
     setCreated(saved);

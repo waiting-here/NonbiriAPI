@@ -195,22 +195,6 @@
   }
 }
 
-.charity-donation-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--nb-space-3);
-}
-@media (width < 48rem) {
-  .charity-donation-toolbar {
-    align-items: stretch;
-  }
-}
-.charity-donation-toolbar > .nb-filter {
-  flex: 1;
-  min-width: min(100%, 22rem);
-}
-/* The toolbar also carries the batch menu, so filter fields fit four across slightly tighter. */
 .charity-donation-toolbar .nb-filter__fields {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
 }

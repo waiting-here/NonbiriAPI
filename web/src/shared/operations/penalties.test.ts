@@ -26,9 +26,14 @@ describe('penalty boundary', () => {
     expect(normalizePenaltyList({ ...value, data: [{ ...penalty, rules: {} }] }, '1', 20)).toEqual(
       normalizePenaltyList(value, '1', 20),
     );
-    expect(() =>
-      normalizePenaltyList({ ...value, data: [{ ...penalty, state: 'active' }] }, '1', 20),
-    ).toThrow();
+    expect(
+      normalizePenaltyList({ ...value, data: [{ ...penalty, state: 'appealed' }] }, '1', 20).data[0]
+        .state,
+    ).toBe('appealed');
+    expect(
+      normalizePenaltyList({ ...value, data: [{ ...penalty, state: 'active' }] }, '1', 20).data[0]
+        .state,
+    ).toBe('active');
     expect(
       normalizePenaltyDetail({ case: penalty, actions: penaltyPage([penaltyAction]) }, '1', 20)
         .actions.data[0].request_log_available,
@@ -111,7 +116,8 @@ it('reads redemption penalties and preserves the original fields of historical r
   const { redemption_ban_threshold: omitted, ...incomplete } = newer.rules;
   expect(omitted).toBe(5);
   expect(() => normalizePenaltyEvidence({ ...newer, rules: incomplete }, '1', 20)).toThrow();
-  expect(() =>
-    normalizePenaltyEvidence({ ...newer, rules: { ...newer.rules, version: 1 } }, '1', 20),
-  ).toThrow();
+  const extendedRules = { ...newer.rules, version: 1 };
+  expect(normalizePenaltyEvidence({ ...newer, rules: extendedRules }, '1', 20).rules).toEqual(
+    extendedRules,
+  );
 });

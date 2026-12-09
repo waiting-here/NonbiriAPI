@@ -354,7 +354,7 @@ describe('economy closed-wire normalizers', () => {
         output: '0',
       },
     });
-    expect(() =>
+    expect(
       normalizeCharityCapability({
         ...payload,
         models: [
@@ -370,7 +370,9 @@ describe('economy closed-wire normalizers', () => {
           },
         ],
       }),
-    ).toThrow();
+    ).toMatchObject({
+      models: [{ pricing: { discountedUserPricesMilli: { cacheReadInput: '990' } } }],
+    });
     expect(
       normalizeCharityCapability({
         ...payload,

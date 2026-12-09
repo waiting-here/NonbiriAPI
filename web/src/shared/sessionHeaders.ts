@@ -38,7 +38,10 @@ export function normalizeSessionHeaders(
   return value.map((item: unknown) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return invalid();
     const entry = item as Record<string, unknown>;
-    if (Object.keys(entry).some((key) => !['name', 'idle_seconds', 'format'].includes(key)))
+    if (
+      kind === 'input' &&
+      Object.keys(entry).some((key) => !['name', 'idle_seconds', 'format'].includes(key))
+    )
       return invalid();
     const idle =
       entry.idle_seconds === undefined ? DEFAULT_SESSION_HEADER_IDLE : entry.idle_seconds;

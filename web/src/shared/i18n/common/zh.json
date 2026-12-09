@@ -286,6 +286,7 @@
       "invalid": "请填写有效的连续失败阈值。"
     },
     "smartBackoff": {
+      "other": "其他",
       "states": {
         "waiting": "等待恢复",
         "ready": "可以发起试用请求",

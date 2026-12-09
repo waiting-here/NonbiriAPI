@@ -23,7 +23,7 @@ import { coreKeys, invalidateResourceDependents } from '../queries';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { isOutcomeUnknown } from '../request';
 import type { EndpointKey, EndpointKeyCreateInput } from '../types';
-import { connectionAPI, resourcePath } from './api';
+import { connectionAPI, normalizeCredential, resourcePath } from './api';
 import { ConnectionResourceList, connectionKeys } from './ResourceList';
 import { CredentialCreateForm } from './CredentialForm';
 import { credentialLabel } from './CredentialPicker';
@@ -479,7 +479,19 @@ function CredentialDetails({
   } | null>(null);
   const path = '/api/credentials/' + resourcePath(credential.id);
   const read = (signal: AbortSignal) => connectionAPI.credential(credential.id, signal);
-  const patch = useMetadataOperation(accountId, path, 'PATCH', read, () => setDanger(null));
+  const patch = useMetadataOperation(
+    accountId,
+    path,
+    'PATCH',
+    read,
+    () => setDanger(null),
+    undefined,
+    {
+      key: [...connectionKeys.root(accountId), 'credential', credential.id],
+      id: credential.id,
+      decode: normalizeCredential,
+    },
+  );
   const remove = useMetadataOperation(accountId, path, 'DELETE', read, () =>
     (onDeleted ?? onBack)?.(),
   );
@@ -689,6 +701,12 @@ function CredentialNoteForm({
     'PATCH',
     (signal) => connectionAPI.credential(credential.id, signal),
     onSaved,
+    undefined,
+    {
+      key: [...connectionKeys.root(accountId), 'credential', credential.id],
+      id: credential.id,
+      decode: normalizeCredential,
+    },
   );
   const locked = operation.isPending || operation.outcome === 'unknown';
   return (

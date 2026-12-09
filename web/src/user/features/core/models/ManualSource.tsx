@@ -59,7 +59,8 @@ export function ManualSource({
           ),
         );
       }
-      await invalidateResourceDependents(queryClient, accountId, {
+      context.assertCurrent();
+      void invalidateResourceDependents(queryClient, accountId, {
         endpointId,
         queryKeys: [coreKeys.catalogRoot(accountId, endpointId, keyId)],
       });
