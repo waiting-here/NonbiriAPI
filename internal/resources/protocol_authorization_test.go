@@ -142,3 +142,33 @@ func TestProtocolBindingRequiresOneUsableRouteAndAllowsExtraServices(t *testing.
 		t.Fatalf("failed replacement changed saved binding: %+v %v", current, err)
 	}
 }
+
+func TestPersonalBindingDefaultUsesOnlyTheOwnedGrant(t *testing.T) {
+	f := newConnectionTestFixture(t)
+	ctx := t.Context()
+	services := []contract.NativeService{contract.NativeServiceChatCompletions}
+	endpoint, key := f.entry(t, f.connection, "https://example.com/v1", services)
+	eid, kid := resourceTestID(t, endpoint.ID), resourceTestID(t, key.ID)
+	entries := []ManualCatalogInput{{UpstreamModelID: "up"}}
+	if _, err := f.env.repository.CreateManualEntries(ctx, f.user, eid, kid, f.mutation(t, "POST", routeManualCatalog, []int64{eid, kid}, entries), entries); err != nil {
+		t.Fatal(err)
+	}
+	for i, origin := range []string{"default", "user"} {
+		model := f.env.createModel(t, f.user, resourceTestKey(byte('m'+i)), "test", origin)
+		mid := resourceTestID(t, model.ID)
+		selection := BindingSelection{EndpointKeyID: kid, UpstreamModelID: "up"}
+		if origin == "user" {
+			selection = BindingSelection{Targets: []BindingTargetSelection{{EndpointKeyID: kid, UpstreamModelID: "up", NativeServices: services}}}
+		}
+		groups := []BindingSelection{selection}
+		out, err := f.env.repository.AddBindings(ctx, f.user, mid, f.mutation(t, "POST", routeBindingBatch, []int64{mid}, groups), 0, groups)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		var mask int64
+		if err = f.env.store.DB().QueryRow("SELECT selection_origin,native_service_mask FROM model_binding_targets WHERE binding_id=?", out.Value.Bindings[0].ID).Scan(&got, &mask); err != nil || got != origin || mask != 1 {
+			t.Fatalf("origin=%s mask=%d err=%v", got, mask, err)
+		}
+	}
+}

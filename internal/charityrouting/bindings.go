@@ -685,7 +685,7 @@ func validateSelections(input []BindingSelection) ([]validatedSelection, error) 
 			if value.DonationKeyID != "" || value.UpstreamModelID != "" {
 				return nil, ErrInvalidRequest
 			}
-			targets, err := targetInputs(value.Targets, false)
+			targets, err := targetInputs(value.Targets)
 			if err != nil {
 				return nil, err
 			}
@@ -708,7 +708,7 @@ func validateSelections(input []BindingSelection) ([]validatedSelection, error) 
 			return nil, ErrInvalidRequest
 		}
 		seen[key] = struct{}{}
-		out = append(out, validatedSelection{donationKeyID: id, upstreamModelID: value.UpstreamModelID, targets: []validatedTarget{{keyID: id, upstream: value.UpstreamModelID, legacy: true}}})
+		out = append(out, validatedSelection{donationKeyID: id, upstreamModelID: value.UpstreamModelID, targets: []validatedTarget{{keyID: id, upstream: value.UpstreamModelID, useDefaultServices: true}}})
 	}
 	return out, nil
 }

@@ -124,7 +124,7 @@ func authorizedFixtureCandidates(input []RouteCandidate) []RouteCandidate {
 			TargetRevision: 1, CredentialID: candidate.EndpointKeyID, CredentialVersionID: candidate.EndpointKeyID,
 			CredentialVersion: 1, GrantRevisionID: candidate.EndpointKeyID, GrantRevision: 1, ConfiguredType: candidate.ConnectorType}
 		if candidate.NativeServices.Empty() {
-			candidate.NativeServices, _ = connectorcontract.LegacyNativeServices(candidate.ConnectorType)
+			candidate.NativeServices, _ = connectorcontract.DefaultNativeServices(candidate.ConnectorType)
 		}
 	}
 	return output

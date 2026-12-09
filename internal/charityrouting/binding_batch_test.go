@@ -273,3 +273,24 @@ func TestMultiTargetBindingPreservesSelectedNativeServicesAndReplay(t *testing.T
 		t.Fatal("changed subset reused receipt", err)
 	}
 }
+
+func TestInferredCharityBindingUsesApprovedDefaultServices(t *testing.T) {
+	e, _, did, keys, models := presetFixture(t)
+	ctx := t.Context()
+	input := KeyBindingBatch{ExpectedDonationRevision: "1", Targets: []KeyBindingTarget{{CharityModelID: models[0], ExpectedBindingRevision: "0", UpstreamModelID: "up-0"}}}
+	mutation := routingMutation(t, 'N', http.MethodPost, routeAdminKeyBindingBatch, []int64{did, keys[0]}, input)
+	if _, err := e.service.bindKeyTargets(ctx, roleAdmin, 0, did, keys[0], mutation, input); err != nil {
+		t.Fatal(err)
+	}
+	var origin string
+	var mask, approved int64
+	if err := e.store.DB().QueryRow(`SELECT t.selection_origin,t.native_service_mask,
+ (SELECT COALESCE(sum(u.native_service_bit),0) FROM donation_uses u WHERE u.donation_key_id=t.donation_key_id AND u.current_approved_revision_id IS NOT NULL AND u.enabled=1)
+ FROM charity_binding_targets t WHERE t.donation_key_id=?`, keys[0]).Scan(&origin, &mask, &approved); err != nil {
+		t.Fatal(err)
+	}
+	defaults, err := connectorcontract.DefaultNativeServices(connectorcontract.TypeOpenAICompatible)
+	if err != nil || origin != "default" || mask == 0 || mask != (approved&int64(defaults.Mask())) {
+		t.Fatalf("origin=%s mask=%d approved=%d err=%v", origin, mask, approved, err)
+	}
+}

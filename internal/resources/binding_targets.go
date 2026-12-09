@@ -16,6 +16,7 @@ type BindingTargetSelection struct {
 	EndpointKeyID                        int64
 	UpstreamModelID                      string
 	NativeServices                       []contract.NativeService
+	useDefaultServices                   bool
 }
 
 func listBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64) ([]Binding, error) {
@@ -157,15 +158,15 @@ func normalizeBindingGroupsTx(ctx context.Context, tx *sql.Tx, userID int64, sel
 			if err != nil {
 				return nil, 0, mapConnectionStoreError(err)
 			}
-			legacy, err := contract.LegacyNativeServices(grant.ConfiguredType)
+			defaults, err := contract.DefaultNativeServices(grant.ConfiguredType)
 			if err != nil {
 				return nil, 0, ErrUnavailable
 			}
-			services := legacy.Intersect(grant.EffectiveServices)
+			services := defaults.Intersect(grant.EffectiveServices)
 			if services.Empty() {
 				return nil, 0, ErrInvalidRequest
 			}
-			targets = []BindingTargetSelection{{EndpointKeyID: selection.EndpointKeyID, UpstreamModelID: selection.UpstreamModelID, NativeServices: services.Services()}}
+			targets = []BindingTargetSelection{{EndpointKeyID: selection.EndpointKeyID, UpstreamModelID: selection.UpstreamModelID, NativeServices: services.Services(), useDefaultServices: true}}
 		}
 		groups = append(groups, targets)
 		total += len(targets)
@@ -188,7 +189,11 @@ func insertBindingTargetTx(ctx context.Context, tx *sql.Tx, userID, modelID, bin
 	if duplicate {
 		return ErrConflict
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO model_binding_targets(binding_id,endpoint_key_id,upstream_model_id,native_service_mask,selection_origin,ord,created_at,updated_at) VALUES(?,?,?,?,'user',?,?,?)`, bindingID, target.EndpointKeyID, target.UpstreamModelID, services.Mask(), ord, now, now)
+	origin := "user"
+	if target.useDefaultServices {
+		origin = "default"
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO model_binding_targets(binding_id,endpoint_key_id,upstream_model_id,native_service_mask,selection_origin,ord,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`, bindingID, target.EndpointKeyID, target.UpstreamModelID, services.Mask(), origin, ord, now, now)
 	return conflictOrError("create binding target", err)
 }
 

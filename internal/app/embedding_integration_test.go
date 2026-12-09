@@ -272,7 +272,7 @@ func (f *embeddingHTTPFixture) seedModels(t *testing.T, vault *secret.Vault, bas
 	f.exec(t, `UPDATE site_config SET value='1000' WHERE key='charity_min_chars'`)
 	f.exec(t, `INSERT INTO site_config(key,value,updated_at) VALUES('charity_token_reserve_milli','100',?) ON CONFLICT(key) DO UPDATE SET value='100',updated_at=excluded.updated_at`, now)
 	kind := connectorcontract.Type(connectorType)
-	services, err := connectorcontract.LegacyNativeServices(kind)
+	services, err := connectorcontract.DefaultNativeServices(kind)
 	if err != nil {
 		t.Fatal(err)
 	}

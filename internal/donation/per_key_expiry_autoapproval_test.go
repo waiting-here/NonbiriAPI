@@ -43,7 +43,7 @@ VALUES(?,?,?,1,'active',1,?,?)`,
 		id, name, category, donationTestNow, donationTestNow); err != nil {
 		t.Fatalf("seed mainstream channel: %v", err)
 	}
-	services, err := contract.LegacyNativeServices(contract.TypeOpenAICompatible)
+	services, err := contract.DefaultNativeServices(contract.TypeOpenAICompatible)
 	if err != nil {
 		t.Fatal(err)
 	}

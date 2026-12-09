@@ -486,7 +486,7 @@ func hostileInsertEndpoint(t *testing.T, db *sql.DB, userID int64, base string) 
 	t.Helper()
 	result := hostileMustExec(t, db, `
 INSERT INTO endpoints(user_id,connector_type,base_url,note,enabled,revision,created_at,updated_at,native_service_mask,capability_origin)
-VALUES(?,'openai-compatible',?,'',1,1,0,0,49,'legacy')`, userID, base)
+VALUES(?,'openai-compatible',?,'',1,1,0,0,49,'default')`, userID, base)
 	return hostileMustLastID(t, result)
 }
 

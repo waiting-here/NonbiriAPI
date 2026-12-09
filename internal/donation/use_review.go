@@ -20,7 +20,7 @@ import (
 )
 
 func legacyUseAllowed(kind string, bit int64) bool {
-	allowed, err := contract.LegacyNativeServices(contract.Type(kind))
+	allowed, err := contract.DefaultNativeServices(contract.Type(kind))
 	if err != nil {
 		return false
 	}

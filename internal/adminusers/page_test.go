@@ -48,7 +48,7 @@ SELECT 'user',id,NULL,asset,0,?,?,? FROM users CROSS JOIN (SELECT 'general' AS a
 	if err != nil {
 		t.Fatal(err)
 	}
-	services, err := connectorcontract.LegacyNativeServices(connectorcontract.TypeOpenAICompatible)
+	services, err := connectorcontract.DefaultNativeServices(connectorcontract.TypeOpenAICompatible)
 	if err != nil {
 		t.Fatal(err)
 	}

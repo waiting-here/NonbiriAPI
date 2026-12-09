@@ -110,7 +110,7 @@ func parseAgentOperation(op agentplan.Operation) (agentInput, error) {
 			err = ErrInvalidRequest
 		}
 		if op.Kind != "charity.binding.delete" && err == nil {
-			_, err = targetInputs(in.binding.Targets, false)
+			_, err = targetInputs(in.binding.Targets)
 		}
 	default:
 		err = ErrInvalidRequest
@@ -337,7 +337,7 @@ func (s *Service) agentValidateBindingTx(ctx context.Context, tx *sql.Tx, scope 
 	if kind == "charity.binding.delete" {
 		return nil
 	}
-	targets, err := targetInputs(in.binding.Targets, false)
+	targets, err := targetInputs(in.binding.Targets)
 	if err != nil {
 		return err
 	}
@@ -405,13 +405,13 @@ func (s *Service) agentBindingTx(ctx context.Context, tx *sql.Tx, scope charitys
 		if err != nil {
 			return nil, err
 		}
-		targets, _ := targetInputs(in.binding.Targets, false)
+		targets, _ := targetInputs(in.binding.Targets)
 		id, err = insertBindingGroupTx(ctx, tx, in.modelID, count, targets, now)
 		if err != nil {
 			return nil, classifyWrite("add charity binding", err)
 		}
 	case "charity.binding.update":
-		targets, _ := targetInputs(in.binding.Targets, false)
+		targets, _ := targetInputs(in.binding.Targets)
 		if err := replaceBindingTargetsTx(ctx, tx, in.modelID, id, targets, now); err != nil {
 			return nil, classifyWrite("replace charity binding", err)
 		}

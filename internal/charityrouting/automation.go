@@ -134,7 +134,7 @@ WHERE st.source_revision_id=? AND r.credential_version_id=? AND r.result_generat
 	if targetsCount >= maxBindingBatch {
 		return ErrResourceLimit
 	}
-	targets := []validatedTarget{{keyID: donationKeyID, upstream: upstreamModelID, legacy: true}}
+	targets := []validatedTarget{{keyID: donationKeyID, upstream: upstreamModelID, useDefaultServices: true}}
 	if err := validateTargetsTx(ctx, tx, scope, modelID, targets, now); err != nil {
 		return err
 	}

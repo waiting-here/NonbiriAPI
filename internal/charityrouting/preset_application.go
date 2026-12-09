@@ -87,7 +87,7 @@ func presetTargets(preset BindingPreset, revisions map[string]int64) ([]bindingT
 		} else if _, ok := revisions[mapping.CharityModelID]; ok {
 			used[mapping.CharityModelID] = true
 		}
-		targets = append(targets, bindingTarget{modelID: id, upstream: mapping.UpstreamModelID, expected: expected, legacy: true})
+		targets = append(targets, bindingTarget{modelID: id, upstream: mapping.UpstreamModelID, expected: expected, useDefaultServices: true})
 	}
 	if len(used) != len(revisions) {
 		return nil, ErrInvalidRequest

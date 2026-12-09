@@ -122,7 +122,7 @@ func (f RerankFormat) valid() bool {
 
 type nativeServiceProfile struct {
 	supported   []NativeService
-	legacy      []NativeService
+	defaults    []NativeService
 	fixedRerank RerankFormat
 }
 
@@ -139,13 +139,13 @@ func serviceProfile(kind Type) (nativeServiceProfile, error) {
 		profile.supported = AllNativeServices()[:15]
 		switch kind {
 		case TypeOpenAICompatible:
-			profile.legacy = []NativeService{NativeServiceChatCompletions, NativeServiceEmbeddings, NativeServiceImagesGenerations}
+			profile.defaults = []NativeService{NativeServiceChatCompletions, NativeServiceEmbeddings, NativeServiceImagesGenerations}
 		case TypeOpenAIChatCompletions:
-			profile.legacy = []NativeService{NativeServiceChatCompletions}
+			profile.defaults = []NativeService{NativeServiceChatCompletions}
 		case TypeOpenAIResponses:
-			profile.legacy = []NativeService{NativeServiceResponses}
+			profile.defaults = []NativeService{NativeServiceResponses}
 		case TypeOpenAIDecisions:
-			profile.legacy = []NativeService{NativeServiceDecisions}
+			profile.defaults = []NativeService{NativeServiceDecisions}
 		}
 	case TypeAnthropicCompatible:
 		profile.supported = []NativeService{NativeServiceAnthropicMessages}
@@ -153,7 +153,7 @@ func serviceProfile(kind Type) (nativeServiceProfile, error) {
 		profile.supported = []NativeService{NativeServiceGeminiGenerateContent}
 	case TypeAISDKGatewayV3, TypeAISDKGatewayV4:
 		profile.supported = []NativeService{NativeServiceGatewayText, NativeServiceImagesGenerations, NativeServiceEmbeddings, NativeServiceRerank}
-		profile.legacy = []NativeService{NativeServiceGatewayText}
+		profile.defaults = []NativeService{NativeServiceGatewayText}
 	case TypeCohereRerank:
 		profile.supported = []NativeService{NativeServiceRerank}
 		profile.fixedRerank = RerankFormatCohere
@@ -171,8 +171,8 @@ func serviceProfile(kind Type) (nativeServiceProfile, error) {
 	default:
 		return nativeServiceProfile{}, ErrInvalidNativeServices
 	}
-	if profile.legacy == nil {
-		profile.legacy = profile.supported
+	if profile.defaults == nil {
+		profile.defaults = profile.supported
 	}
 	return profile, nil
 }
@@ -185,14 +185,13 @@ func SupportedNativeServices(kind Type) (NativeServiceSet, error) {
 	return ParseNativeServices(profile.supported)
 }
 
-// LegacyNativeServices defines omitted-field compatibility, including newly
-// created records using the old API. It does not enable newer optional services.
-func LegacyNativeServices(kind Type) (NativeServiceSet, error) {
+// DefaultNativeServices returns the services selected when the field is omitted.
+func DefaultNativeServices(kind Type) (NativeServiceSet, error) {
 	profile, err := serviceProfile(kind)
 	if err != nil {
 		return NativeServiceSet{}, err
 	}
-	return ParseNativeServices(profile.legacy)
+	return ParseNativeServices(profile.defaults)
 }
 
 // ValidateNativeServices checks a complete endpoint selection. Model subsets

@@ -196,7 +196,7 @@ func testSourceUsability(t *testing.T, kind string) {
 	d, key := createBrowseDonation(t, e, owner, 'k', "", kind)
 	id, keyID := parseTestID(t, d.ID), parseTestID(t, d.Keys[0].ID)
 	e.approveFixtureUses(t, id)
-	services, err := contract.LegacyNativeServices(contract.Type(kind))
+	services, err := contract.DefaultNativeServices(contract.Type(kind))
 	if err != nil {
 		t.Fatal(err)
 	}

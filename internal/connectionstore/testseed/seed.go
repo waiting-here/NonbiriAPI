@@ -29,9 +29,11 @@ type EndpointInput struct {
 
 func InsertEndpointTx(ctx context.Context, tx *sql.Tx, in EndpointInput) (int64, error) {
 	services := in.NativeServices
+	origin := "user"
 	if services.Empty() {
+		origin = "default"
 		var err error
-		services, err = connectorcontract.LegacyNativeServices(in.Type)
+		services, err = connectorcontract.DefaultNativeServices(in.Type)
 		if err != nil {
 			return 0, err
 		}
@@ -47,7 +49,7 @@ func InsertEndpointTx(ctx context.Context, tx *sql.Tx, in EndpointInput) (int64,
 		connection = in.ConnectionID
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO endpoints(id,user_id,connection_id,connector_type,base_url,note,enabled,native_service_mask,rerank_format,capability_origin,mainstream_channel_id,mainstream_channel_revision,mainstream_channel_name,mainstream_channel_category,created_at,updated_at)
- VALUES(?,?,?,?,?,?,?,?,?,'legacy',?,?,?,?,?,?)`, id, in.OwnerUserID, connection, string(in.Type), in.BaseURL, in.Note, !in.Disabled, services.Mask(), string(in.RerankFormat), in.MainstreamChannelID, in.MainstreamChannelRevision, in.MainstreamChannelName, in.MainstreamChannelCategory, in.At, in.At)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, in.OwnerUserID, connection, string(in.Type), in.BaseURL, in.Note, !in.Disabled, services.Mask(), string(in.RerankFormat), origin, in.MainstreamChannelID, in.MainstreamChannelRevision, in.MainstreamChannelName, in.MainstreamChannelCategory, in.At, in.At)
 	if err != nil {
 		return 0, err
 	}
@@ -214,10 +216,13 @@ func insertBinding(ctx context.Context, tx *sql.Tx, in BindingInput, charity boo
 	var out BindingIdentity
 	root, parent, target, key := "model_bindings", "model_id", "model_binding_targets", "endpoint_key_id"
 	mask := in.NativeServices.Mask()
+	origin := "user"
 	if charity {
+		origin = "reviewer"
 		root, parent, target, key = "charity_model_bindings", "charity_model_id", "charity_binding_targets", "donation_key_id"
 	}
 	if mask == 0 {
+		origin = "default"
 		query := "SELECT e.native_service_mask FROM endpoint_keys k JOIN endpoints e ON e.id=k.endpoint_id WHERE k.id=?"
 		if charity {
 			query = "SELECT COALESCE(sum(native_service_bit),0) FROM donation_uses WHERE donation_key_id=? AND (current_approved_revision_id IS NOT NULL OR current_pending_revision_id IS NOT NULL)"
@@ -238,7 +243,7 @@ func insertBinding(ctx context.Context, tx *sql.Tx, in BindingInput, charity boo
 	if err != nil {
 		return out, err
 	}
-	result, err = tx.ExecContext(ctx, "INSERT INTO "+target+"(binding_id,"+key+",upstream_model_id,native_service_mask,selection_origin,ord,created_at,updated_at) VALUES(?,?,?,?,'legacy',0,?,?)", out.BindingID, in.KeyID, in.UpstreamModelID, mask, in.At, in.At)
+	result, err = tx.ExecContext(ctx, "INSERT INTO "+target+"(binding_id,"+key+",upstream_model_id,native_service_mask,selection_origin,ord,created_at,updated_at) VALUES(?,?,?,?,?,0,?,?)", out.BindingID, in.KeyID, in.UpstreamModelID, mask, origin, in.At, in.At)
 	if err != nil {
 		return out, err
 	}

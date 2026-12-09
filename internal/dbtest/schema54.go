@@ -3,6 +3,7 @@ package dbtest
 import (
 	"database/sql"
 	_ "embed"
+	"fmt"
 	"testing"
 )
 
@@ -207,9 +208,49 @@ CREATE TABLE game_bluewhale_bests (
 CREATE INDEX idx_bluewhale_rank ON game_bluewhale_bests(mode,score DESC,achieved_at,user_id);
 UPDATE schema_state SET version=62, release='v1.5.0';`
 
+// Restore the released CHECK vocabulary around populated business fixtures.
+func restoreReleasedOriginChecks(t *testing.T, d *sql.DB) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var cookie int32
+	if err := tx.QueryRowContext(ctx, "PRAGMA schema_version").Scan(&cookie); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, "PRAGMA writable_schema=ON"); err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Exec("PRAGMA writable_schema=RESET")
+	result, err := tx.ExecContext(ctx, `UPDATE sqlite_schema SET sql=replace(sql,'''default''','''legacy''')
+ WHERE type='table' AND name IN ('endpoints','model_binding_targets','charity_binding_targets') AND instr(sql,'''default''')>0`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 3 {
+		t.Fatal("released origin fixture definitions", n, err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA schema_version=%d", cookie+1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `PRAGMA writable_schema=RESET;
+ UPDATE endpoints SET capability_origin='legacy' WHERE capability_origin='default';
+ UPDATE model_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';
+ UPDATE charity_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RestoreSchema62Fixture reinstates the released v1.5.0 layout around test data.
 func RestoreSchema62Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
+	restoreReleasedOriginChecks(t, source)
 	var catalog, objects string
 	if err := source.QueryRowContext(t.Context(), `SELECT
  (SELECT replace(sql,'CASE source_type WHEN ''automatic'' THEN length(CAST(provider AS BLOB))<=1048576 ELSE length(provider)<=128 END','length(provider) BETWEEN 0 AND 128') FROM sqlite_schema WHERE name='model_catalog_entries'),

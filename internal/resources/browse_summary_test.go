@@ -385,7 +385,7 @@ func TestEndpointKeyBrowseCountsDistinctBindingsWithLiveServiceMasks(t *testing.
 	// has an image target, which must not inflate either distinct count.
 	if _, err := env.store.DB().Exec(`UPDATE model_binding_targets SET native_service_mask=CASE upstream_model_id WHEN 'manual' THEN 1 WHEN 'automatic' THEN 16 ELSE 32 END;
 INSERT INTO model_binding_targets(binding_id,endpoint_key_id,upstream_model_id,native_service_mask,selection_origin,ord,created_at,updated_at)
-SELECT binding_id,endpoint_key_id,'alternate-image',32,'legacy',1,created_at,updated_at FROM model_binding_targets WHERE upstream_model_id='manual'`); err != nil {
+SELECT binding_id,endpoint_key_id,'alternate-image',32,'default',1,created_at,updated_at FROM model_binding_targets WHERE upstream_model_id='manual'`); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -424,7 +424,7 @@ func TestKeyBindingPagesPreserveTargetOrderAndPreview(t *testing.T) {
 	// A later target belongs to an earlier binding. Sorting by target ID alone
 	// or collapsing multiple targets into one binding would change these pages.
 	if _, err := env.store.DB().Exec(`INSERT INTO model_binding_targets(binding_id,endpoint_key_id,upstream_model_id,native_service_mask,selection_origin,ord,created_at,updated_at)
-SELECT binding_id,endpoint_key_id,'automatic',32,'legacy',1,created_at,updated_at FROM model_binding_targets WHERE upstream_model_id='manual' ORDER BY binding_id LIMIT 1`); err != nil {
+SELECT binding_id,endpoint_key_id,'automatic',32,'default',1,created_at,updated_at FROM model_binding_targets WHERE upstream_model_id='manual' ORDER BY binding_id LIMIT 1`); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := env.store.DB().Query(ownedBindingSelect+ownedBindingScope+` AND e.id=? AND k.id=? ORDER BY t.upstream_model_id,b.id,t.id`, owner, owner, eid, kid)

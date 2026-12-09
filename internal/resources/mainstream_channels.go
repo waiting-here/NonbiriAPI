@@ -374,7 +374,7 @@ VALUES(?,?,?,?,?,1,?,?,NULL)`, channelID, input.Name, input.Category, boolInt(in
 	}
 	preset := MainstreamPreset{DiscoverySource: input.DiscoverySource, ModelMappings: input.ModelMappings}
 	if input.Entries == nil {
-		services, err := connectorcontract.LegacyNativeServices(connectorcontract.Type(input.ConnectorType))
+		services, err := connectorcontract.DefaultNativeServices(connectorcontract.Type(input.ConnectorType))
 		if err != nil {
 			return MutationResult[MainstreamChannel]{}, ErrInvalidRequest
 		}
@@ -460,7 +460,7 @@ func (r *Repository) PatchMainstreamChannel(ctx context.Context, adminID int64, 
 	} else if input.ConnectorType != nil || input.BaseURL != nil {
 		preset.Entries[0].ConnectorType, preset.Entries[0].BaseURL = connectorType, baseURL
 		if input.ConnectorType != nil && *input.ConnectorType != current.ConnectorType {
-			services, err := connectorcontract.LegacyNativeServices(connectorcontract.Type(connectorType))
+			services, err := connectorcontract.DefaultNativeServices(connectorcontract.Type(connectorType))
 			if err != nil {
 				return MutationResult[MainstreamChannel]{}, ErrInvalidRequest
 			}

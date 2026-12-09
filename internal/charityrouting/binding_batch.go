@@ -61,11 +61,11 @@ type ApplyBindingPreset struct {
 	Models                   []PresetBindingRevision `json:"models"`
 }
 type bindingTarget struct {
-	modelID  int64
-	upstream string
-	expected int64
-	services contract.NativeServiceSet
-	legacy   bool
+	modelID            int64
+	upstream           string
+	expected           int64
+	services           contract.NativeServiceSet
+	useDefaultServices bool
 }
 type bindingKey struct {
 	id, physicalID int64
@@ -111,7 +111,7 @@ func parseBindingTargets(input []KeyBindingTarget) ([]bindingTarget, error) {
 				return nil, ErrInvalidRequest
 			}
 		}
-		out = append(out, bindingTarget{modelID: id, upstream: item.UpstreamModelID, expected: expected, services: services, legacy: item.NativeServices == nil})
+		out = append(out, bindingTarget{modelID: id, upstream: item.UpstreamModelID, expected: expected, services: services, useDefaultServices: item.NativeServices == nil})
 	}
 	return out, nil
 }
@@ -288,7 +288,7 @@ func applyBindingMatrix(ctx context.Context, tx *sql.Tx, targets []bindingTarget
 					} else if head.targetCount >= maxBindingBatch {
 						status = "capacity_exceeded"
 					} else {
-						values := []validatedTarget{{keyID: key.id, upstream: target.upstream, services: target.services, legacy: target.legacy}}
+						values := []validatedTarget{{keyID: key.id, upstream: target.upstream, services: target.services, useDefaultServices: target.useDefaultServices}}
 						if err := validateTargetsTx(ctx, tx, charityscope.Scope{}, target.modelID, values, now); err != nil {
 							if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidRequest) {
 								row.Results[index] = "invalid_resource"
