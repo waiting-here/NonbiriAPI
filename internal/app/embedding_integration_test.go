@@ -414,6 +414,9 @@ func TestEmbeddingHTTPStreamField(t *testing.T) {
 						if status == 200 {
 							t.Fatal("missing upstream request")
 						}
+						if !bytes.Contains(reply, []byte("stream: expected false or null. Embeddings return one response.")) {
+							t.Fatalf("%s %s: missing stream guidance in %s", model, tc.field, reply)
+						}
 					}
 				}
 			}

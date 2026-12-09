@@ -650,7 +650,7 @@ func compilePrompt(raw []byte, profile *targetProfile) ([]any, error) {
 	result := make([]any, 0, len(messages))
 	calls := map[string]string{}
 	finished := map[string]bool{}
-	for _, rawMessage := range messages {
+	for i, rawMessage := range messages {
 		message, err := parseObject(rawMessage)
 		role, ok := text(message["role"])
 		if err != nil || !ok {
@@ -662,7 +662,7 @@ func compilePrompt(raw []byte, profile *targetProfile) ([]any, error) {
 		if rawName, present := message["name"]; present && (role == "system" || role == "user" || role == "assistant") {
 			name, valid := text(rawName)
 			if !isNull(rawName) && (!valid || name != "") {
-				return nil, reject("protocol preflight", "messages[].name", "the native message cannot represent a participant name")
+				return nil, reject("protocol preflight", "messages["+strconv.Itoa(i)+"].name", "the native message cannot represent a participant name")
 			}
 			delete(message, "name")
 		}

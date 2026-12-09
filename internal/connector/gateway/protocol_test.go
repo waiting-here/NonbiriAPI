@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -118,10 +119,14 @@ func TestChatCompilerFidelity(t *testing.T) {
 			}
 		})
 	}
-	for _, fragment := range []string{`"developer", "content":"hello"`, `"user", "name":"alias", "content":"hello"`} {
-		if SupportsRequest(chat(t, `{"model":"x","messages":[{"role":`+fragment+`}]}`)) {
-			t.Fatal(fragment)
-		}
+	if SupportsRequest(chat(t, `{"model":"x","messages":[{"role":"developer","content":"hello"}]}`)) {
+		t.Fatal("accepted a developer message without a role policy")
+	}
+	named := chat(t, `{"model":"x","messages":[{"role":"user","content":"hello"},{"role":"assistant","name":"alias","content":"hi"}]}`)
+	_, err := compileChat(named, "")
+	var rejection *contract.RequestRejection
+	if SupportsRequest(named) || !errors.As(err, &rejection) || rejection.Field != "messages[1].name" || rejection.Reason != "the native message cannot represent a participant name" {
+		t.Fatalf("named message rejection: %v", err)
 	}
 	for _, extra := range []string{`"store":false`, `"parallel_tool_calls":false`, `"providerOptions":{"gateway":{"user":"injected"}}`, `"user":"injected"`, `"unknown":null`, `"thinking":{"type":"enabled","budget_tokens":4096}`, `"reasoning_effort":"low"`, `"reasoning":{"effort":"medium"}`, `"n":2`, `"logit_bias":{"1":1}`, `"logprobs":true`, `"response_format":{"type":"invalid"}`, `"tools":[{"type":"function","function":{"name":"bad","parameters":{"type":"string"}}}]`, `"stop":[null]`, `"stop":[""]`, `"seed":9007199254740992`, `"tools":[{"type":"web_search"}]`, `"tool_choice":"required"`} {
 		raw := strings.TrimSuffix(prompt, "}") + "," + extra + "}"
