@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -55,10 +54,7 @@ func TestOfflineLikesReleasedSources(t *testing.T) {
 			} else {
 				dbtest.RestoreSchema62Fixture(t, f.db)
 			}
-			path := filepath.Join(t.TempDir(), "source.db")
-			if _, err := f.db.Exec("VACUUM INTO ?", path); err != nil {
-				t.Fatal(err)
-			}
+			path := dbtest.SnapshotForOfflineUpgrade(t, f.db)
 			vault, err := secret.New(bytes.Repeat([]byte{0x41}, secret.MasterKeyBytes))
 			if err != nil {
 				t.Fatal(err)

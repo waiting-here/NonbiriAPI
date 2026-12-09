@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
@@ -95,10 +94,7 @@ func TestOfflineUpgradeDiscardsOnlyUnpublishedFatFishDrafts(t *testing.T) {
 			} else {
 				dbtest.RestoreSchema62Fixture(t, f.db)
 			}
-			path := filepath.Join(t.TempDir(), "source.db")
-			if _, err = f.db.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
-				t.Fatal(err)
-			}
+			path := dbtest.SnapshotForOfflineUpgrade(t, f.db)
 			vault := f.config.Keys.(*secret.Vault)
 			verifySource := func() {
 				conn, err := sql.Open("sqlite", path)
