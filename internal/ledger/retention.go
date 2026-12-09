@@ -18,9 +18,9 @@ type RetentionResult struct {
 }
 
 type retentionOperation struct {
-	id, source, sourceID string
-	seq, at              int64
-	compacted            bool
+	id, source, sourceID  string
+	seq, at               int64
+	compacted, referenced bool
 }
 
 // RetainDetails advances a contiguous opening balance, then revisits older
@@ -46,7 +46,7 @@ func RetainDetails(ctx context.Context, database *sql.DB, now int64, limit int) 
 	if through > projected {
 		return RetentionResult{}, ErrInvariant
 	}
-	batch, err := retentionBatch(ctx, tx, through, projected, limit)
+	batch, err := retentionBatch(ctx, tx, through, projected, limit, false)
 	if err != nil {
 		return RetentionResult{}, err
 	}
@@ -59,24 +59,34 @@ func RetainDetails(ctx context.Context, database *sql.DB, now int64, limit int) 
 		if operation.seq != through+1 || operation.compacted {
 			return RetentionResult{}, ErrInvariant
 		}
-		result, err := loadResult(ctx, tx, operation.id)
-		if err != nil {
-			return RetentionResult{}, err
-		}
-		if err = addOpeningBalances(ctx, tx, result); err != nil {
-			return RetentionResult{}, err
-		}
 		through = operation.seq
 		before = max(before, operation.at+1)
-		if _, err = tx.ExecContext(ctx, `UPDATE credit_compaction SET through_seq=?,details_before=? WHERE id=1`, through, before); err != nil {
-			return RetentionResult{}, err
-		}
-		if err = compactOperation(ctx, tx, operation); err != nil {
-			return RetentionResult{}, err
-		}
 		count++
 	}
 	if count > 0 {
+		// The compaction triggers check this watermark. It rolls back with
+		// the balances and details if any operation in the batch fails.
+		if _, err = tx.ExecContext(ctx, `UPDATE credit_compaction SET through_seq=?,details_before=? WHERE id=1`, through, before); err != nil {
+			return RetentionResult{}, err
+		}
+		balances := make(map[int64]Amount)
+		for _, operation := range batch[:count] {
+			result, err := loadResult(ctx, tx, operation.id)
+			if err != nil {
+				return RetentionResult{}, err
+			}
+			if err = addOpeningBalances(ctx, tx, balances, result); err != nil {
+				return RetentionResult{}, err
+			}
+			if err = compactOperation(ctx, tx, operation); err != nil {
+				return RetentionResult{}, err
+			}
+		}
+		for id, balance := range balances {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO credit_opening_balances(account_id,balance_sign,balance_mag) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET balance_sign=excluded.balance_sign,balance_mag=excluded.balance_mag`, id, balance.Sign(), db.EncodeU128(balance.value.Mag)); err != nil {
+				return RetentionResult{}, err
+			}
+		}
 		if err = tx.Commit(); err != nil {
 			return RetentionResult{}, err
 		}
@@ -85,7 +95,7 @@ func RetainDetails(ctx context.Context, database *sql.DB, now int64, limit int) 
 	if sweepAt != now {
 		sweepAfter = 0
 	}
-	batch, err = retentionBatch(ctx, tx, sweepAfter, through, limit)
+	batch, err = retentionBatch(ctx, tx, sweepAfter, through, limit, true)
 	if err != nil {
 		return RetentionResult{}, err
 	}
@@ -104,8 +114,15 @@ func RetainDetails(ctx context.Context, database *sql.DB, now int64, limit int) 
 	return RetentionResult{Processed: len(batch), More: len(batch) == limit}, nil
 }
 
-func retentionBatch(ctx context.Context, tx *sql.Tx, after, through int64, limit int) ([]retentionOperation, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id,ledger_seq,created_at,source_type,source_id,compacted FROM credit_operations WHERE ledger_seq>? AND ledger_seq<=? ORDER BY ledger_seq LIMIT ?`, after, through, limit)
+func retentionBatch(ctx context.Context, tx *sql.Tx, after, through int64, limit int, sweep bool) ([]retentionOperation, error) {
+	if after == through {
+		return nil, nil
+	}
+	reference := "0"
+	if sweep {
+		reference = sweepReceiptReference
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id,ledger_seq,created_at,source_type,source_id,compacted,`+reference+` FROM credit_operations AS o WHERE ledger_seq>? AND ledger_seq<=? ORDER BY ledger_seq LIMIT ?`, after, through, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +130,7 @@ func retentionBatch(ctx context.Context, tx *sql.Tx, after, through int64, limit
 	batch := make([]retentionOperation, 0, limit)
 	for rows.Next() {
 		var operation retentionOperation
-		if err := rows.Scan(&operation.id, &operation.seq, &operation.at, &operation.source, &operation.sourceID, &operation.compacted); err != nil {
+		if err := rows.Scan(&operation.id, &operation.seq, &operation.at, &operation.source, &operation.sourceID, &operation.compacted, &operation.referenced); err != nil {
 			return nil, err
 		}
 		batch = append(batch, operation)
@@ -121,38 +138,41 @@ func retentionBatch(ctx context.Context, tx *sql.Tx, after, through int64, limit
 	return batch, rows.Err()
 }
 
-func addOpeningBalances(ctx context.Context, tx *sql.Tx, operation Result) error {
+func addOpeningBalances(ctx context.Context, tx *sql.Tx, balances map[int64]Amount, operation Result) error {
 	for _, entry := range operation.Entries {
 		if entry.AccountID == 0 {
 			continue
 		}
-		var sign int
-		var raw []byte
-		err := tx.QueryRowContext(ctx, `SELECT balance_sign,balance_mag FROM credit_opening_balances WHERE account_id=?`, entry.AccountID).Scan(&sign, &raw)
-		balance := Amount{}
-		if err == nil {
-			balance, err = amountFromParts(sign, raw)
-		} else if errors.Is(err, sql.ErrNoRows) {
-			err = nil
+		balance, seen := balances[entry.AccountID]
+		if !seen {
+			var sign int
+			var raw []byte
+			err := tx.QueryRowContext(ctx, `SELECT balance_sign,balance_mag FROM credit_opening_balances WHERE account_id=?`, entry.AccountID).Scan(&sign, &raw)
+			if err == nil {
+				balance, err = amountFromParts(sign, raw)
+			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
-		if err != nil {
-			return err
-		}
-		balance, err = addAmounts(balance, entry.Delta)
+		balance, err := addAmounts(balance, entry.Delta)
 		if err != nil {
 			return err
 		}
 		if entry.BalanceAfter != nil && balance.Big().Cmp(entry.BalanceAfter.Big()) != 0 {
 			return ErrInvariant
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO credit_opening_balances(account_id,balance_sign,balance_mag) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET balance_sign=excluded.balance_sign,balance_mag=excluded.balance_mag`, entry.AccountID, balance.Sign(), db.EncodeU128(balance.value.Mag)); err != nil {
-			return err
-		}
+		balances[entry.AccountID] = balance
 	}
 	return nil
 }
 
 func compactOperation(ctx context.Context, tx *sql.Tx, operation retentionOperation) error {
+	// Its details are already gone. A domain receipt in this write snapshot
+	// still needs the header, regardless of the source or any additional hold.
+	if operation.compacted && operation.referenced {
+		return nil
+	}
 	protected, sourceExists, err := retentionSource(ctx, tx, operation)
 	if err != nil || protected {
 		return err
@@ -169,13 +189,13 @@ func compactOperation(ctx context.Context, tx *sql.Tx, operation retentionOperat
 	if sourceExists {
 		return nil
 	}
-	var referenced bool
-	if err = tx.QueryRowContext(ctx, retainedOperationReferenceQuery, operation.id).Scan(&referenced); err != nil {
-		return err
+	if !operation.compacted || sourceType(operation.source) != sourceOperation {
+		var referenced bool
+		if err := tx.QueryRowContext(ctx, retainedOperationReferenceQuery, operation.id).Scan(&referenced); err != nil || referenced {
+			return err
+		}
 	}
-	if !referenced {
-		_, err = tx.ExecContext(ctx, `DELETE FROM credit_operations WHERE id=?`, operation.id)
-	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM credit_operations WHERE id=?`, operation.id)
 	return err
 }
 
@@ -196,13 +216,19 @@ var retainedOperationReferences = [][2]string{
 	{"lake_notes_entitlements", "ledger_operation_id"}, {"lake_notes_exchange_receipts", "ledger_operation_id"},
 }
 
-var retainedOperationReferenceQuery = func() string {
+func receiptReference(id string) string {
 	parts := make([]string, 0, len(retainedOperationReferences))
 	for _, ref := range retainedOperationReferences {
-		parts = append(parts, fmt.Sprintf("EXISTS(SELECT 1 FROM %s WHERE %s=?1)", ref[0], ref[1]))
+		parts = append(parts, fmt.Sprintf("SELECT 1 FROM %s WHERE %s=%s", ref[0], ref[1], id))
 	}
-	return "SELECT " + strings.Join(parts, " OR ")
-}()
+	return "EXISTS(" + strings.Join(parts, " UNION ALL ") + ")"
+}
+
+var retainedOperationReferenceQuery = "SELECT " + receiptReference("?1")
+
+// A typed source has its own indexed lookup and can retain the header by
+// itself. Check those sources first, especially for older request traffic.
+var sweepReceiptReference = "CASE WHEN o.compacted=1 AND o.source_type='operation' THEN " + receiptReference("o.id") + " ELSE 0 END"
 
 func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperation) (protected, exists bool, err error) {
 	var table, active string
@@ -241,6 +267,9 @@ func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperati
 		err = tx.QueryRowContext(ctx, "SELECT "+active+" FROM "+table+" WHERE id=?", operation.sourceID).Scan(&protected)
 		if err == nil {
 			exists = true
+			if operation.compacted {
+				return
+			}
 		} else if errors.Is(err, sql.ErrNoRows) {
 			err = nil
 		}
