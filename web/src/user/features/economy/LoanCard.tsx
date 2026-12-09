@@ -73,7 +73,7 @@ export function LoanCard({
     ['user', 'economy'],
   );
   const busy = request.isPending || borrow.isPending;
-  const expired = quote !== null && (expiredQuote === quote.value || Date.now() >= quote.deadline);
+  const expired = quote !== null && expiredQuote === quote.value;
   const renew = () => {
     setConflict(true);
     setReason(null);
