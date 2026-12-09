@@ -20,5 +20,5 @@ export function NativeLake({ bridge }: { bridge: LakeBridge }) {
     const game = mountLake(root.current, forwarding);
     return () => game.dispose();
   }, [bridge.language]);
-  return <div className="lake-original" ref={root} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className="lake-original" ref={root} />;
 }

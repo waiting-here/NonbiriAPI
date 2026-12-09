@@ -8,21 +8,33 @@ export function mountLake(root, bridge) {
   const textDescriptor = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
   const localized = (element) => {
     if (!element || Object.hasOwn(element, 'textContent')) return element;
+    let previousText, translatedText;
     Object.defineProperty(element, 'textContent', {
       get() {
         return textDescriptor.get.call(this);
       },
       set(value) {
-        textDescriptor.set.call(this, localize(value));
+        if (previousText !== value || translatedText === undefined) {
+          previousText = value;
+          translatedText = localize(value);
+        }
+        const child = this.firstChild;
+        if (
+          (!child && translatedText === '') ||
+          (child === this.lastChild &&
+            child?.nodeType === Node.TEXT_NODE &&
+            child.nodeValue === translatedText)
+        )
+          return;
+        textDescriptor.set.call(this, translatedText);
       },
     });
     const setAttribute = element.setAttribute;
     element.setAttribute = function (name, value) {
-      setAttribute.call(
-        this,
-        name,
-        ['aria-label', 'aria-valuetext', 'title', 'alt'].includes(name) ? localize(value) : value,
-      );
+      const formatted = ['aria-label', 'aria-valuetext', 'title', 'alt'].includes(name)
+        ? localize(value)
+        : String(value);
+      if (this.getAttribute(name) !== formatted) setAttribute.call(this, name, formatted);
     };
     for (const attr of ['title', 'alt'])
       if (attr in element)
@@ -1609,6 +1621,7 @@ export function mountLake(root, bridge) {
   const QUALITY_NAMES = Object.freeze(['普通', '银星', '金星', '铱星']);
   const $ = (id) => localized(root.querySelector('#' + id));
   const ui = Object.freeze({
+    gameRoot: $('gameRoot'),
     scenery: $('scenery'),
     fishingWater: $('fishingWater'),
     rodBody: $('rodBody'),
@@ -1792,7 +1805,7 @@ export function mountLake(root, bridge) {
       this.spaceHeld = false;
       this.pointers = new Set();
       // Cover nearby labels and dynamically created menus as well as the hold button.
-      const root = $('gameRoot');
+      const root = ui.gameRoot;
       for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
         root.addEventListener(type, (event) => event.preventDefault(), { capture: true });
       }
@@ -3141,6 +3154,8 @@ export function mountLake(root, bridge) {
       const tipX = pivotX + reachX * Math.cos(radians) + reachY * Math.sin(radians);
       const tipY = 100 + reachX * Math.sin(radians) - reachY * Math.cos(radians);
       const rotation = (radians * 180) / Math.PI;
+      const scenery = ui.fishingWater.getBoundingClientRect();
+      const bobber = ui.bobber.getBoundingClientRect();
       ui.rodBody.setAttribute(
         'transform',
         compact
@@ -3148,8 +3163,6 @@ export function mountLake(root, bridge) {
           : `rotate(${rotation} 26 100)`,
       );
 
-      const scenery = ui.fishingWater.getBoundingClientRect();
-      const bobber = ui.bobber.getBoundingClientRect();
       if (!scenery.width || !scenery.height) return;
       const rodId = this.profile.equipped.rod;
       const sprite = ROD_SPRITES[rodId];
@@ -3186,6 +3199,21 @@ export function mountLake(root, bridge) {
           `matrix(${matrix.map((value) => value.toFixed(7)).join(' ')})`,
         );
       }
+      if (this.rigLoadout !== this.profile.equipped) {
+        this.rigLoadout = this.profile.equipped;
+        this.renderBobber(rodId);
+      }
+      const endX = ((bobber.left + bobber.width / 2 - scenery.left) / scenery.width) * 100;
+      // The line meets the CSS-animated bobber at its current position.
+      const endY = ((bobber.top + 2 - scenery.top) / scenery.height) * 100;
+      const bend = hooked ? 4.5 : 2.5;
+      const drop = endY - tipY;
+      ui.fishingLine.setAttribute(
+        'd',
+        `M${tipX.toFixed(3)} ${tipY.toFixed(3)} C${(tipX + bend).toFixed(3)} ${(tipY + drop * 0.45).toFixed(3)} ${(endX + 3).toFixed(3)} ${(endY - drop * 0.28).toFixed(3)} ${endX.toFixed(3)} ${endY.toFixed(3)}`,
+      );
+    }
+    renderBobber(rodId) {
       const fitted = normalizeLoadout(this.profile.equipped);
       const floats = TACKLE_SLOTS.map((slot) => fitted[slot])
         .slice(0, GEAR[rodId].tackleSlots)
@@ -3200,71 +3228,21 @@ export function mountLake(root, bridge) {
       ui.bobber.title = floats.length
         ? floats.map((id) => `${GEAR[id].name} · ${FLOAT_COLORS[id].name}`).join(' / ')
         : '基础浮漂';
-      const endX = ((bobber.left + bobber.width / 2 - scenery.left) / scenery.width) * 100;
-      // Run the line behind the bobber's stem so the two always overlap, even while it bobs.
-      const endY = ((bobber.top + 2 - scenery.top) / scenery.height) * 100;
-      const bend = hooked ? 4.5 : 2.5;
-      const drop = endY - tipY;
-      ui.fishingLine.setAttribute(
-        'd',
-        `M${tipX.toFixed(3)} ${tipY.toFixed(3)} C${(tipX + bend).toFixed(3)} ${(tipY + drop * 0.45).toFixed(3)} ${(endX + 3).toFixed(3)} ${(endY - drop * 0.28).toFixed(3)} ${endX.toFixed(3)} ${endY.toFixed(3)}`,
-      );
     }
-    render() {
-      this.renderCatchFeedback();
-      $('gameRoot').dataset.reduceFeedback =
-        this.feedbackPreferences.reduceMotion || this.reducedMotion.matches ? 'yes' : 'no';
-      this.renderFishingRig();
-      this.renderEnvironment();
-      const active = this.state === 'playing';
-      const preparing = active && this.bitePreparationRemaining > 0;
-      const compact = this.compactMedia.matches;
-      const root = $('gameRoot');
-      root.dataset.state = this.state;
-      root.dataset.paused = this.paused ? 'yes' : 'no';
-      root.dataset.held = active && this.input.held ? 'yes' : 'no';
-      ui.overlay.dataset.rarity =
-        this.state === 'success' && this.fish ? this.fish.type.rarity : '';
-      const barHeight = this.getBarHeight();
-      const halfBar = barHeight / 2;
-      const trackHeight = ui.track.clientHeight;
-      ui.catchBar.style.top = `${(this.barY - halfBar) * trackHeight}px`;
-      ui.catchBar.style.height = `${barHeight * trackHeight}px`;
-      ui.fish.style.top = `${(this.fish ? this.fish.y : this.barY) * trackHeight}px`;
-      ui.fish.style.opacity =
-        this.fish && (active || this.state === 'success' || this.state === 'failed') ? '1' : '0';
-      const treasureVisible = active && this.treasure && this.elapsed >= CONFIG.treasureDelay;
-      ui.treasureMarker.hidden = ui.treasureStatus.hidden = !treasureVisible;
-      ui.treasureReward.hidden = !(this.state === 'success' && this.fish && this.treasure?.secured);
-      if (treasureVisible) {
-        ui.treasureMarker.style.top = `${this.treasure.y * trackHeight}px`;
-        ui.treasureMarker.classList.toggle('secured', this.treasure.secured);
-        ui.treasureLabel.textContent = this.treasure.secured
-          ? compact
-            ? '宝箱到手 · 保住鱼'
-            : '宝箱已收集 · 钓到鱼才能带回'
-          : compact
-            ? '收集宝箱'
-            : '用捕捉条收集宝箱';
-        ui.treasureFill.style.width = `${this.treasure.progress * 100}%`;
-        ui.treasureValue.textContent = `${Math.round(this.treasure.progress * 100)}%`;
-      }
-      // Debris has no fish while its result is awaiting confirmation.
-      const hit =
-        active &&
-        this.fish !== null &&
-        this.fish.y >= this.barY - halfBar &&
-        this.fish.y <= this.barY + halfBar;
-      ui.catchBar.classList.toggle('hit', hit);
-      ui.holdButton.classList.toggle('pressed', active && this.input.held);
-      ui.controls.classList.toggle('covered', !ui.overlay.hidden);
-      ui.progressFill.style.height = `${this.progress * 100}%`;
-      ui.progressValue.textContent = `${Math.round(this.progress * 100)}%`;
-      ui.progressTrack.setAttribute('aria-valuenow', String(Math.round(this.progress * 100)));
-      ui.progressTrack.classList.toggle('danger', active && this.progress < 0.2 && !hit);
+    renderProfileHud(compact) {
+      const coins = bridge.profile().coins;
+      if (
+        this.hudProfile === this.profile &&
+        this.hudCompact === compact &&
+        this.hudCoins === coins
+      )
+        return;
+      this.hudProfile = this.profile;
+      this.hudCompact = compact;
+      this.hudCoins = coins;
       ui.caughtCount.textContent = this.caught;
       ui.streakCount.textContent = this.streak;
-      ui.coinCount.textContent = bridge.profile().coins;
+      ui.coinCount.textContent = coins;
       const gearNames = Object.values(this.profile.equipped)
         .filter(Boolean)
         .map((id) => GEAR[id].name);
@@ -3289,24 +3267,10 @@ export function mountLake(root, bridge) {
       ui.xpTrack.title = `累计 ${this.profile.xp} XP`;
       ui.xpFill.style.width = `${xpPercent}%`;
       ui.xpTrack.setAttribute('aria-valuenow', String(xpPercent));
-      ui.skillButton.textContent = compact
-        ? '技能'
-        : this.getPendingSkillTier()
-          ? '技能树 · 可选'
-          : '技能树';
-      ui.skillButton.setAttribute(
-        'aria-label',
-        this.getPendingSkillTier() ? '技能树，有技能可选' : '技能树',
-      );
-      ui.skillButton.classList.toggle('ready', Boolean(this.getPendingSkillTier()));
-      ui.skillButton.disabled = this.paused || this.state === 'waiting' || active;
-      ui.shopButton.disabled = !this.canUseShop();
-      ui.basketButton.disabled = !this.canUseShop();
-      ui.catalogButton.disabled = !this.canUseShop();
-      ui.locationButton.disabled = !this.canUseShop();
-      ui.restButton.disabled = !this.canUseShop();
-      ui.settingsButton.disabled = !this.canUseShop();
-      ui.contractsButton.disabled = !this.canUseShop();
+      const pendingSkill = this.getPendingSkillTier();
+      ui.skillButton.textContent = compact ? '技能' : pendingSkill ? '技能树 · 可选' : '技能树';
+      ui.skillButton.setAttribute('aria-label', pendingSkill ? '技能树，有技能可选' : '技能树');
+      ui.skillButton.classList.toggle('ready', Boolean(pendingSkill));
       const activeContracts = this.profile.contracts.filter((q) => q.status === 'active');
       const readyContracts = activeContracts.filter(
         (q) => this.contractProgress(q) >= q.target,
@@ -3327,8 +3291,85 @@ export function mountLake(root, bridge) {
       ui.basketButton.setAttribute('aria-label', `鱼篓，${this.profile.basket.length} 条鱼`);
       ui.basketBadge.textContent = this.profile.basket.length;
       ui.basketBadge.hidden = this.profile.basket.length === 0;
-      ui.holdButton.disabled = !active || this.paused;
-      ui.startButton.disabled = !['idle', 'success', 'failed'].includes(this.state) || this.paused;
+    }
+    render() {
+      this.renderCatchFeedback();
+      ui.gameRoot.setAttribute(
+        'data-reduce-feedback',
+        this.feedbackPreferences.reduceMotion || this.reducedMotion.matches ? 'yes' : 'no',
+      );
+      this.renderFishingRig();
+      this.renderEnvironment();
+      const active = this.state === 'playing';
+      const preparing = active && this.bitePreparationRemaining > 0;
+      const compact = this.compactMedia.matches;
+      const root = ui.gameRoot;
+      root.setAttribute('data-state', this.state);
+      root.setAttribute('data-paused', this.paused ? 'yes' : 'no');
+      root.setAttribute('data-held', active && this.input.held ? 'yes' : 'no');
+      ui.overlay.setAttribute(
+        'data-rarity',
+        this.state === 'success' && this.fish ? this.fish.type.rarity : '',
+      );
+      const barHeight = this.getBarHeight();
+      const halfBar = barHeight / 2;
+      ui.catchBar.style.top = `${(this.barY - halfBar) * 100}%`;
+      ui.catchBar.style.height = `${barHeight * 100}%`;
+      ui.fish.style.top = `${(this.fish ? this.fish.y : this.barY) * 100}%`;
+      ui.fish.style.opacity =
+        this.fish && (active || this.state === 'success' || this.state === 'failed') ? '1' : '0';
+      const treasureVisible = active && this.treasure && this.elapsed >= CONFIG.treasureDelay;
+      ui.treasureMarker.toggleAttribute('hidden', !treasureVisible);
+      ui.treasureStatus.toggleAttribute('hidden', !treasureVisible);
+      ui.treasureReward.toggleAttribute(
+        'hidden',
+        !(this.state === 'success' && this.fish && this.treasure?.secured),
+      );
+      if (treasureVisible) {
+        ui.treasureMarker.style.top = `${this.treasure.y * 100}%`;
+        ui.treasureMarker.classList.toggle('secured', this.treasure.secured);
+        ui.treasureLabel.textContent = this.treasure.secured
+          ? compact
+            ? '宝箱到手 · 保住鱼'
+            : '宝箱已收集 · 钓到鱼才能带回'
+          : compact
+            ? '收集宝箱'
+            : '用捕捉条收集宝箱';
+        ui.treasureFill.style.width = `${this.treasure.progress * 100}%`;
+        ui.treasureValue.textContent = `${Math.round(this.treasure.progress * 100)}%`;
+      }
+      // Debris has no fish while its result is awaiting confirmation.
+      const hit =
+        active &&
+        this.fish !== null &&
+        this.fish.y >= this.barY - halfBar &&
+        this.fish.y <= this.barY + halfBar;
+      ui.catchBar.classList.toggle('hit', hit);
+      ui.holdButton.classList.toggle('pressed', active && this.input.held);
+      ui.controls.classList.toggle('covered', !ui.overlay.hidden);
+      ui.progressFill.style.height = `${this.progress * 100}%`;
+      ui.progressValue.textContent = `${Math.round(this.progress * 100)}%`;
+      ui.progressTrack.setAttribute('aria-valuenow', String(Math.round(this.progress * 100)));
+      ui.progressTrack.classList.toggle('danger', active && this.progress < 0.2 && !hit);
+      this.renderProfileHud(compact);
+      ui.skillButton.toggleAttribute('disabled', this.paused || this.state === 'waiting' || active);
+      const canUseShop = this.canUseShop();
+      if (this.hudCanUseShop !== canUseShop) {
+        this.hudCanUseShop = canUseShop;
+        for (const button of [
+          ui.shopButton,
+          ui.basketButton,
+          ui.catalogButton,
+          ui.locationButton,
+          ui.restButton,
+          ui.settingsButton,
+          ui.contractsButton,
+        ])
+          button.disabled = !canUseShop;
+      }
+      ui.holdButton.toggleAttribute('disabled', !active || this.paused);
+      const startDisabled = !canUseShop;
+      if (ui.startButton.disabled !== startDisabled) ui.startButton.disabled = startDisabled;
       ui.startButton.textContent =
         this.state === 'idle'
           ? '开始钓鱼'
@@ -3443,7 +3484,6 @@ export function mountLake(root, bridge) {
     } else this.accumulator = 0;
     syncCast();
     this.render();
-    ui.startButton.disabled ||= bridge.blocked();
     frame = requestAnimationFrame((next) => this.frame(next));
   };
   const game = new FishingGame();
@@ -3567,13 +3607,15 @@ export function mountLake(root, bridge) {
       game.state = 'cancelled';
       game.paused = false;
       terminalShown = result.cast.id;
-      ui.overlay.hidden = false;
-      ui.catchArt.hidden = ui.overlayBasket.hidden = ui.overlaySecondary.hidden = true;
+      ui.overlay.toggleAttribute('hidden', false);
+      ui.catchArt.toggleAttribute('hidden', true);
+      ui.overlayBasket.toggleAttribute('hidden', true);
+      ui.overlaySecondary.toggleAttribute('hidden', true);
       ui.overlayIcon.textContent = '';
       ui.overlayTitle.textContent = bridge.text('cancelled');
       ui.overlayText.textContent = '';
       ui.overlayButton.textContent = bridge.text('again');
-      ui.overlayButton.disabled = bridge.busy() || bridge.readonly();
+      ui.overlayButton.toggleAttribute('disabled', bridge.busy() || bridge.readonly());
       return;
     }
     if (phase === 'waiting' || phase === 'playing') {
@@ -3644,21 +3686,22 @@ export function mountLake(root, bridge) {
     ) {
       game.state = 'playing';
       game.paused = true;
-      ui.overlay.hidden = false;
+      ui.overlay.toggleAttribute('hidden', false);
       ui.overlayIcon.textContent = '⌛';
-      ui.catchArt.hidden = true;
+      ui.catchArt.toggleAttribute('hidden', true);
       ui.overlayTitle.textContent = bridge.text('confirming');
       ui.overlayText.textContent = bridge.text('saving');
-      ui.overlayButton.disabled = true;
-      ui.overlaySecondary.hidden = ui.overlayBasket.hidden = true;
+      ui.overlayButton.toggleAttribute('disabled', true);
+      ui.overlaySecondary.toggleAttribute('hidden', true);
+      ui.overlayBasket.toggleAttribute('hidden', true);
     } else if (!terminal) {
       game.paused = current.status !== 'running' && current.status !== 'saving';
       if (phase === 'success' || phase === 'failed') game.state = 'playing';
-      ui.overlay.hidden = !game.paused;
-      ui.overlayButton.disabled = bridge.busy();
+      ui.overlay.toggleAttribute('hidden', !game.paused);
+      ui.overlayButton.toggleAttribute('disabled', bridge.busy());
       if (game.paused) {
         ui.overlayIcon.textContent = '⏸';
-        ui.catchArt.hidden = true;
+        ui.catchArt.toggleAttribute('hidden', true);
         ui.overlayTitle.textContent = '先歇一会儿';
         ui.overlayText.textContent =
           current.status === 'unknown'
@@ -3669,10 +3712,11 @@ export function mountLake(root, bridge) {
         ui.overlayButton.textContent = bridge.text(
           current.status === 'unknown' ? 'retry' : 'resume',
         );
-        ui.overlaySecondary.hidden = ui.overlayBasket.hidden = true;
+        ui.overlaySecondary.toggleAttribute('hidden', true);
+        ui.overlayBasket.toggleAttribute('hidden', true);
       }
     }
-    if (terminal) ui.overlayButton.disabled = bridge.busy() || bridge.readonly();
+    if (terminal) ui.overlayButton.toggleAttribute('disabled', bridge.busy() || bridge.readonly());
     lastPhase = phase;
   }
   syncCast();
