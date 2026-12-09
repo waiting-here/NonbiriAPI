@@ -1,5 +1,5 @@
 import { TextSummary } from '@shared/components/TextSummary';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { contextPriceProps, contextRows } from './contextPrices';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
@@ -307,16 +307,12 @@ export function CharityCatalogPanel({
 
   const pageData = catalog.data;
   const busy = catalog.isFetching;
-  useRateLimitRefresh(
-    enabled && pageData && !catalog.isPlaceholderData
-      ? pageData.models.map(({ effectiveDiscount }) => {
-          const next = effectiveDiscount.next_change_at;
-          return next === null || next <= pageData.serverNow
-            ? null
-            : Math.ceil(catalog.dataUpdatedAt / 1000) + next - pageData.serverNow;
-        })
-      : [],
-    () => catalog.refetch({ throwOnError: true }),
+  usePriceRefresh(
+    pageData?.serverNow,
+    pageData?.models.map(({ effectiveDiscount }) => effectiveDiscount.next_change_at) ?? [],
+    catalog.dataUpdatedAt,
+    () => catalog.refetch({ throwOnError: true, cancelRefetch: false }),
+    enabled && Boolean(accountID) && !catalog.isPlaceholderData,
   );
   const toggleDescription = (modelID: string) => {
     setExpanded((current) => {

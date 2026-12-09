@@ -1,4 +1,3 @@
-import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
 import { clearStationSession } from '@shared/charityManagement';
 import {
   isPageNumber,
@@ -529,13 +528,6 @@ export function useCharityCatalog(
     retry: false,
     staleTime: 15_000,
   });
-  usePriceRefresh(
-    query.data?.serverNow,
-    query.data?.models.map((model) => model.effectiveDiscount.next_change_at) ?? [],
-    query.dataUpdatedAt,
-    () => query.refetch({ throwOnError: true }),
-    enabled && Boolean(accountID) && !query.isPlaceholderData,
-  );
   useEffect(() => {
     if (accountID === undefined) {
       handledError.current = null;

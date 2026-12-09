@@ -315,6 +315,31 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(layout.bodyWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
 }
 
+test('one delayed catalog refresh covers a discount boundary', async ({ context, page }) => {
+  const fixture = createCatalogFixture();
+  await installCatalogFixture(context, page, fixture, 'en', 'light', 1440, 'catalog-discount-boundary');
+  // Keep the two-second deadline independent of the browser's wall-clock offset.
+  await page.clock.install({ time: new Date('2025-01-01T00:00:00.400Z') });
+  fixture.models[0]!.effective_discount = { source: 'fixed', percent: 80, next_change_at: NOW + 2 };
+  let reads = 0;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/charity/models?view=catalog&**', async (route) => {
+    reads++;
+    if (reads > 1) await held;
+    await route.fallback();
+  });
+  await page.goto(`${USER_ORIGIN}/charity?allowed_for_me=all&currently_available=all`);
+  await expect(page.locator('.charity-model-name')).toHaveCount(20);
+  await page.clock.fastForward(3000);
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  expect(reads).toBe(2);
+  fixture.models[0]!.effective_discount = { source: 'fixed', percent: 80, next_change_at: null };
+  release();
+  await expect.poll(() => fixture.requests.length).toBe(2);
+  await expect(page.locator('.charity-model-name')).toHaveCount(20);
+});
+
 for (const locale of ['zh', 'en'] as const) {
   test(`catalog shows the charity board beside or below the models ${locale}`, async ({
     context,
