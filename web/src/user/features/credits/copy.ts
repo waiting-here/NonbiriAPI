@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import { useLakeCopy } from '../../activities/lake-notes/copy';
 import type { HistoryEntry, HistoryKind } from './data';
 
 const en = {
@@ -193,14 +192,13 @@ const reasons: Record<Exclude<HistoryKind, 'lake_entry' | 'lake_exchange'>, [str
   fatfish_refund: ['大肥鱼：门票退还', 'Fat fish: ticket refunded'],
 };
 export function useCreditCopy() {
-  const { t: lakeText } = useLakeCopy();
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const chinese = !i18n.language.startsWith('en');
   return {
-    copy: { ...(chinese ? zh : en), lake_notes: lakeText('title') },
+    copy: { ...(chinese ? zh : en), lake_notes: t('common.lakeNotes.title') },
     reason: (entry: HistoryEntry) => {
-      if (entry.kind === 'lake_entry') return lakeText('ledgerEntry');
-      if (entry.kind === 'lake_exchange') return lakeText('ledgerExchange');
+      if (entry.kind === 'lake_entry') return t('user.lakeNotes.ledgerEntry');
+      if (entry.kind === 'lake_exchange') return t('user.lakeNotes.ledgerExchange');
       if (
         (entry.kind === 'charity_settle' || entry.kind === 'forward_settle') &&
         !entry.delta.startsWith('-')

@@ -142,7 +142,9 @@ describe('credit history numbered page controls', () => {
       const refund = { ...entry(603, 'image_refund', '3'), asset_type: 'sketch_brush' };
       const decay = entry(604, 'inactivity_decay', '-0.125');
       const game = { ...entry(605, 'checkin_award', '0.007'), asset_type: 'game' };
-      const all = [exchange, paper, reserve, refund, decay, game];
+      const lakeEntry = entry(606, 'lake_entry', '-5');
+      const lakeExchange = entry(607, 'lake_exchange', '10');
+      const all = [exchange, paper, reserve, refund, decay, game, lakeEntry, lakeExchange];
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: string | URL | Request) => {
@@ -213,6 +215,12 @@ describe('credit history numbered page controls', () => {
         ['+3', labels.brush, labels.refund],
         ['−0.125', labels.general, labels.decay],
         ['+0.007', labels.game, locale === 'zh' ? '签到奖励' : 'Check-in reward'],
+        ['−5', labels.general, locale === 'zh' ? '垂钓手记：期次入场' : 'Lake Notes: period entry'],
+        [
+          '+10',
+          labels.general,
+          locale === 'zh' ? '垂钓手记：金币与积分兑换' : 'Lake Notes: coin and credit exchange',
+        ],
       ]) {
         const row = table.getByRole('cell', { name: delta }).closest('tr')!;
         expect(within(row).getByText(asset)).toBeVisible();
