@@ -47,7 +47,6 @@ export function getManagedCharityModelsPage(
   signal?: AbortSignal,
 ) {
   const path = base(role);
-  const asciiLower = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   if (
     !validManagementSearch(query) ||
     !['', 'true', 'false'].includes(enabled) ||
@@ -66,18 +65,8 @@ export function getManagedCharityModelsPage(
       );
       const pagination = normalizePageMetadata(root.pagination);
       validatePageResponse(pagination, page, pageSize);
-      if (
-        new Set(data.map((row) => row.id)).size !== data.length ||
-        data.some(
-          (row) =>
-            (enabled !== '' && row.enabled !== (enabled === 'true')) ||
-            (query !== '' &&
-              ![row.provider, row.model, row.full_name].some((name) =>
-                asciiLower(name).includes(asciiLower(query)),
-              )),
-        )
-      )
-        invalidResponse('charity model page rows');
+      if (new Set(data.map((row) => row.id)).size !== data.length)
+        invalidResponse('charity model page identities');
       return { data, pagination, next_cursor: null };
     },
     { signal },

@@ -202,7 +202,7 @@ describe('numbered administrator report adapters', () => {
     );
   });
 
-  it('rejects a mismatched detail or list filter before either can populate review state', async () => {
+  it('checks case detail identity and keeps the status returned by the list', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -224,8 +224,8 @@ describe('numbered administrator report adapters', () => {
     await expect(getReportDetailPage(caseId, '1', 20)).rejects.toMatchObject({
       code: 'invalid_response',
     });
-    await expect(getReportPage('pending_review', '1', 20)).rejects.toMatchObject({
-      code: 'invalid_response',
+    await expect(getReportPage('pending_review', '1', 20)).resolves.toMatchObject({
+      data: [{ id: caseId, status: 'expired' }],
     });
   });
 
