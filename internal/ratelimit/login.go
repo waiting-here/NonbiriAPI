@@ -113,7 +113,8 @@ type loginEntry struct {
 // identity is accepted as an opaque value; parsing addresses and trusting
 // forwarding headers belongs to the caller's host layer.
 type LoginThrottle struct {
-	mu sync.Mutex
+	mu         sync.Mutex
+	nextExpiry time.Time
 
 	clock             Clock
 	window            time.Duration
@@ -238,8 +239,10 @@ func (t *LoginThrottle) Failure(identity, username string) (LoginDecision, error
 		}
 		entry.failures = nil
 		entry.lockedUntil = now.Add(t.lockDuration)
+		rememberExpiry(&t.nextExpiry, entry.lockedUntil)
 		return t.lockedDecision(entry, now), nil
 	}
+	rememberExpiry(&t.nextExpiry, now.Add(t.window))
 	return LoginDecision{
 		Allowed:      true,
 		Reason:       LoginAllowed,
@@ -291,10 +294,15 @@ func (t *LoginThrottle) lockedDecision(entry *loginEntry, now time.Time) LoginDe
 }
 
 func (t *LoginThrottle) purgeLocked(now time.Time) {
+	if t.nextExpiry.IsZero() || now.Before(t.nextExpiry) {
+		return
+	}
+	t.nextExpiry = time.Time{}
 	cutoff := now.Add(-t.window)
 	for key, entry := range t.entries {
 		if !entry.lockedUntil.IsZero() {
 			if now.Before(entry.lockedUntil) {
+				rememberExpiry(&t.nextExpiry, entry.lockedUntil)
 				continue
 			}
 			entry.lockedUntil = time.Time{}
@@ -302,6 +310,7 @@ func (t *LoginThrottle) purgeLocked(now time.Time) {
 		write := 0
 		for _, failure := range entry.failures {
 			if failure.After(cutoff) {
+				rememberExpiry(&t.nextExpiry, failure.Add(t.window))
 				entry.failures[write] = failure
 				write++
 			}

@@ -3,6 +3,8 @@ package ratelimit
 import (
 	"context"
 	"crypto/rand"
+	"slices"
+	"time"
 )
 
 // ReserveGlobal participates in the same global window as inference without
@@ -26,7 +28,7 @@ func (r *RPM) ReserveGlobal(ctx context.Context) (*RPMReservation, RPMDecision, 
 	if len(r.global) >= r.limits.GlobalLimit {
 		decision.Allowed = false
 		decision.Reason = RPMGlobalLimit
-		decision.RetryAfter = r.earliestExpiryLocked(r.global, now)
+		decision.RetryAfter = r.globalRetryAfterLocked(now)
 		return nil, decision, nil
 	}
 	if r.eventCount >= r.maxEvents {
@@ -34,12 +36,22 @@ func (r *RPM) ReserveGlobal(ctx context.Context) (*RPMReservation, RPMDecision, 
 		decision.Reason = RPMCapacity
 		return nil, decision, ErrCapacity
 	}
-	event := &rpmEvent{id: rand.Text(), at: now, expires: now.Add(r.window), globalOnly: true}
+	event := &rpmEvent{globalIndex: len(r.global), expiryIndex: -1, id: rand.Text(), at: now, expires: now.Add(r.window), globalOnly: true}
 	event.state.Store(uint32(rpmEventActive))
 	r.global = append(r.global, event)
 	r.globalPeak = max(r.globalPeak, len(r.global))
 	r.eventCount++
+	r.waitingGlobal++
 	decision.GlobalCount++
 	event.decision = decision
 	return &RPMReservation{limiter: r, event: event}, decision, nil
+}
+
+func (r *RPM) globalRetryAfterLocked(now time.Time) time.Duration {
+	if r.waitingGlobal == 0 && len(r.expiries) > 0 && r.expiries[0].globalIndex >= 0 {
+		return r.expiries[0].expires.Sub(now)
+	}
+	// Imported user-only facts do not delay global retries. Waiting global
+	// reservations retain their existing advisory retry deadline.
+	return earliestRPMExpiry(slices.Values(r.global), now)
 }

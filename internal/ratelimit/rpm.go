@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"container/list"
 	"context"
 	"crypto/rand"
 	"sync"
@@ -130,16 +131,18 @@ const (
 )
 
 type rpmEvent struct {
-	globalOnly bool
-	id         string
-	at         time.Time
-	expires    time.Time
-	user       string
-	state      atomic.Uint32
-	observer   RPMObserver
-	decision   RPMDecision
-	charity    bool
-	light      bool
+	globalIndex, expiryIndex int
+	userEntry                *list.Element
+	globalOnly               bool
+	id                       string
+	at                       time.Time
+	expires                  time.Time
+	user                     string
+	state                    atomic.Uint32
+	observer                 RPMObserver
+	decision                 RPMDecision
+	charity                  bool
+	light                    bool
 }
 
 // RPM is a thread-safe, bounded sliding-window limiter. One instance must be
@@ -154,11 +157,13 @@ type RPM struct {
 	maxEvents   int
 	maxKeyBytes int
 
-	global     []*rpmEvent
-	globalPeak int
-	users      map[string][]*rpmEvent
-	closed     bool
-	eventCount int
+	global        []*rpmEvent
+	globalPeak    int
+	waitingGlobal int
+	users         map[string]*rpmUserWindow
+	expiries      rpmExpiries
+	closed        bool
+	eventCount    int
 }
 
 // NewRPM constructs one shared global/per-user RPM limiter.
@@ -178,7 +183,7 @@ func NewRPM(config RPMConfig, opts ...Option) (*RPM, error) {
 		maxUserKeys: config.MaxUserKeys,
 		maxEvents:   config.MaxEvents,
 		maxKeyBytes: config.MaxKeyBytes,
-		users:       make(map[string][]*rpmEvent),
+		users:       make(map[string]*rpmUserWindow),
 	}, nil
 }
 
@@ -484,7 +489,7 @@ func (r *RPM) reserveModelObserved(ctx context.Context, userKey string, userLimi
 }
 
 func (r *RPM) decisionLocked(userKey string, userLimit int, now time.Time) RPMDecision {
-	userCount := len(r.users[userKey])
+	userCount := r.users[userKey].count()
 	decision := RPMDecision{
 		Allowed:     true,
 		Reason:      RPMAllowed,
@@ -496,97 +501,25 @@ func (r *RPM) decisionLocked(userKey string, userLimit int, now time.Time) RPMDe
 	if decision.GlobalCount >= decision.GlobalLimit {
 		decision.Allowed = false
 		decision.Reason = RPMGlobalLimit
-		decision.RetryAfter = r.earliestExpiryLocked(r.global, now)
+		decision.RetryAfter = r.globalRetryAfterLocked(now)
 		return decision
 	}
 	if userCount >= decision.UserLimit {
 		decision.Allowed = false
 		decision.Reason = RPMUserLimit
-		decision.RetryAfter = r.earliestExpiryLocked(r.users[userKey], now)
+		decision.RetryAfter = earliestRPMExpiry(r.users[userKey].events, now)
 	}
 	return decision
 }
 
 func (r *RPM) newEventLocked(userKey string, now time.Time, state rpmEventState) *rpmEvent {
-	event := &rpmEvent{id: rand.Text(), at: now, expires: now.Add(r.window), user: userKey}
+	event := &rpmEvent{globalIndex: len(r.global), id: rand.Text(), at: now, expires: now.Add(r.window), user: userKey}
 	event.state.Store(uint32(state))
 	r.global = append(r.global, event)
 	r.globalPeak = max(r.globalPeak, len(r.global))
-	r.users[userKey] = append(r.users[userKey], event)
+	r.addUserEventLocked(event)
 	r.eventCount++
 	return event
-}
-
-func (r *RPM) earliestExpiryLocked(events []*rpmEvent, now time.Time) time.Duration {
-	var earliest time.Time
-	for _, event := range events {
-		if event == nil || event.state.Load() == uint32(rpmEventReleased) {
-			continue
-		}
-		expires := event.expires
-		if !expires.After(now) {
-			continue
-		}
-		if earliest.IsZero() || expires.Before(earliest) {
-			earliest = expires
-		}
-	}
-	if earliest.IsZero() {
-		return 0
-	}
-	return earliest.Sub(now)
-}
-
-func (r *RPM) pruneLocked(now time.Time) {
-	globalWrite := 0
-	for _, event := range r.global {
-		if event != nil && (event.expires.After(now) || (event.globalOnly && event.state.Load() == uint32(rpmEventActive))) && event.state.Load() != uint32(rpmEventReleased) {
-			r.global[globalWrite] = event
-			globalWrite++
-		}
-	}
-	for i := globalWrite; i < len(r.global); i++ {
-		r.global[i] = nil
-	}
-	r.global = r.global[:globalWrite]
-
-	r.eventCount = 0
-	for _, event := range r.global {
-		if event.globalOnly {
-			r.eventCount++
-		}
-	}
-	for userKey, events := range r.users {
-		write := 0
-		for _, event := range events {
-			if event != nil && event.expires.After(now) && event.state.Load() != uint32(rpmEventReleased) {
-				events[write] = event
-				write++
-			}
-		}
-		for i := write; i < len(events); i++ {
-			events[i] = nil
-		}
-		if write == 0 {
-			delete(r.users, userKey)
-		} else {
-			r.users[userKey] = events[:write]
-			r.eventCount += write
-		}
-	}
-}
-
-func (r *RPM) releaseEvent(event *rpmEvent) {
-	if r == nil || event == nil {
-		return
-	}
-	now := r.clock.Now()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed {
-		return
-	}
-	r.pruneLocked(now)
 }
 
 // RPMReservation is an idempotent, concurrency-safe reservation handle.
@@ -638,16 +571,14 @@ func (r *RPM) Close() error {
 	for i, event := range r.global {
 		if event != nil {
 			event.state.Store(uint32(rpmEventReleased))
+			event.userEntry = nil
 		}
 		r.global[i] = nil
 	}
 	r.global = nil
-	for userKey, events := range r.users {
-		for i := range events {
-			events[i] = nil
-		}
-		delete(r.users, userKey)
-	}
+	clear(r.users)
+	r.expiries = nil
+	r.eventCount = 0
 	return nil
 }
 

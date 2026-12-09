@@ -27,7 +27,7 @@ func (r *RPM) charityDecisionLocked(userKey string, limit int, light bool, now t
 	}
 	decision.CharityLimit = limit
 	var firstExpiry time.Time
-	for _, event := range r.users[userKey] {
+	for event := range r.users[userKey].events {
 		if event.charity && event.light == light {
 			decision.CharityCount++
 			if firstExpiry.IsZero() || event.expires.Before(firstExpiry) {
