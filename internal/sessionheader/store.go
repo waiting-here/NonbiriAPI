@@ -7,28 +7,43 @@ import (
 	"net/http"
 )
 
+// Scope identifies the model namespace selected by the logical request.
+type Scope bool
+
+const (
+	Personal Scope = false
+	Charity  Scope = true
+)
+
+func (scope Scope) tables() (sessions, uses string) {
+	if scope == Charity {
+		return "charity_header_sessions", "charity_header_uses"
+	}
+	return "personal_header_sessions", "personal_header_uses"
+}
+
 // Acquire is part of the dispatch transaction, after authority and capacity checks.
 func Acquire(ctx context.Context, tx *sql.Tx, request string, user, model, at int64) (http.Header, error) {
-	return acquireScoped(ctx, tx, request, user, model, at, "charity")
+	return acquireScoped(ctx, tx, request, user, model, at, Charity)
 }
 
 // AcquirePersonal uses separate model and session identities from public models.
 func AcquirePersonal(ctx context.Context, tx *sql.Tx, request string, user, model, at int64) (http.Header, error) {
-	return acquireScoped(ctx, tx, request, user, model, at, "personal")
+	return acquireScoped(ctx, tx, request, user, model, at, Personal)
 }
 
-func acquireScoped(ctx context.Context, tx *sql.Tx, request string, user, model, at int64, scope string) (http.Header, error) {
+func acquireScoped(ctx context.Context, tx *sql.Tx, request string, user, model, at int64, scope Scope) (http.Header, error) {
 	var encoded string
 	query := "SELECT session_headers FROM charity_models WHERE id=?"
 	args := []any{model}
-	if scope == "personal" {
+	if scope == Personal {
 		query = "SELECT session_headers FROM models WHERE id=? AND user_id=?"
 		args = append(args, user)
 	}
 	if err := tx.QueryRowContext(ctx, query, args...).Scan(&encoded); err != nil {
 		return nil, err
 	}
-	sessions, uses := scope+"_header_sessions", scope+"_header_uses"
+	sessions, uses := scope.tables()
 	headers := http.Header{}
 	rows, err := tx.QueryContext(ctx, "SELECT name,value FROM "+uses+" WHERE logical_request_id=? AND user_id=? AND model_id=? ORDER BY name", request, user, model)
 	if err != nil {
@@ -94,29 +109,22 @@ func acquireScoped(ctx context.Context, tx *sql.Tx, request string, user, model,
 }
 
 // Finish cannot recreate deleted state or extend a replacement generation.
-func Finish(ctx context.Context, tx *sql.Tx, request string, at int64) error {
-	for _, scope := range []string{"charity", "personal"} {
-		sessions, uses := scope+"_header_sessions", scope+"_header_uses"
-		_, err := tx.ExecContext(ctx, `UPDATE `+sessions+` AS s SET expires_at=MAX(expires_at,?+idle_seconds)
+func (scope Scope) Finish(ctx context.Context, tx *sql.Tx, request string, at int64) error {
+	sessions, uses := scope.tables()
+	_, err := tx.ExecContext(ctx, `UPDATE `+sessions+` AS s SET expires_at=MAX(expires_at,?+idle_seconds)
  WHERE s.rowid IN (SELECT current.rowid FROM `+uses+` u JOIN `+sessions+` current
  ON u.user_id=current.user_id AND u.model_id=current.model_id AND u.name=current.name AND u.value=current.value
  WHERE u.logical_request_id=? AND u.sent=1)`, at, request)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM "+uses+" WHERE logical_request_id=?", request); err != nil {
-			return err
-		}
+	if err != nil {
+		return err
 	}
-	return nil
+	_, err = tx.ExecContext(ctx, "DELETE FROM "+uses+" WHERE logical_request_id=?", request)
+	return err
 }
-func MarkSent(ctx context.Context, database *sql.DB, request string) error {
-	for _, scope := range []string{"charity", "personal"} {
-		if _, err := database.ExecContext(ctx, "UPDATE "+scope+"_header_uses SET sent=1 WHERE logical_request_id=? AND sent=0", request); err != nil {
-			return err
-		}
-	}
-	return nil
+func (scope Scope) MarkSent(ctx context.Context, database *sql.DB, request string) error {
+	_, uses := scope.tables()
+	_, err := database.ExecContext(ctx, "UPDATE "+uses+" SET sent=1 WHERE logical_request_id=? AND sent=0", request)
+	return err
 }
 func Cleanup(ctx context.Context, tx *sql.Tx, at int64, limit int) (int, error) {
 	if limit <= 0 {

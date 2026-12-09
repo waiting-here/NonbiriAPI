@@ -1188,7 +1188,7 @@ user_charge_milli=?,finalized_at=?,updated_at=? WHERE logical_request_id=? AND s
 	if err := persistCallerPricing(ctx, tx, input.RequestID, charge.pricing); err != nil {
 		return err
 	}
-	if err := sessionheader.Finish(ctx, tx, input.RequestID, input.CompletedAt); err != nil {
+	if err := sessionheader.Charity.Finish(ctx, tx, input.RequestID, input.CompletedAt); err != nil {
 		return err
 	}
 	if input.Disposition == claim.AccountingCommit {

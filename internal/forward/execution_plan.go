@@ -40,7 +40,9 @@ func (service *Service) snapshot(
 			return executionPlan{}, err
 		}
 		connectorTypes := service.supportedCharityConnectorTypes(physical, admission.flatten)
-		physical.Clear()
+		if physical != request {
+			physical.Clear()
+		}
 		if len(connectorTypes) == 0 {
 			requestattempt.ObserveRoute(ctx, 0, "", "features_unsupported", "", "")
 			return executionPlan{}, &openai.ValidationError{Detail: requestattempt.NewDetail("request", "no connector supports the required request features")}
@@ -104,6 +106,11 @@ func (service *Service) snapshot(
 		plan.clearPrepared()
 		return executionPlan{}, continuationErr
 	}
+	type continuationResult struct {
+		id  string
+		err error
+	}
+	continuations := map[*validatedRequest]continuationResult{request: {id: continuation}}
 	var rejection error
 	for _, candidate := range plan.candidates {
 		if !service.validCandidate(candidate, admission.charity) {
@@ -118,8 +125,12 @@ func (service *Service) snapshot(
 			continue
 		}
 		candidateRequest := candidate.prepared.source(request)
-		adaptedContinuation, err := continuationID(candidateRequest)
-		if err != nil || continuation != adaptedContinuation || continuation != "" && admission.flatten {
+		adapted, checked := continuations[candidateRequest]
+		if !checked {
+			adapted.id, adapted.err = continuationID(candidateRequest)
+			continuations[candidateRequest] = adapted
+		}
+		if adapted.err != nil || continuation != adapted.id || continuation != "" && admission.flatten {
 			observeCandidate(ctx, candidate, "continuation_mismatch", nil)
 			rejection = continuationRejection()
 			continue

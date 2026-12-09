@@ -62,8 +62,12 @@ func acquire(t *testing.T, database *sql.DB, id string, user, model, at int64) h
 }
 func finish(t *testing.T, database *sql.DB, id string, at int64, sent bool) {
 	t.Helper()
+	finishScoped(t, database, id, at, sent, Charity)
+}
+func finishScoped(t *testing.T, database *sql.DB, id string, at int64, sent bool, scope Scope) {
+	t.Helper()
 	if sent {
-		if err := MarkSent(t.Context(), database, id); err != nil {
+		if err := scope.MarkSent(t.Context(), database, id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -72,7 +76,7 @@ func finish(t *testing.T, database *sql.DB, id string, at int64, sent bool) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err = Finish(t.Context(), tx, id, at); err != nil {
+	if err = scope.Finish(t.Context(), tx, id, at); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -223,16 +227,16 @@ func TestConfigAndActualTransmission(t *testing.T) {
 }
 
 func TestSessionSurvivesReopenWithinIdleWindow(t *testing.T) {
-	for _, personal := range []bool{false, true} {
+	for _, scope := range []Scope{Charity, Personal} {
 		name := "charity"
 		get := acquire
-		if personal {
+		if scope == Personal {
 			name, get = "personal", acquirePersonal
 		}
 		t.Run(name, func(t *testing.T) {
 			d := sessionDB(t)
 			h := get(t, d, "a", 1, 1, 100)
-			finish(t, d, "a", 120, true)
+			finishScoped(t, d, "a", 120, true, scope)
 			var sequence int
 			var name, path string
 			if err := d.QueryRow("PRAGMA database_list").Scan(&sequence, &name, &path); err != nil {
@@ -252,5 +256,19 @@ func TestSessionSurvivesReopenWithinIdleWindow(t *testing.T) {
 				t.Fatal("valid session lost on restart")
 			}
 		})
+	}
+}
+
+func TestSentAndFinishOnlyTouchTheSelectedScope(t *testing.T) {
+	d := sessionDB(t)
+	acquire(t, d, "same", 1, 1, 100)
+	acquirePersonal(t, d, "same", 1, 1, 100)
+	finishScoped(t, d, "same", 120, true, Personal)
+	var charityUses, sent, personalUses, expires int
+	if err := d.QueryRow(`SELECT COUNT(*),sum(sent),(SELECT COUNT(*) FROM personal_header_uses),(SELECT expires_at FROM personal_header_sessions) FROM charity_header_uses`).Scan(&charityUses, &sent, &personalUses, &expires); err != nil {
+		t.Fatal(err)
+	}
+	if charityUses != 2 || sent != 0 || personalUses != 0 || expires <= 120 {
+		t.Fatal(charityUses, sent, personalUses, expires)
 	}
 }

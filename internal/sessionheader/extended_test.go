@@ -143,34 +143,34 @@ func TestPersonalIsolationRetryDeletionAndExpiry(t *testing.T) {
 		t.Fatal("foreign model accepted")
 	}
 	tx.Rollback()
-	finish(t, d, "personal", 1000, true)
+	finishScoped(t, d, "personal", 1000, true, Personal)
 	if got := acquirePersonal(t, d, "reuse", 1, 1, 1299).Get("X-Session-ID"); got != a {
 		t.Fatal("idle reuse lost")
 	}
-	finish(t, d, "reuse", 1299, false)
+	finishScoped(t, d, "reuse", 1299, false, Personal)
 	if got := acquirePersonal(t, d, "expired", 1, 1, 1300).Get("X-Session-ID"); got == a {
 		t.Fatal("expired value reused")
 	}
 	mustExec(t, d, "DELETE FROM models WHERE id=1")
-	finish(t, d, "expired", 1400, true)
+	finishScoped(t, d, "expired", 1400, true, Personal)
 	var count int
 	if err := d.QueryRow("SELECT count(*) FROM personal_header_sessions WHERE model_id=1").Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)
 	}
 	mustExec(t, d, "DELETE FROM users WHERE id=2")
-	finish(t, d, "user", 1500, true)
+	finishScoped(t, d, "user", 1500, true, Personal)
 	if err := d.QueryRow("SELECT count(*) FROM personal_header_sessions WHERE user_id=2").Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)
 	}
 }
 
 func TestZeroIdleConcurrentRequestsAndFrozenRetry(t *testing.T) {
-	for _, personal := range []bool{false, true} {
-		t.Run(fmt.Sprint(personal), func(t *testing.T) {
+	for _, scope := range []Scope{Charity, Personal} {
+		t.Run(fmt.Sprint(scope == Personal), func(t *testing.T) {
 			d := sessionDB(t)
 			table, prefix := "charity_models", "charity"
 			get := acquire
-			if personal {
+			if scope == Personal {
 				table, prefix, get = "models", "personal", acquirePersonal
 			}
 			get(t, d, "previous", 1, 1, 50)
@@ -204,9 +204,9 @@ func TestZeroIdleConcurrentRequestsAndFrozenRetry(t *testing.T) {
 				t.Fatal(count, err)
 			}
 			for i := range 8 {
-				finish(t, d, fmt.Sprintf("zero-%d", i), 1200, true)
+				finishScoped(t, d, fmt.Sprintf("zero-%d", i), 1200, true, scope)
 			}
-			finish(t, d, "previous", 1200, true)
+			finishScoped(t, d, "previous", 1200, true, scope)
 			if err := d.QueryRow("SELECT count(*) FROM " + prefix + "_header_uses").Scan(&count); err != nil || count != 0 {
 				t.Fatal(count, err)
 			}
@@ -219,7 +219,7 @@ func TestPersonalCleanupIsBoundedAcrossScopes(t *testing.T) {
 	acquire(t, d, "charity", 1, 1, 100)
 	acquirePersonal(t, d, "personal", 1, 1, 100)
 	finish(t, d, "charity", 100, true)
-	finish(t, d, "personal", 100, true)
+	finishScoped(t, d, "personal", 100, true, Personal)
 	tx, _ := d.BeginTx(t.Context(), nil)
 	defer tx.Rollback()
 	n, err := Cleanup(t.Context(), tx, 400, 2)

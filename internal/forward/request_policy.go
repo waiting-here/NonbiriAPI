@@ -174,7 +174,7 @@ func (s *Service) bindDirectPolicy(ctx context.Context, user int64, request *val
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	copy := request.CloneForAttempt()
+	copy := request.cloneWithPolicy()
 	copy.policyModelID, copy.policyDecisionNow = policy.ModelID, now
 	role := policy.RolePolicy.Clone()
 	copy.roleSnapshot = &role
@@ -243,7 +243,7 @@ func (s *Service) bindDirectPersonalPolicy(ctx context.Context, user int64, requ
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	copy := request.CloneForAttempt()
+	copy := request.cloneWithPolicy()
 	copy.personalAdaptation = snapshot
 	copy.policyModelID = policy.ModelID
 	copy.personalPolicy = &policy
