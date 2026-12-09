@@ -416,11 +416,8 @@ func (service *Service) PondLeaderboard(ctx context.Context, userID int64, board
 	scores, args := pondScoresSQL(board, window, now, 0)
 	args = append(args, now, userID)
 	rows, err := tx.QueryContext(queryCtx, `WITH scores AS (`+scores+`), ranked AS (
-SELECT s.user_id,s.item_count,ROW_NUMBER() OVER(ORDER BY s.item_count DESC,s.achieved_at ASC,s.public_tie_key ASC) AS rank,
-CASE WHEN u.is_banned=1 AND (u.banned_until IS NULL OR u.banned_until>?) THEN 0 ELSE COALESCE(p.game_profile_public,u.game_profile_public) END,
-u.username,u.guild_nick,COALESCE(u.discord_id,''),u.avatar,u.guild_avatar_url
-FROM scores s JOIN users u ON u.id=s.user_id LEFT JOIN game_user_preferences p ON p.user_id=u.id WHERE u.is_admin=0)
-SELECT * FROM ranked WHERE rank<=20 OR user_id=? ORDER BY rank`, args...)
+SELECT s.user_id,s.item_count,ROW_NUMBER() OVER(ORDER BY s.item_count DESC,s.achieved_at ASC,s.public_tie_key ASC) AS rank
+FROM scores s WHERE s.user_id NOT IN (SELECT id FROM users WHERE is_admin=1))`+projectRankedAnglers, args...)
 	if err != nil {
 		return PondLeaderboard{}, classifyDB(err)
 	}
