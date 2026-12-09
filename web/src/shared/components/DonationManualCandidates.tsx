@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { Button } from '@shared/components/ui/Button';
 import { Field, FilterBar, FormActions } from './ui';
 import { useEffect, useState } from 'react';
@@ -118,7 +119,7 @@ export function DonationManualCandidates({
     .filter(Boolean);
   const invalidNames =
     entries.length > 100 ||
-    entries.some((name) => Array.from(name).length > 512 || /\p{Cc}/u.test(name));
+    entries.some((name) => exceedsCodePointLimit(name, 512) || /\p{Cc}/u.test(name));
   const revision = query.data?.manual_catalog_revision;
   const busy =
     mutation.isPending ||

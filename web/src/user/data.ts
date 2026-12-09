@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { supportsChatStoragePolicy } from '@shared/operations/connectorPolicy';
 import { normalizeCloudflareProxyMode, type CloudflareProxyMode } from '@shared/cloudflareProxy';
 import { CancelledError } from '@tanstack/react-query';
@@ -294,7 +295,7 @@ function requiredText(value: unknown, max: number, field: string, allowEmpty = f
   if (
     typeof value !== 'string' ||
     hasControlCharacters(value) ||
-    Array.from(value).length > max ||
+    exceedsCodePointLimit(value, max) ||
     (!allowEmpty && !value.trim())
   ) {
     throw new ApiError('invalid_response', `The server returned an invalid ${field}.`, 200);

@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import {
   containsForbiddenControl as hasForbiddenControl,
   normalizePublicDescription,
@@ -81,7 +82,7 @@ export const MODEL_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 export function validText(value: string, maximum: number, required = false): boolean {
   return (
     (!required || value.trim().length > 0) &&
-    Array.from(value).length <= maximum &&
+    !exceedsCodePointLimit(value, maximum) &&
     !hasForbiddenControl(value)
   );
 }

@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { TextSummary } from '../TextSummary';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -395,7 +396,7 @@ function PriceTemplateEditor({
     !!metadata.name.trim() &&
     Array.from(metadata.name.trim()).length <= 80 &&
     !/[\p{Cc}\p{Cf}]/u.test(metadata.name);
-  const descriptionValid = Array.from(metadata.description).length <= 500;
+  const descriptionValid = !exceedsCodePointLimit(metadata.description, 500);
   const valid = nameValid && descriptionValid && !validation;
   const dirty = signature() !== saved;
   const resetOutcome = () => {

@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
 import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
 import { ServiceHealth } from '@shared/components/ResourceHealth';
@@ -129,7 +130,7 @@ function classifyDonationSelection(choices: readonly EndpointKeyChoice[]): Donat
 }
 
 function validDonationDescription(value: string): boolean {
-  if (!value.trim() || Array.from(value).length > 1024) return false;
+  if (!value.trim() || exceedsCodePointLimit(value, 1024)) return false;
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
     if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return false;

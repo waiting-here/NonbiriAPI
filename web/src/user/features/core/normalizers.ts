@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { keyQueueFields, normalizeKeyQueue } from '@shared/operations/keyQueue';
 import {
   normalizeNativeServices,
@@ -1616,7 +1617,7 @@ export function canonicalBaseURLPreview(
   const trimmed = value.trim();
   if (
     trimmed.length === 0 ||
-    Array.from(trimmed).length > 4_096 ||
+    exceedsCodePointLimit(trimmed, 4_096) ||
     new TextEncoder().encode(trimmed).byteLength > 4_096 ||
     hasForbiddenScalar(trimmed)
   ) {
@@ -1719,7 +1720,7 @@ function clientScalarString(
     typeof value !== 'string' ||
     hasForbiddenScalar(value) ||
     (!allowEmpty && value.length === 0) ||
-    Array.from(value).length > maximum
+    exceedsCodePointLimit(value, maximum)
   ) {
     throw new ApiError('invalid_request', `Invalid ${label}.`, 400);
   }

@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { Field, Fields, FormActions } from '@shared/components/ui';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -82,7 +83,7 @@ export function CredentialReportPage() {
         ? 'user.report.invalidSecret'
         : undefined,
     note:
-      Array.from(note).length > 2_048 || /\p{Cc}/u.test(note)
+      exceedsCodePointLimit(note, 2_048) || /\p{Cc}/u.test(note)
         ? 'user.report.invalidNote'
         : undefined,
   };

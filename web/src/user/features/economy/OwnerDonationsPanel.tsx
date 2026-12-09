@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import {
   DONATION_DISPLAY_STATUSES,
@@ -61,7 +62,7 @@ const single = (params: URLSearchParams, name: string) =>
   params.getAll(name).length === 1 ? params.get(name)! : '';
 function searchValid(value: string): boolean {
   return (
-    Array.from(value).length <= 128 &&
+    !exceedsCodePointLimit(value, 128) &&
     Array.from(value).every((character) => {
       const point = character.codePointAt(0)!;
       return (
