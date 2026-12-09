@@ -25,7 +25,11 @@ async function setup(page: Page, theme: 'light' | 'dark', failFirstStart = false
       ranks.push(url.searchParams.get('mode') ?? '');
       return route.fulfill({ json: { rows: [], me: null } });
     }
-    if (url.pathname.endsWith('/session')) return route.fulfill({ json: voyage });
+    if (url.pathname === '/api/games/bluewhale/state') {
+      return route.fulfill({
+        json: { current: voyage, sealed: [], progress: { clears: {}, badges: [] } },
+      });
+    }
     if (url.pathname.endsWith('/sessions')) {
       const mode = route.request().postDataJSON().mode;
       starts.push(route.request().headers()['idempotency-key']);
@@ -110,7 +114,7 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   expect(abandon[0]).toBeTruthy();
   expect(abandon[1]).toBe(abandon[0]);
   await frame.locator('#homeward').click();
-  await page.locator('#game-rankings').getByText('标准', { exact: true }).click();
+  await page.locator('#game-rankings').getByText('标准航次', { exact: true }).click();
   await expect.poll(() => ranks).toContain('voyage');
 });
 

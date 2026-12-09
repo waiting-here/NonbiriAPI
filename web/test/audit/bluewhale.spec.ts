@@ -138,6 +138,22 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await expect(frame.locator('#timer')).not.toHaveText('00:00');
     await page.keyboard.up('ArrowRight');
     await page.keyboard.press('KeyP');
+    await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
+    const local = await page.evaluate(() =>
+      JSON.parse(sessionStorage.getItem('nb.bluewhale.voyage') ?? 'null'),
+    );
+    expect(local).toMatchObject({ id: session.id, body: { commands: expect.stringMatching(/.+/) } });
+    const savedCommands = Buffer.from(local.body.commands, 'base64');
+
+    const stateRead = page.waitForResponse((res) => new URL(res.url()).pathname === base + '/state');
+    await page.reload();
+    expect(await (await stateRead).json()).toMatchObject({
+      current: { id: session.id, mode: session.mode, seed: session.seed, status: 'playing' },
+    });
+    await expect(frame.locator('#start')).toHaveText('返回本航次');
+    await frame.locator('#start').click();
+    await expect(frame.locator('#hud')).toBeVisible();
+    await frame.locator('#pause').click();
     await frame.locator('[data-action="leave"]').click();
     const returning = page.waitForResponse(
       (res) =>
@@ -151,6 +167,8 @@ test('a paid retired voyage records its score without qualifying for a clear', a
       retired: true,
       commands: expect.stringMatching(/.+/),
     });
+    const submitted = Buffer.from(settled.request().postDataJSON().commands, 'base64');
+    expect(submitted.subarray(0, savedCommands.length)).toEqual(savedCommands);
     const receipt = await read<Voyage>(base + '/session');
     expect(receipt).toMatchObject({
       id: session.id,
