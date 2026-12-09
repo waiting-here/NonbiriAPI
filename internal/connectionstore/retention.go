@@ -15,8 +15,12 @@ func ReleaseClaimAuthorizationTx(ctx context.Context, tx *sql.Tx, claimID string
 		return ErrInvariant
 	}
 	var state string
-	var secretRef, terminalAt sql.NullInt64
-	err := tx.QueryRowContext(ctx, "SELECT state,secret_ref_id,terminal_at FROM dispatch_claims WHERE id=?", claimID).Scan(&state, &secretRef, &terminalAt)
+	var secretRef, terminalAt, versionID sql.NullInt64
+	var current bool
+	err := tx.QueryRowContext(ctx, `SELECT c.state,c.secret_ref_id,c.terminal_at,t.credential_version_id,
+ EXISTS(SELECT 1 FROM credentials WHERE current_version_id=t.credential_version_id AND deleted_at IS NULL)
+ FROM dispatch_claims c LEFT JOIN dispatch_claim_targets t ON t.claim_id=c.id WHERE c.id=?`, claimID).
+		Scan(&state, &secretRef, &terminalAt, &versionID, &current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -26,25 +30,25 @@ func ReleaseClaimAuthorizationTx(ctx context.Context, tx *sql.Tx, claimID string
 	if (state != "committed" && state != "released") || secretRef.Valid || !terminalAt.Valid || terminalAt.Int64 < 0 || terminalAt.Int64 > 253402300799 {
 		return ErrInvariant
 	}
-	var versionID int64
-	err = tx.QueryRowContext(ctx, "SELECT credential_version_id FROM dispatch_claim_targets WHERE claim_id=?", claimID).Scan(&versionID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if !versionID.Valid {
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("connectionstore: read claim authorization: %w", err)
-	}
-	if versionID <= 0 {
+	if versionID.Int64 <= 0 {
 		return ErrInvariant
 	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM dispatch_claim_targets WHERE claim_id=? AND credential_version_id=?", claimID, versionID)
+	result, err := tx.ExecContext(ctx, "DELETE FROM dispatch_claim_targets WHERE claim_id=? AND credential_version_id=?", claimID, versionID.Int64)
 	if err != nil {
 		return fmt.Errorf("connectionstore: release claim authorization: %w", err)
 	}
 	if err := requireOne(result); err != nil {
 		return err
 	}
-	_, err = RetireUnreferencedVersionTx(ctx, tx, versionID, max(now, terminalAt.Int64))
+	// The active credential still owns this version after the claim releases it.
+	// Rotated and deleted credentials need the full remaining-reference check.
+	if current {
+		return nil
+	}
+	_, err = RetireUnreferencedVersionTx(ctx, tx, versionID.Int64, max(now, terminalAt.Int64))
 	return err
 }
 
@@ -73,7 +77,7 @@ func RetireUnreferencedVersionTx(ctx context.Context, tx *sql.Tx, versionID, now
 	if err != nil || live {
 		return false, err
 	}
-	// Legacy claims may still hold the secret without a version snapshot.
+	// Check consumers that hold the ciphertext directly as well as version owners.
 	live, err = HasLiveSecretReferenceTx(ctx, tx, secretRef.Int64)
 	if err != nil || live {
 		return false, err
