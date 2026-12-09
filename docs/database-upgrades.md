@@ -9,8 +9,8 @@ complete recovery set before running the explicit offline conversion.
 | --- | --- |
 | Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 63 directly. |
 | v1.5.1, exact schema 63 | Start the service with its matching configuration and master key. |
-| Exact v1.5.0 schema 62 | Run the offline upgrader to audit and retire Gateway capability declarations, backfill Whale Haven chazuke settings and visit tracking, and add five Blue Whale rankings, four save slots and challenge rewards without rescanning Lake Notes casts. |
-| Exact v1.4.3 schema 59 | The same converter also prepares saved Lake Notes casts, caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
+| Exact v1.5.0 schema 62 | Run the offline upgrader. It converts saved Lake Notes data to the new rule identifier, retires Gateway capability declarations, updates Whale Haven visits, and adds five Blue Whale rankings, four save slots and challenge rewards. |
+| Exact v1.4.3 schema 59 | The same converter also prepares caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
 | Exact v1.4.2 schema 56 | Use the v1.5.1 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
 | Exact v1.4.0 / v1.4.1 schema 55 | The same converter also adds sign-in presentation settings. |
 | Exact v1.3.10 through v1.3.12 schema 54 | The same converter also applies the model-usage conversion. |
@@ -80,7 +80,11 @@ The upgrader lists the accepted source versions and their source identities.
 
 Schema 63 audits stored declarations before retiring `gateway_model_capabilities` and `gateway_model_capabilities_state`. Review `gateway_changes` in the [offline check](gateway-model-controls.md) for changes to standard presets, including removal of their local output ceilings and the switch to on-demand reasoning. Unsupported controls such as lossy `omit_false` storage, custom token caps, or reduced effort sets stop the upgrade and leave the source unchanged.
 
-The converter adds six indexes for cleanup of expired duel history and picture-book configurations. It adds Whale Haven general-credit `chazuke` defaults and `whale_haven_visits.chazuke_eaten_grams`. From schema 62 it skips rescanning Lake Notes checkpoints.
+The converter adds six indexes for cleanup of expired duel history and picture-book configurations. It adds Whale Haven general-credit `chazuke` defaults and `whale_haven_visits.chazuke_eaten_grams`.
+
+Existing Picture Book models keep their availability, effective settings and prices. An inherited setting retains its source when an administrator changes a price or toggles availability. Accepted tasks keep their model and price revisions.
+
+Lake Notes uses a new rule identifier. The offline upgrade preserves confirmed progress, rewards and valid operation receipts. At startup, unfinished casts follow the usual restart policy and return the bait spent. Players with a tab open during the upgrade must reload it once to see their saved state. Inputs still waiting in the browser are lost when the page reloads.
 
 The converter merges unexpired account report windows that it can match to the original account's stable identity. It retains their counts and original expiration. It also fills missing donation credential comparison material from each retained, non-orphaned key's authenticated ciphertext. Historical donation records with no proven body remain unchanged.
 
