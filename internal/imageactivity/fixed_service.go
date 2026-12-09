@@ -223,7 +223,7 @@ func prepareAutomaticPolicy(input ModelInput, metadata json.RawMessage) (prepare
 		return preparedModelPolicy{}, invalidPolicy("input.pricing", "invalid_price", "Review the model's tier and exact-size prices.")
 	}
 	hash := sha256.Sum256(append(append([]byte(nil), source...), metadata...))
-	return preparedModelPolicy{schema: 2, readiness: input.automaticSource.Readiness, sourceRaw: string(source), manualRaw: string(manual), effectiveRaw: string(effective), candidateHash: hash[:], fallback: pricing.Fallback, tiersRaw: string(tiers), sizesRaw: string(sizes), paperMag: encodeAmount(unit.Paper), brushMag: encodeAmount(unit.Brush)}, nil
+	return preparedModelPolicy{readiness: input.automaticSource.Readiness, sourceRaw: string(source), manualRaw: string(manual), effectiveRaw: string(effective), candidateHash: hash[:], fallback: pricing.Fallback, tiersRaw: string(tiers), sizesRaw: string(sizes), paperMag: encodeAmount(unit.Paper), brushMag: encodeAmount(unit.Brush)}, nil
 }
 
 func refreshAutomaticModelsTx(ctx context.Context, tx *sql.Tx, control string, now int64) error {

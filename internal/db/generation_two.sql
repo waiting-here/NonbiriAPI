@@ -5591,15 +5591,14 @@ CREATE TABLE image_capability_candidates (
 CREATE TABLE image_model_capability_revisions (
  model_id TEXT NOT NULL REFERENCES image_activity_models(id) ON DELETE CASCADE,
  revision INTEGER NOT NULL CHECK(revision>0),
- schema_version INTEGER NOT NULL CHECK(schema_version IN (1,2)),
+ schema_version INTEGER NOT NULL DEFAULT 2 CHECK(schema_version=2),
  readiness TEXT NOT NULL CHECK(readiness IN ('legacy','pending','ready')),
  source_json TEXT NOT NULL CHECK(json_valid(source_json) AND json_type(source_json)='object' AND length(CAST(source_json AS BLOB))<=262144),
  manual_json TEXT NOT NULL CHECK(json_valid(manual_json) AND json_type(manual_json)='object' AND length(CAST(manual_json AS BLOB))<=262144),
  effective_json TEXT NOT NULL CHECK(json_valid(effective_json) AND json_type(effective_json)='object' AND length(CAST(effective_json AS BLOB))<=262144),
  candidate_hash BLOB CHECK(candidate_hash IS NULL OR length(candidate_hash)=32),
  created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799),
- PRIMARY KEY(model_id,revision),
- CHECK((schema_version=1)=(readiness='legacy'))
+ PRIMARY KEY(model_id,revision)
 ) STRICT;
 CREATE TRIGGER image_model_capability_immutable BEFORE UPDATE ON image_model_capability_revisions
 BEGIN SELECT RAISE(ABORT,'image capability revision is immutable'); END;

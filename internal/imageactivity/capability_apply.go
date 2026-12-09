@@ -256,8 +256,8 @@ func (s *Service) ApplyCapabilities(ctx context.Context, admin int64, key, model
 	}
 	readiness := compiled.Readiness
 	_, err = tx.ExecContext(ctx, `INSERT INTO image_model_capability_revisions
-	 (model_id,revision,schema_version,readiness,source_json,manual_json,effective_json,candidate_hash,created_at)
-	 VALUES(?,?,?,?,?,?,?,?,?)`, modelID, next, 2, readiness, string(sourceRaw), string(manualRaw), string(effective), candidateHash, now)
+	 (model_id,revision,readiness,source_json,manual_json,effective_json,candidate_hash,created_at)
+	 VALUES(?,?,?,?,?,?,?,?)`, modelID, next, readiness, string(sourceRaw), string(manualRaw), string(effective), candidateHash, now)
 	if err != nil {
 		return out, err
 	}

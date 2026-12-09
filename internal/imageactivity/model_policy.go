@@ -18,15 +18,14 @@ type effectivePolicy struct {
 
 func loadModelPolicyTx(ctx context.Context, tx *sql.Tx, model *modelSnapshot) error {
 	var effective, manual, sourceRaw, fallback, tiers, sizes, readiness string
-	var schema int
 	var paper, brush []byte
-	err := tx.QueryRowContext(ctx, `SELECT p.capability_revision,p.pricing_revision,c.readiness,c.schema_version,c.source_json,c.effective_json,c.manual_json,
+	err := tx.QueryRowContext(ctx, `SELECT p.capability_revision,p.pricing_revision,c.readiness,c.source_json,c.effective_json,c.manual_json,
 	 q.default_paper_mag,q.default_brush_mag,q.fallback,q.tiers_json,q.sizes_json
 	 FROM image_model_revision_policies p
 	 JOIN image_model_capability_revisions c ON c.model_id=p.model_id AND c.revision=p.capability_revision
 	 JOIN image_model_pricing_revisions q ON q.model_id=p.model_id AND q.revision=p.pricing_revision
 	 WHERE p.model_id=? AND p.model_revision=?`, model.id, model.revision).
-		Scan(&model.capabilityRevision, &model.pricingRevision, &readiness, &schema, &sourceRaw, &effective, &manual, &paper, &brush, &fallback, &tiers, &sizes)
+		Scan(&model.capabilityRevision, &model.pricingRevision, &readiness, &sourceRaw, &effective, &manual, &paper, &brush, &fallback, &tiers, &sizes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrInvariant
 	}
@@ -64,7 +63,7 @@ func loadModelPolicyTx(ctx context.Context, tx *sql.Tx, model *modelSnapshot) er
 		return ErrInvariant
 	}
 	model.manualPolicy = savedManual
-	model.parameterCapabilities = parameterCapabilityView(savedSource, savedManual, model.input.Parameters, schema == 1 || readiness == "legacy")
+	model.parameterCapabilities = parameterCapabilityView(savedSource, savedManual, model.input.Parameters, readiness == "legacy")
 	for _, rule := range savedManual.Parameters {
 		support := CapabilityUnsupported
 		if rule.Supported {
@@ -72,10 +71,7 @@ func loadModelPolicyTx(ctx context.Context, tx *sql.Tx, model *modelSnapshot) er
 		}
 		model.manual = append(model.manual, ManualCapability{Rule: rule, Support: support})
 	}
-	if compiled.Size != nil && compiled.Size.Validate() != nil {
-		return ErrInvariant
-	}
-	if readiness == "legacy" && compiled.Size != nil || readiness != "legacy" && readiness != "ready" && readiness != "pending" {
+	if compiled.Size != nil && (readiness == "legacy" || compiled.Size.Validate() != nil) {
 		return ErrInvariant
 	}
 	model.size = compiled.Size
@@ -132,7 +128,6 @@ func parameterCapabilityView(source CompiledCapability, manual effectivePolicy, 
 }
 
 type preparedModelPolicy struct {
-	schema        int
 	readiness     string
 	sourceRaw     string
 	manualRaw     string
@@ -175,14 +170,14 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 	if pricing.Default != input.Price || ValidatePricingPolicy(pricing) != nil {
 		return prepared, invalidPolicy("input.pricing", "invalid_price", "Review the model's default and size prices.")
 	}
-	readiness, schema := "pending", 2
+	readiness := "pending"
 	if input.SizeCapability != nil {
 		if input.SizeCapability.Validate() != nil {
 			return prepared, invalidPolicy("input.size_capability", "invalid_size", "Review the linked size capability.")
 		}
 	}
 	if previous.readiness == "legacy" && input.SizeCapability == nil {
-		readiness, schema = "legacy", 1
+		readiness = "legacy"
 	} else if input.CapabilityConfirmed || previous.readiness == "ready" {
 		readiness = "ready"
 	}
@@ -308,7 +303,7 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 		return prepared, invalidPolicy("input.pricing", "invalid_price", "Review the model's default price.")
 	}
 	return preparedModelPolicy{
-		schema: schema, readiness: readiness, sourceRaw: sourceRaw,
+		readiness: readiness, sourceRaw: sourceRaw,
 		manualRaw: string(manualRaw), effectiveRaw: string(effective), candidateHash: candidateHash, fallback: pricing.Fallback,
 		tiersRaw: string(tiers), sizesRaw: string(sizes),
 		paperMag: encodeAmount(unit.Paper), brushMag: encodeAmount(unit.Brush),
@@ -317,8 +312,8 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 
 func storePreparedModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, revision int64, prepared preparedModelPolicy, now int64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO image_model_capability_revisions
-	 (model_id,revision,schema_version,readiness,source_json,manual_json,effective_json,candidate_hash,created_at)
-	 VALUES(?,?,?,?,?,?,?,?,?)`, modelID, revision, prepared.schema, prepared.readiness, prepared.sourceRaw, prepared.manualRaw, prepared.effectiveRaw, prepared.candidateHash, now)
+	 (model_id,revision,readiness,source_json,manual_json,effective_json,candidate_hash,created_at)
+	 VALUES(?,?,?,?,?,?,?,?)`, modelID, revision, prepared.readiness, prepared.sourceRaw, prepared.manualRaw, prepared.effectiveRaw, prepared.candidateHash, now)
 	if err != nil {
 		return err
 	}

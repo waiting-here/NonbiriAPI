@@ -333,6 +333,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", targetSchema, "image_model_capability_revisions", "picture-book capability storage", func() error {
+		return migrateImageCapabilities(ctx, tx)
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", targetSchema, "schema_state", "v1.5.1 database identity", func() error {
 		_, err := tx.ExecContext(ctx, releaseMarkerSQL)
 		return err

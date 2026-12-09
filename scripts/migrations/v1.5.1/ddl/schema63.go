@@ -28,3 +28,6 @@ CREATE INDEX idx_image_refresh_upstream ON image_model_refreshes(upstream_revisi
 CREATE INDEX idx_image_refresh_completed ON image_model_refreshes(completed_at,operation_id) WHERE completed_at IS NOT NULL;
 CREATE INDEX idx_image_snapshot_upstream ON image_capability_snapshots(upstream_revision);
 `
+
+//go:embed image_capabilities.sql
+var ImageCapabilityStorageSQL string
