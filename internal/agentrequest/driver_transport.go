@@ -76,10 +76,12 @@ func (r *Runtime) DiscoverDriverModels(ctx context.Context, id int64) (models []
 	if id < 0 {
 		return nil, ErrInvalid
 	}
-	if err := r.adminCheck(ctx); err != nil {
+	tx, err := r.beginAdminRead(ctx)
+	if err != nil {
 		return nil, err
 	}
-	p, key, err := loadProfile(ctx, r.readDB, id)
+	p, key, err := loadProfile(ctx, tx, id)
+	_ = tx.Rollback()
 	if err != nil {
 		return nil, err
 	}

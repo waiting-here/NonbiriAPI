@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,13 +50,23 @@ type DriverConfiguration struct {
 	Bindings []DriverBinding `json:"bindings"`
 }
 
-func (r *Runtime) adminCheck(ctx context.Context) error {
+func (r *Runtime) beginAdminRead(ctx context.Context) (*sql.Tx, error) {
 	tx, err := r.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer tx.Rollback()
-	return r.adminAuthorize(ctx, tx)
+	if err := r.adminAuthorize(ctx, tx); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+func (r *Runtime) adminCheck(ctx context.Context) error {
+	tx, err := r.beginAdminRead(ctx)
+	if err == nil {
+		_ = tx.Rollback()
+	}
+	return err
 }
 func normalizeProvider(s *Settings) {
 	if s.Provider == "" {
@@ -71,7 +82,6 @@ func normalizeProvider(s *Settings) {
 func loadProfile(ctx context.Context, q settingsReader, id int64) (DriverProfile, string, error) {
 	if id == 0 {
 		s, key, err := loadSettings(ctx, q)
-		normalizeProvider(&s)
 		return DriverProfile{Name: "Default API", Settings: s}, key, err
 	}
 	var p DriverProfile
@@ -120,12 +130,14 @@ func (r *Runtime) resolve(ctx context.Context, q settingsReader, a Attribution) 
 			p.Settings.HasKey = false
 		}
 	}
-	// The existing setting remains the process-wide scheduling limit.
-	global, _, e := loadSettings(ctx, q)
-	if e != nil {
-		return Settings{}, "", e
+	if id != 0 {
+		// Named profiles inherit the default profile's process-wide scheduling limit.
+		global, _, e := loadSettings(ctx, q)
+		if e != nil {
+			return Settings{}, "", e
+		}
+		p.Settings.Concurrency = global.Concurrency
 	}
-	p.Settings.Concurrency = global.Concurrency
 	return p.Settings, key, err
 }
 func (r *Runtime) ResolveSettings(ctx context.Context, a Attribution) (Settings, error) {
@@ -137,19 +149,16 @@ func (r *Runtime) ReadyFor(ctx context.Context, tx *sql.Tx, a Attribution) (bool
 	return s.HasKey && s.BaseURL != "" && s.Model != "", err
 }
 func (r *Runtime) Drivers(ctx context.Context) (DriverConfiguration, error) {
-	if err := r.adminCheck(ctx); err != nil {
-		return DriverConfiguration{}, err
-	}
-	tx, err := r.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := r.beginAdminRead(ctx)
 	if err != nil {
 		return DriverConfiguration{}, err
 	}
 	defer tx.Rollback()
-	legacy, _, err := loadProfile(ctx, tx, 0)
+	defaultProfile, _, err := loadProfile(ctx, tx, 0)
 	if err != nil {
 		return DriverConfiguration{}, err
 	}
-	out := DriverConfiguration{Profiles: []DriverProfile{legacy}, Bindings: []DriverBinding{}}
+	out := DriverConfiguration{Profiles: []DriverProfile{defaultProfile}, Bindings: []DriverBinding{}}
 	rows, err := tx.QueryContext(ctx, "SELECT id,name,revision,settings_json,encrypted_key<>'' FROM agent_driver_profiles ORDER BY id")
 	if err != nil {
 		return out, err
@@ -193,7 +202,7 @@ func (r *Runtime) Drivers(ctx context.Context) (DriverConfiguration, error) {
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	if r.chatgpt != nil {
+	if r.chatgpt != nil && slices.ContainsFunc(out.Profiles, func(p DriverProfile) bool { return p.Settings.Provider == ProviderChatGPT }) {
 		ready, e := r.chatgpt.Ready(ctx, tx)
 		if e != nil {
 			return out, e
@@ -204,7 +213,7 @@ func (r *Runtime) Drivers(ctx context.Context) (DriverConfiguration, error) {
 			}
 		}
 	}
-	if r.codex != nil {
+	if r.codex != nil && slices.ContainsFunc(out.Profiles, func(p DriverProfile) bool { return p.Settings.Provider == ProviderCodex }) {
 		ready, _, e := r.codex.Snapshot(ctx, tx)
 		if e != nil {
 			return out, e
