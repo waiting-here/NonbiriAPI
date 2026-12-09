@@ -51,6 +51,21 @@ func TestAzureFilterAnnotationsSurroundRealStreamOutput(t *testing.T) {
 	}
 }
 
+func TestAzureAnnotationAfterToolExpansionKeepsVerdictsAndOtherChoiceOffsets(t *testing.T) {
+	const annotation = `{"id":"","object":"","created":0,"model":"","choices":[{"index":0,"content_filter_results":{"filtered":true},"content_filter_offsets":{"end_offset":42}},{"index":1,"content_filter_results":{"filtered":false},"content_filter_offsets":{"end_offset":17}}]}`
+	frames := responseIdentityFrames("real-id", "")
+	frames = append(frames[:len(frames)-1], "data: "+annotation+"\n\n", "data: [DONE]\n\n")
+	for _, flatten := range []bool{true, false} {
+		result, body := responseIdentityAttempt(t, frames, flatten, nil, "mock-key")
+		if !result.Success || !strings.HasSuffix(body, "data: [DONE]\n\n") ||
+			!strings.Contains(body, `"filtered":true`) || !strings.Contains(body, `"filtered":false`) ||
+			!strings.Contains(body, `"end_offset":17`) || strings.Contains(body, `"end_offset":42`) == flatten ||
+			!strings.Contains(body, "prefix") || !strings.Contains(body, "suffix") {
+			t.Fatalf("flatten=%v result=%+v body=%s", flatten, result, body)
+		}
+	}
+}
+
 func responseIdentityAttempt(t *testing.T, frames []string, flatten bool, config func(*AdapterConfig), secret string) (AttemptResult, string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeSSE(w, frames...) }))

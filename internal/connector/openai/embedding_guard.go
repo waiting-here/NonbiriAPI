@@ -40,20 +40,5 @@ func (g *responseGuard) containsEmbeddingString(path string, raw []byte) bool {
 	if len(raw) < 2 || raw[0] != '"' || json.Unmarshal(raw, &value) != nil {
 		return true
 	}
-	guard, err := g.guardForPath(path)
-	if err != nil {
-		return true
-	}
-	// Scan the decoded string directly. A []byte conversion would double a
-	// near-limit vector's transient memory merely to feed the same detector.
-	for i := 0; i < len(value); i++ {
-		for _, detector := range guard.detectors {
-			if detector.push(value[i]) {
-				guard.matched = true
-				g.matched = true
-				return true
-			}
-		}
-	}
-	return false
+	return g.containsSemanticString(path, value)
 }

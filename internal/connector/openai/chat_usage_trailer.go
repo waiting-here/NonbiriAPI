@@ -27,6 +27,7 @@ type chatTrailerProbe struct {
 	finishes *chatStreamFinishes
 	output   bool
 	filter   bool
+	hasTools bool
 	root     map[string]json.RawMessage
 	hasUsage bool
 	envelope [sha256.Size]byte

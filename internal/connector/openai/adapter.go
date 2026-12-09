@@ -460,6 +460,7 @@ func (a *Adapter) nonStreamWithPolicy(ctx context.Context, writer http.ResponseW
 }
 
 func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, response *http.Response, guard, sourceGuard *responseGuard, errorContext upstreamerror.Context) AttemptResult {
+	guards := newStreamGuards(sourceGuard, guard, false)
 	// Do not drive parser delivery from response.Request.Context: the egress
 	// managed body cancels that internal context on ordinary EOF to release its
 	// permit. A caller-derived parser context lets already-parsed events drain
@@ -528,7 +529,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 		if len(event.Data) == 0 || len(event.Data) > a.maxSSEEventBytes || !validProtocolBytes([]byte(event.Data)) {
 			return a.streamProtocolFailure(writer, controller, committed, usage, "upstream stream chunk exceeded protocol bounds")
 		}
-		compact, chunkUsage, chunkUsageMalformed, err := validateStreamChunk([]byte(event.Data), &identity, sourceGuard)
+		compact, chunkUsage, chunkUsageMalformed, err := validateStreamChunk([]byte(event.Data), &identity, guards)
 		if errors.Is(err, errStreamSourceRejected) {
 			return a.streamProtocolFailure(writer, controller, committed, usage, "upstream stream was rejected")
 		}
@@ -545,7 +546,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 		}
 		frame := append([]byte("data: "), compact...)
 		frame = append(frame, '\n', '\n')
-		rejected := guard.ContainsJSON(frame, compact)
+		rejected := guards.checkFrame(frame, compact)
 		clear(compact)
 		if rejected {
 			clear(frame)
@@ -606,6 +607,7 @@ func (p *chatPrelude) add(frame []byte, annotation bool, limit int64) bool {
 // protocol and leak guards, while retaining only tool deltas until a valid
 // terminal marker proves that the whole call set is complete.
 func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter, response *http.Response, guard, sourceGuard *responseGuard, errorContext upstreamerror.Context) AttemptResult {
+	guards := newStreamGuards(sourceGuard, guard, true)
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
 	events, errs := egress.StreamSSE(streamCtx, response.Body, egress.SSEOptions{
@@ -638,16 +640,19 @@ func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter,
 	failure := func(diagnostic string) AttemptResult {
 		return a.streamProtocolFailure(writer, controller, committed, usage, diagnostic)
 	}
-	writeFrame := func(frame, jsonData []byte) (bool, error) {
-		if (jsonData != nil && guard.ContainsJSON(frame, jsonData)) || (jsonData == nil && guard.ContainsBytes(frame)) {
-			return false, errFlattenStreamRejected
-		}
+	writeChecked := func(frame []byte) (bool, error) {
 		wrote, writeErr := a.writeStreamFrame(writer, controller, frame)
 		committed = committed || wrote
 		if writeErr == nil {
 			written += int64(len(frame))
 		}
 		return wrote, writeErr
+	}
+	writeFrame := func(frame, jsonData []byte) (bool, error) {
+		if (jsonData != nil && guard.ContainsJSON(frame, jsonData)) || (jsonData == nil && guard.ContainsBytes(frame)) {
+			return false, errFlattenStreamRejected
+		}
+		return writeChecked(frame)
 	}
 	for {
 		event, nextErr := egress.NextSSEEvent(streamCtx, events, errs)
@@ -740,7 +745,7 @@ func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter,
 		if len(event.Data) == 0 || len(event.Data) > a.maxSSEEventBytes || !validProtocolBytes([]byte(event.Data)) {
 			return failure("upstream stream chunk exceeded protocol bounds")
 		}
-		compact, chunkUsage, chunkMalformed, err := validateStreamChunk([]byte(event.Data), &identity, sourceGuard)
+		compact, chunkUsage, chunkMalformed, err := validateStreamChunk([]byte(event.Data), &identity, guards)
 		if errors.Is(err, errStreamSourceRejected) {
 			return failure("upstream stream was rejected")
 		}
@@ -756,14 +761,20 @@ func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter,
 			return failure("upstream stream chunk exceeded protocol bounds")
 		}
 		if identity.filter {
+			if hasToolsSeen {
+				projected, err := projectFilterOffsets(compact, states)
+				if err != nil {
+					clear(compact)
+					return failure("upstream stream annotation was invalid")
+				}
+				if projected != nil {
+					clear(compact)
+					compact = projected
+				}
+			}
 			frame := append([]byte("data: "), compact...)
 			frame = append(frame, '\n', '\n')
-			if hasToolsSeen {
-				clear(frame)
-				clear(compact)
-				return failure("filter annotations cannot describe projected tool output")
-			}
-			if guard.ContainsJSON(frame, compact) {
+			if guards.checkFrame(frame, compact) {
 				clear(frame)
 				clear(compact)
 				return failure("upstream stream was rejected")
@@ -863,11 +874,12 @@ func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter,
 			}
 		}
 		if !toolsSeen && !hasToolsSeen {
-			if _, writeErr := writeFrame(frame, streamFramePayload(frame)); writeErr != nil {
+			if guards.checkFrame(frame, streamFramePayload(frame)) {
 				clear(frame)
-				if errors.Is(writeErr, errFlattenStreamRejected) {
-					return failure("upstream stream was rejected")
-				}
+				return failure("upstream stream was rejected")
+			}
+			if _, writeErr := writeChecked(frame); writeErr != nil {
+				clear(frame)
 				return sinkFailureWithCommit(committed, usage)
 			}
 			clear(frame)
@@ -879,7 +891,50 @@ func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter,
 			clear(frame)
 		}
 		hasToolsSeen = hasToolsSeen || toolsSeen
+		guards.bufferingTools = hasToolsSeen
 	}
+}
+
+// Azure offsets refer to the provider's original text for that choice.
+// Tool expansion writes a different text, while the filtering decision remains valid.
+func projectFilterOffsets(compact []byte, states map[int]*streamChoiceState) ([]byte, error) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(compact, &root); err != nil {
+		return nil, err
+	}
+	var choices []json.RawMessage
+	if err := json.Unmarshal(root["choices"], &choices); err != nil {
+		return nil, err
+	}
+	changed := false
+	for i, raw := range choices {
+		var choice map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &choice); err != nil {
+			return nil, err
+		}
+		var index int
+		if choice["content_filter_offsets"] == nil || json.Unmarshal(choice["index"], &index) != nil {
+			continue
+		}
+		if state := states[index]; state != nil && len(state.Tools) != 0 {
+			delete(choice, "content_filter_offsets")
+			value, err := marshalChatProjection(choice)
+			if err != nil {
+				return nil, err
+			}
+			choices[i] = value
+			changed = true
+		}
+	}
+	if !changed {
+		return nil, nil
+	}
+	value, err := marshalChatProjection(choices)
+	if err != nil {
+		return nil, err
+	}
+	root["choices"] = value
+	return marshalChatProjection(root)
 }
 
 func isolatedUsageChunk(root map[string]json.RawMessage, usage json.RawMessage) ([]byte, error) {

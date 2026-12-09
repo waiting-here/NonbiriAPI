@@ -8,6 +8,7 @@ import (
 	"errors"
 	"hash"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -36,9 +37,8 @@ type rollingDetector struct {
 const rollingBase uint64 = 257
 
 const (
-	maxSemanticGuardPaths = 64
-	maxSemanticJSONDepth  = 64
-	maxSemanticPathBytes  = 4096
+	maxSemanticJSONDepth = 64
+	maxSemanticPathBytes = 4096
 )
 
 var errSemanticResponseRejected = errors.New("openai connector: semantic response rejected")
@@ -154,15 +154,19 @@ func (g *sensitiveGuard) Clear() {
 type responseGuard struct {
 	wire     *sensitiveGuard
 	template *sensitiveGuard
-	paths    map[string]*sensitiveGuard
+	channels *semanticChannels
 	matched  bool
 }
 
 func newResponseGuard(materials ...[]byte) *responseGuard {
+	longest := 0
+	for _, material := range materials {
+		longest = max(longest, len(material))
+	}
 	return &responseGuard{
 		wire:     newSensitiveGuard(materials...),
 		template: newSensitiveGuard(materials...),
-		paths:    make(map[string]*sensitiveGuard),
+		channels: newSemanticChannels(longest),
 	}
 }
 
@@ -182,7 +186,7 @@ func (g *responseGuard) containsSourceJSON(data []byte) bool {
 	if g == nil {
 		return false
 	}
-	source := &responseGuard{wire: g.template.clone(), template: g.template.clone(), paths: make(map[string]*sensitiveGuard)}
+	source := &responseGuard{wire: g.template.clone(), template: g.template.clone(), channels: newSemanticChannels(g.channels.longest)}
 	defer source.Clear()
 	return source.ContainsJSON(data, data)
 }
@@ -190,7 +194,7 @@ func (g *responseGuard) containsSourceJSON(data []byte) bool {
 // ContainsJSON scans the exact bytes about to cross the wire and the decoded
 // JSON string values. Array positions are normalized in semantic paths so
 // successive choice/content blocks share one rolling detector. Any malformed,
-// excessively deep, or path-explosive JSON fails closed; protocol validation
+// excessively deep or overlong path fails closed; protocol validation
 // independently enforces the accepted OpenAI response shape.
 func (g *responseGuard) ContainsJSON(wire, jsonData []byte) bool {
 	if g == nil || g.matched {
@@ -199,6 +203,10 @@ func (g *responseGuard) ContainsJSON(wire, jsonData []byte) bool {
 	if g.ContainsBytes(wire) {
 		return true
 	}
+	return g.containsJSONValues(jsonData)
+}
+
+func (g *responseGuard) containsJSONValues(jsonData []byte) bool {
 	decoder := json.NewDecoder(bytes.NewReader(jsonData))
 	decoder.UseNumber()
 	if err := g.scanJSONValue(decoder, "", 0); err != nil {
@@ -225,14 +233,7 @@ func (g *responseGuard) scanJSONValue(decoder *json.Decoder, path string, depth 
 		if !isString || value == "" {
 			return nil
 		}
-		guard, err := g.guardForPath(path)
-		if err != nil {
-			return err
-		}
-		decoded := []byte(value)
-		matched := guard.Contains(decoded)
-		clear(decoded)
-		if matched {
+		if g.containsSemanticString(path, value) {
 			return errSemanticResponseRejected
 		}
 		return nil
@@ -286,16 +287,79 @@ func escapeSemanticPath(value string) string {
 	return strings.ReplaceAll(value, "/", "~1")
 }
 
-func (g *responseGuard) guardForPath(path string) (*sensitiveGuard, error) {
-	if guard, ok := g.paths[path]; ok {
-		return guard, nil
+// A channel holds at most the longest pattern's worth of received bytes.
+// Unlike a complete detector per field, storage grows with the bounded
+// response, independently of the number or configured size of credentials.
+type semanticChannels struct {
+	longest int
+	paths   map[[sha256.Size]byte]*semanticWindow
+}
+
+type semanticWindow struct {
+	data   []byte
+	prefix []uint64 // polynomial hash immediately before each byte
+	hash   uint64
+	next   int
+}
+
+func newSemanticChannels(longest int) *semanticChannels {
+	return &semanticChannels{longest: longest, paths: make(map[[sha256.Size]byte]*semanticWindow)}
+}
+
+func (c *semanticChannels) clone() *semanticChannels {
+	out := newSemanticChannels(c.longest)
+	for path, w := range c.paths {
+		out.paths[path] = &semanticWindow{slices.Clone(w.data), slices.Clone(w.prefix), w.hash, w.next}
 	}
-	if len(g.paths) >= maxSemanticGuardPaths {
-		return nil, errSemanticResponseRejected
+	return out
+}
+
+func (g *responseGuard) containsSemanticString(path, text string) bool {
+	if g.channels.longest == 0 || text == "" {
+		return false
 	}
-	guard := g.template.clone()
-	g.paths[path] = guard
-	return guard, nil
+	// A fixed-size key avoids duplicating a long shared JSON path for every leaf.
+	key := sha256.Sum256([]byte(path))
+	w := g.channels.paths[key]
+	if w == nil {
+		w = &semanticWindow{}
+		g.channels.paths[key] = w
+	}
+	for i := 0; i < len(text); i++ {
+		if len(w.data) < g.channels.longest {
+			w.data = append(w.data, text[i])
+			w.prefix = append(w.prefix, w.hash)
+		} else {
+			w.data[w.next] = text[i]
+			w.prefix[w.next] = w.hash
+		}
+		w.hash = w.hash*rollingBase + uint64(text[i])
+		w.next++
+		if w.next == g.channels.longest {
+			w.next = 0
+		}
+		for _, detector := range g.template.detectors {
+			if len(w.data) < detector.length {
+				continue
+			}
+			start := w.next - detector.length
+			if start < 0 {
+				start += len(w.data)
+			}
+			if w.hash-w.prefix[start]*detector.power*rollingBase != detector.patternHash {
+				continue
+			}
+			n := min(detector.length, len(w.data)-start)
+			detector.hasher.Reset()
+			_, _ = detector.hasher.Write(w.data[start : start+n])
+			_, _ = detector.hasher.Write(w.data[:detector.length-n])
+			if subtle.ConstantTimeCompare(detector.hasher.Sum(nil), detector.digest[:]) == 1 {
+				g.matched = true
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (g *responseGuard) Clear() {
@@ -304,10 +368,10 @@ func (g *responseGuard) Clear() {
 	}
 	g.wire.Clear()
 	g.template.Clear()
-	for path, guard := range g.paths {
-		guard.Clear()
-		delete(g.paths, path)
+	for _, window := range g.channels.paths {
+		clear(window.data)
+		clear(window.prefix)
 	}
-	g.paths = nil
+	clear(g.channels.paths)
 	g.matched = false
 }

@@ -106,7 +106,7 @@ func validateChunk(data []byte) ([]byte, Usage, bool, error) {
 	return validateStreamChunk(data, nil, nil)
 }
 
-func validateStreamChunk(data []byte, identity *streamResponseIdentity, sourceGuard *responseGuard) ([]byte, Usage, bool, error) {
+func validateStreamChunk(data []byte, identity *streamResponseIdentity, guards *streamGuards) ([]byte, Usage, bool, error) {
 	fields, err := decodeJSONObject(data, maxProtocolFields)
 	if err != nil {
 		return nil, Usage{}, false, errInvalidUpstreamResponse
@@ -160,9 +160,9 @@ func validateStreamChunk(data []byte, identity *streamResponseIdentity, sourceGu
 	if err := json.Compact(&compact, data); err != nil {
 		return nil, Usage{}, false, errInvalidUpstreamResponse
 	}
-	// Scan original source bytes and decoded strings before replacing metadata.
-	// The independent wire guard still checks the projected output afterwards.
-	if sourceGuard.ContainsJSON(compact.Bytes(), compact.Bytes()) {
+	unchanged := probe.result == ordinaryChatChunk && choices == nil && (filter || !repairInitial && (identity == nil || identity.id == ""))
+	flattenPasses := filter || probe.output && !probe.hasTools && (root["usage"] == nil || isJSONNull(root["usage"]))
+	if guards != nil && guards.checkSource(compact.Bytes(), unchanged, flattenPasses) {
 		clear(compact.Bytes())
 		return nil, Usage{}, false, errStreamSourceRejected
 	}
@@ -315,6 +315,7 @@ func validateChoice(raw json.RawMessage, field string, probe *chatTrailerProbe, 
 	message := fieldsByName(fields)
 	if probe != nil {
 		probe.output = true
+		probe.hasTools = probe.hasTools || message["tool_calls"] != nil || message["function_call"] != nil
 		if probe.finishes != nil {
 			probe.observe(choice, onlyChoice)
 		}
