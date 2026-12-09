@@ -16,7 +16,7 @@ import (
 func drainLedgerRetention(t *testing.T, f *auditFixture, now int64) {
 	t.Helper()
 	for range 100 {
-		result, err := ledger.RetainDetails(t.Context(), f.database, now, 3)
+		result, err := ledger.RetainDetails(t.Context(), f.store, now, 3)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +44,7 @@ func TestLedgerRetentionDrainsFullBatches(t *testing.T) {
 		}
 	}
 	for _, count := range []int{100, 1, 0} {
-		result, err := ledger.RetainDetails(t.Context(), f.database, auditNow, 100)
+		result, err := ledger.RetainDetails(t.Context(), f.store, auditNow, 100)
 		if err != nil || result.Processed != count || result.More != (count > 0) {
 			t.Fatal(result, err)
 		}
@@ -64,7 +64,7 @@ func TestLedgerRetentionRollsBackDetailsAndWatermarkTogether(t *testing.T) {
 BEGIN SELECT RAISE(ABORT,'cannot save opening balance'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ledger.RetainDetails(f.ctx, f.database, auditNow, 100); err == nil {
+	if _, err := ledger.RetainDetails(f.ctx, f.store, auditNow, 100); err == nil {
 		t.Fatal("opening balance failure committed the batch")
 	}
 	var through, detailsBefore, entries, openings int
@@ -326,4 +326,21 @@ func TestLedgerRetentionProtectsSettlementAndHeldRequest(t *testing.T) {
 			t.Fatal(wallet, err)
 		}
 	})
+}
+
+func TestIdleLedgerRetentionLeavesWriterAvailable(t *testing.T) {
+	f := newAuditFixture(t)
+	f.fund(t, 1, auditNow)
+	f.project(t)
+	writer, err := f.database.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	result, err := ledger.RetainDetails(ctx, f.store, auditNow, 100)
+	if err != nil || result != (ledger.RetentionResult{}) {
+		t.Fatal(result, err)
+	}
 }

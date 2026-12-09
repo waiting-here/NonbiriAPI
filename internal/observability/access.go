@@ -200,15 +200,29 @@ func (o *AccessObserver) enqueue(event accessEvent) {
 
 func (o *AccessObserver) run() {
 	defer close(o.done)
-	for event := range o.queue {
+	for first := range o.queue {
+		batch := [32]accessEvent{first}
+		n := 1
+	drain:
+		for n < len(batch) {
+			select {
+			case event, ok := <-o.queue:
+				if !ok {
+					break drain
+				}
+				batch[n] = event
+				n++
+			default:
+				break drain
+			}
+		}
 		if deadline := o.closingAt.Load(); deadline != 0 && time.Now().UnixNano() >= deadline {
-			o.dropped.Add(1)
+			o.dropped.Add(int64(n))
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		if err := o.repository.recordAccess(ctx, event); err != nil {
-			o.dropped.Add(1)
-		}
+		dropped, _ := o.repository.recordAccessBatch(ctx, batch[:n])
+		o.dropped.Add(int64(dropped))
 		o.flushDropped(ctx)
 		cancel()
 	}
@@ -239,56 +253,85 @@ func (o *AccessObserver) Close() error {
 	return nil
 }
 
-func (r *Repository) recordAccess(ctx context.Context, event accessEvent) error {
-	if accessPath(event.method, pathForKind(event.pathKind)) == "" || event.status < 100 || event.status > 599 || event.at < 0 {
-		return ErrInvalid
-	}
+// Each event has at most one INSERT. A rejected event does not displace the
+// other events in the batch. Commit the detailed-row count with the inserts.
+func (r *Repository) recordAccessBatch(ctx context.Context, events []accessEvent) (int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return len(events), err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `UPDATE observability_state SET access_rows=access_rows WHERE id=1`); err != nil {
-		return err
+	var count int64
+	if err := tx.QueryRowContext(ctx, "UPDATE observability_state SET access_rows=access_rows WHERE id=1 RETURNING access_rows").Scan(&count); err != nil {
+		return len(events), err
 	}
-	valid := 0
-	if event.identity.UserID > 0 {
-		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM caller_keys c JOIN users u ON u.id=c.user_id WHERE c.user_id=? AND c.generation=? AND c.key_hash IS NOT NULL AND u.is_admin=0 AND (u.is_banned=0 OR (u.banned_until IS NOT NULL AND u.banned_until<=?))`, event.identity.UserID, event.identity.Generation, r.now().Unix()).Scan(&valid)
+	var stored, dropped int
+	var firstError error
+	for _, event := range events {
+		if _, err := tx.ExecContext(ctx, "SAVEPOINT access_event"); err != nil {
+			return len(events), err
+		}
+		detailed, err := r.insertAccessTx(ctx, tx, event, count+int64(stored))
 		if err != nil {
-			return err
+			// An implicit SQLite transaction rollback also removes the savepoint.
+			// Stop before another event could execute in autocommit mode.
+			if _, rollbackErr := tx.ExecContext(ctx, "ROLLBACK TO access_event"); rollbackErr != nil {
+				return len(events), rollbackErr
+			}
+			dropped++
+			if firstError == nil {
+				firstError = err
+			}
+		} else if detailed {
+			stored++
+		}
+		if _, err := tx.ExecContext(ctx, "RELEASE access_event"); err != nil {
+			return len(events), err
 		}
 	}
-	if valid == 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO anonymous_access_minutes(minute_at,path_kind,method,status_class,count) VALUES(?,?,?,?,1) ON CONFLICT(minute_at,path_kind,method,status_class) DO UPDATE SET count=count+1`, event.at-event.at%60, event.pathKind, event.method, event.status/100)
-	} else {
-		var count int64
-		if err = tx.QueryRowContext(ctx, `SELECT access_rows FROM observability_state WHERE id=1`).Scan(&count); err != nil {
-			return err
-		}
-		if count >= MaxAccessRows {
-			return ErrUnavailable
-		}
-		encoded, encodeErr := json.Marshal(event.source)
-		if encodeErr != nil {
-			return encodeErr
-		}
-		if _, err = ParseSource(encoded); err != nil {
-			return err
-		}
-		var random [16]byte
-		if _, err = rand.Read(random[:]); err != nil {
-			return err
-		}
-		id := "aev_" + base64.RawURLEncoding.EncodeToString(random[:])
-		_, err = tx.ExecContext(ctx, `INSERT INTO audit_access_events(id,user_id,caller_key_user_id,caller_key_generation,path_kind,method,http_status,response_kind,effective_ip,ip_quality,source_json,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, event.identity.UserID, event.identity.UserID, event.identity.Generation, event.pathKind, event.method, event.status, event.responseKind, event.source.EffectiveIP, event.source.IPQuality, string(encoded), event.at)
-		if err == nil {
-			_, err = tx.ExecContext(ctx, `UPDATE observability_state SET access_rows=access_rows+1 WHERE id=1`)
+	if stored > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE observability_state SET access_rows=access_rows+? WHERE id=1`, stored); err != nil {
+			return len(events), err
 		}
 	}
+	if err := tx.Commit(); err != nil {
+		return len(events), err
+	}
+	return dropped, firstError
+}
+
+func (r *Repository) insertAccessTx(ctx context.Context, tx *sql.Tx, event accessEvent, count int64) (bool, error) {
+	if accessPath(event.method, pathForKind(event.pathKind)) == "" || event.status < 100 || event.status > 599 || event.at < 0 {
+		return false, ErrInvalid
+	}
+	var valid bool
+	if event.identity.UserID > 0 {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM caller_keys c JOIN users u ON u.id=c.user_id WHERE c.user_id=? AND c.generation=? AND c.key_hash IS NOT NULL AND u.is_admin=0 AND (u.is_banned=0 OR (u.banned_until IS NOT NULL AND u.banned_until<=?)))`, event.identity.UserID, event.identity.Generation, r.now().Unix()).Scan(&valid)
+		if err != nil {
+			return false, err
+		}
+	}
+	if !valid {
+		_, err := tx.ExecContext(ctx, `INSERT INTO anonymous_access_minutes(minute_at,path_kind,method,status_class,count) VALUES(?,?,?,?,1) ON CONFLICT(minute_at,path_kind,method,status_class) DO UPDATE SET count=count+1`, event.at-event.at%60, event.pathKind, event.method, event.status/100)
+		return false, err
+	}
+	if count >= MaxAccessRows {
+		return false, ErrUnavailable
+	}
+	encoded, err := json.Marshal(event.source)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	if _, err = ParseSource(encoded); err != nil {
+		return false, err
+	}
+	var random [16]byte
+	if _, err = rand.Read(random[:]); err != nil {
+		return false, err
+	}
+	id := "aev_" + base64.RawURLEncoding.EncodeToString(random[:])
+	_, err = tx.ExecContext(ctx, `INSERT INTO audit_access_events(id,user_id,caller_key_user_id,caller_key_generation,path_kind,method,http_status,response_kind,effective_ip,ip_quality,source_json,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, event.identity.UserID, event.identity.UserID, event.identity.Generation, event.pathKind, event.method, event.status, event.responseKind, event.source.EffectiveIP, event.source.IPQuality, string(encoded), event.at)
+	return err == nil, err
 }
 
 func pathForKind(kind string) string {

@@ -216,7 +216,7 @@ func TestAccessPersistenceRevalidatesRotationAndAnonymousHasNoSource(t *testing.
 	ctx := context.Background()
 	now := r.now().Unix()
 	event := accessEvent{identity: AccessIdentity{UserID: userID, Generation: 3}, source: Source{EffectiveIP: "192.0.2.1", IPQuality: "direct_peer", UserAgent: "private-client"}, pathKind: "models", method: "GET", status: 200, responseKind: "api_json", at: now - 1}
-	if err := r.recordAccess(ctx, event); err != nil {
+	if _, err := r.recordAccessBatch(ctx, []accessEvent{event}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.db.Exec(`UPDATE caller_keys SET generation=4,key_hash=? WHERE user_id=?`, bytes.Repeat([]byte{1}, 32), userID); err != nil {
@@ -225,7 +225,7 @@ func TestAccessPersistenceRevalidatesRotationAndAnonymousHasNoSource(t *testing.
 	if scalar(t, r.db, `SELECT count(*) FROM audit_access_events WHERE caller_key_user_id IS NOT NULL`) != 0 {
 		t.Fatal("rotation retained key reference")
 	}
-	if err := r.recordAccess(ctx, event); err != nil {
+	if _, err := r.recordAccessBatch(ctx, []accessEvent{event}); err != nil {
 		t.Fatal(err)
 	}
 	if scalar(t, r.db, `SELECT count(*) FROM audit_access_events`) != 1 || scalar(t, r.db, `SELECT SUM(count) FROM anonymous_access_minutes`) != 1 {
@@ -320,7 +320,7 @@ func TestRetentionUsesCanonicalKeysAndLeavesRequestRootsToTheirAuthority(t *test
 		upstreamerror.CaptureEvent(r.ErrorScope(context.Background(), DiagnosticRef{TaskID: id, AttemptSeq: 1}), 503, "text/plain", []byte("task"))
 	}
 	for _, identity := range []AccessIdentity{{UserID: userID, Generation: 3}, {}} {
-		if err := r.recordAccess(context.Background(), accessEvent{identity: identity, source: Source{IPQuality: "direct_peer"}, pathKind: "models", method: "GET", status: 200, responseKind: "api_json", at: old}); err != nil {
+		if _, err := r.recordAccessBatch(context.Background(), []accessEvent{{identity: identity, source: Source{IPQuality: "direct_peer"}, pathKind: "models", method: "GET", status: 200, responseKind: "api_json", at: old}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -347,5 +347,51 @@ func TestRetentionUsesCanonicalKeysAndLeavesRequestRootsToTheirAuthority(t *test
 	}
 	if scalar(t, r.db, `SELECT raw_body_bytes FROM observability_state`) != 0 {
 		t.Fatal("root cascade counter drift")
+	}
+}
+
+func TestAccessBatchIsolatesInvalidEventsAndDetailedCapacity(t *testing.T) {
+	r, user := newObservedDatabase(t)
+	event := accessEvent{identity: AccessIdentity{UserID: user, Generation: 3}, source: Source{EffectiveIP: "192.0.2.1", IPQuality: "direct_peer"}, pathKind: "models", method: "GET", status: 200, responseKind: "api_json", at: r.now().Unix()}
+	if _, err := r.db.Exec("UPDATE observability_state SET access_rows=? WHERE id=1", MaxAccessRows-1); err != nil {
+		t.Fatal(err)
+	}
+	bad := event
+	bad.responseKind = "invalid"
+	anonymous := event
+	anonymous.identity.Generation++
+	n, err := r.recordAccessBatch(t.Context(), []accessEvent{bad, event, event, anonymous})
+	if n != 2 || err == nil {
+		t.Fatalf("dropped=%d err=%v", n, err)
+	}
+	if rows := scalar(t, r.db, "SELECT count(*) FROM audit_access_events"); rows != 1 {
+		t.Fatal(rows)
+	}
+	if rows := scalar(t, r.db, "SELECT access_rows FROM observability_state WHERE id=1"); rows != MaxAccessRows {
+		t.Fatal(rows)
+	}
+	if total := scalar(t, r.db, "SELECT SUM(count) FROM anonymous_access_minutes"); total != 1 {
+		t.Fatal(total)
+	}
+}
+
+func TestAccessBatchStopsOnTransactionRollback(t *testing.T) {
+	r, user := newObservedDatabase(t)
+	if _, err := r.db.Exec(`CREATE TEMP TRIGGER abort_access BEFORE INSERT ON audit_access_events WHEN NEW.http_status=503 BEGIN SELECT RAISE(ROLLBACK,'interrupted access batch'); END`); err != nil {
+		t.Fatal(err)
+	}
+	event := accessEvent{identity: AccessIdentity{UserID: user, Generation: 3}, source: Source{IPQuality: "direct_peer"}, pathKind: "models", method: "GET", status: 200, responseKind: "api_json", at: r.now().Unix()}
+	abort := event
+	abort.status = 503
+	anonymous := event
+	anonymous.identity = AccessIdentity{}
+	n, err := r.recordAccessBatch(t.Context(), []accessEvent{event, abort, anonymous})
+	if n != 3 || err == nil {
+		t.Fatalf("dropped=%d err=%v", n, err)
+	}
+	for _, query := range []string{"SELECT COUNT(*) FROM anonymous_access_minutes", "SELECT COUNT(*) FROM audit_access_events", "SELECT access_rows FROM observability_state WHERE id=1"} {
+		if n := scalar(t, r.db, query); n != 0 {
+			t.Fatalf("%s = %d", query, n)
+		}
 	}
 }

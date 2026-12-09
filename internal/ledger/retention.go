@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
@@ -26,11 +28,15 @@ type retentionOperation struct {
 // RetainDetails advances a contiguous opening balance, then revisits older
 // protected operations and referenced receipts once per maintenance pass.
 // Projection and deletion share SQLite's write transaction with settlement.
-func RetainDetails(ctx context.Context, database *sql.DB, now int64, limit int) (RetentionResult, error) {
-	if ctx == nil || database == nil || !validUnix(now) || limit < 1 || limit > 100 {
+func RetainDetails(ctx context.Context, store *db.Store, now int64, limit int) (RetentionResult, error) {
+	if ctx == nil || store == nil || !validUnix(now) || limit < 1 || limit > 100 {
 		return RetentionResult{}, ErrInvalidPlan
 	}
-	tx, err := database.BeginTx(ctx, nil)
+	result, handled, err := advanceRetainedPage(ctx, store, now, limit)
+	if handled || err != nil {
+		return result, err
+	}
+	tx, err := store.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return RetentionResult{}, err
 	}
@@ -112,6 +118,51 @@ func RetainDetails(ctx context.Context, database *sql.DB, now int64, limit int) 
 		return RetentionResult{}, err
 	}
 	return RetentionResult{Processed: len(batch), More: len(batch) == limit}, nil
+}
+
+// Skip immutable headers while they still have a domain reference in the read
+// snapshot. If that reference later expires, the next sweep revisits the header.
+// Any operation that could change money or remove history uses the writer path.
+func advanceRetainedPage(ctx context.Context, store *db.Store, now int64, limit int) (RetentionResult, bool, error) {
+	tx, err := store.ReadDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return RetentionResult{}, false, err
+	}
+	defer tx.Rollback()
+	var through, projected, at, after int64
+	var next sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT c.through_seq,a.last_ledger_seq,c.sweep_at,c.sweep_after_seq,
+ (SELECT created_at FROM credit_operations WHERE ledger_seq>c.through_seq AND ledger_seq<=a.last_ledger_seq ORDER BY ledger_seq LIMIT 1)
+ FROM credit_compaction c JOIN economy_audit_checkpoint a ON a.id=1 WHERE c.id=1`).Scan(&through, &projected, &at, &after, &next)
+	if err != nil || through > projected || next.Valid && next.Int64 <= now-DetailRetentionSeconds {
+		return RetentionResult{}, false, err
+	}
+	cursor := after
+	if at != now {
+		cursor = 0
+	}
+	if cursor == through {
+		return RetentionResult{}, true, nil
+	}
+	var count int
+	var last int64
+	var retained bool
+	if err := tx.QueryRowContext(ctx, retainedPageQuery, cursor, through, limit).Scan(&count, &last, &retained); err != nil || !retained {
+		return RetentionResult{}, false, err
+	}
+	if count == 0 {
+		return RetentionResult{}, true, nil
+	}
+	if err := tx.Rollback(); err != nil {
+		return RetentionResult{}, false, err
+	}
+	write, err := store.DB().ExecContext(ctx, `UPDATE credit_compaction SET sweep_at=?,sweep_after_seq=?
+ WHERE id=1 AND through_seq=? AND sweep_at=? AND sweep_after_seq=?`, now, last, through, at, after)
+	if err != nil {
+		return RetentionResult{}, false, err
+	}
+	changed, err := write.RowsAffected()
+	return RetentionResult{Processed: count, More: count == limit}, changed == 1, err
 }
 
 func retentionBatch(ctx context.Context, tx *sql.Tx, after, through int64, limit int, sweep bool) ([]retentionOperation, error) {
@@ -230,41 +281,46 @@ var retainedOperationReferenceQuery = "SELECT " + receiptReference("?1")
 // itself. Check those sources first, especially for older request traffic.
 var sweepReceiptReference = "CASE WHEN o.compacted=1 AND o.source_type='operation' THEN " + receiptReference("o.id") + " ELSE 0 END"
 
-func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperation) (protected, exists bool, err error) {
-	var table, active string
-	switch sourceType(operation.source) {
-	case sourceLogicalRequest:
-		table, active = "logical_requests", "state IN ('accepted','running') OR ledger_rows_remaining<>zeroblob(16)"
-	case sourceDispatchClaim:
-		table, active = "dispatch_claims", "state IN ('claimed','dispatched') OR donor_reward_state='pending'"
-	case sourcePeriod:
-		table, active = "thursday_periods", "state IN ('configured','open','settling','configuration_error')"
-	case sourceFishingBatch:
-		table, active = "game_fishing_batches", "state='reserved'"
-	case sourceLinkLinkSession:
-		table, active = "game_linklink_sessions", "state='active'"
-	case sourceRPSQueue:
-		table, active = "game_rps_queue", "1"
-	case sourceRPSSession:
-		table, active = "game_rps_sessions", "1"
-	case sourceDuelQueue:
-		table, active = "game_duel_queue", "1"
-	case sourceCatchSession:
-		table, active = "game_catch_sessions", "status IN ('playing','paused')"
-	case sourceBlueWhaleSession:
-		table, active = "game_bluewhale_sessions", "status IN ('playing','sealed')"
-	case sourceDuelSession:
-		table, active = "game_duel_sessions", "state='active'"
-	case sourceBlackjackPayment:
-		table, active = "game_blackjack_payments", "state='reserved'"
-	case sourceImageTask:
-		table, active = "image_activity_tasks", "finance_state='reserved'"
-	case sourceOperation:
-	default:
-		return false, false, ErrInvariant
+var typedRetentionSources = map[sourceType]struct{ table, active string }{
+	sourceLogicalRequest:   {"logical_requests", "state IN ('accepted','running') OR ledger_rows_remaining<>zeroblob(16)"},
+	sourceDispatchClaim:    {"dispatch_claims", "state IN ('claimed','dispatched') OR donor_reward_state='pending'"},
+	sourcePeriod:           {"thursday_periods", "state IN ('configured','open','settling','configuration_error')"},
+	sourceFishingBatch:     {"game_fishing_batches", "state='reserved'"},
+	sourceLinkLinkSession:  {"game_linklink_sessions", "state='active'"},
+	sourceRPSQueue:         {"game_rps_queue", "1"},
+	sourceRPSSession:       {"game_rps_sessions", "1"},
+	sourceDuelQueue:        {"game_duel_queue", "1"},
+	sourceCatchSession:     {"game_catch_sessions", "status IN ('playing','paused')"},
+	sourceBlueWhaleSession: {"game_bluewhale_sessions", "status IN ('playing','sealed')"},
+	sourceDuelSession:      {"game_duel_sessions", "state='active'"},
+	sourceBlackjackPayment: {"game_blackjack_payments", "state='reserved'"},
+	sourceImageTask:        {"image_activity_tasks", "finance_state='reserved'"},
+}
+
+var retainedPageQuery = buildRetainedPageQuery()
+
+// LIMIT selects the ledger slice before any source lookup. Only the matching
+// source arm is probed. One row returns the cursor and all-retained decision.
+func buildRetainedPageQuery() string {
+	var query strings.Builder
+	query.WriteString("SELECT COUNT(*),COALESCE(MAX(ledger_seq),0),COALESCE(MIN(CASE WHEN compacted=0 THEN 0 ELSE CASE source_type WHEN 'operation' THEN ")
+	query.WriteString(receiptReference("o.id"))
+	for _, kind := range slices.Sorted(maps.Keys(typedRetentionSources)) {
+		fmt.Fprintf(&query, " WHEN '%s' THEN EXISTS(SELECT 1 FROM %s WHERE id=o.source_id)", kind, typedRetentionSources[kind].table)
 	}
-	if table != "" {
-		err = tx.QueryRowContext(ctx, "SELECT "+active+" FROM "+table+" WHERE id=?", operation.sourceID).Scan(&protected)
+	query.WriteString(` ELSE 0 END END),1) FROM
+ (SELECT ledger_seq,id,source_type,source_id,compacted FROM credit_operations WHERE ledger_seq>? AND ledger_seq<=? ORDER BY ledger_seq LIMIT ?) o`)
+	return query.String()
+}
+
+func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperation) (protected, exists bool, err error) {
+	if sourceType(operation.source) != sourceOperation {
+		rule, ok := typedRetentionSources[sourceType(operation.source)]
+		if !ok {
+			return false, false, ErrInvariant
+		}
+
+		err = tx.QueryRowContext(ctx, "SELECT "+rule.active+" FROM "+rule.table+" WHERE id=?", operation.sourceID).Scan(&protected)
 		if err == nil {
 			exists = true
 			if operation.compacted {

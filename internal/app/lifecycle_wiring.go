@@ -474,7 +474,7 @@ func newLifecycleCoordinator(
 			Secrets:            secretAdapter,
 		},
 		Retention: lifecycle.RetentionAdapters{
-			Ledger:             lifecycleadapters.NewLedgerRetention(store.DB()),
+			Ledger:             lifecycleadapters.NewLedgerRetention(store),
 			PersonalAutomation: automation,
 			FatFish:            fatFishAdapter,
 			RequestAdaptation:  forwardRuntime.adaptations,
