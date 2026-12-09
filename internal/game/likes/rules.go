@@ -2,62 +2,66 @@ package likes
 
 import (
 	"encoding/json"
+	"sync"
 
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes/catalog"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes/engine"
 )
 
+type catalogVersion struct {
+	engine func(string) (*engine.Engine, error)
+	public func(string) (catalog.Snapshot, error)
+}
+
+var historicalVersions = [...]catalogVersion{
+	{engine.NewBalanceV3, catalog.PublicBalanceV3},
+	{engine.NewPriorBalance, catalog.PublicPriorBalance},
+	{engine.NewHistorical, catalog.PublicHistorical},
+	{engine.NewLegacy, catalog.PublicLegacy},
+}
+
 type Rules struct {
-	engines      map[string]*engine.Engine
-	legacy       bool
-	historical   bool
-	balanceV3    bool
-	priorBalance bool
-	supported    map[string]*Rules
+	engines map[string]*engine.Engine
+	public  func(string) (catalog.Snapshot, error)
+	history func() (map[string]*Rules, error)
 }
 
 var _ duel.Rules = (*Rules)(nil)
 
 func NewRules() (*Rules, error) {
-	r := &Rules{engines: map[string]*engine.Engine{}, supported: map[string]*Rules{}}
+	r := &Rules{engines: map[string]*engine.Engine{}, public: catalog.Public, history: sync.OnceValues(loadHistoricalRules)}
 	for _, mode := range []string{"quick", "standard"} {
 		e, err := engine.New(mode)
 		if err != nil {
 			return nil, err
 		}
 		r.engines[mode] = e
-		r.supported[e.ContentHash()] = r
-		v3, err := engine.NewBalanceV3(mode)
-		if err != nil {
-			return nil, err
-		}
-		r.supported[v3.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: v3}, balanceV3: true}
-		prior, err := engine.NewPriorBalance(mode)
-		if err != nil {
-			return nil, err
-		}
-		r.supported[prior.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: prior}, priorBalance: true}
-		previous, err := engine.NewHistorical(mode)
-		if err != nil {
-			return nil, err
-		}
-		r.supported[previous.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: previous}, historical: true}
-		old, err := engine.NewLegacy(mode)
-		if err != nil {
-			return nil, err
-		}
-		r.supported[old.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: old}, legacy: true}
 	}
 	return r, nil
 }
+
+func loadHistoricalRules() (map[string]*Rules, error) {
+	result := make(map[string]*Rules)
+	for _, mode := range []string{"quick", "standard"} {
+		for _, v := range historicalVersions {
+			e, err := v.engine(mode)
+			if err != nil {
+				return nil, err
+			}
+			result[e.ContentHash()] = &Rules{engines: map[string]*engine.Engine{mode: e}, public: v.public}
+		}
+	}
+	return result, nil
+}
+
 func (*Rules) ID() string { return "likes" }
 
 func (r *Rules) CompatibleCatalogs() ([]duel.Catalog, error) {
 	result := []duel.Catalog{}
 	for _, mode := range []string{"quick", "standard"} {
-		for _, public := range []func(string) (catalog.Snapshot, error){catalog.PublicBalanceV3, catalog.PublicPriorBalance, catalog.PublicHistorical, catalog.PublicLegacy} {
-			old, err := public(mode)
+		for _, v := range historicalVersions {
+			old, err := v.public(mode)
 			if err != nil {
 				return nil, err
 			}
@@ -77,7 +81,14 @@ func (r *Rules) ResolveCatalog(mode, hash string) (duel.Rules, error) {
 	if own := r.engines[mode]; own != nil && own.ContentHash() == hash {
 		return r, nil
 	}
-	selected := r.supported[hash]
+	if r.history == nil {
+		return nil, duel.ErrInvariant
+	}
+	history, err := r.history()
+	if err != nil {
+		return nil, err
+	}
+	selected := history[hash]
 	if selected == nil || selected.engines[mode] == nil || selected.engines[mode].ContentHash() != hash {
 		return nil, duel.ErrInvariant
 	}
@@ -87,17 +98,7 @@ func (r *Rules) Catalog(mode string) (duel.Catalog, error) {
 	if r.engines[mode] == nil {
 		return duel.Catalog{}, duel.ErrInvalidRequest
 	}
-	public := catalog.Public
-	if r.legacy {
-		public = catalog.PublicLegacy
-	} else if r.balanceV3 {
-		public = catalog.PublicBalanceV3
-	} else if r.priorBalance {
-		public = catalog.PublicPriorBalance
-	} else if r.historical {
-		public = catalog.PublicHistorical
-	}
-	c, err := public(mode)
+	c, err := r.public(mode)
 	if err != nil {
 		return duel.Catalog{}, duel.ErrInvariant
 	}
