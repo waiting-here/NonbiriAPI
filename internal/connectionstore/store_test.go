@@ -9,11 +9,12 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	_ "github.com/waiting-here/NonbiriAPI/internal/db" // Register the SQLite functions used by the current schema.
 )
 
 func connectionFixture(t *testing.T) (*sql.DB, *sql.Tx) {
 	t.Helper()
-	database := openConnectionFixtureDatabase(t)
+	database := connectionstore.OpenConnectionFixtureDatabase(t)
 	tx, err := database.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
