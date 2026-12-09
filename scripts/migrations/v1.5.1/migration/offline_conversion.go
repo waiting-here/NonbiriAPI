@@ -381,6 +381,9 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", targetSchema, "credit_operations", "ledger retention references", func() error { return migrateCreditRetention(ctx, tx) }); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", targetSchema, "schema_state", "v1.5.1 database identity", func() error {
 		_, err := tx.ExecContext(ctx, releaseMarkerSQL)
 		return err

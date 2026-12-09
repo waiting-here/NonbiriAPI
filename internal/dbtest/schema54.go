@@ -97,7 +97,18 @@ func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
 	}
 }
 
-const schema62RestoreSQL = `DROP TABLE game_likes_recorded_catalogs;
+const schema62RestoreSQL = `CREATE TEMP TABLE retained_compaction AS SELECT id,through_seq,details_before FROM credit_compaction;
+DROP TABLE credit_compaction;
+CREATE TABLE credit_compaction (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ through_seq INTEGER NOT NULL DEFAULT 0 CHECK(through_seq>=0),
+ details_before INTEGER NOT NULL DEFAULT 0 CHECK(details_before BETWEEN 0 AND 253402300799),
+ sweep_at INTEGER NOT NULL DEFAULT 0 CHECK(sweep_at BETWEEN 0 AND 253402300799),
+ sweep_after_seq INTEGER NOT NULL DEFAULT 0 CHECK(sweep_after_seq>=0)
+) STRICT;
+INSERT INTO credit_compaction(id,through_seq,details_before) SELECT id,through_seq,details_before FROM retained_compaction;
+DROP TABLE retained_compaction;
+DROP TABLE game_likes_recorded_catalogs;
 DROP INDEX idx_duel_slots_session;
 DROP INDEX idx_image_tasks_upstream;
 DROP INDEX idx_image_tasks_model;
@@ -229,6 +240,13 @@ CREATE TABLE image_model_capability_revisions (
  PRIMARY KEY(model_id,revision),
  CHECK((schema_version=1)=(readiness='legacy'))
 ) STRICT;`+triggers); err != nil {
+		t.Fatal(err)
+	}
+	var retentionTriggers string
+	if err := source.QueryRowContext(t.Context(), `SELECT group_concat('DROP TRIGGER '||name,';') FROM sqlite_schema WHERE type='trigger' AND name GLOB 'credit_retention_*'`).Scan(&retentionTriggers); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.ExecContext(t.Context(), retentionTriggers+";DROP TABLE credit_retention_work"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := source.ExecContext(t.Context(), schema62RestoreSQL); err != nil {

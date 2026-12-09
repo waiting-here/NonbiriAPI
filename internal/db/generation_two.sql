@@ -6364,11 +6364,8 @@ CREATE INDEX idx_idempotency_recovery ON idempotency_records(state,expires_at,sc
 CREATE TABLE credit_compaction (
  id INTEGER PRIMARY KEY CHECK(id=1),
  through_seq INTEGER NOT NULL DEFAULT 0 CHECK(through_seq>=0),
- details_before INTEGER NOT NULL DEFAULT 0 CHECK(details_before BETWEEN 0 AND 253402300799),
- sweep_at INTEGER NOT NULL DEFAULT 0 CHECK(sweep_at BETWEEN 0 AND 253402300799),
- sweep_after_seq INTEGER NOT NULL DEFAULT 0 CHECK(sweep_after_seq>=0)
-) STRICT;
-INSERT INTO credit_compaction(id,through_seq,details_before,sweep_at,sweep_after_seq) VALUES(1,0,0,0,0);
+ details_before INTEGER NOT NULL DEFAULT 0 CHECK(details_before BETWEEN 0 AND 253402300799)) STRICT;
+INSERT INTO credit_compaction(id,through_seq,details_before) VALUES(1,0,0);
 CREATE TABLE credit_opening_balances (
  account_id INTEGER PRIMARY KEY REFERENCES credit_accounts(id) ON DELETE CASCADE,
  balance_sign INTEGER NOT NULL CHECK(balance_sign IN (-1,0,1)),
