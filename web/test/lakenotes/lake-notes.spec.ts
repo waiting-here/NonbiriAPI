@@ -58,37 +58,44 @@ test('free permanent play, menus, four exchanges and restart recovery', async ({
   const admin = await context(browser, true),
     ctx = await context(browser);
   let page = await ctx.newPage();
+  const gameURL = fixture().user_url + '/games/lake-notes';
+  const mainFrame = page.mainFrame();
+  const profileURL = '**/api/games/lake-notes/profile';
+  let documents = 0;
+  let outdatedReads = 0;
   const writes: string[] = [];
   page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.url() === gameURL && request.frame() === mainFrame)
+      documents++;
     if (new URL(request.url()).pathname.startsWith(base) && request.method() !== 'GET')
       writes.push(request.method());
   });
-  // Keep the authorized server projection and simulate an already-open client
-  // seeing another released rules ID on its next read.
-  await page.route(
-    '**/api/games/lake-notes/profile',
-    async (route) => {
-      const response = await route.fetch();
-      expect(response.status()).toBe(200);
-      const current: ProfileView = await response.json();
-      await route.fulfill({
-        response,
-        json: {
-          ...current,
-          rules_id: 'lake-notes-b01b7204c3eec33dfe679523a2855ede5f782cc7ab967c3809fd06319bfe7601',
-        },
-      });
-    },
-    { times: 1 },
-  );
-  await page.goto(fixture().user_url + '/games/lake-notes');
+  // The same loaded client sees the same incompatible ID until it reloads.
+  await page.route(profileURL, async (route) => {
+    if (documents > 1) return route.continue();
+    outdatedReads++;
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    const current: ProfileView = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...current,
+        rules_id: 'lake-notes-b01b7204c3eec33dfe679523a2855ede5f782cc7ab967c3809fd06319bfe7601',
+      },
+    });
+  });
+  await page.goto(gameURL);
   await expect(page.getByText(u.rulesChanged)).toBeVisible();
   await Promise.all([
     page.waitForEvent('domcontentloaded'),
     page.getByRole('button', { name: u.reloadPage }).click(),
   ]);
   await expect(page.locator('.lake-original #startButton')).toBeDisabled();
+  expect(documents).toBe(2);
+  expect(outdatedReads).toBe(1);
   expect(writes).toEqual([]);
+  await page.unroute(profileURL);
   const before = await profile(ctx);
   await configure(admin);
   await page.reload();

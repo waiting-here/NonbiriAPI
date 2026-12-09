@@ -10,7 +10,7 @@ export const QUERY_DEFAULTS = {
   refetchOnWindowFocus: false,
 } as const;
 
-function shouldRetry(failureCount: number, error: unknown): boolean {
+export function shouldRetry(failureCount: number, error: unknown): boolean {
   // Auth, validation, not-found and rate-limit responses are deterministic for
   // the current request. Retrying them creates noise and can repeat mutations
   // when a caller accidentally uses a query for a write operation.

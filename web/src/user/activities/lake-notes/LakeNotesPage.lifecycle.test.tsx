@@ -172,7 +172,24 @@ test('returning to a cached cast adopts the latest saved revision before resumin
   await waitFor(() => expect(screen.getByTestId('controller-revision')).toHaveTextContent('2'));
   expect(screen.getByTestId('controller-status')).toHaveTextContent('paused');
 });
-test.each(['first read', 'retry'])(
+test('a profile from a different rules release asks for a document reload after one read', async () => {
+  server = fixture();
+  const client = sessionClient();
+  client.setDefaultOptions({ queries: { retryDelay: 0 } });
+  profileCall.mockRejectedValueOnce(new LakeRulesChanged());
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <LakeNotesPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole('button', { name: 'reloadPage' })).toBeVisible();
+  expect(profileCall).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('cast fixture')).toBeNull();
+});
+
+test.each(['first read', 'automatic retry', 'manual retry'])(
   'returning after a restart clears the cached paused cast on %s',
   async (read) => {
     server = fixture();
@@ -180,8 +197,11 @@ test.each(['first read', 'retry'])(
     server.cast.readonly = true;
     const client = sessionClient();
     client.setQueryData(lakeKeys(account), structuredClone(server.profile));
+    client.setDefaultOptions({ queries: { retryDelay: 0 } });
     const afterRestart = { ...server.profile, revision: '3', cast: null };
-    if (read === 'retry') profileCall.mockRejectedValueOnce(new Error('temporarily unavailable'));
+    const temporary = new ApiError('network_error', 'temporarily unavailable', 0);
+    if (read !== 'first read') profileCall.mockRejectedValueOnce(temporary);
+    if (read === 'manual retry') profileCall.mockRejectedValueOnce(temporary);
     profileCall.mockResolvedValueOnce(afterRestart);
     render(
       <QueryClientProvider client={client}>
@@ -190,7 +210,7 @@ test.each(['first read', 'retry'])(
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    if (read === 'retry')
+    if (read === 'manual retry')
       fireEvent.click(await screen.findByRole('button', { name: 'common.retry' }));
     await waitFor(() => expect(client.getQueryData(lakeKeys(account))).toEqual(afterRestart));
     expect(screen.getByTestId('controller-revision')).toBeEmptyDOMElement();

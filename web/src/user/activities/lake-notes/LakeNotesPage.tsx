@@ -2,6 +2,7 @@ import { CreditText } from '@shared/components/CreditText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { shouldRetry } from '@shared/query/client';
 import { Link } from 'react-router';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Field } from '@shared/components/ui/Field';
@@ -312,6 +313,7 @@ function LakeContent({ account }: { account: string }) {
   const query = useQuery({
     queryKey: lakeKeys(account),
     queryFn: ({ signal }) => economySessionRequest(client, () => getProfile({ signal }), account),
+    retry: (count, error) => !(error instanceof LakeRulesChanged) && shouldRetry(count, error),
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
   });
