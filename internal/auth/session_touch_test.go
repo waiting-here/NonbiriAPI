@@ -9,7 +9,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 )
 
-func TestSessionTouchPreservesExactIdleExpiryWithoutDuplicateWrites(t *testing.T) {
+func TestSessionTouchCoalescesActivityAndReturnsThePersistedExpiry(t *testing.T) {
 	f := newRuntimeFixture(t, func(c *RuntimeConfig) { c.SessionIdleTTL = 2 * time.Minute })
 	cookie := loginUser(t, f, "same-second", "")
 	ctx := context.Background()
@@ -22,9 +22,11 @@ func TestSessionTouchPreservesExactIdleExpiryWithoutDuplicateWrites(t *testing.T
 		return n
 	}
 	before := changes()
-	for range 3 {
-		if _, err := f.runtime.authenticate(ctx, cookie.Value, authz.ActorUserSession, ""); err != nil {
-			t.Fatal(err)
+	originalExpiry := f.clock.Now().Unix() + 120
+	for range 29 {
+		f.clock.Add(time.Second)
+		if p, err := f.runtime.authenticate(ctx, cookie.Value, authz.ActorUserSession, ""); err != nil || p.expiresAt != originalExpiry {
+			t.Fatalf("unexpected renewal: expiry=%d err=%v", p.expiresAt, err)
 		}
 	}
 	if changes() != before {
@@ -36,7 +38,7 @@ func TestSessionTouchPreservesExactIdleExpiryWithoutDuplicateWrites(t *testing.T
 		t.Fatalf("expiry=%d err=%v", p.expiresAt, err)
 	}
 	if changes() != before+1 {
-		t.Fatal("new second did not persist one touch")
+		t.Fatal("renewal boundary did not persist one touch")
 	}
 	if _, err := f.runtime.deleteSession(ctx, cookie.Value); err != nil {
 		t.Fatal(err)

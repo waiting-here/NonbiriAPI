@@ -37,6 +37,12 @@ prevent keepalives from reaching the client promptly.
 
 ### 1.1 Stations and authentication
 
+Browser activity renews the stored idle expiry at most once every 30 seconds.
+The reported expiry is durable across restarts and can be up to 29 seconds
+earlier than the last request plus the idle lifetime. For idle lifetimes under
+a minute, the renewal interval is half the lifetime with one-second resolution.
+The absolute deadline and revocation apply on every request.
+
 | Station | Host | Authentication |
 | --- | --- | --- |
 | User | configured public host | user session for `/api/*`, except the finite personal/steward automation routes in §3.4/§6.3 and the temporary denial read below; CallerKey Bearer for `/v1/*` and those automation routes |

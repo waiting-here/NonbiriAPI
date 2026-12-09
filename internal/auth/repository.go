@@ -177,16 +177,17 @@ func (r *Runtime) authenticateSession(ctx context.Context, hash string, kind aut
 	if !expectedAdmin && banned == 1 && (!bannedUntil.Valid || bannedUntil.Int64 > now) {
 		return sessionPrincipal{}, false, errSessionForbidden
 	}
-	newExpiry := now + int64(r.idleTTL/time.Second)
-	if newExpiry > absolute {
-		newExpiry = absolute
-	}
-	// Several requests in one second have the same persisted timestamps.
-	if lastSeen != now || expires != newExpiry {
+	idle := int64(r.idleTTL / time.Second)
+	interval := min(int64(30), max(int64(1), idle/2))
+	// Another request may have renewed after this request obtained its time.
+	touch := max(now, lastSeen)
+	newExpiry := min(touch+idle, absolute)
+	configChanged := expires != min(lastSeen+idle, absolute)
+	if expires != newExpiry && (touch-lastSeen >= interval || configChanged) {
 		if !write {
 			return sessionPrincipal{}, true, nil
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE sessions SET last_seen_at=?,expires_at=? WHERE token_hash=? AND user_id=? AND cred_gen=? AND expires_at=? AND absolute_expires_at=?`, now, newExpiry, hash, p.actor.UserID, p.actor.SessionGeneration, expires, absolute)
+		result, err := tx.ExecContext(ctx, `UPDATE sessions SET last_seen_at=?,expires_at=? WHERE token_hash=? AND user_id=? AND cred_gen=? AND expires_at=? AND absolute_expires_at=?`, touch, newExpiry, hash, p.actor.UserID, p.actor.SessionGeneration, expires, absolute)
 		if err != nil {
 			return sessionPrincipal{}, false, fmt.Errorf("authenticate session: touch: %w", err)
 		}
@@ -194,6 +195,7 @@ func (r *Runtime) authenticateSession(ctx context.Context, hash string, kind aut
 		if err != nil || n != 1 {
 			return sessionPrincipal{}, false, errSessionUnauthorized
 		}
+		expires = newExpiry
 	}
 	if err := tx.Commit(); err != nil {
 		return sessionPrincipal{}, false, fmt.Errorf("authenticate session: commit: %w", err)
@@ -203,7 +205,7 @@ func (r *Runtime) authenticateSession(ctx context.Context, hash string, kind aut
 	p.actor.Kind = kind
 	p.actor.SessionTokenHash = hash
 	p.actor.ElevationToken = elevationToken
-	p.expiresAt = newExpiry
+	p.expiresAt = expires
 	return p, false, nil
 }
 

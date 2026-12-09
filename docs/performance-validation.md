@@ -406,12 +406,15 @@ real schema query before the timed work; `Ping` alone does not load the schema.
 Keep those setup costs separate from operation latency, and measure cold starts
 separately. Do not extend production deadlines to cover test instrumentation.
 
-Session validation uses a read snapshot when the current second and exact idle
-expiry have already been persisted. Renewal and stale-session cleanup close that
-snapshot, acquire the writer and recheck current authority before changing data.
+Session validation checks current authority in a read snapshot. Both browser
+stations persist idle renewal at most once every 30 seconds of activity.
+For idle lifetimes shorter than a minute the interval is half the lifetime,
+with one-second resolution. Clients receive the stored expiry, which can be
+up to 29 seconds earlier than renewal on every request. Renewal and stale-session
+cleanup acquire the writer and recheck current authority before changing data.
 The session-reader regressions hold the writer while checking unchanged sessions,
 then revoke or change authority between the read and renewal phases. They measure
-writer acquisitions without relaxing idle expiry or caching authentication.
+writer acquisitions, the renewal boundary and immediate revocation.
 Steward model details, cursor lists and price-template reads use the existing
 reader pool; mutation and expiry-materialization paths retain their writer.
 
