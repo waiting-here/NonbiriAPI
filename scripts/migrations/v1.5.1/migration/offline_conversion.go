@@ -311,6 +311,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 			return err
 		}
 	}
+	if err := offlineStep(ctx, "migration", targetSchema, "fatfish_levels", "unpublished Fat Fish level drafts", func() error {
+		return discardFatFishDrafts(ctx, tx)
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", targetSchema, "gateway_model_capabilities", "retire Gateway capability declarations", func() error {
 		if err := auditGatewayModelCapabilities(ctx, tx, nil); err != nil {
 			return err
