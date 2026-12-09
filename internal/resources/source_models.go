@@ -20,7 +20,7 @@ func catalogServicesAggregate() string {
 }
 
 func (r *Repository) listSourceModels(ctx context.Context, userID, sourceID int64, search, provider, service, state string, window connectionListWindow) (Page[DiscoverySourceModel], error) {
-	if sourceID <= 0 || !validateFreeText(search, 0, 128) || !validateFreeText(provider, 0, 128) || !optionalChoice(state, "current", "stale") {
+	if sourceID <= 0 || !validateFreeText(search, 0, 128) || len(provider) > contract.OpenAIModelListBytes || !validateFreeText(provider, 0, contract.OpenAIModelListBytes) || !optionalChoice(state, "current", "stale") {
 		return Page[DiscoverySourceModel]{}, ErrInvalidRequest
 	}
 	var serviceMask int64
@@ -72,7 +72,7 @@ func scanSourceModel(scanner pageScanner) (DiscoverySourceModel, error) {
 		return item, err
 	}
 	services, err := contract.NativeServicesFromMask(mask)
-	if id <= 0 || err != nil || !validateCatalogText(item.UpstreamModelID, 1, 512) || !validateCatalogText(item.Provider, 0, 128) {
+	if id <= 0 || err != nil || !validateCatalogText(item.UpstreamModelID, 1, 512) || !validateCatalogText(item.Provider, 0, contract.OpenAIModelListBytes) {
 		return DiscoverySourceModel{}, ErrUnavailable
 	}
 	item.ID = strconv.FormatInt(id, 10)

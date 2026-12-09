@@ -1803,6 +1803,20 @@ describe('B1 and U3-U5 additive wire normalizers', () => {
     ).toThrow(/upstream model status/i);
   });
 
+  test('preserves the full provider label in fetched model previews', () => {
+    const prefix = '供'.repeat(256);
+    for (const provider of [prefix + '甲', prefix + '乙', '']) {
+      expect(
+        normalizeUpstreamModel({
+          upstream_model_id: 'model',
+          provider,
+          status: 'ok',
+          fetched_at: 1,
+        }).provider,
+      ).toBe(provider);
+    }
+  });
+
   test('normalizes omitted reviews and Unix zero but rejects invalid timestamps', () => {
     const donation = {
       id: 1,

@@ -538,7 +538,12 @@ export function normalizeUpstreamModel(value: unknown): UpstreamModel {
       512,
       'upstream model id',
     ),
-    provider: requiredText(recordValue(record, 'provider'), 128, 'upstream model provider'),
+    provider: requiredText(
+      recordValue(record, 'provider'),
+      1 << 20,
+      'upstream model provider',
+      true,
+    ),
     fetched_at: requiredTimestamp(
       recordValue(record, 'fetched_at'),
       'upstream model fetched timestamp',

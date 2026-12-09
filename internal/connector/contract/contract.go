@@ -284,6 +284,9 @@ type StreamEvent struct {
 	Committed bool
 }
 
+// OpenAIModelListBytes bounds the complete OpenAI-compatible catalog response.
+const OpenAIModelListBytes = 1 << 20
+
 // DiscoveredModel is the connector-neutral cache input returned by an
 // optional ModelDiscoverer. Sorting and persistence remain fetch-owned.
 type DiscoveredModel struct {

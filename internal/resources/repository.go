@@ -30,7 +30,7 @@ const (
 	maxModelNameRunes    = 64
 	maxCatalogPairRows   = 1024
 	maxBindingBatch      = 256
-	maxDiscoveryRows     = 1000
+	MaxDiscoveryModels   = 1000
 	staleDiscoverySecond = int64(5 * 60)
 )
 

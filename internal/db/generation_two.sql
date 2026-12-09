@@ -285,7 +285,7 @@ CREATE TABLE model_catalog_entries (
    AND CAST(substr(source_identity,instr(source_identity,':')+1) AS INTEGER) BETWEEN 0 AND 9999
    AND CAST(CAST(substr(source_identity,instr(source_identity,':')+1) AS INTEGER) AS TEXT)=substr(source_identity,instr(source_identity,':')+1))),
  normalized_model_id TEXT NOT NULL CHECK(typeof(normalized_model_id)='text' AND length(normalized_model_id) BETWEEN 1 AND 512),
- provider TEXT NOT NULL DEFAULT '' CHECK(typeof(provider)='text' AND length(provider) BETWEEN 0 AND 128),
+ provider TEXT NOT NULL DEFAULT '' CHECK(typeof(provider)='text' AND CASE source_type WHEN 'automatic' THEN length(CAST(provider AS BLOB))<=1048576 ELSE length(provider)<=128 END),
  source_revision INTEGER NOT NULL CHECK(source_revision BETWEEN 1 AND 9223372036854775807),
  created_at INTEGER NOT NULL,
  updated_at INTEGER NOT NULL,

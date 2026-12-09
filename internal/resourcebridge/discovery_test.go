@@ -173,7 +173,7 @@ func TestDiscoveryTypedFailureMatrix(t *testing.T) {
 func TestDiscoveryInvalidTypedResultsFailClosed(t *testing.T) {
 	fixture := newBridgeFixture(t)
 	ownerID := fixture.seedUser(t, "invalid-results")
-	tooMany := make([]connectorcontract.DiscoveredModel, maxDiscoveryModels+1)
+	tooMany := make([]connectorcontract.DiscoveredModel, resources.MaxDiscoveryModels+1)
 	for index := range tooMany {
 		tooMany[index] = connectorcontract.DiscoveredModel{ID: fmt.Sprintf("model-%d", index)}
 	}
@@ -222,7 +222,7 @@ func TestDiscoveryModelAndProviderScalarBoundariesPreserveExactText(t *testing.T
 	fixture := newBridgeFixture(t)
 	ownerID := fixture.seedUser(t, "scalar-boundaries")
 	validModel := strings.Repeat("界", 512)
-	validProvider := strings.Repeat("供", 128)
+	validProvider := strings.Repeat("供", 257) + "尾"
 	key := fixture.seedEndpointKey(t, ownerID, "scalar-valid", connectorcontract.TypeOpenAICompatible, "scalar-boundary-credential")
 	result, err := fixture.runtime.Discover(context.Background(), fixture.discoveryInput(t, key, discovererFunc(
 		func(context.Context, connectorcontract.DiscoveryInput) connectorcontract.DiscoveryResult {
@@ -243,7 +243,7 @@ func TestDiscoveryModelAndProviderScalarBoundariesPreserveExactText(t *testing.T
 
 	tests := []connectorcontract.DiscoveredModel{
 		{ID: strings.Repeat("界", 513)},
-		{ID: "model", Provider: strings.Repeat("供", 129)},
+		{ID: "model", Provider: " owner"},
 	}
 	for index, model := range tests {
 		key := fixture.seedEndpointKey(t, ownerID, fmt.Sprintf("scalar-invalid-%d", index), connectorcontract.TypeOpenAICompatible, "scalar-invalid-credential")

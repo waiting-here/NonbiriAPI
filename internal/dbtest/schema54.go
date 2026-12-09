@@ -198,6 +198,16 @@ UPDATE schema_state SET version=62, release='v1.5.0';`
 // RestoreSchema62Fixture reinstates the released v1.5.0 layout on a fresh store.
 func RestoreSchema62Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
+	var catalog, objects string
+	if err := source.QueryRowContext(t.Context(), `SELECT
+ (SELECT replace(sql,'CASE source_type WHEN ''automatic'' THEN length(CAST(provider AS BLOB))<=1048576 ELSE length(provider)<=128 END','length(provider) BETWEEN 0 AND 128') FROM sqlite_schema WHERE name='model_catalog_entries'),
+ (SELECT group_concat(sql,';' ORDER BY type,name) FROM sqlite_schema WHERE tbl_name='model_catalog_entries' AND type IN ('trigger','index') AND sql IS NOT NULL)
+ WHERE NOT EXISTS(SELECT 1 FROM model_catalog_entries)`).Scan(&catalog, &objects); err != nil {
+		t.Fatalf("restore empty model catalog fixture: %v", err)
+	}
+	if _, err := source.ExecContext(t.Context(), "DROP TABLE model_catalog_entries;"+catalog+";"+objects); err != nil {
+		t.Fatal(err)
+	}
 	var triggers string
 	if err := source.QueryRowContext(t.Context(), `SELECT group_concat(sql,';' ORDER BY name) FROM sqlite_schema
  WHERE type='trigger' AND tbl_name='image_model_capability_revisions'

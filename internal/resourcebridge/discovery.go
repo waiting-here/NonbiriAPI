@@ -14,8 +14,6 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 )
 
-const maxDiscoveryModels = 1000
-
 const (
 	diagnosticInvalidResult        = "model discovery returned invalid typed facts"
 	diagnosticCredentialFailure    = "model discovery credential unavailable"
@@ -161,15 +159,15 @@ func normalizeDiscoveryResult(ctx context.Context, result connectorcontract.Disc
 		return normalizedFailure(protocolResult(diagnosticInvalidResult), false, 0)
 	}
 	if result.Succeeded() {
-		if len(result.Models) > maxDiscoveryModels {
+		if len(result.Models) > resources.MaxDiscoveryModels {
 			return normalizedFailure(protocolResult(diagnosticInvalidResult), result.ResponseReceived, result.UpstreamStatus)
 		}
 		models := make([]resources.DiscoveredModel, len(result.Models))
 		for index, model := range result.Models {
-			if !validCatalogText(model.ID, 1, 512) || !validCatalogText(model.Provider, 0, 128) {
-				return normalizedFailure(protocolResult(diagnosticInvalidResult), result.ResponseReceived, result.UpstreamStatus)
-			}
 			models[index] = resources.DiscoveredModel{UpstreamModelID: model.ID, Provider: model.Provider, NativeServices: model.NativeServices}
+		}
+		if !resources.ValidDiscoveredModels(models) {
+			return normalizedFailure(protocolResult(diagnosticInvalidResult), result.ResponseReceived, result.UpstreamStatus)
 		}
 		return normalizedDiscovery{
 			result: resources.DiscoveryClaimResult{Succeeded: true, Models: models},
@@ -252,29 +250,6 @@ func mapFailure(value connectorcontract.DiscoveryFailureKind) resources.Discover
 func validConnectorDiagnostic(value string) bool {
 	if len(value) > diagnostic.MaxBytes || !utf8.ValidString(value) {
 		return false
-	}
-	for _, runeValue := range value {
-		if unicode.IsControl(runeValue) || runeValue == 0x7f {
-			return false
-		}
-	}
-	return true
-}
-
-func validCatalogText(value string, minRunes, maxRunes int) bool {
-	if !utf8.ValidString(value) {
-		return false
-	}
-	count := utf8.RuneCountInString(value)
-	if count < minRunes || count > maxRunes {
-		return false
-	}
-	if value != "" {
-		first, _ := utf8.DecodeRuneInString(value)
-		last, _ := utf8.DecodeLastRuneInString(value)
-		if unicode.IsSpace(first) || unicode.IsSpace(last) {
-			return false
-		}
 	}
 	for _, runeValue := range value {
 		if unicode.IsControl(runeValue) || runeValue == 0x7f {

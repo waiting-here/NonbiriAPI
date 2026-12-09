@@ -353,6 +353,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", targetSchema, "model_catalog_entries", "discovered provider labels", func() error {
+		return migrateDiscoveredProviders(ctx, tx)
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", targetSchema, "endpoint_key_secrets", "credential comparison material", func() error {
 		return fillCredentialReviewMaterial(ctx, tx, codec)
 	}); err != nil {
