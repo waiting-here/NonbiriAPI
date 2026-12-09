@@ -62,7 +62,7 @@ function ServiceHealthRow({ status }: { status: ServiceStatus }) {
   const modelQuotaReason = failureReasonKey(status.model_quota_reason);
   const until = Math.max(
     status.retry_after_until ?? 0,
-    backoff?.state === 'waiting' ? backoff.retry_at : 0,
+    backoff?.state === 'waiting' ? (backoff.retry_at ?? 0) : 0,
   );
   const manualRecovery = status.state === 'failure_disabled' || status.failure_disabled;
   return (

@@ -24,7 +24,7 @@ import {
   type ServiceStatus,
   type BindingAvailability,
 } from './resourceHealth';
-import { normalizeSessionHeaders, type SessionHeader } from '@shared/sessionHeaders';
+import { normalizeSessionHeaders, type StoredSessionHeader } from '@shared/sessionHeaders';
 export type { SessionHeader } from '@shared/sessionHeaders';
 import { normalizeCloudflareProxyMode, type CloudflareProxyMode } from '@shared/cloudflareProxy';
 import {
@@ -42,7 +42,7 @@ import { NATIVE_SERVICES, type NativeService } from '@shared/nativeServices';
 import { apiFetch } from '@shared/query/http';
 import { asRecord } from '@shared/query/normalize';
 import { normalizeRolePolicy, type RolePolicy } from '@shared/rolePolicy';
-import { normalizeTransportRule, type TransportRule } from '@shared/transportRule';
+import { readTransportRule } from '@shared/transportRule';
 import { decoded, idempotentOptions, queryPath } from './api';
 import { excludedFields } from './charityScope';
 import {
@@ -641,13 +641,13 @@ export const normalizeStewardDonation = normalizeManagementDonation;
 export interface CharityModel {
   cloudflare_proxy_enabled: boolean;
   cloudflare_proxy_mode: CloudflareProxyMode;
-  session_headers?: SessionHeader[];
+  session_headers?: StoredSessionHeader[];
   model_types: import('@shared/modelTypes').ModelType[];
-  transport_rule: TransportRule;
+  transport_rule: string;
   role_policy?: RolePolicy;
   is_mainstream?: boolean;
   excluded_request_fields?: string[];
-  route_strategy: 'ordered' | 'random' | 'expiry_weighted' | 'cache_balanced';
+  route_strategy: string;
   affinity_ttl_seconds?: number;
   id: string;
   provider: string;
@@ -1023,11 +1023,7 @@ function normalizeModel(value: unknown, label: string): CharityModel {
     route_strategy:
       root.route_strategy === undefined
         ? 'expiry_weighted'
-        : oneOf(
-            root.route_strategy,
-            ['ordered', 'random', 'expiry_weighted', 'cache_balanced'] as const,
-            `${label} route strategy`,
-          ),
+        : string(root.route_strategy, 'charity model route strategy', { min: 1 }),
     affinity_ttl_seconds:
       root.affinity_ttl_seconds === undefined
         ? 300
@@ -1038,7 +1034,7 @@ function normalizeModel(value: unknown, label: string): CharityModel {
     ...priceConfig,
     effective_discount: normalizeEffectiveDiscount(root.effective_discount),
     server_now: unixSecond(root.server_now, `${label} server time`),
-    transport_rule: normalizeTransportRule(root.transport_rule),
+    transport_rule: readTransportRule(root.transport_rule),
     flatten_tool_calls: boolean(root.flatten_tool_calls, `${label} flatten tool calls`),
     role_policy: normalizeRolePolicy(root.role_policy, `${label} role policy`),
     revision: decimal(root.revision, `${label} revision`, { positive: true }),

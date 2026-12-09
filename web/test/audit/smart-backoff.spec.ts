@@ -29,7 +29,8 @@ interface Fixture {
     automatic_backoff_model_id: string;
   };
 }
-interface Key extends SmartBackoffFields {
+interface Key {
+  smart_backoff: (NonNullable<SmartBackoffFields['smart_backoff']> & { retry_at: number }) | null;
   id: string;
   failure_disable_threshold: string;
   streak: { count: string };

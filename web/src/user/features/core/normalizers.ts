@@ -20,7 +20,7 @@ import { ApiError } from '@shared/query/http';
 import { normalizeRolePolicy } from '@shared/rolePolicy';
 import { normalizeStewardPermissions } from '@shared/operations/stewardPermissions';
 import { INFERENCE_LIMITS, type ManagedLimitKey } from '@shared/operations/userInferenceLimits';
-import { normalizeTransportRule } from '@shared/transportRule';
+import { readTransportRule } from '@shared/transportRule';
 import { normalizeAnnouncementSummary } from '../operations/data';
 import {
   CONNECTOR_TYPES,
@@ -1413,12 +1413,7 @@ export function normalizeModel(value: unknown): Model {
   const model = logicalName(record.model, 'logical model name');
   const fullName = scalarString(record.full_name, 'logical model full name');
   if (fullName !== `${provider}/${model}`) invalid('logical model full name');
-  if (
-    record.route_strategy !== 'ordered' &&
-    record.route_strategy !== 'random' &&
-    record.route_strategy !== 'cache_balanced'
-  )
-    invalid('route strategy');
+  const strategy = scalarString(record.route_strategy, 'route strategy');
   const createdAt = unixTime(record.created_at, 'logical model creation time');
   const updatedAt = unixTime(record.updated_at, 'logical model update time');
   if (updatedAt < createdAt) invalid('logical model update time');
@@ -1438,8 +1433,8 @@ export function normalizeModel(value: unknown): Model {
     provider,
     model,
     full_name: fullName,
-    transport_rule: normalizeTransportRule(record.transport_rule),
-    route_strategy: record.route_strategy,
+    transport_rule: readTransportRule(record.transport_rule),
+    route_strategy: strategy,
     model_types: normalizeModelTypes(record.model_types),
     silent_retry: exactBoolean(record.silent_retry, 'silent retry setting'),
     flatten_tool_calls: exactBoolean(record.flatten_tool_calls, 'tool call setting'),

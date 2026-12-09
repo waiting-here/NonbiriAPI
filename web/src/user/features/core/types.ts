@@ -19,6 +19,8 @@ export type CreditAsset = 'general' | 'game';
 export type AccountLanguage = '' | 'zh' | 'en';
 export type ExplicitLanguage = Exclude<AccountLanguage, ''>;
 export type RouteStrategy = 'ordered' | 'random' | 'cache_balanced';
+export const isRouteStrategy = (value: string): value is RouteStrategy =>
+  value === 'ordered' || value === 'random' || value === 'cache_balanced';
 export type CatalogSourceType = 'automatic' | 'manual';
 export type SuspensionState = 'none' | 'security_processing';
 
@@ -258,16 +260,16 @@ export interface CatalogView {
 }
 
 export interface Model {
-  session_headers?: import('@shared/sessionHeaders').SessionHeader[];
+  session_headers?: import('@shared/sessionHeaders').StoredSessionHeader[];
   cloudflare_proxy_enabled: boolean;
   cloudflare_proxy_mode: import('@shared/cloudflareProxy').CloudflareProxyMode;
   model_types: import('@shared/modelTypes').ModelType[];
-  transport_rule: TransportRule;
+  transport_rule: string;
   id: string;
   provider: string;
   model: string;
   full_name: string;
-  route_strategy: RouteStrategy;
+  route_strategy: string;
   silent_retry: boolean;
   flatten_tool_calls: boolean;
   revision: string;

@@ -1,5 +1,5 @@
 import { normalizeCloudflareProxyMode, type CloudflareProxyMode } from '@shared/cloudflareProxy';
-import { normalizeTransportRule, type TransportRule } from '@shared/transportRule';
+import { readTransportRule, type TransportRule } from '@shared/transportRule';
 import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapshot';
 import { clearResourceNavigation } from '@shared/operations/resourceNavigation';
 import { useEffect, useRef } from 'react';
@@ -40,7 +40,7 @@ export interface ManagementPriceSet {
 export interface ManagementCharityModel {
   cloudflare_proxy_enabled: boolean;
   cloudflare_proxy_mode: CloudflareProxyMode;
-  transport_rule: TransportRule;
+  transport_rule: string;
   id: string;
   provider: string;
   model: string;
@@ -1004,7 +1004,7 @@ export function normalizeManagementCharityModel(value: unknown): ManagementChari
     ...(record.role_policy
       ? { role_policy: record.role_policy as ManagementCharityModel['role_policy'] }
       : {}),
-    transport_rule: normalizeTransportRule(recordValue(record, 'transport_rule')),
+    transport_rule: readTransportRule(recordValue(record, 'transport_rule')),
     flatten_tool_calls: requiredPolicyBoolean(
       recordValue(record, 'flatten_tool_calls'),
       'charity tool-call policy',

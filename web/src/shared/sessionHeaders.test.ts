@@ -32,8 +32,9 @@ describe('managed session header contract', () => {
     [{ name: 'X-Session-ID', idle_seconds: 86401 }],
     [{ name: 'X-Session-ID', idle_seconds: 1.5 }],
     [{ name: 'X-Session-ID', format: 'other' }],
-  ])('rejects malformed projections: %j', (input) => {
-    expect(() => normalizeSessionHeaders(input)).toThrow();
+  ])('keeps unsupported stored rules read-only and refuses the same input: %j', (input) => {
+    expect(normalizeSessionHeaders(input)[0]).toMatchObject({ unavailable: true });
+    expect(() => normalizeSessionHeaders(input, 'input')).toThrow();
   });
   it('compares canonical content rather than references, order or header-name case', () => {
     const first = [

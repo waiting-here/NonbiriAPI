@@ -288,7 +288,14 @@ function Evidence({
             <p>{text('此处理没有新增违规计数。', 'This action added no violation count.')}</p>
           )}
           {data.rules.version !== undefined ? (
-            <Fold plain title={text('查看当时完整规则', 'View all rules at the time')}>
+            <Fold
+              plain
+              title={
+                data.partialRules
+                  ? text('查看可读取的规则字段', 'View available rule fields')
+                  : text('查看当时完整规则', 'View all rules at the time')
+              }
+            >
               <dl className="loan-facts">
                 {ruleFields
                   .filter((key) => data.rules[key] !== undefined)
@@ -310,7 +317,9 @@ function Evidence({
                   ? text('请求频率', 'Request rate')
                   : member.violation_kind === 'redemption_code'
                     ? text('兑换码提交', 'Redemption submission')
-                    : text('内容长度', 'Content length')}
+                    : member.violation_kind === 'short_content'
+                      ? text('内容长度', 'Content length')
+                      : text('其他', 'Other')}
                 {member.content_chars === null ? '' : ` · ${member.content_chars}`}
               </p>
               <RequestReference

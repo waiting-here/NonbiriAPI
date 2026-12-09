@@ -1,7 +1,9 @@
+import { isRouteStrategy } from '../types';
 import { useTranslation } from 'react-i18next';
 import { SessionHeaderFields } from '@shared/components/charity/SessionHeaderFields';
 import {
   buildSessionHeaders,
+  isUnavailableSessionHeader,
   sameSessionHeaders,
   sessionHeaderDraft,
   validSessionHeaderDraft,
@@ -18,7 +20,7 @@ import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { sameModelTypes, type ModelType } from '@shared/modelTypes';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { buildRolePolicy, draftFromRolePolicy, type RolePolicy } from '@shared/rolePolicy';
-import type { TransportRule } from '@shared/transportRule';
+import { isTransportRule } from '@shared/transportRule';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { createModel, getModel, patchModel } from '../api';
@@ -28,7 +30,7 @@ import { validateLogicalName, validatePersonalProviderName } from '../normalizer
 import { coreKeys, invalidateResourceDependents, storeConfirmedResource } from '../queries';
 import { isOutcomeUnknown } from '../request';
 import { readResourceResult, resourceStatus } from '../resourceOperation';
-import type { Model, ModelCreateInput, ModelPatchInput, RouteStrategy } from '../types';
+import type { Model, ModelCreateInput, ModelPatchInput } from '../types';
 import { useModelText } from './copy';
 
 import { asNotice, isAccessLoss, type VisibleOutcome } from './feedback';
@@ -90,9 +92,7 @@ export function ModelEditor({
   const queryClient = useQueryClient();
   const [provider, setProvider] = useState(initial?.provider ?? '');
   const [modelName, setModelName] = useState(initial?.model ?? '');
-  const [strategy, setStrategy] = useState<RouteStrategy>(
-    initial?.route_strategy ?? 'cache_balanced',
-  );
+  const [strategy, setStrategy] = useState(initial?.route_strategy ?? 'cache_balanced');
   const [modelTypes, setModelTypes] = useState<ModelType[]>(
     initial?.model_types ?? ['chat_completions'],
   );
@@ -101,11 +101,12 @@ export function ModelEditor({
   const [sessionHeaders, setSessionHeaders] = useState(() =>
     sessionHeaderDraft(initial?.session_headers),
   );
+  const headersReadOnly = initial?.session_headers?.some(isUnavailableSessionHeader);
+  const headersChanged =
+    !headersReadOnly && !sameSessionHeaders(sessionHeaders, initial?.session_headers);
   const headersInvalid = !validSessionHeaderDraft(sessionHeaders);
   const [silentRetry, setSilentRetry] = useState(initial?.silent_retry ?? false);
-  const [transportRule, setTransportRule] = useState<TransportRule>(
-    initial?.transport_rule ?? 'passthrough',
-  );
+  const [transportRule, setTransportRule] = useState(initial?.transport_rule ?? 'passthrough');
   const [flattenTools, setFlattenTools] = useState(initial?.flatten_tool_calls ?? false);
   const [roleDraft, setRoleDraft] = useState(() => draftFromRolePolicy(initial?.role_policy));
   const roleResult = buildRolePolicy(roleDraft);
@@ -239,12 +240,18 @@ export function ModelEditor({
       input = {
         provider,
         model: modelName,
-        route_strategy: strategy,
+        ...(isRouteStrategy(strategy) && (!initial || strategy !== initial.route_strategy)
+          ? { route_strategy: strategy }
+          : {}),
         model_types: modelTypes,
-        session_headers: buildSessionHeaders(sessionHeaders),
+        ...(!initial || headersChanged
+          ? { session_headers: buildSessionHeaders(sessionHeaders) }
+          : {}),
         cloudflare_proxy_enabled: cloudflareProxy,
         silent_retry: silentRetry,
-        transport_rule: transportRule,
+        ...(isTransportRule(transportRule) && (!initial || transportRule !== initial.transport_rule)
+          ? { transport_rule: transportRule }
+          : {}),
         flatten_tool_calls: flattenTools,
         role_policy: roleResult.policy,
         ...(initial ? { expected_revision: initial.revision } : {}),
@@ -267,7 +274,7 @@ export function ModelEditor({
         modelName !== initial.model,
         strategy !== initial.route_strategy,
         !sameModelTypes(modelTypes, initial.model_types),
-        !sameSessionHeaders(sessionHeaders, initial.session_headers),
+        headersChanged,
         cloudflareProxy !== initial.cloudflare_proxy_enabled,
         silentRetry !== initial.silent_retry,
         transportRule !== initial.transport_rule,
@@ -277,6 +284,7 @@ export function ModelEditor({
     : 0;
   const isDefault =
     cloudflareProxy &&
+    !headersReadOnly &&
     sessionHeaders.length === 0 &&
     !silentRetry &&
     !flattenTools &&
@@ -374,6 +382,7 @@ export function ModelEditor({
         onChange={setStrategy}
         disabled={hasAttempt}
         options={[
+          ...(!isRouteStrategy(strategy) ? [{ value: strategy, label: strategy }] : []),
           { value: 'ordered', label: t('models.ordered') },
           { value: 'random', label: t('models.random') },
           { value: 'cache_balanced', label: textModel('balancedSummary') },
@@ -383,7 +392,9 @@ export function ModelEditor({
         plain={inSheet}
         title={textModel('advanced')}
         summary={textModel('advancedHelp')}
-        defaultOpen={Boolean(sessionHeaders.length || headersInvalid)}
+        defaultOpen={Boolean(
+          initial?.session_headers?.length || sessionHeaders.length || headersInvalid,
+        )}
         meta={textModel(isDefault ? 'default' : 'customized')}
       >
         <CloudflareProxyField
@@ -393,6 +404,7 @@ export function ModelEditor({
           onChange={setCloudflareProxy}
         />
         <SessionHeaderFields
+          stored={initial?.session_headers}
           value={sessionHeaders}
           onChange={setSessionHeaders}
           disabled={hasAttempt}

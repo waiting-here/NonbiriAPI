@@ -225,6 +225,7 @@ export function priceDraftSignature<T extends PriceDraft>(draft: T): string {
 
 export function priceDraftError(
   draft: PriceDraft,
+  storedRecurring?: RecurringDiscount,
 ):
   | 'contextThreshold'
   | 'modelPrices'
@@ -280,6 +281,10 @@ export function priceDraftError(
     (start !== null && end !== null && end < start)
   )
     return 'discountDates';
-  if (!validRecurringDiscount(draft.recurringDiscount)) return 'recurringDiscount';
+  if (
+    JSON.stringify(draft.recurringDiscount) !== JSON.stringify(storedRecurring) &&
+    !validRecurringDiscount(draft.recurringDiscount)
+  )
+    return 'recurringDiscount';
   return null;
 }

@@ -286,6 +286,7 @@
       "invalid": "Enter a valid consecutive failure threshold."
     },
     "smartBackoff": {
+      "unavailableTime": "Retry time unavailable",
       "other": "Other",
       "states": {
         "waiting": "Waiting for recovery",
@@ -1033,6 +1034,7 @@
           "usageHelp": "Thresholds use only reported usage, including cache reads and writes."
         },
         "sessionHeaders": {
+          "readOnly": "Some stored header rules cannot be edited here. You can save other model settings while keeping these rules.",
           "title": "Managed session headers",
           "help": "Generate request header values automatically. Managed values override fixed and forwarded headers with the same name.",
           "name": "Header {{n}} name",

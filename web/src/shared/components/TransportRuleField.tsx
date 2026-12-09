@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { Segmented } from './ui';
 import { useTranslation } from 'react-i18next';
-import { transportRules, type TransportRule } from '@shared/transportRule';
+import { isTransportRule, transportRules, type TransportRule } from '@shared/transportRule';
 
 const optionKeys = {
   passthrough: 'common.transportRule.options.passthrough',
@@ -19,7 +19,7 @@ export function TransportRuleField({
   onChange,
   disabled,
 }: {
-  value: TransportRule;
+  value: string;
   onChange: (value: TransportRule) => void;
   disabled?: boolean;
 }) {
@@ -33,22 +33,27 @@ export function TransportRuleField({
         value={value}
         disabled={disabled}
         describedBy={`${id}-help`}
-        onChange={onChange}
-        options={transportRules.map((rule) => ({ value: rule, label: t(optionKeys[rule]) }))}
+        onChange={(rule) => {
+          if (isTransportRule(rule)) onChange(rule);
+        }}
+        options={[
+          ...(!isTransportRule(value) ? [{ value, label: value }] : []),
+          ...transportRules.map((rule) => ({ value: rule, label: t(optionKeys[rule]) })),
+        ]}
       />
       <small id={`${id}-help`} className="nb-field__help">
-        {t(helpKeys[value])}
+        {isTransportRule(value) ? t(helpKeys[value]) : null}
       </small>
     </div>
   );
 }
 
-export function TransportRuleSummary({ value }: { value: TransportRule }) {
+export function TransportRuleSummary({ value }: { value: string }) {
   const { t } = useTranslation();
   return (
     <div>
       <dt>{t('common.transportRule.label')}</dt>
-      <dd>{t(optionKeys[value])}</dd>
+      <dd>{isTransportRule(value) ? t(optionKeys[value]) : value}</dd>
     </div>
   );
 }

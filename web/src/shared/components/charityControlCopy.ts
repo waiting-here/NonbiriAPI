@@ -5,6 +5,7 @@ export function charityControlCopy(language: string) {
         yes: '是',
         no: '否',
         unknown: '未确认',
+        unavailable: '暂不可用',
         choose: '请选择',
         thanksHint: '由管理员或 6 级协管手动发送；提交后不可更改。',
         donorNote: '捐赠者备注',
@@ -51,6 +52,7 @@ export function charityControlCopy(language: string) {
         yes: 'Yes',
         no: 'No',
         unknown: 'Unconfirmed',
+        unavailable: 'Unavailable',
         choose: 'Select an option',
         thanksHint:
           'An administrator or level 6 steward sends it manually. This choice cannot change after submission.',

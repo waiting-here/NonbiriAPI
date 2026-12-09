@@ -324,13 +324,13 @@ function ModelDetail({
             <div>
               <dt>{t('models.strategy')}</dt>
               <dd>
-                {textModel(
-                  model.data.route_strategy === 'ordered'
-                    ? 'orderedSummary'
-                    : model.data.route_strategy === 'cache_balanced'
-                      ? 'balancedSummary'
-                      : 'randomSummary',
-                )}
+                {model.data.route_strategy === 'ordered'
+                  ? textModel('orderedSummary')
+                  : model.data.route_strategy === 'cache_balanced'
+                    ? textModel('balancedSummary')
+                    : model.data.route_strategy === 'random'
+                      ? textModel('randomSummary')
+                      : model.data.route_strategy}
                 {model.data.silent_retry ? ` · ${textModel('retrySummary')}` : ''}
               </dd>
             </div>
@@ -506,13 +506,13 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
           <CopyValue value={model.full_name} label={model.full_name} showValue={false} />
           <ModelTypesSummary value={model.model_types} />
           <span className="nb-sub">
-            {textModel(
-              model.route_strategy === 'ordered'
-                ? 'orderedSummary'
-                : model.route_strategy === 'cache_balanced'
-                  ? 'balancedSummary'
-                  : 'randomSummary',
-            )}
+            {model.route_strategy === 'ordered'
+              ? textModel('orderedSummary')
+              : model.route_strategy === 'cache_balanced'
+                ? textModel('balancedSummary')
+                : model.route_strategy === 'random'
+                  ? textModel('randomSummary')
+                  : model.route_strategy}
             {model.silent_retry ? ` · ${textModel('retrySummary')}` : ''}
           </span>
         </>

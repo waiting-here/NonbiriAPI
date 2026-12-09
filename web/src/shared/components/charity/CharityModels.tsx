@@ -27,6 +27,7 @@ import { DraftLeaveGuard } from './DraftLeaveScope';
 import { SectionHead } from '../States';
 import {
   buildSessionHeaders,
+  isUnavailableSessionHeader,
   sessionHeaderDraft,
   validSessionHeaderDraft,
   type SessionHeaderDraft,
@@ -84,7 +85,6 @@ import { isForbidden, isManagementForbidden, isUnauthorized } from '@shared/quer
 import { buildRolePolicy, draftFromRolePolicy, type RolePolicyDraft } from '@shared/rolePolicy';
 import '@shared/styles/charity-management.css';
 import { timeDraftValue } from '@shared/time';
-import type { TransportRule } from '@shared/transportRule';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -116,7 +116,7 @@ interface ModelDraft extends PriceDraft {
   cloudflareProxy: boolean;
   sessionHeaders: SessionHeaderDraft[];
   modelTypes: ModelType[];
-  transportRule: TransportRule;
+  transportRule: string;
   rolePolicy: RolePolicyDraft;
   isMainstream: boolean;
   excluded: string;
@@ -153,6 +153,7 @@ function modelBody(
   draft: ModelDraft,
   includeTokenReserveCredits: boolean,
   includeAffinityTTL: boolean,
+  includeHeaders: boolean,
 ) {
   const start = timeDraftValue(draft.discountStart);
   const end = timeDraftValue(draft.discountEnd);
@@ -161,7 +162,7 @@ function modelBody(
   if (rolePolicy.error) throw new Error('Role fields are not ready');
   const body = {
     cloudflare_proxy_enabled: draft.cloudflareProxy,
-    session_headers: buildSessionHeaders(draft.sessionHeaders),
+    ...(includeHeaders ? { session_headers: buildSessionHeaders(draft.sessionHeaders) } : {}),
     model_types: draft.modelTypes,
     transport_rule: draft.transportRule,
     role_policy: rolePolicy.policy,
@@ -207,7 +208,7 @@ type ModelValidation =
   | 'discountDates'
   | 'recurringDiscount';
 
-function modelDraftError(draft: ModelDraft): ModelValidation | null {
+function modelDraftError(draft: ModelDraft, stored?: CharityModel): ModelValidation | null {
   if (
     draft.mode === 'per_search_unit' &&
     (draft.modelTypes.length !== 1 || draft.modelTypes[0] !== 'rerank')
@@ -241,7 +242,7 @@ function modelDraftError(draft: ModelDraft): ModelValidation | null {
     return 'modelLevels';
   }
   if (!validPublicDescription(draft.publicDescription)) return 'publicDescription';
-  return priceDraftError(draft);
+  return priceDraftError(draft, stored?.recurring_discount);
 }
 
 function ModelForm({
@@ -330,7 +331,7 @@ function ModelForm({
     if (save.isSuccess) save.reset();
     updateDraft(next);
   };
-  const validationError = modelDraftError(draft);
+  const validationError = modelDraftError(draft, model);
   const discountError =
     validationError === 'discountDates' || validationError === 'discountPercent';
   const unknownSave = save.error && responseOutcomeUnknown(save.error);
@@ -450,15 +451,20 @@ function ModelForm({
           <Fields legend={t('common.operations.charity.routingSettings')} columns={1}>
             <Field
               label={t('common.operations.charity.routeStrategy')}
-              help={t(
-                draft.routeStrategy === 'ordered'
-                  ? 'common.operations.charity.routeOrderedHelp'
-                  : draft.routeStrategy === 'random'
-                    ? 'common.operations.charity.routeRandomHelp'
-                    : draft.routeStrategy === 'cache_balanced'
-                      ? 'common.operations.charity.routeCacheBalancedHelp'
-                      : 'common.operations.charity.routeExpiryWeightedHelp',
-              )}
+              help={
+                ['ordered', 'random', 'cache_balanced', 'expiry_weighted'].includes(
+                  draft.routeStrategy,
+                ) &&
+                t(
+                  draft.routeStrategy === 'ordered'
+                    ? 'common.operations.charity.routeOrderedHelp'
+                    : draft.routeStrategy === 'random'
+                      ? 'common.operations.charity.routeRandomHelp'
+                      : draft.routeStrategy === 'cache_balanced'
+                        ? 'common.operations.charity.routeCacheBalancedHelp'
+                        : 'common.operations.charity.routeExpiryWeightedHelp',
+                )
+              }
             >
               {(field) => (
                 <select
@@ -470,6 +476,13 @@ function ModelForm({
                     setDraft((current) => ({ ...current, routeStrategy }));
                   }}
                 >
+                  {!['ordered', 'random', 'cache_balanced', 'expiry_weighted'].includes(
+                    draft.routeStrategy,
+                  ) ? (
+                    <option disabled value={draft.routeStrategy}>
+                      {draft.routeStrategy}
+                    </option>
+                  ) : null}
                   <option value="ordered">{t('common.operations.charity.routeOrdered')}</option>
                   <option value="random">{t('common.operations.charity.routeRandom')}</option>
                   <option value="expiry_weighted">
@@ -674,6 +687,7 @@ function ModelForm({
         <Fold
           title={t('common.operations.charity.advancedRequests')}
           defaultOpen={Boolean(
+            model?.session_headers?.length ||
             draft.sessionHeaders.length ||
             draft.excluded ||
             draft.flatten ||
@@ -693,6 +707,7 @@ function ModelForm({
               }
             />
             <SessionHeaderFields
+              stored={model?.session_headers}
               value={draft.sessionHeaders}
               onChange={(sessionHeaders) => setDraft((value) => ({ ...value, sessionHeaders }))}
             />
@@ -778,14 +793,16 @@ function ModelForm({
             save.outcome === 'refresh-failed'
           }
           onClick={() => {
-            if (!modelDraftError(draft)) {
+            if (!validationError) {
+              const includeHeaders = !model?.session_headers?.some(isUnavailableSessionHeader);
               const candidate = modelBody(
                 draft,
                 !model || draft.tokenReserveCredits !== (model.token_reserve_credits ?? null),
                 canEditAffinity,
+                includeHeaders,
               );
               const baseline = model
-                ? modelBody(modelDraft(model), true, canEditAffinity)
+                ? modelBody(modelDraft(model), true, canEditAffinity, includeHeaders)
                 : undefined;
               const body = baseline
                 ? Object.fromEntries(
@@ -1191,9 +1208,7 @@ function BindingsPanel({
                     </div>
                   ),
                 },
-                ...(canManage &&
-                bindings.data.can_reorder !== false &&
-                orderedBindings.length > 1
+                ...(canManage && bindings.data.can_reorder !== false && orderedBindings.length > 1
                   ? [
                       {
                         key: 'reorder',
@@ -1680,7 +1695,11 @@ export function ModelsPanel({
         description={selected ? `${selected.full_name} · #${selected.id}` : undefined}
         back={
           logReturnTo && (!managingKey || !selected) ? (
-            <Link className="nb-btn nb-btn--ghost" to={logReturnTo} state={{logPrivate:location.state?.logPrivate}}>
+            <Link
+              className="nb-btn nb-btn--ghost"
+              to={logReturnTo}
+              state={{ logPrivate: location.state?.logPrivate }}
+            >
               {t('common.operations.logs.returnToLogs')}
             </Link>
           ) : !managingKey && (creating || selectedId) ? (
@@ -1899,7 +1918,8 @@ export function ModelsPanel({
                 keyID: managedKey,
                 backLabel: logReturnTo ? t('common.operations.logs.returnToLogs') : undefined,
                 onBack: () => {
-                  if (logReturnTo) navigate(logReturnTo,{state:{logPrivate:location.state?.logPrivate}});
+                  if (logReturnTo)
+                    navigate(logReturnTo, { state: { logPrivate: location.state?.logPrivate } });
                   else
                     setParams((current) => {
                       const next = new URLSearchParams(current);

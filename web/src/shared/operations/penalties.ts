@@ -11,7 +11,6 @@ import {
   nullableInteger,
   nullableOpaqueID,
   nullableUnixSecond,
-  oneOf,
   opaqueID,
   record,
   string,
@@ -138,13 +137,20 @@ export function normalizePenaltyEvidence(value: unknown, page: string, size: Pag
   const r = record(value, ['rules', 'statistics', 'members'], 'penalty evidence');
   const rules = record(r.rules, ['version', ...ruleFields], 'rule snapshot', []);
   const parsedRules: Partial<Record<(typeof ruleFields)[number] | 'version', number>> = {};
+  let partialRules = false;
   if (Object.keys(rules).length) {
-    parsedRules.version = integer(rules.version, 'rule version', 1, 2);
-    const fields =
-      parsedRules.version === 1
-        ? ruleFields.filter((key) => !key.startsWith('redemption_') || key in rules)
-        : ruleFields;
-    for (const key of fields) parsedRules[key] = integer(rules[key], 'rule value');
+    parsedRules.version = integer(rules.version, 'rule version', 1);
+    partialRules = parsedRules.version > 2;
+    for (const key of ruleFields) {
+      if (!(key in rules)) {
+        if (parsedRules.version !== 1 || !key.startsWith('redemption_')) partialRules = true;
+      } else {
+        const ruleValue = rules[key];
+        if (typeof ruleValue === 'number' && Number.isSafeInteger(ruleValue) && ruleValue >= 0)
+          parsedRules[key] = ruleValue;
+        else partialRules = true;
+      }
+    }
   }
   const stats = record(
     r.statistics,
@@ -172,18 +178,7 @@ export function normalizePenaltyEvidence(value: unknown, page: string, size: Pag
     direct_seconds?: number;
   } = {};
   if (Object.keys(stats).length) {
-    statistics.rule = oneOf(
-      stats.rule,
-      [
-        'rpm_window',
-        'redemption_window',
-        'short_content_direct',
-        'short_content_window',
-        'short_content_suspend_window',
-        'short_content_deduction',
-      ] as const,
-      'statistic rule',
-    );
+    statistics.rule = string(stats.rule, 'statistic rule', { min: 1 });
     statistics.window_start = integer(stats.window_start, 'window start', -315360000, 253402300799);
     statistics.window_end = unixSecond(stats.window_end, 'window end');
     statistics.threshold = integer(stats.threshold, 'threshold');
@@ -205,18 +200,19 @@ export function normalizePenaltyEvidence(value: unknown, page: string, size: Pag
       return {
         occurred_at: unixSecond(e.occurred_at, 'evidence time'),
         request_id: opaqueID(e.request_id, 'req_', 'evidence request'),
-        violation_kind: oneOf(
-          e.violation_kind,
-          ['rpm', 'short_content', 'redemption_code'] as const,
-          'violation kind',
-        ),
+        violation_kind: string(e.violation_kind, 'violation kind', { min: 1 }),
         content_chars: nullableInteger(e.content_chars, 'content length'),
         request_log_available: boolean(e.request_log_available, 'request availability'),
       };
     },
     (e) => e.request_id,
   );
-  return { rules: parsedRules, statistics, members };
+  return {
+    rules: parsedRules,
+    ...(partialRules ? { partialRules: true } : {}),
+    statistics,
+    members,
+  };
 }
 
 function base(role: PenaltyRole, userID: string) {

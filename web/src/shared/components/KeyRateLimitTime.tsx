@@ -75,13 +75,20 @@ function KeyRecoveryStatus({ until, smartBackoff }: RecoveryStatusProps) {
                   source: t(sourceKeys[smartBackoff.source]),
                 })}
               </p>
-              <p className="muted">{t('common.smartBackoff.retryAt', { time: '' })}</p>
-              <time
-                className="smart-backoff-time"
-                dateTime={new Date(smartBackoff.retry_at * 1000).toISOString()}
-              >
-                {formatDateTime(smartBackoff.retry_at)}
-              </time>
+              {smartBackoff.retry_at === null ? (
+                <p>{t('common.smartBackoff.unavailableTime')}</p>
+              ) : (
+                <>
+                  {' '}
+                  <p className="muted">{t('common.smartBackoff.retryAt', { time: '' })}</p>
+                  <time
+                    className="smart-backoff-time"
+                    dateTime={new Date(smartBackoff.retry_at * 1000).toISOString()}
+                  >
+                    {formatDateTime(smartBackoff.retry_at)}
+                  </time>
+                </>
+              )}
             </dd>
           </div>
         ) : null}
