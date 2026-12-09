@@ -34,12 +34,15 @@ export function BackgroundPlayback({
     stored('nb.appearance-motion', ['system', 'full', 'static']),
   );
   const [attempt, setAttempt] = useState(0);
-  const key = [sceneKey, motion, quality, attempt].join('/');
-  const adaptation = useMemo(() => ({ enabled: true }), [sceneKey]);
+  const scene = useMemo(() => ({ key: sceneKey, enabled: true }), [sceneKey]);
   const playback = useMemo(
     () =>
-      new ArtworkPlayback(quality === 'highest', key, motion === 'system' ? adaptation : undefined),
-    [quality, key, motion, adaptation],
+      new ArtworkPlayback(
+        quality === 'highest',
+        [scene.key, motion, quality, attempt].join('/'),
+        motion === 'system' ? scene : undefined,
+      ),
+    [scene, motion, quality, attempt],
   );
   return (
     <PlaybackContext
