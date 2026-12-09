@@ -6,7 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
+	"strconv"
 )
+
+// Inherited settings have no recorded manual or discovery decision.
+type inheritedPolicy struct {
+	Parameters  []ParameterKey `json:"parameters,omitempty"`
+	CatalogType string         `json:"catalog_type,omitempty"`
+}
 
 type effectivePolicy struct {
 	Parameters   []ParameterRule   `json:"parameters"`
@@ -17,15 +25,15 @@ type effectivePolicy struct {
 }
 
 func loadModelPolicyTx(ctx context.Context, tx *sql.Tx, model *modelSnapshot) error {
-	var effective, manual, sourceRaw, fallback, tiers, sizes, readiness string
+	var effective, manual, sourceRaw, inheritedRaw, fallback, tiers, sizes, readiness string
 	var paper, brush []byte
-	err := tx.QueryRowContext(ctx, `SELECT p.capability_revision,p.pricing_revision,c.readiness,c.source_json,c.effective_json,c.manual_json,
+	err := tx.QueryRowContext(ctx, `SELECT p.capability_revision,p.pricing_revision,c.readiness,c.inherited_json,c.source_json,c.effective_json,c.manual_json,
 	 q.default_paper_mag,q.default_brush_mag,q.fallback,q.tiers_json,q.sizes_json
 	 FROM image_model_revision_policies p
 	 JOIN image_model_capability_revisions c ON c.model_id=p.model_id AND c.revision=p.capability_revision
 	 JOIN image_model_pricing_revisions q ON q.model_id=p.model_id AND q.revision=p.pricing_revision
 	 WHERE p.model_id=? AND p.model_revision=?`, model.id, model.revision).
-		Scan(&model.capabilityRevision, &model.pricingRevision, &readiness, &sourceRaw, &effective, &manual, &paper, &brush, &fallback, &tiers, &sizes)
+		Scan(&model.capabilityRevision, &model.pricingRevision, &readiness, &inheritedRaw, &sourceRaw, &effective, &manual, &paper, &brush, &fallback, &tiers, &sizes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrInvariant
 	}
@@ -62,22 +70,28 @@ func loadModelPolicyTx(ctx context.Context, tx *sql.Tx, model *modelSnapshot) er
 	if json.Unmarshal([]byte(sourceRaw), &savedSource) != nil {
 		return ErrInvariant
 	}
+	if json.Unmarshal([]byte(inheritedRaw), &model.inherited) != nil {
+		return ErrInvariant
+	}
 	model.manualPolicy = savedManual
-	model.parameterCapabilities = parameterCapabilityView(savedSource, savedManual, model.input.Parameters, readiness == "legacy")
+	model.parameterCapabilities = parameterCapabilityView(savedSource, savedManual, model.input.Parameters, model.inherited.Parameters)
 	for _, rule := range savedManual.Parameters {
+		if slices.Contains(model.inherited.Parameters, rule.Key) {
+			continue
+		}
 		support := CapabilityUnsupported
 		if rule.Supported {
 			support = CapabilitySupported
 		}
 		model.manual = append(model.manual, ManualCapability{Rule: rule, Support: support})
 	}
-	if compiled.Size != nil && (readiness == "legacy" || compiled.Size.Validate() != nil) {
+	if compiled.Size != nil && compiled.Size.Validate() != nil {
 		return ErrInvariant
 	}
 	model.size = compiled.Size
 	model.catalogType = compiled.CatalogType
-	if model.catalogType == "" && readiness == "legacy" {
-		model.catalogType = "image"
+	if model.catalogType == "" {
+		model.catalogType = model.inherited.CatalogType
 	}
 	if model.catalogType != "" && model.catalogType != "image" && model.catalogType != "unknown" && model.catalogType != "other" {
 		return ErrInvariant
@@ -85,9 +99,8 @@ func loadModelPolicyTx(ctx context.Context, tx *sql.Tx, model *modelSnapshot) er
 	return nil
 }
 
-// Read accepted provenance only from the accepted source and explicit manual
-// revision. A generated legacy manual mirror is not evidence of an override.
-func parameterCapabilityView(source CompiledCapability, manual effectivePolicy, rules []ParameterRule, legacy bool) []AdminParameterCapability {
+// Provenance belongs to each accepted field in this immutable revision.
+func parameterCapabilityView(source CompiledCapability, manual effectivePolicy, rules []ParameterRule, inherited []ParameterKey) []AdminParameterCapability {
 	out := make([]AdminParameterCapability, 0, len(rules))
 	old := make(map[ParameterKey]CapabilityField, len(source.Parameters))
 	for _, field := range source.Parameters {
@@ -102,8 +115,8 @@ func parameterCapabilityView(source CompiledCapability, manual effectivePolicy, 
 		if rule.Supported {
 			status.Support = CapabilitySupported
 		}
-		if legacy {
-			status.Source = "legacy"
+		if slices.Contains(inherited, rule.Key) {
+			status.Source = "inherited"
 			out = append(out, status)
 			continue
 		}
@@ -128,16 +141,19 @@ func parameterCapabilityView(source CompiledCapability, manual effectivePolicy, 
 }
 
 type preparedModelPolicy struct {
-	readiness     string
-	sourceRaw     string
-	manualRaw     string
-	effectiveRaw  string
-	candidateHash []byte
-	fallback      string
-	tiersRaw      string
-	sizesRaw      string
-	paperMag      []byte
-	brushMag      []byte
+	capabilityRevision int64
+	pricingRevision    int64
+	inherited          inheritedPolicy
+	readiness          string
+	sourceRaw          string
+	manualRaw          string
+	effectiveRaw       string
+	candidateHash      []byte
+	fallback           string
+	tiersRaw           string
+	sizesRaw           string
+	paperMag           []byte
+	brushMag           []byte
 }
 
 type policyValidationError struct {
@@ -160,15 +176,19 @@ func conflictPolicy(path, message string) error {
 // caller writes a model revision. It does not mutate the database.
 func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previous modelSnapshot, input ModelInput) (preparedModelPolicy, error) {
 	if input.automaticSource != nil {
-		return prepareAutomaticPolicy(input, previous.metadata)
+		prepared, err := prepareAutomaticPolicy(input, previous)
+		if err == nil && previous.capabilityRevision != 0 {
+			err = prepared.reuseRecordedCapabilityTx(ctx, tx, modelID, previous.capabilityRevision)
+		}
+		return prepared, err
 	}
-	var prepared preparedModelPolicy
-	pricing := legacyPricing(input.Price)
-	if input.Pricing != nil {
-		pricing = *input.Pricing
+	prepared, err := prepareModelPrices(input, previous)
+	if err != nil {
+		return prepared, err
 	}
-	if pricing.Default != input.Price || ValidatePricingPolicy(pricing) != nil {
-		return prepared, invalidPolicy("input.pricing", "invalid_price", "Review the model's default and size prices.")
+	if input.automatic {
+		prepared.capabilityRevision = previous.capabilityRevision
+		return prepared, nil
 	}
 	readiness := "pending"
 	if input.SizeCapability != nil {
@@ -176,9 +196,7 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 			return prepared, invalidPolicy("input.size_capability", "invalid_size", "Review the linked size capability.")
 		}
 	}
-	if previous.readiness == "legacy" && input.SizeCapability == nil {
-		readiness = "legacy"
-	} else if input.CapabilityConfirmed || previous.readiness == "ready" {
+	if input.CapabilityConfirmed || previous.readiness == "ready" {
 		readiness = "ready"
 	}
 	if input.Enabled && readiness == "pending" {
@@ -194,12 +212,19 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 	if modelType != "image" && modelType != "unknown" && modelType != "other" {
 		return prepared, invalidPolicy("input.catalog_type", "invalid_type", "Choose a supported catalog type.")
 	}
+	if previous.capabilityRevision != 0 && readiness == previous.readiness && modelType == previous.catalogType &&
+		reflect.DeepEqual(input.Parameters, previous.input.Parameters) && reflect.DeepEqual(input.Combinations, previous.input.Combinations) &&
+		reflect.DeepEqual(input.Mapping, previous.input.Mapping) && reflect.DeepEqual(input.SizeCapability, previous.size) {
+		prepared.capabilityRevision = previous.capabilityRevision
+		return prepared, nil
+	}
 	effective, err := json.Marshal(effectivePolicy{input.Parameters, input.Combinations, input.Mapping, input.SizeCapability, modelType})
 	if err != nil || len(effective) > 262144 {
 		return prepared, invalidPolicy("input.parameters", "invalid_rule", "Review this model's effective rules.")
 	}
 	sourceRaw := "{}"
 	var candidateHash []byte
+	var inherited inheritedPolicy
 	manual := effectivePolicy{
 		Parameters: input.Parameters, Combinations: input.Combinations, Mapping: input.Mapping,
 		Size: input.SizeCapability, CatalogType: modelType,
@@ -231,10 +256,13 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 		for _, rule := range input.Parameters {
 			requestedRules[rule.Key] = true
 			if old, exists := oldRules[rule.Key]; exists && reflect.DeepEqual(old, rule) {
+				if slices.Contains(previous.inherited.Parameters, rule.Key) {
+					inherited.Parameters = append(inherited.Parameters, rule.Key)
+				}
 				continue
 			}
 			if sourceField, exists := sourceRules[rule.Key]; exists {
-				if reflect.DeepEqual(sourceField.Rule, rule) {
+				if sourceField.Support != CapabilityUnknown && reflect.DeepEqual(sourceField.Rule, rule) {
 					delete(manualRules, rule.Key)
 					continue
 				}
@@ -278,7 +306,9 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 				manual.Size = input.SizeCapability
 			}
 		}
-		if previous.catalogType != modelType {
+		if previous.catalogType == modelType {
+			inherited.CatalogType = previous.inherited.CatalogType
+		} else {
 			if source.CatalogType == modelType {
 				manual.CatalogType = ""
 			} else {
@@ -289,6 +319,25 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 	manualRaw, err := json.Marshal(manual)
 	if err != nil || len(manualRaw) > 262144 {
 		return prepared, invalidPolicy("input.parameters", "invalid_rule", "Review this model's manual rules.")
+	}
+	prepared.readiness, prepared.inherited = readiness, inherited
+	prepared.sourceRaw, prepared.manualRaw, prepared.effectiveRaw, prepared.candidateHash = sourceRaw, string(manualRaw), string(effective), candidateHash
+	return prepared, nil
+}
+
+func prepareModelPrices(input ModelInput, previous modelSnapshot) (preparedModelPolicy, error) {
+	var prepared preparedModelPolicy
+	pricing := legacyPricing(input.Price)
+	if input.Pricing != nil {
+		pricing = *input.Pricing
+	}
+	if previous.pricingRevision != 0 && pricing.Default == input.Price && pricing.Default == previous.pricing.Default &&
+		pricing.Fallback == previous.pricing.Fallback && slices.Equal(pricing.Tiers, previous.pricing.Tiers) && slices.Equal(pricing.Sizes, previous.pricing.Sizes) {
+		prepared.pricingRevision = previous.pricingRevision
+		return prepared, nil
+	}
+	if pricing.Default != input.Price || ValidatePricingPolicy(pricing) != nil {
+		return prepared, invalidPolicy("input.pricing", "invalid_price", "Review the model's default and size prices.")
 	}
 	tiers, err := json.Marshal(pricing.Tiers)
 	if err != nil || len(tiers) > 16384 {
@@ -302,38 +351,60 @@ func prepareModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, previ
 	if err != nil {
 		return prepared, invalidPolicy("input.pricing", "invalid_price", "Review the model's default price.")
 	}
-	return preparedModelPolicy{
-		readiness: readiness, sourceRaw: sourceRaw,
-		manualRaw: string(manualRaw), effectiveRaw: string(effective), candidateHash: candidateHash, fallback: pricing.Fallback,
-		tiersRaw: string(tiers), sizesRaw: string(sizes),
-		paperMag: encodeAmount(unit.Paper), brushMag: encodeAmount(unit.Brush),
-	}, nil
+	prepared.fallback, prepared.tiersRaw, prepared.sizesRaw = pricing.Fallback, string(tiers), string(sizes)
+	prepared.paperMag, prepared.brushMag = encodeAmount(unit.Paper), encodeAmount(unit.Brush)
+	return prepared, nil
 }
 
-func storePreparedModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, revision int64, prepared preparedModelPolicy, now int64) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO image_model_capability_revisions
-	 (model_id,revision,readiness,source_json,manual_json,effective_json,candidate_hash,created_at)
-	 VALUES(?,?,?,?,?,?,?,?)`, modelID, revision, prepared.readiness, prepared.sourceRaw, prepared.manualRaw, prepared.effectiveRaw, prepared.candidateHash, now)
+// Accepting the same recorded candidate again can reuse its complete source,
+// overrides, effective rules and provenance. An equal price alone is irrelevant.
+func (prepared *preparedModelPolicy) reuseRecordedCapabilityTx(ctx context.Context, tx *sql.Tx, modelID string, current int64) error {
+	inherited, err := json.Marshal(prepared.inherited)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO image_model_pricing_revisions
-	 (model_id,revision,default_paper_mag,default_brush_mag,fallback,tiers_json,sizes_json,created_at)
-	 VALUES(?,?,?,?,?,?,?,?)`, modelID, revision, prepared.paperMag, prepared.brushMag, prepared.fallback, prepared.tiersRaw, prepared.sizesRaw, now)
-	if err != nil {
-		return err
+	var same bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM image_model_capability_revisions
+        WHERE model_id=? AND revision=? AND candidate_hash=? AND readiness=?
+        AND source_json=? AND manual_json=? AND effective_json=? AND inherited_json=?)`,
+		modelID, current, prepared.candidateHash, prepared.readiness, prepared.sourceRaw, prepared.manualRaw, prepared.effectiveRaw, string(inherited)).Scan(&same)
+	if same {
+		prepared.capabilityRevision = current
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO image_model_revision_policies(model_id,model_revision,capability_revision,pricing_revision)
-	 VALUES(?,?,?,?)`, modelID, revision, revision, revision)
 	return err
 }
 
-func storeModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, revision int64, previous modelSnapshot, input ModelInput, now int64) error {
-	prepared, err := prepareModelPolicyTx(ctx, tx, modelID, previous, input)
-	if err != nil {
-		return err
+// A zero component revision allocates a new immutable policy at the new
+// model revision. Existing components are linked without copying documents.
+func storePreparedModelPolicyTx(ctx context.Context, tx *sql.Tx, modelID string, revision int64, prepared preparedModelPolicy, now int64) (ModelReceipt, error) {
+	if prepared.capabilityRevision == 0 {
+		inherited, err := json.Marshal(prepared.inherited)
+		if err != nil {
+			return ModelReceipt{}, err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO image_model_capability_revisions
+         (model_id,revision,readiness,inherited_json,source_json,manual_json,effective_json,candidate_hash,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?)`, modelID, revision, prepared.readiness, string(inherited), prepared.sourceRaw, prepared.manualRaw, prepared.effectiveRaw, prepared.candidateHash, now)
+		if err != nil {
+			return ModelReceipt{}, err
+		}
+		prepared.capabilityRevision = revision
 	}
-	return storePreparedModelPolicyTx(ctx, tx, modelID, revision, prepared, now)
+	if prepared.pricingRevision == 0 {
+		_, err := tx.ExecContext(ctx, `INSERT INTO image_model_pricing_revisions
+         (model_id,revision,default_paper_mag,default_brush_mag,fallback,tiers_json,sizes_json,created_at)
+         VALUES(?,?,?,?,?,?,?,?)`, modelID, revision, prepared.paperMag, prepared.brushMag, prepared.fallback, prepared.tiersRaw, prepared.sizesRaw, now)
+		if err != nil {
+			return ModelReceipt{}, err
+		}
+		prepared.pricingRevision = revision
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO image_model_revision_policies(model_id,model_revision,capability_revision,pricing_revision)
+        VALUES(?,?,?,?)`, modelID, revision, prepared.capabilityRevision, prepared.pricingRevision)
+	if err != nil {
+		return ModelReceipt{}, err
+	}
+	return ModelReceipt{ID: modelID, Revision: strconv.FormatInt(revision, 10), CapabilityRevision: strconv.FormatInt(prepared.capabilityRevision, 10), PricingRevision: strconv.FormatInt(prepared.pricingRevision, 10)}, nil
 }
 
 // A manual size override may remove choices or narrow an axis. It cannot add

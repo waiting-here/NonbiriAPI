@@ -10,7 +10,7 @@ import {
   PanelHead,
   Toggle,
 } from '@shared/components/ui';
-import { usePictureBookText } from '@shared/picturebook/copy';
+import { parameterLabel, usePictureBookText } from '@shared/picturebook/copy';
 import {
   initialValues,
   prepareSubmission,
@@ -51,8 +51,10 @@ export const ModelEditor = forwardRef<
   const [saved, setSaved] = useState(false),
     [formError, setFormError] = useState<unknown>(null);
   const save = useImageOperation('admin', saveModel);
-  const available =
-    ['ready', 'legacy'].includes(value.capability_readiness ?? '') && !value.missing;
+  const available = value.capability_readiness === 'ready' && (value.configured || !value.missing);
+  const inherited = value.parameter_capabilities
+    .filter((field) => field.source === 'inherited')
+    .map((field) => parameterLabel(field.key, t));
   const draft = useMemo((): ModelInput | null => {
     try {
       const pricing = draftPricing(prices);
@@ -124,10 +126,14 @@ export const ModelEditor = forwardRef<
         )}
       />
       <PanelBody>
-        <p className="picturebook-prewrap mono">
-          {value.display_name || value.upstream_model_id}
-        </p>
+        <p className="picturebook-prewrap mono">{value.display_name || value.upstream_model_id}</p>
         {value.description ? <p className="picturebook-prewrap">{value.description}</p> : null}
+        {inherited.length > 0 ? (
+          <p className="nb-small nb-muted">
+            {t('沿用既有配置的参数', 'Parameters retained from earlier settings')} ·{' '}
+            {inherited.join(t('、', ', '))}
+          </p>
+        ) : null}
         {!available ? (
           <div role="status">
             <p>
@@ -251,7 +257,10 @@ export const ModelEditor = forwardRef<
                     setCheckError(
                       new ApiError(
                         'invalid_request',
-                        t('请先修正价格或预览参数。', 'Fix the prices or preview parameters first.'),
+                        t(
+                          '请先修正价格或预览参数。',
+                          'Fix the prices or preview parameters first.',
+                        ),
                         400,
                       ),
                     );

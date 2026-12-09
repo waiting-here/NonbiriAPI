@@ -86,7 +86,7 @@ func (s *Service) ListCatalog(ctx context.Context, admin int64, query CatalogQue
 	rows, err := tx.QueryContext(ctx, `SELECT m.id,m.upstream_model_id,m.current_revision,
 	 COALESCE(r.display_name,''),COALESCE(r.enabled,0),m.metadata_json,
 	 COALESCE(json_extract(c.effective_json,'$.catalog_type'),json_extract(candidate.source_json,'$.catalog_type'),
-	 CASE WHEN c.readiness='legacy' THEN 'image' ELSE 'unknown' END),
+	 json_extract(c.inherited_json,'$.catalog_type'),'unknown'),
 	 candidate.model_id IS NULL
 	 FROM image_activity_models m
 	 LEFT JOIN image_model_revisions r ON r.model_id=m.id AND r.revision=m.current_revision

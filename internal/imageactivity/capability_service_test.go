@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -224,7 +225,7 @@ func TestBatchModelSaveValidatesBeforeAtomicWriteAndReplays(t *testing.T) {
 		t.Fatalf("batch commit %+v %v", saved, err)
 	}
 	replayed, err := f.service.PutModels(f.ctx(f.admin), f.admin, key, batch)
-	if err != nil || !replayed.Replayed || len(replayed.Value.Receipts) != 2 {
+	if err != nil || !replayed.Replayed || !slices.Equal(replayed.Value.Receipts, saved.Value.Receipts) {
 		t.Fatalf("batch idempotent replay %+v %v", replayed, err)
 	}
 	secondAfter, err := f.service.GetAdminModel(f.ctx(f.admin), f.admin, second.ID)

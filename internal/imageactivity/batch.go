@@ -7,7 +7,6 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"math"
 	"net/http"
-	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
@@ -110,7 +109,7 @@ func (s *Service) PutModels(ctx context.Context, admin int64, key string, input 
 		var draft ModelInput
 		var validation error
 		if item.Input.automatic {
-			draft, validation = automaticModelInput(old, item.Input, true)
+			draft, validation = automaticModelInput(old, item.Input, nil)
 		} else {
 			draft, validation = normalizeModel(item.Input)
 		}
@@ -142,7 +141,7 @@ func (s *Service) PutModels(ctx context.Context, admin int64, key string, input 
 		if draft.SizeCapability != nil && draft.SizeCapability.Validate() != nil {
 			out.Value.Issues = append(out.Value.Issues, batchIssue(item.ID, "input.size_capability", "invalid_size", "Review the linked size capability."))
 		}
-		if !draft.automatic && draft.Enabled && old.readiness != "legacy" && old.readiness != "ready" && !draft.CapabilityConfirmed {
+		if !draft.automatic && draft.Enabled && old.readiness != "ready" && !draft.CapabilityConfirmed {
 			out.Value.Issues = append(out.Value.Issues, batchIssue(item.ID, "input.capability_confirmed", "capability_unconfirmed", "Confirm supported parameters before enabling this model."))
 		}
 		if draft.CatalogType != "" && draft.CatalogType != "image" && draft.CatalogType != "unknown" && draft.CatalogType != "other" {
@@ -209,8 +208,8 @@ func (s *Service) PutModels(ctx context.Context, admin int64, key string, input 
 		managementlog.SetResult(ctx, managementlog.Result{Outcome: managementlog.Rejected, Code: "validation_failed", Items: auditItems})
 		return out, nil
 	}
-	for _, item := range input.Models {
-		if item.Input.automatic {
+	for _, item := range validated {
+		if item.input.automaticSource != nil && item.input.automaticSource.Readiness == "ready" {
 			if _, err = ensureFixedUpstreamTx(ctx, tx, upstream, now); err != nil {
 				return out, err
 			}
@@ -226,7 +225,8 @@ func (s *Service) PutModels(ctx context.Context, admin int64, key string, input 
 		if err != nil {
 			return out, err
 		}
-		if err = storePreparedModelPolicyTx(ctx, tx, item.id, next, item.policy, now); err != nil {
+		receipt, err := storePreparedModelPolicyTx(ctx, tx, item.id, next, item.policy, now)
+		if err != nil {
 			return out, err
 		}
 		var current any = item.expected
@@ -243,7 +243,7 @@ func (s *Service) PutModels(ctx context.Context, admin int64, key string, input 
 			}
 			cancelled = append(cancelled, stopped...)
 		}
-		out.Value.Receipts = append(out.Value.Receipts, ModelReceipt{ID: item.id, Revision: strconv.FormatInt(next, 10), CapabilityRevision: strconv.FormatInt(next, 10), PricingRevision: strconv.FormatInt(next, 10)})
+		out.Value.Receipts = append(out.Value.Receipts, receipt)
 	}
 	auditItems := make([]managementlog.Item, 0, len(validated))
 	for _, item := range validated {

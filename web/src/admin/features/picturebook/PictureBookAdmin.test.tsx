@@ -189,13 +189,14 @@ describe('image configuration boundaries', () => {
       ...adminModelFixture(),
       parameter_capabilities: adminModelFixture().parameter_capabilities.map((entry, index) => ({
         ...entry,
-        source: index === 0 ? 'profile' : index === 1 ? 'discovered' : 'manual',
+        source: index === 0 ? 'inherited' : index === 1 ? 'discovered' : 'manual',
         overridden: index === 2,
         conflict: index === 2,
       })),
       upstream_model_id: 'synthetic-image',
       metadata: {},
       configured: true,
+      missing: true,
       enabled: true,
       mapping: { model_pointer: '', parameters: {}, constants: [] },
       capability_revision: '2',
@@ -207,6 +208,11 @@ describe('image configuration boundaries', () => {
       { station: 'admin', role: 'admin' },
     );
     expect(screen.queryByLabelText(/JSON/)).not.toBeInTheDocument();
+    const enabled = screen.getByLabelText('Make this model available');
+    await view.user.click(enabled);
+    expect(enabled).toBeEnabled();
+    await view.user.click(enabled);
+    expect(screen.getByText(/Parameters retained from earlier settings.*Prompt/)).toBeVisible();
     expect(screen.queryByLabelText('Public display name')).not.toBeInTheDocument();
     await view.user.click(screen.getByText('Try parameters and prices (no charge)'));
     await view.user.type(screen.getByLabelText(/^Prompt/), 'Synthetic sample');

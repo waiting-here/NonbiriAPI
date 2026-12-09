@@ -63,7 +63,7 @@ func (s *Service) CheckModel(ctx context.Context, admin int64, input CheckInput)
 	}
 	var draft ModelInput
 	if input.Draft.automatic {
-		draft, err = automaticModelInput(model, input.Draft, true)
+		draft, err = automaticModelInput(model, input.Draft, nil)
 	} else {
 		draft, err = normalizeModel(input.Draft)
 	}
@@ -88,7 +88,7 @@ func (s *Service) CheckModel(ctx context.Context, admin int64, input CheckInput)
 	if draft.SizeCapability != nil && draft.SizeCapability.Validate() != nil {
 		return issue("draft.size_capability", "invalid_size", "Review the linked size capability.")
 	}
-	if draft.Enabled && !draft.CapabilityConfirmed && model.readiness != "legacy" && model.readiness != "ready" {
+	if draft.Enabled && !draft.CapabilityConfirmed && model.readiness != "ready" {
 		return issue("draft.capability_confirmed", "capability_unconfirmed", "Confirm supported parameters before enabling this model.")
 	}
 	mapping := draft.Mapping
@@ -110,7 +110,7 @@ func (s *Service) CheckModel(ctx context.Context, admin int64, input CheckInput)
 	} else {
 		parameters.ExpectedModelRevision = draft.ExpectedRevision
 	}
-	if draft.automatic || isFixedAdapter(upstream) {
+	if draft.automaticSource != nil || isFixedAdapter(upstream) {
 		if err = validateFixedNumbers(parameters, draft.Parameters); err != nil {
 			return issue("parameters", "invalid_parameters", "Review the exact numeric values, ranges, and allowed choices.")
 		}

@@ -289,7 +289,7 @@ export function decodeAdminModel(value: unknown) {
         key: oneOf(entry.key, parameterKeys, 'parameter key'),
         source: oneOf(
           entry.source,
-          ['discovered', 'profile', 'manual', 'unknown', 'legacy'],
+          ['discovered', 'profile', 'manual', 'unknown', 'inherited'],
           'parameter source',
         ),
         support: oneOf(entry.support, ['supported', 'unsupported', 'unknown'], 'parameter support'),
@@ -328,7 +328,7 @@ export function decodeAdminModel(value: unknown) {
       ? {
           capability_readiness: oneOf(
             v.capability_readiness,
-            ['legacy', 'pending', 'ready'],
+            ['pending', 'ready'],
             'capability readiness',
           ),
         }

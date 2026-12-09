@@ -165,8 +165,7 @@ func (s *Service) PutModelsSettings(ctx context.Context, admin int64, key string
 	return s.PutModels(ctx, admin, key, batch)
 }
 
-func automaticModelInput(previous modelSnapshot, requested ModelInput, preserveEnabled bool) (ModelInput, error) {
-	capability := compileFixedCapability(previous.metadata)
+func automaticModelInput(previous modelSnapshot, requested ModelInput, discovered *fixedCapability) (ModelInput, error) {
 	input := previous.input
 	input.ExpectedRevision, input.Enabled, input.Price, input.Pricing = requested.ExpectedRevision, requested.Enabled, requested.Price, requested.Pricing
 	input.automatic = true
@@ -175,13 +174,17 @@ func automaticModelInput(previous modelSnapshot, requested ModelInput, preserveE
 		pricing.Default = input.Price
 		input.Pricing = &pricing
 	}
-	input.Mapping = fixedMapping()
-	if !capability.recognized && previous.revision > 0 && previous.readiness != "pending" {
-		// Missing new metadata cannot manufacture a capability for a new model,
-		// nor revoke an existing immutable policy that remains valid locally.
+	if previous.readiness == "ready" && discovered == nil {
+		// Price and availability edits use the accepted capability and mapping.
 		input.SizeCapability, input.CatalogType = previous.size, previous.catalogType
 		return normalizeModel(input)
 	}
+	if discovered == nil {
+		capability := compileFixedCapability(previous.metadata)
+		discovered = &capability
+	}
+	capability := discovered
+	input.Mapping = fixedMapping()
 	input.Parameters, input.Combinations = capability.rules, []CombinationRule{}
 	input.SizeCapability, input.CatalogType = capability.compiled.Size, capability.compiled.CatalogType
 	input.CapabilityConfirmed = capability.compiled.Readiness == "ready"
@@ -190,23 +193,16 @@ func automaticModelInput(previous modelSnapshot, requested ModelInput, preserveE
 		input.DisplayName = fixedDisplayName(previous.upstreamID, capability.name)
 		input.Description = ""
 	}
-	if input.Enabled && !input.CapabilityConfirmed && !(preserveEnabled && previous.input.Enabled) {
+	if input.Enabled && !input.CapabilityConfirmed && !previous.input.Enabled {
 		return input, invalidPolicy("input.enabled", "unsupported_metadata", "This model cannot be enabled because its upstream metadata is missing or unsupported. Refresh the catalog or choose another image model.")
 	}
 	return normalizeModel(input)
 }
 
-func prepareAutomaticPolicy(input ModelInput, metadata json.RawMessage) (preparedModelPolicy, error) {
-	pricing := legacyPricing(input.Price)
-	if input.Pricing != nil {
-		pricing = *input.Pricing
-	}
-	if pricing.Default != input.Price || ValidatePricingPolicy(pricing) != nil {
-		return preparedModelPolicy{}, invalidPolicy("input.pricing", "invalid_price", "Review the model's default and size prices.")
-	}
-	unit, err := parsePayment(pricing.Default, 1)
+func prepareAutomaticPolicy(input ModelInput, previous modelSnapshot) (preparedModelPolicy, error) {
+	prepared, err := prepareModelPrices(input, previous)
 	if err != nil {
-		return preparedModelPolicy{}, err
+		return prepared, err
 	}
 	source, err := json.Marshal(input.automaticSource)
 	if err != nil || len(source) > maxJSON {
@@ -217,13 +213,11 @@ func prepareAutomaticPolicy(input ModelInput, metadata json.RawMessage) (prepare
 		return preparedModelPolicy{}, ErrInvalid
 	}
 	manual, _ := json.Marshal(effectivePolicy{Parameters: []ParameterRule{}, Combinations: []CombinationRule{}, Mapping: normalizeMapping(Mapping{})})
-	tiers, _ := json.Marshal(pricing.Tiers)
-	sizes, _ := json.Marshal(pricing.Sizes)
-	if len(tiers) > 16384 || len(sizes) > maxJSON {
-		return preparedModelPolicy{}, invalidPolicy("input.pricing", "invalid_price", "Review the model's tier and exact-size prices.")
-	}
-	hash := sha256.Sum256(append(append([]byte(nil), source...), metadata...))
-	return preparedModelPolicy{readiness: input.automaticSource.Readiness, sourceRaw: string(source), manualRaw: string(manual), effectiveRaw: string(effective), candidateHash: hash[:], fallback: pricing.Fallback, tiersRaw: string(tiers), sizesRaw: string(sizes), paperMag: encodeAmount(unit.Paper), brushMag: encodeAmount(unit.Brush)}, nil
+	hash := sha256.Sum256(append(append([]byte(nil), source...), previous.metadata...))
+	prepared.readiness = input.automaticSource.Readiness
+	prepared.sourceRaw, prepared.manualRaw, prepared.effectiveRaw = string(source), string(manual), string(effective)
+	prepared.candidateHash = hash[:]
+	return prepared, nil
 }
 
 func refreshAutomaticModelsTx(ctx context.Context, tx *sql.Tx, control string, now int64) error {
@@ -260,15 +254,16 @@ func refreshAutomaticModelTx(ctx context.Context, tx *sql.Tx, id string, now int
 		return err
 	}
 	capability := compileFixedCapability(previous.metadata)
-	if !capability.recognized {
+	if !capability.recognized || (len(previous.inherited.Parameters) > 0 && capability.compiled.Readiness != "ready" && capability.compiled.CatalogType != "other") {
+		// Incomplete metadata cannot replace an accepted inherited policy.
 		return nil
 	}
 	pricing := previous.pricing
-	input, err := automaticModelInput(previous, ModelInput{ExpectedRevision: strconv.FormatInt(previous.revision, 10), Enabled: previous.input.Enabled, Price: previous.input.Price, Pricing: &pricing}, true)
+	input, err := automaticModelInput(previous, ModelInput{ExpectedRevision: strconv.FormatInt(previous.revision, 10), Enabled: previous.input.Enabled, Price: previous.input.Price, Pricing: &pricing}, &capability)
 	if err != nil {
 		return err
 	}
-	if reflect.DeepEqual(previous.input.Parameters, input.Parameters) && reflect.DeepEqual(previous.input.Combinations, input.Combinations) && reflect.DeepEqual(previous.input.Mapping, input.Mapping) && reflect.DeepEqual(previous.size, input.SizeCapability) && previous.readiness == capability.compiled.Readiness && previous.catalogType == input.CatalogType {
+	if len(previous.inherited.Parameters) == 0 && previous.inherited.CatalogType == "" && reflect.DeepEqual(previous.input.Parameters, input.Parameters) && reflect.DeepEqual(previous.input.Combinations, input.Combinations) && reflect.DeepEqual(previous.input.Mapping, input.Mapping) && reflect.DeepEqual(previous.size, input.SizeCapability) && previous.readiness == capability.compiled.Readiness && previous.catalogType == input.CatalogType {
 		return nil
 	}
 	if previous.revision == math.MaxInt64 {
@@ -285,11 +280,11 @@ func refreshAutomaticModelTx(ctx context.Context, tx *sql.Tx, id string, now int
 	if err != nil {
 		return err
 	}
-	prepared, err := prepareAutomaticPolicy(input, previous.metadata)
+	prepared, err := prepareAutomaticPolicy(input, previous)
 	if err != nil {
 		return err
 	}
-	if err = storePreparedModelPolicyTx(ctx, tx, id, next, prepared, now); err != nil {
+	if _, err = storePreparedModelPolicyTx(ctx, tx, id, next, prepared, now); err != nil {
 		return err
 	}
 	return requireOne(tx.ExecContext(ctx, "UPDATE image_activity_models SET current_revision=? WHERE id=? AND current_revision=?", next, id, previous.revision))
