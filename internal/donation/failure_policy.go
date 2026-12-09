@@ -33,6 +33,11 @@ type FailurePolicy struct {
 	Revision                string `json:"revision"`
 }
 
+// ReplayFailurePolicy returns the recorded policy under its current public DTO.
+func ReplayFailurePolicy(decision idempotency.Decision) (resources.MutationResult[FailurePolicy], error) {
+	return replay[FailurePolicy](decision)
+}
+
 func readFailurePolicyTx(ctx context.Context, tx *sql.Tx, donationID, keyID int64, at ...int64) (FailurePolicy, error) {
 	var out FailurePolicy
 	var streak []byte
@@ -204,7 +209,7 @@ func (s *Service) failurePolicy(ctx context.Context, actorID int64, role reviewe
 		return empty, err
 	}
 	if decision.Kind == idempotency.Replay {
-		return replay[FailurePolicy](decision)
+		return ReplayFailurePolicy(decision)
 	}
 	value, err := updateFailurePolicyTx(ctx, tx, actorID, auditRole, donationID, keyID, expected, threshold, now)
 	if err != nil {

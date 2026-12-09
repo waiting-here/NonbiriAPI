@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/waiting-here/NonbiriAPI/internal/charityscope"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 )
 
@@ -199,6 +201,57 @@ func TestAutomaticBackoffLegacyReceiptsKeepOutcomeWithoutRetiredFields(t *testin
 	var replayPolicy FailurePolicy
 	if err := decoder.Decode(&replayPolicy); err != nil || replayPolicy.Revision != p.Revision || replayPolicy.FailureDisableThreshold != "11" {
 		t.Fatal(replayPolicy, err)
+	}
+}
+
+func TestFailurePolicyReplayPreservesRecordedBackoffPresence(t *testing.T) {
+	const facts = `"donation_id":"1","donation_key_id":"2","failure_disable_threshold":"3","failure_streak":"4","failure_disabled":true,"revision":"5"`
+	for _, status := range []string{"", `"smart_backoff":null,`, `"smart_backoff":{"state":"waiting","reason":"quota","source":"custom_rule","retry_at":42},`} {
+		extra := ""
+		if status != "" {
+			extra = `"smart_backoff_profile":"day","smart_backoff_rules":[],`
+		}
+		historical := []byte("{" + status + extra + facts + "}")
+		want := "{" + status + facts + "}"
+		got, err := ReplayFailurePolicy(idempotency.Decision{Kind: idempotency.Replay, HTTPStatus: http.StatusOK, ResponseBody: historical})
+		var expected, actual map[string]any
+		if err != nil || json.Unmarshal([]byte(want), &expected) != nil || json.Unmarshal(got.Body, &actual) != nil ||
+			!reflect.DeepEqual(expected, actual) || !got.Replayed || got.Status != http.StatusOK || got.Value.FailureStreak != "4" {
+			t.Fatalf("failure policy replay %s, want %s: %v", got.Body, want, err)
+		}
+	}
+}
+
+func TestRecordedDonationProjectionsPreserveSuppliedFields(t *testing.T) {
+	const amount = "340282366920938463463374607431768211455"
+	original := []byte(`{"id":"1","keys":[{"id":"2","usage":{"tokens_used":"` + amount + `"},"service_statuses":[],"smart_backoff":null,"smart_backoff_profile":"day","smart_backoff_rules":[]}]}`)
+	before := bytes.Clone(original)
+	first, err := replay[Donation](idempotency.Decision{ResponseBody: original})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]json.RawMessage
+	var keys []map[string]json.RawMessage
+	if json.Unmarshal(first.Body, &got) != nil || json.Unmarshal(got["keys"], &keys) != nil || len(keys) != 1 ||
+		len(got) != 2 || len(keys[0]) != 4 || string(keys[0]["smart_backoff"]) != "null" || string(keys[0]["service_statuses"]) != "[]" ||
+		string(keys[0]["usage"]) != `{"tokens_used":"`+amount+`"}` {
+		t.Fatalf("supplied donation fields changed: %s", first.Body)
+	}
+	again, err := replay[Donation](idempotency.Decision{ResponseBody: first.Body})
+	if err != nil || !bytes.Equal(original, before) || !bytes.Equal(again.Body, first.Body) {
+		t.Fatal("unstable or mutated donation receipt", err)
+	}
+
+	const narrow = `{"key":{"id":"2","smart_backoff_profile":"none","smart_backoff_rules":[]},"donation_revision":"9"}`
+	body := []byte(narrow)
+	var receipt ManagedKeyReceipt
+	if err := json.Unmarshal(body, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	projected, err := replayManagedKeyReceipt(t.Context(), nil, idempotency.Decision{ResponseBody: body}, charityscope.Scope{}, receipt)
+	if err != nil || bytes.Contains(projected.body, []byte("smart_backoff_profile")) || bytes.Contains(projected.body, []byte("smart_backoff_rules")) ||
+		projected.trainee.DonationRevision != "9" || projected.trainee.Key.ID != "2" || string(body) != narrow {
+		t.Fatal("narrow key receipt changed", err)
 	}
 }
 

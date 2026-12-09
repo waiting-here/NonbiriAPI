@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/donation"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
-	"github.com/waiting-here/NonbiriAPI/internal/smartbackoff"
 	"github.com/waiting-here/NonbiriAPI/internal/strictjson"
 )
 
@@ -155,7 +155,8 @@ func (s *Service) setFailurePolicy(ctx context.Context, userID int64, key string
 		return nil, err
 	}
 	if decision.Kind == idempotency.Replay {
-		return smartbackoff.ProjectReceipt(decision.ResponseBody)
+		out, err := donation.ReplayFailurePolicy(decision)
+		return out.Body, err
 	}
 	value, err := s.donations.SetFailurePolicyStewardInTransaction(ctx, tx, userID, donationID, keyID, expected, input.Threshold)
 	if err != nil {

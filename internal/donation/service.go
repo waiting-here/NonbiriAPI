@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
-	"github.com/waiting-here/NonbiriAPI/internal/smartbackoff"
 	"math/big"
 	"net/http"
 	"reflect"
@@ -934,17 +933,10 @@ func (s *Service) manageKey(
 }
 
 func replayRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.Decision, role reviewerRole, actorID, donationID int64) (roleDonationMutation, error) {
-	stored, _, err := unwrapReviewReceipt(decision.ResponseBody)
-	if err != nil {
-		return roleDonationMutation{}, err
-	}
-	body, err := smartbackoff.ProjectReceipt(stored)
-	if err != nil {
-		return roleDonationMutation{}, ErrInvariant
-	}
-	result := roleDonationMutation{status: decision.HTTPStatus, body: body, replayed: true}
+	stored := decision.ResponseBody
+	result := roleDonationMutation{status: decision.HTTPStatus, replayed: true}
 	if role == reviewerSteward || role == reviewerGranted || role == reviewerTrainee {
-		if err := json.Unmarshal(stored, &result.steward); err != nil {
+		if err := json.Unmarshal(stored, &result.steward); err != nil || result.steward.ID == "" {
 			return roleDonationMutation{}, ErrInvariant
 		}
 		if result.steward.Handling.State == "" {
@@ -993,7 +985,9 @@ func replayRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.De
 		}
 		return result, nil
 	}
-	if err := json.Unmarshal(stored, &result.admin); err != nil {
+	var err error
+	result.body, err = adminReceiptFields.decode(stored, &result.admin)
+	if err != nil || result.admin.ID == "" {
 		return roleDonationMutation{}, ErrInvariant
 	}
 	changed := false
@@ -1021,7 +1015,6 @@ func replayRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.De
 		}
 	}
 	if changed {
-		var err error
 		result.body, err = json.Marshal(result.admin)
 		if err != nil {
 			return roleDonationMutation{}, ErrInvariant
@@ -1413,19 +1406,20 @@ func beginMutation(ctx context.Context, tx *sql.Tx, actorKind string, actorID in
 
 func replay[T any](decision idempotency.Decision) (resources.MutationResult[T], error) {
 	var value T
-	if len(decision.ResponseBody) != 0 {
-		if err := json.Unmarshal(decision.ResponseBody, &value); err != nil {
-			return resources.MutationResult[T]{}, ErrInvariant
+	body := decision.ResponseBody
+	var err error
+	switch v := any(&value).(type) {
+	case *Donation:
+		body, err = ownerReceiptFields.decode(body, v)
+	case *FailurePolicy:
+		body, err = policyReceiptFields.decode(body, v)
+	default:
+		if len(body) != 0 {
+			err = json.Unmarshal(body, &value)
 		}
 	}
-	body := append([]byte(nil), decision.ResponseBody...)
-	switch any(value).(type) {
-	case Donation, FailurePolicy, ManagedKeyReceipt:
-		var err error
-		body, err = smartbackoff.ProjectReceipt(body)
-		if err != nil {
-			return resources.MutationResult[T]{}, ErrInvariant
-		}
+	if err != nil {
+		return resources.MutationResult[T]{}, ErrInvariant
 	}
 	return resources.MutationResult[T]{Value: value, Status: decision.HTTPStatus,
 		Body: body, Replayed: true}, nil
