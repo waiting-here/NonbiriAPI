@@ -29,6 +29,28 @@ func responseIdentityFrames(id, usage string) []string {
 	return append(frames, "data: [DONE]\n\n")
 }
 
+func TestAzureFilterAnnotationsSurroundRealStreamOutput(t *testing.T) {
+	const prompt = `{"id":"","object":"","created":0,"model":"","choices":[],"prompt_filter_results":[{"prompt_index":0,"content_filter_results":{}}],"usage":null}`
+	const annotation = `{"id":"","object":"","created":0,"model":"","choices":[{"index":0,"finish_reason":null,"content_filter_results":{"filtered":true},"content_filter_offsets":{"start_offset":0,"end_offset":2}}],"usage":null}`
+	for _, flatten := range []bool{false, true} {
+		frames := []string{
+			"data: " + prompt + "\n\n",
+			"data: " + responseIdentityChunk("upstream-id", `{"content":"Hi"}`, `null`) + "\n\n",
+			"data: " + responseIdentityChunk("upstream-id", `{}`, `"content_filter"`) + "\n\n",
+			"data: " + annotation + "\n\n",
+			"data: [DONE]\n\n",
+		}
+		result, body := responseIdentityAttempt(t, frames, flatten, nil, "test-material")
+		if !result.Success || body != strings.Join(frames, "") {
+			t.Fatalf("flatten=%v result=%+v body=%s", flatten, result, body)
+		}
+		result, body = responseIdentityAttempt(t, []string{frames[0], frames[3], frames[4]}, flatten, nil, "test-material")
+		if result.Success || result.Committed || body != "" {
+			t.Fatalf("annotations established completion: flatten=%v result=%+v body=%s", flatten, result, body)
+		}
+	}
+}
+
 func responseIdentityAttempt(t *testing.T, frames []string, flatten bool, config func(*AdapterConfig), secret string) (AttemptResult, string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeSSE(w, frames...) }))

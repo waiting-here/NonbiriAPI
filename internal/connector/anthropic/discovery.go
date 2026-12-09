@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/backend"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
@@ -278,181 +277,57 @@ func modelsPageURL(catalogURL, cursor string) (string, error) {
 
 func parseModelsPage(body []byte) ([]connectorcontract.DiscoveredModel, bool, string, error) {
 	root, err := strictObject(body)
-	if err != nil || !onlyKeys(root, "data", "has_more", "first_id", "last_id") || len(root) != 4 {
-		return nil, false, "", ErrInvalidResponse
-	}
-	var hasMore bool
-	if json.Unmarshal(root["has_more"], &hasMore) != nil {
-		return nil, false, "", ErrInvalidResponse
-	}
-	firstID, firstPresent, err := parsePageAnchor(root["first_id"])
 	if err != nil {
-		return nil, false, "", err
-	}
-	lastID, lastPresent, err := parsePageAnchor(root["last_id"])
-	if err != nil {
-		return nil, false, "", err
-	}
-	var entries []json.RawMessage
-	if json.Unmarshal(root["data"], &entries) != nil || len(entries) > 100 {
 		return nil, false, "", ErrInvalidResponse
 	}
-	if len(entries) == 0 {
-		if firstPresent || lastPresent || hasMore {
+	var entries []map[string]json.RawMessage
+	if json.Unmarshal(root["data"], &entries) != nil || entries == nil || len(entries) > 100 {
+		return nil, false, "", ErrInvalidResponse
+	}
+	// Some compatible catalogs omit pagination metadata. A full requested
+	// page still needs a follow-up before replacing a complete catalog.
+	hasMore := len(entries) == 100
+	if raw, ok := root["has_more"]; ok {
+		switch string(bytes.TrimSpace(raw)) {
+		case "true":
+			hasMore = true
+		case "false":
+			hasMore = false
+		default:
 			return nil, false, "", ErrInvalidResponse
 		}
-		return []connectorcontract.DiscoveredModel{}, false, "", nil
-	}
-	if !firstPresent || !lastPresent {
-		return nil, false, "", ErrInvalidResponse
 	}
 	models := make([]connectorcontract.DiscoveredModel, 0, len(entries))
-	for _, raw := range entries {
-		entry, err := strictObject(raw)
-		if err != nil || !onlyKeys(entry, "id", "type", "display_name", "created_at", "capabilities", "max_input_tokens", "max_tokens") {
-			return nil, false, "", ErrInvalidResponse
-		}
+	for _, entry := range entries {
 		var id, kind string
-		if json.Unmarshal(entry["id"], &id) != nil || !validOpaqueRunes(id, 512, true) ||
-			json.Unmarshal(entry["type"], &kind) != nil || kind != "model" {
+		if json.Unmarshal(entry["id"], &id) != nil || !validOpaqueRunes(id, 512, true) {
 			return nil, false, "", ErrInvalidResponse
 		}
-		if rawDisplay, ok := entry["display_name"]; ok {
-			if bytes.Equal(bytes.TrimSpace(rawDisplay), []byte("null")) {
-				return nil, false, "", ErrInvalidResponse
-			}
-			var display string
-			if json.Unmarshal(rawDisplay, &display) != nil || !validOpaqueRunes(display, 512, false) {
-				return nil, false, "", ErrInvalidResponse
-			}
-		}
-		if rawCreated, ok := entry["created_at"]; ok {
-			if bytes.Equal(bytes.TrimSpace(rawCreated), []byte("null")) {
-				return nil, false, "", ErrInvalidResponse
-			}
-			var created string
-			if json.Unmarshal(rawCreated, &created) != nil || created == "" || len(created) > 128 {
-				return nil, false, "", ErrInvalidResponse
-			}
-			if _, err := time.Parse(time.RFC3339, created); err != nil {
-				return nil, false, "", ErrInvalidResponse
-			}
-		}
-		if validateModelCapabilities(entry["capabilities"]) != nil || validateNullableNonnegativeInt(entry["max_input_tokens"]) != nil || validateNullableNonnegativeInt(entry["max_tokens"]) != nil {
+		if raw, ok := entry["type"]; ok && (json.Unmarshal(raw, &kind) != nil || kind != "model") {
 			return nil, false, "", ErrInvalidResponse
 		}
 		models = append(models, connectorcontract.DiscoveredModel{ID: id, Provider: "anthropic"})
 	}
-	if models[0].ID != firstID || models[len(models)-1].ID != lastID {
+	var firstID, lastID string
+	if len(models) != 0 {
+		firstID, lastID = models[0].ID, models[len(models)-1].ID
+	}
+	if !matchesPageAnchor(root["first_id"], firstID) || !matchesPageAnchor(root["last_id"], lastID) ||
+		hasMore && (lastID == "" || len(lastID) > MaxCursorBytes) {
 		return nil, false, "", ErrInvalidResponse
 	}
 	return models, hasMore, lastID, nil
 }
 
-func parsePageAnchor(raw []byte) (string, bool, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if bytes.Equal(trimmed, []byte("null")) {
-		return "", false, nil
+func matchesPageAnchor(raw json.RawMessage, expected string) bool {
+	if raw == nil {
+		return true
 	}
-	var value string
-	if len(trimmed) == 0 || json.Unmarshal(trimmed, &value) != nil || !validOpaqueRunes(value, 512, true) || len([]byte(value)) > MaxCursorBytes {
-		return "", false, ErrInvalidResponse
+	if expected == "" {
+		return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 	}
-	return value, true, nil
-}
-
-func validateNullableNonnegativeInt(raw []byte) error {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil
-	}
-	var value int64
-	if json.Unmarshal(trimmed, &value) != nil || value < 0 {
-		return ErrInvalidResponse
-	}
-	return nil
-}
-
-func validateModelCapabilities(raw []byte) error {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil
-	}
-	object, err := strictObject(trimmed)
-	if err != nil || !onlyKeys(object, "batch", "citations", "code_execution", "context_management", "effort", "image_input", "pdf_input", "structured_outputs", "thinking") || len(object) != 9 {
-		return ErrInvalidResponse
-	}
-	for _, name := range []string{"batch", "citations", "code_execution", "image_input", "pdf_input", "structured_outputs"} {
-		if validateCapabilitySupport(object[name]) != nil {
-			return ErrInvalidResponse
-		}
-	}
-	contextObject, err := strictObject(object["context_management"])
-	if err != nil || !onlyKeys(contextObject, "clear_thinking_20251015", "clear_tool_uses_20250919", "compact_20260112", "supported") {
-		return ErrInvalidResponse
-	}
-	var contextSupported bool
-	if json.Unmarshal(contextObject["supported"], &contextSupported) != nil {
-		return ErrInvalidResponse
-	}
-	for _, name := range []string{"clear_thinking_20251015", "clear_tool_uses_20250919", "compact_20260112"} {
-		if rawValue, ok := contextObject[name]; ok && validateOptionalCapabilitySupport(rawValue) != nil {
-			return ErrInvalidResponse
-		}
-	}
-	effortObject, err := strictObject(object["effort"])
-	if err != nil || !onlyKeys(effortObject, "high", "low", "max", "medium", "xhigh", "supported") {
-		return ErrInvalidResponse
-	}
-	var effortSupported bool
-	if json.Unmarshal(effortObject["supported"], &effortSupported) != nil {
-		return ErrInvalidResponse
-	}
-	for _, name := range []string{"high", "low", "max", "medium"} {
-		if validateCapabilitySupport(effortObject[name]) != nil {
-			return ErrInvalidResponse
-		}
-	}
-	if rawXHigh, ok := effortObject["xhigh"]; ok && validateOptionalCapabilitySupport(rawXHigh) != nil {
-		return ErrInvalidResponse
-	}
-	thinkingObject, err := strictObject(object["thinking"])
-	if err != nil || !onlyKeys(thinkingObject, "supported", "types") || len(thinkingObject) != 2 {
-		return ErrInvalidResponse
-	}
-	var thinkingSupported bool
-	if json.Unmarshal(thinkingObject["supported"], &thinkingSupported) != nil {
-		return ErrInvalidResponse
-	}
-	typesObject, err := strictObject(thinkingObject["types"])
-	if err != nil || !onlyKeys(typesObject, "adaptive", "enabled") || len(typesObject) != 2 {
-		return ErrInvalidResponse
-	}
-	for _, name := range []string{"adaptive", "enabled"} {
-		if validateCapabilitySupport(typesObject[name]) != nil {
-			return ErrInvalidResponse
-		}
-	}
-	return nil
-}
-
-func validateOptionalCapabilitySupport(raw []byte) error {
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return nil
-	}
-	return validateCapabilitySupport(raw)
-}
-
-func validateCapabilitySupport(raw []byte) error {
-	object, err := strictObject(raw)
-	if err != nil || !onlyKeys(object, "supported") || len(object) != 1 {
-		return ErrInvalidResponse
-	}
-	var supported bool
-	if json.Unmarshal(object["supported"], &supported) != nil {
-		return ErrInvalidResponse
-	}
-	return nil
+	var anchor string
+	return json.Unmarshal(raw, &anchor) == nil && anchor == expected
 }
 
 func nilEndpointClient(client backend.EndpointClient) bool {

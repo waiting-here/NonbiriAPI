@@ -659,10 +659,14 @@ func compilePrompt(raw []byte, profile *targetProfile) ([]any, error) {
 		if role == "developer" {
 			return nil, reject("native compile", "messages[].role", "developer role requires role_policy conversion for this connector")
 		}
-		if role == "system" {
-			if rawName, hasName := message["name"]; hasName && isNull(rawName) {
-				delete(message, "name")
+		if rawName, present := message["name"]; present && (role == "system" || role == "user" || role == "assistant") {
+			name, valid := text(rawName)
+			if !isNull(rawName) && (!valid || name != "") {
+				return nil, reject("protocol preflight", "messages[].name", "the native message cannot represent a participant name")
 			}
+			delete(message, "name")
+		}
+		if role == "system" {
 			if !only(message, "role", "content") {
 				return nil, errRequest
 			}
@@ -704,13 +708,6 @@ func compilePrompt(raw []byte, profile *targetProfile) ([]any, error) {
 			finished[id] = true
 			result = append(result, map[string]any{"role": "tool", "content": []any{entry}})
 			continue
-		}
-		if rawName, hasName := message["name"]; hasName {
-			if isNull(rawName) {
-				delete(message, "name")
-			} else if s, valid := text(rawName); valid && s == "" {
-				delete(message, "name")
-			}
 		}
 		if role == "assistant" {
 			cleanEmptyAssistantFields(message)

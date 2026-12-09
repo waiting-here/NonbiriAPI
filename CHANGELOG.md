@@ -16,6 +16,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Recover a donation key edit after a connection loss. If the steward's access has changed, the stations show the originally saved values alongside the current settings.
 - Reduce SQLite work in charity availability, fishing rankings, credit history and ledger retention. Lake Notes serves current profiles and casts through its read pool.
 - Preserve existing picture-book model settings and accepted prices when upgrading capability records. Later price or availability edits use the current storage format.
+- Accept extended Anthropic model catalogs, Azure Chat filter annotations and new Gateway warning metadata. Gateway embedding responses support rows up to 65,536 dimensions.
 - Upgrade storage to schema 63 and account exports to format 42. The standalone converter accepts released schemas 54, 55, 56, 59 and 62. Update DOMPurify and the locked minimatch development dependency.
 
 ## 1.5.0

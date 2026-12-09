@@ -188,8 +188,8 @@ func TestModelDiscoveryFailureBoundaries(t *testing.T) {
 		{name: "other non-2xx", do: func(*http.Request) (*http.Response, error) {
 			return fakeResponse(http.StatusBadGateway, "application/json", `{"private":"sk-boundary"}`), nil
 		}, wantFailure: connectorcontract.DiscoveryFailureUnavailable, wantStatus: http.StatusBadGateway, wantReceived: true, wantDiag: "upstream returned status 502", wantCalls: 1},
-		{name: "nonstandard response", do: func(*http.Request) (*http.Response, error) {
-			return fakeResponse(http.StatusOK, "application/json", `{"data":[],"has_more":false,"unknown":1}`), nil
+		{name: "invalid data array", do: func(*http.Request) (*http.Response, error) {
+			return fakeResponse(http.StatusOK, "application/json", `{"data":null,"has_more":false,"unknown":1}`), nil
 		}, wantFailure: connectorcontract.DiscoveryFailureProtocol, wantStatus: http.StatusOK, wantReceived: true, wantDiag: "invalid upstream models response", wantCalls: 1},
 		{name: "malformed response", do: func(*http.Request) (*http.Response, error) {
 			return fakeResponse(http.StatusOK, "application/json", `{"data":`), nil
@@ -374,26 +374,19 @@ func TestParseModelsPageAcceptsCurrentOfficialAndCompatibleModelInfoShape(t *tes
 	}
 }
 
-func TestParseModelsPageRejectsInvalidPaginationAndModelInfo(t *testing.T) {
+func TestParseModelsPageRejectsInvalidPageIdentity(t *testing.T) {
 	baseEntry := `{"id":"m1","type":"model"}`
 	tests := []struct {
 		name string
 		body string
 	}{
-		{name: "missing first id", body: `{"data":[` + baseEntry + `],"has_more":false,"last_id":"m1"}`},
-		{name: "missing last id", body: `{"data":[` + baseEntry + `],"has_more":false,"first_id":"m1"}`},
+		{name: "invalid has more", body: `{"data":[],"has_more":null}`},
+		{name: "missing model ID", body: `{"data":[{"type":"model"}]}`},
+		{name: "different resource", body: `{"data":[{"id":"m1","type":"task"}]}`},
 		{name: "first mismatch", body: `{"data":[` + baseEntry + `],"has_more":false,"first_id":"other","last_id":"m1"}`},
 		{name: "last mismatch", body: `{"data":[` + baseEntry + `],"has_more":false,"first_id":"m1","last_id":"other"}`},
 		{name: "empty nonnull anchors", body: `{"data":[],"has_more":false,"first_id":"m1","last_id":"m1"}`},
 		{name: "empty has more", body: `{"data":[],"has_more":true,"first_id":null,"last_id":null}`},
-		{name: "negative max input", body: `{"data":[{"id":"m1","type":"model","max_input_tokens":-1}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
-		{name: "fraction max tokens", body: `{"data":[{"id":"m1","type":"model","max_tokens":1.5}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
-		{name: "invalid created at", body: `{"data":[{"id":"m1","type":"model","created_at":"not-a-time"}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
-		{name: "null display name", body: `{"data":[{"id":"m1","type":"model","display_name":null}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
-		{name: "null created at", body: `{"data":[{"id":"m1","type":"model","created_at":null}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
-		{name: "unknown capability", body: `{"data":[{"id":"m1","type":"model","capabilities":{"future":{"supported":true}}}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
-		{name: "unknown nested capability", body: `{"data":[{"id":"m1","type":"model","capabilities":{"batch":{"supported":true,"future":1}}}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
-		{name: "missing required capability", body: `{"data":[{"id":"m1","type":"model","capabilities":{"batch":{"supported":true}}}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -402,6 +395,43 @@ func TestParseModelsPageRejectsInvalidPaginationAndModelInfo(t *testing.T) {
 				t.Fatalf("models=%+v err=%v", models, err)
 			}
 		})
+	}
+}
+
+func TestParseModelsPageProjectsCatalogFields(t *testing.T) {
+	baseEntry := `{"id":"m1","type":"model"}`
+	for _, test := range []struct{ name, body string }{
+		{name: "data only", body: `{"data":[{"id":"m1"}],"request_info":{"revision":3}}`},
+		{name: "missing first id", body: `{"data":[` + baseEntry + `],"has_more":false,"last_id":"m1"}`},
+		{name: "missing last id", body: `{"data":[` + baseEntry + `],"has_more":false,"first_id":"m1"}`},
+		{name: "negative max input", body: `{"data":[{"id":"m1","type":"model","max_input_tokens":-1}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
+		{name: "fraction max tokens", body: `{"data":[{"id":"m1","type":"model","max_tokens":1.5}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
+		{name: "invalid created at", body: `{"data":[{"id":"m1","type":"model","created_at":"not-a-time"}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
+		{name: "null display name", body: `{"data":[{"id":"m1","type":"model","display_name":null}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
+		{name: "null created at", body: `{"data":[{"id":"m1","type":"model","created_at":null}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
+		{name: "unknown capability", body: `{"data":[{"id":"m1","type":"model","capabilities":{"future":{"supported":true}}}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
+		{name: "unknown nested capability", body: `{"data":[{"id":"m1","type":"model","capabilities":{"batch":{"supported":true,"future":1}}}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
+		{name: "missing required capability", body: `{"data":[{"id":"m1","type":"model","capabilities":{"batch":{"supported":true}}}],"has_more":false,"first_id":"m1","last_id":"m1"}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			models, more, last, err := parseModelsPage([]byte(test.body))
+			if err != nil || more || last != "m1" || len(models) != 1 || models[0].ID != "m1" || models[0].Provider != "anthropic" {
+				t.Fatalf("models=%v more=%v last=%q err=%v", models, more, last, err)
+			}
+		})
+	}
+	ids := make([]string, 100)
+	for i := range ids {
+		ids[i] = "m-" + strconv.Itoa(i)
+	}
+	var page map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(modelsPage(ids, false)), &page); err != nil {
+		t.Fatal(err)
+	}
+	body := append(append([]byte(`{"data":`), page["data"]...), '}')
+	_, more, last, err := parseModelsPage(body)
+	if err != nil || !more || last != "m-99" {
+		t.Fatalf("full page without metadata: more=%v last=%q err=%v", more, last, err)
 	}
 }
 

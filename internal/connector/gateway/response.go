@@ -168,7 +168,7 @@ func callerUsage(value contract.Usage) any {
 func finishReason(raw []byte) (string, error) {
 	value, err := parseObject(raw)
 	reason, ok := text(value["unified"])
-	if err != nil || !ok || !only(value, "unified", "raw") {
+	if err != nil || !ok {
 		return "", errResponse
 	}
 	if raw, exists := value["raw"]; exists && !isNull(raw) {
@@ -191,7 +191,8 @@ func finishReason(raw []byte) (string, error) {
 }
 
 // Provider warnings describe degraded or unsupported settings, not a failed
-// generation. Validate the known v3/v4 shapes without exposing private details.
+// generation. Known warnings retain their shape checks. New advisory types
+// stay private and do not determine completion.
 func warningsOK(raw []byte) bool {
 	if len(raw) == 0 {
 		return true
@@ -203,7 +204,7 @@ func warningsOK(raw []byte) bool {
 	for _, raw := range values {
 		warning, err := parseObject(raw)
 		kind, ok := text(warning["type"])
-		if err != nil || !ok {
+		if err != nil || !ok || kind == "" {
 			return false
 		}
 		switch kind {
@@ -227,8 +228,6 @@ func warningsOK(raw []byte) bool {
 			if _, ok := text(warning["message"]); !ok {
 				return false
 			}
-		default:
-			return false
 		}
 	}
 	return true
@@ -390,33 +389,16 @@ func translateEmbeddingRequest(raw []byte, request *openai.EmbeddingRequest) ([]
 	if request == nil || request.InputCount < 1 || (request.EncodingFormat != "float" && request.EncodingFormat != "base64") {
 		return nil, contract.Usage{}, errResponse
 	}
-	root, err := parseObject(raw)
+	root, vectors, err := readEmbeddingMatrix(raw, request)
 	if err != nil || !warningsOK(root["warnings"]) {
 		return nil, contract.Usage{}, errResponse
 	}
-	var vectors [][]json.RawMessage
-	if json.Unmarshal(root["embeddings"], &vectors) != nil || len(vectors) != request.InputCount {
-		return nil, contract.Usage{}, errResponse
-	}
-	dimensions := 0
 	data := make([]any, len(vectors))
 	for i, vector := range vectors {
-		if len(vector) == 0 || len(vector) > 65536 || dimensions != 0 && dimensions != len(vector) || request.Dimensions > 0 && len(vector) != request.Dimensions {
-			return nil, contract.Usage{}, errResponse
-		}
-		dimensions = len(vector)
-		converted := make([]float64, len(vector))
-		for j, rawNumber := range vector {
-			var n float64
-			if isNull(rawNumber) || json.Unmarshal(rawNumber, &n) != nil || math.IsNaN(n) || math.IsInf(n, 0) {
-				return nil, contract.Usage{}, errResponse
-			}
-			converted[j] = n
-		}
-		var value any = converted
+		var value any = vector
 		if request.EncodingFormat == "base64" {
-			encoded := make([]byte, 4*len(converted))
-			for j, n := range converted {
+			encoded := make([]byte, 4*len(vector))
+			for j, n := range vector {
 				f := float32(n)
 				if math.IsInf(float64(f), 0) {
 					clear(encoded)

@@ -481,8 +481,8 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 	identity := streamResponseIdentity{}
 	usage := Usage{}
 	usageState := cumulativeUsage{}
-	var leadingUsageFrame []byte
-	defer func() { clear(leadingUsageFrame) }()
+	var prelude chatPrelude
+	defer func() { clear(prelude.data) }()
 
 	for {
 		event, nextErr := egress.NextSSEEvent(streamCtx, events, errs)
@@ -543,7 +543,6 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			clear(compact)
 			return a.streamProtocolFailure(writer, controller, committed, usage, "upstream stream chunk exceeded protocol bounds")
 		}
-		hasChoices := chunkHasChoices(compact)
 		frame := append([]byte("data: "), compact...)
 		frame = append(frame, '\n', '\n')
 		rejected := guard.ContainsJSON(frame, compact)
@@ -553,18 +552,18 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			return a.streamProtocolFailure(writer, controller, committed, usage, "upstream stream was rejected")
 		}
 		usage = usageState.observe(chunkUsage, chunkUsageMalformed)
-		if !seenChunk && !hasChoices {
-			// Retain only a bounded cumulative snapshot until a validated
-			// choice establishes output. A metadata-only stream cannot start
-			// the response, but metadata before real output remains compatible.
-			clear(leadingUsageFrame)
-			leadingUsageFrame = frame
+		if !seenChunk && !identity.hasOutput {
+			ok := prelude.add(frame, identity.filter, a.maxStreamBytes)
+			clear(frame)
+			if !ok {
+				return a.streamProtocolFailure(writer, controller, committed, usage, "upstream stream annotations exceeded the stream limit")
+			}
 			continue
 		}
-		if len(leadingUsageFrame) != 0 {
-			wrote, writeErr := a.writeStreamFrame(writer, controller, leadingUsageFrame)
-			clear(leadingUsageFrame)
-			leadingUsageFrame = nil
+		if len(prelude.data) != 0 {
+			wrote, writeErr := a.writeStreamFrame(writer, controller, prelude.data)
+			clear(prelude.data)
+			prelude = chatPrelude{}
 			committed = committed || wrote
 			if writeErr != nil {
 				clear(frame)
@@ -579,6 +578,28 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 		}
 		seenChunk = true
 	}
+}
+
+// Keep annotations in wire order until the first output choice. Consecutive
+// leading usage snapshots retain only the latest cumulative value.
+type chatPrelude struct {
+	data  []byte
+	fixed int
+}
+
+func (p *chatPrelude) add(frame []byte, annotation bool, limit int64) bool {
+	if !annotation {
+		clear(p.data[p.fixed:])
+		p.data = p.data[:p.fixed]
+	}
+	if int64(len(frame)) > limit-int64(len(p.data)) {
+		return false
+	}
+	p.data = append(p.data, frame...)
+	if annotation {
+		p.fixed = len(p.data)
+	}
+	return true
 }
 
 // flattenStream forwards ordinary content as soon as it has passed the
@@ -608,6 +629,8 @@ func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter,
 	seenChunk := false
 	identity := streamResponseIdentity{}
 	hasToolsSeen := false
+	var prelude chatPrelude
+	defer func() { clear(prelude.data) }()
 	controller := http.NewResponseController(writer)
 	defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
 	committed := false
@@ -732,6 +755,37 @@ func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter,
 			clear(compact)
 			return failure("upstream stream chunk exceeded protocol bounds")
 		}
+		if identity.filter {
+			frame := append([]byte("data: "), compact...)
+			frame = append(frame, '\n', '\n')
+			if hasToolsSeen {
+				clear(frame)
+				clear(compact)
+				return failure("filter annotations cannot describe projected tool output")
+			}
+			if guard.ContainsJSON(frame, compact) {
+				clear(frame)
+				clear(compact)
+				return failure("upstream stream was rejected")
+			}
+			clear(compact)
+			if !seenChunk {
+				ok := prelude.add(frame, true, a.maxStreamBytes)
+				clear(frame)
+				if !ok {
+					return failure("upstream stream annotations exceeded the stream limit")
+				}
+				continue
+			}
+			wrote, writeErr := a.writeStreamFrame(writer, controller, frame)
+			committed = committed || wrote
+			written += int64(len(frame))
+			clear(frame)
+			if writeErr != nil {
+				return sinkFailureWithCommit(committed, usage)
+			}
+			continue
+		}
 		var root map[string]json.RawMessage
 		if json.Unmarshal(compact, &root) != nil {
 			clear(compact)
@@ -796,6 +850,17 @@ func (a *Adapter) flattenStream(ctx context.Context, writer http.ResponseWriter,
 		if err := connectorcontract.MarkResponseStarted(writer); err != nil {
 			clear(frame)
 			return sinkFailureWithCommit(committed, usage)
+		}
+		if len(prelude.data) != 0 {
+			wrote, writeErr := a.writeStreamFrame(writer, controller, prelude.data)
+			committed = committed || wrote
+			written += int64(len(prelude.data))
+			clear(prelude.data)
+			prelude = chatPrelude{}
+			if writeErr != nil {
+				clear(frame)
+				return sinkFailureWithCommit(committed, usage)
+			}
 		}
 		if !toolsSeen && !hasToolsSeen {
 			if _, writeErr := writeFrame(frame, streamFramePayload(frame)); writeErr != nil {

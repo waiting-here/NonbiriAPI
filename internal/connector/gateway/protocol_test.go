@@ -22,6 +22,36 @@ const knownUsage = `{"inputTokens":{"total":9,"noCache":4,"cacheRead":3,"cacheWr
 const chatOK = `{"content":[{"type":"text","text":"Hello"}],"finishReason":{"unified":"stop","raw":"stop"},"usage":` + knownUsage + `,"warnings":[]}`
 const prompt = `{"model":"public-model","messages":[{"role":"system","content":"Short answers"},{"role":"user","content":"Hi"}],"max_tokens":128}`
 
+func TestEmbeddingMatrixDimensionLimitIsScopedToNumericRows(t *testing.T) {
+	row := "[" + strings.Repeat("0,", 65535) + "1]"
+	body := `{"usage":{"tokens":4},"embeddings" : [` + row + `],"warnings":[]}`
+	projected, usage, err := translateEmbedding([]byte(body), "public-model", 1)
+	if err != nil || !usage.Present || !bytes.Contains(projected, []byte(row)) {
+		t.Fatalf("65536-dimensional embedding: usage=%+v err=%v", usage, err)
+	}
+	for _, invalid := range []string{
+		strings.Replace(body, "0,0", "0,0,0", 1),
+		strings.Replace(body, `"warnings":[]`, `"metadata":`+row, 1),
+		strings.Replace(body, `"warnings":[]`, `"embeddings":[]`, 1),
+		strings.Replace(body, "0,0", "0,null", 1),
+	} {
+		if _, _, err := translateEmbedding([]byte(invalid), "public-model", 1); err == nil {
+			t.Fatal("invalid embedding envelope accepted")
+		}
+	}
+}
+
+func TestExtendedGatewayFinishRetainsTerminalSemantics(t *testing.T) {
+	for _, tc := range []struct{ unified, want string }{
+		{"stop", "stop"}, {"content-filter", "content_filter"}, {"future", ""}, {"error", ""},
+	} {
+		result, err := finishReason([]byte(`{"unified":"` + tc.unified + `","provider":{"version":4}}`))
+		if result != tc.want || (err == nil) != (tc.want != "") {
+			t.Fatalf("unified=%q result=%q err=%v", tc.unified, result, err)
+		}
+	}
+}
+
 func chat(t *testing.T, raw string) *openai.ChatRequest {
 	t.Helper()
 	r, err := openai.DecodeChatRequest(strings.NewReader(raw), 4<<20)
