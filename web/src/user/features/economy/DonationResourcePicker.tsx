@@ -1,5 +1,6 @@
 import { ChoiceRow } from '@shared/components/ui/ChoiceRow';
 import { keyQueueDraft, keyQueueInput } from '@shared/operations/keyQueue';
+import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import {
   useCallback,
@@ -41,9 +42,7 @@ import type {
 import './donationResourcePicker.css';
 
 const MAX_SELECTED = 100;
-const MAX_SEARCH_CODE_POINTS = 128;
 const MAX_SEARCH_UTF16_LENGTH = 256;
-const MAX_SEARCH_BYTES = 512;
 const ENDPOINT_SEARCH_PARAM = 'endpoint_q';
 const KEY_SEARCH_PARAM = 'key_q';
 const ACTIVE_ENDPOINT_PARAM = 'endpoint_id';
@@ -172,26 +171,6 @@ function validateKeyPage(
     }
   }
   return page;
-}
-
-function validSearch(value: string): boolean {
-  try {
-    if (new TextEncoder().encode(value).byteLength > MAX_SEARCH_BYTES) return false;
-    // The core API validator rejects C0/C1 scalars and lone surrogates.
-    for (const character of value) {
-      const point = character.codePointAt(0) ?? 0;
-      if (
-        point < 0x20 ||
-        (point >= 0x7f && point <= 0x9f) ||
-        (point >= 0xd800 && point <= 0xdfff)
-      ) {
-        return false;
-      }
-    }
-    return Array.from(value).length <= MAX_SEARCH_CODE_POINTS;
-  } catch {
-    return false;
-  }
 }
 
 function selectedSignature(selected: readonly EndpointKeyChoice[]): string {

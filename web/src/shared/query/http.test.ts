@@ -10,6 +10,16 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('preserves a full diagnostic and truncates longer UTF-8 text at a character boundary', () => {
+  const diagnostic = (diag: string) => new ApiError('upstream', 'Failed', 502, { diag }).diag;
+  const ascii = 'a'.repeat(4096);
+  const emoji = '🐋'.repeat(1024);
+  expect(diagnostic(ascii)).toBe(ascii);
+  expect(diagnostic(emoji)).toBe(emoji);
+  expect(diagnostic(ascii + 'z')).toBe('a'.repeat(4093) + '…');
+  expect(diagnostic(emoji + 'z')).toBe('🐋'.repeat(1023) + '…');
+});
+
 it('refreshes visible pages together and leaves old pages stale until revisited', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },

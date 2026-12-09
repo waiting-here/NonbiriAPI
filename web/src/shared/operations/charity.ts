@@ -1,4 +1,5 @@
 import { defaultBindingServices } from '../nativeServices';
+import { codePointEnd } from '@shared/utils/textLimits';
 import {
   keyQueueFields,
   normalizeKeyQueue,
@@ -1080,12 +1081,9 @@ export function normalizePublicDescription(value: unknown, label: string): strin
   if (typeof value !== 'string') invalidResponse(label);
   const normalized = value.replace(/\r\n/g, '\n');
   if (
-    Array.from(normalized).length > 1_024 ||
-    new TextEncoder().encode(normalized).byteLength > 4_096 ||
-    Array.from(normalized).some((character) => {
-      const point = character.codePointAt(0) ?? 0;
-      return (point < 0x20 && point !== 0x09 && point !== 0x0a) || (point >= 0x7f && point <= 0x9f);
-    })
+    codePointEnd(normalized, 1_024) < normalized.length ||
+    // eslint-disable-next-line no-control-regex -- Public descriptions allow tabs and line feeds.
+    /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(normalized)
   ) {
     invalidResponse(label);
   }

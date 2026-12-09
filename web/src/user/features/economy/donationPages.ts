@@ -5,6 +5,7 @@ import {
   type UseSummary,
 } from '@shared/operations/donationUses';
 import { ApiError, apiFetch } from '@shared/query/http';
+import { codePointEnd } from '@shared/utils/textLimits';
 import {
   array,
   boolean,
@@ -160,8 +161,7 @@ function wellFormedText(value: string): boolean {
 function requestSearch(value: unknown): string {
   if (typeof value !== 'string' || !wellFormedText(value)) invalidInput('donation search');
   if (
-    Array.from(value).length > 128 ||
-    new TextEncoder().encode(value).byteLength > 512 ||
+    codePointEnd(value, 128) < value.length ||
     value.includes('\u0000')
   ) {
     invalidInput('donation search');

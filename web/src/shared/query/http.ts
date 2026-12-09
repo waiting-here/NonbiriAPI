@@ -1,6 +1,6 @@
 import { captureMfaRequiredHandlers } from './mfaRequired';
 import { requestLanguage } from '@shared/query/language';
-import { cleanText } from './normalize';
+import { cleanText, optionalText, text } from './normalize';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 /**
@@ -19,32 +19,18 @@ export interface ApiErrorBody {
   operation_diagnostic?: unknown;
 }
 
-function boundedText(value: unknown, maxCharacters: number, maxBytes?: number): string | undefined {
+function diagnosticText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const normalized = cleanText(value);
   if (!normalized) return undefined;
-  const characters = Array.from(normalized);
-  let bounded =
-    characters.length > maxCharacters ? characters.slice(0, maxCharacters).join('') : normalized;
-  const byteLimit = maxBytes ?? Number.POSITIVE_INFINITY;
-  if (byteLimit < Number.POSITIVE_INFINITY) {
-    const encoder = new TextEncoder();
-    let bytes = 0;
-    let prefix = '';
-    for (const character of Array.from(bounded)) {
-      const characterBytes = encoder.encode(character).byteLength;
-      const suffixBytes = encoder.encode('…').byteLength;
-      if (bytes + characterBytes + suffixBytes > byteLimit) break;
-      prefix += character;
-      bytes += characterBytes;
-    }
-    if (prefix.length < bounded.length || bounded.length < characters.length)
-      bounded = `${prefix}…`;
-    else bounded = prefix;
-  } else if (characters.length > maxCharacters) {
-    bounded = `${bounded}…`;
-  }
-  return bounded || undefined;
+  const maxBytes = 4096;
+  // One UTF-16 code unit needs at most three UTF-8 bytes.
+  if (normalized.length * 3 <= maxBytes) return normalized;
+  const encoder = new TextEncoder();
+  const buffer = new Uint8Array(maxBytes);
+  if (encoder.encodeInto(normalized, buffer).read === normalized.length) return normalized;
+  const { read } = encoder.encodeInto(normalized, buffer.subarray(0, maxBytes - 3));
+  return normalized.slice(0, read) + '…';
 }
 
 export class ApiError extends Error {
@@ -60,13 +46,12 @@ export class ApiError extends Error {
     status: number,
     options: { diag?: string; requestId?: string; operationDiagnostic?: unknown } = {},
   ) {
-    const safeMessage = boundedText(message, 1000) ?? 'The request could not be completed.';
-    super(safeMessage);
+    super(text(message, 1000, 'The request could not be completed.'));
     this.name = 'ApiError';
-    this.code = boundedText(code, 96) ?? 'http_error';
+    this.code = text(code, 96, 'http_error');
     this.status = Number.isFinite(status) && status >= 0 ? Math.trunc(status) : 0;
-    this.diag = boundedText(options.diag, 4096, 4096);
-    this.requestId = boundedText(options.requestId, 128);
+    this.diag = diagnosticText(options.diag);
+    this.requestId = optionalText(options.requestId, 128);
     this.operationDiagnostic = options.operationDiagnostic;
   }
 }

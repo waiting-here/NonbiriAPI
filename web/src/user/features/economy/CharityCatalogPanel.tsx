@@ -13,6 +13,7 @@ import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ModelPreflightSheet } from '../core/ModelPreflightSheet';
 import { Icon } from '@shared/components/Icon';
+import { codePointEnd } from '@shared/utils/textLimits';
 import { RecentCharitySuccess } from '@shared/components/DonationControlFacts';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -41,7 +42,6 @@ import {
 import './catalog.css';
 
 const MAX_QUERY_CODE_POINTS = 128;
-const MAX_QUERY_BYTES = 512;
 const AVAILABILITY_COPY: Record<CatalogAvailability, string> = {
   feature_disabled: 'user.charity.catalog.availability.feature_disabled',
   model_disabled: 'user.charity.catalog.availability.model_disabled',
@@ -58,19 +58,7 @@ const AVAILABILITY_TONE: Record<CatalogAvailability, StatusTone> = {
 };
 
 function boundQueryDraft(value: string): string {
-  const encoder = new TextEncoder();
-  let result = '';
-  let codePoints = 0;
-  let bytes = 0;
-  for (const character of value) {
-    if (codePoints >= MAX_QUERY_CODE_POINTS) break;
-    const characterBytes = encoder.encode(character).byteLength;
-    if (bytes + characterBytes > MAX_QUERY_BYTES) break;
-    result += character;
-    codePoints += 1;
-    bytes += characterBytes;
-  }
-  return result;
+  return value.slice(0, codePointEnd(value, MAX_QUERY_CODE_POINTS));
 }
 
 function priceRows(model: CatalogModel, translate: (key: string) => string): CharityPriceRow[] {
@@ -187,7 +175,7 @@ function CatalogFilters({
                   type="search"
                   placeholder={t('user.charity.catalog.searchPlaceholder')}
                   value={queryDraft}
-                  maxLength={MAX_QUERY_BYTES}
+                  maxLength={MAX_QUERY_CODE_POINTS * 2}
                   onChange={(event) => setQueryDraft(boundQueryDraft(event.target.value))}
                 />
               )}

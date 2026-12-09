@@ -1,4 +1,5 @@
 import { keyQueueFields } from './keyQueue';
+import { codePointEnd } from '@shared/utils/textLimits';
 import {
   DONATION_DISPLAY_STATUSES,
   normalizeUseSummary,
@@ -267,8 +268,7 @@ function pageArguments(page: unknown, pageSize: unknown): asserts page is string
 function queryText(value: unknown, label: string): string {
   if (typeof value !== 'string') return invalidInput(label);
   if (
-    Array.from(value).length > 128 ||
-    new TextEncoder().encode(value).byteLength > 512 ||
+    codePointEnd(value, 128) < value.length ||
     value.includes('\0')
   ) {
     return invalidInput(label);

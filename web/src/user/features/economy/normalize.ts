@@ -8,6 +8,7 @@ import {
 } from '@shared/operations/recurringDiscount';
 import { normalizeSmartBackoffFields } from '@shared/operations/smartBackoff';
 import { responseFields } from '@shared/query/responseFields';
+import { codePointEnd } from '@shared/utils/textLimits';
 import { normalizeModelTypes } from '@shared/modelTypes';
 import { normalizeCharitySuccess } from '@shared/operations/charitySuccess';
 import { normalizeLoanView } from '@shared/operations/loans';
@@ -99,8 +100,8 @@ function text(
 ): string {
   if (
     typeof value !== 'string' ||
-    Array.from(value).length > maximum ||
-    new TextEncoder().encode(value).byteLength > maximumBytes ||
+    codePointEnd(value, maximum) < value.length ||
+    (value.length * 3 > maximumBytes && new TextEncoder().encode(value).byteLength > maximumBytes) ||
     hasForbiddenControl(value)
   )
     invalid(field);

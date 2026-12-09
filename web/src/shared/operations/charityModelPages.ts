@@ -1,4 +1,6 @@
 import { ApiError } from '@shared/query/http';
+import { validManagementSearch } from '@shared/utils/textLimits';
+export { validManagementSearch } from '@shared/utils/textLimits';
 import { decoded, queryPath } from './api';
 import {
   normalizeAdminCharityModel,
@@ -14,19 +16,6 @@ import {
   validatePageResponse,
   type PageSize,
 } from './pageNumbers';
-
-export function validManagementSearch(value: string, maximum = 128): boolean {
-  return (
-    Array.from(value).length <= maximum &&
-    new TextEncoder().encode(value).byteLength <= maximum * 4 &&
-    Array.from(value).every((character) => {
-      const point = character.codePointAt(0) ?? 0;
-      return (
-        point >= 0x20 && !(point >= 0x7f && point <= 0x9f) && !(point >= 0xd800 && point <= 0xdfff)
-      );
-    })
-  );
-}
 
 export function managementResourceID(value: string): boolean {
   return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n;
