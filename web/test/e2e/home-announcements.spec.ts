@@ -725,6 +725,7 @@ test('Home dismissal persists, restores from the full list, and isolates epoch, 
     .click();
   await expect(section).not.toContainText(dismissible.title);
   await expect(section).toContainText(fourth.title);
+  expect(state.homeRequests).toEqual([null, CURSOR_ONE]);
   await page.reload();
   await expect(page.locator('.home-announcements')).not.toContainText(dismissible.title);
   await expect(page.locator('.home-announcements')).toContainText(fourth.title);

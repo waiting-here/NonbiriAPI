@@ -10,7 +10,8 @@ import { renderWithProviders } from '../../../../test/unit/support';
 import { coreKeys } from '../core/queries';
 import type { HomeAnnouncementPage, HomeAnnouncementSummary } from '../core/types';
 import { HomeAnnouncements } from './HomeAnnouncements';
-import { collectHomeAnnouncementSummaries } from './homeAnnouncementsData';
+import { loadHomeAnnouncementWindow } from './homeAnnouncementsData';
+import { announcementDismissalKey } from './data';
 
 const session = { user: { id: '7', username: 'reader', effective_level: 1, lang: 'en' } };
 function summary(index: number, revision = '1'): HomeAnnouncementSummary {
@@ -50,7 +51,7 @@ describe('home announcement authority', () => {
         const next = Buffer.from(String(calls++ % length)).toString('base64url');
         return { data: [], next_cursor: next };
       });
-      await expect(collectHomeAnnouncementSummaries(load, '7', new Set())).rejects.toMatchObject({
+      await expect(loadHomeAnnouncementWindow(load, '7', new Set())).rejects.toMatchObject({
         code: 'invalid_response',
       });
       expect(calls).toBeLessThanOrEqual(length * 3);
@@ -105,8 +106,8 @@ describe('home announcement authority', () => {
         : page(...visible);
     });
     await expect(
-      collectHomeAnnouncementSummaries(load, '7', new Set(), undefined, () => true),
-    ).resolves.toEqual(visible);
+      loadHomeAnnouncementWindow(load, '7', new Set([announcementDismissalKey('7', hidden)])),
+    ).resolves.toEqual(page(...visible));
     expect(calls).toBe(106);
   });
 

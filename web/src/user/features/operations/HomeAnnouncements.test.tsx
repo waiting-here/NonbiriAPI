@@ -17,7 +17,7 @@ import type {
 import { announcementDismissalKey, type AnnouncementDetail } from './data';
 import { HomeAnnouncements } from './HomeAnnouncements';
 import { createHomeBodyLoader } from './homeAnnouncementBodies';
-import { collectHomeAnnouncementSummaries } from './homeAnnouncementsData';
+import { loadHomeAnnouncementWindow } from './homeAnnouncementsData';
 
 type CompleteSummary = HomeAnnouncementSummary & {
   epoch: string;
@@ -161,11 +161,9 @@ describe('home announcement previews', () => {
     });
 
     window.localStorage.setItem(announcementDismissalKey('1', hidden), '1');
-    await expect(collectHomeAnnouncementSummaries(loader, '1', new Set())).resolves.toEqual([
-      first[1],
-      first[2],
-      second[0],
-    ]);
+    await expect(loadHomeAnnouncementWindow(loader, '1', new Set())).resolves.toEqual(
+      page([first[1], first[2], ...second], 'Yg'),
+    );
 
     expect(calls).toEqual([null, 'YQ']);
     expect(loader).toHaveBeenCalledTimes(2);
@@ -180,7 +178,7 @@ describe('home announcement previews', () => {
     });
 
     await expect(
-      collectHomeAnnouncementSummaries(loader, '1', new Set(), controller.signal),
+      loadHomeAnnouncementWindow(loader, '1', new Set(), controller.signal),
     ).rejects.toBeInstanceOf(CancelledError);
     expect(loader).toHaveBeenCalledTimes(1);
   });
@@ -240,7 +238,67 @@ describe('home announcement previews', () => {
     await waitFor(() => expect(screen.queryByText(hidden.title)).not.toBeInTheDocument());
     expect(screen.getByText(persistent.title)).toBeVisible();
     expect(window.localStorage.getItem(announcementDismissalKey('1', hidden))).toBe('1');
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals cached cards immediately and keeps them visible during a slow continuation', async () => {
+    const notices = ['one', 'two', 'three', 'four', 'five'].map((name) => summary(name));
+    const more = deferred<HomeAnnouncementPage>();
+    const loader = vi.fn<HomeAnnouncementLoader>(async (cursor) =>
+      cursor === null ? page(notices.slice(0, 4), 'YQ') : more.promise,
+    );
+    const loadDetail = async (id: string) => detail(notices.find((notice) => notice.id === id)!);
+    const rendered = await renderWithProviders(
+      <HomeAnnouncements
+        accountId="1"
+        language="en"
+        capability={available(loader)}
+        loadDetail={loadDetail}
+      />,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    confirmSession(rendered, '1');
+    await rendered.user.click(
+      (await screen.findAllByRole('button', { name: 'Hide from home' }))[0],
+    );
+    expect(screen.getByText(notices[3].title)).toBeVisible();
+    expect(loader.mock.calls.map(([cursor]) => cursor)).toEqual([null]);
+    await rendered.user.click(screen.getAllByRole('button', { name: 'Hide from home' })[0]);
+    await waitFor(() => expect(loader.mock.calls.map(([cursor]) => cursor)).toEqual([null, 'YQ']));
+    expect(screen.getByText(notices[2].title)).toBeVisible();
+    expect(screen.getByText(notices[3].title)).toBeVisible();
+    await act(async () => more.resolve(page([notices[4]])));
+    expect(await screen.findByText(notices[4].title)).toBeVisible();
     expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the remaining cards when the next page fails and retries that cursor', async () => {
+    const notices = ['retired', 'second', 'third', 'fourth'].map((name) => summary(name));
+    const loader = vi
+      .fn<HomeAnnouncementLoader>()
+      .mockResolvedValueOnce(page(notices.slice(0, 3), 'YQ'))
+      .mockRejectedValueOnce(new ApiError('unavailable', 'Try again.', 503))
+      .mockResolvedValueOnce(page([notices[3]]));
+    const loadDetail = async (id: string) => detail(notices.find((notice) => notice.id === id)!);
+    const rendered = await renderWithProviders(
+      <HomeAnnouncements
+        accountId="1"
+        language="en"
+        capability={available(loader)}
+        loadDetail={loadDetail}
+      />,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    confirmSession(rendered, '1');
+    await rendered.user.click(
+      (await screen.findAllByRole('button', { name: 'Hide from home' }))[0],
+    );
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByText(notices[1].title)).toBeVisible();
+    expect(screen.getByText(notices[2].title)).toBeVisible();
+    await rendered.user.click(retry);
+    expect(await screen.findByText(notices[3].title)).toBeVisible();
+    expect(loader.mock.calls.map(([cursor]) => cursor)).toEqual([null, 'YQ', 'YQ']);
   });
 
   it('keeps the dismissal effective for this page when storage writes fail', async () => {

@@ -1,9 +1,13 @@
 import { CancelledError } from '@tanstack/react-query';
 import { invalidResponse } from '@shared/operations/wire';
 import { announcementDismissalKey } from './data';
-import type { HomeAnnouncementLoader, HomeAnnouncementSummary } from '../core/types';
+import type {
+  HomeAnnouncementLoader,
+  HomeAnnouncementPage,
+  HomeAnnouncementSummary,
+} from '../core/types';
 
-export function readAnnouncementDismissal(key: string): boolean {
+function readAnnouncementDismissal(key: string): boolean {
   if (typeof localStorage === 'undefined') return false;
   try {
     return localStorage.getItem(key) === '1';
@@ -12,15 +16,43 @@ export function readAnnouncementDismissal(key: string): boolean {
   }
 }
 
-export async function collectHomeAnnouncementSummaries(
+function isVisible(
+  item: HomeAnnouncementSummary,
+  accountId: string,
+  dismissedKeys: ReadonlySet<string>,
+) {
+  if (!item.dismissible) return true;
+  const key = announcementDismissalKey(accountId, item);
+  return !dismissedKeys.has(key) && !readAnnouncementDismissal(key);
+}
+
+export function visibleHomeAnnouncements(
+  pages: readonly HomeAnnouncementPage[],
+  accountId: string,
+  dismissedKeys: ReadonlySet<string>,
+  limit = 3,
+): HomeAnnouncementSummary[] {
+  const visible: HomeAnnouncementSummary[] = [];
+  const seen = new Set<string>();
+  for (const { data } of pages) {
+    for (const item of data) {
+      if (seen.has(item.id) || !isVisible(item, accountId, dismissedKeys)) continue;
+      visible.push(item);
+      seen.add(item.id);
+      if (visible.length === limit) return visible;
+    }
+  }
+  return visible;
+}
+
+export async function loadHomeAnnouncementWindow(
   loader: HomeAnnouncementLoader,
   accountId: string,
   dismissedKeys: ReadonlySet<string>,
   signal?: AbortSignal,
-  isDismissed = (key: string) => readAnnouncementDismissal(key),
-): Promise<HomeAnnouncementSummary[]> {
-  const selected: HomeAnnouncementSummary[] = [];
-  let cursor: string | null = null;
+  cursor: string | null = null,
+): Promise<HomeAnnouncementPage> {
+  let selected: HomeAnnouncementSummary[] = [];
   // Brent's cycle detector retains one checkpoint, regardless of the number
   // of hidden pages. Cancellation, the end cursor or three visible summaries
   // end a valid scan; a fixed page cap would hide later notices.
@@ -29,16 +61,14 @@ export async function collectHomeAnnouncementSummaries(
   let span = 0;
   for (;;) {
     if (signal?.aborted) throw new CancelledError();
-    const { data, next_cursor: next } = await loader(cursor, signal);
+    const page = await loader(cursor, signal);
     if (signal?.aborted) throw new CancelledError();
-    for (const item of data) {
-      if (selected.some((current) => current.id === item.id)) continue;
-      const key = announcementDismissalKey(accountId, item);
-      if (item.dismissible && (dismissedKeys.has(key) || isDismissed(key))) continue;
-      selected.push(item);
-      if (selected.length === 3) return selected;
-    }
-    if (next === null) return selected;
+    const combined = selected.length ? { ...page, data: [...selected, ...page.data] } : page;
+    selected = visibleHomeAnnouncements([combined], accountId, dismissedKeys);
+    // Closing a card can reveal the rest of this response without another GET.
+    if (selected.length === 3) return combined;
+    const next = page.next_cursor;
+    if (next === null) return { data: selected, next_cursor: null };
     if (next === cursor || next === checkpoint) invalidResponse('home announcement cursor');
     span += 1;
     if (span === power) {
