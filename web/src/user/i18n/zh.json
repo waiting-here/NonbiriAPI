@@ -423,7 +423,6 @@
           "joinQueue": "加入队列",
           "gameClosed": "游戏未开放",
           "quickStakeSelection": "快捷选择投入",
-          "refreshingStakeConfiguration": "正在刷新投入配置…",
           "chooseAStakeWithinTheCurrentLimits": "请按当前限额和步长选择投入。",
           "hit": "要牌",
           "stand": "停牌",

@@ -96,13 +96,18 @@ export async function abandonLinkLink(
     );
   return result;
 }
-export async function renewLinkLinkLease(sessionID: string, leaseID: string): Promise<number> {
+export async function renewLinkLinkLease(
+  sessionID: string,
+  leaseID: string,
+  signal: AbortSignal,
+): Promise<number> {
   return normalizeLinkLinkLease(
     (
       await gameRequest<unknown>(
         `/api/games/linklink/sessions/${encodeURIComponent(sessionID)}/lease`,
         {
           method: 'POST',
+          signal,
           json: { lease_id: leaseID },
           expectedStatuses: [200],
         },

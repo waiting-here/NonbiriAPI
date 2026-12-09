@@ -14,16 +14,7 @@ export type RPSMode = (typeof RPS_MODES)[number];
 export interface RPSModeConfig {
   readonly enabled: boolean;
   readonly base: string;
-  readonly pumpsBP: {
-    readonly platform: number;
-    readonly welfare: number;
-    readonly thursday: number;
-  };
   readonly queueSeconds: number;
-  readonly gestureSeconds: number;
-  readonly dealerSeconds: number;
-  readonly followerSeconds: number;
-  readonly queueCapacity: number;
 }
 
 export interface GamePayment {

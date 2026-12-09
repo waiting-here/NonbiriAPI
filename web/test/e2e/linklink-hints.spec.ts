@@ -56,6 +56,8 @@ for (const fixture of [
     let snapshots = 0,
       matches = 0,
       hints = 0;
+    let leaseRequests = 0;
+    let releaseLease: (() => void) | undefined;
     let releaseHint: (() => void) | undefined;
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -72,6 +74,9 @@ for (const fixture of [
         return;
       }
       if (path.endsWith('/lease')) {
+        leaseRequests++;
+        if (fixture.spec === '6x8' && leaseRequests === 1)
+          await new Promise<void>((resolve) => { releaseLease = resolve; });
         await route.fulfill({ json: { expires_at: 1_800_000_025 } });
         return;
       }
@@ -125,7 +130,15 @@ for (const fixture of [
       }
       await route.fallback();
     });
+    if (fixture.spec === '6x8') await page.clock.install();
     await page.goto(`${USER_ORIGIN}/games/linklink`);
+    if (fixture.spec === '6x8') {
+      await expect.poll(() => Boolean(releaseLease)).toBe(true);
+      await page.clock.fastForward(6100);
+      await expect(page.locator('.linklink-hint')).toBeDisabled();
+      expect(leaseRequests).toBe(1);
+      releaseLease!();
+    }
     const button = page.locator('.linklink-hint');
     await expect(button).toBeEnabled();
     const initialSnapshotRequests = snapshots;
