@@ -200,7 +200,8 @@ func TestAgentApprovalThenInvalidBindingRollsBackWholePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelope, err := e.vault.SealForGenerationTwoContext([]byte("private-agent-test-key"), c)
+	keyBody := []byte("private-agent-test-key")
+	envelope, err := e.vault.SealForGenerationTwoContext(keyBody, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +209,13 @@ func TestAgentApprovalThenInvalidBindingRollsBackWholePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secretID, _ := result.LastInsertId()
+	secretID, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = review.RecordEndpointSecret(ctx, tx, secretID, keyBody, time.Unix(routingTestNow, 0)); err != nil {
+		t.Fatal(err)
+	}
 	fingerprint := make([]byte, 32)
 	fingerprint[31] = 99
 	key, err := testseed.InsertEndpointKeyTx(ctx, tx, testseed.KeyInput{EndpointID: endpoint, SecretRefID: secretID, Fingerprint: fingerprint, DisplayHead: "head", DisplayTail: "tail", At: routingTestNow})
