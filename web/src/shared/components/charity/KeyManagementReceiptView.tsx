@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { asRecord } from '@shared/query/normalize';
-import type { ManagedDonationKey } from '@shared/operations/charity';
+import type { CharityState, ManagedDonationKey } from '@shared/operations/charity';
 import type { KeyManagementReceipt } from '@shared/operations/keyManagementReceipt';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { charityStateKey } from './managementFields';
 import { charityControlCopy } from '../charityControlCopy';
 import { DataTable, type DataColumn } from '../ui/DataTable';
 
@@ -27,18 +28,16 @@ export function KeyManagementReceiptView({
   const { t, i18n } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const copy = charityControlCopy(i18n.language);
-  const charity = 'common.operations.charity.';
-  const prefix = charity + 'keyReceipt.';
   const labels: Record<string, string> = {
-    safe_note: t(charity + 'safeNote'),
-    charity_state: t(charity + 'state'),
-    expires_at: t(charity + 'effectiveExpiry'),
-    'limits.price': t(charity + 'priceLimitCredits'),
-    'limits.calls': t(charity + 'callLimit'),
+    safe_note: t('common.operations.charity.safeNote'),
+    charity_state: t('common.operations.charity.state'),
+    expires_at: t('common.operations.charity.effectiveExpiry'),
+    'limits.price': t('common.operations.charity.priceLimitCredits'),
+    'limits.calls': t('common.operations.charity.callLimit'),
     'limits.tokens': copy.totalTokens,
     'limits.input_tokens': copy.inputTokens,
     'limits.output_tokens': copy.outputTokens,
-    token_reserve: t(charity + 'tokenReserve'),
+    token_reserve: t('common.operations.charity.tokenReserve'),
     input_token_reserve: copy.inputReserve,
     output_token_reserve: copy.outputReserve,
     max_concurrency: t('common.keyLimits.concurrency'),
@@ -47,15 +46,15 @@ export function KeyManagementReceiptView({
     rpm_overflow: t('common.keyLimits.rpmOverflow'),
     concurrency_queue_limit: t('common.keyLimits.concurrencyQueueLimit'),
     rpm_queue_limit: t('common.keyLimits.rpmQueueLimit'),
-    key_limits_revision: t(prefix + 'limitsRevision'),
-    'streak.generation': t(prefix + 'streakGeneration'),
-    'streak.count': t(prefix + 'streakCount'),
-    'streak.failure_disabled': t(prefix + 'streakDisabled'),
+    key_limits_revision: t('common.operations.charity.keyReceipt.limitsRevision'),
+    'streak.generation': t('common.operations.charity.keyReceipt.streakGeneration'),
+    'streak.count': t('common.operations.charity.keyReceipt.streakCount'),
+    'streak.failure_disabled': t('common.operations.charity.keyReceipt.streakDisabled'),
   };
   const display = (field: string, value: unknown) => {
     if (value === null) {
-      if (field === 'expires_at') return t(charity + 'noExpiry');
-      if (field.startsWith('limits.')) return t(charity + 'noLimit');
+      if (field === 'expires_at') return t('common.operations.charity.noExpiry');
+      if (field.startsWith('limits.')) return t('common.operations.charity.noLimit');
       return t('common.none');
     }
     if (typeof value === 'boolean') return t(value ? 'common.yes' : 'common.no');
@@ -63,9 +62,9 @@ export function KeyManagementReceiptView({
     if (typeof value === 'number') return String(value);
     if (typeof value !== 'string') return t('common.notAvailable');
     if (field === 'charity_state')
-      return t(charity + 'charityState.' + value, { defaultValue: value });
+      return t(charityStateKey(value as CharityState), { defaultValue: value });
     if (field.endsWith('_overflow') && (value === 'queue' || value === 'reject'))
-      return t('common.keyLimits.' + value);
+      return t(value === 'queue' ? 'common.keyLimits.queue' : 'common.keyLimits.reject');
     return value || t('common.none');
   };
   const rows = Object.entries(labels).flatMap(([field, label]) => {
@@ -75,16 +74,21 @@ export function KeyManagementReceiptView({
   if (receipt.revision !== undefined)
     rows.unshift({
       field: 'revision',
-      label: t(prefix + 'revision'),
+      label: t('common.operations.charity.keyReceipt.revision'),
       saved: receipt.revision,
       current: revision,
     });
   const columns: DataColumn<(typeof rows)[number]>[] = [
-    { key: 'field', cell: 'title', header: t(prefix + 'field'), render: (row) => row.label },
+    {
+      key: 'field',
+      cell: 'title',
+      header: t('common.operations.charity.keyReceipt.field'),
+      render: (row) => row.label,
+    },
     {
       key: 'saved',
       cell: 'meta',
-      header: t(prefix + 'saved'),
+      header: t('common.operations.charity.keyReceipt.saved'),
       render: (row) => display(row.field, row.saved),
     },
   ];
@@ -92,25 +96,25 @@ export function KeyManagementReceiptView({
     columns.push({
       key: 'current',
       cell: 'meta',
-      header: t(prefix + 'current'),
+      header: t('common.operations.charity.keyReceipt.current'),
       render: (row) => display(row.field, row.current),
     });
   }
   return (
     <section className="nb-stack">
-      <h5>{t(prefix + 'title')}</h5>
+      <h5>{t('common.operations.charity.keyReceipt.title')}</h5>
       {rows.length > 0 ? (
         <DataTable
           dense
-          caption={t(prefix + 'title')}
+          caption={t('common.operations.charity.keyReceipt.title')}
           rows={rows}
           rowKey={(row) => row.field}
           columns={columns}
         />
       ) : (
-        <p>{t(prefix + 'noFields')}</p>
+        <p>{t('common.operations.charity.keyReceipt.noFields')}</p>
       )}
-      {loading && <p role="status">{t(prefix + 'loading')}</p>}
+      {loading && <p role="status">{t('common.operations.charity.keyReceipt.loading')}</p>}
     </section>
   );
 }
