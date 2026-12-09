@@ -60,26 +60,24 @@ func (s *Service) confirm(ctx context.Context, tx *sql.Tx, r *record, result rep
 		return nil
 	}
 	alreadyRanked := r.Mark != nil
-	if !r.Legacy {
-		best, err := publishRank(ctx, tx, r.User, r.ID, *m, now)
-		if err != nil {
+	best, err := publishRank(ctx, tx, r.User, r.ID, *m, now)
+	if err != nil {
+		return err
+	}
+	r.Mark = m
+	r.PersonalBest = best
+	var badge string
+	switch {
+	case (m.Mode == "express" || m.Mode == "voyage") && m.Challenge == 10:
+		badge = m.Mode + "_a10"
+	case m.Mode == "bossrush" && m.Progress == 10:
+		badge = "bossrush_10"
+	case m.Mode == "escort" && m.Progress == 3:
+		badge = "escort_3"
+	}
+	if badge != "" {
+		if _, err := continuity.ClaimEligibilityTx(ctx, tx, r.User, continuity.GameOnboarding, badgePrefix+badge, "v1", now, nil); err != nil {
 			return err
-		}
-		r.Mark = m
-		r.PersonalBest = best
-		var badge string
-		switch {
-		case (m.Mode == "express" || m.Mode == "voyage") && m.Challenge == 10:
-			badge = m.Mode + "_a10"
-		case m.Mode == "bossrush" && m.Progress == 10:
-			badge = "bossrush_10"
-		case m.Mode == "escort" && m.Progress == 3:
-			badge = "escort_3"
-		}
-		if badge != "" {
-			if _, err := continuity.ClaimEligibilityTx(ctx, tx, r.User, continuity.GameOnboarding, badgePrefix+badge, "v1", now, nil); err != nil {
-				return err
-			}
 		}
 	}
 	if alreadyRanked || r.FirstClear {

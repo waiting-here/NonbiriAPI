@@ -87,6 +87,16 @@ func inspectVersion(ctx context.Context, q queryer) (int, error) {
 	if hash != want {
 		return 0, operatorMessage(fmt.Sprintf("schema %d: database structure differs from the released schema; preserve the database and use a matching recovery set", version))
 	}
+	// Schema 62 introduced a release marker separate from the layout.
+	if version == 62 {
+		var release string
+		if err := q.QueryRowContext(ctx, "SELECT release FROM schema_state WHERE id=1").Scan(&release); err != nil {
+			return 0, err
+		}
+		if release != "v1.5.0" {
+			return 0, operatorMessage("schema 62: release marker must match v1.5.0; preserve the database and use a matching recovery set")
+		}
+	}
 	return version, nil
 }
 
@@ -310,8 +320,10 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 		return err
 	}
 	if err := offlineStep(ctx, "migration", targetSchema, "game_bluewhale_sessions", "Blue Whale challenge rewards, checkpoints and mode rankings", func() error {
-		_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSchema63SQL)
-		return err
+		if _, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSchema63SQL); err != nil {
+			return err
+		}
+		return closeTestVoyages(ctx, tx, time.Now().Unix())
 	}); err != nil {
 		return err
 	}

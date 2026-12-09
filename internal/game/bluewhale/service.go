@@ -81,31 +81,31 @@ type StandardResult struct {
 	PersonalBest   bool   `json:"personal_best"`
 }
 type View struct {
-	Progress       *blueconfig.Progress `json:"progress,omitempty"`
-	Challenge      int                  `json:"challenge"`
-	Legacy         bool                 `json:"legacy"`
-	Segment        int                  `json:"segment"`
-	ElapsedCentis  int                  `json:"elapsed_centis"`
-	EndlessReward  string               `json:"endless_first_clear_reward"`
-	Standard       *StandardResult      `json:"standard,omitempty"`
-	Mark           *RankMark            `json:"mark,omitempty"`
-	PersonalBest   bool                 `json:"personal_best"`
-	ID             string               `json:"id"`
-	Mode           string               `json:"mode"`
-	Seed           uint32               `json:"seed"`
-	Status         string               `json:"status"`
-	Score          int                  `json:"score"`
-	ElapsedSeconds int                  `json:"elapsed_seconds"`
-	Payment        game.Payment         `json:"payment"`
-	FirstReward    string               `json:"first_clear_reward"`
-	FirstClear     bool                 `json:"first_clear"`
-	Reward         string               `json:"reward"`
-	CreatedAt      int64                `json:"created_at"`
-	ExpiresAt      int64                `json:"expires_at"`
-	SealedAt       *int64               `json:"sealed_at,omitempty"`
-	ResumedAt      *int64               `json:"resumed_at,omitempty"`
-	SealedSnapshot json.RawMessage      `json:"sealed_snapshot,omitempty"`
-	TerminalAt     *int64               `json:"terminal_at"`
+	Progress  *blueconfig.Progress `json:"progress,omitempty"`
+	Challenge int                  `json:"challenge"`
+
+	Segment        int             `json:"segment"`
+	ElapsedCentis  int             `json:"elapsed_centis"`
+	EndlessReward  string          `json:"endless_first_clear_reward"`
+	Standard       *StandardResult `json:"standard,omitempty"`
+	Mark           *RankMark       `json:"mark,omitempty"`
+	PersonalBest   bool            `json:"personal_best"`
+	ID             string          `json:"id"`
+	Mode           string          `json:"mode"`
+	Seed           uint32          `json:"seed"`
+	Status         string          `json:"status"`
+	Score          int             `json:"score"`
+	ElapsedSeconds int             `json:"elapsed_seconds"`
+	Payment        game.Payment    `json:"payment"`
+	FirstReward    string          `json:"first_clear_reward"`
+	FirstClear     bool            `json:"first_clear"`
+	Reward         string          `json:"reward"`
+	CreatedAt      int64           `json:"created_at"`
+	ExpiresAt      int64           `json:"expires_at"`
+	SealedAt       *int64          `json:"sealed_at,omitempty"`
+	ResumedAt      *int64          `json:"resumed_at,omitempty"`
+	SealedSnapshot json.RawMessage `json:"sealed_snapshot,omitempty"`
+	TerminalAt     *int64          `json:"terminal_at"`
 }
 type record struct {
 	View
@@ -147,7 +147,7 @@ func (s *Service) beginWith(ctx context.Context, database *sql.DB, options *sql.
 	return tx, now, err
 }
 
-const selectSession = `SELECT id,user_id,mode,seed,status,score,elapsed_seconds,challenge,legacy,segment,elapsed_centis,endless_reward_milli,standard_result,rank_mark,personal_best,checkpoint_hash,ledger_rows_remaining,price_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,created_at,expires_at,sealed_at,resumed_at,sealed_snapshot,terminal_at,last_request_hash FROM game_bluewhale_sessions`
+const selectSession = `SELECT id,user_id,mode,seed,status,score,elapsed_seconds,challenge,segment,elapsed_centis,endless_reward_milli,standard_result,rank_mark,personal_best,checkpoint_hash,ledger_rows_remaining,price_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,created_at,expires_at,sealed_at,resumed_at,sealed_snapshot,terminal_at,last_request_hash FROM game_bluewhale_sessions`
 
 func (s *Service) load(ctx context.Context, tx *sql.Tx, id string, user int64) (record, error) {
 	return scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE id=? AND user_id=?`, id, user))
@@ -156,7 +156,7 @@ func (s *Service) load(ctx context.Context, tx *sql.Tx, id string, user int64) (
 func scanSession(row interface{ Scan(...any) error }) (record, error) {
 	var r record
 	var snap, standard, mark sql.NullString
-	err := row.Scan(&r.ID, &r.User, &r.Mode, &r.Seed, &r.Status, &r.Score, &r.ElapsedSeconds, &r.Challenge, &r.Legacy, &r.Segment, &r.ElapsedCentis, &r.EndlessLimit, &standard, &mark, &r.PersonalBest, &r.CheckpointHash, &r.Hold, &r.Price, &r.GamePaid, &r.RewardLimit, &r.FirstClear, &r.RewardPaid, &r.CreatedAt, &r.ExpiresAt, &r.SealedAt, &r.ResumedAt, &snap, &r.TerminalAt, &r.LastHash)
+	err := row.Scan(&r.ID, &r.User, &r.Mode, &r.Seed, &r.Status, &r.Score, &r.ElapsedSeconds, &r.Challenge, &r.Segment, &r.ElapsedCentis, &r.EndlessLimit, &standard, &mark, &r.PersonalBest, &r.CheckpointHash, &r.Hold, &r.Price, &r.GamePaid, &r.RewardLimit, &r.FirstClear, &r.RewardPaid, &r.CreatedAt, &r.ExpiresAt, &r.SealedAt, &r.ResumedAt, &snap, &r.TerminalAt, &r.LastHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}

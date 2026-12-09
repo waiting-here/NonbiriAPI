@@ -59,18 +59,6 @@ func restore() uint32 {
 	return 1
 }
 
-//go:wasmexport legacyStart
-func legacyStart(mode, seed, w, h uint32) {
-	name := "voyage"
-	switch mode {
-	case 1:
-		name = "express"
-	case 2:
-		name = "endless"
-	}
-	current = replay.NewRun(name, seed, int(w), int(h), true)
-}
-
 //go:wasmexport move
 func move(x, y int32) uint32 {
 	if current.Step(input(x, y)) {

@@ -23,7 +23,6 @@ export interface ReplayBody {
 }
 export interface Origin {
   challenge?: number;
-  legacy?: boolean;
   sealed_snapshot?: object;
 }
 const modes = { voyage: 0, express: 1, endless: 2, bossrush: 3, escort: 4 };
@@ -40,7 +39,7 @@ export class RecordedRun {
   private bytes: number[] = [];
   private ticks = 0;
   get saveSoon() {
-    return !this.run.legacy && this.ticks >= 50 * 60 * 60;
+    return this.ticks >= 50 * 60 * 60;
   }
   get atLimit() {
     return this.saveSoon && this.ticks >= 60 * 60 * 60;
@@ -54,7 +53,6 @@ export class RecordedRun {
     this.api = gameWasm();
     this.width = this.viewWidth = dimension(width);
     this.height = this.viewHeight = dimension(height);
-    this.run.legacy = !!origin.legacy;
     if (origin.sealed_snapshot) {
       const bytes = new TextEncoder().encode(JSON.stringify(origin.sealed_snapshot));
       const address = this.api.restoreBuffer(bytes.byteLength);
@@ -62,8 +60,6 @@ export class RecordedRun {
       new Uint8Array(this.api.memory.buffer, address, bytes.length).set(bytes);
       if (!this.api.restore()) throw new Error('存档无法恢复，请重新加载航次');
       this.api.resize(this.width, this.height);
-    } else if (origin.legacy) {
-      this.api.legacyStart(modes[mode], seed, this.width, this.height);
     } else {
       if (!this.api.start(modes[mode], seed, this.width, this.height, origin.challenge ?? 0))
         throw new Error('航次启动失败，请重新读取进度');

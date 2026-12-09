@@ -1539,7 +1539,7 @@ Each stable identity earns each of 35 qualifications once. Express and endless d
 
 Boards return `{as_of,mode,challenge?,window,rows,me}` with the best qualifying result per player in the selected window, up to 20 rows and the reader’s eligible row outside that set. Tied ranks skip positions (1, 1, 3) and retain confirmation order. Current profile visibility applies. A verified `mark` uses `elapsed_centis` and `loss_tenths`. Endless and boss rush lock score and time at each completed milestone. Qualifying saves can rank immediately with `live=true`. Repeating the same progress keeps the original confirmation time. The receipt’s `personal_best` concerns that level’s all-time record.
 
-Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels new active voyages and refunds their original wallets. Pre-upgrade active tickets can finish under their previous rules until expiry. Terminal results remain available for 30 days.
+Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels active voyages and refunds their original wallets. The offline upgrade also closes test voyages, refunding tickets still valid at conversion. Terminal results remain available for 30 days.
 
 ### 5.5 Three-player rock-paper-scissors
 

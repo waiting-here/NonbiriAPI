@@ -168,81 +168,17 @@ func startsWithPick(commands []byte) bool {
 	return len(commands) >= 7 && commands[0] == resize && commands[5] == pick
 }
 
-func prepareRun(seed uint32, mode string, priorSnapshot []byte, rec recording) (*Run, error) {
-	if len(priorSnapshot) == 0 {
-		return NewRun(mode, seed, rec.Width, rec.Height, false), nil
-	}
-	r, err := RestoreSnapshot(priorSnapshot)
-	if err != nil || r.VoyageState != nil || r.Mode != mode || r.Phase != "pick" {
-		return nil, ErrInvalid
-	}
-	if len(rec.Commands) > 0 && !startsWithPick(rec.Commands) {
-		return nil, ErrInvalid
-	}
-	r.Resize(rec.Width, rec.Height)
-	return r, nil
-}
-
 func Verify(ctx context.Context, seed uint32, mode string, body []byte) (Result, error) {
 	return VerifySegment(ctx, seed, mode, nil, body)
 }
 
 func VerifySegment(ctx context.Context, seed uint32, mode string, priorSnapshot, body []byte) (Result, error) {
-	if _, ok := routes[mode]; !ok {
-		return Result{}, ErrInvalid
-	}
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
-	}
-	rec, err := decode(body)
-	if err != nil {
-		return Result{}, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	r, err := prepareRun(seed, mode, priorSnapshot, rec)
-	if err != nil {
-		return Result{}, err
-	}
-	if _, err = walk(ctx, rec.Commands, r); err != nil {
-		return Result{}, err
-	}
-	if rec.Retired {
-		if r.Phase != "play" && r.Phase != "pick" {
-			return Result{}, ErrInvalid
-		}
-	} else if r.Phase != "won" && r.Phase != "lost" && r.Phase != "returned" {
-		return Result{}, ErrInvalid
-	}
-	return Result{Won: r.Phase == "won", Returned: rec.Retired || r.Phase == "returned", Score: r.Score, Ticks: r.ticks}, nil
+	return VerifyRun(ctx, seed, mode, 0, priorSnapshot, body, "finish")
 }
 
 func VerifySeal(ctx context.Context, seed uint32, mode string, priorSnapshot, body []byte) (SealResult, error) {
-	if mode != "endless" {
-		return SealResult{}, ErrInvalid
-	}
-	if err := ctx.Err(); err != nil {
-		return SealResult{}, err
-	}
-	rec, err := decode(body)
-	if err != nil || rec.Retired || len(rec.Commands) == 0 {
-		return SealResult{}, ErrInvalid
-	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	r, err := prepareRun(seed, mode, priorSnapshot, rec)
-	if err != nil {
-		return SealResult{}, err
-	}
-	segmentTicks, err := walk(ctx, rec.Commands, r)
-	if err != nil || r.Phase != "pick" {
-		return SealResult{}, ErrInvalid
-	}
-	snap, err := r.MarshalSnapshot()
-	if err != nil {
-		return SealResult{}, err
-	}
-	return SealResult{Snapshot: snap, Score: r.Score, Ticks: r.ticks, SegmentTicks: segmentTicks}, nil
+	result, err := VerifyRun(ctx, seed, mode, 0, priorSnapshot, body, "seal")
+	return SealResult{Snapshot: result.Snapshot, Score: result.Score, Ticks: result.Ticks, SegmentTicks: result.SegmentTicks}, err
 }
 
 // VerifyRun starts from server-owned settings or a verified checkpoint. Only

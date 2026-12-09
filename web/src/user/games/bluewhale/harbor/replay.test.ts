@@ -28,9 +28,7 @@ it.each(['express-42', 'voyage-42', 'express-idle-42'])(
   'resumes the full %s recording with its verified score',
   async (name) => {
     const game = fixture(name);
-    const saved = await RecordedRun.restore(game.mode, game.seed, game.body, undefined, {
-      legacy: true,
-    });
+    const saved = await RecordedRun.restore(game.mode, game.seed, game.body);
     expect(saved.run.phase).toBe(game.won ? 'won' : 'lost');
     expect(saved.run.score).toBe(game.score);
     expect(saved.body()).toEqual(game.body);
@@ -57,9 +55,7 @@ it('round trips fresh joystick, dash and resize inputs', async () => {
 it('interrupts restoration after a navigation', async () => {
   const game = fixture('voyage-42');
   const abort = new AbortController();
-  const pending = RecordedRun.restore(game.mode, game.seed, game.body, abort.signal, {
-    legacy: true,
-  });
+  const pending = RecordedRun.restore(game.mode, game.seed, game.body, abort.signal);
   abort.abort();
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 });

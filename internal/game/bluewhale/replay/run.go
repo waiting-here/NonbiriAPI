@@ -296,7 +296,7 @@ func (r *Run) shuffle(values []string) []string {
 	return v
 }
 func NewRun(mode string, seed uint32, w, h int, visual bool) *Run {
-	return newRun(mode, seed, w, h, visual, nil)
+	return NewVoyage(mode, seed, w, h, 0, visual)
 }
 func newRun(mode string, seed uint32, w, h int, visual bool, v *VoyageState) *Run {
 	r := &Run{
