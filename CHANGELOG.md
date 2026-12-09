@@ -14,7 +14,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Use the station assistant for more administration tasks with confirmation before changes. Recover a stalled background cleanup from the administration station and inspect request-header storage usage.
 - Finished attendance periods move into administrator history. The homepage shows current activities, and Whale Haven keepers can buy chazuke with general credits. Filters, long names, credit history and mobile artwork are easier to use across both stations.
 - Keep assistant drafts through temporary connection failures, limit overlapping game lease requests, and let Fat Fish actions proceed while its background poll is slow. Charity price views refresh once per deadline.
-- Show confirmed connection, credential and model edits immediately while refreshing their lists in the background. Keep catalog search and bulk edits responsive with large model selections.
+- Show confirmed connection, credential and model edits immediately. Unlinking a key removes its row as soon as the server confirms, and the other keys remain usable while the list refreshes. Catalog search and bulk edits stay responsive with large model selections.
 - Closing a home announcement reveals the next notice already loaded. When another page is needed, the remaining cards stay readable while it loads or retries.
 - Stop redrawing paused Steady Catch boards, reuse surviving Blue Whale entities, and update Lake Notes controls when their values change. Card animations skip invisible layers, and queued Picture Book tasks load only their still frame.
 - Recover a donation key edit after a connection loss. If the steward's access has changed, the stations show the originally saved values alongside the current settings.
@@ -23,6 +23,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Reuse validated request bodies and continuation metadata across eligible upstreams. Retries keep their own field selections and transport changes.
 - Preserve existing picture-book model settings and accepted prices when upgrading capability records. Later price or availability edits use the current storage format.
 - Accept extended Anthropic model catalogs and complete provider names in automatic OpenAI catalogs. Embeddings accept a null streaming option. Gateway vectors support up to 65,536 dimensions, and translated text streams preserve characters split between provider messages.
+- Gateway errors identify the message whose name cannot be forwarded. The station assistant receives the misspelled parameter name when a read-only tool rejects a request.
 - Preserve Azure filtering decisions when expanding tool calls, omitting offsets that no longer describe the displayed text. OpenAI streams can use more than 64 metadata fields while retaining credential checks across chunks.
 - Pause ambient artwork when automatic playback sustains a low frame rate. Viewers can resume it manually or select full motion.
 - Browser sessions renew their stored idle deadline at most once every 30 seconds. Idle expiry can occur up to 29 seconds earlier.
