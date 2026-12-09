@@ -82,6 +82,8 @@ Schema 63 audits stored declarations before retiring `gateway_model_capabilities
 
 The converter adds six indexes for cleanup of expired duel history and picture-book configurations. It adds Whale Haven general-credit `chazuke` defaults and `whale_haven_visits.chazuke_eaten_grams`. From schema 62 it skips rescanning Lake Notes checkpoints.
 
+The converter merges unexpired account report windows that it can match to the original account's stable identity. It retains their counts and original expiration. It also fills missing donation credential comparison material from each retained, non-orphaned key's authenticated ciphertext. Historical donation records with no proven body remain unchanged.
+
 Blue Whale starts five empty rankings. The converter keeps existing tickets, wallet splits, payouts and ledger history. The converter closes unfinished test voyages. Unexpired tickets are refunded to the original wallets. Expired voyages retain their entry charges. Both release their unused reservations. Each original first clear still counts for A0 and unlocks A1 in that mode. The converter retains the two existing base amounts and adds twelve configurable award amounts. New sessions can save at upgrade choices in four slots, with one shared by standard and endless.
 
 Schema 62 adds Blue Whale sessions, per-mode personal bests and the accounting needed for paid voyages. New and upgraded installations keep Blue Whale closed until enabled. Existing game records retain their balances and ranks.

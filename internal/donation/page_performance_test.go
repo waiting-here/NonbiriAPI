@@ -47,7 +47,8 @@ func pagePerformanceFixture(t *testing.T) (*donationTestEnv, int64) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				encrypted, err := e.vault.SealForGenerationTwoContext([]byte(fmt.Sprintf("sample-key-%d-%d", i, source)), secretContext)
+				body := fmt.Sprintf("sample-key-%d-%d", i, source)
+				encrypted, err := e.vault.SealForGenerationTwoContext([]byte(body), secretContext)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -59,6 +60,7 @@ func pagePerformanceFixture(t *testing.T) (*donationTestEnv, int64) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				e.recordTestSecret(t, tx, secretID, body)
 				identity, err := testseed.InsertEndpointKeyTx(t.Context(), tx, testseed.KeyInput{EndpointID: endpoints[source], SecretRefID: secretID, Fingerprint: fingerprint, DisplayHead: "head", DisplayTail: "tail", At: e.clock.Load()})
 				if err != nil {
 					t.Fatal(err)

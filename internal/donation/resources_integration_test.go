@@ -253,7 +253,8 @@ func seedBulkDeletionEndpoint(
 		if err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := environment.vault.SealForGenerationTwoContext([]byte(fmt.Sprintf("fixture-key-%d", index)), credentialContext)
+		body := fmt.Sprintf("fixture-key-%d", index)
+		encoded, err := environment.vault.SealForGenerationTwoContext([]byte(body), credentialContext)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,6 +270,7 @@ VALUES(?,'https://bulk.example.test/v1','openai-compatible',?,?)`, contextID, en
 		}
 		fingerprint := make([]byte, 32)
 		fingerprint[30], fingerprint[31] = byte(index>>8), byte(index)
+		environment.recordTestSecret(t, tx, secretID, body)
 		key, err := testseed.InsertEndpointKeyTx(context.Background(), tx, testseed.KeyInput{EndpointID: endpointID, SecretRefID: secretID, Fingerprint: fingerprint, DisplayHead: "head", DisplayTail: "tail", At: donationTestNow})
 		if err != nil {
 			t.Fatal(err)

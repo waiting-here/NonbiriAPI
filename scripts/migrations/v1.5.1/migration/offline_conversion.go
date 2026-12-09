@@ -100,7 +100,7 @@ func inspectVersion(ctx context.Context, q queryer) (int, error) {
 	return version, nil
 }
 
-func convertOffline(ctx context.Context, path string, codec secret.GenerationTwoContextCodec, apply bool, gatewayChanges *[]string) (int, error) {
+func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply bool, gatewayChanges *[]string) (int, error) {
 	var source int
 	err := db.InspectContext(ctx, path, codec, func(ctx context.Context, read *sql.DB) error {
 		if err := offlineStep(ctx, "identity", 0, "", "source identity and configuration check", func() error {
@@ -138,6 +138,16 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 			return offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error { return db.ValidateCurrentStorage(ctx, read, codec) })
 		}
 		if !apply {
+			if err := offlineStep(ctx, "audit", 0, "report_rate_buckets", "active account report windows", func() error {
+				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback()
+				return convertReportWindows(ctx, tx, read, codec, time.Now().Unix(), false)
+			}); err != nil {
+				return err
+			}
 			if err := offlineStep(ctx, "audit", 0, "gateway_model_capabilities", "Gateway capability declarations", func() error {
 				return auditGatewayModelCapabilities(ctx, read, gatewayChanges)
 			}); err != nil {
@@ -197,7 +207,7 @@ func convertOffline(ctx context.Context, path string, codec secret.GenerationTwo
 	return source, nil
 }
 
-func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.GenerationTwoContextCodec, source int) (result error) {
+func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, source int) (result error) {
 	// Roll back synchronously before releasing the ownership lease on cancellation.
 	tx, err := database.BeginTx(context.WithoutCancel(ctx), nil)
 	if err != nil {
@@ -335,6 +345,16 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec secret.Generation
 	}
 	if err := offlineStep(ctx, "migration", targetSchema, "image_model_capability_revisions", "picture-book capability storage", func() error {
 		return migrateImageCapabilities(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "endpoint_key_secrets", "credential comparison material", func() error {
+		return fillCredentialReviewMaterial(ctx, tx, codec)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", targetSchema, "report_rate_buckets", "active account report windows", func() error {
+		return convertReportWindows(ctx, tx, database, codec, time.Now().Unix(), true)
 	}); err != nil {
 		return err
 	}

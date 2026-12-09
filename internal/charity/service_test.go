@@ -148,6 +148,13 @@ VALUES(?,?,'openai-compatible',?,?)`, contextID, baseURL, envelope, charityTestN
 		t.Fatalf("seed endpoint secret: %v", err)
 	}
 	environment.secretID, _ = result.LastInsertId()
+	writer, err := secret.NewDonationReview(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.RecordEndpointSecret(t.Context(), tx, environment.secretID, []byte("charity-test-key"), time.Unix(charityTestNow, 0)); err != nil {
+		t.Fatal(err)
+	}
 	key, err := testseed.InsertEndpointKeyTx(t.Context(), tx, testseed.KeyInput{EndpointID: environment.endpointID, SecretRefID: environment.secretID, Fingerprint: fingerprint, DisplayHead: "head", DisplayTail: "tail", Note: "private key", At: charityTestNow})
 	if err != nil {
 		t.Fatalf("seed endpoint key: %v", err)

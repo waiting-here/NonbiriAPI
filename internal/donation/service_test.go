@@ -154,6 +154,13 @@ revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	return id
 }
 
+func (environment *donationTestEnv) recordTestSecret(t *testing.T, tx *sql.Tx, id int64, body string) {
+	t.Helper()
+	if err := environment.service.reviewMaterial.RecordEndpointSecret(t.Context(), tx, id, []byte(body), time.Unix(environment.clock.Load(), 0)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (environment *donationTestEnv) seedEndpointKey(t *testing.T, userID int64, suffix byte) (int64, int64) {
 	t.Helper()
 	baseURL := fmt.Sprintf("https://%c.example.test/v1", suffix)
@@ -182,7 +189,8 @@ func (environment *donationTestEnv) seedEndpointKeyAt(t *testing.T, userID int64
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := environment.vault.SealForGenerationTwoContext([]byte(fmt.Sprintf("credential-%c", suffix)), credentialContext)
+	body := fmt.Sprintf("credential-%c", suffix)
+	encoded, err := environment.vault.SealForGenerationTwoContext([]byte(body), credentialContext)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,6 +201,7 @@ VALUES(?,?,?,?,?)`, contextID, baseURL, kind, encoded, now)
 		t.Fatalf("seed secret: %v", err)
 	}
 	secretID, _ := result.LastInsertId()
+	environment.recordTestSecret(t, tx, secretID, body)
 	key, err := testseed.InsertEndpointKeyTx(context.Background(), tx, testseed.KeyInput{EndpointID: endpointID, SecretRefID: secretID, Fingerprint: fingerprint, DisplayHead: "head", DisplayTail: "tail", Note: "private key note", At: now})
 	if err != nil {
 		t.Fatalf("seed endpoint key: %v", err)
@@ -301,6 +310,53 @@ func parseTestID(t *testing.T, value string) int64 {
 }
 
 func strconvParse(value string) (int64, error) { return parseCanonicalID(value) }
+
+func TestDonationRequiresPrecomputedCredentialIdentity(t *testing.T) {
+	e := newDonationTestEnv(t)
+	owner := e.seedUser(t, "review-material-fixture", nil, false)
+	endpointID, good := e.seedEndpointKey(t, owner, 'g')
+	ctx := t.Context()
+	tx, err := e.store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	contextID := bytes.Repeat([]byte{9}, 16)
+	binding, err := secret.NewGenerationTwoEndpointKeyContext(contextID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := e.vault.SealForGenerationTwoContext([]byte("valid-uncompleted-credential"), binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := tx.Exec(`INSERT INTO endpoint_key_secrets(context_id,encrypted_secret,created_at) VALUES(?,?,?)`, contextID, envelope, e.clock.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := row.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := testseed.InsertEndpointKeyTx(ctx, tx, testseed.KeyInput{EndpointID: endpointID, SecretRefID: ref, Fingerprint: bytes.Repeat([]byte{99}, 32), DisplayHead: "head", DisplayTail: "tail", At: e.clock.Load()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	input := CreateInput{Description: "review test", Keys: []CreateKeyInput{{EndpointKeyID: good}, {EndpointKeyID: key.KeyID}}, OwnershipAuthorized: true}
+	mutation := donationMutation(t, 'T', http.MethodPost, routeDonations, nil, input)
+	_, err = e.service.Create(ctx, owner, mutation, input)
+	if !errors.Is(err, ErrReviewMaterialUnavailable) {
+		t.Fatalf("missing stored identity: %v", err)
+	}
+	var unchanged bool
+	if err = e.store.DB().QueryRow(`SELECT key_body_review_hmac IS NULL AND NOT EXISTS(SELECT 1 FROM donations WHERE user_id=?) FROM endpoint_key_secrets WHERE id=?`, owner, ref).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatal("partial submission or on-demand credential conversion", err)
+	}
+}
 
 func TestCreateMembershipIsolationAndSequenceStartsAtOne(t *testing.T) {
 	environment := newDonationTestEnv(t)
