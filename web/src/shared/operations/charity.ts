@@ -1,5 +1,6 @@
 import { defaultBindingServices } from '../nativeServices';
 import { codePointEnd } from '@shared/utils/textLimits';
+import { readKeyManagementReceipt } from './keyManagementReceipt';
 import {
   keyQueueFields,
   normalizeKeyQueue,
@@ -1377,11 +1378,12 @@ export const patchManagedDonationKey = (
   keyID: string,
   body: unknown,
   key: string,
-): Promise<AdminDonation | StewardDonation> =>
+  signal?: AbortSignal,
+) =>
   decoded(
     `${base(role)}/donations/${encodeURIComponent(decimalID(id, `${role} donation id`))}/keys/${encodeURIComponent(decimalID(keyID, `${role} donation key id`))}`,
-    normalizeManagementDonation,
-    idempotentOptions(key, { method: 'PATCH', json: body }),
+    (value) => readKeyManagementReceipt(value, id, keyID),
+    idempotentOptions(key, { method: 'PATCH', json: body, signal }),
   );
 export const getManagedCharityModels = (
   role: CharityRole,

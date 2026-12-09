@@ -945,6 +945,19 @@
           "admin": "管理员",
           "steward": "协管员"
         },
+        "keyReceipt": {
+          "title": "上次保存的结果",
+          "field": "设置项",
+          "saved": "当时保存",
+          "current": "当前详情",
+          "revision": "捐赠修订号",
+          "limitsRevision": "共享限额修订号",
+          "streakGeneration": "连续失败计数批次",
+          "streakCount": "连续失败次数",
+          "streakDisabled": "因连续失败暂停",
+          "loading": "正在读取当前详情…",
+          "noFields": "原收据中没有可显示的已记录字段。"
+        },
         "safeNote": "审核备注",
         "saveModel": "保存模型",
         "sectionsLabel": "公益管理分区",

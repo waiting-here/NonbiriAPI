@@ -945,6 +945,19 @@
           "admin": "Administrator",
           "steward": "Steward"
         },
+        "keyReceipt": {
+          "title": "Result of the original save",
+          "field": "Setting",
+          "saved": "Originally saved",
+          "current": "Current details",
+          "revision": "Donation revision",
+          "limitsRevision": "Shared limit revision",
+          "streakGeneration": "Failure streak generation",
+          "streakCount": "Consecutive failures",
+          "streakDisabled": "Paused after failures",
+          "loading": "Loading current details…",
+          "noFields": "The original receipt has no recorded fields available to display."
+        },
         "safeNote": "Review note",
         "saveModel": "Save model",
         "sectionsLabel": "Charity management sections",

@@ -1,14 +1,9 @@
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  charityKeys,
-  patchManagedDonationKey,
-  type CharityRole,
-  type ManagedDonationKey,
-} from '@shared/operations/charity';
-import { patchScopedDonationKey } from '@shared/operations/scopedDonationKey';
-import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { type CharityRole, type ManagedDonationKey } from '@shared/operations/charity';
+import { useKeyManagementSave } from './charity/useKeyManagementSave';
+import { KeyManagementReceiptView } from './charity/KeyManagementReceiptView';
 import { ApiError, isForbidden, isUnauthorized } from '@shared/query/http';
 import { useCharityModelScope } from './charityModelScopeContext';
 import { KeyLimitFields, KeyLimitSummary } from './KeyRoutingLimits';
@@ -112,11 +107,11 @@ export function ManagedKeyLimitsControl({
   const { baseline, concurrency, rpm, queue } = draft;
   const [readError, setReadError] = useState<unknown>(null);
   const [reading, setReading] = useState(false);
-  const save = useRetainedOperation<LimitsChange, unknown>(
-    (input, key) =>
-      modelID
-        ? patchScopedDonationKey(modelID, donation.id, item.id, input, key)
-        : patchManagedDonationKey(role, donation.id, item.id, input, key),
+  const save = useKeyManagementSave<LimitsChange>(
+    role,
+    modelID,
+    donation.id,
+    item.id,
     async (_input, error) => {
       setReading(true);
       try {
@@ -126,13 +121,14 @@ export function ManagedKeyLimitsControl({
         setReading(false);
       }
     },
-    charityKeys.root(role),
   );
   const error = save.error ?? readError;
-  const lost =
-    isUnauthorized(error) ||
-    isForbidden(error) ||
-    (error instanceof ApiError && error.status === 404);
+  const lost = [error, save.refreshError].some(
+    (failure) =>
+      isUnauthorized(failure) ||
+      isForbidden(failure) ||
+      (failure instanceof ApiError && failure.status === 404),
+  );
   useEffect(() => {
     if (lost) onCapabilityLoss?.();
   }, [lost, onCapabilityLoss]);
@@ -212,7 +208,17 @@ export function ManagedKeyLimitsControl({
           }}
         />
       ) : null}
-      {save.isSuccess ? <p role="status">{t('common.keyLimits.saved')}</p> : null}
+      {save.receipt ? (
+        <KeyManagementReceiptView
+          receipt={save.receipt}
+          item={item}
+          revision={donation.revision}
+          loading={save.isPending || reading}
+          refreshFailed={refreshFailed}
+        />
+      ) : save.isSuccess ? (
+        <p role="status">{t('common.keyLimits.saved')}</p>
+      ) : null}
       <div className="nb-actions">
         <Button
           type="button"

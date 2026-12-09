@@ -16,14 +16,13 @@ import {
 import {
   charityKeys,
   getManagedDonation,
-  patchManagedDonationKey,
   type AdminDonation,
   type CharityRole,
   type DonationEndedReason,
   type ManagedDonationKey,
   type StewardDonation,
 } from '@shared/operations/charity';
-import { getScopedDonationKey, patchScopedDonationKey } from '@shared/operations/scopedDonationKey';
+import { getScopedDonationKey } from '@shared/operations/scopedDonationKey';
 import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { createTimeDraft, timeDraftValue, type TimeDraft, type TimeStation } from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -32,7 +31,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { logManagementReturnPath } from '../log/managementNavigation';
-import { useRetainedOperation } from '../../../admin/features/operations/useRetainedOperation';
+import { useKeyManagementSave } from './useKeyManagementSave';
+import { KeyManagementReceiptView } from './KeyManagementReceiptView';
 import {
   charityCopyKey,
   charityStateKey,
@@ -458,48 +458,30 @@ function DonationKeySettings({
     if (changedBoth) setConflict(true);
   }
   const [reset, setReset] = useState(false);
-  const save = useRetainedOperation<
-    ReturnType<typeof keySettingsBody> & { reset_failure_streak: boolean },
-    unknown
-  >(
-    (input, key) =>
-      (modelID
-        ? (_role: CharityRole, donationID: string, keyID: string, input: unknown, key: string) =>
-            patchScopedDonationKey(modelID, donationID, keyID, input, key)
-        : patchManagedDonationKey)(
-        role,
-        donation.id,
-        item.id,
-        {
-          expected_revision: donation.revision,
-          ...(input.enabled === null ? {} : { enabled: input.enabled }),
-          price_limit: input.price_limit,
-          calls_limit: input.calls_limit,
-          tokens_limit: input.tokens_limit,
-          input_tokens_limit: input.input_tokens_limit,
-          output_tokens_limit: input.output_tokens_limit,
-          input_token_reserve: input.input_token_reserve,
-          output_token_reserve: input.output_token_reserve,
-          token_reserve: input.token_reserve,
-          safe_note: input.safe_note,
-          expires_at: input.expires_at,
-          ...(input.reset_failure_streak ? { reset_failure_streak: true } : {}),
-        },
-        key,
-      ),
-    () =>
-      Promise.all([
-        refresh(),
-        client.invalidateQueries({
-          queryKey:
-            role === 'admin' ? ['admin', 'operations', 'donation-uses'] : ['user', 'donation-uses'],
-        }),
-      ]),
-    charityKeys.root(role),
+  const save = useKeyManagementSave<
+    Omit<ReturnType<typeof keySettingsBody>, 'enabled'> & {
+      expected_revision: string;
+      enabled?: boolean;
+      reset_failure_streak?: boolean;
+    }
+  >(role, modelID, donation.id, item.id, () =>
+    Promise.all([
+      refresh(),
+      client.invalidateQueries({
+        queryKey:
+          role === 'admin' ? ['admin', 'operations', 'donation-uses'] : ['user', 'donation-uses'],
+      }),
+    ]),
   );
   const validationError = keySettingsError(draft, item.authorized_expires_at);
   const terminal = item.charity_state === 'ended' || item.charity_state === 'expired';
-  const capabilityLost = isUnauthorized(save.error) || isManagementForbidden(save.error);
+  const capabilityLost = [save.error, save.refreshError].some(
+    (failure) =>
+      isUnauthorized(failure) ||
+      isManagementForbidden(failure) ||
+      (failure instanceof ApiError && failure.status === 404),
+  );
+  const retryingSave = save.outcome === 'unknown';
   useEffect(() => {
     if (capabilityLost) onCapabilityLoss?.();
   }, [capabilityLost, onCapabilityLoss]);
@@ -625,6 +607,21 @@ function DonationKeySettings({
           </>
         ) : null}
       </dl>
+      {save.receipt && (
+        <KeyManagementReceiptView
+          receipt={save.receipt}
+          item={item}
+          revision={donation.revision}
+          loading={save.isPending}
+          refreshFailed={save.outcome === 'refresh-failed'}
+        />
+      )}
+      {save.refreshError ? (
+        <ErrorState
+          error={save.refreshError}
+          onRetry={() => void (save.isSuccess ? save.refresh() : save.check())}
+        />
+      ) : null}
       {canMaintainDonationKey(donation, item) && !terminal ? (
         <>
           <p>{t('common.operations.charity.embeddingQuotaHelp')}</p>
@@ -717,18 +714,36 @@ function DonationKeySettings({
             <button
               className="nb-btn nb-btn--primary"
               type="button"
-              disabled={save.isPending || conflict || Boolean(validationError)}
+              disabled={
+                save.isPending ||
+                save.outcome === 'refresh-failed' ||
+                (!retryingSave && (conflict || Boolean(validationError)))
+              }
               onClick={() => {
+                if (retryingSave && save.variables) {
+                  save.mutate(save.variables);
+                  return;
+                }
                 const expiresAt = effectiveExpiry(draft);
                 if (expiresAt === undefined || keySettingsError(draft, item.authorized_expires_at))
                   return;
+                const { enabled, ...fields } = keySettingsBody(draft);
                 save.mutate(
-                  { ...keySettingsBody(draft), reset_failure_streak: reset },
+                  {
+                    ...fields,
+                    expected_revision: donation.revision,
+                    ...(enabled === null ? {} : { enabled }),
+                    ...(reset ? { reset_failure_streak: true } : {}),
+                  },
                   { onSuccess: () => setReset(false) },
                 );
               }}
             >
-              {t(charityCopyKey(role, 'saveKeyLimits'))}
+              {t(
+                retryingSave
+                  ? 'common.operations.charity.retrySavedModel'
+                  : charityCopyKey(role, 'saveKeyLimits'),
+              )}
             </button>
           </FormActions>
         </>

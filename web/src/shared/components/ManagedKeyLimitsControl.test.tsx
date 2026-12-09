@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { charityKeys, type ManagedDonationKey } from '@shared/operations/charity';
@@ -336,7 +336,26 @@ describe('managed shared key limits', () => {
     expect(screen.getByRole('spinbutton', { name: 'Maximum concurrency' })).toBeDisabled();
     fireEvent.click(retry);
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
-    expect(patch.mock.calls[1]).toEqual(patch.mock.calls[0]);
+    expect(patch.mock.calls[1]?.slice(0, 5)).toEqual(patch.mock.calls[0]?.slice(0, 5));
+    expect(patch.mock.calls[1]?.[5]).not.toBe(patch.mock.calls[0]?.[5]);
+  });
+
+  it('shows the saved zero limit separately from the current limit after a scope change', async () => {
+    patch.mockReset().mockResolvedValue({ revision: '8', result: { max_concurrency: 0 } });
+    const load = vi.fn().mockResolvedValue({
+      item: { ...item, key_limits_revision: '7', max_concurrency: 12 },
+      donation: { ...donation, revision: '9' },
+    });
+    const view = await renderWithProviders(<QueryBackedLimits load={load} />, { station: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum concurrency' }), {
+      target: { value: '0' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
+    const table = within(await screen.findByRole('table', { name: 'Result of the original save' }));
+    expect(await table.findByRole('row', { name: 'Maximum concurrency 0 12' })).toBeVisible();
+    expect(table.getByRole('row', { name: 'Donation revision 8 9' })).toBeVisible();
+    expect(patch).toHaveBeenCalledTimes(1);
   });
 
   it('retries only the read after a confirmed save cannot refresh', async () => {
