@@ -143,7 +143,21 @@ describe('image configuration boundaries', () => {
     expect(decodeAdminModel({ ...model, upstream_secret: 'private' })).toEqual(
       decodeAdminModel(model),
     );
-    expect(() => decodeAdminModel({ ...model, parameter_capabilities: [] })).toThrow();
+    expect(decodeAdminModel({ ...model, parameter_capabilities: [] }).price).toEqual(model.price);
+    const annotated = decodeAdminModel({
+      ...model,
+      parameter_capabilities: [
+        { key: 'quality', source: 'adapter', conflict: true },
+        null,
+        { key: 'future_size', source: 'inherited' },
+      ],
+      mapping: { future_adapter: true },
+    });
+    expect(annotated.parameter_capabilities).toEqual([
+      { key: 'quality', source: 'adapter' },
+      { key: 'future_size', source: 'inherited' },
+    ]);
+    expect(() => decodeAdminModel({ ...model, price: { paper: 'invalid', brush: '0' } })).toThrow();
     const result = await saveModelsBatch(
       {
         models: [
@@ -187,12 +201,11 @@ describe('image configuration boundaries', () => {
     );
     const value = decodeAdminModel({
       ...adminModelFixture(),
-      parameter_capabilities: adminModelFixture().parameter_capabilities.map((entry, index) => ({
-        ...entry,
-        source: index === 0 ? 'inherited' : index === 1 ? 'discovered' : 'manual',
-        overridden: index === 2,
-        conflict: index === 2,
-      })),
+      parameter_capabilities: [
+        { key: 'prompt', source: 'inherited' },
+        { key: 'future_size', source: 'inherited' },
+        { key: 'quality', source: 'discovered' },
+      ],
       upstream_model_id: 'synthetic-image',
       metadata: {},
       configured: true,
@@ -208,6 +221,7 @@ describe('image configuration boundaries', () => {
       { station: 'admin', role: 'admin' },
     );
     expect(screen.queryByLabelText(/JSON/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Prompt, future_size/)).toBeInTheDocument();
     const enabled = screen.getByLabelText('Make this model available');
     await view.user.click(enabled);
     expect(enabled).toBeEnabled();
