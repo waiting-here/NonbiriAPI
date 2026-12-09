@@ -14,6 +14,7 @@ import (
 // InferenceRequest owns a bounded snapshot of one direct inference protocol.
 // Uploaded parts belong only to this request and are never persisted.
 type InferenceRequest struct {
+	borrowed         bool
 	fields           []jsonField
 	parts            []inferencePart
 	excluded         []string
@@ -79,6 +80,10 @@ func (r *InferenceRequest) Clear() {
 	if r == nil {
 		return
 	}
+	if r.borrowed {
+		*r = InferenceRequest{}
+		return
+	}
 	clearFields(r.fields)
 	for _, part := range r.parts {
 		clear(part.data)
@@ -86,11 +91,24 @@ func (r *InferenceRequest) Clear() {
 	clearRawMessages(r.documents)
 	*r = InferenceRequest{}
 }
+
+// BorrowForAttempt creates a physical view valid until its prepared source is
+// changed or cleared. Field selection and scalar settings are local to the view.
+func (r *InferenceRequest) BorrowForAttempt() *InferenceRequest {
+	if r == nil {
+		return nil
+	}
+	view := *r
+	view.borrowed = true
+	return &view
+}
+
 func (r *InferenceRequest) CloneForAttempt() *InferenceRequest {
 	if r == nil {
 		return nil
 	}
 	clone := *r
+	clone.borrowed = false
 	clone.fields = make([]jsonField, len(r.fields))
 	for i, field := range r.fields {
 		clone.fields[i] = jsonField{name: field.name, value: bytes.Clone(field.value)}
@@ -118,7 +136,7 @@ func (r *InferenceRequest) ExcludeFields(names []string) error {
 		}
 	}
 	r.excluded = normalized
-	r.fields = excludeRequestFields(r.fields, normalized)
+	r.fields = excludeRequestFields(r.fields, normalized, r.borrowed)
 	return nil
 }
 func inferenceProtectedField(name string) bool {

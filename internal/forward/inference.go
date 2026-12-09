@@ -12,7 +12,7 @@ func (service *Service) Inference(ctx context.Context, writer http.ResponseWrite
 	var inbound http.Header
 	if len(headers) == 1 {
 		inbound = headers[0]
-		request = request.CloneForAttempt()
+		request = request.BorrowForAttempt()
 		defer request.Clear()
 		request.SetOptionHeaders(inbound)
 	}

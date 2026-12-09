@@ -12,6 +12,7 @@ import (
 
 // ImageRequest owns the validated image generation parameters for one request.
 type ImageRequest struct {
+	borrowed  bool
 	bodyLimit int64
 	fields    []jsonField
 	excluded  []string
@@ -105,6 +106,10 @@ func (r *ImageRequest) Clear() {
 	if r == nil {
 		return
 	}
+	if r.borrowed {
+		*r = ImageRequest{}
+		return
+	}
 	clearFields(r.fields)
 	clear(r.excluded)
 	*r = ImageRequest{}
@@ -124,7 +129,7 @@ func (r *ImageRequest) ExcludeFields(names []string) error {
 		return err
 	}
 	r.excluded = fields
-	r.fields = excludeRequestFields(r.fields, fields)
+	r.fields = excludeRequestFields(r.fields, fields, r.borrowed)
 	return nil
 }
 func (r *ImageRequest) FieldExcluded(name string) bool {
@@ -158,11 +163,23 @@ func (r *ImageRequest) TopLevelFields() []string {
 	return names
 }
 
+// BorrowForAttempt creates a physical view valid until its prepared source is
+// changed or cleared. Field selection and scalar settings are local to the view.
+func (r *ImageRequest) BorrowForAttempt() *ImageRequest {
+	if r == nil {
+		return nil
+	}
+	view := *r
+	view.borrowed = true
+	return &view
+}
+
 func (r *ImageRequest) CloneForAttempt() *ImageRequest {
 	if r == nil {
 		return nil
 	}
 	clone := *r
+	clone.borrowed = false
 	clone.excluded = append([]string(nil), r.excluded...)
 	clone.fields = make([]jsonField, len(r.fields))
 	for i, field := range r.fields {

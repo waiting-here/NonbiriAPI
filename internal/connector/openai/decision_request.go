@@ -15,6 +15,7 @@ import (
 // DecisionRequest is an independently validated, non-streaming Decisions
 // request. Its evidence and questions never enter a chat transformation.
 type DecisionRequest struct {
+	borrowed  bool
 	fields    []jsonField
 	bodyLimit int64
 	excluded  []string
@@ -444,6 +445,10 @@ func (r *DecisionRequest) Clear() {
 	if r == nil {
 		return
 	}
+	if r.borrowed {
+		*r = DecisionRequest{}
+		return
+	}
 	clearFields(r.fields)
 	for _, question := range r.questions {
 		clear(question.name)
@@ -453,6 +458,18 @@ func (r *DecisionRequest) Clear() {
 	}
 	*r = DecisionRequest{}
 }
+
+// BorrowForAttempt creates a physical view valid until its prepared source is
+// changed or cleared. Field selection and scalar settings are local to the view.
+func (r *DecisionRequest) BorrowForAttempt() *DecisionRequest {
+	if r == nil {
+		return nil
+	}
+	view := *r
+	view.borrowed = true
+	return &view
+}
+
 func (r *DecisionRequest) CloneForAttempt() *DecisionRequest {
 	if r == nil {
 		return nil
@@ -487,7 +504,7 @@ func (r *DecisionRequest) ExcludeFields(names []string) error {
 		return err
 	}
 	r.excluded = fields
-	r.fields = excludeRequestFields(r.fields, fields)
+	r.fields = excludeRequestFields(r.fields, fields, r.borrowed)
 	return nil
 }
 func (r *DecisionRequest) marshalUpstream(model, identifier string) ([]byte, error) {

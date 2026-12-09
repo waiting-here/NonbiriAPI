@@ -19,6 +19,7 @@ const MaxEmbeddingBatch = 2048
 // EmbeddingRequest owns one validated protocol snapshot. It never represents
 // a chat message or guesses model capabilities from a model name.
 type EmbeddingRequest struct {
+	borrowed       bool
 	bodyLimit      int64
 	fields         []jsonField
 	excluded       []string
@@ -205,6 +206,10 @@ func (r *EmbeddingRequest) Clear() {
 	if r == nil {
 		return
 	}
+	if r.borrowed {
+		*r = EmbeddingRequest{}
+		return
+	}
 	clearFields(r.fields)
 	r.fields = nil
 	clear(r.excluded)
@@ -213,11 +218,23 @@ func (r *EmbeddingRequest) Clear() {
 	r.InputCount, r.Dimensions = 0, 0
 }
 
+// BorrowForAttempt creates a physical view valid until its prepared source is
+// changed or cleared. Field selection and scalar settings are local to the view.
+func (r *EmbeddingRequest) BorrowForAttempt() *EmbeddingRequest {
+	if r == nil {
+		return nil
+	}
+	view := *r
+	view.borrowed = true
+	return &view
+}
+
 func (r *EmbeddingRequest) CloneForAttempt() *EmbeddingRequest {
 	if r == nil {
 		return nil
 	}
 	clone := *r
+	clone.borrowed = false
 	clone.excluded = append([]string(nil), r.excluded...)
 	clone.fields = make([]jsonField, len(r.fields))
 	for i, field := range r.fields {

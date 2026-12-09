@@ -53,6 +53,6 @@ func (r *ChatRequest) WithStream(stream bool) (*ChatRequest, error) {
 		copy.fields = append(copy.fields, jsonField{name: "stream_options", value: options})
 	}
 	copy.Stream = stream
-	copy.requirements = projectCapabilities(copy.fields, stream)
+	copy.requirements = projectCapabilities(copy.fields, stream, &r.requirements)
 	return copy, nil
 }

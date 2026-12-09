@@ -2,7 +2,6 @@ package connector
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/chatwire"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
@@ -99,57 +98,5 @@ func continuationCompatible(kind contract.Type, request *openai.ChatRequest) boo
 }
 
 func checkContinuation(kind contract.Type, request *openai.ChatRequest) error {
-	reject := func(field, reason string) error {
-		return &contract.RequestRejection{Stage: "protocol preflight", Field: field, Reason: reason}
-	}
-	raw, ok := request.RawField("messages")
-	if !ok {
-		return reject("messages", "required field is missing")
-	}
-	defer clear(raw)
-	var messages []map[string]json.RawMessage
-	if json.Unmarshal(raw, &messages) != nil {
-		return reject("messages", "expected an array of message objects")
-	}
-	// Chat passthrough does not reinterpret extension namespaces. Providers may
-	// support fields beyond the platform's translated-protocol vocabulary.
-	if kind == contract.TypeOpenAICompatible || kind == contract.TypeOpenAIChatCompletions {
-		return nil
-	}
-	check := func(raw json.RawMessage) error {
-		var extra map[string]json.RawMessage
-		if json.Unmarshal(raw, &extra) != nil {
-			return nil
-		}
-		if _, ok := extra["google"]; ok && kind != contract.TypeGoogleGemini && !kind.AISDKGateway() {
-			return reject("extra_content.google", "field cannot be represented by this connector")
-		}
-		if _, ok := extra["anthropic"]; ok && kind != contract.TypeAnthropicCompatible {
-			return reject("extra_content.anthropic", "field cannot be represented by this connector")
-		}
-		if _, ok := extra["gateway"]; ok && !kind.AISDKGateway() {
-			return reject("extra_content.gateway", "field cannot be represented by this connector")
-		}
-		var openai map[string]json.RawMessage
-		if json.Unmarshal(extra["openai"], &openai) == nil {
-			if _, ok := openai["reasoning"]; ok && kind != contract.TypeOpenAIResponses {
-				return reject("extra_content.openai", "field cannot be represented by this connector")
-			}
-		}
-		return nil
-	}
-	for _, message := range messages {
-		if err := check(message["extra_content"]); err != nil {
-			return err
-		}
-		var calls []map[string]json.RawMessage
-		if json.Unmarshal(message["tool_calls"], &calls) == nil {
-			for _, call := range calls {
-				if err := check(call["extra_content"]); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
+	return request.CheckContinuation(kind)
 }

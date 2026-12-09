@@ -264,7 +264,7 @@ func (service *Service) runAttempts(
 			stream.armHeartbeat()
 		}
 		prepared := candidate.prepared
-		attemptRequest := prepared.source(request).CloneForAttempt()
+		attemptRequest := prepared.source(request).borrowForAttempt()
 		if attemptRequest == nil {
 			dispatch.Clear()
 			run.completeUndeliveredSynthetic(parent, service, handle, "request snapshot unavailable")

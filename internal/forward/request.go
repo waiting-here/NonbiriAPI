@@ -133,28 +133,28 @@ func (r *validatedRequest) Clear() {
 	*r = validatedRequest{}
 }
 
-// A physical connector owns its mutable protocol snapshot. Logical authority,
-// adaptation secrets and role metadata stay with the prepared request.
-func (r *validatedRequest) CloneForAttempt() *validatedRequest {
+// The caller keeps the prepared source alive until this physical attempt finishes.
+// Logical authority, adaptation secrets and role metadata stay with the prepared request.
+func (r *validatedRequest) borrowForAttempt() *validatedRequest {
 	if !r.valid() {
 		return nil
 	}
 	switch {
 	case r.inference != nil:
-		return inferenceRequest(r.inference.CloneForAttempt())
+		return inferenceRequest(r.inference.BorrowForAttempt())
 	case r.chat != nil:
-		return chatRequest(r.chat.CloneForAttempt())
+		return chatRequest(r.chat.BorrowForAttempt())
 	case r.image != nil:
-		return imageRequest(r.image.CloneForAttempt())
+		return imageRequest(r.image.BorrowForAttempt())
 	case r.decision != nil:
-		return decisionRequest(r.decision.CloneForAttempt())
+		return decisionRequest(r.decision.BorrowForAttempt())
 	default:
-		return embeddingRequest(r.embedding.CloneForAttempt())
+		return embeddingRequest(r.embedding.BorrowForAttempt())
 	}
 }
 
 func (r *validatedRequest) cloneWithPolicy() *validatedRequest {
-	result := r.CloneForAttempt()
+	result := r.borrowForAttempt()
 	if result != nil {
 		r.copyMetadata(result)
 	}

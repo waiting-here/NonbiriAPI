@@ -160,8 +160,20 @@ func prepareModelPolicy(request *validatedRequest, admission logicalAdmission) (
 	if err != nil || restored == nil {
 		return admission, request, nil, &openai.ValidationError{Detail: requestattempt.NewDetail("messages", "messages could not be restored from flattened tool calls")}
 	}
-	transformed, err := restored.ApplyRolePolicy(admission.rolePolicy)
-	if admission.flatten {
+	var transformed *openai.ChatRequest
+	if admission.rolePolicy.IsNative() {
+		_, err = admission.rolePolicy.Canonical()
+		if err == nil {
+			if admission.flatten {
+				transformed = restored
+			} else {
+				transformed = restored.BorrowForAttempt()
+			}
+		}
+	} else {
+		transformed, err = restored.ApplyRolePolicy(admission.rolePolicy)
+	}
+	if admission.flatten && restored != transformed {
 		restored.Clear()
 	}
 	if err != nil || transformed == nil {
