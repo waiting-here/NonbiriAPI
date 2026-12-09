@@ -19,30 +19,15 @@ export function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-/**
- * API list endpoints currently return arrays. Accept the optional `{data,
- * has_more}` envelope as well so pagination remains compatible with a server
- * that later adds an explicit cursor/page flag. The browser never invents
- * records; the inferred flag only controls whether the next page button is
- * available.
- */
-export function isListPayload(value: unknown): boolean {
+/** Paged responses supply has_more. Array endpoints use the caller's fetch limit. */
+export function listResult(value: unknown, pageSize = 20): ListResult | undefined {
   const record = asRecord(value);
-  return Array.isArray(value) || Boolean(record && Array.isArray(record.data));
-}
-
-export function listResult(value: unknown, pageSize = 20): ListResult {
-  const record = asRecord(value);
-  const rawItems = Array.isArray(value) ? value : record ? asArray(record.data) : [];
-  const items = rawItems.slice(0, MAX_LIST_ITEMS);
-  const explicitHasNext = record?.has_more ?? record?.hasNext ?? record?.next_page;
-  const hasNext =
-    typeof explicitHasNext === 'boolean'
-      ? explicitHasNext
-      : typeof explicitHasNext === 'number'
-        ? explicitHasNext > 0
-        : rawItems.length >= pageSize;
-  return { items, hasNext };
+  const items = record ? record.data : value;
+  if (!Array.isArray(items)) return undefined;
+  return {
+    items: items.length <= MAX_LIST_ITEMS ? items : items.slice(0, MAX_LIST_ITEMS),
+    hasNext: typeof record?.has_more === 'boolean' ? record.has_more : items.length >= pageSize,
+  };
 }
 
 export function cleanText(value: string): string {

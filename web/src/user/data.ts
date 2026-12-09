@@ -20,7 +20,6 @@ import {
   idValue,
   hasControlCharacters,
   integerValue,
-  isListPayload,
   listResult,
   optionalText,
   opaqueID,
@@ -679,12 +678,11 @@ function normalizeUserIssue(value: unknown): UserIssue {
  * a local issue list.
  */
 function normalizeIssuePage(value: unknown, pageSize = 20): IssuePage {
-  if (!isListPayload(value)) {
+  const result = listResult(value, pageSize);
+  if (!result) {
     throw new ApiError('invalid_response', 'The server returned an invalid issue list.', 200);
   }
-  const record = asRecord(value);
-  const result = listResult(value, pageSize);
-  const hasMore = typeof record?.has_more === 'boolean' ? record.has_more : result.hasNext;
+  const hasMore = result.hasNext;
   const items = result.items.map(normalizeUserIssue);
   const last = items[items.length - 1];
   return {
@@ -740,12 +738,11 @@ function normalizeUserLog(payload: unknown): UserRequestLog {
  * server-side; the browser only renders what the session principal owns.
  */
 function normalizeUserLogPage(value: unknown): UserLogPage {
-  if (!isListPayload(value)) {
+  const result = listResult(value, Infinity);
+  if (!result) {
     throw new ApiError('invalid_response', 'The server returned an invalid log list.', 200);
   }
-  const record = asRecord(value);
-  const hasMore = typeof record?.has_more === 'boolean' ? record.has_more : false;
-  return { items: listResult(value).items.map(normalizeUserLog), hasMore };
+  return { items: result.items.map(normalizeUserLog), hasMore: result.hasNext };
 }
 
 function normalizeStewardLog(payload: unknown): StewardRequestLog {
@@ -778,14 +775,13 @@ function normalizeStewardLog(payload: unknown): StewardRequestLog {
 }
 
 function normalizeStewardLogPage(value: unknown): StewardLogPage {
-  if (!isListPayload(value)) {
+  const result = listResult(value);
+  if (!result) {
     throw new ApiError('invalid_response', 'The server returned an invalid steward log list.', 200);
   }
-  const record = asRecord(value);
-  const result = listResult(value);
   return {
     items: result.items.map(normalizeStewardLog),
-    hasNext: typeof record?.has_more === 'boolean' ? record.has_more : result.hasNext,
+    hasNext: result.hasNext,
   };
 }
 
