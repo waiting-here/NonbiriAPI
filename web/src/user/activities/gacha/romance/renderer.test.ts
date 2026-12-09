@@ -48,6 +48,7 @@ it.each([
     } as unknown as CanvasRenderingContext2D);
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const canvas = document.createElement('canvas');
+    const measure = vi.spyOn(canvas, 'getBoundingClientRect');
     const dispose = await renderRomance(
       canvas,
       'elopement',
@@ -62,6 +63,7 @@ it.each([
         : undefined,
     );
     for (let time = 1; time <= 1000; time += 1000 / 144) callback?.(time);
+    expect(measure).toHaveBeenCalledOnce();
     expect(scene.paint.mock.calls.length).toBeGreaterThanOrEqual(min);
     expect(scene.paint.mock.calls.length).toBeLessThanOrEqual(max);
     const time = Number(canvas.dataset.time);

@@ -9,6 +9,8 @@ export function createScene(
     highResolution?: boolean;
     dark?: boolean;
     characterOnly?: boolean;
+    characterPlate?: boolean;
+    backgroundOnly?: boolean;
     momentFrame?: MomentFrame;
     signal?: AbortSignal;
   },

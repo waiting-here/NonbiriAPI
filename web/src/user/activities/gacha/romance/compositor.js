@@ -64,6 +64,8 @@ export async function createScene(id, polished = false, options = {}) {
   const claude = id === 'elopement';
   const refined = polished;
   const daylight = refined && claude && options.variant === 'appearance';
+  const needsBackground = !options.characterOnly && !options.characterPlate;
+  const needsCharacter = !options.backgroundOnly || !needsBackground;
   const sources = romanceAssetSources(id, options.highResolution, options.dark);
   const loading = new AbortController();
   const cancel = () => loading.abort();
@@ -81,18 +83,19 @@ export async function createScene(id, polished = false, options = {}) {
     if (options.signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     images = Object.fromEntries(
       await Promise.all(
-        Object.entries(sources).map(async ([name, source]) => [
-          name,
-          await load(source, loading.signal, ownedImages),
-        ]),
+        Object.entries(sources)
+          .filter(([name]) => needsCharacter || name === 'background')
+          .map(async ([name, source]) => [name, await load(source, loading.signal, ownedImages)]),
       ),
     );
-    if (refined) {
+    if (refined && needsCharacter) {
       materials = await createMaterialPlates(
         claude ? 'p-claude' : 'q-glm',
         claude ? images.offer : images.character,
         loading.signal,
       );
+    }
+    if (refined && needsBackground) {
       if (daylight) {
         const resources = elopementSkyResources(options.dark, options.highResolution);
         const [clouds, visibility] = await Promise.all(
@@ -116,17 +119,20 @@ export async function createScene(id, polished = false, options = {}) {
       }
     }
     if (loading.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-    character = claude
-      ? makeClaude(images, !!materials)
-      : makeGLM(images.character, images['hair-backing-v3'], !!materials);
-    background =
-      environmentMaterials ??
-      (claude ? { draw: () => images.background } : makeBackgroundRenderer(images.background));
-    environment = refined
-      ? claude
-        ? elopementEnvironment(images.background, environmentMaterials, daylight)
-        : heartThiefEnvironment(images.background, background)
-      : undefined;
+    if (needsCharacter) {
+      character = claude
+        ? makeClaude(images, !!materials)
+        : makeGLM(images.character, images['hair-backing-v3'], !!materials);
+    }
+    if (needsBackground) {
+      background =
+        environmentMaterials ??
+        (claude ? { draw: () => images.background } : makeBackgroundRenderer(images.background));
+      if (refined)
+        environment = claude
+          ? elopementEnvironment(images.background, environmentMaterials, daylight)
+          : heartThiefEnvironment(images.background, background);
+    }
   } catch (error) {
     loading.abort();
     character?.dispose?.();
@@ -143,9 +149,11 @@ export async function createScene(id, polished = false, options = {}) {
   const dust = claude ? elopementDust : heartThiefDust;
   const width = claude ? 1024 : 1086,
     height = claude ? 1536 : 1448;
-  const lit = document.createElement('canvas');
-  lit.width = width;
-  lit.height = height;
+  const lit = refined && needsCharacter ? document.createElement('canvas') : null;
+  if (lit) {
+    lit.width = width;
+    lit.height = height;
+  }
   function lighting(body, dark, time) {
     if (!polished) return body;
     const ctx = lit.getContext('2d');
@@ -194,16 +202,18 @@ export async function createScene(id, polished = false, options = {}) {
     ctx.restore();
     return lit;
   }
-  function pose(time, motion, forcedBlink) {
-    const phase = (claude ? 8 : 12) + (motion ? time : 0);
+  function eyelidAt(time, motion, forcedBlink) {
     const cycle = time % (claude ? 17.6 : 17.4);
-    const eyelid =
+    return (
       forcedBlink ??
       (motion
         ? claude
           ? [2.2, 7.4, 13.1].reduce((v, s) => v + blink(cycle, s, 0.13, 0.045, 0.24), 0)
           : [1.9, 6.7, 12.25].reduce((v, s) => v + blink(cycle, s, 0.115, 0.035, 0.21), 0)
-        : 0);
+        : 0)
+    );
+  }
+  function drawCharacter(time, motion, phase, eyelid) {
     const body = claude
       ? character.draw(
           phase,
@@ -214,7 +224,7 @@ export async function createScene(id, polished = false, options = {}) {
           1,
         )
       : character.draw(phase, invitationPose(9), eyelid);
-    return { phase, eyelid, body: materials ? materials.draw(motion ? time : 0, body) : body };
+    return materials ? materials.draw(motion ? time : 0, body) : body;
   }
   function shadow(ctx, hero, scale) {
     ctx.save();
@@ -286,9 +296,11 @@ export async function createScene(id, polished = false, options = {}) {
       canvas.height / (!claude && refined ? heartThiefStance.plateHeight : height),
     );
     shadow(ctx, { x: 0, y: 0 }, 1);
-    ctx.drawImage(lighting(pose(time, true, forcedBlink).body, dark, time), 0, 0, width, height);
+    const body = drawCharacter(time, true, (claude ? 8 : 12) + time, forcedBlink);
+    ctx.drawImage(lighting(body, dark, time), 0, 0, width, height);
     ctx.restore();
-    canvas.dataset.blink = forcedBlink.toFixed(4);
+    const blink = forcedBlink.toFixed(4);
+    if (canvas.dataset.blink !== blink) canvas.dataset.blink = blink;
   }
   function paint(
     canvas,
@@ -367,7 +379,8 @@ export async function createScene(id, polished = false, options = {}) {
       Math.max(width, width * scale * sourceScale),
       Math.max(height, height * scale * sourceScale),
     );
-    const { phase, eyelid, body } = pose(time, motion, forcedBlink);
+    const phase = (claude ? 8 : 12) + (motion ? time : 0);
+    const eyelid = eyelidAt(time, motion, forcedBlink);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
@@ -422,6 +435,7 @@ export async function createScene(id, polished = false, options = {}) {
       ctx.restore();
     }
     if (layer !== 'background') {
+      const body = drawCharacter(time, motion, phase, eyelid);
       if (appearance && !claude && layer === 'complete') {
         const { x, y, rx, ry, color } = heartThiefStance.cast;
         ctx.save();
@@ -458,9 +472,10 @@ export async function createScene(id, polished = false, options = {}) {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.restore();
     }
-    canvas.dataset.blink = eyelid.toFixed(4);
+    const blink = eyelid.toFixed(4);
+    if (canvas.dataset.blink !== blink) canvas.dataset.blink = blink;
     canvas.dataset.time = time.toFixed(3);
-    canvas.dataset.scene = id;
+    if (canvas.dataset.scene !== id) canvas.dataset.scene = id;
   }
   return {
     backgroundSize: [images.background.naturalWidth, images.background.naturalHeight],
@@ -470,12 +485,12 @@ export async function createScene(id, polished = false, options = {}) {
       if (sceneDisposed) return;
       sceneDisposed = true;
       loading.abort();
-      character.dispose?.();
+      character?.dispose?.();
       materials?.dispose();
-      background.dispose?.();
+      background?.dispose?.();
       environment?.dispose();
       releaseImages();
-      lit.width = lit.height = 0;
+      if (lit) lit.width = lit.height = 0;
     },
   };
 }
