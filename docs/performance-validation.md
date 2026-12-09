@@ -18,8 +18,10 @@ With Go 1.26.11 on Windows/amd64, a page of 50 available models with 16 keys
 took 24.40 ms before the v1.5.1 closeout and 4.50 ms afterwards in the
 100-model fixture. At 327 models it took 23.36 and 5.91 ms. First reads on a
 fresh connection took 76.85 and 73.47 ms. The reader caches compiled statements
-within its existing budget and still reads current permissions and availability
-inside each transaction. With four readers, two writers and recurring limits,
+within its existing SQL text and statement-count budgets and reads current
+permissions and availability inside each transaction. On the warmed fixture,
+SQLite reported 41,301 bytes of compiled statements on one reader before the
+change and 374,365 bytes afterwards. With four readers, two writers and recurring limits,
 16 catalog reads, 16 capability reads and 32 claims finished in 438 and 175 ms.
 
 For a 12,000-player fishing payout leaderboard, reading the first page and
