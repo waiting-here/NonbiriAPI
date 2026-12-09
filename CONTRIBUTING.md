@@ -173,6 +173,18 @@ independently so a legal partial state or multiline note cannot invalidate the
 whole page. Keep unfinished inputs, filters, selections and return positions
 through ordinary navigation and recoverable failures.
 
+The server and both stations use the current storage and wire formats. Put
+released-format conversions in the standalone offline upgrader. Keep the service
+startup check read-only until it recognizes the current schema or a fresh
+installation. Operators back up the instance and explicitly run the upgrader
+before starting the new service. Test conversion failure and retry against a
+supported source, including outstanding payments and completed receipts.
+
+For each input restriction, extra request or confirmation, identify the contract
+or user action it protects. Remove redundant checks from hot paths and handle a
+display failure in the smallest affected part of the view. Preserve server-side
+authorization, resource limits, financial invariants and protocol completion.
+
 ## Commit and pull request guidance
 
 `master` is protected and PR-only; never commit or push directly to it, including for emergency fixes. Maintainers may designate a version integration branch, merge reviewed short-lived work branches into it locally, and open one final GitHub pull request to `master` after the complete version passes its gates. Contributors should confirm the intended base branch before starting work.
