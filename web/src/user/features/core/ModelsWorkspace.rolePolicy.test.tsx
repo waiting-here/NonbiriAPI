@@ -152,7 +152,12 @@ describe('personal model role editor', () => {
       expected_revision: original.revision,
       role_policy: { default_action: 'reject', rules: { developer: 'system', critic: 'user' } },
     });
-    expect(f.writes[0].route_strategy).toBe(original.route_strategy);
+    expect(f.writes[0]).not.toHaveProperty('route_strategy');
+    expect(view.queryClient.getQueryData(coreKeys.model(user.id, original.id))).toMatchObject({
+      route_strategy: original.route_strategy,
+      transport_rule: 'force_stream',
+      revision: '2',
+    });
     await waitFor(() =>
       expect(
         screen.queryByRole('group', { name: 'Message role handling' }),

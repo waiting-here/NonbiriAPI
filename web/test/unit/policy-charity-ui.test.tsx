@@ -1466,13 +1466,19 @@ describe('experimental policy and charity controls', () => {
         model_types: ['chat_completions', 'embeddings'],
         provider: 'provider',
         model: 'model',
-        route_strategy: 'ordered',
         silent_retry: false,
-        transport_rule: 'passthrough',
         flatten_tool_calls: true,
         role_policy: { default_action: 'native', rules: {} },
-        session_headers: [],
         expected_revision: '1',
+      }),
+    );
+    await waitFor(() =>
+      expect(rendered.queryClient.getQueryData(coreKeys.model('1', '3'))).toMatchObject({
+        revision: '2',
+        route_strategy: coreModel.route_strategy,
+        transport_rule: coreModel.transport_rule,
+        session_headers: [],
+        flatten_tool_calls: true,
       }),
     );
   });
