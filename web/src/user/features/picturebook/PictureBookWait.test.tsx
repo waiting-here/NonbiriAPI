@@ -95,11 +95,15 @@ describe('picture book waiting illustration', () => {
     });
     vi.useFakeTimers();
     loaded(view.container);
-    const frames = images(view.container);
+    const queuedFrames = images(view.container);
+    expect(queuedFrames).toHaveLength(1);
     advance(8000);
-    expect(shown(view.container)).toBe(frames[0].src);
+    expect(shown(view.container)).toBe(queuedFrames[0].src);
     expect(screen.queryByRole('button')).toBeNull();
     view.rerender(<PictureBookWait status="dispatching" />);
+    const frames = images(view.container);
+    expect(frames).toHaveLength(4);
+    loaded(view.container);
     advance(2000);
     expect(shown(view.container)).toBe(frames[1].src);
     fireEvent.click(screen.getByRole('button', { name: 'Pause waiting animation' }));
@@ -136,10 +140,13 @@ describe('picture book waiting illustration', () => {
     vi.useFakeTimers();
     loaded(view.container);
     const first = images(view.container)[0].src;
+    expect(images(view.container)).toHaveLength(1);
     advance(8000);
     expect(shown(view.container)).toBe(first);
     expect(screen.queryByRole('button')).toBeNull();
     browser.reduce(false);
+    expect(images(view.container)).toHaveLength(4);
+    loaded(view.container);
     for (const status of taskStatuses.filter(
       (status) => !['queued', 'dispatching', 'running'].includes(status),
     )) {
