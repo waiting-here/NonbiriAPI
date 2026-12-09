@@ -33,7 +33,7 @@ func TestLedgerRetentionPreservesUnfinishedSessionRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 10 {
-		result, err := ledger.RetainDetails(ctx, fixture.database, fixture.clock.Load(), 100)
+		result, err := ledger.RetainDetails(ctx, fixture.store, fixture.clock.Load(), 100)
 		if err != nil {
 			t.Fatal(err)
 		}
