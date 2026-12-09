@@ -188,6 +188,8 @@ func (s *Service) ManageKeySession(ctx context.Context, userID, donationID, keyI
 	var value any = result.steward
 	if result.trainee != nil {
 		value = *result.trainee
+	} else if result.originalKey != nil {
+		value = *result.originalKey
 	}
 	return resources.MutationResult[any]{Value: value, Status: result.status, Body: result.body, Replayed: result.replayed}, nil
 }

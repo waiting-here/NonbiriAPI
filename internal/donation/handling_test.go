@@ -61,7 +61,8 @@ func TestSharedHandlingAndCrossDonorManagement(t *testing.T) {
 	}
 	enabled := false
 	managed, err := e.service.ManageKeySteward(ctx, other, id, parseTestID(t, d.Keys[0].ID), donationMutation(t, 'I', http.MethodPatch, routeStewardKey, []int64{id, parseTestID(t, d.Keys[0].ID)}, map[string]any{"enabled": false}), KeyManagementInput{ExpectedRevision: 2, Enabled: &enabled})
-	if err != nil || managed.Value.Handling.State != "pending" || managed.Value.Revision != "3" {
+	stored, ok := managed.Value.(StewardDonation)
+	if err != nil || !ok || stored.Handling.State != "pending" || stored.Revision != "3" {
 		t.Fatalf("cross-donor key update=%+v %v", managed, err)
 	}
 	processMutation := donationMutation(t, 'J', http.MethodPost, routeStewardProcessed, []int64{id}, map[string]any{"expected_handling_revision": "1"})

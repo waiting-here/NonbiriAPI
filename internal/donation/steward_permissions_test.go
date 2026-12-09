@@ -74,7 +74,7 @@ func TestManagedKeyReceiptKeepsReadGrantSeparateFromSourceScope(t *testing.T) {
 	writePolicy()
 	note := "Reviewed maintenance"
 	input := KeyManagementInput{ExpectedRevision: 2, SafeNote: &note}
-	mutation := donationMutation(t, 'M', http.MethodPatch, routeStewardKey, []int64{did, kid}, input)
+	mutation := donationMutation(t, 'M', http.MethodPatch, routeStewardKey, []int64{did, kid}, map[string]any{"expected_revision": "2", "safe_note": note})
 	ctx := authz.WithStewardPermission(context.Background(), "donations.manage_keys")
 	for i, full := range []bool{false, true, false} {
 		p.Permissions["donations.read_all"] = full
@@ -84,9 +84,9 @@ func TestManagedKeyReceiptKeepsReadGrantSeparateFromSourceScope(t *testing.T) {
 			t.Fatalf("toggle replay: %+v %v", got, err)
 		}
 		if full {
-			value, ok := got.Value.(StewardDonation)
-			if !ok || value.ID != d.ID || value.Owner == nil {
-				t.Fatalf("full replay projection: %+v", got.Value)
+			value, ok := got.Value.(KeyManagementResult)
+			if !ok || value.DonationID != d.ID || value.KeyID != d.Keys[0].ID || string(value.Result["safe_note"]) != `"Reviewed maintenance"` {
+				t.Fatalf("original key decision after read access changed: %+v", got.Value)
 			}
 		} else {
 			value, ok := got.Value.(ManagedKeyReceipt)

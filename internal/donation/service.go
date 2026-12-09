@@ -457,12 +457,13 @@ func (s *Service) ReviewSteward(
 }
 
 type roleDonationMutation struct {
-	trainee  *ManagedKeyReceipt
-	admin    AdminDonation
-	steward  StewardDonation
-	status   int
-	body     []byte
-	replayed bool
+	trainee     *ManagedKeyReceipt
+	originalKey *KeyManagementResult
+	admin       AdminDonation
+	steward     StewardDonation
+	status      int
+	body        []byte
+	replayed    bool
 }
 
 func (result roleDonationMutation) adminResult() resources.MutationResult[AdminDonation] {
@@ -777,12 +778,11 @@ func (s *Service) ManageKeySteward(
 	actorUserID, donationID, keyID int64,
 	mutation resources.ControlMutation,
 	input KeyManagementInput,
-) (resources.MutationResult[StewardDonation], error) {
+) (resources.MutationResult[any], error) {
 	if actorUserID <= 0 || !validMutation(mutation, http.MethodPatch, routeStewardKey, donationID, keyID) {
-		return resources.MutationResult[StewardDonation]{}, ErrInvalidRequest
+		return resources.MutationResult[any]{}, ErrInvalidRequest
 	}
-	result, err := s.manageKey(ctx, reviewerSteward, actorUserID, donationID, keyID, mutation, input)
-	return result.stewardResult(), err
+	return s.ManageKeySession(ctx, actorUserID, donationID, keyID, mutation, input)
 }
 
 func (s *Service) manageKey(
@@ -828,43 +828,21 @@ func (s *Service) manageKey(
 			if stored.DonationID != "" {
 				return replayManagedKeyReceipt(ctx, tx, decision, scope, stored)
 			}
-			key, err := s.managedKeyTx(ctx, tx, scope, donationID, keyID, now)
-			if err != nil {
-				return roleDonationMutation{}, err
+		} else {
+			var stored struct {
+				ID string `json:"id"`
 			}
-			out := resources.MutationResult[ManagedKeyReceipt]{Value: ManagedKeyReceipt{DonationID: key.DonationID, KeyID: key.KeyID, DonationRevision: key.DonationRevision, Key: key}, Status: decision.HTTPStatus, Replayed: true}
-			impact, err := scope.Impact(ctx, tx, keyID)
-			if err != nil {
-				return roleDonationMutation{}, err
+			if err := json.Unmarshal(decision.ResponseBody, &stored); err != nil {
+				return roleDonationMutation{}, ErrInvariant
 			}
-			out.Value.Key.BindingCount, out.Value.Key.Idle = impact.BindingCount, impact.BindingCount == "0"
-			out.Value.Key.VisibleModels, out.Value.Key.VisibleModelsTruncated = impact.VisibleModels, impact.VisibleModelsTruncated
-			body, err := json.Marshal(out.Value)
-			return roleDonationMutation{trainee: &out.Value, status: out.Status, body: body, replayed: true}, err
+			if stored.ID != "" {
+				return replayRoleDonation(ctx, tx, decision, role, actorID, donationID)
+			}
 		}
-		var stored struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(decision.ResponseBody, &stored); err != nil {
+		if role == reviewerAdmin {
 			return roleDonationMutation{}, ErrInvariant
 		}
-		if stored.ID != "" {
-			return replayRoleDonation(ctx, tx, decision, role, actorID, donationID)
-		}
-		// Older redacted receipts contain only one key and cannot supply a full donation.
-		value, err := getAdminDonationTx(ctx, tx, donationID, now)
-		if err != nil {
-			return roleDonationMutation{}, err
-		}
-		result := roleDonationMutation{status: decision.HTTPStatus, replayed: true}
-		if role == reviewerAdmin {
-			result.admin = value
-			result.body, err = json.Marshal(value)
-		} else {
-			result.steward = stewardFromAdmin(value, actorID)
-			result.body, err = json.Marshal(result.steward)
-		}
-		return result, err
+		return replayKeyManagementResult(decision, donationID, keyID, mutation.CanonicalBody)
 	}
 	expiry, err := materializeDonationExpiryStateTx(ctx, tx, donationID, now)
 	if err != nil {
