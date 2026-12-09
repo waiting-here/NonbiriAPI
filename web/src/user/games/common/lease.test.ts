@@ -7,11 +7,8 @@ afterEach(() => vi.useRealTimers());
 it('keeps one renewal in flight and ignores a late conflict after leaving the game', async () => {
   vi.useFakeTimers();
   let reject!: (reason: unknown) => void;
-  const request = vi.fn(
-    (_session: string, _lease: string, _signal: AbortSignal) =>
-      new Promise<number>((_resolve, fail) => {
-        reject = fail;
-      }),
+  const request = vi.fn<Parameters<typeof keepGameLease>[1]>(
+    () => new Promise<number>((_resolve, fail) => { reject = fail; }),
   );
   const state = vi.fn();
   const conflict = vi.fn();
