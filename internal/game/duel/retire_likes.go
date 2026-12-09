@@ -273,6 +273,10 @@ func recordLikesState(v sessionRecord, raw json.RawMessage) (json.RawMessage, er
 }
 
 func recordLikesSession(ctx context.Context, tx *sql.Tx, v sessionRecord, apply bool) error {
+	replay, err := beginLikesReplay(ctx, tx, v)
+	if err != nil {
+		return err
+	}
 	initial, err := recordLikesState(v, v.Initial)
 	if err != nil {
 		return err
@@ -281,9 +285,10 @@ func recordLikesSession(ctx context.Context, tx *sql.Tx, v sessionRecord, apply 
 	if err != nil {
 		return err
 	}
-	v.Payload.Recorded = true
-	v.Payload.Rules = final
-	value, err := Encode(v.Payload)
+	payload := v.Payload
+	payload.Recorded = true
+	payload.Rules = final
+	value, err := Encode(payload)
 	if err != nil {
 		return err
 	}
@@ -304,6 +309,9 @@ func recordLikesSession(ctx context.Context, tx *sql.Tx, v sessionRecord, apply 
 		var rec roundRecord
 		if Decode(raw, &rec) != nil || rec.Round != round {
 			return ErrInvariant
+		}
+		if err := replay.checkRound(v, rec); err != nil {
+			return err
 		}
 		rec.Before, err = recordLikesState(v, rec.Before)
 		if err != nil {
@@ -335,5 +343,5 @@ func recordLikesSession(ctx context.Context, tx *sql.Tx, v sessionRecord, apply 
 			}
 		}
 	}
-	return nil
+	return replay.finish(v)
 }

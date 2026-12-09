@@ -75,6 +75,8 @@ type Service struct {
 	authorizer                  resources.FinalTxAuthorizer
 	adminAuthorizer             host.AdminAuthorizer
 	adminAudit                  func(AdminAudit)
+	catalogMu                   sync.Mutex
+	publicCatalogJSON           []byte
 	exportMu                    sync.Mutex
 	exporting                   map[int64]bool
 	continuation                ContinuationAuthorizer

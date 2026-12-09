@@ -40,6 +40,11 @@ func TestOfflineLikesReleasedSources(t *testing.T) {
 				t.Fatal(err)
 			}
 			v := f.matched()
+			f.action(0, v, basicPlan)
+			f.action(1, v, basicPlan)
+			settled := f.read(0).Current
+			f.clock.Store(*settled.Deadline)
+			v = *f.read(0).Current
 			in := duel.ActionInput{Identity: f.identity(0), IdempotencyKey: f.key(), SessionID: v.ID, PhaseSeq: v.PhaseSeq, Action: []byte(basicPlan)}
 			receipt, err := f.s.Action(ctx, in)
 			if err != nil {
@@ -98,6 +103,47 @@ func TestOfflineLikesReleasedSources(t *testing.T) {
 				t.Fatal(result, err)
 			}
 			inspect(source, true)
+			if source == 62 {
+				db, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var original, guard string
+				if err := db.QueryRow("SELECT record_json FROM game_duel_rounds WHERE session_id=? AND round_no=1", v.ID).Scan(&original); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.QueryRow("SELECT sql FROM sqlite_schema WHERE name='game_duel_round_immutable'").Scan(&guard); err != nil {
+					t.Fatal(err)
+				}
+				change := func(sqlText string, args ...any) {
+					tx, err := db.BeginTx(ctx, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer tx.Rollback()
+					if _, err := tx.Exec("DROP TRIGGER game_duel_round_immutable"); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := tx.Exec(sqlText, args...); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := tx.Exec(guard); err != nil {
+						t.Fatal(err)
+					}
+					if err := tx.Commit(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				change(`UPDATE game_duel_rounds SET record_json=json_set(record_json,'$.facts.after.energy',json_extract(record_json,'$.facts.after.energy')+1) WHERE session_id=? AND round_no=1`, v.ID)
+				for _, apply := range []bool{false, true} {
+					if _, err := migration.Run(ctx, path, vault, migration.Options{Apply: apply}); err == nil {
+						t.Fatal("valid-looking mismatched round accepted", apply)
+					}
+					inspect(source, true)
+				}
+				change("UPDATE game_duel_rounds SET record_json=? WHERE session_id=? AND round_no=1", original, v.ID)
+				db.Close()
+			}
 			if source == 62 {
 				stop, cancel := context.WithCancel(ctx)
 				defer cancel()

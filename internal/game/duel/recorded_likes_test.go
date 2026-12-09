@@ -212,3 +212,27 @@ func TestRetireLikesRejectsUnknownOrMismatchedSourceCatalog(t *testing.T) {
 		t.Fatal("damaged source check changed the original game")
 	}
 }
+
+func TestRecordedLikesPublicCatalogReusesSuccessfulRead(t *testing.T) {
+	registry, err := likeshistory.NewRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := recordedFixture(t, registry, presets.Legacy, "quick")
+	f.terminalMatch(false, 0)
+	retireFixture(t, f, registry)
+	currentFixture(t, f)
+	first, err := f.s.PublicCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := bytes.Clone(first)
+	first[0] = 'x'
+	if err := f.options.ReadDatabase.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := f.s.PublicCatalog()
+	if err != nil || !bytes.Equal(cached, original) {
+		t.Fatal("verified immutable catalog must not require another read or alias the external result", err)
+	}
+}

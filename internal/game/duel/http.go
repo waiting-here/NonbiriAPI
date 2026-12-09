@@ -1,6 +1,7 @@
 package duel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -165,11 +166,17 @@ func (s *Service) RegisterRoutes(user resources.UserRouteRegistrar, continuation
 	return nil
 }
 func (s *Service) PublicCatalog() (json.RawMessage, error) {
-	return s.publicCatalog(context.Background())
+	value, err := s.publicCatalog(context.Background())
+	return bytes.Clone(value), err
 }
 func (s *Service) publicCatalog(ctx context.Context) (json.RawMessage, error) {
 	if s.rules.ID() != "likes" && s.rules.ID() != "gwent" {
 		return nil, ErrNotFound
+	}
+	s.catalogMu.Lock()
+	defer s.catalogMu.Unlock()
+	if s.publicCatalogJSON != nil {
+		return s.publicCatalogJSON, nil
 	}
 	modes := map[string]json.RawMessage{}
 	hashes := map[string]string{}
@@ -192,22 +199,14 @@ func (s *Service) publicCatalog(ctx context.Context) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	compatible := []json.RawMessage{}
+	var compatible []json.RawMessage
 	if s.rules.ID() == "likes" {
 		compatible, err = s.recordedLikesCatalogs(ctx)
 		if err != nil {
 			return nil, err
 		}
-	} else if provider, ok := s.rules.(interface{ CompatibleCatalogs() ([]Catalog, error) }); ok {
-		items, err := provider.CompatibleCatalogs()
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range items {
-			compatible = append(compatible, item.JSON)
-		}
 	}
-	return Encode(struct {
+	body, err = Encode(struct {
 		RulesVersion    int                        `json:"rules_version"`
 		DesignVersion   string                     `json:"design_version"`
 		SchemaVersion   int                        `json:"schema_version"`
@@ -215,6 +214,10 @@ func (s *Service) publicCatalog(ctx context.Context) (json.RawMessage, error) {
 		Modes           map[string]json.RawMessage `json:"modes"`
 		CompatibleModes []json.RawMessage          `json:"compatible_modes,omitempty"`
 	}{1, design, schema, digest(body), modes, compatible})
+	if err == nil {
+		s.publicCatalogJSON = body
+	}
+	return body, err
 }
 func readJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	if r.Body == nil {
