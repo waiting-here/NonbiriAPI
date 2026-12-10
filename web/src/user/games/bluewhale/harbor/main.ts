@@ -5,6 +5,7 @@ import {
   districts,
   tidePeriod,
   challengePanel,
+  challenges,
   unlocked,
   reward,
   tiered,
@@ -149,6 +150,7 @@ type Panel =
   | 'none'
   | 'checkpoint'
   | 'challenge'
+  | 'modifiers'
   | 'manual'
   | 'loadout'
   | 'pick'
@@ -159,7 +161,7 @@ type Panel =
 let displayedRefund: string | undefined;
 let primaryMode: Mode = 'express';
 let extraMode: 'bossrush' | 'escort' = 'bossrush';
-let treeParent: 'manual' | 'loadout' | 'pick' | 'intermission' | 'pause' = 'manual';
+let referenceParent: 'manual' | 'loadout' | 'pick' | 'intermission' | 'pause' = 'manual';
 let leaveParent: 'pause' | 'intermission' = 'pause';
 let shelf = 'weapons';
 const fixedStep = 1 / 60;
@@ -532,6 +534,29 @@ async function begin(preview?: Voyage, discard = false) {
   orient();
   if (!suspended && panel === 'none') $('pause').focus({ preventScroll: true });
 }
+function voyageRules(mode: Mode, level: number, backLabel: string) {
+  const current = tiered(mode) ? level : undefined;
+  const status = current === undefined ? '本航次不使用进阶' : '本局 A' + current;
+  const rows = challenges.map((rule, i) => {
+    const highlight = i === current ? ' aria-current="step"' : '';
+    const note =
+      i === 4 && current !== undefined && current >= 9 ? '（本局由 A9 三人值班取代）' : '';
+    return '<li' + highlight + '><b>A' + i + '</b><span>' + rule + note + '</span></li>';
+  });
+  return (
+    '<div class="challenge-heading rules-heading"><div><h2 id="sheet-title">进阶词条</h2><p>' +
+    modes[mode].title +
+    ' · ' +
+    status +
+    '</p></div>' +
+    uiButton(backLabel, 'back') +
+    '</div><p class="explain">急速、标准与无尽从 A1 起逐级叠加挑战。</p>' +
+    '<ol class="voyage-rules">' +
+    rows.join('') +
+    '</ol>'
+  );
+}
+
 function uiButton(label: string, action: string, cls = 'ghost') {
   return '<button class="' + cls + '" data-action="' + action + '">' + label + '</button>';
 }
@@ -582,16 +607,21 @@ function bossPreviewHtml(bossId: BossId, roundNum: number, deep: boolean) {
 function displayPanel(kind: Panel, focus = true) {
   const previousPanel = panel;
   const changed = panel !== kind;
-  if (changed && (kind === 'pick' || kind === 'pause' || kind === 'intermission')) saveProgress();
   if (
-    kind === 'tree' &&
+    changed &&
+    previousPanel !== 'modifiers' &&
+    (kind === 'pick' || kind === 'pause' || kind === 'intermission')
+  )
+    saveProgress();
+  if (
+    (kind === 'tree' || kind === 'modifiers') &&
     (panel === 'manual' ||
       panel === 'loadout' ||
       panel === 'pick' ||
       panel === 'intermission' ||
       panel === 'pause')
   )
-    treeParent = panel;
+    referenceParent = panel;
   if (kind === 'leave' && (panel === 'pause' || panel === 'intermission')) leaveParent = panel;
   panel = kind;
   show('shade', kind !== 'none');
@@ -644,7 +674,13 @@ function displayPanel(kind: Panel, focus = true) {
       '<div class="actions">' +
       uiButton('返回港口', 'close') +
       '</div>';
-  } else if (kind === 'tree')
+  } else if (kind === 'modifiers' && run)
+    html = voyageRules(
+      run.mode,
+      run.challenge,
+      referenceParent === 'pick' ? '回到选卡' : '回到暂停菜单',
+    );
+  else if (kind === 'tree')
     html = techPage(
       shelf,
       {
@@ -653,7 +689,7 @@ function displayPanel(kind: Panel, focus = true) {
         pause: '回到暂停菜单',
         pick: '回到选卡',
         intermission: '回到战间整备',
-      }[treeParent],
+      }[referenceParent],
       run,
     );
   else if (kind === 'manual') {
@@ -791,6 +827,7 @@ function displayPanel(kind: Panel, focus = true) {
       options() +
       '<div class="actions">' +
       uiButton('继续航行', 'close', 'gold') +
+      uiButton('进阶词条', 'modifiers') +
       uiButton('科技树', 'tree') +
       uiButton('结束本局', 'leave') +
       '</div>';
@@ -843,6 +880,7 @@ function displayPanel(kind: Panel, focus = true) {
         })
         .join('') +
       '</div><div class="pick-tech">' +
+      uiButton('进阶词条', 'modifiers') +
       uiButton('科技树', 'tree') +
       (session?.status === 'sealed'
         ? uiButton('保留存档并回港', 'shelve')
@@ -858,13 +896,21 @@ function displayPanel(kind: Panel, focus = true) {
       card.disabled = true;
   }
   if (changed) sheet.scrollTop = 0;
+  if (previousPanel === 'modifiers' && kind === referenceParent && focus) {
+    sheet.querySelector<HTMLButtonElement>('[data-action="modifiers"]')?.focus();
+    return;
+  }
   if (kind === 'challenge' && focus) {
     sheet.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
     return;
   }
   if (focus && !viewport.portrait) {
     const noPreselect =
-      kind === 'checkpoint' || kind === 'pick' || kind === 'loadout' || kind === 'intermission';
+      kind === 'modifiers' ||
+      kind === 'checkpoint' ||
+      kind === 'pick' ||
+      kind === 'loadout' ||
+      kind === 'intermission';
     const primary = noPreselect
       ? sheet.querySelector<HTMLElement>('h2')
       : (sheet.querySelector<HTMLButtonElement>('.gold,.card') ??
@@ -1654,11 +1700,12 @@ $('sheet').addEventListener('click', (e) => {
     case 'exit-view':
       suspendView();
       break;
+    case 'modifiers':
     case 'tree':
-      displayPanel('tree');
+      displayPanel(b.dataset.action);
       break;
     case 'back':
-      displayPanel(treeParent);
+      displayPanel(referenceParent);
       break;
     case 'close':
       audio.unlock();
@@ -1841,9 +1888,9 @@ document.addEventListener('keydown', (e) => {
     if (screen === 'sailing' && panel === 'none') {
       e.preventDefault();
       displayPanel('pause');
-    } else if (panel === 'tree') {
+    } else if (panel === 'tree' || panel === 'modifiers') {
       e.preventDefault();
-      displayPanel(treeParent);
+      displayPanel(referenceParent);
     } else if (panel === 'leave') {
       e.preventDefault();
       displayPanel(

@@ -142,10 +142,15 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     const local = await page.evaluate(() =>
       JSON.parse(sessionStorage.getItem('nb.bluewhale.voyage') ?? 'null'),
     );
-    expect(local).toMatchObject({ id: session.id, body: { commands: expect.stringMatching(/.+/) } });
+    expect(local).toMatchObject({
+      id: session.id,
+      body: { commands: expect.stringMatching(/.+/) },
+    });
     const savedCommands = Buffer.from(local.body.commands, 'base64');
 
-    const stateRead = page.waitForResponse((res) => new URL(res.url()).pathname === base + '/state');
+    const stateRead = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === base + '/state',
+    );
     await page.reload();
     expect(await (await stateRead).json()).toMatchObject({
       current: { id: session.id, mode: session.mode, seed: session.seed, status: 'playing' },
@@ -154,6 +159,10 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await frame.locator('#start').click();
     await expect(frame.locator('#hud')).toBeVisible();
     await frame.locator('#pause').click();
+    await frame.getByRole('button', { name: '进阶词条', exact: true }).click();
+    await expect(frame.locator('.voyage-rules [aria-current] b')).toHaveText('A0');
+    await expect(frame.locator('.voyage-rules li').last()).toContainText('生命上限');
+    await frame.getByRole('button', { name: '回到暂停菜单' }).click();
     await frame.locator('[data-action="leave"]').click();
     const returning = page.waitForResponse(
       (res) =>

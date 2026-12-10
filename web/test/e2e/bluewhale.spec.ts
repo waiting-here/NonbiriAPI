@@ -151,6 +151,70 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   await expect.poll(() => ranks).toContain('voyage');
 });
 
+test('reads challenge levels from the same upgrade hand and pause menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const current: Voyage = {
+    id: 'bw_' + 'B'.repeat(21) + 'A',
+    mode: 'express',
+    challenge: 9,
+    seed: 42,
+    status: 'playing',
+    score: 0,
+    reward: '0',
+    first_clear: false,
+    first_clear_reward: '1250',
+    payment: { game: '100', general: '0' },
+  };
+  const { frame, start, starts, abandon } = await setup(page, 'dark', false, {
+    current,
+    selectedID: current.id,
+    refunds: [],
+  });
+  // This seed reaches its first upgrade after 679 stationary ticks at this viewport.
+  await page.evaluate((id) => {
+    const ticks = 679;
+    const body = {
+      width: 1280,
+      height: 720,
+      retired: false,
+      commands: btoa(String.fromCharCode(0, ticks & 255, ticks >> 8, 0, 0)),
+    };
+    sessionStorage.setItem('nb.bluewhale.voyage', JSON.stringify({ id, segment: 0, body }));
+  }, current.id);
+  await start.click();
+  const cards = frame.locator('[data-pick]');
+  await expect(cards).toHaveCount(3);
+  const choices = await cards.allTextContents();
+  const clock = frame.locator('#timer');
+  const before = await clock.innerText();
+  const openRules = frame.getByRole('button', { name: '进阶词条', exact: true });
+  await openRules.press('Enter');
+  await expect(frame.getByRole('heading', { name: '进阶词条' })).toBeFocused();
+  await expect(frame.locator('.voyage-rules li')).toHaveCount(11);
+  await expect(frame.locator('.voyage-rules [aria-current] b')).toHaveText('A9');
+  await expect(frame.locator('.voyage-rules li').nth(4)).toContainText('本局由 A9 三人值班取代');
+  await expect(frame.locator('.voyage-rules li').last()).toContainText('生命上限');
+  await page.keyboard.press('Digit2');
+  await expect(frame.getByRole('heading', { name: '进阶词条' })).toBeVisible();
+  await expect(clock).toHaveText(before);
+  await screenshot(page, 'pick-challenge-rules');
+  await frame.getByRole('button', { name: '回到选卡' }).click();
+  await expect(openRules).toBeFocused();
+  await expect(cards).toHaveText(choices);
+  await page.keyboard.press('Digit2');
+  await expect(cards).toHaveCount(0);
+  await frame.locator('#pause').click();
+  await openRules.click();
+  await expect(frame.locator('.rules-heading')).toContainText('本局 A9');
+  await page.keyboard.press('Escape');
+  await expect(frame.getByRole('heading', { name: '航行暂停' })).toBeVisible();
+  await expect(openRules).toBeFocused();
+  await frame.getByRole('button', { name: '继续航行' }).click();
+  await expect(clock).not.toHaveText(before);
+  expect(starts).toHaveLength(0);
+  expect(abandon).toHaveLength(0);
+});
+
 test('recovers the saved ticket refund in the harbor while a different A4 voyage remains playable', async ({
   page,
 }) => {
@@ -253,7 +317,9 @@ test.describe('touch controls', () => {
         await start.tap();
         await expect(frame.locator('#view-title')).toHaveText('请横屏出航');
         expect(starts).toHaveLength(0);
-        await landscapeEmbed.evaluate((el) => { el.parentNode?.removeChild(el); });
+        await landscapeEmbed.evaluate((el) => {
+          el.parentNode?.removeChild(el);
+        });
         await screenshot(page, 'mobile-' + mode + '-portrait-block');
         await page.setViewportSize({ width: 844, height: 390 });
         await expect(frame.locator('#rotate')).toBeHidden();
@@ -295,10 +361,22 @@ test.describe('touch controls', () => {
           const thumb = { id: 1, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
           await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
           await expect(frame.locator('#stick')).toBeVisible();
-          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick, thumb] });
+          await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchStart',
+            touchPoints: [stick, thumb],
+          });
           await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         };
         await tapWhileSteering('#pause');
+        await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
+        await frame.getByRole('button', { name: '进阶词条', exact: true }).tap();
+        await expect(frame.locator('.rules-heading')).toContainText('本局 A0');
+        await frame.locator('.voyage-rules li').last().scrollIntoViewIfNeeded();
+        await expect(frame.locator('.voyage-rules li').last()).toBeInViewport();
+        const back = frame.getByRole('button', { name: '回到暂停菜单' });
+        await expect(back).toBeInViewport();
+        await screenshot(page, 'mobile-' + mode + '-challenge-rules');
+        await back.tap();
         await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
         await expect(frame.locator('[data-action="exit-view"]')).toHaveText(exitLabel);
         await frame.locator('[data-action="close"]').tap();

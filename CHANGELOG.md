@@ -10,7 +10,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Buy any Whale Haven food with game credits first and general credits for the remainder. The scene shows both balances and the purchase shows the split. Tea-rice descriptions use the flavor text in both languages.
 - The game center, activities and request records show their layouts while the first data loads. Character backgrounds stay mounted during navigation.
 - Authenticated CallerKeys use the account's explicit error language, then a supported language in the request, then its last authenticated foreground language. Account export format 43 includes the last observation.
-- Blue Whale ink trails join across neighboring tiles. At A5–A10 a seeded danger district starts immediately, with a five-second warning before every thirty-second change. Space remains a dodge during play and leaves the result screen open.
+- Blue Whale ink trails join across neighboring tiles. At A5–A10 a seeded danger district starts immediately, with a five-second warning before every thirty-second change. Space remains a dodge during play and leaves the result screen open. During a voyage, the pause menu and upgrade cards open a reference for all challenge levels and mark the current level.
 - The schema 64 offline upgrade closes advanced voyages that were playing or sealed under the previous tide rules. It refunds the original ticket split and preserves confirmed milestones.
 
 ## 1.5.1

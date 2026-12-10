@@ -1680,6 +1680,38 @@ html[data-harbor-immersive] body {
   margin: 0;
   font-size: clamp(22px, 3vw, 34px);
 }
+.rules-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 10px;
+  border-bottom: 1px solid #52778a;
+  background: #142f43;
+}
+.rules-heading p {
+  margin: 3px 0 0;
+  color: #a7fff1;
+}
+.voyage-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.voyage-rules li {
+  display: grid;
+  grid-template-columns: 3ch minmax(0, 1fr);
+  gap: 12px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #385367;
+  line-height: 1.5;
+}
+.voyage-rules b {
+  color: var(--gold);
+}
+.voyage-rules [aria-current='step'] {
+  border-inline-start: 3px solid var(--aqua);
+  background: #174752;
+}
 .challenge-list {
   display: grid;
   gap: 4px;
