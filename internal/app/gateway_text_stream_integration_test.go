@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/egress"
+	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
 
 func TestGatewayHTTPUnicodeDeltasAcrossPackets(t *testing.T) {
@@ -103,6 +106,41 @@ func TestGatewayHTTPUnicodeDeltasAcrossPackets(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// The terminal Responses projection repeats the completed text. Its output can
+// reach the platform limit after valid deltas have already reached the client.
+func TestForegroundLanguageAfterStreamCommit(t *testing.T) {
+	f := newModelHTTPFixtureWithEgress(t, nil, "ai-sdk-gateway-v4", func(options *egress.StackOptions, base string) string {
+		options.MaxResponseBytes = httperr.MaxSSEErrorFrameBytes + 9000
+		return base
+	}, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, frame := range []string{
+			`{"type":"stream-start"}`, `{"type":"text-start","id":"t"}`,
+			`{"type":"text-delta","id":"t","delta":"` + strings.Repeat("x", 3700) + `"}`,
+			`{"type":"text-end","id":"t"}`,
+			`{"type":"finish","finishReason":{"unified":"stop"},"usage":{"inputTokens":{"total":3,"noCache":3,"cacheRead":0,"cacheWrite":0},"outputTokens":{"total":2,"text":2,"reasoning":0}}}`,
+		} {
+			_, _ = io.WriteString(w, "data: "+frame+"\n\n")
+			w.(http.Flusher).Flush()
+		}
+	})
+	setGatewayFixtureUpstreamModel(t, f, "openai/private-model")
+	f.exec(t, `UPDATE endpoint_keys SET force_store_false=0`)
+	f.exec(t, `UPDATE models SET model_types=17,flatten_tool_calls=0,cloudflare_proxy_enabled=0`)
+	f.exec(t, `INSERT INTO user_foreground_languages VALUES(?,'en',1)`, f.userID)
+	for _, test := range []struct{ header, message string }{
+		{"", "[NonbiriAPI] response conversion failed"}, {"zh-CN", "[NonbiriAPI] 响应格式转换失败"},
+	} {
+		status, headers, data := modelLanguageRequest(t, f, "/v1/responses", `{"model":"provider/self","input":"hello","stream":true,"store":false}`, test.header)
+		wire := string(data)
+		if status != 200 || !strings.HasPrefix(headers.Get("Content-Type"), "text/event-stream") || headers.Get("Content-Language") != "" ||
+			!strings.Contains(wire, "event: response.output_text.delta") || strings.Contains(wire, "event: response.completed") ||
+			!strings.Contains(wire, `"code":"internal"`) || !strings.Contains(wire, `"source":"platform"`) || !strings.Contains(wire, test.message) {
+			t.Fatalf("HTTP %d %v, terminal bytes %s", status, headers, wire[max(0, len(wire)-600):])
 		}
 	}
 }

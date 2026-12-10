@@ -9,7 +9,18 @@ import (
 // WithLanguage carries the request's preferred supported language through
 // response-writer wrappers without buffering successful or streamed output.
 func WithLanguage(w http.ResponseWriter, acceptLanguage string) http.ResponseWriter {
-	return &languageWriter{ResponseWriter: w, language: preferredLanguage(acceptLanguage)}
+	return &languageWriter{ResponseWriter: w, language: preferredLanguage(acceptLanguage, "en")}
+}
+
+// WithAccountLanguage resolves the error language once, after the account is identified.
+func WithAccountLanguage(w http.ResponseWriter, explicit, acceptLanguage, observed string) http.ResponseWriter {
+	if explicit == "zh" || explicit == "en" {
+		return &languageWriter{ResponseWriter: w, language: explicit}
+	}
+	if observed != "en" {
+		observed = "zh"
+	}
+	return &languageWriter{ResponseWriter: w, language: preferredLanguage(acceptLanguage, observed)}
 }
 
 type languageWriter struct {
@@ -39,13 +50,13 @@ func Language(w http.ResponseWriter) string {
 	return "en"
 }
 
-func preferredLanguage(header string) string {
+func preferredLanguage(header, fallback string) string {
 	// Only two languages are supported; excessive or malformed preferences
-	// use the existing English API default.
+	// fall back to the next available language source.
 	if len(header) > 1024 {
-		return "en"
+		return fallback
 	}
-	selected, best := "en", 0.0
+	selected, best := fallback, 0.0
 	for _, entry := range strings.Split(header, ",") {
 		parts := strings.Split(strings.TrimSpace(entry), ";")
 		tag := strings.ToLower(strings.TrimSpace(parts[0]))
@@ -56,7 +67,7 @@ func preferredLanguage(header string) string {
 		quality := 1.0
 		if len(parts) > 1 {
 			name, value, ok := strings.Cut(strings.TrimSpace(parts[1]), "=")
-			if !ok || name != "q" || len(parts) != 2 {
+			if !ok || !strings.EqualFold(name, "q") || len(parts) != 2 {
 				continue
 			}
 			parsed, err := strconv.ParseFloat(value, 64)

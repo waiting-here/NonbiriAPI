@@ -27,7 +27,11 @@ import { routePath } from '@shared/routing/routeRegistry';
 import { useStationTitle } from '@shared/routing/useStationTitle';
 import { SHELL_DRAWER_MEDIA_QUERY } from '@shared/styles/tokens';
 import { useUserSession } from '../data';
-import { clearManagementSession } from '@shared/charityManagement';
+import {
+  captureStationSession,
+  clearManagementSession,
+  stationSessionMatches,
+} from '@shared/charityManagement';
 import {
   USER_PRIMARY_NAV,
   USER_SECTION_LINKS,
@@ -42,25 +46,56 @@ import { ActiveDebugBanner } from '../components/ActiveDebugBanner';
 import { OwnIssuesBanner } from '../components/OwnIssuesBanner';
 import '../components/shell-banners.css';
 import type { SupportedLanguage } from '@shared/i18n';
-import { patchLanguage } from '../features/core/api';
-import { coreKeys, updateCoreSessionLanguage } from '../features/core/queries';
-import { createOperationIdentity } from '../features/core/request';
+import { getMe, patchLanguage } from '../features/core/api';
+import { coreKeys, coreSessionLanguage, updateCoreSessionLanguage } from '../features/core/queries';
+import { useForegroundLanguage } from './useForegroundLanguage';
+import { createOperationIdentity, isOutcomeUnknown } from '../features/core/request';
 
-function SignedInLanguageControl({ accountId }: { accountId: string }) {
+function SignedInLanguageControl({
+  accountId,
+  savedLanguage,
+}: {
+  accountId: string;
+  savedLanguage: SupportedLanguage | '';
+}) {
   const queryClient = useQueryClient();
+  const pending = useRef<{
+    code: SupportedLanguage;
+    operation: ReturnType<typeof createOperationIdentity>;
+  } | null>(null);
   const save = async (code: SupportedLanguage) => {
-    const identity = createOperationIdentity();
-    const envelope = await patchLanguage(code, {
-      idempotencyKey: identity.actionId,
-      actionId: identity.actionId,
-    });
-    if (envelope.user.id !== accountId || envelope.user.lang !== code) return false;
+    if (coreSessionLanguage(queryClient, accountId) === code) return true;
+    const session = captureStationSession(queryClient, 'steward');
+    const intent =
+      pending.current?.code === code
+        ? pending.current
+        : { code, operation: createOperationIdentity() };
+    pending.current = intent;
+    let envelope;
+    try {
+      envelope = await patchLanguage(accountId, code, intent.operation);
+    } catch (error) {
+      if (!isOutcomeUnknown(error)) {
+        pending.current = null;
+        throw error;
+      }
+      if (!stationSessionMatches(queryClient, 'steward', session)) return false;
+      envelope = await getMe();
+      if (envelope.user.lang !== code) throw error;
+    }
+    pending.current = null;
+    if (
+      !stationSessionMatches(queryClient, 'steward', session) ||
+      envelope.user.id !== accountId ||
+      envelope.user.lang !== code
+    )
+      return false;
     if (!updateCoreSessionLanguage(queryClient, accountId, code)) return false;
     queryClient.setQueryData(coreKeys.me(accountId), envelope);
     void queryClient.invalidateQueries({ queryKey: ['user', 'operations'] });
     return true;
   };
-  return <LanguageSwitcher save={save} />;
+  return <LanguageSwitcher save={save} savedLanguage={savedLanguage} />;
 }
 
 const USER_ACCOUNT_PATH = routePath('user', 'account');
@@ -88,7 +123,7 @@ function CredentialReportOutlet({ account }: { account: string | null | undefine
 }
 
 export function UserLayout() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const toastContext = useOptionalToast();
   const clearToasts = toastContext?.clear;
@@ -178,6 +213,10 @@ export function UserLayout() {
 
   const signedIn = !logoutRequested && Boolean(session.data?.user);
   const profile = signedIn ? session.data?.user : undefined;
+  useForegroundLanguage(profile?.id, i18n.resolvedLanguage, session.data?.foregroundClock, location.pathname);
+  const accountLanguage = profile ? (
+    <SignedInLanguageControl key={profile.id} accountId={profile.id} savedLanguage={profile.lang} />
+  ) : undefined;
   const showStewardEntry = profile?.effective_level === 5 || profile?.effective_level === 6;
   // The fixed primary navigation never grows with capabilities. Steward
   // co-management is exposed through the account menu (and its mobile drawer
@@ -216,7 +255,7 @@ export function UserLayout() {
     // status copy and never need the signed-in navigation.
     const sessionClosed = logoutRequested || session.data === null;
     return (
-      <PublicShell siteName={siteName} siteLogoURL={siteLogoURL}>
+      <PublicShell languageControl={accountLanguage} siteName={siteName} siteLogoURL={siteLogoURL}>
         {location.pathname === USER_REPORT_PATH ? (
           <CredentialReportOutlet account={profile?.id ?? (sessionClosed ? null : undefined)} />
         ) : (
@@ -227,7 +266,7 @@ export function UserLayout() {
   }
   if (config.isPending && !config.data) {
     return (
-      <PublicShell siteName={siteName}>
+      <PublicShell languageControl={accountLanguage} siteName={siteName}>
         <div className="nb-page nb-page--readable">
           <LoadingState />
         </div>
@@ -236,7 +275,7 @@ export function UserLayout() {
   }
   if (config.error && !config.data) {
     return (
-      <PublicShell siteName={siteName}>
+      <PublicShell languageControl={accountLanguage} siteName={siteName}>
         <div className="nb-page nb-page--readable">
           <ErrorState error={config.error} onRetry={() => void config.refetch()} />
         </div>
@@ -245,7 +284,7 @@ export function UserLayout() {
   }
   if (inMaintenance) {
     return (
-      <PublicShell siteName={siteName} siteLogoURL={siteLogoURL}>
+      <PublicShell languageControl={accountLanguage} siteName={siteName} siteLogoURL={siteLogoURL}>
         <div className="nb-page nb-page--readable">
           <NoticePage
             titleKey="common.maintenanceTitle"
@@ -259,7 +298,12 @@ export function UserLayout() {
 
   if (!profile && isMfaRequired(session.error)) {
     return (
-      <PublicShell siteName={siteName} siteLogoURL={siteLogoURL} className="mfa-shell">
+      <PublicShell
+        languageControl={accountLanguage}
+        siteName={siteName}
+        siteLogoURL={siteLogoURL}
+        className="mfa-shell"
+      >
         <div className="mfa-challenge-page">
           <MfaChallenge
             onSuccess={async () => {
@@ -404,9 +448,7 @@ export function UserLayout() {
                 signOutLabel={t('common.signOut')}
                 working={logout.isPending}
                 steward={showStewardEntry}
-                languageControl={
-                  profile ? <SignedInLanguageControl accountId={profile.id} /> : undefined
-                }
+                languageControl={accountLanguage}
                 onSignOut={() => logout.mutate()}
               />
             ) : null}

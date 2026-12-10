@@ -84,6 +84,7 @@ func (adapter *AccountResources) ExportIdentity(
 	return lifecycle.UserExport{
 			ID: identity.ID, Username: identity.Username, Avatar: identity.Avatar, AvatarURL: identity.AvatarURL,
 			GuildNick: identity.GuildNick, GuildAvatarURL: identity.GuildAvatarURL, Lang: identity.Lang,
+			ForegroundLanguage: identity.ForegroundLanguage, ForegroundLanguageAtMS: identity.ForegroundLanguageAtMS,
 			IsBanned: identity.IsBanned, BannedUntil: identity.BannedUntil,
 			DiscordGatePolicy:     identity.DiscordGatePolicy,
 			CharitySuspendedUntil: identity.CharitySuspendedUntil,

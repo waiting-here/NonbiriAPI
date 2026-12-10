@@ -23,6 +23,9 @@ func TestLifecycleIdentityUsesFrozenDecisionAndClosedFields(t *testing.T) {
 	if err := fixture.store.DB().QueryRow(`SELECT id FROM users WHERE discord_id='discord-1'`).Scan(&userID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := fixture.store.DB().Exec(`INSERT INTO user_foreground_languages VALUES(?,'en',1000)`, userID); err != nil {
+		t.Fatal(err)
+	}
 	decisionNow := authTestNow + 50
 	if _, err := fixture.store.DB().Exec(`
 UPDATE users SET is_banned=1,banned_reason='HOSTILE-BAN-REASON',banned_until=?,discord_gate_policy='exempt',light_rpm_limit=31,light_concurrency_limit=16,global_rpm_limit=61 WHERE id=?`, decisionNow+10, userID); err != nil {
@@ -40,6 +43,9 @@ UPDATE users SET is_banned=1,banned_reason='HOSTILE-BAN-REASON',banned_until=?,d
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
+	}
+	if identity.ForegroundLanguage == nil || *identity.ForegroundLanguage != "en" || identity.ForegroundLanguageAtMS == nil || *identity.ForegroundLanguageAtMS != 1000 {
+		t.Fatal("missing latest foreground language", identity)
 	}
 	if !identity.IsBanned || identity.BannedUntil == nil || *identity.BannedUntil != decisionNow+10 {
 		t.Fatalf("identity did not use frozen decision time: %+v", identity)

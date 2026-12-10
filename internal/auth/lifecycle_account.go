@@ -25,6 +25,8 @@ type LifecycleIdentity struct {
 	GuildNick                      *string
 	GuildAvatarURL                 *string
 	Lang                           string
+	ForegroundLanguage             *string
+	ForegroundLanguageAtMS         *int64
 	DiscordGatePolicy              string
 	IsBanned                       bool
 	BannedUntil                    *int64
@@ -109,7 +111,7 @@ func (r *Runtime) ExportLifecycleIdentity(
 		EffectiveLevel: user.EffectiveLevel, LevelDisplayName: user.LevelDisplayName,
 		GameProfilePublic: user.GameProfilePublic, CharityProfilePublic: user.CharityProfilePublic, CreatedAt: user.CreatedAt, UpdatedAt: user.UpdatedAt,
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT donation_credit_achieved_at,discord_gate_policy FROM users WHERE id=?`, userID).Scan(&identity.DonationCreditAchievedAt, &identity.DiscordGatePolicy); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT u.donation_credit_achieved_at,u.discord_gate_policy,f.lang,f.observed_at_ms FROM users u LEFT JOIN user_foreground_languages f ON f.user_id=u.id WHERE u.id=?`, userID).Scan(&identity.DonationCreditAchievedAt, &identity.DiscordGatePolicy, &identity.ForegroundLanguage, &identity.ForegroundLanguageAtMS); err != nil {
 		return LifecycleIdentity{}, LifecycleUsage{}, fmt.Errorf("auth: export account settings: %w", err)
 	}
 	usage := LifecycleUsage{

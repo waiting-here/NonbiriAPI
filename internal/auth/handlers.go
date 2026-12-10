@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -417,6 +418,8 @@ func (r *Runtime) userSession(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.observeUserBrowser(w, req, actor.UserID, actor.SessionTokenHash)
+	// The station anchors foreground events to server time across devices.
+	w.Header().Set("X-Server-Time-Ms", strconv.FormatInt(r.now().UnixMilli(), 10))
 	httpmwWriteJSON(w, http.StatusOK, envelope)
 }
 func (r *Runtime) userMe(w http.ResponseWriter, req *http.Request) { r.userSession(w, req) }

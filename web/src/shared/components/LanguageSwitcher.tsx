@@ -9,7 +9,9 @@ const LANGUAGES = [
 
 export function LanguageSwitcher({
   save,
+  savedLanguage,
 }: {
+  savedLanguage?: SupportedLanguage | '';
   save?: (code: SupportedLanguage) => Promise<boolean>;
 }) {
   const { t, i18n } = useTranslation();
@@ -18,7 +20,7 @@ export function LanguageSwitcher({
   const [failed, setFailed] = useState(false);
 
   async function select(code: SupportedLanguage) {
-    if (busy || current === code) return;
+    if (busy || (current === code && (!save || savedLanguage === code))) return;
     setBusy(true);
     setFailed(false);
     try {

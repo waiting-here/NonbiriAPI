@@ -15,7 +15,7 @@ func TestPreferredErrorLanguage(t *testing.T) {
 		{"zh;q=invalid,en", "en"}, {"en;q=0.5,zh;q=0.5", "en"},
 		{"fr,zh-Hans;q=0.8", "zh"}, {"zh;q=NaN", "en"},
 	} {
-		if got := preferredLanguage(tc.header); got != tc.want {
+		if got := preferredLanguage(tc.header, "en"); got != tc.want {
 			t.Errorf("%q: %q, want %q", tc.header, got, tc.want)
 		}
 	}

@@ -211,6 +211,7 @@ export async function getHomeAnnouncements(
 }
 
 export async function patchLanguage(
+  accountId: string,
   language: ExplicitLanguage,
   operation: OperationIdentity,
   signal?: AbortSignal,
@@ -219,7 +220,7 @@ export async function patchLanguage(
     throw new ApiError('invalid_request', 'Invalid account language.', 400);
   const response = await coreRequest('/api/me', {
     method: 'PATCH',
-    headers: operationHeaders(operation),
+    headers: { ...operationHeaders(operation), 'X-Expected-User-ID': accountId },
     json: { lang: language },
     signal,
   });
