@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
 import { appearanceFixtures } from './appearance-fixtures';
 import { USER_ORIGIN } from './ports';
@@ -26,8 +27,18 @@ for (const width of [1440, 390])
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.addInitScript((choice) => {
         localStorage.setItem('nb.lang', 'en');
+        localStorage.setItem('nb.theme', choice === 'full' ? 'dark' : 'light');
         localStorage.setItem('nb.appearance-motion', choice);
       }, motion);
+      const capture = async (name: string) => {
+        if (process.env.NONBIRI_VISUAL_DIR)
+          await page.screenshot({
+            path: resolve(
+              process.env.NONBIRI_VISUAL_DIR,
+              'nav-' + width + '-' + motion + '-' + name + '.png',
+            ),
+          });
+      };
       await appearanceFixtures(page, 'tomorrow');
       let appearanceReads = 0;
       page.on('request', (request) => {
@@ -80,6 +91,7 @@ for (const width of [1440, 390])
         expect(
           await grid.evaluate((node) => node.getBoundingClientRect().bottom >= innerHeight),
         ).toBe(true);
+        await capture('games');
         games.release();
         await expect(grid).toHaveAttribute('aria-busy', 'false');
         await expect(grid.locator('.game-center-card--fishing')).toHaveAttribute(
@@ -91,6 +103,7 @@ for (const width of [1440, 390])
         const cards = page.locator('.economy-activities-grid[role=status] .activity-loading-card');
         await expect(cards).toHaveCount(3);
         await expect(cards.first()).toBeVisible();
+        await capture('activities');
         activities.release();
         const amount = page.locator('.loan-card select');
         await amount.selectOption('2');
@@ -100,6 +113,7 @@ for (const width of [1440, 390])
         const pendingRows = page.locator('.log-pending-rows');
         await expect(pendingRows.locator('.nb-skeleton')).toHaveCount(6);
         await expect(pendingRows).toBeVisible();
+        await capture('logs');
         const response = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/logs');
         logs.release();
         const list = await (await response).json();
