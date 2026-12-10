@@ -3,10 +3,12 @@ package bluewhale
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/game"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
@@ -275,5 +277,101 @@ func TestCancelledDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T)
 	state, err := f.s.State(f.ctx, who)
 	if err != nil || state.Current == nil || state.Current.Status != "cancelled" || len(state.Sealed) != 0 || len(state.Progress.Clears["voyage"]) != 1 || len(state.Progress.Clears["endless"]) != 1 {
 		t.Fatal(state, err)
+	}
+}
+
+func TestTicketRefundsAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
+	f := newFixture(t)
+	who := Identity{UserID: f.user}
+	seal := func(mode string, level int) View {
+		t.Helper()
+		v, err := f.s.Start(f.ctx, f.user, mode, "start-multiple-old-slots-"+mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`UPDATE game_bluewhale_sessions SET challenge=? WHERE id=?`, level, v.ID)
+		f.result(replay.Result{Score: 200, Ticks: 100, Snapshot: []byte(`{"phase":"pick"}`)})
+		v, err = f.s.Seal(f.ctx, who, v.ID, pickBody)
+		if err != nil || v.Status != "sealed" {
+			t.Fatal(v, err)
+		}
+		f.now.Add(61000)
+		return v
+	}
+	paid := seal("express", 6)
+	f.exec(`UPDATE site_config SET value='0' WHERE key='game_bluewhale_price_milli'`)
+	free := seal("voyage", 9)
+	f.now.Add(2 * 86400 * 1000)
+	tx, err := f.db.BeginTx(f.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, v := range []View{paid, free} {
+		if err = CancelVoyageTx(f.ctx, tx, f.s.finance, f.user, v.ID, "tide_rules_changed", f.now.Load()/1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	live, err := f.s.Start(f.ctx, f.user, "voyage", "current-unaffected-old-tide-control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE game_bluewhale_sessions SET challenge=4 WHERE id=?`, live.ID)
+	noPending, err := f.s.State(f.ctx, who)
+	if err != nil || noPending.PendingRefund != nil || noPending.Current == nil || noPending.Current.ID != live.ID || noPending.Current.Challenge != 4 {
+		t.Fatal(noPending, err)
+	}
+	rows, err := f.s.TicketRefunds(f.ctx, f.user)
+	if err != nil || len(rows) != 2 ||
+		rows[0].ID != paid.ID || rows[0].Payment != (game.Payment{Game: "3", General: "2"}) ||
+		rows[1].ID != free.ID || rows[1].Payment != (game.Payment{Game: "0", General: "0"}) {
+		t.Fatal(rows, err)
+	}
+	for _, v := range rows {
+		st, err := f.s.stateWithPending(f.ctx, who, v.ID)
+		if err != nil || st.PendingRefund == nil || st.PendingRefund.ID != v.ID || st.PendingRefund.CancellationReason != "tide_rules_changed" || st.PendingRefund.Payment != v.Payment || st.Current == nil || st.Current.ID != live.ID || len(st.Sealed) != 0 {
+			t.Fatal(st, err)
+		}
+	}
+	plan, err := f.db.QueryContext(f.ctx, "EXPLAIN QUERY PLAN "+refundHistorySQL, f.user, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexed := false
+	for plan.Next() {
+		var id, parent, unused int
+		var detail string
+		if err = plan.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		t.Log(detail)
+		indexed = indexed || strings.Contains(detail, "idx_bluewhale_recent (user_id=? AND terminal_at>?)")
+	}
+	if err := plan.Err(); err != nil {
+		t.Fatal(err)
+	}
+	plan.Close()
+	if !indexed {
+		t.Fatal("refund history must be restricted to the owner's retained terminal window")
+	}
+	if general, g := f.balances(); general != 100000 || g != 3000 {
+		t.Fatal(general, g)
+	}
+	// Another legitimate account owns no cancellation receipts.
+	f.exec(`INSERT INTO users(discord_id,username,donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at)
+ SELECT 'receipt-other','other',donation_credit_mag,total_requests,total_uncached_input_tokens,total_cache_write_input_tokens,total_cache_read_input_tokens,total_output_tokens,total_unknown_usage_requests,revision,created_at,updated_at FROM users WHERE id=?`, f.user)
+	var other int64
+	if err = f.db.QueryRow(`SELECT id FROM users WHERE discord_id='receipt-other'`).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := f.s.TicketRefunds(f.ctx, other); err != nil || len(items) != 0 {
+		t.Fatal(items, err)
+	}
+	f.now.Add(retentionSeconds * 1000)
+	if items, err := f.s.TicketRefunds(f.ctx, f.user); err != nil || len(items) != 0 {
+		t.Fatal(items, err)
 	}
 }

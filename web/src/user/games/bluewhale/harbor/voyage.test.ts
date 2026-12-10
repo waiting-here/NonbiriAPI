@@ -181,3 +181,53 @@ it('records a quick dive finish before a slow standard clear returns', async () 
   expect(request.mock.calls[1][0]).toMatch(/finish[?]segment=1$/);
   expect(new VoyageRequests('test').pending).toBeNull();
 });
+
+it('recovers a cancelled ticket by its pending ID without displacing a different active voyage', async () => {
+  const active = { ...sailing, id: 'active', challenge: 4 };
+  const refund = {
+    ...sailing,
+    id: 'old-slot',
+    segment: 4,
+    status: 'cancelled' as const,
+    cancellation_reason: 'tide_rules_changed',
+  };
+  const op = { id: refund.id, action: 'resume' as const, key: 'retained', segment: 2, body: {} };
+  sessionStorage.setItem('nb.bluewhale.request.test', JSON.stringify(op));
+  const client = new VoyageRequests('test');
+  expect(client.recoveryID()).toBe(refund.id);
+  request
+    .mockRejectedValueOnce(Error('lost'))
+    .mockResolvedValueOnce({ data: { ...state, current: active, pending_refund: refund } });
+  expect(await client.retry(op)).toEqual(refund);
+  expect(request.mock.calls[1][0]).toBe('/api/games/bluewhale/state?pending_id=old-slot');
+  expect(client.latest).toEqual(active);
+  expect(client.pending).toBeNull();
+
+  request.mockResolvedValueOnce({ data: refund });
+  expect(await client.submit(refund, 'finish', {})).toEqual(refund);
+  expect(client.latest).toEqual(active);
+  expect(client.state.pending_refund).toEqual(refund);
+});
+
+it('uses the original start key if a different voyage is active when the tab returns', async () => {
+  sessionStorage.setItem(
+    'nb.bluewhale.request.test',
+    JSON.stringify({ action: 'start', key: 'original-start-key', mode: 'express', challenge: 6 }),
+  );
+  const client = new VoyageRequests('test');
+  client.reconcile(state);
+  const refund = {
+    ...sailing,
+    id: 'old-start',
+    status: 'cancelled',
+    cancellation_reason: 'tide_rules_changed',
+  };
+  request.mockResolvedValueOnce({ data: refund });
+  expect(await client.start('voyage', 4)).toEqual(refund);
+  expect(request.mock.calls[0][1]).toMatchObject({
+    idempotencyKey: 'original-start-key',
+    json: { mode: 'express', challenge: 6 },
+  });
+  expect(client.latest).toEqual(sailing);
+  expect(client.pending).toBeNull();
+});

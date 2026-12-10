@@ -7,14 +7,27 @@ import (
 	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/continuity"
+	"github.com/waiting-here/NonbiriAPI/internal/game"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
+	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 )
 
+type TicketRefund struct {
+	ID                 string       `json:"id"`
+	Mode               string       `json:"mode"`
+	Challenge          int          `json:"challenge"`
+	CreatedAt          int64        `json:"created_at"`
+	TerminalAt         int64        `json:"terminal_at"`
+	Payment            game.Payment `json:"payment"`
+	CancellationReason string       `json:"cancellation_reason"`
+}
+
 type State struct {
-	Current  *View           `json:"current"`
-	Sealed   []View          `json:"sealed"`
-	Progress config.Progress `json:"progress"`
+	PendingRefund *View           `json:"pending_refund,omitempty"`
+	Current       *View           `json:"current"`
+	Sealed        []View          `json:"sealed"`
+	Progress      config.Progress `json:"progress"`
 }
 
 // Preserve the original A0 scopes, including across account recreation.
@@ -78,6 +91,10 @@ func receipt(ctx context.Context, tx *sql.Tx, r record) (View, error) {
 
 // All four slots, unlocks and the current voyage share one read snapshot.
 func (s *Service) State(ctx context.Context, identity Identity) (State, error) {
+	return s.stateWithPending(ctx, identity, "")
+}
+
+func (s *Service) stateWithPending(ctx context.Context, identity Identity, pendingID string) (State, error) {
 	out := State{Sealed: []View{}}
 	tx, ms, err := s.beginRead(ctx)
 	if err != nil {
@@ -86,6 +103,20 @@ func (s *Service) State(ctx context.Context, identity Identity) (State, error) {
 	defer tx.Rollback()
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, identity.UserID); err != nil {
 		return out, err
+	}
+	if pendingID != "" {
+		// A retained operation can belong to a different ticket than the active voyage or latest receipt.
+		r, e := scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE id=? AND user_id=? AND status='cancelled' AND cancellation_reason='tide_rules_changed' AND terminal_at>?`, pendingID, identity.UserID, ms/1000-retentionSeconds))
+		if e != nil && !errors.Is(e, ErrNotFound) {
+			return out, e
+		}
+		if e == nil {
+			if e = s.authorizeExisting(ctx, tx, r, identity, "read"); e == nil {
+				out.PendingRefund = &r.View
+			} else if !errors.Is(e, maintenance.ErrContinuationDenied) {
+				return out, e
+			}
+		}
 	}
 	out.Progress, err = progress(ctx, tx, identity.UserID)
 	if err != nil {
@@ -132,4 +163,37 @@ func (s *Service) State(ctx context.Context, identity Identity) (State, error) {
 	}
 	out.Current = &r.View
 	return out, nil
+}
+
+// Each owner could have one active advanced run and two eligible sealed slots (Express and Standard/Endless).
+// This voluntary history read uses the existing owner/time index, independently of ordinary state reads.
+const refundHistorySQL = `SELECT id,mode,challenge,created_at,terminal_at,price_milli,game_paid_milli,cancellation_reason
+FROM game_bluewhale_sessions WHERE user_id=? AND terminal_at>? AND status='cancelled' AND cancellation_reason='tide_rules_changed'
+ORDER BY terminal_at DESC,rowid LIMIT 3`
+
+func (s *Service) TicketRefunds(ctx context.Context, userID int64) ([]TicketRefund, error) {
+	tx, ms, err := s.beginRead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, userID); err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, refundHistorySQL, userID, ms/1000-retentionSeconds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TicketRefund{}
+	for rows.Next() {
+		var item TicketRefund
+		var price, gamePaid int64
+		if err = rows.Scan(&item.ID, &item.Mode, &item.Challenge, &item.CreatedAt, &item.TerminalAt, &price, &gamePaid, &item.CancellationReason); err != nil {
+			return nil, err
+		}
+		item.Payment = game.PaymentFromMilli(price, gamePaid)
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }

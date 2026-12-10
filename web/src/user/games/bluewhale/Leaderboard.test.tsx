@@ -203,3 +203,69 @@ describe('Overflow Harbor qualifying runs', () => {
     );
   });
 });
+
+it('finds both retired slots on demand and recovers an old local recording beside the current A4 voyage', async () => {
+  sessionStorage.setItem(
+    'nb.bluewhale.voyage',
+    JSON.stringify({ id: 'old-express', segment: 2, body: {} }),
+  );
+  const current = { id: 'live-voyage', mode: 'voyage', challenge: 4, status: 'playing' };
+  const paid = {
+    id: 'old-express',
+    mode: 'express',
+    challenge: 6,
+    created_at: 1799999000,
+    terminal_at: 1800000000,
+    cancellation_reason: 'tide_rules_changed',
+    payment: { game: '3', general: '2' },
+  };
+  const free = {
+    ...paid,
+    id: 'old-standard',
+    mode: 'voyage',
+    challenge: 9,
+    payment: { game: '0', general: '0' },
+  };
+  let reads = 0;
+  api.gameRequest.mockImplementation(async (url: string) => {
+    if (url === '/api/games/bluewhale/state?pending_id=old-express')
+      return {
+        data: {
+          current,
+          progress: { clears: {}, badges: [] },
+          sealed: [],
+          pending_refund: { ...paid, status: 'cancelled' },
+        },
+      };
+    if (url === '/api/games/bluewhale/ticket-refunds') {
+      reads++;
+      return { data: [free, paid] };
+    }
+    if (url.startsWith('/api/games/bluewhale/leaderboard'))
+      return { data: boardPayload('express', '7d') };
+    throw new Error('Unexpected gameRequest: ' + url);
+  });
+  const view = await renderWithProviders(<BluewhalePage />, { station: 'user', locale: 'zh' });
+  try {
+    const panel = await screen.findByRole('region', { name: '门票退款' });
+    expect(document.getElementById('harbor-last')).toHaveTextContent('标准 A4 · 航行中');
+    expect(within(panel).getByRole('status')).toHaveTextContent('急速 A6');
+    expect(within(panel).getByRole('status')).toHaveTextContent(
+      '游戏积分 3 积分 · 通用积分 2 积分',
+    );
+    expect(reads).toBe(0);
+    await view.user.click(within(panel).getByText('门票退款记录'));
+    const rows = await within(panel).findAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('标准 A9');
+    expect(rows[0]).toHaveTextContent('免费门票，无需退款');
+    expect(rows[1]).toHaveTextContent('急速 A6');
+    expect(rows[1]).toHaveTextContent(
+      '危险区规则已更新。已退还门票 · 游戏积分 3 积分 · 通用积分 2 积分',
+    );
+    expect(reads).toBe(1);
+    expect(sessionStorage.getItem('nb.bluewhale.voyage')).toBeNull();
+  } finally {
+    sessionStorage.removeItem('nb.bluewhale.voyage');
+  }
+});
