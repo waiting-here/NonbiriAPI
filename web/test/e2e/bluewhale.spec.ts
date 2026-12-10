@@ -1,20 +1,35 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from './test';
-import { mockPublicConfig, mockRoleSession } from './support';
+import { mockJson, mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
-import type { Voyage } from '../../src/user/games/bluewhale/platform';
+import type { TicketRefund, Voyage } from '../../src/user/games/bluewhale/platform';
 
-async function setup(page: Page, theme: 'light' | 'dark', failFirstStart = false) {
+async function setup(
+  page: Page,
+  theme: 'light' | 'dark',
+  failFirstStart = false,
+  recovery?: { current: Voyage; selectedID: string; refunds: (Voyage & TicketRefund)[] },
+) {
   await page.addInitScript((theme) => {
     localStorage.setItem('nb.lang', 'zh');
     localStorage.setItem('nb.theme', theme);
   }, theme);
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
+  if (recovery) {
+    await page.addInitScript((id) => {
+      if (window === window.top)
+        sessionStorage.setItem('nb.bluewhale.voyage', JSON.stringify({ id, segment: 2, body: {} }));
+    }, recovery.selectedID);
+    const user = userSession('user');
+    user.user.lang = 'zh';
+    for (const path of ['/api/session', '/api/me'])
+      await mockJson(page, { origin: USER_ORIGIN, method: 'GET', path, body: user });
+  }
   const snapshot = gamesSnapshotWire();
   snapshot.bluewhale.enabled = true;
-  let voyage: Voyage | null = null;
+  let voyage: Voyage | null = recovery?.current ?? null;
   const starts: (string | undefined)[] = [];
   const abandon: (string | undefined)[] = [];
   const ranks: string[] = [];
@@ -27,9 +42,18 @@ async function setup(page: Page, theme: 'light' | 'dark', failFirstStart = false
     }
     if (url.pathname === '/api/games/bluewhale/state') {
       return route.fulfill({
-        json: { current: voyage, sealed: [], progress: { clears: {}, badges: [] } },
+        json: {
+          current: voyage,
+          sealed: [],
+          progress: { clears: {}, badges: [] },
+          pending_refund: recovery?.refunds.find(
+            (refund) => refund.id === url.searchParams.get('pending_id'),
+          ),
+        },
       });
     }
+    if (url.pathname.endsWith('/ticket-refunds'))
+      return route.fulfill({ json: recovery?.refunds ?? [] });
     if (url.pathname.endsWith('/sessions')) {
       const mode = route.request().postDataJSON().mode;
       starts.push(route.request().headers()['idempotency-key']);
@@ -113,9 +137,95 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   expect(abandon).toHaveLength(2);
   expect(abandon[0]).toBeTruthy();
   expect(abandon[1]).toBe(abandon[0]);
-  await frame.locator('#homeward').click();
+  // Tab from the adjacent replay action onto return. Space may still be held from a dash.
+  await frame.locator('#again').press('Tab');
+  const homeward = frame.locator('#homeward');
+  await expect(homeward).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(frame.locator('#finish')).toBeVisible();
+  await expect(frame.locator('#receipt')).toContainText('本局无积分奖励');
+  await expect(homeward).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(start).toBeVisible();
   await page.locator('#game-rankings').getByText('标准航次', { exact: true }).click();
   await expect.poll(() => ranks).toContain('voyage');
+});
+
+test('recovers the saved ticket refund in the harbor while a different A4 voyage remains playable', async ({
+  page,
+}) => {
+  const active: Voyage = {
+    id: 'bw_' + 'A'.repeat(22),
+    mode: 'voyage',
+    challenge: 4,
+    seed: 123,
+    status: 'playing',
+    score: 0,
+    reward: '0',
+    first_clear: false,
+    first_clear_reward: '6000',
+    endless_first_clear_reward: '7000',
+    payment: { game: '100', general: '0' },
+  };
+  const paid: Voyage & TicketRefund = {
+    ...active,
+    id: 'bw_' + 'C'.repeat(21) + 'Q',
+    mode: 'express',
+    challenge: 6,
+    status: 'cancelled',
+    created_at: 1799999000,
+    terminal_at: 1800000000,
+    cancellation_reason: 'tide_rules_changed',
+    payment: { game: '76.125', general: '23.875' },
+  };
+  const free: Voyage & TicketRefund = {
+    ...paid,
+    id: 'bw_' + 'D'.repeat(21) + 'g',
+    mode: 'voyage',
+    challenge: 9,
+    payment: { game: '0', general: '0' },
+  };
+  const { frame, start, starts, abandon } = await setup(page, 'light', false, {
+    selectedID: paid.id,
+    current: active,
+    refunds: [free, paid],
+  });
+  const refundPanel = page.getByRole('region', { name: '门票退款', exact: true });
+  const recovered = refundPanel.getByRole('status');
+  await expect(recovered).toContainText('急速 A6');
+  await expect(recovered).toContainText('危险区规则已更新');
+  await expect(recovered).toContainText('游戏积分 76.125 积分 · 通用积分 23.875 积分');
+  const inside = frame.locator('#record');
+  await expect(inside).toBeVisible();
+  await expect(inside).toContainText('急速航次 A6 · 航次已取消');
+  await expect(inside).toContainText('危险区规则已更新');
+  await expect(inside).toContainText('23.875 通用积分、76.125 游戏积分');
+
+  await refundPanel.locator('summary').click();
+  const tickets = refundPanel.getByRole('listitem');
+  await expect(tickets).toHaveCount(2);
+  await expect(tickets.filter({ hasText: '标准 A9' })).toContainText(
+    '危险区规则已更新。免费门票，无需退款。',
+  );
+  await expect(tickets.filter({ hasText: '急速 A6' })).toContainText(
+    '游戏积分 76.125 积分 · 通用积分 23.875 积分',
+  );
+  await expect(page.locator('#harbor-last')).toContainText('标准 A4 · 航行中');
+  await expect(frame.locator('#challenge-value')).toHaveText('A4');
+  await expect(start).toHaveText('返回本航次');
+  await start.click();
+  await expect(frame.locator('#hud')).toBeVisible();
+  await expect(frame.locator('#timer')).not.toHaveText('00:00');
+  expect(starts).toHaveLength(0);
+  await frame.locator('#pause').click();
+  await frame.locator('[data-action="leave"]').click();
+  await frame.locator('[data-action="retire"]').click();
+  await expect(frame.locator('#receipt')).toContainText('已返航');
+  await frame.locator('#homeward').click();
+  await expect(start).toHaveText('出航');
+  await expect(inside).toBeEmpty();
+  expect(abandon).toHaveLength(1);
+  await expect(tickets.filter({ hasText: '急速 A6' })).toBeVisible();
 });
 
 test.describe('touch controls', () => {

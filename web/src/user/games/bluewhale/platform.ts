@@ -78,8 +78,13 @@ export interface Voyage extends Outcome {
 }
 // The four slots plus a live voyage each carry at most one bounded snapshot.
 const responseBudget = 3 * 1024 * 1024;
+// Saved IDs only hint which refund to return alongside the normal harbor state.
+function voyageHint(id: unknown): string | undefined {
+  return typeof id === 'string' && /^bw_[A-Za-z0-9_-]{22}$/.test(id) ? id : undefined;
+}
 export async function harborState(signal?: AbortSignal, pendingID?: string) {
-  const query = pendingID ? '?pending_id=' + encodeURIComponent(pendingID) : '';
+  const hint = voyageHint(pendingID);
+  const query = hint ? '?pending_id=' + hint : '';
   return (
     await gameRequest<HarborState>(base + '/state' + query, {
       signal,
@@ -114,8 +119,10 @@ export class VoyageRequests {
   }
 
   recoveryID(): string | undefined {
-    if (this.pending && this.pending.action !== 'start') return this.pending.id;
-    return savedVoyageID();
+    const op = this.pending;
+    return (
+      (op && op.action !== 'start' ? voyageHint(op.id) : undefined) ?? voyageHint(savedVoyageID())
+    );
   }
 
   reconcile(state: HarborState) {

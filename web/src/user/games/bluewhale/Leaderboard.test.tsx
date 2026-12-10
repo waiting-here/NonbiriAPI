@@ -207,11 +207,11 @@ describe('Overflow Harbor qualifying runs', () => {
 it('finds both retired slots on demand and recovers an old local recording beside the current A4 voyage', async () => {
   sessionStorage.setItem(
     'nb.bluewhale.voyage',
-    JSON.stringify({ id: 'old-express', segment: 2, body: {} }),
+    JSON.stringify({ id: 'bw_' + 'A'.repeat(22), segment: 2, body: {} }),
   );
   const current = { id: 'live-voyage', mode: 'voyage', challenge: 4, status: 'playing' };
   const paid = {
-    id: 'old-express',
+    id: 'bw_' + 'A'.repeat(22),
     mode: 'express',
     challenge: 6,
     created_at: 1799999000,
@@ -228,7 +228,7 @@ it('finds both retired slots on demand and recovers an old local recording besid
   };
   let reads = 0;
   api.gameRequest.mockImplementation(async (url: string) => {
-    if (url === '/api/games/bluewhale/state?pending_id=old-express')
+    if (url === '/api/games/bluewhale/state?pending_id=' + paid.id)
       return {
         data: {
           current,

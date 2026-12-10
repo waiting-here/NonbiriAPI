@@ -156,6 +156,7 @@ type Panel =
   | 'pause'
   | 'leave'
   | 'tree';
+let displayedRefund: string | undefined;
 let primaryMode: Mode = 'express';
 let extraMode: 'bossrush' | 'escort' = 'bossrush';
 let treeParent: 'manual' | 'loadout' | 'pick' | 'intermission' | 'pause' = 'manual';
@@ -321,6 +322,16 @@ function homeControls() {
             ? '出航'
             : '暂未开放';
   if (!platform) return;
+  const recovered = platform.requests.state.pending_refund;
+  if (
+    screen === 'home' &&
+    recovered &&
+    recovered.id !== displayedRefund &&
+    !$('record').textContent
+  ) {
+    displayedRefund = recovered.id;
+    readout('record', receipt(recovered));
+  }
   const title = awardTitles[mode];
   const terms =
     (active
@@ -1090,15 +1101,15 @@ function receipt(v: Voyage) {
     sealed: '已保存',
     returned: '已返航',
     abandoned: '已返航',
-    cancelled: '航次已取消',
+    cancelled: modes[v.mode].title + ' A' + (v.challenge ?? 0) + ' · 航次已取消',
     failed: '航行中断',
   }[v.status];
-  const fee =
-    (v.cancellation_reason === 'tide_rules_changed' ? '危险区规则已更新，已退还门票 ' : '门票 ') +
-    v.payment.general +
-    ' 通用积分、' +
-    v.payment.game +
-    ' 游戏积分';
+  const split = v.payment.general + ' 通用积分、' + v.payment.game + ' 游戏积分';
+  let fee = '门票 ' + split;
+  if (v.cancellation_reason === 'tide_rules_changed') {
+    const free = v.payment.game === '0' && v.payment.general === '0';
+    fee = '危险区规则已更新。' + (free ? '免费门票，无需退款。' : '已退还门票 ' + split);
+  }
   const award = cleared.first_clear
     ? awardTitles[cleared === v.standard ? 'voyage' : v.mode] +
       '奖励 ' +
