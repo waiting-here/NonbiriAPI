@@ -8,6 +8,17 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
 
+// Slow bootstrap responses leave the time of display uncertain across devices.
+// A foreground client can take a shorter sample without renewing its cookie.
+func (r *Runtime) foregroundLanguageClock(w http.ResponseWriter, req *http.Request) {
+	if !requireEmptyQuery(w, req) || !requireEmptyBody(w, req) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Server-Time-Ms", strconv.FormatInt(r.now().UnixMilli(), 10))
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // The station sends the time of display, anchored to its session response.
 // Keeping it across retries prevents an older observation from winning later.
 func (r *Runtime) observeForegroundLanguage(w http.ResponseWriter, req *http.Request) {

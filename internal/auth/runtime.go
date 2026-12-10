@@ -206,7 +206,7 @@ func (r *Runtime) registerBuiltins() error {
 		{http.MethodGet, "/api/auth/discord/start", r.oauthStart}, {http.MethodGet, "/api/auth/discord/callback", r.oauthCallback},
 		{http.MethodGet, "/api/auth/access-denied-reasons", r.accessDeniedReasons},
 		{http.MethodGet, "/api/session", r.userSession}, {http.MethodPost, "/api/auth/elevate", r.userElevate}, {http.MethodPost, "/api/auth/logout", r.userLogout},
-		{http.MethodPut, "/api/me/foreground-language", r.observeForegroundLanguage},
+		{http.MethodHead, "/api/me/foreground-language", r.foregroundLanguageClock}, {http.MethodPut, "/api/me/foreground-language", r.observeForegroundLanguage},
 		{http.MethodGet, "/api/me", r.userMe}, {http.MethodPatch, "/api/me", r.patchMe}, {http.MethodGet, "/api/me/usage", r.userUsage},
 		{http.MethodPost, "/admin/api/login", r.adminLogin}, {http.MethodPost, "/admin/api/logout", r.adminLogout}, {http.MethodGet, "/admin/api/session", r.adminSession}, {http.MethodPost, "/admin/api/auth/elevate", r.adminElevate},
 	} {
