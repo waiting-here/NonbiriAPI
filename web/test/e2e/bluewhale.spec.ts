@@ -202,7 +202,11 @@ test('reads challenge levels from the same upgrade hand and pause menu', async (
   await expect(openRules).toBeFocused();
   await expect(cards).toHaveText(choices);
   await page.keyboard.press('Digit2');
-  await expect(cards).toHaveCount(0);
+  // The same pickup grants a second upgrade. Finish the new hand before pausing.
+  await expect(frame.locator('#sheet .explain')).toContainText('Lv.3');
+  await expect(cards).not.toHaveText(choices);
+  await page.keyboard.press('Digit1');
+  await expect(frame.getByRole('heading', { name: '选择一项神装增幅' })).toBeHidden();
   await frame.locator('#pause').click();
   await openRules.click();
   await expect(frame.locator('.rules-heading')).toContainText('本局 A9');
