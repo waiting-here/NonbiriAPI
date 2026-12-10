@@ -16,7 +16,9 @@ Load the existing `NONBIRI_MASTER_KEY` or `NONBIRI_MASTER_KEY_FILE` from the pro
 | `--apply` | Verify the source, convert in one exclusive transaction and validate the target before commit. Success returns `converted`. |
 | Either mode on the target | An exact target returns `current`. |
 
-The conversion keeps the source, manual and effective capability documents of every picture-book model revision, including inherited settings. It records inherited parameter keys and catalog type separately and marks usable policies ready. Model availability, pricing revisions and accepted task receipts keep their original values and references.
+For schema 63, conversion closes playing and sealed A5–A10 voyages, refunds paid tickets by original wallet, releases the reservations and records the cancellation reason. The foreground-language table starts empty.
+
+For earlier sources, the conversion keeps the source, manual and effective capability documents of every picture-book model revision, including inherited settings. It records inherited parameter keys and catalog type separately and marks usable policies ready. Model availability, pricing revisions and accepted task receipts keep their original values and references.
 
 The database path defaults to `NONBIRI_DB_PATH` and the deadline to 30 minutes. Override it with `--timeout` for a larger instance. Progress goes to stderr and the JSON result to stdout. Failure or cancellation returns a nonzero exit code. Start the new service after a successful conversion. To recover before reopening, restore the complete matching recovery set.
 

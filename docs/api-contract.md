@@ -184,10 +184,10 @@ Recognizable JSON errors and plain-text errors retain a useful message after rem
 
 ### 1.4 Database and export versions
 
-The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 63. The release marker is `v1.5.1`.
-Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.5.1 offline tool converts the released database layouts from v1.3.10 through v1.5.0. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
+The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 64. The release marker is `v1.5.2`.
+Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.5.2 offline tool converts the released database layouts from v1.3.10 through v1.5.1. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
 
-`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.5.1"`, `schema_version=63`, `minimum_schema_version=63`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.5.1/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
+`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.5.2"`, `schema_version=64`, `minimum_schema_version=64`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.5.2/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
 
 Current account export `schema_version=43` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v43.json`. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
 
@@ -1568,7 +1568,9 @@ Each stable identity earns each of 35 qualifications once. Express and endless d
 
 Boards return `{as_of,mode,challenge?,window,rows,me}` with the best qualifying result per player in the selected window, up to 20 rows and the reader’s eligible row outside that set. Tied ranks skip positions (1, 1, 3) and retain confirmation order. Current profile visibility applies. A verified `mark` uses `elapsed_centis` and `loss_tenths`. Endless and boss rush lock score and time at each completed milestone. Qualifying saves can rank immediately with `live=true`. Repeating the same progress keeps the original confirmation time. The receipt’s `personal_best` concerns that level’s all-time record.
 
-Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels active voyages and refunds their original wallets. The offline upgrade also closes test voyages, refunding tickets still valid at conversion. Terminal results remain available for 30 days.
+In A5–A10, the seed selects a danger district at the start of combat. A warning appears at 25 seconds of combat and the district changes at 30 seconds, repeating every 30 seconds. A standard voyage continuing into endless retains the combat clock.
+
+Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels active voyages and refunds their original wallets. Schema 64 cancels every playing or sealed A5–A10 express, standard or continued endless voyage from schema 63. Its terminal receipt includes `cancellation_reason:"tide_rules_changed"` and the original `payment` split. Each wallet receives its paid portion exactly once. Saved standard results, first clears, earned rewards and confirmed ranks remain available. Late submissions for a retired ticket return its cancellation receipt. Terminal results remain available for 30 days.
 
 ### 5.5 Three-player rock-paper-scissors
 
