@@ -272,9 +272,9 @@ export const FEED_CATALOG: Record<
   chazuke: {
     id: 'chazuke',
     name: '茶泡饭',
-    subtitle: '高汤茶香浇透热米饭（180g，基础产币 20，在家添饭心情 +8、羁绊 +7）。',
+    subtitle: '高汤茶香浇透热米饭。',
 
-    badge: '通用积分主粮',
+    badge: '主粮',
   },
   sweet_shrimp: {
     id: 'sweet_shrimp',

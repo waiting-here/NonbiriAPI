@@ -1,21 +1,24 @@
 package ledger
 
-// NewWhaleFeedPurchase spends only the player's game credits.
-func NewWhaleFeedPurchase(meta Meta, wallet, platform int64, cost Amount) (Plan, error) {
-	return NewWhaleFeedAssetPurchase(meta, wallet, platform, Game, cost)
-}
-
-// NewWhaleFeedAssetPurchase spends only the selected wallet asset (General or Game) without cross-wallet fallback.
-func NewWhaleFeedAssetPurchase(meta Meta, wallet, platform int64, asset Asset, cost Amount) (Plan, error) {
-	if (asset != Game && asset != General) || meta.ActorUserID <= 0 || wallet <= 0 || platform <= 0 || !positive(cost) || !validPrimitive(cost) {
+// NewWhaleFeedPurchase posts each part of a food purchase in its original currency.
+func NewWhaleFeedPurchase(meta Meta, wallets, platforms AccountPair, payment Payment) (Plan, error) {
+	total, err := paymentTotal(payment)
+	if err != nil || !positive(total) || !validPrimitive(total) || !wallets.valid() || !platforms.valid() || meta.ActorUserID <= 0 {
 		return Plan{}, ErrInvalidPlan
 	}
 	p, err := operationPlan(meta, KindWhaleFeedPurchase)
 	if err != nil {
 		return Plan{}, err
 	}
-	return p.add(roleForAsset(userRole(wallet), asset), negate(cost)).
-		add(roleForAsset(platformRole(platform), asset), cost).requireAvailable(wallet), nil
+	if positive(payment.Game) {
+		p = p.add(roleForAsset(userRole(wallets.Game), Game), negate(payment.Game)).
+			add(roleForAsset(platformRole(platforms.Game), Game), payment.Game).requireAvailable(wallets.Game)
+	}
+	if positive(payment.General) {
+		p = p.add(userRole(wallets.General), negate(payment.General)).
+			add(platformRole(platforms.General), payment.General).requireAvailable(wallets.General)
+	}
+	return p, nil
 }
 
 // NewWhaleExchange issues the exact gross and pays the configured cuts.

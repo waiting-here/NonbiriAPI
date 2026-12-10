@@ -23,7 +23,7 @@ export const groups = {
 
 export const units = {
   general_credits: ['通用积分', 'general credits'],
-  game_credits: ['游戏积分', 'game credits'],
+  credits: ['积分', 'credits'],
   percent: ['%', '%'],
   grams: ['克', 'g'],
   seconds: ['秒', 's'],
@@ -108,7 +108,7 @@ function precision(unit: WhaleField['unit']) {
   if (unit === 'percent') return 2;
   if (
     unit === 'general_credits' ||
-    unit === 'game_credits' ||
+    unit === 'credits' ||
     unit === 'points_per_second' ||
     unit === 'grams_per_second'
   )

@@ -1,4 +1,3 @@
-import { formatAmount } from '@shared/components/Amount';
 import { createIdempotencyKey, gameRequest, isResponseUnknown } from '../common/request';
 import type {
   CatchActionKind,
@@ -140,9 +139,6 @@ export function exchange(quote: Quote) {
     expected_settings_revision: quote.settings_revision,
     expected_profile_revision: quote.profile_revision,
   });
-}
-export function formatMilliCredits(value: string | number) {
-  return formatAmount(String(value));
 }
 export function costWithCoupon(profile: Profile, basePrice: number) {
   const discountBP = profile.settings.values.coupon_discount_bp ?? 0;

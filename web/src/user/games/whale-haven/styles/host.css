@@ -192,3 +192,79 @@
   background: transparent;
   padding: 0;
 }
+
+/* Let the action row follow both wallets, including balances that wrap on a phone. */
+.whale-haven .ocean-frame {
+  display: grid;
+  grid-template-columns: minmax(min-content, auto) minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+}
+.whale-haven .hud-top-left,
+.whale-haven .hud-top-right {
+  position: relative;
+  inset: auto;
+  align-self: start;
+  grid-row: 1;
+  margin-block-start: var(--nb-space-3);
+}
+.whale-haven .hud-top-left {
+  grid-column: 1;
+  margin-inline-start: var(--nb-space-3);
+  max-width: 12rem;
+}
+.whale-haven .hud-top-right {
+  grid-column: 2;
+  justify-self: end;
+  margin-inline: var(--nb-space-1) var(--nb-space-3);
+  max-width: calc(100% - var(--nb-space-3) - var(--nb-space-1));
+  min-width: 0;
+}
+.whale-haven .hud-wallets {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.whale-haven .hud-resource--credits {
+  max-width: 100%;
+  border-radius: var(--nb-radius-control);
+}
+.whale-haven .hud-credit-balances {
+  display: grid;
+  gap: 0.12rem;
+  margin: 0;
+  min-width: 0;
+  font-size: var(--nb-font-size-xs);
+  line-height: 1.25;
+}
+.whale-haven .hud-credit-balances div {
+  display: flex;
+  gap: var(--nb-space-2);
+  justify-content: space-between;
+}
+.whale-haven .hud-credit-balances dt {
+  color: var(--nb-color-text-muted);
+}
+.whale-haven .hud-credit-balances dd {
+  margin: 0;
+  min-width: 0;
+  text-align: end;
+  font-weight: var(--nb-font-weight-semibold);
+}
+.whale-haven .backpack-wallets .nb-amount,
+.whale-haven .backpack-wallets .credit-number,
+.whale-haven .hud-credit-balances .credit-number,
+.whale-haven .hud-credit-balances .nb-amount {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.whale-haven .stage-quick-pills,
+.whale-haven .ocean-visit-banner {
+  position: relative;
+  inset: auto;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  align-self: start;
+  margin: var(--nb-space-2) var(--nb-space-3) 0;
+}

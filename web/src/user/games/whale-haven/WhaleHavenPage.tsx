@@ -1,16 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  conchRewardCopy,
-  feedCurrencyUnit,
-  feedDisplayName,
-  isGeneralCreditFeed,
-  unlockPriceText,
-  useWhaleText,
-} from './copy';
+import { conchRewardCopy, feedDisplayName, unlockPriceText, useWhaleText } from './copy';
 import { Link } from 'react-router';
 import { Amount } from '@shared/components/Amount';
-import { Icon } from '@shared/components/Icon';
+import { ApiError } from '@shared/query/http';
+import { FoodPayment } from './components/FoodPayment';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { GameBackLink } from '../common/GameBackLink';
@@ -196,9 +190,17 @@ function WhaleGame() {
       return updated;
     } catch (err) {
       const reason =
-        err instanceof Error
-          ? err.message
-          : t('操作未完成，请刷新重试。', 'The action could not be completed. Refresh and retry.');
+        err instanceof ApiError && err.code === 'insufficient_balance'
+          ? t(
+              '可用的游戏积分和通用积分合计不足，请减少购买份数或补充积分。',
+              'Your available game and general credits do not cover this purchase. Reduce the quantity or add credits.',
+            )
+          : err instanceof Error
+            ? err.message
+            : t(
+                '操作未完成，请刷新重试。',
+                'The action could not be completed. Refresh and retry.',
+              );
       if (onError) onError(reason);
       else setFeedback({ message: reason, error: true });
       void data.refetch();
@@ -221,11 +223,7 @@ function WhaleGame() {
       case 'buy_feed': {
         const count = command.quantity ?? 1;
         const name = feedDisplayName(command.feedId, t);
-        const unit = feedCurrencyUnit(command.feedId, t);
-        return t(
-          `已购入 ${name} ×${count}，使用${unit}支付。`,
-          `Purchased ${name} ×${count} with ${unit}.`,
-        );
+        return t('已购入 ' + name + ' ×' + count + '。', 'Purchased ' + name + ' ×' + count + '.');
       }
       case 'harvest_pearls':
         return t('本次收益已入账。', 'Earnings collected.');
@@ -353,40 +351,23 @@ function WhaleGame() {
       );
       return;
     }
-    let title: string, price: number, unit: string;
     if (command.type === 'buy_feed') {
-      title =
-        t('购入', 'Buy ') + feedDisplayName(command.feedId, t) + ' ×' + (command.quantity ?? 1);
-      price = feedPriceMilli(values, command.feedId);
-      unit = feedCurrencyUnit(command.feedId, t);
+      ask(
+        command,
+        t('购入', 'Buy ') + feedDisplayName(command.feedId, t) + ' ×' + (command.quantity ?? 1),
+        null,
+        t('确认', 'Confirm'),
+      );
     } else if (command.type === 'spin_conch_gacha') {
-      title = t('转动海螺扭蛋', 'Draw a conch reward');
-      price = values.conch_cost_shards;
-      unit = t('海螺碎片', 'conch shards');
+      ask(
+        command,
+        t('转动海螺扭蛋', 'Draw a conch reward'),
+        t('本次花费 ', 'Cost ') + values.conch_cost_shards + t(' 海螺碎片', ' conch shards'),
+        t('确认', 'Confirm'),
+      );
     } else {
       void dispatch(command);
-      return;
     }
-    ask(
-      command,
-      title,
-      <>
-        {t('本次花费', 'Cost')}{' '}
-        {command.type === 'buy_feed' ? (
-          <span className="nb-inline">
-            <Icon
-              name={isGeneralCreditFeed(command.feedId) ? 'credits' : 'games'}
-              width={15}
-              height={15}
-            />
-            <Amount value={String(BigInt(price) * BigInt(command.quantity ?? 1))} unit={unit} />
-          </span>
-        ) : (
-          price + ' ' + unit
-        )}
-      </>,
-      t('确认', 'Confirm'),
-    );
   }
   const stageHost = useRef<HTMLDivElement>(null);
   const adopted = profile?.snapshot.whale.hasCompletedNaming;
@@ -691,7 +672,17 @@ function WhaleGame() {
         <ConfirmDialog
           open
           title={confirmation.title}
-          description={confirmation.description}
+          description={
+            confirmation.command.type === 'buy_feed' ? (
+              <FoodPayment
+                wallet={snap.wallet}
+                unitPrice={feedPriceMilli(values, confirmation.command.feedId)}
+                quantity={confirmation.command.quantity ?? 1}
+              />
+            ) : (
+              confirmation.description
+            )
+          }
           confirmLabel={confirmation.confirmLabel}
           busy={busy}
           confirmDisabled={

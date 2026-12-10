@@ -1,14 +1,7 @@
-import {
-  conchRewardCopy,
-  feedCurrencyUnit,
-  feedDisplayName,
-  feedSubtitleText,
-  isGeneralCreditFeed,
-  useWhaleText,
-} from '../copy';
+import { conchRewardCopy, feedDisplayName, feedSubtitleText, useWhaleText } from '../copy';
 import { useState } from 'react';
 import { Amount, formatAmount } from '@shared/components/Amount';
-import { Icon } from '@shared/components/Icon';
+import { FoodPayment } from './FoodPayment';
 import { Sparkles } from './Icons';
 import {
   CONCH_GACHA_ART,
@@ -75,14 +68,7 @@ export function Backpack({
     items.push({ kind: 'decor', id, name: DECOR_CATALOG[id].name, count: 1 });
   }
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
-  const selectedGeneral = selected.kind === 'feed' && isGeneralCreditFeed(selected.id);
-  const currencyIcon = selectedGeneral ? 'credits' : 'games';
-  const unit =
-    selected.kind === 'feed' ? feedCurrencyUnit(selected.id, t) : t('游戏积分', 'game credits');
-  const unitPrice = selected.kind === 'feed' ? String(feedPriceMilli(values, selected.id)) : '';
-  const selectedWalletMilli = String(
-    (selectedGeneral ? snapshot.wallet.generalMilli : snapshot.wallet.gameMilli) ?? '0',
-  );
+  const unitPrice = selected.kind === 'feed' ? feedPriceMilli(values, selected.id) : 0;
   const equipped = selected.kind === 'decor' && snapshot.home.equippedDecor.includes(selected.id);
   const totalFood = FEEDS.reduce((total, id) => total + (snapshot.inventory[id] ?? 0), 0);
   const buffs = snapshot.home.buffs ?? {
@@ -111,10 +97,8 @@ export function Backpack({
         </header>
         <div className="backpack-grid">
           {items.map((item) => {
-            const isGeneral = item.kind === 'feed' && isGeneralCreditFeed(item.id);
             const slotPrice =
               item.kind === 'feed' ? formatAmount(String(feedPriceMilli(values, item.id))) : '';
-            const fullUnit = item.kind === 'feed' ? feedCurrencyUnit(item.id, t) : '';
             return (
               <button
                 key={item.id}
@@ -129,20 +113,8 @@ export function Backpack({
                   {item.kind === 'feed' ? t(...FEED_SLOTS[item.id].label) : item.name}
                 </span>
                 {item.kind === 'feed' && (
-                  <span
-                    className={
-                      isGeneral
-                        ? 'backpack-slot__price backpack-slot__price--general'
-                        : 'backpack-slot__price backpack-slot__price--game'
-                    }
-                  >
-                    <Icon name={isGeneral ? 'credits' : 'games'} width={12} height={12} />
-                    <span aria-hidden="true">
-                      {slotPrice} {isGeneral ? t('通用', 'General') : t('游戏', 'Game')}
-                    </span>
-                    <span className="sr-only">
-                      {slotPrice} {fullUnit}
-                    </span>
+                  <span className="backpack-slot__price">
+                    {slotPrice} {t('积分', 'credits')}
                   </span>
                 )}
                 <span className="backpack-slot__count">×{item.count}</span>
@@ -160,18 +132,6 @@ export function Backpack({
           <div>
             <div className="backpack-selection__title-row">
               <h3>{selected.name}</h3>
-              {selected.kind === 'feed' && (
-                <span
-                  className={
-                    selectedGeneral
-                      ? 'backpack-currency-badge backpack-currency-badge--general'
-                      : 'backpack-currency-badge backpack-currency-badge--game'
-                  }
-                >
-                  <Icon name={currencyIcon} width={13} height={13} />
-                  <span>{unit}</span>
-                </span>
-              )}
             </div>
             <p>
               {selected.kind === 'feed'
@@ -231,34 +191,33 @@ export function Backpack({
                 aria-describedby={!validQuantity ? 'whale-feed-range' : undefined}
                 onChange={(event) => setQuantity(event.target.value)}
               />
-              <span className="backpack-purchase__wallet">
-                <Icon name={currencyIcon} width={14} height={14} />
-                <span>
-                  {t('当前可用', 'Balance')} <Amount value={selectedWalletMilli} unit={unit} />
-                </span>
-              </span>
             </div>
             {!validQuantity && (
               <p id="whale-feed-range">
                 {t('请输入 1–99 的整数。', 'Enter a whole number from 1 to 99.')}
               </p>
             )}
+            <p className="backpack-wallets">
+              {t('钱包余额', 'Wallet balances')}
+              {' · '}
+              <Amount
+                value={String(snapshot.wallet.gameMilli)}
+                unit={t('游戏积分', 'game credits')}
+              />
+              {' · '}
+              <Amount
+                value={String(snapshot.wallet.generalMilli)}
+                unit={t('通用积分', 'general credits')}
+              />
+            </p>
             <div className="backpack-purchase__checkout">
               <div className="backpack-purchase__price">
-                <span className="backpack-purchase__line">
-                  <Icon name={currencyIcon} width={14} height={14} />
-                  <span>
-                    {t('每份', 'Per serving')} <Amount value={unitPrice} unit={unit} />
-                  </span>
-                </span>
-                {validQuantity && Number(quantity) > 1 && (
-                  <strong className="backpack-purchase__line">
-                    <Icon name={currencyIcon} width={14} height={14} />
-                    <span>
-                      {t('合计', 'Total')}{' '}
-                      <Amount value={BigInt(unitPrice) * BigInt(quantity)} unit={unit} />
-                    </span>
-                  </strong>
+                {validQuantity && (
+                  <FoodPayment
+                    wallet={snapshot.wallet}
+                    unitPrice={unitPrice}
+                    quantity={Number(quantity)}
+                  />
                 )}
               </div>
               <button className="nb-btn nb-btn--primary" disabled={!validQuantity} type="submit">

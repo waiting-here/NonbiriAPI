@@ -6,7 +6,6 @@ import {
   Compass,
   Dices,
   Edit3,
-  Gem,
   HelpCircle,
   Home,
   Image as ImageIcon,
@@ -44,7 +43,8 @@ import { WhalePetActor } from '../pet/WhalePetActor';
 
 import type { FaceCalibrationConfig } from '../rig/calibrator';
 import { WhaleRigActor, type RigImpulseEvent } from '../rig/WhaleRigActor';
-import { formatMilliCredits, type NeighborHouse, type Profile } from '../api';
+import type { NeighborHouse, Profile } from '../api';
+import { Amount } from '@shared/components/Amount';
 import { UiSwitch } from './UiMotifs';
 import { MenuPositionButton, type MenuPresentationMode } from './ControlDeck';
 
@@ -1394,11 +1394,21 @@ export function OceanStage({
               role="group"
               aria-label={t('资源栏', 'Wallet and supplies')}
             >
-              <div className="hud-resource" title={t('游戏积分', 'Game credits')}>
-                <Gem className="hud-resource__icon" size={20} aria-hidden="true" />
-                <strong aria-label={t('游戏积分', 'Game credits')}>
-                  {formatMilliCredits(snapshot.wallet.gameMilli)}
-                </strong>
+              <div className="hud-resource hud-resource--credits">
+                <dl className="hud-credit-balances">
+                  <div>
+                    <dt>{t('游戏积分', 'Game credits')}</dt>
+                    <dd>
+                      <Amount value={String(snapshot.wallet.gameMilli)} unit="" />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('通用积分', 'General credits')}</dt>
+                    <dd>
+                      <Amount value={String(snapshot.wallet.generalMilli)} unit="" />
+                    </dd>
+                  </div>
+                </dl>
                 <button
                   type="button"
                   className="hud-resource__add"
@@ -1425,7 +1435,10 @@ export function OceanStage({
                   <Plus size={14} />
                 </button>
               </div>
-              <div className="hud-resource" title={t('自家饭盆余粮', 'Feed remaining at home')}>
+              <div
+                className="hud-resource hud-resource--food"
+                title={t('自家饭盆余粮', 'Feed remaining at home')}
+              >
                 <Soup
                   className="hud-resource__icon hud-resource__icon--food"
                   size={19}
