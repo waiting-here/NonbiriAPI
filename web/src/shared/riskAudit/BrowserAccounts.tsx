@@ -2,10 +2,10 @@ import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { retainQueryScope } from '@shared/query/retain';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router';
+import { AccountIdentity } from './AccountIdentity';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { DataTable } from '@shared/components/ui';
-import { queryPath } from '@shared/operations/api';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -15,15 +15,17 @@ import { getBrowserAccounts } from './browserAPI';
 export function BrowserAccounts({
   role,
   scopeKey,
+  profiles,
   browserID,
 }: {
   role: RiskRole;
   scopeKey: string;
+  profiles: boolean;
   browserID: string;
 }) {
   const { t } = useTranslation();
   const stamp = useDateTimeFormatter();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useSearchState();
   const rawPage = params.get('audit_browser_account_page');
   const page = isPageNumber(rawPage) ? rawPage : '1';
   const rawSize = Number(params.get('audit_browser_account_size'));
@@ -52,14 +54,12 @@ export function BrowserAccounts({
             header: t('common.riskAudit.user'),
             cell: 'title',
             render: (row) => (
-              <Link
-                to={queryPath(role === 'admin' ? '/users' : '/steward', {
-                  tab: role === 'steward' ? 'users' : undefined,
-                  user: row.user_id,
-                })}
-              >
-                {t('common.audit.selectedAccount', { user: row.user_id })}
-              </Link>
+              <AccountIdentity
+                account={row}
+                role={role}
+                profiles={profiles && query.data.can_read_users}
+                browserID={browserID}
+              />
             ),
           },
           {

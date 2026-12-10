@@ -64,7 +64,7 @@ func TestBrowserAuditHTTPCollectionAndPermissionMFA(t *testing.T) {
 				t.Fatal("summary response included member data", got.Body)
 			}
 			var page riskaudit.Page[riskaudit.SharedBrowser]
-			if json.Unmarshal(got.Body.Bytes(), &page) != nil || page.TotalItems != "1" || len(page.Items) != 1 || page.Items[0].Users != 2 {
+			if json.Unmarshal(got.Body.Bytes(), &page) != nil || page.TotalItems != "1" || len(page.Items) != 1 || page.Items[0].Users != 2 || len(page.Items[0].Preview) != 2 {
 				t.Fatal("wrong browser projection", got.Body)
 			}
 			if strings.Contains(got.Body.String(), browser.Value) {

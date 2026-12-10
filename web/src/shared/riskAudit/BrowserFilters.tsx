@@ -1,0 +1,94 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Field, FilterBar } from '@shared/components/ui';
+import type { BrowserFilters as Filters } from './browserAPI';
+
+export function BrowserFilters({
+  filters,
+  profiles,
+  update,
+}: {
+  filters: Filters;
+  profiles: boolean;
+  update: (filters: Filters) => void;
+}) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState(filters.q ?? '');
+  const [minimum, setMinimum] = useState(filters.min_users ?? '2');
+  return (
+    <FilterBar
+      role="search"
+      activeCount={
+        Number(!!filters.q) + Number(!!filters.lookback_hours) + Number(!!filters.min_users)
+      }
+      onSubmit={() =>
+        update({ ...filters, q: search.trim(), min_users: minimum === '2' ? '' : minimum })
+      }
+      onReset={() => {
+        setSearch('');
+        setMinimum('2');
+        update({});
+      }}
+      search={
+        <Field label={t('common.audit.browsers.search')} size="long">
+          {(props) => (
+            <input
+              {...props}
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t(
+                profiles
+                  ? 'common.audit.browsers.searchProfiles'
+                  : 'common.audit.browsers.searchID',
+              )}
+            />
+          )}
+        </Field>
+      }
+      secondaryAlwaysVisible
+      secondary={
+        <>
+          <Field label={t('common.audit.browsers.sort')}>
+            {(props) => (
+              <select
+                {...props}
+                value={filters.sort || 'added'}
+                onChange={(event) => update({ ...filters, sort: event.target.value })}
+              >
+                <option value="added">{t('common.audit.browsers.added')}</option>
+                <option value="active">{t('common.audit.browsers.active')}</option>
+                <option value="users">{t('common.audit.browsers.mostUsers')}</option>
+              </select>
+            )}
+          </Field>
+          <Field label={t('common.audit.browsers.addedWithin')}>
+            {(props) => (
+              <select
+                {...props}
+                value={filters.lookback_hours || ''}
+                onChange={(event) => update({ ...filters, lookback_hours: event.target.value })}
+              >
+                <option value="">{t('common.audit.browsers.retention')}</option>
+                <option value="24">{t('common.audit.browsers.day')}</option>
+                <option value="168">{t('common.audit.browsers.week')}</option>
+              </select>
+            )}
+          </Field>
+          <Field label={t('common.audit.browsers.minimum')} size="short">
+            {(props) => (
+              <input
+                {...props}
+                type="number"
+                min="2"
+                step="1"
+                value={minimum}
+                onChange={(event) => setMinimum(event.target.value)}
+              />
+            )}
+          </Field>
+        </>
+      }
+    />
+  );
+}

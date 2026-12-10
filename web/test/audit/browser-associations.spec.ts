@@ -57,13 +57,21 @@ test('authenticated browser associations remain review-only across accounts and 
       issued?.value,
     );
     const response = await shared.request.get(
-      fixture.user_url + '/api/steward/abuse-audit/shared-browsers?page=1&page_size=100',
+      fixture.user_url +
+        '/api/steward/abuse-audit/shared-browsers?page=1&page_size=100&q=' +
+        first.id,
     );
     expect(response.ok()).toBe(true);
     const data = (await response.json()) as {
-      items: { browser_id: string; users: number }[];
+      can_read_users: boolean;
+      items: { browser_id: string; users: number; preview: { user_id: string }[] }[];
     };
-    const group = data.items.find((entry) => entry.users === 2);
+    const group = data.items.find(
+      (entry) => entry.users === 2 && entry.preview.some((member) => member.user_id === second.id),
+    );
+    expect(group?.preview.map((account) => account.user_id)).toEqual(
+      expect.arrayContaining([first.id, second.id]),
+    );
     expect(group).toBeDefined();
     expect(group!.users).toBe(2);
     const members = await shared.request.get(
@@ -127,6 +135,21 @@ test('authenticated browser associations remain review-only across accounts and 
                 fullPage: true,
               });
             }
+            await page.getByRole('searchbox', { name: '查找账号' }).fill(first.id);
+            await page.getByRole('searchbox', { name: '查找账号' }).press('Enter');
+            await page.getByLabel('排序方式').selectOption('active');
+            await page.getByLabel('成员加入时间').selectOption('24');
+            const collapsed = page.getByText('查看关联账号', { exact: true }).first();
+            await collapsed.click();
+            const accountLink = page.getByRole('link', { name: '用户 ' + second.id, exact: true });
+            await accountLink.click();
+            const back = page.getByRole('link', { name: '返回同浏览器多账号' });
+            await expect(back).toBeVisible();
+            await back.click();
+            await expect(page.getByRole('searchbox', { name: '查找账号' })).toHaveValue(first.id);
+            await expect(page.getByLabel('排序方式')).toHaveValue('active');
+            await expect(page.getByLabel('成员加入时间')).toHaveValue('24');
+            await expect(page.getByRole('group', { name: '关联账号分页' })).toBeVisible();
             await page.getByRole('tab', { name: '同一身份的多个 IP', exact: true }).click();
             await expect(
               page.getByRole('tab', { name: '同一身份的多个 IP', exact: true }),

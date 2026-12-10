@@ -1,3 +1,4 @@
+import { browserAuditReturnPath } from '@shared/riskAudit/browserNavigation';
 import { Link, useLocation } from 'react-router';
 import { decimalAmount } from '@shared/inactivity/amounts';
 import { logManagementReturnPath } from '@shared/components/log/managementNavigation';
@@ -105,6 +106,7 @@ export function StewardPage() {
     sections.find((value) => value === requestedTab) ??
     sections.find((value) => access[value]) ??
     'logs';
+  const browserReturnTo = browserAuditReturnPath(location.state, 'steward');
   const logReturnTo = logManagementReturnPath(location.state, 'steward', location.search);
   const announcement = searchParams.get('announcement') ?? '';
   const tabQueries = useRef<Partial<Record<Section, string>>>({});
@@ -262,6 +264,11 @@ export function StewardPage() {
             ))}
           </dl>
         </Fold>
+      {section === 'users' && access.risk && browserReturnTo && (
+        <Link to={browserReturnTo} state={{ focusBrowser: location.state?.auditBrowser }}>
+          {t('common.audit.browsers.back')}
+        </Link>
+      )}
         {section === 'users' && logReturnTo && (
           <Link to={logReturnTo} state={{logPrivate:location.state?.logPrivate}}>{t('common.operations.logs.returnToLogs')}</Link>
         )}

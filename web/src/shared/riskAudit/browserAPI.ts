@@ -5,11 +5,21 @@ import {
   type PageMetadata,
   type PageSize,
 } from '@shared/operations/pageNumbers';
-import { array, decimalID, integer, record, string, unixSecond } from '@shared/operations/wire';
+import {
+  array,
+  boolean,
+  decimalID,
+  integer,
+  record,
+  string,
+  unixSecond,
+} from '@shared/operations/wire';
 import type { RiskRole } from './api';
 
 export interface BrowserAssociation {
   user_id: string;
+  username?: string;
+  discord_id?: string;
   first_seen: number;
   last_seen: number;
 }
@@ -17,23 +27,33 @@ export interface BrowserAssociation {
 export interface SharedBrowser {
   browser_id: string;
   users: number;
-  first_seen: number;
+  preview: BrowserAssociation[];
+  last_added: number;
   last_seen: number;
 }
 
 export interface SharedBrowserPage extends PageMetadata {
   items: SharedBrowser[];
+  can_read_users: boolean;
 }
 
 export interface BrowserAccountsPage extends PageMetadata {
   associations: BrowserAssociation[];
+  can_read_users: boolean;
 }
 
 function browserAccounts(value: unknown): BrowserAssociation[] {
   return array(value, 'browser accounts').map((value) => {
-    const item = record(value, ['user_id', 'first_seen', 'last_seen'], 'browser account');
+    const item = record(
+      value,
+      ['user_id', 'first_seen', 'last_seen', 'username', 'discord_id'],
+      'browser account',
+      ['user_id', 'first_seen', 'last_seen'],
+    );
     return {
       user_id: decimalID(item.user_id, 'user ID'),
+      username: typeof item.username === 'string' ? item.username : undefined,
+      discord_id: typeof item.discord_id === 'string' ? item.discord_id : undefined,
       first_seen: unixSecond(item.first_seen, 'first observation'),
       last_seen: unixSecond(item.last_seen, 'latest observation'),
     };
@@ -41,11 +61,16 @@ function browserAccounts(value: unknown): BrowserAssociation[] {
 }
 
 function sharedBrowser(value: unknown): SharedBrowser {
-  const row = record(value, ['browser_id', 'users', 'first_seen', 'last_seen'], 'shared browser');
+  const row = record(
+    value,
+    ['browser_id', 'users', 'last_added', 'last_seen', 'preview'],
+    'shared browser',
+  );
   return {
     browser_id: string(row.browser_id, 'browser group'),
     users: integer(row.users, 'account count'),
-    first_seen: unixSecond(row.first_seen, 'first observation'),
+    preview: browserAccounts(row.preview),
+    last_added: unixSecond(row.last_added, 'latest member'),
     last_seen: unixSecond(row.last_seen, 'latest observation'),
   };
 }
@@ -65,8 +90,19 @@ export async function getBrowserAccounts(
     }),
     { signal },
   );
-  const root = record(value, ['associations'], 'browser accounts');
-  return { ...normalizePageMetadata(value), associations: browserAccounts(root.associations) };
+  const root = record(value, ['associations', 'can_read_users'], 'browser accounts');
+  return {
+    ...normalizePageMetadata(value),
+    associations: browserAccounts(root.associations),
+    can_read_users: boolean(root.can_read_users, 'profile access'),
+  };
+}
+
+export interface BrowserFilters {
+  q?: string;
+  sort?: string;
+  lookback_hours?: string;
+  min_users?: string;
 }
 
 export async function getSharedBrowsers(
@@ -74,15 +110,17 @@ export async function getSharedBrowsers(
   page: string,
   pageSize: PageSize,
   signal?: AbortSignal,
+  filters: BrowserFilters = {},
 ): Promise<SharedBrowserPage> {
   const base = role === 'admin' ? '/admin/api' : '/api/steward';
   const value = await apiFetch<unknown>(
-    queryPath(base + '/abuse-audit/shared-browsers', { page, page_size: pageSize }),
+    queryPath(base + '/abuse-audit/shared-browsers', { page, page_size: pageSize, ...filters }),
     { signal },
   );
-  const root = record(value, ['items'], 'browser audit');
+  const root = record(value, ['items', 'can_read_users'], 'browser audit');
   return {
     ...normalizePageMetadata(value),
+    can_read_users: boolean(root.can_read_users, 'profile access'),
     items: array(root.items, 'browser groups').map(sharedBrowser),
   };
 }
