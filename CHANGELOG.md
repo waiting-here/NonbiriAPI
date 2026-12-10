@@ -4,6 +4,15 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
+## 1.5.2 (unreleased)
+
+- Find newly linked accounts in the shared-browser audit. Search accounts within the reader's permissions, sort by additions, activity or group size, and return from an account to the same group.
+- Buy any Whale Haven food with game credits first and general credits for the remainder. The scene shows both balances and the purchase shows the split. Tea-rice descriptions use the flavor text in both languages.
+- The game center, activities and request records show their layouts while the first data loads. Character backgrounds stay mounted during navigation.
+- Authenticated CallerKeys use the account's explicit error language, then a supported language in the request, then its last authenticated foreground language. Account export format 43 includes the last observation.
+- Blue Whale ink trails join across neighboring tiles. At A5–A10 a seeded danger district starts immediately, with a five-second warning before every thirty-second change. Space remains a dodge during play and leaves the result screen open.
+- The schema 64 offline upgrade closes advanced voyages that were playing or sealed under the previous tide rules. It refunds the original ticket split and preserves confirmed milestones.
+
 ## 1.5.1
 
 - Expand Blue Whale (Test) to five modes with upgrade checkpoints and ten unlockable challenge levels. A standard clear can continue into Endless on the same ticket. Earn up to 35 first-time rewards and four permanent honors. Administrators can set five base rewards and three level bands for each of the three challenge modes.

@@ -30,7 +30,7 @@ Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in 
 
 Blue Whale (Test) offers Express, Standard, Endless, Boss Rush and Escort. Clear Standard to continue into Endless on the same ticket. Save at an upgrade choice and resume from the same hand. Express and Standard unlock A0–A10 independently. Endless uses the Standard level. Each mode has one leaderboard with seven-day, thirty-day and all-time views. First qualifying runs can earn 35 separate rewards, plus four collectible honors for completing the toughest goals. The game starts closed. Administrators can change the shared entry price (100 credits by default), five base rewards and nine level-band amounts. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
 
-v1.5.1 creates a new database or opens an exact v1.5.1 database (schema 63). Account exports use format 42. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
+v1.5.2 creates a new database or opens an exact v1.5.2 database (schema 64). Account exports use format 43. To bring an existing installation forward, stop the service and run the migration supplied with the target source.
 [Database upgrades](docs/database-upgrades.md) · [Changelog](CHANGELOG.md)
 
 ## Architecture
@@ -125,7 +125,7 @@ configuration. Existing AI Gateway mappings remain compatible when no Worker is 
 | --- | --- |
 | Startup, recovery and HTTP composition | `main.go`, `internal/app/` |
 | Stable schema and migrations | `internal/db/`, [database upgrades](docs/database-upgrades.md) |
-| One-time database conversion | `scripts/migrations/v1.5.1/` |
+| One-time database conversion | `scripts/migrations/v1.5.2/` |
 | Accounting, export, deletion and retention | `internal/ledger/`, `internal/lifecycle/`, [lifecycle](docs/data-lifecycle-checklist.md) |
 | Connectors, forwarding and outbound policy | `internal/connector/`, `internal/forward/`, `internal/egress/` |
 | Experimental management assistant | `internal/aiagent/`, `internal/agentrequest/`, [API contract](docs/api-contract.md#78-experimental-ai-assistant) |
@@ -327,9 +327,9 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 [First-run setup](docs/first-run-setup.md) covers private paths, the encryption key, Discord OAuth and public origins. Copy [admin.env.example](admin.env.example) outside the checkout, replace placeholders and load it before starting. Preserve the database with its matching key.
 
-New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.1 migration. It accepts the released layouts used by v1.3.10 through v1.5.0. Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.1/README.md)
+New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.5.2 migration. It accepts the released layouts used by v1.3.10 through v1.5.1. Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.5.2/README.md)
 
-Account export uses format 42.
+Account export uses format 43.
 Upgrades are one-way: a server expecting an older or different schema cannot
 open the upgraded database, and there is no schema downgrade migration. Do not overwrite newly accepted data with an
 old snapshot.
