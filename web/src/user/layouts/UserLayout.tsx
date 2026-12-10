@@ -213,7 +213,12 @@ export function UserLayout() {
 
   const signedIn = !logoutRequested && Boolean(session.data?.user);
   const profile = signedIn ? session.data?.user : undefined;
-  useForegroundLanguage(profile?.id, i18n.resolvedLanguage, session.data?.foregroundClock, location.pathname);
+  useForegroundLanguage(
+    profile?.id,
+    i18n.resolvedLanguage,
+    session.data?.foregroundClock,
+    location.pathname,
+  );
   const accountLanguage = profile ? (
     <SignedInLanguageControl key={profile.id} accountId={profile.id} savedLanguage={profile.lang} />
   ) : undefined;
