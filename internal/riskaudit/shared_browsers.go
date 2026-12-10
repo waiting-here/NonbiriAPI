@@ -2,31 +2,48 @@ package riskaudit
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/authz"
 )
 
 type BrowserAssociation struct {
-	UserID    int64 `json:"user_id,string"`
-	FirstSeen int64 `json:"first_seen"`
-	LastSeen  int64 `json:"last_seen"`
-}
-type SharedBrowser struct {
-	BrowserID string `json:"browser_id"`
-	Users     int    `json:"users"`
+	UserID    int64  `json:"user_id,string"`
 	FirstSeen int64  `json:"first_seen"`
 	LastSeen  int64  `json:"last_seen"`
+	Username  string `json:"username,omitempty"`
+	DiscordID string `json:"discord_id,omitempty"`
+}
+
+type SharedBrowser struct {
+	BrowserID string               `json:"browser_id"`
+	Users     int                  `json:"users"`
+	FirstSeen int64                `json:"first_seen"`
+	LastAdded int64                `json:"last_added"`
+	LastSeen  int64                `json:"last_seen"`
+	Preview   []BrowserAssociation `json:"preview"`
+}
+
+type browserPage = Page[SharedBrowser]
+
+type SharedBrowserPage struct {
+	browserPage
+	CanReadUsers bool `json:"can_read_users"`
 }
 
 type SharedBrowserDetail struct {
 	BrowserID    string               `json:"browser_id"`
 	Users        int                  `json:"users"`
 	FirstSeen    int64                `json:"first_seen"`
+	LastAdded    int64                `json:"last_added"`
 	LastSeen     int64                `json:"last_seen"`
+	CanReadUsers bool                 `json:"can_read_users"`
 	Associations []BrowserAssociation `json:"associations"`
 	Page         string               `json:"page"`
 	PageSize     int                  `json:"page_size"`
@@ -34,31 +51,118 @@ type SharedBrowserDetail struct {
 	TotalPages   string               `json:"total_pages"`
 }
 
-const browserGroupsSQL = ` FROM browser_associations b JOIN users u ON u.id=b.user_id WHERE b.expires_at>? AND b.last_seen<=? AND u.is_admin=0 GROUP BY b.browser_digest HAVING COUNT(*)>=2`
-const browserMembersSQL = ` FROM browser_associations b JOIN users u ON u.id=b.user_id WHERE b.browser_digest=? AND b.expires_at>? AND b.last_seen<=? AND u.is_admin=0`
+const browserPreviewSize = 3
+const currentBrowserMembers = ` FROM browser_associations b JOIN users u ON u.id=b.user_id WHERE b.expires_at>? AND b.last_seen<=? AND u.is_admin=0`
+const browserMembersSQL = currentBrowserMembers + ` AND b.browser_digest=?`
+
+type BrowserGroupFilter struct {
+	Search        string
+	Sort          string
+	LookbackHours int64
+	MinUsers      int64
+}
 
 func validBrowserPage(number int64, size int) bool {
 	return number >= 1 && number <= 2147483647 && (size == 10 || size == 20 || size == 50 || size == 100)
 }
 
-// SharedBrowsers counts and projects current accounts in one authorized read
-// snapshot. An identifier is a human-review grouping, never an identity proof.
-func (r *Repository) SharedBrowsers(ctx context.Context, actor Actor, number int64, size int) (Page[SharedBrowser], error) {
-	page := Page[SharedBrowser]{Items: []SharedBrowser{}, Coverage: "authenticated_browser_sessions"}
-	if !validBrowserPage(number, size) {
+func browserProfileAccess(ctx context.Context, tx *sql.Tx, actor Actor) (bool, error) {
+	if actor.Admin {
+		return true, nil
+	}
+	policy, err := authz.ReadStewardPermissions(ctx, tx, actor.UserID)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	return policy.AllowsOperation("users.read"), nil
+}
+
+func (f BrowserGroupFilter) order() string {
+	switch f.Sort {
+	case "", "added":
+		return "MAX(b.first_seen) DESC,b.browser_digest"
+	case "active":
+		return "MAX(b.last_seen) DESC,b.browser_digest"
+	case "users":
+		return "COUNT(*) DESC,b.browser_digest"
+	}
+	return ""
+}
+
+func (f BrowserGroupFilter) groups(now int64, profiles bool) (string, []any) {
+	query := currentBrowserMembers + ` GROUP BY b.browser_digest HAVING COUNT(*)>=?`
+	args := []any{now, now, max(int64(2), f.MinUsers)}
+	if f.LookbackHours != 0 {
+		query += ` AND MAX(b.first_seen)>=?`
+		args = append(args, now-f.LookbackHours*3600)
+	}
+	if f.Search != "" {
+		// Match the group after aggregation, keeping every eligible peer in the counts and preview.
+		match := `CAST(b.user_id AS TEXT)=?`
+		args = append(args, f.Search)
+		if profiles {
+			match += ` OR instr(lower(u.username),lower(?))>0 OR u.discord_id=?`
+			args = append(args, f.Search, f.Search)
+		}
+		query += ` AND MAX(CASE WHEN ` + match + ` THEN 1 ELSE 0 END)=1`
+	}
+	return query, args
+}
+
+func browserAccountQuery(profiles bool) string {
+	identity := `,'',''`
+	if profiles {
+		identity = `,u.username,COALESCE(u.discord_id,'')`
+	}
+	return `SELECT b.user_id,b.first_seen,b.last_seen` + identity + browserMembersSQL
+}
+
+func (item *BrowserAssociation) fields() []any {
+	return []any{&item.UserID, &item.FirstSeen, &item.LastSeen, &item.Username, &item.DiscordID}
+}
+
+func readBrowserAccounts(rows *sql.Rows) ([]BrowserAssociation, error) {
+	defer rows.Close()
+	items := []BrowserAssociation{}
+	for rows.Next() {
+		var item BrowserAssociation
+		if err := rows.Scan(item.fields()...); err != nil {
+			return nil, ErrUnavailable
+		}
+		items = append(items, item)
+	}
+	if rows.Err() != nil {
+		return nil, ErrUnavailable
+	}
+	return items, nil
+}
+
+// SharedBrowsers counts and projects current accounts in one authorized read snapshot.
+func (r *Repository) SharedBrowsers(ctx context.Context, actor Actor, number int64, size int, filter BrowserGroupFilter) (SharedBrowserPage, error) {
+	page := SharedBrowserPage{browserPage: browserPage{Items: []SharedBrowser{}, Coverage: "authenticated_browser_sessions"}}
+	order := filter.order()
+	if !validBrowserPage(number, size) || order == "" || filter.MinUsers < 0 ||
+		(filter.LookbackHours != 0 && filter.LookbackHours != 24 && filter.LookbackHours != 168) {
 		return page, ErrInvalid
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(authz.WithStewardPermission(ctx, "risk.read"), 5*time.Second)
 	defer cancel()
 	tx, err := r.begin(ctx, actor, false)
 	if err != nil {
 		return page, err
 	}
 	defer tx.Rollback()
+	if page.CanReadUsers, err = browserProfileAccess(ctx, tx, actor); err != nil {
+		return page, err
+	}
 	now := r.now().Unix()
 	page.From, page.To = max(int64(0), now-int64(Retention/time.Second)), now
+	if filter.LookbackHours > 0 {
+		page.From = max(int64(0), now-filter.LookbackHours*3600)
+	}
+	groups, args := filter.groups(now, page.CanReadUsers)
 	var total int64
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT b.browser_digest`+browserGroupsSQL+`)`, now, now).Scan(&total); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT b.browser_digest`+groups+`)`, args...).Scan(&total); err != nil {
 		return page, ErrUnavailable
 	}
 	pages := max(int64(1), (total+int64(size)-1)/int64(size))
@@ -66,13 +170,16 @@ func (r *Repository) SharedBrowsers(ctx context.Context, actor Actor, number int
 	page.Page, page.PageSize = strconv.FormatInt(number, 10), size
 	page.TotalItems, page.TotalPages = strconv.FormatInt(total, 10), strconv.FormatInt(pages, 10)
 	page.HasMore = number < pages
-	rows, err := tx.QueryContext(ctx, `SELECT b.browser_digest,COUNT(*),MIN(b.first_seen),MAX(b.last_seen)`+browserGroupsSQL+` ORDER BY MAX(b.last_seen) DESC,b.browser_digest LIMIT ? OFFSET ?`, now, now, size, (number-1)*int64(size))
+	if total == 0 {
+		return page, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT b.browser_digest,COUNT(*),MIN(b.first_seen),MAX(b.first_seen),MAX(b.last_seen)`+groups+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, size, (number-1)*int64(size))...)
 	if err != nil {
 		return page, ErrUnavailable
 	}
 	for rows.Next() {
 		var item SharedBrowser
-		if err = rows.Scan(&item.BrowserID, &item.Users, &item.FirstSeen, &item.LastSeen); err != nil {
+		if err = rows.Scan(&item.BrowserID, &item.Users, &item.FirstSeen, &item.LastAdded, &item.LastSeen); err != nil {
 			rows.Close()
 			return page, ErrUnavailable
 		}
@@ -83,11 +190,47 @@ func (r *Repository) SharedBrowsers(ctx context.Context, actor Actor, number int
 	if err != nil {
 		return page, ErrUnavailable
 	}
+	if err := fillBrowserPreviews(ctx, tx, page.Items, page.CanReadUsers, now); err != nil {
+		return page, err
+	}
 	return page, nil
 }
 
-// SharedBrowserMembers provides access to every member without unbounded
-// response expansion for a copied cookie or a widely shared browser.
+// Each branch seeks one page digest via its covering index and retains three rows.
+// One statement fetches the whole page without ranking unrelated groups or expanding their members.
+func browserPreviewQuery(groups []SharedBrowser, profiles bool, now int64) (string, []any) {
+	branch := `SELECT ? AS page_index,members.* FROM (` + browserAccountQuery(profiles) + ` ORDER BY b.first_seen DESC,b.user_id LIMIT ` + strconv.Itoa(browserPreviewSize) + `) members`
+	branches := make([]string, len(groups))
+	args := make([]any, 0, len(groups)*4)
+	for i, group := range groups {
+		branches[i] = branch
+		args = append(args, i, now, now, group.BrowserID)
+	}
+	// Each component preserves its top three, and the outer order is independent of the union plan.
+	return `SELECT * FROM (` + strings.Join(branches, ` UNION ALL `) + `) ORDER BY page_index,first_seen DESC,user_id`, args
+}
+
+func fillBrowserPreviews(ctx context.Context, tx *sql.Tx, groups []SharedBrowser, profiles bool, now int64) error {
+	query, args := browserPreviewQuery(groups, profiles, now)
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var groupIndex int
+		var member BrowserAssociation
+		if err := rows.Scan(append([]any{&groupIndex}, member.fields()...)...); err != nil {
+			return ErrUnavailable
+		}
+		groups[groupIndex].Preview = append(groups[groupIndex].Preview, member)
+	}
+	if rows.Err() != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 func (r *Repository) SharedBrowserMembers(ctx context.Context, actor Actor, digest string, number int64, size int) (SharedBrowserDetail, error) {
 	page := SharedBrowserDetail{BrowserID: digest, Associations: []BrowserAssociation{}}
 	if !validBrowserPage(number, size) || len(digest) != 64 || digest != strings.ToLower(digest) {
@@ -96,42 +239,33 @@ func (r *Repository) SharedBrowserMembers(ctx context.Context, actor Actor, dige
 	if _, err := hex.DecodeString(digest); err != nil {
 		return page, ErrInvalid
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(authz.WithStewardPermission(ctx, "risk.read"), 5*time.Second)
 	defer cancel()
 	tx, err := r.begin(ctx, actor, false)
 	if err != nil {
 		return page, err
 	}
 	defer tx.Rollback()
+	if page.CanReadUsers, err = browserProfileAccess(ctx, tx, actor); err != nil {
+		return page, err
+	}
 	now := r.now().Unix()
-	var first, last int64
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MIN(b.first_seen),0),COALESCE(MAX(b.last_seen),0)`+browserMembersSQL, digest, now, now).Scan(&page.Users, &first, &last); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MIN(b.first_seen),0),COALESCE(MAX(b.first_seen),0),COALESCE(MAX(b.last_seen),0)`+browserMembersSQL, now, now, digest).Scan(&page.Users, &page.FirstSeen, &page.LastAdded, &page.LastSeen); err != nil {
 		return page, ErrUnavailable
 	}
 	if page.Users < 2 {
 		return page, ErrNotFound
 	}
-	page.FirstSeen, page.LastSeen = first, last
 	pages := max(int64(1), (int64(page.Users)+int64(size)-1)/int64(size))
 	number = min(number, pages)
 	page.Page, page.PageSize = strconv.FormatInt(number, 10), size
 	page.TotalItems, page.TotalPages = strconv.Itoa(page.Users), strconv.FormatInt(pages, 10)
-	rows, err := tx.QueryContext(ctx, `SELECT b.user_id,b.first_seen,b.last_seen`+browserMembersSQL+` ORDER BY b.user_id LIMIT ? OFFSET ?`, digest, now, now, size, (number-1)*int64(size))
+	rows, err := tx.QueryContext(ctx, browserAccountQuery(page.CanReadUsers)+` ORDER BY b.user_id LIMIT ? OFFSET ?`, now, now, digest, size, (number-1)*int64(size))
 	if err != nil {
 		return page, ErrUnavailable
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var item BrowserAssociation
-		if err = rows.Scan(&item.UserID, &item.FirstSeen, &item.LastSeen); err != nil {
-			return page, ErrUnavailable
-		}
-		page.Associations = append(page.Associations, item)
-	}
-	if rows.Err() != nil {
-		return page, ErrUnavailable
-	}
-	return page, nil
+	page.Associations, err = readBrowserAccounts(rows)
+	return page, err
 }
 
 func serveSharedBrowsers(repository *Repository, actor Actor, w http.ResponseWriter, r *http.Request) {
@@ -144,7 +278,7 @@ func serveSharedBrowser(repository *Repository, actor Actor, w http.ResponseWrit
 
 func serveBrowserPage(repository *Repository, actor Actor, w http.ResponseWriter, r *http.Request, detail bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if len(r.URL.RawQuery) > 256 || r.ContentLength != 0 {
+	if len(r.URL.RawQuery) > 4096 || r.ContentLength != 0 {
 		auditError(w, ErrInvalid)
 		return
 	}
@@ -154,7 +288,8 @@ func serveBrowserPage(repository *Repository, actor Actor, w http.ResponseWriter
 		return
 	}
 	for key, values := range q {
-		if (key != "page" && key != "page_size") || len(values) != 1 {
+		listFilter := !detail && (key == "q" || key == "sort" || key == "lookback_hours" || key == "min_users")
+		if (key != "page" && key != "page_size" && !listFilter) || len(values) != 1 {
 			auditError(w, ErrInvalid)
 			return
 		}
@@ -173,7 +308,15 @@ func serveBrowserPage(repository *Repository, actor Actor, w http.ResponseWriter
 	if detail {
 		result, err = repository.SharedBrowserMembers(r.Context(), actor, r.PathValue("id"), number, int(size))
 	} else {
-		result, err = repository.SharedBrowsers(r.Context(), actor, number, int(size))
+		minUsers, minErr := intQuery(q, "min_users", 2)
+		hours, hoursErr := intQuery(q, "lookback_hours", 0)
+		if minErr != nil || hoursErr != nil {
+			auditError(w, ErrInvalid)
+			return
+		}
+		result, err = repository.SharedBrowsers(r.Context(), actor, number, int(size), BrowserGroupFilter{
+			MinUsers: minUsers, LookbackHours: hours, Search: strings.TrimSpace(q.Get("q")), Sort: q.Get("sort"),
+		})
 	}
 	if err != nil {
 		auditError(w, err)

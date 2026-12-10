@@ -2,7 +2,13 @@ import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { retainQueryScope } from '@shared/query/retain';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router';
+import { useLocation } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { useSearchState } from '@shared/operations/useSearchState';
+import { BrowserFilters } from './BrowserFilters';
+import { AccountIdentity } from './AccountIdentity';
+import type { BrowserFilters as Filters } from './browserAPI';
+import './sharedBrowsers.css';
 import { Card, EmptyState, ErrorState, LoadingState, SectionHead } from '@shared/components/States';
 import { Fold, Note } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -17,20 +23,65 @@ export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: s
   const { t } = useTranslation();
   const client = useQueryClient();
   const stamp = useDateTimeFormatter();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useSearchState();
+  const location = useLocation();
+  const restored = useRef<string | undefined>(undefined);
+  const filters: Filters = {
+    sort: params.get('audit_browser_sort') || undefined,
+    lookback_hours: params.get('audit_browser_hours') || undefined,
+    min_users: params.get('audit_browser_min') || undefined,
+    q: params.get('audit_browser_q') || undefined,
+  };
+  const filtered = Boolean(filters.q || filters.min_users || filters.lookback_hours);
+  const updateFilters = (values: Filters) =>
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      for (const [key, value] of Object.entries({
+        audit_browser_q: values.q,
+        audit_browser_sort: values.sort === 'added' ? '' : values.sort,
+        audit_browser_hours: values.lookback_hours,
+        audit_browser_min: values.min_users,
+      })) {
+        if (value) next.set(key, value);
+        else next.delete(key);
+      }
+      next.delete('audit_browser_page');
+      next.delete('audit_browser');
+      next.delete('audit_browser_account_page');
+      return next;
+    });
   const rawPage = params.get('audit_browser_page');
   const page = isPageNumber(rawPage) ? rawPage : '1';
   const rawSize = Number(params.get('audit_browser_size'));
   const size = isPageSize(rawSize) ? rawSize : 20;
+  const queryScope = [
+    'risk',
+    role,
+    scopeKey,
+    'shared-browsers',
+    filters.q,
+    filters.sort,
+    filters.lookback_hours,
+    filters.min_users,
+  ];
   const query = useQuery({
-    queryKey: ['risk', role, scopeKey, 'shared-browsers', page, size],
-    placeholderData: retainQueryScope(['risk', role, scopeKey, 'shared-browsers']),
-    queryFn: ({ signal }) => getSharedBrowsers(role, page, size, signal),
+    queryKey: [...queryScope, page, size],
+    placeholderData: retainQueryScope(queryScope),
+    queryFn: ({ signal }) => getSharedBrowsers(role, page, size, signal, filters),
     retry: false,
     gcTime: 0,
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
+  useEffect(() => {
+    const groupID = location.state?.focusBrowser;
+    if (!query.data || typeof groupID !== 'string' || restored.current === groupID) return;
+    const group = document.getElementById('browser-group-' + groupID);
+    if (group) {
+      restored.current = groupID;
+      group.focus();
+    }
+  }, [query.data, location.state]);
   return (
     <div className="nb-stack">
       <SectionHead
@@ -56,31 +107,60 @@ export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: s
       />
       <QueryFeedback query={query} />
       <Note>{t('common.audit.browsers.help')}</Note>
+      <BrowserFilters
+        key={JSON.stringify([filters.q, filters.min_users])}
+        filters={filters}
+        profiles={query.data?.can_read_users ?? role === 'admin'}
+        update={updateFilters}
+      />
       {query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : query.data ? (
         <>
           {query.data.items.length === 0 ? (
             <EmptyState
-              title={t('common.audit.browsers.empty')}
-              body={t('common.audit.browsers.emptyHelp')}
+              title={t(filtered ? 'common.audit.browsers.noMatch' : 'common.audit.browsers.empty')}
+              illustration={filtered ? 'search' : 'empty'}
+              body={t(
+                filtered ? 'common.audit.browsers.noMatchHelp' : 'common.audit.browsers.emptyHelp',
+              )}
             />
           ) : (
-            query.data.items.map((group, index) => (
+            query.data.items.map((group) => (
               <Card key={group.browser_id}>
-                <SectionHead
-                  title={t('common.audit.browsers.group', {
-                    number: (Number(query.data.page) - 1) * query.data.page_size + index + 1,
-                  })}
-                  description={t('common.audit.browsers.accounts', {
-                    total: formatCount(group.users).display,
-                  })}
-                />
+                <div id={'browser-group-' + group.browser_id} tabIndex={-1}>
+                  <SectionHead
+                    title={t('common.audit.browsers.group', {
+                      id: group.browser_id.slice(-12),
+                    })}
+                    description={t('common.audit.browsers.accounts', {
+                      total: formatCount(group.users).display,
+                    })}
+                  />
+                </div>
                 <p className="nb-small nb-muted">
-                  {t('common.audit.browsers.first')}: {stamp(group.first_seen)}
+                  {t('common.audit.browsers.added')}
+                  {t('common.audit.browsers.time', { time: stamp(group.last_added) })}
                   <br />
-                  {t('common.audit.browsers.latest')}: {stamp(group.last_seen)}
+                  {t('common.audit.browsers.active')}
+                  {t('common.audit.browsers.time', { time: stamp(group.last_seen) })}
                 </p>
+                <ul className="nb-browser-preview">
+                  {group.preview.map((account) => (
+                    <li key={account.user_id}>
+                      <AccountIdentity
+                        account={account}
+                        role={role}
+                        profiles={query.data.can_read_users}
+                        linked={params.get('audit_browser') !== group.browser_id}
+                        browserID={group.browser_id}
+                      />
+                      {account.first_seen === group.last_added && (
+                        <small>{t('common.audit.browsers.newest')}</small>
+                      )}
+                    </li>
+                  ))}
+                </ul>
                 <Fold
                   plain
                   lazy
@@ -99,7 +179,12 @@ export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: s
                   }
                 >
                   {params.get('audit_browser') === group.browser_id ? (
-                    <BrowserAccounts role={role} scopeKey={scopeKey} browserID={group.browser_id} />
+                    <BrowserAccounts
+                      profiles={query.data.can_read_users}
+                      role={role}
+                      scopeKey={scopeKey}
+                      browserID={group.browser_id}
+                    />
                   ) : null}
                 </Fold>
               </Card>

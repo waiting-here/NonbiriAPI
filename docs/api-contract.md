@@ -561,20 +561,36 @@ then removed by bounded retention cleanup.
 
 Both shared-browser GET routes require a current administrator session or a
 level-5/6 steward session with `risk.read`, including current MFA checks. They
-accept only `page` (default `1`) and `page_size` (10/20/50/100, default 20), have
-a five-second budget, and return no-store responses. Page numbers and totals are
-decimal strings. A page beyond the end resolves to the last page. Lists return
-`items,page,page_size,total_items,total_pages,has_more,from,to,coverage`; coverage
-is `authenticated_browser_sessions`. Each item contains an opaque `browser_id`,
-integer `users`, and Unix-second `first_seen,last_seen`. Only groups with at least
-two current accounts appear. Members are loaded separately on expansion.
+accept `page` (default 1) and `page_size` (10/20/50/100, default 20), have a
+five-second budget, and return no-store responses. Page numbers, totals and
+site user IDs are decimal strings. A page beyond the end resolves to the last
+page. Count, page, preview and profile access for each response use one read
+snapshot. Only groups of at least two current, unexpired accounts appear.
 
-The detail route uses that `browser_id` and returns
-`browser_id,users,first_seen,last_seen,associations,page,page_size,total_items,total_pages`.
-Each association contains decimal-string `user_id` and Unix-second
-`first_seen,last_seen`, ordered by user ID. An expired, missing or no-longer-shared
-group returns 404. Invalid query/ID gives 400; absent or revoked authorization
-returns 401/403; unavailable reads return 503. CallerKeys have no access.
+The list additionally accepts these optional parameters.
+
+| Parameter | Meaning |
+| --- | --- |
+| `sort` | `added` (default), `active`, or `users`. Sort descending by latest member addition, latest activity, or member count. Ties use the opaque browser ID in ascending order. |
+| `lookback_hours` | 24 or 168. Keep groups whose most recent member joined within this period. Omission or 0 selects the full 30-day retention period. |
+| `min_users` | Minimum current group size. Values below two retain the shared-group minimum of two. |
+| `q` | Match an exact site user ID. Administrators and stewards with `users.read` can also match a literal part of the account name (ASCII case-insensitive) or an exact Discord ID. A match selects the whole group before pagination. |
+
+The list returns `items,page,page_size,total_items,total_pages,has_more,from,to,coverage,can_read_users`.
+Coverage is `authenticated_browser_sessions`. Each item contains the stable
+opaque `browser_id`, integer `users`, Unix-second `first_seen,last_added,last_seen`
+and a `preview` of up to three accounts. The preview orders members by their own
+first observation descending, then site user ID ascending. `last_added` is the
+latest first observation among current members. The join-time window and search
+keep earlier peers in both the summary and detail.
+
+The detail route accepts only pagination parameters and returns
+`browser_id,users,first_seen,last_added,last_seen,associations,page,page_size,total_items,total_pages,can_read_users`.
+It lists all current members, ordered by site user ID. In previews and details,
+each association contains `user_id,first_seen,last_seen`. With profile access,
+nonempty `username,discord_id` are included. An expired, missing or no-longer-shared
+group returns 404. Invalid input returns 400, absent or revoked authorization
+returns 401/403, and unavailable reads return 503. CallerKeys have no access.
 
 Shared devices and copied cookies can link different people; clearing cookies,
 private windows and separate browser profiles can hide links. These observations

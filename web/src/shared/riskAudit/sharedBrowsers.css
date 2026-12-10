@@ -1,0 +1,18 @@
+.nb-browser-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--nb-space-3);
+  list-style: none;
+  padding: 0;
+}
+
+.nb-browser-preview > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-inline-start: 2px solid var(--nb-color-border);
+  padding-inline-start: var(--nb-space-3);
+}
+
+.nb-browser-preview small {
+  color: var(--nb-color-text-muted);
+}
