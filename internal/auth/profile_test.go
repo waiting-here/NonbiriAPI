@@ -125,6 +125,14 @@ func TestForegroundLanguageOrderingAccountAndSession(t *testing.T) {
 	f := newRuntimeFixture(t, nil)
 	first := loginUser(t, f, "foreground-first", "")
 	account := "1"
+	probe := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodHead, "https://user.example/api/me/foreground-language", "", []*http.Cookie{first}, nil)
+	if probe.Code != http.StatusNoContent || probe.Body.Len() != 0 || probe.Header().Get("Set-Cookie") != "" || probe.Header().Get("X-Server-Time-Ms") != strconv.FormatInt(f.clock.Now().UnixMilli(), 10) {
+		t.Fatal("foreground clock probe", probe.Code, probe.Header())
+	}
+	var count int
+	if err := f.store.ReadDB().QueryRow(`SELECT COUNT(*) FROM user_foreground_languages`).Scan(&count); err != nil || count != 0 {
+		t.Fatal("clock probe created observation", count, err)
+	}
 	observe := func(cookie *http.Cookie, account, lang string, at int64) int {
 		data, err := json.Marshal(map[string]any{"user_id": account, "lang": lang, "observed_at_ms": at})
 		if err != nil {

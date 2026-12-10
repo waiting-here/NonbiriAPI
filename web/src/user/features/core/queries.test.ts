@@ -133,6 +133,42 @@ describe('core query identity and cache projections', () => {
     expect(client.getMutationCache().getAll()).toHaveLength(0);
   });
 
+  it('retains the shortest recent session round trip for cross-device display ordering', async () => {
+    const client = new QueryClient();
+    const body = readFileSync(
+      resolve(process.cwd(), '..', 'internal/auth/testdata/user_envelope.json'),
+      'utf8',
+    );
+    const response = () => new Response(body, { headers: { 'X-Server-Time-Ms': '100000' } });
+    let monotonic = 0,
+      responseDelay = 30_000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => monotonic);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        monotonic += responseDelay;
+        return Promise.resolve(response());
+      }),
+    );
+    try {
+      const slow = await fetchUserSession(client);
+      expect(slow.foregroundClock).toEqual({
+        serverMS: 100000,
+        roundTripMS: 30000,
+        receivedMS: 30000,
+      });
+      client.setQueryData(coreKeys.session, slow);
+      responseDelay = 18;
+      const fast = await fetchUserSession(client);
+      expect(fast.foregroundClock?.roundTripMS).toBe(18);
+      client.setQueryData(coreKeys.session, fast);
+      responseDelay = 2000;
+      expect((await fetchUserSession(client)).foregroundClock).toEqual(fast.foregroundClock);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('retains the known account projection during an MFA challenge', async () => {
     const client = new QueryClient();
     const previous = JSON.parse(
