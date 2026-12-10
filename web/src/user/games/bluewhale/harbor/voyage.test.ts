@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { VoyageRequests, type Voyage, type HarborState, type HarborHost } from '../platform';
+import {
+  harborState,
+  VoyageRequests,
+  type Voyage,
+  type HarborState,
+  type HarborHost,
+} from '../platform';
 import { challengePanel, reward, unlocked } from './challenge';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../common/request', () => ({
@@ -182,11 +188,28 @@ it('records a quick dive finish before a slow standard clear returns', async () 
   expect(new VoyageRequests('test').pending).toBeNull();
 });
 
+it('loads the normal harbor when a saved refund hint is malformed or oversized', async () => {
+  const active = { ...sailing, challenge: 4 };
+  const payload = { ...state, current: active };
+  request.mockResolvedValue({ data: payload });
+  for (const id of [
+    'x'.repeat(9000),
+    'bw_' + String.fromCharCode(0xd800) + 'A'.repeat(21),
+    { invalid: true },
+  ]) {
+    sessionStorage.setItem('nb.bluewhale.request.test', JSON.stringify({ action: 'resume', id }));
+    sessionStorage.setItem('nb.bluewhale.voyage', JSON.stringify({ id }));
+    expect(new VoyageRequests('test').recoveryID()).toBeUndefined();
+    expect(await harborState(undefined, typeof id === 'string' ? id : undefined)).toEqual(payload);
+    expect(request.mock.lastCall?.[0]).toBe('/api/games/bluewhale/state');
+  }
+});
+
 it('recovers a cancelled ticket by its pending ID without displacing a different active voyage', async () => {
   const active = { ...sailing, id: 'active', challenge: 4 };
   const refund = {
     ...sailing,
-    id: 'old-slot',
+    id: 'bw_' + 'A'.repeat(22),
     segment: 4,
     status: 'cancelled' as const,
     cancellation_reason: 'tide_rules_changed',
@@ -199,7 +222,7 @@ it('recovers a cancelled ticket by its pending ID without displacing a different
     .mockRejectedValueOnce(Error('lost'))
     .mockResolvedValueOnce({ data: { ...state, current: active, pending_refund: refund } });
   expect(await client.retry(op)).toEqual(refund);
-  expect(request.mock.calls[1][0]).toBe('/api/games/bluewhale/state?pending_id=old-slot');
+  expect(request.mock.calls[1][0]).toBe('/api/games/bluewhale/state?pending_id=' + refund.id);
   expect(client.latest).toEqual(active);
   expect(client.pending).toBeNull();
 
