@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { ErrorState, LoadingState, PageHeader, SectionHead } from '@shared/components/States';
+import { Card, ErrorState, PageHeader, SectionHead, Skeleton } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui';
 import { UserPageGate } from '../components/UserPageGate';
 import { Fold } from '@shared/components/ui/Fold';
@@ -81,7 +81,20 @@ function ActivitiesContent() {
       {accountID && <AttendanceSection key={accountID} account={accountID} />}
       <section className="economy-permanent-section" aria-label={t('common.activities.permanent')}>
         <SectionHead title={t('common.activities.permanent')} />
-        {activities.isPending && !activities.data ? <LoadingState /> : null}
+        {activities.isPending && !activities.data && (
+          <div className="economy-activities-grid" role="status" aria-label={t('common.loading')}>
+            {['loan', 'welfare', 'thursday'].map((slot) => (
+              <Card
+                key={slot}
+                className={`activity-loading-card${slot === 'loan' ? ' loan-card' : ''}`}
+              >
+                <Skeleton />
+                <Skeleton />
+                <Skeleton />
+              </Card>
+            ))}
+          </div>
+        )}
         {activities.error && !activities.data ? (
           <ErrorState error={activities.error} onRetry={() => void activities.refetch()} />
         ) : null}

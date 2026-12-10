@@ -5,7 +5,7 @@ import { GameWallets } from './common/GameWallets';
 import { Link } from 'react-router';
 import { GamePrivacyControl } from './common/GamePrivacyControl';
 import { Leaderboard } from './ranking/Leaderboard';
-import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { ErrorState, PageHeader, Skeleton } from '@shared/components/States';
 import { GameHero, type GameHeroKind } from './assets/GameHero';
 import { useGameCopy, type GameCopyKey } from './copy';
 import { isMaintenance } from './common/request';
@@ -14,7 +14,7 @@ import { useGamesSnapshot } from './common/snapshot';
 import type { GamesSnapshot } from './common/types';
 import './games.css';
 
-type Availability = 'open' | 'closed' | 'maintenance';
+type Availability = 'loading' | 'open' | 'closed' | 'maintenance';
 
 interface CenterCard {
   readonly id: GameHeroKind;
@@ -137,7 +137,7 @@ function GameCard({ card }: { card: CenterCard }) {
   const bodyText = text(card.body);
   return (
     <Link
-      className={`card game-center-card game-center-card--${card.id}${card.state !== 'open' ? ' is-closed' : ''}`}
+      className={`card game-center-card game-center-card--${card.id}${card.state === 'closed' || card.state === 'maintenance' ? ' is-closed' : ''}`}
       data-state={card.state}
       to={card.path}
     >
@@ -147,7 +147,11 @@ function GameCard({ card }: { card: CenterCard }) {
       <div className="game-center-card__body">
         <div className="game-card-heading">
           <h2>{text(card.title)}</h2>
-          <StatusBadge tone={card.state === 'open' ? 'ok' : 'neutral'}>{stateLabel}</StatusBadge>
+          {card.state === 'loading' ? (
+            <Skeleton className="game-center-loading-badge" />
+          ) : (
+            <StatusBadge tone={card.state === 'open' ? 'ok' : 'neutral'}>{stateLabel}</StatusBadge>
+          )}
         </div>
         <p className="game-card-desc" title={bodyText}>
           {bodyText}
@@ -177,7 +181,6 @@ export function GameCenter() {
   const snapshot = useGamesSnapshot();
   const whaleOpen = useWhaleHavenOpen(snapshot.data?.gamesEnabled === true);
   const maintenance = isMaintenance(snapshot.error);
-  if (snapshot.isPending) return <LoadingState label={text('common.loading')} />;
   if (snapshot.error && !maintenance)
     return <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />;
   const cards: CenterCard[] = (
@@ -194,8 +197,9 @@ export function GameCenter() {
       'lakenotes',
     ] as const
   ).map((id) => {
-    const availability =
-      maintenance || !snapshot.data
+    const availability = snapshot.isPending
+      ? { state: 'loading' as const }
+      : maintenance || !snapshot.data
         ? { state: 'maintenance' as const }
         : cardState(snapshot.data, id);
     return {
@@ -234,22 +238,29 @@ export function GameCenter() {
           ) : undefined
         }
       />
-      <div className="game-center-grid">
+      {snapshot.isPending && (
+        <span className="sr-only" role="status">
+          {text('common.loading')}
+        </span>
+      )}
+      <div className="game-center-grid" aria-busy={snapshot.isPending}>
         {cards.map((card) => (
           <GameCard key={card.id} card={card} />
         ))}
       </div>
-      <div id="game-rankings">
-        <Panel className="game-center-rankings">
-          <PanelHead title={text('presentation.rankings')} actions={<GamePrivacyControl />} />
-          <PanelBody>
-            <div className="game-leaderboards">
-              <Leaderboard board="game_charity" foldHelp />
-              <Leaderboard board="game_net_profit" foldHelp />
-            </div>
-          </PanelBody>
-        </Panel>
-      </div>
+      {!snapshot.isPending && (
+        <div id="game-rankings">
+          <Panel className="game-center-rankings">
+            <PanelHead title={text('presentation.rankings')} actions={<GamePrivacyControl />} />
+            <PanelBody>
+              <div className="game-leaderboards">
+                <Leaderboard board="game_charity" foldHelp />
+                <Leaderboard board="game_net_profit" foldHelp />
+              </div>
+            </PanelBody>
+          </Panel>
+        </div>
+      )}
     </main>
   );
 }

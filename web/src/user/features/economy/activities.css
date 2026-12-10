@@ -105,3 +105,22 @@
   font-size: var(--nb-font-size-sm);
   font-weight: var(--nb-font-weight-semibold);
 }
+
+.activity-loading-card {
+  min-block-size: 11rem;
+  display: grid;
+  align-content: start;
+  gap: var(--nb-space-4);
+}
+
+.activity-loading-card.loan-card {
+  min-block-size: 14rem;
+}
+
+.activity-loading-card .nb-skeleton:first-child {
+  inline-size: 40%;
+}
+
+.activity-loading-card .nb-skeleton:last-child {
+  inline-size: 65%;
+}

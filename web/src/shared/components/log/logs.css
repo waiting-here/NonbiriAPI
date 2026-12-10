@@ -556,3 +556,13 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.log-pending-rows {
+  display: grid;
+  gap: var(--nb-space-3);
+  padding-block: var(--nb-space-3);
+}
+
+.log-pending-rows > .nb-skeleton {
+  min-block-size: 2.5rem;
+}

@@ -19,6 +19,12 @@
 }
 
 /* Game Center portal launcher grid & cards */
+.game-center-loading-badge {
+  display: inline-block;
+  inline-size: 3rem;
+  block-size: 1.4rem;
+}
+
 .game-center-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

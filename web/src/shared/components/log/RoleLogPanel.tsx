@@ -15,7 +15,7 @@ import { Button } from '@shared/components/ui/Button';
 import { Link, useLocation } from 'react-router';
 import { charityManagementPath, withLogContext } from './managementNavigation';
 import { clearStationSession } from '@shared/charityManagement';
-import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
+import { Card, EmptyState, ErrorState, LoadingState, Skeleton } from '@shared/components/States';
 import { formatCredits } from '../../../user/games/common/strict';
 import { DisclosureMenu } from '@shared/components/ui/MoreMenu';
 import { Fold, Note, StatusBadge } from '@shared/components/ui';
@@ -1799,6 +1799,16 @@ function ScopedRoleLogPanel({
             onSearchAgain={logs.refresh}
           />
         ) : null}
+        {role === 'user' &&
+          !invalidFilter &&
+          !pageData &&
+          (logs.searchStatus === 'loading' || logs.searchStatus === 'long') && (
+            <div className="log-pending-rows" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, row) => (
+                <Skeleton key={row} />
+              ))}
+            </div>
+          )}
         {pageData && (hasRows || listComplete) ? (
           <div className="nb-stack" aria-busy={listBusy}>
             {pageData.data.length === 0 ? (
