@@ -206,6 +206,7 @@ func (r *Runtime) registerBuiltins() error {
 		{http.MethodGet, "/api/auth/discord/start", r.oauthStart}, {http.MethodGet, "/api/auth/discord/callback", r.oauthCallback},
 		{http.MethodGet, "/api/auth/access-denied-reasons", r.accessDeniedReasons},
 		{http.MethodGet, "/api/session", r.userSession}, {http.MethodPost, "/api/auth/elevate", r.userElevate}, {http.MethodPost, "/api/auth/logout", r.userLogout},
+		{http.MethodPut, "/api/me/foreground-language", r.observeForegroundLanguage},
 		{http.MethodGet, "/api/me", r.userMe}, {http.MethodPatch, "/api/me", r.patchMe}, {http.MethodGet, "/api/me/usage", r.userUsage},
 		{http.MethodPost, "/admin/api/login", r.adminLogin}, {http.MethodPost, "/admin/api/logout", r.adminLogout}, {http.MethodGet, "/admin/api/session", r.adminSession}, {http.MethodPost, "/admin/api/auth/elevate", r.adminElevate},
 	} {
@@ -248,7 +249,9 @@ func validServeMuxPattern(pattern string) (valid bool) {
 }
 
 func (r *Runtime) registerUserInternal(method, pattern string, handler http.Handler, anonymous, maintenanceExempt bool) error {
-	wrapped := r.wrapUser(handler, anonymous, maintenanceExempt, !maintenanceExempt)
+	// A delayed display acknowledgement must not reinstall its old session cookie.
+	renewCookie := !maintenanceExempt && pattern != "/api/me/foreground-language"
+	wrapped := r.wrapUser(handler, anonymous, maintenanceExempt, renewCookie)
 	return r.mountRoute(r.userMux, method, pattern, r.managementBoundary(method, pattern, wrapped))
 }
 func (r *Runtime) registerAdminInternal(method, pattern string, handler http.Handler, anonymous, logout bool) error {
@@ -439,6 +442,7 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			r.writeSessionFailure(w, err)
 			return
 		}
+		w = httperr.WithAccountLanguage(w, p.language, strings.Join(req.Header.Values("Accept-Language"), ","), p.foregroundLanguage)
 		if err := managementlog.SetIdentity(req.Context(), r.readDatabase(), p.actor.UserID, managementlog.SourceWeb); err != nil {
 			writeStableError(w, httperr.CodeInternal, "authentication failed")
 			return
@@ -449,7 +453,9 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			return
 		}
 		defer release()
-		if renewSession {
+		// A profile form bound to the previous account may finish after a switch.
+		boundProfile := req.Method == http.MethodPatch && req.URL.Path == "/api/me" && req.Header.Get("X-Expected-User-ID") != ""
+		if renewSession && !boundProfile {
 			setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 		}
 		next.ServeHTTP(w, req.WithContext(requestContext))
@@ -487,6 +493,7 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 			r.writeSessionFailure(w, err)
 			return
 		}
+		w = httperr.WithAccountLanguage(w, p.language, strings.Join(req.Header.Values("Accept-Language"), ","), p.foregroundLanguage)
 		requestContext, release, err := r.admitUserLifecycle(req.Context(), p.actor, false)
 		if err != nil {
 			r.writeUserLifecycleFailure(w, err)

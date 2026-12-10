@@ -30,9 +30,10 @@ const maxUnixSecond = int64(253402300799)
 const sha256HexBytes = sha256.Size * 2
 
 type sessionPrincipal struct {
-	actor     authz.Actor
-	username  string
-	expiresAt int64
+	language, foregroundLanguage string
+	actor                        authz.Actor
+	username                     string
+	expiresAt                    int64
 }
 
 func randomOpaque(bytes int) (string, error) {
@@ -124,7 +125,7 @@ func (r *Runtime) authenticateSession(ctx context.Context, hash string, kind aut
 	var absolute int64
 	var expires int64
 	var lastSeen int64
-	err = tx.QueryRowContext(ctx, `SELECT s.user_id,s.cred_gen,s.expires_at,s.absolute_expires_at,s.last_seen_at,u.username,u.is_admin,u.is_banned,u.banned_until FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`, hash).Scan(&p.actor.UserID, &p.actor.SessionGeneration, &expires, &absolute, &lastSeen, &p.username, &storedKind, &banned, &bannedUntil)
+	err = tx.QueryRowContext(ctx, `SELECT s.user_id,s.cred_gen,s.expires_at,s.absolute_expires_at,s.last_seen_at,u.username,u.is_admin,u.is_banned,u.banned_until,u.lang,COALESCE(f.lang,'') FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_foreground_languages f ON f.user_id=u.id WHERE s.token_hash=?`, hash).Scan(&p.actor.UserID, &p.actor.SessionGeneration, &expires, &absolute, &lastSeen, &p.username, &storedKind, &banned, &bannedUntil, &p.language, &p.foregroundLanguage)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sessionPrincipal{}, false, errSessionUnauthorized
 	}

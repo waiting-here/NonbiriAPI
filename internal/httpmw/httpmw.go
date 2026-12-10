@@ -117,7 +117,7 @@ func fixedOriginAuthority(raw string) (string, error) {
 }
 
 func (p *policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w = httperr.WithLanguage(w, r.Header.Get("Accept-Language"))
+	w = httperr.WithLanguage(w, strings.Join(r.Header.Values("Accept-Language"), ","))
 	station := p.matcher.Match(r.Host)
 	info := p.requestInfo(r)
 

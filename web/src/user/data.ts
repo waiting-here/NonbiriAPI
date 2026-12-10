@@ -40,6 +40,7 @@ export type UserSummary = CoreUserProfile;
 
 export interface UserSessionResponse {
   user: UserSummary;
+  foregroundClock?: { serverMS: number; receivedMS: number };
 }
 
 export type Endpoint = CoreEndpoint;
@@ -795,7 +796,16 @@ export async function fetchUserSession(
   }
   const generation = beginManagementSessionRequest(queryClient, 'steward');
   try {
-    const value = normalizeSession(await apiFetch<unknown>('/api/session', { signal }));
+    let clock: UserSessionResponse['foregroundClock'];
+    const value = normalizeSession(await apiFetch<unknown>('/api/session', {
+      signal,
+      readHeaders(headers) {
+        const serverMS = Number(headers.get('X-Server-Time-Ms'));
+        if (Number.isSafeInteger(serverMS) && serverMS > 0)
+          clock = { serverMS, receivedMS: performance.now() };
+      },
+    }));
+    if (clock) value.foregroundClock = clock;
     if (!noteManagementSessionSuccess(queryClient, 'steward', value, generation)) {
       // An older response must not replace the current session projection
       // after a logout/login or same-level account switch.

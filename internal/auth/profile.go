@@ -83,6 +83,11 @@ func (r *Runtime) patchMe(w http.ResponseWriter, req *http.Request) {
 		writeStableError(w, httperr.CodeUnauthorized, "authentication required")
 		return
 	}
+	// A tab may retain account A's form after another tab signed in as B.
+	if id := req.Header.Get("X-Expected-User-ID"); id != "" && id != strconv.FormatInt(actor.UserID, 10) {
+		writeStableError(w, httperr.CodeConflict, "profile changed")
+		return
+	}
 	actorHash, err := idempotency.ActorScopeHash("user", strconv.FormatInt(actor.UserID, 10))
 	if err != nil {
 		writeStableError(w, httperr.CodeInternal, "profile update failed")

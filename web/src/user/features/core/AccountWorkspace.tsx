@@ -86,6 +86,7 @@ export function AccountLanguageForm({ user }: { user: UserProfile }) {
       await prepareLanguage(i18n, intent);
       context.assertCurrent();
       const envelope = await patchLanguage(
+        user.id,
         intent,
         { idempotencyKey: key, actionId: key },
         context.signal,

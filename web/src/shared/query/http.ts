@@ -59,6 +59,7 @@ export class ApiError extends Error {
 export interface ApiRequestOptions extends RequestInit {
   /** Object payload, serialized to JSON automatically. */
   json?: unknown;
+  readHeaders?: (headers: Headers) => void;
 }
 
 function parseEnvelope(body: unknown): ApiErrorBody | null {
@@ -216,7 +217,7 @@ export async function refetchAuthoritativeQueries(
 
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const mfaHandlers = path.startsWith('/api/') ? captureMfaRequiredHandlers() : [];
-  const { json, headers, ...init } = options;
+  const { json, headers, readHeaders, ...init } = options;
   const requestHeaders = new Headers(headers);
   requestHeaders.set('Accept', 'application/json');
   requestHeaders.set('Accept-Language', requestLanguage());
@@ -257,6 +258,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     );
   }
 
+  readHeaders?.(response.headers);
   // A 204 response is universally bodyless. Successful 202 responses in the
   // frozen API carry operation receipts and must still be decoded.
   if (response.status === 204) return undefined as T;

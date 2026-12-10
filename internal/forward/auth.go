@@ -144,9 +144,7 @@ func (middleware *CallerKeyMiddleware) wrap(next http.Handler, checkRoute func(s
 			return
 		}
 
-		if identity.Language != "" {
-			writer = httperr.WithLanguage(writer, identity.Language)
-		}
+		writer = httperr.WithAccountLanguage(writer, identity.Language, strings.Join(request.Header.Values("Accept-Language"), ","), identity.ForegroundLanguage)
 		observability.MarkAccessIdentity(request.Context(), identity.UserID, identity.Generation)
 		recordPath := request.URL.Path
 		if request.Method == http.MethodGet && strings.HasPrefix(recordPath, "/v1/models/") {
