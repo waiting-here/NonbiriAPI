@@ -75,7 +75,11 @@ func TestClientRuleGuardRejectsFirstModelCallBeforeAcceptance(t *testing.T) {
 			release()
 			select {
 			case got := <-result:
-				if got.status != http.StatusForbidden || !strings.Contains(string(got.body), "account is banned until") || strings.Contains(string(got.body), ruleID) || strings.Contains(string(got.body), "Go-http-client") {
+				var until int64
+				if err := f.store.DB().QueryRow(`SELECT banned_until FROM users WHERE id=?`, f.userID).Scan(&until); err != nil {
+					t.Fatal(err)
+				}
+				if got.status != http.StatusForbidden || !strings.Contains(string(got.body), "账号已被封禁，解封时间为 "+time.Unix(until, 0).UTC().Format(time.RFC3339)) || strings.Contains(string(got.body), ruleID) || strings.Contains(string(got.body), "Go-http-client") {
 					t.Fatalf("unsafe or incorrect ban response: %d %s", got.status, got.body)
 				}
 			case <-ctx.Done():

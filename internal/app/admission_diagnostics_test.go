@@ -36,7 +36,7 @@ func TestPublicHTTPPhysicalRPMAndZeroCostLog(t *testing.T) {
 	if err := json.Unmarshal(own, &log); err != nil {
 		t.Fatal(err)
 	}
-	if status != 429 || calls.Load() != 1 || log.Request.Detail == nil || *log.Request.Detail != *want || !strings.Contains(string(data), want.Suggestion) {
+	if status != 429 || calls.Load() != 1 || log.Request.Detail == nil || *log.Request.Detail != *want || !strings.Contains(string(data), "模型连接已达到每分钟请求上限") || !strings.Contains(string(data), "请降低请求频率，待限流窗口滚动后重试") {
 		t.Fatal(status, calls.Load(), string(data), string(own))
 	}
 	for _, s := range []string{"PRIVATE_REQUEST_MARKER", "private-model", f.caller, "route_decision", "binding_id", "endpoint_key_id"} {

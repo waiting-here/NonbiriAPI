@@ -57,6 +57,7 @@ func TestHTTPRejectionDetailsPersistForAuthorizedReaders(t *testing.T) {
 			r.Host = auditUserHost
 			r.Header.Set("Authorization", "Bearer "+f.caller)
 			r.Header.Set("Content-Type", tc.contentType)
+			r.Header.Set("Accept-Language", "en")
 			response, err := f.server.Client().Do(r)
 			if err != nil {
 				t.Fatal(err)
@@ -212,6 +213,7 @@ func TestHTTPInferencePreflightDetailsPersistForAuthorizedReaders(t *testing.T) 
 				r.Host = auditUserHost
 				r.Header.Set("Authorization", "Bearer "+f.caller)
 				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Accept-Language", "en")
 				response, err := f.server.Client().Do(r)
 				if err != nil {
 					t.Fatal(err)

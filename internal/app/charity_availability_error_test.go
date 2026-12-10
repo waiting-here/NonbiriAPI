@@ -145,6 +145,7 @@ SELECT a.use_id,dk.endpoint_key_id,a.native_service_bit,a.credential_version_id,
 			r.Host = auditUserHost
 			r.Header.Set("Authorization", "Bearer "+f.caller)
 			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Accept-Language", "en")
 			response, err := f.server.Client().Do(r)
 			if err != nil {
 				t.Fatal(err)
