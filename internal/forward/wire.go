@@ -12,6 +12,7 @@ type wireFailure struct {
 	detail          *requestattempt.RejectionDetail
 	code            string
 	message         string
+	chineseMessage  string
 	status          int
 	diagnostic      string
 	upstreamCode    string
@@ -46,6 +47,9 @@ func writeFailure(writer http.ResponseWriter, failure wireFailure) {
 
 func (failure wireFailure) publicError(language string) httperr.Error {
 	message := failure.message
+	if language == "zh" && failure.chineseMessage != "" {
+		message = failure.chineseMessage
+	}
 	if failure.detail != nil {
 		// Revalidate at the response boundary: only fixed server-authored
 		// checks and suggestions can become caller-visible explanations.

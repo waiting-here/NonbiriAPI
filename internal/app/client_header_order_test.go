@@ -79,7 +79,7 @@ func TestClientGuardUsesOriginalHeadersBeforeOutboundOverrides(t *testing.T) {
 					t.Fatal(err)
 				}
 				if blocked {
-					if status != http.StatusForbidden || !strings.Contains(string(body), "account is banned") || banned != 1 || receipts != 1 || sessions != 0 {
+					if status != http.StatusForbidden || !strings.Contains(string(body), "账号已被封禁") || banned != 1 || receipts != 1 || sessions != 0 {
 						t.Fatalf("original client escaped restriction: status=%d body=%s banned=%d receipts=%d sessions=%d", status, body, banned, receipts, sessions)
 					}
 					select {

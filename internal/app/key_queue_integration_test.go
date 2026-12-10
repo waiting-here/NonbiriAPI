@@ -212,7 +212,7 @@ func TestKeyQueueHTTPDispatchAndDynamicRejection(t *testing.T) {
 					}
 					select {
 					case got := <-second:
-						if outcome == "reject" && (!strings.Contains(got.body, "concurrent request limit") || !strings.Contains(got.body, "Wait for an active request")) {
+						if outcome == "reject" && (!strings.Contains(got.body, "并发请求上限") || !strings.Contains(got.body, "请等待进行中的请求结束")) {
 							t.Fatalf("lost queued admission reason and remedy: %+v", got)
 						}
 						if got.err != nil || got.status != want {

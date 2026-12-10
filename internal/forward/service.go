@@ -707,11 +707,14 @@ func failureForError(err error, charity bool) wireFailure {
 	case errors.Is(err, requestadaptation.ErrUnavailable):
 		return platformFailure(httperr.CodeServiceUnavailable, "request adaptation is temporarily unavailable")
 	case errors.As(err, &banned):
-		message := "account is banned"
+		failure := platformFailure(httperr.CodeForbidden, "account is banned")
+		failure.chineseMessage = "账号已被封禁。"
 		if banned.until != nil {
-			message += " until " + time.Unix(*banned.until, 0).UTC().Format(time.RFC3339)
+			until := time.Unix(*banned.until, 0).UTC().Format(time.RFC3339)
+			failure.message += " until " + until
+			failure.chineseMessage = "账号已被封禁，解封时间为 " + until + "。"
 		}
-		return platformFailure(httperr.CodeForbidden, message)
+		return failure
 	case errors.Is(err, routing.ErrNotFound), errors.Is(err, charityrouting.ErrNotFound), errors.Is(err, claim.ErrModelUnavailable):
 		return rejectionFailure(httperr.CodeNotFound, "model not found", "model", "model was not found or is unavailable")
 	case errors.Is(err, charityrouting.ErrForbidden), errors.Is(err, claim.ErrForbidden):
@@ -744,13 +747,15 @@ func failureForError(err error, charity bool) wireFailure {
 	case errors.Is(err, ledger.ErrCapacityExhausted), errors.Is(err, ledger.ErrRetryable), errors.Is(err, donationquota.ErrCapacity), errors.Is(err, claim.ErrRoutingBusy):
 		return admissionFailure(httperr.CodeServiceUnavailable, claim.AdmissionReason(err))
 	case errors.Is(err, charityrouting.ErrContentTooShort):
-		message := "charity content is too short"
+		failure := platformFailure(httperr.CodeContentTooShort, "charity content is too short")
 		var tooShort *charityrouting.ContentTooShortError
 		if errors.As(err, &tooShort) && tooShort != nil && tooShort.Actual >= 0 && tooShort.Minimum >= 0 {
-			message += ": " + strconv.Itoa(tooShort.Actual) + " < " + strconv.Itoa(tooShort.Minimum)
+			counts := strconv.Itoa(tooShort.Actual) + " < " + strconv.Itoa(tooShort.Minimum)
+			failure.message += ": " + counts
+			failure.chineseMessage = "请求内容未达到公益模型的最低长度要求（" + counts + "）。为保护共享资源，请补充完整的请求内容后重试。"
 		}
-		message += ". Charity models require a minimum input length to protect shared resources. Please provide a complete request."
-		return platformFailure(httperr.CodeContentTooShort, message)
+		failure.message += ". Charity models require a minimum input length to protect shared resources. Please provide a complete request."
+		return failure
 	case errors.Is(err, claim.ErrNotFound):
 		return platformFailure(httperr.CodeUnauthorized, "authentication required")
 	case errors.Is(err, charityrouting.ErrUnauthorized):
