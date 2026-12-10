@@ -951,3 +951,26 @@ it('does not widen an invalid selected user to a whole-site scan', async () => {
   expect(api.recentTasks).not.toHaveBeenCalled();
   expect(api.createTask).not.toHaveBeenCalled();
 });
+
+it('resets risk, time and call type together and restores the complete selection on Back', async () => {
+  const view = await renderWithProviders(
+    <>
+      <RiskAuditPanel role="admin" scopeKey="operator" />
+      <HistoryProbe />
+    </>,
+    {
+      station: 'admin',
+      role: 'admin',
+      route: '/abuse-audit?audit_kind=self&audit_signal=rpm&audit_lookback_hours=168',
+    },
+  );
+  const signal = screen.getByRole('combobox', { name: 'Risk filter' });
+  await view.user.click(within(signal.closest('form')!).getByRole('button', { name: 'Reset' }));
+  expect(signal).toHaveValue('');
+  expect(screen.getByRole('combobox', { name: 'Call type' })).toHaveValue('total');
+  expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('default');
+  await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
+  expect(signal).toHaveValue('rpm');
+  expect(screen.getByRole('combobox', { name: 'Call type' })).toHaveValue('self');
+  expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('168');
+});

@@ -42,6 +42,8 @@ export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: s
         audit_browser_hours: values.lookback_hours,
         audit_browser_min: values.min_users,
       })) {
+        // A second control can fire before the previous navigation renders.
+        if (value === undefined) continue;
         if (value) next.set(key, value);
         else next.delete(key);
       }
