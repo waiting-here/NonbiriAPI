@@ -1,6 +1,7 @@
 import { ApiError } from '@shared/query/http';
 import { createIdempotencyKey, gameRequest } from '../common/request';
 import type { GamesSnapshot, GamePayment } from '../common/types';
+import { savedVoyageID } from './savedVoyage';
 import type { Mode } from './harbor/content';
 
 const base = '/api/games/bluewhale';
@@ -18,8 +19,21 @@ export interface HarborProgress {
 }
 export interface HarborState {
   current: Voyage | null;
+  pending_refund?: Voyage;
   sealed: Voyage[];
   progress: HarborProgress;
+}
+export interface TicketRefund {
+  id: string;
+  mode: Mode;
+  challenge: number;
+  created_at: number;
+  terminal_at: number;
+  payment: GamePayment;
+  cancellation_reason: string;
+}
+export function ticketRefunds(signal?: AbortSignal) {
+  return gameRequest<TicketRefund[]>(base + '/ticket-refunds', { signal }).then(({ data }) => data);
 }
 export interface BoardTarget {
   mode: Mode;
@@ -64,9 +78,13 @@ export interface Voyage extends Outcome {
 }
 // The four slots plus a live voyage each carry at most one bounded snapshot.
 const responseBudget = 3 * 1024 * 1024;
-export async function harborState(signal?: AbortSignal) {
+export async function harborState(signal?: AbortSignal, pendingID?: string) {
+  const query = pendingID ? '?pending_id=' + encodeURIComponent(pendingID) : '';
   return (
-    await gameRequest<HarborState>(base + '/state', { signal, maxResponseBytes: responseBudget })
+    await gameRequest<HarborState>(base + '/state' + query, {
+      signal,
+      maxResponseBytes: responseBudget,
+    })
   ).data;
 }
 type Action = 'resume' | 'seal' | 'checkpoint' | 'finish' | 'abandon';
@@ -95,14 +113,17 @@ export class VoyageRequests {
     }
   }
 
+  recoveryID(): string | undefined {
+    if (this.pending && this.pending.action !== 'start') return this.pending.id;
+    return savedVoyageID();
+  }
+
   reconcile(state: HarborState) {
     this.state = state;
     const op = this.pending;
     if (!op) return;
-    if (op.action === 'start') {
-      if (state.current?.status === 'playing') this.remember(null);
-      return;
-    }
+    // A start has no voyage ID until its idempotent response returns.
+    if (op.action === 'start') return;
     const active =
       state.current?.status === 'playing' && state.current.id === op.id ? state.current : null;
     const sealed = state.sealed?.find((v) => v.id === op.id);
@@ -131,13 +152,18 @@ export class VoyageRequests {
     const sealed = (this.state.sealed ?? []).filter((item) => item.id !== v.id);
     if (v.status === 'sealed') sealed.push(v);
     let current = this.latest;
+    const refund = v.status === 'cancelled' && v.cancellation_reason === 'tide_rules_changed';
+    if (refund && current?.status === 'playing' && current.id !== v.id) {
+      this.state = { ...this.state, sealed, pending_refund: v };
+      return v;
+    }
     if (v.status !== 'sealed') current = v;
     else if (current?.id === v.id) current = null;
-    this.state = { current, sealed, progress: v.progress ?? this.state.progress };
+    this.state = { ...this.state, current, sealed, progress: v.progress ?? this.state.progress };
     return v;
   }
   async start(mode: Mode, challenge: number) {
-    if (this.latest?.status === 'playing') return this.latest;
+    if (this.latest?.status === 'playing' && this.pending?.action !== 'start') return this.latest;
     const op =
       this.pending?.action === 'start'
         ? this.pending
@@ -157,7 +183,10 @@ export class VoyageRequests {
         if (error.status === 409) {
           const state = await harborState();
           this.reconcile(state);
-          if (state.current?.status === 'playing') return state.current;
+          if (state.current?.status === 'playing') {
+            this.remember(null);
+            return state.current;
+          }
         }
         this.remember(null);
       }
@@ -240,10 +269,11 @@ export class VoyageRequests {
       this.remember(null);
       return this.accept(v);
     } catch (error) {
-      const known = await harborState().catch(() => null);
+      const known = await harborState(undefined, op.id).catch(() => null);
       if (known) {
         this.reconcile(known);
         if (!this.pending) {
+          if (known.pending_refund?.id === op.id) return known.pending_refund;
           const v = [known.current, ...(known.sealed ?? [])].find((item) => item?.id === op.id);
           const at = op.segment ?? 0;
           if (v && (v.segment ?? 0) === at) {

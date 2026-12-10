@@ -1,3 +1,4 @@
+import { voyageProgressKey } from '../savedVoyage';
 import {
   course,
   districtOf,
@@ -67,7 +68,7 @@ let session: Voyage | undefined,
 const lifetime = new AbortController();
 let lastCheckpoint = 0;
 let checkpointRetryAt = 0;
-const progressKey = 'nb.bluewhale.voyage';
+
 let checkpoint: Voyage | undefined;
 let standardBody: ReplayBody | undefined;
 let checkpointFlight: Promise<Voyage> | undefined;
@@ -75,7 +76,7 @@ let segment = 0;
 let writing = false;
 function savedProgress(id: string): ReplayBody | undefined {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(progressKey) ?? 'null');
+    const saved = JSON.parse(sessionStorage.getItem(voyageProgressKey) ?? 'null');
     return saved?.id === id && (saved.segment ?? 0) === segment ? saved.body : undefined;
   } catch {
     return undefined;
@@ -95,7 +96,7 @@ function saveProgress(force = false) {
   if (!force && now < checkpointRetryAt) return;
   try {
     sessionStorage.setItem(
-      progressKey,
+      voyageProgressKey,
       JSON.stringify({ id: session.id, segment, body: recorded.body() }),
     );
     checkpointRetryAt = 0;
@@ -1271,7 +1272,7 @@ async function settle(retired: boolean, abandon = false) {
     );
     host()?.notifyPhase?.('home');
     try {
-      sessionStorage.removeItem(progressKey);
+      sessionStorage.removeItem(voyageProgressKey);
     } catch {
       /* Storage unavailable. */
     }

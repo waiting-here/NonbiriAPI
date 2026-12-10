@@ -9,6 +9,8 @@ import { gameKeys, useGamesSnapshot } from '../common/snapshot';
 import { useUserSession } from '../../data';
 import { GameMoney } from '../common/GameMoney';
 import { formatCentis, getBoard } from './boardModel';
+import { forgetCancelledVoyage } from './savedVoyage';
+import { RefundAmounts, TicketRefundHistory } from './TicketRefundHistory';
 import { HarborLeaderboard } from './Leaderboard';
 import {
   boardKey,
@@ -40,14 +42,19 @@ function HarborPage({ userID }: { userID: string }) {
   const hasPendingSettlement = requests.pending !== null && requests.pending.action !== 'start';
   const paused = phase !== 'home' || hasPendingSettlement;
   const snapshot = useGamesSnapshot({ paused });
-  const queryKey = [...sessionKey, userID];
+  const [recoveryID] = useState(() => requests.recoveryID());
+  const queryKey = [...sessionKey, userID, recoveryID ?? ''];
   const latest = useQuery({
     queryKey,
-    queryFn: ({ signal }) => harborState(signal),
+    queryFn: ({ signal }) => harborState(signal, recoveryID),
     retry: false,
     refetchOnWindowFocus: !paused,
     refetchOnReconnect: !paused,
   });
+  const cancelledID = latest.data?.pending_refund?.id;
+  useEffect(() => {
+    if (cancelledID) forgetCancelledVoyage(cancelledID);
+  }, [cancelledID]);
   const [target, setTarget] = useState<BoardTarget>();
   const openBoard = useCallback((selection: BoardTarget) => {
     setTarget(selection);
@@ -78,7 +85,7 @@ function HarborPage({ userID }: { userID: string }) {
   );
   const refresh = useCallback(
     (result: Voyage) => {
-      const key = [...sessionKey, userID];
+      const key = [...sessionKey, userID, recoveryID ?? ''];
       void client.cancelQueries({ queryKey: key });
       client.setQueryData(key, requests.state);
       void client.invalidateQueries({ queryKey: gameKeys.snapshot }, { cancelRefetch: false });
@@ -86,7 +93,7 @@ function HarborPage({ userID }: { userID: string }) {
         void client.invalidateQueries({ queryKey: boardKey }, { cancelRefetch: false });
       }
     },
-    [client, userID, requests],
+    [client, userID, requests, recoveryID],
   );
   useEffect(() => {
     if (latest.data !== undefined) requests.reconcile(latest.data);
@@ -248,9 +255,7 @@ function HarborPage({ userID }: { userID: string }) {
           </p>
           {previous.cancellation_reason === 'tide_rules_changed' && (
             <p>
-              {zh ? '危险区规则已更新。已退还门票' : 'The danger zones changed. Ticket refunded'} ·{' '}
-              {zh ? '游戏积分' : 'Game credits'} <GameMoney value={previous.payment.game} /> ·{' '}
-              {zh ? '通用积分' : 'General credits'} <GameMoney value={previous.payment.general} />
+              <RefundAmounts payment={previous.payment} reason={previous.cancellation_reason} />
             </p>
           )}
           {previous.standard && (
@@ -263,6 +268,13 @@ function HarborPage({ userID }: { userID: string }) {
           )}
         </section>
       )}
+      <TicketRefundHistory
+        userID={userID}
+        titles={titles}
+        recovered={
+          latest.data.pending_refund?.id !== previous?.id ? latest.data.pending_refund : undefined
+        }
+      />
       <HarborLeaderboard paused={paused} target={target} />
     </main>
   );

@@ -41,7 +41,13 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 		return err
 	}
 	if err := r.Continuation.RegisterContinuationUserRoute("GET", "/api/games/bluewhale/state", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
-		v, err := s.State(request.Context(), Identity{UserID: p.UserID, SessionBinding: p.SessionBinding})
+		v, err := s.stateWithPending(request.Context(), Identity{UserID: p.UserID, SessionBinding: p.SessionBinding}, request.URL.Query().Get("pending_id"))
+		respond(w, v, err)
+	}); err != nil {
+		return err
+	}
+	if err := r.User.RegisterUserRoute("GET", "/api/games/bluewhale/ticket-refunds", func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
+		v, err := s.TicketRefunds(request.Context(), p.UserID)
 		respond(w, v, err)
 	}); err != nil {
 		return err
