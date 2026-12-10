@@ -1913,7 +1913,7 @@ function RiskBody({
     if (!selectedUser || params.has('audit_user_to')) return;
     setSelectedUser(selectedUser);
   }, [params, selectedUser, setSelectedUser]);
-  const setFilters = (value: Filters) =>
+  const setFilters = (value: Filters, resetUserSignal = false) =>
     setParams((previous) => {
       const p = new URLSearchParams(previous);
       for (const key of filterFields) {
@@ -1926,6 +1926,10 @@ function RiskBody({
       for (const name of ['users', 'ips', 'user_ips']) {
         p.delete(`audit_${name}_scan`);
         p.delete(`audit_${name}_page`);
+      }
+      if (resetUserSignal) {
+        p.delete('audit_signal');
+        p.set('audit_users_page', '1');
       }
       p.delete('audit_user_watermark');
       p.delete('audit_user_total');
@@ -1960,14 +1964,17 @@ function RiskBody({
     () => ({ role, scopeKey, c, filters, customRange }),
     [role, scopeKey, c, filters, customRange],
   );
-  function handleApply(nextRange: string, nextKind: string, now: number) {
+  function handleApply(nextRange: string, nextKind: string, now: number, resetUserSignal = false) {
     setRangeError(false);
     if (nextRange !== 'custom') {
-      setFilters({
-        lookback_hours: nextRange === 'default' ? undefined : Number(nextRange),
-        kind: nextKind,
-        limit: 100,
-      });
+      setFilters(
+        {
+          lookback_hours: nextRange === 'default' ? undefined : Number(nextRange),
+          kind: nextKind,
+          limit: 100,
+        },
+        resetUserSignal,
+      );
       void client.invalidateQueries({ queryKey: ['risk', role, scopeKey] });
       return;
     }
@@ -2076,16 +2083,7 @@ function RiskBody({
             onReset={() => {
               setRange('default');
               setDraft((v) => ({ ...v, kind: 'total' }));
-              handleApply('default', 'total', Date.now());
-              if (tab === 'users') {
-                setParams((previous) => {
-                  const next = new URLSearchParams(previous);
-                  next.delete('audit_signal');
-                  next.delete('audit_users_scan');
-                  next.set('audit_users_page', '1');
-                  return next;
-                });
-              }
+              handleApply('default', 'total', Date.now(), tab === 'users');
             }}
             search={
               <>

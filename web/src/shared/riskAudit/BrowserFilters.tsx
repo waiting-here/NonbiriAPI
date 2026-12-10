@@ -21,13 +21,11 @@ export function BrowserFilters({
       activeCount={
         Number(!!filters.q) + Number(!!filters.lookback_hours) + Number(!!filters.min_users)
       }
-      onSubmit={() =>
-        update({ ...filters, q: search.trim(), min_users: minimum === '2' ? '' : minimum })
-      }
+      onSubmit={() => update({ q: search.trim(), min_users: minimum === '2' ? '' : minimum })}
       onReset={() => {
         setSearch('');
         setMinimum('2');
-        update({});
+        update({ q: '', min_users: '', sort: 'added', lookback_hours: '' });
       }}
       search={
         <Field label={t('common.audit.browsers.search')} size="long">
@@ -54,7 +52,7 @@ export function BrowserFilters({
               <select
                 {...props}
                 value={filters.sort || 'added'}
-                onChange={(event) => update({ ...filters, sort: event.target.value })}
+                onChange={(event) => update({ sort: event.target.value })}
               >
                 <option value="added">{t('common.audit.browsers.added')}</option>
                 <option value="active">{t('common.audit.browsers.active')}</option>
@@ -67,7 +65,7 @@ export function BrowserFilters({
               <select
                 {...props}
                 value={filters.lookback_hours || ''}
-                onChange={(event) => update({ ...filters, lookback_hours: event.target.value })}
+                onChange={(event) => update({ lookback_hours: event.target.value })}
               >
                 <option value="">{t('common.audit.browsers.retention')}</option>
                 <option value="24">{t('common.audit.browsers.day')}</option>

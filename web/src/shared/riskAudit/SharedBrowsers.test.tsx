@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { ApiError } from '@shared/query/http';
@@ -253,14 +253,25 @@ it('applies group filters before paging and restores the applied controls from t
     ),
   );
   await view.user.clear(screen.getByRole('searchbox'));
-  await view.user.type(screen.getByRole('searchbox'), '9007199254740993{Enter}');
+  const search = screen.getByRole('searchbox');
+  await view.user.type(search, '9007199254740993');
+  act(() => {
+    fireEvent.submit(search.closest('form')!);
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'users' } });
+    fireEvent.change(screen.getByLabelText('Member added within'), { target: { value: '24' } });
+  });
   await waitFor(() =>
     expect(fetchBrowsers).toHaveBeenLastCalledWith(
       'admin',
       '1',
       20,
       expect.any(AbortSignal),
-      expect.objectContaining({ q: '9007199254740993' }),
+      expect.objectContaining({
+        q: '9007199254740993',
+        sort: 'users',
+        lookback_hours: '24',
+        min_users: '3',
+      }),
     ),
   );
 });
