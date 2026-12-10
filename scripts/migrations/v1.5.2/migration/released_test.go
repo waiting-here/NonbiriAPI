@@ -554,7 +554,12 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 
 	// Give the veteran an unexpired ticket bought from both wallets.
 	liveID := "bw_" + strings.Repeat("4", 21) + "A"
-	tx = fundBlueWhaleWallets(t, store.DB(), veteranID)
+	tx, err = store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	fundBlueWhaleWallets(t, tx, veteranID)
 	ports, err := builtinfinance.ForModule(game.BlueWhaleID)
 	if err != nil {
 		t.Fatal(err)
@@ -818,13 +823,8 @@ func TestGatewayRetirementUsesReleasedAdapterDefaults(t *testing.T) {
 	}
 }
 
-func fundBlueWhaleWallets(t *testing.T, database *sql.DB, owner int64) *sql.Tx {
+func fundBlueWhaleWallets(t *testing.T, tx *sql.Tx, owner int64) {
 	t.Helper()
-	tx, err := database.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = tx.Rollback() })
 	for _, asset := range []ledger.Asset{ledger.General, ledger.Game} {
 		wallet, err := ledger.CreateUserAssetAccount(t.Context(), tx, owner, asset, 100)
 		if err != nil {
@@ -852,5 +852,4 @@ func fundBlueWhaleWallets(t *testing.T, database *sql.DB, owner int64) *sql.Tx {
 			t.Fatal(err)
 		}
 	}
-	return tx
 }

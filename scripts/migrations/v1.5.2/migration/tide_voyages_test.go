@@ -29,7 +29,12 @@ func TestSchema63RetiresOnlyAdvancedLiveVoyagesAndRefundsOnce(t *testing.T) {
  VALUES(91,'tide-test','tide-test',zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),zeroblob(16),1,1)`)
 	const user = 91
 	const sealed = "bw_AAAAAAAAAAAAAAAAAAAAAA"
-	tx := fundBlueWhaleWallets(t, store.DB(), user)
+	tx, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	fundBlueWhaleWallets(t, tx, user)
 	ports, err := builtinfinance.ForModule(game.BlueWhaleID)
 	if err != nil {
 		t.Fatal(err)
