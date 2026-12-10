@@ -2,9 +2,8 @@ import type { HarborHost, HarborProgress, Voyage } from '../platform';
 import { hatchRadius, world, modes, type Mode } from './content';
 import type { Point } from './camera';
 export const districts = ['左上', '右上', '左下', '右下'];
-export const tidePeriod = 60,
+export const tidePeriod = 30,
   tideWarning = 5;
-export const tideMinute = (time: number) => Math.floor((time + 1e-7) / tidePeriod);
 
 // The four deck paintings share their centre and the hatch rim with the collision test.
 export function districtOf(p: Point) {
@@ -20,7 +19,7 @@ export const challenges = [
   '加厚船板，敌人初始生命 +10%。',
   '提前交班，所有敌人出招和连段计时加快 10%，亮灯后的预警时间不变。',
   '双人值班，精英战和首领战各来两位不同的对手。',
-  '危险区，每分钟从另外三个象限中随机选一个，提前 5 秒亮黄灯。红区每秒扣 2 点生命，敌人每秒恢复 0.25% 生命。冲刺可避伤，中央圆台安全。',
+  '开航时一个随机象限变红，此后每 30 秒换区，提前 5 秒亮黄灯。红区每秒扣 2 点生命，敌人每秒恢复 0.25% 生命。冲刺可避伤，中央圆台安全。',
   '顺流追击，敌人移速再加 12%，共 +18%。',
   '双层船板，敌人初始生命再加 20%，共 +30%。',
   '半血护盾，精英和首领首次半血时把已损生命变成盾。首领带盾进红区会回盾。破盾者狂暴 12 秒，移速再加 12%，出招和连段计时再加快 50%。',

@@ -9,3 +9,5 @@ const Schema56ManifestHash = "5bfd5783118b05d6a6970bdf269bf6f3816aeeeed152ca0fca
 const Schema55ManifestHash = "a4c97524571580d8b513789c2a4d1b1ec80c1bdedec8d1eace14bcdcbc291ee4"
 
 const Schema54ManifestHash = "ca682daf10a780b8ab38d4095301324a1f007af3fb2ac159fbbbf0daef0107b5"
+
+const Schema63ManifestHash = "ccb27dce3a8ca551d57cb8bd13e221044f66240f7d7ab5295aa6ab48999d33df"

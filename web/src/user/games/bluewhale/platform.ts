@@ -56,6 +56,7 @@ export interface Voyage extends Outcome {
     live: boolean;
   };
   progress?: HarborProgress;
+  cancellation_reason?: string;
   status: 'playing' | 'sealed' | 'completed' | 'returned' | 'failed' | 'abandoned' | 'cancelled';
   first_clear_reward: string;
   endless_first_clear_reward?: string;

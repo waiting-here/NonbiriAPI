@@ -11,7 +11,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/migration"
 )
 
 func TestRulesUpgradeReplaysOriginalPlayerReceiptsAfterRestart(t *testing.T) {

@@ -110,3 +110,28 @@ it('restores advanced origins without inheriting choices from a different run', 
     RecordedRun.restore('voyage', 42, { ...body, commands: btoa(String.fromCharCode(4, 2)) }),
   ).rejects.toThrow();
 });
+
+it('shows the announced district on the boundary of each thirty-second watch', () => {
+  const play = new RecordedRun('express', 42, 1280, 720, { challenge: 5 });
+  let tick = 0;
+  for (const [until, active, warning] of [
+    [0, 0, -1],
+    [1499, 0, -1],
+    [1500, 0, 1],
+    [1799, 0, 1],
+    [1800, 1, -1],
+    [3299, 1, -1],
+    [3300, 1, 2],
+    [3599, 1, 2],
+    [3600, 2, -1],
+  ] as const) {
+    while (tick < until) {
+      if (play.run.phase === 'pick') play.pick(play.run.choices[0]!);
+      play.step({ x: 0, y: 0 });
+      tick++;
+    }
+    expect([play.run.dangerZone, play.run.warningZone]).toEqual([active, warning]);
+  }
+  const lower = new RecordedRun('voyage', 42, 1280, 720, { challenge: 4 });
+  expect([lower.run.dangerZone, lower.run.warningZone]).toEqual([-1, -1]);
+});

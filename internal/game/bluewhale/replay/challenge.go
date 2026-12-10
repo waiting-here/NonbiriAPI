@@ -56,8 +56,12 @@ func (r *Run) absorb(f *Foe, amount float64) (float64, bool) {
 	}
 	return amount, half
 }
-func drawDistrict(seed uint32, minute, current int) int {
-	x := seed + uint32(minute)*0x9e3779b9
+
+const tideCycleTicks = 30 * 60
+const tideWarningTicks = 5 * 60
+
+func drawDistrict(seed uint32, cycle, current int) int {
+	x := seed + uint32(cycle)*0x9e3779b9
 	x = (x ^ (x >> 16)) * 0x21f0aaad
 	x = (x ^ (x >> 15)) * 0x735a2d97
 	roll := float64(x^(x>>15)) / 4294967296
@@ -78,13 +82,10 @@ func (r *Run) tickDanger() {
 		return
 	}
 	zone := r.DangerZone
-	if minute := r.ticks / 3600; minute > r.TideMinute {
-		r.TideMinute = minute
+	if cycle := r.ticks / tideCycleTicks; cycle > r.TideCycle {
+		r.TideCycle = cycle
 		r.DangerZone = r.NextZone
-		r.NextZone = drawDistrict(r.Seed, minute+1, r.DangerZone)
-	}
-	if zone < 0 {
-		return
+		r.NextZone = drawDistrict(r.Seed, cycle+1, r.DangerZone)
 	}
 	if !r.crossed && district(r.Player) == zone {
 		r.TideDamage += 2 * dt

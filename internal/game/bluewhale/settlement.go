@@ -49,14 +49,14 @@ func (s *Service) submit(ctx context.Context, i Identity, id string, body []byte
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, i.UserID); err != nil {
 		return View{}, err
 	}
-	r, err := s.load(ctx, tx, id, i.UserID)
+	r, err := loadSession(ctx, tx, id, i.UserID)
 	if err != nil {
 		return View{}, err
 	}
 	if err = s.authorizeExisting(ctx, tx, r, i, action); err != nil {
 		return View{}, err
 	}
-	if r.duplicate(action, sum[:]) {
+	if r.CancellationReason != "" && r.Status == "cancelled" || r.duplicate(action, sum[:]) {
 		return receipt(ctx, tx, r)
 	}
 	if i.Segment != nil && *i.Segment != r.Segment {
@@ -111,14 +111,14 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, i.UserID); err != nil {
 		return View{}, err
 	}
-	r, err := s.load(ctx, tx, id, i.UserID)
+	r, err := loadSession(ctx, tx, id, i.UserID)
 	if err != nil {
 		return View{}, err
 	}
 	if err = s.authorizeExisting(ctx, tx, r, i, action); err != nil {
 		return View{}, err
 	}
-	if r.duplicate(action, digest) {
+	if r.CancellationReason != "" && r.Status == "cancelled" || r.duplicate(action, digest) {
 		return receipt(ctx, tx, r)
 	}
 	if action != "read" && i.Segment != nil && *i.Segment != r.Segment {
@@ -148,7 +148,7 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 			if err = saveCheckpoint(ctx, tx, r, result, action, digest, now); err != nil {
 				return View{}, err
 			}
-			r, err = s.load(ctx, tx, id, i.UserID)
+			r, err = loadSession(ctx, tx, id, i.UserID)
 			if err != nil {
 				return View{}, err
 			}
@@ -157,7 +157,7 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 	}
 	if status != "" {
 		r.LastHash = digest
-		if err = s.finish(ctx, tx, &r, status, now); err != nil {
+		if err = finishVoyage(ctx, tx, s.finance, &r, status, now); err != nil {
 			return View{}, err
 		}
 	}

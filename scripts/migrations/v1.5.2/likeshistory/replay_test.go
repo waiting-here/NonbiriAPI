@@ -7,7 +7,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes/engine"
 	"github.com/waiting-here/NonbiriAPI/internal/game/randomness"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/likeshistory/presets"
 	"testing"
 )
 

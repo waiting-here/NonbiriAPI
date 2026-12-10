@@ -37,6 +37,11 @@ CREATE TABLE users (
 );
 CREATE INDEX idx_users_created ON users(created_at);
 CREATE UNIQUE INDEX idx_users_one_admin ON users(is_admin) WHERE is_admin=1;
+CREATE TABLE user_foreground_languages (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ lang TEXT NOT NULL CHECK(lang IN ('zh','en')),
+ observed_at_ms INTEGER NOT NULL CHECK(typeof(observed_at_ms)='integer' AND observed_at_ms>0)
+);
 CREATE TABLE user_deletion_markers (
  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
 );
@@ -6414,7 +6419,7 @@ CREATE TABLE schema_state (
  version INTEGER NOT NULL CHECK(version>=1),
  release TEXT NOT NULL
 ) STRICT;
-INSERT INTO schema_state(id,version,release) VALUES(1,63,'v1.5.1');
+INSERT INTO schema_state(id,version,release) VALUES(1,64,'v1.5.2');
 CREATE TABLE game_ai_settings (
  game_key TEXT PRIMARY KEY NOT NULL,
  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
@@ -12004,7 +12009,7 @@ CREATE TABLE game_bluewhale_sessions (
  last_request_hash BLOB CHECK(last_request_hash IS NULL OR length(last_request_hash)=32),
  created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799),
  expires_at INTEGER NOT NULL CHECK(expires_at>created_at),
- terminal_at INTEGER,
+ terminal_at INTEGER, cancellation_reason TEXT,
  CHECK(general_paid_milli+game_paid_milli=price_milli),
  CHECK((status='playing' AND terminal_at IS NULL AND rank_seq=0 AND (sealed_snapshot IS NULL OR (segment>0 AND resumed_at IS NOT NULL)) AND sealed_at IS NULL)
     OR (status='sealed' AND terminal_at IS NULL AND rank_seq=0 AND sealed_snapshot IS NOT NULL AND sealed_at IS NOT NULL AND sealed_at>=created_at)

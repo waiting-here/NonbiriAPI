@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes/engine"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/likeshistory/presets"
 	"io"
 	"os"
 	"reflect"

@@ -246,6 +246,13 @@ function HarborPage({ userID }: { userID: string }) {
               </>
             )}
           </p>
+          {previous.cancellation_reason === 'tide_rules_changed' && (
+            <p>
+              {zh ? '危险区规则已更新。已退还门票' : 'The danger zones changed. Ticket refunded'} ·{' '}
+              {zh ? '游戏积分' : 'Game credits'} <GameMoney value={previous.payment.game} /> ·{' '}
+              {zh ? '通用积分' : 'General credits'} <GameMoney value={previous.payment.general} />
+            </p>
+          )}
           {previous.standard && (
             <p>
               {zh ? '标准四班通关' : 'Standard cleared'} ·{' '}

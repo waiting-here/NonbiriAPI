@@ -1073,8 +1073,8 @@ function finish(retired = false) {
     ? '本局神装构筑　' + build.map((k) => cards[k].name + ' ' + r.ranks[k]).join(' · ')
     : '白板裸装出航　Token 弹幕';
 
+  $('finish-title').focus({ preventScroll: true });
   if (r.canDive) {
-    $('dive').focus({ preventScroll: true });
     void checkpointStandard();
   } else void settle(retired);
 }
@@ -1092,7 +1092,12 @@ function receipt(v: Voyage) {
     cancelled: '航次已取消',
     failed: '航行中断',
   }[v.status];
-  const fee = '门票 ' + v.payment.general + ' 通用积分、' + v.payment.game + ' 游戏积分';
+  const fee =
+    (v.cancellation_reason === 'tide_rules_changed' ? '危险区规则已更新，已退还门票 ' : '门票 ') +
+    v.payment.general +
+    ' 通用积分、' +
+    v.payment.game +
+    ' 游戏积分';
   const award = cleared.first_clear
     ? awardTitles[cleared === v.standard ? 'voyage' : v.mode] +
       '奖励 ' +
@@ -1273,7 +1278,6 @@ async function settle(retired: boolean, abandon = false) {
     report(result);
     if (result.status !== 'completed' && run?.phase === 'won')
       readout('finish-title', '航次已结算');
-    $('homeward').focus({ preventScroll: true });
   } catch (error) {
     if (updatedElsewhere(error)) return;
     readout('receipt', '战果待核验，结算未完成。请联网后重试。' + reason(error));
@@ -1284,7 +1288,6 @@ async function settle(retired: boolean, abandon = false) {
     show('retry', true);
     show('homeward', true);
     $('retry').onclick = () => void settle(retired, abandon);
-    $('retry').focus({ preventScroll: true });
   } finally {
     writing = false;
   }
@@ -1754,7 +1757,7 @@ $('resume-view').addEventListener('click', () => {
 $('dismiss-rotate').addEventListener('click', () => {
   requestedPortrait = false;
   showViewState();
-  $(screen === 'finish' ? 'again' : 'start').focus({ preventScroll: true });
+  $(screen === 'finish' ? 'finish-title' : 'start').focus({ preventScroll: true });
 });
 function exitViewLabel() {
   return viewport.native ? '退出全屏' : '退出战场视图';
@@ -1774,6 +1777,10 @@ viewport.listen(orient, suspendView, () => {
 });
 const isSpace = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
 document.addEventListener('keydown', (e) => {
+  if (screen === 'finish' && isSpace(e)) {
+    e.preventDefault();
+    return;
+  }
   if (
     suspended ||
     requestedPortrait ||
@@ -1872,7 +1879,11 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => {
   if (
     isSpace(e) &&
-    (spaceHeld || panel === 'pick' || panel === 'loadout' || panel === 'intermission')
+    (screen === 'finish' ||
+      spaceHeld ||
+      panel === 'pick' ||
+      panel === 'loadout' ||
+      panel === 'intermission')
   ) {
     e.preventDefault();
     spaceHeld = false;

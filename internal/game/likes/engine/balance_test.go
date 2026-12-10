@@ -1,7 +1,7 @@
 package engine
 
 import (
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/likeshistory/presets"
 	"reflect"
 	"slices"
 	"testing"

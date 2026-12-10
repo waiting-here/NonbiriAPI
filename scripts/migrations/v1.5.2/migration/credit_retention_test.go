@@ -7,7 +7,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
 )
 
 func TestCreditRetentionSeedsOnlyReleasedCandidates(t *testing.T) {

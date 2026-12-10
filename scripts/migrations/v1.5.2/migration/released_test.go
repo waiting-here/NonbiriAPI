@@ -29,7 +29,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
 )
 
 // The source program creates this populated database. Its own executable
@@ -70,7 +70,7 @@ func TestConvertReleasedAttendanceDatabase(t *testing.T) {
 		t.Skip("the pinned release gate supplies the source")
 	}
 	version, err := strconv.Atoi(os.Getenv("NONBIRI_UPGRADE_SOURCE_SCHEMA"))
-	manifests := map[int]string{55: legacyddl.Schema55ManifestHash, 56: legacyddl.Schema56ManifestHash, 59: legacyddl.Schema59ManifestHash, 62: legacyddl.Schema62ManifestHash}
+	manifests := map[int]string{55: legacyddl.Schema55ManifestHash, 56: legacyddl.Schema56ManifestHash, 59: legacyddl.Schema59ManifestHash, 62: legacyddl.Schema62ManifestHash, 63: legacyddl.Schema63ManifestHash}
 	if err != nil || manifests[version] == "" {
 		t.Fatal("unsupported attendance fixture", version, err)
 	}
@@ -93,7 +93,7 @@ func TestBlueWhaleUpgradePreservesRankingHistory(t *testing.T) {
 	}
 	for _, apply := range []bool{false, true} {
 		result, err := Run(t.Context(), path, vault, Options{Apply: apply})
-		if err != nil || result.SourceSchemaVersion != 59 || result.TargetSchemaVersion != 63 {
+		if err != nil || result.SourceSchemaVersion != 59 || result.TargetSchemaVersion != 64 {
 			t.Fatal(result, err)
 		}
 	}
@@ -330,7 +330,7 @@ func convertReleasedFixture(t *testing.T, fixtureEnv string, keyByte byte, versi
 					steps = append(steps, event.MigrationVersion)
 				}
 			}
-			want := slices.DeleteFunc([]int{55, 56, 59, 62, targetSchema}, func(step int) bool { return step <= version })
+			want := slices.DeleteFunc([]int{55, 56, 59, 62, 63, targetSchema}, func(step int) bool { return step <= version })
 			if got := slices.Compact(steps); !slices.Equal(got, want) {
 				t.Fatal("unexpected release transitions", got, want)
 			}
@@ -393,7 +393,7 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 	for _, tc := range []struct {
 		marker  int
 		message string
-	}{{53, "v1.3.12"}, {28, "v1.3.12"}, {db.CurrentSchemaVersion + 1, "newer"}, {54, "differs from the released schema"}, {55, "differs from the released schema"}, {56, "differs from the released schema"}, {59, "differs from the released schema"}, {62, "differs from the released schema"}, {57, "not a supported release"}, {58, "not a supported release"}, {60, "not a supported release"}, {61, "not a supported release"}} {
+	}{{53, "v1.3.12"}, {28, "v1.3.12"}, {db.CurrentSchemaVersion + 1, "newer"}, {54, "differs from the released schema"}, {55, "differs from the released schema"}, {56, "differs from the released schema"}, {59, "differs from the released schema"}, {62, "differs from the released schema"}, {63, "differs from the released schema"}, {57, "not a supported release"}, {58, "not a supported release"}, {60, "not a supported release"}, {61, "not a supported release"}} {
 		database, err := sql.Open("sqlite", path)
 		if err != nil {
 			t.Fatal(err)
@@ -554,38 +554,7 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 
 	// Give the veteran an unexpired ticket bought from both wallets.
 	liveID := "bw_" + strings.Repeat("4", 21) + "A"
-	tx, err = store.DB().BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	for _, asset := range []ledger.Asset{ledger.General, ledger.Game} {
-		wallet, err := ledger.CreateUserAssetAccount(t.Context(), tx, veteranID, asset, 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		external, err := ledger.CodedAssetAccount(t.Context(), tx, "external", asset)
-		if err != nil {
-			t.Fatal(err)
-		}
-		op, err := db.GenerateOpaqueID("op_")
-		if err != nil {
-			t.Fatal(err)
-		}
-		meta := ledger.Meta{OperationID: op, ActorUserID: veteranID, CreatedAt: 100}
-		var plan ledger.Plan
-		if asset == ledger.Game {
-			plan, err = ledger.NewAdminGameAdjustment(meta, wallet.ID, external.ID, ledger.AmountFromMilli(50000), "funding")
-		} else {
-			plan, err = ledger.NewAdminUserAdjustment(meta, wallet.ID, external.ID, ledger.AmountFromMilli(50000), 0, ledger.Amount{}, "funding")
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = ledger.Apply(t.Context(), tx, plan); err != nil {
-			t.Fatal(err)
-		}
-	}
+	tx = fundBlueWhaleWallets(t, store.DB(), veteranID)
 	ports, err := builtinfinance.ForModule(game.BlueWhaleID)
 	if err != nil {
 		t.Fatal(err)
@@ -632,7 +601,7 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 			checkTables = append(checkTables, p.Table)
 		}
 	}})
-	if err != nil || checkRes.Status != "ready" || checkRes.SourceSchemaVersion != 62 || checkRes.TargetSchemaVersion != 63 {
+	if err != nil || checkRes.Status != "ready" || checkRes.SourceSchemaVersion != 62 || checkRes.TargetSchemaVersion != 64 {
 		t.Fatalf("schema 62 --check failed: %+v %v", checkRes, err)
 	}
 	if len(checkRes.GatewayChanges) != 3 || !strings.Contains(checkRes.GatewayChanges[0], "above 128000") ||
@@ -668,11 +637,11 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 			applyTables = append(applyTables, p.Table)
 		}
 	}})
-	if err != nil || applyRes.Status != "converted" || applyRes.SourceSchemaVersion != 62 || applyRes.TargetSchemaVersion != 63 {
+	if err != nil || applyRes.Status != "converted" || applyRes.SourceSchemaVersion != 62 || applyRes.TargetSchemaVersion != 64 {
 		t.Fatalf("schema 62 --apply failed: %+v %v", applyRes, err)
 	}
-	if got := slices.Compact(applySteps); !slices.Equal(got, []int{63}) || !slices.Contains(applyTables, "lake_notes_casts") {
-		t.Fatalf("unexpected schema 62 -> 63 steps=%v tables=%v", applySteps, applyTables)
+	if got := slices.Compact(applySteps); !slices.Equal(got, []int{63, 64}) || !slices.Contains(applyTables, "lake_notes_casts") {
+		t.Fatalf("unexpected schema 62 -> 64 steps=%v tables=%v", applySteps, applyTables)
 	}
 
 	rerun, err := Run(t.Context(), path, vault, Options{Apply: true})
@@ -682,7 +651,7 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 
 	target, err := db.Open(path, vault)
 	if err != nil {
-		t.Fatal("open converted schema 63:", err)
+		t.Fatal("open converted schema 64:", err)
 	}
 	defer target.Close()
 
@@ -847,4 +816,41 @@ func TestGatewayRetirementUsesReleasedAdapterDefaults(t *testing.T) {
 			t.Fatalf("policy=%s valid=%v err=%v", tc.raw, tc.valid, err)
 		}
 	}
+}
+
+func fundBlueWhaleWallets(t *testing.T, database *sql.DB, owner int64) *sql.Tx {
+	t.Helper()
+	tx, err := database.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback() })
+	for _, asset := range []ledger.Asset{ledger.General, ledger.Game} {
+		wallet, err := ledger.CreateUserAssetAccount(t.Context(), tx, owner, asset, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		external, err := ledger.CodedAssetAccount(t.Context(), tx, "external", asset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, err := db.GenerateOpaqueID("op_")
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta := ledger.Meta{OperationID: op, ActorUserID: owner, CreatedAt: 100}
+		var plan ledger.Plan
+		if asset == ledger.Game {
+			plan, err = ledger.NewAdminGameAdjustment(meta, wallet.ID, external.ID, ledger.AmountFromMilli(50000), "funding")
+		} else {
+			plan, err = ledger.NewAdminUserAdjustment(meta, wallet.ID, external.ID, ledger.AmountFromMilli(50000), 0, ledger.Amount{}, "funding")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = ledger.Apply(t.Context(), tx, plan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return tx
 }

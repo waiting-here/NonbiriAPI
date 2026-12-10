@@ -55,7 +55,7 @@ type VoyageState struct {
 	Escort          *escortState        `json:"escort,omitempty"`
 	BoatOverloads   int                 `json:"boatOverloads"`
 	BoatLoss        float64             `json:"boatLoss"`
-	TideMinute      int                 `json:"tideMinute"`
+	TideCycle       int                 `json:"tideMinute"`
 	DangerZone      int                 `json:"dangerZone"`
 	NextZone        int                 `json:"nextZone"`
 	TideDamage      float64             `json:"tideDamage"`
@@ -67,10 +67,14 @@ type VoyageState struct {
 }
 
 func NewVoyage(mode string, seed uint32, w, h, challenge int, visual bool) *Run {
-	v := VoyageState{Seed: seed, Challenge: challenge, NextRole: "elite", NextArrival: 75, LastDraw: map[string]string{}, DangerZone: -1, NextZone: drawDistrict(seed, 1, -1), FreshInk: -1, InkCells: make(map[int]byte)}
+	v := VoyageState{Seed: seed, Challenge: challenge, NextRole: "elite", NextArrival: 75, LastDraw: map[string]string{}, DangerZone: -1, FreshInk: -1, InkCells: make(map[int]byte)}
 	if _, ok := routes[mode]; !ok || mode == "endless" || challenge < 0 || challenge > 10 || (challenge != 0 && mode != "express" && mode != "voyage") || !validView(w, h) {
 		return nil
 	}
+	if challenge >= 5 {
+		v.DangerZone = drawDistrict(seed, 0, -1)
+	}
+	v.NextZone = drawDistrict(seed, 1, v.DangerZone)
 	return newRun(mode, seed, w, h, visual, v)
 }
 

@@ -60,7 +60,7 @@ func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, c
 		if json.Unmarshal(decision.ResponseBody, &prior) != nil {
 			return View{}, ErrUnavailable
 		}
-		r, err := s.load(ctx, tx, prior.ID, user)
+		r, err := loadSession(ctx, tx, prior.ID, user)
 		if err != nil {
 			return View{}, err
 		}
@@ -80,14 +80,14 @@ func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, c
 		return View{}, err
 	}
 	if err == nil {
-		r, err := s.load(ctx, tx, existing, user)
+		r, err := loadSession(ctx, tx, existing, user)
 		if err != nil {
 			return View{}, err
 		}
 		if now < r.ExpiresAt {
 			return View{}, ErrConflict
 		}
-		if err = s.finish(ctx, tx, &r, "abandoned", now); err != nil {
+		if err = finishVoyage(ctx, tx, s.finance, &r, "abandoned", now); err != nil {
 			return View{}, err
 		}
 	}
@@ -164,7 +164,7 @@ func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, c
 	if err = idempotency.Complete(ctx, tx, decision, 201, receipt); err != nil {
 		return View{}, err
 	}
-	r, err := s.load(ctx, tx, id, user)
+	r, err := loadSession(ctx, tx, id, user)
 	if err != nil {
 		return View{}, err
 	}
@@ -227,12 +227,15 @@ func (s *Service) Resume(ctx context.Context, identity Identity, id, key string)
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, identity.UserID); err != nil {
 		return View{}, err
 	}
-	r, err := s.load(ctx, tx, id, identity.UserID)
+	r, err := loadSession(ctx, tx, id, identity.UserID)
 	if err != nil {
 		return View{}, err
 	}
 	if err = s.authorizeExisting(ctx, tx, r, identity, "resume"); err != nil {
 		return View{}, err
+	}
+	if r.CancellationReason != "" && r.Status == "cancelled" {
+		return receipt(ctx, tx, r)
 	}
 	actor := startActor(identity.UserID)
 	digest, _ := idempotency.RequestDigest(idempotency.DigestInput{
@@ -263,7 +266,7 @@ func (s *Service) Resume(ctx context.Context, identity Identity, id, key string)
 		return View{}, err
 	}
 	if err == nil {
-		active, err := s.load(ctx, tx, existing, identity.UserID)
+		active, err := loadSession(ctx, tx, existing, identity.UserID)
 		if err != nil {
 			return View{}, err
 		}
@@ -271,7 +274,7 @@ func (s *Service) Resume(ctx context.Context, identity Identity, id, key string)
 			return View{}, ErrConflict
 		}
 		active.LastHash = nil
-		if err = s.finish(ctx, tx, &active, "abandoned", now); err != nil {
+		if err = finishVoyage(ctx, tx, s.finance, &active, "abandoned", now); err != nil {
 			return View{}, err
 		}
 	}
@@ -299,7 +302,7 @@ func (s *Service) Resume(ctx context.Context, identity Identity, id, key string)
 	if err = idempotency.Complete(ctx, tx, decision, 200, receipt); err != nil {
 		return View{}, err
 	}
-	r, err = s.load(ctx, tx, id, identity.UserID)
+	r, err = loadSession(ctx, tx, id, identity.UserID)
 	if err != nil {
 		return View{}, err
 	}

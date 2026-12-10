@@ -100,8 +100,8 @@ func TestVoyageAuthority(t *testing.T) {
 			t.Fatalf("%+v: %v", tc, err)
 		}
 	}
-	lost, err := VerifyRun(ctx, 42, "express", 10, nil, replayBody(t, circle(0, 8536, 205, 365, 784, 1434, 1819, 2712, 3545, 3970, 4377, 4754, 5037, 5047, 5512, 5775, 5794, 6665, 7341, 7793, 8372), false), "finish")
-	if err != nil || lost.Won || lost.Returned || lost.Score != 13899 {
+	lost, err := VerifyRun(ctx, 42, "express", 10, nil, replayBody(t, circle(0, 7383, 205, 365, 784, 1434, 1819, 2712, 3545, 3970, 4377, 4754, 5037, 5047, 5512, 5775, 5794, 6665, 7341), false), "finish")
+	if err != nil || lost.Won || lost.Returned || lost.Score != 10602 || lost.Ticks != 7383 {
 		t.Fatalf("A10: %+v %v", lost, err)
 	}
 	escort, err := VerifyRun(ctx, 42, "escort", 0, nil, replayBody(t, circle(0, 2695, 392, 529, 1504, 2019, 2683), false), "finish")
@@ -196,7 +196,7 @@ func TestAdvancementAcrossGroupAndShield(t *testing.T) {
 func TestTideInkAndPilotHealth(t *testing.T) {
 	r := NewVoyage("express", 42, 800, 600, 10, false)
 	announced := r.NextZone
-	r.ticks = 3600
+	r.ticks = 1800
 	r.tickDanger()
 	if r.DangerZone != announced || r.NextZone == announced || district(r.Player) != -1 {
 		t.Fatal("wrong tide transition")

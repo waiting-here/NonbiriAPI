@@ -40,7 +40,7 @@ func (r *Run) Frame(dst []byte) []byte {
 	if r.Mode == "bossrush" && r.BossesDown < len(r.BossOrder) {
 		header.NextBoss = r.BossOrder[r.BossesDown]
 	}
-	if r.Challenge >= 5 && (r.ticks+300)/3600 > r.TideMinute {
+	if r.Challenge >= 5 && (r.ticks+tideWarningTicks)/tideCycleTicks > r.TideCycle {
 		header.WarningZone = r.NextZone
 	}
 	for k, c := range r.InkCells {

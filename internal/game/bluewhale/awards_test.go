@@ -224,3 +224,56 @@ func TestRepeatCheckpointReleasesUnusedCapacityAndZeroRewardUnlocks(t *testing.T
 		t.Fatal(general, game)
 	}
 }
+
+func TestCancelledDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T) {
+	f := newFixture(t)
+	who := Identity{UserID: f.user}
+	v, err := f.s.Start(f.ctx, f.user, "voyage", "tide-cancel-voyage-ticket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This ticket predates the rule change and is allowed to finish its standard segment.
+	f.exec(`UPDATE game_bluewhale_sessions SET challenge=5 WHERE id=?`, v.ID)
+	f.result(replay.Result{Won: true, Score: 1920, Ticks: 72001, Snapshot: []byte(`{"phase":"won"}`)})
+	v, err = f.s.Checkpoint(f.ctx, who, v.ID, pickBody)
+	if err != nil || v.Standard == nil || !v.Standard.FirstClear {
+		t.Fatal(v, err)
+	}
+	f.result(replay.Result{Score: 2020, Ticks: 82000, Progress: &replay.Milestone{Progress: 9, Score: 2000, Ticks: 81001}, Snapshot: []byte(`{"phase":"pick"}`)})
+	v, err = f.s.Seal(f.ctx, who, v.ID, pickBody)
+	if err != nil || !v.FirstClear || v.Mark == nil || !v.Mark.Live {
+		t.Fatal(v, err)
+	}
+	f.checkRows(1)
+	f.now.Add(2 * 86400 * 1000)
+	tx, err := f.db.BeginTx(f.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = CancelVoyageTx(f.ctx, tx, f.s.finance, f.user, v.ID, "tide_rules_changed", f.now.Load()/1000); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range []func() (View, error){
+		func() (View, error) { return f.s.Finish(f.ctx, who, v.ID, returnBody) },
+		func() (View, error) { return f.s.Seal(f.ctx, who, v.ID, pickBody) },
+		func() (View, error) { return f.s.Checkpoint(f.ctx, who, v.ID, pickBody) },
+		func() (View, error) { return f.s.Resume(f.ctx, who, v.ID, "late-resume-after-upgrade") },
+	} {
+		got, err := request()
+		if err != nil || got.Status != "cancelled" || got.CancellationReason != "tide_rules_changed" || got.Standard == nil || got.Standard.Score != 1920 || got.Mark == nil || got.Mark.Live || got.Mark.Score != 2000 || !got.FirstClear {
+			t.Fatal(got, err)
+		}
+	}
+	f.checkRows(0)
+	if general, game := f.balances(); general != 1101000 || game != 3000 {
+		t.Fatal(general, game)
+	}
+	state, err := f.s.State(f.ctx, who)
+	if err != nil || state.Current == nil || state.Current.Status != "cancelled" || len(state.Sealed) != 0 || len(state.Progress.Clears["voyage"]) != 1 || len(state.Progress.Clears["endless"]) != 1 {
+		t.Fatal(state, err)
+	}
+}
