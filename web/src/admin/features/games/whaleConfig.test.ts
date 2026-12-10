@@ -38,6 +38,7 @@ export const sampleValues = {
 describe('Whale Haven economics', () => {
   it('round-trips exact display amounts up to the wallet ceiling', () => {
     expect(readField('8999999999999.999', field)).toBe(8_999_999_999_999_999);
+    expect(readField('20000.001', { ...field, unit: 'credits' })).toBe(20_000_001);
     expect(displayValue(8_999_999_999_999_999, field.unit)).toBe('8999999999999.999');
     expect(readField('3.0001', field)).toBeNull();
     expect(readField('1e5', field)).toBeNull();

@@ -2781,7 +2781,7 @@
       gap: 0.22rem;
     }
 
-    .hud-wallets .hud-resource:nth-child(3) {
+    .hud-resource--food {
       display: none;
     }
 

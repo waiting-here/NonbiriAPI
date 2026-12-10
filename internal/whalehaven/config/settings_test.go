@@ -132,7 +132,9 @@ func TestDefaultEconomy(t *testing.T) {
 		}
 		units[f.Key] = f.Unit
 	}
-	if units["feed_chazuke_price_milli"] != "general_credits" || units["feed_silver_fish_price_milli"] != "game_credits" || units["feed_sweet_shrimp_price_milli"] != "game_credits" || units["feed_berry_teacake_price_milli"] != "game_credits" {
-		t.Fatalf("unexpected feed price units: %v", units)
+	for _, id := range []string{"chazuke", "silver_fish", "sweet_shrimp", "berry_teacake"} {
+		if unit := units["feed_"+id+"_price_milli"]; unit != "credits" {
+			t.Fatalf("feed %s price unit: %s", id, unit)
+		}
 	}
 }

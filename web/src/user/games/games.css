@@ -469,7 +469,8 @@ button .game-money__unit {
   min-width: 0;
   line-height: var(--nb-line-tight);
 }
-.game-wallets .game-money {
+.game-wallets .game-money,
+.game-wallets .nb-amount {
   white-space: normal;
   overflow-wrap: break-word;
   word-break: normal;

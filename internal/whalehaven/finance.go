@@ -1,7 +1,6 @@
 package whalehaven
 
 import (
-	"errors"
 	"math"
 
 	"github.com/waiting-here/NonbiriAPI/internal/activities"
@@ -9,25 +8,37 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules"
 )
 
-func purchase(w *world, r *resident, op string, asset ledger.Asset, cost int64) error {
-	wallet, err := ledger.UserAssetAccount(w.ctx, w.tx, r.id, asset)
+func purchase(w *world, r *resident, op string, cost int64) error {
+	game, err := ledger.UserAssetAccount(w.ctx, w.tx, r.id, ledger.Game)
 	if err != nil {
 		return err
 	}
-	platform, err := ledger.CodedAssetAccount(w.ctx, w.tx, "platform", asset)
+	general, err := ledger.UserAccount(w.ctx, w.tx, r.id)
 	if err != nil {
 		return err
 	}
-	plan, err := ledger.NewWhaleFeedAssetPurchase(ledger.Meta{OperationID: op, ActorUserID: r.id, CreatedAt: w.now / 1000}, wallet.ID, platform.ID, asset, ledger.AmountFromMilli(cost))
+	payment, err := ledger.SplitGamePayment(ledger.AmountFromMilli(cost), general.Balance, game.Balance)
+	if err != nil {
+		return err
+	}
+	gamePlatform, err := ledger.CodedAssetAccount(w.ctx, w.tx, "platform", ledger.Game)
+	if err != nil {
+		return err
+	}
+	generalPlatform, err := ledger.CodedAccount(w.ctx, w.tx, "platform")
+	if err != nil {
+		return err
+	}
+	plan, err := ledger.NewWhaleFeedPurchase(ledger.Meta{OperationID: op, ActorUserID: r.id, CreatedAt: w.now / 1000},
+		ledger.AccountPair{Game: game.ID, General: general.ID},
+		ledger.AccountPair{Game: gamePlatform.ID, General: generalPlatform.ID}, payment)
 	if err != nil {
 		return err
 	}
 	_, err = ledger.Apply(w.ctx, w.tx, plan)
-	if errors.Is(err, ledger.ErrInsufficientBalance) && asset == ledger.General {
-		return &problem{"insufficient_balance", "通用悠哉积分不足，请调整购买数量。"}
-	}
 	return err
 }
+
 func (w *world) quote(r *resident, lots int64) (rules.ExchangeQuote, error) {
 	if !w.master || !w.config.Enabled || !w.config.ExchangeEnabled {
 		return rules.ExchangeQuote{}, &problem{"feature_disabled", "鲸币兑出当前已关闭。"}

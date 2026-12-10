@@ -1,3 +1,4 @@
+import { ApiError } from '@shared/query/http';
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
@@ -102,7 +103,7 @@ const sampleValues: Record<string, number> = {
   daily_social_pearls: 5,
 };
 
-describe('Whale Haven bowl precision, status split, and chazuke general-credits feed', () => {
+describe('Whale Haven bowl precision, status split, and meals paid with available credits', () => {
   it('registers needs_keeper_meal after hungry and formats sub-gram bowls and <=10g nearly-full labels', () => {
     expect(WHALE_HOME_STATUSES.indexOf('needs_keeper_meal')).toBe(
       WHALE_HOME_STATUSES.indexOf('hungry') + 1,
@@ -122,11 +123,13 @@ describe('Whale Haven bowl precision, status split, and chazuke general-credits 
     expect(bowlRefillStatusLabel(360, 360, en)).toBe('Bowl full');
   });
 
-  it('contrasts general credits on chazuke against game credits directly on grid cards and purchase controls even with 0 game credits', async () => {
+  it('shows prices, game-first payment and exact shortfall as quantity changes', async () => {
     const onBuyFeed = vi.fn();
     const { user } = await renderWithProviders(
       <Backpack
-        snapshot={makeSnapshot()}
+        snapshot={makeSnapshot({
+          wallet: { ...makeSnapshot().wallet, gameMilli: '625000', generalMilli: '19374999' },
+        })}
         values={sampleValues}
         onBuyFeed={onBuyFeed}
         onUseFeed={vi.fn()}
@@ -141,8 +144,8 @@ describe('Whale Haven bowl precision, status split, and chazuke general-credits 
     const inventory = screen.getByRole('region', { name: '物品栏' });
     const riceSlot = within(inventory).getByRole('button', { name: /白米饭/ });
     const chazukeSlot = within(inventory).getByRole('button', { name: /茶泡饭/ });
-    expect(riceSlot).toHaveTextContent('10,000 游戏积分');
-    expect(chazukeSlot).toHaveTextContent('20,000 通用悠哉积分');
+    expect(riceSlot).toHaveTextContent('10,000 积分');
+    expect(chazukeSlot).toHaveTextContent('20,000 积分');
     expect(chazukeSlot.querySelector('img')).toHaveAttribute(
       'src',
       '/assets/whale-haven/props/rice-bowl-chazuke.webp',
@@ -151,9 +154,10 @@ describe('Whale Haven bowl precision, status split, and chazuke general-credits 
     await user.click(chazukeSlot);
     const selection = screen.getByRole('region', { name: '当前道具' });
     expect(within(selection).getByRole('heading', { name: '茶泡饭' })).toBeVisible();
-    expect(selection).toHaveTextContent('当前可用');
-    expect(selection).toHaveTextContent('50,000');
-    expect(selection).toHaveTextContent('通用悠哉积分');
+    expect(selection).toHaveTextContent('625 游戏积分');
+    expect(selection).toHaveTextContent('19,374.999 通用积分');
+    expect(selection).toHaveTextContent('还差 0.001 积分');
+    expect(selection).not.toHaveTextContent('180g');
 
     const qtyInput = within(selection).getByRole('spinbutton', { name: /购买份数/ });
     await user.clear(qtyInput);
@@ -193,7 +197,7 @@ describe('Whale Haven bowl precision, status split, and chazuke general-credits 
     };
     vi.mocked(fetchProfile).mockResolvedValue(baseProfile);
     vi.mocked(performWhaleAction)
-      .mockRejectedValueOnce(new Error('通用悠哉积分不足，需要 40,000。'))
+      .mockRejectedValueOnce(new ApiError('insufficient_balance', '积分不足。', 409))
       .mockImplementationOnce(async () => ({
         ...baseProfile,
         snapshot: makeSnapshot({
@@ -228,15 +232,13 @@ describe('Whale Haven bowl precision, status split, and chazuke general-credits 
 
     await view.user.click(within(confirmDialog).getByRole('button', { name: 'Confirm' }));
     expect(await within(confirmDialog).findByRole('alert')).toHaveTextContent(
-      '通用悠哉积分不足，需要 40,000。',
+      'Your available game and general credits do not cover this purchase.',
     );
     expect(qtyInput).toHaveValue(2);
 
     await view.user.click(within(confirmDialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Purchased Ochazuke rice bowl ×2 with general credits.',
-    );
+    expect(await screen.findByRole('status')).toHaveTextContent('Purchased Ochazuke rice bowl ×2.');
     expect(screen.getByText('Nearly full')).toBeInTheDocument();
     expect(view.queryClient.getQueryState(coreKeys.session)?.isInvalidated).toBe(true);
     expect(view.queryClient.getQueryState(meKey)?.isInvalidated).toBe(true);
