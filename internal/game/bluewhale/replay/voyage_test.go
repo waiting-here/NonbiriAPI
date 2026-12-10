@@ -247,6 +247,38 @@ func TestTideInkAndPilotHealth(t *testing.T) {
 		t.Fatal("drain left footprints")
 	}
 }
+func TestTideBoundaryHealsTheAnnouncedDistrictAndProtectsCenterAndDash(t *testing.T) {
+	r := NewVoyage("voyage", 42, 1280, 720, 8, false)
+	// This seed starts in the upper left and announces the upper right.
+	oldDistrict, newDistrict := Point{40, 40}, Point{worldW - 40, 40}
+	if r.DangerZone != district(oldDistrict) || r.NextZone != district(newDistrict) {
+		t.Fatal(r.DangerZone, r.NextZone)
+	}
+	enemy := &Foe{Point: oldDistrict, HP: 50, MaxHp: 100}
+	boss := &Foe{Point: newDistrict, HP: 50, MaxHp: 100, data: enemyType{boss: true}}
+	boss.Shield = 10
+	r.Foes = []*Foe{enemy, boss}
+	r.Player = Point{worldW / 2, worldH / 2}
+	r.ticks = tideCycleTicks
+	r.tickDanger()
+	healed := enemy.HP
+	if r.DangerZone != district(newDistrict) || healed <= 50 || boss.Shield != 10 || r.TideDamage != 0 {
+		t.Fatal(healed, boss.Shield, r.TideDamage)
+	}
+	r.ticks++
+	r.Player = newDistrict
+	r.crossed = true
+	r.tickDanger()
+	if enemy.HP != healed || boss.HP != 50 || boss.Shield <= 10 || r.TideDamage != 0 {
+		t.Fatal(enemy.HP, boss.HP, boss.Shield, r.TideDamage)
+	}
+	r.crossed = false
+	r.tickDanger()
+	if r.TideDamage <= 0 {
+		t.Fatal("ordinary movement in the new district did not accrue damage")
+	}
+}
+
 func TestEscortLandingAndDamage(t *testing.T) {
 	for _, saved := range []int{0, 1, 3} {
 		r := NewVoyage("escort", 7, 800, 600, 0, false)
