@@ -49,16 +49,6 @@ func readSettings(ctx context.Context, query interface {
 	if err = json.Unmarshal([]byte(raw), &result); err != nil {
 		return Settings{}, nil, Actor{}, err
 	}
-	refreshDefaultTemplate(&result)
-	result.ToolDescriptions = mergeToolDescriptions(defaultToolDescriptions(), result.ToolDescriptions)
-	if result.Tools == nil {
-		result.Tools = map[string]bool{}
-	}
-	for _, name := range toolNames {
-		if _, configured := result.Tools[name]; !configured {
-			result.Tools[name] = true
-		}
-	}
 	result.Revision, result.Mode, result.SearchHasKey = revision, mode, len(secret) > 0
 	return result, secret, Actor{ID: owner, Role: "admin", Label: label}, nil
 }

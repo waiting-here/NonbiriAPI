@@ -717,7 +717,7 @@ function AgentConfigForm({
                         <Toggle
                           disabled={busy}
                           label={t(toolLabels[name]!)}
-                          checked={draft.tools[name] ?? true}
+                          checked={draft.tools[name]}
                           onChange={(checked) =>
                             patch({ tools: { ...draft.tools, [name]: checked } })
                           }
@@ -814,11 +814,11 @@ export function AdminSettings({ account, active }: { account: string; active: bo
   const [section, setSection] = useState<'drivers' | 'accounts' | 'conversation' | 'tools'>(
     'drivers',
   );
-  const [legacyOpen, setLegacyOpen] = useState(false);
+  const [defaultDriverOpen, setDefaultDriverOpen] = useState(false);
   const driver = useQuery({
     queryKey: [...agentRoot('admin', account), 'driver'],
     queryFn: ({ signal }) => getDriver(signal),
-    enabled: active && section === 'drivers' && legacyOpen,
+    enabled: active && section === 'drivers' && defaultDriverOpen,
     retry: false,
   });
   const settings = useQuery({
@@ -852,9 +852,9 @@ export function AdminSettings({ account, active }: { account: string; active: bo
             <DriverPanel key={account} account={account} active={active} />
             <Fold
               lazy
-              open={legacyOpen}
-              onOpenChange={setLegacyOpen}
-              title={t('common.agent.drivers.legacy')}
+              open={defaultDriverOpen}
+              onOpenChange={setDefaultDriverOpen}
+              title={t('common.agent.drivers.defaultDriver')}
             >
               {driver.isPending ? (
                 <LoadingState />

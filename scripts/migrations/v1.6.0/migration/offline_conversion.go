@@ -393,6 +393,16 @@ DROP INDEX idx_credit_entries_history;`)
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "agent_request_settings", "carry forward the default assistant driver", func() error {
+		return migrateDefaultDriver(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 64, "ai_agent_settings", "preserve assistant templates and tool settings", func() error {
+		return migrateAssistantSettings(ctx, tx)
+	}); err != nil {
+		return err
+	}
 	// Both target checks run on this exclusive transaction on every conversion.
 	if err := targetStep(ctx, "target_foreign_keys", "target foreign key validation", func() error { return checkForeignKeys(ctx, tx, "PRAGMA foreign_key_check") }); err != nil {
 		return err
