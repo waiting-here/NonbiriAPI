@@ -663,8 +663,11 @@ test('matching presets remain suggestions until an entry is explicitly selected'
     const page = await owner.newPage();
     const writes: string[] = [];
     page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      // Loading the page also saves the foreground language, independently of the draft.
+      if (request.method() === 'PUT' && path === '/api/me/foreground-language') return;
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()))
-        writes.push(request.method() + ' ' + new URL(request.url()).pathname);
+        writes.push(request.method() + ' ' + path);
     });
     const url =
       state.user_url + '/endpoints?connection_id=' + connection.id + '&connection_view=entries';
