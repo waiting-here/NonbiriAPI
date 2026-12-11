@@ -5,7 +5,7 @@ import {
   decimalValue,
   enumValue,
   responseRecord,
-  entryPayment,
+  gamePayment,
   invalidResponse,
   opaqueID,
   publicIdentity,
@@ -111,6 +111,13 @@ function presentationLength(
   return value;
 }
 
+function fishingPayment(record: Record<string, unknown>) {
+  return {
+    rulesVersion: safeInteger(record.rules_version, 1, 2, 'fishing rules'),
+    payment: gamePayment(record.payment, 'fishing payment'),
+  };
+}
+
 export function normalizeFishingPending(value: unknown): FishingSettlementPending {
   const record = responseRecord(
     value,
@@ -143,7 +150,7 @@ export function normalizeFishingPending(value: unknown): FishingSettlementPendin
     invalidResponse('fishing pending matrix');
   const entryTotal = creditsValue(record.entry_total, { positive: true }, 'fishing entry total');
   return {
-    ...entryPayment(record, entryTotal, 'fishing'),
+    ...fishingPayment(record),
     batchID: opaqueID(record.batch_id, 'fb_', 'fishing batch id'),
     bait: bait(record.bait, 'fishing bait'),
     count: count(record.count, 'fishing count'),
@@ -191,7 +198,7 @@ export function normalizeFishingResult(value: unknown): FishingBatchResult {
   const entryTotal = creditsValue(record.entry_total, { positive: true }, 'fishing entry total');
   if (!Array.isArray(record.outcomes) || record.outcomes.length !== parsedCount)
     invalidResponse('fishing outcomes');
-  const funding = entryPayment(record, entryTotal, 'fishing');
+  const funding = fishingPayment(record);
   const outcomes = record.outcomes.map((value, index) => {
     const outcome = responseRecord(
       value,
