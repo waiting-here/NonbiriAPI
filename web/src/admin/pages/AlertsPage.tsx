@@ -193,6 +193,17 @@ export function AlertsPage() {
   const copy = i18n.language.startsWith('zh') ? alertDetailCopy.zh : alertDetailCopy.en;
   const workerLabel = (status: string) =>
     copy.workerStatus[status as keyof typeof copy.workerStatus] ?? status;
+  const domainLabel = (name: string) =>
+    copy.activityDomains[name as keyof typeof copy.activityDomains] ?? name;
+  const failureLabel = (code: string) => copy.failures[code as keyof typeof copy.failures] ?? code;
+  function workerFact(key: string, value: string) {
+    if (key === 'worker_domain') return domainLabel(value);
+    if (key === 'worker_failure') {
+      const parts = value.split(' / ');
+      if (parts.length === 2) return `${domainLabel(parts[0])} · ${failureLabel(parts[1])}`;
+    }
+    return value;
+  }
   const client = useQueryClient();
   const session = useAdminSession();
   const [searchParams, setSearchParams] = useSearchState();
@@ -563,8 +574,7 @@ export function AlertsPage() {
               <div className="nb-inline">
                 {retention.failures.map(({ domain, code }) => (
                   <span key={domain}>
-                    <code>{domain}</code> ·{' '}
-                    {copy.failures[code as keyof typeof copy.failures] ?? code}
+                    {domainLabel(domain)} · {failureLabel(code)}
                   </span>
                 ))}
               </div>
@@ -715,7 +725,7 @@ export function AlertsPage() {
                               : detail.data.alert.subtype === 'return_detected' &&
                                   fact.key === 'marker_issued_at'
                                 ? formatDateTime(Number(fact.value))
-                                : fact.value}
+                                : workerFact(fact.key, fact.value)}
                           </dd>
                         </div>
                       ))}

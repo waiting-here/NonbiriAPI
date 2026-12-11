@@ -114,7 +114,7 @@ describe('administrator alerts page', () => {
                     state === 'scheduled'
                       ? []
                       : [
-                          { domain: 'charity', code: 'deadline_exceeded' },
+                          { domain: 'image_activity', code: 'deadline_exceeded' },
                           { domain: 'audits', code: 'invariant_violation' },
                         ],
                 },
@@ -131,7 +131,7 @@ describe('administrator alerts page', () => {
       });
       const button = await screen.findByRole('button', { name: '恢复清理' });
       expect(screen.getByText(/部分模块已暂停/)).toBeVisible();
-      expect(screen.getByText(/执行超时/)).toHaveTextContent('charity');
+      expect(screen.getByText(/执行超时/)).toHaveTextContent('喵帕斯的绘本');
       expect(screen.getByRole('link', { name: '查看容量设置' })).toHaveAttribute(
         'href',
         '/settings?group=limits',

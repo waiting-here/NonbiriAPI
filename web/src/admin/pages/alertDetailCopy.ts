@@ -51,6 +51,13 @@ export const alertDetailCopy = {
     statusUnavailable: 'Some maintenance details could not be loaded.',
     changed: 'Cleanup status changed. Check the latest result before trying again.',
     queuedHelp: 'The worker has yet to finish. Refresh to check the result.',
+    activityDomains: {
+      governance: 'Activities and account policies (earlier versions)',
+      inactivity: 'Account inactivity',
+      image_activity: 'Picture Book',
+      lake_notes: 'Lake Notes',
+      gacha: 'Gacha and shop',
+    },
     failures: {
       invariant_violation: 'Consistency check failed',
       deadline_exceeded: 'Timed out',
@@ -177,6 +184,13 @@ export const alertDetailCopy = {
     statusUnavailable: '部分维护状态暂时无法读取。',
     changed: '清理状态已变化，请核对最新结果后再操作。',
     queuedHelp: '后台尚未完成，请刷新查看结果。',
+    activityDomains: {
+      governance: '活动与账号策略（旧版合计）',
+      inactivity: '低活跃策略',
+      image_activity: '喵帕斯的绘本',
+      lake_notes: '垂钓手记',
+      gacha: '抽卡与商店',
+    },
     failures: {
       invariant_violation: '一致性检查失败',
       deadline_exceeded: '执行超时',

@@ -97,36 +97,25 @@ func TestLakeRootRecoveryMaintenanceExportAndDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("GET", base+"/casts/"+started.Cast.ID, nil, 0, &current)
-	if !current.Cast.Paused || current.Cast.AckTick != 1 || current.Cast.State.Plan != started.Cast.State.Plan || current.Profile.Profile.Coins != "6" {
+	if current.Cast.Phase != "cancelled" || !current.Cast.Paused || current.Cast.AckTick != 1 || current.Cast.State.Plan != started.Cast.State.Plan || current.Profile.Profile.Coins != "6" {
 		t.Fatalf("startup lost the confirmed cast: %+v", current)
 	}
 	if err := f.store.DB().QueryRow("SELECT active_elapsed_ns FROM lake_notes_casts WHERE id=?", current.Cast.ID).Scan(&elapsedAfter); err != nil || elapsedBefore != elapsedAfter {
 		t.Fatalf("startup accrued offline time: %d -> %d, %v", elapsedBefore, elapsedAfter, err)
 	}
-	call("POST", base+"/casts/"+current.Cast.ID+"/resume", lakenotes.ControlInput{Generation: current.Cast.Generation, ExpectedRevision: current.Cast.Revision}, 0, &current)
+	// Restart cancelled the previous cast. Exercise retention with two live leases.
+	call("POST", base+"/casts", lakenotes.StartInput{ExpectedProfileRevision: current.Profile.Revision}, 0, &current)
 	call("GET", base+"/profile", nil, 2, &profile)
 	call("POST", base+"/casts", lakenotes.StartInput{ExpectedProfileRevision: profile.Revision}, 2, &other)
 	f.offset.Add(10)
-	work, err := f.app.Load().activityRuntime.retainLakeNotes(context.Background(), f.now().Unix(), 1, time.Now().Add(time.Second))
-	if err != nil || work.Processed != 1 || !work.More {
-		t.Fatalf("lake retention budget: %+v %v", work, err)
-	}
-	paused = 0
-	for batch := 0; batch < 16; batch++ {
-		before := paused
-		if err := f.store.DB().QueryRow("SELECT count(*) FROM lake_notes_casts WHERE paused=1 AND id IN (?,?)", current.Cast.ID, other.Cast.ID).Scan(&paused); err != nil || paused > before+1 {
-			t.Fatalf("retention exceeded its row budget: %d -> %d, %v", before, paused, err)
+	for batch := 1; batch <= 2; batch++ {
+		work, err := f.app.Load().activityRuntime.retainLakeNotes(context.Background(), f.now().Unix(), 1, time.Now().Add(time.Second))
+		if err != nil || work.Processed != 1 || work.More != (batch == 1) {
+			t.Fatalf("lake retention batch %d: %+v %v", batch, work, err)
 		}
-		if paused == 2 {
-			break
+		if err := f.store.DB().QueryRow("SELECT count(*) FROM lake_notes_casts WHERE paused=1 AND id IN (?,?)", current.Cast.ID, other.Cast.ID).Scan(&paused); err != nil || paused != batch {
+			t.Fatalf("lake retention batch %d paused %d casts: %v", batch, paused, err)
 		}
-		work, err = f.app.Load().activityRuntime.retainLakeNotes(context.Background(), f.now().Unix(), 1, time.Now().Add(time.Second))
-		if err != nil || work.Processed != 1 {
-			t.Fatalf("retention stopped before reaching expired casts: %+v %v", work, err)
-		}
-	}
-	if paused != 2 {
-		t.Fatal("retention did not reach both expired casts")
 	}
 	f.call("POST", "/admin/api/maintenance/enable", map[string]any{
 		"expected_revision": "2", "reason": "planned maintenance", "confirmation": true,
@@ -156,8 +145,20 @@ func TestLakeRootRecoveryMaintenanceExportAndDeletion(t *testing.T) {
 		t.Fatalf("export: %d %s", exported.Code, exported.Body.String())
 	}
 	lake := document.LakeNotes
-	if document.SchemaVersion != lifecycle.SchemaVersion || lake.Profile.Coins != "6" || len(lake.Casts) != 1 || lake.Casts[0].AckTick != 1 || len(lake.Entries) != 0 || len(lake.Exchanges) != 1 || lake.Exchanges[0].SourceAmount != "2000" {
+	if document.SchemaVersion != lifecycle.SchemaVersion || lake.Profile.Coins != "6" || len(lake.Casts) != 2 || len(lake.Entries) != 0 || len(lake.Exchanges) != 1 || lake.Exchanges[0].SourceAmount != "2000" {
 		t.Fatalf("export omitted personal progress or receipts: %+v", lake)
+	}
+	var original, later lifecycle.LakeCastExport
+	for _, cast := range lake.Casts {
+		switch cast.ID {
+		case started.Cast.ID:
+			original = cast
+		case current.Cast.ID:
+			later = cast
+		}
+	}
+	if original.Phase != "cancelled" || original.AckTick != 1 || later.Phase != "waiting" || !later.Paused {
+		t.Fatalf("exported casts after restart and retention: %+v", lake.Casts)
 	}
 	for _, internal := range []string{"reward_plan", "request_hash", "active_elapsed_ns", "lease_until_ns"} {
 		if strings.Contains(exported.Body.String(), `"`+internal+`"`) {

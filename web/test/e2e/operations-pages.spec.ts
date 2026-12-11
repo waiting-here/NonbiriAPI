@@ -441,9 +441,19 @@ test('cleanup status and dates stay distinct across resolution filters', async (
             resolved: paused,
             resolved_at: paused ? 1800000010 : null,
           },
+          {
+            id: '2',
+            kind: 'worker_checkpoint_failed',
+            message: 'Account lifecycle worker failed: internal_retryable',
+            ref: 'lifecycle_retention_v1',
+            subject_user_id: null,
+            created_at: 1799999990,
+            resolved: paused,
+            resolved_at: paused ? 1800000010 : null,
+          },
         ],
         next_cursor: null,
-        pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
+        pagination: { page: '1', page_size: 20, total_items: '2', total_pages: '1' },
         maintenance: {
           headers: {
             used_bytes: paused ? 1048576 : 0,
@@ -458,7 +468,7 @@ test('cleanup status and dates stay distinct across resolution filters', async (
             next_attempt_at: 1800021600,
             failures: paused
               ? [
-                  { domain: 'charity', code: 'deadline_exceeded' },
+                  { domain: 'lake_notes', code: 'deadline_exceeded' },
                   { domain: 'audits', code: 'invariant_violation' },
                 ]
               : [],
@@ -467,6 +477,8 @@ test('cleanup status and dates stay distinct across resolution filters', async (
       },
     });
     await page.goto(`${ADMIN_ORIGIN}/alerts?resolved=${paused}`);
+    await expect(page.getByRole('cell', { name: '后台任务执行失败', exact: true })).toBeVisible();
+    if (paused) await expect(page.getByText('垂钓手记 · 执行超时')).toBeVisible();
     const schedule = page.locator('.alerts-schedule');
     await expect(schedule).toContainText('上次全部完成');
     await expect(schedule).toContainText('下次调度');
