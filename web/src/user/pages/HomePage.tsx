@@ -1,3 +1,4 @@
+import { HomeCoast } from '../features/core/HomeCoast';
 import {
   CancelledError,
   useMutation,
@@ -901,6 +902,7 @@ export function HomeDashboard({
   return (
     <div className="page core-page core-stack home-page">
       <div className="home-welcome">
+        <HomeCoast />
         <PageHeader
           title={t('home.title', { name: user.guild_nick || user.username })}
           actions={
