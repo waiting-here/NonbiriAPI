@@ -25,8 +25,13 @@ func EmptyMessageOption(field string, raw json.RawMessage) bool {
 	default:
 		return false
 	}
-	return null || len(raw) >= 2 && raw[0] == first && raw[len(raw)-1] == last &&
-		len(bytes.Trim(raw[1:len(raw)-1], whitespace)) == 0
+	return null || emptyJSONContainer(raw, first, last)
+}
+
+// The caller has already parsed the value as JSON.
+func emptyJSONContainer(raw []byte, first, last byte) bool {
+	return len(raw) >= 2 && raw[0] == first && raw[len(raw)-1] == last &&
+		len(bytes.Trim(raw[1:len(raw)-1], " \t\r\n")) == 0
 }
 
 // ApplyRolePolicy changes extra roles once on an independent logical request.

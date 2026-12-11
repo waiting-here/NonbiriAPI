@@ -64,7 +64,7 @@ type callerPromptDetails struct {
 
 func translateNonStream(body []byte, publicModel string, started time.Time, continuationIDs ...string) ([]byte, connectorcontract.Usage, []string, error) {
 	root, err := strictObject(body)
-	if err != nil || !onlyKeys(root, "id", "type", "role", "model", "content", "stop_reason", "stop_sequence", "stop_details", "container", "usage", "diagnostics") || !emptyDiagnostics(root["diagnostics"]) {
+	if err != nil || hasValue(root["error"]) {
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
 	var id, kind, role, upstreamModel string
@@ -78,8 +78,8 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 	if err != nil {
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
-	containerPresent, err := validateContainer(root["container"])
-	if err != nil || containerPresent {
+	// A non-null container refers to hosted state that Chat cannot replay.
+	if hasValue(root["container"]) {
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
 	if err := validateStopDetails(root["stop_details"], finish); err != nil {
@@ -89,7 +89,7 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
 	var blocks []json.RawMessage
-	if json.Unmarshal(root["content"], &blocks) != nil || len(blocks) > maxMessages {
+	if json.Unmarshal(root["content"], &blocks) != nil || blocks == nil || len(blocks) > maxMessages {
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
 	var content strings.Builder
@@ -116,7 +116,7 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 				return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 			}
 			var text string
-			if json.Unmarshal(block["text"], &text) != nil {
+			if isNull(block["text"]) || json.Unmarshal(block["text"], &text) != nil {
 				return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 			}
 			content.WriteString(text)
@@ -180,7 +180,7 @@ func translateNonStream(body []byte, publicModel string, started time.Time, cont
 	if finish == "tool_calls" && len(tools) == 0 || len(tools) > 0 && finish != "tool_calls" && finish != "length" {
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
-	usage, err := parseAnthropicUsage(root["usage"], true)
+	usage, err := parseAnthropicUsage(root["usage"])
 	if err != nil {
 		return nil, connectorcontract.Usage{}, nil, ErrInvalidResponse
 	}
@@ -278,117 +278,17 @@ func validateStopSequence(raw []byte, upstreamReason string) error {
 	return nil
 }
 
-func parseAnthropicUsage(raw []byte, full bool) (connectorcontract.Usage, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+// JSON and streaming replies use the same four billing counters. Provider
+// diagnostics and optional breakdowns do not change their authoritative totals.
+func parseAnthropicUsage(raw []byte) (connectorcontract.Usage, error) {
+	if len(raw) == 0 || isNull(raw) {
 		return connectorcontract.Usage{}, nil
 	}
-	object, err := strictObject(trimmed)
-	allowed := []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens", "output_tokens_details", "server_tool_use", "speed"}
-	if full {
-		allowed = append(allowed, "cache_creation", "inference_geo", "service_tier")
-	}
-	if err != nil || !onlyKeys(object, allowed...) {
-		return connectorcontract.Usage{}, ErrInvalidResponse
-	}
-	usage := connectorcontract.Usage{Present: true}
-	known := true
-	outputKnown := true
-	fields := []struct {
-		name string
-		dst  *int64
-	}{
-		{"input_tokens", &usage.UncachedInputTokens},
-		{"cache_creation_input_tokens", &usage.CacheWriteInputTokens},
-		{"cache_read_input_tokens", &usage.CacheReadInputTokens},
-		{"output_tokens", &usage.OutputTokens},
-	}
-	for index, field := range fields {
-		value, ok := object[field.name]
-		if !ok {
-			if full && (index == 0 || index == 3) {
-				known = false
-				if index == 3 {
-					outputKnown = false
-				}
-			}
-			continue
-		}
-		if isNull(value) || json.Unmarshal(value, field.dst) != nil || *field.dst < 0 {
-			known = false
-			if index == 3 {
-				outputKnown = false
-			}
-		}
-	}
-	if err := validateUsageMetadata(object, full, usage.OutputTokens, outputKnown); err != nil {
+	var state cumulativeUsage
+	if err := state.merge(raw, true); err != nil {
 		return connectorcontract.Usage{}, err
 	}
-	if !known {
-		return connectorcontract.Usage{}, nil
-	}
-	if _, ok := visibleUsage(usage); !ok {
-		return connectorcontract.Usage{}, nil
-	}
-	return usage, nil
-}
-
-func validateUsageMetadata(object map[string]json.RawMessage, full bool, outputTokens int64, outputKnown bool) error {
-	if raw := object["speed"]; len(raw) > 0 && !isNull(raw) {
-		var value string
-		if json.Unmarshal(raw, &value) != nil || value != "standard" && value != "fast" {
-			return ErrInvalidResponse
-		}
-	}
-	if full {
-		if err := validateCountObject(object["cache_creation"], "ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"); err != nil {
-			return err
-		}
-		if raw := bytes.TrimSpace(object["inference_geo"]); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
-			var value string
-			if json.Unmarshal(raw, &value) != nil || !utf8.ValidString(value) || len([]byte(value)) > 256 {
-				return ErrInvalidResponse
-			}
-		}
-		if raw := bytes.TrimSpace(object["service_tier"]); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
-			var value string
-			if json.Unmarshal(raw, &value) != nil || (value != "standard" && value != "priority" && value != "batch") {
-				return ErrInvalidResponse
-			}
-		}
-	}
-	if err := validateCountObject(object["server_tool_use"], "web_fetch_requests", "web_search_requests"); err != nil {
-		return err
-	}
-	if raw := bytes.TrimSpace(object["output_tokens_details"]); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
-		details, err := strictObject(raw)
-		if err != nil || !onlyKeys(details, "thinking_tokens") || len(details) != 1 {
-			return ErrInvalidResponse
-		}
-		var thinking int64
-		if json.Unmarshal(details["thinking_tokens"], &thinking) != nil || thinking < 0 || (outputKnown && thinking > outputTokens) {
-			return ErrInvalidResponse
-		}
-	}
-	return nil
-}
-
-func validateCountObject(raw []byte, names ...string) error {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil
-	}
-	object, err := strictObject(trimmed)
-	if err != nil || !onlyKeys(object, names...) || len(object) != len(names) {
-		return ErrInvalidResponse
-	}
-	for _, name := range names {
-		var value int64
-		if json.Unmarshal(object[name], &value) != nil || value < 0 {
-			return ErrInvalidResponse
-		}
-	}
-	return nil
+	return state.snapshot(), nil
 }
 
 func validateStopDetails(raw []byte, finishReason string) error {
@@ -400,65 +300,17 @@ func validateStopDetails(raw []byte, finishReason string) error {
 		return ErrInvalidResponse
 	}
 	object, err := strictObject(trimmed)
-	if err != nil || !onlyKeys(object, "type", "category", "explanation") {
+	if err != nil {
 		return ErrInvalidResponse
 	}
 	var kind string
 	if json.Unmarshal(object["type"], &kind) != nil || kind != "refusal" {
 		return ErrInvalidResponse
 	}
-	if rawCategory := bytes.TrimSpace(object["category"]); len(rawCategory) > 0 && !bytes.Equal(rawCategory, []byte("null")) {
-		var category string
-		if json.Unmarshal(rawCategory, &category) != nil || !oneOf(category, "cyber", "bio", "frontier_llm", "reasoning_extraction", "general_harms") {
-			return ErrInvalidResponse
-		}
-	}
-	if rawExplanation := bytes.TrimSpace(object["explanation"]); len(rawExplanation) > 0 && !bytes.Equal(rawExplanation, []byte("null")) {
-		var explanation string
-		if json.Unmarshal(rawExplanation, &explanation) != nil || !utf8.ValidString(explanation) || len([]byte(explanation)) > maxDescriptionBytes {
-			return ErrInvalidResponse
-		}
-	}
 	return nil
 }
 
-func validateContainer(raw []byte) (bool, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return false, nil
-	}
-	object, err := strictObject(trimmed)
-	if err != nil || !onlyKeys(object, "id", "expires_at", "skills") {
-		return false, ErrInvalidResponse
-	}
-	var id, expiresAt string
-	if json.Unmarshal(object["id"], &id) != nil || !validOpaqueRunes(id, 512, true) ||
-		json.Unmarshal(object["expires_at"], &expiresAt) != nil || len(expiresAt) > 128 {
-		return false, ErrInvalidResponse
-	}
-	if _, err := time.Parse(time.RFC3339, expiresAt); err != nil {
-		return false, ErrInvalidResponse
-	}
-	if rawSkills := bytes.TrimSpace(object["skills"]); len(rawSkills) > 0 && !bytes.Equal(rawSkills, []byte("null")) {
-		var skills []json.RawMessage
-		if json.Unmarshal(rawSkills, &skills) != nil || len(skills) > maxTools {
-			return false, ErrInvalidResponse
-		}
-		for _, skill := range skills {
-			skillObject, err := strictObject(skill)
-			if err != nil || !onlyKeys(skillObject, "skill_id", "type", "version") || len(skillObject) != 3 {
-				return false, ErrInvalidResponse
-			}
-			var skillID, kind, version string
-			if json.Unmarshal(skillObject["skill_id"], &skillID) != nil || !validOpaqueRunes(skillID, 512, true) ||
-				json.Unmarshal(skillObject["type"], &kind) != nil || !oneOf(kind, "anthropic", "custom") ||
-				json.Unmarshal(skillObject["version"], &version) != nil || !validOpaqueRunes(version, 512, true) {
-				return false, ErrInvalidResponse
-			}
-		}
-	}
-	return true, nil
-}
+func hasValue(raw []byte) bool { return len(raw) > 0 && !isNull(raw) }
 
 func oneOf(value string, allowed ...string) bool {
 	for _, candidate := range allowed {

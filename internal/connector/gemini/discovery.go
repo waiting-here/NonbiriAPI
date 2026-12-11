@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/backend"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/chatwire"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/connector/discoverydiag"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/upstreamerror"
@@ -55,6 +57,7 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 	seenPages := map[string]bool{}
 	seenModels := map[string]bool{}
 	models := []contract.DiscoveredModel{}
+	services, _ := contract.ParseNativeServices([]contract.NativeService{contract.NativeServiceGeminiGenerateContent})
 	for page := 0; page < 20; page++ {
 		endpoint := client.BaseURL() + "?pageSize=100"
 		if pageToken != "" {
@@ -141,6 +144,12 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 			return result
 		}
 		root, err := chatwire.Object(raw)
+		if discoverydiag.ReportsError(root["error"]) {
+			result.Diagnostic = discoverydiag.ErrReported.Error()
+			upstreamerror.CaptureEvent(ctx, response.StatusCode, response.Header.Get("Content-Type"), raw)
+			clear(raw)
+			return result
+		}
 		clear(raw)
 		if err != nil {
 			return result
@@ -162,44 +171,24 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 			if !ok || !strings.HasPrefix(name, "models/") || !modelPattern.MatchString(strings.TrimPrefix(name, "models/")) {
 				return result
 			}
-			// ProtoJSON may omit an empty repeated field or encode it as null.
-			// A null array element, however, is not a method name.
-			rawMethods := model["supportedGenerationMethods"]
-			if chatwire.Null(rawMethods) {
-				continue
-			}
-			var methods []json.RawMessage
-			if json.Unmarshal(rawMethods, &methods) != nil {
-				result.Diagnostic = "models[].supportedGenerationMethods must be an array of strings"
+			methods, ok := generationMethods(model)
+			if !ok {
+				result.Diagnostic = "model generation methods must be consistent arrays of strings"
 				return result
 			}
-			supported := false
-			for _, rawMethod := range methods {
-				method, ok := chatwire.String(rawMethod)
-				if !ok {
-					result.Diagnostic = "models[].supportedGenerationMethods must be an array of strings"
-					return result
-				}
-				supported = supported || method == "generateContent"
-			}
-			if !supported || seenModels[name] {
+			if !methods["generateContent"] || seenModels[name] {
 				continue
 			}
 			seenModels[name] = true
-			projection, _ := json.Marshal(map[string]any{"data": []any{map[string]string{"id": strings.TrimPrefix(name, "models/"), "owned_by": "google"}}})
-			parsed, err := openai.ParseModels(projection)
-			clear(projection)
-			if err != nil {
-				return result
-			}
-			services, _ := contract.ParseNativeServices([]contract.NativeService{contract.NativeServiceGeminiGenerateContent})
-			for i := range parsed {
-				parsed[i].NativeServices = services
-			}
-			models = append(models, parsed...)
+			models = append(models, contract.DiscoveredModel{ID: strings.TrimPrefix(name, "models/"), Provider: "google", NativeServices: services})
 		}
 		pageToken = ""
-		if raw, ok := root["nextPageToken"]; ok {
+		if !protoField(root, "nextPageToken", "next_page_token") {
+			result.Diagnostic = "conflicting model page tokens"
+			return result
+		}
+		if raw := root["nextPageToken"]; !chatwire.Null(raw) {
+			var ok bool
 			pageToken, ok = chatwire.String(raw)
 			if !ok || len(pageToken) > 4096 {
 				return result
@@ -217,4 +206,33 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 		seenPages[pageToken] = true
 	}
 	return result
+}
+
+// Method order has no significance. A missing, null or empty list declares
+// no supported methods. Null entries inside a list are invalid.
+func generationMethods(model map[string]json.RawMessage) (map[string]bool, bool) {
+	var result map[string]bool
+	for _, key := range []string{"supportedGenerationMethods", "supported_generation_methods"} {
+		raw, present := model[key]
+		if !present {
+			continue
+		}
+		var methods []json.RawMessage
+		if json.Unmarshal(raw, &methods) != nil {
+			return nil, false
+		}
+		names := make(map[string]bool)
+		for _, item := range methods {
+			name, ok := chatwire.String(item)
+			if !ok {
+				return nil, false
+			}
+			names[name] = true
+		}
+		if result != nil && !maps.Equal(result, names) {
+			return nil, false
+		}
+		result = names
+	}
+	return result, true
 }

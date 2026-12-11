@@ -32,22 +32,24 @@ func replayParts(extra []byte, expected []any, messageSignature string, hydrogen
 		text, reasoning string
 		calls           []any
 	}
-	project := func(parts any) (projection, error) {
+	project := func(parts any) (projection, []json.RawMessage, error) {
 		raw, err := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"role": "model", "parts": parts}, "finishReason": "STOP"}}})
 		if err != nil {
-			return projection{}, err
+			return projection{}, nil, err
 		}
 		defer clear(raw)
 		d := NewDecoder("continuation", time.Unix(0, 0), false).(*decoder)
-		d.allowCallPlaceholders = true
+		d.replayingHistory = true
 		defer d.Clear()
 		if _, err := d.consume(raw); err != nil {
-			return projection{}, err
+			return projection{}, nil, err
 		}
-		return projection{text: d.text.String(), reasoning: d.thought.String(), calls: d.calls}, nil
+		normalized := d.parts
+		d.parts = nil
+		return projection{text: d.text.String(), reasoning: d.thought.String(), calls: d.calls}, normalized, nil
 	}
-	actual, err := project(parts)
-	wanted, expectedErr := project(expected)
+	actual, parts, err := project(parts)
+	wanted, _, expectedErr := project(expected)
 	if err != nil || expectedErr != nil {
 		return nil, chatwire.Rejection("extra_content")
 	}
@@ -88,7 +90,7 @@ func replayParts(extra []byte, expected []any, messageSignature string, hydrogen
 			}
 			if existing, ok := part["thoughtSignature"]; ok && !chatwire.Null(existing) {
 				value, valid := chatwire.String(existing)
-				if !valid || value != messageSignature {
+				if !valid || !sameSignature(value, messageSignature) {
 					return nil, chatwire.Rejection("extra_content")
 				}
 			} else {

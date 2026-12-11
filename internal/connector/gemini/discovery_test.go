@@ -21,7 +21,7 @@ func (discoveryBackend) MaxResponseBytes() int64                       { return 
 func (discoveryBackend) BaseURL() string                               { return "https://provider.example/v1beta/models" }
 func (b discoveryBackend) Do(r *http.Request) (*http.Response, error)  { return b.do(r) }
 func TestGeminiDiscoveryPaginationMethodFilterAndSecretGuard(t *testing.T) {
-	for _, mode := range []string{"valid", "cycle", "secret", "oversized", "unsupported"} {
+	for _, mode := range []string{"valid", "proto names", "error envelope", "conflicting token", "conflicting methods", "cycle", "secret", "oversized", "unsupported"} {
 		t.Run(mode, func(t *testing.T) {
 			calls := 0
 			outbound := discoveryBackend{do: func(r *http.Request) (*http.Response, error) {
@@ -37,6 +37,20 @@ func TestGeminiDiscoveryPaginationMethodFilterAndSecretGuard(t *testing.T) {
 					body = `{"models":[{"name":"models/chat-b","supportedGenerationMethods":["generateContent"]},{"name":"models/chat-a","supportedGenerationMethods":["generateContent"]}]}`
 				}
 				switch mode {
+				case "proto names":
+					if calls == 1 {
+						body = strings.NewReplacer("supportedGenerationMethods", "supported_generation_methods", "nextPageToken", "next_page_token").Replace(body)
+					} else {
+						body = `{"models":[{"name":"models/chat-b","supportedGenerationMethods":["generateContent","countTokens"],"supported_generation_methods":[ "countTokens", "generateContent" ]}]}`
+					}
+				case "error envelope":
+					body = `{"models":[],"error":{"message":"unavailable"}}`
+				case "conflicting token":
+					body = `{"models":[],"nextPageToken":"","next_page_token":"another"}`
+				case "conflicting methods":
+					if calls == 2 {
+						body = `{"models":[{"name":"models/chat-b","supportedGenerationMethods":[],"supported_generation_methods":["generateContent"]}]}`
+					}
 				case "cycle":
 					body = `{"models":[],"nextPageToken":"a/b?c"}`
 				case "secret":
@@ -49,7 +63,7 @@ func TestGeminiDiscoveryPaginationMethodFilterAndSecretGuard(t *testing.T) {
 				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 			}}
 			result := (ModelDiscoverer{}).Discover(context.Background(), contract.DiscoveryInput{Backend: outbound, Target: contract.NewTarget(contract.TypeGoogleGemini, "https://provider.example/v1beta/models", ""), Credential: contract.NewShortLivedSecret([]byte("secret-value"), nil)})
-			if mode == "valid" {
+			if mode == "valid" || mode == "proto names" {
 				if result.Failure != contract.DiscoveryFailureNone || len(result.Models) != 2 || fmt.Sprint(result.Models[0]) == "" || calls != 2 {
 					t.Fatal(result, calls)
 				}

@@ -92,7 +92,7 @@ func TestStopReasonMapping(t *testing.T) {
 }
 
 func TestUsageMissingFieldsAndInvalidValues(t *testing.T) {
-	valid, err := parseAnthropicUsage([]byte(`{"input_tokens":4,"output_tokens":0}`), true)
+	valid, err := parseAnthropicUsage([]byte(`{"input_tokens":4,"output_tokens":0}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestUsageMissingFieldsAndInvalidValues(t *testing.T) {
 		t.Fatalf("optional cache fields did not use protocol zero: %+v", valid)
 	}
 	for _, raw := range []string{`{}`, `{"input_tokens":4}`, `{"output_tokens":0}`} {
-		unknown, err := parseAnthropicUsage([]byte(raw), true)
+		unknown, err := parseAnthropicUsage([]byte(raw))
 		if err != nil || unknown.Present {
 			t.Fatalf("missing required usage %s was present: %+v err=%v", raw, unknown, err)
 		}
@@ -113,13 +113,10 @@ func TestUsageMissingFieldsAndInvalidValues(t *testing.T) {
 		`{"input_tokens":null}`,
 		`{"input_tokens":` + strconv.FormatInt(math.MaxInt64, 10) + `,"output_tokens":1}`,
 	} {
-		got, err := parseAnthropicUsage([]byte(raw), true)
+		got, err := parseAnthropicUsage([]byte(raw))
 		if err != nil || got.Present {
 			t.Fatalf("invalid usage %s was present: %+v", raw, got)
 		}
-	}
-	if _, err := parseAnthropicUsage([]byte(`{"input_tokens":1,"unknown":2}`), true); !errors.Is(err, ErrInvalidResponse) {
-		t.Fatalf("unknown usage field err=%v", err)
 	}
 }
 
@@ -200,34 +197,19 @@ func TestTranslateNonStreamRejectsUnsupportedContainer(t *testing.T) {
 	}
 }
 
-func TestContainerCurrentShapeStrictValidation(t *testing.T) {
-	present, err := validateContainer([]byte(`{"id":"container_1","expires_at":"2026-08-24T00:00:00Z","skills":[{"skill_id":"xlsx","type":"anthropic","version":"latest"},{"skill_id":"skill_1","type":"custom","version":"skill_version_1"}]}`))
-	if err != nil || !present {
-		t.Fatalf("present=%v err=%v", present, err)
-	}
-	for _, raw := range []string{
-		`{"id":"container_1","expires_at":"2026-08-24T00:00:00Z","skills":[{"skill_id":"xlsx","type":"future","version":"latest"}]}`,
-		`{"id":"container_1","expires_at":"2026-08-24T00:00:00Z","skills":[{"skill_id":"xlsx","type":"anthropic","version":"latest","unknown":1}]}`,
-	} {
-		if _, err := validateContainer([]byte(raw)); !errors.Is(err, ErrInvalidResponse) {
-			t.Fatalf("raw=%s err=%v", raw, err)
-		}
-	}
-}
-
 func TestUsageNullOrMissingRequiredCoreIsUnknown(t *testing.T) {
 	for _, raw := range []string{
 		`{"input_tokens":null,"output_tokens":1,"output_tokens_details":{"thinking_tokens":1}}`,
 		`{"input_tokens":1,"output_tokens":null,"output_tokens_details":{"thinking_tokens":99}}`,
 		`{"input_tokens":1,"cache_creation_input_tokens":null,"output_tokens":2}`,
 	} {
-		usage, err := parseAnthropicUsage([]byte(raw), true)
+		usage, err := parseAnthropicUsage([]byte(raw))
 		if err != nil || usage.Present {
 			t.Fatalf("raw=%s usage=%+v err=%v", raw, usage, err)
 		}
 	}
 	for _, raw := range []string{`{}`, `{"input_tokens":1}`, `{"output_tokens":1}`} {
-		missing, err := parseAnthropicUsage([]byte(raw), true)
+		missing, err := parseAnthropicUsage([]byte(raw))
 		if err != nil || missing.Present {
 			t.Fatalf("raw=%s missing=%+v err=%v", raw, missing, err)
 		}
@@ -288,18 +270,11 @@ func TestNonStreamRejectsUnpairedSurrogateEscapes(t *testing.T) {
 	}
 }
 
-func TestUsageCurrentMetadataStrictValidation(t *testing.T) {
-	invalid := []string{
-		`{"cache_creation":{"ephemeral_1h_input_tokens":1}}`,
-		`{"server_tool_use":{"web_fetch_requests":0,"web_search_requests":0,"unknown":1}}`,
-		`{"output_tokens":1,"output_tokens_details":{"thinking_tokens":2}}`,
-		`{"inference_geo":1}`,
-		`{"service_tier":"future"}`,
-	}
-	for _, raw := range invalid {
-		if _, err := parseAnthropicUsage([]byte(raw), true); !errors.Is(err, ErrInvalidResponse) {
-			t.Fatalf("raw=%s err=%v", raw, err)
-		}
+func TestUsageIgnoresUnconsumedMetadata(t *testing.T) {
+	raw := `{"input_tokens":2,"output_tokens":7,"cache_creation":{"ephemeral_1h_input_tokens":1},"service_tier":"future","server_tool_use":{"new_count":1},"output_tokens_details":{"thinking_tokens":1,"new_count":2}}`
+	usage, err := parseAnthropicUsage([]byte(raw))
+	if err != nil || !usage.Present || usage.UncachedInputTokens != 2 || usage.OutputTokens != 7 {
+		t.Fatalf("usage=%+v err=%v", usage, err)
 	}
 }
 
@@ -352,5 +327,24 @@ func TestTranslateNonStreamDirectCallerInterleavedOrderAndMaxTokensToolTruncatio
 	}
 	if !strings.Contains(string(truncOut), `"finish_reason":"length"`) || !strings.Contains(string(truncOut), `"arguments":""`) || strings.Contains(string(truncOut), `"arguments":"{}"`) {
 		t.Fatalf("unexpected truncated output: %s", truncOut)
+	}
+}
+
+func TestAnthropicResponseMetadataAndRequiredText(t *testing.T) {
+	base := `{"id":"m","type":"message","role":"assistant","model":"claude","stop_reason":"end_turn","stop_sequence":null,"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":3,"output_tokens":1}}`
+	for _, tc := range []struct {
+		old, new string
+		valid    bool
+	}{
+		{`"model":`, `"trace_id":"private","model":`, true},
+		{`"input_tokens":`, `"service_tier":"future","duration":5,"input_tokens":`, true},
+		{`"text":"ok"`, `"text":null`, false},
+		{`[{"type":"text","text":"ok"}]`, `null`, false},
+	} {
+		raw := strings.Replace(base, tc.old, tc.new, 1)
+		out, usage, _, err := translateNonStream([]byte(raw), "public", time.Unix(1, 0))
+		if (err == nil) != tc.valid || tc.valid && (!usage.Present || usage.UncachedInputTokens != 3 || !strings.Contains(string(out), `"content":"ok"`) || strings.Contains(string(out), "private")) {
+			t.Errorf("change=%s, err=%v, output=%s", tc.new, err, out)
+		}
 	}
 }

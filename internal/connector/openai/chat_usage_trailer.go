@@ -102,9 +102,27 @@ func emptyChatFinishChoice(choice map[string]json.RawMessage) bool {
 			return false
 		}
 	}
-	delta, ok := decisionObject(choice["delta"], "role", "content")
-	return ok && (delta["role"] == nil || exactString(delta, "role", "assistant")) &&
-		(delta["content"] == nil || isJSONNull(delta["content"]) || bytes.Equal(delta["content"], []byte(`""`)))
+	delta, ok := systemOneMap(choice["delta"])
+	if !ok {
+		return false
+	}
+	for key, value := range delta {
+		switch key {
+		case "role":
+			if !isJSONNull(value) && !exactString(delta, "role", "assistant") {
+				return false
+			}
+		case "content", "reasoning":
+			if !isJSONNull(value) && !bytes.Equal(value, []byte(`""`)) {
+				return false
+			}
+		default:
+			if !EmptyMessageOption(key, value) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // Include the complete usage and every top-level extension when deciding
