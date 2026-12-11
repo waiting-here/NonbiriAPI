@@ -12,6 +12,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Authenticated CallerKeys use the account's explicit error language, then a supported language in the request, then its last authenticated foreground language. Account export format 43 includes the last observation.
 - Blue Whale ink trails join across neighboring tiles. At A5–A10 a seeded danger district starts immediately, with a five-second warning before every thirty-second change. Space remains a dodge during play and leaves the result screen open. During a voyage, the pause menu and upgrade cards open a reference for all challenge levels and mark the current level.
 - During Blue Whale testing, a rules update closes all unfinished voyages. Ordinary tickets are refunded to the wallets that paid them. Endless voyages settle at their last confirmed checkpoint and keep earned rewards. This takes effect with the schema 64 upgrade.
+- Wallet history loads large accounts faster and keeps exact totals when filtering or jumping to a page.
 - Background cleanup reports the activity that failed. Lake Notes can select a batch of expired records directly from its indexes.
 
 ## 1.5.1

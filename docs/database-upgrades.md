@@ -22,6 +22,8 @@ conversion adds a settings revision with a rate of 28 g per coin. Earlier meals
 use the settings effective at settlement. Custom meal sizes and coin rates keep
 their configured values.
 
+All supported conversions build the wallet history lookup from existing nonzero user entries. Balances, ledger amounts and account export format 43 keep their existing meaning. The service reads the completed lookup when a user opens wallet history.
+
 The converter identifies each source layout by its schema manifest.
 
 | Source reference | Schema | Manifest SHA-256 |
