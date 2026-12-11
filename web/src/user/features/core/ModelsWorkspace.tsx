@@ -54,6 +54,7 @@ import {
   type VisibleOutcome,
 } from './models/feedback';
 import { ModelEditor, ModelRoleSummary } from './models/ModelEditor';
+import { PreviewSources } from './models/RoutePreview';
 import { ModelSources } from './models/ModelSources';
 
 function selectedModelID(searchParams: URLSearchParams): string | null {
@@ -520,16 +521,22 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
     },
     {
       key: 'sources',
-      header: textModel('sources'),
+      header: sharedText('user.models.sourcePath'),
       mobileLabel: textModel('sources'),
       cell: 'meta',
-      render: (model) =>
-        model.browse
-          ? textModel('sourceCount', {
-              total: model.binding_count,
-              available: model.browse.available_binding_count,
-            })
-          : textModel('sourceTotal', { total: model.binding_count }),
+      render: (model) => (
+        <span className="model-source-preview">
+          {model.browse?.preview.length ? <PreviewSources preview={model.browse.preview} /> : null}
+          <span className="nb-sub">
+            {model.browse
+              ? textModel('sourceCount', {
+                  total: model.binding_count,
+                  available: model.browse.available_binding_count,
+                })
+              : textModel('sourceTotal', { total: model.binding_count })}
+          </span>
+        </span>
+      ),
     },
     {
       key: 'status',
@@ -662,8 +669,8 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
               { value: 'custom', label: sharedText('user.core.modelsCreate.customTab') },
             ]}
           />
-          {createMode === 'batch' ? (
-            !batchPickerOpen ? (
+          <div hidden={createMode !== 'batch'}>
+            {!batchPickerOpen ? (
               <div className="nb-card nb-stack nb-stack--sm">
                 <p className="nb-small nb-muted">
                   {sharedText('user.core.modelsCreate.batchIntro')}
@@ -716,8 +723,8 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
                   entryKey={batchSource.key}
                 />
               </div>
-            )
-          ) : null}
+            )}
+          </div>
           <div hidden={createMode !== 'custom'}>
             <ModelEditor
               key={`${user.id}:${creationVersion}`}

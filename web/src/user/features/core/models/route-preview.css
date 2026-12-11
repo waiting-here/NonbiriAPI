@@ -1,0 +1,180 @@
+.connection-model-batch {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.connection-model-batch:has(.connection-model-row:nth-child(4)) {
+  max-block-size: min(34rem, 56dvh);
+  overflow-y: auto;
+  padding-inline: var(--nb-space-1);
+  scrollbar-gutter: stable;
+}
+.connection-model-row {
+  container: model-row / inline-size;
+  min-inline-size: 0;
+  padding-block: var(--nb-space-3);
+  border-block-start: 1px solid var(--nb-color-border);
+  overflow-wrap: anywhere;
+}
+.connection-model-row .nb-fold--plain {
+  margin: 0;
+}
+.connection-model-row .nb-fold--plain > summary {
+  min-height: 2.5rem;
+  padding-block: var(--nb-space-2);
+}
+.connection-model-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--nb-space-2);
+}
+.connection-model-actions > details[open] {
+  grid-column: 1 / -1;
+}
+.connection-model-remove {
+  justify-self: end;
+}
+.calling-name-preview,
+.personal-route__paths,
+.personal-route__sources {
+  display: grid;
+  min-width: 0;
+  gap: var(--nb-space-2);
+}
+.calling-name-preview {
+  gap: var(--nb-space-3);
+}
+.calling-name-preview > .nb-btn {
+  justify-self: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.calling-name-choice,
+.personal-route__caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2);
+}
+.calling-name-choice {
+  font-weight: 600;
+}
+.calling-name-choice > .nb-seg {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.calling-name-choice > .nb-seg > * {
+  white-space: normal;
+}
+.personal-route {
+  display: grid;
+  grid-template-columns: minmax(9.75rem, 2fr) auto minmax(0, 3fr);
+  align-items: center;
+  gap: var(--nb-space-2);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.personal-route__name {
+  display: grid;
+  gap: var(--nb-space-1);
+  min-width: 0;
+}
+.personal-route__name .core-mono {
+  font-size: var(--nb-font-size-sm);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.personal-route__name input.core-mono {
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+}
+.personal-route__paths > * {
+  display: grid;
+  min-width: 0;
+  gap: var(--nb-space-2);
+  padding: var(--nb-space-3);
+  border-radius: var(--nb-radius-md);
+}
+.personal-route__known {
+  background: var(--nb-color-surface-muted);
+}
+.personal-route__new {
+  background: var(--nb-color-accent-quiet);
+}
+.personal-route__caption {
+  color: var(--nb-color-text-muted);
+  font-size: var(--nb-font-size-sm);
+  line-height: 1.35;
+}
+.personal-route__caption a {
+  color: var(--nb-color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.personal-route__source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) var(--nb-space-2);
+  min-width: 0;
+  font-size: var(--nb-font-size-sm);
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.personal-route__source + .personal-route__source {
+  border-top: 1px solid var(--nb-color-border);
+  padding-top: var(--nb-space-2);
+}
+.personal-route__service {
+  display: flex;
+  flex: 1 1 8rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--nb-space-1);
+  min-width: 0;
+  color: var(--nb-color-text);
+}
+.personal-route__service > span:first-child {
+  font-weight: 600;
+}
+.personal-route__service > :not(:first-child) {
+  color: var(--nb-color-text-muted);
+}
+.personal-route__service > :nth-child(2)::before {
+  content: '· ';
+}
+.personal-route__upstream {
+  flex: 1 1 6rem;
+  min-width: 0;
+}
+.personal-route__arrow {
+  color: var(--nb-color-text-muted);
+  line-height: 1;
+  font-size: var(--nb-font-size-lg);
+}
+.models-workspace .model-source-preview {
+  display: grid;
+  gap: var(--nb-space-2);
+  min-width: 0;
+}
+@container model-row (width < 29rem) {
+  .personal-route {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+  }
+  .personal-route > .personal-route__arrow {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+  .personal-route__paths > * {
+    padding: var(--nb-space-2);
+  }
+  .calling-name-choice .nb-seg {
+    width: 100%;
+  }
+}

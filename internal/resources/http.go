@@ -80,6 +80,7 @@ func RegisterRoutes(registrar UserRouteRegistrar, repository *Repository) error 
 		{http.MethodDelete, routeManualEntry, api.deleteManualEntry},
 		{http.MethodGet, routeModels, api.listModels},
 		{http.MethodPost, routeModels, api.createModel},
+		{http.MethodPost, routeModels + "/name-check", api.checkModelNames},
 		{http.MethodGet, routeModel, api.getModel},
 		{http.MethodPatch, routeModel, api.patchModel},
 		{http.MethodDelete, routeModel, api.deleteModel},

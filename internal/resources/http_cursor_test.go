@@ -71,7 +71,7 @@ func TestRegisterRoutesAndCallerKeyHTTPContract(t *testing.T) {
 		"GET /api/endpoints/{id}/keys/{keyId}/bindings",
 		"POST /api/endpoints/{id}/keys/{keyId}/models/refresh",
 		"PATCH /api/endpoints/{id}/keys/{keyId}/models/manual/{entryId}",
-		"POST /api/models/{id}/bindings/batch", "PUT /api/models/{id}/bindings/order",
+		"POST /api/models/name-check", "POST /api/models/{id}/bindings/batch", "PUT /api/models/{id}/bindings/order",
 		"GET /api/models/{id}/request-adaptation", "PUT /api/models/{id}/request-adaptation",
 		"GET /api/caller-key", "POST /api/caller-key/regenerate",
 	} {

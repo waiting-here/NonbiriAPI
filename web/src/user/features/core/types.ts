@@ -132,6 +132,7 @@ export interface ModelBrowse {
 }
 
 export interface KeyBindingView extends Partial<KeyQueueConfig> {
+  connection_name?: string;
   target_id?: string;
   id: string;
   model_id: string;
@@ -310,6 +311,11 @@ export interface BindingTargetInput {
   native_services: NativeService[];
 }
 export interface BindingTarget extends BindingTargetInput, ServiceProjection {
+  connection_name?: string;
+  endpoint_note?: string;
+  key_note?: string;
+  display_head?: string;
+  display_tail?: string;
   id: string;
   revision: string;
   endpoint_id: string;

@@ -35,6 +35,7 @@ type ModelBrowse struct {
 // KeyBindingView contains only the current owner's resource labels. Its state
 // describes configured routing eligibility, not a promise that a call succeeds.
 type KeyBindingView struct {
+	ConnectionName        string `json:"connection_name,omitempty"`
 	TargetID              string `json:"target_id"`
 	ID                    string `json:"id"`
 	ModelID               string `json:"model_id"`
@@ -73,8 +74,10 @@ WHEN EXISTS(SELECT 1 FROM endpoint_key_suspensions s WHERE s.endpoint_key_id=k.i
 WHEN NOT EXISTS(SELECT 1 FROM self_grant_availability a WHERE a.endpoint_key_id=k.id AND (a.native_service_mask&t.native_service_mask)>0) THEN 'unsupported'
 ELSE 'available' END`
 
+const ownedServiceName = `COALESCE((SELECT sc.name FROM service_connections sc WHERE sc.id=e.connection_id AND sc.user_id=e.user_id),'')`
+
 const ownedBindingSelect = `SELECT b.id,m.id,m.full_name,e.id,k.id,e.base_url,e.connector_type,e.note,
-k.display_head,k.display_tail,k.note,t.upstream_model_id,b.ord,COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),` + ownedBindingState + `,t.id` + ownedBindingJoin
+k.display_head,k.display_tail,k.note,t.upstream_model_id,b.ord,COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),` + ownedBindingState + `,t.id,` + ownedServiceName + ownedBindingJoin
 
 const ownedBindingIDSelect = `SELECT t.id` + ownedBindingJoin
 
@@ -85,7 +88,7 @@ func scanKeyBinding(s pageScanner) (KeyBindingView, error) {
 	var bindingID, modelID, endpointID, keyID int64
 	err := s.Scan(&bindingID, &modelID, &value.ModelFullName, &endpointID, &keyID,
 		&value.EndpointBaseURL, &value.ConnectorType, &value.EndpointNote, &value.DisplayHead, &value.DisplayTail,
-		&value.KeyNote, &value.UpstreamModelID, &value.Ord, &value.MaxConcurrency, &value.MaxRPM, &value.ConcurrencyOverflow, &value.RPMOverflow, &value.ConcurrencyQueueLimit, &value.RPMQueueLimit, &value.State, &value.TargetID)
+		&value.KeyNote, &value.UpstreamModelID, &value.Ord, &value.MaxConcurrency, &value.MaxRPM, &value.ConcurrencyOverflow, &value.RPMOverflow, &value.ConcurrencyQueueLimit, &value.RPMQueueLimit, &value.State, &value.TargetID, &value.ConnectionName)
 	if err != nil {
 		return value, err
 	}

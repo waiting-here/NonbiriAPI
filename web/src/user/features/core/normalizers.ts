@@ -839,7 +839,7 @@ export function normalizeKeyBindingView(value: unknown): KeyBindingView {
       'max_rpm',
       'state',
     ],
-    ['target_id', ...keyQueueFields],
+    ['connection_name', 'target_id', ...keyQueueFields],
     'key binding view',
   );
   if (
@@ -853,6 +853,8 @@ export function normalizeKeyBindingView(value: unknown): KeyBindingView {
     ...(record.target_id === undefined
       ? {}
       : { target_id: id(record.target_id, 'binding target id') }),
+    connection_name:
+      typeof record.connection_name === 'string' ? record.connection_name : undefined,
     id: id(record.id, 'key binding id'),
     model_id: id(record.model_id, 'key binding model id'),
     model_full_name: scalarString(record.model_full_name, 'key binding model full name'),
@@ -1770,6 +1772,12 @@ export function normalizeBindingTarget(value: unknown): BindingTarget {
   const source = asRecord(value, 'binding target');
   return {
     ...normalizeServiceProjection(value),
+    connection_name:
+      typeof source.connection_name === 'string' ? source.connection_name : undefined,
+    endpoint_note: typeof source.endpoint_note === 'string' ? source.endpoint_note : undefined,
+    key_note: typeof source.key_note === 'string' ? source.key_note : undefined,
+    display_head: typeof source.display_head === 'string' ? source.display_head : undefined,
+    display_tail: typeof source.display_tail === 'string' ? source.display_tail : undefined,
     id: id(source.id, 'target id'),
     revision: decimal(source.revision, 'target revision', true),
     endpoint_key_id: id(source.endpoint_key_id, 'target endpoint key'),

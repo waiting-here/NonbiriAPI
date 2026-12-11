@@ -1,3 +1,4 @@
+import { SourcePath } from './RoutePreview';
 import { defaultModelBindingServices } from '@shared/connections';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
@@ -599,27 +600,44 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
                   >
                     <span className="model-source-number">{absoluteIndex + 1}</span>
                     <span className="model-source-main">
-                      {binding.targets && binding.targets.length > 1 ? (
-                        <>
-                          <strong>
-                            {copy.combination} · {binding.targets.length} {copy.combinationCount}
-                          </strong>
-                          {binding.targets.map((target) => (
-                            <span key={target.id} className="nb-sub">
-                              {target.upstream_model_id} · {target.base_url}
-                            </span>
-                          ))}
-                        </>
-                      ) : (
-                        <>
-                          <strong className="core-mono">{binding.upstream_model_id}</strong>
-                          <span className="nb-sub">
-                            {binding.endpoint_note || binding.endpoint_base_url} ·{' '}
-                            {binding.endpoint_key_note ||
-                              `${binding.endpoint_key_display_head}…${binding.endpoint_key_display_tail}`}
-                          </span>
-                        </>
-                      )}
+                      {binding.targets.length > 1 ? (
+                        <strong>
+                          {copy.combination} · {binding.targets.length} {copy.combinationCount}
+                        </strong>
+                      ) : null}
+                      {!binding.targets.length ? (
+                        <SourcePath
+                          source={{
+                            service: binding.endpoint_note || binding.endpoint_base_url,
+                            label: binding.endpoint_key_note,
+                            head: binding.endpoint_key_display_head,
+                            tail: binding.endpoint_key_display_tail,
+                            upstream: binding.upstream_model_id,
+                          }}
+                        />
+                      ) : null}
+                      {binding.targets.map((target, index) => (
+                        <SourcePath
+                          key={target.id}
+                          source={{
+                            service:
+                              target.connection_name ||
+                              target.endpoint_note ||
+                              (index === 0 ? binding.endpoint_note : '') ||
+                              target.base_url,
+                            label:
+                              target.key_note ??
+                              (index === 0 ? binding.endpoint_key_note : undefined),
+                            head:
+                              target.display_head ??
+                              (index === 0 ? binding.endpoint_key_display_head : undefined),
+                            tail:
+                              target.display_tail ??
+                              (index === 0 ? binding.endpoint_key_display_tail : undefined),
+                            upstream: target.upstream_model_id,
+                          }}
+                        />
+                      ))}
                     </span>
                     {model.browse?.preview.find((entry) => entry.id === binding.id)?.state ? (
                       <span className="nb-badge">
