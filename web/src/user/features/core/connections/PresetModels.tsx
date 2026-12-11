@@ -2,7 +2,8 @@ import { defaultBindingServices, isOpenAIConnector } from '@shared/nativeService
 import { CoreErrorPanel } from '../components';
 import type { DiscoveryModel } from './types';
 import { Link, useLocation } from 'react-router';
-import { getModel } from '../api';
+import { getBindings, getModel } from '../api';
+import { boundIdentities, candidateIdentity } from '../models/bindingIdentity';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { isConflict } from '../request';
 import { CopyValue } from '@shared/components/CopyValue';
@@ -82,6 +83,7 @@ export function PresetModelRow({
   checking = false,
   onNameConflict,
   savingBatch,
+  bindingSteps,
   catalogEntry,
   onState,
   register,
@@ -104,6 +106,7 @@ export function PresetModelRow({
   checking?: boolean;
   onNameConflict?: () => void;
   savingBatch?: RefObject<boolean>;
+  bindingSteps?: RefObject<Map<string, string>>;
   catalogEntry?: DiscoveryModel['catalogEntry'];
   onState?: (id: string, state: MappingSaveState) => void;
   register?: (id: string, save: () => Promise<boolean>) => () => void;
@@ -159,6 +162,8 @@ export function PresetModelRow({
   const [missingSource, setMissingSource] = useState(false);
   const [readError, setReadError] = useState<Error>();
   const [reviewing, setReviewing] = useState(false);
+  const [conflictSources, setConflictSources] = useState<Set<string>>();
+  const submitted = useRef<{ modelId: string; revision: string } | null>(null);
   if (bulk && generation !== bulk.generation) {
     setGeneration(bulk.generation);
     if (!edited && !model) {
@@ -186,7 +191,22 @@ export function PresetModelRow({
       if (result.kind === 'model') setModel(result.model);
       if (result.kind === 'manual')
         setCatalogs((previous) => ({ ...previous, [active.current]: true }));
-      if (result.kind === 'binding') setComplete(true);
+      if (result.kind === 'binding') {
+        // A successful batch increments the revision once. The subsequent
+        // bindings read may also include another tab's edits.
+        const step = submitted.current;
+        if (
+          step &&
+          bindingSteps &&
+          BigInt(result.bindings.binding_revision) === BigInt(step.revision) + 1n
+        ) {
+          bindingSteps.current.set(
+            step.modelId + ':' + step.revision,
+            result.bindings.binding_revision,
+          );
+        }
+        setComplete(true);
+      }
     },
     undefined,
     { deferRefetch: () => Boolean(savingBatch?.current) },
@@ -234,9 +254,13 @@ export function PresetModelRow({
     MODEL_TYPES.filter(
       (type) => selectedNative.includes(type) || (type === 'chat_completions' && convertedChat),
     );
+  const readConflictSources = async (modelId: string) => {
+    const current = await getBindings(modelId);
+    setConflictSources(boundIdentities(current.bindings));
+  };
   const save = async () => {
     if (!ready || locked || complete) return false;
-    let creating = false;
+    let stage: 'manual' | 'model' | 'binding' = 'manual';
     try {
       for (const target of targets) {
         const identity =
@@ -266,13 +290,12 @@ export function PresetModelRow({
       }
       let saved = model;
       if (!saved) {
-        creating = true;
+        stage = 'model';
         const result = await operation.run({
           kind: 'model',
           row: mapping.model_id,
           input: { provider: provider.trim(), model: name.trim(), model_types: types },
         });
-        creating = false;
         if (result.kind === 'model') saved = result.model;
       }
       if (!saved) return false;
@@ -288,11 +311,22 @@ export function PresetModelRow({
         upstream_model_id: names[target.entry.entry_id] ?? target.entry.upstream_model_id,
         native_services: target.services,
       }));
+      stage = 'binding';
+      submitted.current = null;
+      let revision = saved.binding_revision;
+      if ((existing || direct) && bindingSteps) {
+        // Follow only this selection's confirmed writes to this model.
+        const steps = bindingSteps.current;
+        while (steps.has(saved.id + ':' + revision)) {
+          revision = steps.get(saved.id + ':' + revision)!;
+        }
+        submitted.current = { modelId: saved.id, revision };
+      }
       await operation.run({
         kind: 'binding',
         row: mapping.model_id,
         modelId: saved.id,
-        revision: saved.binding_revision,
+        revision,
         selection: {
           endpoint_key_id: input[0]!.endpoint_key_id,
           upstream_model_id: input[0]!.upstream_model_id,
@@ -301,7 +335,21 @@ export function PresetModelRow({
       });
       return true;
     } catch (error) {
-      if (creating && isConflict(error)) (onNameConflict ?? standalone.refresh)();
+      if (isConflict(error)) {
+        if (stage === 'model') (onNameConflict ?? standalone.refresh)();
+        if (stage === 'binding' && model && (existing || direct)) {
+          // The name preview shows only the first few sources. A duplicate
+          // outside it cannot be resolved by retrying with a newer revision.
+          setReviewing(true);
+          try {
+            await readConflictSources(model.id);
+          } catch (error) {
+            setReadError(error as Error);
+          } finally {
+            setReviewing(false);
+          }
+        }
+      }
       return false;
     }
   };
@@ -345,6 +393,7 @@ export function PresetModelRow({
           [{ provider: current.provider, model: current.model }],
           new AbortController().signal,
         );
+        await readConflictSources(current.id);
         setModel(refreshed?.existing?.id === current.id ? refreshed.existing : current);
       } else setModel(current);
       operation.reset();
@@ -362,14 +411,17 @@ export function PresetModelRow({
         : undefined;
   const duplicateSource = Boolean(
     (existing || direct) &&
-    model?.browse?.preview.some((item) =>
-      targets.some(
-        (target) =>
-          item.endpoint_key_id === target.key.id &&
-          item.upstream_model_id ===
-            (names[target.entry.entry_id] ?? target.entry.upstream_model_id),
-      ),
-    ),
+    model &&
+    targets.some((target) => {
+      const id = candidateIdentity({
+        endpoint_key_id: target.key.id,
+        upstream_model_id: names[target.entry.entry_id] ?? target.entry.upstream_model_id,
+      });
+      return (
+        conflictSources?.has(id) ??
+        model.browse?.preview.some((item) => candidateIdentity(item) === id)
+      );
+    }),
   );
   const missing = [
     duplicateSource && t('user.models.sourceAlreadyAdded'),
@@ -618,6 +670,7 @@ export function PresetModelRow({
               disabled={locked}
               onClick={() => {
                 setModel(null);
+                setConflictSources(undefined);
                 setReadError(undefined);
                 operation.reset();
               }}
@@ -645,6 +698,7 @@ export function PresetModelRow({
   const choose = (next: RouteModel | null) => {
     setModel(next);
     setDirect(Boolean(next));
+    setConflictSources(undefined);
     setReadError(undefined);
     operation.reset();
   };
@@ -732,8 +786,10 @@ export function PresetModelRow({
         <CoreErrorPanel compact error={readError} onRetry={() => void reviewCurrent()} />
       ) : null}
       {missingSource ? <Note tone="warn">{t('user.services.noMatchingModels')}</Note> : null}
-      <ConnectionOperationNotice operation={operation} showSaved={false} />
-      {operation.outcome === 'conflict' && model && catalogEntry ? (
+      {operation.outcome === 'conflict' && duplicateSource ? null : (
+        <ConnectionOperationNotice operation={operation} showSaved={false} />
+      )}
+      {operation.outcome === 'conflict' && model && catalogEntry && !duplicateSource ? (
         <Note tone="warn">{t('user.services.selectionChanged')}</Note>
       ) : null}
       {operation.outcome === 'conflict' && model ? (

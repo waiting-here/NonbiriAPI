@@ -18,7 +18,7 @@ import { useCoreCopy } from '../copy';
 import { getBindingCandidatesPage } from '../pageApi';
 import { applyBindingsResponse, coreKeys, useBindings } from '../queries';
 import { isConflict, isOutcomeUnknown } from '../request';
-import { resourceStatus } from '../resourceOperation';
+import { resourceStatus, type ResourceStatus } from '../resourceOperation';
 import { bindingDraftReducer, initialBindingDraftState } from '../stateMachines';
 import type {
   Binding,
@@ -30,7 +30,7 @@ import type {
 import { useModelText } from './copy';
 import { PersonalBindingPicker } from './PersonalBindingPicker';
 import { useModelSourceVisit } from './modelSourceVisit';
-import { boundIdentities, candidateIdentity } from './bindingIdentity';
+import { boundIdentities, candidateIdentity, matchesBindingReceipt } from './bindingIdentity';
 import { useBindingCopy } from './bindingCopy';
 
 import { asNotice, isAccessLoss, type VisibleOutcome } from './feedback';
@@ -92,6 +92,7 @@ function BindingSelector({
 
   type Intent = { revision: string; selections: BindingSelection[] };
   const retryAllowed = useRef(false);
+  const [bindingChanged, setBindingChanged] = useState(false);
   const publish = (response: BindingsResponse, intent: Intent) => {
     applyBindingsResponse(queryClient, accountId, model.id, response);
     const bound = boundIdentities(response.bindings);
@@ -145,8 +146,9 @@ function BindingSelector({
     },
     async (intent, error, context) => {
       retryAllowed.current = false;
+      let status: ResourceStatus | undefined;
       if (error && isOutcomeUnknown(error) && context.operationKey) {
-        const status = await resourceStatus(context.operationKey, context.signal);
+        status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
         retryAllowed.current = status.status === 'not_recorded';
       }
@@ -160,10 +162,16 @@ function BindingSelector({
         queryClient.invalidateQueries({ queryKey: coreKeys.candidatesRoot(accountId, model.id) }),
       ]);
       context.assertCurrent();
-      const bound = boundIdentities(response.bindings);
-      const confirmed = intent.selections.every((item) => bound.has(candidateIdentity(item)));
-      if (!error || confirmed) context.commit(() => publish(response, intent));
-      if (error && confirmed) return { operationConfirmed: true };
+      if (!error) {
+        context.commit(() => publish(response, intent));
+      } else if (matchesBindingReceipt(status, model.id, intent.selections, response.bindings)) {
+        context.commit(() => publish(response, intent));
+        return { operationConfirmed: true };
+      } else if (status?.status === 'recorded') {
+        // This write finished but was edited or removed. Let the user resolve
+        // the conflict without replaying an already committed operation.
+        context.commit(() => setBindingChanged(true));
+      }
     },
     ['user', 'core'],
     {
@@ -178,10 +186,14 @@ function BindingSelector({
       },
     },
   );
-  const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
-  const operationStatus = operation.outcome === 'failed' ? 'error' : operation.outcome;
+  const operationStatus = bindingChanged
+    ? 'conflict'
+    : operation.outcome === 'failed'
+      ? 'error'
+      : operation.outcome;
+  const replayAttempt = operationStatus === 'unknown' ? (operation.variables ?? null) : null;
   const reconcileAuthority = async () => {
-    if (operation.outcome === 'unknown') await operation.check();
+    if (operationStatus === 'unknown') await operation.check();
     else if (operation.isSuccess) await operation.refresh();
     else await bindings.refetch();
   };
@@ -197,6 +209,7 @@ function BindingSelector({
       return;
     }
     if (!draft.selections.length) return;
+    setBindingChanged(false);
     await operation
       .mutateAsync({
         revision: draft.bindingRevision,
