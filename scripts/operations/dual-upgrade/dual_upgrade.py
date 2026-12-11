@@ -152,6 +152,8 @@ def main(argv=None):
         if name == "receive":
             sub.add_argument("--candidate", type=Path, required=True)
             sub.add_argument("--candidate-sha", required=True)
+            sub.add_argument("--expand-in", type=Path, help="owner-only staging parent on the database volume")
+            sub.add_argument("--reserve-bytes", type=int, default=1 << 30)
         if name == "authorize":
             sub.add_argument("--received", type=Path, required=True)
             sub.add_argument("--received-sha", required=True)
@@ -165,7 +167,11 @@ def main(argv=None):
         prepare(args)
         return
     if args.action == "receive":
-        receive(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer)
+        if args.expand_in:
+            from expanded_receive import receive_expanded
+            receive_expanded(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.expand_in, args.reserve_bytes)
+        else:
+            receive(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer)
         return
     if args.action == "admit":
         admit(args.job, args)

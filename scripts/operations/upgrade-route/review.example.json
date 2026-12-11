@@ -1,0 +1,37 @@
+{
+  "kind": "reviewed-patch-route-v1",
+  "scope": "release",
+  "source": {
+    "tag": "<annotated release tag>",
+    "commit": "<full commit>",
+    "binary_sha256": "<trusted final artifact SHA-256>"
+  },
+  "target": {
+    "tag": "<annotated release tag>",
+    "commit": "<full commit>",
+    "binary_sha256": "<trusted final artifact SHA-256>"
+  },
+  "change_sha256": "<SHA-256 of the reviewed raw Git diff-tree>",
+  "decisions": {
+    "configuration": {
+      "effect": "<compatible, closure or conversion>",
+      "basis": "<affected files and the reviewed behavior, test or accepted contract>"
+    },
+    "startup_recovery": {
+      "effect": "<compatible, closure or conversion>",
+      "basis": "<affected files and the reviewed behavior, test or accepted contract>"
+    },
+    "accounting": {
+      "effect": "<compatible, closure or conversion>",
+      "basis": "<affected files and the reviewed behavior, test or accepted contract>"
+    },
+    "pending_operations": {
+      "effect": "<compatible, closure or conversion>",
+      "basis": "<affected files and the reviewed behavior, test or accepted contract>"
+    },
+    "persisted_data": {
+      "effect": "<compatible, closure or conversion>",
+      "basis": "<affected files and the reviewed behavior, test or accepted contract>"
+    }
+  }
+}
