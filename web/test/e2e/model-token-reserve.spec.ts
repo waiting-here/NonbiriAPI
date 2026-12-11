@@ -584,12 +584,7 @@ for (const scenario of scenarios) {
     const charity = filters.getByRole('textbox', {
       name: chinese ? '调用的公益模型' : 'Called charity model',
     });
-    await expect(charity).toHaveAttribute(
-      'placeholder',
-      chinese
-        ? '按名称片段搜索；英文大小写无关'
-        : 'Search by part of the name; English letter case ignored',
-    );
+    await expect(charity).toHaveAttribute('placeholder', chinese ? '名称片段' : 'Part of a name');
     await expect.poll(() => logReads.length).toBeGreaterThan(0);
     const readsBeforeTyping = logReads.length;
     const nameFragment = 'MiXeD%_公益';
