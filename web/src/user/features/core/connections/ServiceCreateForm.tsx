@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -260,10 +261,10 @@ export function ServiceCreateForm({
     setBatch(controller);
     batching.current = true;
     const run = async (row: string, intent: ConnectionIntent, requestSecret?: string) => {
-      controller.signal.throwIfAborted();
+      throwIfAborted(controller.signal);
       activeRow.current = row;
       await operation.run(intent, requestSecret);
-      controller.signal.throwIfAborted();
+      throwIfAborted(controller.signal);
     };
     setBusy(true);
     const requestSecret = secret;

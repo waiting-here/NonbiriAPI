@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { ApiError } from '@shared/query/http';
 import { NATIVE_SERVICES, type NativeService } from '@shared/nativeServices';
 import type { DonationUse, UsePage } from './donationUses';
@@ -34,9 +35,9 @@ export async function collectPendingDonationUses(
   let total: string | undefined;
   let pages = 1n;
   for (let page = 1n; page <= pages; page++) {
-    signal.throwIfAborted();
+    throwIfAborted(signal);
     const result = await read(page.toString());
-    signal.throwIfAborted();
+    throwIfAborted(signal);
     if (total === undefined) {
       total = result.pagination.total_items;
       pages = BigInt(result.pagination.total_pages);

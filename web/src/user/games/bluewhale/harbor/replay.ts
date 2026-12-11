@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { cardIds, cargoIds, enemies, type EnemyId, type Mode } from './content';
 import type { Point } from './camera';
 import { Run, type BuildId, type Choice, type Foe, type Shot, type Cargo, type Drop } from './run';
@@ -84,7 +85,7 @@ export class RecordedRun {
       body.commands.length > 2 * 1024 * 1024
     )
       throw invalid();
-    signal?.throwIfAborted();
+    throwIfAborted(signal);
     const raw = atob(body.commands),
       bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
     const saved = new RecordedRun(mode, seed, body.width, body.height, origin);
@@ -104,7 +105,7 @@ export class RecordedRun {
     };
     const yieldFrame = async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       if (generation !== saved.generation) throw new DOMException('航程已切换', 'AbortError');
       deadline = performance.now() + 8;
     };
