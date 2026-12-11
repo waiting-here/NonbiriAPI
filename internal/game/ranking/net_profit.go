@@ -119,7 +119,7 @@ func advanceNetRebuild(ctx context.Context, tx *sql.Tx, limit int, deadline time
 		if _, err := tx.ExecContext(ctx, `UPDATE game_rank_net_rebuild SET phase=?,last_seq=? WHERE id=1`, phase, last); err != nil {
 			return false, used, err
 		}
-		if len(items) > 0 && !time.Now().Before(deadline) {
+		if len(items) > 0 && !withinAdvanceTime(deadline) {
 			return false, used, nil
 		}
 	}
@@ -170,7 +170,7 @@ func advanceNetRebuild(ctx context.Context, tx *sql.Tx, limit int, deadline time
 			}
 			return true, used, nil
 		}
-		if !time.Now().Before(deadline) {
+		if !withinAdvanceTime(deadline) {
 			return false, used, nil
 		}
 	}

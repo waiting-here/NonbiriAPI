@@ -39,6 +39,7 @@ func TestSchema63ClosesUnfinishedVoyagesAndRefundsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
+	fundBlueWhaleWallets(t, tx, user)
 	startPaidVoyage(t, tx, user, sealed)
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
@@ -139,7 +140,6 @@ func insertVoyageUser(t *testing.T, database *sql.DB) {
 func startPaidVoyage(t *testing.T, tx *sql.Tx, user int64, id string) {
 	t.Helper()
 	ctx := t.Context()
-	fundBlueWhaleWallets(t, tx, user)
 	ports, err := builtinfinance.ForModule(game.BlueWhaleID)
 	if err != nil {
 		t.Fatal(err)
@@ -178,6 +178,7 @@ func TestPaidDiveDrainsRankingBacklogAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
+	fundBlueWhaleWallets(t, tx, 91)
 	startPaidVoyage(t, tx, 91, dive)
 	_, err = tx.ExecContext(ctx, `UPDATE game_bluewhale_sessions SET mode='endless',segment=1,status='sealed',sealed_at=110,score=900,elapsed_seconds=10,elapsed_centis=1000,
        standard_result='{"score":930,"elapsed_seconds":10,"elapsed_centis":1000,"reward":"0"}',checkpoint_hash=zeroblob(32),

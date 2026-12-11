@@ -79,27 +79,15 @@ func prepareDiveRanking(ctx context.Context, tx *sql.Tx, now int64) (int64, erro
 	if err != nil || at < epoch {
 		return at, err
 	}
-	var changes int64
-	if err = tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&changes); err != nil {
-		return 0, err
-	}
 	for {
 		var ready bool
 		err = progressStep(ctx, "bluewhale_return_ranking", 0, "game_rank_events", func() error {
 			var e error
-			ready, e = ranking.AdvanceTx(ctx, tx, at)
+			ready, e = ranking.AdvanceOfflineBatchTx(ctx, tx, at)
 			return e
 		})
 		if err != nil || ready {
 			return at, err
 		}
-		var next int64
-		if err = tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&next); err != nil {
-			return 0, err
-		}
-		if next == changes {
-			return 0, ranking.ErrCatchingUp
-		}
-		changes = next
 	}
 }
