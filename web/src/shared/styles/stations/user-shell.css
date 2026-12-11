@@ -312,7 +312,7 @@
   }
 }
 
-@media (width < 24rem) {
+@media (width < 32rem) {
   .nb-user-header:has(.donation-pending-badge) .nb-brand__name {
     display: none;
   }

@@ -49,10 +49,7 @@ import { CreditAmount, ExactCount } from './ExactValue';
 import { maskedKey } from './format';
 import { isDimensionExhausted } from './normalize';
 import { KeyRateLimitTime } from '@shared/components/KeyRateLimitTime';
-import {
-  DonationResourcePicker,
-  resolvePreselectedDonationChoice,
-} from './DonationResourcePicker';
+import { DonationResourcePicker, resolvePreselectedDonationChoice } from './DonationResourcePicker';
 import { OwnerFailureReset } from './OwnerFailureReset';
 import {
   FailurePolicyControl,
@@ -607,7 +604,10 @@ export function DonationComposer({
                   : 'todo',
               children: (
                 <div id={formID + '-description'}>
-                  <Field label={t('user.charity.donationDescription')} size="long">
+                  <Field
+                    label={<span className="sr-only">{t('user.charity.donationDescription')}</span>}
+                    size="long"
+                  >
                     {(field) => (
                       <>
                         <textarea
@@ -677,9 +677,7 @@ export function DonationComposer({
         />
         {selectedChoices.length > 1 && (
           <Fold title={t('common.governance.batchKeyOptions')}>
-            <p>
-              {t('common.governance.applyUntouched', { count: selectedChoices.length })}
-            </p>
+            <p>{t('common.governance.applyUntouched', { count: selectedChoices.length })}</p>
             <Field label={t('user.charity.keyExpiry')}>
               {(props) => (
                 <TimeInput
@@ -743,8 +741,7 @@ export function DonationComposer({
                 <span className="nb-stack nb-stack--sm">
                   <span>
                     {choice.endpoint.note || choice.endpoint.baseUrl} ·{' '}
-                    {choice.key.note ||
-                      maskedKey(choice.key.displayHead, choice.key.displayTail)}
+                    {choice.key.note || maskedKey(choice.key.displayHead, choice.key.displayTail)}
                   </span>
                 </span>
                 <button
@@ -752,8 +749,7 @@ export function DonationComposer({
                   disabled={locked}
                   aria-label={t('user.charity.presentation.removeKey', {
                     name:
-                      choice.key.note ||
-                      maskedKey(choice.key.displayHead, choice.key.displayTail),
+                      choice.key.note || maskedKey(choice.key.displayHead, choice.key.displayTail),
                   })}
                   onClick={() =>
                     setSelectedChoices((current) =>
@@ -771,10 +767,7 @@ export function DonationComposer({
                   })}
                 >
                   <DonationShareFields choice={choice} />
-                  <Field
-                    label={t('user.charity.keyExpiry')}
-                    help={t('user.charity.expiryHint')}
-                  >
+                  <Field label={t('user.charity.keyExpiry')} help={t('user.charity.expiryHint')}>
                     {(props) => (
                       <TimeInput
                         {...props}
@@ -785,9 +778,7 @@ export function DonationComposer({
                         onChange={(update) => {
                           setExpiryByKey((current) => ({
                             ...current,
-                            [choice.key.id]: update(
-                              current[choice.key.id] ?? createTimeDraft(),
-                            ),
+                            [choice.key.id]: update(current[choice.key.id] ?? createTimeDraft()),
                           }));
                         }}
                         onClick={(event) => event.stopPropagation()}

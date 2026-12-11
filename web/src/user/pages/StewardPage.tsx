@@ -227,43 +227,45 @@ export function StewardPage() {
   return (
     <TimeContextProvider key={authorityScope} station="steward">
       <div className="page nb-stack nb-page-stack">
-        <PageHeader
-          icon="steward"
-          title={t('user.steward.title')}
-          description={t('user.steward.presentation.description')}
-        />
-        <StewardWorkspaceNav user={authority.data} />
-        <Fold title={t('common.governance.myPermissions')}>
-          <p>
-            {t('management.permissions.scope.title')} ·{' '}
-            {t(`management.permissions.scope.${policy.donation_scope}.label`)}
-          </p>
-          {permissionGroups.map((group) => {
-            const granted = group.keys.filter((key) => key !== 'ai.memory.edit' && has(key));
-            return (
-              granted.length > 0 && (
-                <p key={group.id}>
-                  <strong>{permissionCopy.groups[group.id].title}</strong> ·{' '}
-                  {granted
-                    .map((key) => t(`management.permissions.labels.${key.replaceAll('.', '_')}`))
-                    .join(' · ')}
-                </p>
-              )
-            );
-          })}
-          <dl>
-            {stewardLimitKeys.map((key) => (
-              <div key={key}>
-                <dt>{t(`management.permissions.limits.${key.replaceAll('.', '_')}`)}</dt>
-                <dd>
-                  {key.endsWith('_milli')
-                    ? decimalAmount(policy.limits[key], 3)
-                    : policy.limits[key]}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </Fold>
+        <div className="steward-context">
+          <PageHeader
+            icon="steward"
+            title={t('user.steward.title')}
+          />
+          <StewardWorkspaceNav user={authority.data} />
+          <Fold plain title={t('common.governance.myPermissions')}>
+            <p>{t('user.steward.presentation.description')}</p>
+            <p>
+              {t('management.permissions.scope.title')} ·{' '}
+              {t(`management.permissions.scope.${policy.donation_scope}.label`)}
+            </p>
+            {permissionGroups.map((group) => {
+              const granted = group.keys.filter((key) => key !== 'ai.memory.edit' && has(key));
+              return (
+                granted.length > 0 && (
+                  <p key={group.id}>
+                    <strong>{permissionCopy.groups[group.id].title}</strong> ·{' '}
+                    {granted
+                      .map((key) => t(`management.permissions.labels.${key.replaceAll('.', '_')}`))
+                      .join(' · ')}
+                  </p>
+                )
+              );
+            })}
+            <dl>
+              {stewardLimitKeys.map((key) => (
+                <div key={key}>
+                  <dt>{t(`management.permissions.limits.${key.replaceAll('.', '_')}`)}</dt>
+                  <dd>
+                    {key.endsWith('_milli')
+                      ? decimalAmount(policy.limits[key], 3)
+                      : policy.limits[key]}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Fold>
+        </div>
       {section === 'users' && access.risk && browserReturnTo && (
         <Link to={browserReturnTo} state={{ focusBrowser: location.state?.auditBrowser }}>
           {t('common.audit.browsers.back')}

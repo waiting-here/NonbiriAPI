@@ -375,15 +375,19 @@ export function ServiceModelSetup({
         )}
         {selected.length ? (
           <div className="nb-stack">
-            <Note>{t('user.services.selectedModels', { count: selected.length })}</Note>
-            <button
-              type="button"
-              className="nb-btn nb-btn--ghost"
-              disabled={batchLocked}
-              onClick={() => setSelected([])}
-            >
-              {t('user.services.clearSelected')}
-            </button>
+            <div className="nb-between">
+              <span role="status">
+                {t('user.services.selectedModels', { count: selected.length })}
+              </span>
+              <button
+                type="button"
+                className="nb-btn nb-btn--ghost nb-btn--sm"
+                disabled={batchLocked}
+                onClick={() => setSelected([])}
+              >
+                {t('user.services.clearSelected')}
+              </button>
+            </div>
             <DirectoryBatch
               key={entry.id + ':' + entryKey.id}
               onLockChange={setBatchLocked}
@@ -413,7 +417,7 @@ function CatalogSearch({
   if (!visible) return null;
   return (
     <form
-      className="nb-actions"
+      className="nb-actions service-model-search"
       onSubmit={(event) => {
         event.preventDefault();
         onApply(searchDraft.trim());

@@ -1409,3 +1409,13 @@
     align-items: flex-start;
   }
 }
+
+.service-create > .nb-field {
+  max-inline-size: none;
+}
+.service-model-search {
+  align-items: end;
+}
+.service-model-search .nb-field {
+  flex: 1 1 12rem;
+}

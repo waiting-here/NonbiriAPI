@@ -130,13 +130,15 @@ function CharityContent() {
     <div className="page economy-page economy-charity-page page--wide">
       <PageHeader
         title={t('user.charity.title')}
-        description={t('user.charity.description')}
+        description={tab === 'models' ? t('user.charity.description') : undefined}
         icon="charity"
         actions={
           <>
-            <Link className="nb-btn nb-btn--secondary" to="/keys#client">
-              {t('user.charity.apiAccess')}
-            </Link>
+            {tab === 'models' && (
+              <Link className="nb-btn nb-btn--secondary" to="/keys#client">
+                {t('user.charity.apiAccess')}
+              </Link>
+            )}
             {session.data?.user.effective_level === 5 ||
             session.data?.user.effective_level === 6 ? (
               <Link className="nb-btn nb-btn--secondary" to="/steward?tab=charity">

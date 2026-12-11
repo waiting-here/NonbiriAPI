@@ -768,11 +768,6 @@ export function ServiceCreateForm({
           <Fold
             plain
             title={t('user.services.advancedSetup')}
-            meta={
-              chosenProtocol
-                ? coreText(CONNECTOR_COPY_KEYS[chosenProtocol.configuration_type as ConnectorType])
-                : undefined
-            }
             lazy
           >
             <ProtocolRerankField
