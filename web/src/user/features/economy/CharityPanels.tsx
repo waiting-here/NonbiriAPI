@@ -7,7 +7,15 @@ import { DonationShareFields } from './DonationShareFields';
 import { contextPriceProps, contextRows } from './contextPrices';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { useEndpointCreateOptions } from '../core/queries';
-import { useEffect, useId, useState, type FormEvent, type ReactNode, useRef } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  useRef,
+} from 'react';
 import { Link, useLocation } from 'react-router';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
@@ -316,7 +324,7 @@ export function DonationComposer({
   const { t } = useTranslation();
   const donationNotice = notice?.trim() ? notice : t('user.charity.donationNoticeDefault');
   const formID = useId();
-  const protocolOptions = useEndpointCreateOptions(draftNamespace);
+  const protocolOptions = useEndpointCreateOptions(draftNamespace, enabled);
   const sharedServices = (choice: EndpointKeyChoice) =>
     protocolOptions.data?.native_service_options?.find(
       (row) => row.connector_type === choice.endpoint.connectorType,
@@ -331,45 +339,55 @@ export function DonationComposer({
   );
   const controlCopy = charityControlCopy(useTranslation().i18n.language);
   const [selectedChoices, setSelectedChoices] = useState<readonly EndpointKeyChoice[]>([]);
-  const preselectHandled = useRef<string | null>(null);
+  const [preselectAttempt, setPreselectAttempt] = useState(0);
+  const [preselectError, setPreselectError] = useState<unknown>();
   const preselectEndpointId = searchParams.get('preselect_endpoint_id') ?? '';
   const preselectKeyId = searchParams.get('preselect_key_id') ?? '';
+  const preselecting = Boolean(preselectEndpointId && preselectKeyId);
+  const finishPreselection = useCallback(
+    (pickManually: boolean) => {
+      setPreselectError(undefined);
+      setSearchParams(
+        (next) => {
+          next.delete('preselect_endpoint_id');
+          next.delete('preselect_key_id');
+          if (pickManually) next.set('endpoint_id', preselectEndpointId);
+          return next;
+        },
+        { replace: true },
+      );
+      if (pickManually) setPickerOpen(true);
+    },
+    [preselectEndpointId, setSearchParams],
+  );
 
   useEffect(() => {
     if (!enabled || !preselectEndpointId || !preselectKeyId) return;
-    const token = `${draftNamespace}:${preselectEndpointId}:${preselectKeyId}`;
-    if (preselectHandled.current === token) return;
-    preselectHandled.current = token;
     const controller = new AbortController();
     void resolvePreselectedDonationChoice(preselectEndpointId, preselectKeyId, controller.signal)
       .then((choice) => {
         if (controller.signal.aborted) return;
-        setSearchParams(
-          (previous) => {
-            const next = new URLSearchParams(previous);
-            next.delete('preselect_endpoint_id');
-            next.delete('preselect_key_id');
-            if (!choice) next.set('endpoint_id', preselectEndpointId);
-            return next;
-          },
-          { replace: true },
-        );
+        finishPreselection(!choice);
         if (choice) {
           setSelectedChoices((previous) =>
             previous.some((item) => item.key.id === choice.key.id)
               ? previous
               : [...previous, choice],
           );
-        } else {
-          setPickerOpen(true);
         }
       })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setPickerOpen(true);
+      .catch((error) => {
+        if (!controller.signal.aborted) setPreselectError(error);
       });
     return () => controller.abort();
-  }, [draftNamespace, enabled, preselectEndpointId, preselectKeyId, setSearchParams]);
+  }, [
+    draftNamespace,
+    enabled,
+    preselectEndpointId,
+    preselectKeyId,
+    finishPreselection,
+    preselectAttempt,
+  ]);
   const [expiryByKey, setExpiryByKey] = useState<Record<string, TimeDraft>>({});
   const [thresholdByKey, setThresholdByKey] = useState<Record<string, string>>({});
   const [bulkExpiry, setBulkExpiry] = useState(createTimeDraft);
@@ -385,14 +403,16 @@ export function DonationComposer({
     mutation.isPending ||
     mutation.outcome === 'unknown' ||
     mutation.outcome === 'refresh-failed';
+  const missingOptions = selectedChoices.some((choice) => !sharedServices(choice).length);
+  const waitingForKeys = preselecting || missingOptions;
   const invalidSelection =
+    waitingForKeys ||
     selectedChoices.length === 0 ||
     selectedChoices.length > 100 ||
     selectedChoices.some(
       (choice) =>
         choice.eligibility !== 'eligible' ||
         choice.snapshotStale ||
-        !sharedServices(choice).length ||
         !choice.key.credentialId ||
         !choice.key.credentialVersion ||
         !choice.key.grantRevision,
@@ -423,7 +443,7 @@ export function DonationComposer({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (locked) return;
+    if (locked || waitingForKeys) return;
     setValidation('');
     setReceipt(undefined);
     mutation.reset();
@@ -525,11 +545,44 @@ export function DonationComposer({
                       }
                       disabled={locked}
                       id={formID + '-pick'}
-                      onClick={() => setPickerOpen(true)}
+                      onClick={() =>
+                        preselecting ? finishPreselection(true) : setPickerOpen(true)
+                      }
                     >
                       {t('user.charity.presentation.openPicker')}
                     </button>
                   </div>
+                  {preselecting &&
+                    (preselectError ? (
+                      <ErrorState
+                        error={preselectError}
+                        onRetry={() => {
+                          setPreselectError(undefined);
+                          setPreselectAttempt((attempt) => attempt + 1);
+                        }}
+                      />
+                    ) : (
+                      <p role="status">{t('user.charity.loadingKey')}</p>
+                    ))}
+                  {missingOptions &&
+                    (protocolOptions.isPending || protocolOptions.isFetching ? (
+                      <p role="status">{t('user.charity.loadingServices')}</p>
+                    ) : (
+                      <Note
+                        tone="warn"
+                        action={
+                          <button
+                            type="button"
+                            className="nb-btn nb-btn--secondary"
+                            onClick={() => void protocolOptions.refetch()}
+                          >
+                            {t('common.retry')}
+                          </button>
+                        }
+                      >
+                        {t('user.charity.serviceOptionsUnavailable')}
+                      </Note>
+                    ))}
                   {selectedChoices.length > 0 ? (
                     <p className="inline-notice" role="status">
                       {selectionMode.kind === 'mainstream'
@@ -819,9 +872,7 @@ export function DonationComposer({
             )}
           </Field>
         </div>
-        {validation &&
-        (validation !== t('user.charity.descriptionInvalid') ||
-          validDonationDescription(description)) ? (
+        {validation && validation !== t('user.charity.descriptionInvalid') ? (
           <p className="field-error" role="alert">
             {validation}
           </p>
@@ -877,7 +928,7 @@ export function DonationComposer({
             className="nb-btn nb-btn--primary"
             type="submit"
             form={formID}
-            disabled={locked || !!unresolvedExpiry}
+            disabled={locked || waitingForKeys || !!unresolvedExpiry}
           >
             {mutation.isPending ? t('common.working') : t('user.charity.submit')}
           </button>

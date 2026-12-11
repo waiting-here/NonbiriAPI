@@ -128,7 +128,7 @@ export function ServiceCreateForm({
   const channels = options.data?.mainstream_channels ?? [];
   const mode: 'custom' | 'mainstream' =
     channels.length === 0 ? 'custom' : (chosenMode ?? 'mainstream');
-  const channel = channels.find((row) => row.id === channelId);
+  const channel = mode === 'mainstream' ? channels.find((row) => row.id === channelId) : undefined;
   const trimmedChannelFilter = channelFilter.trim().toLowerCase();
   const filteredChannels = trimmedChannelFilter
     ? channels.filter((row) => row.name.toLowerCase().includes(trimmedChannelFilter))

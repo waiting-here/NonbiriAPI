@@ -137,10 +137,6 @@ function CharityManagementAccount({
   const location = useLocation();
   const [params, setParams] = useSearchState();
   const rawSection = oneParam(params, 'charity_section');
-  const section =
-    rawSection === 'models' || rawSection === 'sources' || rawSection === 'templates'
-      ? rawSection
-      : 'donations';
   const has = (key: StewardPermission) =>
     frame === 'admin' ||
     actorLevel === 6 ||
@@ -160,17 +156,27 @@ function CharityManagementAccount({
       has('donations.handle') ||
       has('donations.discover') ||
       has('donations.recurring'));
-  const sectionAllowed =
-    section === 'donations'
-      ? canOpenDonation
-      : section === 'models'
-        ? has('charity.read') ||
-          has('charity.create') ||
-          has('charity.affinity') ||
-          has('charity.request_adaptation')
-        : section === 'sources'
-          ? donationsAllowed && has('donations.manage_keys')
-          : has('charity.price_templates.manage');
+  const allowed = {
+    donations: canOpenDonation,
+    models:
+      has('charity.read') ||
+      has('charity.create') ||
+      has('charity.affinity') ||
+      has('charity.request_adaptation'),
+    sources: donationsAllowed && has('donations.manage_keys'),
+    templates: has('charity.price_templates.manage'),
+  };
+  const firstAvailable = (['donations', 'models', 'sources', 'templates'] as const).find(
+    (name) => allowed[name],
+  );
+  const section =
+    rawSection === 'donations' ||
+    rawSection === 'models' ||
+    rawSection === 'sources' ||
+    rawSection === 'templates'
+      ? rawSection
+      : (firstAvailable ?? 'donations');
+  const sectionAllowed = allowed[section];
   const setSection = (nextSection: 'donations' | 'models' | 'sources' | 'templates') =>
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -266,7 +272,7 @@ function CharityManagementAccount({
                 panelId: 'charity-panel',
               },
             ] as const
-          ).filter((tab) => tab.value !== 'templates' || has('charity.price_templates.manage'))}
+          ).filter((tab) => allowed[tab.value] || tab.value === section)}
         />
         <div id="charity-panel" role="tabpanel" aria-labelledby={`charity-tab-${section}`}>
           {!sectionAllowed ? <StewardPermissionNotice /> : null}

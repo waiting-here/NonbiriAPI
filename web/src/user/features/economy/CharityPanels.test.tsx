@@ -33,6 +33,7 @@ const pageMocks = vi.hoisted(() => ({
 const pickerHarness = vi.hoisted(() => ({
   choices: [] as unknown[],
   readBlocked: false,
+  preselect: vi.fn(),
 }));
 
 vi.mock('@shared/query/publicConfig', async (loadOriginal) => ({
@@ -121,7 +122,10 @@ vi.mock('./DonationResourcePicker', async () => {
       </section>
     );
   }
-  return { DonationResourcePicker: TestDonationResourcePicker };
+  return {
+    DonationResourcePicker: TestDonationResourcePicker,
+    resolvePreselectedDonationChoice: pickerHarness.preselect,
+  };
 });
 
 const protocolServices = [
@@ -544,6 +548,38 @@ describe('donation composer recovery', () => {
     expect(mutation.mutateAsync.mock.calls[1]![0]).toEqual(original);
   });
 
+  it('retries a failed service lookup without discarding the selected key or draft', async () => {
+    const mutation = successfulMutation();
+    vi.mocked(economyQueries.useCreateDonation).mockReturnValue(mutation as never);
+    const options = vi.mocked(coreQueries.useEndpointCreateOptions);
+    const ready = options.getMockImplementation()!;
+    const refetch = vi.fn(() => options.mockImplementation(ready));
+    options.mockReturnValue({ error: new Error('unavailable'), refetch } as never);
+    const composer = <DonationComposer draftNamespace="account-9" />;
+    const view = await renderWithProviders(composer, { station: 'user', role: 'user' });
+    const [key, authorization] = donationCheckboxes();
+    await clickDonationCheckbox(view.user, key);
+    await clickDonationCheckbox(view.user, authorization);
+    await declinePublicThanks(view.user);
+    const description = screen.getByRole('textbox', { name: /donation description/i });
+    await view.user.type(description, 'Available for everyone');
+    const submit = screen.getByRole('button', { name: /submit for review/i });
+    expect(submit).toBeDisabled();
+    expect(screen.getByText(charityCopy.serviceOptionsUnavailable)).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalledOnce();
+    view.rerender(<DonationComposer draftNamespace="account-9" />);
+    expect(description).toHaveValue('Available for everyone');
+    expect(key).toBeChecked();
+    expect(authorization).toBeChecked();
+    await view.user.click(submit);
+    expect(mutation.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keys: [expect.objectContaining({ endpointKeyId: '61', nativeServices: protocolServices })],
+      }),
+    );
+  });
+
   it('preserves selected keys, authorization and description after an explicit conflict', async () => {
     const mutation = createMutation(new ApiError('conflict', 'revision changed', 409));
     vi.mocked(economyQueries.useCreateDonation).mockReturnValue(mutation as never);
@@ -590,6 +626,28 @@ describe('donation composer recovery', () => {
     expect(submit).toBeEnabled();
     await view.user.click(submit);
     expect(mutation.mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('resumes a pending key selection when the user comes back to the donate tab', async () => {
+    vi.mocked(economyQueries.useCreateDonation).mockReturnValue(successfulMutation() as never);
+    vi.mocked(economyQueries.useDonationIntake).mockReturnValue({
+      data: 'open',
+      error: null,
+      isFetching: false,
+    } as never);
+    pickerHarness.preselect
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(choices[0]);
+    const view = await renderWithProviders(<CharityPage />, {
+      station: 'user',
+      role: 'user',
+      route: '/charity?tab=donate&preselect_endpoint_id=11&preselect_key_id=61',
+    });
+    await screen.findByText(charityCopy.loadingKey);
+    await view.user.click(screen.getByRole('tab', { name: 'Shared models' }));
+    expect(pickerHarness.preselect.mock.calls[0]![2].aborted).toBe(true);
+    await view.user.click(screen.getByRole('tab', { name: 'Donate my keys' }));
+    expect(await screen.findByRole('button', { name: /Remove.*existing key/i })).toBeEnabled();
   });
 
   it('keeps the page composer unwritable while hidden and restores its draft on return', async () => {
@@ -722,6 +780,7 @@ describe('donation composer recovery', () => {
       screen.getByRole('textbox', { name: /donation description/i }),
       'A shared endpoint',
     );
+    expect(screen.queryByText(charityCopy.descriptionInvalid)).toBeNull();
     await rendered.user.click(screen.getByRole('button', { name: /submit for review/i }));
     await waitFor(() =>
       expect(mutation.mutateAsync).toHaveBeenCalledWith({

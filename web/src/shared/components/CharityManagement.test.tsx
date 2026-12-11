@@ -155,18 +155,22 @@ describe('independent donation and model grants', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('offers model creation without first requiring model list access', async () => {
-    const policy = defaultStewardPermissions(1);
-    policy.permissions['charity.create'] = true;
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-    await renderWithProviders(
-      <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
-      { station: 'user', role: 'level5', route: '/steward?charity_section=models' },
-    );
-    expect(screen.getByRole('button', { name: 'Create charity model' })).toBeEnabled();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
+  it.each(['/steward?tab=charity', '/steward?charity_section=models'])(
+    'opens the model editor for a steward with only creation access at %s',
+    async (route) => {
+      const policy = defaultStewardPermissions(1);
+      policy.permissions['charity.create'] = true;
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        { station: 'user', role: 'level5', route },
+      );
+      expect(screen.getByRole('button', { name: 'Create charity model' })).toBeEnabled();
+      expect(screen.queryByText(/You do not have this permission yet/)).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });
 
 const managedKey = (overrides: Partial<ManagedDonationKey> = {}): ManagedDonationKey => ({
@@ -2353,6 +2357,7 @@ it.each(['approve', 'reject'] as const)(
     const capabilityLost = vi.fn();
     let completed = false;
     let failQueue = true;
+    let nextSignal: AbortSignal | null | undefined;
     let writes = 0;
     let finishWrite!: () => void;
     const writeGate = new Promise<void>((resolve) => {
@@ -2374,6 +2379,13 @@ it.each(['approve', 'reject'] as const)(
         const url = new URL(String(input), 'https://example.test');
         if (url.pathname.endsWith('/time-context')) return jsonResponse(siteTimeContext);
         if (url.pathname === '/api/steward/donations') {
+          if (url.searchParams.get('review_status') === 'any_pending') {
+            nextSignal = init?.signal;
+            await new Promise<void>((resolve) =>
+              nextSignal?.addEventListener('abort', () => resolve()),
+            );
+            return jsonResponse(numberedPage([], url));
+          }
           return completed && failQueue
             ? error(503, 'unavailable')
             : jsonResponse(numberedPage(completed ? [] : [donationSummary(current)], url));
@@ -2461,8 +2473,12 @@ it.each(['approve', 'reject'] as const)(
       'This donation has already been reviewed. Return to the pending queue.',
     );
     expect(screen.getByText('Review saved.')).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Open next pending donation' }));
+    await waitFor(() => expect(nextSignal?.aborted).toBe(false));
     await view.user.click(screen.getByRole('button', { name: 'Return to list' }));
     await screen.findByRole('heading', { name: 'No donations' });
+    expect(nextSignal?.aborted).toBe(true);
+    expect(screen.getByRole('button', { name: 'Open next pending donation' })).toBeEnabled();
     expect(screen.getByText('Review saved.')).toBeVisible();
     expect(screen.getByText('Review saved.').closest('.nb-md')).toBeNull();
     expect(view.container.querySelector('.charity-donations__panes.nb-md')).toBeNull();

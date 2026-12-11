@@ -114,6 +114,7 @@ export function PresetModelRow({
   const [catalogProof, setCatalogProof] = useState(catalogEntry);
   const [missingSource, setMissingSource] = useState(false);
   const [readError, setReadError] = useState<Error>();
+  const [reviewing, setReviewing] = useState(false);
   if (bulk && generation !== bulk.generation) {
     setGeneration(bulk.generation);
     if (!edited && !model) {
@@ -142,6 +143,7 @@ export function PresetModelRow({
     if (result.kind === 'binding') setComplete(true);
   });
   const locked =
+    reviewing ||
     operation.isPending ||
     operation.outcome === 'unknown' ||
     operation.outcome === 'refresh-failed';
@@ -222,7 +224,8 @@ export function PresetModelRow({
     }
   };
   const reviewCurrent = async () => {
-    if (!model) return;
+    if (!model || reviewing) return;
+    setReviewing(true);
     setReadError(undefined);
     try {
       const current = await getModel(model.id);
@@ -259,6 +262,8 @@ export function PresetModelRow({
       operation.reset();
     } catch (error) {
       setReadError(error as Error);
+    } finally {
+      setReviewing(false);
     }
   };
   const missing = [
@@ -272,9 +277,10 @@ export function PresetModelRow({
     targets.some(
       (target) => !(names[target.entry.entry_id] ?? target.entry.upstream_model_id).trim(),
     ) && t('common.connections.upstreamModel'),
-    !model && !provider.trim() && t('common.connections.provider'),
-    !model && !name.trim() && t('common.connections.model'),
-    !model && !types.length && t('common.modelTypes.title'),
+    !model && existing && t('common.connections.existingModel'),
+    !model && !existing && !provider.trim() && t('common.connections.provider'),
+    !model && !existing && !name.trim() && t('common.connections.model'),
+    !model && !existing && !types.length && t('common.modelTypes.title'),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -382,7 +388,11 @@ export function PresetModelRow({
             disabled={locked}
             onClick={() => setExisting((value) => !value)}
           >
-            {t('common.connections.existingModel')}
+            {t(
+              existing
+                ? 'common.connections.createPersonalModel'
+                : 'common.connections.existingModel',
+            )}
           </button>
           {existing ? (
             <ConnectionResourceList
@@ -411,7 +421,10 @@ export function PresetModelRow({
                       type="button"
                       className="nb-btn nb-btn--secondary"
                       disabled={locked}
-                      onClick={() => setModel(row)}
+                      onClick={() => {
+                        operation.reset();
+                        setModel(row);
+                      }}
                     >
                       {t('common.connections.select')}
                     </button>
@@ -419,42 +432,64 @@ export function PresetModelRow({
                 },
               ]}
             />
-          ) : null}
-          <Field label={t('common.connections.provider')}>
-            {(props) => (
-              <input
-                {...props}
-                value={provider}
-                disabled={locked}
-                onChange={(event) => {
+          ) : (
+            <>
+              <Field label={t('common.connections.provider')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    value={provider}
+                    disabled={locked}
+                    onChange={(event) => {
+                      setEdited(true);
+                      setProvider(event.target.value);
+                    }}
+                  />
+                )}
+              </Field>
+              <Field label={t('common.connections.model')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    value={name}
+                    disabled={locked}
+                    onChange={(event) => {
+                      setEdited(true);
+                      setName(event.target.value);
+                    }}
+                  />
+                )}
+              </Field>
+              <ModelTypesField
+                value={types}
+                onChange={(value) => {
                   setEdited(true);
-                  setProvider(event.target.value);
+                  setTypes(value);
                 }}
-              />
-            )}
-          </Field>
-          <Field label={t('common.connections.model')}>
-            {(props) => (
-              <input
-                {...props}
-                value={name}
                 disabled={locked}
-                onChange={(event) => {
-                  setEdited(true);
-                  setName(event.target.value);
-                }}
               />
-            )}
-          </Field>
-          <ModelTypesField
-            value={types}
-            onChange={(value) => {
-              setEdited(true);
-              setTypes(value);
-            }}
-            disabled={locked}
-          />
+            </>
+          )}
         </>
+      ) : existing ? (
+        <Note
+          action={
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={locked}
+              onClick={() => {
+                setModel(null);
+                setReadError(undefined);
+                operation.reset();
+              }}
+            >
+              {t('common.connections.changePersonalModel')}
+            </button>
+          }
+        >
+          {t('common.connections.selectedPersonalModel', { name: model.full_name })}
+        </Note>
       ) : (
         <Note tone="ok">
           {t('common.connections.modelSaved')} · {model.full_name}
@@ -464,7 +499,7 @@ export function PresetModelRow({
         <CoreErrorPanel compact error={readError} onRetry={() => void reviewCurrent()} />
       ) : null}
       {missingSource ? <Note tone="warn">{t('user.services.noMatchingModels')}</Note> : null}
-      <ConnectionOperationNotice operation={operation} />
+      <ConnectionOperationNotice operation={operation} showSaved={false} />
       {operation.outcome === 'conflict' && model && catalogEntry ? (
         <Note tone="warn">{t('user.services.selectionChanged')}</Note>
       ) : null}
@@ -472,6 +507,7 @@ export function PresetModelRow({
         <button
           type="button"
           className="nb-btn nb-btn--secondary"
+          disabled={locked}
           onClick={() => void reviewCurrent()}
         >
           {t('common.connections.useCurrentRevision')}
