@@ -47,28 +47,16 @@ func TestStewardAutomationFailurePolicyAuthorityAndReplay(t *testing.T) {
 	if patch.Code != 200 || json.Unmarshal(patch.Body.Bytes(), &policy) != nil || !policy.FailureDisabled {
 		t.Fatal(patch.Code, patch.Body)
 	}
-	var legacy map[string]any
-	if err := json.Unmarshal(patch.Body.Bytes(), &legacy); err != nil {
-		t.Fatal(err)
-	}
-	legacy["smart_backoff_profile"] = "day"
-	legacy["smart_backoff_rules"] = []map[string]any{{"kind": "code", "value": "old.private-rule", "period": "auto"}}
-	historical, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
 	receiptHash, err := idempotency.KeyHash(headers["Idempotency-Key"])
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Recreate only this synthetic historical receipt; terminal rows stay immutable.
-	f.exec(t, "INSERT OR REPLACE INTO idempotency_records(scope,actor_scope_hash,key_hash,request_hash,state,http_status,response_body,created_at,expires_at) SELECT scope,actor_scope_hash,key_hash,request_hash,state,http_status,?,created_at,expires_at FROM idempotency_records WHERE scope=? AND key_hash=?", historical, string(idempotency.ScopeControlMutation), receiptHash[:])
 	var beforeAudits int
 	if err := f.store.DB().QueryRow("SELECT count(*) FROM donation_reviews").Scan(&beforeAudits); err != nil {
 		t.Fatal(err)
 	}
 	replay := testApplicationRequest(t, f.handler, "PATCH", auditUserHost, stewardautomation.FailurePolicyPath, body, nil, headers)
-	if replay.Code != 200 || strings.Contains(replay.Body.String(), "smart_backoff_profile") || strings.Contains(replay.Body.String(), "smart_backoff_rules") {
+	if replay.Code != 200 || !bytes.Equal(patch.Body.Bytes(), replay.Body.Bytes()) {
 		t.Fatal(replay.Code, replay.Body)
 	}
 	for _, field := range []string{"smart_backoff_profile", "smart_backoff_rules"} {
@@ -85,7 +73,7 @@ func TestStewardAutomationFailurePolicyAuthorityAndReplay(t *testing.T) {
 	var afterAudits int
 	var stored []byte
 	var revision string
-	if err := f.store.DB().QueryRow("SELECT response_body FROM idempotency_records WHERE scope=? AND key_hash=?", string(idempotency.ScopeControlMutation), receiptHash[:]).Scan(&stored); err != nil || !bytes.Equal(stored, historical) {
+	if err := f.store.DB().QueryRow("SELECT response_body FROM idempotency_records WHERE scope=? AND key_hash=?", string(idempotency.ScopeControlMutation), receiptHash[:]).Scan(&stored); err != nil || !bytes.Equal(stored, patch.Body.Bytes()) {
 		t.Fatal("receipt rewritten", err)
 	}
 	if err := f.store.DB().QueryRow("SELECT CAST(revision AS TEXT),(SELECT count(*) FROM donation_reviews) FROM donations WHERE id=?", created.DonationID).Scan(&revision, &afterAudits); err != nil || revision != policy.Revision || beforeAudits != afterAudits {

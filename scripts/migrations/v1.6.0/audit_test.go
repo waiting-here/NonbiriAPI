@@ -187,7 +187,7 @@ func TestResumeAuditInterruptedCLIAndChangedInputs(t *testing.T) {
 			completed = append(completed, p.Step)
 		}
 	}
-	if !slices.Equal(reused, []string{"stored_credentials", "sqlite_quick_check"}) || !slices.Equal(completed, []string{"foreign_keys", "ledger_reservations", "source_controls"}) {
+	if !slices.Equal(reused, []string{"stored_credentials", "sqlite_quick_check"}) || !slices.Equal(completed, []string{"foreign_keys", "ledger_reservations", "donation_receipts", "source_controls"}) {
 		t.Fatal(reused, completed)
 	}
 	full := read(receipt)

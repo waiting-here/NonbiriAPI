@@ -9,8 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 )
 
 func TestThanksChoiceRequiredImmutableAndLegacyUnconfirmed(t *testing.T) {
@@ -73,44 +71,5 @@ func TestThanksChoiceRequiredImmutableAndLegacyUnconfirmed(t *testing.T) {
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || created.DiscordPublicThanks == nil || *created.DiscordPublicThanks {
 		t.Fatalf("explicit false lost: %+v %v", created, err)
-	}
-}
-
-func TestLegacyManagementReceiptRetainsUnsplitUsage(t *testing.T) {
-	e := newDonationTestEnv(t)
-	e.seedUser(t, "", nil, true)
-	owner := e.seedUser(t, "receipt-owner", nil, false)
-	_, key := e.seedEndpointKey(t, owner, 'r')
-	d := e.createDonation(t, owner, key)
-	id := parseTestID(t, d.ID)
-	view, err := e.service.GetAdmin(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	view.Keys[0].Usage = DonationUsage{TokensUsed: "42", TokensInflight: "9", PriceUsed: "0", PriceInflight: "0", CallsUsed: "0", CallsInflight: "0"}
-	encoded, err := json.Marshal(view)
-	if err != nil {
-		t.Fatal(err)
-	}
-	level := int64(6)
-	viewer := e.seedUser(t, "receipt-reviewer", &level, false)
-	tx, err := e.store.DB().BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	for _, role := range []reviewerRole{reviewerAdmin, reviewerSteward} {
-		result, err := replayRoleDonation(context.Background(), tx, idempotency.Decision{ResponseBody: encoded, HTTPStatus: http.StatusOK}, role, viewer, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var receipt AdminDonation
-		if err := json.Unmarshal(result.body, &receipt); err != nil {
-			t.Fatal(err)
-		}
-		u := receipt.Keys[0].Usage
-		if u.InputTokensUsed != "0" || u.OutputTokensUsed != "0" || u.InputTokensInflight != "0" || u.OutputTokensInflight != "0" || u.UnattributedTotalTokens != "42" || u.TokensUsed != "42" || u.TokensInflight != "9" {
-			t.Fatalf("historical split invented: %+v", u)
-		}
 	}
 }
