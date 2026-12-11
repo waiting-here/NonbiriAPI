@@ -167,13 +167,13 @@ func TestStreamUsageCumulativeSnapshots(t *testing.T) {
 	}
 
 	state := cumulativeUsage{}
-	if err := state.merge([]byte(`{"input_tokens":1,"output_tokens":0}`), true, true); err != nil {
+	if err := state.merge([]byte(`{"input_tokens":1,"output_tokens":0}`), true); err != nil {
 		t.Fatal(err)
 	}
 	if state.final().Present {
 		t.Fatalf("message_start usage was treated as terminal: %+v", state.final())
 	}
-	if err := state.merge([]byte(`{"output_tokens":9223372036854775807}`), false, false); err != nil {
+	if err := state.merge([]byte(`{"output_tokens":9223372036854775807}`), false); err != nil {
 		t.Fatal(err)
 	}
 	if state.final().Present {
@@ -430,6 +430,16 @@ func TestStreamRejectsSecretMessageIDBeforeCallerCommit(t *testing.T) {
 	}
 }
 
+func TestStreamAllowsNewMetadata(t *testing.T) {
+	start := messageStart(`{"input_tokens":2,"output_tokens":0,"speed":"future"}`)
+	start = strings.Replace(start, `"message":`, `"trace":"private","message":`, 1)
+	wire := start + namedEvent("ping", `{"type":"ping","time":10}`) + messageDelta("end_turn", `{"output_tokens":3,"service_tier":"standard","future_field":"private"}`) + messageStop()
+	result, recorder := runStreamFixture(t, context.Background(), wire)
+	if !result.Success || !result.Usage.Present || result.Usage.OutputTokens != 3 || strings.Contains(recorder.Body.String(), "private") {
+		t.Fatal(result, recorder.Body.String())
+	}
+}
+
 func TestStreamCurrentMessageMetadataAndRefusalMapping(t *testing.T) {
 	start := namedEvent("message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[],"stop_reason":null,"stop_sequence":null,"stop_details":null,"container":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":3,"cache_read_input_tokens":5,"output_tokens":0,"cache_creation":{"ephemeral_1h_input_tokens":1,"ephemeral_5m_input_tokens":2},"inference_geo":"us","output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_fetch_requests":0,"web_search_requests":0},"service_tier":"standard"}}}`)
 	delta := namedEvent("message_delta", `{"type":"message_delta","delta":{"stop_reason":"refusal","stop_sequence":null,"stop_details":{"type":"refusal","category":"general_harms","explanation":"private refusal explanation"},"container":null},"usage":{"output_tokens":7,"output_tokens_details":{"thinking_tokens":2},"server_tool_use":{"web_fetch_requests":0,"web_search_requests":0}}}`)
@@ -443,20 +453,21 @@ func TestStreamCurrentMessageMetadataAndRefusalMapping(t *testing.T) {
 	}
 }
 
-func TestStreamRejectsUnsupportedContainerAndUnknownCurrentUsageFields(t *testing.T) {
+func TestStreamRejectsUnsupportedContainerAndNullContent(t *testing.T) {
 	validContainer := `{"id":"container_1","expires_at":"2026-08-24T00:00:00Z","skills":[]}`
 	tests := []struct {
 		name  string
 		input string
 	}{
 		{name: "non-null container", input: namedEvent("message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[],"stop_reason":null,"stop_sequence":null,"container":`+validContainer+`,"usage":{}}}`)},
-		{name: "full-only usage field in delta", input: messageStart(`{}`) + namedEvent("message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1,"service_tier":"standard"}}`)},
-		{name: "unknown usage field", input: messageStart(`{"unknown":1}`)},
+		{name: "null index", input: strings.Replace(textBlockStream(1), `"index":0`, `"index":null`, 1)},
+		{name: "null text", input: strings.Replace(textBlockStream(1), `"text":""`, `"text":null`, 1)},
+		{name: "null content", input: strings.Replace(textBlockStream(1), `"content":[]`, `"content":null`, 1)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			result, recorder := runStreamFixture(t, context.Background(), test.input)
-			if result.Success || result.Failure != connectorcontract.FailureUpstream || strings.Contains(recorder.Body.String(), "standard") {
+			if result.Success || result.Failure != connectorcontract.FailureUpstream || strings.Contains(recorder.Body.String(), "[DONE]") {
 				t.Fatalf("result=%+v body=%s", result, recorder.Body.String())
 			}
 		})

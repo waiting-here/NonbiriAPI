@@ -252,3 +252,45 @@ func TestResponsesBridgeOptionsCitationsAndTruncatedToolCalls(t *testing.T) {
 		t.Fatalf("unexpected truncated SSE output: %s", sseOut)
 	}
 }
+
+func TestResponsesDirectFunctionContext(t *testing.T) {
+	for _, tc := range []struct {
+		extra  string
+		direct bool
+	}{
+		{`"caller":null,"async":null,"namespace":null`, true},
+		{`"caller":{"type":"direct"},"async":false`, true},
+		{`"caller":{"type":"program","caller_id":"p"}`, false},
+		{`"async":true`, false},
+		{`"namespace":"calendar"`, false},
+	} {
+		call := strings.Replace(callAJSON, `"type":"function_call"`, `"type":"function_call",`+tc.extra, 1)
+		d := NewDecoder("public", time.Unix(1, 0), false)
+		out, _, err := d.JSON([]byte(`{"status":"completed","output":[` + call + `]}`))
+		d.Clear()
+		if (err == nil) != tc.direct || tc.direct && !strings.Contains(string(out), `"id":"a"`) {
+			t.Errorf("json %s: %v %s", tc.extra, err, out)
+		}
+		events := toolEvents()
+		added := events[3]["item"].(map[string]any)
+		if err := json.Unmarshal([]byte("{"+tc.extra+"}"), &added); err != nil {
+			t.Fatal(err)
+		}
+		stream, _, err := feed(t, events)
+		if (err == nil) != tc.direct || !tc.direct && strings.Contains(stream, `"id":"a"`) {
+			t.Errorf("stream %s: %v emitted tool=%t", tc.extra, err, strings.Contains(stream, `"id":"a"`))
+		}
+	}
+}
+
+func TestResponsesTerminalAcceptsEquivalentOptionalFields(t *testing.T) {
+	events := toolEvents()
+	call := events[len(events)-1]["response"].(map[string]any)["output"].([]any)[1].(map[string]any)
+	call["namespace"] = nil
+	call["caller"] = nil
+	call["async"] = nil
+	out, _, err := feed(t, events)
+	if err != nil || strings.Count(out, `"id":"a"`) != 1 {
+		t.Fatal(err, out)
+	}
+}

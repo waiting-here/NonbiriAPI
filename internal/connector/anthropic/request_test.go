@@ -74,6 +74,19 @@ func TestTranslatedOutboundRequestExactAndLimitPlusOne(t *testing.T) {
 	}
 }
 
+func TestAnthropicRejectsNullInsteadOfRequiredText(t *testing.T) {
+	for _, messages := range []string{
+		`[{"role":"user","content":null}]`,
+		`[{"role":"user","content":[{"type":"text","text":null}]}]`,
+		`[{"role":"system","content":null},{"role":"user","content":"hi"}]`,
+		`[{"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c","content":null}]`,
+	} {
+		if _, _, err := parseMessages([]byte(messages)); err == nil {
+			t.Fatal("null silently became empty text", messages)
+		}
+	}
+}
+
 func TestCompileRequestPreservesExplicitEmptyTextBlocks(t *testing.T) {
 	tests := []struct {
 		name string

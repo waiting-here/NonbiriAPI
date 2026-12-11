@@ -180,7 +180,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream event was invalid")
 		}
 		var eventType string
-		if json.Unmarshal(root["type"], &eventType) != nil || event.Event != eventType {
+		if json.Unmarshal(root["type"], &eventType) != nil || event.Event != eventType || eventType != "error" && hasValue(root["error"]) {
 			return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream event type was invalid")
 		}
 		if terminalSeen && eventType != "ping" {
@@ -193,19 +193,16 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 		}
 		switch eventType {
 		case "ping":
-			if !onlyKeys(root, "type") {
-				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream ping was invalid")
-			}
 			continue
 		case "error":
 			upstreamerror.CaptureEvent(ctx, response.StatusCode, response.Header.Get("Content-Type"), []byte(event.Data))
 			return a.streamReportedFailure(writer, controller, committed, usageState.final(), wireGuard, semanticGuard, errorContext.Parse([]byte(event.Data)))
 		case "message_start":
-			if seenStart || !onlyKeys(root, "type", "message") {
+			if seenStart {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream start was invalid")
 			}
 			message, err := strictObject(root["message"])
-			if err != nil || !onlyKeys(message, "id", "type", "role", "model", "content", "stop_reason", "stop_sequence", "stop_details", "container", "usage", "diagnostics") || !emptyDiagnostics(message["diagnostics"]) {
+			if err != nil || hasValue(message["error"]) {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream start was invalid")
 			}
 			var kind, role, upstreamModel string
@@ -214,15 +211,14 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				json.Unmarshal(message["type"], &kind) != nil || kind != "message" ||
 				json.Unmarshal(message["role"], &role) != nil || role != "assistant" ||
 				json.Unmarshal(message["model"], &upstreamModel) != nil || !validOpaqueRunes(upstreamModel, 512, true) ||
-				json.Unmarshal(message["content"], &content) != nil || len(content) != 0 ||
-				!isNull(message["stop_reason"]) || !isNull(message["stop_sequence"]) {
+				json.Unmarshal(message["content"], &content) != nil || content == nil || len(content) != 0 ||
+				hasValue(message["stop_reason"]) || hasValue(message["stop_sequence"]) {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream start was invalid")
 			}
-			containerPresent, containerErr := validateContainer(message["container"])
-			if containerErr != nil || containerPresent || validateStopDetails(message["stop_details"], "") != nil {
+			if hasValue(message["container"]) || validateStopDetails(message["stop_details"], "") != nil {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream start was invalid")
 			}
-			if usageState.merge(message["usage"], true, true) != nil {
+			if usageState.merge(message["usage"], true) != nil {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream usage was invalid")
 			}
 			if semanticGuard.Contains([]byte(messageID)) {
@@ -247,7 +243,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			}
 			seenStart = true
 		case "content_block_start":
-			if !seenStart || openBlock != nil || stopReason != "" || nextBlockIndex >= maxMessages || !onlyKeys(root, "type", "index", "content_block") {
+			if !seenStart || openBlock != nil || stopReason != "" || nextBlockIndex >= maxMessages {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream content block start was invalid")
 			}
 			if deferredTool != nil {
@@ -284,7 +280,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream text block was invalid")
 				}
 				var initial string
-				if json.Unmarshal(block["text"], &initial) != nil {
+				if isNull(block["text"]) || json.Unmarshal(block["text"], &initial) != nil {
 					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream text block was invalid")
 				}
 				if toolCount > 0 {
@@ -357,7 +353,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			}
 			nextBlockIndex++
 		case "content_block_delta":
-			if !seenStart || openBlock == nil || stopReason != "" || !onlyKeys(root, "type", "index", "delta") {
+			if !seenStart || openBlock == nil || stopReason != "" {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream content delta was invalid")
 			}
 			index, ok := parseIndex(root["index"])
@@ -375,7 +371,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			switch {
 			case openBlock.kind == "text" && deltaType == "text_delta" && onlyKeys(delta, "type", "text"):
 				var text string
-				if json.Unmarshal(delta["text"], &text) != nil {
+				if isNull(delta["text"]) || json.Unmarshal(delta["text"], &text) != nil {
 					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream text delta was invalid")
 				}
 				openBlock.content.WriteString(text)
@@ -386,7 +382,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				}
 			case openBlock.kind == "tool_use" && deltaType == "input_json_delta" && onlyKeys(delta, "type", "partial_json"):
 				var partial string
-				if json.Unmarshal(delta["partial_json"], &partial) != nil {
+				if isNull(delta["partial_json"]) || json.Unmarshal(delta["partial_json"], &partial) != nil {
 					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream tool arguments were invalid")
 				}
 				aggregate, ok := checkedAdd(int64(openBlock.arguments.Len()), int64(len(partial)))
@@ -396,7 +392,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				openBlock.arguments.WriteString(partial)
 			case openBlock.kind == "thinking" && deltaType == "thinking_delta" && onlyKeys(delta, "type", "thinking"):
 				var text string
-				if json.Unmarshal(delta["thinking"], &text) != nil {
+				if isNull(delta["thinking"]) || json.Unmarshal(delta["thinking"], &text) != nil {
 					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream thinking delta was invalid")
 				}
 				openBlock.content.WriteString(text)
@@ -407,7 +403,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				}
 			case openBlock.kind == "thinking" && deltaType == "signature_delta" && onlyKeys(delta, "type", "signature"):
 				var signature string
-				if json.Unmarshal(delta["signature"], &signature) != nil || openBlock.signature.Len()+len(signature) > 64<<10 {
+				if isNull(delta["signature"]) || json.Unmarshal(delta["signature"], &signature) != nil || openBlock.signature.Len()+len(signature) > 64<<10 {
 					return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream thinking signature was invalid")
 				}
 				openBlock.signature.WriteString(signature)
@@ -415,7 +411,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream content delta type was invalid")
 			}
 		case "content_block_stop":
-			if !seenStart || openBlock == nil || stopReason != "" || !onlyKeys(root, "type", "index") {
+			if !seenStart || openBlock == nil || stopReason != "" {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream content block stop was invalid")
 			}
 			index, ok := parseIndex(root["index"])
@@ -483,7 +479,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			clear(openBlock.arguments.Bytes())
 			openBlock = nil
 		case "message_delta":
-			if !seenStart || openBlock != nil || !onlyKeys(root, "type", "delta", "usage") {
+			if !seenStart || openBlock != nil {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream message delta was invalid")
 			}
 			delta, err := strictObject(root["delta"])
@@ -494,15 +490,14 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 			if err != nil || (stopReason != "" && stopReason != mapped) {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stop reason was invalid")
 			}
-			containerPresent, containerErr := validateContainer(delta["container"])
-			if containerErr != nil || containerPresent || validateStopDetails(delta["stop_details"], mapped) != nil {
+			if hasValue(delta["container"]) || validateStopDetails(delta["stop_details"], mapped) != nil {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream message delta was invalid")
 			}
 			if validateStopSequence(delta["stop_sequence"], upstreamStopReason) != nil {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stop sequence was invalid")
 			}
 			stopReason = mapped
-			if usageState.merge(root["usage"], false, false) != nil {
+			if usageState.merge(root["usage"], false) != nil {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream stream usage was invalid")
 			}
 			if deferredTool != nil {
@@ -537,7 +532,7 @@ func (a *Adapter) stream(ctx context.Context, writer http.ResponseWriter, respon
 				}
 			}
 		case "message_stop":
-			if !seenStart || openBlock != nil || stopReason == "" || !onlyKeys(root, "type") || stopReason == "tool_calls" && toolCount == 0 || toolCount > 0 && stopReason != "tool_calls" && stopReason != "length" {
+			if !seenStart || openBlock != nil || stopReason == "" || stopReason == "tool_calls" && toolCount == 0 || toolCount > 0 && stopReason != "tool_calls" && stopReason != "length" {
 				return a.streamProtocolFailure(writer, controller, committed, usageState.final(), "upstream message stop was invalid")
 			}
 			terminalSeen = true
@@ -785,61 +780,39 @@ func (a *Adapter) writeStreamFrameUnchecked(writer http.ResponseWriter, controll
 
 func parseIndex(raw []byte) (int64, bool) {
 	var index int64
-	return index, json.Unmarshal(raw, &index) == nil && index >= 0
+	return index, !isNull(raw) && json.Unmarshal(raw, &index) == nil && index >= 0
 }
 
 func isNull(raw []byte) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
 
-func (s *cumulativeUsage) merge(raw []byte, initial, full bool) error {
+func (s *cumulativeUsage) merge(raw []byte, initial bool) error {
 	if s == nil {
 		return ErrInvalidResponse
 	}
 	object, err := strictObject(raw)
-	allowed := []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens", "output_tokens_details", "server_tool_use", "speed"}
-	if full {
-		allowed = append(allowed, "cache_creation", "inference_geo", "service_tier")
-	}
-	if err != nil || !onlyKeys(object, allowed...) {
+	if err != nil {
 		return ErrInvalidResponse
 	}
 	values := []*int64{&s.usage.UncachedInputTokens, &s.usage.CacheWriteInputTokens, &s.usage.CacheReadInputTokens, &s.usage.OutputTokens}
 	names := []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"}
-	outputKnown := s.seen[3]
 	for index, name := range names {
 		rawValue, present := object[name]
 		if !present {
 			if initial && (index == 1 || index == 2) {
 				s.seen[index] = true
 			}
-			if (initial && (index == 0 || index == 3)) || (!initial && index == 3) {
+			if initial && index == 0 || index == 3 {
 				s.poisoned = true
-				if index == 3 {
-					outputKnown = false
-				}
 			}
 			continue
 		}
 		var value int64
 		if isNull(rawValue) || json.Unmarshal(rawValue, &value) != nil || value < 0 || (s.seen[index] && value < *values[index]) {
 			s.poisoned = true
-			if index == 3 {
-				outputKnown = false
-			}
 			continue
 		}
 		*values[index] = value
 		s.seen[index] = true
-		if index == 3 {
-			outputKnown = true
-		}
-	}
-	if err := validateUsageMetadata(object, full, s.usage.OutputTokens, outputKnown); err != nil {
-		return err
-	}
-	if !s.poisoned {
-		if _, ok := visibleUsage(connectorcontract.Usage{UncachedInputTokens: *values[0], CacheWriteInputTokens: *values[1], CacheReadInputTokens: *values[2], OutputTokens: *values[3], Present: true}); !ok {
-			s.poisoned = true
-		}
 	}
 	if !initial {
 		s.deltaSeen = true
@@ -848,7 +821,14 @@ func (s *cumulativeUsage) merge(raw []byte, initial, full bool) error {
 }
 
 func (s cumulativeUsage) final() connectorcontract.Usage {
-	if s.poisoned || !s.deltaSeen || !s.seen[0] || !s.seen[1] || !s.seen[2] || !s.seen[3] {
+	if !s.deltaSeen {
+		return connectorcontract.Usage{}
+	}
+	return s.snapshot()
+}
+
+func (s cumulativeUsage) snapshot() connectorcontract.Usage {
+	if s.poisoned || !s.seen[0] || !s.seen[1] || !s.seen[2] || !s.seen[3] {
 		return connectorcontract.Usage{}
 	}
 	s.usage.Present = true

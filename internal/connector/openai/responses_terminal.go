@@ -71,7 +71,49 @@ func sameResponseItem(a, b []byte) bool {
 	}
 	d = json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	return d.Decode(&right) == nil && reflect.DeepEqual(left, right)
+	if d.Decode(&right) != nil {
+		return false
+	}
+	// A terminal snapshot may serialize unset SDK attributes explicitly.
+	// Normalize only the comparison copies, never the forwarded items.
+	normalizeSnapshotOptions(left)
+	normalizeSnapshotOptions(right)
+	return reflect.DeepEqual(left, right)
+}
+
+func normalizeSnapshotOptions(value any) {
+	item, _ := value.(map[string]any)
+	switch item["type"] {
+	case "function_call":
+		for _, key := range []string{"namespace", "async", "caller"} {
+			if item[key] == nil {
+				delete(item, key)
+			}
+		}
+		if item["async"] == false {
+			delete(item, "async")
+		}
+		if caller, ok := item["caller"].(map[string]any); ok && len(caller) == 1 && caller["type"] == "direct" {
+			delete(item, "caller")
+		}
+	case "reasoning":
+		if item["encrypted_content"] == nil {
+			delete(item, "encrypted_content")
+		}
+	case "message":
+		if item["phase"] == nil {
+			delete(item, "phase")
+		}
+		parts, _ := item["content"].([]any)
+		for _, entry := range parts {
+			part, _ := entry.(map[string]any)
+			if part["type"] == "output_text" {
+				if probs, ok := part["logprobs"].([]any); part["logprobs"] == nil || ok && len(probs) == 0 {
+					delete(part, "logprobs")
+				}
+			}
+		}
+	}
 }
 
 type responseItemSnapshot struct {

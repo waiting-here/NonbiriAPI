@@ -9,6 +9,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/backend"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/connector/discoverydiag"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/upstreamerror"
@@ -85,7 +86,7 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 				result.Failure = contract.DiscoveryFailureUnavailable
 			}
 		}
-		result.Diagnostic = "upstream model discovery returned an error"
+		result.Diagnostic = discoverydiag.ErrReported.Error()
 		return result
 	}
 	if !validContentType(response, "application/json") {
@@ -104,6 +105,10 @@ func (ModelDiscoverer) Discover(ctx context.Context, input contract.DiscoveryInp
 	}()
 	root, err := parseObject(body)
 	if err != nil {
+		return result
+	}
+	if discoverydiag.ReportsError(root["error"]) {
+		result.Diagnostic = discoverydiag.ErrReported.Error()
 		return result
 	}
 	var models []json.RawMessage

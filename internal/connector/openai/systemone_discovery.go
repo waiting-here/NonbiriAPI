@@ -2,9 +2,11 @@ package openai
 
 import (
 	"encoding/json"
-	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"strings"
 	"unicode/utf8"
+
+	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/connector/discoverydiag"
 )
 
 func parseSystemOneModels(raw []byte, guard *sensitiveGuard) ([]contract.DiscoveredModel, error) {
@@ -15,6 +17,9 @@ func parseSystemOneModels(raw []byte, guard *sensitiveGuard) ([]contract.Discove
 		return nil, ErrMalformedModelsJSON
 	}
 	root, ok := systemOneMap(raw)
+	if discoverydiag.ReportsError(root["error"]) {
+		return nil, discoverydiag.ErrReported
+	}
 	if !ok || !validJSONArray(root["models"]) {
 		return nil, ErrModelsDataMissing
 	}

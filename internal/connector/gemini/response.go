@@ -2,7 +2,6 @@ package gemini
 
 import (
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -22,7 +21,7 @@ type decoder struct {
 	finish                                                string
 	needsContinuation                                     bool
 	hasSignature                                          bool
-	allowCallPlaceholders                                 bool
+	replayingHistory                                      bool
 	text, thought                                         strings.Builder
 	calls                                                 []any
 	parts                                                 []json.RawMessage
@@ -133,15 +132,7 @@ func nativeSignature(raw []byte, allowPlaceholder bool) (string, error) {
 		return "", nil
 	}
 	value, ok := chatwire.String(raw)
-	if !ok || value == "" || len(value) > 64<<10 {
-		return "", chatwire.ErrProtocol
-	}
-	if allowPlaceholder && isFunctionCallPlaceholder(value) {
-		return value, nil
-	}
-	decoded, err := base64.StdEncoding.Strict().DecodeString(value)
-	clear(decoded)
-	if err != nil {
+	if !ok || !validSignature(value, allowPlaceholder) {
 		return "", chatwire.ErrProtocol
 	}
 	return value, nil
@@ -151,11 +142,16 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := root["error"]; ok {
+	if !chatwire.Null(root["error"]) {
+		return nil, chatwire.ErrProtocol
+	}
+	if !protoField(root, "usageMetadata", "usage_metadata") || !protoField(root, "continuationToken", "continuation_token") || !protoField(root, "promptFeedback", "prompt_feedback") {
 		return nil, chatwire.ErrProtocol
 	}
 	if usage, ok := root["usageMetadata"]; ok {
-		d.observeUsage(usage)
+		if err := d.observeUsage(usage); err != nil {
+			return nil, err
+		}
 	}
 	if value, ok := root["continuationToken"]; ok && !chatwire.Null(value) {
 		return nil, chatwire.ErrContinuationUnsupported
@@ -170,8 +166,8 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 	if len(candidates) == 0 {
 		if feedback, ok := root["promptFeedback"]; ok {
 			p, err := chatwire.Object(feedback)
-			if err != nil {
-				return nil, err
+			if err != nil || !protoField(p, "blockReason", "block_reason") {
+				return nil, chatwire.ErrProtocol
 			}
 			if reason, ok := chatwire.String(p["blockReason"]); ok && reason != "" && reason != "BLOCK_REASON_UNSPECIFIED" {
 				if d.terminal || d.text.Len() != 0 || len(d.calls) > 0 {
@@ -196,8 +192,8 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 		return nil, chatwire.ErrProtocol
 	}
 	candidate, err := chatwire.Object(candidates[0])
-	if err != nil {
-		return nil, err
+	if err != nil || !protoField(candidate, "continuationToken", "continuation_token") || !protoField(candidate, "finishReason", "finish_reason") {
+		return nil, chatwire.ErrProtocol
 	}
 	if value, ok := candidate["continuationToken"]; ok && !chatwire.Null(value) || string(candidate["finishReason"]) == `"CONTINUATION"` {
 		return nil, chatwire.ErrContinuationUnsupported
@@ -229,12 +225,12 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 			return nil, chatwire.ErrProtocol
 		}
 		part, err := chatwire.Object(raw)
-		if err != nil || !chatwire.Keys(part, "text", "thought", "thoughtSignature", "functionCall") {
+		if err != nil || !protoField(part, "functionCall", "function_call") || !protoField(part, "thoughtSignature", "thought_signature") || !chatwire.Keys(part, "text", "thought", "thoughtSignature", "functionCall") {
 			return nil, chatwire.ErrProtocol
 		}
 		textRaw, hasText := part["text"]
 		callRaw, hasCall := part["functionCall"]
-		sig, err := nativeSignature(part["thoughtSignature"], d.allowCallPlaceholders && hasCall)
+		sig, err := nativeSignature(part["thoughtSignature"], d.replayingHistory && hasCall)
 		if err != nil {
 			return nil, err
 		}
@@ -290,6 +286,10 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 			value := map[string]any{"id": id, "type": "function", "function": map[string]string{"name": name, "arguments": string(arguments)}}
 			clear(arguments)
 			if sig != "" {
+				if d.replayingHistory {
+					// Internal projections compare decoded signatures on replay.
+					sig = signatureKey(sig)
+				}
 				value["extra_content"] = signatureExtra(sig)
 			}
 			streamValue := map[string]any{}
@@ -315,7 +315,10 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 				delta["content"] = text
 			}
 		}
-		d.parts = append(d.parts, append(json.RawMessage(nil), raw...))
+		if sig != "" {
+			raw, _ = json.Marshal(part)
+		}
+		d.parts = append(d.parts, raw)
 		deltas = append(deltas, delta)
 	}
 	if raw, ok := candidate["finishReason"]; ok {
@@ -340,8 +343,13 @@ func (d *decoder) consume(raw []byte) ([]map[string]any, error) {
 	}
 	return deltas, nil
 }
-func (d *decoder) observeUsage(raw []byte) {
-	value, valid := parseUsage(raw)
+func (d *decoder) observeUsage(raw []byte) error {
+	value, err := parseUsage(raw)
+	if err != nil {
+		d.usage = contract.Usage{}
+		return err
+	}
+	valid := value.Present
 	if d.usageSeen && value.Present && d.usage.Present && (value.UncachedInputTokens+value.CacheReadInputTokens < d.usage.UncachedInputTokens+d.usage.CacheReadInputTokens || value.OutputTokens < d.usage.OutputTokens || value.CacheReadInputTokens < d.usage.CacheReadInputTokens) {
 		valid = false
 	}
@@ -352,37 +360,58 @@ func (d *decoder) observeUsage(raw []byte) {
 		value = contract.Usage{TotalMismatch: value.TotalMismatch}
 	}
 	d.usage = value
+	return nil
 }
-func parseUsage(raw []byte) (contract.Usage, bool) {
+
+var usageNames = map[string]string{
+	"promptTokenCount":        "prompt_token_count",
+	"cachedContentTokenCount": "cached_content_token_count",
+	"candidatesTokenCount":    "candidates_token_count",
+	"thoughtsTokenCount":      "thoughts_token_count",
+	"toolUsePromptTokenCount": "tool_use_prompt_token_count",
+	"totalTokenCount":         "total_token_count",
+	"promptTokensDetails":     "prompt_tokens_details",
+	"cacheTokensDetails":      "cache_tokens_details",
+	"candidatesTokensDetails": "candidates_tokens_details",
+}
+
+func parseUsage(raw []byte) (contract.Usage, error) {
 	root, err := chatwire.Object(raw)
 	if err != nil {
-		return contract.Usage{}, false
+		return contract.Usage{}, nil
+	}
+	for name, alias := range usageNames {
+		if !protoField(root, name, alias) {
+			return contract.Usage{}, chatwire.ErrProtocol
+		}
 	}
 	counts := map[string]int64{}
 	for _, key := range []string{"promptTokenCount", "candidatesTokenCount", "totalTokenCount", "cachedContentTokenCount", "thoughtsTokenCount", "toolUsePromptTokenCount"} {
 		value, exists := root[key]
 		if !exists {
 			if key == "promptTokenCount" || key == "totalTokenCount" {
-				return contract.Usage{}, false
+				return contract.Usage{}, nil
 			}
 			continue
 		}
 		n, ok := chatwire.Integer(value)
 		if !ok {
-			return contract.Usage{}, false
+			return contract.Usage{}, nil
 		}
 		counts[key] = n
 	}
 	prompt, read, output, thought := counts["promptTokenCount"], counts["cachedContentTokenCount"], counts["candidatesTokenCount"], counts["thoughtsTokenCount"]
 	if thought > math.MaxInt64-output || prompt > math.MaxInt64-output-thought {
-		return contract.Usage{TotalMismatch: true}, false
+		return contract.Usage{TotalMismatch: true}, nil
 	}
 	output += thought
 	mismatch := prompt+output != counts["totalTokenCount"]
 	if read > prompt || counts["toolUsePromptTokenCount"] != 0 {
-		return contract.Usage{TotalMismatch: mismatch}, false
+		return contract.Usage{TotalMismatch: mismatch}, nil
 	}
 	usage := contract.Usage{Present: true, UncachedInputTokens: prompt - read, CacheReadInputTokens: read, OutputTokens: output, TotalMismatch: mismatch}
-	normalizeModalities(&usage, root, prompt, counts["candidatesTokenCount"], thought)
-	return usage, true
+	if err := normalizeModalities(&usage, root, prompt, counts["candidatesTokenCount"], thought); err != nil {
+		return contract.Usage{}, err
+	}
+	return usage, nil
 }

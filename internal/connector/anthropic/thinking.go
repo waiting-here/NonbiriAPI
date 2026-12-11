@@ -10,7 +10,6 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/continuation"
 )
 
-func emptyDiagnostics(raw []byte) bool { return len(raw) == 0 || isNull(raw) }
 func emptyCitations(raw []byte) bool {
 	if len(raw) == 0 || isNull(raw) {
 		return true

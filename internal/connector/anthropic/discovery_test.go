@@ -188,6 +188,9 @@ func TestModelDiscoveryFailureBoundaries(t *testing.T) {
 		{name: "other non-2xx", do: func(*http.Request) (*http.Response, error) {
 			return fakeResponse(http.StatusBadGateway, "application/json", `{"private":"sk-boundary"}`), nil
 		}, wantFailure: connectorcontract.DiscoveryFailureUnavailable, wantStatus: http.StatusBadGateway, wantReceived: true, wantDiag: "upstream returned status 502", wantCalls: 1},
+		{name: "error and empty list", do: func(*http.Request) (*http.Response, error) {
+			return fakeResponse(http.StatusOK, "application/json", `{"data":[],"error":{"message":"unavailable"}}`), nil
+		}, wantFailure: connectorcontract.DiscoveryFailureProtocol, wantStatus: http.StatusOK, wantReceived: true, wantDiag: "upstream model discovery returned an error", wantCalls: 1},
 		{name: "invalid data array", do: func(*http.Request) (*http.Response, error) {
 			return fakeResponse(http.StatusOK, "application/json", `{"data":null,"has_more":false,"unknown":1}`), nil
 		}, wantFailure: connectorcontract.DiscoveryFailureProtocol, wantStatus: http.StatusOK, wantReceived: true, wantDiag: "invalid upstream models response", wantCalls: 1},

@@ -291,18 +291,6 @@ func isFunctionCallPlaceholder(value string) bool {
 	return value == "skip_thought_signature_validator" || value == "context_engineering_is_the_way_to_go"
 }
 
-func validClientSignature(value string, allowPlaceholder bool) bool {
-	if len(value) == 0 || len(value) > 64<<10 {
-		return false
-	}
-	if allowPlaceholder && isFunctionCallPlaceholder(value) {
-		return true
-	}
-	decoded, err := base64.StdEncoding.Strict().DecodeString(value)
-	clear(decoded)
-	return err == nil
-}
-
 func signature(raw []byte, allowParts, allowPlaceholder bool) (string, error) {
 	if openai.EmptyMessageOption("extra_content", raw) {
 		return "", nil
@@ -338,10 +326,10 @@ func signature(raw []byte, allowParts, allowPlaceholder bool) (string, error) {
 			continue
 		}
 		value, ok := chatwire.String(rawValue)
-		if !ok || !validClientSignature(value, allowPlaceholder) {
+		if !ok || !validSignature(value, allowPlaceholder) {
 			return "", chatwire.Rejection("extra_content")
 		}
-		if resolved != "" && resolved != value {
+		if resolved != "" && !sameSignature(resolved, value) {
 			return "", chatwire.Rejection("extra_content")
 		}
 		resolved = value
@@ -421,6 +409,9 @@ func messagesForModel(raw []byte, model string) ([]any, []any, error) {
 				return nil, nil, chatwire.RejectionReason(path+"."+field, "message attribute cannot be preserved by Gemini")
 			}
 		}
+		if !protoField(message, "thoughtSignature", "thought_signature") {
+			return nil, nil, chatwire.RejectionReason(path+".thoughtSignature", "conflicting Google thought signatures")
+		}
 		if !chatwire.Keys(message, "role", "content", "name", "tool_calls", "tool_call_id", "extra_content", "reasoning_content", "thoughtSignature") {
 			return nil, nil, chatwire.RejectionReason(path, "message contains an unsupported attribute")
 		}
@@ -498,10 +489,10 @@ func messagesForModel(raw []byte, model string) ([]any, []any, error) {
 			if rawOuter, present := message["thoughtSignature"]; present && !chatwire.Null(rawOuter) {
 				outerSig, ok := chatwire.String(rawOuter)
 				field := path + ".thoughtSignature"
-				if !ok || !validClientSignature(outerSig, true) {
+				if !ok || !validSignature(outerSig, true) {
 					return nil, nil, chatwire.RejectionReason(field, "invalid Google continuation metadata")
 				}
-				if sig != "" && sig != outerSig {
+				if sig != "" && !sameSignature(sig, outerSig) {
 					return nil, nil, chatwire.RejectionReason(path+".extra_content", "invalid Google continuation metadata")
 				}
 				if sig == "" {
@@ -557,10 +548,10 @@ func messagesForModel(raw []byte, model string) ([]any, []any, error) {
 					if rawDirectSig, present := call["signature"]; present && !chatwire.Null(rawDirectSig) {
 						directSig, ok := chatwire.String(rawDirectSig)
 						field := callPath + ".signature"
-						if !ok || !validClientSignature(directSig, true) {
+						if !ok || !validSignature(directSig, true) {
 							return nil, nil, chatwire.RejectionReason(field, "invalid Google continuation metadata")
 						}
-						if callSig != "" && callSig != directSig {
+						if callSig != "" && !sameSignature(callSig, directSig) {
 							return nil, nil, chatwire.RejectionReason(callPath+".extra_content", "invalid Google continuation metadata")
 						}
 						callSig = directSig
@@ -580,8 +571,11 @@ func messagesForModel(raw []byte, model string) ([]any, []any, error) {
 			} else if sig != "" {
 				if len(parts) > 0 {
 					parts[len(parts)-1].(map[string]any)["thoughtSignature"] = sig
-				} else if outerOnly && len(callParts) > 0 && callParts[0]["thoughtSignature"] == sig {
-					// Deduplicate outer thoughtSignature matching the first tool call on a tool-only turn.
+				} else if outerOnly && len(callParts) > 0 {
+					first, _ := callParts[0]["thoughtSignature"].(string)
+					if !sameSignature(first, sig) {
+						return nil, nil, chatwire.RejectionReason(sigField, "thought signature has no matching message part")
+					}
 				} else {
 					return nil, nil, chatwire.RejectionReason(sigField, "thought signature has no matching message part")
 				}

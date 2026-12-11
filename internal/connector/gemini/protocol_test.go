@@ -193,3 +193,58 @@ func TestGeminiNeutralOptionsAndOmittedPartsTerminals(t *testing.T) {
 		})
 	}
 }
+
+func TestGeminiProtoJSONContinuation(t *testing.T) {
+	for _, sig := range []string{"+w==", "-w==", "+w", "-w"} {
+		t.Run(sig, func(t *testing.T) {
+			// Function arguments are user data, including keys that look like proto fields.
+			raw := `{"candidates":[{"content":{"parts":[{"function_call":{"id":"a","name":"weather","args":{"finish_reason":1}},"thought_signature":"` + sig + `"}]},"finish_reason":"STOP"}],"usage_metadata":{"prompt_token_count":2,"candidates_token_count":1,"total_token_count":3,"candidates_tokens_details":[{"modality":"TEXT","token_count":1}]}}`
+			d := NewDecoder("public", time.Unix(1, 0), true)
+			defer d.Clear()
+			out, usage, err := d.JSON([]byte(raw))
+			if err != nil || !usage.Present || usage.OutputTokens != 1 || !usage.Modalities.OutputPresent {
+				t.Fatal(err, usage, string(out))
+			}
+			var reply struct {
+				Choices []struct{ Message json.RawMessage }
+			}
+			if json.Unmarshal(out, &reply) != nil || len(reply.Choices) != 1 {
+				t.Fatal(string(out))
+			}
+			history := `{"model":"m","messages":[` + string(reply.Choices[0].Message) + `,{"role":"tool","tool_call_id":"a","content":"sunny"}]}`
+			// Clients may supply an equivalent standard encoding alongside
+			// the original signature in the native part.
+			history = strings.Replace(history, `"thought_signature":"`+sig+`"`, `"thought_signature":"+w=="`, 1)
+			body, err := Compile(request(t, history), "m", contract.AttemptPolicy{})
+			if err != nil || !strings.Contains(string(body), `"thoughtSignature":"`+sig+`"`) || !strings.Contains(string(body), `"args":{"finish_reason":1}`) {
+				t.Fatal(err, string(body))
+			}
+		})
+	}
+}
+
+func TestGeminiEquivalentFieldsAndConflicts(t *testing.T) {
+	const response = `{"candidates":[{"content":{"parts":[{"text":"ok","thoughtSignature":"+w==","thought_signature":"-w"}]},"finishReason":"STOP","finish_reason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"totalTokenCount":2,"promptTokensDetails":[{"modality":"TEXT","tokenCount":2}]},"usage_metadata":{"prompt_token_count":2,"total_token_count":2,"prompt_tokens_details":[{"modality":"TEXT","token_count":2}]}}`
+	d := NewDecoder("public", time.Unix(1, 0), true)
+	defer d.Clear()
+	if _, err := d.Event("", []byte(response)); err != nil {
+		t.Fatal(err)
+	}
+	frames, err := d.Finish()
+	if err != nil || !d.Usage().Present || d.Usage().UncachedInputTokens != 2 || !strings.Contains(string(frames[0]), `"thoughtSignature":"+w=="`) {
+		t.Fatal(err, frames, d.Usage())
+	}
+	for _, change := range [][2]string{
+		{`"-w"`, `"YQ=="`},
+		{`"-w"`, `"bad!"`},
+		{`"finish_reason":"STOP"`, `"finish_reason":"MAX_TOKENS"`},
+		{`"prompt_token_count":2`, `"prompt_token_count":3`},
+		{`"tokenCount":2`, `"tokenCount":2,"token_count":3`},
+		{`"finishReason":"STOP"`, `"finishReason":"STOP","continuation_token":"opaque"`},
+	} {
+		raw := strings.Replace(response, change[0], change[1], 1)
+		if _, _, err := NewDecoder("public", time.Unix(1, 0), false).JSON([]byte(raw)); err == nil {
+			t.Fatal("accepted conflict", raw)
+		}
+	}
+}

@@ -109,32 +109,30 @@ func (s *responseChatState) consume(raw []byte, stream bool) error {
 	if stream {
 		key = "delta"
 	}
-	allowed := []string{"role", "content", "reasoning_content", "refusal", "tool_calls", "annotations"}
-	if s.gateway {
-		allowed = append(allowed, "extra_content")
-	} else {
+	allowed := []string{"role", "content", "reasoning_content", "refusal", "tool_calls", "annotations", "audio", "function_call", "extra_content"}
+	if !s.gateway {
 		allowed = append(allowed, "reasoning")
 	}
 	message, ok := decisionObject(choice[key], allowed...)
-	if !ok {
+	if !ok || !EmptyMessageOption("audio", message["audio"]) || !EmptyMessageOption("function_call", message["function_call"]) {
 		return errInvalidUpstreamResponse
 	}
 	if s.gateway {
 		normalizeChatContentParts(message)
 	}
-	if value := message["extra_content"]; value != nil {
+	if value := message["extra_content"]; !EmptyMessageOption("extra_content", value) {
 		outer, valid := systemOneMap(value)
-		if !valid || !continuation.ValidExtra(outer, "gateway") || outer["gateway"] == nil {
+		if !s.gateway || !valid || !continuation.ValidExtra(outer, "gateway") || outer["gateway"] == nil {
 			return errInvalidUpstreamResponse
 		}
 		s.extra = bytes.Clone(value)
 	}
-	if role := message["role"]; role != nil && !bytes.Equal(role, []byte(`"assistant"`)) || !stream && message["role"] == nil {
+	if role := message["role"]; !bytes.Equal(role, []byte(`"assistant"`)) && (!stream || hasJSONValue(role)) {
 		return errInvalidUpstreamResponse
 	}
 	if annotations := message["annotations"]; annotations != nil && !isJSONNull(annotations) {
 		if s.gateway {
-			if !bytes.Equal(bytes.TrimSpace(annotations), []byte("[]")) {
+			if !EmptyMessageOption("annotations", annotations) {
 				return errInvalidUpstreamResponse
 			}
 		} else {
@@ -224,21 +222,26 @@ func (s *responseChatState) consume(raw []byte, stream bool) error {
 				s.calls = append(s.calls, responseChatCall{})
 			}
 			current := &s.calls[index]
-			if kind := call["type"]; kind != nil && !bytes.Equal(kind, []byte(`"function"`)) {
+			if kind := call["type"]; kind != nil && !(stream && isJSONNull(kind)) && !bytes.Equal(kind, []byte(`"function"`)) {
 				return errInvalidUpstreamResponse
 			}
-			if value := call["id"]; value != nil {
+			if value := call["id"]; value != nil && !(stream && isJSONNull(value)) {
 				id, ok := decisionString(value, 1, 512)
 				if !ok || !validOpaqueText(id, 512, true) || current.id != "" && current.id != id {
 					return errInvalidUpstreamResponse
 				}
 				current.id = id
 			}
+			if stream && !hasJSONValue(call["function"]) {
+				// An ID and its function can arrive in separate chunks. The
+				// terminal checks below still require a complete call.
+				continue
+			}
 			function, ok := decisionObject(call["function"], "name", "arguments")
 			if !ok {
 				return errInvalidUpstreamResponse
 			}
-			if value := function["name"]; value != nil {
+			if value := function["name"]; value != nil && !(stream && isJSONNull(value)) {
 				name, ok := decisionString(value, 0, 64)
 				if !ok {
 					return errInvalidUpstreamResponse
@@ -248,7 +251,7 @@ func (s *responseChatState) consume(raw []byte, stream bool) error {
 					return errInvalidUpstreamResponse
 				}
 			}
-			if value := function["arguments"]; value != nil {
+			if value := function["arguments"]; value != nil && !(stream && isJSONNull(value)) {
 				text, ok := decisionString(value, 0, int(DefaultMaxStreamBytes))
 				if !ok {
 					return errInvalidUpstreamResponse
