@@ -675,10 +675,6 @@ test('matching presets remain suggestions until an entry is explicitly selected'
       await selectCustomService(panel);
       await panel.getByLabel(user.user.services.serviceAddress, { exact: true }).fill(address);
       await panel
-        .locator('summary')
-        .filter({ has: page.getByText(user.user.services.advancedSetup, { exact: true }) })
-        .click();
-      await panel
         .getByLabel(c.protocol, { exact: true })
         .selectOption({ label: user.user.core['connector.openai'] });
       const suggestions = panel.getByRole('region', { name: matching.title, exact: true });

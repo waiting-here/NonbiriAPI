@@ -3756,7 +3756,6 @@
       "manualModels": "Manual models",
       "apiKeyLink": "Create or view it in API access",
       "searchPlaceholder": "Name, address, or note",
-      "advancedSetup": "Protocol and model list",
       "serviceAddress": "Service address",
       "serviceAddressError": "Enter a full HTTP or HTTPS service address of up to 4,096 bytes, without a username, password, query string, or fragment.",
       "customBody": "Enter a service address and key.",

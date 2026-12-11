@@ -85,7 +85,6 @@ export async function fillService(
       .selectOption({ label: label! });
   }
   if (input.discovery === false) {
-    await open(services.advancedSetup);
     await open(copy.discoveryOptional);
     await panel
       .getByRole('checkbox', { name: serviceCopy(locale).discoverModels, exact: true })

@@ -349,7 +349,6 @@ test('connection search exposes entry context and separate System One setup', as
     await page.getByRole('button', { name: c.addEntry, exact: true }).click();
     const form = page.getByRole('dialog', { name: c.addEntry, exact: true });
     await selectCustomService(form);
-    await openFold(form, services.advancedSetup);
     await form
       .getByRole('combobox', { name: c.protocol, exact: true })
       .selectOption('typesafe-systemone');
@@ -388,7 +387,6 @@ test('new System One key discovers OpenAI models before any extra save', async (
     await selectCustomService(form);
     await form.getByLabel(services.serviceAddress, { exact: true }).fill(base);
     await form.getByLabel(userEn.user.workflows.serviceName, { exact: true }).fill(tag);
-    await openFold(form, services.advancedSetup);
     await form
       .getByRole('combobox', { name: c.protocol, exact: true })
       .selectOption('typesafe-systemone');

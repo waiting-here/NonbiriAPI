@@ -3756,7 +3756,6 @@
       "manualModels": "手动添加",
       "apiKeyLink": "在「API 接入」创建或查看",
       "searchPlaceholder": "名称、地址或备注",
-      "advancedSetup": "协议与模型目录",
       "serviceAddress": "服务地址",
       "serviceAddressError": "请输入完整的 HTTP 或 HTTPS 服务地址（最多 4,096 字节），去掉账号、密码、问号参数和井号片段。",
       "customBody": "填写服务地址和密钥。",

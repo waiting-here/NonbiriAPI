@@ -765,11 +765,7 @@ export function ServiceCreateForm({
           />
         </Fold>
         {mode === 'custom' ? (
-          <Fold
-            plain
-            title={t('user.services.advancedSetup')}
-            lazy
-          >
+          <>
             <ProtocolRerankField
               formats={chosenProtocol?.rerank_formats}
               value={format}
@@ -779,7 +775,7 @@ export function ServiceCreateForm({
               baseURL={address}
               disabled={locked || started}
             />
-            <Fold plain title={t('common.connections.discoveryOptional')}>
+            <Fold plain title={t('common.connections.discoveryOptional')} lazy>
               <label className="core-checkbox">
                 <input
                   type="checkbox"
@@ -843,7 +839,7 @@ export function ServiceCreateForm({
                 </>
               ) : null}
             </Fold>
-          </Fold>
+          </>
         ) : null}
         {credentialMode === 'new' ? (
           <div className="nb-stack">

@@ -301,9 +301,6 @@ describe('service setup as one task', () => {
     options.native_service_options.push(dedicated);
     try {
       const view = await fillCustom();
-      await view.user.click(
-        screen.getByText(userEn.user.services.advancedSetup, { selector: 'strong' }),
-      );
       await view.user.selectOptions(
         screen.getByRole('combobox', { name: common.common.connections.protocol }),
         'cohere-rerank',
@@ -338,9 +335,6 @@ describe('service setup as one task', () => {
     });
     try {
       const view = await fillCustom();
-      await view.user.click(
-        screen.getByText(userEn.user.services.advancedSetup, { selector: 'strong' }),
-      );
       await view.user.click(screen.getByText('Rerank settings', { selector: 'strong' }));
       await view.user.type(
         screen.getByRole('textbox', { name: /Rerank interface path/ }),
@@ -362,9 +356,6 @@ describe('service setup as one task', () => {
   });
   async function systemOneForm() {
     const view = await fillCustom();
-    await view.user.click(
-      screen.getByText(userEn.user.services.advancedSetup, { selector: 'strong' }),
-    );
     await view.user.selectOptions(
       screen.getByRole('combobox', { name: common.common.connections.protocol }),
       'typesafe-systemone',
