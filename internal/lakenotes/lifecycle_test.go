@@ -3,7 +3,6 @@ package lakenotes
 import (
 	"database/sql"
 	"errors"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -293,20 +292,21 @@ func TestRecoveryBatchesCancelEachCastOnceWithoutAdvancingProgress(t *testing.T)
 	f := newFixture(t)
 	f.enable(t)
 	type progress struct {
-		snapshot string
+		phase    string
+		paused   bool
+		tick     int64
 		revision int64
 		elapsed  int64
 	}
 	read := func(id string) progress {
 		t.Helper()
 		var saved progress
-		if err := f.database.QueryRow("SELECT json_extract(snapshot,'$.tick'),revision,active_elapsed_ns FROM lake_notes_casts WHERE id=?", id).Scan(&saved.snapshot, &saved.revision, &saved.elapsed); err != nil {
+		if err := f.database.QueryRow("SELECT phase,paused,json_extract(snapshot,'$.tick'),revision,active_elapsed_ns FROM lake_notes_casts WHERE id=?", id).Scan(&saved.phase, &saved.paused, &saved.tick, &saved.revision, &saved.elapsed); err != nil {
 			t.Fatal(err)
 		}
 		return saved
 	}
 	before := map[string]progress{}
-	var ids []string
 	for i, user := range []int64{f.user, f.other} {
 		profile, err := f.service.Profile(f.ctx(user), user)
 		if err != nil {
@@ -317,32 +317,30 @@ func TestRecoveryBatchesCancelEachCastOnceWithoutAdvancingProgress(t *testing.T)
 			t.Fatal(err)
 		}
 		id := started.Value.Cast.ID
-		ids = append(ids, id)
 		before[id] = read(id)
 	}
-	sort.Strings(ids)
-	for batch := 0; batch < 3; batch++ {
+	wantCancelled := 0
+	for batch, wantProcessed := range []int{1, 1, 0} {
 		work, err := f.service.RecoverBeforeListener(f.ctx(f.admin), testNow+3600, 1, time.Second)
-		wantProcessed := 1
-		if batch == 2 {
-			wantProcessed = 0
-		}
 		if err != nil || work.Processed != wantProcessed || work.More != (batch == 0) {
 			t.Fatal(batch, work, err)
 		}
-		for i, id := range ids {
-			want := before[id]
-			paused := i <= batch
-			if paused {
+		wantCancelled += wantProcessed
+		cancelled := 0
+		for id, want := range before {
+			actual := read(id)
+			if actual.phase == "cancelled" {
+				cancelled++
+				want.phase = "cancelled"
+				want.paused = true
 				want.revision++
 			}
-			if actual := read(id); actual != want {
+			if actual != want {
 				t.Fatalf("batch %d changed progress or repeated recovery: %+v != %+v", batch, actual, want)
 			}
-			var actualPaused bool
-			if err := f.database.QueryRow("SELECT paused FROM lake_notes_casts WHERE id=?", id).Scan(&actualPaused); err != nil || actualPaused != paused {
-				t.Fatal(batch, i, actualPaused, err)
-			}
+		}
+		if cancelled != wantCancelled {
+			t.Fatalf("batch %d has %d cancelled casts, want %d", batch, cancelled, wantCancelled)
 		}
 	}
 }
