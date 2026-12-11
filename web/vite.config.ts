@@ -1,5 +1,6 @@
 import { lakeNotesDefine } from './lake-notes-copy.ts';
 import { cp, readdir } from 'node:fs/promises';
+import { copyFileSync, linkSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type ConfigEnv, type UserConfig } from 'vite';
@@ -16,6 +17,27 @@ interface StationConfig {
   distDir: string;
   devPort: number;
   previewPort: number;
+}
+
+// Only the two disposable build outputs share art. Never link to the
+// working files in public/, or include user bundles in the admin station.
+function shareBuiltArt(from: string, to: string) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const source = join(from, entry.name);
+    const dest = join(to, entry.name);
+    if (entry.isDirectory()) shareBuiltArt(source, dest);
+    else if (entry.isFile()) {
+      try {
+        linkSync(source, dest);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (!code || !['EXDEV', 'ENOTSUP', 'EPERM', 'EACCES', 'EMLINK', 'ENOSYS'].includes(code))
+          throw error;
+        copyFileSync(source, dest);
+      }
+    }
+  }
 }
 
 const STATIONS: Record<'admin' | 'user', StationConfig> = {
@@ -52,6 +74,11 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
                   join(publicDir, 'assets', game),
                 );
                 const out = fileURLToPath(new URL('./dist/admin/', import.meta.url));
+                if (process.env.NONBIRI_LINK_USER_ASSETS === '1') {
+                  const shared = join('assets', 'gacha');
+                  userArt.push(join(publicDir, shared));
+                  shareBuiltArt(join(out, '../user', shared), join(out, shared));
+                }
                 for (const entry of await readdir(publicDir)) {
                   await cp(join(publicDir, entry), join(out, entry), {
                     recursive: true,
@@ -96,6 +123,14 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
         output: {
           codeSplitting: {
             groups: [
+              {
+                // Harbor is a standalone document. Split out only the utilities shared by
+                // this small entry before grouping the main station and its dependencies.
+                name: 'harbor-runtime',
+                test: /[\/]bluewhale[\/]harbor[\/]main\.ts$/,
+                priority: 1,
+                entriesAware: true,
+              },
               {
                 name: 'station-shell',
                 // Every visit uses this entry and its static dependencies. Keep lazy pages

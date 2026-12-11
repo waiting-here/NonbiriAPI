@@ -99,6 +99,8 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   const { frame, start, starts, abandon, ranks } = await setup(page, 'light', true);
   await expect(frame.locator('[data-mode]').first()).toHaveAttribute('data-mode', 'express');
   await expect(frame.locator('[data-mode="express"]')).toHaveAttribute('aria-pressed', 'true');
+  // The harbor has no React root. Shared utilities must not run station startup here.
+  expect(await page.pageErrors()).toEqual([]);
   await screenshot(page, 'desktop-lobby');
   await frame.locator('#fullscreen').click();
   await expect(frame.locator('#fullscreen')).toHaveText('退出全屏');
