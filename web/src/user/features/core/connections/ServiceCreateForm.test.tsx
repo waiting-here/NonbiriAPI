@@ -528,6 +528,29 @@ describe('service setup as one task', () => {
     await screen.findByText(userEn.user.workflows.serviceReady);
     expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual(['endpoint', 'key']);
   });
+  it('uses the custom host after leaving a channel and keeps an explicit service name', async () => {
+    const view = await renderWithProviders(<ServiceCreateForm accountId="7" />, {
+      station: 'user',
+      role: 'user',
+    });
+    const { mainstream, custom } = common.common.connections;
+    await view.user.selectOptions(
+      screen.getByRole('combobox', { name: mainstream }),
+      options.mainstream_channels[0]!.id,
+    );
+    await view.user.click(screen.getByRole('radio', { name: custom }));
+    await view.user.type(
+      screen.getByLabelText(userEn.user.services.serviceAddress),
+      'https://other.example/v1',
+    );
+    const name = screen.getByLabelText(userEn.user.workflows.serviceName);
+    expect(name).toHaveValue('other.example');
+    await view.user.clear(name);
+    await view.user.type(name, 'Mine');
+    await view.user.click(screen.getByRole('radio', { name: mainstream }));
+    expect(screen.getByLabelText(userEn.user.workflows.serviceName)).toHaveValue('Mine');
+  });
+
   it('creates the chosen preset without asking for separate entry and grant saves', async () => {
     const view = await renderWithProviders(<ServiceCreateForm accountId="7" />, {
       station: 'user',

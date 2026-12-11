@@ -6,7 +6,8 @@ import { ApiError } from '@shared/query/http';
 import type { ConnectionIntent, ConnectionResult } from './resourceOperation';
 import { DirectoryBatch } from './DirectoryBatch';
 import { PresetModelRow } from './PresetModels';
-import type { Endpoint, EndpointKey } from '../types';
+import type { Endpoint, EndpointKey, Model } from '../types';
+import * as pageApi from '../pageApi';
 import type { OperationOutcome } from '@shared/operations/useRetainedOperation';
 const mocks = vi.hoisted(() => ({
   run: vi.fn(),
@@ -108,6 +109,58 @@ describe('directory model batch', () => {
       expect(responses).toBeChecked();
     }
   });
+  it('lets an existing model be corrected before binding and saves only the final ID', async () => {
+    const c = common.common.connections;
+    const models = ['51', '52'].map(
+      (id) =>
+        ({
+          id,
+          binding_revision: '3',
+          full_name: 'demo/same-name-' + id,
+        }) as Model,
+    );
+    vi.spyOn(pageApi, 'listModelsPage').mockResolvedValue({
+      data: models,
+      next_cursor: null,
+      pagination: { page: '1', page_size: 20, total_items: '2', total_pages: '1' },
+    });
+    mocks.run.mockImplementation(async (intent: ConnectionIntent) => ({ kind: intent.kind }));
+    const view = await renderWithProviders(
+      <PresetModelRow
+        accountId="1"
+        initialProvider="demo"
+        mapping={{
+          model_id: 'fixed-model',
+          entries: [
+            { entry_id: '11', upstream_model_id: 'fixed-model', native_services: ['responses'] },
+          ],
+        }}
+        entries={{ '11': { id: '11', note: 'Fixed entry' } as Endpoint }}
+        grants={{ '11': { id: '21', native_services: ['responses'] } as EndpointKey }}
+      />,
+      { station: 'user', role: 'user' },
+    );
+    await view.user.click(screen.getByRole('button', { name: c.existingModel }));
+    expect(screen.getByRole('button', { name: c.saveMapping })).toBeDisabled();
+    const select = async (id: string) => {
+      const cell = await screen.findByText('demo/same-name-' + id);
+      await view.user.click(within(cell.closest('tr')!).getByRole('button', { name: c.select }));
+    };
+    await select('51');
+    expect(
+      screen.getByText(c.selectedPersonalModel.replace('{{name}}', models[0]!.full_name)),
+    ).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: c.changePersonalModel }));
+    await select('52');
+    expect(mocks.run).not.toHaveBeenCalled();
+    await view.user.click(screen.getByRole('button', { name: c.saveMapping }));
+    await screen.findByText(c.mappingSaved);
+    expect(mocks.run.mock.calls.map(([intent]) => intent.kind)).toEqual(['manual', 'binding']);
+    expect(mocks.run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ modelId: '52', revision: '3' }),
+    );
+  });
+
   it('restores an explicit preset mapping when the same entry is selected again', async () => {
     const view = await renderWithProviders(
       <PresetModelRow

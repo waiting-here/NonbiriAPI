@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { useLocation, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
+import { getGachaConfiguration } from '../../../user/activities/gacha/api';
 import { GachaSettingsPage } from '../../pages/GachaSettingsPage';
 
 vi.mock('@shared/artwork/policy', () => ({
@@ -13,7 +14,7 @@ vi.mock('../../data', () => ({
   useAdminSession: () => ({ data: { admin: { username: 'admin' } } }),
 }));
 vi.mock('../../../user/activities/gacha/api', () => ({
-  getGachaConfiguration: async () => ({ pools: [], presets: [], revision: 1 }),
+  getGachaConfiguration: vi.fn(async () => ({ pools: [], presets: [], revision: 1 })),
   saveGachaConfiguration: vi.fn(),
 }));
 vi.mock('./GachaPoolStatistics', () => ({
@@ -72,6 +73,23 @@ describe('gacha administrator view navigation', () => {
       'true',
     );
   });
+  it('opens both reports without configuration and keeps them usable after a settings error', async () => {
+    const view = await renderWithProviders(<Navigation />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/activities/gacha?gacha_view=statistics',
+    });
+    await screen.findByRole('heading', { name: 'Pool statistics view' });
+    expect(getGachaConfiguration).not.toHaveBeenCalled();
+    vi.mocked(getGachaConfiguration).mockRejectedValueOnce(new Error('configuration unavailable'));
+    await view.user.click(screen.getByRole('tab', { name: 'Limited pools' }));
+    await screen.findByRole('button', { name: 'Retry' });
+    await view.user.click(screen.getByRole('tab', { name: 'Shop card statistics' }));
+    await screen.findByRole('heading', { name: 'Shop statistics view' });
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(getGachaConfiguration).toHaveBeenCalledTimes(1);
+  });
+
   it('uses the default pools view for an unknown URL view without losing other state', async () => {
     await renderWithProviders(<Navigation />, {
       station: 'admin',

@@ -107,7 +107,15 @@ function CharityContent() {
         ? 'donate'
         : 'models';
   const selectTab = (value: string) => {
-    setSearchParams({ tab: value });
+    setSearchParams((previous) => {
+      const next = new URLSearchParams({ tab: value });
+      // The composer consumes both IDs when the requested key has loaded.
+      for (const name of ['preselect_endpoint_id', 'preselect_key_id']) {
+        const id = previous.get(name);
+        if (id) next.set(name, id);
+      }
+      return next;
+    });
   };
   const session = useUserSession();
   const publicConfig = usePublicConfig();

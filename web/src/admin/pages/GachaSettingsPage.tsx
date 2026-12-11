@@ -801,12 +801,6 @@ function GachaSettingsContent() {
   const t: Copy = (zh, en) => (i18n.language.startsWith('en') ? en : zh);
   const client = useQueryClient(),
     session = useAdminSession();
-  const query = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => getGachaConfiguration(signal),
-    enabled: !!session.data,
-    retry: false,
-  });
   const [params, setParams] = useSearchState();
   const requestedSection = params.get('gacha_view');
   const section =
@@ -814,6 +808,13 @@ function GachaSettingsContent() {
     ['settings', 'presets', 'statistics', 'shop-statistics'].includes(requestedSection)
       ? requestedSection
       : 'pools';
+  const needsConfig = section !== 'statistics' && section !== 'shop-statistics';
+  const query = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => getGachaConfiguration(signal),
+    enabled: !!session.data && needsConfig,
+    retry: false,
+  });
   const setSection = (value: string) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -890,10 +891,8 @@ function GachaSettingsContent() {
         back={<Link to="/activities">{t('返回活动与共享池', 'Back to activities')}</Link>}
       />
       {session.error && <ErrorState error={session.error} />}
-      {query.isPending && <LoadingState />}
-      {query.error && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-      {!draft && feedback}
-      {query.data && (
+      {!session.data && !session.error && <LoadingState />}
+      {session.data && !session.error && (
         <>
           <Tabs
             label={t('抽卡管理', 'Gacha management')}
@@ -907,22 +906,27 @@ function GachaSettingsContent() {
               { value: 'shop-statistics', label: ui('admin.gachaShopStats.tab') },
             ]}
           >
-            {section === 'statistics' && session.data && !session.error ? (
+            {needsConfig && query.isPending && <LoadingState />}
+            {needsConfig && query.error && (
+              <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+            )}
+            {needsConfig && !draft && feedback}
+            {section === 'statistics' ? (
               <GachaPoolStatistics
                 key={session.data.admin.username}
                 accountKey={session.data.admin.username}
               />
             ) : null}
-            {section === 'shop-statistics' && session.data && !session.error ? (
+            {section === 'shop-statistics' ? (
               <GachaShopStatistics
                 key={session.data.admin.username}
                 accountKey={session.data.admin.username}
               />
             ) : null}
-            {section === 'settings' && (
+            {section === 'settings' && query.data && (
               <SettingsForm config={query.data} busy={busy} save={save} t={t} />
             )}
-            {section === 'pools' && (
+            {section === 'pools' && query.data && (
               <Panel>
                 <PanelHead
                   title={t('限定奖池', 'Limited pools')}
@@ -1041,7 +1045,7 @@ function GachaSettingsContent() {
                 </PanelBody>
               </Panel>
             )}
-            {section === 'presets' && (
+            {section === 'presets' && query.data && (
               <Panel>
                 <PanelHead
                   title={t('保存好的配置组合', 'Saved configurations')}
@@ -1104,7 +1108,7 @@ function GachaSettingsContent() {
                 </PanelBody>
               </Panel>
             )}
-            {remove && (
+            {remove && query.data && (
               <ConfirmDialog
                 open
                 danger
@@ -1134,7 +1138,7 @@ function GachaSettingsContent() {
                 {feedback}
               </ConfirmDialog>
             )}
-            {draft && (
+            {draft && query.data && (
               <>
                 <PoolEditor
                   key={draft.preset?.id ?? draft.pool.id}
