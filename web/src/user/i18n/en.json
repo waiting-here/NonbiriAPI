@@ -3850,6 +3850,7 @@
       "pausedForPerformance": "Background animation paused to keep the page responsive.",
       "staticFallback": "Animation unavailable. Showing the still artwork.",
       "retryMotion": "Retry animation",
+      "openCover": "Expand cover",
       "viewBackground": "View background",
       "restorePage": "Return to page",
       "title": "Appearance",

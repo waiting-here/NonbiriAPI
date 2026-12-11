@@ -5,7 +5,7 @@ const Viewer = lazy(() =>
   import('./BackgroundViewer').then((module) => ({ default: module.BackgroundViewButton })),
 );
 export function BackgroundViewButton(
-  props: { requestedScene?: string; onReturn?: () => void } = {},
+  props: { cover?: boolean; requestedScene?: string; onReturn?: () => void } = {},
 ) {
   const state = useOptionalAppearance()?.state;
   return state && state.selected !== 'default' && state.unlocked.includes(state.selected) ? (

@@ -13,10 +13,13 @@ export function viewportMomentLayout(scene: MomentScene, width: number, height: 
     width: imageWidth,
     height: imageHeight,
   };
+  // The short cover starts below the toolbar. A full-height wallpaper
+  // needs clearance for it, including in landscape.
+  const above = height < 380 ? height * 0.04 : 72;
   const placement = scene.viewport?.placement;
   if (!placement) {
     const frame = scene.originalRegion;
-    background.top = clamp(72 - frame.y * imageScale, height - imageHeight, 0);
+    background.top = clamp(above - frame.y * imageScale, height - imageHeight, 0);
     const target = width < 640 ? width / 2 : width * 0.83;
     background.left = clamp(
       target - (frame.x + frame.width / 2) * imageScale,
@@ -41,9 +44,9 @@ export function viewportMomentLayout(scene: MomentScene, width: number, height: 
   const availableWidth =
     width < 640 ? width * 0.94 : width < 1280 ? width * 0.57 : Math.max(320, width - 960);
   const scale = Math.min(
-    (height - 84) / (bottom - top),
+    (height - above - 12) / (bottom - top),
     availableWidth / (right - left),
-    (ground - 72) / (ay - top),
+    (ground - above) / (ay - top),
     bottom > ay ? (height - ground) / (bottom - ay) : Infinity,
   );
   const margin = width < 640 ? width * 0.03 : 24;

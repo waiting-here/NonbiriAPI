@@ -175,6 +175,7 @@ export function UserLayout() {
 
   const location = useLocation();
   const currentGroup = activeUserNavGroup(location.pathname);
+  const showCover = ['/', '/activities', '/games'].includes(location.pathname);
   // The OAuth re-authorization callback always returns to the configured
   // redirect path (default "/"), not to the account page that requested it.
   // If an account action parked a pending intent in sessionStorage and the
@@ -223,10 +224,6 @@ export function UserLayout() {
     <SignedInLanguageControl key={profile.id} accountId={profile.id} savedLanguage={profile.lang} />
   ) : undefined;
   const showStewardEntry = profile?.effective_level === 5 || profile?.effective_level === 6;
-  // The fixed primary navigation never grows with capabilities. Steward
-  // co-management is exposed through the account menu (and its mobile drawer
-  // equivalent) exactly once, so the same destination cannot appear in both
-  // primary navigation and account actions.
   const navItems = signedIn ? USER_PRIMARY_NAV : [];
   // Server nickname / avatar win over the global Discord profile; either may
   // be absent, in which case the global value (or nothing) is shown.
@@ -332,7 +329,11 @@ export function UserLayout() {
 
   return (
     <AccountAppearance account={profile?.id}>
-      <div className="nb-user-shell" data-layout={userRouteLayout(location.pathname)}>
+      <div
+        className="nb-user-shell"
+        data-cover={showCover || undefined}
+        data-layout={userRouteLayout(location.pathname)}
+      >
         <a className="skip-link" href="#main">
           {t('shell.skipToContent')}
         </a>
@@ -467,6 +468,7 @@ export function UserLayout() {
           </div>
         </header>
         <ActiveAppearanceBackdrop />
+        {signedIn && showCover && <BackgroundViewButton key={'cover-' + location.key} cover />}
         {logout.error ? (
           <div className="shell-error nb-shell-status">
             {isApiError(logout.error) ? (

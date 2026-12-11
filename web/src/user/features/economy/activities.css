@@ -7,7 +7,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--nb-space-4);
-  align-items: start;
+  align-items: stretch;
 }
 .activity-slot {
   min-width: 0;
@@ -17,6 +17,16 @@
 }
 .activity-slot.is-available > summary {
   display: none;
+}
+.activity-slot.is-available > .nb-fold__body {
+  padding: 0;
+}
+.activity-slot.is-available .activity-slot__body {
+  display: grid;
+  min-width: 0;
+}
+.activity-slot:not(.is-available) {
+  align-self: start;
 }
 .activity-slot__body > .card {
   margin: 0;
@@ -123,4 +133,18 @@
 
 .activity-loading-card .nb-skeleton:last-child {
   inline-size: 65%;
+}
+
+@media (width < 40rem) {
+  .economy-activities-page > .nb-page-header {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--nb-space-2);
+  }
+  .economy-activities-page .nb-page-header__description {
+    display: none;
+  }
+  .economy-activities-page .nb-page-header__actions {
+    width: auto;
+  }
 }

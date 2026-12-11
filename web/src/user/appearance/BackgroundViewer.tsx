@@ -11,9 +11,10 @@ import { isRare } from '../activities/gacha/catalog';
 import { useOptionalAppearance } from './context';
 
 export function BackgroundViewButton({
+  cover,
   requestedScene,
   onReturn,
-}: { requestedScene?: string; onReturn?: () => void } = {}) {
+}: { cover?: boolean; requestedScene?: string; onReturn?: () => void } = {}) {
   const { t } = useTranslation();
   const appearance = useOptionalAppearance();
   const [openedScene, setOpenedScene] = useState<string>();
@@ -30,6 +31,7 @@ export function BackgroundViewButton({
     policy.allowed('appearance:' + id);
   const status = useSyncExternalStore(playback.subscribe, playback.getStatus);
   const scene = id + '/' + (appearance?.state.moment ?? '');
+  const label = t(cover ? 'user.appearance.openCover' : 'user.appearance.viewBackground');
   const active = (onReturn ? requestedScene : openedScene) === scene && available;
   const close = () => {
     setOpenedScene(undefined);
@@ -53,13 +55,13 @@ export function BackgroundViewButton({
       {!onReturn && (
         <Button
           variant="ghost"
-          className="nb-background-view-trigger"
-          aria-label={t('user.appearance.viewBackground')}
-          title={t('user.appearance.viewBackground')}
+          className={cover ? 'nb-art-open' : 'nb-background-view-trigger'}
+          aria-label={label}
+          title={label}
           onClick={() => setOpenedScene(id + '/' + (appearance?.state.moment ?? ''))}
         >
           <Icon name="image" />
-          <span>{t('user.appearance.viewBackground')}</span>
+          {!cover && <span>{t('user.appearance.viewBackground')}</span>}
         </Button>
       )}
       {active &&

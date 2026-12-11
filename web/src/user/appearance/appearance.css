@@ -685,8 +685,7 @@ html:not([data-background-view='true'], [data-appearance='heart-moment'])
 html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-composition='group'] {
   top: var(--nb-art-header-height, 0px);
 }
-/* Keep the artwork fixed behind mobile navigation and scrolling content.
-   Only the compact desktop layout needs a strip above the workspace. */
+/* Compact desktops use a strip above the workspace. */
 @media (70rem <= width < 80rem) {
   html:not([data-background-view='true'])
     .nb-user-shell
@@ -720,12 +719,11 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
     min-width: 2.5rem;
   }
   .nb-user-header__actions .nb-appearance-control__label {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip: auto;
-    clip-path: none;
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
   }
 }
 
@@ -799,5 +797,89 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
     .nb-user-shell[data-layout='wide']:has(> .nb-art-stage[data-composition='portrait'])
     > :is(.nb-user-shell__main, .nb-shell-status, .nb-user-shell__footer) {
     max-width: 100%;
+  }
+}
+
+/* The cover is part of the page. The original stage, textures and playhead
+   are reused by the full-screen dialog. */
+.nb-user-shell > .nb-art-open {
+  display: none;
+}
+.nb-user-shell[data-cover] {
+  --nb-cover-height: min(72vw, 33vh, 23rem);
+  --nb-cover-height: min(72vw, 33svh, 23rem);
+}
+@media (width < 70rem) {
+  html:not([data-background-view='true']) .nb-user-shell[data-cover] > .nb-art-stage {
+    position: relative;
+    inset: auto;
+    top: auto;
+    flex: none;
+    width: 100%;
+    height: var(--nb-cover-height);
+    z-index: 0;
+  }
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-cover]:has(> .nb-art-stage[data-composition='group']) {
+    --nb-cover-height: min(56.25vw, 35vh, 23rem);
+  }
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-cover]
+    > .nb-art-stage
+    + .nb-art-open {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    flex: none;
+    width: 100%;
+    margin-block-start: calc(-1 * var(--nb-cover-height));
+    height: var(--nb-cover-height);
+    padding: var(--nb-space-3);
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+  }
+  .nb-user-shell:has(.nb-appearance-control > button[aria-expanded='true']) > .nb-art-open {
+    visibility: hidden;
+  }
+  .nb-user-shell > .nb-art-open:focus-visible {
+    outline: 3px solid var(--nb-color-focus);
+    outline-offset: -3px;
+  }
+  .nb-user-shell > .nb-art-open > .nb-icon {
+    background: var(--nb-color-surface-raised);
+    color: var(--nb-color-text);
+    padding: var(--nb-space-2);
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--nb-radius-control);
+    box-shadow: var(--nb-elevation-1);
+  }
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-cover]
+    .nb-art-stage
+    .nb-moment-backdrop:not([data-viewport='true'])
+    .nb-moment-character {
+    height: calc(98% / var(--nb-moment-height-ratio, 1));
+    top: auto;
+    bottom: 0;
+  }
+}
+/* In a group painting a right gutter would reserve only one of the faces. */
+@media (width >= 70rem) {
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-cover]
+    > .nb-art-stage[data-composition='group'] {
+    position: relative;
+    inset: auto;
+    z-index: 0;
+    flex: none;
+    height: var(--nb-art-band-height);
+  }
+  .nb-user-shell[data-cover] .nb-art-stage[data-composition='group'] .nb-moment-backdrop__scene {
+    object-position: 50% 30%;
   }
 }
