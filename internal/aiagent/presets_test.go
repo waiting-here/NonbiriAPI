@@ -125,28 +125,23 @@ func TestPresetsInitialMemoryDiffHistoryAndSavedEmpty(t *testing.T) {
 	}
 }
 
-func TestPresetsLegacySettingsAndPartialDescriptions(t *testing.T) {
+func TestPresetsSavedSettingsAndPartialDescriptions(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	legacy := defaultSettings()
-	legacy.ChatEnabled = true
-	legacy.Tools["donations"] = false
-	delete(legacy.Tools, "charity_binding_presets")
-	legacy.AutoTemplate = []TemplateMessage{{Role: "system", Content: "Existing auto {{memory}}"}, {Role: "user", Content: "{{intelligence}}"}}
-	legacy.ChatTemplate = []TemplateMessage{{Role: "system", Content: "Existing chat {{memory}}"}, {Role: "user", Content: "{{conversation}}"}}
-	raw, _ := json.Marshal(legacy)
-	var stored map[string]json.RawMessage
-	json.Unmarshal(raw, &stored)
-	delete(stored, "tool_descriptions")
-	raw, _ = json.Marshal(stored)
+	original := defaultSettings()
+	original.ChatEnabled = true
+	original.Tools["donations"] = false
+	original.AutoTemplate = []TemplateMessage{{Role: "system", Content: "Existing auto {{memory}}"}, {Role: "user", Content: "{{intelligence}}"}}
+	original.ChatTemplate = []TemplateMessage{{Role: "system", Content: "Existing chat {{memory}}"}, {Role: "user", Content: "{{conversation}}"}}
+	raw, _ := json.Marshal(original)
 	if _, err := f.db.Exec("UPDATE ai_agent_settings SET config_json=?,mode='preview',revision=7", string(raw)); err != nil {
 		t.Fatal(err)
 	}
 	current, err := f.s.Settings(ctx, f.actor)
 	if err != nil || current.Revision != 7 || current.Mode != "preview" || !current.ChatEnabled || current.Tools["donations"] || !current.Tools["charity_binding_presets"] ||
-		!reflect.DeepEqual(current.AutoTemplate, legacy.AutoTemplate) || !reflect.DeepEqual(current.ChatTemplate, legacy.ChatTemplate) ||
+		!reflect.DeepEqual(current.AutoTemplate, original.AutoTemplate) || !reflect.DeepEqual(current.ChatTemplate, original.ChatTemplate) ||
 		!reflect.DeepEqual(current.ToolDescriptions, defaultToolDescriptions()) {
-		t.Fatal("legacy settings changed", current, err)
+		t.Fatal("original settings changed", current, err)
 	}
 	current.ToolDescriptions = map[string]string{"donations": "First line\r\nSecond line\rThird"}
 	changed, err := f.s.PutSettings(ctx, f.actor, SettingsUpdate{Settings: current, ExpectedRevision: 7})
@@ -165,7 +160,7 @@ func TestPresetsLegacySettingsAndPartialDescriptions(t *testing.T) {
 		t.Fatal("explicit empty description", cleared, err)
 	}
 	read, err := f.s.Settings(ctx, f.actor)
-	if err != nil || read.ToolDescriptions["donations"] != "" || !reflect.DeepEqual(read.ChatTemplate, legacy.ChatTemplate) || read.Tools["donations"] {
+	if err != nil || read.ToolDescriptions["donations"] != "" || !reflect.DeepEqual(read.ChatTemplate, original.ChatTemplate) || read.Tools["donations"] {
 		t.Fatal("stored settings not preserved", read, err)
 	}
 	for _, invalid := range []map[string]string{{"unknown_tool": "text"}, {"": "text"}, {"donations": strings.Repeat("x", (16<<10)+1)}, {"donations": strings.Repeat("界", 5500)}} {
@@ -288,105 +283,33 @@ func TestSiteReadDescriptionsUseCompleteFilteredResults(t *testing.T) {
 	}
 }
 
-func TestToolDescriptionsUpgradeOnlyUnchangedEntries(t *testing.T) {
-	f := newFixture(t)
-	old := defaultSettings()
-	old.ToolDescriptions = mergeToolDescriptions(builtInPresets.previousDescriptions, nil)
-	old.ToolDescriptions["review_history"] += " Keep this note."
-	old.ToolDescriptions["management_read"] = ""
-	delete(old.ToolDescriptions, "users")
-	old.Tools["refresh_models"] = false
-	raw, err := json.Marshal(old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.db.Exec("UPDATE ai_agent_settings SET config_json=?,revision=5", string(raw)); err != nil {
-		t.Fatal(err)
-	}
-	current, err := f.s.Settings(t.Context(), f.actor)
-	if err != nil || current.Revision != 5 || current.Tools["refresh_models"] {
-		t.Fatal("settings changed", current.Revision, err)
-	}
-	want := defaultToolDescriptions()
-	want["review_history"] = old.ToolDescriptions["review_history"]
-	want["management_read"] = ""
-	for name, expected := range want {
-		if got, ok := current.ToolDescriptions[name]; !ok || got != expected {
-			t.Errorf("unexpected description for %s: %q", name, got)
-		}
-	}
-}
-
-func TestManagementSettingsUpgradePreservesCustomPromptsAndSwitches(t *testing.T) {
-	for name, legacyChat := range map[string][]TemplateMessage{
-		"previous":     builtInPresets.previousChat,
-		"v135":         builtInPresets.v135Chat,
-		"v150":         builtInPresets.v150Chat,
-		"v151-preview": builtInPresets.previewChat,
-	} {
-		old := defaultSettings()
-		old.ChatTemplate = append([]TemplateMessage(nil), legacyChat...)
-		old.AutoTemplate = append([]TemplateMessage(nil), builtInPresets.v135Auto...)
-		refreshDefaultTemplate(&old)
-		if !reflect.DeepEqual(old.ChatTemplate, builtInPresets.chat) || !reflect.DeepEqual(old.AutoTemplate, builtInPresets.auto) {
-			t.Fatalf("%s unchanged built-ins not refreshed", name)
-		}
-		old.ChatTemplate = append([]TemplateMessage(nil), legacyChat...)
-		old.ChatTemplate[0].Content += "\nCustom operator instruction."
-		want := old.ChatTemplate[0].Content
-		refreshDefaultTemplate(&old)
-		if old.ChatTemplate[0].Content != want {
-			t.Fatalf("%s custom prompt replaced", name)
-		}
-	}
-	if reflect.DeepEqual(builtInPresets.v150Chat, builtInPresets.chat) || !strings.Contains(builtInPresets.chat[0].Content, "你是 NonbiriAPI 的站内 AI 助手") {
-		t.Fatal("new v1.5.1 chat preset not active")
-	}
+func TestInitialSettingsAndPartialToolUpdates(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	storedV150 := defaultSettings()
-	storedV150.ChatEnabled = true
-	storedV150.ChatPrefill = "Prefill check"
-	storedV150.ChatTemplate = append([]TemplateMessage(nil), builtInPresets.v150Chat...)
-	storedV150.Tools["refresh_models"] = false
-	storedV150.ToolDescriptions = map[string]string{"donations": "Operator custom description", "donation_models": builtInPresets.previousDonationModels}
-	rawV150, err := json.Marshal(storedV150)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.db.Exec("UPDATE ai_agent_settings SET config_json=?,mode='preview',revision=3", string(rawV150)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.s.PutMemory(ctx, f.actor, "chat", "Saved site memory", 0); err != nil {
+	if _, err := f.db.Exec("DELETE FROM ai_agent_settings"); err != nil {
 		t.Fatal(err)
 	}
 	settings, err := f.s.Settings(ctx, f.actor)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !reflect.DeepEqual(settings, defaultSettings()) {
+		t.Fatal("missing settings should use the current defaults", err)
 	}
-	if !reflect.DeepEqual(settings.ChatTemplate, builtInPresets.chat) || !settings.ChatEnabled || settings.ChatPrefill != "Prefill check" ||
-		settings.Tools["refresh_models"] || settings.ToolDescriptions["donations"] != "Operator custom description" ||
-		!strings.Contains(settings.ToolDescriptions["donation_models"], "donor_manual") {
-		t.Fatalf("v1.5.0 settings upgrade did not preserve operator settings while refreshing default template: %+v", settings)
+	if !strings.Contains(settings.ChatTemplate[0].Content, "你是 NonbiriAPI 的站内 AI 助手") {
+		t.Fatal("current chat preset not active")
 	}
-	mem, err := f.s.Memory(ctx, f.actor, "chat")
-	if err != nil || mem.Content != "Saved site memory" || mem.Revision != 1 {
-		t.Fatalf("saved memory altered by template refresh: %+v err=%v", mem, err)
-	}
-	settings.ToolDescriptions["donation_models"] = builtInPresets.previousDonationModels + " Custom"
+	settings.Tools["refresh_models"] = false
+	settings.ToolDescriptions["donation_models"] = "Custom donation model description"
 	saved, err := f.s.PutSettings(ctx, f.actor, SettingsUpdate{Settings: settings, ExpectedRevision: settings.Revision})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reread, err := f.s.Settings(ctx, f.actor); err != nil || reread.ToolDescriptions["donation_models"] != settings.ToolDescriptions["donation_models"] {
-		t.Fatal("custom donation model description was replaced", err)
+	for _, name := range toolNames {
+		if optionalToolSetting(name) {
+			delete(saved.Tools, name)
+		}
 	}
-	delete(saved.Tools, "refresh_models")
-	delete(saved.Tools, "management_catalog")
-	delete(saved.Tools, "management_read")
-	delete(saved.Tools, "propose_management_operation")
+	saved.ToolDescriptions = nil
 	updated, err := f.s.PutSettings(ctx, f.actor, SettingsUpdate{Settings: saved, ExpectedRevision: saved.Revision})
-	if err != nil || updated.Tools["refresh_models"] || !updated.Tools["management_catalog"] {
-		t.Fatal("old client reset new tool settings", updated, err)
+	if err != nil || !reflect.DeepEqual(updated.Tools, settings.Tools) || !reflect.DeepEqual(updated.ToolDescriptions, settings.ToolDescriptions) {
+		t.Fatal("partial update reset omitted tool settings", updated, err)
 	}
 }

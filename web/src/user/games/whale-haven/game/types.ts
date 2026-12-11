@@ -20,7 +20,6 @@ export interface FeedCatalogItem {
   readonly grams: number; // 0 for instant snack
   readonly basePearlsPerServing: number; // 100% 锚定值（满180g在92%白板下产 0.92×base，满级120%下产 1.20×base）
   readonly digestSecondsPerServing: number; // 单碗 180g 标准消化耗时（秒）
-  readonly pearlMultiplier: number; // legacy compat display factor
   readonly instantSatiety?: number;
   readonly moodBonus: number;
   readonly affectionBonus: number;

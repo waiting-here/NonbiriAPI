@@ -57,6 +57,11 @@ const settings: AgentSettings = {
     web_search: true,
     propose_operations: true,
     edit_memory: true,
+    management_history: true,
+    management_catalog: true,
+    management_read: true,
+    refresh_models: false,
+    propose_management_operation: true,
   },
   tool_descriptions: {
     donations: 'Read current donation details before proposing a review.',
@@ -80,7 +85,7 @@ async function mount(section: 'legacy' | 'conversation' | 'tools' = 'conversatio
   view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic' } });
   if (section === 'legacy')
     await view.user.click(
-      screen.getByText(common.common.agent.drivers.legacy, { selector: 'strong' }),
+      screen.getByText(common.common.agent.drivers.defaultDriver, { selector: 'strong' }),
     );
   else
     await view.user.click(
@@ -211,6 +216,9 @@ describe('Agent administrator settings', () => {
     expect(
       screen.getByRole('switch', { name: common.common.agent.tools.charity_binding_presets }),
     ).toBeChecked();
+    expect(
+      screen.getByRole('switch', { name: common.common.agent.tools.refresh_models }),
+    ).not.toBeChecked();
     await view.user.click(
       screen.getAllByText(common.common.agent.toolDescription, { selector: 'strong' })[0]!,
     );

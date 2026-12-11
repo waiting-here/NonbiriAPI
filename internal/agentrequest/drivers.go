@@ -100,7 +100,6 @@ func loadProfile(ctx context.Context, q settingsReader, id int64) (DriverProfile
 	p.Settings.DriverID = p.ID
 	p.Settings.Revision = rev
 	p.Settings.HasKey = key != ""
-	normalizeProvider(&p.Settings)
 	return p, key, nil
 }
 func (r *Runtime) resolve(ctx context.Context, q settingsReader, a Attribution) (Settings, string, error) {
@@ -177,7 +176,6 @@ func (r *Runtime) Drivers(ctx context.Context) (DriverConfiguration, error) {
 		p.Settings.DriverID = p.ID
 		p.Settings.Revision = rev
 		p.Settings.HasKey = has
-		normalizeProvider(&p.Settings)
 		out.Profiles = append(out.Profiles, p)
 	}
 	if err == nil {

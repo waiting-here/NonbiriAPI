@@ -197,26 +197,16 @@ func TestSavedCustomTemplatesAndMemoriesArePreserved(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	settings := defaultSettings()
-	settings.ChatTemplate = append([]TemplateMessage(nil), builtInPresets.previousChat...)
-	settings.ToolDescriptions["edit_memory"] = builtInPresets.previousMemoryTool
+	settings.ChatTemplate[0].Content += "\nCustom instruction."
+	settings.ToolDescriptions["edit_memory"] = "Custom memory instructions"
 	raw, _ := json.Marshal(settings)
 	if _, err := f.db.Exec(`UPDATE ai_agent_settings SET config_json=?`, string(raw)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.s.PutMemory(ctx, f.actor, "chat", "Saved custom experience", 0); err != nil {
+		t.Fatal(err)
+	}
 	current, err := f.s.Settings(ctx, f.actor)
-	if err != nil || !reflect.DeepEqual(current.ChatTemplate, builtInPresets.chat) || current.ToolDescriptions["edit_memory"] != builtInPresets.descriptions["edit_memory"] {
-		t.Fatal("exact previous defaults not refreshed", current, err)
-	}
-	settings.ChatTemplate[0].Content += "\nCustom instruction."
-	settings.ToolDescriptions["edit_memory"] = "Custom memory instructions"
-	raw, _ = json.Marshal(settings)
-	if _, err = f.db.Exec(`UPDATE ai_agent_settings SET config_json=?`, string(raw)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.s.PutMemory(ctx, f.actor, "chat", "Saved custom experience", 0); err != nil {
-		t.Fatal(err)
-	}
-	current, err = f.s.Settings(ctx, f.actor)
 	if err != nil || !reflect.DeepEqual(current.ChatTemplate, settings.ChatTemplate) || current.ToolDescriptions["edit_memory"] != "Custom memory instructions" {
 		t.Fatal("custom templates changed", current, err)
 	}
