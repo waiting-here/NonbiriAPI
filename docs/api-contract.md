@@ -3220,7 +3220,7 @@ Free Whale Haven interactions share three affection awards per player per site d
 
 Numbered pages include a live `maintenance` summary independent of alert filters and resolution. `headers` uses the diagnostic capacity format. When a cleanup checkpoint exists, `retention` reports its `status`, nullable `last_success_at`, optional `next_attempt_at` and any `failures` as safe `{domain,code}` pairs. A missing diagnostic can set `unavailable:true` without hiding the alert list.
 
-Cleanup can be `scheduled`, `retrying`, `partially_blocked`, `blocked` or `queued`. A failed consistency check pauses the affected module. Other modules continue, and transient failures retry with backoff. An older checkpoint without module information can be fully blocked. Resolving the alert leaves the schedule unchanged.
+Cleanup can be `scheduled`, `retrying`, `partially_blocked`, `blocked` or `queued`. The inactivity policy, Picture Book, Lake Notes and gacha cleanup jobs have independent batch deadlines and report their own domains (`inactivity`, `image_activity`, `lake_notes`, `gacha`). A failed consistency check pauses the affected module. Other modules continue, and transient failures retry with backoff. An older checkpoint without module information can be fully blocked. Resolving the alert leaves the schedule unchanged.
 
 For a resumable block, send its decimal-string revision to `POST /admin/api/alerts/retention/resume` as `{"revision":"9"}`. A stale or repeated request returns 409. HTTP 202 with `{"status":"queued"}` schedules one pass under the normal retention rules. Only a successful full pass advances `last_success_at` and automatically resolves the open cleanup alert.
 
