@@ -30,8 +30,6 @@ function validDonationID(value: string): boolean {
 function DonationDetailContent({ donationID }: { donationID: string }) {
   const { t } = useTranslation();
   const session = useUserSession();
-  const steward =
-    session.data?.user.effective_level === 5 || session.data?.user.effective_level === 6;
   const accountID = session.data?.user.id;
   const location = useLocation();
   const listReturn = listReturnPath(location.state, '/charity');
@@ -122,6 +120,8 @@ function CharityContent() {
   const session = useUserSession();
   const publicConfig = usePublicConfig();
   const donationIntake = useDonationIntake(tab === 'donate' && Boolean(session.data));
+  const steward =
+    session.data?.user.effective_level === 5 || session.data?.user.effective_level === 6;
   const accountID = session.data?.user.id;
   const intake = donationIntake.data;
   const configuredDonationNotice = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh')
