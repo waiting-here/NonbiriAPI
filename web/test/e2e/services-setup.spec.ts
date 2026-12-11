@@ -766,7 +766,9 @@ for (const locale of ['en', 'zh'] as const) {
       entryPanel.locator(`.connection-model-batch .connection-model-row[aria-label="${name}"]`);
     for (const name of ['model-a', 'model-b']) {
       const row = rowFor(name);
-      await row.locator('summary').first().click();
+      if ((await row.locator('details').first().getAttribute('open')) === null) {
+        await row.locator('summary').first().click();
+      }
       await row
         .getByRole('group', {
           name: (locale === 'zh' ? zhCommon : enCommon).common.nativeServices.title,
@@ -785,7 +787,8 @@ for (const locale of ['en', 'zh'] as const) {
     const rowA = rowFor('model-a');
     await expect(rowA.getByLabel(modelUI.callName, { exact: true })).toHaveValue('demo/model-a-2');
     await shot('step-3');
-    await rowA.getByRole('radio', { name: modelUI.attachExisting }).check();
+    await rowA.getByText(modelUI.attachExisting, { exact: true }).click();
+    await expect(rowA.getByRole('radio', { name: modelUI.attachExisting })).toBeChecked();
     await shot('name-conflict');
     await page
       .getByRole('button', { name: c.saveSelectedModels.replace('{{count}}', '2'), exact: true })

@@ -142,7 +142,21 @@ export function DisclosureMenu({
   children: ReactNode;
 }) {
   return (
-    <details className={`nb-more${className ? ` ${className}` : ''}`}>
+    <details
+      className={`nb-more${className ? ` ${className}` : ''}`}
+      onToggle={({ currentTarget: disclosure }) => {
+        if (!disclosure.open) return;
+        const menu = disclosure.querySelector<HTMLElement>('.nb-more__menu');
+        if (!menu) return;
+        const { top, bottom } = disclosure.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - bottom;
+        disclosure.toggleAttribute(
+          'data-above',
+          spaceBelow < menu.offsetHeight + 12 && top > spaceBelow,
+        );
+        menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }}
+    >
       <summary className="nb-btn nb-btn--secondary nb-btn--sm">{label}</summary>
       <div className="nb-more__menu">{children}</div>
     </details>

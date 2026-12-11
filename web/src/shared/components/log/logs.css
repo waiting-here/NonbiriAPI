@@ -291,6 +291,10 @@
   inset: calc(100% + 0.25rem) 0 auto auto;
   display: grid;
   z-index: 10;
+  scroll-margin-block: var(--nb-space-2);
+}
+.log-export[open][data-above] .nb-more__menu {
+  inset-block: auto calc(100% + 0.25rem);
 }
 .log-export .nb-more__menu a {
   display: block;

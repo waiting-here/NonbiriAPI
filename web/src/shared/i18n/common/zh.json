@@ -2588,7 +2588,6 @@
       "credentialUnavailable": "凭据不可用",
       "disableSourceEffect": "暂停此目录的刷新。",
       "batchTargetHelp": "选择这些模型可使用的入口凭据，再为每个模型明确选择服务。",
-      "batchMappingHelp": "保存前请补齐每个模型和目标。部分失败时会保留已完成的模型。",
       "saveSelectedModels": "保存选中的 {{count}} 个模型",
       "retryUnfinishedModels": "重试未完成的 {{count}} 个模型",
       "modelsAndBindings": "模型与绑定",

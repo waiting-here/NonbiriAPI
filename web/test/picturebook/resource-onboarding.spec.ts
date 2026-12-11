@@ -235,7 +235,9 @@ async function manual(page: Page, upstream: string, prefix: string, locale: Loca
     `.connection-model-batch .connection-model-row[aria-label="${upstream}"]`,
   );
   await row.getByLabel(modelUI.callName, { exact: true }).fill(prefix + '/' + upstream);
-  await row.locator('summary').first().click();
+  if ((await row.locator('details').first().getAttribute('open')) === null) {
+    await row.locator('summary').first().click();
+  }
   await row
     .getByRole('group', { name: sharedCopy(locale).nativeServices.title, exact: true })
     .getByRole('checkbox', { name: sharedCopy(locale).modelTypes.chat_completions, exact: true })
@@ -537,7 +539,8 @@ test('an explicit choice attaches a duplicate name to existing routes and a new 
       prefix + '/chat',
     );
     expect(await models(user, prefix)).toHaveLength(1);
-    await attach.check();
+    await row.getByText(en.user.models.attachExisting, { exact: true }).click();
+    await expect(attach).toBeChecked();
     await connect(page).click();
     await expect(page.getByText(connectionCopy('en').mappingSaved, { exact: true })).toBeVisible();
     const saved = (await models(user, prefix))[0];

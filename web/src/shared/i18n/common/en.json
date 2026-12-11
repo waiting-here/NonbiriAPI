@@ -2588,7 +2588,6 @@
       "credentialUnavailable": "Credential unavailable",
       "disableSourceEffect": "Pause refreshes for this directory.",
       "batchTargetHelp": "Choose the entry credentials that these models may use. Select services separately for each model.",
-      "batchMappingHelp": "Complete each selected model and target before saving. Finished models are kept when another item fails.",
       "saveSelectedModels": "Save {{count}} selected models",
       "retryUnfinishedModels": "Retry {{count}} unfinished models",
       "modelsAndBindings": "Models and bindings",
