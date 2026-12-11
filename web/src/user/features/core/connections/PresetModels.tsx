@@ -226,20 +226,13 @@ export function PresetModelRow({
       ? [{ entry, endpoint, key, services: selected }]
       : [];
   });
-  const sources = mapping.entries.flatMap((entry) => {
-    const endpoint = entries[entry.entry_id];
-    const key = endpoint ? grants[grantsByEntry ? entry.entry_id : endpoint.id] : undefined;
-    if (!endpoint || !key || !selectedServices(entry)) return [];
-    return [
-      {
-        service: endpoint.connection_name || endpoint.note || endpoint.base_url,
-        label: key.credential_note || key.note,
-        head: key.display_head,
-        tail: key.display_tail,
-        upstream: names[entry.entry_id] ?? entry.upstream_model_id,
-      },
-    ];
-  });
+  const sources = targets.map(({ entry, endpoint, key }) => ({
+    service: endpoint.connection_name || endpoint.note || endpoint.base_url,
+    label: key.credential_note || key.note,
+    head: key.display_head,
+    tail: key.display_tail,
+    upstream: names[entry.entry_id] ?? entry.upstream_model_id,
+  }));
   const selectedNative = targets.flatMap((target) => target.services);
   const [needsInitialChoice] = useState(() => !selectedNative.length);
   const optionsOpen = compact?.open ?? needsInitialChoice;

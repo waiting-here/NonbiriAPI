@@ -40,7 +40,7 @@ export function DirectoryBatch({
   const savingBatch = useRef(false);
   const bindingSteps = useRef(new Map<string, string>());
   const [busy, setBusy] = useState(false);
-  const [attempted, setAttempted] = useState(false);
+  const [attempted, setAttempted] = useState<Set<string>>(() => new Set());
   const availableServices = [
     ...new Set(Object.values(grants).flatMap((key) => key.native_services ?? [])),
   ];
@@ -201,7 +201,7 @@ export function DirectoryBatch({
           );
         })}
       </fieldset>
-      {attempted ? (
+      {rows.some((row) => attempted.has(row.id)) ? (
         <p role="status">
           {t('user.services.batchProgress', {
             saved: rows.length - remaining.length,
@@ -241,7 +241,7 @@ export function DirectoryBatch({
             className="nb-btn nb-btn--primary"
             disabled={locked || checks.pending || incomplete.length > 0}
             onClick={() => {
-              setAttempted(true);
+              setAttempted(new Set(remaining.map((row) => row.id)));
               savingBatch.current = true;
               setBusy(true);
               void (async () => {
@@ -261,7 +261,7 @@ export function DirectoryBatch({
             }}
           >
             {t(
-              attempted
+              remaining.some((row) => attempted.has(row.id))
                 ? 'common.connections.retryUnfinishedModels'
                 : 'common.connections.saveSelectedModels',
               { count: remaining.length },
