@@ -26,9 +26,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def run(root, kit, source_schema, target_schema, kind):
-    cli = [sys.executable, "-B", Path(seed.__file__).absolute()]
-    core, direct, _ = seed.helpers(kit)
+def fixture_source(root, core, rows=40):
     stopped, seeds, local, remote = [root / name for name in ("stopped", "seeds", "local", "remote")]
     data, cfg, release = [stopped / n for n in ("database", "config", "release")]
     for path in (seeds, local, remote, data, cfg, release):
@@ -41,7 +39,7 @@ def run(root, kit, source_schema, target_schema, kind):
         connection.execute("PRAGMA application_id=1312969289")
         connection.execute("PRAGMA user_version=2")
         connection.execute("CREATE TABLE example (value BLOB)")
-        connection.executemany("INSERT INTO example VALUES (?)", [(rng.randbytes(1<<17),) for _ in range(40)])
+        connection.executemany("INSERT INTO example VALUES (?)", [(rng.randbytes(1<<17),) for _ in range(rows)])
     connection.close()
     key, env, unit = (cfg / name for name in ("master.key", "admin.env", "nonbiriapi.service"))
     key.write_bytes(b"first synthetic key")
@@ -53,6 +51,14 @@ def run(root, kit, source_schema, target_schema, kind):
     (release / "release.env").write_text(f"source_commit={core.SOURCE}\nbinary_sha256={core.digest(binary)}\n")
     (release / "build-info.txt").write_text(f"\tbuild\tvcs.revision={core.SOURCE}\n\tbuild\tvcs.modified=false\n")
     (release / "SHA256SUMS").write_text("".join(f"{core.digest(release/n)}  {n}\n" for n in core.RELEASE_NAMES if n!="SHA256SUMS"))
+
+    return seeds, local, remote, data, cfg, release, db, key, env, unit, rng
+
+
+def run(root, kit, source_schema, target_schema, kind):
+    cli = [sys.executable, "-B", Path(seed.__file__).absolute()]
+    core, direct, _ = seed.helpers(kit)
+    seeds, local, remote, data, cfg, release, db, key, env, unit, rng = fixture_source(root, core)
 
     saved = seeds / "baseline"
     old = core.digest(db)
