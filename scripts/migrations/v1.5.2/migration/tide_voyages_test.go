@@ -128,6 +128,14 @@ func TestSchema63ClosesUnfinishedVoyagesAndRefundsOnce(t *testing.T) {
 		if err != nil || wallet.Balance.Big().Int64() != 50000 {
 			t.Fatal(asset, wallet.Balance, err)
 		}
+		var total, oldTicket, refund int
+		err = balances.QueryRowContext(ctx, `SELECT count(*),
+ count(*) FILTER (WHERE created_at=100 AND kind='bluewhale_ticket' AND delta_sign=-1),
+ count(*) FILTER (WHERE kind='bluewhale_refund' AND delta_sign=1)
+ FROM credit_wallet_history WHERE account_id=?`, wallet.ID).Scan(&total, &oldTicket, &refund)
+		if err != nil || total != 3 || oldTicket != 1 || refund != 1 {
+			t.Fatal("indexed opening funds, old ticket and new refund", asset, total, oldTicket, refund, err)
+		}
 	}
 }
 

@@ -463,6 +463,34 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 	}
 }
 
+func TestUnreleasedWalletLayoutIsRejectedWithoutRepair(t *testing.T) {
+	path, vault := bootstrapTestPath(t, "wallet-layout.sqlite"), bootstrapTestVault(t)
+	store, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	dbtest.RestoreSchema63Fixture(t, store.DB())
+	mustExec(t, store.DB(), schema64SQL)
+	assertRetainedManifest(t, store.DB(), "1c1319ea2b7154fa10062b7ae1c414cbaa2f86e31f9b5bb932b0e64edc3e4d8f")
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := databaseChecksum(t, path)
+	for _, apply := range []bool{false, true} {
+		if _, err := Run(t.Context(), path, vault, Options{Apply: apply}); err == nil || !strings.Contains(err.Error(), "differs from the released schema") {
+			t.Fatal("previous layout accepted", apply, err)
+		}
+	}
+	if reopened, err := db.Open(path, vault); err == nil {
+		reopened.Close()
+		t.Fatal("previous layout opened for service")
+	}
+	if databaseChecksum(t, path) != before {
+		t.Fatal("previous layout changed")
+	}
+}
+
 func TestSchema62RequiresItsReleaseMarker(t *testing.T) {
 	path, vault := bootstrapTestPath(t, "release.sqlite"), bootstrapTestVault(t)
 	store, err := db.Open(path, vault)
