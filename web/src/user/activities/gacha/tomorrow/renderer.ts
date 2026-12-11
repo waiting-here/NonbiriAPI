@@ -352,7 +352,7 @@ export async function renderTomorrow(canvas: HTMLCanvasElement, options: Tomorro
       );
       gl!.uniform1f(uniform('pendantAngle'), frame.angle);
     }
-    const blink = options.blink ?? blinkAt(elapsed);
+    const blink = options.blink ?? blinkAt(elapsed, 'tomorrow');
     gl!.uniform1f(uniform('time'), elapsed);
     gl!.uniform1f(uniform('blink'), blink);
     gl!.drawArrays(gl!.TRIANGLES, 0, 6);

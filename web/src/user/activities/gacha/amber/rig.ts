@@ -230,6 +230,11 @@ function joint(parent: Matrix, [x, y]: Point, angle: number, dx = 0, dy = 0): Ma
 export function poseAt(seconds: number, materialLayers = false) {
   const phase = ((seconds % 17.6) / 17.6) * Math.PI * 2;
   const wind = (lag: number) => Math.sin(phase * 2 - lag) + Math.sin(lag);
+  // Raise the book before the long blink. The head follows it, then the
+  // gaze returns before the wrist settles. Both motions rest across the seam.
+  const beat = seconds % 17.6;
+  const lift = smooth(6.6, 8.36, beat) - smooth(9.74, 11.34, beat);
+  const glance = smooth(7.12, 8.62, beat) - smooth(9.18, 10.69, beat);
   const bones: Matrix[] = [identity()];
   bones[1] = joint(
     bones[0],
@@ -238,11 +243,17 @@ export function poseAt(seconds: number, materialLayers = false) {
     0,
     -2.2 * (1 - Math.cos(phase * 4)),
   );
-  bones[2] = joint(bones[1], [402, 175], 0.024 * Math.sin(phase * 2));
+  bones[2] = joint(
+    bones[1],
+    [402, 175],
+    0.018 * Math.sin(phase * 2) + 0.048 * glance,
+    0,
+    2.2 * glance,
+  );
   bones[3] = joint(bones[1], [318, 248], 0.0045 * Math.sin(phase * 2));
   bones[4] = joint(bones[3], [214, 381], 0.006 * wind(0.35));
-  bones[5] = joint(bones[1], [503, 285], -0.014 * Math.sin(phase * 2));
-  bones[6] = joint(bones[5], [577, 489], -0.043 * wind(0.3));
+  bones[5] = joint(bones[1], [503, 285], -0.014 * Math.sin(phase * 2) - 0.016 * lift);
+  bones[6] = joint(bones[5], [577, 489], -0.043 * wind(0.3) - 0.057 * lift);
   bones[7] = joint(bones[1], [204, 568], 0.026 * wind(0.5));
   bones[8] = joint(bones[7], [181, 665], 0.036 * wind(1.05));
   bones[9] = joint(bones[1], [605, 525], -0.037 * wind(0.65));

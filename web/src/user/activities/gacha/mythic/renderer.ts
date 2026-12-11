@@ -106,7 +106,7 @@ export async function renderMythicSSR(
       y = region ? (region.y / frameSize[1]) * canvas.height : 0;
     const w = region ? (region.width / frameSize[0]) * canvas.width : canvas.width,
       h = region ? (region.height / frameSize[1]) * canvas.height : canvas.height;
-    if (motion) character.paint(time, blinkAt(time));
+    if (motion) character.paint(time, blinkAt(time, id));
     const source = motion ? character.surface : character.still;
     if (expanded && moment)
       moment.paint(ctx, expanded, source, x, y, w, h, canvas.width, canvas.height);

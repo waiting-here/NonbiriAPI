@@ -359,7 +359,7 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
         gl!.enableVertexAttribArray(attribute);
         gl!.vertexAttribPointer(attribute, i === 0 ? 2 : 4, gl!.FLOAT, false, 40, [0, 8, 24][i]);
       }
-      gl!.uniform1f(blinkUniform, options.blink ?? blinkAt(t));
+      gl!.uniform1f(blinkUniform, options.blink ?? blinkAt(t, 'amber'));
       gl!.uniformMatrix3fv(bonesUniform, false, poseAt(t, !!materials));
       gl!.enable(gl!.BLEND);
       gl!.blendFuncSeparate(
@@ -385,7 +385,7 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
       context!.drawImage(layer, 0, 0, canvas.width, canvas.height);
       canvas.dataset.ready = 'true';
       canvas.dataset.time = t.toFixed(3);
-      canvas.dataset.blink = (options.blink ?? blinkAt(t)).toFixed(3);
+      canvas.dataset.blink = (options.blink ?? blinkAt(t, 'amber')).toFixed(3);
     }
     if (options.frozenTime === undefined && !activity.hidden) raf = requestAnimationFrame(frame);
   }

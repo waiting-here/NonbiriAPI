@@ -12,14 +12,39 @@ const smooth = (value: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** A quick closure and slower release, with enough intermediate eyelid poses. */
-export function blinkAt(seconds: number): number {
+type Blink = readonly [start: number, close: number, hold: number, release: number];
+const relaxed: Blink = [2.2, 0.13, 0.045, 0.24];
+const ordinary: Blink[] = [relaxed, [7.4, 0.13, 0.045, 0.24], [13.1, 0.13, 0.045, 0.24]];
+const listening: Blink[] = [relaxed, [6.42, 0.155, 0.1, 0.32], [14.25, 0.11, 0.035, 0.18]];
+const curious: Blink[] = [
+  relaxed,
+  [5.88, 0.105, 0.045, 0.17],
+  [6.38, 0.115, 0.025, 0.225],
+  [12.35, 0.125, 0.04, 0.23],
+];
+const reflective: Blink[] = [relaxed, [8.4, 0.18, 0.22, 0.41], [14.8, 0.12, 0.045, 0.24]];
+const rhythms: Record<string, Blink[]> = {
+  celestial: listening,
+  wandering: curious,
+  amber: reflective,
+  mirrorsea: [relaxed, [5.18, 0.12, 0.035, 0.23], [11.5, 0.145, 0.11, 0.33]],
+  tomorrow: [relaxed, [6.1, 0.1, 0.035, 0.18], [6.62, 0.12, 0.05, 0.24], [12, 0.14, 0.06, 0.24]],
+  chatgpt: listening,
+  deepseek: curious,
+  glm: reflective,
+  gemini: [relaxed, [8.1, 0.12, 0.04, 0.18], [12.88, 0.14, 0.075, 0.285]],
+};
+
+/** Quick closure, hold at the lash line, then open more slowly. */
+export function blinkAt(seconds: number, subject = ''): number {
   const cycle = seconds % 17.6;
-  for (const start of [2.2, 7.4, 13.1]) {
+  const name = subject.slice(subject.lastIndexOf('-') + 1);
+  for (const [start, close, hold, release] of rhythms[name] ?? ordinary) {
     const t = cycle - start;
-    if (t >= 0 && t < 0.13) return smooth(t / 0.13);
-    if (t >= 0.13 && t < 0.175) return 1;
-    if (t >= 0.175 && t < 0.415) return 1 - smooth((t - 0.175) / 0.24);
+    if (t < 0) break;
+    if (t < close) return smooth(t / close);
+    if (t < close + hold) return 1;
+    if (t < close + hold + release) return 1 - smooth((t - close - hold) / release);
   }
   return 0;
 }

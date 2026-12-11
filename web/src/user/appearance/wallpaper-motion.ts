@@ -90,24 +90,26 @@ export async function renderWallpaper(
   let character: Awaited<ReturnType<typeof createMythicCharacter>> | undefined;
   let gl: WebGLRenderingContext;
   try {
-    await Promise.all(
+    const landscape = Promise.all(
       names.map(async (name, index) => {
         if (!name) return;
-        const revision = name.endsWith('-hero') || name.endsWith('-closed') ? '?v=4' : '';
         const directory =
           name.endsWith('-foreground') || name.endsWith('-clouds')
             ? '/assets/gacha/appearances/layers/'
             : prefix;
-        images[index] = await loadMythicImage(
-          directory + name + '.webp' + revision,
-          controller.signal,
-        );
+        images[index] = await loadMythicImage(directory + name + '.webp', controller.signal);
       }),
     );
-    character = await createMythicCharacter(id, eyelidProfiles[id], {
+    const figure = createMythicCharacter(id, eyelidProfiles[id], {
       highResolution: quality === 'high',
       signal: controller.signal,
+    }).then((loaded) => {
+      if (controller.signal.aborted) loaded.dispose();
+      else character = loaded;
+      return loaded;
     });
+    const [, loaded] = await Promise.all([landscape, figure]);
+    character = loaded;
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     const context = canvas.getContext('webgl', {
       alpha: false,
@@ -289,9 +291,10 @@ export async function renderWallpaper(
     try {
       if (cadence.due(now)) {
         const t = preference?.matches ? 0 : elapsed / 1000,
+          blink = blinkAt(t, scene),
           night = theme === 'dark';
         gl!.uniform1f(uniform('time'), t);
-        gl!.uniform1f(uniform('blink'), blinkAt(t));
+        gl!.uniform1f(uniform('blink'), blink);
         gl!.disable(gl!.BLEND);
         draw(0, 0, [0, 0, 1, 1]);
         gl!.enable(gl!.BLEND);
@@ -320,7 +323,7 @@ export async function renderWallpaper(
           for (const accent of decorationGlints(t, theme)) draw(0, 9, accent.rect, accent.opacity);
         }
         paintGarden(false, t, !preference?.matches);
-        portrait.paint(t, preference?.matches ? 0 : blinkAt(t), !preference?.matches);
+        portrait.paint(t, blink, !preference?.matches);
         gl!.activeTexture(gl!.TEXTURE0);
         gl!.bindTexture(gl!.TEXTURE_2D, textures[1]);
         if (

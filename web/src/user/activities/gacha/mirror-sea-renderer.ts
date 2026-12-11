@@ -290,7 +290,7 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
         uploadMaterialPlate(gl!, textures[1], materials.draw(t));
       }
       gl!.uniform1f(timeUniform, t);
-      gl!.uniform1f(blinkUniform, options.blink ?? blinkAt(t));
+      gl!.uniform1f(blinkUniform, options.blink ?? blinkAt(t, 'mirrorsea'));
       gl!.drawArrays(gl!.TRIANGLES, 0, 6);
       painted = true;
       context!.clearRect(0, 0, canvas.width, canvas.height);
@@ -298,7 +298,7 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
       context!.drawImage(layer, 0, 0, canvas.width, canvas.height);
       canvas.dataset.ready = 'true';
       canvas.dataset.time = t.toFixed(3);
-      canvas.dataset.blink = (options.blink ?? blinkAt(t)).toFixed(3);
+      canvas.dataset.blink = (options.blink ?? blinkAt(t, 'mirrorsea')).toFixed(3);
     }
     if (frozenTime === undefined && !activity.hidden) raf = requestAnimationFrame(frame);
   }
