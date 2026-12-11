@@ -127,7 +127,7 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
                 // Harbor is a standalone document. Split out only the utilities shared by
                 // this small entry before grouping the main station and its dependencies.
                 name: 'harbor-runtime',
-                test: /[\/]bluewhale[\/]harbor[\/]main\.ts$/,
+                test: /[\\/]bluewhale[\\/]harbor[\\/]main\.ts$/,
                 priority: 1,
                 entriesAware: true,
               },

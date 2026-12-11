@@ -96,11 +96,16 @@ async function screenshot(page: Page, name: string) {
 
 test('voyage controls, refresh recovery, and purchase and settlement retries', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  // A laptop may have a touchscreen as well as a mouse.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 10 });
+  });
   const { frame, start, starts, abandon, ranks } = await setup(page, 'light', true);
   await expect(frame.locator('[data-mode]').first()).toHaveAttribute('data-mode', 'express');
   await expect(frame.locator('[data-mode="express"]')).toHaveAttribute('aria-pressed', 'true');
   // The harbor has no React root. Shared utilities must not run station startup here.
   expect(await page.pageErrors()).toEqual([]);
+  await expect(frame.locator('#fullscreen')).toBeVisible();
   await screenshot(page, 'desktop-lobby');
   await frame.locator('#fullscreen').click();
   await expect(frame.locator('#fullscreen')).toHaveText('退出全屏');

@@ -2,14 +2,15 @@
 const outer = window.parent;
 const surface = (window.frameElement as HTMLElement | null) ?? document.documentElement;
 const owner = surface.ownerDocument;
-const coarse = outer.matchMedia('(any-pointer: coarse)');
+// A touch-capable desktop can report ten touch points while using a mouse.
+const coarse = outer.matchMedia('(pointer: coarse)');
 const direction = outer.matchMedia('(orientation: portrait)');
 const attribute = 'data-harbor-immersive';
 let request = 0;
 
 export const viewport = {
   get mobile() {
-    return coarse.matches || outer.navigator.maxTouchPoints > 0;
+    return coarse.matches;
   },
   get portrait() {
     return this.mobile && direction.matches;

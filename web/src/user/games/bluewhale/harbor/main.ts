@@ -1621,6 +1621,7 @@ function suspendView() {
   if (!$('resume-view').hidden) $('resume-view').focus({ preventScroll: true });
 }
 function orient() {
+  fullBtn.hidden = !viewport.canFullscreen || viewport.mobile;
   if (viewport.active && screen === 'sailing' && (viewport.portrait || document.hidden))
     suspendView();
   showViewState();
@@ -1837,7 +1838,6 @@ function exitViewLabel() {
   return viewport.native ? '退出全屏' : '退出战场视图';
 }
 const fullBtn = $('fullscreen') as HTMLButtonElement;
-fullBtn.hidden = !viewport.canFullscreen || viewport.mobile;
 fullBtn.addEventListener('click', () => {
   void viewport.toggleNative().catch(() => {
     fullBtn.textContent = '全屏不可用';
