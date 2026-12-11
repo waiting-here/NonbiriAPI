@@ -130,6 +130,7 @@ var rejectionReasonsAllowed = map[string]bool{
 	"tool result content must be a string":                                            true,
 	"assistant reasoning content must be a string":                                    true,
 	"invalid Google continuation metadata":                                            true,
+	"conflicting Google thought signatures":                                           true,
 	"thought signature has no matching message part":                                  true,
 	"expected an array of up to 128 function calls":                                   true,
 	"expected a function call with supported attributes":                              true,

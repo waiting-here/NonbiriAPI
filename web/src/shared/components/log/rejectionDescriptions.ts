@@ -25,6 +25,8 @@ export const rejectionDescriptionKeys: Record<string, string> = {
     'logs.rejectionDescriptions.assistant reasoning content must be a string',
   'invalid Google continuation metadata':
     'logs.rejectionDescriptions.invalid Google continuation metadata',
+  'conflicting Google thought signatures':
+    'logs.rejectionDescriptions.conflicting Google thought signatures',
   'thought signature has no matching message part':
     'logs.rejectionDescriptions.thought signature has no matching message part',
   'expected an array of up to 128 function calls':
@@ -88,6 +90,8 @@ export const rejectionDescriptionKeys: Record<string, string> = {
     'logs.rejectionSuggestions.Send the tool output as a string, serializing any structured result as JSON.',
   'Send reasoning_content as text or omit the empty field.':
     'logs.rejectionSuggestions.Send reasoning_content as text or omit the empty field.',
+  'Send the original signature in either thoughtSignature or thought_signature and remove the conflicting value.':
+    'logs.rejectionSuggestions.Send the original signature in either thoughtSignature or thought_signature and remove the conflicting value.',
   'Replay the original assistant response with its matching Google parts, tool calls and signatures.':
     'logs.rejectionSuggestions.Replay the original assistant response with its matching Google parts, tool calls and signatures.',
   'Use a tool_calls array of function entries with an ID, function name and arguments.':

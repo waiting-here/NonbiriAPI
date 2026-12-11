@@ -248,3 +248,14 @@ func TestGeminiEquivalentFieldsAndConflicts(t *testing.T) {
 		}
 	}
 }
+
+func TestMessageSignatureAliases(t *testing.T) {
+	raw := `{"model":"m","messages":[{"role":"user","content":"first"},{"role":"assistant","content":"reply","thoughtSignature":"+w==","thought_signature":"-w"},{"role":"user","content":"next"}]}`
+	body, err := Compile(request(t, raw), "m", contract.AttemptPolicy{})
+	if err != nil || !strings.Contains(string(body), `"thoughtSignature":"+w=="`) {
+		t.Fatal(err, string(body))
+	}
+	if _, err := Compile(request(t, strings.Replace(raw, `"-w"`, `"YQ=="`, 1)), "m", contract.AttemptPolicy{}); err == nil {
+		t.Fatal("conflicting message signatures were accepted")
+	}
+}
