@@ -205,32 +205,35 @@ it('loads the normal harbor when a saved refund hint is malformed or oversized',
   }
 });
 
-it('recovers a cancelled ticket by its pending ID without displacing a different active voyage', async () => {
-  const active = { ...sailing, id: 'active', challenge: 4 };
-  const refund = {
-    ...sailing,
-    id: 'bw_' + 'A'.repeat(22),
-    segment: 4,
-    status: 'cancelled' as const,
-    cancellation_reason: 'tide_rules_changed',
-  };
-  const op = { id: refund.id, action: 'resume' as const, key: 'retained', segment: 2, body: {} };
-  sessionStorage.setItem('nb.bluewhale.request.test', JSON.stringify(op));
-  const client = new VoyageRequests('test');
-  expect(client.recoveryID()).toBe(refund.id);
-  request
-    .mockRejectedValueOnce(Error('lost'))
-    .mockResolvedValueOnce({ data: { ...state, current: active, pending_refund: refund } });
-  expect(await client.retry(op)).toEqual(refund);
-  expect(request.mock.calls[1][0]).toBe('/api/games/bluewhale/state?pending_id=' + refund.id);
-  expect(client.latest).toEqual(active);
-  expect(client.pending).toBeNull();
+it.each(['returned', 'cancelled'] as const)(
+  'recovers a %s closure without displacing a different voyage',
+  async (status) => {
+    const active = { ...sailing, id: 'active', challenge: 4 };
+    const refund = {
+      ...sailing,
+      id: 'bw_' + 'A'.repeat(22),
+      segment: 4,
+      status,
+      closure_reason: 'rules_changed',
+    };
+    const op = { id: refund.id, action: 'resume' as const, key: 'retained', segment: 2, body: {} };
+    sessionStorage.setItem('nb.bluewhale.request.test', JSON.stringify(op));
+    const client = new VoyageRequests('test');
+    expect(client.recoveryID()).toBe(refund.id);
+    request
+      .mockRejectedValueOnce(Error('lost'))
+      .mockResolvedValueOnce({ data: { ...state, current: active, pending_closure: refund } });
+    expect(await client.retry(op)).toEqual(refund);
+    expect(request.mock.calls[1][0]).toBe('/api/games/bluewhale/state?pending_id=' + refund.id);
+    expect(client.latest).toEqual(active);
+    expect(client.pending).toBeNull();
 
-  request.mockResolvedValueOnce({ data: refund });
-  expect(await client.submit(refund, 'finish', {})).toEqual(refund);
-  expect(client.latest).toEqual(active);
-  expect(client.state.pending_refund).toEqual(refund);
-});
+    request.mockResolvedValueOnce({ data: refund });
+    expect(await client.submit(refund, 'finish', {})).toEqual(refund);
+    expect(client.latest).toEqual(active);
+    expect(client.state.pending_closure).toEqual(refund);
+  },
+);
 
 it('uses the original start key if a different voyage is active when the tab returns', async () => {
   sessionStorage.setItem(
@@ -243,7 +246,7 @@ it('uses the original start key if a different voyage is active when the tab ret
     ...sailing,
     id: 'old-start',
     status: 'cancelled',
-    cancellation_reason: 'tide_rules_changed',
+    closure_reason: 'rules_changed',
   };
   request.mockResolvedValueOnce({ data: refund });
   expect(await client.start('voyage', 4)).toEqual(refund);
@@ -252,5 +255,38 @@ it('uses the original start key if a different voyage is active when the tab ret
     json: { mode: 'express', challenge: 6 },
   });
   expect(client.latest).toEqual(sailing);
+  expect(client.pending).toBeNull();
+});
+
+it('keeps a new request when an older ticket returns after the new operation was sent', async () => {
+  const client = new VoyageRequests('test');
+  const old = {
+    ...standard,
+    id: 'old-voyage',
+    status: 'returned' as const,
+    closure_reason: 'rules_changed',
+  };
+  const active = { ...sailing, id: 'new-voyage' };
+  client.reconcile({ ...state, current: active });
+  let reply!: (value: { data: Voyage }) => void;
+  let finish!: (value: { data: Voyage }) => void;
+  request.mockReturnValueOnce(
+    new Promise((resolve) => {
+      reply = resolve;
+    }),
+  );
+  request.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const late = client.submit(old, 'resume');
+  const next = client.submit(active, 'finish');
+  reply({ data: old });
+  await late;
+  expect(client.latest).toEqual(active);
+  expect(new VoyageRequests('test').pending).toMatchObject({ id: active.id, action: 'finish' });
+  finish({ data: { ...active, status: 'returned' } });
+  await next;
   expect(client.pending).toBeNull();
 });

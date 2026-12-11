@@ -9,7 +9,7 @@ complete recovery set before running the explicit offline conversion.
 | --- | --- |
 | Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 64 directly. |
 | v1.5.2, exact schema 64 | Start the service with its matching configuration and master key. |
-| Exact v1.5.1 schema 63 | Run the offline upgrader to refund unfinished advanced voyages and create the foreground-language table. |
+| Exact v1.5.1 schema 63 | Run the offline upgrader to close outstanding Blue Whale voyages and create the foreground-language table. |
 | Exact v1.5.0 schema 62 | Run the offline upgrader. It converts saved Lake Notes data to the new rule identifier, retires Gateway capability declarations, updates Whale Haven visits, and adds five Blue Whale rankings, four save slots and challenge rewards. |
 | Exact v1.4.3 schema 59 | The same converter also prepares caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
 | Exact v1.4.2 schema 56 | Use the v1.5.2 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
@@ -80,7 +80,7 @@ The upgrader lists the accepted source versions and their source identities.
 
 ## Schema changes
 
-Schema 64 cancels playing and sealed A5–A10 express, standard and continued endless voyages. It returns each paid portion of the ticket to its original wallet and releases the outstanding ledger reservation. Confirmed rankings, first clears and awards stay on record. Free tickets carry a cancellation receipt. Existing accounts receive their first foreground-language record on their next authenticated foreground visit.
+Schema 64 cancels playing and sealed express, standard, boss rush and escort voyages at every challenge level. It refunds the original ticket split, including a receipt for a free ticket. An Endless voyage settles at its last confirmed checkpoint. At entry into Endless this is the standard clear. Confirmed ranks and rewards stay on record. Each terminal outcome releases the outstanding reservation. Existing accounts receive their first foreground-language record on their next authenticated foreground visit.
 
 Schema 63 audits stored declarations before retiring `gateway_model_capabilities` and `gateway_model_capabilities_state`. Review `gateway_changes` in the [offline check](gateway-model-controls.md) for changes to standard presets, including removal of their local output ceilings and the switch to on-demand reasoning. Unsupported controls such as lossy `omit_false` storage, custom token caps, or reduced effort sets stop the upgrade and leave the source unchanged.
 

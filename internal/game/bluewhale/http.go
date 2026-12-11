@@ -46,8 +46,13 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 	}); err != nil {
 		return err
 	}
-	if err := r.User.RegisterUserRoute("GET", "/api/games/bluewhale/ticket-refunds", func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
-		v, err := s.TicketRefunds(request.Context(), p.UserID)
+	if err := r.User.RegisterUserRoute("GET", "/api/games/bluewhale/rule-closures", func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
+		q := request.URL.Query()
+		if len(q["cursor"]) > 1 {
+			respond(w, nil, ErrInvalid)
+			return
+		}
+		v, err := s.RuleClosures(request.Context(), p.UserID, q.Get("cursor"))
 		respond(w, v, err)
 	}); err != nil {
 		return err

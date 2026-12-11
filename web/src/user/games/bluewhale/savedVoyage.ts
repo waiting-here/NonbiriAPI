@@ -10,7 +10,7 @@ export function savedVoyageID(): string | undefined {
   return undefined;
 }
 
-export function forgetCancelledVoyage(id: string) {
+export function forgetSavedVoyage(id: string) {
   try {
     if (savedVoyageID() === id) sessionStorage.removeItem(voyageProgressKey);
   } catch {

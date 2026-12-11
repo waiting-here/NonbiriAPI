@@ -251,7 +251,7 @@ func restoreReleasedOriginChecks(t *testing.T, d *sql.DB) {
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
 	if _, err := source.ExecContext(t.Context(), `DROP TABLE user_foreground_languages;
-ALTER TABLE game_bluewhale_sessions DROP COLUMN cancellation_reason;
+ALTER TABLE game_bluewhale_sessions DROP COLUMN closure_reason;
 UPDATE schema_state SET version=63,release='v1.5.1'`); err != nil {
 		t.Fatal(err)
 	}

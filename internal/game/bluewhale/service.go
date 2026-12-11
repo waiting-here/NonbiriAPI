@@ -84,29 +84,29 @@ type View struct {
 	Progress  *blueconfig.Progress `json:"progress,omitempty"`
 	Challenge int                  `json:"challenge"`
 
-	Segment            int             `json:"segment"`
-	ElapsedCentis      int             `json:"elapsed_centis"`
-	EndlessReward      string          `json:"endless_first_clear_reward"`
-	Standard           *StandardResult `json:"standard,omitempty"`
-	Mark               *RankMark       `json:"mark,omitempty"`
-	PersonalBest       bool            `json:"personal_best"`
-	ID                 string          `json:"id"`
-	Mode               string          `json:"mode"`
-	Seed               uint32          `json:"seed"`
-	CancellationReason string          `json:"cancellation_reason,omitempty"`
-	Status             string          `json:"status"`
-	Score              int             `json:"score"`
-	ElapsedSeconds     int             `json:"elapsed_seconds"`
-	Payment            game.Payment    `json:"payment"`
-	FirstReward        string          `json:"first_clear_reward"`
-	FirstClear         bool            `json:"first_clear"`
-	Reward             string          `json:"reward"`
-	CreatedAt          int64           `json:"created_at"`
-	ExpiresAt          int64           `json:"expires_at"`
-	SealedAt           *int64          `json:"sealed_at,omitempty"`
-	ResumedAt          *int64          `json:"resumed_at,omitempty"`
-	SealedSnapshot     json.RawMessage `json:"sealed_snapshot,omitempty"`
-	TerminalAt         *int64          `json:"terminal_at"`
+	Segment        int             `json:"segment"`
+	ElapsedCentis  int             `json:"elapsed_centis"`
+	EndlessReward  string          `json:"endless_first_clear_reward"`
+	Standard       *StandardResult `json:"standard,omitempty"`
+	Mark           *RankMark       `json:"mark,omitempty"`
+	PersonalBest   bool            `json:"personal_best"`
+	ID             string          `json:"id"`
+	Mode           string          `json:"mode"`
+	Seed           uint32          `json:"seed"`
+	ClosureReason  string          `json:"closure_reason,omitempty"`
+	Status         string          `json:"status"`
+	Score          int             `json:"score"`
+	ElapsedSeconds int             `json:"elapsed_seconds"`
+	Payment        game.Payment    `json:"payment"`
+	FirstReward    string          `json:"first_clear_reward"`
+	FirstClear     bool            `json:"first_clear"`
+	Reward         string          `json:"reward"`
+	CreatedAt      int64           `json:"created_at"`
+	ExpiresAt      int64           `json:"expires_at"`
+	SealedAt       *int64          `json:"sealed_at,omitempty"`
+	ResumedAt      *int64          `json:"resumed_at,omitempty"`
+	SealedSnapshot json.RawMessage `json:"sealed_snapshot,omitempty"`
+	TerminalAt     *int64          `json:"terminal_at"`
 }
 type record struct {
 	View
@@ -148,7 +148,7 @@ func (s *Service) beginWith(ctx context.Context, database *sql.DB, options *sql.
 	return tx, now, err
 }
 
-const selectSession = `SELECT id,user_id,mode,seed,status,score,elapsed_seconds,challenge,segment,elapsed_centis,endless_reward_milli,standard_result,rank_mark,personal_best,checkpoint_hash,ledger_rows_remaining,price_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,created_at,expires_at,sealed_at,resumed_at,sealed_snapshot,terminal_at,last_request_hash,COALESCE(cancellation_reason,'') FROM game_bluewhale_sessions`
+const selectSession = `SELECT id,user_id,mode,seed,status,score,elapsed_seconds,challenge,segment,elapsed_centis,endless_reward_milli,standard_result,rank_mark,personal_best,checkpoint_hash,ledger_rows_remaining,price_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,created_at,expires_at,sealed_at,resumed_at,sealed_snapshot,terminal_at,last_request_hash,COALESCE(closure_reason,'') FROM game_bluewhale_sessions`
 
 func loadSession(ctx context.Context, tx *sql.Tx, id string, user int64) (record, error) {
 	return scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE id=? AND user_id=?`, id, user))
@@ -157,7 +157,7 @@ func loadSession(ctx context.Context, tx *sql.Tx, id string, user int64) (record
 func scanSession(row interface{ Scan(...any) error }) (record, error) {
 	var r record
 	var snap, standard, mark sql.NullString
-	err := row.Scan(&r.ID, &r.User, &r.Mode, &r.Seed, &r.Status, &r.Score, &r.ElapsedSeconds, &r.Challenge, &r.Segment, &r.ElapsedCentis, &r.EndlessLimit, &standard, &mark, &r.PersonalBest, &r.CheckpointHash, &r.Hold, &r.Price, &r.GamePaid, &r.RewardLimit, &r.FirstClear, &r.RewardPaid, &r.CreatedAt, &r.ExpiresAt, &r.SealedAt, &r.ResumedAt, &snap, &r.TerminalAt, &r.LastHash, &r.CancellationReason)
+	err := row.Scan(&r.ID, &r.User, &r.Mode, &r.Seed, &r.Status, &r.Score, &r.ElapsedSeconds, &r.Challenge, &r.Segment, &r.ElapsedCentis, &r.EndlessLimit, &standard, &mark, &r.PersonalBest, &r.CheckpointHash, &r.Hold, &r.Price, &r.GamePaid, &r.RewardLimit, &r.FirstClear, &r.RewardPaid, &r.CreatedAt, &r.ExpiresAt, &r.SealedAt, &r.ResumedAt, &snap, &r.TerminalAt, &r.LastHash, &r.ClosureReason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -202,21 +202,6 @@ func (s *Service) settings(ctx context.Context, tx *sql.Tx) (blueconfig.Settings
 	return blueconfig.Compile(raw)
 }
 
-// CancelVoyageTx closes an outstanding ticket under the caller's transaction,
-// preserving confirmed achievements and refunding its original wallets.
-func CancelVoyageTx(ctx context.Context, tx *sql.Tx, wallets finance.Solo, user int64, id, reason string, now int64) error {
-	r, err := loadSession(ctx, tx, id, user)
-	if err != nil {
-		return err
-	}
-	if r.Status != "playing" && r.Status != "sealed" {
-		return ErrConflict
-	}
-	r.LastHash = nil
-	r.CancellationReason = reason
-	return finishVoyage(ctx, tx, wallets, &r, "cancelled", now)
-}
-
 func finishVoyage(ctx context.Context, tx *sql.Tx, wallets finance.Solo, r *record, status string, now int64) error {
 	now = max(now, r.CreatedAt)
 	if r.Mark != nil && (r.Mode == "endless" || r.Mode == "bossrush") {
@@ -234,7 +219,7 @@ func finishVoyage(ctx context.Context, tx *sql.Tx, wallets finance.Solo, r *reco
 		return err
 	}
 	return wallets.Finish(ctx, tx, finance.SoloFinish{Meta: ledger.Meta{OperationID: op, CreatedAt: now}, SessionID: r.ID, Reward: ledger.AmountFromMilli(r.newReward), Cancelled: status == "cancelled"}, func(ctx context.Context, tx *sql.Tx, op string) error {
-		res, err := tx.ExecContext(ctx, `UPDATE game_bluewhale_sessions SET status=?,cancellation_reason=NULLIF(?,''),score=?,elapsed_seconds=?,elapsed_centis=?,rank_mark=?,personal_best=?,first_clear=?,reward_milli=?,sealed_snapshot=NULL,terminal_at=?,last_request_hash=?,ledger_rows_remaining=zeroblob(16),terminal_operation_id=NULLIF(?,'') WHERE id=? AND user_id=? AND status IN ('playing','sealed')`, status, r.CancellationReason, r.Score, r.ElapsedSeconds, r.ElapsedCentis, markJSON(r.Mark), r.PersonalBest, r.FirstClear, r.RewardPaid, now, r.LastHash, op, r.ID, r.User)
+		res, err := tx.ExecContext(ctx, `UPDATE game_bluewhale_sessions SET status=?,closure_reason=NULLIF(?,''),score=?,elapsed_seconds=?,elapsed_centis=?,rank_mark=?,personal_best=?,first_clear=?,reward_milli=?,sealed_snapshot=NULL,terminal_at=?,last_request_hash=?,ledger_rows_remaining=zeroblob(16),terminal_operation_id=NULLIF(?,'') WHERE id=? AND user_id=? AND status IN ('playing','sealed')`, status, r.ClosureReason, r.Score, r.ElapsedSeconds, r.ElapsedCentis, markJSON(r.Mark), r.PersonalBest, r.FirstClear, r.RewardPaid, now, r.LastHash, op, r.ID, r.User)
 		return changed(res, err)
 	})
 }

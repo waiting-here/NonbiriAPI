@@ -966,7 +966,7 @@
         "security": "安全",
         "games": "游戏",
         "accounts": "账号",
-        "worker": "后台任务检查点失败",
+        "worker": "后台任务执行失败",
         "deletionSnapshot": "删除前余额"
       },
       "triggerAttempt": {
@@ -989,7 +989,7 @@
         "reportRetryExhausted": "举报处理多次重试后仍未完成，需要检查。",
         "fishingRetryExhausted": "垂钓处理多次重试后仍未完成，需要检查。",
         "rpsTerminalRetrying": "猜拳对局的结束处理正在重试。",
-        "workerCheckpointFailed": "后台任务未能保存进度，请查看详情。",
+        "workerCheckpointFailed": "后台恢复或清理未完成。查看详情可了解失败原因和当前任务状态。",
         "invariantViolation": "系统数据检查发现异常，需要检查。",
         "accountDeleted": "用户已删除账号，可查看删号时的资料快照。"
       },

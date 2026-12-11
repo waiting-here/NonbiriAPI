@@ -548,7 +548,7 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,first_clear,reward_milli,score,ledger_rows_remaining,last_request_hash,created_at,expires_at,terminal_at)
  VALUES(?,?,'express',42,'completed',100000,100000,0,1000000,1,1000000,8500,zeroblob(16),zeroblob(32),40,86440,50)`, completedID, veteranID)
 	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at)
- VALUES(?,?,'voyage',77,'playing',100000,0,100000,5000000,X'00000000000000000000000000000001',60,86460)`, playingID, activeID)
+ VALUES(?,?,'voyage',77,'playing',0,0,0,5000000,X'00000000000000000000000000000001',60,86460)`, playingID, activeID)
 	mustExec(t, store.DB(), `UPDATE credit_capacity SET reserved_future_rows=nbi_u128(1) WHERE id=1`)
 	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_bests(user_id,mode,score,achieved_at) VALUES(?,'express',8500,50),(?,'voyage',4200,55)`, veteranID, activeID)
 
@@ -696,7 +696,7 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 		t.Fatalf("completed legacy session altered: score=%d reward=%d clear=%d elapsed=%d seq=%d err=%v", score, rewardMilli, firstClear, elapsed, rankSeq, err)
 	}
 	var playingStatus string
-	if err := target.ReadDB().QueryRow(`SELECT status FROM game_bluewhale_sessions WHERE id=?`, playingID).Scan(&playingStatus); err != nil || playingStatus != "abandoned" {
+	if err := target.ReadDB().QueryRow(`SELECT status FROM game_bluewhale_sessions WHERE id=?`, playingID).Scan(&playingStatus); err != nil || playingStatus != "cancelled" {
 		t.Fatalf("expired test voyage not closed: %q %v", playingStatus, err)
 	}
 

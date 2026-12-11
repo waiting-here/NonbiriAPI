@@ -355,8 +355,13 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
-	if err := offlineStep(ctx, "migration", 64, "game_bluewhale_sessions", "refund unfinished advanced voyages", func() error {
-		return retireAdvancedVoyages(ctx, tx, time.Now().Unix())
+	if err := offlineStep(ctx, "migration", 64, "game_bluewhale_sessions", "settle outstanding Blue Whale voyages", func() error {
+		return retireUnfinishedVoyages(ctx, tx, time.Now().Unix())
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 64, "worker_checkpoints", "preserve held activity retention domains", func() error {
+		return expandActivityHolds(ctx, tx)
 	}); err != nil {
 		return err
 	}
@@ -407,10 +412,9 @@ func migrateThrough63(ctx context.Context, tx *sql.Tx, database *sql.DB, codec *
 		return err
 	}
 	if err := offlineStep(ctx, "migration", 63, "game_bluewhale_sessions", "Blue Whale challenge rewards, checkpoints and mode rankings", func() error {
-		if _, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSchema63SQL); err != nil {
-			return err
-		}
-		return closeTestVoyages(ctx, tx, time.Now().Unix())
+		// Preserve unfinished tickets until the schema 64 rule-change settlement.
+		_, err := tx.ExecContext(ctx, legacyddl.BlueWhaleSchema63SQL)
+		return err
 	}); err != nil {
 		return err
 	}

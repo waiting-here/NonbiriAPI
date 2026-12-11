@@ -184,7 +184,10 @@ type RetentionAdapters struct {
 	Charity            RetentionAdapter
 	Idempotency        RetentionAdapter
 	Secrets            RetentionAdapter
-	Governance         RetentionAdapter
+	Inactivity         RetentionAdapter
+	ImageActivity      RetentionAdapter
+	LakeNotes          RetentionAdapter
+	Gacha              RetentionAdapter
 	CharityRouting     RetentionAdapter
 }
 
@@ -217,7 +220,10 @@ func (adapters RetentionAdapters) ordered() []namedRetentionAdapter {
 		{"charity", adapters.Charity},
 		{"idempotency", adapters.Idempotency},
 		{"secrets", adapters.Secrets},
-		{"governance", adapters.Governance},
+		{"inactivity", adapters.Inactivity},
+		{"image_activity", adapters.ImageActivity},
+		{"lake_notes", adapters.LakeNotes},
+		{"gacha", adapters.Gacha},
 		{"charity_routing", adapters.CharityRouting},
 		{"request_adaptation", adapters.RequestAdaptation},
 		{"ledger", adapters.Ledger},

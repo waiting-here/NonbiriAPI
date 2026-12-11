@@ -107,9 +107,9 @@ func TestLakeRootRecoveryMaintenanceExportAndDeletion(t *testing.T) {
 	call("GET", base+"/profile", nil, 2, &profile)
 	call("POST", base+"/casts", lakenotes.StartInput{ExpectedProfileRevision: profile.Revision}, 2, &other)
 	f.offset.Add(10)
-	work, err := f.app.Load().activityRuntime.Retain(context.Background(), f.now().Unix(), 1, time.Now().Add(time.Second))
+	work, err := f.app.Load().activityRuntime.retainLakeNotes(context.Background(), f.now().Unix(), 1, time.Now().Add(time.Second))
 	if err != nil || work.Processed != 1 || !work.More {
-		t.Fatalf("shared retention budget: %+v %v", work, err)
+		t.Fatalf("lake retention budget: %+v %v", work, err)
 	}
 	paused = 0
 	for batch := 0; batch < 16; batch++ {
@@ -120,7 +120,7 @@ func TestLakeRootRecoveryMaintenanceExportAndDeletion(t *testing.T) {
 		if paused == 2 {
 			break
 		}
-		work, err = f.app.Load().activityRuntime.Retain(context.Background(), f.now().Unix(), 1, time.Now().Add(time.Second))
+		work, err = f.app.Load().activityRuntime.retainLakeNotes(context.Background(), f.now().Unix(), 1, time.Now().Add(time.Second))
 		if err != nil || work.Processed != 1 {
 			t.Fatalf("retention stopped before reaching expired casts: %+v %v", work, err)
 		}

@@ -2,7 +2,9 @@ package bluewhale
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -227,7 +229,7 @@ func TestRepeatCheckpointReleasesUnusedCapacityAndZeroRewardUnlocks(t *testing.T
 	}
 }
 
-func TestCancelledDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T) {
+func TestClosedDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T) {
 	f := newFixture(t)
 	who := Identity{UserID: f.user}
 	v, err := f.s.Start(f.ctx, f.user, "voyage", "tide-cancel-voyage-ticket")
@@ -236,24 +238,30 @@ func TestCancelledDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T)
 	}
 	// This ticket predates the rule change and is allowed to finish its standard segment.
 	f.exec(`UPDATE game_bluewhale_sessions SET challenge=5 WHERE id=?`, v.ID)
-	f.result(replay.Result{Won: true, Score: 1920, Ticks: 72001, Snapshot: []byte(`{"phase":"won"}`)})
+	f.result(replay.Result{Won: true, Score: 1920, Ticks: 72001, BattleScore: 1600, Snapshot: []byte(`{"version":2,"mode":"voyage","phase":"won","score":1600,"ticks":72001,"voyage":{"seed":4294967295,"challenge":5,"standard":{"progress":4,"score":1920,"ticks":72001,"centis":120002}}}`)})
 	v, err = f.s.Checkpoint(f.ctx, who, v.ID, pickBody)
 	if err != nil || v.Standard == nil || !v.Standard.FirstClear {
 		t.Fatal(v, err)
 	}
-	f.result(replay.Result{Score: 2020, Ticks: 82000, Progress: &replay.Milestone{Progress: 9, Score: 2000, Ticks: 81001}, Snapshot: []byte(`{"phase":"pick"}`)})
+	f.result(replay.Result{Score: 2020, Ticks: 82000, Progress: &replay.Milestone{Progress: 9, Score: 2000, Ticks: 81001, Centis: 135002}, Snapshot: []byte(`{"version":2,"mode":"endless","phase":"pick","score":2020,"ticks":82000,"voyage":{"seed":4294967295,"challenge":5,"standard":{"progress":4,"score":1920,"ticks":72001,"centis":120002},"milestone":{"progress":9,"score":2000,"ticks":81001,"centis":135002}}}`)})
 	v, err = f.s.Seal(f.ctx, who, v.ID, pickBody)
 	if err != nil || !v.FirstClear || v.Mark == nil || !v.Mark.Live {
 		t.Fatal(v, err)
 	}
 	f.checkRows(1)
+	// Resuming preserves the last confirmed deep checkpoint. Any local
+	// moves recorded since then have not entered the authoritative state.
+	v, err = f.s.Resume(f.ctx, who, v.ID, "old-deep-resume-before-rule-change")
+	if err != nil || v.Status != "playing" || v.Segment != 2 {
+		t.Fatal(v, err)
+	}
 	f.now.Add(2 * 86400 * 1000)
 	tx, err := f.db.BeginTx(f.ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err = CancelVoyageTx(f.ctx, tx, f.s.finance, f.user, v.ID, "tide_rules_changed", f.now.Load()/1000); err != nil {
+	if err = CloseVoyageForRulesChangeTx(f.ctx, tx, f.s.finance, f.user, v.ID, f.now.Load()/1000); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -266,21 +274,28 @@ func TestCancelledDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T)
 		func() (View, error) { return f.s.Resume(f.ctx, who, v.ID, "late-resume-after-upgrade") },
 	} {
 		got, err := request()
-		if err != nil || got.Status != "cancelled" || got.CancellationReason != "tide_rules_changed" || got.Standard == nil || got.Standard.Score != 1920 || got.Mark == nil || got.Mark.Live || got.Mark.Score != 2000 || !got.FirstClear {
+		if err != nil || got.Status != "returned" || got.ClosureReason != "rules_changed" || got.Standard == nil || got.Standard.Score != 1920 || got.Mark == nil || got.Mark.Live || got.Mark.Score != 2000 || !got.FirstClear {
 			t.Fatal(got, err)
 		}
 	}
 	f.checkRows(0)
-	if general, game := f.balances(); general != 1101000 || game != 3000 {
+	if general, game := f.balances(); general != 1099000 || game != 0 {
 		t.Fatal(general, game)
 	}
-	state, err := f.s.State(f.ctx, who)
-	if err != nil || state.Current == nil || state.Current.Status != "cancelled" || len(state.Sealed) != 0 || len(state.Progress.Clears["voyage"]) != 1 || len(state.Progress.Clears["endless"]) != 1 {
+	state, err := f.s.stateWithPending(f.ctx, who, v.ID)
+	if err != nil || state.PendingClosure == nil || state.PendingClosure.ID != v.ID || state.PendingClosure.Status != "returned" {
+		t.Fatal("pending deep closure", state, err)
+	}
+	history, err := f.s.RuleClosures(f.ctx, f.user, "")
+	if err != nil || len(history.Items) != 1 || history.Items[0].Status != "returned" || history.Items[0].ElapsedCentis != v.ElapsedCentis || history.Items[0].Standard == nil || history.Items[0].Mark == nil || history.Items[0].Mark.Live {
+		t.Fatal("deep return receipt", history, err)
+	}
+	if err != nil || state.Current == nil || state.Current.Status != "returned" || len(state.Sealed) != 0 || len(state.Progress.Clears["voyage"]) != 1 || len(state.Progress.Clears["endless"]) != 1 {
 		t.Fatal(state, err)
 	}
 }
 
-func TestTicketRefundsAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
+func TestRuleClosuresAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
 	f := newFixture(t)
 	who := Identity{UserID: f.user}
 	seal := func(mode string, level int) View {
@@ -308,7 +323,7 @@ func TestTicketRefundsAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
 	}
 	defer tx.Rollback()
 	for _, v := range []View{paid, free} {
-		if err = CancelVoyageTx(f.ctx, tx, f.s.finance, f.user, v.ID, "tide_rules_changed", f.now.Load()/1000); err != nil {
+		if err = CloseVoyageForRulesChangeTx(f.ctx, tx, f.s.finance, f.user, v.ID, f.now.Load()/1000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -321,10 +336,11 @@ func TestTicketRefundsAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
 	}
 	f.exec(`UPDATE game_bluewhale_sessions SET challenge=4 WHERE id=?`, live.ID)
 	noPending, err := f.s.State(f.ctx, who)
-	if err != nil || noPending.PendingRefund != nil || noPending.Current == nil || noPending.Current.ID != live.ID || noPending.Current.Challenge != 4 {
+	if err != nil || noPending.PendingClosure != nil || noPending.Current == nil || noPending.Current.ID != live.ID || noPending.Current.Challenge != 4 {
 		t.Fatal(noPending, err)
 	}
-	rows, err := f.s.TicketRefunds(f.ctx, f.user)
+	history, err := f.s.RuleClosures(f.ctx, f.user, "")
+	rows := history.Items
 	if err != nil || len(rows) != 2 ||
 		rows[0].ID != paid.ID || rows[0].Payment != (game.Payment{Game: "3", General: "2"}) ||
 		rows[1].ID != free.ID || rows[1].Payment != (game.Payment{Game: "0", General: "0"}) {
@@ -332,11 +348,11 @@ func TestTicketRefundsAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
 	}
 	for _, v := range rows {
 		st, err := f.s.stateWithPending(f.ctx, who, v.ID)
-		if err != nil || st.PendingRefund == nil || st.PendingRefund.ID != v.ID || st.PendingRefund.CancellationReason != "tide_rules_changed" || st.PendingRefund.Payment != v.Payment || st.Current == nil || st.Current.ID != live.ID || len(st.Sealed) != 0 {
+		if err != nil || st.PendingClosure == nil || st.PendingClosure.ID != v.ID || st.PendingClosure.ClosureReason != "rules_changed" || st.PendingClosure.Payment != v.Payment || st.Current == nil || st.Current.ID != live.ID || len(st.Sealed) != 0 {
 			t.Fatal(st, err)
 		}
 	}
-	plan, err := f.db.QueryContext(f.ctx, "EXPLAIN QUERY PLAN "+refundHistorySQL, f.user, 0)
+	plan, err := f.db.QueryContext(f.ctx, "EXPLAIN QUERY PLAN "+closureHistorySQL+closureOrder, f.user, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,11 +383,81 @@ func TestTicketRefundsAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
 	if err = f.db.QueryRow(`SELECT id FROM users WHERE discord_id='receipt-other'`).Scan(&other); err != nil {
 		t.Fatal(err)
 	}
-	if items, err := f.s.TicketRefunds(f.ctx, other); err != nil || len(items) != 0 {
+	if items, err := f.s.RuleClosures(f.ctx, other, ""); err != nil || len(items.Items) != 0 {
 		t.Fatal(items, err)
+	}
+	// Multiple test releases may close more than one page within 30 days;
+	// all synthetic tickets share a terminal second to exercise the tie key.
+	for range 20 {
+		id, err := db.GenerateOpaqueID("bw_")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at,terminal_at,closure_reason) VALUES(?,?,'escort',1,'cancelled',0,0,0,0,zeroblob(16),10,86500,?,'rules_changed')`, id, f.user, f.now.Load()/1000)
+	}
+	first, e := f.s.RuleClosures(f.ctx, f.user, "")
+	if e != nil || len(first.Items) != 20 || first.NextCursor == nil {
+		t.Fatal(first, e)
+	}
+	last, e := f.s.RuleClosures(f.ctx, f.user, *first.NextCursor)
+	if e != nil || len(last.Items) != 2 || last.NextCursor != nil {
+		t.Fatal(last, e)
+	}
+	ids := map[string]bool{}
+	for _, item := range append(first.Items, last.Items...) {
+		if ids[item.ID] {
+			t.Fatal("duplicate page item", item.ID)
+		}
+		ids[item.ID] = true
+	}
+	if seen, e := f.s.RuleClosures(f.ctx, other, *first.NextCursor); e != nil || len(seen.Items) != 0 {
+		t.Fatal(seen, e)
 	}
 	f.now.Add(retentionSeconds * 1000)
-	if items, err := f.s.TicketRefunds(f.ctx, f.user); err != nil || len(items) != 0 {
+	if items, err := f.s.RuleClosures(f.ctx, f.user, ""); err != nil || len(items.Items) != 0 {
 		t.Fatal(items, err)
 	}
+}
+
+func TestRulesChangeClosesDiveBeforeFirstVoluntarySeal(t *testing.T) {
+	f := newFixture(t)
+	f.s.seed = func() (uint32, error) { return 42, nil }
+	v, e := f.s.Start(f.ctx, f.user, "voyage", "rules-change-standard-checkpoint")
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, e := os.ReadFile("replay/testdata/voyage-42.json")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var input struct{ Body json.RawMessage }
+	if e = json.Unmarshal(raw, &input); e != nil {
+		t.Fatal(e)
+	}
+	f.now.Add(2000000)
+	who := Identity{UserID: f.user}
+	v, e = f.s.Checkpoint(f.ctx, who, v.ID, input.Body)
+	if e != nil || v.Mode != "endless" || v.Standard == nil || v.Mark != nil || v.Segment != 1 {
+		t.Fatal(v, e)
+	}
+	score, elapsed, standard := v.Score, v.ElapsedCentis, *v.Standard
+	beforeGeneral, beforeGame := f.balances()
+	tx, e := f.db.Begin()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tx.Rollback()
+	if e = CloseVoyageForRulesChangeTx(f.ctx, tx, f.s.finance, f.user, v.ID, f.now.Load()/1000); e != nil {
+		t.Fatal(e)
+	}
+	if e = tx.Commit(); e != nil {
+		t.Fatal(e)
+	}
+	if v, e = f.s.Finish(f.ctx, who, v.ID, returnBody); e != nil || v.Status != "returned" || v.ClosureReason != "rules_changed" || v.Score != score || v.ElapsedCentis != elapsed || v.Standard == nil || *v.Standard != standard || v.Mark != nil || v.Reward != "0" {
+		t.Fatal(v, e)
+	}
+	if g, b := f.balances(); g != beforeGeneral || b != beforeGame {
+		t.Fatal("entry refunded or unearned award paid", g, b)
+	}
+	f.checkRows(0)
 }

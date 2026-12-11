@@ -214,9 +214,10 @@ it('finds both retired slots on demand and recovers an old local recording besid
     id: 'bw_' + 'A'.repeat(22),
     mode: 'express',
     challenge: 6,
+    status: 'cancelled',
     created_at: 1799999000,
     terminal_at: 1800000000,
-    cancellation_reason: 'tide_rules_changed',
+    closure_reason: 'rules_changed',
     payment: { game: '3', general: '2' },
   };
   const free = {
@@ -226,6 +227,15 @@ it('finds both retired slots on demand and recovers an old local recording besid
     challenge: 9,
     payment: { game: '0', general: '0' },
   };
+  const returned = {
+    ...paid,
+    mode: 'endless',
+    status: 'returned',
+    elapsed_centis: 64251,
+    score: 3192,
+    id: 'deep-return',
+    standard: { score: 2400, reward: '7' },
+  };
   let reads = 0;
   api.gameRequest.mockImplementation(async (url: string) => {
     if (url === '/api/games/bluewhale/state?pending_id=' + paid.id)
@@ -234,12 +244,16 @@ it('finds both retired slots on demand and recovers an old local recording besid
           current,
           progress: { clears: {}, badges: [] },
           sealed: [],
-          pending_refund: { ...paid, status: 'cancelled' },
+          pending_closure: { ...paid, status: 'cancelled' },
         },
       };
-    if (url === '/api/games/bluewhale/ticket-refunds') {
+    if (url === '/api/games/bluewhale/rule-closures') {
       reads++;
-      return { data: [free, paid] };
+      return { data: { items: [free, paid], next_cursor: 'later/page' } };
+    }
+    if (url === '/api/games/bluewhale/rule-closures?cursor=later%2Fpage') {
+      reads++;
+      return { data: { items: [returned], next_cursor: null } };
     }
     if (url.startsWith('/api/games/bluewhale/leaderboard'))
       return { data: boardPayload('express', '7d') };
@@ -247,23 +261,28 @@ it('finds both retired slots on demand and recovers an old local recording besid
   });
   const view = await renderWithProviders(<BluewhalePage />, { station: 'user', locale: 'zh' });
   try {
-    const panel = await screen.findByRole('region', { name: '门票退款' });
+    const panel = await screen.findByRole('region', { name: '航次结案' });
     expect(document.getElementById('harbor-last')).toHaveTextContent('标准 A4 · 航行中');
     expect(within(panel).getByRole('status')).toHaveTextContent('急速 A6');
     expect(within(panel).getByRole('status')).toHaveTextContent(
       '游戏积分 3 积分 · 通用积分 2 积分',
     );
     expect(reads).toBe(0);
-    await view.user.click(within(panel).getByText('门票退款记录'));
+    await view.user.click(within(panel).getByText('规则更新记录'));
     const rows = await within(panel).findAllByRole('listitem');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('标准 A9');
     expect(rows[0]).toHaveTextContent('免费门票，无需退款');
     expect(rows[1]).toHaveTextContent('急速 A6');
     expect(rows[1]).toHaveTextContent(
-      '危险区规则已更新。已退还门票 · 游戏积分 3 积分 · 通用积分 2 积分',
+      '航行规则已更新。已退还门票 · 游戏积分 3 积分 · 通用积分 2 积分',
     );
     expect(reads).toBe(1);
+    await view.user.click(within(panel).getByRole('button', { name: '查看更多' }));
+    const last = await within(panel).findByText('无尽深潜 A6');
+    expect(last.closest('li')).toHaveTextContent('10:42.51 · 3192 分');
+    expect(last.closest('li')).not.toHaveTextContent('退款');
+    expect(reads).toBe(2);
     expect(sessionStorage.getItem('nb.bluewhale.voyage')).toBeNull();
   } finally {
     sessionStorage.removeItem('nb.bluewhale.voyage');

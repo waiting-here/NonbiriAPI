@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,7 +57,10 @@ func retentionAdaptersWithRecorder(record func(string)) RetentionAdapters {
 		RequestAdaptation:  makeAdapter("request_adaptation"),
 		Continuity:         makeAdapter("continuity"),
 		CharityRouting:     makeAdapter("charity_routing"),
-		Governance:         makeAdapter("governance"),
+		Inactivity:         makeAdapter("inactivity"),
+		ImageActivity:      makeAdapter("image_activity"),
+		LakeNotes:          makeAdapter("lake_notes"),
+		Gacha:              makeAdapter("gacha"),
 		Sessions:           makeAdapter("sessions"), RequestLogs: makeAdapter("request_logs"), Audits: makeAdapter("audits"),
 		Observability: makeAdapter("observability"), RiskAudit: makeAdapter("risk_audit"),
 		Issues: makeAdapter("issues"), Fishing: makeAdapter("fishing"), LinkLink: makeAdapter("linklink"),
@@ -82,7 +86,7 @@ func TestMaintenanceRunsFrozenRecoveryThenRetentionOrder(t *testing.T) {
 		"recovery:governance", "recovery:charity_routing",
 		"retention:personal_automation", "retention:continuity", "retention:sessions", "retention:request_logs", "retention:audits", "retention:observability", "retention:risk_audit", "retention:issues", "retention:fishing",
 		"retention:linklink", "retention:rps", "retention:bidding", "retention:likes", "retention:steadycatch", "retention:bluewhale", "retention:gwent", "retention:blackjack", "retention:reports", "retention:fat_fish", "retention:donations", "retention:charity",
-		"retention:idempotency", "retention:secrets", "retention:governance", "retention:charity_routing", "retention:request_adaptation", "retention:ledger",
+		"retention:idempotency", "retention:secrets", "retention:inactivity", "retention:image_activity", "retention:lake_notes", "retention:gacha", "retention:charity_routing", "retention:request_adaptation", "retention:ledger",
 	}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("maintenance order = %v, want %v", calls, want)
@@ -396,6 +400,48 @@ func TestRetentionIsolatesStalledDomainAcrossRestartAndKeepsCurrentFailures(t *t
 	c, err = worker.Load(ctx, f.store.ReadDB(), worker.RetentionKey)
 	if err != nil || c.LifecycleStatus() != "scheduled" || c.LastSuccessAt == nil || *c.LastSuccessAt != now || c.Cursor != "" || stalled != 2 || later != 3 {
 		t.Fatalf("recovered pass %+v, calls %d/%d: %v", c, stalled, later, err)
+	}
+}
+
+func TestActivityRetentionRunsHealthyPeersAndResolvesOnRetry(t *testing.T) {
+	f := newLifecycleTestFixture(t, 100)
+	now := int64(100)
+	config := f.config
+	config.Now = func() time.Time { return time.Unix(now, 0) }
+	var fail = true
+	var visited []string
+	adapter := func(name string) RetentionAdapter {
+		return testRetentionAdapter{run: func(context.Context, int64, int, time.Time) (WorkResult, error) {
+			visited = append(visited, name)
+			if name == "image_activity" && fail {
+				return WorkResult{}, context.DeadlineExceeded
+			}
+			return WorkResult{}, nil
+		}}
+	}
+	config.Retention.Inactivity = adapter("inactivity")
+	config.Retention.ImageActivity = adapter("image_activity")
+	config.Retention.LakeNotes = adapter("lake_notes")
+	config.Retention.Gacha = adapter("gacha")
+	co := mustNewLifecycleCoordinator(t, config)
+	if err := co.RunDue(t.Context()); !errors.Is(err, context.DeadlineExceeded) || FailureDomain(err) != "image_activity" {
+		t.Fatalf("failed activity: %v", err)
+	}
+	want := []string{"inactivity", "image_activity", "lake_notes", "gacha"}
+	if !slices.Equal(visited, want) {
+		t.Fatalf("first pass visited %v", visited)
+	}
+	var detail string
+	if err := f.store.DB().QueryRow("SELECT context_json FROM admin_alerts WHERE ref=? AND resolved=0", worker.RetentionKey).Scan(&detail); err != nil || !strings.Contains(detail, `"worker_domain","value":"image_activity"`) {
+		t.Fatalf("failure detail: %s %v", detail, err)
+	}
+	now, fail, visited = 130, false, nil
+	if err := co.RunDue(t.Context()); err != nil || !slices.Equal(visited, want) {
+		t.Fatalf("retry visited %v: %v", visited, err)
+	}
+	var count int
+	if err := f.store.DB().QueryRow("SELECT count(*) FROM admin_alerts WHERE ref=? AND resolved=1 AND resolution_kind='worker_recovered'", worker.RetentionKey).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("successful retry resolved %d alerts: %v", count, err)
 	}
 }
 

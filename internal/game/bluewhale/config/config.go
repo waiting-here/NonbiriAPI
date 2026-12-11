@@ -228,7 +228,7 @@ func Descriptor() game.ModuleDescriptor {
 		{Station: "user", Method: "GET", Pattern: "/api/games/bluewhale/state", Continuation: true},
 		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions/{id}/checkpoint", Continuation: true},
 		{Station: "user", Method: "GET", Pattern: "/api/games/bluewhale/leaderboard"},
-		{Station: "user", Method: "GET", Pattern: "/api/games/bluewhale/ticket-refunds"},
+		{Station: "user", Method: "GET", Pattern: "/api/games/bluewhale/rule-closures"},
 		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions/{id}/abandon", Continuation: true},
 	}}
 }

@@ -89,7 +89,7 @@ func LifecycleStage(ctx context.Context, phase, domain string) func(error) {
 		"fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "bluewhale", "gwent", "blackjack",
 		"donations", "fat_fish", "secrets", "governance", "charity_routing", "continuity",
 		"sessions", "request_logs", "audits", "observability", "risk_audit", "issues",
-		"charity", "request_adaptation", "ledger", "legal_holds":
+		"charity", "request_adaptation", "ledger", "legal_holds", "inactivity", "image_activity", "lake_notes", "gacha":
 		return boundedOperationTimer(ctx, "operation.lifecycle_"+phase+"."+domain)
 	default:
 		return func(error) {}

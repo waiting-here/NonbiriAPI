@@ -3,13 +3,13 @@ import { expect, test, type Page } from './test';
 import { mockJson, mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
-import type { TicketRefund, Voyage } from '../../src/user/games/bluewhale/platform';
+import type { RuleClosure, Voyage } from '../../src/user/games/bluewhale/platform';
 
 async function setup(
   page: Page,
   theme: 'light' | 'dark',
   failFirstStart = false,
-  recovery?: { current: Voyage; selectedID: string; refunds: (Voyage & TicketRefund)[] },
+  recovery?: { current: Voyage; selectedID?: string; closures: (Voyage & RuleClosure)[] },
 ) {
   await page.addInitScript((theme) => {
     localStorage.setItem('nb.lang', 'zh');
@@ -19,7 +19,7 @@ async function setup(
   await mockPublicConfig(page, 'user');
   if (recovery) {
     await page.addInitScript((id) => {
-      if (window === window.top)
+      if (window === window.top && id)
         sessionStorage.setItem('nb.bluewhale.voyage', JSON.stringify({ id, segment: 2, body: {} }));
     }, recovery.selectedID);
     const user = userSession('user');
@@ -46,14 +46,14 @@ async function setup(
           current: voyage,
           sealed: [],
           progress: { clears: {}, badges: [] },
-          pending_refund: recovery?.refunds.find(
+          pending_closure: recovery?.closures.find(
             (refund) => refund.id === url.searchParams.get('pending_id'),
           ),
         },
       });
     }
-    if (url.pathname.endsWith('/ticket-refunds'))
-      return route.fulfill({ json: recovery?.refunds ?? [] });
+    if (url.pathname.endsWith('/rule-closures'))
+      return route.fulfill({ json: { items: recovery?.closures ?? [], next_cursor: null } });
     if (url.pathname.endsWith('/sessions')) {
       const mode = route.request().postDataJSON().mode;
       starts.push(route.request().headers()['idempotency-key']);
@@ -168,7 +168,7 @@ test('reads challenge levels from the same upgrade hand and pause menu', async (
   const { frame, start, starts, abandon } = await setup(page, 'dark', false, {
     current,
     selectedID: current.id,
-    refunds: [],
+    closures: [],
   });
   // This seed reaches its first upgrade after 679 stationary ticks at this viewport.
   await page.evaluate((id) => {
@@ -235,7 +235,7 @@ test('recovers the saved ticket refund in the harbor while a different A4 voyage
     endless_first_clear_reward: '7000',
     payment: { game: '100', general: '0' },
   };
-  const paid: Voyage & TicketRefund = {
+  const paid: Voyage & RuleClosure = {
     ...active,
     id: 'bw_' + 'C'.repeat(21) + 'Q',
     mode: 'express',
@@ -243,10 +243,10 @@ test('recovers the saved ticket refund in the harbor while a different A4 voyage
     status: 'cancelled',
     created_at: 1799999000,
     terminal_at: 1800000000,
-    cancellation_reason: 'tide_rules_changed',
+    closure_reason: 'rules_changed',
     payment: { game: '76.125', general: '23.875' },
   };
-  const free: Voyage & TicketRefund = {
+  const free: Voyage & RuleClosure = {
     ...paid,
     id: 'bw_' + 'D'.repeat(21) + 'g',
     mode: 'voyage',
@@ -256,24 +256,24 @@ test('recovers the saved ticket refund in the harbor while a different A4 voyage
   const { frame, start, starts, abandon } = await setup(page, 'light', false, {
     selectedID: paid.id,
     current: active,
-    refunds: [free, paid],
+    closures: [free, paid],
   });
-  const refundPanel = page.getByRole('region', { name: '门票退款', exact: true });
+  const refundPanel = page.getByRole('region', { name: '航次结案', exact: true });
   const recovered = refundPanel.getByRole('status');
   await expect(recovered).toContainText('急速 A6');
-  await expect(recovered).toContainText('危险区规则已更新');
+  await expect(recovered).toContainText('航行规则已更新');
   await expect(recovered).toContainText('游戏积分 76.125 积分 · 通用积分 23.875 积分');
   const inside = frame.locator('#record');
   await expect(inside).toBeVisible();
   await expect(inside).toContainText('急速航次 A6 · 航次已取消');
-  await expect(inside).toContainText('危险区规则已更新');
+  await expect(inside).toContainText('航行规则已更新');
   await expect(inside).toContainText('23.875 通用积分、76.125 游戏积分');
 
   await refundPanel.locator('summary').click();
   const tickets = refundPanel.getByRole('listitem');
   await expect(tickets).toHaveCount(2);
   await expect(tickets.filter({ hasText: '标准 A9' })).toContainText(
-    '危险区规则已更新。免费门票，无需退款。',
+    '航行规则已更新。免费门票，无需退款。',
   );
   await expect(tickets.filter({ hasText: '急速 A6' })).toContainText(
     '游戏积分 76.125 积分 · 通用积分 23.875 积分',
@@ -294,6 +294,47 @@ test('recovers the saved ticket refund in the harbor while a different A4 voyage
   await expect(inside).toBeEmpty();
   expect(abandon).toHaveLength(1);
   await expect(tickets.filter({ hasText: '急速 A6' })).toBeVisible();
+});
+
+test('a fresh browser finds a returned dive with its confirmed result and no ticket refund', async ({
+  page,
+}) => {
+  const active: Voyage = {
+    id: 'bw_' + 'A'.repeat(22),
+    mode: 'escort',
+    challenge: 0,
+    seed: 8,
+    status: 'playing',
+    score: 0,
+    reward: '0',
+    first_clear: false,
+    first_clear_reward: '500',
+    payment: { game: '30', general: '0' },
+  };
+  const returned: Voyage & RuleClosure = {
+    ...active,
+    id: 'bw_' + 'B'.repeat(21) + 'Q',
+    mode: 'endless',
+    status: 'returned',
+    challenge: 2,
+    created_at: 1799999000,
+    terminal_at: 1800000000,
+    closure_reason: 'rules_changed',
+    score: 3192,
+    elapsed_centis: 64251,
+    standard: { first_clear: true, score: 2312, reward: '100' },
+  };
+  await setup(page, 'dark', false, { current: active, closures: [returned] });
+  const history = page.getByRole('region', { name: '航次结案' });
+  await history.locator('summary').click();
+  const row = history.getByRole('listitem');
+  await expect(row).toContainText('无尽深潜 A2');
+  await expect(row).toContainText('10:42.51 · 3192 分');
+  await expect(row).toContainText('标准四班通关成绩保留');
+  await expect(row).not.toContainText('退款');
+  await expect(row).not.toContainText('已退还');
+  await expect(page.locator('#harbor-last')).toContainText('护航救援 · 航行中');
+  await screenshot(page, 'rule-closures-returned');
 });
 
 test.describe('touch controls', () => {

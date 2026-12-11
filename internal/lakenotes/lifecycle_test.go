@@ -257,8 +257,11 @@ func TestRetentionCandidatesUseActiveAndExpiryIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := strings.Join(steps, " | ")
-	if !strings.Contains(plan, "idx_lake_notes_active_cast_user") || !strings.Contains(plan, "idx_lake_notes_cast_retention (terminal_at<?)") {
+	if !strings.Contains(plan, "idx_lake_notes_live_lease (lease_until_ns<?)") || !strings.Contains(plan, "idx_lake_notes_cast_retention (terminal_at<?)") {
 		t.Fatalf("retention must exclude retained terminal history: %s", plan)
+	}
+	if strings.Contains(plan, "USE TEMP B-TREE") {
+		t.Fatalf("retention must stop at the batch limit without sorting the eligible backlog: %s", plan)
 	}
 }
 
@@ -281,8 +284,8 @@ func TestRecoveryCandidatesExcludeTerminalHistory(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if plan := strings.Join(steps, " | "); !strings.Contains(plan, "idx_lake_notes_active_cast_user") {
-		t.Fatalf("recovery must exclude retained terminal history: %s", plan)
+	if plan := strings.Join(steps, " | "); !strings.Contains(plan, "idx_lake_notes_active_cast_user") || strings.Contains(plan, "USE TEMP B-TREE") {
+		t.Fatalf("recovery must read a bounded page of active casts in index order: %s", plan)
 	}
 }
 

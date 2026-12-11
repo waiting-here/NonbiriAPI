@@ -205,13 +205,14 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 // Read active casts through the partial index so retained history does not
 // consume the recovery batch's time budget.
 const recoveryCandidatesSQL = `SELECT id FROM lake_notes_casts INDEXED BY idx_lake_notes_active_cast_user
-WHERE phase IN ('waiting','playing') ORDER BY id LIMIT ?`
+WHERE phase IN ('waiting','playing') ORDER BY user_id LIMIT ?`
 
-// Active and terminal casts are disjoint. Separate scans let both existing
-// partial indexes exclude retained history before the shared ordered limit.
-const retentionCandidatesSQL = `SELECT id,0 FROM lake_notes_casts INDEXED BY idx_lake_notes_active_cast_user
+// Pausing an expired lease and deleting an eligible terminal cast are independent.
+// Let the two partial indexes feed the shared limit directly. Ordering by ID
+// here would read and sort the entire eligible backlog for every batch.
+const retentionCandidatesSQL = `SELECT id,0 FROM lake_notes_casts INDEXED BY idx_lake_notes_live_lease
 WHERE paused=0 AND phase IN ('waiting','playing') AND lease_until_ns<=?
 UNION ALL
 SELECT id,1 FROM lake_notes_casts INDEXED BY idx_lake_notes_cast_retention
 WHERE terminal_at<=? AND updated_at<=?
-ORDER BY id LIMIT ?`
+LIMIT ?`

@@ -234,7 +234,7 @@ func (s *Service) Resume(ctx context.Context, identity Identity, id, key string)
 	if err = s.authorizeExisting(ctx, tx, r, identity, "resume"); err != nil {
 		return View{}, err
 	}
-	if r.CancellationReason != "" && r.Status == "cancelled" {
+	if r.closedForRulesChange() {
 		return receipt(ctx, tx, r)
 	}
 	actor := startActor(identity.UserID)

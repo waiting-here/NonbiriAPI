@@ -12009,7 +12009,7 @@ CREATE TABLE game_bluewhale_sessions (
  last_request_hash BLOB CHECK(last_request_hash IS NULL OR length(last_request_hash)=32),
  created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799),
  expires_at INTEGER NOT NULL CHECK(expires_at>created_at),
- terminal_at INTEGER, cancellation_reason TEXT,
+ terminal_at INTEGER, closure_reason TEXT,
  CHECK(general_paid_milli+game_paid_milli=price_milli),
  CHECK((status='playing' AND terminal_at IS NULL AND rank_seq=0 AND (sealed_snapshot IS NULL OR (segment>0 AND resumed_at IS NOT NULL)) AND sealed_at IS NULL)
     OR (status='sealed' AND terminal_at IS NULL AND rank_seq=0 AND sealed_snapshot IS NOT NULL AND sealed_at IS NOT NULL AND sealed_at>=created_at)

@@ -7,27 +7,37 @@ import (
 	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/continuity"
+	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 )
 
-type TicketRefund struct {
-	ID                 string       `json:"id"`
-	Mode               string       `json:"mode"`
-	Challenge          int          `json:"challenge"`
-	CreatedAt          int64        `json:"created_at"`
-	TerminalAt         int64        `json:"terminal_at"`
-	Payment            game.Payment `json:"payment"`
-	CancellationReason string       `json:"cancellation_reason"`
+type RuleClosure struct {
+	ID            string          `json:"id"`
+	Mode          string          `json:"mode"`
+	Challenge     int             `json:"challenge"`
+	Status        string          `json:"status"`
+	CreatedAt     int64           `json:"created_at"`
+	TerminalAt    int64           `json:"terminal_at"`
+	ClosureReason string          `json:"closure_reason"`
+	Payment       game.Payment    `json:"payment"`
+	Score         int             `json:"score"`
+	ElapsedCentis int             `json:"elapsed_centis"`
+	Standard      *StandardResult `json:"standard,omitempty"`
+	Mark          *RankMark       `json:"mark,omitempty"`
+}
+type RuleClosurePage struct {
+	Items      []RuleClosure `json:"items"`
+	NextCursor *string       `json:"next_cursor"`
 }
 
 type State struct {
-	PendingRefund *View           `json:"pending_refund,omitempty"`
-	Current       *View           `json:"current"`
-	Sealed        []View          `json:"sealed"`
-	Progress      config.Progress `json:"progress"`
+	PendingClosure *View           `json:"pending_closure,omitempty"`
+	Current        *View           `json:"current"`
+	Sealed         []View          `json:"sealed"`
+	Progress       config.Progress `json:"progress"`
 }
 
 // Preserve the original A0 scopes, including across account recreation.
@@ -106,13 +116,13 @@ func (s *Service) stateWithPending(ctx context.Context, identity Identity, pendi
 	}
 	if pendingID != "" {
 		// A retained operation can belong to a different ticket than the active voyage or latest receipt.
-		r, e := scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE id=? AND user_id=? AND status='cancelled' AND cancellation_reason='tide_rules_changed' AND terminal_at>?`, pendingID, identity.UserID, ms/1000-retentionSeconds))
+		r, e := scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE id=? AND user_id=? AND status IN ('cancelled','returned') AND closure_reason='rules_changed' AND terminal_at>?`, pendingID, identity.UserID, ms/1000-retentionSeconds))
 		if e != nil && !errors.Is(e, ErrNotFound) {
 			return out, e
 		}
 		if e == nil {
 			if e = s.authorizeExisting(ctx, tx, r, identity, "read"); e == nil {
-				out.PendingRefund = &r.View
+				out.PendingClosure = &r.View
 			} else if !errors.Is(e, maintenance.ErrContinuationDenied) {
 				return out, e
 			}
@@ -165,35 +175,52 @@ func (s *Service) stateWithPending(ctx context.Context, identity Identity, pendi
 	return out, nil
 }
 
-// Each owner could have one active advanced run and two eligible sealed slots (Express and Standard/Endless).
-// This voluntary history read uses the existing owner/time index, independently of ordinary state reads.
-const refundHistorySQL = `SELECT id,mode,challenge,created_at,terminal_at,price_milli,game_paid_milli,cancellation_reason
-FROM game_bluewhale_sessions WHERE user_id=? AND terminal_at>? AND status='cancelled' AND cancellation_reason='tide_rules_changed'
-ORDER BY terminal_at DESC,rowid LIMIT 3`
+const closureHistorySQL = selectSession + ` WHERE user_id=? AND terminal_at>? AND status IN ('cancelled','returned') AND closure_reason='rules_changed'`
+const closureOrder = " ORDER BY terminal_at DESC,rowid LIMIT 21"
 
-func (s *Service) TicketRefunds(ctx context.Context, userID int64) ([]TicketRefund, error) {
+func (s *Service) RuleClosures(ctx context.Context, userID int64, cursor string) (RuleClosurePage, error) {
+	page := RuleClosurePage{Items: []RuleClosure{}}
+	if cursor != "" && !db.ValidateOpaqueID(cursor, "bw_") {
+		return page, ErrInvalid
+	}
 	tx, ms, err := s.beginRead(ctx)
 	if err != nil {
-		return nil, err
+		return page, err
 	}
 	defer tx.Rollback()
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, userID); err != nil {
-		return nil, err
+		return page, err
 	}
-	rows, err := tx.QueryContext(ctx, refundHistorySQL, userID, ms/1000-retentionSeconds)
+	since := ms/1000 - retentionSeconds
+	query := closureHistorySQL
+	args := []any{userID, since}
+	if cursor != "" {
+		var at, rowID int64
+		err = tx.QueryRowContext(ctx, `SELECT terminal_at,rowid FROM game_bluewhale_sessions WHERE id=? AND user_id=? AND terminal_at>? AND closure_reason='rules_changed'`, cursor, userID, since).Scan(&at, &rowID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return page, nil
+		}
+		if err != nil {
+			return page, err
+		}
+		query += " AND terminal_at<=? AND (terminal_at<? OR rowid>?)"
+		args = append(args, at, at, rowID)
+	}
+	rows, err := tx.QueryContext(ctx, query+closureOrder, args...)
 	if err != nil {
-		return nil, err
+		return page, err
 	}
 	defer rows.Close()
-	items := []TicketRefund{}
 	for rows.Next() {
-		var item TicketRefund
-		var price, gamePaid int64
-		if err = rows.Scan(&item.ID, &item.Mode, &item.Challenge, &item.CreatedAt, &item.TerminalAt, &price, &gamePaid, &item.CancellationReason); err != nil {
-			return nil, err
+		if len(page.Items) == 20 {
+			page.NextCursor = &page.Items[len(page.Items)-1].ID
+			break
 		}
-		item.Payment = game.PaymentFromMilli(price, gamePaid)
-		items = append(items, item)
+		r, err := scanSession(rows)
+		if err != nil {
+			return page, err
+		}
+		page.Items = append(page.Items, RuleClosure{ID: r.ID, Mode: r.Mode, Challenge: r.Challenge, Status: r.Status, CreatedAt: r.CreatedAt, TerminalAt: *r.TerminalAt, ClosureReason: r.ClosureReason, Payment: r.Payment, Score: r.Score, ElapsedCentis: r.ElapsedCentis, Standard: r.Standard, Mark: r.Mark})
 	}
-	return items, rows.Err()
+	return page, rows.Err()
 }

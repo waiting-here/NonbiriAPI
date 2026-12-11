@@ -9,8 +9,8 @@ import { gameKeys, useGamesSnapshot } from '../common/snapshot';
 import { useUserSession } from '../../data';
 import { GameMoney } from '../common/GameMoney';
 import { formatCentis, getBoard } from './boardModel';
-import { forgetCancelledVoyage } from './savedVoyage';
-import { RefundAmounts, TicketRefundHistory } from './TicketRefundHistory';
+import { forgetSavedVoyage } from './savedVoyage';
+import { ClosureDetails, RuleClosureHistory } from './RuleClosureHistory';
 import { HarborLeaderboard } from './Leaderboard';
 import {
   boardKey,
@@ -51,10 +51,10 @@ function HarborPage({ userID }: { userID: string }) {
     refetchOnWindowFocus: !paused,
     refetchOnReconnect: !paused,
   });
-  const cancelledID = latest.data?.pending_refund?.id;
+  const closedID = latest.data?.pending_closure?.id;
   useEffect(() => {
-    if (cancelledID) forgetCancelledVoyage(cancelledID);
-  }, [cancelledID]);
+    if (closedID) forgetSavedVoyage(closedID);
+  }, [closedID]);
   const [target, setTarget] = useState<BoardTarget>();
   const openBoard = useCallback((selection: BoardTarget) => {
     setTarget(selection);
@@ -253,9 +253,9 @@ function HarborPage({ userID }: { userID: string }) {
               </>
             )}
           </p>
-          {previous.cancellation_reason === 'tide_rules_changed' && (
+          {previous.closure_reason === 'rules_changed' && (
             <p>
-              <RefundAmounts payment={previous.payment} reason={previous.cancellation_reason} />
+              <ClosureDetails voyage={previous} details={false} />
             </p>
           )}
           {previous.standard && (
@@ -268,11 +268,11 @@ function HarborPage({ userID }: { userID: string }) {
           )}
         </section>
       )}
-      <TicketRefundHistory
+      <RuleClosureHistory
         userID={userID}
         titles={titles}
         recovered={
-          latest.data.pending_refund?.id !== previous?.id ? latest.data.pending_refund : undefined
+          latest.data.pending_closure?.id !== previous?.id ? latest.data.pending_closure : undefined
         }
       />
       <HarborLeaderboard paused={paused} target={target} />

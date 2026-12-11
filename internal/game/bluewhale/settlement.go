@@ -56,7 +56,7 @@ func (s *Service) submit(ctx context.Context, i Identity, id string, body []byte
 	if err = s.authorizeExisting(ctx, tx, r, i, action); err != nil {
 		return View{}, err
 	}
-	if r.CancellationReason != "" && r.Status == "cancelled" || r.duplicate(action, sum[:]) {
+	if r.closedForRulesChange() || r.duplicate(action, sum[:]) {
 		return receipt(ctx, tx, r)
 	}
 	if i.Segment != nil && *i.Segment != r.Segment {
@@ -118,7 +118,7 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 	if err = s.authorizeExisting(ctx, tx, r, i, action); err != nil {
 		return View{}, err
 	}
-	if r.CancellationReason != "" && r.Status == "cancelled" || r.duplicate(action, digest) {
+	if r.closedForRulesChange() || r.duplicate(action, digest) {
 		return receipt(ctx, tx, r)
 	}
 	if action != "read" && i.Segment != nil && *i.Segment != r.Segment {

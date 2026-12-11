@@ -19,21 +19,29 @@ export interface HarborProgress {
 }
 export interface HarborState {
   current: Voyage | null;
-  pending_refund?: Voyage;
+  pending_closure?: Voyage;
   sealed: Voyage[];
   progress: HarborProgress;
 }
-export interface TicketRefund {
+export interface RuleClosure {
+  status: 'cancelled' | 'returned';
+  score: number;
+  elapsed_centis?: number;
+  standard?: Outcome;
   id: string;
   mode: Mode;
   challenge: number;
   created_at: number;
   terminal_at: number;
   payment: GamePayment;
-  cancellation_reason: string;
+  closure_reason: string;
 }
-export function ticketRefunds(signal?: AbortSignal) {
-  return gameRequest<TicketRefund[]>(base + '/ticket-refunds', { signal }).then(({ data }) => data);
+export function ruleClosures(cursor: string | null, signal?: AbortSignal) {
+  const query = cursor ? '?' + new URLSearchParams({ cursor }).toString() : '';
+  return gameRequest<{ items: RuleClosure[]; next_cursor: string | null }>(
+    base + '/rule-closures' + query,
+    { signal },
+  ).then(({ data }) => data);
 }
 export interface BoardTarget {
   mode: Mode;
@@ -70,7 +78,7 @@ export interface Voyage extends Outcome {
     live: boolean;
   };
   progress?: HarborProgress;
-  cancellation_reason?: string;
+  closure_reason?: string;
   status: 'playing' | 'sealed' | 'completed' | 'returned' | 'failed' | 'abandoned' | 'cancelled';
   first_clear_reward: string;
   endless_first_clear_reward?: string;
@@ -78,7 +86,7 @@ export interface Voyage extends Outcome {
 }
 // The four slots plus a live voyage each carry at most one bounded snapshot.
 const responseBudget = 3 * 1024 * 1024;
-// Saved IDs only hint which refund to return alongside the normal harbor state.
+// Saved IDs only hint which closure to return alongside the normal harbor state.
 function voyageHint(id: unknown): string | undefined {
   return typeof id === 'string' && /^bw_[A-Za-z0-9_-]{22}$/.test(id) ? id : undefined;
 }
@@ -140,11 +148,20 @@ export class VoyageRequests {
     }
     const current =
       op.action === 'resume' ? sealed : op.action === 'abandon' ? (sealed ?? active) : active;
-    if (!current || (current.segment ?? 0) > (op.segment ?? 0)) this.remember(null);
+    if (!current || (current.segment ?? 0) > (op.segment ?? 0)) this.complete(op);
   }
   private remember(value: Pending | null) {
     this.pending = value;
     this.persist(value);
+  }
+  private complete(op: Pending) {
+    if (this.pending?.key === op.key) this.pending = null;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(this.storageKey) ?? 'null');
+      if (saved?.key === op.key) sessionStorage.removeItem(this.storageKey);
+    } catch {
+      /* Keep unrelated requests intact when storage is unavailable. */
+    }
   }
   private persist(value: Pending | null) {
     try {
@@ -159,11 +176,11 @@ export class VoyageRequests {
     const sealed = (this.state.sealed ?? []).filter((item) => item.id !== v.id);
     if (v.status === 'sealed') sealed.push(v);
     let current = this.latest;
-    const refund = v.status === 'cancelled' && v.cancellation_reason === 'tide_rules_changed';
-    if (refund && current?.status === 'playing' && current.id !== v.id) {
-      this.state = { ...this.state, sealed, pending_refund: v };
+    if (v.closure_reason === 'rules_changed' && current && current.id !== v.id) {
+      this.state = { ...this.state, sealed, pending_closure: v };
       return v;
     }
+    if (v.closure_reason === 'rules_changed') this.state = { ...this.state, pending_closure: v };
     if (v.status !== 'sealed') current = v;
     else if (current?.id === v.id) current = null;
     this.state = { ...this.state, current, sealed, progress: v.progress ?? this.state.progress };
@@ -183,7 +200,7 @@ export class VoyageRequests {
         idempotencyKey: op.key,
         maxResponseBytes: responseBudget,
       });
-      this.remember(null);
+      this.complete(op);
       return this.accept(data);
     } catch (error) {
       if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
@@ -191,11 +208,11 @@ export class VoyageRequests {
           const state = await harborState();
           this.reconcile(state);
           if (state.current?.status === 'playing') {
-            this.remember(null);
+            this.complete(op);
             return state.current;
           }
         }
-        this.remember(null);
+        this.complete(op);
       }
       throw error;
     }
@@ -248,7 +265,10 @@ export class VoyageRequests {
         if (error instanceof Error && error.name === 'VoyageChanged') throw error;
       });
       if (standard) {
-        if (standard.status !== 'playing') return standard;
+        if (standard.status !== 'playing') {
+          this.complete(op);
+          return standard;
+        }
         op.checkpoint = undefined;
       }
     }
@@ -266,21 +286,29 @@ export class VoyageRequests {
         });
         this.accept(standard);
         if (standard.status !== 'playing') {
-          this.remember(null);
+          this.complete(op);
           return standard;
         }
         op = { ...op, checkpoint: undefined };
         this.remember(op);
       }
       const v = await this.post(op);
-      this.remember(null);
+      this.complete(op);
       return this.accept(v);
     } catch (error) {
       const known = await harborState(undefined, op.id).catch(() => null);
       if (known) {
+        if (this.pending && this.pending.key !== op.key) {
+          const previous = known.pending_closure;
+          if (previous?.id === op.id) {
+            this.complete(op);
+            return this.accept(previous);
+          }
+          throw error;
+        }
         this.reconcile(known);
         if (!this.pending) {
-          if (known.pending_refund?.id === op.id) return known.pending_refund;
+          if (known.pending_closure?.id === op.id) return known.pending_closure;
           const v = [known.current, ...(known.sealed ?? [])].find((item) => item?.id === op.id);
           const at = op.segment ?? 0;
           if (v && (v.segment ?? 0) === at) {

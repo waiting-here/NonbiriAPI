@@ -1,4 +1,4 @@
-import { voyageProgressKey } from '../savedVoyage';
+import { forgetSavedVoyage, voyageProgressKey } from '../savedVoyage';
 import {
   course,
   districtOf,
@@ -86,7 +86,7 @@ function savedProgress(id: string): ReplayBody | undefined {
 function saveProgress(force = false) {
   if (
     !session ||
-    session.status === 'sealed' ||
+    session.status !== 'playing' ||
     !recorded ||
     screen !== 'sailing' ||
     terminalRecorded
@@ -158,7 +158,7 @@ type Panel =
   | 'pause'
   | 'leave'
   | 'tree';
-let displayedRefund: string | undefined;
+let displayedClosure: string | undefined;
 let primaryMode: Mode = 'express';
 let extraMode: 'bossrush' | 'escort' = 'bossrush';
 let referenceParent: 'manual' | 'loadout' | 'pick' | 'intermission' | 'pause' = 'manual';
@@ -324,14 +324,14 @@ function homeControls() {
             ? '出航'
             : '暂未开放';
   if (!platform) return;
-  const recovered = platform.requests.state.pending_refund;
+  const recovered = platform.requests.state.pending_closure;
   if (
     screen === 'home' &&
     recovered &&
-    recovered.id !== displayedRefund &&
+    recovered.id !== displayedClosure &&
     !$('record').textContent
   ) {
-    displayedRefund = recovered.id;
+    displayedClosure = recovered.id;
     readout('record', receipt(recovered));
   }
   const title = awardTitles[mode];
@@ -1147,14 +1147,25 @@ function receipt(v: Voyage) {
     sealed: '已保存',
     returned: '已返航',
     abandoned: '已返航',
-    cancelled: modes[v.mode].title + ' A' + (v.challenge ?? 0) + ' · 航次已取消',
+    cancelled:
+      modes[v.mode].title + (tiered(v.mode) ? ' A' + (v.challenge ?? 0) : '') + ' · 航次已取消',
     failed: '航行中断',
   }[v.status];
   const split = v.payment.general + ' 通用积分、' + v.payment.game + ' 游戏积分';
   let fee = '门票 ' + split;
-  if (v.cancellation_reason === 'tide_rules_changed') {
+  if (v.closure_reason === 'rules_changed' && v.status === 'returned') {
+    return (
+      '航行规则已更新。无尽深潜已按最后确认的进度返航 · ' +
+      duration(v.elapsed_centis ?? (v.elapsed_seconds ?? 0) * 100) +
+      ' · ' +
+      fmt(v.score) +
+      ' 分。' +
+      (v.standard ? ' 标准四班通关成绩保留。' : '')
+    );
+  }
+  if (v.closure_reason === 'rules_changed' && v.status === 'cancelled') {
     const free = v.payment.game === '0' && v.payment.general === '0';
-    fee = '危险区规则已更新。' + (free ? '免费门票，无需退款。' : '已退还门票 ' + split);
+    fee = '航行规则已更新。' + (free ? '免费门票，无需退款。' : '已退还门票 ' + split);
   }
   const award = cleared.first_clear
     ? awardTitles[cleared === v.standard ? 'voyage' : v.mode] +
@@ -1279,8 +1290,16 @@ async function checkpointStandard() {
   try {
     checkpointFlight = platform.requests.submit(session, 'checkpoint', standardBody);
     const v = await checkpointFlight;
+    if (current !== run) return;
     session = v;
     standardBody = undefined;
+    if (v.closure_reason === 'rules_changed') {
+      platform.refresh(v);
+      forgetSavedVoyage(v.id);
+      openHome();
+      readout('record', receipt(v));
+      return;
+    }
     if (current === run && run?.canDive && screen === 'finish') {
       platform.refresh(v);
       report(v);
@@ -1328,11 +1347,7 @@ async function settle(retired: boolean, abandon = false) {
       abandon ? {} : recorded.body(retired),
     );
     host()?.notifyPhase?.('home');
-    try {
-      sessionStorage.removeItem(voyageProgressKey);
-    } catch {
-      /* Storage unavailable. */
-    }
+    forgetSavedVoyage(result.id);
     report(result);
     if (result.status !== 'completed' && run?.phase === 'won')
       readout('finish-title', '航次已结算');

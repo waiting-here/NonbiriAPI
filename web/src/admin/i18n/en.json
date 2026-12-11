@@ -966,7 +966,7 @@
         "security": "Security",
         "games": "Games",
         "accounts": "Accounts",
-        "worker": "Background task checkpoint failed",
+        "worker": "Background task failed",
         "deletionSnapshot": "Balances before deletion"
       },
       "triggerAttempt": {
@@ -989,7 +989,7 @@
         "reportRetryExhausted": "Report processing did not complete after repeated retries and needs review.",
         "fishingRetryExhausted": "Fishing processing did not complete after repeated retries and needs review.",
         "rpsTerminalRetrying": "Completion of a rock-paper-scissors match is being retried.",
-        "workerCheckpointFailed": "A background task could not save its progress. Open the details.",
+        "workerCheckpointFailed": "A recovery or cleanup task did not finish. Open the details for the cause and current status.",
         "invariantViolation": "A system data check found an inconsistency that needs review.",
         "accountDeleted": "An account was deleted. Its deletion snapshot is available in the details."
       },

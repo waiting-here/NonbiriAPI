@@ -41,7 +41,7 @@ func TestNewRequiresEveryClosedAdapterFamily(t *testing.T) {
 		{"fish retention", func(config *Config) { config.Retention.FatFish = nil }},
 		{"governance delete", func(config *Config) { config.Delete.Governance = nil }},
 		{"governance recovery", func(config *Config) { config.Recovery.Governance = nil }},
-		{"governance retention", func(config *Config) { config.Retention.Governance = nil }},
+		{"lake retention", func(config *Config) { config.Retention.LakeNotes = nil }},
 		{"routing delete", func(config *Config) { config.Delete.CharityRouting = nil }},
 		{"routing recovery", func(config *Config) { config.Recovery.CharityRouting = nil }},
 		{"routing retention", func(config *Config) { config.Retention.CharityRouting = nil }},
