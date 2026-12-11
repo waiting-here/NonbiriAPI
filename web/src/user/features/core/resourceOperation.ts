@@ -1,5 +1,6 @@
 import { ApiError } from '@shared/query/http';
 import { coreRequest } from './request';
+import { matchesBindingReceipt } from './models/bindingIdentity';
 import { createOrReuseManualEntries } from './manualCatalogReuse';
 import { validateIdempotencyKey } from './normalizers';
 import {
@@ -192,26 +193,7 @@ export async function readResourceResult(
         getModel(intent.modelId, signal),
         getBindings(intent.modelId, signal),
       ]);
-      if (
-        !bindings.bindings.some(
-          (b) =>
-            b.endpoint_key_id === intent.selection.endpoint_key_id &&
-            b.upstream_model_id === intent.selection.upstream_model_id &&
-            (!intent.selection.targets ||
-              (b.targets?.length === intent.selection.targets.length &&
-                intent.selection.targets.every((target, index) => {
-                  const saved = b.targets?.[index];
-                  return (
-                    saved?.endpoint_key_id === target.endpoint_key_id &&
-                    saved.upstream_model_id === target.upstream_model_id &&
-                    saved.native_services.length === target.native_services.length &&
-                    target.native_services.every((service) =>
-                      saved.native_services.includes(service),
-                    )
-                  );
-                }))),
-        )
-      )
+      if (!matchesBindingReceipt(status, intent.modelId, [intent.selection], bindings.bindings))
         throw new ApiError('conflict', 'The connection is no longer present.', 409);
       return { kind: 'binding', row: intent.row, model, bindings };
     }

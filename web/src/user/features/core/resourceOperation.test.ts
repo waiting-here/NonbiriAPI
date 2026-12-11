@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Binding, BindingTargetInput } from './types';
+import { matchesBindingReceipt } from './models/bindingIdentity';
 import { resourceStatus, readResourceResult, type ResourceStatus } from './resourceOperation';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -28,6 +30,46 @@ describe('Resource operation recovery', () => {
       await readResourceResult(intent, { status: 'expired' }, new AbortController().signal),
     ).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('checks the original binding and service set before clearing a model selection', () => {
+    const receipt: ResourceStatus = {
+      status: 'recorded',
+      stage: 'binding_batch',
+      result: { model_id: '41', binding_ids: ['51'] },
+    };
+    const target: BindingTargetInput = {
+      endpoint_key_id: '21',
+      upstream_model_id: 'chat',
+      native_services: ['chat_completions', 'responses'],
+    };
+    const current = {
+      id: '51',
+      targets: [{ ...target, native_services: ['responses', 'chat_completions'] }],
+    } as Binding;
+    expect(matchesBindingReceipt(receipt, '41', [target], [current])).toBe(true);
+    expect(matchesBindingReceipt(undefined, '41', [target], [current])).toBe(false);
+    expect(matchesBindingReceipt(receipt, '41', [target], [{ ...current, id: '52' }])).toBe(false);
+    expect(
+      matchesBindingReceipt(
+        receipt,
+        '41',
+        [{ ...target, native_services: ['responses'] }],
+        [current],
+      ),
+    ).toBe(false);
+
+    const other = { ...target, endpoint_key_id: '22' };
+    const grouped = { ...target, targets: [target, other] };
+    const saved = { ...current, targets: [target, other] } as Binding;
+    expect(matchesBindingReceipt(receipt, '41', [grouped], [saved])).toBe(true);
+    expect(
+      matchesBindingReceipt(
+        receipt,
+        '41',
+        [grouped],
+        [{ ...saved, targets: [...saved.targets].reverse() }],
+      ),
+    ).toBe(false);
   });
   it('rejects a receipt for another selected service or key before reading its resources', async () => {
     const fetcher = vi.fn();

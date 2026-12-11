@@ -6,7 +6,8 @@ import { ApiError } from '@shared/query/http';
 import type { ConnectionIntent, ConnectionResult } from './resourceOperation';
 import { DirectoryBatch } from './DirectoryBatch';
 import { PresetModelRow } from './PresetModels';
-import type { Endpoint, EndpointKey, Model } from '../types';
+import type { Binding, Endpoint, EndpointKey, Model } from '../types';
+import * as api from '../api';
 import * as pageApi from '../pageApi';
 import * as requests from '../request';
 import userEn from '../../../i18n/en.json';
@@ -444,48 +445,92 @@ it('keeps bulk drafts when one row remains and only applies them to unedited mod
   expect(within(row('same-prefix-b')).getByLabelText(c.provider)).toHaveValue('next');
 });
 
+const originalSource = {
+  id: '51',
+  model_id: '41',
+  model_full_name: 'my/chat',
+  endpoint_id: '11',
+  endpoint_key_id: '21',
+  endpoint_base_url: 'https://example.com/v1',
+  connector_type: 'openai-compatible',
+  connection_name: 'First service',
+  endpoint_note: 'First endpoint',
+  display_head: 'head',
+  display_tail: 'tail',
+  key_note: 'Daily',
+  upstream_model_id: 'Vendor/Chat',
+  ord: 0,
+  max_concurrency: 0,
+  max_rpm: 0,
+  state: 'available',
+};
+
+function renderCatalog(names = ['chat', 'other'], total = 1) {
+  vi.mocked(requests.coreRequest).mockImplementation(async (_path, options) => {
+    const { names } = options!.json as { names: NameDraft[] };
+    return preview(
+      names.map(({ model }) =>
+        model === 'chat'
+          ? {
+              suggested_model: 'chat-2',
+              existing: {
+                id: '41',
+                full_name: 'my/chat',
+                binding_revision: '5',
+                browse: {
+                  available_binding_count: String(total),
+                  preview: Array.from({ length: Math.min(3, total) }, (_, ord) => ({
+                    ...originalSource,
+                    id: String(51 + ord),
+                    endpoint_key_id: String(21 - ord),
+                    ord,
+                  })),
+                },
+              },
+            }
+          : { suggested_model: model },
+      ),
+    );
+  });
+  return renderWithProviders(
+    <DirectoryBatch
+      accountId="1"
+      initialTarget={{
+        entry: {
+          id: '12',
+          connection_name: 'Second service',
+          connector_type: 'openai-compatible',
+        } as Endpoint,
+        key: {
+          id: '22',
+          native_services: ['chat_completions', 'responses'],
+          display_head: 'test',
+          display_tail: 'last',
+        } as EndpointKey,
+      }}
+      rows={names.map((name, i) => ({
+        id: String(i + 1),
+        provider: '',
+        upstream_model_id: name,
+        native_services: [],
+        service_evidence: 'unknown',
+        needs_service_selection: true,
+        catalogEntry: {
+          catalog_entry_id: String(i + 10),
+          expected_pair_revision: '7',
+          source: 'automatic',
+        },
+      }))}
+    />,
+    { station: 'user', role: 'user', locale: 'en' },
+  );
+}
+
 it.each([false, true])(
   'keeps a colliding route separate unless asked to share it (attach=%s)',
   async (attach) => {
     const copy = userEn.user.models;
     const c = common.common.connections;
-    vi.mocked(requests.coreRequest).mockResolvedValueOnce(
-      preview([
-        {
-          suggested_model: 'chat-2',
-          existing: {
-            id: '41',
-            full_name: 'my/chat',
-            binding_revision: '5',
-            browse: {
-              available_binding_count: '1',
-              preview: [
-                {
-                  id: '51',
-                  model_id: '41',
-                  model_full_name: 'my/chat',
-                  endpoint_id: '11',
-                  endpoint_key_id: '21',
-                  endpoint_base_url: 'https://example.com/v1',
-                  connector_type: 'openai-compatible',
-                  connection_name: 'First service',
-                  endpoint_note: 'First endpoint',
-                  display_head: 'head',
-                  display_tail: 'tail',
-                  key_note: 'Daily',
-                  upstream_model_id: 'Vendor/Chat',
-                  ord: 0,
-                  max_concurrency: 0,
-                  max_rpm: 0,
-                  state: 'available',
-                },
-              ],
-            },
-          },
-        },
-        { suggested_model: 'other' },
-      ]),
-    );
     mocks.run.mockImplementation(async (intent: ConnectionIntent) => {
       if (intent.kind === 'model')
         return {
@@ -496,40 +541,9 @@ it.each([false, true])(
             full_name: 'my/' + intent.input.model,
           },
         };
-      return { kind: intent.kind };
+      return { kind: intent.kind, bindings: { binding_revision: '6' } };
     });
-    const view = await renderWithProviders(
-      <DirectoryBatch
-        accountId="1"
-        initialTarget={{
-          entry: {
-            id: '12',
-            connection_name: 'Second service',
-            connector_type: 'openai-compatible',
-          } as Endpoint,
-          key: {
-            id: '22',
-            native_services: ['chat_completions', 'responses'],
-            display_head: 'test',
-            display_tail: 'last',
-          } as EndpointKey,
-        }}
-        rows={['chat', 'other'].map((name, i) => ({
-          id: String(i + 1),
-          provider: '',
-          upstream_model_id: name,
-          native_services: [],
-          service_evidence: 'unknown',
-          needs_service_selection: true,
-          catalogEntry: {
-            catalog_entry_id: String(i + 10),
-            expected_pair_revision: '7',
-            source: 'automatic',
-          },
-        }))}
-      />,
-      { station: 'user', role: 'user', locale: 'en' },
-    );
+    const view = await renderCatalog();
     const row = within(screen.getByRole('group', { name: 'chat' }));
     expect(await row.findByDisplayValue('my/chat-2')).toBeVisible();
     expect(requests.coreRequest).toHaveBeenCalledTimes(1);
@@ -575,3 +589,87 @@ it.each([false, true])(
     expect(requests.coreRequest).toHaveBeenCalledTimes(1);
   },
 );
+
+it.each([
+  { observed: '6', expected: '6' },
+  { observed: '7', expected: '5' },
+])(
+  'shares confirmed revisions across rows without adopting intervening changes ($observed)',
+  async ({ observed, expected }) => {
+    const copy = userEn.user.models;
+    const c = common.common.connections;
+    const getBindings = vi
+      .spyOn(api, 'getBindings')
+      .mockResolvedValue({ binding_revision: observed, bindings: [] });
+    mocks.run.mockImplementation(async (intent: ConnectionIntent) => {
+      if (intent.kind !== 'binding') throw Error('Unexpected write');
+      if (intent.row === 'other' && observed === '7')
+        throw new ApiError('conflict', 'New revision', 409);
+      return {
+        kind: 'binding',
+        bindings: { binding_revision: intent.row === 'chat' ? observed : '7' },
+      };
+    });
+    const view = await renderCatalog();
+    const row = (name: string) => within(screen.getByRole('group', { name }));
+    await view.user.click(await row('chat').findByRole('radio', { name: copy.attachExisting }));
+    const callName = row('other').getByRole('textbox', { name: copy.callName });
+    await view.user.clear(callName);
+    await view.user.type(callName, 'my/chat');
+    await view.user.click(await row('other').findByRole('radio', { name: copy.attachExisting }));
+    const save = screen.getByRole('button', {
+      name: c.saveSelectedModels.replace('{{count}}', '2'),
+    });
+    await waitFor(() => expect(save).toBeEnabled());
+    await view.user.click(save);
+    await waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(2));
+    expect(mocks.run.mock.calls.map(([intent]) => [intent.modelId, intent.revision])).toEqual([
+      ['41', '5'],
+      ['41', expected],
+    ]);
+    if (observed === '6') {
+      await waitFor(() => expect(screen.getAllByText(c.mappingSaved)).toHaveLength(2));
+      expect(getBindings).not.toHaveBeenCalled();
+    } else {
+      expect(getBindings).toHaveBeenCalledWith('41');
+      expect(screen.getAllByText(c.mappingSaved)).toHaveLength(1);
+      expect(row('other').getByRole('radio', { name: copy.attachExisting })).toBeChecked();
+    }
+  },
+);
+
+it('recognizes a duplicate beyond the preview, including a different service on the same pair', async () => {
+  const copy = userEn.user.models;
+  const c = common.common.connections;
+  vi.spyOn(api, 'getBindings').mockResolvedValue({
+    binding_revision: '5',
+    bindings: [
+      {
+        id: '55',
+        targets: [
+          { endpoint_key_id: '21', upstream_model_id: 'Vendor/Chat' },
+          { endpoint_key_id: '20', upstream_model_id: 'Vendor/Chat' },
+          { endpoint_key_id: '19', upstream_model_id: 'Vendor/Chat' },
+          { endpoint_key_id: '22', upstream_model_id: 'chat', native_services: ['responses'] },
+        ],
+      } as Binding,
+    ],
+  });
+  mocks.run.mockRejectedValue(new ApiError('conflict', 'Duplicate source', 409));
+  const view = await renderCatalog(['chat'], 4);
+  const row = within(screen.getByRole('group', { name: 'chat' }));
+  await view.user.click(await row.findByRole('radio', { name: copy.attachExisting }));
+  const save = screen.getByRole('button', { name: c.saveSelectedModels.replace('{{count}}', '1') });
+  await waitFor(() => expect(save).toBeEnabled());
+  await view.user.click(save);
+  expect(await row.findByText(copy.sourceAlreadyAdded)).toBeVisible();
+  expect(row.queryByText(c.mappingSaved)).toBeNull();
+  const retry = screen.getByRole('button', {
+    name: c.retryUnfinishedModels.replace('{{count}}', '1'),
+  });
+  await waitFor(() => expect(retry).toBeDisabled());
+  await view.user.click(row.getByRole('radio', { name: copy.keepSeparate }));
+  expect(row.getByDisplayValue('my/chat-2')).toBeVisible();
+  await waitFor(() => expect(retry).toBeEnabled());
+  expect(mocks.run).toHaveBeenCalledTimes(1);
+});

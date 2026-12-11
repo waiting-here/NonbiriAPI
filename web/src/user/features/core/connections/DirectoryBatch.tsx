@@ -38,6 +38,7 @@ export function DirectoryBatch({
   const saves = useRef<Record<string, () => Promise<boolean>>>({});
   const client = useQueryClient();
   const savingBatch = useRef(false);
+  const bindingSteps = useRef(new Map<string, string>());
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const availableServices = [
@@ -156,6 +157,7 @@ export function DirectoryBatch({
               checking={checks.pending}
               onNameConflict={checks.refresh}
               savingBatch={savingBatch}
+              bindingSteps={bindingSteps}
               compact={
                 compact
                   ? {
