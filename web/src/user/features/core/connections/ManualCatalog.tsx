@@ -41,7 +41,17 @@ export function ManualCatalog({
             key: 'name',
             header: t('common.connections.entry'),
             cell: 'title',
-            render: (row) => row.note || row.base_url,
+            render: (row) => (
+              <>
+                <strong>{row.connection_name || row.note || row.base_url}</strong>
+                {row.connection_name && row.note && row.connection_name !== row.note ? (
+                  <span className="nb-sub">{row.note}</span>
+                ) : null}
+                {row.connection_name || row.note ? (
+                  <span className="nb-sub core-mono">{row.base_url}</span>
+                ) : null}
+              </>
+            ),
           },
           {
             key: 'select',
@@ -51,6 +61,7 @@ export function ManualCatalog({
               <button
                 type="button"
                 className="nb-btn nb-btn--secondary"
+                disabled={locked}
                 onClick={() => setEntry(row)}
               >
                 {t('common.connections.select')}
@@ -88,7 +99,16 @@ export function ManualCatalog({
               key: 'name',
               header: t('common.connections.credential'),
               cell: 'title',
-              render: (row) => row.note || row.display_head + '…' + row.display_tail,
+              render: (row) => (
+                <>
+                  {row.credential_note || row.note ? (
+                    <strong>{row.credential_note || row.note}</strong>
+                  ) : null}
+                  <bdi className="nb-sub core-mono">
+                    {row.display_head}…{row.display_tail}
+                  </bdi>
+                </>
+              ),
             },
             {
               key: 'select',

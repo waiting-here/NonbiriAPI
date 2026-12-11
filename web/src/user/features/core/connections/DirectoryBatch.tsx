@@ -1,5 +1,9 @@
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import type { NativeService } from '@shared/nativeServices';
+import { useQueryClient } from '@tanstack/react-query';
+import { coreKeys } from '../queries';
+import { CoreErrorPanel } from '../components';
+import { proposedName, useModelNameChecks } from './modelNames';
 import { Link } from 'react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -32,6 +36,8 @@ export function DirectoryBatch({
   );
   const [states, setStates] = useState<Record<string, MappingSaveState>>({});
   const saves = useRef<Record<string, () => Promise<boolean>>>({});
+  const client = useQueryClient();
+  const savingBatch = useRef(false);
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const availableServices = [
@@ -49,7 +55,9 @@ export function DirectoryBatch({
       return old?.ready === state.ready &&
         old?.complete === state.complete &&
         old?.locked === state.locked &&
-        old.missing === state.missing
+        old.missing === state.missing &&
+        old.draft.provider === state.draft.provider &&
+        old.draft.model === state.draft.model
         ? previous
         : { ...previous, [id]: state };
     });
@@ -61,6 +69,14 @@ export function DirectoryBatch({
     };
   }, []);
   const [expansions, setExpansions] = useState<Record<string, boolean>>({});
+  const checks = useModelNameChecks(
+    accountId,
+    Object.keys(grants).length
+      ? rows.map(
+          (row) => states[row.id]?.draft ?? proposedName(row.provider, row.upstream_model_id),
+        )
+      : [],
+  );
   const remaining = rows.filter((row) => !states[row.id]?.complete);
   const incomplete = remaining.filter((row) => !states[row.id]?.ready);
   const locked = busy || rows.some((row) => states[row.id]?.locked);
@@ -92,56 +108,96 @@ export function DirectoryBatch({
           setBulk((previous) => ({ ...value, generation: previous.generation + 1 }))
         }
       />
+      {checks.error ? (
+        <CoreErrorPanel compact error={checks.error} onRetry={checks.refresh} />
+      ) : null}
       <fieldset disabled={busy} className="nb-stack connection-model-batch">
-        {rows.map((row) => (
-          <div key={row.id} id={'mapping-' + row.id}>
-            <Fold
-              title={row.upstream_model_id}
-              open={expansions[row.id] ?? rows.length <= 5}
-              onOpenChange={(open) => setExpansions((current) => ({ ...current, [row.id]: open }))}
-              meta={
-                states[row.id]?.complete && !(expansions[row.id] ?? rows.length <= 5)
-                  ? t('common.connections.mappingSaved')
-                  : states[row.id]?.missing && !states[row.id]?.complete
-                    ? `${t('user.services.mappingIncomplete')} · ${states[row.id].missing}`
-                    : undefined
+        {rows.map((row, index) => {
+          const compact = Boolean(initialTarget);
+          const open = expansions[row.id] ?? (!compact && rows.length <= 5);
+          const toggle = (value: boolean) =>
+            setExpansions((current) => ({ ...current, [row.id]: value }));
+          const state = states[row.id];
+          const remove =
+            onRemove && !state?.complete ? (
+              <button
+                type="button"
+                className="nb-btn nb-btn--ghost nb-btn--sm connection-model-remove"
+                aria-label={t('user.models.removeSelection', { name: row.upstream_model_id })}
+                disabled={locked}
+                onClick={() => onRemove(row.id)}
+              >
+                {t('common.remove')}
+              </button>
+            ) : null;
+          const settings = (
+            <PresetModelRow
+              accountId={accountId}
+              collapsed={!compact && !open}
+              rowId={row.id}
+              initialProvider={row.provider}
+              bulk={bulk}
+              catalogEntry={row.catalogEntry}
+              editableUpstream
+              grantsByEntry
+              onState={onState}
+              register={register}
+              mapping={{
+                model_id: row.upstream_model_id,
+                entries: Object.keys(grants).map((id) => ({
+                  entry_id: id,
+                  upstream_model_id: row.upstream_model_id,
+                  native_services: row.needs_service_selection ? [] : row.native_services,
+                })),
+              }}
+              entries={entries}
+              grants={grants}
+              check={checks.data?.[index]}
+              checking={checks.pending}
+              onNameConflict={checks.refresh}
+              savingBatch={savingBatch}
+              compact={
+                compact
+                  ? {
+                      open: rows.length <= 3 ? expansions[row.id] : open,
+                      toggle,
+                      individual: rows.length > 1,
+                      remove,
+                    }
+                  : undefined
               }
+            />
+          );
+          return (
+            <div
+              key={row.id}
+              id={'mapping-' + row.id}
+              role="group"
+              aria-label={row.upstream_model_id}
+              className="connection-model-row"
             >
-              <PresetModelRow
-                accountId={accountId}
-                collapsed={!(expansions[row.id] ?? rows.length <= 5)}
-                rowId={row.id}
-                initialProvider={row.provider || (initialTarget ? 'my' : '')}
-                bulk={bulk}
-                catalogEntry={row.catalogEntry}
-                editableUpstream
-                grantsByEntry
-                onState={onState}
-                register={register}
-                mapping={{
-                  model_id: row.upstream_model_id,
-                  entries: Object.keys(grants).map((id) => ({
-                    entry_id: id,
-                    upstream_model_id: row.upstream_model_id,
-                    native_services: row.needs_service_selection ? [] : row.native_services,
-                  })),
-                }}
-                entries={entries}
-                grants={grants}
-              />
-              {onRemove && (expansions[row.id] ?? rows.length <= 5) ? (
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--ghost"
-                  disabled={locked}
-                  onClick={() => onRemove(row.id)}
+              {compact ? (
+                settings
+              ) : (
+                <Fold
+                  title={row.upstream_model_id}
+                  open={open}
+                  onOpenChange={toggle}
+                  meta={
+                    state?.complete && !open
+                      ? t('common.connections.mappingSaved')
+                      : state?.missing && !state.complete
+                        ? `${t('user.services.mappingIncomplete')} · ${state.missing}`
+                        : undefined
+                  }
                 >
-                  {t('common.remove')}
-                </button>
-              ) : null}
-            </Fold>
-          </div>
-        ))}
+                  {settings}
+                </Fold>
+              )}
+              {!compact ? remove : null}
+            </div>
+          );
+        })}
       </fieldset>
       {attempted ? (
         <p role="status">
@@ -153,8 +209,12 @@ export function DirectoryBatch({
       ) : null}
       {remaining.length ? (
         <>
-          <Note>{t('common.connections.batchMappingHelp')}</Note>
-          {incomplete.length > 0 && (
+          {checks.pending ? (
+            <p className="nb-small nb-muted" role="status">
+              {t('user.models.checkingNames')}
+            </p>
+          ) : null}
+          {!checks.pending && incomplete.length > 0 && (
             <button
               type="button"
               className="nb-btn nb-btn--secondary"
@@ -163,7 +223,10 @@ export function DirectoryBatch({
                 setExpansions((previous) => ({ ...previous, [id]: true }));
                 requestAnimationFrame(() => {
                   const row = document.getElementById('mapping-' + id);
-                  row?.querySelector('summary')?.focus();
+                  (
+                    row?.querySelector<HTMLInputElement>('input[aria-invalid="true"]') ??
+                    row?.querySelector('summary')
+                  )?.focus();
                   row?.scrollIntoView?.({ block: 'nearest' });
                 });
               }}
@@ -174,9 +237,10 @@ export function DirectoryBatch({
           <button
             type="button"
             className="nb-btn nb-btn--primary"
-            disabled={locked || remaining.some((row) => !states[row.id]?.ready)}
+            disabled={locked || checks.pending || incomplete.length > 0}
             onClick={() => {
               setAttempted(true);
+              savingBatch.current = true;
               setBusy(true);
               void (async () => {
                 try {
@@ -187,6 +251,8 @@ export function DirectoryBatch({
                     }
                   }
                 } finally {
+                  savingBatch.current = false;
+                  void client.invalidateQueries({ queryKey: coreKeys.account(accountId) });
                   setBusy(false);
                 }
               })();

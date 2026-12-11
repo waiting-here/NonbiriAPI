@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	maxPersonalModels      = 10000
 	routeModelAdaptation   = "/api/models/{id}/request-adaptation"
 	routeModels            = "/api/models"
 	routeModel             = "/api/models/{id}"
@@ -224,7 +225,7 @@ func (r *Repository) CreateModel(ctx context.Context, userID int64, mutation Con
 	if decision.Kind == idempotency.Replay {
 		return r.replayModelMutation(decision)
 	}
-	modelLimit, err := readSiteLimitTx(ctx, tx, "default_model_limit", 1, 10000)
+	modelLimit, err := readSiteLimitTx(ctx, tx, "default_model_limit", 1, maxPersonalModels)
 	if err != nil {
 		return MutationResult[Model]{}, err
 	}
@@ -460,7 +461,7 @@ func (r *Repository) ListBindings(ctx context.Context, userID, modelID int64) (B
 	if err != nil {
 		return BindingsResponse{}, err
 	}
-	bindings, err := listBindingsTx(ctx, tx, userID, modelID)
+	bindings, err := readBindingsTx(ctx, tx, userID, modelID, true)
 	if err != nil {
 		return BindingsResponse{}, err
 	}

@@ -3,7 +3,20 @@ import { CoreErrorPanel } from '../components';
 import type { DiscoveryModel } from './types';
 import { Link, useLocation } from 'react-router';
 import { getModel } from '../api';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { isConflict } from '../request';
+import { CopyValue } from '@shared/components/CopyValue';
+import { CallNamePreview } from './CallNamePreview';
+import { RoutePreview, PreviewSources } from '../models/RoutePreview';
+import {
+  checkModelNames,
+  proposedName,
+  splitCallName,
+  useModelNameChecks,
+  type NameCheck,
+  type NameDraft,
+  type RouteModel,
+} from './modelNames';
 import { useTranslation } from 'react-i18next';
 import type { ModelMapping } from '@shared/connections';
 import type { NativeService } from '@shared/nativeServices';
@@ -13,7 +26,7 @@ import { NativeServicesField } from '@shared/components/NativeServicesField';
 import { Field, Fold, Note } from '@shared/components/ui';
 import { getCatalogPage, listModelsPage } from '../pageApi';
 import { ConnectionResourceList } from './ResourceList';
-import type { Endpoint, EndpointKey, Model } from '../types';
+import type { Endpoint, EndpointKey } from '../types';
 import { useConnectionOperation } from './useConnectionOperation';
 import { ConnectionOperationNotice } from './OperationNotice';
 export function PresetModels({
@@ -36,6 +49,7 @@ export function PresetModels({
           <PresetModelRow
             accountId={accountId}
             mapping={mapping}
+            preset
             entries={entries}
             grants={grants}
           />
@@ -49,6 +63,7 @@ export interface MappingSaveState {
   complete: boolean;
   locked: boolean;
   missing: string;
+  draft: NameDraft;
 }
 export function PresetModelRow({
   accountId,
@@ -61,6 +76,12 @@ export function PresetModelRow({
   editableUpstream = false,
   grantsByEntry = false,
   initialProvider = '',
+  preset = false,
+  compact,
+  check,
+  checking = false,
+  onNameConflict,
+  savingBatch,
   catalogEntry,
   onState,
   register,
@@ -72,6 +93,17 @@ export function PresetModelRow({
   editableUpstream?: boolean;
   grantsByEntry?: boolean;
   initialProvider?: string;
+  preset?: boolean;
+  compact?: {
+    open?: boolean;
+    toggle: (open: boolean) => void;
+    individual: boolean;
+    remove: ReactNode;
+  };
+  check?: NameCheck;
+  checking?: boolean;
+  onNameConflict?: () => void;
+  savingBatch?: RefObject<boolean>;
   catalogEntry?: DiscoveryModel['catalogEntry'];
   onState?: (id: string, state: MappingSaveState) => void;
   register?: (id: string, save: () => Promise<boolean>) => () => void;
@@ -86,8 +118,24 @@ export function PresetModelRow({
   const [edited, setEdited] = useState(false);
   const [generation, setGeneration] = useState(bulk?.generation ?? 0);
   const [services, setServices] = useState<Record<string, NativeService[] | null>>({});
-  const [provider, setProvider] = useState(initialProvider);
-  const [name, setName] = useState(mapping.model_id);
+  const [base, setBase] = useState(() => proposedName(initialProvider, mapping.model_id));
+  const [typedName, setTypedName] = useState<string>();
+  const [editedParts, setEditedParts] = useState<NameDraft>();
+  const [direct, setDirect] = useState(false);
+  const draft =
+    editedParts ?? (typedName === undefined ? base : splitCallName(typedName, base.provider));
+  const provider = draft.provider;
+  const baseModel = draft.model;
+  const standalone = useModelNameChecks(accountId, preset ? [draft] : []);
+  const plan = check ?? standalone.data?.[0];
+  const pending = checking || standalone.pending;
+  const name =
+    !editedParts && typedName === undefined ? (plan?.suggested_model ?? baseModel) : baseModel;
+  const fullName = typedName ?? provider + '/' + name;
+  const suggestion =
+    plan?.suggested_model && plan.suggested_model !== name
+      ? provider + '/' + plan.suggested_model
+      : undefined;
   const [typeOverride, setTypes] = useState<ModelType[]>();
   const usesOpenAIDefault = (entry: ModelMapping['entries'][number]) =>
     editableUpstream && isOpenAIConnector(entries[entry.entry_id]?.connector_type);
@@ -103,11 +151,7 @@ export function PresetModelRow({
       return defaultBindingServices(endpoint?.connector_type, available);
     return entry.native_services.length || known.length === 1 ? available : [];
   };
-  const defaultTypes = mapping.entries.flatMap((entry) =>
-    usesOpenAIDefault(entry) ? (suggestedServices(entry) ?? []) : entry.native_services,
-  );
-  const types = typeOverride ?? MODEL_TYPES.filter((type) => defaultTypes.includes(type));
-  const [model, setModel] = useState<Model | null>(null);
+  const [model, setModel] = useState<RouteModel | null>(null);
   const [catalogs, setCatalogs] = useState<Record<string, boolean>>({});
   const active = useRef('');
   const [complete, setComplete] = useState(false);
@@ -118,7 +162,7 @@ export function PresetModelRow({
   if (bulk && generation !== bulk.generation) {
     setGeneration(bulk.generation);
     if (!edited && !model) {
-      if (bulk.provider.trim()) setProvider(bulk.provider.trim());
+      if (bulk.provider.trim()) setBase((prev) => ({ ...prev, provider: bulk.provider.trim() }));
       if (bulk.types.length) setTypes(bulk.types);
       if (bulk.services.length) {
         const next = { ...services };
@@ -136,12 +180,17 @@ export function PresetModelRow({
       }
     }
   }
-  const operation = useConnectionOperation(accountId, (result) => {
-    if (result.kind === 'model') setModel(result.model);
-    if (result.kind === 'manual')
-      setCatalogs((previous) => ({ ...previous, [active.current]: true }));
-    if (result.kind === 'binding') setComplete(true);
-  });
+  const operation = useConnectionOperation(
+    accountId,
+    (result) => {
+      if (result.kind === 'model') setModel(result.model);
+      if (result.kind === 'manual')
+        setCatalogs((previous) => ({ ...previous, [active.current]: true }));
+      if (result.kind === 'binding') setComplete(true);
+    },
+    undefined,
+    { deferRefetch: () => Boolean(savingBatch?.current) },
+  );
   const locked =
     reviewing ||
     operation.isPending ||
@@ -157,7 +206,37 @@ export function PresetModelRow({
       ? [{ entry, endpoint, key, services: selected }]
       : [];
   });
+  const sources = mapping.entries.flatMap((entry) => {
+    const endpoint = entries[entry.entry_id];
+    const key = endpoint ? grants[grantsByEntry ? entry.entry_id : endpoint.id] : undefined;
+    if (!endpoint || !key || !selectedServices(entry)) return [];
+    return [
+      {
+        service: endpoint.connection_name || endpoint.note || endpoint.base_url,
+        label: key.credential_note || key.note,
+        head: key.display_head,
+        tail: key.display_tail,
+        upstream: names[entry.entry_id] ?? entry.upstream_model_id,
+      },
+    ];
+  });
+  const selectedNative = targets.flatMap((target) => target.services);
+  const [needsInitialChoice] = useState(() => !selectedNative.length);
+  const optionsOpen = compact?.open ?? needsInitialChoice;
+  const convertedChat = selectedNative.some(
+    (service) =>
+      service === 'anthropic_messages' ||
+      service === 'gemini_generate_content' ||
+      service === 'gateway_text',
+  );
+  const types =
+    typeOverride ??
+    MODEL_TYPES.filter(
+      (type) => selectedNative.includes(type) || (type === 'chat_completions' && convertedChat),
+    );
   const save = async () => {
+    if (!ready || locked || complete) return false;
+    let creating = false;
     try {
       for (const target of targets) {
         const identity =
@@ -187,11 +266,13 @@ export function PresetModelRow({
       }
       let saved = model;
       if (!saved) {
+        creating = true;
         const result = await operation.run({
           kind: 'model',
           row: mapping.model_id,
           input: { provider: provider.trim(), model: name.trim(), model_types: types },
         });
+        creating = false;
         if (result.kind === 'model') saved = result.model;
       }
       if (!saved) return false;
@@ -219,7 +300,8 @@ export function PresetModelRow({
         },
       });
       return true;
-    } catch {
+    } catch (error) {
+      if (creating && isConflict(error)) (onNameConflict ?? standalone.refresh)();
       return false;
     }
   };
@@ -258,7 +340,13 @@ export function PresetModelRow({
         });
         setMissingSource(false);
       }
-      setModel(current);
+      if (existing || direct) {
+        const [refreshed] = await checkModelNames(
+          [{ provider: current.provider, model: current.model }],
+          new AbortController().signal,
+        );
+        setModel(refreshed?.existing?.id === current.id ? refreshed.existing : current);
+      } else setModel(current);
       operation.reset();
     } catch (error) {
       setReadError(error as Error);
@@ -266,7 +354,25 @@ export function PresetModelRow({
       setReviewing(false);
     }
   };
+  const nameError =
+    plan?.invalid || !provider.trim() || !name.trim()
+      ? t('user.models.callNameInvalid')
+      : suggestion
+        ? t('user.models.nameTaken')
+        : undefined;
+  const duplicateSource = Boolean(
+    (existing || direct) &&
+    model?.browse?.preview.some((item) =>
+      targets.some(
+        (target) =>
+          item.endpoint_key_id === target.key.id &&
+          item.upstream_model_id ===
+            (names[target.entry.entry_id] ?? target.entry.upstream_model_id),
+      ),
+    ),
+  );
   const missing = [
+    duplicateSource && t('user.models.sourceAlreadyAdded'),
     missingSource &&
       targets.some(
         (target) =>
@@ -278,37 +384,52 @@ export function PresetModelRow({
       (target) => !(names[target.entry.entry_id] ?? target.entry.upstream_model_id).trim(),
     ) && t('common.connections.upstreamModel'),
     !model && existing && t('common.connections.existingModel'),
-    !model && !existing && !provider.trim() && t('common.connections.provider'),
-    !model && !existing && !name.trim() && t('common.connections.model'),
+    !model && !existing && nameError,
     !model && !existing && !types.length && t('common.modelTypes.title'),
   ]
     .filter(Boolean)
     .join(' · ');
-  const ready = !missing;
+  const ready = !missing && (Boolean(model) || !pending);
   const identity = rowId ?? mapping.model_id;
   useEffect(() => {
-    onState?.(identity, { ready, complete, locked, missing });
-  }, [onState, identity, ready, complete, locked, missing]);
+    onState?.(identity, {
+      ready,
+      complete,
+      locked,
+      missing,
+      draft: { provider, model: baseModel },
+    });
+  }, [onState, identity, ready, complete, locked, missing, provider, baseModel]);
   useEffect(() => {
     return register?.(identity, save);
   });
   if (collapsed) return null;
   if (complete)
     return (
-      <div className="nb-stack">
+      <div className="nb-stack nb-stack--sm">
         <Note tone="ok">{t('common.connections.mappingSaved')}</Note>
         {model ? (
-          <Link
-            className="nb-btn nb-btn--secondary connection-model-link"
-            to={'/models?model_id=' + encodeURIComponent(model.id)}
-            state={{ returnTo: location.pathname + location.search }}
-          >
-            {model.full_name}
-          </Link>
+          <RoutePreview
+            sources={sources}
+            existing={direct || existing ? model : undefined}
+            adding={direct || existing}
+            name={
+              <>
+                <Link
+                  className="core-mono connection-model-link"
+                  to={'/models?model_id=' + encodeURIComponent(model.id)}
+                  state={{ returnTo: location.pathname + location.search }}
+                >
+                  {model.full_name}
+                </Link>
+                <CopyValue value={model.full_name} label={model.full_name} showValue={false} />
+              </>
+            }
+          />
         ) : null}
       </div>
     );
-  return (
+  const options = (
     <div className="nb-stack">
       {mapping.entries.map((entry) => {
         const endpoint = entries[entry.entry_id];
@@ -316,28 +437,32 @@ export function PresetModelRow({
         const selected = selectedServices(entry);
         return (
           <div key={entry.entry_id} className="nb-stack nb-stack--sm">
-            <label className="core-checkbox">
-              <input
-                type="checkbox"
-                checked={Boolean(selected)}
-                disabled={locked || !key}
-                onChange={(event) => {
-                  setEdited(true);
-                  const selected = !event.target.checked
-                    ? null
-                    : usesOpenAIDefault(entry) ||
-                        (!editableUpstream && entry.native_services.length)
-                      ? (suggestedServices(entry) ?? [])
-                      : (key?.native_services ?? []);
-                  setServices((previous) => ({ ...previous, [entry.entry_id]: selected }));
-                }}
-              />
-              <span>
-                {(endpoint?.note || endpoint?.base_url || t('common.connections.entryNotCreated')) +
-                  ' · ' +
-                  entry.upstream_model_id}
-              </span>
-            </label>
+            {!compact ? (
+              <label className="core-checkbox">
+                <input
+                  type="checkbox"
+                  checked={Boolean(selected)}
+                  disabled={locked || !key}
+                  onChange={(event) => {
+                    setEdited(true);
+                    const selected = !event.target.checked
+                      ? null
+                      : usesOpenAIDefault(entry) ||
+                          (!editableUpstream && entry.native_services.length)
+                        ? (suggestedServices(entry) ?? [])
+                        : (key?.native_services ?? []);
+                    setServices((previous) => ({ ...previous, [entry.entry_id]: selected }));
+                  }}
+                />
+                <span>
+                  {(endpoint?.note ||
+                    endpoint?.base_url ||
+                    t('common.connections.entryNotCreated')) +
+                    ' · ' +
+                    entry.upstream_model_id}
+                </span>
+              </label>
+            ) : null}
             {editableUpstream && selected ? (
               <Field
                 label={
@@ -370,7 +495,6 @@ export function PresetModelRow({
                 onChange={(value) => {
                   setEdited(true);
                   setServices((previous) => ({ ...previous, [entry.entry_id]: value }));
-                  if (!types.length) setTypes(MODEL_TYPES.filter((type) => value.includes(type)));
                 }}
                 disabled={locked}
               />
@@ -386,7 +510,10 @@ export function PresetModelRow({
             type="button"
             className="nb-btn nb-btn--secondary"
             disabled={locked}
-            onClick={() => setExisting((value) => !value)}
+            onClick={() => {
+              setExisting((value) => !value);
+              operation.reset();
+            }}
           >
             {t(
               existing
@@ -410,7 +537,14 @@ export function PresetModelRow({
                   key: 'name',
                   cell: 'title',
                   header: t('common.connections.model'),
-                  render: (row) => row.full_name,
+                  render: (row) => (
+                    <>
+                      <bdi className="core-mono">{row.full_name}</bdi>
+                      {row.browse?.preview.length ? (
+                        <PreviewSources preview={row.browse.preview} />
+                      ) : null}
+                    </>
+                  ),
                 },
                 {
                   key: 'select',
@@ -434,32 +568,36 @@ export function PresetModelRow({
             />
           ) : (
             <>
-              <Field label={t('common.connections.provider')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    value={provider}
-                    disabled={locked}
-                    onChange={(event) => {
-                      setEdited(true);
-                      setProvider(event.target.value);
-                    }}
-                  />
-                )}
-              </Field>
-              <Field label={t('common.connections.model')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    value={name}
-                    disabled={locked}
-                    onChange={(event) => {
-                      setEdited(true);
-                      setName(event.target.value);
-                    }}
-                  />
-                )}
-              </Field>
+              {!compact ? (
+                <>
+                  <Field label={t('common.connections.provider')}>
+                    {(props) => (
+                      <input
+                        {...props}
+                        value={provider}
+                        disabled={locked}
+                        onChange={(event) => {
+                          setEdited(true);
+                          setEditedParts({ provider: event.target.value, model: name });
+                        }}
+                      />
+                    )}
+                  </Field>
+                  <Field label={t('common.connections.model')}>
+                    {(props) => (
+                      <input
+                        {...props}
+                        value={name}
+                        disabled={locked}
+                        onChange={(event) => {
+                          setEdited(true);
+                          setEditedParts({ provider, model: event.target.value });
+                        }}
+                      />
+                    )}
+                  </Field>
+                </>
+              ) : null}
               <ModelTypesField
                 value={types}
                 onChange={(value) => {
@@ -471,7 +609,7 @@ export function PresetModelRow({
             </>
           )}
         </>
-      ) : existing ? (
+      ) : direct ? null : existing ? (
         <Note
           action={
             <button
@@ -495,6 +633,101 @@ export function PresetModelRow({
           {t('common.connections.modelSaved')} · {model.full_name}
         </Note>
       )}
+    </div>
+  );
+  const onNameChange = (value: string) => {
+    setEdited(true);
+    if (compact) setTypedName(value);
+    else setEditedParts(splitCallName(value, provider));
+    if (operation.outcome === 'conflict') operation.reset();
+  };
+  const collision = direct && model ? model : plan?.existing;
+  const choose = (next: RouteModel | null) => {
+    setModel(next);
+    setDirect(Boolean(next));
+    setReadError(undefined);
+    operation.reset();
+  };
+  return (
+    <div className="nb-stack nb-stack--sm">
+      {standalone.error ? (
+        <CoreErrorPanel compact error={standalone.error} onRetry={standalone.refresh} />
+      ) : null}
+      {!existing && (!model || direct) && compact ? (
+        <CallNamePreview
+          value={fullName}
+          error={nameError}
+          suggested={suggestion}
+          disabled={locked}
+          match={collision ?? undefined}
+          attached={direct}
+          sources={sources}
+          onChange={onNameChange}
+          onAttach={choose}
+        />
+      ) : compact && model ? (
+        <RoutePreview
+          name={<bdi className="core-mono">{model.full_name}</bdi>}
+          existing={existing ? model : undefined}
+          adding={existing}
+          sources={sources}
+        />
+      ) : null}
+      {!compact && !existing && (!model || direct) && collision ? (
+        <Note
+          action={
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={locked}
+              onClick={() => choose(direct ? null : collision)}
+            >
+              {t(direct ? 'user.models.keepSeparate' : 'user.models.attachExisting')}
+            </button>
+          }
+        >
+          {t('user.models.inUse', { name: collision.full_name })}
+          <RoutePreview
+            name={<bdi className="core-mono">{collision.full_name}</bdi>}
+            existing={collision}
+            sources={direct ? sources : undefined}
+            adding
+          />
+        </Note>
+      ) : null}
+      {compact ? (
+        <div className="connection-model-actions">
+          <Fold
+            plain
+            title={t('user.models.routeOptions')}
+            open={optionsOpen}
+            onOpenChange={compact.toggle}
+            meta={missing && !nameError && !duplicateSource ? missing : undefined}
+            lazy
+          >
+            {options}
+          </Fold>
+          {compact.remove}
+        </div>
+      ) : (
+        options
+      )}
+      {!compact && !model && !existing && nameError ? (
+        <Note tone="warn">
+          {nameError}{' '}
+          {suggestion ? (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary nb-btn--sm"
+              disabled={locked}
+              onClick={() => onNameChange(suggestion)}
+            >
+              {t('user.models.useSuggestion', { name: suggestion })}
+            </button>
+          ) : null}
+        </Note>
+      ) : null}
+      {duplicateSource ? <Note tone="warn">{t('user.models.sourceAlreadyAdded')}</Note> : null}
       {readError ? (
         <CoreErrorPanel compact error={readError} onRetry={() => void reviewCurrent()} />
       ) : null}
@@ -513,14 +746,16 @@ export function PresetModelRow({
           {t('common.connections.useCurrentRevision')}
         </button>
       ) : null}
-      <button
-        type="button"
-        className="nb-btn nb-btn--primary"
-        disabled={locked || !ready}
-        onClick={() => void save()}
-      >
-        {t('common.connections.saveMapping')}
-      </button>
+      {!compact || (optionsOpen && compact.individual) ? (
+        <button
+          type="button"
+          className={compact ? 'nb-btn nb-btn--secondary' : 'nb-btn nb-btn--primary'}
+          disabled={locked || !ready}
+          onClick={() => void save()}
+        >
+          {t('common.connections.saveMapping')}
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -62,8 +62,8 @@ func TestRegisterRoutesAndCallerKeyHTTPContract(t *testing.T) {
 	if err := RegisterRoutes(registrar, environment.repository); err != nil {
 		t.Fatalf("RegisterRoutes: %v", err)
 	}
-	if len(registrar.handlers) != 62 {
-		t.Fatalf("registered routes = %d, want 62", len(registrar.handlers))
+	if len(registrar.handlers) != 63 {
+		t.Fatalf("registered routes = %d, want 63", len(registrar.handlers))
 	}
 	for _, key := range []string{
 		"GET /api/endpoints", "DELETE /api/endpoints/{id}/keys/{keyId}",
@@ -74,7 +74,7 @@ func TestRegisterRoutesAndCallerKeyHTTPContract(t *testing.T) {
 		"GET /api/endpoints/{id}/keys/{keyId}/bindings",
 		"POST /api/endpoints/{id}/keys/{keyId}/models/refresh",
 		"PATCH /api/endpoints/{id}/keys/{keyId}/models/manual/{entryId}",
-		"POST /api/models/{id}/bindings/batch", "PUT /api/models/{id}/bindings/order",
+		"POST /api/models/name-check", "POST /api/models/{id}/bindings/batch", "PUT /api/models/{id}/bindings/order",
 		"GET /api/models/{id}/request-adaptation", "PUT /api/models/{id}/request-adaptation",
 		"GET /api/caller-key", "POST /api/caller-key/regenerate",
 	} {

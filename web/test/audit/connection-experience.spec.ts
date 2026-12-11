@@ -2755,12 +2755,24 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
     await all.click();
     expect((await fresh).status()).toBe(200);
     await expect(selected(200)).toBeVisible();
-    await expect(directory.locator('.connection-model-batch > details[open]')).toHaveCount(0);
+    await expect(directory.locator('.connection-model-row')).toHaveCount(200);
+    await expect(directory.locator('.connection-model-row details[open]')).toHaveCount(0);
     await directory.getByRole('button', { name: services.clearSelected }).click();
     await search.fill(modelName(199));
     await search.press('Enter');
     await last.check();
-    const mapping = await openFold(directory.locator('.connection-model-batch'), modelName(199));
+    const mapping = directory.getByRole('group', { name: modelName(199), exact: true });
+    const saveSelected = directory.getByRole('button', {
+      name: c.saveSelectedModels.replace('{{count}}', '1'),
+      exact: true,
+    });
+    const retry = directory.getByRole('button', {
+      name: c.retryUnfinishedModels.replace('{{count}}', '1'),
+      exact: true,
+    });
+    await expect(mapping.getByLabel(userEn.user.models.callName, { exact: true })).toHaveValue(
+      'scope/' + modelName(199),
+    );
     await remove(replacement);
     const create = responseFor(page, 'POST', '/api/models');
     const stale = page.waitForResponse(
@@ -2768,7 +2780,7 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname.endsWith('/bindings/batch-receipt'),
     );
-    await mapping.getByRole('button', { name: c.saveMapping }).click();
+    await saveSelected.click();
     modelId = ((await (await create).json()) as Identity).id;
     expect((await stale).status()).toBe(409);
     await expect(mapping.getByText(services.selectionChanged, { exact: true })).toBeVisible();
@@ -2776,10 +2788,10 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
       (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
     ).toHaveLength(0);
     await mapping.getByRole('button', { name: c.useCurrentRevision }).click();
-    await expect(mapping.getByRole('button', { name: c.saveMapping })).toBeDisabled();
+    await expect(retry).toBeDisabled();
     await replace();
     await mapping.getByRole('button', { name: c.useCurrentRevision }).click();
-    await mapping.getByRole('button', { name: c.saveMapping }).click();
+    await retry.click();
     await expect(mapping.getByText(c.mappingSaved, { exact: true })).toBeVisible();
     expect(
       (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
@@ -2848,6 +2860,14 @@ test('model imports reuse manual support after reopening and resume after a mode
       target.endpoint.id +
       '&key_id=' +
       target.key.id;
+    const saveSelection = page
+      .getByRole('button', { name: c.saveSelectedModels.replace('{{count}}', '1'), exact: true })
+      .or(
+        page.getByRole('button', {
+          name: c.retryUnfinishedModels.replace('{{count}}', '1'),
+          exact: true,
+        }),
+      );
     const prepare = async (upstreamName: string, modelName: string) => {
       await page.goto(destination);
       const pairModels = page.locator('.service-key-models');
@@ -2857,25 +2877,19 @@ test('model imports reuse manual support after reopening and resume after a mode
         .getByRole('button', { name: services.chooseManualModels, exact: true })
         .click();
       await pairModels.getByRole('checkbox', { name: upstream, exact: true }).check();
-      const row = await openFold(page.locator('.connection-model-batch'), upstream);
-      await row.getByRole('checkbox', { name: tag + ' · ' + upstream, exact: true }).check();
-      if (upstreamName !== upstream)
+      const row = pairModels.getByRole('group', { name: upstream, exact: true });
+      if (upstreamName !== upstream) {
+        await row.locator('summary').first().click();
         await row.getByLabel(c.upstreamModel + ' · ' + tag, { exact: true }).fill(upstreamName);
+      }
       await row
-        .getByRole('group', { name: common.common.nativeServices.title, exact: true })
-        .getByRole('checkbox', { name: native.chat_completions, exact: true })
-        .check();
-      await row.getByLabel(c.provider, { exact: true }).fill(provider);
-      await row.getByLabel(c.model, { exact: true }).fill(modelName);
-      await row
-        .getByRole('group', { name: common.common.modelTypes.title, exact: true })
-        .getByRole('checkbox', { name: native.chat_completions, exact: true })
-        .check();
+        .getByLabel(userEn.user.models.callName, { exact: true })
+        .fill(provider + '/' + modelName);
       return row;
     };
     const save = async (row: Locator, upstreamName: string) => {
       const written = responseFor(page, 'POST', '/api/models');
-      await row.getByRole('button', { name: c.saveMapping, exact: true }).click();
+      await saveSelection.click();
       const response = await written;
       expect(response.status()).toBe(201);
       const model = (await response.json()) as Identity;
@@ -2903,13 +2917,27 @@ test('model imports reuse manual support after reopening and resume after a mode
 
     const fresh = 'fresh-' + randomUUID().slice(0, 8);
     const row = await prepare(fresh, firstName);
+    await expect(row.getByRole('radio', { name: userEn.user.models.attachExisting })).toBeVisible();
+    await expect(saveSelection).toBeDisabled();
+    expect(manualWrites).toHaveLength(0);
+    // A second tab takes a free name after the preview, before submission.
+    const contested = 'contested-' + randomUUID().slice(0, 8);
+    const callName = row.getByLabel(userEn.user.models.callName, { exact: true });
+    await callName.fill(provider + '/' + contested);
+    await expect(saveSelection).toBeEnabled();
+    const competitor = await userAPI<Identity>(owner, '/api/models', 'POST', {
+      provider,
+      model: contested,
+    });
+    models.push(competitor.id);
     const failed = responseFor(page, 'POST', '/api/models');
-    await row.getByRole('button', { name: c.saveMapping, exact: true }).click();
+    await saveSelection.click();
     expect((await failed).status()).toBe(409);
     await expect(row.getByText(c.mappingSaved, { exact: true })).toHaveCount(0);
     expect(manualWrites).toHaveLength(1);
-    await expect(row.getByLabel(c.model, { exact: true })).toBeEnabled();
-    await row.getByLabel(c.model, { exact: true }).fill('recovered-' + randomUUID().slice(0, 8));
+    await expect(row.getByRole('radio', { name: userEn.user.models.attachExisting })).toBeVisible();
+    await expect(callName).toHaveValue(provider + '/' + contested);
+    await callName.fill(provider + '/recovered-' + randomUUID().slice(0, 8));
     await save(row, fresh);
     expect(manualWrites).toHaveLength(1);
     const final = await userAPI<{ manual_entries: { upstream_model_id: string }[] }>(
