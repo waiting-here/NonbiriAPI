@@ -1753,7 +1753,7 @@ export function ModelsPanel({
           }}
         />
       ) : null}
-      {!canRead && !creating ? <StewardPermissionNotice /> : null}
+      {!canRead && !creating && (selectedId || !canCreate) ? <StewardPermissionNotice /> : null}
       {canRead && !selectedId && !creating ? (
         <Card className="nb-wide-table-region">
           <FilterBar

@@ -1710,7 +1710,6 @@ export function DonationsPanel({
                   onReviewed={(value) => {
                     setReceipt(value);
                     setUseReceipt(null);
-                    setNoNext(false);
                   }}
                   onUsesReviewed={(results, labels) => {
                     setReceipt(null);
