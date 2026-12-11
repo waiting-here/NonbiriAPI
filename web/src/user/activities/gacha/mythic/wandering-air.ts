@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { loadMythicImage } from './character';
 import { wanderingAirLayers, type WanderingAirLayer } from './wandering-air-layers';
 
@@ -27,7 +28,7 @@ export async function createWanderingAir(
         }
       }),
     );
-    controller.signal.throwIfAborted();
+    throwIfAborted(controller.signal);
   } catch (error) {
     controller.abort();
     images.forEach((image) => {

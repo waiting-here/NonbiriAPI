@@ -1,3 +1,5 @@
+import { withSignal } from '@shared/query/cancellation';
+import type { ApiRequestOptions } from '@shared/query/http';
 import { decoded, idempotentOptions, queryPath } from './api';
 import { charityScopePath } from './charityScope';
 import {
@@ -95,6 +97,14 @@ export function normalizeManagedDiscovery(value: unknown): DiscoveryEvidence {
   return evidence;
 }
 
+function discoveryRequest<T>(
+  path: string,
+  decode: (value: unknown) => T,
+  options?: ApiRequestOptions,
+) {
+  return withSignal([], (signal) => decoded(path, decode, { ...options, signal }), 10_000);
+}
+
 export function selectDonationDiscoveries(
   role: CharityRole,
   donationID: string | null,
@@ -102,7 +112,7 @@ export function selectDonationDiscoveries(
   modelID?: string,
 ): Promise<DiscoverySelection> {
   if (donationID !== null) decimalID(donationID, 'donation id');
-  return decoded(
+  return discoveryRequest(
     charityScopePath(`${base(role)}/donation-keys/models/refresh/selection`, modelID),
     (value) => {
       const body = record(value, ['items', 'next_cursor'], 'discovery selection');
@@ -129,7 +139,6 @@ export function selectDonationDiscoveries(
     {
       method: 'POST',
       json: { donation_id: donationID, cursor },
-      signal: AbortSignal.timeout(10000),
     },
   );
 }
@@ -140,7 +149,7 @@ export function startDonationDiscovery(
   key: string,
   modelID?: string,
 ): Promise<DiscoveryEvidence> {
-  return decoded(
+  return discoveryRequest(
     charityScopePath(`${path(role, item)}/refresh`, modelID),
     (value) => {
       const body = record(value, ['operation_id', 'evidence'], 'accepted discovery');
@@ -155,7 +164,6 @@ export function startDonationDiscovery(
       ...(item.use_id
         ? { json: { use_id: item.use_id, expected_revision: item.expected_revision } }
         : {}),
-      signal: AbortSignal.timeout(10000),
     }),
   );
 }
@@ -165,7 +173,7 @@ export function readDonationDiscovery(
   item: DiscoveryRef,
   modelID?: string,
 ): Promise<DiscoveryEvidence> {
-  return decoded(
+  return discoveryRequest(
     charityScopePath(
       queryPath(`${path(role, item)}/discovery`, {
         use_id: item.use_id,
@@ -174,8 +182,5 @@ export function readDonationDiscovery(
       modelID,
     ),
     normalizeManagedDiscovery,
-    {
-      signal: AbortSignal.timeout(10000),
-    },
   );
 }

@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { eyelidProfileWidth } from '@shared/animation/illustration';
 import { eyelidShader } from './eyelid-shader';
 import { highResolutionArt } from '../art-resolution';
@@ -95,7 +96,7 @@ export async function createEncoreScene(
       ...(!options.characterOnly ? [source('background')] : []),
       source('eye-skin'),
     ]);
-    controller.signal.throwIfAborted();
+    throwIfAborted(controller.signal);
   } catch (error) {
     controller.abort();
     loaded.forEach((im) => {

@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { eyelidProfileWidth, eyelidShader } from '@shared/animation/illustration';
 import { highResolutionArt } from '../art-resolution';
 import { cardEyelids } from '../card-eyelids';
@@ -188,7 +189,7 @@ export async function createClassicScene(
         ? Promise.all([load(environment.base), ...environment.parts.map((part) => load(part.path))])
         : Promise.resolve(undefined),
     ] as const);
-    charge.signal.throwIfAborted();
+    throwIfAborted(charge.signal);
   } catch (error) {
     charge.abort();
     loaded.forEach((image) => (image.src = ''));

@@ -724,6 +724,12 @@ for (const role of ['admin', 'steward', 'user'] as const)
   test(`${role} responsive log presentation preserves results and touch controls`, async ({
     page,
   }) => {
+    if (role === 'user') {
+      await page.addInitScript(() => {
+        Object.defineProperty(AbortSignal, 'any', { value: undefined });
+        Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', { value: undefined });
+      });
+    }
     const { origin, guard } = await prepare(page, role, 'en', 1440);
     const path =
       role === 'admin' ? '/admin/api/logs' : role === 'steward' ? '/api/steward/logs' : '/api/logs';
