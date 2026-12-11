@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/big"
 	"sort"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 )
@@ -522,7 +523,25 @@ FROM credit_compaction WHERE id=1`, plan.spec.meta.OperationID, string(plan.spec
 	return Result{}, false, nil
 }
 
+const selectLedgerOperation = `
+SELECT id,ledger_seq,kind,source_type,source_id,source_seq,actor_user_id,
+ donation_credit_user_id,donation_credit_delta_sign,donation_credit_delta_mag,
+ donation_credit_after,reason,created_at,compacted
+FROM credit_operations`
+
 func loadResult(ctx context.Context, tx *sql.Tx, operationID string) (Result, error) {
+	result, err := scanLedgerOperation(tx.QueryRowContext(ctx, selectLedgerOperation+" WHERE id=?", operationID))
+	if err != nil {
+		return Result{}, err
+	}
+	results := []Result{result}
+	if err := loadLedgerEntries(ctx, tx, results); err != nil {
+		return Result{}, err
+	}
+	return results[0], nil
+}
+
+func scanLedgerOperation(row interface{ Scan(...any) error }) (Result, error) {
 	var (
 		result        Result
 		kind, typ     string
@@ -535,11 +554,7 @@ func loadResult(ctx context.Context, tx *sql.Tx, operationID string) (Result, er
 		reason        sql.NullString
 		compacted     bool
 	)
-	err := tx.QueryRowContext(ctx, `
-SELECT id,ledger_seq,kind,source_type,source_id,source_seq,actor_user_id,
- donation_credit_user_id,donation_credit_delta_sign,donation_credit_delta_mag,
- donation_credit_after,reason,created_at,compacted
-FROM credit_operations WHERE id=?`, operationID).Scan(
+	err := row.Scan(
 		&result.OperationID, &result.LedgerSeq, &kind, &typ, &result.SourceID, &sourceSeqRaw, &actor,
 		&donationUser, &donationSign, &donationMag, &donationAfter, &reason, &result.CreatedAt, &compacted)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -584,67 +599,88 @@ FROM credit_operations WHERE id=?`, operationID).Scan(
 	if !ok || string(wantType) != result.SourceType {
 		return Result{}, ErrInvariant
 	}
+	return result, nil
+}
 
+// Both normal replays and a recovery page use the same per-operation rules.
+// Entries are keyed by operation ID, whose order need not match ledger_seq.
+func loadLedgerEntries(ctx context.Context, tx *sql.Tx, results []Result) error {
+	if len(results) == 0 {
+		return nil
+	}
+	ids := make([]any, len(results))
+	byID := make(map[string]*Result, len(results))
+	for i := range results {
+		id := results[i].OperationID
+		ids[i] = id
+		byID[id] = &results[i]
+	}
 	rows, err := tx.QueryContext(ctx, `
-SELECT line_no,account_id,account_kind_snapshot,asset_type,delta_sign,delta_mag,balance_after_sign,balance_after_mag
-FROM credit_entries WHERE operation_id=? ORDER BY line_no`, operationID)
+SELECT operation_id,line_no,account_id,account_kind_snapshot,asset_type,delta_sign,delta_mag,balance_after_sign,balance_after_mag
+FROM credit_entries WHERE operation_id IN (?`+strings.Repeat(",?", len(ids)-1)+`) ORDER BY operation_id,line_no`, ids...)
 	if err != nil {
-		return Result{}, classifySQLError("load ledger entries", err)
+		return classifySQLError("load ledger entries", err)
 	}
 	defer rows.Close()
-	totals := assetTotals()
-	expectedLine := 0
 	for rows.Next() {
 		var (
-			entry     Entry
-			accountID sql.NullInt64
-			kind      string
-			deltaSign int
-			deltaMag  []byte
-			afterSign sql.NullInt64
-			afterMag  []byte
+			operationID string
+			entry       Entry
+			accountID   sql.NullInt64
+			kind        string
+			deltaSign   int
+			deltaMag    []byte
+			afterSign   sql.NullInt64
+			afterMag    []byte
 		)
-		if err := rows.Scan(&entry.LineNo, &accountID, &kind, &entry.Asset, &deltaSign, &deltaMag, &afterSign, &afterMag); err != nil {
-			return Result{}, classifySQLError("scan ledger entry", err)
+		if err := rows.Scan(&operationID, &entry.LineNo, &accountID, &kind, &entry.Asset, &deltaSign, &deltaMag, &afterSign, &afterMag); err != nil {
+			return classifySQLError("scan ledger entry", err)
 		}
-		if entry.LineNo != expectedLine {
-			return Result{}, ErrInvariant
+		result := byID[operationID]
+		if result == nil || entry.LineNo != len(result.Entries) {
+			return ErrInvariant
 		}
-		expectedLine++
+		var ok bool
 		entry.AccountKind, ok = parseAccountKind(kind)
 		if !ok || !entry.Asset.valid() {
-			return Result{}, ErrInvariant
+			return ErrInvariant
 		}
 		if accountID.Valid {
 			entry.AccountID = accountID.Int64
 		}
 		entry.Delta, err = amountFromParts(deltaSign, deltaMag)
 		if err != nil || !validAssetAmount(entry.Asset, entry.Delta) {
-			return Result{}, ErrInvariant
+			return ErrInvariant
 		}
 		if entry.AccountKind == AccountUser {
 			if afterSign.Valid || len(afterMag) != 0 {
-				return Result{}, ErrInvariant
+				return ErrInvariant
 			}
 		} else {
 			if !afterSign.Valid {
-				return Result{}, ErrInvariant
+				return ErrInvariant
 			}
 			value, decodeErr := amountFromParts(int(afterSign.Int64), afterMag)
 			if decodeErr != nil || !validAssetAmount(entry.Asset, value) || (entry.AccountKind == AccountPool || entry.AccountKind == AccountPlatform) && value.Sign() < 0 {
-				return Result{}, ErrInvariant
+				return ErrInvariant
 			}
 			entry.BalanceAfter = &value
 		}
-		total := totals[entry.Asset]
-		total.Add(total, entry.Delta.Big())
 		result.Entries = append(result.Entries, entry)
 	}
 	if err := rows.Err(); err != nil {
-		return Result{}, classifySQLError("iterate ledger entries", err)
+		return classifySQLError("iterate ledger entries", err)
 	}
-	if !conserved(totals) || len(result.Entries) == 1 || len(result.Entries) == 0 && result.Kind != KindAdminUserAdjustment && result.Kind != KindAntiAbusePenalty && result.Kind != KindAccountDeleteZero && result.Kind != KindGachaThemeReward && result.Kind != KindLakeCollectionReward {
-		return Result{}, ErrInvariant
+	for i := range results {
+		result := &results[i]
+		totals := assetTotals()
+		for _, entry := range result.Entries {
+			total := totals[entry.Asset]
+			total.Add(total, entry.Delta.Big())
+		}
+		if !conserved(totals) || len(result.Entries) == 1 || len(result.Entries) == 0 && result.Kind != KindAdminUserAdjustment && result.Kind != KindAntiAbusePenalty && result.Kind != KindAccountDeleteZero && result.Kind != KindGachaThemeReward && result.Kind != KindLakeCollectionReward {
+			return ErrInvariant
+		}
 	}
-	return result, nil
+	return nil
 }

@@ -2,7 +2,7 @@
 import os
 import shutil
 
-from candidate import scan
+from candidate import ReceiveSink, scan
 from common import digest, identity, load, lock, private_dir, publish, require, sync_dir
 
 
@@ -46,23 +46,17 @@ def receive_expanded(store, decl, csha, incoming, parent, reserve):
             f.flush()
             os.fchmod(f.fileno(),0o400)
             os.fsync(f.fileno())
-        class Sink:
-            def __init__(self,f):
-                self.f=f
-            def write(self,data):
-                require(shutil.disk_usage(self.f.name).free>=reserve+len(data),"receiving reserve reached")
-                require(self.f.write(data)==len(data),"short receive write")
         if not packed.exists():
             require(not raw.exists(),"unexpected expanded target")
             with ptmp.open("xb") as po,rtmp.open("xb") as ro:
-                scan(incoming,c,raw_out=Sink(ro),packed_out=Sink(po))
+                scan(incoming,c,raw_out=ReceiveSink(ro,reserve),packed_out=ReceiveSink(po,reserve))
                 sync(po)
                 sync(ro)
             os.rename(ptmp,packed)
             sync_dir(store)
         elif not raw.exists():
             with packed.open("rb") as src,rtmp.open("xb") as ro:
-                scan(src,c,raw_out=Sink(ro))
+                scan(src,c,raw_out=ReceiveSink(ro,reserve))
                 sync(ro)
         if not raw.exists(): os.rename(rtmp,raw)
         sync_dir(rawdir)
