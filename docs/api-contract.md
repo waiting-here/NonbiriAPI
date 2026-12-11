@@ -750,6 +750,7 @@ intervening change invalidates that stale claim.
 | Method and path | Request / response |
 | --- | --- |
 | `GET /api/models` | `cursor,limit` or numbered `page,page_size`; numbered mode accepts `q,provider,route_strategy,connection_state`; response includes `pagination` and the owner models. |
+| `POST /api/models/name-check` | Read-only owner-scoped preview of 1–256 `names`, each with `provider` and `model`. Returns `data` in input order. Each valid item has `suggested_model`. An exact existing name also includes `existing` with `id,full_name,binding_revision,browse`. An invalid item has `invalid:true`. Suggestions account for other names in this batch and do not reserve a name. Creation still enforces uniqueness and attachment still checks the binding revision. |
 | `POST /api/models` | Provider/model, strategy, retry, flatten, role, `transport_rule` and optional `session_headers`; returns 201 model. |
 | `GET /api/models/{id}` | One owner model. |
 | `GET/PUT /api/models/{id}/request-adaptation` | Owner-only encrypted request settings, with independent revision and idempotency. |

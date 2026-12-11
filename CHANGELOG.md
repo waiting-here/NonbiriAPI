@@ -6,6 +6,13 @@ Each version entry describes its source and compatibility boundary; a release ta
 
 ## 1.6.0 (unreleased)
 
+- Set up a service with one address and key in a single save. Review the client name, service, masked key and upstream together. A name collision suggests a separate editable name. Attaching to an existing model is explicit.
+- Keep donation choices on return and show review actions according to the reader's permissions. Find a request by ID alongside time filters and return to the current log page.
+- Refresh navigation, the default mark, light and dark colors and the admin dashboard. On small screens the home page, activities and game center use a scrolling artwork cover that opens the full scene.
+- Restore cancellation and timeouts on browsers without newer AbortSignal methods, including request logs, discovery and games.
+- Accept equivalent optional fields and Gemini field spellings, preserve tool-call history and distinguish catalog errors from a successful empty list.
+- Upgrade saved assistant defaults and active donation receipts offline. Batch recovery checks for the ledger, verify transferred database images in one pass and share immutable artwork between build outputs.
+
 - Find newly linked accounts in the shared-browser audit. Search accounts within the reader's permissions, sort by additions, activity or group size, and return from an account to the same group.
 - Buy any Whale Haven food with game credits first and general credits for the remainder. The scene shows both balances and the purchase shows the split. Tea-rice descriptions use the flavor text in both languages.
 - The game center, activities and request records show their layouts while the first data loads. Character backgrounds stay mounted during navigation.

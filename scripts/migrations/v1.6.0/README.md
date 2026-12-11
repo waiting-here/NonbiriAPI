@@ -29,9 +29,17 @@ Use a private, stopped audit copy of the accepted recovery set. Keep the verifie
 
 Each invocation fingerprints the actual main file, nonempty WAL, deployment configuration, custody receipt and running executable. The master key authenticates the combined identity and the per-step results. The custody receipt must already have been verified against the complete recovery set. Keep all inputs stationary throughout the check. SQLite may recreate the shared-memory read index and an empty WAL. A rollback journal requires a matching recoverable source.
 
-The helper saves each completed step and its duration in `DATABASE.v160-audit.json` beside the audit database. Stderr identifies the check in `step` and reports `completed` or `reused`. For schema 63 these checks cover stored credentials, SQLite quick check, foreign keys, ledger and reservations, and source configuration. Earlier releases also run their historical checks. On success stdout includes `audit_identity`. An interrupted SQLite statement starts again. A damaged receipt or changed input requires a new private working copy from the accepted recovery set or a full `--check`.
+The helper saves each completed step and its duration in `DATABASE.v160-audit.json` beside the audit database. Stderr identifies the check in `step` and reports `completed` or `reused`. For schema 63 these checks cover stored credentials, SQLite quick check, foreign keys, ledger and reservations, active donation receipts and source configuration. Earlier releases also run their historical checks. On success stdout includes `audit_identity`. An interrupted SQLite statement starts again. A damaged receipt or changed input requires a new private working copy from the accepted recovery set or a full `--check`.
 
 When converting a source, apply performs the target foreign-key check and target structure and configuration validation inside its exclusive conversion transaction. The two target timings are reported separately.
+
+For all supported sources, offline conversion updates matching historical
+assistant defaults, retains custom templates and explicit tool choices, and
+fills the original default driver fields. It upgrades active donation receipts
+without extending their expiry or inventing historical key counts. A receipt
+that cannot be represented within its size limit reports its original
+expiration time. Keep the source and rerun the check once that time passes.
+The running service only reads the current storage format.
 
 For schema 63, conversion cancels ordinary playing and sealed voyages at every level and refunds their original wallet split. Endless voyages settle at the last confirmed checkpoint. Both outcomes release reservations and preserve confirmed achievements. The foreground-language table starts empty. The upgrade indexes all retained nonzero entries attached to user wallets, including older entries that can still anchor pagination. The new table replaces the former partial index on personal entries. Refunds update the table in the same transaction.
 
