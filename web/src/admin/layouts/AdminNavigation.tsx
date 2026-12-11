@@ -149,12 +149,18 @@ export function AdminNavigation({
       aria-label={t('admin.shell.navLabel')}
     >
       <div className="nb-nav-lookup" role="search" aria-label={t('admin.navigation.findPage')}>
-        <label htmlFor="admin-page-search">{t('admin.navigation.findPage')}</label>
+        <label htmlFor="admin-page-search">
+          {t('admin.navigation.findPage')}
+          <kbd aria-hidden="true">
+            {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
+          </kbd>
+        </label>
         <div className="nb-nav-lookup__input">
           <Icon name="search" />
           <input
             ref={input}
             id="admin-page-search"
+            aria-keyshortcuts="Control+k Meta+k"
             type="text"
             inputMode="search"
             autoComplete="off"

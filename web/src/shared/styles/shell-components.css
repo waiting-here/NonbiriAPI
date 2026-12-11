@@ -76,6 +76,7 @@
 }
 
 .nb-brand__name {
+  letter-spacing: -0.025em;
   max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;

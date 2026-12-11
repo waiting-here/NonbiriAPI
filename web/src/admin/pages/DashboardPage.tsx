@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { Icon, type IconName } from '@shared/components/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import {
@@ -20,12 +21,14 @@ import './dashboard.css';
 
 /** One queue that may need an administrator, with its count and where to handle it. */
 function AttentionCard({
+  icon,
   label,
   count,
   detail,
   to,
   action,
 }: {
+  icon: IconName;
   label: string;
   count: string | undefined;
   detail?: string;
@@ -36,13 +39,17 @@ function AttentionCard({
   const waiting = count !== undefined && count !== '0';
   return (
     <Link className={`overview-attention__card${waiting ? ' is-waiting' : ''}`} to={to}>
-      <span className="overview-attention__label">{label}</span>
+      <span className="overview-attention__label">
+        <Icon name={icon} />
+        {label}
+      </span>
       <strong className="overview-attention__count">
         {count === undefined ? '—' : formatCount(count).display}
       </strong>
       {detail ? <span className="overview-attention__sub">{detail}</span> : null}
       <span className="overview-attention__action">
-        {count === '0' ? t('admin.dashboard.nothingPending') : action} →
+        {count === '0' ? t('admin.dashboard.nothingPending') : action}
+        <Icon name="chevron-right" />
       </span>
     </Link>
   );
@@ -119,18 +126,21 @@ export function DashboardPage() {
         <h2 id="overview-attention-title">{t('admin.dashboard.attentionTitle')}</h2>
         <div className="overview-attention__grid">
           <AttentionCard
+            icon="charity"
             label={t('admin.dashboard.donationsPending')}
             count={donations.error ? undefined : donations.data?.pending_count}
             to="/charity?handling=pending"
             action={t('admin.dashboard.openDonations')}
           />
           <AttentionCard
+            icon="alerts"
             label={t('admin.dashboard.unresolvedAlerts')}
             count={alerts.error ? undefined : alerts.data?.pagination.total_items}
             to="/alerts?resolved=false"
             action={t('admin.dashboard.openAlerts')}
           />
           <AttentionCard
+            icon="reports"
             label={t('admin.dashboard.nonTerminalReports')}
             count={reports.error ? undefined : reports.data?.total}
             detail={reportBreakdown}
@@ -194,9 +204,7 @@ export function DashboardPage() {
         <Fold
           title={t('admin.dashboard.activityTitle')}
           summary={
-            activity.data?.data.length
-              ? formatCount(activity.data.data.length).display
-              : undefined
+            activity.data?.data.length ? formatCount(activity.data.data.length).display : undefined
           }
         >
           {activity.data?.data.length ? (

@@ -1,9 +1,9 @@
 /*
- * NonbiriAPI design tokens — Modern Portal Glass & Starlight Azure
+ * NonbiriAPI design tokens — Station surfaces, typography and artwork
  *
  * This file is the only CSS source of truth for visual primitives. It has three layers:
  *
- * 1. Palette (--nb-palette-*): airy cloud-porcelain, starlight navy, cobalt-azure, amber and
+ * 1. Palette (--nb-palette-*): mist, deep water, sea green, amber and
  *    emerald steps. Components never read the palette directly.
  * 2. Roles (--nb-color-*): what a colour is for. The default light and dark themes map roles
  *    to the palette. Account appearances may override only the "appearance contract" roles:
@@ -23,45 +23,45 @@
 :root {
   color-scheme: light;
 
-  /* Palette: cloud porcelain, starlight navy, vivid azure, amber highlight, emerald success. */
+  /* Palette: mist, deep water, sea green, amber highlight, emerald success. */
   --nb-palette-cloud-0: #ffffff;
-  --nb-palette-cloud-25: #f9fbff;
-  --nb-palette-cloud-50: #f4f8ff;
-  --nb-palette-cloud-100: #eef4ff;
-  --nb-palette-cloud-150: #e5eefc;
-  --nb-palette-cloud-200: #d8e6fa;
-  --nb-palette-cloud-250: #d0dff5;
-  --nb-palette-cloud-300: #9bb4dc;
-  --nb-palette-cloud-500: #506488;
-  --nb-palette-cloud-600: #3b4e70;
-  --nb-palette-cloud-900: #0f1b33;
+  --nb-palette-cloud-25: #fcfdfd;
+  --nb-palette-cloud-50: #f7faf9;
+  --nb-palette-cloud-100: #f2f6f5;
+  --nb-palette-cloud-150: #ebf2f1;
+  --nb-palette-cloud-200: #e2eeec;
+  --nb-palette-cloud-250: #d7e3e2;
+  --nb-palette-cloud-300: #9cb4b4;
+  --nb-palette-cloud-500: #496566;
+  --nb-palette-cloud-600: #374f54;
+  --nb-palette-cloud-900: #132f38;
 
-  --nb-palette-night-100: #eef4ff;
-  --nb-palette-night-300: #acc0e6;
-  --nb-palette-night-400: #8ea4cf;
-  --nb-palette-night-600: #3e5591;
-  --nb-palette-night-700: #263663;
-  --nb-palette-night-750: #1f2e56;
-  --nb-palette-night-800: #182444;
-  --nb-palette-night-850: #15203d;
-  --nb-palette-night-875: #0e162b;
-  --nb-palette-night-900: #121c37;
-  --nb-palette-night-950: #090e1e;
+  --nb-palette-night-100: #eaf5f4;
+  --nb-palette-night-300: #b6cdcf;
+  --nb-palette-night-400: #9cb9ba;
+  --nb-palette-night-600: #456269;
+  --nb-palette-night-700: #2b444a;
+  --nb-palette-night-750: #233b42;
+  --nb-palette-night-800: #1d333a;
+  --nb-palette-night-850: #192f36;
+  --nb-palette-night-875: #13272e;
+  --nb-palette-night-900: #142a31;
+  --nb-palette-night-950: #0c1c22;
 
-  --nb-palette-azure-50: #eff6ff;
-  --nb-palette-azure-100: #dbeafe;
-  --nb-palette-azure-300: #93c5fd;
-  --nb-palette-azure-400: #68aeff;
-  --nb-palette-azure-600: #2563eb;
-  --nb-palette-azure-700: #1d4ed8;
-  --nb-palette-azure-800: #1e40af;
-  --nb-palette-azure-900: #1a3166;
-  --nb-palette-azure-950: #122247;
-  --nb-palette-azure-ink: #061024;
-  --nb-palette-cyan-700: #0369a1;
-  --nb-palette-cyan-800: #075985;
-  --nb-palette-cyan-400: #38bdf8;
-  --nb-palette-cyan-300: #67e8f9;
+  --nb-palette-azure-50: #edfaf7;
+  --nb-palette-azure-100: #d5f2ea;
+  --nb-palette-azure-300: #9cf1da;
+  --nb-palette-azure-400: #67ddc7;
+  --nb-palette-azure-600: #087877;
+  --nb-palette-azure-700: #006967;
+  --nb-palette-azure-800: #005553;
+  --nb-palette-azure-900: #134440;
+  --nb-palette-azure-950: #0d312f;
+  --nb-palette-azure-ink: #042522;
+  --nb-palette-cyan-700: #096a75;
+  --nb-palette-cyan-800: #0b5262;
+  --nb-palette-cyan-400: #79d5e5;
+  --nb-palette-cyan-300: #a7edee;
 
   --nb-palette-amber-100: #ffedd5;
   --nb-palette-amber-300: #fcd34d;
@@ -115,9 +115,7 @@
   --nb-color-rose-soft: #fce7f3;
 
   /* Portal ambient glow and default primary gradient stops */
-  --nb-portal-glow:
-    radial-gradient(48rem 26rem at 8% -4%, rgb(56 189 248 / 0.16), transparent 65%),
-    radial-gradient(44rem 24rem at 92% 4%, rgb(139 92 246 / 0.11), transparent 62%);
+  --nb-portal-glow: none;
   --nb-btn-gradient-start: var(--nb-palette-azure-600);
   --nb-btn-gradient-end: var(--nb-palette-cyan-700);
   --nb-btn-gradient-hover-start: var(--nb-palette-azure-700);
@@ -172,16 +170,12 @@
   --nb-radius-2xl: 1.5rem;
   --nb-radius-pill: 999px;
   /* Controls (buttons, inputs, selects) and cards use these two shapes everywhere. */
-  --nb-radius-control: 0.6875rem;
-  --nb-radius-card: 1rem;
+  --nb-radius-control: 0.5625rem;
+  --nb-radius-card: 0.875rem;
   --nb-elevation-0: none;
-  --nb-elevation-1:
-    0 2px 6px rgb(15 27 51 / 0.04),
-    0 10px 28px rgb(37 99 235 / 0.06),
-    inset 0 1px 0 var(--nb-glass-specular);
+  --nb-elevation-1: 0 2px 4px rgb(20 54 56 / 0.04);
   --nb-elevation-2:
-    0 14px 36px rgb(15 27 51 / 0.1),
-    0 2px 8px rgb(37 99 235 / 0.06),
+    0 14px 36px rgb(15 27 51 / 0.1), 0 2px 8px rgb(18 84 85 / 0.06),
     inset 0 1px 0 var(--nb-glass-specular);
   --nb-elevation-overlay: 0 24px 60px rgb(10 18 38 / 0.24);
   --nb-motion-micro: 120ms;
@@ -316,9 +310,7 @@
   --nb-color-rose: #f9a8d4;
   --nb-color-rose-soft: #3e1f36;
 
-  --nb-portal-glow:
-    radial-gradient(46rem 24rem at 12% -4%, rgb(56 189 248 / 0.16), transparent 65%),
-    radial-gradient(42rem 24rem at 90% 8%, rgb(139 92 246 / 0.15), transparent 62%);
+  --nb-portal-glow: none;
   --nb-btn-gradient-start: var(--nb-palette-azure-400);
   --nb-btn-gradient-end: var(--nb-palette-cyan-400);
   --nb-btn-gradient-hover-start: var(--nb-palette-azure-300);
@@ -328,13 +320,9 @@
   --nb-portal-header: color-mix(in srgb, var(--nb-color-surface) 84%, transparent);
   --nb-portal-sidebar: color-mix(in srgb, var(--nb-color-surface) 84%, transparent);
 
-  --nb-elevation-1:
-    0 2px 6px rgb(2 6 20 / 0.34),
-    0 12px 30px rgb(3 7 22 / 0.38),
-    inset 0 1px 0 var(--nb-glass-specular);
+  --nb-elevation-1: 0 2px 5px rgb(4 14 18 / 0.22);
   --nb-elevation-2:
-    0 16px 38px rgb(2 6 20 / 0.44),
-    0 2px 8px rgb(2 6 20 / 0.28),
+    0 16px 38px rgb(2 6 20 / 0.44), 0 2px 8px rgb(2 6 20 / 0.28),
     inset 0 1px 0 var(--nb-glass-specular);
   --nb-elevation-overlay: 0 24px 60px rgb(2 5 16 / 0.62);
   --nb-color-scrim: rgb(2 5 16 / 0.65);
