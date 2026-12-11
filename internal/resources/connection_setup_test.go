@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -90,5 +91,32 @@ func TestConnectionSetupDiscoveryDefaults(t *testing.T) {
 		if post.Code != http.StatusCreated || json.Unmarshal(post.Body.Bytes(), &got) != nil || (got.Key.DiscoverySourceID == nil) != (i == 1) {
 			t.Fatalf("discovery choice %d returned %d", i, post.Code)
 		}
+	}
+}
+
+func TestSetupDoesNotUseASlotForUnlinkedSources(t *testing.T) {
+	f := newConnectionTestFixture(t)
+	if _, err := f.env.store.DB().Exec("UPDATE users SET endpoint_limit=2 WHERE id=?", f.user); err != nil {
+		t.Fatal(err)
+	}
+	create := func(url string) error {
+		in := CreateDiscoverySourceInput{BaseURL: url, ListFormat: "openai", CredentialID: f.credential, Enabled: true}
+		_, err := f.env.repository.CreateDiscoverySource(context.Background(), f.user, f.connection, f.mutation(t, "POST", routeConnectionSources, []int64{f.connection}, in), in)
+		return err
+	}
+	for _, url := range []string{"https://example.com/v1", "https://other.example/v1"} {
+		if err := create(url); err != nil {
+			t.Fatal(err)
+		}
+	}
+	api := &httpAPI{repository: f.env.repository}
+	body := setupRequest + `,"discovery_source":{"base_url":"https://example.com/v1","list_format":"openai"}}`
+	post := resourceHTTPCall(t, api.setupConnection, UserPrincipal{UserID: f.user}, http.MethodPost, routeConnectionSetup, body, resourceTestKey('Z'), nil)
+	var result connectionSetupResult
+	if post.Code != http.StatusCreated || json.Unmarshal(post.Body.Bytes(), &result) != nil || result.Key.DiscoverySourceID == nil {
+		t.Fatalf("setup should link the source, got HTTP %d", post.Code)
+	}
+	if err := create("https://example.com/v1"); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("independent source should still reach the limit, got %v", err)
 	}
 }

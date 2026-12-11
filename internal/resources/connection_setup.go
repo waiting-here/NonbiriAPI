@@ -114,9 +114,8 @@ func (r *Repository) setupConnection(ctx context.Context, userID int64, mutation
 		if discovery != nil {
 			var sourceID *int64
 			if *discovery != nil {
-				if err := checkDiscoverySourceCapacityTx(ctx, tx, userID); err != nil {
-					return out, receipt, err
-				}
+				// This source is linked below in the same transaction. Only
+				// standalone sources count against the unlinked-source limit.
 				id, _, err := createDiscoverySourceTx(ctx, tx, userID, connectionID, credentialID, versionID, "", baseURL, (*discovery).ListFormat, true, now)
 				if err != nil {
 					return out, receipt, err
