@@ -28,7 +28,13 @@ func IsActiveRecovery(ctx context.Context) bool {
 // InspectContext owns a stopped database or trusted consistent copy while its
 // read-only callback inspects it. It validates path, storage identity and key.
 // SQLite may create WAL/shared-memory files for read-lock coordination.
-func InspectContext(ctx context.Context, path string, secrets secret.GenerationTwoContextCodec, inspect func(context.Context, *sql.DB) error) (result error) {
+func InspectContext(ctx context.Context, path string, secrets secret.GenerationTwoContextCodec, inspect func(context.Context, *sql.DB) error) error {
+	return InspectOfflineSource(ctx, path, secrets, nil, inspect)
+}
+
+// InspectOfflineSource additionally lets an offline verifier fingerprint the
+// stopped source while owned, before SQLite holds any process-scoped file locks.
+func InspectOfflineSource(ctx context.Context, path string, secrets secret.GenerationTwoContextCodec, beforeOpen func(context.Context) error, inspect func(context.Context, *sql.DB) error) (result error) {
 	if ctx == nil || nilSecretCodec(secrets) {
 		return errors.New("verification dependencies are required")
 	}
@@ -61,6 +67,11 @@ func InspectContext(ctx context.Context, path string, secrets secret.GenerationT
 	}
 	if err := source.close(); err != nil {
 		return err
+	}
+	if beforeOpen != nil {
+		if err := beforeOpen(ctx); err != nil {
+			return err
+		}
 	}
 	d, err := openSQLiteContext(ctx, path, "ro")
 	if err != nil {

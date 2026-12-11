@@ -107,9 +107,15 @@ func inspectVersion(ctx context.Context, q queryer) (int, error) {
 	return version, nil
 }
 
-func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply bool, gatewayChanges *[]string) (int, error) {
+func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply bool, gatewayChanges *[]string, checkpoint *auditCheckpoint) (int, error) {
 	var source int
-	err := db.InspectContext(ctx, path, codec, func(ctx context.Context, read *sql.DB) error {
+	var prepare func(context.Context) error
+	if checkpoint != nil {
+		prepare = func(ctx context.Context) error {
+			return offlineStep(ctx, "audit_identity", 0, "", "source and deployment fingerprint", func() error { return checkpoint.prepare(ctx, path, codec) })
+		}
+	}
+	err := db.InspectOfflineSource(ctx, path, codec, prepare, func(ctx context.Context, read *sql.DB) error {
 		if err := offlineStep(ctx, "identity", 0, "", "source identity and configuration check", func() error {
 			var err error
 			source, err = inspectVersion(ctx, read)
@@ -121,78 +127,19 @@ func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply
 			return err
 		}
 		if !apply {
-			if err := offlineStep(ctx, "audit", 0, "endpoint_key_secrets", "stored credential audit", func() error { return db.ValidateStoredEndpointCredentials(ctx, read, codec) }); err != nil {
+			if err := auditSource(ctx, read, codec, source, gatewayChanges, checkpoint); err != nil {
 				return err
 			}
-			if err := offlineStep(ctx, "audit", 0, "", "SQLite integrity and foreign key audit", func() error { return checkIntegrity(ctx, read) }); err != nil {
+			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := offlineStep(ctx, "audit", 0, "credit_accounts", "ledger and reservation audit", func() error {
-				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-				if err != nil {
-					return err
-				}
-				defer tx.Rollback()
-				if source < 62 {
-					return ledger.ValidatePreBlueWhaleRecovery(ctx, tx)
-				}
-				return ledger.ValidateRecovery(ctx, tx)
-			}); err != nil {
-				return err
+			if checkpoint != nil {
+				return checkpoint.unchanged()
 			}
+			return nil
 		}
 		if source == db.CurrentSchemaVersion {
 			return offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error { return db.ValidateCurrentStorage(ctx, read, codec) })
-		}
-		if !apply {
-			if source == 63 {
-				return operationFailure(ctx, "source configuration validation", db.ValidateStorageControls(ctx, read, codec))
-			}
-			if err := offlineStep(ctx, "audit", 0, "game_duel_sessions", "retired Likes matches", func() error {
-				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-				if err != nil {
-					return err
-				}
-				defer tx.Rollback()
-				return retireLikes(ctx, tx, false)
-			}); err != nil {
-				return err
-			}
-			if err := offlineStep(ctx, "audit", 0, "report_rate_buckets", "active account report windows", func() error {
-				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-				if err != nil {
-					return err
-				}
-				defer tx.Rollback()
-				return convertReportWindows(ctx, tx, read, codec, time.Now().Unix(), false)
-			}); err != nil {
-				return err
-			}
-			if err := offlineStep(ctx, "audit", 0, "gateway_model_capabilities", "Gateway capability declarations", func() error {
-				return auditGatewayModelCapabilities(ctx, read, gatewayChanges)
-			}); err != nil {
-				return err
-			}
-			if err := offlineStep(ctx, "audit", 0, "lake_notes_casts", "saved games and settings", func() error {
-				tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-				if err != nil {
-					return err
-				}
-				defer tx.Rollback()
-				if err := processLakeStorage(ctx, tx, false); err != nil {
-					return err
-				}
-				if source == SourceSchemaVersion {
-					return nil
-				} // Whale Haven was introduced in schema 55.
-				return migrateWhaleSettings(ctx, tx, false)
-			}); err != nil {
-				return err
-			}
-			if source < 62 {
-				return operationFailure(ctx, "source configuration validation", db.ValidatePreBlueWhaleStorageControls(ctx, read, codec))
-			}
-			return operationFailure(ctx, "source configuration validation", db.ValidateBlueWhale62StorageControls(ctx, read, codec))
 		}
 		// Release this SQLite reader while retaining the stopped-database lease.
 		if err := read.Close(); err != nil {
@@ -219,6 +166,86 @@ func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply
 		return 0, operationFailure(ctx, "database access", err)
 	}
 	return source, nil
+}
+
+func auditSource(ctx context.Context, read *sql.DB, codec *secret.Vault, source int, gatewayChanges *[]string, checkpoint *auditCheckpoint) error {
+	step := func(id, table, topic string, work func() error) error {
+		return checkpoint.step(ctx, "audit", id, table, topic, nil, work)
+	}
+	transaction := func(work func(*sql.Tx) error) error {
+		tx, err := read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		return work(tx)
+	}
+	if err := step("stored_credentials", "endpoint_key_secrets", "stored credential audit", func() error { return db.ValidateStoredEndpointCredentials(ctx, read, codec) }); err != nil {
+		return err
+	}
+	if err := step("sqlite_quick_check", "", "SQLite integrity audit", func() error { return quickCheck(ctx, read) }); err != nil {
+		return err
+	}
+	if err := step("foreign_keys", "", "SQLite foreign key audit", func() error { return checkForeignKeys(ctx, read, "PRAGMA foreign_key_check") }); err != nil {
+		return err
+	}
+	if err := step("ledger_reservations", "credit_accounts", "ledger and reservation audit", func() error {
+		return transaction(func(tx *sql.Tx) error {
+			if source < 62 {
+				return ledger.ValidatePreBlueWhaleRecovery(ctx, tx)
+			}
+			return ledger.ValidateRecovery(ctx, tx)
+		})
+	}); err != nil {
+		return err
+	}
+	if source == db.CurrentSchemaVersion {
+		return checkpoint.step(ctx, "target", "target_controls", "", "target schema and configuration validation", nil, func() error { return db.ValidateCurrentStorage(ctx, read, codec) })
+	}
+	if source < 63 {
+		if err := step("retired_likes", "game_duel_sessions", "retired Likes matches", func() error {
+			return transaction(func(tx *sql.Tx) error { return retireLikes(ctx, tx, false) })
+		}); err != nil {
+			return err
+		}
+		if err := step("report_windows", "report_rate_buckets", "active account report windows", func() error {
+			asOf := time.Now().Unix()
+			if checkpoint != nil {
+				asOf = checkpoint.receipt.AsOf
+			}
+			return transaction(func(tx *sql.Tx) error { return convertReportWindows(ctx, tx, read, codec, asOf, false) })
+		}); err != nil {
+			return err
+		}
+		if err := checkpoint.step(ctx, "audit", "gateway_capabilities", "gateway_model_capabilities", "Gateway capability declarations", gatewayChanges, func() error { return auditGatewayModelCapabilities(ctx, read, gatewayChanges) }); err != nil {
+			return err
+		}
+		if err := step("saved_games", "lake_notes_casts", "saved games and settings", func() error {
+			return transaction(func(tx *sql.Tx) error {
+				if err := processLakeStorage(ctx, tx, false); err != nil {
+					return err
+				}
+				// Whale Haven was introduced in schema 55.
+				if source == SourceSchemaVersion {
+					return nil
+				}
+				return migrateWhaleSettings(ctx, tx, false)
+			})
+		}); err != nil {
+			return err
+		}
+	}
+	return step("source_controls", "", "source configuration validation", func() error { return validateSourceControls(ctx, read, codec, source) })
+}
+
+func validateSourceControls(ctx context.Context, q queryer, codec *secret.Vault, source int) error {
+	if source < 62 {
+		return db.ValidatePreBlueWhaleStorageControls(ctx, q, codec)
+	}
+	if source == 62 {
+		return db.ValidateBlueWhale62StorageControls(ctx, q, codec)
+	}
+	return db.ValidateStorageControls(ctx, q, codec)
 }
 
 func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, source int) (result error) {
@@ -252,13 +279,7 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 		if version != source {
 			return errors.New("conversion source changed before exclusive access")
 		}
-		if source < 62 {
-			return db.ValidatePreBlueWhaleStorageControls(ctx, tx, codec)
-		}
-		if source == 62 {
-			return db.ValidateBlueWhale62StorageControls(ctx, tx, codec)
-		}
-		return db.ValidateStorageControls(ctx, tx, codec)
+		return validateSourceControls(ctx, tx, codec, source)
 	}); err != nil {
 		return err
 	}
@@ -339,12 +360,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
-	if err := offlineStep(ctx, "target", 0, "", "target schema and configuration validation", func() error {
-		if err := checkForeignKeys(ctx, tx, "PRAGMA foreign_key_check"); err != nil {
-			return err
-		}
-		return db.ValidateCurrentStorage(ctx, tx, codec)
-	}); err != nil {
+	// Both target checks run on this exclusive transaction on every conversion.
+	if err := targetStep(ctx, "target_foreign_keys", "target foreign key validation", func() error { return checkForeignKeys(ctx, tx, "PRAGMA foreign_key_check") }); err != nil {
+		return err
+	}
+	if err := targetStep(ctx, "target_controls", "target schema and configuration validation", func() error { return db.ValidateCurrentStorage(ctx, tx, codec) }); err != nil {
 		return err
 	}
 	return offlineStep(ctx, "commit", 0, "", "transaction commit", func() error {
@@ -477,7 +497,11 @@ func migrateSchema54(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func checkIntegrity(ctx context.Context, q queryer) error {
+func targetStep(ctx context.Context, id, topic string, work func() error) error {
+	return operationFailure(ctx, topic, namedProgressStep(ctx, "target", 0, "", id, work))
+}
+
+func quickCheck(ctx context.Context, q queryer) error {
 	rows, err := q.QueryContext(ctx, "PRAGMA quick_check")
 	if err != nil {
 		return err
@@ -502,7 +526,7 @@ func checkIntegrity(ctx context.Context, q queryer) error {
 	if count != 1 {
 		return errors.New("source integrity result is missing")
 	}
-	return checkForeignKeys(ctx, q, "PRAGMA foreign_key_check")
+	return nil
 }
 
 type queryer interface {

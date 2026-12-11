@@ -601,11 +601,17 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 
 	before := databaseChecksum(t, path)
 	var checkTables []string
-	checkRes, err := Run(t.Context(), path, vault, Options{Apply: false, Progress: func(p Progress) {
+	for _, suffix := range []string{".env", ".seal"} {
+		if err := os.WriteFile(path+suffix, []byte("fixture"+suffix), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	options := Options{AuditConfig: path + ".env", AuditSeal: path + ".seal", Progress: func(p Progress) {
 		if p.Table != "" {
 			checkTables = append(checkTables, p.Table)
 		}
-	}})
+	}}
+	checkRes, err := Run(t.Context(), path, vault, options)
 	if err != nil || checkRes.Status != "ready" || checkRes.SourceSchemaVersion != 62 || checkRes.TargetSchemaVersion != 64 {
 		t.Fatalf("schema 62 --check failed: %+v %v", checkRes, err)
 	}
@@ -614,6 +620,16 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 		!strings.Contains(checkRes.GatewayChanges[1], "above 64000") ||
 		strings.Contains(strings.Join(checkRes.GatewayChanges, " "), "runable.example") {
 		t.Fatalf("incomplete or unsafe Gateway change report: %v", checkRes.GatewayChanges)
+	}
+	var gatewayReused bool
+	options.Progress = func(p Progress) {
+		if p.Step == "gateway_capabilities" && p.State == "reused" {
+			gatewayReused = true
+		}
+	}
+	again, err := Run(t.Context(), path, vault, options)
+	if err != nil || !gatewayReused || !slices.Equal(again.GatewayChanges, checkRes.GatewayChanges) {
+		t.Fatal("resumed audit lost legacy declarations", again, err)
 	}
 	if !slices.Contains(checkTables, "lake_notes_casts") {
 		t.Fatalf("schema 62 --check did not scan lake_notes_casts: %v", checkTables)

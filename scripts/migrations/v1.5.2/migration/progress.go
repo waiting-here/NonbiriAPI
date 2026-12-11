@@ -10,6 +10,7 @@ import (
 // they do not imply that a running SQLite statement has processed more rows.
 // Callbacks are serialized and must return promptly.
 type Progress struct {
+	Step                string `json:"step,omitempty"`
 	Type                string `json:"type"`
 	Phase               string `json:"phase"`
 	State               string `json:"state"`
@@ -23,9 +24,9 @@ type Progress struct {
 
 type progressKey struct{}
 type progressStage struct {
-	phase, table string
-	version      int
-	started      time.Time
+	phase, table, step string
+	version            int
+	started            time.Time
 }
 
 type progressReporter struct {
@@ -71,7 +72,19 @@ func setProgressSource(ctx context.Context, version int) {
 	}
 }
 
+func reportReused(ctx context.Context, phase, table, step string) {
+	if reporter, ok := ctx.Value(progressKey{}).(*progressReporter); ok {
+		reporter.mu.Lock()
+		defer reporter.mu.Unlock()
+		reporter.emit(&progressStage{phase: phase, table: table, step: step, started: time.Now()}, "reused")
+	}
+}
+
 func beginProgress(ctx context.Context, phase string, version int, table string) func(error) {
+	return beginNamedProgress(ctx, phase, version, table, "")
+}
+
+func beginNamedProgress(ctx context.Context, phase string, version int, table, step string) func(error) {
 	reporter, ok := ctx.Value(progressKey{}).(*progressReporter)
 	if !ok {
 		return func(error) {}
@@ -81,7 +94,7 @@ func beginProgress(ctx context.Context, phase string, version int, table string)
 	if version == 0 && parent != nil {
 		version = parent.version
 	}
-	stage := &progressStage{phase: phase, table: table, version: version, started: time.Now()}
+	stage := &progressStage{step: step, phase: phase, table: table, version: version, started: time.Now()}
 	reporter.active = stage
 	reporter.emit(stage, "started")
 	reporter.mu.Unlock()
@@ -99,14 +112,18 @@ func beginProgress(ctx context.Context, phase string, version int, table string)
 
 func (reporter *progressReporter) emit(stage *progressStage, state string) {
 	now := time.Now()
-	reporter.callback(Progress{Type: "upgrade_progress", Phase: stage.phase, State: state,
+	reporter.callback(Progress{Step: stage.step, Type: "upgrade_progress", Phase: stage.phase, State: state,
 		ElapsedMS: now.Sub(reporter.started).Milliseconds(), PhaseElapsedMS: now.Sub(stage.started).Milliseconds(),
 		SourceSchemaVersion: reporter.source, TargetSchemaVersion: reporter.target,
 		MigrationVersion: stage.version, Table: stage.table})
 }
 
 func progressStep(ctx context.Context, phase string, version int, table string, work func() error) error {
-	finish := beginProgress(ctx, phase, version, table)
+	return namedProgressStep(ctx, phase, version, table, "", work)
+}
+
+func namedProgressStep(ctx context.Context, phase string, version int, table, step string, work func() error) error {
+	finish := beginNamedProgress(ctx, phase, version, table, step)
 	err := ctx.Err()
 	if err == nil {
 		err = work()

@@ -29,11 +29,17 @@ func runWithProgress(ctx context.Context, args []string, output, progress io.Wri
 	schemaInfo := flags.Bool("schema-info", false, "print compiled conversion identities")
 	jsonOutput := flags.Bool("json", false, "print JSON metadata")
 	check := flags.Bool("check", false, "audit the stopped database without writing")
+	resume := flags.Bool("resume-audit", false, "checkpoint checks on a private stopped copy")
+	configPath := flags.String("audit-config", "", "matching deployment configuration file")
+	sealPath := flags.String("audit-seal", "", "verified custody receipt for the complete recovery set")
 	apply := flags.Bool("apply", false, "convert the stopped database using the existing recovery snapshot")
 	path := flags.String("database", os.Getenv("NONBIRI_DB_PATH"), "database file")
 	timeout := flags.Duration("timeout", 30*time.Minute, "conversion deadline")
 	if err := flags.Parse(args); err != nil {
 		return errors.New("invalid conversion arguments")
+	}
+	if *resume && (!*check || *apply || *configPath == "" || *sealPath == "") || !*resume && (*configPath != "" || *sealPath != "") {
+		return errors.New("--resume-audit requires --check, --audit-config FILE and --audit-seal FILE")
 	}
 	if *schemaInfo {
 		if !*jsonOutput || *check || *apply || flags.NArg() != 0 {
@@ -55,7 +61,7 @@ func runWithProgress(ctx context.Context, args []string, output, progress io.Wri
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 	encoder := json.NewEncoder(progress)
-	result, err := migration.Run(ctx, *path, vault, migration.Options{Apply: *apply, Progress: func(event migration.Progress) {
+	result, err := migration.Run(ctx, *path, vault, migration.Options{Apply: *apply, AuditConfig: *configPath, AuditSeal: *sealPath, Progress: func(event migration.Progress) {
 		// Losing a progress reader does not cancel the owned conversion.
 		_ = encoder.Encode(event)
 	}})

@@ -65,12 +65,16 @@ func TestSchema63RetiresOnlyAdvancedLiveVoyagesAndRefundsOnce(t *testing.T) {
 	before := databaseChecksum(t, path)
 	interrupted, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var foreignKeysChecked bool
 	_, err = Run(interrupted, path, vault, Options{Apply: true, Progress: func(p Progress) {
-		if p.Phase == "migration" && p.Table == "game_bluewhale_sessions" && p.State == "completed" {
+		if p.Step == "target_foreign_keys" && p.State == "completed" {
+			foreignKeysChecked = true
+		}
+		if p.Step == "target_controls" && p.State == "started" {
 			cancel()
 		}
 	}})
-	if !errors.Is(err, context.Canceled) || databaseChecksum(t, path) != before {
+	if !foreignKeysChecked || !errors.Is(err, context.Canceled) || databaseChecksum(t, path) != before {
 		t.Fatal("interrupted after refunds", err)
 	}
 	for _, want := range []string{"converted", "current"} {

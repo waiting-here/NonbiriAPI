@@ -16,6 +16,23 @@ Load the existing `NONBIRI_MASTER_KEY` or `NONBIRI_MASTER_KEY_FILE` from the pro
 | `--apply` | Verify the source, convert in one exclusive transaction and validate the target before commit. Success returns `converted`. |
 | Either mode on the target | An exact target returns `current`. |
 
+### Resuming a source audit
+
+Use a private, stopped audit copy of the accepted recovery set. Keep the verified custody receipt for the complete set, its matching deployment configuration and the same compiled helper. Load the matching master key as above. Repeat this command after an interruption.
+
+```sh
+./scripts/migrations/v1.5.2/migrate.sh --check --resume-audit \
+  --database /maintenance/audit/database.sqlite \
+  --audit-seal /maintenance/source.local-custody.json \
+  --audit-config /maintenance/audit/config/admin.env --timeout 110m
+```
+
+Each invocation fingerprints the actual main file, nonempty WAL, deployment configuration, custody receipt and running executable. The master key authenticates the combined identity and the per-step results. The custody receipt must already have been verified against the complete recovery set. Keep all inputs stationary throughout the check. SQLite may recreate the shared-memory read index and an empty WAL. A rollback journal requires a matching recoverable source.
+
+The helper saves each completed step and its duration in `DATABASE.v152-audit.json` beside the audit database. Stderr identifies the check in `step` and reports `completed` or `reused`. For schema 63 these checks cover stored credentials, SQLite quick check, foreign keys, ledger and reservations, and source configuration. Earlier releases also run their historical checks. On success stdout includes `audit_identity`. An interrupted SQLite statement starts again. A damaged receipt or changed input requires a new private working copy from the accepted recovery set or a full `--check`.
+
+When converting a source, apply performs the target foreign-key check and target structure and configuration validation inside its exclusive conversion transaction. The two target timings are reported separately.
+
 For schema 63, conversion closes playing and sealed A5–A10 voyages, refunds paid tickets by original wallet, releases the reservations and records the cancellation reason. The foreground-language table starts empty.
 
 For earlier sources, the conversion keeps the source, manual and effective capability documents of every picture-book model revision, including inherited settings. It records inherited parameter keys and catalog type separately and marks usable policies ready. Model availability, pricing revisions and accepted task receipts keep their original values and references.

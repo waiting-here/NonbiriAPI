@@ -24,7 +24,7 @@ var expectedSourceSchemaVersions = []int{54, 55, 56, 59, 62, 63}
 func TestArgumentErrorsDoNotReadOrExposeEnvironment(t *testing.T) {
 	t.Setenv("NONBIRI_MASTER_KEY", "private-key-value")
 	t.Setenv("NONBIRI_DB_PATH", "")
-	for _, args := range [][]string{nil, {"--check", "--apply", "--database", "private-path"}, {"--check"}, {"--check", "--database", "private-path", "--timeout", "0"}, {"--unknown", "private-path"}} {
+	for _, args := range [][]string{nil, {"--check", "--apply", "--database", "private-path"}, {"--check"}, {"--check", "--database", "private-path", "--timeout", "0"}, {"--unknown", "private-path"}, {"--check", "--resume-audit", "--database", "private-path"}, {"--apply", "--resume-audit", "--audit-config", "private-config", "--audit-seal", "private-seal", "--database", "private-path"}, {"--check", "--audit-seal", "private-seal", "--database", "private-path"}} {
 		var output bytes.Buffer
 		err := run(t.Context(), args, &output)
 		if err == nil || strings.Contains(err.Error(), "private-") || output.Len() != 0 {

@@ -33,11 +33,13 @@ func ValidateBuild() error {
 }
 
 type Options struct {
-	Apply    bool
-	Progress func(Progress)
+	AuditConfig, AuditSeal string
+	Apply                  bool
+	Progress               func(Progress)
 }
 
 type Result struct {
+	AuditIdentity                 string   `json:"audit_identity,omitempty"`
 	GatewayChanges                []string `json:"gateway_changes,omitempty"`
 	Tool                          string   `json:"tool"`
 	TargetManifestHash            string   `json:"target_manifest_hash"`
@@ -71,8 +73,16 @@ func Run(ctx context.Context, path string, vault *secret.Vault, options Options)
 	}
 	ctx, stop := withProgress(ctx, db.CurrentSchemaVersion, options.Progress, 5*time.Second)
 	defer stop()
+	if (options.AuditConfig == "") != (options.AuditSeal == "") || options.Apply && options.AuditConfig != "" {
+		return Result{}, errors.New("checkpointed audits require check mode, deployment configuration and custody receipt")
+	}
+	var checkpoint *auditCheckpoint
+	if options.AuditConfig != "" {
+		checkpoint = &auditCheckpoint{path: path + ".v152-audit.json", config: options.AuditConfig, seal: options.AuditSeal}
+		defer checkpoint.close()
+	}
 	var gatewayChanges []string
-	version, err := convertOffline(ctx, path, vault, options.Apply, &gatewayChanges)
+	version, err := convertOffline(ctx, path, vault, options.Apply, &gatewayChanges, checkpoint)
 	if err != nil {
 		return Result{}, err
 	}
@@ -87,7 +97,11 @@ func Run(ctx context.Context, path string, vault *secret.Vault, options Options)
 	for i, source := range supportedSources {
 		versions[i] = source.SourceSchemaVersion
 	}
-	return Result{Tool: toolName, GatewayChanges: gatewayChanges, TargetManifestHash: db.PinnedGenerationTwoManifestHash,
+	var auditIdentity string
+	if checkpoint != nil {
+		auditIdentity = checkpoint.receipt.Identity
+	}
+	return Result{AuditIdentity: auditIdentity, Tool: toolName, GatewayChanges: gatewayChanges, TargetManifestHash: db.PinnedGenerationTwoManifestHash,
 		SupportedSourceSchemaVersions: versions, Status: status,
 		SourceSchemaVersion: version, TargetSchemaVersion: targetSchema}, nil
 }
