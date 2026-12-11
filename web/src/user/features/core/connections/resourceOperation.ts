@@ -1,3 +1,7 @@
+import type { DiscoveryPreset } from '@shared/connections';
+import { getEndpoint, getEndpointKey } from '../api';
+import { normalizeEndpoint, normalizeEndpointKey } from '../normalizers';
+import type { Endpoint, EndpointCreateInput, EndpointKey } from '../types';
 import { ApiError } from '@shared/query/http';
 import { record, string } from '@shared/operations/wire';
 import {
@@ -20,6 +24,15 @@ import type {
 
 export type ConnectionIntent =
   | ResourceIntent
+  | {
+      kind: 'setup';
+      input: {
+        name: string;
+        endpoint: EndpointCreateInput;
+        key: Omit<ServiceKeyCreateInput, 'secret' | 'endpoint_ids'>;
+        discovery_source?: DiscoveryPreset | null;
+      };
+    }
   | { kind: 'connection'; input: { name: string; note: string } }
   | { kind: 'credential'; connectionId: string; input: { note: string; ownership_confirmed: true } }
   | {
@@ -37,6 +50,7 @@ export type ConnectionIntent =
   | { kind: 'source_refresh'; sourceId: string; expectedRevision: string };
 export type ConnectionResult =
   | ResourceResult
+  | { kind: 'setup'; endpoint: Endpoint; key: EndpointKey }
   | { kind: 'connection'; connection: Connection }
   | { kind: 'credential' | 'credential_version'; credential: Credential }
   | { kind: 'service_key'; credential: ServiceCredentialMatrixRow }
@@ -49,6 +63,27 @@ export async function executeConnection(
   signal: AbortSignal,
 ): Promise<ConnectionResult> {
   switch (intent.kind) {
+    case 'setup':
+      if (!secret) throw new ApiError('secret_required', 'Enter the credential again.', 400);
+      return connectionWrite(
+        '/api/connections/setup',
+        'POST',
+        { ...intent.input, key: { ...intent.input.key, secret } },
+        key,
+        (value) => {
+          const result = record(value, ['endpoint', 'key'], 'service setup');
+          const endpoint = normalizeEndpoint(result.endpoint);
+          const grant = normalizeEndpointKey(result.key);
+          if (!endpoint.connection_id || grant.endpoint_id !== endpoint.id)
+            throw new ApiError(
+              'invalid_response',
+              'The returned key does not belong to this service.',
+              201,
+            );
+          return { kind: intent.kind, endpoint, key: grant };
+        },
+        signal,
+      );
     case 'connection':
       return {
         kind: intent.kind,
@@ -132,6 +167,7 @@ export async function readConnectionResult(
   if (!('stage' in status)) return null;
   if (
     ![
+      'setup',
       'connection',
       'credential',
       'service_key',
@@ -142,7 +178,12 @@ export async function readConnectionResult(
   ) {
     return readResourceResult(intent as ResourceIntent, status, signal);
   }
-  const expectedStage = intent.kind === 'service_key' ? 'credential' : intent.kind;
+  const expectedStage =
+    intent.kind === 'service_key'
+      ? 'credential'
+      : intent.kind === 'setup'
+        ? 'connection'
+        : intent.kind;
   if (status.stage !== expectedStage)
     throw new ApiError('invalid_response', 'The saved operation does not match this action.', 200);
   const resultID = (name: string) => {
@@ -152,6 +193,24 @@ export async function readConnectionResult(
     return value;
   };
   switch (intent.kind) {
+    case 'setup': {
+      const endpointId = resultID('endpoint_id');
+      const [endpoint, key] = await Promise.all([
+        getEndpoint(endpointId, signal),
+        getEndpointKey(endpointId, resultID('endpoint_key_id'), signal),
+      ]);
+      if (
+        endpoint.connection_id !== resultID('connection_id') ||
+        key.credential_id !== resultID('credential_id') ||
+        key.credential_version !== resultID('credential_version')
+      )
+        throw new ApiError(
+          'conflict',
+          'The service or its credential has changed since setup.',
+          409,
+        );
+      return { kind: intent.kind, endpoint, key };
+    }
     case 'connection':
       return {
         kind: intent.kind,

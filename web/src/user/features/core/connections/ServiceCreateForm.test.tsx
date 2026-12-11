@@ -128,11 +128,26 @@ vi.mock('./ServiceModelSetup', () => ({
   ),
 }));
 
+function setupResult(services: Endpoint['native_services'] = ['chat_completions']) {
+  return {
+    kind: 'setup',
+    endpoint: {
+      id: '11',
+      connection_id: '1',
+      note: 'Service',
+      base_url: 'https://service.example/v1',
+      native_services: services,
+    },
+    key: { id: '31', endpoint_id: '11', native_services: services },
+  };
+}
+
 beforeEach(() => {
   mocks.status.mockReset();
   mocks.read.mockReset();
   mocks.execute.mockReset();
   mocks.execute.mockImplementation(async (intent: ConnectionIntent) => {
+    if (intent.kind === 'setup') return setupResult(intent.input.endpoint.native_services);
     if (intent.kind === 'connection')
       return { kind: 'connection', connection: { id: '1', ...intent.input } };
     if (intent.kind === 'endpoint')
@@ -253,16 +268,11 @@ describe('service setup as one task', () => {
     await view.user.click(submit);
     await screen.findByText(userEn.user.workflows.serviceReady);
 
-    expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual([
-      'connection',
-      'endpoint',
-      'credential',
-      'key',
-    ]);
-    expect(mocks.execute.mock.calls[1]![0].input).toMatchObject({
+    expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual(['setup']);
+    expect(mocks.execute.mock.calls[0]![0].input.endpoint).toMatchObject({
       base_url: 'https://service.example/v1',
     });
-    expect(mocks.execute.mock.calls[2]![1]).toBe('synthetic-upstream-secret');
+    expect(mocks.execute.mock.calls[0]![1]).toBe('synthetic-upstream-secret');
   });
 
   it('preserves an invalid additional key without creating a partial service', async () => {
@@ -307,7 +317,7 @@ describe('service setup as one task', () => {
       await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
       await screen.findByText(userEn.user.workflows.serviceReady);
       expect(
-        mocks.execute.mock.calls.find(([intent]) => intent.kind === 'endpoint')![0].input,
+        mocks.execute.mock.calls.find(([intent]) => intent.kind === 'setup')![0].input.endpoint,
       ).toMatchObject({
         connector_type: 'cohere-rerank',
         rerank_path: '/custom/reranks',
@@ -344,7 +354,7 @@ describe('service setup as one task', () => {
       await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
       await screen.findByText(userEn.user.workflows.serviceReady);
       expect(
-        mocks.execute.mock.calls.find(([intent]) => intent.kind === 'endpoint')![0].input,
+        mocks.execute.mock.calls.find(([intent]) => intent.kind === 'setup')![0].input.endpoint,
       ).toMatchObject({ rerank_path: '/compatible-api/v1/reranks', rerank_format: 'cohere' });
     } finally {
       Object.assign(protocol, saved);
@@ -396,10 +406,7 @@ describe('service setup as one task', () => {
     );
     await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
     await screen.findByText(userEn.user.workflows.serviceReady);
-    expect(
-      mocks.execute.mock.calls.find(([intent]) => intent.kind === 'key')![0].input
-        .discovery_source_id,
-    ).toBeNull();
+    expect(mocks.execute.mock.calls[0]![0].input.discovery_source).toBeNull();
   });
   it('keeps an explicitly chosen System One catalog protocol', async () => {
     const view = await systemOneForm();
@@ -409,16 +416,11 @@ describe('service setup as one task', () => {
     );
     await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
     await screen.findByText(userEn.user.workflows.serviceReady);
-    expect(
-      mocks.execute.mock.calls.find(([intent]) => intent.kind === 'discovery_source')![0].input,
-    ).toMatchObject({
+    expect(mocks.execute.mock.calls[0]![0].input.discovery_source).toEqual({
       list_format: 'anthropic',
       base_url: 'https://service.example/v1/models',
     });
-    expect(
-      mocks.execute.mock.calls.find(([intent]) => intent.kind === 'key')![0].input
-        .discovery_source_id,
-    ).toBe('41');
+    expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual(['setup']);
   });
   it('creates a custom service, credential and grant with one main submission', async () => {
     const onManage = vi.fn();
@@ -433,19 +435,14 @@ describe('service setup as one task', () => {
     await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
     await screen.findByText(userEn.user.workflows.serviceReady);
     await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
-    expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual([
-      'connection',
-      'endpoint',
-      'credential',
-      'key',
-    ]);
-    expect(mocks.execute.mock.calls[2]![1]).toBe('synthetic-upstream-secret');
-    expect(new Set(mocks.execute.mock.calls.map((call) => call[2])).size).toBe(4);
+    expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual(['setup']);
+    const [intent, secret] = mocks.execute.mock.calls[0]!;
+    expect(secret).toBe('synthetic-upstream-secret');
+    expect(intent.input.name).toBe('service.example');
+    expect(intent.input.discovery_source).toBeUndefined();
+    expect(intent.input.key).toEqual({ ownership_confirmed: true, max_concurrency: 0, max_rpm: 0 });
     expect(screen.getByText('Models use grant 31')).toBeVisible();
     expect(screen.getByText('Catalog none')).toBeVisible();
-    expect(
-      mocks.execute.mock.calls.find(([intent]) => intent.kind === 'key')![0].input,
-    ).not.toHaveProperty('discovery_source_id');
     expect(screen.getByRole('link', { name: userEn.user.workflows.donateService })).toHaveAttribute(
       'href',
       '/charity?tab=donate&preselect_endpoint_id=11&preselect_key_id=31',
@@ -559,9 +556,7 @@ describe('service setup as one task', () => {
     view.queryClient.setQueryData(['user', 'session'], {
       user: { id: '7', username: 'fixture-user', effective_level: 1 },
     });
-    expect(
-      screen.getByRole('radio', { name: common.common.connections.mainstream }),
-    ).toBeChecked();
+    expect(screen.getByRole('radio', { name: common.common.connections.mainstream })).toBeChecked();
     await view.user.selectOptions(
       screen.getByRole('combobox', { name: common.common.connections.mainstream }),
       options.mainstream_channels[0]!.id,
@@ -602,6 +597,44 @@ describe('service setup as one task', () => {
     expect(sources).toHaveLength(2);
     expect(grants).toHaveLength(3);
     expect(grants.map(([intent]) => intent.input.discovery_source_id)).toEqual(['41', '42', null]);
+  });
+  it('includes the selected preset entry and its catalog in a single setup', async () => {
+    const view = await renderWithProviders(<ServiceCreateForm accountId="7" />, {
+      station: 'user',
+      role: 'user',
+    });
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '7', username: 'fixture-user', effective_level: 1 },
+    });
+    const channel = options.mainstream_channels[0]!;
+    await view.user.selectOptions(
+      screen.getByRole('combobox', { name: common.common.connections.mainstream }),
+      channel.id,
+    );
+    await view.user.click(
+      screen.getByText(common.common.connections.entries, { selector: 'strong' }),
+    );
+    await view.user.click(screen.getByLabelText('Preset alternate'));
+    await view.user.click(screen.getByLabelText('Preset no catalog'));
+    await view.user.type(
+      screen.getByLabelText(common.common.connections.secret),
+      'synthetic-preset-secret',
+    );
+    await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
+    await screen.findByText(userEn.user.workflows.serviceReady);
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    expect(mocks.execute.mock.calls[0]![0]).toMatchObject({
+      kind: 'setup',
+      input: {
+        endpoint: {
+          source: 'mainstream',
+          channel_id: channel.id,
+          channel_entry_id: '1',
+          channel_revision: '1',
+        },
+        discovery_source: channel.discovery_source,
+      },
+    });
   });
   it('reuses a selected credential and retries only an unfinished grant', async () => {
     const original = mocks.execute.getMockImplementation()!;
@@ -645,7 +678,7 @@ describe('service setup as one task', () => {
       }
       return original(...args);
     });
-    const view = await fillCustom();
+    const view = await fillCustom({ id: '1', credential_count: '1' } as Connection);
     const reads = observeResourceReads(view.queryClient);
     await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
     const resume = await screen.findByRole('button', {
@@ -654,7 +687,6 @@ describe('service setup as one task', () => {
     await waitFor(() => expect(resume).toBeEnabled());
     expect(reads).toHaveBeenCalledTimes(1);
     expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual([
-      'connection',
       'endpoint',
       'credential',
       'key',
@@ -663,7 +695,6 @@ describe('service setup as one task', () => {
     await screen.findByText(userEn.user.workflows.serviceReady);
     await waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
     expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual([
-      'connection',
       'endpoint',
       'credential',
       'key',
@@ -701,39 +732,35 @@ describe('service setup as one task', () => {
     });
   });
   it('retains a dismissed in-flight task and checks its unknown receipt without recreating resources', async () => {
-    const original = mocks.execute.getMockImplementation()!;
-    let rejectCredential!: (error: Error) => void;
-    mocks.execute.mockImplementation(async (...args) => {
-      if (args[0].kind === 'credential')
-        return new Promise((_resolve, reject) => {
-          rejectCredential = reject;
-        });
-      return original(...args);
-    });
+    let rejectSetup!: (error: Error) => void;
+    mocks.execute.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSetup = reject;
+        }),
+    );
     mocks.status.mockResolvedValueOnce({ status: 'not_recorded' }).mockResolvedValueOnce({
       status: 'recorded',
-      stage: 'credential',
-      result: { credential_id: '21' },
+      stage: 'connection',
+      result: {
+        connection_id: '1',
+        endpoint_id: '11',
+        endpoint_key_id: '31',
+        credential_id: '21',
+        credential_version: '1',
+      },
     });
-    mocks.read
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ kind: 'credential', credential });
+    mocks.read.mockResolvedValueOnce(null).mockResolvedValueOnce(setupResult());
     const view = await fillCustom(undefined, { retained: true });
     const reads = observeResourceReads(view.queryClient);
     await view.user.click(screen.getByRole('button', { name: userEn.user.services.addAndFetch }));
-    await waitFor(() =>
-      expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual([
-        'connection',
-        'endpoint',
-        'credential',
-      ]),
-    );
-    const signal = mocks.execute.mock.calls[2]![3] as AbortSignal;
+    await waitFor(() => expect(mocks.execute).toHaveBeenCalledTimes(1));
+    const signal = mocks.execute.mock.calls[0]![3] as AbortSignal;
     await view.user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(signal.aborted).toBe(false);
     await act(async () => {
-      rejectCredential(new ApiError('network_error', 'Synthetic lost response', 0));
+      rejectSetup(new ApiError('network_error', 'Synthetic lost response', 0));
     });
     await waitFor(() => expect(mocks.status).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
@@ -742,23 +769,10 @@ describe('service setup as one task', () => {
       name: common.common.connections.checkResult,
     });
     await view.user.click(check);
-    await waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: userEn.user.workflows.continueService }),
-      ).toBeEnabled(),
-    );
-    await view.user.click(
-      screen.getByRole('button', { name: userEn.user.workflows.continueService }),
-    );
     await screen.findByText(userEn.user.workflows.serviceReady);
-    await waitFor(() => expect(reads).toHaveBeenCalledTimes(3));
-    expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual([
-      'connection',
-      'endpoint',
-      'credential',
-      'key',
-    ]);
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+    expect(mocks.execute.mock.calls.map(([intent]) => intent.kind)).toEqual(['setup']);
+    expect(screen.getByText('Models use grant 31')).toBeVisible();
     expect(mocks.status.mock.calls[0]![0]).toBe(mocks.status.mock.calls[1]![0]);
     expect(
       JSON.stringify(
@@ -813,10 +827,11 @@ describe('service setup as one task', () => {
       const select = screen.getByRole('combobox', { name: common.common.connections.mainstream });
       expect(within(select).getAllByRole('option')).toHaveLength(7);
       await view.user.type(filter, 'gamma');
-      expect(within(select).getAllByRole('option').map((row) => row.textContent)).toEqual([
-        common.common.connections.select,
-        'Gamma Relay',
-      ]);
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((row) => row.textContent),
+      ).toEqual([common.common.connections.select, 'Gamma Relay']);
       await view.user.clear(filter);
       await view.user.type(filter, 'nonexistent-channel');
       expect(screen.getByText(userEn.user.services.noMatchingChannels)).toBeVisible();

@@ -105,39 +105,13 @@ export async function fillService(
     await choices.getByRole('button', { name: copy.select, exact: true }).click();
   }
 }
-export async function submitService(
-  panel: Locator,
-  locale: ServiceLocale = 'en',
-  recoverLost = false,
-) {
+export async function submitService(panel: Locator, locale: ServiceLocale = 'en') {
   const copy = serviceCopy(locale);
   const services = (locale === 'zh' ? zh : en).user.services;
   const submit = panel
     .getByRole('button', { name: services.addAndFetch, exact: true })
     .or(panel.getByRole('button', { name: copy.continueService, exact: true }));
-  for (let attempt = 0; attempt < (recoverLost ? 6 : 1); attempt++) {
-    if (await panel.getByText(copy.serviceReady, { exact: true }).isVisible()) break;
-    await expect(submit).toBeEnabled();
-    await submit.click();
-    // Lost POST responses still have readable receipts; observe automatic
-    // reconciliation without issuing competing checks from the polling loop.
-    if (recoverLost)
-      await expect
-        .poll(async () => {
-          return (
-            (await panel.getByText(copy.serviceReady, { exact: true }).isVisible()) ||
-            (await submit.evaluateAll((buttons) =>
-              buttons.some((button) => !(button as HTMLButtonElement).disabled),
-            ))
-          );
-        })
-        .toBe(true)
-        .catch(async (error: unknown) => {
-          throw new Error('Service recovery did not finish: ' + (await panel.innerText()), {
-            cause: error,
-          });
-        });
-  }
+  await submit.click();
   await expect(panel.getByText(copy.serviceReady, { exact: true })).toBeVisible();
 }
 export async function readService(page: Page, name: string): Promise<BrowserService> {

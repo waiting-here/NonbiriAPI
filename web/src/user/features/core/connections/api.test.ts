@@ -206,6 +206,69 @@ describe('connection API boundaries', () => {
       discovery_source_id: null,
     });
   });
+  it('recovers an entire new service from its receipt without resending the secret', async () => {
+    const endpoint = JSON.parse(
+      readFileSync(resolve(process.cwd(), '../internal/resources/testdata/endpoint.json'), 'utf8'),
+    );
+    const key = keyFixture();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ endpoint, key }, 201))
+      .mockResolvedValueOnce(response(endpoint))
+      .mockResolvedValueOnce(response(key));
+    vi.stubGlobal('fetch', fetchMock);
+    const intent = {
+      kind: 'setup',
+      input: {
+        name: 'Example',
+        endpoint: {
+          source: 'custom',
+          connector_type: 'openai-compatible',
+          base_url: 'https://example.com/v1',
+          note: 'endpoint note',
+          enabled: true,
+        },
+        key: { ownership_confirmed: true, max_rpm: 12 },
+      },
+    } as const;
+    const signal = new AbortController().signal;
+    const result = await executeConnection(
+      intent,
+      'synthetic-secret-value',
+      identity.idempotencyKey,
+      signal,
+    );
+    expect(result).toMatchObject({ kind: 'setup', endpoint: { id: '11' }, key: { id: '21' } });
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/connections/setup');
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      ...intent.input,
+      key: { ...intent.input.key, secret: 'synthetic-secret-value' },
+    });
+    await expect(
+      readConnectionResult(
+        intent,
+        {
+          status: 'recorded',
+          stage: 'connection',
+          result: {
+            connection_id: '9',
+            endpoint_id: '11',
+            endpoint_key_id: '21',
+            credential_id: '7',
+            credential_version: '2',
+            discovery_source_id: '17',
+          },
+        },
+        signal,
+      ),
+    ).resolves.toEqual(result);
+    expect(fetchMock.mock.calls.map(([, options]) => options?.method ?? 'GET')).toEqual([
+      'POST',
+      'GET',
+      'GET',
+    ]);
+    expect(JSON.stringify(intent)).not.toContain('synthetic-secret-value');
+  });
   it('rereads safe current metadata after rotation and receipt recovery', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
