@@ -32,6 +32,7 @@ func RegisterRoutes(registrar UserRouteRegistrar, repository *Repository) error 
 		{http.MethodPost, routeOperationStatus, api.resourceOperationStatus},
 		{http.MethodGet, routeConnections, api.listConnections},
 		{http.MethodPost, routeConnections, api.createConnection},
+		{http.MethodPost, routeConnectionSetup, api.setupConnection},
 		{http.MethodDelete, routeConnection, api.deleteConnection},
 		{http.MethodGet, routeConnection, api.getConnection},
 		{http.MethodPatch, routeConnection, api.patchConnection},

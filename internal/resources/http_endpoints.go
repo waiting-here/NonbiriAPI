@@ -158,17 +158,9 @@ func (api *httpAPI) listEndpoints(writer http.ResponseWriter, request *http.Requ
 	writeJSON(writer, http.StatusOK, page)
 }
 
-func (api *httpAPI) createEndpoint(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
-	if !requireEmptyQuery(writer, request) {
-		return
-	}
-	var body createEndpointRequest
-	if _, ok := decodeStrictObject(writer, request, &body); !ok {
-		return
-	}
+func (body createEndpointRequest) parse() (createEndpointCanonical, CreateEndpointInput, bool) {
 	if !body.Source.Set || !body.Note.Set || !body.Enabled.Set {
-		writeResourceError(writer, ErrInvalidRequest)
-		return
+		return createEndpointCanonical{}, CreateEndpointInput{}, false
 	}
 	canonical := createEndpointCanonical{
 		ConnectionID: body.ConnectionID.Value, ChannelEntryID: body.ChannelEntryID.Value, ChannelRevision: body.ChannelRevision.Value,
@@ -180,22 +172,40 @@ func (api *httpAPI) createEndpoint(writer http.ResponseWriter, request *http.Req
 	switch canonical.Source {
 	case "mainstream":
 		if !body.ChannelID.Set || body.ConnectorType.Set || body.BaseURL.Set || canonical.ChannelID == "" {
-			writeResourceError(writer, ErrInvalidRequest)
-			return
+			return createEndpointCanonical{}, CreateEndpointInput{}, false
 		}
 	case "custom":
 		if !body.ConnectorType.Set || !body.BaseURL.Set || body.ChannelID.Set || body.ChannelEntryID.Set || body.ChannelRevision.Set || canonical.ConnectorType == "" || canonical.BaseURL == "" {
-			writeResourceError(writer, ErrInvalidRequest)
-			return
+			return createEndpointCanonical{}, CreateEndpointInput{}, false
 		}
 	default:
-		writeResourceError(writer, ErrInvalidRequest)
-		return
+		return createEndpointCanonical{}, CreateEndpointInput{}, false
 	}
 	connectionID, validConnection := optionalResourceID(body.ConnectionID)
 	entryID, validEntry := optionalResourceID(body.ChannelEntryID)
 	channelRevision, validChannel := optionalResourceID(body.ChannelRevision)
 	if !validConnection || !validEntry || !validChannel || body.ChannelEntryID.Set != body.ChannelRevision.Set {
+		return createEndpointCanonical{}, CreateEndpointInput{}, false
+	}
+	return canonical, CreateEndpointInput{
+		ConnectionID: optionalIDValue(connectionID), ChannelEntryID: optionalIDValue(entryID), ChannelRevision: optionalIDValue(channelRevision),
+		NativeServices: canonical.NativeServices, RerankFormat: canonical.RerankFormat, RerankPath: canonical.RerankPath,
+		Source: canonical.Source, ChannelID: canonical.ChannelID,
+		ConnectorType: canonical.ConnectorType, BaseURL: canonical.BaseURL,
+		Note: canonical.Note, Enabled: canonical.Enabled,
+	}, true
+}
+
+func (api *httpAPI) createEndpoint(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
+	if !requireEmptyQuery(writer, request) {
+		return
+	}
+	var body createEndpointRequest
+	if _, ok := decodeStrictObject(writer, request, &body); !ok {
+		return
+	}
+	canonical, input, ok := body.parse()
+	if !ok {
 		writeResourceError(writer, ErrInvalidRequest)
 		return
 	}
@@ -203,13 +213,7 @@ func (api *httpAPI) createEndpoint(writer http.ResponseWriter, request *http.Req
 	if !ok {
 		return
 	}
-	result, err := api.repository.CreateEndpoint(request.Context(), principal.UserID, mutation, CreateEndpointInput{
-		ConnectionID: optionalIDValue(connectionID), ChannelEntryID: optionalIDValue(entryID), ChannelRevision: optionalIDValue(channelRevision),
-		NativeServices: canonical.NativeServices, RerankFormat: canonical.RerankFormat, RerankPath: canonical.RerankPath,
-		Source: canonical.Source, ChannelID: canonical.ChannelID,
-		ConnectorType: canonical.ConnectorType, BaseURL: canonical.BaseURL,
-		Note: canonical.Note, Enabled: canonical.Enabled,
-	})
+	result, err := api.repository.CreateEndpoint(request.Context(), principal.UserID, mutation, input)
 	if err != nil {
 		writeResourceError(writer, err)
 		return
@@ -338,6 +342,30 @@ func (api *httpAPI) listEndpointKeys(writer http.ResponseWriter, request *http.R
 	writeJSON(writer, http.StatusOK, page)
 }
 
+func (body createEndpointKeyRequest) canonical() createEndpointKeyCanonical {
+	canonical := createEndpointKeyCanonical{
+		CredentialID: optionalPointer(body.CredentialID), NativeServices: optionalPointer(body.NativeServices),
+		Secret: body.Secret.Value, Note: body.Note.Value, Enabled: body.Enabled.Value,
+		ForceStoreFalse: body.ForceStoreFalse.Value, OwnershipConfirmed: body.OwnershipConfirmed.Value,
+		MaxConcurrency: body.MaxConcurrency.Value, MaxRPM: body.MaxRPM.Value,
+		ConcurrencyOverflow: body.ConcurrencyOverflow.Value, RPMOverflow: body.RPMOverflow.Value, ConcurrencyQueueLimit: body.ConcurrencyQueueLimit.Value, RPMQueueLimit: body.RPMQueueLimit.Value,
+	}
+	if body.DiscoverySourceID.Set {
+		canonical.DiscoverySourceID = &body.DiscoverySourceID.Value
+	}
+	return canonical
+}
+
+func (canonical createEndpointKeyCanonical) input(credentialID int64, sourceID **int64, secretBytes []byte) CreateEndpointKeyInput {
+	return CreateEndpointKeyInput{
+		CredentialID: credentialID, NativeServices: canonical.NativeServices, DiscoverySourceID: sourceID,
+		Secret: secretBytes, Note: canonical.Note, Enabled: canonical.Enabled,
+		ForceStoreFalse: canonical.ForceStoreFalse, OwnershipConfirmed: canonical.OwnershipConfirmed,
+		MaxConcurrency: canonical.MaxConcurrency, MaxRPM: canonical.MaxRPM,
+		ConcurrencyOverflow: canonical.ConcurrencyOverflow, RPMOverflow: canonical.RPMOverflow, ConcurrencyQueueLimit: canonical.ConcurrencyQueueLimit, RPMQueueLimit: canonical.RPMQueueLimit,
+	}
+}
+
 func (api *httpAPI) createEndpointKey(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
 	endpointID, ok := parsePathID(writer, request, "id")
 	if !ok || !requireEmptyQuery(writer, request) {
@@ -359,16 +387,7 @@ func (api *httpAPI) createEndpointKey(writer http.ResponseWriter, request *http.
 		writeResourceError(writer, ErrInvalidRequest)
 		return
 	}
-	canonical := createEndpointKeyCanonical{
-		CredentialID: optionalPointer(body.CredentialID), NativeServices: optionalPointer(body.NativeServices),
-		Secret: body.Secret.Value, Note: body.Note.Value, Enabled: body.Enabled.Value,
-		ForceStoreFalse: body.ForceStoreFalse.Value, OwnershipConfirmed: body.OwnershipConfirmed.Value,
-		MaxConcurrency: body.MaxConcurrency.Value, MaxRPM: body.MaxRPM.Value,
-		ConcurrencyOverflow: body.ConcurrencyOverflow.Value, RPMOverflow: body.RPMOverflow.Value, ConcurrencyQueueLimit: body.ConcurrencyQueueLimit.Value, RPMQueueLimit: body.RPMQueueLimit.Value,
-	}
-	if body.DiscoverySourceID.Set {
-		canonical.DiscoverySourceID = &body.DiscoverySourceID.Value
-	}
+	canonical := body.canonical()
 	mutation, ok := controlMutation(writer, request, routeEndpointKeys, []int64{endpointID}, canonical)
 	if !ok {
 		return
@@ -377,13 +396,7 @@ func (api *httpAPI) createEndpointKey(writer http.ResponseWriter, request *http.
 	body.Secret.Value, canonical.Secret = "", ""
 	defer clear(secretBytes)
 	defer clear(mutation.CanonicalBody)
-	result, err := api.repository.CreateEndpointKey(request.Context(), principal.UserID, endpointID, mutation, CreateEndpointKeyInput{
-		CredentialID: optionalIDValue(credentialID), NativeServices: canonical.NativeServices, DiscoverySourceID: sourceID,
-		Secret: secretBytes, Note: canonical.Note, Enabled: canonical.Enabled,
-		ForceStoreFalse: canonical.ForceStoreFalse, OwnershipConfirmed: canonical.OwnershipConfirmed,
-		MaxConcurrency: canonical.MaxConcurrency, MaxRPM: canonical.MaxRPM,
-		ConcurrencyOverflow: canonical.ConcurrencyOverflow, RPMOverflow: canonical.RPMOverflow, ConcurrencyQueueLimit: canonical.ConcurrencyQueueLimit, RPMQueueLimit: canonical.RPMQueueLimit,
-	})
+	result, err := api.repository.CreateEndpointKey(request.Context(), principal.UserID, endpointID, mutation, canonical.input(optionalIDValue(credentialID), sourceID, secretBytes))
 	if err != nil {
 		writeResourceError(writer, err)
 		return

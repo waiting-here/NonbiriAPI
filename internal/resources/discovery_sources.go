@@ -112,6 +112,21 @@ func (r *Repository) listConnectionSources(ctx context.Context, userID, connecti
 	})
 }
 
+func checkDiscoverySourceCapacityTx(ctx context.Context, tx *sql.Tx, userID int64) error {
+	limit, err := effectiveEndpointLimitTx(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	count, err := countTx(ctx, tx, `SELECT count(*) FROM discovery_sources ds WHERE ds.user_id=? AND NOT EXISTS(SELECT 1 FROM endpoint_key_discovery_sources a WHERE a.source_id=ds.id)`, userID)
+	if err != nil {
+		return err
+	}
+	if count >= limit {
+		return ErrResourceLimit
+	}
+	return nil
+}
+
 func (r *Repository) CreateDiscoverySource(ctx context.Context, userID, connectionID int64, mutation ControlMutation, input CreateDiscoverySourceInput) (MutationResult[DiscoverySource], error) {
 	if r == nil || userID <= 0 || connectionID <= 0 || !validResourceMutation(mutation, http.MethodPost, routeConnectionSources, connectionID) || !validateFreeText(input.Name, 0, 128) || !validDiscoveryListFormat(input.ListFormat) || input.CredentialID <= 0 {
 		return MutationResult[DiscoverySource]{}, ErrInvalidRequest
@@ -124,16 +139,8 @@ func (r *Repository) CreateDiscoverySource(ctx context.Context, userID, connecti
 		if err := requireConnectionTx(ctx, tx, userID, connectionID); err != nil {
 			return DiscoverySource{}, ResourceOperationResult{}, err
 		}
-		limit, err := effectiveEndpointLimitTx(ctx, tx, userID)
-		if err != nil {
+		if err := checkDiscoverySourceCapacityTx(ctx, tx, userID); err != nil {
 			return DiscoverySource{}, ResourceOperationResult{}, err
-		}
-		count, err := countTx(ctx, tx, `SELECT count(*) FROM discovery_sources ds WHERE ds.user_id=? AND NOT EXISTS(SELECT 1 FROM endpoint_key_discovery_sources a WHERE a.source_id=ds.id)`, userID)
-		if err != nil {
-			return DiscoverySource{}, ResourceOperationResult{}, err
-		}
-		if count >= limit {
-			return DiscoverySource{}, ResourceOperationResult{}, ErrResourceLimit
 		}
 		ref, err := currentCredentialReferenceTx(ctx, tx, userID, input.CredentialID)
 		if err != nil {

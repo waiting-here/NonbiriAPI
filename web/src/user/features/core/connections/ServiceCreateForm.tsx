@@ -29,6 +29,7 @@ import { keyQueueDraft, keyQueueChanges } from '@shared/operations/keyQueue';
 function setupProgress(connection?: Connection) {
   return {
     connection: connection ?? null,
+    setupRow: '',
     credential: null as Credential | null,
     extraCredentials: {} as Record<string, Credential>,
     entries: {} as Record<string, Endpoint>,
@@ -92,6 +93,11 @@ export function ServiceCreateForm({
   const accept = (result: ConnectionResult) => {
     const saved = progress.current;
     switch (result.kind) {
+      case 'setup':
+        saved.setupRow = activeRow.current;
+        saved.entries[saved.setupRow] = result.endpoint;
+        saved.grants[saved.setupRow] = result.key;
+        break;
       case 'connection':
         saved.connection = result.connection;
         break;
@@ -205,9 +211,11 @@ export function ServiceCreateForm({
               enabled: true,
             },
           }));
+  // A channel can change during the post-save refresh. Keep the entry that was actually created.
+  const rows = saved.setupRow ? [{ row: saved.setupRow }] : inputs;
   const complete =
-    inputs.length > 0 &&
-    inputs.every(
+    rows.length > 0 &&
+    rows.every(
       ({ row }) =>
         Boolean(saved.grants[row]) &&
         extraSecrets.every((_, index) => Boolean(saved.grants[row + ':' + (index + 1)])),
@@ -270,7 +278,35 @@ export function ServiceCreateForm({
     const requestSecret = secret;
     const requestExtras = extraSecrets.slice();
     activeSecret.current = 0;
+    const keySettings = {
+      ownership_confirmed: true as const,
+      max_concurrency: Number(concurrency),
+      max_rpm: Number(rpm),
+      ...keyQueueChanges(queue, {}),
+    };
     try {
+      if (
+        !saved.connection &&
+        credentialMode === 'new' &&
+        inputs.length === 1 &&
+        !requestExtras.length
+      ) {
+        const { row, input, discovery } = inputs[0]!;
+        await run(
+          row,
+          {
+            kind: 'setup',
+            input: {
+              name: serviceName.trim(),
+              endpoint: input.source === 'custom' ? { ...input, base_url: baseURL } : input,
+              key: keySettings,
+              discovery_source: mode === 'mainstream' ? discovery : discoveryOverride,
+            },
+          },
+          requestSecret,
+        );
+        return;
+      }
       if (!saved.connection)
         await run('', {
           kind: 'connection',
@@ -328,11 +364,8 @@ export function ServiceCreateForm({
                   : {}),
               note: '',
               enabled: true,
-              ownership_confirmed: true,
               force_store_false: false,
-              max_concurrency: Number(concurrency),
-              max_rpm: Number(rpm),
-              ...keyQueueChanges(queue, {}),
+              ...keySettings,
             },
           });
       }
@@ -376,11 +409,8 @@ export function ServiceCreateForm({
                     : {}),
                 note: '',
                 enabled: true,
-                ownership_confirmed: true,
                 force_store_false: false,
-                max_concurrency: Number(concurrency),
-                max_rpm: Number(rpm),
-                ...keyQueueChanges(queue, {}),
+                ...keySettings,
               },
             });
         }
@@ -394,14 +424,14 @@ export function ServiceCreateForm({
       setBusy(false);
     }
   };
-  if (options.isPending) return <CoreLoading />;
-  if (options.error)
+  if (!complete && options.isPending) return <CoreLoading />;
+  if (!complete && options.error)
     return <CoreErrorPanel error={options.error} onRetry={() => void options.refetch()} />;
   if (complete) {
-    const firstRow = inputs[0]!;
+    const firstRow = rows[0]!;
     const firstEntry = saved.entries[firstRow.row] ?? Object.values(saved.entries)[0]!;
     const singleGrant =
-      inputs.length === 1 && extraSecrets.length === 0 ? saved.grants[firstRow.row] : undefined;
+      rows.length === 1 && extraSecrets.length === 0 ? saved.grants[firstRow.row] : undefined;
     const donateHref = singleGrant
       ? `/charity?tab=donate&preselect_endpoint_id=${encodeURIComponent(firstEntry.id)}&preselect_key_id=${encodeURIComponent(singleGrant.id)}`
       : `/charity?tab=donate&endpoint_id=${encodeURIComponent(firstEntry.id)}`;
@@ -417,7 +447,7 @@ export function ServiceCreateForm({
               className="nb-btn nb-btn--ghost"
               to={
                 '/endpoints?connection_id=' +
-                saved.connection!.id +
+                (saved.connection?.id ?? firstEntry.connection_id) +
                 '&connection_view=entries&endpoint_id=' +
                 firstEntry.id
               }
@@ -427,7 +457,7 @@ export function ServiceCreateForm({
             </Link>
           </div>
         </div>
-        {inputs.map(({ row }) => (
+        {rows.map(({ row }) => (
           <ServiceModelSetup
             key={row}
             accountId={accountId}
@@ -442,14 +472,14 @@ export function ServiceCreateForm({
             <PresetModels
               accountId={accountId}
               mappings={channel.model_mappings}
-              entries={Object.fromEntries(inputs.map(({ row }) => [row, saved.entries[row]!]))}
+              entries={Object.fromEntries(rows.map(({ row }) => [row, saved.entries[row]!]))}
               grants={Object.fromEntries(
-                inputs.map(({ row }) => [saved.entries[row]!.id, saved.grants[row]!]),
+                rows.map(({ row }) => [saved.entries[row]!.id, saved.grants[row]!]),
               )}
             />
           </Fold>
         ) : null}
-        {inputs.flatMap(({ row }) =>
+        {rows.flatMap(({ row }) =>
           extraSecrets.map((_, index) => (
             <ServiceModelSetup
               key={row + ':' + index}

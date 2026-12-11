@@ -1070,15 +1070,14 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
         });
         const created = ownerPage.waitForResponse(
           (response) =>
-            new URL(response.url()).pathname === '/api/endpoints' &&
+            new URL(response.url()).pathname === '/api/connections/setup' &&
             response.request().method() === 'POST',
         );
         await submitService(panel);
         const response = await created;
         expect(response.status()).toBe(201);
         expect(response.request().postDataJSON()).toMatchObject({
-          connector_type: connectorType,
-          base_url: baseURL,
+          endpoint: { connector_type: connectorType, base_url: baseURL },
         });
         const saved = await readService(ownerPage, 'Synthetic Gateway v4');
         endpoint = saved.endpoint;
