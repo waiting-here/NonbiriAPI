@@ -144,7 +144,7 @@ describe('v1.5.0 usability batch 2 shell components', () => {
     expect(screen.getByRole('link', { name: userEn.user.steward.title })).toBeVisible();
     expect(
       screen.getByRole('link', { name: userEn.user.steward.workspaceNav.bindingPresets }),
-    ).toBeVisible();
+    ).toHaveAttribute('href', '/charity/channel-presets');
     expect(
       screen.getByRole('link', { name: userEn.user.steward.workspaceNav.endpointPolicies }),
     ).toHaveAttribute('aria-current', 'page');

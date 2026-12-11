@@ -53,7 +53,7 @@
       "conflict": "Another operator changed a field you edited. Your draft is available for comparison.",
       "fullPrice": "100% charges the original price. Enter 0–100 with up to two decimal places.",
       "move": "Move",
-      "myPermissions": "My effective permissions and limits",
+      "myPermissions": "My permissions",
       "newest": "Newest first",
       "noUses": "This key has no uses.",
       "oldest": "Oldest first",

@@ -30,6 +30,8 @@ function validDonationID(value: string): boolean {
 function DonationDetailContent({ donationID }: { donationID: string }) {
   const { t } = useTranslation();
   const session = useUserSession();
+  const steward =
+    session.data?.user.effective_level === 5 || session.data?.user.effective_level === 6;
   const accountID = session.data?.user.id;
   const location = useLocation();
   const listReturn = listReturnPath(location.state, '/charity');
@@ -133,19 +135,20 @@ function CharityContent() {
         description={tab === 'models' ? t('user.charity.description') : undefined}
         icon="charity"
         actions={
-          <>
-            {tab === 'models' && (
-              <Link className="nb-btn nb-btn--secondary" to="/keys#client">
-                {t('user.charity.apiAccess')}
-              </Link>
-            )}
-            {session.data?.user.effective_level === 5 ||
-            session.data?.user.effective_level === 6 ? (
-              <Link className="nb-btn nb-btn--secondary" to="/steward?tab=charity">
-                {t('user.charity.manageCharity')}
-              </Link>
-            ) : null}
-          </>
+          (tab === 'models' || steward) && (
+            <>
+              {tab === 'models' && (
+                <Link className="nb-btn nb-btn--secondary" to="/keys#client">
+                  {t('user.charity.apiAccess')}
+                </Link>
+              )}
+              {steward ? (
+                <Link className="nb-btn nb-btn--secondary" to="/steward?tab=charity">
+                  {t('user.charity.manageCharity')}
+                </Link>
+              ) : null}
+            </>
+          )
         }
       />
       <Tabs

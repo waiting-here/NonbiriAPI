@@ -6,7 +6,7 @@ import {
 } from '@shared/operations/stewardPermissions';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
 import { DonationKeyDetailRole } from './charity/donationKeyNavigation';
-import { Card, LoadingState, SectionHead } from '@shared/components/States';
+import { Card, LoadingState } from '@shared/components/States';
 import { Button, Note, Tabs } from '@shared/components/ui';
 import type { CharityRole } from '@shared/operations/charity';
 import '@shared/operations/operations.css';
@@ -15,7 +15,6 @@ import '@shared/styles/charity-management.css';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
 import { DonationsPanel } from './charity/CharityDonationsWorkbench';
 import { PickerKeyManager, ScopedKeyBrowser } from './charity/CharityKeyOperations';
 import { ModelsPanel } from './charity/CharityModels';
@@ -134,7 +133,6 @@ function CharityManagementAccount({
   permissions?: StewardPermissions;
 }) {
   const { t } = useTranslation();
-  const location = useLocation();
   const [params, setParams] = useSearchState();
   const rawSection = oneParam(params, 'charity_section');
   const has = (key: StewardPermission) =>
@@ -219,22 +217,6 @@ function CharityManagementAccount({
   const workspaceContent = (
     <DraftLeaveScope onStay={() => requestAnimationFrame(revealSelectedTab)}>
       <div className="nb-stack charity-management" ref={workspace}>
-        {frame === 'steward' ? (
-          <SectionHead
-            title={t('user.steward.charityTab')}
-            actions={
-              has('charity.presets') && (
-                <Link
-                  className="nb-btn nb-btn--secondary"
-                  to="/charity/channel-presets"
-                  state={{ returnTo: location.pathname + location.search }}
-                >
-                  {t('common.bindingPresets.title')}
-                </Link>
-              )
-            }
-          />
-        ) : null}
         <Tabs
           label={t('common.operations.charity.sectionsLabel')}
           value={section}

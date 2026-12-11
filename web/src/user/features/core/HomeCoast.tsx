@@ -45,12 +45,12 @@ export function HomeCoast() {
       </g>
       <g transform="translate(287 65) rotate(-9 70 43)">
         <path
-          fill="var(--coast-deep)"
+          fill="var(--coast-whale, var(--coast-deep))"
           d="M0 48C20 4 99-16 114 24c8 24-51 42-92 28C14 68-9 68-20 54q8-6 20-6-13-4-14-23Q8 29 0 48Z"
         />
         <path fill="var(--coast-glint)" d="M40 54c33-1 57-12 75-26 0 21-46 34-75 26" />
-        <path fill="var(--coast-deep)" d="M73 41q-6 24-38 21 13-8 18-20Z" />
-        <circle cx="89" cy="28" r="2.5" fill="var(--coast-glint)" />
+        <path fill="var(--coast-whale, var(--coast-deep))" d="M73 41q-6 24-38 21 13-8 18-20Z" />
+        <circle cx="89" cy="28" r="2.5" fill="var(--coast-eye, var(--coast-glint))" />
       </g>
       <path
         d="M356 69q-2-10-9-12m16 11q1-10 10-15m-14 5q-3-8-2-12"

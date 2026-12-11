@@ -514,7 +514,9 @@
   --coast-water: #396a80;
   --coast-distant: #486477;
   --coast-near: #2c506e;
-  --coast-deep: #102d43;
+  --coast-deep: #0c2036;
+  --coast-whale: #82d3d4;
+  --coast-eye: #0c2036;
   --coast-glint: #c8eae9;
 }
 :root:is([data-appearance='default'], :not([data-appearance])) .home-welcome {
@@ -535,7 +537,7 @@
   position: absolute;
   inset: auto 0 0 auto;
   width: min(100%, 32rem);
-  height: 100%;
+  height: auto;
   border-end-end-radius: inherit;
   z-index: -1;
   pointer-events: none;

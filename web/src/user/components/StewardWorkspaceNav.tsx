@@ -1,10 +1,19 @@
 import { Link, useLocation } from 'react-router';
+import { routePath } from '@shared/routing/routeRegistry';
 import { useTranslation } from 'react-i18next';
 import {
   hasStewardPermission,
   type StewardPermissions,
 } from '@shared/operations/stewardPermissions';
 import './section-tabs.css';
+
+const routes = {
+  center: routePath('user', 'steward'),
+  presets: routePath('user', 'channel-binding-presets'),
+  endpoints: routePath('user', 'steward-endpoints'),
+  policies: routePath('user', 'endpoint-policies'),
+  assistant: routePath('user', 'steward-agent'),
+};
 
 export interface StewardNavUser {
   effective_level: number;
@@ -20,7 +29,7 @@ export function StewardWorkspaceNav({ user }: { user: StewardNavUser | null | un
   const { pathname, search } = location;
   const inheritedReturn = (location.state as { returnTo?: string } | null)?.returnTo;
   const moduleState =
-    pathname === '/steward'
+    pathname === routes.center
       ? { returnTo: pathname + search }
       : inheritedReturn
         ? { returnTo: inheritedReturn }
@@ -28,36 +37,35 @@ export function StewardWorkspaceNav({ user }: { user: StewardNavUser | null | un
 
   const links = [
     {
-      to: '/steward',
+      to: routes.center,
       label: t('user.steward.title'),
       visible: true,
     },
     {
-      to: '/channel-binding-presets',
+      to: routes.presets,
       label: t('user.steward.workspaceNav.bindingPresets'),
-      visible:
-        hasStewardPermission(user, 'charity.presets') || pathname === '/channel-binding-presets',
+      visible: hasStewardPermission(user, 'charity.presets') || pathname === routes.presets,
     },
     {
-      to: '/steward/endpoints',
+      to: routes.endpoints,
       label: t('user.steward.workspaceNav.endpoints'),
-      visible: hasStewardPermission(user, 'endpoints.read') || pathname === '/steward/endpoints',
+      visible: hasStewardPermission(user, 'endpoints.read') || pathname === routes.endpoints,
     },
     {
-      to: '/endpoint-policies',
+      to: routes.policies,
       label: t('user.steward.workspaceNav.endpointPolicies'),
       visible:
         hasStewardPermission(user, 'charity.backoff') ||
         hasStewardPermission(user, 'egress.read') ||
-        pathname === '/endpoint-policies',
+        pathname === routes.policies,
     },
     {
-      to: '/steward/ai',
+      to: routes.assistant,
       label: t('user.steward.workspaceNav.ai'),
       visible:
         hasStewardPermission(user, 'ai.chat') ||
         hasStewardPermission(user, 'ai.review.read') ||
-        pathname === '/steward/ai',
+        pathname === routes.assistant,
     },
   ].filter((item) => item.visible);
 
@@ -70,8 +78,8 @@ export function StewardWorkspaceNav({ user }: { user: StewardNavUser | null | un
         return (
           <Link
             key={item.to}
-            to={item.to === '/steward' && inheritedReturn ? inheritedReturn : item.to}
-            state={item.to === '/steward' ? undefined : moduleState}
+            to={item.to === routes.center && inheritedReturn ? inheritedReturn : item.to}
+            state={item.to === routes.center ? undefined : moduleState}
             aria-current={current ? 'page' : undefined}
           >
             <span>{item.label}</span>

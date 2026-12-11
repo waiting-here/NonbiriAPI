@@ -18,7 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Fold, Tabs } from '@shared/components/ui';
+import { Tabs } from '@shared/components/ui';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { useUserAuthority } from '../features/operations/data';
@@ -116,6 +116,7 @@ export function StewardPage() {
     next.set('tab', value);
     setSearchParams(next, { state: null });
   }
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [authorityRefreshing, setAuthorityRefreshing] = useState(false);
   const clearSensitiveQueries = useCallback(() => {
     const predicate = (query: { queryKey: readonly unknown[] }) =>
@@ -233,7 +234,16 @@ export function StewardPage() {
             title={t('user.steward.title')}
           />
           <StewardWorkspaceNav user={authority.data} />
-          <Fold plain title={t('common.governance.myPermissions')}>
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary nb-btn--sm"
+            aria-expanded={permissionsOpen}
+            aria-controls="steward-permissions"
+            onClick={() => setPermissionsOpen(!permissionsOpen)}
+          >
+            {t('common.governance.myPermissions')}
+          </button>
+          <div id="steward-permissions" hidden={!permissionsOpen}>
             <p>{t('user.steward.presentation.description')}</p>
             <p>
               {t('management.permissions.scope.title')} ·{' '}
@@ -264,7 +274,7 @@ export function StewardPage() {
                 </div>
               ))}
             </dl>
-          </Fold>
+          </div>
         </div>
       {section === 'users' && access.risk && browserReturnTo && (
         <Link to={browserReturnTo} state={{ focusBrowser: location.state?.auditBrowser }}>
