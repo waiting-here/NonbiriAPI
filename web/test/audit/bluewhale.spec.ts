@@ -190,6 +190,9 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await expect(page.locator('#harbor-last')).toContainText(
       'Express A0 · Returned to harbor · ' + receipt.score + ' points',
     );
+    const history = page.getByRole('region', { name: 'Voyage receipts' });
+    await history.getByText('Rule change history', { exact: true }).click();
+    await expect(history).toContainText('No voyages ended because of a rule change');
     const boards = page.locator('#game-rankings');
     await expect(boards).toContainText('No qualifying runs match these filters.');
     await expect(boards.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio')).toHaveCount(
