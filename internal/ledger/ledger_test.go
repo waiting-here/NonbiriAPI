@@ -227,9 +227,10 @@ func TestRecoveryBatchesLedgerHistory(t *testing.T) {
 	external, _ := CodedAccount(ctx, tx, "external")
 	const operationCount = 205
 	for i := 0; i < operationCount; i++ {
-		plan, err := NewAntiAbusePenalty(
+		// Mix empty adjustments with two-line transfers across page boundaries.
+		plan, err := NewAdminUserAdjustment(
 			Meta{OperationID: mustLedgerID(t, "op_"), ActorUserID: userID, CreatedAt: ledgerTestNow + int64(i)},
-			wallet.ID, external.ID, Amount{}, "zero audit")
+			wallet.ID, external.ID, AmountFromMilli(int64(i%3)), 0, Amount{}, "recovery audit")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,12 +238,25 @@ func TestRecoveryBatchesLedgerHistory(t *testing.T) {
 			t.Fatalf("operation %d: %v", i, err)
 		}
 	}
+	started := time.Now()
 	if err := ValidateRecovery(ctx, tx); err != nil {
 		t.Fatalf("batched recovery: %v", err)
 	}
+	t.Logf("full recovery of %d operations: %s", operationCount, time.Since(started))
 	capacity, err := ReadCapacity(ctx, tx)
 	if err != nil || capacity.LastLedgerSeq != operationCount {
 		t.Fatalf("capacity = (%+v,%v)", capacity, err)
+	}
+	// The last partial page must reject a gap even if both sides still balance.
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO credit_entries(operation_id,line_no,account_id,account_kind_snapshot,asset_type,delta_sign,delta_mag)
+SELECT operation_id,3,account_id,account_kind_snapshot,asset_type,0,zeroblob(16)
+FROM credit_entries WHERE account_kind_snapshot='user' AND
+ operation_id=(SELECT id FROM credit_operations WHERE ledger_seq=204)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateRecovery(ctx, tx); !errors.Is(err, ErrInvariant) {
+		t.Fatalf("line number gap on last page: %v", err)
 	}
 	_ = tx.Rollback()
 }

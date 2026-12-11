@@ -171,7 +171,7 @@ def main(argv=None):
             from expanded_receive import receive_expanded
             receive_expanded(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.expand_in, args.reserve_bytes)
         else:
-            receive(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer)
+            receive(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.reserve_bytes)
         return
     if args.action == "admit":
         admit(args.job, args)

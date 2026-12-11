@@ -146,33 +146,29 @@ FROM credit_accounts ORDER BY id`)
 		return classifySQLError("close recovery accounts", err)
 	}
 
-	type persistedOperation struct {
-		id       string
-		sequence int64
-	}
+	const recoveryBatchSize = 100
 	lastSequence := through
 	afterSequence := int64(0)
 	for {
-		opRows, err := tx.QueryContext(ctx, `
-SELECT id,ledger_seq FROM credit_operations
-WHERE ledger_seq>? AND compacted=0 ORDER BY ledger_seq LIMIT 100`, afterSequence)
+		opRows, err := tx.QueryContext(ctx, selectLedgerOperation+`
+WHERE ledger_seq>? AND compacted=0 ORDER BY ledger_seq LIMIT ?`, afterSequence, recoveryBatchSize)
 		if err != nil {
 			return classifySQLError("scan recovery operations", err)
 		}
-		operations := make([]persistedOperation, 0, 100)
+		operations := make([]Result, 0, recoveryBatchSize)
 		for opRows.Next() {
-			var operation persistedOperation
-			if err := opRows.Scan(&operation.id, &operation.sequence); err != nil {
+			operation, err := scanLedgerOperation(opRows)
+			if err != nil {
 				opRows.Close()
-				return classifySQLError("scan recovery operation", err)
+				return err
 			}
-			if operation.sequence > through && (lastSequence == math.MaxInt64 || operation.sequence != lastSequence+1) {
+			if operation.LedgerSeq > through && (lastSequence == math.MaxInt64 || operation.LedgerSeq != lastSequence+1) {
 				opRows.Close()
 				return ErrInvariant
 			}
 			operations = append(operations, operation)
-			afterSequence = operation.sequence
-			lastSequence = max(lastSequence, operation.sequence)
+			afterSequence = operation.LedgerSeq
+			lastSequence = max(lastSequence, operation.LedgerSeq)
 		}
 		if err := opRows.Err(); err != nil {
 			opRows.Close()
@@ -181,15 +177,11 @@ WHERE ledger_seq>? AND compacted=0 ORDER BY ledger_seq LIMIT 100`, afterSequence
 		if err := opRows.Close(); err != nil {
 			return classifySQLError("close recovery operations", err)
 		}
-		// The sequence cursor is closed before each entry-set read, keeping
-		// recovery independent of nested-query support and memory bounded to
-		// the frozen worker batch size.
-		for _, operation := range operations {
-			if _, err := loadResult(ctx, tx, operation.id); err != nil {
-				return err
-			}
+		// Close the sequence cursor before reading this page's ledger lines.
+		if err := loadLedgerEntries(ctx, tx, operations); err != nil {
+			return err
 		}
-		if len(operations) < 100 {
+		if len(operations) < recoveryBatchSize {
 			break
 		}
 	}

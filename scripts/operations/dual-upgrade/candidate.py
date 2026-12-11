@@ -2,10 +2,23 @@
 import contextlib
 import hashlib
 import os
+import shutil
 import sqlite3
 import zlib
 
 from common import BLOCK, DB, digest, identity, load, lock, private_dir, publish, require, snapshot, sync_dir
+
+
+class ReceiveSink:
+    """Keep the operator's reserve even if another writer takes space mid-transfer."""
+
+    def __init__(self, output, reserve):
+        self.output = output
+        self.reserve = reserve
+
+    def write(self, data):
+        require(shutil.disk_usage(self.output.name).free >= self.reserve + len(data), "receiving reserve reached")
+        require(self.output.write(data) == len(data), "short receive write")
 
 
 def scan(stream, c, raw_out=None, packed_out=None):
@@ -112,8 +125,9 @@ def checked_candidate(job, bind):
     return c
 
 
-def receive(store, candidate, csha, stream):
+def receive(store, candidate, csha, stream, reserve):
     store = private_dir(store)
+    require(reserve >= 0, "negative receiving reserve")
     require(digest(candidate) == csha, "candidate declaration differs from trusted digest")
     c = load(candidate)
     require(c["kind"] == "dual-upgrade-candidate-v1" and c["service_started"] is False, "unexpected candidate kind")
@@ -126,19 +140,31 @@ def receive(store, candidate, csha, stream):
         publish(store / "candidate.json", candidate.read_bytes())
         part = store / "candidate.db.gz.partial"
         pack = store / "candidate.db.gz"
+        receipt = store / "received.json"
         if not pack.exists():
+            require(not receipt.exists(), "received file missing")
             if part.exists():
                 identity(part)
                 part.unlink()
+            require(shutil.disk_usage(store).free >= reserve + c["gzip_bytes"],
+                    "insufficient space for received target")
             with part.open("xb") as out:
-                scan(stream, c, packed_out=out)
+                scan(stream, c, packed_out=ReceiveSink(out, reserve))
                 os.fchmod(out.fileno(), 0o400)
                 out.flush()
                 os.fsync(out.fileno())
+            # The stream already proved both lengths and digests. An exact
+            # readback of the packed bytes proves the same expansion on disk.
+            require(identity(part)[2] == c["gzip_bytes"] and digest(part) == c["gzip_sha256"],
+                    "received file differs from sealed bytes")
             os.replace(part, pack)
             sync_dir(store)
-        with pack.open("rb") as source:
-            scan(source, c)
-        publish(store / "received.json", dict(kind="dual-upgrade-received-v1", binding=c["binding"],
-                                            candidate_sha256=csha, state=identity(pack), raw_sha256=c["raw_sha256"],
-                                            gzip_sha256=c["gzip_sha256"]))
+        elif not receipt.exists():
+            # A crash after rename left no durable proof of the raw contents.
+            with pack.open("rb") as source:
+                scan(source, c)
+        if not receipt.exists():
+            require(shutil.disk_usage(store).free >= reserve, "receiving reserve reached")
+        publish(receipt, dict(kind="dual-upgrade-received-v1", binding=c["binding"],
+                              candidate_sha256=csha, state=identity(pack), raw_sha256=c["raw_sha256"],
+                              gzip_sha256=c["gzip_sha256"]))
