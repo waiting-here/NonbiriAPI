@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../../test/unit/support';
-import { LogFilters, LogSearch, type LogFilterField } from './LogFilters';
+import { LogFilters, type LogFilterField } from './LogFilters';
 import type { LogUrlState } from './useLogUrlState';
 
 const nativeOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
@@ -210,14 +210,27 @@ describe('shared log filters', () => {
     );
     expect(screen.getByLabelText('Model')).toHaveValue('draft');
     expect(screen.getByText('Select Search to apply changes to Model.')).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Remove Last hour filter' }));
+    expect(onApply).toHaveBeenLastCalledWith({
+      filters: { model: 'applied' },
+      range: undefined,
+      fromUnix: undefined,
+      toUnix: undefined,
+    });
+    expect(screen.getByLabelText('Model')).toHaveValue('draft');
   });
 
   it('keeps a pasted request ID editable and opens its record on Enter', async () => {
     const open = vi.fn();
+    const apply = vi.fn();
     const view = await renderWithProviders(
-      <LogSearch onOpenRequest={open}>
-        <p>List filters</p>
-      </LogSearch>,
+      <LogFilters
+        station="user"
+        fields={fields}
+        state={{ filters: {} }}
+        onApply={apply}
+        onOpenRequest={open}
+      />,
       { station: 'user' },
     );
     const id = screen.getByRole('textbox', { name: 'Request ID' });
@@ -232,5 +245,8 @@ describe('shared log filters', () => {
     expect(open).not.toHaveBeenCalled();
     await view.user.keyboard('{Enter}');
     expect(open).toHaveBeenCalledExactlyOnceWith(requestID);
+    expect(apply).not.toHaveBeenCalled();
+    await view.user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue('');
   });
 });

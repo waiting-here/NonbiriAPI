@@ -829,6 +829,16 @@ for (const role of ['admin', 'steward', 'user'] as const)
           }
         }
         if (width === 390) {
+          const lookup = page.locator('.log-lookup');
+          const id = await lookup.getByRole('textbox', { name: 'Request ID' }).boundingBox();
+          const open = await lookup.getByRole('button', { name: 'Open request' }).boundingBox();
+          expect(id && open && Math.abs(id.y - open.y) < 2).toBe(true);
+          const ranges = page.getByRole('group', { name: 'Quick time ranges' }).getByRole('button');
+          await expect(ranges).toHaveCount(4);
+          const tops = await ranges.evaluateAll((buttons) =>
+            buttons.map((button) => button.getBoundingClientRect().top),
+          );
+          expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
           expect(
             await page
               .locator('.log-table tbody button')
