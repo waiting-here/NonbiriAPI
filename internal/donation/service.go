@@ -905,122 +905,6 @@ func (s *Service) manageKey(
 	return out, nil
 }
 
-func replayRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.Decision, role reviewerRole, actorID, donationID int64) (roleDonationMutation, error) {
-	stored := decision.ResponseBody
-	result := roleDonationMutation{status: decision.HTTPStatus, replayed: true}
-	if role == reviewerSteward || role == reviewerGranted || role == reviewerTrainee {
-		if err := json.Unmarshal(stored, &result.steward); err != nil || result.steward.ID == "" {
-			return roleDonationMutation{}, ErrInvariant
-		}
-		if result.steward.Handling.State == "" {
-			var err error
-			result.steward.Handling, err = readHandlingTx(ctx, tx, donationID)
-			if err != nil {
-				return roleDonationMutation{}, err
-			}
-		}
-		result.steward.Handling = effectiveHandling(result.steward.Handling, result.steward.Status)
-		for index := range result.steward.Keys {
-			key := &result.steward.Keys[index]
-			normalizeLegacyReceiptUsage(&key.Usage)
-			if key.BindingCount == "" {
-				count, err := receiptBindingCount(ctx, tx, donationID, key.ID)
-				if err != nil {
-					return roleDonationMutation{}, err
-				}
-				key.BindingCount, key.Idle = strconv.FormatInt(count, 10), count == 0
-			}
-		}
-		access, err := readDonationAccessScope(ctx, tx, role, actorID)
-		if err != nil {
-			return roleDonationMutation{}, err
-		}
-		forceAllowed := access.review && access.force
-		result.steward.CanForceReject = result.steward.CanForceReject && forceAllowed
-		if !forceAllowed {
-			result.steward.ForceRejectUnavailableReason = nil
-		}
-		if access.redact {
-			result.steward.Owner = nil
-			result.steward.Reviewer = nil
-			result.steward.DiscordPublicThanks = nil
-		}
-		for i := range result.steward.Keys {
-			result.steward.Keys[i].CanManage = result.steward.Keys[i].CanManage && access.manage
-			if access.redact {
-				result.steward.Keys[i].EndpointKeyID = nil
-				result.steward.Keys[i].OwnerEndpointID = nil
-			}
-		}
-		result.body, err = json.Marshal(result.steward)
-		if err != nil {
-			return roleDonationMutation{}, ErrInvariant
-		}
-		return result, nil
-	}
-	var err error
-	result.body, err = adminReceiptFields.decode(stored, &result.admin)
-	if err != nil || result.admin.ID == "" {
-		return roleDonationMutation{}, ErrInvariant
-	}
-	changed := false
-	if result.admin.Handling.State == "" {
-		var err error
-		result.admin.Handling, err = readHandlingTx(ctx, tx, donationID)
-		if err != nil {
-			return roleDonationMutation{}, err
-		}
-		changed = true
-	}
-	previousState := result.admin.Handling.State
-	result.admin.Handling = effectiveHandling(result.admin.Handling, result.admin.Status)
-	changed = changed || previousState != result.admin.Handling.State
-	for index := range result.admin.Keys {
-		key := &result.admin.Keys[index]
-		changed = normalizeLegacyReceiptUsage(&key.Usage) || changed
-		if key.BindingCount == "" {
-			count, err := receiptBindingCount(ctx, tx, donationID, key.ID)
-			if err != nil {
-				return roleDonationMutation{}, err
-			}
-			key.BindingCount, key.Idle = strconv.FormatInt(count, 10), count == 0
-			changed = true
-		}
-	}
-	if changed {
-		result.body, err = json.Marshal(result.admin)
-		if err != nil {
-			return roleDonationMutation{}, ErrInvariant
-		}
-	}
-	return result, nil
-}
-
-func normalizeLegacyReceiptUsage(usage *DonationUsage) bool {
-	if usage.InputTokensUsed != "" {
-		return false
-	}
-	// Historical receipts have aggregate totals but no reliable split.
-	usage.InputTokensUsed, usage.OutputTokensUsed = "0", "0"
-	usage.InputTokensInflight, usage.OutputTokensInflight = "0", "0"
-	usage.UnattributedTotalTokens = usage.TokensUsed
-	return true
-}
-
-func receiptBindingCount(ctx context.Context, tx *sql.Tx, donationID int64, keyText string) (int64, error) {
-	keyID, err := strconv.ParseInt(keyText, 10, 64)
-	if err != nil || keyID <= 0 {
-		return 0, ErrInvariant
-	}
-	var count int64
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT b.binding_id) FROM charity_binding_targets b
-JOIN donation_keys dk ON dk.id=b.donation_key_id WHERE dk.donation_id=? AND dk.id=?`, donationID, keyID).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("donation: read receipt binding count: %w", err)
-	}
-	return count, nil
-}
-
 func finishRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.Decision, role reviewerRole, actorID int64, value AdminDonation) (roleDonationMutation, error) {
 	if role == reviewerSteward || role == reviewerGranted || role == reviewerTrainee {
 		access, err := readDonationAccessScope(ctx, tx, role, actorID)
@@ -1380,19 +1264,15 @@ func beginMutation(ctx context.Context, tx *sql.Tx, actorKind string, actorID in
 func replay[T any](decision idempotency.Decision) (resources.MutationResult[T], error) {
 	var value T
 	body := decision.ResponseBody
-	var err error
-	switch v := any(&value).(type) {
-	case *Donation:
-		body, err = ownerReceiptFields.decode(body, v)
-	case *FailurePolicy:
-		body, err = policyReceiptFields.decode(body, v)
-	default:
-		if len(body) != 0 {
-			err = json.Unmarshal(body, &value)
+	switch any(&value).(type) {
+	case *Donation, *FailurePolicy:
+		if !decodePublicReceipt(body, &value) {
+			return resources.MutationResult[T]{}, ErrInvariant
 		}
-	}
-	if err != nil {
-		return resources.MutationResult[T]{}, ErrInvariant
+	default:
+		if len(body) != 0 && json.Unmarshal(body, &value) != nil {
+			return resources.MutationResult[T]{}, ErrInvariant
+		}
 	}
 	return resources.MutationResult[T]{Value: value, Status: decision.HTTPStatus,
 		Body: body, Replayed: true}, nil

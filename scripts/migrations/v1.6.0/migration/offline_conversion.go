@@ -202,6 +202,15 @@ func auditSource(ctx context.Context, read *sql.DB, codec *secret.Vault, source 
 	if source == db.CurrentSchemaVersion {
 		return checkpoint.step(ctx, "target", "target_controls", "", "target schema and configuration validation", nil, func() error { return db.ValidateCurrentStorage(ctx, read, codec) })
 	}
+	if err := step("donation_receipts", "idempotency_records", "donation receipt conversion", func() error {
+		asOf := time.Now().Unix()
+		if checkpoint != nil {
+			asOf = checkpoint.receipt.AsOf
+		}
+		return transaction(func(tx *sql.Tx) error { return processDonationReceipts(ctx, tx, asOf, false) })
+	}); err != nil {
+		return err
+	}
 	if source < 63 {
 		if err := step("retired_likes", "game_duel_sessions", "retired Likes matches", func() error {
 			return transaction(func(tx *sql.Tx) error { return retireLikes(ctx, tx, false) })
@@ -348,6 +357,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 		if err := migrateThrough63(ctx, tx, database, codec); err != nil {
 			return err
 		}
+	}
+	if err := offlineStep(ctx, "migration", 64, "idempotency_records", "donation receipt conversion", func() error {
+		return processDonationReceipts(ctx, tx, time.Now().Unix(), true)
+	}); err != nil {
+		return err
 	}
 	if err := offlineStep(ctx, "migration", 64, "user_foreground_languages", "foreground language and cancellation records", func() error {
 		_, err := tx.ExecContext(ctx, schema64SQL)
