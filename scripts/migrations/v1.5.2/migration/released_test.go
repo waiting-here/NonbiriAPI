@@ -472,23 +472,43 @@ func TestUnreleasedWalletLayoutIsRejectedWithoutRepair(t *testing.T) {
 	defer store.Close()
 	dbtest.RestoreSchema63Fixture(t, store.DB())
 	mustExec(t, store.DB(), schema64SQL)
-	assertRetainedManifest(t, store.DB(), "1c1319ea2b7154fa10062b7ae1c414cbaa2f86e31f9b5bb932b0e64edc3e4d8f")
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	before := databaseChecksum(t, path)
-	for _, apply := range []bool{false, true} {
-		if _, err := Run(t.Context(), path, vault, Options{Apply: apply}); err == nil || !strings.Contains(err.Error(), "differs from the released schema") {
-			t.Fatal("previous layout accepted", apply, err)
+	checkRejected := func(wantManifest string) {
+		t.Helper()
+		if err := db.InspectContext(t.Context(), path, vault, func(_ context.Context, d *sql.DB) error {
+			assertRetainedManifest(t, d, wantManifest)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before := databaseChecksum(t, path)
+		for _, apply := range []bool{false, true} {
+			if _, err := Run(t.Context(), path, vault, Options{Apply: apply}); err == nil || !strings.Contains(err.Error(), "differs from the released schema") {
+				t.Fatal("previous layout accepted", apply, err)
+			}
+		}
+		if reopened, err := db.Open(path, vault); err == nil {
+			reopened.Close()
+			t.Fatal("previous layout opened for service")
+		}
+		if databaseChecksum(t, path) != before {
+			t.Fatal("previous layout changed")
 		}
 	}
-	if reopened, err := db.Open(path, vault); err == nil {
-		reopened.Close()
-		t.Fatal("previous layout opened for service")
+	checkRejected("1c1319ea2b7154fa10062b7ae1c414cbaa2f86e31f9b5bb932b0e64edc3e4d8f")
+
+	// An intermediate layout already had the wallet table but kept the old index.
+	database, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if databaseChecksum(t, path) != before {
-		t.Fatal("previous layout changed")
+	mustExec(t, database, db.CreditWalletHistorySchema)
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
 	}
+	checkRejected("9e7980e0958a1dc864459073516ca7dc2ba3d9189f1dcf0c17eae6d8e6089035")
 }
 
 func TestSchema62RequiresItsReleaseMarker(t *testing.T) {

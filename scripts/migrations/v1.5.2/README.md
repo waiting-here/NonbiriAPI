@@ -33,7 +33,7 @@ The helper saves each completed step and its duration in `DATABASE.v152-audit.js
 
 When converting a source, apply performs the target foreign-key check and target structure and configuration validation inside its exclusive conversion transaction. The two target timings are reported separately.
 
-For schema 63, conversion cancels ordinary playing and sealed voyages at every level and refunds their original wallet split. Endless voyages settle at the last confirmed checkpoint. Both outcomes release reservations and preserve confirmed achievements. The foreground-language table starts empty. The upgrade indexes all retained nonzero entries attached to user wallets, including older entries that can still anchor pagination. Refunds update this index in the same transaction.
+For schema 63, conversion cancels ordinary playing and sealed voyages at every level and refunds their original wallet split. Endless voyages settle at the last confirmed checkpoint. Both outcomes release reservations and preserve confirmed achievements. The foreground-language table starts empty. The upgrade indexes all retained nonzero entries attached to user wallets, including older entries that can still anchor pagination. The new table replaces the former partial index on personal entries. Refunds update the table in the same transaction.
 
 For earlier sources, the conversion keeps the source, manual and effective capability documents of every picture-book model revision, including inherited settings. It records inherited parameter keys and catalog type separately and marks usable policies ready. Model availability, pricing revisions and accepted task receipts keep their original values and references.
 

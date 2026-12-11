@@ -363,7 +363,8 @@ INSERT INTO credit_wallet_history(account_id,ledger_seq,line_no,created_at,kind,
  SELECT e.account_id,o.ledger_seq,e.line_no,o.created_at,o.kind,e.delta_sign
  FROM credit_entries e CROSS JOIN credit_operations o INDEXED BY idx_credit_operations_history ON o.id=e.operation_id
  WHERE e.account_kind_snapshot='user' AND e.account_id IS NOT NULL AND e.delta_sign<>0
- ORDER BY e.operation_id,e.line_no;`)
+ ORDER BY e.operation_id,e.line_no;
+DROP INDEX idx_credit_entries_history;`)
 		return err
 	}); err != nil {
 		return err
