@@ -250,7 +250,10 @@ func restoreReleasedOriginChecks(t *testing.T, d *sql.DB) {
 // RestoreSchema63Fixture reconstructs the v1.5.1 layout on a synthetic database.
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	if _, err := source.ExecContext(t.Context(), `DROP TABLE user_foreground_languages;
+	if _, err := source.ExecContext(t.Context(), `DROP TRIGGER credit_wallet_history_insert;
+DROP TRIGGER credit_wallet_history_delete;
+DROP TABLE credit_wallet_history;
+DROP TABLE user_foreground_languages;
 ALTER TABLE game_bluewhale_sessions DROP COLUMN closure_reason;
 UPDATE schema_state SET version=63,release='v1.5.1'`); err != nil {
 		t.Fatal(err)
