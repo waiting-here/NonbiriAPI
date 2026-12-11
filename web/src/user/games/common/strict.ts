@@ -52,19 +52,6 @@ export function responseRecord(
   return responseFields(value, required, [...required, ...optional], () => invalidResponse(field));
 }
 
-export function entryPayment(record: Record<string, unknown>, total: string, field: string) {
-  const rulesVersion =
-    record.rules_version === undefined
-      ? 1
-      : safeInteger(record.rules_version, 1, 2, `${field} rules`);
-  if (rulesVersion === 2 && record.payment === undefined) invalidResponse(`${field} payment`);
-  const payment =
-    record.payment === undefined
-      ? { general: total, game: '0' }
-      : gamePayment(record.payment, `${field} payment`);
-  return { rulesVersion, payment };
-}
-
 export function booleanValue(value: unknown, field: string): boolean {
   if (typeof value !== 'boolean') invalidResponse(field);
   return value;
@@ -189,7 +176,11 @@ export function formatCredits(value: string): string {
 }
 
 export function textValue(value: unknown, maximumRunes: number, field: string): string {
-  if (typeof value !== 'string' || value.length === 0 || exceedsCodePointLimit(value, maximumRunes)) {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    exceedsCodePointLimit(value, maximumRunes)
+  ) {
     invalidResponse(field);
   }
   for (const character of value) {
