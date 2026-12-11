@@ -6418,7 +6418,7 @@ CREATE TABLE schema_state (
  version INTEGER NOT NULL CHECK(version>=1),
  release TEXT NOT NULL
 ) STRICT;
-INSERT INTO schema_state(id,version,release) VALUES(1,64,'v1.5.2');
+INSERT INTO schema_state(id,version,release) VALUES(1,64,'v1.6.0');
 CREATE TABLE game_ai_settings (
  game_key TEXT PRIMARY KEY NOT NULL,
  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),

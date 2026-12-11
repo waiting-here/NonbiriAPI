@@ -15,7 +15,7 @@ type GenerationTwoCompatibility struct {
 }
 
 const CurrentSchemaVersion = 64
-const DatabaseRelease = "v1.5.2"
+const DatabaseRelease = "v1.6.0"
 const MinimumSchemaVersion = CurrentSchemaVersion
 
 func GenerationTwoCompatibilityDescriptor() GenerationTwoCompatibility {

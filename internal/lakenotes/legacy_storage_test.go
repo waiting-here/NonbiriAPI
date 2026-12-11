@@ -9,7 +9,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
 )
 
 const (

@@ -14,8 +14,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/limitedactivities"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
 )
 
 // Rebuild the released inherited policy and price receipt around a real

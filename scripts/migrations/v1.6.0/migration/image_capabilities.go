@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
 )
 
 // The revision-policy table is the sole child of the capability table. Keep

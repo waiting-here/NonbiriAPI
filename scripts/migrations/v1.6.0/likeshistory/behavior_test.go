@@ -2,7 +2,7 @@ package likeshistory
 
 import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes/engine"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory/presets"
 	"testing"
 )
 

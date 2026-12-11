@@ -1,4 +1,4 @@
-// Package migration converts registered, stopped databases to v1.5.2.
+// Package migration converts registered, stopped databases to v1.6.0.
 package migration
 
 import (
@@ -9,7 +9,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
 )
 
 const SourceCommit = "03456c51d7537e806fc1b4576fc7e9660dc3f696"
@@ -19,15 +19,15 @@ const schema56Commit = "1bb01bdb833396fdd25dc2229f3be6265c34bae5"
 const schema59Commit = "e8df00e5c40fa60b0b06b2463d1a0cfadd182e2e"
 const schema62Commit = "6ec2ebffc03e67200bc79dff68ad2a31944413cd"
 const schema63Commit = "ec7af69af9f9c4ab428fbb65b4adccd403c21bb6"
-const toolName = "scripts/migrations/v1.5.2/migrate.sh"
+const toolName = "scripts/migrations/v1.6.0/migrate.sh"
 const targetSchema = 64
-const targetRelease = "v1.5.2"
+const targetRelease = "v1.6.0"
 const targetManifest = "4fc43d089983298625d8e87154827ca377e15691036dd07b2b523f3c4a5b81b7"
 
 // ValidateBuild prevents this release-specific converter from stamping a newer checkout.
 func ValidateBuild() error {
 	if db.CurrentSchemaVersion != targetSchema || db.DatabaseRelease != targetRelease || db.PinnedGenerationTwoManifestHash != targetManifest {
-		return errors.New("build the v1.5.2 offline migration from the matching v1.5.2 source tree")
+		return errors.New("build the v1.6.0 offline migration from the matching v1.6.0 source tree")
 	}
 	return nil
 }
@@ -78,7 +78,7 @@ func Run(ctx context.Context, path string, vault *secret.Vault, options Options)
 	}
 	var checkpoint *auditCheckpoint
 	if options.AuditConfig != "" {
-		checkpoint = &auditCheckpoint{path: path + ".v152-audit.json", config: options.AuditConfig, seal: options.AuditSeal}
+		checkpoint = &auditCheckpoint{path: path + ".v160-audit.json", config: options.AuditConfig, seal: options.AuditSeal}
 		defer checkpoint.close()
 	}
 	var gatewayChanges []string

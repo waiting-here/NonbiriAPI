@@ -2,20 +2,20 @@
 
 ## Supported databases
 
-v1.5.2 uses schema 64 and requires the release marker `v1.5.2`. Stop the existing instance and preserve its
+v1.6.0 uses schema 64 and requires the release marker `v1.6.0`. Stop the existing instance and preserve its
 complete recovery set before running the explicit offline conversion.
 
-| Starting state | How to use v1.5.2 |
+| Starting state | How to use v1.6.0 |
 | --- | --- |
 | Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 64 directly. |
-| v1.5.2, exact schema 64 | Start the service with its matching configuration and master key. |
+| v1.6.0, exact schema 64 | Start the service with its matching configuration and master key. |
 | Exact v1.5.1 schema 63 | Run the offline upgrader to close outstanding Blue Whale voyages and create the foreground-language table. |
 | Exact v1.5.0 schema 62 | Run the offline upgrader. It converts saved Lake Notes data to the new rule identifier, retires Gateway capability declarations, updates Whale Haven visits, and adds five Blue Whale rankings, four save slots and challenge rewards. |
 | Exact v1.4.3 schema 59 | The same converter also prepares caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
-| Exact v1.4.2 schema 56 | Use the v1.5.2 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
+| Exact v1.4.2 schema 56 | Use the v1.6.0 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
 | Exact v1.4.0 / v1.4.1 schema 55 | The same converter also adds sign-in presentation settings. |
 | Exact v1.3.10 through v1.3.12 schema 54 | The same converter also applies the model-usage conversion. |
-| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.5.2. |
+| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.6.0. |
 
 For conversions from schema 56 or earlier on sites using the former Whale Haven defaults of 28 g per meal and 35 g per visit coin,
 conversion adds a settings revision with a rate of 28 g per coin. Earlier meals
@@ -55,14 +55,14 @@ rehearsal when budgeting the maintenance window.
 1. Stop the service. Preserve the database and any sidecars, matching master
    key, environment, application and deployment configuration as a complete
    recovery set.
-2. Use the [v1.5.2 migration script](../scripts/migrations/v1.5.2/README.md) from the target service revision. Supply the existing master key through the protected deployment
+2. Use the [v1.6.0 migration script](../scripts/migrations/v1.6.0/README.md) from the target service revision. Supply the existing master key through the protected deployment
    environment and run the conversion with exclusive access.
 3. Start the target on the converted database. Current-schema validation and
    unfinished-work recovery run before normal service resumes.
 
 ```sh
-./scripts/migrations/v1.5.2/migrate.sh --check --database /path/to/database.sqlite
-./scripts/migrations/v1.5.2/migrate.sh --apply --database /path/to/database.sqlite
+./scripts/migrations/v1.6.0/migrate.sh --check --database /path/to/database.sqlite
+./scripts/migrations/v1.6.0/migrate.sh --apply --database /path/to/database.sqlite
 ```
 
 Use `--check` for an optional offline audit of credentials, integrity and
@@ -72,12 +72,12 @@ go forward only. Preserve any new data accepted after reopening. Service startup
 and deployment hooks never invoke `--apply`.
 
 The following commands print their compiled identities without loading
-configuration or opening storage. The service declares release `v1.5.2` and exact schema 64.
+configuration or opening storage. The service declares release `v1.6.0` and exact schema 64.
 The upgrader lists the accepted source versions and their source identities.
 
 ```sh
 ./nonbiriapi maintenance schema-info --json
-./scripts/migrations/v1.5.2/migrate.sh --schema-info --json
+./scripts/migrations/v1.6.0/migrate.sh --schema-info --json
 ```
 
 ## Schema changes

@@ -12,7 +12,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/companion/runner"
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
 )
 
 func TestDormantProgramDataAndBuiltinSelection(t *testing.T) {

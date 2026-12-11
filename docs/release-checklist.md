@@ -23,7 +23,7 @@ has passed.
 - Play a free companion match from each game and replay a completed game from the player's seat. Verify blind setup, simultaneous choices, returning to an active game, the 20-second execution deadline after queueing and pinned program versions. Check personal and global history permissions and account export/deletion.
 - Check restart cancellation and original-source refunds for unfinished games and waiting entries, including repeated starts. Preserve committed results and Whale Haven visits, wages and offline production. Test the optional Linux upload component under its documented limits when included in the candidate.
 
-- Validate fresh/exact-current v1.5.2 schema 64 startup and the registered offline
+- Validate fresh/exact-current v1.6.0 schema 64 startup and the registered offline
   conversions from each released database layout used by v1.3.10 through v1.5.1. Check fresh/converted target equality,
   rollback/cancellation, re-entry and upgrade-then-start. Verify older, newer,
   unknown and incomplete storage is rejected by the service before migration,

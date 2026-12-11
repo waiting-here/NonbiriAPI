@@ -9,8 +9,8 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/likeshistory"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory/presets"
 )
 
 func recordedFixture(t *testing.T, registry *likeshistory.Rules, release presets.Release, mode string) *fixture {

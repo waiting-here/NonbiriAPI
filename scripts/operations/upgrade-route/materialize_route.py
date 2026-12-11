@@ -1,4 +1,4 @@
-"""Prepare an isolated same-structure release kit from the reviewed v1.5.2 direct-source format."""
+"""Prepare an isolated same-structure release kit from the reviewed v1.6.0 direct-source format."""
 import argparse
 import json
 import os

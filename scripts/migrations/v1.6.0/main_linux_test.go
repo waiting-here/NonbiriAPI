@@ -18,7 +18,7 @@ import (
 func TestCLISurvivesClosedStderrPipe(t *testing.T) {
 	const helperEnv = "NONBIRI_TEST_CLOSED_STDERR_PIPE"
 	if os.Getenv(helperEnv) == "1" {
-		os.Args = []string{"nonbiri-migrate-v1.5.2", "--apply"}
+		os.Args = []string{"nonbiri-migrate-v1.6.0", "--apply"}
 		main()
 		os.Exit(0)
 	}

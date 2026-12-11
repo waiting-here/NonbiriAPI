@@ -4,7 +4,7 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
-## 1.5.2 (unreleased)
+## 1.6.0 (unreleased)
 
 - Find newly linked accounts in the shared-browser audit. Search accounts within the reader's permissions, sort by additions, activity or group size, and return from an account to the same group.
 - Buy any Whale Haven food with game credits first and general credits for the remainder. The scene shows both balances and the purchase shows the split. Tea-rice descriptions use the flavor text in both languages.

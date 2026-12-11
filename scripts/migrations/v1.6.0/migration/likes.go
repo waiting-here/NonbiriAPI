@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"github.com/waiting-here/NonbiriAPI/internal/game/builtin/finance"
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/likeshistory"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory"
 	"time"
 )
 

@@ -4,4 +4,4 @@ CREATE TABLE user_foreground_languages (
  observed_at_ms INTEGER NOT NULL CHECK(typeof(observed_at_ms)='integer' AND observed_at_ms>0)
 );
 ALTER TABLE game_bluewhale_sessions ADD COLUMN closure_reason TEXT;
-UPDATE schema_state SET version=64,release='v1.5.2' WHERE id=1;
+UPDATE schema_state SET version=64,release='v1.6.0' WHERE id=1;

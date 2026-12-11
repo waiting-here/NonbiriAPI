@@ -5,7 +5,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes/engine"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory/presets"
 )
 
 type Rules struct {

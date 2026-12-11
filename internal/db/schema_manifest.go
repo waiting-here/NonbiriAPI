@@ -17,7 +17,7 @@ import (
 // PinnedGenerationTwoSchemaHash makes an intentional DDL change explicit.
 // It is derived from the canonical Generation 2 DDL and is checked before a
 // database is opened for writing.
-const PinnedGenerationTwoSchemaHash = "43cde9ce029244c509b88c9a69366651be174d3df11f6268858a428a55a1f6c4"
+const PinnedGenerationTwoSchemaHash = "936d63dfaccd174c7bd92decafc8227cfc1763a677d452649357a73909eb52b6"
 
 // PinnedGenerationTwoManifestHash is an independently checked-in fixture for
 // the complete sqlite_schema/table_xinfo/foreign-key/index manifest.  It is

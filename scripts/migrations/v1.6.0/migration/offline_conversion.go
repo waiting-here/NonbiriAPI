@@ -15,7 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
 )
 
 //go:embed release.sql
@@ -75,9 +75,9 @@ func inspectVersion(ctx context.Context, q queryer) (int, error) {
 		if want == "" {
 			switch {
 			case version < SourceSchemaVersion:
-				return 0, operatorMessage(fmt.Sprintf("schema %d is outside this v1.5.2 migration; earlier registered sources can use the v1.3.12 bridge", version))
+				return 0, operatorMessage(fmt.Sprintf("schema %d is outside this v1.6.0 migration; earlier registered sources can use the v1.3.12 bridge", version))
 			case version > targetSchema:
-				return 0, operatorMessage(fmt.Sprintf("schema %d is newer than v1.5.2; use its matching release", version))
+				return 0, operatorMessage(fmt.Sprintf("schema %d is newer than v1.6.0; use its matching release", version))
 			default:
 				return 0, operatorMessage(fmt.Sprintf("schema %d is not a supported release; use a matching recovery set", version))
 			}

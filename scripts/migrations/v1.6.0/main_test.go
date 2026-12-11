@@ -15,8 +15,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/ddl"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.2/migration"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
 )
 
 var expectedSourceSchemaVersions = []int{54, 55, 56, 59, 62, 63}
@@ -45,7 +45,7 @@ func TestSchemaInfoNeedsNoDatabaseOrSecretEnvironment(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &descriptor); err != nil || descriptor.SchemaVersion != db.CurrentSchemaVersion || len(descriptor.OfflineConversions) != len(expectedSourceSchemaVersions) || descriptor.StartupPolicy != "exact" || descriptor.MinimumSchemaVersion != db.CurrentSchemaVersion {
 		t.Fatal(descriptor, err)
 	}
-	if descriptor.DatabaseRelease != "v1.5.2" {
+	if descriptor.DatabaseRelease != "v1.6.0" {
 		t.Fatal("unexpected target release", descriptor.DatabaseRelease)
 	}
 	sources := []struct{ manifest, commit string }{
@@ -57,7 +57,7 @@ func TestSchemaInfoNeedsNoDatabaseOrSecretEnvironment(t *testing.T) {
 		{legacyddl.Schema63ManifestHash, "ec7af69af9f9c4ab428fbb65b4adccd403c21bb6"},
 	}
 	for index, source := range descriptor.OfflineConversions {
-		if source.SourceSchemaVersion != expectedSourceSchemaVersions[index] || source.SourceManifestHash != sources[index].manifest || source.SourceCommit != sources[index].commit || source.TargetSchemaVersion != db.CurrentSchemaVersion || source.Tool != "scripts/migrations/v1.5.2/migrate.sh" {
+		if source.SourceSchemaVersion != expectedSourceSchemaVersions[index] || source.SourceManifestHash != sources[index].manifest || source.SourceCommit != sources[index].commit || source.TargetSchemaVersion != db.CurrentSchemaVersion || source.Tool != "scripts/migrations/v1.6.0/migrate.sh" {
 			t.Fatal("unexpected source descriptor", source)
 		}
 	}
@@ -93,7 +93,7 @@ func TestCurrentDatabaseCommandNeedsOnlyEncryptionEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 		var result migration.Result
-		if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Status != "current" || result.SourceSchemaVersion != db.CurrentSchemaVersion || result.Tool != "scripts/migrations/v1.5.2/migrate.sh" || result.TargetSchemaVersion != db.CurrentSchemaVersion || result.TargetManifestHash != db.PinnedGenerationTwoManifestHash || !slices.Equal(result.SupportedSourceSchemaVersions, expectedSourceSchemaVersions) {
+		if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Status != "current" || result.SourceSchemaVersion != db.CurrentSchemaVersion || result.Tool != "scripts/migrations/v1.6.0/migrate.sh" || result.TargetSchemaVersion != db.CurrentSchemaVersion || result.TargetManifestHash != db.PinnedGenerationTwoManifestHash || !slices.Equal(result.SupportedSourceSchemaVersions, expectedSourceSchemaVersions) {
 			t.Fatal(output.String(), err)
 		}
 		decoder := json.NewDecoder(&progress)
