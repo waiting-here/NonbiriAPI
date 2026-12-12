@@ -92,7 +92,7 @@ describe('limited activity user experience', () => {
       expect(screen.getByRole('button', { name: 'Confirm exchange' })).toBeEnabled(),
     );
     await rendered.user.click(screen.getByRole('button', { name: 'Confirm exchange' }));
-    await screen.findByText(/previous result is unconfirmed/i);
+    await screen.findByText(/waiting for the last exchange/i);
     await screen.findByText('8,000');
     expect(screen.getByLabelText('Quantity')).toBeDisabled();
     await rendered.user.click(screen.getByRole('button', { name: 'Retry the same exchange' }));

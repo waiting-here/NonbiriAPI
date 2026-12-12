@@ -50,7 +50,7 @@ describe('bidding decisions', () => {
     );
     expect(screen.getByRole('group', { name: 'Your thirteen cards' })).toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(13);
-    expect(screen.getByText(/Your opponent can double/)).toBeVisible();
+    expect(screen.getByText(/They’re deciding whether to double/)).toBeVisible();
     for (const you of [0, 1] as const) {
       rendered.rerender(
         <BiddingControls
@@ -118,9 +118,7 @@ describe('bidding decisions', () => {
       },
     );
     await rendered.user.click(rendered.container.querySelector('summary')!);
-    expect(
-      screen.getByText('Ranks only; this does not reveal the future order.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Sorted by rank. The next draw stays secret.')).toBeInTheDocument();
     expect(screen.getByText(/9/)).toBeInTheDocument();
   });
 });

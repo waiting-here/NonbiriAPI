@@ -123,7 +123,7 @@ export class DeckEditor {
         this.draft = imported.deck;
         this.profileId = null;
         this.nameInput.value = imported.name;
-        this.notice.textContent = '导入已载入草稿；检查后保存为新卡组。同名时请先改名。';
+        this.notice.textContent = '卡组已导入草稿。检查后再保存为新卡组，重名就换个名字。';
         this.draw();
       } catch (error) {
         if (this.draft === draft) this.notice.textContent = error.message;

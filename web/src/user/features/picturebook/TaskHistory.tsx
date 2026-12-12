@@ -117,8 +117,8 @@ export function TaskHistory({
       <TimeContextNotice station="user" />
       <p>
         {t(
-          '任务记录不包含提示词或图片存档。兑换和收费流水可在账号导出中查看。',
-          'Task records do not contain saved prompts or images. Account exports include exchange and billing entries.',
+          '这里只留任务记录，找不回提示词或原图。查画材兑换和扣费，请导出账号数据。',
+          'History won’t recover prompts or originals. Export your account data to review supply exchanges and charges.',
         )}
       </p>
       {query.isPending ? (

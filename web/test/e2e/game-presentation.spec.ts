@@ -1459,7 +1459,9 @@ test('game sound uses one real AudioContext per mounted game, remembers each gam
   const activeAfterMatch = page.locator('.linklink-tile:not(.is-removed)');
   await activeAfterMatch.nth(0).click();
   await activeAfterMatch.nth(1).click();
-  await expect(page.locator('.linklink-feedback')).toContainText('This pair could not be removed.');
+  await expect(page.locator('.linklink-feedback')).toContainText(
+    'That pair could not be removed. Try another pair near the edge.',
+  );
   const linkAfterRejected = await readAudioContexts();
   expect(voiceCount(linkAfterRejected[1].voices, [660, 880])).toBe(linkMatchCueCount);
   const activeAfterRejected = page.locator('.linklink-tile:not(.is-removed)');
@@ -1473,7 +1475,7 @@ test('game sound uses one real AudioContext per mounted game, remembers each gam
   await activeAfterRecovery.nth(0).click();
   await activeAfterRecovery.nth(1).click();
   await expect(page.locator('.linklink-summary')).toBeVisible();
-  await expect(page.locator('.linklink-summary')).toContainText('Board completed');
+  await expect(page.locator('.linklink-summary')).toContainText('Last pair gone. Board clear!');
   const linkAfterWin = await readAudioContexts();
   expect(voiceCount(linkAfterWin[1].voices, [523.25, 659.25, 783.99])).toBe(3);
   assertEnvelopedCue(linkAfterWin[1].voices, [523.25, 659.25, 783.99]);
@@ -1536,7 +1538,7 @@ test('game sound uses one real AudioContext per mounted game, remembers each gam
     fishingAfterResult[fishingContextIndex].voices,
     fishingRare,
   );
-  await expect(page.getByRole('button', { name: 'Retry marking as viewed' })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'Save progress again' })).toBeVisible({
     timeout: 5_000,
   });
   expect(routes.getFishingGetCount()).toBeGreaterThan(fishingGetsBeforeStart);
@@ -1545,8 +1547,8 @@ test('game sound uses one real AudioContext per mounted game, remembers each gam
     fishingRareCueCount,
   );
   const fishingGetsBeforeACK = routes.getFishingGetCount();
-  await page.getByRole('button', { name: 'Retry marking as viewed' }).click();
-  await expect(page.getByRole('button', { name: 'Retry marking as viewed' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save progress again' }).click();
+  await expect(page.getByRole('button', { name: 'Save progress again' })).toHaveCount(0);
   await expect.poll(() => routes.getFishingGetCount()).toBeGreaterThan(fishingGetsBeforeACK);
   const fishingAfterACKRecovery = await readAudioContexts();
   expect(voiceCount(fishingAfterACKRecovery[fishingContextIndex].voices, fishingRare)).toBe(

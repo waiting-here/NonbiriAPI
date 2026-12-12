@@ -361,8 +361,8 @@ export function CatchFields({ draft, disabled, edit }: Props) {
       <legend>{t('门票与首次通关', 'Entry and first clear')}</legend>
       <p>
         {t(
-          '坚持 90 秒、保有生命且达到 600 分即可通关。仅首次通关发放游戏积分；金额为 0 时免费或不发奖。',
-          'Survive 90 seconds with 600 points to clear. Only the first clear awards game credits. Zero means free entry or no reward.',
+          '撑完 90 秒，至少剩 1 点耐心并拿到 600 分即可通关。门票填 0 表示免费，首通奖励填 0 表示不发游戏积分。以后再通关都不发奖。',
+          'Clear with 600 points and at least 1 health after 90 seconds. Set entry to 0 for free play or the first-clear award to 0 for no payout. Later clears never pay credits.',
         )}
       </p>
       <Fields>

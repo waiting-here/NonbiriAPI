@@ -178,11 +178,11 @@ it('locks the card as soon as the final award arrives and keeps the receipt visi
   await view.user.click(await screen.findByRole('button', { name: 'Sign in today' }));
 
   expect(await screen.findByRole('button', { name: 'Period complete' })).toBeDisabled();
-  expect(screen.getByText(/received all sign-in rewards for this period/)).toBeVisible();
+  expect(screen.getByText(/collected every reward in this event/)).toBeVisible();
   const receipt = await screen.findByText('Sign-in recorded for 2026-11-03');
   expect(receipt.closest('[role="status"]')).toHaveTextContent('+200');
   expect(
-    screen.queryByText('Come back on the next site date to continue.'),
+    screen.queryByText('Come back after midnight in the site time zone for the next day.'),
   ).not.toBeInTheDocument();
 });
 

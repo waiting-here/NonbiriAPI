@@ -89,7 +89,7 @@ describe('administrator draw statistics', () => {
     );
     expect(
       within(panel).getByText(
-        'Each draw result counts, including repeats. Card participants are distinct within this pool. A first acquisition means the player did not already own the card when it was drawn.',
+        'A ten-pull counts as ten draws, including duplicates. Each player counts once in the selected pool. A first acquisition means they did not own that card before the draw.',
       ),
     ).toBeVisible();
     const table = within(panel).getByRole('table', { name: 'Card counts' });

@@ -696,7 +696,7 @@ test('administrator activities route reads the singleton and unbound Thursday po
   await expect(page.getByRole('row').filter({ hasText: '星期四活动池' })).toContainText('已开放');
   await expect(page.getByText('尚未绑定周期')).toBeVisible();
   await expect(
-    page.getByRole('status').filter({ hasText: '没有已配置或可恢复的周期' }),
+    page.getByRole('status').filter({ hasText: '暂时没有待开或待恢复的活动' }),
   ).toBeVisible();
   await assertRouteClean(page, setup, scenario);
 });

@@ -150,8 +150,7 @@ describe('picture book page state', () => {
     await view.user.selectOptions(screen.getByLabelText('Exact size'), '512x768');
     expect(
       screen.getByText(
-        (_, element) =>
-          element?.tagName === 'DD' && element.textContent === '12 paper + 4 brushes',
+        (_, element) => element?.tagName === 'DD' && element.textContent === '12 paper + 4 brushes',
       ),
     ).toBeVisible();
     await view.user.selectOptions(screen.getByLabelText('Image model'), first.id);
@@ -195,12 +194,11 @@ describe('picture book page state', () => {
     await view.user.type(screen.getByLabelText('Image count'), '4');
     expect(
       screen.getByText(
-        (_, element) =>
-          element?.tagName === 'DD' && element.textContent === '8 paper + 4 brushes',
+        (_, element) => element?.tagName === 'DD' && element.textContent === '8 paper + 4 brushes',
       ),
     ).toBeVisible();
     await view.user.click(screen.getByRole('button', { name: 'Reserve currency and join queue' }));
-    await screen.findByText(/submission result is unconfirmed/i);
+    await screen.findByText(/retry this order with the same content and price/i);
     expect(screen.getByLabelText(/Prompt \*/)).toBeDisabled();
     expect(screen.getByLabelText('Image model')).toBeDisabled();
     assertNoSensitiveQueryCache(view.queryClient, ['synthetic-private-prompt-marker']);
@@ -259,16 +257,14 @@ describe('picture book page state', () => {
     expect(screen.getByText(/model configuration changed/i)).toBeVisible();
     expect(
       screen.getAllByText(
-        (_, element) =>
-          element?.tagName === 'DD' && element.textContent === '2 paper + 1 brushes',
+        (_, element) => element?.tagName === 'DD' && element.textContent === '2 paper + 1 brushes',
       ).length,
     ).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Reserve currency and join queue' })).toBeDisabled();
     await view.user.click(screen.getByRole('button', { name: 'Load latest configuration' }));
     expect(
       screen.getAllByText(
-        (_, element) =>
-          element?.tagName === 'DD' && element.textContent === '5 paper + 2 brushes',
+        (_, element) => element?.tagName === 'DD' && element.textContent === '5 paper + 2 brushes',
       ).length,
     ).toBeGreaterThan(0);
   });
@@ -400,8 +396,8 @@ describe('picture book page state', () => {
   });
   it('explains full-charge partial success and the collection window in Chinese', async () => {
     await renderWithProviders(<ImagePolicyNotice />, { station: 'user', locale: 'zh' });
-    expect(screen.getByText(/至少生成一张有效图片/)).toBeVisible();
-    expect(screen.getByText(/10分钟可领取/)).toBeVisible();
+    expect(screen.getByText(/只成功 1 张，也按整单收费/)).toBeVisible();
+    expect(screen.getByText(/10 分钟内领取图片/)).toBeVisible();
   });
 });
 

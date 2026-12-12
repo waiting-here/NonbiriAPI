@@ -232,7 +232,7 @@ function WhaleGame() {
           return t('小筑已关闭，本次来往已结算。', 'Haven closed and visits settled.');
         break;
       case 'send_visit':
-        return t('鲸鱼娘已出发。', 'Your whale has departed.');
+        return t('尾巴一摆，小鲸串门去啦。', 'A flick of the tail and she’s off for a visit!');
       case 'recall_home':
         return t('小鲸听到铃声，回家了。', 'Your whale heard the bell and came home.');
       case 'catch_guest':
@@ -273,8 +273,8 @@ function WhaleGame() {
         updated.snapshot.interactionAffectionRemaining === 0
       ) {
         const limit = t(
-          '今天的三次互动羁绊奖励已领完，仍可继续互动。',
-          'You earned all three interaction Bond XP awards today. You can keep playing.',
+          '今天的 3 次羁绊奖励都领啦。想再摸摸头？当然可以。',
+          'You’ve earned all three Bond XP rewards for today. More head pats? Of course!',
         );
         message = message ? `${message} ${limit}` : limit;
       }

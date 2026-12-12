@@ -295,14 +295,14 @@ const SCENARIOS = [
     blueName: 'Blue fat fish',
     originalName: 'Original legendary species: Koi',
     historicalTab: 'Historical board',
-    recentTab: 'Rolling 30-day window',
-    historicalTitle: 'Largest single catch',
-    recentTitle: 'Largest single catch · last 30 days',
-    totalTitle: '30-day total catch',
+    recentTab: 'Last 30 days',
+    historicalTitle: 'Longest single catch',
+    recentTitle: 'Longest in 30 days',
+    totalTitle: 'Net haul in 30 days',
     historicalCatch: 'Taimen · 121 cm',
     rulesButton: 'How to play',
     closeRules: 'Close rules',
-    helpNotice: 'preserving the original species and rewards',
+    helpNotice: 'The original species and payout stay the same',
     refresh: 'Refresh board',
   },
   {
@@ -312,14 +312,14 @@ const SCENARIOS = [
     blueName: '蓝色大肥鱼',
     originalName: '原传奇鱼种：锦鲤',
     historicalTab: '历史榜',
-    recentTab: '近 30 天窗口',
-    historicalTitle: '单次最大收获',
-    recentTitle: '近 30 天单次最大收获',
-    totalTitle: '近 30 天总收获',
+    recentTab: '近 30 天',
+    historicalTitle: '单次最长',
+    recentTitle: '近 30 天单次最长',
+    totalTitle: '近 30 天净渔获收入',
     historicalCatch: '哲罗鲑 · 121 厘米',
     rulesButton: '玩法说明',
     closeRules: '关闭玩法说明',
-    helpNotice: '保留原鱼种，奖励不变',
+    helpNotice: '鱼种和奖励不变',
     refresh: '刷新榜单',
   },
   {
@@ -329,14 +329,14 @@ const SCENARIOS = [
     blueName: 'Blue fat fish',
     originalName: 'Original legendary species: Koi',
     historicalTab: 'Historical board',
-    recentTab: 'Rolling 30-day window',
-    historicalTitle: 'Largest single catch',
-    recentTitle: 'Largest single catch · last 30 days',
-    totalTitle: '30-day total catch',
+    recentTab: 'Last 30 days',
+    historicalTitle: 'Longest single catch',
+    recentTitle: 'Longest in 30 days',
+    totalTitle: 'Net haul in 30 days',
     historicalCatch: 'Taimen · 121 cm',
     rulesButton: 'How to play',
     closeRules: 'Close rules',
-    helpNotice: 'preserving the original species and rewards',
+    helpNotice: 'The original species and payout stay the same',
     refresh: 'Refresh board',
   },
   {
@@ -346,14 +346,14 @@ const SCENARIOS = [
     blueName: '蓝色大肥鱼',
     originalName: '原传奇鱼种：锦鲤',
     historicalTab: '历史榜',
-    recentTab: '近 30 天窗口',
-    historicalTitle: '单次最大收获',
-    recentTitle: '近 30 天单次最大收获',
-    totalTitle: '近 30 天总收获',
+    recentTab: '近 30 天',
+    historicalTitle: '单次最长',
+    recentTitle: '近 30 天单次最长',
+    totalTitle: '近 30 天净渔获收入',
     historicalCatch: '哲罗鲑 · 121 厘米',
     rulesButton: '玩法说明',
     closeRules: '关闭玩法说明',
-    helpNotice: '保留原鱼种，奖励不变',
+    helpNotice: '鱼种和奖励不变',
     refresh: '刷新榜单',
   },
 ] as const;
@@ -379,10 +379,12 @@ for (const scenario of SCENARIOS) {
     const boardTabs = page.getByRole('tablist', {
       name: scenario.language === 'zh' ? '选择排行榜' : 'Choose a leaderboard',
     });
-    await boardTabs.getByRole('tab', {
-      name: scenario.language === 'zh' ? '锦鲤榜' : 'Lucky catch leaderboard',
-      exact: true,
-    }).click();
+    await boardTabs
+      .getByRole('tab', {
+        name: scenario.language === 'zh' ? '锦鲤榜' : 'Lucky catch leaderboard',
+        exact: true,
+      })
+      .click();
     await expect(
       page.getByRole('heading', {
         name: scenario.language === 'zh' ? '锦鲤榜' : 'Lucky catch leaderboard',
@@ -433,8 +435,8 @@ for (const scenario of SCENARIOS) {
 
     const singleBoard = page.locator('.fishing-board-switch .fishing-board');
     const totalBoard = page.locator('.rank-switcher > [role=tabpanel] > .fishing-board');
-    const recentTab = page.getByRole('tab', { name: scenario.recentTab });
-    const historicalTab = page.getByRole('tab', { name: scenario.historicalTab });
+    const recentTab = page.getByRole('tab', { name: scenario.recentTab, exact: true });
+    const historicalTab = page.getByRole('tab', { name: scenario.historicalTab, exact: true });
     const originalSpecies = scenario.language === 'zh' ? '锦鲤' : 'Koi';
     const unit = scenario.language === 'zh' ? '厘米' : 'cm';
     await expect(page.locator('.fishing-board-switch').getByRole('tab').first()).toHaveText(
@@ -457,15 +459,15 @@ for (const scenario of SCENARIOS) {
     );
     await expect(singleBoard).not.toContainText(scenario.originalName);
 
-    await page.getByRole('tab', { name: scenario.recentTab }).click();
+    await recentTab.click();
     await expect(singleBoard.getByRole('heading', { name: scenario.recentTitle })).toBeVisible();
-    await page.getByRole('tab', { name: scenario.recentTab }).press('ArrowLeft');
-    await expect(page.getByRole('tab', { name: scenario.historicalTab })).toBeFocused();
+    await recentTab.press('ArrowLeft');
+    await expect(historicalTab).toBeFocused();
     await expect(
       singleBoard.getByRole('heading', { name: scenario.historicalTitle, exact: true }),
     ).toBeVisible();
-    await page.getByRole('tab', { name: scenario.historicalTab }).press('Home');
-    await expect(page.getByRole('tab', { name: scenario.recentTab })).toBeFocused();
+    await historicalTab.press('Home');
+    await expect(recentTab).toBeFocused();
     await recentTab.press('End');
     await expect(historicalTab).toBeFocused();
     await historicalTab.press('ArrowRight');
@@ -493,11 +495,11 @@ for (const scenario of SCENARIOS) {
     await expect.poll(() => fixture.boardRequests.total).toBe(totalBeforeRefresh + 1);
 
     await boardTabs.getByRole('tab').first().click();
-    await page.getByRole('tab', { name: scenario.historicalTab }).click();
+    await historicalTab.click();
     await expect(
       singleBoard.getByRole('heading', { name: scenario.historicalTitle }),
     ).toBeVisible();
-    await page.getByRole('tab', { name: scenario.recentTab }).click();
+    await recentTab.click();
     await expect(singleBoard.getByRole('heading', { name: scenario.recentTitle })).toBeVisible();
 
     await assertNoHorizontalOverflow(page, 390);
@@ -573,11 +575,9 @@ for (const width of [390, 1440])
       await result.screenshot({
         path: join(process.env.NONBIRI_TEST_SCREENSHOT_DIR, `milk-catch-${width}.png`),
       });
-      await page
-        .locator('.fishing-stage')
-        .screenshot({
-          path: join(process.env.NONBIRI_TEST_SCREENSHOT_DIR, `milk-stage-${width}.png`),
-        });
+      await page.locator('.fishing-stage').screenshot({
+        path: join(process.env.NONBIRI_TEST_SCREENSHOT_DIR, `milk-stage-${width}.png`),
+      });
       await page.locator('.fishing-board-switch').screenshot({
         path: join(process.env.NONBIRI_TEST_SCREENSHOT_DIR, `milk-board-${width}.png`),
       });

@@ -377,7 +377,7 @@ function homeControls() {
   if (intent?.action === 'start') {
     const price =
       intent.expectedPrice === undefined ? '' : ' · 原票价 ' + intent.expectedPrice + ' 积分';
-    readout('terms', '上次出航结果待确认' + price + '\n重试会核对原来的购票记录。');
+    readout('terms', '上次买票还没收到结果' + price + '\n重试会查原来那张票，不会重复扣款。');
   } else readout('terms', entryTerms(mode, selected, platform, active, saved));
   renderHonors($('honors'), platform.requests.state.progress?.badges ?? []);
   platform.notifySound(prefs.sound);
@@ -577,8 +577,8 @@ async function begin(ticket: Ticket, prior?: Voyage, replace = false) {
       recorded = new RecordedRun(session.mode, session.seed, size.width, size.height, session);
       if (saved)
         recoveredFrom = session.sealed_snapshot
-          ? '本机记录无法读取，已回到上次存档。'
-          : '本机记录无法读取，已从本航次起点重新出发。';
+          ? '读不到本机进度，已回到上次存档点。'
+          : '读不到本机进度，已从这一航次的起点重新出发。';
     } else recorded.resize(size.width, size.height);
     lastCheckpoint = recorded.run.time;
     checkpointRetryAt = 0;
@@ -592,7 +592,7 @@ async function begin(ticket: Ticket, prior?: Voyage, replace = false) {
     }
     if (replace && platform.requests.pending?.action === 'start') {
       openHome();
-      readout('record', '暂时无法确认重开结果，请重试同一笔购票。');
+      readout('record', '还没查到新票的结果。请重试，仍查同一张票。');
       return;
     }
     resetView();
@@ -1172,15 +1172,16 @@ function finish(retired = false) {
   let copy: string;
   if (r.phase === 'returned') {
     title = '准点收工';
-    copy = '值班时间到，港务长催你下班啦！本次战果将按实际进度结算。';
+    copy =
+      '交班铃响了。港务长从你手里抽走打卡机，喊道「不许把明天的班也上了！」这一趟按当前进度结算。';
   } else if (r.mode === 'bossrush') {
     if (won) {
-      title = '十王全灭 · 榜一港务长';
+      title = '十王全灭 · 今晚免交周报';
       copy =
         '十位首领排队交检讨。审稿枭刚写下「建议大修」，DeepSeek 就把纸推了回去：「这次换你改。今晚截稿哦。」';
     } else if (retired) {
       title = `连战收工 · 已斩 ${r.bossesDown}/10`;
-      copy = `DeepSeek 给已撂倒的 ${r.bossesDown} 位恶霸挨个贴好封条，啪地合上花名册：「剩下的硬骨头留给半夜五折谷电，老己先去歇口气！」`;
+      copy = `DeepSeek 在交班簿上写下「已处理 ${r.bossesDown} 位」。想了想，偷偷把下一班的值班人也填成了自己。`;
     } else {
       title = `惜败第 ${Math.min(10, r.bossesDown + 1)} 战`;
       copy = `DeepSeek 把湿透的围巾往白板上一搭：「打到第 ${r.bossesDown + 1} 位才发现，配装抄错行了。再来！」`;
@@ -1190,33 +1191,33 @@ function finish(retired = false) {
     if (won && e.rescued >= 3) {
       title = '全员生还 · 金牌护航王';
       copy =
-        '三站遇险老哥一个没落全坐在甲板上捧着热鱼汤鼓掌，橙白救援艇拉响长笛稳稳靠上溢出港内湾！DeepSeek 叉着腰甩干尾鳍：「船在人在，三批全齐——今晚港务局锦旗必须挂我工位正中间！」';
+        '三批人都在甲板上，端着热鱼汤给你鼓掌。DeepSeek 数了第三遍，才把对讲机递给你。「报个平安吧。还有，锦旗上记得写咱俩的名字。」';
     } else if (won) {
       title = `护航抵港 · 救回 ${e.rescued}/3 批`;
-      copy = `救援艇带着救上来的 ${e.rescued} 批遇险老哥顺利靠上内湾码头！DeepSeek 一边给掉漆的船头补防锈漆，一边点人数：「先把这船老哥平安送到岸，落下的下一趟加班接回来！」`;
+      copy = `救回 ${e.rescued} 批。有人上岸前把热便当塞进你手里。DeepSeek 把剩下的航标圈在海图上。「吃完再去一趟？我陪你。」`;
     } else if (retired) {
       title = '护航提前返航';
       copy = `DeepSeek 把救援艇先引回避风锚地（已接应 ${e.rescued}/3 批）：「风浪正急，先整备好喷筒和热便当再出港救人！」`;
     } else if (e.failReason === 'empty') {
       title = '空船靠岸 · 白跑一趟';
       copy =
-        '救援艇倒是囫囵个儿停进了内湾码头，掀开舱门一看里头连只虾米都没接上来！DeepSeek 尴尬地抠着安全帽：「光顾着飙船忘了守满 18 秒跳板……这趟不算，掉头重接！」';
+        '码头问救了几位。DeepSeek 回头看了看空荡荡的甲板。「船是到了，人还在等……下趟在跳板那儿守满 18 秒！」';
     } else if (e.failReason === 'sunk') {
       title = '救援艇抛锚搁浅';
       copy =
-        '撞船怪把救援艇顶得直冒黑烟，港务拖船赶紧把一鲸一艇拽回浅滩抢修。DeepSeek 心疼地拍着船帮：「下次一见红线预警就得穿浪过去截停，再顺手踩两单紧急修船圈！」';
+        '拖船把你们拽回浅滩，船舷活像被啃过的饼干。DeepSeek 抄起粉笔。「下趟红线一亮就冲刺截停。有修船圈，记得去踩！」';
     } else {
       title = '护航中断 · 护卫落水';
       copy =
-        '救援艇连忙抛下救生圈把冒白烟的 DeepSeek 先捞上甲板。她倒干工靴里的海水叹气：「咳……护船员先让人救了！下把多炫两盒便当再来保驾护航！」';
+        '救援艇抛下第一个救生圈，捞上来的是护卫。DeepSeek 把工靴里的海水往外倒。「这段能不能从航行记录里剪掉？」';
     }
   } else {
     title = winner ? winner.ending : retired ? '提前返航' : '航行中断';
     copy = winner
       ? winner.victory
       : retired
-        ? 'DeepSeek 啪地合上排班簿：「准点收工，省下的算力留给半夜五折谷电！剩下的堵港件下把再清！」'
-        : '救生艇把鳍耳冒烟的 DeepSeek 捞回码头。她甩甩海水，挂出「服务器繁忙」的牌子：「刚刚那波肯定是网卡！等我炫完两盒热便当再来。」';
+        ? 'DeepSeek 把「提前返航」填进值班簿，理由一栏写着「趁食堂还有鸡腿」。末尾画了两双筷子。'
+        : '救生艇把你俩捞回码头。DeepSeek 摘下滴水的耳机。「刚才那波……」你们异口同声地说「服务器繁忙，请稍后再试。」';
   }
   $('finish-title').textContent = title;
   $('finish-copy').textContent = copy;

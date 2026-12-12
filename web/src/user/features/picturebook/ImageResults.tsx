@@ -95,12 +95,12 @@ export function ImageResults({
         <p role="status">
           {images.length
             ? t(
-                '服务器领取窗口已结束，当前页面中已领取的图片仍可下载。离开此页后无法恢复。',
-                'The server collection window has ended. Images already collected on this page remain downloadable until you leave.',
+                '领取时间到了。这一页里已经拿到的图还能下载。离开就找不回来了，请先保存原图。',
+                'Collection has ended. Download the originals on this page before leaving. They won’t be available when you return.',
               )
             : t(
-                '图片已无法领取，可能已过期或因服务重启丢失。成功生成的费用不予退还。',
-                'Images are no longer available, possibly because the collection window expired or the service restarted. Successful generation is not refunded.',
+                '这批图已经领不到了，可能已过期，或在服务重启时丢失。已成功的订单不退款。',
+                'These images are unavailable. They may have expired or been lost during a restart. Successful orders are non-refundable.',
               )}
         </p>
       ) : null}

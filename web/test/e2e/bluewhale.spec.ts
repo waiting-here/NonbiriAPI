@@ -397,6 +397,7 @@ test('keeps A20 and the rule preference from the harbor through pause, guide and
   await reference.click();
   await frame.locator('#foe-select').selectOption('packet');
   await expect(frame.locator('#foe-guide')).toContainText('35 枚晶片');
+  await expect(frame.locator('#foe-guide')).toContainText('唯一的解决办法是扌');
   await page.keyboard.press('Escape');
   await expect(reference).toBeFocused();
   await page.keyboard.press('Escape');

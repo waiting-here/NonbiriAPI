@@ -204,8 +204,8 @@ export function GwentGame({
       if (!displayedHash || message.termsHash !== displayedHash) {
         setBridgeError(
           t(
-            '对局条款已更新，请确认当前门票后重试。',
-            'Match terms changed. Review the current ticket and try again.',
+            '开局条件变了，请看一眼最新门票再试。',
+            'Match settings changed. Check the ticket price and try again.',
           ),
         );
         duel.refresh();

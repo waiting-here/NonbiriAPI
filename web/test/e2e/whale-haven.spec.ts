@@ -866,7 +866,7 @@ test('menu position takes effect in place and routine interactions reply in the 
   failChat = false;
   await chat.click();
   await expect(page.getByRole('button', { name: /听我讲个海湾冷笑话/ })).toBeVisible();
-  await expect(page.getByText('今天的三次互动羁绊奖励已领完，仍可继续互动。')).toBeVisible();
+  await expect(page.getByText('今天的 3 次羁绊奖励都领啦。想再摸摸头？当然可以。')).toBeVisible();
   await button('关闭提示').click();
   await page.getByRole('button', { name: /摸摸头（/ }).click();
   await expect(page.getByRole('button', { name: /摸摸头，好开心/ })).toBeVisible();

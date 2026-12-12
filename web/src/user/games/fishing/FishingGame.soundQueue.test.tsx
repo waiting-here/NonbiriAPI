@@ -29,10 +29,14 @@ function resultWire(batchID: string, balance = '12345678901234567890.125') {
         species_key: 'whitebait',
         tier: 'small',
         size_cm: 12,
-        reward: '1', net_reward: '1', rake: { platform: '0', welfare: '0', thursday: '0' },
+        reward: '1',
+        net_reward: '1',
+        rake: { platform: '0', welfare: '0', thursday: '0' },
       },
     ],
-    payout_total: '1', net_payout_total: '1', rake: { platform: '0', welfare: '0', thursday: '0' },
+    payout_total: '1',
+    net_payout_total: '1',
+    rake: { platform: '0', welfare: '0', thursday: '0' },
     balance,
     game_balance: '0',
     settled_at: 1_800_000_000,
@@ -190,7 +194,7 @@ describe('Fishing sound and authoritative result queue', () => {
     });
     await flushZeroTimers();
     expect(oldAckAttempts).toBe(1);
-    expect(screen.getByRole('button', { name: 'Retry marking as viewed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save progress again' })).toBeInTheDocument();
     expect(catchCalls()).toHaveLength(0);
 
     const start = screen.getByRole('button', { name: 'Start fishing' });
@@ -205,7 +209,7 @@ describe('Fishing sound and authoritative result queue', () => {
     expect(visibleBatchID()).toBe(OLD_BATCH_ID);
     expect(catchCalls()).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry marking as viewed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress again' }));
     await flushZeroTimers();
     expect(oldAckAttempts).toBe(2);
     expect(visibleBatchID()).toBe(NEW_BATCH_ID);
@@ -228,10 +232,10 @@ describe('Fishing sound and authoritative result queue', () => {
     });
     await flushZeroTimers();
     expect(newAckAttempts).toBe(1);
-    expect(screen.getByRole('button', { name: 'Retry marking as viewed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save progress again' })).toBeInTheDocument();
     expect(catchCalls()).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry marking as viewed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress again' }));
     await flushZeroTimers();
     expect(newAckAttempts).toBe(2);
     expect(catchCalls()).toHaveLength(1);

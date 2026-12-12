@@ -154,6 +154,32 @@ for (const width of [1440, 768, 390])
           await expect(page.locator('a.game-center-card button')).toHaveCount(0);
           if (width === 390) {
             const cards = page.locator('a.game-center-card');
+            for (const phoneWidth of [320, width]) {
+              await page.setViewportSize({ width: phoneWidth, height: 900 });
+              const clipped = await cards.evaluateAll((items) =>
+                items
+                  .filter((card) => {
+                    const link = card.querySelector('.game-card-cta')!.getBoundingClientRect();
+                    const desc = card.querySelector('.game-card-desc')!;
+                    return (
+                      desc.scrollHeight > desc.clientHeight + 1 ||
+                      [...card.querySelectorAll('.game-card-detail, .game-card-reward')].some(
+                        (item) => {
+                          const badge = item.getBoundingClientRect();
+                          return (
+                            badge.right > link.left &&
+                            badge.left < link.right &&
+                            badge.top < link.bottom &&
+                            badge.bottom > link.top
+                          );
+                        },
+                      )
+                    );
+                  })
+                  .map((card) => card.getAttribute('href')),
+              );
+              expect(clipped, locale + ' ' + phoneWidth).toEqual([]);
+            }
             expect(
               await page
                 .locator('.game-center-grid')

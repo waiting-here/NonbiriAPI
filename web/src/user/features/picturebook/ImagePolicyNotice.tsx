@@ -8,20 +8,20 @@ export function ImagePolicyNotice() {
     >
       <p>
         {t(
-          '提交时按张数预扣草稿纸和画笔。只要至少生成一张有效图片，就收取该任务的全部费用；全部失败或开始前撤回则全额退款。',
-          'Submission reserves sketch paper and brushes for the requested image count. Any valid generated image makes the full task charge payable. Complete failure or cancellation before generation receives a full refund.',
+          '提交时按张数预扣草稿纸和画笔。哪怕只成功 1 张，也按整单收费。全部失败或开始前撤回，画材全退。',
+          'Submitting reserves paper and brushes for every image requested. Even one valid image costs the full order price. If all fail or you cancel before work starts, you get all supplies back.',
         )}
       </p>
       <p>
         {t(
-          '关闭网页不会取消任务。完成后有10分钟可领取图片，请及时下载原图。站点不长期保存图片；领取窗口结束或服务重启可能造成图片丢失，成功生成的费用不予退还。',
-          'Closing this page does not cancel the task. Images can be collected for 10 minutes after completion; download the originals promptly. Images are not stored long term and may be lost after that window or a service restart. Successful generation is not refunded.',
+          '关页不会取消任务。完成后 10 分钟内领取图片，拿到原图就请下载。站点不长期存图，超时或服务重启可能丢图，已成功的订单不退款。',
+          'Closing the page won’t cancel an order. Collect within 10 minutes of completion and download the originals right away. Images may be lost after that window or a restart. Successful orders are non-refundable.',
         )}
       </p>
       <p>
         {t(
-          '任务按先后顺序处理，排队位置不代表预计完成时间。只有尚未开始的任务可以撤回。',
-          'Tasks are processed in arrival order. Queue position is not an estimated completion time. Only tasks that have not started can be cancelled.',
+          '按提交顺序排队。队伍位置只能看前后，算不出还要等多久。只有尚未开始的任务可以撤回。',
+          'Tasks run in order of submission. Queue position won’t tell you how long it will take. You can only cancel before work starts.',
         )}
       </p>
     </aside>

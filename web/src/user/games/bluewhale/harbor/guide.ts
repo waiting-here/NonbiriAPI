@@ -64,6 +64,7 @@ export function enemyDetails(kind: EnemyId, run?: Run) {
       <div><h3>${data.name}${tier ? '<small>在场 · ' + tier + ' 档</small>' : ''}</h3>
       <p>${data.guide}</p></div>
     </div>
+    <p class="foe-meme">${data.meme}</p>
     <dl class="foe-moves">${rows.join('')}</dl>
     ${notes.map(([title, text]) => `<p class="foe-note"><b>${title}</b> ${text}</p>`).join('')}
     <p class="foe-lore">${data.lore}</p>`;
