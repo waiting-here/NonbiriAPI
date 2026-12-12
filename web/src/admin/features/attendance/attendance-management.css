@@ -124,5 +124,59 @@
   gap: var(--nb-space-3);
 }
 .attendance-editor .reward-item {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 2fr) minmax(8rem, 1fr) auto;
+}
+.attendance-management__notice,
+.attendance-editor__save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2) var(--nb-space-3);
+  font-size: var(--nb-font-size-sm);
+}
+.attendance-management__notice p,
+.attendance-editor__save p {
+  margin: 0;
+}
+.attendance-editor__save {
+  width: 100%;
+}
+.attendance-editor__save > div {
+  min-width: min(100%, 11rem);
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.attendance-editor__save p {
+  color: var(--nb-color-danger);
+}
+.attendance-editor__rules {
+  border-top: 1px solid var(--nb-color-border);
+  padding-block-start: var(--nb-space-3);
+}
+.attendance-editor__rules > legend {
+  padding: 0 var(--nb-space-3) 0 0;
+}
+.attendance-editor__rules .nb-toggle {
+  max-width: 30rem;
+}
+.attendance-editor .nb-field input[type='date'] {
+  min-width: 0;
+  width: 100%;
+}
+.attendance-editor__tier {
+  container-type: inline-size;
+  container-name: milestone;
+}
+@container milestone (width < 32rem) {
+  .attendance-editor .reward-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .attendance-editor .reward-item > :first-child {
+    grid-column: 1/-1;
+  }
+  .attendance-editor .reward-item > button {
+    align-self: end;
+  }
 }

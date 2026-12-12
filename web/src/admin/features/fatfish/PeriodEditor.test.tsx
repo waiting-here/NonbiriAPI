@@ -1,3 +1,4 @@
+import { ApiError } from '@shared/query/http';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
@@ -66,4 +67,18 @@ describe('Fat Fish period editor', () => {
     expect(confirm).not.toHaveBeenCalled();
     confirm.mockRestore();
   });
+  it('replays the original publish action without a second dry run when confirmation was lost', async()=>{
+ api.changePeriodState.mockRejectedValueOnce(new ApiError('network_error','connection lost',0)).mockResolvedValueOnce({...period,state:'open',revision:'2'});
+ api.validatePeriod.mockReset().mockResolvedValue({publishable:true,reachable:['ffn_one'],unreachable:[],missing_playtests:[]});
+ const view=await renderWithProviders(<PeriodManager/>,{station:'admin',role:'admin'});
+ view.queryClient.setQueryData(['admin','session'],{admin:{username:'fixture-admin'}});
+ await view.user.click(await screen.findByRole('button',{name:/Autumn · draft/}));
+ await view.user.click(await screen.findByRole('button',{name:'Publish period'}));
+ await view.user.click(within(screen.getByRole('alertdialog')).getByRole('button',{name:'Publish period'}));
+ await view.user.click(await screen.findByRole('button',{name:'Check original request'}));
+ await screen.findByRole('button',{name:'Close period'});
+ expect(api.changePeriodState.mock.calls).toHaveLength(2);
+ expect(api.changePeriodState.mock.calls[0]).toEqual(api.changePeriodState.mock.calls[1]);
+ expect(api.validatePeriod).toHaveBeenCalledTimes(1);
+ });
 });

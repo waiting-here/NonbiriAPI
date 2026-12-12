@@ -91,10 +91,12 @@ for (const theme of ['light', 'dark'] as const)
       await page.getByRole('button', { name: '添加条件', exact: true }).click();
       await page.getByLabel('组合方式', { exact: true }).nth(2).selectOption('not');
       await page.getByLabel('判断内容', { exact: true }).nth(1).selectOption('banned');
+      await page.getByLabel('门槛', { exact: true }).nth(1).selectOption('true');
       await capture(page, `admin-reward-conditions-${theme}-${width}`);
       await page.getByRole('button', { name: '预览奖励', exact: true }).click();
       const dialog = page.getByRole('alertdialog', { name: '确认奖励' });
       await expect(dialog).toContainText('当前符合条件 2 人');
+      await expect(dialog).toContainText('账号等级 ≥ 1 且 未封禁');
       await expect(dialog).toContainText('100.125');
       if (process.env.NONBIRI_VISUAL_DIR)
         await page.screenshot({

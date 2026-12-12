@@ -31,7 +31,7 @@ export function AttendanceHistoryPage() {
       <PageHeader
         title={t('admin.attendance.historyTitle')}
         description={t('admin.attendance.historyDescription')}
-        back={<Link to="/activities">{t('admin.attendance.backToActivities')}</Link>}
+        back={<Link to="/activities#attendance">{t('admin.attendance.backToActivities')}</Link>}
       />
       {session.error ? (
         <ErrorState error={session.error} onRetry={() => void session.refetch()} />

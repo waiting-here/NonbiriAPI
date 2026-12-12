@@ -1426,7 +1426,7 @@
         "confirmIncrease": "Add {{amount}} credits to {{pool}}. Reason: {{reason}}.",
         "confirmDecrease": "Remove {{amount}} credits from {{pool}}, reducing its available balance. Reason: {{reason}}.",
         "decrease": "Decrease",
-        "decreaseBlocked": "The current Thursday pool cannot be forcibly decreased after its natural window opens.",
+        "decreaseBlocked": "The current pool cannot be reduced while the Thursday event is open.",
         "direction": "Direction",
         "increase": "Increase",
         "reason": "Reason",
@@ -1441,10 +1441,8 @@
         "welfareCap": "Welfare cap (credits)",
         "welfareEnabled": "Welfare enabled",
         "welfareThreshold": "Welfare threshold (credits)",
-        "periodRequired": "Enter and save the Thursday description and rules below before opening the event.",
-        "changedElsewhere": "Activity settings changed. Cancel this draft and edit the latest settings."
+        "periodRequired": "Save the Thursday schedule first, then save these switches. The announcement is optional."
       },
-      "description": "Configure activities, schedule periods, and manage prize pools.",
       "fields": {
         "state": "State"
       },
@@ -2360,7 +2358,7 @@
       "markdown": "Supports Markdown.",
       "locked": "The event has started. You can still edit the title, description, cover and featured highlights. Dates, counting mode, publication status and actual rewards are locked.",
       "schedule": "Dates and counting",
-      "dateHelp": "Start tomorrow or later in the site time zone. The last day counts. Leave enough days for people to reach the highest reward.",
+      "dateHelp": "Dates use site time. Start tomorrow or later. The end date is included.",
       "start": "Start date",
       "end": "End date",
       "mode": "Count signed-in days",
@@ -2371,7 +2369,7 @@
       "published": "Published",
       "draft": "Draft",
       "rewards": "Milestone rewards",
-      "rewardHelp": "Add reward days in ascending order. Each person gets each reward automatically the first time they reach it.",
+      "rewardHelp": "Enter only days that earn rewards. Milestones are sorted on save and awarded once per person.",
       "days": "Required days",
       "removeTier": "Remove milestone",
       "addTier": "Add milestone",
@@ -2413,7 +2411,28 @@
       "copyAsNew": "Copy as new period",
       "historyEmpty": "No ended sign-in activities",
       "historyEmptyBody": "Periods appear here automatically once they end.",
-      "actionsColumn": "Actions"
+      "actionsColumn": "Actions",
+      "oneDay": "1 day",
+      "oneTier": "1 milestone",
+      "reviewDate": "Check the end date",
+      "daysCount": "{{days}} calendar days",
+      "rangeShort": "Allow {{days}} days because the date range must cover the highest reward day. End on {{end}} or later.",
+      "rangeLong": "An event may last up to 3,660 days. Shorten the date range.",
+      "extend": "Extend to {{end}}",
+      "publication": "Opens as scheduled. Once it starts, dates and actual rewards are locked.",
+      "unpublished": "Save a hidden draft. Publish it before the start date.",
+      "closedMaster": "The master switch is off. Even a published event cannot accept sign-ins while it is off.",
+      "switches": "Check the master switch",
+      "dailySettings": "Daily check-in amounts and restrictions",
+      "featuredHelp": "Highlight these milestones on the event card without adding extra prizes.",
+      "savedNotice": "Saved “{{name}}”.",
+      "showcopy": "The new draft keeps the duration and rewards and starts unpublished.",
+      "tally": "{{count}} milestones",
+      "collapse": "Event description",
+      "invalidDays": "Use a whole number from 1 to 3,660 for each milestone.",
+      "inactive": "Sign-ins paused",
+      "loadingAssets": "Loading reward options…",
+      "checkAssets": "Reward options failed to load. Your edits are intact."
     }
   },
   "user": {

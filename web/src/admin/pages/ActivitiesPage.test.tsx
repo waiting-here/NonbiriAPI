@@ -39,7 +39,12 @@ const welfarePool: Pool = {
   closed_at: null,
 };
 
-function installActivities(initialPeriod: Period | null, rejectWrite = false, pool?: Pool) {
+function installActivities(
+  initialPeriod: Period | null,
+  rejectWrite = false,
+  pool?: Pool,
+  adjustmentAttempts?: string[],
+) {
   let period = initialPeriod;
   let config: ActivitiesConfig = {
     revision: '4',
@@ -85,6 +90,10 @@ function installActivities(initialPeriod: Period | null, rejectWrite = false, po
         });
       if (pool && method === 'POST' && url.pathname === `/admin/api/pools/${pool.id}/adjustments`) {
         writes.push(JSON.parse(String(init?.body)));
+        if (adjustmentAttempts) {
+          adjustmentAttempts.push(new Headers(init?.headers).get('Idempotency-Key') ?? '');
+          if (adjustmentAttempts.length === 1) throw new TypeError('Response lost');
+        }
         if (rejectWrite)
           return new Response(
             JSON.stringify({
@@ -145,22 +154,18 @@ describe('automatic activity schedules', () => {
 
   it('updates the loan example with exact thousandth precision without submitting', async () => {
     const writes = installActivities(null);
-    await renderActivities();
-    expect(
-      await screen.findByText(
-        'Borrow 10,000 → receive 9,000 game credits; repay 13,000 general credits.',
-      ),
-    ).toBeVisible();
-    const panel = screen.getByRole('heading', { name: 'Cyber loan' }).closest('section')!;
-    const amount = within(panel).getAllByRole('textbox')[0];
+    const view = await renderActivities();
+    const disclosure = await screen.findByText('Cyber loan amounts and ratios');
+    await view.user.click(disclosure);
+    const panel = disclosure.closest('details')!;
+    expect(panel).toHaveTextContent('Receive 9,000 game credits');
+    expect(panel).toHaveTextContent('Deduct 13,000 general credits');
+    const amount = within(panel).getAllByRole('textbox')[2];
     fireEvent.change(amount, { target: { value: '10001' } });
     fireEvent.change(screen.getByLabelText('Disbursement ratio'), { target: { value: '0.333' } });
     fireEvent.change(screen.getByLabelText('Repayment ratio'), { target: { value: '1.111' } });
-    expect(
-      screen.getByText(
-        'Borrow 10,001 → receive 3,330.333 game credits; repay 11,111.111 general credits.',
-      ),
-    ).toBeVisible();
+    expect(panel).toHaveTextContent('Receive 3,330.333 game credits');
+    expect(panel).toHaveTextContent('Deduct 11,111.111 general credits');
     expect(writes).toHaveLength(0);
   });
 
@@ -193,6 +198,43 @@ describe('automatic activity schedules', () => {
     },
   );
 
+  it('accepts trailing zeroes at input while comparing and saving exact milli-units', async () => {
+    const writes = installActivities(null);
+    const view = await renderActivities();
+    const threshold = await screen.findByLabelText('Welfare threshold (credits)');
+    fireEvent.change(threshold, { target: { value: '1.000' } });
+    expect(
+      screen.queryByRole('button', { name: 'Save activity settings' }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(threshold, { target: { value: '0.010' } });
+    await view.user.click(screen.getByRole('button', { name: 'Save activity settings' }));
+    await waitFor(() => expect(writes[0]).toMatchObject({ welfare: { threshold: '0.01' } }));
+    await screen.findByText('Activity settings saved.');
+    fireEvent.change(view.entry, { target: { value: '1.00' } });
+    await view.user.click(screen.getByRole('button', { name: 'Save and schedule' }));
+    await waitFor(() => expect(writes[1]).toMatchObject({ entry: '1' }));
+  });
+
+  it('keeps a welfare edit when another administrator adjusts an unrelated setting', async () => {
+    const writes = installActivities(null);
+    const view = await renderActivities();
+    const threshold = await screen.findByLabelText('Welfare threshold (credits)');
+    fireEvent.change(threshold, { target: { value: '8' } });
+    const key = adminPageKeys.activitiesConfig('fixture-admin');
+    act(() => {
+      view.queryClient.setQueryData<ActivitiesConfig>(
+        key,
+        (current) =>
+          current && { ...current, revision: '5', welfare: { ...current.welfare, cap: '30' } },
+      );
+    });
+    const review = await screen.findByRole('button', { name: 'Review latest settings' });
+    await view.user.click(review);
+    expect(threshold).toHaveValue('8');
+    expect(screen.getByLabelText('Welfare cap (credits)')).toHaveValue('30');
+    expect(screen.getByRole('button', { name: 'Save activity settings' })).toBeEnabled();
+    expect(writes).toHaveLength(0);
+  });
   it('saves the Thursday schedule separately and keeps the pending welfare amount for the next configuration write', async () => {
     const writes = installActivities(null);
     const view = await renderActivities();
@@ -360,6 +402,28 @@ describe('automatic activity schedules', () => {
 });
 
 describe('pool adjustment confirmation', () => {
+  it('checks an uncertain adjustment with the exact original operation before allowing another', async () => {
+    const attempts: string[] = [];
+    const writes = installActivities(null, false, welfarePool, attempts);
+    const view = await renderActivities();
+    await view.user.click(await screen.findByRole('button', { name: 'Adjust balance' }));
+    await view.user.type(screen.getByLabelText('Amount (credits)'), '2.000');
+    await view.user.type(screen.getByLabelText('Reason'), 'Credit the event');
+    await view.user.click(screen.getByRole('button', { name: 'Apply adjustment' }));
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Apply adjustment' }),
+    );
+    await waitFor(() => expect(attempts).toHaveLength(1));
+    expect(await screen.findByLabelText('Amount (credits)')).toBeDisabled();
+    const note = await screen.findByRole('alert');
+    await view.user.click(within(note).getByRole('button'));
+    await waitFor(() => expect(attempts).toHaveLength(2));
+    expect(attempts[0]).toBeTruthy();
+    expect(attempts[0]).toBe(attempts[1]);
+    expect(writes[0]).toMatchObject({ amount: '2', reason: 'Credit the event' });
+    expect(writes[0]).toEqual(writes[1]);
+    await screen.findByText('Pool balance adjusted.');
+  });
   it('keeps a current open Thursday pool protected from decreases', async () => {
     const writes = installActivities({ ...previousPeriod, state: 'open' }, false, {
       ...welfarePool,

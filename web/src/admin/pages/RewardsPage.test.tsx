@@ -1,0 +1,122 @@
+import { fireEvent, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '../../../test/unit/support';
+import { RewardsPage } from './RewardsPage';
+
+function fixture(extra = 0) {
+  const writes: { key: string | null; body: string }[] = [];
+  const reply = (body: unknown) =>
+    new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.endsWith('/session')) return reply({ admin: { username: 'fixture-admin' } });
+      if (path.endsWith('/time-context')) return reply({ mode: 'site', offset_minutes: 0 });
+      if (path.endsWith('/assets'))
+        return reply([
+          {
+            id: 'general',
+            name: '通用积分',
+            name_en: 'General credits',
+            group: 'credits',
+            precision: 3,
+            maximum: '9000000000000',
+          },
+          ...Array.from({ length: extra }, (_, i) => ({
+            id: 'fixture:' + i,
+            name: '邮票' + i,
+            name_en: 'Stamp ' + i,
+            precision: 0,
+            maximum: '9007199254740993',
+            group: 'items',
+          })),
+        ]);
+      if (path.endsWith('/preview')) return reply({ matched: 2, banned: 0, at: 1800000000 });
+      if (path.endsWith('/create')) {
+        writes.push({
+          key: new Headers(init?.headers).get('Idempotency-Key'),
+          body: String(init?.body),
+        });
+        if (writes.length === 1) throw new TypeError('Disconnected');
+        return reply({
+          ...JSON.parse(String(init?.body)),
+          id: 'rw_abcdefghijklmnopqrstuv',
+          revision: 1,
+          claimed: 0,
+          matched: 2,
+          skipped: 0,
+          pending: 0,
+          failed: 0,
+          created_at: 1800000001,
+        });
+      }
+      return reply({ items: [], next_cursor: '' });
+    }),
+  );
+  return writes;
+}
+async function openEditor() {
+  const view = await renderWithProviders(<RewardsPage />, {
+    station: 'admin',
+    route: '/rewards',
+    role: 'admin',
+  });
+  fireEvent.change(await screen.findByLabelText('Reward name'), {
+    target: { value: 'Welcome bonus' },
+  });
+  fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1.010' } });
+  return view.user;
+}
+describe('reward management', () => {
+  it('keeps separate drafts and retains the full set of rules when switching AND to OR', async () => {
+    fixture();
+    const user = await openEditor();
+    await user.click(screen.getByRole('tab', { name: 'Redemption code' }));
+    expect(screen.getByLabelText('Reward name')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Reward name'), { target: { value: 'Invite' } });
+    await user.click(screen.getByRole('tab', { name: 'Site-wide reward' }));
+    expect(screen.getByLabelText('Reward name')).toHaveValue('Welcome bonus');
+    expect(screen.getByLabelText('Quantity')).toHaveValue('1.010');
+    await user.click(screen.getByText('Eligibility'));
+    await user.selectOptions(screen.getByLabelText('Logic'), 'and');
+    await user.click(screen.getByRole('button', { name: 'Add condition' }));
+    fireEvent.change(screen.getAllByLabelText('Threshold')[1], { target: { value: '4' } });
+    await user.selectOptions(screen.getAllByLabelText('Logic')[0], 'or');
+    expect(screen.getAllByLabelText('Threshold')[1]).toHaveValue('4');
+    expect(screen.getByText('Account level ≥ 1 or Account level ≥ 4')).toBeVisible();
+    fireEvent.change(screen.getAllByLabelText('Threshold')[1], { target: { value: '7' } });
+    expect(screen.getAllByLabelText('Threshold')[1]).toBeInvalid();
+  });
+  it('searches a large reward catalog and checks a quantity beyond Number precision', async () => {
+    fixture(32);
+    const user = await openEditor();
+    await user.click(screen.getByRole('button', { name: 'Reward · General credits' }));
+    await user.type(screen.getByLabelText('Find a reward'), '邮票21');
+    await user.click(screen.getByRole('button', { name: 'Stamp 21' }));
+    const quantity = screen.getByLabelText('Quantity');
+    fireEvent.change(quantity, { target: { value: '9007199254740994' } });
+    expect(quantity).toBeInvalid();
+    fireEvent.change(quantity, { target: { value: '9007199254740993' } });
+    expect(quantity).toBeValid();
+  });
+  it('can leave the confirmation and then check the original broadcast after a lost response', async () => {
+    const writes = fixture();
+    const user = await openEditor();
+    await user.click(screen.getByRole('button', { name: 'Preview reward' }));
+    const prompt = await screen.findByRole('alertdialog');
+    expect(prompt).toHaveTextContent('2.02');
+    await user.click(within(prompt).getByRole('button', { name: 'Send reward' }));
+    await screen.findByText(/No confirmation yet/);
+    await user.click(within(prompt).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Reward name')).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retry' }),
+    );
+    await screen.findByText(/Reward created · Welcome bonus/);
+    expect(writes).toHaveLength(2);
+    expect(writes[0].key).toBeTruthy();
+    expect(writes[1]).toEqual(writes[0]);
+  });
+});

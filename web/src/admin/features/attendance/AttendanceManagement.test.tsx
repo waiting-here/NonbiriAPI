@@ -39,6 +39,19 @@ async function openNew() {
   );
   return { view, dialog };
 }
+it('can extend a sign-in event to cover the last reward before submitting', async () => {
+  const { view, dialog } = await openNew();
+  const form = within(dialog);
+  fireEvent.change(form.getByLabelText('Required days'), { target: { value: '14' } });
+  await view.user.click(form.getByRole('button', { name: 'Save activity' }));
+  expect(api.save).not.toHaveBeenCalled();
+  expect(form.getByLabelText('End date')).toHaveFocus();
+  await view.user.click(form.getByRole('button', { name: 'Extend to 2026-11-17' }));
+  expect(form.getByLabelText('End date')).toHaveValue('2026-11-17');
+  await view.user.click(form.getByRole('button', { name: 'Save activity' }));
+  await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+  expect(api.save.mock.calls[0][0].tiers[0].days).toBe(14);
+});
 it('preserves configuration after a server refusal and sends the corrected draft', async () => {
   api.save.mockRejectedValueOnce(
     new ApiError('invalid_request', 'The date range must cover the largest milestone.', 400),
@@ -266,7 +279,11 @@ it('requests active periods on the main view with a history link, and supports e
   api.list.mockImplementation(async (_admin, pageNum, _size, _signal, status) => {
     if (status === 'ended') {
       return {
-        ...attendancePage(pageNum === '2' ? [ended] : [attendancePeriod({ id: 'ended-1', title: 'Spring archive', status: 'ended' })]),
+        ...attendancePage(
+          pageNum === '2'
+            ? [ended]
+            : [attendancePeriod({ id: 'ended-1', title: 'Spring archive', status: 'ended' })],
+        ),
         page: Number(pageNum),
         total: 25,
       };
@@ -274,10 +291,13 @@ it('requests active periods on the main view with a history link, and supports e
     return attendancePage([active]);
   });
 
-  const activeView = await renderWithProviders(<AttendanceManagement account="operator" enabled />, {
-    station: 'admin',
-    route: '/activities',
-  });
+  const activeView = await renderWithProviders(
+    <AttendanceManagement account="operator" enabled />,
+    {
+      station: 'admin',
+      route: '/activities',
+    },
+  );
   activeView.queryClient.setQueryData(['admin', 'session'], attendanceAdmin);
   expect(await screen.findByRole('region', { name: 'Current period' })).toBeVisible();
   expect(api.list).toHaveBeenCalledWith(true, '1', 20, expect.anything(), 'active');
@@ -287,12 +307,12 @@ it('requests active periods on the main view with a history link, and supports e
   );
   activeView.unmount();
 
-  vi.spyOn( await import('../../data'), 'useAdminSession').mockReturnValue({
+  vi.spyOn(await import('../../data'), 'useAdminSession').mockReturnValue({
     data: attendanceAdmin,
     error: null,
     isPending: false,
     refetch: vi.fn(),
-  } as unknown as ReturnType<typeof import('../../data')['useAdminSession']>);
+  } as unknown as ReturnType<(typeof import('../../data'))['useAdminSession']>);
 
   const historyView = await renderWithProviders(<AttendanceHistoryPage />, {
     station: 'admin',
@@ -300,7 +320,7 @@ it('requests active periods on the main view with a history link, and supports e
   });
   expect(screen.getByRole('link', { name: 'Back to activities' })).toHaveAttribute(
     'href',
-    '/activities',
+    '/activities#attendance',
   );
   expect(await screen.findByText('Summer archive')).toBeVisible();
   expect(api.list).toHaveBeenLastCalledWith(true, '2', 20, expect.anything(), 'ended');
