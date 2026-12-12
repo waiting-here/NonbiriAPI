@@ -402,14 +402,17 @@ test('manages an embedded endpoint while a key is focused on a narrow screen', a
     .getByRole('row')
     .filter({ has: page.getByText('Primary key', { exact: true }) });
   await row.getByRole('button', { name: /More actions/ }).click();
-  await page.getByRole('menuitem', { name: /Remove.*key|Delete.*key/ }).click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Delete key from service…', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Remove key from endpoint…', exact: true }).click();
   const dialog = page.getByRole('alertdialog');
   const deletion = page.waitForResponse(
     (response) =>
       response.url().endsWith('/api/endpoints/11/keys/111') &&
       response.request().method() === 'DELETE',
   );
-  await dialog.getByRole('button', { name: /Remove.*key|Delete.*key/ }).click();
+  await dialog.getByRole('button', { name: 'Remove key from endpoint', exact: true }).click();
   expect((await deletion).status()).toBe(204);
   await expect(page).toHaveURL(USER_ORIGIN + '/endpoints?connection_id=51&endpoint_id=11');
   await expect(section.getByText('Secondary key', { exact: true })).toBeVisible();

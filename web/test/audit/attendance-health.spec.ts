@@ -229,7 +229,7 @@ test('admin configures sparse periods and the seventh independent sign-in automa
         first.getByRole('button', { name: complete ? 'Period complete' : 'Signed in today' }),
       ).toBeDisabled();
       if (complete) {
-        await expect(first).toContainText('You’ve received all sign-in rewards for this period.');
+        await expect(first).toContainText('You’ve collected every reward in this event!');
       }
       const other = user.page.getByRole('region', { name: 'A steady little streak', exact: true });
       await expect(other.getByRole('button', { name: 'Sign in today' })).toBeEnabled();
