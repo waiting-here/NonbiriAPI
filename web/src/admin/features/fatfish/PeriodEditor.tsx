@@ -1,5 +1,18 @@
+import { Link } from 'react-router';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
+import type { DirectoryActivity } from '@shared/limitedactivities/api';
+import { usePictureBookText } from '@shared/picturebook/copy';
+import { ActivitySchedule, AvailabilityBadges } from '../activities/ActivitySchedule';
 import { SimplePager } from '@shared/operations/SimplePager';
-import { Button, Field, Fields, FormActions, StatusBadge, Toggle } from '@shared/components/ui';
+import {
+  Button,
+  Field,
+  Fields,
+  FormActions,
+  StatusBadge,
+  Toggle,
+  Note,
+} from '@shared/components/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -56,18 +69,97 @@ function GraphPreview({ graph, nodes }: { graph: GraphValidation; nodes: NodeRec
   );
 }
 
+function periodData(value: PeriodRecord | null) {
+  return {
+    title: value?.title ?? '',
+    description: value?.description ?? '',
+    visible: value?.visible ?? false,
+    paused: value?.paused ?? false,
+    pastPublic: value?.past_public ?? false,
+    starts: value?.starts_at ?? null,
+    ends: value?.ends_at ?? null,
+  };
+}
+
+function PeriodSchedule({
+  availability,
+  starts,
+  ends,
+}: {
+  availability?: DirectoryActivity;
+  starts: number | null | undefined;
+  ends: number | null | undefined;
+}) {
+  const copy = usePictureBookText();
+  const time = useDateTimeFormatter();
+  const opens = availability?.starts_at,
+    closes = availability?.ends_at;
+  const outside =
+    opens != null &&
+    closes != null &&
+    starts != null &&
+    ends != null &&
+    starts < ends &&
+    (starts < opens || ends > closes);
+  const overlap = outside && Math.max(opens, starts) < Math.min(closes, ends);
+  return (
+    <div className="fatfish-schedule">
+      <div className="nb-actions">
+        <Link to="/limited-activities/fat-fish?tab=availability">
+          {copy('全站开放时间', 'Activity availability')}
+        </Link>
+        {availability && (
+          <>
+            <AvailabilityBadges detail={availability} />
+            <ActivitySchedule detail={availability} />
+          </>
+        )}
+      </div>
+      {availability &&
+      (opens == null ||
+        closes == null ||
+        availability.paused ||
+        availability.status === 'unavailable') ? (
+        <p>
+          {copy(
+            '总开关尚未就绪。即使发布本期，玩家也暂时无法发起挑战。',
+            'The activity is not ready. Publishing this period alone will not let players start challenges.',
+          )}
+        </p>
+      ) : outside ? (
+        <p>
+          {overlap
+            ? copy(
+                `本期仅在 ${time(Math.max(opens, starts))} 至 ${time(Math.min(closes, ends))} 可供安排。`,
+                `The schedules overlap only from ${time(Math.max(opens, starts))} to ${time(Math.min(closes, ends))}.`,
+              )
+            : copy(
+                '本期与全站时段没有重合。请调整其中一个时段，否则玩家无法发起挑战。',
+                'The schedules do not overlap. Adjust one of them before players can start challenges.',
+              )}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 function PeriodDraftEditor({
   initial,
   onSaved,
   onDirty,
+  availability,
 }: {
   initial: PeriodRecord | null;
+  availability?: DirectoryActivity;
   onSaved(period: PeriodRecord): void;
   onDirty(dirty: boolean): void;
 }) {
   const text = useFatFishText(),
     client = useQueryClient();
   const { t } = useTranslation();
+  const copy = usePictureBookText();
+  const time = useDateTimeFormatter();
+  const [checking, setChecking] = useState(false);
+  const [review, setReview] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'publish' | 'close' | 'reopen' | null>(null);
   const [title, setTitle] = useState(initial?.title ?? ''),
     [description, setDescription] = useState(initial?.description ?? '');
@@ -90,17 +182,7 @@ function PeriodDraftEditor({
   const [error, setError] = useState<unknown>(null),
     [notice, setNotice] = useState('');
   const [graph, setGraph] = useState<GraphValidation | null>(null);
-  const [saved, setSaved] = useState(() =>
-    JSON.stringify({
-      title: initial?.title ?? '',
-      description: initial?.description ?? '',
-      visible: initial?.visible ?? false,
-      paused: initial?.paused ?? false,
-      pastPublic: initial?.past_public ?? false,
-      starts: initial?.starts_at ?? null,
-      ends: initial?.ends_at ?? null,
-    }),
-  );
+  const [saved, setSaved] = useState(() => periodData(initial));
   const starts = timeDraftValue(start),
     ends = timeDraftValue(end);
   const current = JSON.stringify({
@@ -116,30 +198,73 @@ function PeriodDraftEditor({
     ends:
       end.text === end.originalText && !end.invalidInput ? end.originalEpoch : (ends ?? end.text),
   });
-  const dirty = saved !== current;
+  const dirty = JSON.stringify(saved) !== current;
   const textValid = utf8Bytes(title) <= 128 && utf8Bytes(description) <= 8192;
-  const { dialog: leaveDialog } = useDraftGuard(dirty || nodeDirty);
   const changingNode = useWorkspaceConfirm();
-  useEffect(() => onDirty(dirty || nodeDirty), [dirty, nodeDirty, onDirty]);
   const save = useRetainedOperation(
     (request: { id: string | null; input: PeriodInput }, key) =>
       savePeriod(request.id, request.input, key),
-    () => client.invalidateQueries({ queryKey: ['fatfish', 'periods'] }),
+    async (request, error) => {
+      await client.invalidateQueries({ queryKey: ['fatfish', 'periods'] });
+      if (error && request.id && !responseOutcomeUnknown(error))
+        await client.invalidateQueries(
+          { queryKey: ['fatfish', 'period', request.id] },
+          { throwOnError: true },
+        );
+    },
     ['admin', 'fatfish'],
   );
   const transition = useRetainedOperation(
     (request: { id: string; action: 'publish' | 'close' | 'reopen'; revision: string }, key) =>
       changePeriodState(request.id, request.action, request.revision, key),
-    () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: ['fatfish', 'period', initial?.id] }),
-        client.invalidateQueries({ queryKey: ['fatfish', 'periods'] }),
-      ]),
+    async (request, error) => {
+      await client.invalidateQueries({ queryKey: ['fatfish', 'periods'] });
+      if (error && !responseOutcomeUnknown(error))
+        await client.invalidateQueries(
+          { queryKey: ['fatfish', 'period', request.id] },
+          { throwOnError: true },
+        );
+    },
     ['admin', 'fatfish'],
   );
   const uncertain = save.isError && responseOutcomeUnknown(save.error);
-  const editingLocked = save.isPending || uncertain;
+  const transitionUnknown = transition.outcome === 'unknown';
+  const pending = save.isPending || transition.isPending || checking;
+  const editingLocked = pending || uncertain || transitionUnknown;
+  const guard = dirty || nodeDirty || editingLocked;
+  const { dialog: leaveDialog } = useDraftGuard(guard);
+  useEffect(() => onDirty(guard), [guard, onDirty]);
   const period = initial ? { ...initial, revision: revision ?? initial.revision, state } : null;
+  const stale = !!initial && !!revision && BigInt(initial.revision) > BigInt(revision);
+  function readLatest(latest: PeriodRecord, keep: boolean) {
+    if (!keep || title === saved.title) setTitle(latest.title);
+    if (!keep || description === saved.description) setDescription(latest.description);
+    if (!keep || visible === saved.visible) setVisible(latest.visible);
+    if (!keep || paused === saved.paused) setPaused(latest.paused);
+    if (!keep || pastPublic === saved.pastPublic) setPastPublic(latest.past_public);
+    if (!keep || starts === saved.starts) setStart(createTimeDraft(latest.starts_at, 'second'));
+    if (!keep || ends === saved.ends) setEnd(createTimeDraft(latest.ends_at, 'second'));
+    setRevision(latest.revision);
+    setState(latest.state);
+    setSaved(periodData(latest));
+    setGraph(null);
+    setNotice('');
+    setError(null);
+    setReview(keep);
+  }
+  if (stale && !editingLocked && !nodeDirty && initial) {
+    if (!dirty) readLatest(initial, false);
+    else if (
+      state === initial.state &&
+      JSON.stringify(saved) === JSON.stringify(periodData(initial))
+    ) {
+      // Saving a node advances the parent revision without changing the period fields.
+      setRevision(initial.revision);
+      setGraph(null);
+    }
+  }
+  const validDates = starts != null && ends != null && starts >= 0 && ends > starts;
+
   const submit = async () => {
     if (
       !title.trim() ||
@@ -150,7 +275,9 @@ function PeriodDraftEditor({
       ends === undefined ||
       starts < 0 ||
       ends <= starts ||
-      save.isPending
+      pending ||
+      transitionUnknown ||
+      (stale && !uncertain)
     )
       return;
     setError(null);
@@ -172,20 +299,15 @@ function PeriodDraftEditor({
           };
     try {
       const result = await save.mutateAsync(request);
-      setSaved(
-        JSON.stringify({
-          title: request.input.title,
-          description: request.input.description,
-          visible: request.input.visible,
-          paused: request.input.paused,
-          pastPublic: request.input.past_public,
-          starts: request.input.starts_at,
-          ends: request.input.ends_at,
-        }),
-      );
+      setSaved(periodData(result));
       setRevision(result.revision);
       setState(result.state);
-      setNotice(text('period_draft_saved'));
+      setReview(false);
+      setNotice(
+        result.state === 'draft'
+          ? text('period_draft_saved')
+          : copy('本期设置已保存。', 'Period settings saved.'),
+      );
       client.setQueryData(['fatfish', 'period', result.id], {
         ...result,
         nodes: initial?.nodes ?? [],
@@ -196,24 +318,43 @@ function PeriodDraftEditor({
     }
   };
   const checkGraph = async () => {
-    if (!period) return;
+    if (!period || editingLocked) return;
+    setChecking(true);
     setError(null);
     try {
       setGraph(await validatePeriod(period.id));
     } catch (cause) {
       setError(cause);
+    } finally {
+      setChecking(false);
     }
   };
   const changeState = async (action: 'publish' | 'close' | 'reopen') => {
-    if (!period || !revision || dirty || nodeDirty || transition.isPending) return;
+    if (
+      !period ||
+      !revision ||
+      dirty ||
+      nodeDirty ||
+      pending ||
+      uncertain ||
+      (stale && !transitionUnknown)
+    )
+      return;
+    setChecking(true);
     setError(null);
     try {
-      if (action === 'publish') {
+      if (!transitionUnknown && (action === 'publish' || action === 'reopen')) {
         const latest = await validatePeriod(period.id);
         setGraph(latest);
         if (!latest.publishable) return;
       }
-      const result = await transition.mutateAsync({ id: period.id, action, revision });
+      const request =
+        transitionUnknown && transition.variables
+          ? transition.variables
+          : { id: period.id, action, revision };
+      const result = await transition.mutateAsync(request);
+      setReview(false);
+      setGraph(null);
       setRevision(result.revision);
       setState(result.state);
       const stateLabel =
@@ -227,6 +368,8 @@ function PeriodDraftEditor({
       onSaved(result);
     } catch (cause) {
       setError(cause);
+    } finally {
+      setChecking(false);
     }
   };
   const selectNode = async (id: string): Promise<boolean> => {
@@ -266,19 +409,53 @@ function PeriodDraftEditor({
     <div className="fatfish-period-editor">
       {leaveDialog}
       {changingNode.dialog}
-      <h2>{initial ? text('edit_period') : text('new_period')}</h2>
-      {period ? (
-        <div role="status" className="fatfish-actions">
-          <span>{text('current_state')}:</span>
-          <StatusBadge tone={state === 'open' ? 'ok' : state === 'closed' ? 'neutral' : 'info'}>
-            {state === 'open'
-              ? text('state_open')
-              : state === 'closed'
-                ? text('state_closed')
-                : text('state_draft')}
-          </StatusBadge>
-        </div>
-      ) : null}
+      <div className="fatfish-actions">
+        <h2>{initial ? text('edit_period') : text('new_period')}</h2>
+        {period ? (
+          <div role="status" className="fatfish-actions">
+            <span>{text('current_state')}:</span>
+            <StatusBadge tone={state === 'open' ? 'ok' : state === 'closed' ? 'neutral' : 'info'}>
+              {state === 'open'
+                ? text('state_open')
+                : state === 'closed'
+                  ? text('state_closed')
+                  : text('state_draft')}
+            </StatusBadge>
+          </div>
+        ) : null}
+      </div>
+      <PeriodSchedule availability={availability} starts={starts} ends={ends} />
+      {stale && initial && !editingLocked && (
+        <Note tone="warn">
+          <p>
+            {copy(
+              '本期已有更新。你正在编辑的内容仍在，核对后再保存。',
+              'This period changed elsewhere. Review your draft before saving.',
+            )}
+          </p>
+          <p>
+            {initial.title} · {time(initial.starts_at)} – {time(initial.ends_at)} ·{' '}
+            {initial.visible ? copy('可见', 'Listed') : copy('隐藏', 'Unlisted')} ·{' '}
+            {initial.paused ? copy('暂停', 'Paused') : copy('未暂停', 'Not paused')}
+          </p>
+          <div className="nb-actions">
+            <Button onClick={() => readLatest(initial, true)}>
+              {copy('保留本期修改并核对', 'Keep my edits and review')}
+            </Button>
+            <Button variant="ghost" onClick={() => readLatest(initial, false)}>
+              {copy('重新载入本期设置', 'Reload period settings')}
+            </Button>
+          </div>
+        </Note>
+      )}
+      {review && (
+        <Note>
+          {copy(
+            '已保留你改过的字段，其他内容以最新配置为准。',
+            'Your edits are preserved. Other fields use the latest saved settings.',
+          )}
+        </Note>
+      )}
       <div inert={editingLocked} onChange={() => setNotice('')}>
         <Fields columns={1}>
           <Field label={text('title')}>
@@ -303,7 +480,7 @@ function PeriodDraftEditor({
             )}
           </Field>
         </Fields>
-        <div className="nb-stack nb-stack--sm">
+        <div className="fatfish-period-switches">
           <Toggle label={text('visible_in_directory')} checked={visible} onChange={setVisible} />
           <Toggle label={text('pause_challenges')} checked={paused} onChange={setPaused} />
           <Toggle
@@ -312,6 +489,12 @@ function PeriodDraftEditor({
             onChange={setPastPublic}
           />
         </div>
+        <p className="nb-muted nb-small">
+          {copy(
+            '隐藏只影响期次列表，知道链接的用户仍可访问。暂停会阻止新挑战，已准备但还没开始的挑战会失效。',
+            'Unlisting hides this period from the list only. Pausing blocks new challenges and expires prepared challenges that have not started.',
+          )}
+        </p>
       </div>
       <TimeContextNotice station="admin" />
       <div inert={editingLocked}>
@@ -338,64 +521,98 @@ function PeriodDraftEditor({
           />
         </Fields>
       </div>
-      <p>{text('saving_a_draft_never_opens_a_formal_period_check_reachability_and_play')}</p>
+      <p className="nb-small nb-muted">
+        {state === 'draft'
+          ? text('saving_a_draft_never_opens_a_formal_period_check_reachability_and_play')
+          : state === 'open'
+            ? copy(
+                '本期已发布。改动保存后立即生效，发布下一期前需先关闭本期。',
+                'This period is published. Saved edits apply immediately. Close this period before publishing another.',
+              )
+            : copy(
+                '重新开放前须通过发布检查，结束时间也必须晚于当前时间。',
+                'To reopen, the period must pass publishing checks and its end time must still be in the future.',
+              )}
+      </p>
+      {!validDates && (dirty || initial) && (
+        <p className="nb-field__error" role="alert">
+          {copy(
+            '填好起止时间，结束时间需晚于开始时间。',
+            'Enter both dates. The end must follow the start.',
+          )}
+        </p>
+      )}
       {dirty ? <p role="status">{text('unsaved_changes')}</p> : null}
       {!textValid ? (
         <p role="alert">{text('title_is_limited_to_128_utf_8_bytes_description_to_8192_bytes')}</p>
       ) : null}
       {uncertain ? (
-        <p role="status">{text('save_outcome_unknown_retry_the_same_request')}</p>
+        <Note tone="warn">{text('save_outcome_unknown_retry_the_same_request')}</Note>
       ) : null}
+      {transitionUnknown && transition.variables && (
+        <Note
+          tone="warn"
+          action={
+            <Button
+              disabled={pending}
+              onClick={() => void changeState(transition.variables!.action)}
+            >
+              {copy('核对操作结果', 'Check original request')}
+            </Button>
+          }
+        >
+          {copy(
+            '尚未确认这次期次状态变更。请先核对原请求，避免重复发布或关闭。',
+            'The period change was not confirmed. Retry the original request before making another change.',
+          )}
+        </Note>
+      )}
       <FormActions>
         <Button
           variant="primary"
           disabled={
-            !title.trim() ||
-            !textValid ||
-            starts === null ||
-            starts === undefined ||
-            ends === null ||
-            ends === undefined ||
-            ends <= starts ||
-            save.isPending
+            pending ||
+            transitionUnknown ||
+            (!uncertain && (!title.trim() || !textValid || !validDates || stale))
           }
           onClick={() => void submit()}
         >
           {uncertain ? text('retry_save') : text('save_period')}
         </Button>
-        {period ? (
-          <button type="button" disabled={editingLocked} onClick={() => void checkGraph()}>
-            {text('check_and_preview_publish_conditions')}
-          </button>
-        ) : null}
-        {period && state === 'draft' ? (
-          <button
-            type="button"
-            disabled={editingLocked || dirty || nodeDirty || transition.isPending}
-            onClick={() => setConfirmAction('publish')}
-          >
-            {text('publish_period')}
-          </button>
-        ) : null}
-        {period && state === 'open' ? (
-          <button
-            type="button"
-            disabled={editingLocked || dirty || nodeDirty || transition.isPending}
-            onClick={() => setConfirmAction('close')}
-          >
-            {text('close_period')}
-          </button>
-        ) : null}
-        {period && state === 'closed' ? (
-          <button
-            type="button"
-            disabled={editingLocked || dirty || nodeDirty || transition.isPending}
-            onClick={() => setConfirmAction('reopen')}
-          >
-            {text('reopen_period')}
-          </button>
-        ) : null}
+        {period && (
+          <>
+            <Button
+              disabled={editingLocked || nodeDirty || stale}
+              onClick={() => void checkGraph()}
+            >
+              {text('check_and_preview_publish_conditions')}
+            </Button>
+            <Button
+              variant={state === 'open' ? 'danger-outline' : 'secondary'}
+              disabled={editingLocked || dirty || nodeDirty || stale}
+              onClick={() =>
+                setConfirmAction(
+                  state === 'draft' ? 'publish' : state === 'open' ? 'close' : 'reopen',
+                )
+              }
+            >
+              {state === 'draft'
+                ? text('publish_period')
+                : state === 'open'
+                  ? text('close_period')
+                  : text('reopen_period')}
+            </Button>
+          </>
+        )}
       </FormActions>
+      {nodeDirty && (
+        <p className="nb-muted nb-small">
+          {copy(
+            '请先保存下方的节点，再检查或调整期次状态。',
+            'Save the node below before checking or changing period status.',
+          )}
+        </p>
+      )}
       <ConfirmDialog
         open={confirmAction !== null}
         title={period?.title ?? t('common.operations.management.periodActions')}
@@ -423,10 +640,48 @@ function PeriodDraftEditor({
             setConfirmAction(null);
           }
         }}
-      />
+      >
+        <p>
+          {time(starts)} – {time(ends)}
+        </p>
+        {confirmAction === 'close' ? (
+          <p>
+            {pastPublic
+              ? copy('关闭后可在往期查看。', 'The period will remain visible in the archive.')
+              : copy('关闭后不公开展示本期。', 'The period will be hidden after closing.')}
+          </p>
+        ) : (
+          <>
+            <p>
+              {copy(
+                '同一时间只能发布一个期次。发布前会重新检查关卡能否到达、是否完成试玩。',
+                'Only one period may be published. Reachability and playtest records will be checked again.',
+              )}
+            </p>
+            {(!visible || paused) && (
+              <Note tone="warn">
+                {paused
+                  ? copy(
+                      '本期仍暂停，发布也不能开启挑战。',
+                      'Challenges are paused even after publication.',
+                    )
+                  : copy('本期仍隐藏，不会出现在期次列表。', 'This period will stay unlisted.')}
+              </Note>
+            )}
+          </>
+        )}
+      </ConfirmDialog>
       {graph && period ? <GraphPreview graph={graph} nodes={period.nodes ?? []} /> : null}
       {notice ? <p role="status">{notice}</p> : null}
-      {error ? <ErrorState error={error} /> : null}
+      {error && !stale && !uncertain && !transitionUnknown ? <ErrorState error={error} /> : null}
+      {transition.outcome === 'conflict' && !stale && (
+        <p>
+          {copy(
+            '若另有已发布的期次，请先关闭它。也可刷新本期，再核对截止时间和发布检查。',
+            'Close any other published period first. Refresh this period to check its deadline and publishing checks.',
+          )}
+        </p>
+      )}
       {period ? (
         <div inert={editingLocked}>
           <div className="fatfish-actions">
@@ -463,8 +718,9 @@ function PeriodDraftEditor({
                 setGraph(null);
                 void getPeriod(period.id)
                   .then((latest) => {
-                    client.setQueryData(['fatfish', 'period', period.id], latest);
-                    setRevision(latest.revision);
+                    client.setQueryData<PeriodRecord>(['fatfish', 'period', period.id], (old) =>
+                      old && BigInt(old.revision) > BigInt(latest.revision) ? old : latest,
+                    );
                   })
                   .catch(setError);
               }}
@@ -505,7 +761,9 @@ function PeriodDraftEditor({
   );
 }
 
-export function PeriodManager() {
+export function PeriodManager({ availability }: { availability?: DirectoryActivity } = {}) {
+  const time = useDateTimeFormatter();
+  const copy = usePictureBookText();
   const text = useFatFishText();
   const [page, setPage] = useState(1),
     [selectedID, setSelectedID] = useState<string | null>(null),
@@ -522,6 +780,7 @@ export function PeriodManager() {
   });
   const switching = useWorkspaceConfirm();
   const switchTo = async (id: string | null) => {
+    if (id && id === selectedID) return;
     if (draftDirty && !(await switching.confirm(text('discard_unsaved_period_or_node_changes'))))
       return;
     setSelectedID(id);
@@ -531,7 +790,7 @@ export function PeriodManager() {
   return (
     <div className="fatfish-manager">
       {switching.dialog}
-      <aside className="fatfish-directory">
+      <aside className="fatfish-directory fatfish-period-directory">
         <h2>{text('period_directory')}</h2>
         <button type="button" onClick={() => switchTo(null)}>
           {text('new_period')}
@@ -542,20 +801,37 @@ export function PeriodManager() {
           <ErrorState error={list.error} onRetry={() => void list.refetch()} />
         ) : (
           <>
+            {!list.data.items.length && (
+              <p className="nb-muted">
+                {copy(
+                  '还没有期次。先起个名字并安排时间，再添加关卡。',
+                  'No periods yet. Add a title and dates, then add levels.',
+                )}
+              </p>
+            )}
             <ul>
               {list.data?.items.map((item) => (
                 <li key={item.id}>
                   <button
                     type="button"
                     aria-current={selectedID === item.id ? 'page' : undefined}
+                    aria-labelledby={`period-title-${item.id}`}
+                    aria-describedby={`period-details-${item.id}`}
                     onClick={() => switchTo(item.id)}
                   >
-                    {item.title} ·{' '}
-                    {item.state === 'open'
-                      ? text('state_open')
-                      : item.state === 'closed'
-                        ? text('state_closed')
-                        : text('state_draft')}
+                    <span id={`period-title-${item.id}`}>
+                      {item.title} ·{' '}
+                      {item.state === 'open'
+                        ? text('state_open')
+                        : item.state === 'closed'
+                          ? text('state_closed')
+                          : text('state_draft')}
+                    </span>
+                    <small id={`period-details-${item.id}`}>
+                      <span>{time(item.starts_at)}</span> – <span>{time(item.ends_at)}</span>
+                      {item.paused && <span> · {copy('已暂停', 'Paused')}</span>}
+                      {!item.visible && <span> · {copy('已隐藏', 'Unlisted')}</span>}
+                    </small>
                   </button>
                 </li>
               ))}
@@ -570,14 +846,18 @@ export function PeriodManager() {
           </>
         )}
       </aside>
+      {selectedID && detail.error && detail.data && (
+        <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
+      )}
       {selectedID && detail.isPending ? (
         <LoadingState />
-      ) : selectedID && detail.error ? (
+      ) : selectedID && detail.error && !detail.data ? (
         <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (
         <PeriodDraftEditor
           key={`${selectedID ?? 'new'}-${generation}`}
           initial={selectedID ? (detail.data ?? null) : null}
+          availability={availability}
           onDirty={setDraftDirty}
           onSaved={(item) => {
             setSelectedID(item.id);

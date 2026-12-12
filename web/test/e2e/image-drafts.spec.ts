@@ -140,6 +140,17 @@ test('administrator preview and draft guard save prices without generation', asy
   await expect(page.getByRole('option', { name: /synthetic-image/ })).toBeAttached();
   await page.getByLabel('Choose a model to configure').selectOption(modelID);
   await page.getByLabel('Sketch paper per image').fill('5');
+  await page.getByRole('tab', { name: 'Availability and exchange' }).click();
+  const cap = page.getByLabel('Total cumulative brush exchange cap');
+  await cap.fill('9007199254740995');
+  await page.getByRole('tab', { name: 'Model catalog', exact: true }).click();
+  await page.locator('a[href="/"]').first().click();
+  await page.getByRole('button', { name: 'Review availability' }).click();
+  await expect(cap).toHaveValue('9007199254740995');
+  await page.getByRole('button', { name: 'Undo edits' }).click();
+  await expect(cap).toHaveValue('100');
+  await page.getByRole('tab', { name: 'Model catalog', exact: true }).click();
+  await expect(page.getByLabel('Sketch paper per image')).toHaveValue('5');
   await page.getByRole('tab', { name: 'Image generation service', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Save service settings', exact: true }),

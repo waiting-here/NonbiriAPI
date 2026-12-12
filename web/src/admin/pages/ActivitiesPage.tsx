@@ -1,7 +1,18 @@
-import { displayAmount } from '../features/economyaudit/api';
+import { Amount, formatAmount } from '@shared/components/Amount';
+import { useLocation } from 'react-router';
+import { ActivitySettings, SettingsChanges } from '../features/activities/ActivitySettings';
+import { ActivityFeedback } from '../features/activities/ActivityFeedback';
+import {
+  activityAmount,
+  validPositiveAmount,
+  normalizedConfig,
+  changedSettings,
+  validConfig,
+  reviewConfig,
+} from '../features/activities/configuration';
 import { AttendanceManagement } from '../features/attendance/AttendanceManagement';
 import { isActivityLiterature } from '@shared/utils/activityLiterature';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
@@ -13,8 +24,7 @@ import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/compon
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
-import { amount } from '@shared/operations/wire';
-import { loanMilli, validLoanConfig } from '@shared/operations/loans';
+import { loanMilli } from '@shared/operations/loans';
 import {
   Affix,
   Button,
@@ -29,7 +39,7 @@ import {
   PanelHead,
   SaveBar,
   StatusBadge,
-  Toggle,
+  Sheet,
 } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import { formatCredits } from '../../user/games/common/strict';
@@ -56,131 +66,6 @@ import { useAdminSession } from '../data';
 import { ButtonLink } from '../features/operations/ButtonLink';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
 import './activities.css';
-
-function LoanConfiguration({
-  config,
-  disabled,
-  onChange,
-}: {
-  config: ActivitiesConfig;
-  disabled: boolean;
-  onChange: (value: ActivitiesConfig) => void;
-}) {
-  const text = useLoanText();
-  const { t } = useTranslation();
-  const valid = validLoanConfig(config);
-  const principal = valid ? BigInt(config.loan_tiers[0]) : 0n;
-  const credits = (milli: bigint) => {
-    const fraction = (milli % 1000n).toString().padStart(3, '0').replace(/0+$/, '');
-    return `${formatCount(milli / 1000n).display}${fraction ? `.${fraction}` : ''}`;
-  };
-  return (
-    <Panel>
-      <PanelHead
-        title={text('赛博网贷', 'Cyber loan')}
-        actions={
-          <Toggle
-            label={text('启用借款', 'Enable loans')}
-            checked={config.loan_enabled}
-            disabled={disabled}
-            onChange={(loan_enabled) => onChange({ ...config, loan_enabled })}
-          />
-        }
-      />
-      <PanelBody>
-        <fieldset className="nb-fieldset" disabled={disabled}>
-          <Fields legend={text('借款额度', 'Loan amounts')}>
-            {config.loan_tiers.map((value, index) => (
-              <Field
-                size="short"
-                key={index}
-                label={t('common.operations.management.loanTier', { tier: index + 1 })}
-              >
-                {(props) => (
-                  <Affix
-                    {...props}
-                    unit={t('admin.activities.units.credits')}
-                    inputMode="numeric"
-                    maxLength={13}
-                    value={value}
-                    onChange={(event) => {
-                      const loan_tiers: [string, string, string] = [...config.loan_tiers];
-                      loan_tiers[index] = event.target.value;
-                      onChange({ ...config, loan_tiers });
-                    }}
-                  />
-                )}
-              </Field>
-            ))}
-          </Fields>
-          <Fields legend={text('到账与还款', 'Disbursement and repayment')}>
-            <Field
-              size="short"
-              label={text('到账比例', 'Disbursement ratio')}
-              help={text(
-                '大于 0、小于 1，最多三位小数。',
-                'Between 0 and 1, with up to three decimal places.',
-              )}
-            >
-              {(props) => (
-                <Affix
-                  {...props}
-                  unit={text('× 额度', '× amount')}
-                  inputMode="decimal"
-                  maxLength={17}
-                  value={config.loan_a}
-                  onChange={(event) => onChange({ ...config, loan_a: event.target.value })}
-                />
-              )}
-            </Field>
-            <Field
-              size="short"
-              label={text('还款比例', 'Repayment ratio')}
-              help={text(
-                '大于 1，最多三位小数。',
-                'Greater than 1, with up to three decimal places.',
-              )}
-            >
-              {(props) => (
-                <Affix
-                  {...props}
-                  unit={text('× 额度', '× amount')}
-                  inputMode="decimal"
-                  maxLength={17}
-                  value={config.loan_b}
-                  onChange={(event) => onChange({ ...config, loan_b: event.target.value })}
-                />
-              )}
-            </Field>
-          </Fields>
-        </fieldset>
-        {valid ? (
-          <Note>
-            {text(
-              `借 ${formatCount(principal).display} → 到账 ${credits(principal * loanMilli(config.loan_a))} 游戏积分，需还 ${credits(principal * loanMilli(config.loan_b))} 通用积分。`,
-              `Borrow ${formatCount(principal).display} → receive ${credits(principal * loanMilli(config.loan_a))} game credits; repay ${credits(principal * loanMilli(config.loan_b))} general credits.`,
-            )}
-          </Note>
-        ) : (
-          <Note tone="bad">
-            {text(
-              '请检查三档递增额度和比例；各项金额不得超过 9,000,000,000,000 积分。',
-              'Check the three increasing amounts and ratios. No resulting amount may exceed 9,000,000,000,000 credits.',
-            )}
-          </Note>
-        )}
-      </PanelBody>
-    </Panel>
-  );
-}
-
-function validPositiveAmount(value: string): boolean {
-  try {
-    return BigInt(amount(value, 'positive activity amount', false).replace('.', '')) > 0n;
-  } catch {
-    return false;
-  }
-}
 
 interface PeriodDraft {
   literature: string;
@@ -229,6 +114,15 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const { t } = useTranslation();
   const client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchState();
+  const location = useLocation();
+  useEffect(() => {
+    if (
+      !scopeReady ||
+      !['#activity-settings', '#thursday', '#attendance', '#pools'].includes(location.hash)
+    )
+      return;
+    document.getElementById(location.hash.slice(1))?.scrollIntoView?.({ block: 'start' });
+  }, [location.hash, scopeReady]);
   const rawPoolType = searchParams.get('pool_type');
   const poolType: '' | Pool['pool_type'] =
     rawPoolType === 'welfare' || rawPoolType === 'thursday' ? rawPoolType : '';
@@ -269,7 +163,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   });
   const [configOverride, setConfigOverride] = useState<ActivitiesConfig | null>(null);
   const [configBase, setConfigBase] = useState<ActivitiesConfig | null>(null);
-  const [confirmResume, setConfirmResume] = useState(false);
+  const [confirmResume, setConfirmResume] = useState<{ id: string; revision: string } | null>(null);
   const [periodOverride, setPeriodOverride] = useState<{
     base: Period | null;
     values: PeriodDraft;
@@ -298,6 +192,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     reason: '',
   });
   const [confirmAdjustment, setConfirmAdjustment] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const period = thursday.data?.period ?? null;
   const scheduledPeriod =
     period && ['configured', 'open', 'settling'].includes(period.state) ? period : null;
@@ -332,8 +227,9 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const invalidPumps =
     rates.some((rate) => !Number.isFinite(rate)) ||
     rates.reduce((sum, rate) => sum + rate, 0) >= 10000;
-  const configUnchanged = JSON.stringify(configDraft) === JSON.stringify(config.data);
-  const configStale = configDraft?.revision !== config.data?.revision;
+  const configChanges =
+    configDraft && configBase ? changedSettings(configBase, configDraft).length : 0;
+  const configStale = Boolean(configOverride && configDraft?.revision !== config.data?.revision);
   const configDependency =
     configDraft?.master_enabled &&
     configDraft.thursday.enabled &&
@@ -341,8 +237,11 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     !scheduledPeriod
       ? t('admin.activities.config.periodRequired')
       : null;
-  const reconcile = async () => {
-    await Promise.all([config.refetch(), thursday.refetch(), pools.refetch()]);
+  const refreshConfig = async () => {
+    await config.refetch({ throwOnError: true });
+  };
+  const refreshPeriod = async () => {
+    await Promise.all([refreshConfig(), thursday.refetch({ throwOnError: true }), pools.refetch()]);
   };
   const saveConfig = useRetainedOperation(
     (input: ActivitiesConfig, key) =>
@@ -359,7 +258,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         },
         key,
       ),
-    reconcile,
+    refreshConfig,
   );
   const savePeriod = useRetainedOperation(
     (input: PeriodMutation, key) =>
@@ -379,11 +278,11 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         },
         key,
       ),
-    reconcile,
+    refreshPeriod,
   );
   const resume = useRetainedOperation(
     (input: { id: string; revision: string }, key) => resumeThursday(input.id, input.revision, key),
-    reconcile,
+    refreshPeriod,
   );
   const adjust = useRetainedOperation(
     (input: typeof adjustment, key) =>
@@ -399,10 +298,34 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         key,
       ),
     async () => {
-      await reconcile();
+      await Promise.all([pools.refetch({ throwOnError: true }), thursday.refetch()]);
     },
   );
-  const periodLocked = period?.state === 'open' || period?.state === 'settling';
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+
+    const nextBoundary = [period?.opens_at, period?.closes_at].find(
+      (stamp) => stamp !== undefined && stamp * 1_000 > now,
+    );
+    const timer = nextBoundary
+      ? window.setTimeout(
+          refresh,
+          Math.min(2147483647, Math.max(1, nextBoundary * 1_000 - Date.now())),
+        )
+      : undefined;
+    window.addEventListener('focus', refresh);
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [now, period?.opens_at, period?.closes_at]);
+  const naturalWindow =
+    !!period && period.opens_at * 1_000 <= now && now < period.closes_at * 1_000;
+  const periodLocked =
+    period?.state === 'open' ||
+    period?.state === 'settling' ||
+    (period?.state === 'configured' && naturalWindow);
   const periodNeedsConfigRevision = period?.state !== 'configured';
   const periodAuthorityReady =
     thursday.data !== undefined &&
@@ -410,6 +333,9 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     !thursday.isFetching &&
     thursdayMutationRevision(config.data, period) !== null &&
     (!periodNeedsConfigRevision || (!config.error && !config.isFetching));
+  const configBusy = waitingForResult(saveConfig) || !scopeReady;
+  const periodBusy = waitingForResult(savePeriod);
+  const adjustmentBusy = waitingForResult(adjust);
   const poolAuthorityBlocked = !scopeReady || Boolean(pools.error) || pools.isFetching;
   const selectedPool = pools.data?.data.find((pool) => pool.id === adjustment.poolId);
   const previewBalance =
@@ -418,26 +344,29 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         (adjustment.direction === 'decrease' ? -1n : 1n) * loanMilli(adjustment.amount)
       : null;
   const poolStale =
-    !!adjustment.poolId && (!selectedPool || selectedPool.revision !== adjustment.revision);
-  const adjustHeading = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (adjustment.poolId) {
-      adjustHeading.current?.focus({ preventScroll: true });
-      adjustHeading.current?.scrollIntoView?.({ block: 'center' });
-    }
-  }, [adjustment.poolId]);
+    !!adjustment.poolId &&
+    (!selectedPool ||
+      selectedPool.state !== 'open' ||
+      selectedPool.revision !== adjustment.revision);
+  const closeRequested = () => {
+    if (adjustment.amount || adjustment.reason || adjust.outcome === 'unknown')
+      setConfirmDiscard(true);
+    else closeAdjustment();
+  };
   const adjustmentBlocked =
     poolAuthorityBlocked ||
     poolStale ||
     previewBalance === null ||
     previewBalance < 0n ||
-    adjust.isPending ||
+    adjustmentBusy ||
     !validPositiveAmount(adjustment.amount) ||
     !adjustment.reason.trim();
-  const currentPoolDecreaseBlocked =
-    adjustment.direction === 'decrease' &&
+  const currentPoolProtected =
     period?.current_pool_id === adjustment.poolId &&
-    (period.state === 'open' || period.state === 'settling');
+    (period.state === 'open' ||
+      period.state === 'settling' ||
+      (period.state === 'configured' && naturalWindow));
+  const currentPoolDecreaseBlocked = adjustment.direction === 'decrease' && currentPoolProtected;
   const editPeriod = (patch: Partial<PeriodDraft>) => {
     savePeriod.reset();
     const base = periodOverride ? periodOverride.base : period;
@@ -456,12 +385,16 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     setPeriodOverride({ base: period, values });
     savePeriod.reset();
   };
+  const writePeriod = (input: PeriodMutation) =>
+    savePeriod.mutate(input, { onSuccess: () => setPeriodOverride(null) });
   const submitPeriod = () => {
     const revision = thursdayMutationRevision(config.data, period);
     if (
       !periodAuthorityReady ||
       periodLocked ||
       periodStale ||
+      periodBusy ||
+      !validPositiveAmount(periodDraft.entry) ||
       !validUserLimit ||
       revision === null ||
       literatureError ||
@@ -470,40 +403,58 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       return;
     const submittedSchedule = scheduledPeriod ?? nextThursdaySchedule(Date.now());
     if (!scheduledPeriod) setNextSchedule(submittedSchedule);
-    savePeriod.mutate(
-      {
-        ...periodDraft,
-        literature,
-        period_key: submittedSchedule.period_key,
-        opens_at: submittedSchedule.opens_at,
-        expected_revision: revision,
-      },
-      { onSuccess: () => setPeriodOverride(null) },
-    );
+    writePeriod({
+      ...periodDraft,
+      entry: activityAmount(periodDraft.entry)!,
+      literature,
+      period_key: submittedSchedule.period_key,
+      opens_at: submittedSchedule.opens_at,
+      expected_revision: revision,
+    });
+  };
+  const clearConfig = () => {
+    setConfigOverride(null);
+    setConfigBase(null);
   };
   const editConfig = (next: ActivitiesConfig) => {
     saveConfig.reset();
-    if (!configOverride && config.data) setConfigBase(config.data);
+    const base = configBase ?? config.data;
+    if (!base || JSON.stringify(next) === JSON.stringify(base)) {
+      clearConfig();
+      return;
+    }
+    setConfigBase(base);
     setConfigOverride(next);
+  };
+  const writeConfig = (input: ActivitiesConfig) =>
+    saveConfig.mutate(input, { onSuccess: clearConfig });
+  const reviewSettings = () => {
+    if (!configBase || !configDraft || !config.data) return;
+    const next = reviewConfig(configBase, configDraft, config.data);
+    saveConfig.reset();
+    setConfigBase(changedSettings(config.data, next).length ? config.data : null);
+    setConfigOverride(changedSettings(config.data, next).length ? next : null);
   };
   const editAdjustment = (patch: Partial<typeof adjustment>) => {
     adjust.reset();
     setConfirmAdjustment(false);
     setAdjustment((current) => ({ ...current, ...patch }));
   };
-  const submitAdjustment = () => {
+  const closeAdjustment = () => {
+    setConfirmDiscard(false);
     setConfirmAdjustment(false);
-    adjust.mutate(adjustment, {
-      onSuccess: () =>
-        setAdjustment({
-          poolId: '',
-          revision: '',
-          authorityRevision: '',
-          direction: 'increase',
-          amount: '',
-          reason: '',
-        }),
+    setAdjustment({
+      poolId: '',
+      revision: '',
+      authorityRevision: '',
+      direction: 'increase',
+      amount: '',
+      reason: '',
     });
+  };
+  const submitAdjustment = (input: typeof adjustment) => {
+    setConfirmAdjustment(false);
+    adjust.mutate(input, { onSuccess: closeAdjustment });
   };
   const periodStateLabels: Record<Period['state'], string> = {
     configured: t('admin.activities.states.period.configured'),
@@ -531,15 +482,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     }
   }, [client, config.error, pools.error, thursday.error]);
   const commitPoolFilters = (nextType: '' | Pool['pool_type'], nextState: '' | Pool['state']) => {
-    setConfirmAdjustment(false);
-    setAdjustment({
-      poolId: '',
-      revision: '',
-      authorityRevision: '',
-      direction: 'increase',
-      amount: '',
-      reason: '',
-    });
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       if (nextType) next.set('pool_type', nextType);
@@ -561,7 +503,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     <div className="page activities-admin-page">
       <DraftLeaveGuard
         dirty={
-          (!configUnchanged && configOverride !== null) ||
+          configChanges > 0 ||
           (periodOverride !== null &&
             JSON.stringify(periodOverride.values) !==
               JSON.stringify(draftForPeriod(periodOverride.base))) ||
@@ -569,154 +511,154 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         }
         allowNavigation={({ currentLocation, nextLocation }) =>
           currentLocation.pathname === nextLocation.pathname &&
-          currentLocation.search === nextLocation.search
+          (!adjustment.poolId || currentLocation.search === nextLocation.search)
         }
       />
       <PageHeader
         title={t('admin.activities.title')}
-        description={t('admin.activities.description')}
         actions={
-          configDraft ? (
-            <Toggle
-              label={t('admin.activities.config.masterEnabled')}
-              checked={configDraft.master_enabled}
-              disabled={!scopeReady || saveConfig.isPending}
-              onChange={(master_enabled) => editConfig({ ...configDraft, master_enabled })}
-            />
-          ) : undefined
+          <div className="nb-actions">
+            <ButtonLink size="sm" to="/activities/gacha">
+              {t('admin.activities.gacha')}
+            </ButtonLink>
+            <ButtonLink size="sm" to="/limited-activities">
+              {t('common.activities.limited')}
+            </ButtonLink>
+            <ButtonLink size="sm" to="/rewards">
+              {text('发奖与兑换码', 'Rewards and codes')}
+            </ButtonLink>
+          </div>
         }
       />
-      <div className="activities-toolbar">
-        <div className="nb-actions">
-          <ButtonLink variant="secondary" size="sm" to="/activities/gacha">
-            {t('admin.activities.gacha', { defaultValue: '真·抽卡模拟器' })}
-          </ButtonLink>
-        </div>
-        <nav aria-label={t('admin.activities.title')}>
-          <a href="#activity-settings">{t('admin.activities.config.title')}</a>
-          <a href="#thursday">{text('星期四排期', 'Thursday scheduling')}</a>
-          <a href="#attendance">{t('admin.attendance.title')}</a>
-          <a href="#pools">{t('admin.activities.pools.title')}</a>
-        </nav>
-      </div>
-      <section id="activity-settings" aria-label={t('admin.activities.config.title')}>
+      <nav className="activity-index" aria-label={text('跳到活动设置', 'Jump to an activity')}>
+        <a href="#activity-settings">
+          <strong>{text('开关与额度', 'Switches and limits')}</strong>
+          {config.data && (
+            <span>
+              {configChanges > 0
+                ? text('有修改待保存', 'Unsaved changes')
+                : config.data.master_enabled
+                  ? text('总开关已开', 'Master switch on')
+                  : text('总开关已关', 'Master switch off')}
+            </span>
+          )}
+        </a>
+        <a href="#thursday">
+          <strong>{text('星期四排期', 'Thursday schedule')}</strong>
+          <span>
+            {periodOverride
+              ? text('有修改待保存', 'Unsaved changes')
+              : period
+                ? periodStateLabels[period.state]
+                : thursday.data
+                  ? text('待排期', 'Not scheduled')
+                  : ''}
+          </span>
+        </a>
+        <a href="#attendance">
+          <strong>{t('admin.attendance.title')}</strong>
+          <span>{text('期次和奖励', 'Dates and rewards')}</span>
+        </a>
+        <a href="#pools">
+          <strong>{t('admin.activities.pools.title')}</strong>
+          <span>{text('查看与调整余额', 'View and adjust balances')}</span>
+        </a>
+      </nav>
+      <section
+        id="activity-settings"
+        className="nb-stack"
+        tabIndex={-1}
+        aria-label={t('admin.activities.config.title')}
+      >
         {sessionError ? (
           <ErrorState error={sessionError} />
         ) : config.error ? (
           <ErrorState error={config.error} onRetry={() => void config.refetch()} />
-        ) : config.isPending || !configDraft ? (
-          <LoadingState />
-        ) : (
+        ) : null}
+        {!sessionError && config.isPending && <LoadingState />}
+        {configDraft && config.data && (
           <>
-            {!configDraft.master_enabled &&
-            (configDraft.welfare.enabled || configDraft.thursday.enabled) ? (
-              <Note>
-                {text(
-                  '总开关已关闭，子项设置将保留。',
-                  'Activities are paused. Individual settings are retained.',
-                )}
-              </Note>
-            ) : null}
-            <Panel>
-              <PanelHead
-                title={text('每日游戏低保', 'Daily game welfare')}
-                actions={
-                  <Toggle
-                    label={t('admin.activities.config.welfareEnabled')}
-                    checked={configDraft.welfare.enabled}
-                    disabled={!scopeReady || saveConfig.isPending}
-                    onChange={(enabled) =>
-                      editConfig({ ...configDraft, welfare: { ...configDraft.welfare, enabled } })
-                    }
-                  />
-                }
-              />
-              <PanelBody>
-                <Fields>
-                  <Field
-                    size="short"
-                    label={t('admin.activities.config.welfareThreshold')}
-                    help={text(
-                      '游戏积分（含进行中对局的预扣）低于这个数才能领。',
-                      'Game credits, including amounts held for active games, must be below this threshold.',
-                    )}
-                  >
-                    {(props) => (
-                      <Affix
-                        {...props}
-                        unit={t('admin.activities.units.credits')}
-                        value={configDraft.welfare.threshold}
-                        disabled={!scopeReady || saveConfig.isPending}
-                        onChange={(event) =>
-                          editConfig({
-                            ...configDraft,
-                            welfare: { ...configDraft.welfare, threshold: event.target.value },
-                          })
-                        }
-                      />
-                    )}
-                  </Field>
-                  <Field size="short" label={t('admin.activities.config.welfareCap')}>
-                    {(props) => (
-                      <Affix
-                        {...props}
-                        unit={t('admin.activities.units.credits')}
-                        value={configDraft.welfare.cap}
-                        disabled={!scopeReady || saveConfig.isPending}
-                        onChange={(event) =>
-                          editConfig({
-                            ...configDraft,
-                            welfare: { ...configDraft.welfare, cap: event.target.value },
-                          })
-                        }
-                      />
-                    )}
-                  </Field>
-                </Fields>
-              </PanelBody>
-            </Panel>
-            <Toggle
-              label={t('admin.activities.config.thursdayEnabled')}
-              checked={configDraft.thursday.enabled}
-              disabled={!scopeReady || saveConfig.isPending}
-              onChange={(enabled) => editConfig({ ...configDraft, thursday: { enabled } })}
-            />
-            <LoanConfiguration
+            <ActivitySettings
               config={configDraft}
-              disabled={!scopeReady || saveConfig.isPending}
+              disabled={configBusy}
               onChange={editConfig}
+              needsPeriod={Boolean(configDependency)}
+              welfarePool={pools.data?.data.find(
+                (p) => p.pool_type === 'welfare' && p.state === 'open',
+              )}
             />
-            {saveConfig.error ? <ErrorState error={saveConfig.error} /> : null}
-            {configStale ? (
-              <Note tone="warn">{t('admin.activities.config.changedElsewhere')}</Note>
-            ) : null}
+            {configBase && (
+              <SettingsChanges
+                base={configBase}
+                current={config.data}
+                draft={configDraft}
+                onReview={reviewSettings}
+                disabled={configBusy || !!config.error}
+              />
+            )}
+            <ActivityFeedback
+              operation={saveConfig}
+              saved={text('活动设置已保存。', 'Activity settings saved.')}
+              retry={() => {
+                if (saveConfig.variables) writeConfig(saveConfig.variables);
+              }}
+            />
+            <SaveBar
+              dirtyCount={configChanges}
+              busy={configBusy}
+              scope={
+                !validConfig(configDraft) ? (
+                  text('请检查金额与比例', 'Check amounts and ratios')
+                ) : configDependency ? (
+                  <a href="#thursday">{text('先保存排期', 'Schedule first')}</a>
+                ) : configStale ? (
+                  text('请核对最新设置', 'Review the latest settings')
+                ) : undefined
+              }
+              saveDisabled={
+                configStale ||
+                !validConfig(configDraft) ||
+                Boolean(configDependency) ||
+                Boolean(config.error)
+              }
+              onSave={() => writeConfig(normalizedConfig(configDraft))}
+              onDiscard={() => {
+                clearConfig();
+                saveConfig.reset();
+              }}
+              saveLabel={t('admin.activities.config.save')}
+              discardLabel={text('撤销修改', 'Discard changes')}
+              dirtyLabel={(count) =>
+                text(`活动设置有 ${count} 项更改`, `${count} activity settings changed`)
+              }
+            />
           </>
         )}
-        {configDraft ? (
-          <SaveBar
-            dirtyCount={configUnchanged ? 0 : 1}
-            scope={t('admin.activities.config.title')}
-            busy={!scopeReady || saveConfig.isPending}
-            saveDisabled={configStale || !validLoanConfig(configDraft) || Boolean(configDependency)}
-            onSave={() =>
-              saveConfig.mutate(configDraft, { onSuccess: () => setConfigOverride(null) })
-            }
-            onDiscard={() => setConfigOverride(null)}
-            saveLabel={t('admin.activities.config.save')}
-            discardLabel={t('common.cancel')}
-            dirtyLabel={() =>
-              text('活动设置有未保存的修改', 'Activity settings have unsaved changes')
+      </section>
+      <section id="thursday" tabIndex={-1} aria-label={text('疯狂星期四', 'Thursday event')}>
+        <Panel>
+          <PanelHead
+            title={text('疯狂星期四', 'Thursday event')}
+            actions={
+              <Button
+                size="sm"
+                disabled={!scopeReady || thursday.isFetching}
+                onClick={() => void thursday.refetch()}
+              >
+                {t('common.refresh')}
+              </Button>
             }
           />
-        ) : null}
-      </section>
-      <section id="thursday" aria-label={text('疯狂星期四', 'Thursday event')}>
-        <Panel>
-          <PanelHead title={text('疯狂星期四', 'Thursday event')} />
           <PanelBody>
             <div className="nb-stack">
-              {configDependency ? (
-                <Note tone="warn">{t('admin.activities.config.periodRequired')}</Note>
+              {config.data && !(config.data.master_enabled && config.data.thursday.enabled) ? (
+                <Note>
+                  {text(
+                    '当前不接受新投入。保存排期不会自动开启活动。',
+                    'New entries are off. Scheduling does not turn them on.',
+                  )}{' '}
+                  <a href="#activity-settings">{text('检查开关', 'Check switches')}</a>
+                </Note>
               ) : null}
               {sessionError ? (
                 <ErrorState error={sessionError} />
@@ -763,10 +705,12 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         {formatCount(period.per_user_limit).display}
                       </dd>
                     </div>
-                    <div>
-                      <dt>{t('admin.activities.thursday.literature')}</dt>
-                      <dd>{period.literature}</dd>
-                    </div>
+                    {period.literature && (
+                      <div className="activity-literature">
+                        <dt>{t('admin.activities.thursday.literature')}</dt>
+                        <dd>{period.literature}</dd>
+                      </div>
+                    )}
                     {period.settlement ? (
                       <>
                         <div>
@@ -792,8 +736,10 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                     <div className="nb-actions">
                       <Button
                         variant="danger"
-                        disabled={!scopeReady || resume.isPending}
-                        onClick={() => setConfirmResume(true)}
+                        disabled={!scopeReady || waitingForResult(resume)}
+                        onClick={() =>
+                          setConfirmResume({ id: period.id, revision: period.revision })
+                        }
                       >
                         {t('admin.activities.thursday.resume')}
                       </Button>
@@ -806,6 +752,13 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                   {t('admin.activities.thursday.emptyBody')}
                 </Note>
               )}
+              <ActivityFeedback
+                operation={resume}
+                retry={() => {
+                  if (resume.variables) resume.mutate(resume.variables);
+                }}
+                saved={text('已继续结算。', 'Settlement resumed.')}
+              />
               <div className="activities-thursday-schedule nb-stack">
                 <h3>
                   {scheduledPeriod
@@ -827,21 +780,33 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                     </p>
                     <Note>
                       {t('admin.activities.period.windowBeijing')} ·{' '}
-                      <span>
-                        {formatBeijingTime(schedule.opens_at)} —{' '}
-                        {formatBeijingTime(schedule.closes_at)}
+                      <span className="activity-thursday-time">
+                        <span>{formatBeijingTime(schedule.opens_at)}</span> —{' '}
+                        <span>{formatBeijingTime(schedule.closes_at)}</span>
                       </span>
                     </Note>
                     <fieldset
                       className="nb-fieldset"
-                      disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
+                      disabled={!periodAuthorityReady || periodLocked || periodBusy}
                     >
-                      <Fields legend={text('参与规则', 'Participation')}>
-                        <Field size="short" label={t('admin.activities.period.entry')}>
+                      <Fields columns={2} legend={text('参与规则', 'Participation')}>
+                        <Field
+                          size="short"
+                          label={t('admin.activities.period.entry')}
+                          error={
+                            periodDraft.entry && !validPositiveAmount(periodDraft.entry)
+                              ? text(
+                                  '请输入大于 0、不超过 9,000,000,000,000 的金额，最多三位小数。',
+                                  'Enter a positive amount up to 9,000,000,000,000 with up to three decimal places.',
+                                )
+                              : undefined
+                          }
+                        >
                           {(props) => (
                             <Affix
                               {...props}
                               unit={t('admin.activities.units.credits')}
+                              inputMode="decimal"
                               value={periodDraft.entry}
                               onChange={(event) => editPeriod({ entry: event.target.value })}
                             />
@@ -875,6 +840,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         </Field>
                       </Fields>
                       <Fields
+                        className="activity-tiers"
                         legend={text('费用抽成', 'Fee allocation')}
                         hint={t('common.operations.management.feeHelp')}
                       >
@@ -913,6 +879,15 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         </Field>
                       </Fields>
                     </fieldset>
+                    {!invalidPumps && (
+                      <p className="activity-estimate">
+                        {text('费用合计', 'Total fees')}{' '}
+                        <b>{rates.reduce((sum, rate) => sum + rate, 0) / 100}%</b>
+                        {' · '}
+                        {text('扣除费用后剩余', 'After fees')}{' '}
+                        <b>{(10000 - rates.reduce((sum, rate) => sum + rate, 0)) / 100}%</b>
+                      </p>
+                    )}
                     <Field
                       size="long"
                       label={t('admin.activities.period.literature')}
@@ -922,7 +897,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         <textarea
                           {...props}
                           rows={4}
-                          disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
+                          disabled={!periodAuthorityReady || periodLocked || periodBusy}
                           aria-invalid={Boolean(literatureError)}
                           value={periodDraft.literature}
                           onChange={(event) => editPeriod({ literature: event.target.value })}
@@ -937,7 +912,16 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         )}
                       </Note>
                     )}
-                    {savePeriod.error ? <ErrorState error={savePeriod.error} /> : null}
+                    <ActivityFeedback
+                      operation={savePeriod}
+                      retry={() => {
+                        if (savePeriod.variables) writePeriod(savePeriod.variables);
+                      }}
+                      saved={text(
+                        '排期已保存。活动开关和其他设置没有改动。',
+                        'Schedule saved. Activity switches and other settings are unchanged.',
+                      )}
+                    />
                     {periodStale && (
                       <Note tone="warn">
                         <p>
@@ -948,7 +932,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         </p>
                         <Button
                           variant="secondary"
-                          disabled={!periodAuthorityReady || periodLocked || savePeriod.isPending}
+                          disabled={!periodAuthorityReady || periodLocked || periodBusy}
                           onClick={reviewLatestPeriod}
                         >
                           {text('按最新期次核对', 'Review latest period')}
@@ -972,7 +956,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                           periodLocked ||
                           periodStale ||
                           !validUserLimit ||
-                          savePeriod.isPending ||
+                          periodBusy ||
                           invalidPumps ||
                           Boolean(literatureError) ||
                           !validPositiveAmount(periodDraft.entry)
@@ -987,8 +971,11 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       {periodOverride ? (
                         <Button
                           variant="secondary"
-                          disabled={!scopeReady || savePeriod.isPending}
-                          onClick={() => setPeriodOverride(null)}
+                          disabled={!scopeReady || periodBusy}
+                          onClick={() => {
+                            setPeriodOverride(null);
+                            savePeriod.reset();
+                          }}
                         >
                           {t('common.cancel')}
                         </Button>
@@ -1001,9 +988,23 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           </PanelBody>
         </Panel>
       </section>
-      <AttendanceManagement key={account} account={account} enabled={scopeReady} />
-      <section id="pools" aria-label={t('admin.activities.pools.title')}>
+      <AttendanceManagement
+        key={account}
+        account={account}
+        enabled={scopeReady}
+        masterEnabled={config.data?.master_enabled}
+      />
+      <section id="pools" tabIndex={-1} aria-label={t('admin.activities.pools.title')}>
         <Panel>
+          {!adjustment.poolId && (
+            <ActivityFeedback
+              operation={adjust}
+              retry={() => {
+                if (adjust.variables) submitAdjustment(adjust.variables);
+              }}
+              saved={text('奖池余额已调整。', 'Pool balance adjusted.')}
+            />
+          )}
           <PanelHead title={t('admin.activities.pools.title')} />
           <PanelBody>
             <FilterBar
@@ -1129,7 +1130,12 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         <Button
                           variant="secondary"
                           size="sm"
-                          disabled={!scopeReady || pool.state !== 'open'}
+                          disabled={
+                            !scopeReady ||
+                            pool.state !== 'open' ||
+                            pools.isFetching ||
+                            adjustmentBusy
+                          }
                           onClick={() => {
                             adjust.reset();
                             setConfirmAdjustment(false);
@@ -1164,34 +1170,38 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         </Panel>
       </section>
       {scopeReady && adjustment.poolId ? (
-        <Panel tone={adjustment.direction === 'decrease' ? 'danger' : undefined}>
-          <PanelHead
-            title={
-              <span
-                tabIndex={-1}
-                ref={adjustHeading}
-              >{`${t('admin.activities.adjustment.title')}${selectedPool ? ` · ${poolTypeLabels[selectedPool.pool_type]}` : ''}`}</span>
-            }
-            description={t('admin.activities.adjustment.selected')}
-          />
-          <PanelBody>
+        <Sheet
+          open
+          busy={adjust.isPending}
+          closeLabel={t('common.close')}
+          onClose={closeRequested}
+          title={`${t('admin.activities.adjustment.title')}${selectedPool ? ` · ${poolTypeLabels[selectedPool.pool_type]}` : ''}`}
+          description={t('admin.activities.adjustment.selected')}
+        >
+          <div className="nb-stack">
             {selectedPool ? (
-              <p>
-                {t('admin.activities.pools.balance')}：
-                <CreditNumber value={formatCredits(selectedPool.balance)} />{' '}
-                {t('admin.activities.units.credits')}
+              <p className="activity-estimate">
+                {selectedPool.period_date ??
+                  t(
+                    selectedPool.pool_type === 'welfare'
+                      ? 'admin.activities.pools.singleton'
+                      : 'admin.activities.pools.unboundPeriod',
+                  )}
+                {' · '}
+                {t('admin.activities.pools.balance')}{' '}
+                <Amount value={loanMilli(selectedPool.balance)} />
               </p>
             ) : null}
-            {currentPoolDecreaseBlocked ? (
+            {currentPoolProtected ? (
               <Note tone="warn">{t('admin.activities.adjustment.decreaseBlocked')}</Note>
             ) : null}
-            <Fields>
+            <Fields columns={2}>
               <Field size="short" label={t('admin.activities.adjustment.direction')}>
                 {(props) => (
                   <select
                     {...props}
                     value={adjustment.direction}
-                    disabled={adjust.isPending}
+                    disabled={adjustmentBusy}
                     onChange={(event) =>
                       editAdjustment({
                         direction: event.target.value as typeof adjustment.direction,
@@ -1199,47 +1209,65 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                     }
                   >
                     <option value="increase">{t('admin.activities.adjustment.increase')}</option>
-                    <option
-                      value="decrease"
-                      disabled={
-                        period?.current_pool_id === adjustment.poolId &&
-                        (period.state === 'open' || period.state === 'settling')
-                      }
-                    >
+                    <option value="decrease" disabled={currentPoolProtected}>
                       {t('admin.activities.adjustment.decrease')}
                     </option>
                   </select>
                 )}
               </Field>
-              <Field size="short" label={t('admin.activities.adjustment.amount')}>
+              <Field
+                size="short"
+                label={t('admin.activities.adjustment.amount')}
+                error={
+                  previewBalance !== null && previewBalance < 0n
+                    ? text('扣减不能超过奖池余额。', 'The decrease exceeds the pool balance.')
+                    : adjustment.amount && previewBalance === null
+                      ? text(
+                          '请输入大于 0、不超过 9,000,000,000,000 的金额，最多三位小数。',
+                          'Enter a positive amount up to 9,000,000,000,000 with up to three decimal places.',
+                        )
+                      : undefined
+                }
+              >
                 {(props) => (
                   <Affix
                     {...props}
                     unit={t('admin.activities.units.credits')}
                     value={adjustment.amount}
-                    disabled={adjust.isPending}
+                    inputMode="decimal"
+                    disabled={adjustmentBusy}
                     onChange={(event) => editAdjustment({ amount: event.target.value })}
                   />
                 )}
               </Field>
-              <Field size="long" label={t('admin.activities.adjustment.reason')}>
+              <Field span size="long" label={t('admin.activities.adjustment.reason')}>
                 {(props) => (
                   <input
                     {...props}
                     value={adjustment.reason}
                     maxLength={1024}
-                    disabled={adjust.isPending}
+                    disabled={adjustmentBusy}
                     onChange={(event) => editAdjustment({ reason: event.target.value })}
                   />
                 )}
               </Field>
             </Fields>
-            {poolStale && (
+            {pools.error && <ErrorState error={pools.error} onRetry={() => void pools.refetch()} />}
+            {poolStale && !adjustmentBusy && !pools.error && (
               <Note tone="warn">
-                {t('admin.activities.config.changedElsewhere')}{' '}
-                {selectedPool && (
-                  <button
+                {selectedPool?.state === 'open'
+                  ? text(
+                      '奖池余额有变化。请核对上方余额和本次金额。',
+                      'The pool changed. Check the new balance and your adjustment.',
+                    )
+                  : text(
+                      '奖池已关闭或已离开当前列表，请重新选择。',
+                      'This pool is closed or no longer on the current page. Select it again.',
+                    )}{' '}
+                {selectedPool?.state === 'open' && (
+                  <Button
                     type="button"
+                    variant="link"
                     onClick={() =>
                       editAdjustment({
                         revision: selectedPool.revision,
@@ -1247,18 +1275,23 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       })
                     }
                   >
-                    {t('common.refresh')}
-                  </button>
+                    {text('按最新余额核对', 'Use the latest balance')}
+                  </Button>
                 )}
               </Note>
             )}
             {selectedPool && previewBalance !== null && (
-              <p>
-                {t('admin.activities.pools.balance')} {formatCredits(selectedPool.balance)} →{' '}
-                {displayAmount(String(previewBalance))}
+              <p className="activity-estimate">
+                {text('调整后余额', 'Balance after adjustment')} <Amount value={previewBalance} />
               </p>
             )}
-            {adjust.error ? <ErrorState error={adjust.error} /> : null}
+            <ActivityFeedback
+              operation={adjust}
+              retry={() => {
+                if (adjust.variables) submitAdjustment(adjust.variables);
+              }}
+              saved={text('奖池余额已调整。', 'Pool balance adjusted.')}
+            />
             <FormActions>
               <Button
                 variant={adjustment.direction === 'decrease' ? 'danger' : 'primary'}
@@ -1270,26 +1303,35 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
               >
                 {t('admin.activities.adjustment.apply')}
               </Button>
-              <Button
-                variant="secondary"
-                disabled={adjust.isPending}
-                onClick={() =>
-                  setAdjustment({
-                    poolId: '',
-                    revision: '',
-                    authorityRevision: '',
-                    direction: 'increase',
-                    amount: '',
-                    reason: '',
-                  })
-                }
-              >
+              <Button variant="secondary" disabled={adjust.isPending} onClick={closeRequested}>
                 {t('admin.activities.adjustment.cancel')}
               </Button>
             </FormActions>
-          </PanelBody>
-        </Panel>
+          </div>
+        </Sheet>
       ) : null}
+      {confirmDiscard && (
+        <ConfirmDialog
+          open
+          title={text('放弃本次调整？', 'Discard this adjustment?')}
+          description={
+            adjust.outcome === 'unknown'
+              ? text(
+                  '上次提交的结果还不确定。退出不会撤销这笔调整，请先核对，避免重复操作。',
+                  'The last request may have taken effect. Leaving will not reverse it. Check the result before trying again.',
+                )
+              : text('金额和原因将被清空。', 'The amount and reason will be cleared.')
+          }
+          danger
+          confirmLabel={text('放弃调整', 'Discard')}
+          onConfirm={() => {
+            closeAdjustment();
+            adjust.reset();
+          }}
+          onCancel={() => setConfirmDiscard(false)}
+        />
+      )}
+
       {confirmResume && period && (
         <ConfirmDialog
           open
@@ -1301,10 +1343,16 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           )}
           confirmLabel={text('恢复结算', 'Resume settlement')}
           cancelLabel={t('common.cancel')}
-          onCancel={() => setConfirmResume(false)}
+          confirmDisabled={
+            period.id !== confirmResume.id ||
+            period.revision !== confirmResume.revision ||
+            period.state !== 'settling' ||
+            thursday.isFetching
+          }
+          onCancel={() => setConfirmResume(null)}
           onConfirm={() => {
-            setConfirmResume(false);
-            resume.mutate({ id: period.id, revision: period.revision });
+            setConfirmResume(null);
+            resume.mutate(confirmResume);
           }}
         />
       )}
@@ -1318,9 +1366,13 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
               ? 'admin.activities.adjustment.confirmDecrease'
               : 'admin.activities.adjustment.confirmIncrease',
             {
-              amount: adjustment.amount,
+              amount: formatAmount(loanMilli(adjustment.amount)),
               reason: adjustment.reason,
-              pool: selectedPool ? poolTypeLabels[selectedPool.pool_type] : '',
+              pool: selectedPool
+                ? [poolTypeLabels[selectedPool.pool_type], selectedPool.period_date]
+                    .filter(Boolean)
+                    .join(' · ')
+                : '',
             },
           )}
           confirmLabel={t('admin.activities.adjustment.apply')}
@@ -1330,18 +1382,24 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
             adjustment.authorityRevision !== authorityPeriodRevision
           }
           onCancel={() => setConfirmAdjustment(false)}
-          onConfirm={submitAdjustment}
+          onConfirm={() =>
+            submitAdjustment({ ...adjustment, amount: activityAmount(adjustment.amount)! })
+          }
         >
           {selectedPool && previewBalance !== null && (
             <p>
-              {t('admin.activities.pools.balance')} {formatCredits(selectedPool.balance)} →{' '}
-              {displayAmount(String(previewBalance))}
+              {t('admin.activities.pools.balance')}{' '}
+              <Amount value={loanMilli(selectedPool.balance)} /> → <Amount value={previewBalance} />
             </p>
           )}
         </ConfirmDialog>
       ) : null}
     </div>
   );
+}
+
+function waitingForResult(op: { isPending: boolean; outcome: string }) {
+  return op.isPending || op.outcome === 'unknown' || op.outcome === 'refresh-failed';
 }
 
 export function ActivitiesPage() {

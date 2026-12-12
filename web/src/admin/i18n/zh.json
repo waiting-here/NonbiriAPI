@@ -1423,7 +1423,7 @@
         "confirmIncrease": "向{{pool}}增加 {{amount}} 积分。原因：{{reason}}。",
         "confirmDecrease": "从{{pool}}扣除 {{amount}} 积分，减少可用余额。原因：{{reason}}。",
         "decrease": "减少",
-        "decreaseBlocked": "当前星期四活动池进入自然开放窗口后不能被强制扣减。",
+        "decreaseBlocked": "星期四活动开放期间不能从本期奖池扣款。",
         "direction": "调整方向",
         "increase": "增加",
         "reason": "原因",
@@ -1438,10 +1438,8 @@
         "welfareCap": "低保上限（积分）",
         "welfareEnabled": "启用低保活动",
         "welfareThreshold": "低保门槛（积分）",
-        "periodRequired": "先在下方填好疯狂星期四的文案和参与规则，保存后再开活动。",
-        "changedElsewhere": "活动设置已更新。请取消当前修改，再基于最新设置编辑。"
+        "periodRequired": "先单独保存星期四排期，再回来保存开关。活动文案可留空。"
       },
-      "description": "设置活动开关、管理活动期次和奖池余额。",
       "fields": {
         "state": "状态"
       },
@@ -1490,7 +1488,7 @@
         },
         "poolType": {
           "thursday": "星期四活动池",
-          "welfare": "公益池"
+          "welfare": "低保池"
         }
       },
       "thursday": {
@@ -2357,7 +2355,7 @@
       "markdown": "支持 Markdown。",
       "locked": "活动已开始。还可以改标题、说明、封面和重点展示的奖励。日期、计数方式、发布状态和实际奖品已锁定。",
       "schedule": "日期与计数",
-      "dateHelp": "最早明天开始，按站点日期算，结束当天也能签。最高奖励需要几天，活动就至少开几天。",
+      "dateHelp": "按站点日期计算，最早明天开始，结束当天也能签。",
       "start": "开始日期",
       "end": "结束日期",
       "mode": "签到计数方式",
@@ -2368,7 +2366,7 @@
       "published": "已发布",
       "draft": "草稿",
       "rewards": "奖励档位",
-      "rewardHelp": "只填有奖励的天数，从小到大排列。每人达到相应天数时自动发一次。",
+      "rewardHelp": "只填有奖励的天数，保存时会自动排序。每人首次达到该天数时发一次。",
       "days": "所需天数",
       "removeTier": "移除档位",
       "addTier": "添加档位",
@@ -2410,7 +2408,28 @@
       "copyAsNew": "复制为新期次",
       "historyEmpty": "暂无已结束的签到活动",
       "historyEmptyBody": "期次结束后会自动归入此处，供查看与复制。",
-      "actionsColumn": "操作"
+      "actionsColumn": "操作",
+      "oneDay": "共 1 天",
+      "oneTier": "1 个档位",
+      "reviewDate": "请检查结束日期",
+      "daysCount": "共 {{days}} 天",
+      "rangeShort": "最高奖励要签 {{days}} 天，活动最早可在 {{end}} 结束。",
+      "rangeLong": "活动最长 3,660 天，请缩短日期范围。",
+      "extend": "延至 {{end}}",
+      "publication": "保存后按日期开放，开始后不能再改日期和实际奖励。",
+      "unpublished": "保存为草稿，用户看不到。需要在开始日前发布。",
+      "closedMaster": "活动总开关已关。即使发布并到了开始日期，用户也不能签到。",
+      "switches": "检查总开关",
+      "dailySettings": "每日签到金额和互斥设置",
+      "featuredHelp": "勾选的奖励在活动卡片上突出显示，不增加实际奖励。",
+      "savedNotice": "已保存「{{name}}」。",
+      "showcopy": "复制为新期次时，沿用原来的天数和奖励，默认不发布。",
+      "tally": "{{count}} 个档位",
+      "collapse": "展开活动说明",
+      "invalidDays": "请检查所需天数，每档填 1 到 3,660 的整数。",
+      "inactive": "用户暂不能签到",
+      "loadingAssets": "正在读取可用奖励…",
+      "checkAssets": "暂时无法读取奖励选项。已填内容会保留。"
     }
   },
   "user": {

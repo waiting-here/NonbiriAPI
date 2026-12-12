@@ -1,0 +1,100 @@
+.reward-admin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--nb-space-5);
+}
+.reward-admin > * {
+  min-width: 0;
+}
+.reward-admin #reward-history {
+  scroll-margin-top: var(--nb-space-4);
+}
+.reward-admin fieldset.reward-form {
+  display: grid;
+  gap: var(--nb-space-4);
+  min-width: 0;
+}
+.reward-admin :is(.reward-form, .reward-entry, .reward-condition, .reward-condition-child) > * {
+  min-width: 0;
+}
+.reward-admin .reward-form .reward-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nb-space-3);
+}
+.reward-admin .reward-form .reward-condition-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+}
+.reward-admin .reward-condition-fields > .nb-time-input {
+  grid-column: 1/-1;
+}
+.reward-admin .reward-entry {
+  overflow-wrap: anywhere;
+  gap: var(--nb-space-2);
+}
+.reward-admin .reward-entry > .nb-inline {
+  flex-wrap: wrap;
+}
+.reward-admin .reward-entry__meta h3 {
+  color: var(--nb-color-text);
+  font-size: var(--nb-font-size-md);
+}
+.reward-admin .reward-entry p {
+  margin: 0;
+}
+.reward-admin .reward-entry .reward-summary {
+  max-width: none;
+}
+.reward-admin :is(.reward-summary-text, .reward-condition p) {
+  color: var(--nb-color-text-muted);
+  font-size: var(--nb-font-size-sm);
+}
+.reward-admin #reward-history .nb-seg {
+  margin-bottom: var(--nb-space-4);
+}
+.reward-budget {
+  overflow-wrap: anywhere;
+  margin: var(--nb-space-2) 0;
+}
+.reward-budget .nb-amount {
+  font-weight: var(--nb-font-weight-semibold);
+}
+.reward-admin > .nb-panel {
+  container-type: inline-size;
+  container-name: compose;
+}
+@container compose (width < 35rem) {
+  .reward-admin .reward-form .reward-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reward-admin .reward-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .reward-admin .reward-item > :first-child {
+    grid-column: 1/-1;
+  }
+}
+@media (width >= 84rem) {
+  .reward-admin:has(> .nb-panel) {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+  .reward-admin > :not(.nb-panel, #reward-history) {
+    grid-column: 1/-1;
+  }
+}
+
+.reward-admin .reward-condition-child > .nb-btn {
+  justify-self: end;
+}
+.reward-admin .reward-form .reward-condition-fields > .time-input-field {
+  grid-column: 1/-1;
+}
+.reward-admin .reward-condition-fields:has(> :nth-child(3):last-child) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
+}
+@container compose (width < 30rem) {
+  .reward-admin .reward-condition-fields:has(> :nth-child(3):last-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

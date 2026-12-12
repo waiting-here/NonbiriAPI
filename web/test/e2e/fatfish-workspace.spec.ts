@@ -133,6 +133,10 @@ test('graph gestures save independent layout and preserve the target condition a
   const level = { id: 'ffl_graph', title: 'Graph level', description: '', revision: '1', created_at: 1, updated_at: 1 };
   const version = { id: 'ffv_graph', level_id: level.id, version_number: '12', content_hash: 'a'.repeat(64), playtest_summary: { count: 1, best_stars: 2 }, created_at: 1 };
   const pageOf = (items: unknown[]) => ({ items, page: 1, page_size: 20, has_more: false });
+  await mockJson(page, { origin: ADMIN_ORIGIN, method: 'GET', path: base, body: {
+    key: 'fat-fish', name: 'Fat Fish', cover_key: 'fat-fish', revision: '1', visible: true, paused: false,
+    starts_at: period.starts_at, ends_at: period.ends_at, status: 'scheduled', module_config: {},
+  } });
   await mockJson(page, { origin: ADMIN_ORIGIN, method: 'GET', path: base + '/periods?page=1', body: pageOf([period]) });
   await mockJson(page, { origin: ADMIN_ORIGIN, method: 'GET', path: base + '/periods/ffp_graph', body: period });
   await mockJson(page, { origin: ADMIN_ORIGIN, method: 'GET', path: base + '/levels?page=1', body: pageOf([level]) });

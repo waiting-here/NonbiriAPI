@@ -1,0 +1,49 @@
+.availability-editor {
+  container-type: inline-size;
+  min-width: 0;
+  padding-top: var(--nb-space-2);
+}
+.availability-editor :is(p, h3),
+.availability-editor .availability-heading h3 {
+  margin: 0;
+}
+.availability-editor .nb-grid {
+  align-items: start;
+}
+.availability-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2);
+  flex-wrap: wrap;
+}
+.availability-editor h3,
+.availability-heading {
+  padding-block-start: var(--nb-space-3);
+  border-block-start: 1px solid var(--nb-color-border);
+}
+.availability-editor .availability-heading h3 {
+  padding: 0;
+  border: 0;
+}
+.availability-stock {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.activity-schedule {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.activity-schedule span {
+  display: inline-block;
+}
+@container (max-width: 50rem) {
+  .availability-editor .nb-grid--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 35rem) {
+  .availability-editor .nb-grid--2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
