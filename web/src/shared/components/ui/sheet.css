@@ -15,9 +15,9 @@
   height: 100dvh;
   border-left: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-2xl) 0 0 var(--nb-radius-2xl);
-  background: var(--nb-color-surface);
+  background: var(--nb-color-surface-raised);
   box-shadow: var(--nb-elevation-overlay);
-  animation: nb-sheet-in var(--nb-motion-scene) var(--nb-motion-ease);
+  animation: nb-sheet-in var(--nb-motion-standard) var(--nb-motion-ease);
 }
 
 .nb-sheet--lg {
@@ -106,21 +106,14 @@
 
 @keyframes nb-sheet-in {
   from {
-    transform: translateX(2.5rem);
-    opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
+    transform: translateX(100%);
   }
 }
 
+/* Fade only the scrim. Group opacity makes the underlying table show through the form. */
 @keyframes nb-sheet-fade {
   from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
+    background-color: transparent;
   }
 }
 
