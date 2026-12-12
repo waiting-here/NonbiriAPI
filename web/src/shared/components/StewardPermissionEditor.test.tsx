@@ -22,6 +22,7 @@ function installServer(
   loseFirstResponse = false,
   initial = defaultStewardPermissions(5),
   raced?: StewardPermissions,
+  changedAfterCommit?: StewardPermissions,
 ) {
   let policy = initial;
   const writes: { key: string | null; body: Record<string, unknown> }[] = [];
@@ -48,11 +49,14 @@ function installServer(
         }
         if (loseFirstResponse && writes.length === 1) throw new TypeError('Connection interrupted');
         policy = {
-          revision: '1',
+          revision: String(Number(body.expected_revision) + 1),
           donation_scope: body.donation_scope,
           permissions: body.permissions,
           limits: body.limits,
         } as StewardPermissions;
+        const receipt = policy;
+        if (changedAfterCommit && policy.revision === '1') policy = changedAfterCommit;
+        return response(receipt);
       }
       return response(policy);
     }),
@@ -152,6 +156,108 @@ describe('steward permission editor', () => {
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toEqual(writes[0]);
     await screen.findByText(en.common.outcome.saved);
+  });
+
+  it('closes a revoked policy even when the follow-up read fails', async () => {
+    installServer();
+    const refreshUser = vi.fn(async () => undefined);
+    const dirty = vi.fn();
+    const { user } = await renderWithProviders(
+      <Session>
+        <StewardPermissionEditor
+          role="admin"
+          account="fixture-admin"
+          userId="51"
+          refreshUser={refreshUser}
+          onDirtyChange={dirty}
+        />
+      </Session>,
+      { station: 'admin', locale: 'en' },
+    );
+    await user.click(await screen.findByText(copy.allSettings));
+    await user.click(screen.getByRole('button', { name: copy.none }));
+    await user.click(screen.getByRole('button', { name: copy.save }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dirty).toHaveBeenLastCalledWith(true);
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        Response.json({ error: { code: 'forbidden', message: 'Level changed' } }, { status: 403 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: { code: 'service_unavailable', message: 'No read' } },
+          { status: 503 },
+        ),
+      );
+    await user.click(within(dialog).getByRole('button', { name: copy.save }));
+    await waitFor(() => expect(refreshUser).toHaveBeenCalledTimes(1));
+    expect(dirty).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByRole('navigation', { name: copy.categories })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: copy.save })).not.toBeInTheDocument();
+  });
+
+  it('keeps a limit editable while clearing it or typing its old value in a filtered list', async () => {
+    const initial = defaultStewardPermissions(5);
+    initial.limits['users.rpm_limit_max'] = '12';
+    installServer(false, initial);
+    const { user } = await renderWithProviders(
+      <Session>
+        <StewardPermissionEditor role="admin" account="fixture-admin" userId="51" />
+      </Session>,
+      { station: 'admin', locale: 'en' },
+    );
+    await user.click(await screen.findByRole('button', { name: copy.enabledOnly }));
+    const amount = screen.getByRole('spinbutton', { name: copy.limits.users_rpm_limit_max });
+    await user.clear(amount);
+    expect(amount).toHaveFocus();
+    await user.type(amount, '125');
+    await user.click(screen.getByRole('button', { name: en.common.governance.onlyChanges }));
+    const changed = screen.getByRole('spinbutton', { name: copy.limits.users_rpm_limit_max });
+    await user.clear(changed);
+    await user.type(changed, '129');
+    expect(changed).toHaveFocus();
+    expect(changed).toHaveValue(129);
+  });
+
+  it('does not carry a submitted change into the next save if someone already reversed it', async () => {
+    const initial = defaultStewardPermissions(5);
+    initial.limits['users.rpm_limit_max'] = '70';
+    const latest = { ...initial, revision: '2' };
+    const writes = installServer(true, initial, undefined, latest);
+    const onDirty = vi.fn();
+    const { user } = await renderWithProviders(
+      <Session>
+        <StewardPermissionEditor
+          role="admin"
+          account="fixture-admin"
+          userId="51"
+          onDirtyChange={onDirty}
+        />
+      </Session>,
+      { station: 'admin', locale: 'en' },
+    );
+    const limit = await screen.findByRole('spinbutton', { name: copy.limits.users_rpm_limit_max });
+    const save = async () => {
+      await user.click(screen.getByRole('button', { name: copy.save }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: copy.save }),
+      );
+    };
+    fireEvent.change(limit, { target: { value: '800' } });
+    await save();
+    await user.click(await screen.findByRole('button', { name: en.common.outcome.recheck }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    await waitFor(() => expect(limit).toHaveValue(70));
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+    expect(writes[1]).toEqual(writes[0]);
+    expect(await screen.findByText(copy.savedThenUpdated)).toBeVisible();
+    await user.click(screen.getByRole('radio', { name: copy.scope.enhanced.label }));
+    await save();
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes[2].body).toMatchObject({
+      expected_revision: '2',
+      limits: { 'users.rpm_limit_max': '70' },
+    });
   });
 
   it('keeps donation scope visible after a scope-only edit and offers a one-step undo', async () => {

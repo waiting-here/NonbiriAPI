@@ -1031,7 +1031,12 @@ describe('shared account management', () => {
           /Couldn't confirm the save/,
         ),
       ).toBeVisible();
-      await view.user.click(screen.getByRole('button', { name: 'Save settings' }));
+      expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled();
+      await view.user.click(
+        within(screen.getByRole('region', { name: 'Manual level' })).getByRole('button', {
+          name: 'Check again',
+        }),
+      );
       await waitFor(() => expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(3));
       const retry = calls.filter((call) => call.method === 'PATCH')[2];
       expect(retry.body).toEqual(writes[1].body);

@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button, Field, Note, OutcomeNote, SaveBar, type OutcomePresentation } from './ui';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
+import {
+  isApiError,
+  isNotFoundError,
+  isStewardPermissionDenied,
+  isMfaRequired,
+  isUnauthorized,
+} from '@shared/query/http';
 import {
   getStewardPermissions,
   saveStewardPermissions,
@@ -34,14 +40,28 @@ import { GrantGroup, PermissionLimits } from './StewardPermissionFields';
 import './stewardPermissionEditor.css';
 
 const copyKey = (key: string) => key.replaceAll('.', '_');
+const noLongerEditable = (error: unknown) =>
+  isNotFoundError(error) ||
+  isStewardPermissionDenied(error) ||
+  (isApiError(error) && error.code === 'forbidden');
+
 type Props = {
+  refreshUser?: () => Promise<unknown>;
   onDirtyChange?: (dirty: boolean) => void;
   role: ManagementRole;
   account: string;
   userId: string;
   userName?: string;
 };
-export function StewardPermissionEditor({ role, account, userId, userName, onDirtyChange }: Props) {
+export function StewardPermissionEditor({
+  role,
+  account,
+  userId,
+  userName,
+  onDirtyChange,
+  refreshUser,
+}: Props) {
+  const client = useQueryClient();
   const key = [...managementRoot(role), 'steward-permissions', account, userId];
   const query = useQuery({
     queryKey: key,
@@ -51,13 +71,29 @@ export function StewardPermissionEditor({ role, account, userId, userName, onDir
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const policy = useRetainedQueryData(query, key);
+  const challenge =
+    isMfaRequired(query.error) ||
+    (isApiError(query.error) && query.error.code === 'elevated_required');
+  const lost = noLongerEditable(query.error);
+  // A failed refetch keeps its scoped data. Revocation and sign-out must
+  // instead discard the old editor, even if the next read is unavailable.
+  const policy = lost || isUnauthorized(query.error) ? undefined : query.data;
+  const handled = useRef(false);
+  useEffect(() => {
+    if (lost && !handled.current) {
+      onDirtyChange?.(false);
+      void refreshUser?.().catch(() => undefined);
+    }
+    if (lost) handled.current = true;
+    else if (query.isSuccess) handled.current = false;
+  }, [lost, onDirtyChange, refreshUser, query.isSuccess]);
+  const rereadPolicy = () => client.resetQueries({ queryKey: key, exact: true });
   const refresh = async () => {
     const result = await query.refetch();
     if (result.error) throw result.error;
   };
   if (query.isPending) return <LoadingState />;
-  if (!policy) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+  if (!policy) return <ErrorState error={query.error} onRetry={() => void rereadPolicy()} />;
   return (
     <>
       {query.error && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
@@ -68,7 +104,19 @@ export function StewardPermissionEditor({ role, account, userId, userName, onDir
         name={userName ?? userId}
         onDirtyChange={onDirtyChange}
         policy={policy}
+        challenge={challenge}
+        accept={(value) =>
+          client.setQueryData<StewardPermissions>(key, (current) =>
+            current && BigInt(current.revision) > BigInt(value.revision) ? current : value,
+          )
+        }
         refresh={refresh}
+        onRevoked={() => {
+          handled.current = true;
+          onDirtyChange?.(false);
+          void rereadPolicy();
+          void refreshUser?.().catch(() => undefined);
+        }}
       />
     </>
   );
@@ -79,62 +127,106 @@ function PermissionForm({
   userId,
   name,
   policy,
+  challenge,
+  accept,
+  onRevoked,
   refresh,
   onDirtyChange,
 }: Pick<Props, 'role' | 'userId' | 'onDirtyChange'> & {
   name: string;
   policy: StewardPermissions;
+  challenge: boolean;
+  accept: (saved: StewardPermissions) => void;
+  onRevoked: () => void;
   refresh: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const copy = permissionPresentationCopy(t);
-  const [draft, setDraft] = useState(() => draftFor(policy));
+  const [working, setDraft] = useState<PermissionDraft | null>(null);
+  const draft = working ?? draftFor(policy);
   const [prior, setPrior] = useState(policy);
   const [conflicts, setConflicts] = useState(new Set<ConflictKey>());
   const [undo, setUndo] = useState<{ draft: PermissionDraft; label: string } | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [savedRevision, setSavedRevision] = useState<string>();
   const [updated, setUpdated] = useState(false);
   const [filter, setFilter] = useState('');
   const [category, setCategory] = useState('all');
   const [mode, setMode] = useState<'all' | 'enabled' | 'changed'>('all');
-  const [target, setTarget] = useState<SettingKey | null>(null);
+  const [target, setTarget] = useState<{ key: SettingKey } | null>(null);
+  const [editingLimit, setEditingLimit] = useState<StewardLimit | null>(null);
+  const feedback = useRef<HTMLDivElement>(null);
   const presetPanel = useRef<HTMLDetailsElement>(null);
   const changes = compareDraft(draft, policy);
   const { changed, invalid, payload } = changes;
   const dirty = changed.size;
   const mutation = useRetainedOperation(
-    (next: StewardPermissions, key, context) =>
-      saveStewardPermissions(role, userId, next, key, context.signal),
+    async (next: StewardPermissions, key, context) => {
+      const receipt = await saveStewardPermissions(role, userId, next, key, context.signal);
+      // A replay proves our write happened. Retire its draft before the
+      // readback, which may already reflect a later revocation.
+      context.assertCurrent();
+      setDraft(null);
+      setUndo(null);
+      setConflicts(new Set());
+      setUpdated(false);
+      setSavedRevision(receipt.revision);
+      accept(receipt);
+      return receipt;
+    },
     async (_next, error) => {
-      if (!error) {
-        await refresh();
-        setSaved(true);
-        setUpdated(false);
-      }
+      if (!error) await refresh();
     },
     managementRoot(role),
   );
   if (prior.revision !== policy.revision) {
-    const merged = rebaseDraft(draft, prior, policy, conflicts);
     setPrior(policy);
-    setDraft(merged.draft);
-    setConflicts(merged.conflicts);
+    if (working) {
+      const merged = rebaseDraft(working, prior, policy, conflicts);
+      setDraft(merged.draft);
+      setConflicts(merged.conflicts);
+      setUpdated(compareDraft(merged.draft, policy).changed.size > 0);
+    }
     setConfirm(false);
     setUndo(null);
-    setUpdated(compareDraft(merged.draft, policy).changed.size > 0);
   }
   useEffect(() => {
     onDirtyChange?.(dirty > 0);
   }, [dirty, onDirtyChange]);
   useEffect(() => {
     if (!target) return;
-    const row = document.getElementById('grant-' + target);
-    row?.scrollIntoView?.({ block: 'center' });
-    row?.querySelector<HTMLElement>('input:not(:disabled)')?.focus({ preventScroll: true });
+    const row = document.getElementById('grant-' + target.key);
+    if (!row) return;
+    const fold = row.closest('details');
+    if (fold) fold.open = true;
+    row.scrollIntoView?.({ block: 'center' });
+    const field =
+      row.querySelector<HTMLInputElement>('input:checked:not(:disabled)') ??
+      row.querySelector<HTMLInputElement>('input:not(:disabled)');
+    field?.focus({ preventScroll: true });
   }, [target]);
+  const denied = noLongerEditable(mutation.error);
+  const reloaded = useRef(false);
+  useEffect(() => {
+    if (denied && !reloaded.current) onRevoked();
+    reloaded.current = denied;
+  }, [denied, onRevoked]);
+  useEffect(() => {
+    const notice = feedback.current;
+    if (
+      !notice ||
+      mutation.isPending ||
+      mutation.outcome === 'idle' ||
+      !notice.getClientRects().length
+    )
+      return;
+    notice.scrollIntoView?.({ block: 'center' });
+    notice.focus({ preventScroll: true });
+  }, [mutation.isPending, mutation.outcome]);
   const locked =
-    mutation.isPending || ['unknown', 'conflict', 'refresh-failed'].includes(mutation.outcome);
+    denied ||
+    mutation.isPending ||
+    ['unknown', 'conflict', 'refresh-failed'].includes(mutation.outcome);
   const recheck = () => {
     if (mutation.outcome === 'unknown' && mutation.variables) mutation.mutate(mutation.variables);
     else if (mutation.outcome === 'refresh-failed') void mutation.refresh();
@@ -152,7 +244,8 @@ function PermissionForm({
           ? { kind: 'savedRefreshFailed', recheck }
           : { kind: 'idle' };
   const edit = (next: PermissionDraft) => {
-    setSaved(false);
+    setSavedRevision(undefined);
+    if (mutation.error && !locked) mutation.reset();
     setUpdated(false);
     setUndo(null);
     setDraft(next);
@@ -176,7 +269,7 @@ function PermissionForm({
         ? 'donations'
         : (permissionGroups.find((row) => row.keys.some((id) => id === key))?.id ?? 'limits');
     resetView(group);
-    setTarget(key);
+    setTarget({ key });
   };
   const actions = { draft, policy, edit, changed, restore, locked, locate };
   const scopeName = (scope: StewardPermissions['donation_scope']) =>
@@ -225,7 +318,8 @@ function PermissionForm({
   });
   const visibleLimits = stewardLimitKeys.filter(
     (key) =>
-      matchKey(key, !!draft.inputs[key] && Number(draft.inputs[key]) > 0) &&
+      (editingLimit === key ||
+        matchKey(key, !!draft.inputs[key] && Number(draft.inputs[key]) > 0)) &&
       matches(key, limitTitle(key), t('management.permissions.limitsTitle')),
   );
   const sections = groups.filter(
@@ -320,64 +414,74 @@ function PermissionForm({
       })}
     </div>
   );
-  const countChanges = (keys: SettingKey[]) => {
-    const n = keys.filter((key) => changed.has(key)).length;
-    return n > 0 ? (
-      <span
-        className="perm-count"
-        aria-label={t('management.permissions.changedHint', { count: n })}
-      >
-        {n}
-      </span>
-    ) : null;
+  const filtered = !!term || mode !== 'all';
+  const countChanges = (keys: SettingKey[]) => keys.filter((key) => changed.has(key)).length;
+  const categories = [
+    {
+      id: 'all',
+      title: t('management.permissions.allCategories'),
+      dirty: changed.size,
+      summary: '',
+    },
+    ...groups.map(({ group, visible, showScope }) => {
+      const keys: SettingKey[] = [...group.keys];
+      if (group.id === 'donations') keys.push('donation_scope');
+      const count = group.keys.filter((key) => draft.permissions[key]).length;
+      return {
+        id: group.id,
+        title: copy.groups[group.id].title,
+        dirty: countChanges(keys),
+        summary: filtered
+          ? String(visible.length + Number(showScope))
+          : count + '/' + group.keys.length,
+      };
+    }),
+    {
+      id: 'limits',
+      title: t('management.permissions.limitsTitle'),
+      dirty: countChanges(stewardLimitKeys),
+      summary: filtered ? String(visibleLimits.length) : '',
+    },
+  ];
+  const chooseCategory = (value: string) => {
+    setCategory(value);
+    setTarget(null);
   };
   const nav = (
     <nav className="permission-categories" aria-label={t('management.permissions.categories')}>
-      <button
-        type="button"
-        aria-pressed={category === 'all'}
-        onClick={() => resetView('all', mode)}
+      <select
+        aria-label={t('management.permissions.categories')}
+        value={category}
+        onChange={(e) => chooseCategory(e.target.value)}
       >
-        <span>{t('management.permissions.allCategories')}</span>
-        {countChanges([...changed])}
-      </button>
-      {groups.map(({ group, visible, showScope }) => {
-        const count = group.keys.filter((key) => draft.permissions[key]).length;
-        const keys: SettingKey[] = [...group.keys];
-        if (group.id === 'donations') keys.push('donation_scope');
-        return (
-          <button
-            key={group.id}
-            type="button"
-            aria-pressed={category === group.id}
-            onClick={() => {
-              setCategory(group.id);
-              setTarget(null);
-            }}
-          >
-            <span>{copy.groups[group.id].title}</span>
-            {countChanges(keys)}
-            <small>
-              {term || mode !== 'all'
-                ? visible.length + Number(showScope)
-                : count + '/' + group.keys.length}
-            </small>
-          </button>
-        );
-      })}
-      <button
-        type="button"
-        aria-label={t('management.permissions.limitsTitle')}
-        aria-pressed={category === 'limits'}
-        onClick={() => {
-          setTarget(null);
-          setCategory('limits');
-        }}
-      >
-        <span>{t('management.permissions.limitsTitle')}</span>
-        {countChanges(stewardLimitKeys)}
-        {(term || mode !== 'all') && <small>{visibleLimits.length}</small>}
-      </button>
+        {categories.map(({ id, title, dirty: n, summary }) => (
+          <option key={id} value={id}>
+            {[title, summary, n ? t('management.permissions.changedHint', { count: n }) : '']
+              .filter(Boolean)
+              .join(' · ')}
+          </option>
+        ))}
+      </select>
+      {categories.map(({ id, title, dirty: n, summary }) => (
+        <button
+          type="button"
+          key={id}
+          aria-pressed={category === id}
+          aria-label={id === 'limits' ? title : undefined}
+          onClick={() => chooseCategory(id)}
+        >
+          <span>{title}</span>
+          {n > 0 && (
+            <span
+              className="perm-count"
+              aria-label={t('management.permissions.changedHint', { count: n })}
+            >
+              {n}
+            </span>
+          )}
+          {summary && <small>{summary}</small>}
+        </button>
+      ))}
     </nav>
   );
   const saveGuard = outcome.kind !== 'idle' || mutation.error || conflicts.size;
@@ -394,7 +498,12 @@ function PermissionForm({
           disabled={locked}
           size="sm"
           aria-label={t('management.permissions.restoreItem', { name: label })}
-          onClick={() => {
+          onClick={(event) => {
+            const buttons = Array.from(
+              event.currentTarget.closest('.perm-review')!.querySelectorAll('button'),
+            );
+            const index = buttons.indexOf(event.currentTarget);
+            (buttons[index + 1] ?? buttons[index - 1])?.focus();
             restore(key);
             if (dirty === 1) setConfirm(false);
           }}
@@ -405,7 +514,7 @@ function PermissionForm({
     );
   };
   return (
-    <div className="perm-editor">
+    <div className="perm-editor" hidden={challenge}>
       <div className="perm-top">
         <div className="perm-line">
           <h2>{t('management.permissions.reviewFor', { name })}</h2>
@@ -437,7 +546,15 @@ function PermissionForm({
         </Note>
       )}
       {updated && !conflicts.size && <Note>{t('management.permissions.rebase')}</Note>}
-      {saved && <OutcomeNote outcome={{ kind: 'saved' }} />}
+      {savedRevision && mutation.outcome === 'confirmed' && !mutation.isPending && !dirty && (
+        <div role="status" className="perm-status" ref={feedback} tabIndex={-1}>
+          {savedRevision === policy.revision ? (
+            <OutcomeNote outcome={{ kind: 'saved' }} />
+          ) : (
+            <Note>{t('management.permissions.savedThenUpdated')}</Note>
+          )}
+        </div>
+      )}
       <div className="perm-find">
         <Field label={filterLabel}>
           {(field) => (
@@ -461,7 +578,10 @@ function PermissionForm({
               variant="ghost"
               key={key}
               aria-pressed={mode === key}
-              onClick={() => resetView('all', key)}
+              onClick={() => {
+                setMode(key);
+                setTarget(null);
+              }}
             >
               {label}
               {key === 'changed' && dirty > 0 && <span aria-hidden="true">{dirty}</span>}
@@ -497,11 +617,13 @@ function PermissionForm({
               expanded={!!term || mode === 'changed'}
             />
           ))}
-          {limits.length > 0 && <PermissionLimits {...actions} visible={limits} />}
+          {limits.length > 0 && (
+            <PermissionLimits {...actions} visible={limits} onEditing={setEditingLimit} />
+          )}
         </div>
       </div>
       {saveGuard ? (
-        <div className="perm-status">
+        <div className="perm-status" tabIndex={-1} ref={feedback}>
           {mutation.error && outcome.kind === 'idle' ? <ErrorState error={mutation.error} /> : null}
           <OutcomeNote outcome={outcome} busy={mutation.isPending} />
           {problem}

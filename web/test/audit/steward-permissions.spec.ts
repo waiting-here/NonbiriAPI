@@ -174,8 +174,22 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
     const page = await admin.newPage();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.goto(`${state.admin_url}/users?user=${five.id}`);
-    await page.getByRole('tab', { name: copy.management.permissions.title, exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${state.admin_url}/users?user_id=${five.id}`);
+    const shortcut = page.locator('.user-list-grants:visible');
+    await expect(shortcut).toHaveCount(1);
+    await shortcut.click();
+    await expect(
+      page.getByRole('tab', { name: copy.management.permissions.title, exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => new URL(page.url()).searchParams.get('panel')).toBe('permissions');
+    const categories = page.getByRole('combobox', { name: copy.management.permissions.categories });
+    await categories.selectOption('safety');
+    await expect(
+      page.getByRole('region', { name: copy.management.permissions.groups.safety.title }),
+    ).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(categories).toBeHidden();
     await expect(
       page.getByRole('navigation', { name: copy.management.permissions.categories }),
     ).toBeVisible();
@@ -212,9 +226,7 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
             });
         }
       }
-      await page
-        .getByRole('button', { name: copy.management.permissions.limitsTitle, exact: true })
-        .click();
+      await categories.selectOption('limits');
       await page
         .getByRole('heading', { name: copy.management.permissions.limitsTitle })
         .scrollIntoViewIfNeeded();
@@ -222,6 +234,7 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
         path: resolve(visual, 'permission-limits-mobile.png'),
         animations: 'disabled',
       });
+      await page.setViewportSize({ width: 1440, height: 900 });
     }
     await page.getByText(copy.management.permissions.allSettings, { exact: true }).click();
     await page.getByRole('button', { name: copy.management.permissions.none, exact: true }).click();

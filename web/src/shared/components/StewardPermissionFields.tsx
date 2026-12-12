@@ -1,3 +1,5 @@
+import { humanReadableSeconds } from '@shared/utils/humanReadableSeconds';
+import { formatCount } from '@shared/utils/formatNumber';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, Fold, Segmented, Toggle } from './ui';
@@ -25,6 +27,16 @@ import {
   type SettingKey,
   type PermissionDraft,
 } from '@shared/operations/stewardPermissionDraft';
+
+function limitSummary(key: StewardLimit, input: string, language: string) {
+  const value = parseStewardLimitInput(key, input);
+  if (value === null) return input || '—';
+  if (key === 'users.ban_duration_max_seconds')
+    return humanReadableSeconds(Number(value), language);
+  const [whole, fraction] = displayLimit(key, value).split('.');
+  const grouped = formatCount(whole).display;
+  return fraction ? grouped + '.' + fraction : grouped;
+}
 
 type Actions = {
   draft: PermissionDraft;
@@ -117,12 +129,20 @@ export function GrantGroup({
   showScope: boolean;
   expanded: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const copy = permissionPresentationCopy(t);
   const { permissions } = actions.draft;
   const { locked, changed, draft, edit, restore, locate } = actions;
   const title = copy.groups[group.id].title;
   const nameFor = (key: StewardPermission) => t(`management.permissions.labels.${copyKey(key)}`);
+  const hint = (missing: StewardPermission, why: string) => (
+    <div className="perm-warn">
+      {why}{' '}
+      <Button variant="link" size="sm" onClick={() => locate(missing)}>
+        {nameFor(missing)}
+      </Button>
+    </div>
+  );
   const toggle = (key: StewardPermission) => {
     const label = nameFor(key);
     const limits = stewardLimitKeys.filter((limit) => limitGrants[limit] === key);
@@ -139,10 +159,16 @@ export function GrantGroup({
           disabled={locked}
           onChange={(value) => edit({ ...draft, permissions: { ...permissions, [key]: value } })}
         />
+        {key === 'donations.force_reject' &&
+          permissions[key] &&
+          !permissions['donations.review'] &&
+          hint('donations.review', t('management.permissions.forceNeedsReview'))}
         {limits.map((limit) => (
           <button key={limit} type="button" className="perm-jump" onClick={() => locate(limit)}>
-            {t(`management.permissions.limits.${copyKey(limit)}`)} ·{' '}
-            <b>{draft.inputs[limit] || '—'}</b>
+            {limit === 'users.ban_duration_max_seconds'
+              ? t('management.permissions.banLimit')
+              : t(`management.permissions.limits.${copyKey(limit)}`)}{' '}
+            · <b>{limitSummary(limit, draft.inputs[limit], i18n.language)}</b>
           </button>
         ))}
         {changed.has(key) && <Undo name={label} onClick={() => restore(key)} locked={locked} />}
@@ -159,6 +185,9 @@ export function GrantGroup({
         <h3>{title}</h3>
         <p>{copy.groups[group.id].help}</p>
       </header>
+      {!permissions['users.read'] &&
+        visible.some((k) => k.startsWith('users.') && k !== 'users.read' && permissions[k]) &&
+        hint('users.read', t('management.permissions.usersEntry'))}
       {showScope && <DonationScope {...actions} />}
       {visible.length > 0 && (
         <div className="perm-grid">
@@ -247,8 +276,9 @@ export function PermissionLimits({
   restore,
   locked,
   locate,
-}: Actions & { visible: StewardLimit[] }) {
-  const { t } = useTranslation();
+  onEditing,
+}: Actions & { visible: StewardLimit[]; onEditing: (key: StewardLimit | null) => void }) {
+  const { t, i18n } = useTranslation();
   const title = t('management.permissions.limitsTitle');
   return (
     <section className="permission-group" aria-label={title}>
@@ -271,7 +301,16 @@ export function PermissionLimits({
               ? Number(value) / 86400
               : 0;
           return (
-            <div id={'grant-' + key} key={key} data-dirty={changed.has(key)} className="perm-limit">
+            <div
+              id={'grant-' + key}
+              key={key}
+              data-dirty={changed.has(key)}
+              className="perm-limit"
+              onFocusCapture={() => onEditing(key)}
+              onBlurCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) onEditing(null);
+              }}
+            >
               <Field
                 label={name}
                 error={value === null ? t('management.permissions.invalidLimit') : undefined}
@@ -314,7 +353,13 @@ export function PermissionLimits({
                       {t('management.users.banPresetLabel', { days: n })}
                     </Button>
                   ))}
-                  {days > 0 && <span>{t('management.permissions.duration', { days })}</span>}
+                  {value !== null && Number(value) > 0 && (
+                    <span>
+                      {t('management.permissions.duration', {
+                        value: humanReadableSeconds(Number(value), i18n.language),
+                      })}
+                    </span>
+                  )}
                 </div>
               )}
               <button type="button" className="perm-jump" onClick={() => locate(associated)}>

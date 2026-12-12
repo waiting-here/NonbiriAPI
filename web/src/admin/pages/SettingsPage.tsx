@@ -45,7 +45,7 @@ import {
 } from '../features/operations/core';
 import { LegalHoldPanel } from '../features/operations/LegalHoldPanel';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
-import { humanReadableSeconds } from '../utils/catalogDisplay';
+import { humanReadableSeconds } from '@shared/utils/humanReadableSeconds';
 
 const DANGEROUS_GROUPS = new Set(['access', 'abuse', 'legal']);
 const LEGAL_OVERRIDE_KEYS = [

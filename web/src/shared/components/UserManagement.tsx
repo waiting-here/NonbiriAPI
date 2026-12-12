@@ -301,8 +301,21 @@ function ManagedCallerKeyControl({
   );
 }
 
+function mayEditGrants(
+  target: AdminUser,
+  role: ManagementRole,
+  actorLevel: number,
+  account: string,
+) {
+  return (
+    !target.is_admin &&
+    target.level.manual === 5 &&
+    (role === 'admin' || (actorLevel === 6 && target.id !== account))
+  );
+}
+
 function UserAuthority({
-  user,
+  user: serverUser,
   refresh,
   onClose,
   role,
@@ -330,6 +343,12 @@ function UserAuthority({
 }) {
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
+  const [confirmedUser, setConfirmedUser] = useState<AdminUser | null>(null);
+  // Keep a confirmed level change even if reloading the profile fails.
+  const user =
+    confirmedUser && BigInt(confirmedUser.revision) > BigInt(serverUser.revision)
+      ? confirmedUser
+      : serverUser;
   const [draft, setDraft] = useState<UserDraft>(() => draftFor(user));
   const [previousUser, setPreviousUser] = useState(user);
   if (previousUser.revision !== user.revision) {
@@ -362,7 +381,6 @@ function UserAuthority({
   };
   const [penaltiesVisited, setPenaltiesVisited] = useState(false);
   const [coordinating, setCoordinating] = useState(false);
-  const [confirmedUser, setConfirmedUser] = useState<AdminUser | null>(null);
   const [confirm, setConfirm] = useState<'ban' | 'unban' | null>(null);
   const [economyConfirm, setEconomyConfirm] = useState<EconomyIntent | null>(null);
   const editable =
@@ -398,7 +416,7 @@ function UserAuthority({
   const canBan = editable && may('users.ban');
   const canUnban = editable && may('users.unban');
   const banActionAllowed = user.is_banned ? canUnban : canBan;
-  const canManagePermissions = user.level.effective === 5 && (role === 'admin' || actorLevel === 6);
+  const canManagePermissions = mayEditGrants(user, role, actorLevel, account);
   const tab: UserTab = grantsRequested && canManagePermissions ? 'permissions' : selectedTab;
   const [lostGrantAccess, setLostGrantAccess] = useState(false);
   if (!canManagePermissions && permissionDirty) {
@@ -476,19 +494,27 @@ function UserAuthority({
             (inferenceLimits[key] === null && cannotInherit?.includes(key))),
       ));
 
-  const baseline =
-    confirmedUser && BigInt(confirmedUser.revision) > BigInt(user.revision) ? confirmedUser : user;
   const profileChanged =
     (limitsEditable &&
-      INFERENCE_LIMITS.some(({ key }) => draft.inferenceLimits[key] !== (baseline[key] ?? ''))) ||
+      INFERENCE_LIMITS.some(({ key }) => draft.inferenceLimits[key] !== (user[key] ?? ''))) ||
     (profileEditable &&
-      (draft.endpointLimit !== (baseline.endpoint_limit ?? '') ||
-        draft.lang !== baseline.lang ||
-        (role === 'admin' && draft.discordGatePolicy !== baseline.discord_gate_policy)));
+      (draft.endpointLimit !== (user.endpoint_limit ?? '') ||
+        draft.lang !== user.lang ||
+        (role === 'admin' && draft.discordGatePolicy !== user.discord_gate_policy)));
   const levelChanged =
-    levelEditable && (draft.level ? Number(draft.level) : null) !== baseline.level.manual;
+    levelEditable && (draft.level ? Number(draft.level) : null) !== user.level.manual;
 
-  const profileBusy = coordinating || profile.isPending || manualLevel.isPending;
+  const profileBusy =
+    coordinating ||
+    profile.isPending ||
+    manualLevel.isPending ||
+    profile.outcome === 'unknown' ||
+    manualLevel.outcome === 'unknown';
+  const checkProfile = (operation: typeof profile) => {
+    if (operation.outcome === 'unknown' && operation.variables)
+      operation.mutate(operation.variables, { onSuccess: setConfirmedUser });
+    else void (operation.isSuccess ? operation.refresh() : operation.check());
+  };
   const saveLimits = async () => {
     if ((!editable && !limitsEditable) || invalidLimits || profileBusy) return;
     const profileBody = {
@@ -496,23 +522,20 @@ function UserAuthority({
       ...(limitsEditable
         ? Object.fromEntries(
             Object.entries(inferenceLimits).filter(
-              ([key, value]) =>
-                value !== undefined && value !== baseline[key as keyof typeof baseline],
+              ([key, value]) => value !== undefined && value !== user[key as keyof typeof user],
             ),
           )
         : {}),
-      ...(profileEditable && endpoint !== undefined && endpoint !== baseline.endpoint_limit
+      ...(profileEditable && endpoint !== undefined && endpoint !== user.endpoint_limit
         ? { endpoint_limit: endpoint }
         : {}),
-      ...(profileEditable && draft.lang && draft.lang !== baseline.lang
-        ? { lang: draft.lang }
-        : {}),
-      ...(role === 'admin' && draft.discordGatePolicy !== baseline.discord_gate_policy
+      ...(profileEditable && draft.lang && draft.lang !== user.lang ? { lang: draft.lang } : {}),
+      ...(role === 'admin' && draft.discordGatePolicy !== user.discord_gate_policy
         ? { discord_gate_policy: draft.discordGatePolicy }
         : {}),
     };
     const levelBody = { mode: 'profile', level: draft.level ? Number(draft.level) : null };
-    let revision = baseline.revision;
+    let revision = user.revision;
     setCoordinating(true);
     try {
       if (profileChanged) {
@@ -845,7 +868,7 @@ function UserAuthority({
               </Fold>
               {limitsEditable ? (
                 <InferenceLimitFields
-                  user={baseline}
+                  user={user}
                   limits={limits}
                   blockedInheritedLimits={cannotInherit}
                   value={draft.inferenceLimits}
@@ -944,6 +967,21 @@ function UserAuthority({
                   </Field>
                 ) : null}
               </Fields>
+              {levelChanged && draft.level === '5' && (
+                <Note tone="info">{t('management.permissions.promoteAgain')}</Note>
+              )}
+              {levelChanged && permissionDirty && (
+                <Note
+                  tone="warn"
+                  action={
+                    <Button size="sm" type="button" onClick={() => setTab('permissions')}>
+                      {t('management.permissions.title')}
+                    </Button>
+                  }
+                >
+                  {t('management.permissions.unsavedOnDemotion')}
+                </Note>
+              )}
               {invalidLimits ? (
                 <p className="field-error" role="alert">
                   {t('management.users.limitInvalid')}
@@ -967,18 +1005,13 @@ function UserAuthority({
                   <section className="user-save-result" aria-label={t(label)} key={label}>
                     <h3>{t(label)}</h3>
                     <OutcomeNote
-                      outcome={profileOutcome(
-                        operation.outcome,
-                        () => void (operation.isSuccess ? operation.refresh() : operation.check()),
-                      )}
+                      outcome={profileOutcome(operation.outcome, () => checkProfile(operation))}
                     />
                     {operation.error ? <ErrorState error={operation.error} /> : null}
                     {operation.refreshError ? (
                       <ErrorState
                         error={operation.refreshError}
-                        onRetry={() =>
-                          void (operation.isSuccess ? operation.refresh() : operation.check())
-                        }
+                        onRetry={() => checkProfile(operation)}
                       />
                     ) : null}
                   </section>
@@ -1262,6 +1295,7 @@ function UserAuthority({
             role={role}
             account={account}
             userId={user.id}
+            refreshUser={refresh}
             onDirtyChange={setPermissionDirty}
           />
         </section>
@@ -1979,14 +2013,13 @@ export function UserManagement({
                                 level: entry.user.level.effective,
                               })}
                           {entry.account_state !== 'deleted' &&
-                            entry.user.level.effective === 5 &&
-                            (role === 'admin' || actorLevel === 6) && (
+                            mayEditGrants(entry.user, role, actorLevel, account) && (
                               <button
                                 type="button"
                                 className="user-list-grants"
                                 disabled={!scopeReady || users.isFetching}
                                 onClick={() => selectUser(entry.user.id, true)}
-                                aria-label={t('management.permissions.reviewFor', {
+                                aria-label={t('management.permissions.openFor', {
                                   name: entry.user.username,
                                 })}
                               >
