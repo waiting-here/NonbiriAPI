@@ -28,12 +28,29 @@ func (s *Service) RunForaging(ctx context.Context) {
 	random := randv2.New(randv2.NewChaCha8(seed))
 	timer := time.NewTimer(forageStep)
 	defer timer.Stop()
+	receipts := time.NewTimer(forageStep)
+	defer receipts.Stop()
 	var cursor string
 	var started time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-receipts.C:
+			// Receipt expiry follows wall time even while the game is closed.
+			// Catch up in small batches without scheduling extra foraging trips.
+			sweep, cancel := context.WithTimeout(ctx, time.Second)
+			full, err := s.retainReceipts(sweep)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				slog.Error("whale receipt cleanup failed", "err", err)
+			}
+			if full {
+				receipts.Reset(time.Second)
+			} else {
+				receipts.Reset(forageStep)
+			}
+			continue
 		case <-timer.C:
 		}
 		if cursor == "" {
