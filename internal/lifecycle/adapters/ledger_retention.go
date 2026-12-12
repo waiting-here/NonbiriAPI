@@ -2,9 +2,10 @@ package adapters
 
 import (
 	"context"
-	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"errors"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 )
@@ -19,5 +20,8 @@ func (a *LedgerRetention) Retain(ctx context.Context, now int64, limit int, dead
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	result, err := ledger.RetainDetails(ctx, a.store, now, limit)
+	if errors.Is(err, ledger.ErrInvariant) {
+		return lifecycle.WorkResult{}, errors.Join(lifecycle.ErrInvariant, err)
+	}
 	return lifecycle.WorkResult{Processed: result.Processed, More: result.More}, err
 }

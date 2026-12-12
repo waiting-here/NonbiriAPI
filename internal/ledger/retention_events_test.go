@@ -11,6 +11,55 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db/creditretention"
 )
 
+func TestRetentionStopsAtFirstUnexpiredOperation(t *testing.T) {
+	store := openLedgerTestStore(t)
+	ctx := t.Context()
+	tx := beginLedgerTestTx(t, store.DB())
+	user, wallet := seedLedgerUser(t, tx, "retention-order")
+	external, err := CodedAccount(ctx, tx, "external")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// IDs run in reverse, and the last timestamp is earlier than the second.
+	// The external account snapshots require replay in ledger sequence.
+	for i, at := range []int64{ledgerTestNow, ledgerTestNow + 1, ledgerTestNow} {
+		meta := Meta{OperationID: fmt.Sprintf("op_%021dA", 3-i), ActorUserID: user, CreatedAt: at}
+		p, err := NewAdminUserAdjustment(meta, wallet.ID, external.ID, AmountFromMilli(1), 0, Amount{}, "retention")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = Apply(ctx, tx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = tx.Exec(`UPDATE economy_audit_checkpoint SET last_ledger_seq=3,
+ first_ledger_seq=1,first_occurred_at=?,offset_minutes=0 WHERE id=1`, ledgerTestNow); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(age int64, want int, through int64) {
+		t.Helper()
+		got, err := RetainDetails(ctx, store, ledgerTestNow+DetailRetentionSeconds+age, 100)
+		if err != nil || got.Processed != want || got.More != (want > 0) {
+			t.Fatal(got, err)
+		}
+		verify := beginLedgerTestTx(t, store.DB())
+		defer verify.Rollback()
+		var seq, remaining int64
+		if err = verify.QueryRow(`SELECT through_seq,(SELECT count(*) FROM credit_entries) FROM credit_compaction WHERE id=1`).Scan(&seq, &remaining); err != nil || seq != through || remaining != 2*(3-through) {
+			t.Fatal(seq, remaining, err)
+		}
+		if err := ValidateRecovery(ctx, verify); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(0, 1, 1)
+	check(0, 0, 1)
+	check(1, 2, 3)
+}
+
 // Exercise the same released SQLite receipt constraints and triggers as a
 // deployed instance, including recovery after closing the last connection.
 func TestRetentionRevisitsOnlyChangedReceipts(t *testing.T) {
