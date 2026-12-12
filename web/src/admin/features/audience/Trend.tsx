@@ -1,6 +1,7 @@
+import { ReportPeriod } from '../ReportPeriod';
 import { useId, useState } from 'react';
 import { Segmented } from '@shared/components/ui';
-import { partialHistory, periodTitle, type Grain, type Report } from './report';
+import { partialHistory, periodTitle, periodDates, type Grain, type Report } from './report';
 import { useStatsCopy } from './copy';
 
 function scale(max: number) {
@@ -89,7 +90,7 @@ export function Trend({
         </div>
       </div>
       <div className="activity-cursor">
-        <span>{periodTitle(target)}</span>
+        <ReportPeriod dates={periodDates(target)} />
         <b>
           {caption} {format(data[active])}
         </b>
@@ -223,7 +224,9 @@ export function Trend({
             <tbody>
               {trend.map((w, i) => (
                 <tr key={w.from}>
-                  <th scope="row">{periodTitle(w)}</th>
+                  <th scope="row">
+                    <ReportPeriod dates={periodDates(w)} />
+                  </th>
                   <td>
                     {format(dataForPeriod(w))}
                     {note(w) && <small>{note(w)}</small>}

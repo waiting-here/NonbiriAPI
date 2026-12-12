@@ -1,3 +1,4 @@
+import { ReportPeriod } from '../ReportPeriod';
 import { useTranslation } from 'react-i18next';
 import { Fold, Panel, PanelBody } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -11,7 +12,7 @@ import {
   net,
   incoming,
   outgoing,
-  rangeLabel,
+  rangeDates,
   walletShare,
   type Basis,
 } from './flow';
@@ -106,7 +107,9 @@ export function Overview({
     const first = metadata.coverage.first_occurred_at;
     return (
       <div className="audit-periods" role="status">
-        <strong>{rangeLabel(from, to, offset)}</strong>
+        <strong>
+          <ReportPeriod dates={rangeDates(from, to, offset)} />
+        </strong>
         <span>
           {from > metadata.snapshot_at
             ? t(
@@ -130,7 +133,9 @@ export function Overview({
       <div className="audit-periods">
         <span>
           {retained ? t('上次查询', 'Previous query') : t('本期', 'Period')}{' '}
-          <strong>{rangeLabel(from, to, offset)}</strong>
+          <strong>
+            <ReportPeriod dates={rangeDates(from, to, offset)} />
+          </strong>
         </span>
         {previous === undefined || wallets === undefined ? (
           <span role="status">
@@ -141,7 +146,8 @@ export function Overview({
           </span>
         ) : previous ? (
           <span>
-            {t('上期', 'Previous')} {rangeLabel(previous.from, previous.to, offset)}
+            {t('上期', 'Previous')}{' '}
+            <ReportPeriod dates={rangeDates(previous.from, previous.to, offset)} />
           </span>
         ) : (
           <span>

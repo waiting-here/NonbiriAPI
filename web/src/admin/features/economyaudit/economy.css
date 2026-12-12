@@ -108,6 +108,11 @@
 .economy-audit .audit-warning {
   color: var(--nb-color-danger);
 }
+.economy-audit .credit-number {
+  display: inline-block;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
 .economy-audit .audit-figure .credit-number {
   color: inherit;
   font-size: inherit;
@@ -460,12 +465,15 @@
   border-radius: 0;
   padding-block: var(--nb-space-1);
 }
-.economy-audit .audit-operation.nb-fold--plain:not(:has(.nb-fold__meta)) > summary {
+.economy-audit .audit-operation.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) {
   width: 100%;
   margin-inline: 0;
   padding: var(--nb-space-2);
 }
-.economy-audit .audit-operation.nb-fold--plain:not(:has(.nb-fold__meta)) .nb-fold__title {
+.economy-audit
+  .audit-operation.nb-fold--plain
+  > summary:not(:has(> .nb-fold__meta))
+  > .nb-fold__title {
   display: grid;
   flex: 1;
   min-width: 0;

@@ -127,8 +127,12 @@ export function utcLabel(minutes: number) {
   );
 }
 
+export function periodDates(p: Period): [string, string?] {
+  return p.days === 1 ? [p.from] : [p.from, p.through];
+}
+
 export function periodTitle(p: Period) {
-  return p.days === 1 ? p.from : p.from + ' – ' + p.through;
+  return periodDates(p).join(' – ');
 }
 
 export function points(milli: string, language = 'en') {

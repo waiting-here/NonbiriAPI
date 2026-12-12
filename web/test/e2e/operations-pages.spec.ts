@@ -623,6 +623,14 @@ test('administrator dashboard accepts the runtime activity day contract', async 
   });
 
   await page.goto(`${ADMIN_ORIGIN}/`);
+  await expect(page.getByRole('link', { name: '查看活跃人数' })).toHaveAttribute(
+    'href',
+    '/activity-stats',
+  );
+  await expect(page.getByRole('link', { name: '查看积分收支' })).toHaveAttribute(
+    'href',
+    '/economy-audit',
+  );
   const activity = page
     .locator('.nb-fold')
     .filter({ has: page.locator('summary').filter({ hasText: '近期签到与游戏记录' }) });

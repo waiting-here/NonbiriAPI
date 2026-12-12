@@ -455,6 +455,17 @@
 .activity-cleanup dd small {
   font-size: 0.8rem;
 }
+.activity-balance {
+  container: balance / inline-size;
+}
+.activity-cleanup .activity-balance strong {
+  min-width: 0;
+  font-size: clamp(1rem, 11cqi, 1.95rem);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  white-space: nowrap;
+}
 .activity-builder {
   container: rules/inline-size;
 }
@@ -548,7 +559,13 @@
 }
 @container audience (max-width:65rem) {
   .activity-cleanup dl {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .activity-cleanup dl > div {
+    grid-column: span 2;
+  }
+  .activity-cleanup dl > .activity-balance {
+    grid-column: span 3;
   }
   .activity-cleanup dl > div:nth-child(4) {
     padding-inline-start: 0;
@@ -588,11 +605,15 @@
   .activity-cleanup dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .activity-cleanup dl > div:nth-child(4) {
-    padding-inline-start: var(--act-gap);
-    border-inline-start: var(--act-edge);
+  .activity-cleanup dl > div,
+  .activity-cleanup dl > .activity-balance {
+    grid-column: auto;
   }
-  .activity-cleanup dl > div:nth-child(odd) {
+  .activity-cleanup dl > div:first-child {
+    grid-column: 1 / -1;
+    padding-inline-end: 0;
+  }
+  .activity-cleanup dl > div:nth-child(even) {
     padding-inline-start: 0;
     border: 0;
   }
@@ -662,6 +683,21 @@
   }
   .activity-breakdown td {
     flex-basis: 28%;
+  }
+}
+@container audience (max-width:30rem) {
+  .activity-cleanup dl > div.activity-balance {
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+  }
+  .activity-cleanup .activity-balance dd {
+    align-items: center;
+    justify-content: space-between;
+  }
+  .activity-cleanup .activity-balance strong {
+    flex: 0 1 auto;
+    font-size: 1.38rem;
   }
 }
 @container audience (max-width:21rem) {

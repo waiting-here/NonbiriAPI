@@ -1,3 +1,4 @@
+import { ReportPeriod } from '../ReportPeriod';
 import { useState } from 'react';
 import { Icon } from '@shared/components/Icon';
 import { Button, Toggle } from '@shared/components/ui';
@@ -5,7 +6,7 @@ import { CriteriaEditor } from './CriteriaEditor';
 import { criteriaTitle, options } from './criteria';
 import {
   equalSet,
-  periodTitle,
+  periodDates,
   shift,
   siteStamp,
   utcLabel,
@@ -92,7 +93,7 @@ export function Filters({
             onClick={expanded}
           >
             <Icon name="calendar" />
-            {selected < 0 ? periodTitle(period) : tr('dateRange')}
+            {selected < 0 ? <ReportPeriod dates={periodDates(period)} /> : tr('dateRange')}
           </Button>
         </div>
         {offset_minutes != null && (

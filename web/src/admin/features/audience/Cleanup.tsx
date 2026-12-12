@@ -1,6 +1,7 @@
+import { ReportPeriod } from '../ReportPeriod';
 import { Link } from 'react-router';
 import { Panel } from '@shared/components/ui';
-import { auditLink, auditView, periodTitle, points, siteStamp, type Report } from './report';
+import { auditLink, auditView, periodDates, points, siteStamp, type Report } from './report';
 import { useStatsCopy } from './copy';
 
 export function Cleanup({ report, retained }: { report: Report; retained: boolean }) {
@@ -19,7 +20,7 @@ export function Cleanup({ report, retained }: { report: Report; retained: boolea
           <h2>
             {tr('cleanup')}{' '}
             <small>
-              {tr('entire')} · {periodTitle(report.period)}
+              {tr('entire')} · <ReportPeriod dates={periodDates(report.period)} />
             </small>
           </h2>
           <Link to="/inactivity-policy">{tr('policy')}</Link>
@@ -67,7 +68,7 @@ export function Cleanup({ report, retained }: { report: Report; retained: boolea
             const link = !retained && auditLink(report, key);
             const action = auditView(report) === 'series' ? tr('openSeries') : tr('openAudit');
             return (
-              <div key={key}>
+              <div key={key} className="activity-balance">
                 <dt>{tr(key)}</dt>
                 <dd>
                   <strong>{points(value, language)}</strong>

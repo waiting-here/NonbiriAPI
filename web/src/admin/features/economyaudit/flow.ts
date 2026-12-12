@@ -139,14 +139,15 @@ export function atSite(at: number, offset: number) {
   return siteDateTime(at, offset).replace('T', ' ');
 }
 export function rangeLabel(from: number, to: number, offset: number) {
+  return rangeDates(from, to, offset).join(' – ');
+}
+export function rangeDates(from: number, to: number, offset: number): [string, string?] {
   const a = atSite(from, offset),
     b = atSite(to - 1, offset);
   const days = a.endsWith('00:00:00') && b.endsWith('23:59:59');
-  if (days)
-    return a.slice(0, 10) === b.slice(0, 10)
-      ? a.slice(0, 10)
-      : a.slice(0, 10) + ' – ' + b.slice(0, 10);
-  return a + ' – ' + (a.slice(0, 10) === b.slice(0, 10) ? b.slice(11) : b);
+  const sameDay = a.slice(0, 10) === b.slice(0, 10);
+  if (days) return sameDay ? [a.slice(0, 10)] : [a.slice(0, 10), b.slice(0, 10)];
+  return [a, sameDay ? b.slice(11) : b];
 }
 
 // A missing day outside the recorded history is different from a day

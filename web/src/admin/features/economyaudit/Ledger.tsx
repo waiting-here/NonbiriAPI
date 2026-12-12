@@ -1,3 +1,4 @@
+import { ReportPeriod } from '../ReportPeriod';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -10,7 +11,7 @@ import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
 import { useAdminSession } from '../../data';
 import { getOperations, type AuditFilter, type Operations } from './api';
 import { assetLabel, channelLabel, accountLabel, reasonLabel, useEconomyText } from './copy';
-import { atSite, entryNets, rangeLabel } from './flow';
+import { atSite, entryNets, rangeDates } from './flow';
 import { AuditErrorState, Figure } from './AuditParts';
 
 type Operation = Operations['data'][number];
@@ -238,7 +239,13 @@ export function Ledger({
               <span>
                 {t('明细查询范围', 'Ledger range')}{' '}
                 <strong>
-                  {rangeLabel(data.metadata.from, data.metadata.to, data.metadata.offset_minutes)}
+                  <ReportPeriod
+                    dates={rangeDates(
+                      data.metadata.from,
+                      data.metadata.to,
+                      data.metadata.offset_minutes,
+                    )}
+                  />
                 </strong>
               </span>
               {data.metadata.to > data.metadata.snapshot_at + 1 && (

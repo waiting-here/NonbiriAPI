@@ -1,3 +1,4 @@
+import { ReportPeriod } from '../ReportPeriod';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   CategoryScale,
@@ -14,7 +15,7 @@ import { displayAmount, siteDateTime, type Metrics, type Series } from './api';
 import { chartAmountAtRatio, chartRatio, chartDivisor } from './chartMath';
 import { assetLabel, useEconomyText } from './copy';
 import { useTranslation } from 'react-i18next';
-import { net, magnitude, creditUnit, rangeLabel, hasTimeCoverage } from './flow';
+import { net, magnitude, creditUnit, rangeDates, hasTimeCoverage } from './flow';
 import { formatCompact } from '@shared/utils/formatNumber';
 import { Button, Fold } from '@shared/components/ui';
 import { CreditNumber } from '@shared/components/CreditNumber';
@@ -99,9 +100,10 @@ export function EconomyTrendChart({
     [points, series.metadata.offset_minutes],
   );
   const covered = selectedPoint ? hasTimeCoverage(selectedPoint, series.metadata) : false;
-  const selectedLabel = selectedPoint
-    ? rangeLabel(selectedPoint.start, selectedPoint.end, series.metadata.offset_minutes)
-    : '';
+  const dates = selectedPoint
+    ? rangeDates(selectedPoint.start, selectedPoint.end, series.metadata.offset_minutes)
+    : undefined;
+  const selectedLabel = dates?.join(' – ') ?? '';
   const gapText = selectedLabel + ' · ' + t('不在记录范围内', 'Outside recorded history');
   const selectedText =
     selectedPoint && !covered
@@ -334,11 +336,13 @@ export function EconomyTrendChart({
             />
           </div>
           <output className="audit-chart-selection" aria-live="polite">
-            {selectedPoint && !covered ? (
-              gapText
-            ) : selectedPoint ? (
+            {dates && !covered ? (
               <>
-                {selectedLabel} · {one}{' '}
+                <ReportPeriod dates={dates} /> · {t('不在记录范围内', 'Outside recorded history')}
+              </>
+            ) : dates && selectedPoint ? (
+              <>
+                <ReportPeriod dates={dates} /> · {one}{' '}
                 <CreditNumber value={displayAmount(String(amount(selectedPoint.metrics, first)))} />{' '}
                 · {two}{' '}
                 <CreditNumber

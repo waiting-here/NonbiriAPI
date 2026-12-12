@@ -1,9 +1,11 @@
+import { ReportPeriod } from '../ReportPeriod';
 import { EmptyState } from '@shared/components/States';
 import { useStatsCopy } from './copy';
 import {
   coverageStart,
   partialHistory,
   periodTitle,
+  periodDates,
   siteStamp,
   type Period,
   type Report,
@@ -43,7 +45,7 @@ export function Counts({ report }: { report: Report }) {
                 <small>{tr('unavailable')}</small>
               ) : (
                 <>
-                  <span>{periodTitle(w)}</span>
+                  <ReportPeriod dates={periodDates(w)} />
                   {w.observed < w.days ? (
                     <small>{tr('observed', { days: w.observed })}</small>
                   ) : (

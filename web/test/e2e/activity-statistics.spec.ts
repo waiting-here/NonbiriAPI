@@ -17,42 +17,54 @@ function windowEnding(active: number, days: number, through = today): Period {
   };
 }
 function sample(params: URLSearchParams): Report {
-  const categories = [
-    ['login', 'login'],
-    ['charity', 'api'],
-    ['personal', 'api'],
-    ['setup', 'services'],
-    ['gacha', 'activities'],
-    ['bluewhale', 'games'],
-    ['fishing', 'games'],
-    ['gwent', 'games'],
-  ].map(([key, group], i) => ({
+  // Distinct counts across overlapping populations. Membership in a group
+  // can exceed that of any one item. It cannot exceed their sum.
+  const filters = params.getAll('any').map((list) => list.split(','));
+  const mixed = filters.length > 1;
+  const games = !mixed && filters[0]?.length === 3;
+  const login = filters[0]?.includes('login');
+  const row = (
+    key: string,
+    group: string,
+    day: number,
+    week: number,
+    month: number,
+    players: number,
+    both: number,
+  ) => ({
     key,
     group,
-    day: 320 - i * 21,
-    week: 550 - i * 24,
-    month: 1130 - i * 53,
-    period: 1130 - i * 53,
-    matching: 215 - i * 11,
-  }));
-  const groups = [...new Set(categories.map((item) => item.group))].map((key, i) => ({
-    ...categories[i],
-    key,
-    group: key,
-  }));
-  const filters = params.getAll('any').map((list) => list.split(','));
+    day,
+    week,
+    month,
+    period: month,
+    matching: mixed ? both : games ? players : key === 'login' && !login ? 11058 : month,
+  });
+  const categories = [
+    row('login', 'login', 2100, 5310, 14100, 720, 196),
+    row('charity', 'api', 1270, 2530, 9065, 540, 112),
+    row('personal', 'api', 586, 1725, 4980, 326, 219),
+    row('setup', 'services', 362, 910, 3604, 212, 83),
+    row('gacha', 'activities', 417, 1130, 2951, 238, 0),
+    row('bluewhale', 'games', 134, 352, 608, 608, 166),
+    row('fishing', 'games', 88, 191, 420, 420, 92),
+    row('gwent', 'games', 64, 118, 339, 339, 74),
+  ];
+  const groups = [
+    categories[0],
+    row('api', 'api', 1638, 3294, 10561, 681, 219),
+    row('services', 'services', 362, 910, 3604, 212, 83),
+    row('activities', 'activities', 417, 1130, 2951, 238, 0),
+    row('games', 'games', 238, 514, 789, 789, 219),
+  ];
   if (!filters.length)
     filters.push(categories.filter((row) => row.key !== 'login').map((row) => row.key));
   const without = params.get('without')?.split(',') ?? [];
-  const mixed = filters.length > 1;
-  const period = windowEnding(
-    mixed ? 219 : filters[0].includes('login') ? 15390 : filters[0].length === 3 ? 789 : 12348,
-    30,
-  );
+  const period = windowEnding(mixed ? 219 : login ? 15390 : games ? 789 : 12348, 30);
   const trend = Array.from({ length: 30 }, (_, index) => {
     const day = new Date(Date.parse(period.from) + index * 86400000).toISOString().slice(0, 10);
     const entry = windowEnding(
-      mixed ? 69 : 1920 + Math.round(385 * Math.cos(index / 1.68)),
+      mixed ? 69 : games ? 238 : (login ? 2440 : 1920) + Math.round(385 * Math.cos(index / 1.68)),
       1,
       day,
     );
@@ -72,7 +84,7 @@ function sample(params: URLSearchParams): Report {
     period: { ...period, observed: 26 },
     previous: { ...windowEnding(0, 30, '2026-11-12'), observed: 0 },
     day: trend[29],
-    week: windowEnding(mixed ? 145 : 3760, 7),
+    week: windowEnding(mixed ? 145 : games ? 514 : login ? 6120 : 3760, 7),
     month: { ...period, observed: 26 },
     trend,
     cleanup: {
@@ -100,13 +112,29 @@ async function install(page: Page) {
     await route.fulfill({ json: sample(new URL(request.url()).searchParams) });
   });
 }
-for (const width of [1440, 390]) {
+for (const width of [1440, 390, 344, 768]) {
   test(
     'participation filters combine actions and keep cleanup sitewide at ' + width,
     async ({ page }) => {
+      if (width !== 390)
+        await page.addInitScript(
+          (dark) => {
+            localStorage.setItem('nb.lang', 'zh');
+            localStorage.setItem('nb.theme', dark ? 'dark' : 'light');
+          },
+          width === 344 || width === 1440,
+        );
       await install(page);
       await page.setViewportSize({ width, height: 860 });
       await page.goto(ADMIN_ORIGIN + '/activity-stats');
+      const capture = async (name: string, fullPage = false) => {
+        if (process.env.NONBIRI_VISUAL_DIR)
+          await page.screenshot({
+            path: `${process.env.NONBIRI_VISUAL_DIR}/active-${name}-${width}.png`,
+            animations: 'disabled',
+            fullPage,
+          });
+      };
       const cards = page.locator('.activity-topline');
       await expect(cards).toContainText(/12,?348/);
       const copy = (await page.locator('html').getAttribute('lang'))?.startsWith('zh')
@@ -115,6 +143,14 @@ for (const width of [1440, 390]) {
       const overview = page.locator('#activity-filters');
       const logins = overview.getByRole('switch', { name: copy.includeLogin });
       await expect(logins).not.toBeChecked();
+      await capture('summary', true);
+      for (const date of await cards.locator('time').all()) {
+        expect(
+          await date.evaluate(
+            (item) => item.clientHeight <= parseFloat(getComputedStyle(item).lineHeight) + 2,
+          ),
+        ).toBe(true);
+      }
       if (width === 390) await overview.getByText(copy.includeLogin, { exact: true }).click();
       else await logins.press('Space');
       await expect(logins).toBeChecked();
@@ -128,6 +164,7 @@ for (const width of [1440, 390]) {
       await modal.getByRole('checkbox', { name: copy.source_personal }).check();
       await modal.getByRole('button', { name: copy.excludeRule }).click();
       await modal.getByRole('checkbox', { name: copy.source_gacha }).check();
+      await capture('conditions');
       await modal.getByRole('button', { name: copy.apply }).click();
       await expect(cards.locator('strong').first()).toHaveText('219');
       expect(new URL(page.url()).searchParams.getAll('any')).toEqual([
@@ -143,6 +180,16 @@ for (const width of [1440, 390]) {
       const cleanup = page.locator('#cleanup');
       await expect(cleanup).toContainText(copy.deidentified);
       await expect(cleanup).toContainText('33.005');
+      const amount = cleanup.locator('.activity-balance strong').first();
+      await expect(amount).toHaveText('123,456,789.123');
+      expect(
+        await amount.evaluate(
+          (item) =>
+            item.scrollWidth <= item.clientWidth + 1 &&
+            item.clientHeight <= parseFloat(getComputedStyle(item).lineHeight) + 2,
+        ),
+      ).toBe(true);
+      await capture('combined', true);
       const link = cleanup.getByRole('link', { name: new RegExp(copy.game) });
       const audit = new URL((await link.getAttribute('href')) ?? '', page.url());
       expect(audit.pathname).toBe('/economy-audit');
