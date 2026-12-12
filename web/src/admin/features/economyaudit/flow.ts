@@ -11,7 +11,7 @@ import {
 } from './api';
 import type { Text } from './copy';
 
-export type Basis = 'wallet' | 'supply';
+export type Basis = 'circulation' | 'wallet' | 'supply';
 export type SortBy = 'impact' | 'change' | 'incoming' | 'outgoing' | 'operations';
 
 export const zeroMetrics: Metrics = {
@@ -21,13 +21,30 @@ export const zeroMetrics: Metrics = {
   user_expense: '0',
   internal_transfer: '0',
   operations: '0',
+  platform_in: '0',
+  platform_out: '0',
 };
 
-export const incoming = (m: Metrics, basis: Basis) =>
-  BigInt(basis === 'wallet' ? m.user_income : m.issued);
-export const outgoing = (m: Metrics, basis: Basis) =>
-  BigInt(basis === 'wallet' ? m.user_expense : m.reclaimed);
-export const net = (m: Metrics, basis: Basis) => incoming(m, basis) - outgoing(m, basis);
+// The two visible terms of each equation. Net issuance and net platform
+// receipts can both be negative. Showing their difference avoids counting a
+// charge again when its platform balance is retired in a later batch.
+export function firstTerm(m: Metrics, basis: Basis) {
+  if (basis === 'circulation') return BigInt(m.issued) - BigInt(m.reclaimed);
+  return BigInt(basis === 'wallet' ? m.user_income : m.issued);
+}
+export function secondTerm(m: Metrics, basis: Basis) {
+  if (basis === 'circulation')
+    return m.platform_in == null || m.platform_out == null
+      ? null
+      : BigInt(m.platform_in) - BigInt(m.platform_out);
+  return BigInt(basis === 'wallet' ? m.user_expense : m.reclaimed);
+}
+export function net(m: Metrics, basis: 'wallet' | 'supply'): bigint;
+export function net(m: Metrics, basis: Basis): bigint | null;
+export function net(m: Metrics, basis: Basis) {
+  const b = secondTerm(m, basis);
+  return b === null ? null : firstTerm(m, basis) - b;
+}
 export const magnitude = (v: bigint) => (v < 0n ? -v : v);
 
 export function signed(value: bigint) {
@@ -64,8 +81,13 @@ export type Contribution = {
 };
 
 function addMetrics(a: Metrics, b: Metrics) {
-  for (const key of Object.keys(zeroMetrics) as (keyof Metrics)[])
-    a[key] = String(BigInt(a[key]) + BigInt(b[key]));
+  for (const key of Object.keys(zeroMetrics) as (keyof Metrics)[]) {
+    const l = a[key],
+      r = b[key];
+    if (l == null || r == null) {
+      if (key === 'platform_in' || key === 'platform_out') a[key] = null;
+    } else a[key] = String(BigInt(l) + BigInt(r));
+  }
 }
 
 // A reserve and its release can hit different operations in the same business.
@@ -98,9 +120,25 @@ export function contributions(
   return [...parts.values()];
 }
 
+type Pair = { channel: string; general?: Metrics; game?: Metrics };
+
+export function pairCredits(general: readonly Channel[], game: readonly Channel[]) {
+  const rows = new Map<string, Pair>();
+  for (const asset of ['general', 'game'] as const) {
+    for (const part of contributions(asset === 'general' ? general : game, null, 'channel')) {
+      const row: Pair = rows.get(part.channel) ?? { channel: part.channel };
+      row[asset] = part.current;
+      rows.set(row.channel, row);
+    }
+  }
+  return Array.from(rows.values());
+}
+
 export function impact(part: Contribution, basis: Basis, change: boolean) {
   const value = net(part.current, basis);
-  return change && part.prior ? value - net(part.prior, basis) : value;
+  if (!change || !part.prior) return value;
+  const before = net(part.prior, basis);
+  return value === null || before === null ? null : value - before;
 }
 
 export function ranked(items: Contribution[], basis: Basis, sort: SortBy) {
@@ -109,15 +147,20 @@ export function ranked(items: Contribution[], basis: Basis, sort: SortBy) {
       case 'operations':
         return BigInt(item.current.operations);
       case 'incoming':
-        return incoming(item.current, basis);
+        return firstTerm(item.current, basis);
       case 'outgoing':
-        return outgoing(item.current, basis);
-      default:
-        return magnitude(impact(item, basis, sort === 'change'));
+        return secondTerm(item.current, basis);
+      default: {
+        const v = impact(item, basis, sort === 'change');
+        return v === null ? null : magnitude(v);
+      }
     }
   };
   return [...items].sort((a, b) => {
-    const diff = value(b) - value(a);
+    const l = value(a),
+      r = value(b);
+    if (l === null || r === null) return l === r ? 0 : l === null ? 1 : -1;
+    const diff = r - l;
     return diff < 0n ? -1 : diff > 0n ? 1 : 0;
   });
 }
@@ -126,13 +169,15 @@ export function ranked(items: Contribution[], basis: Basis, sort: SortBy) {
 // A multi-asset operation never mixes its component currencies.
 export function entryNets(entries: Operations['data'][number]['entries'], asset: Asset) {
   let wallet = 0n,
-    supply = 0n;
+    supply = 0n,
+    circulation = 0n;
   for (const e of entries) {
     if (e.asset !== asset) continue;
     if (e.account_kind === 'user') wallet += BigInt(e.delta);
     if (e.account_kind === 'external') supply -= BigInt(e.delta);
+    else if (e.account_kind !== 'platform' || e.reserve) circulation += BigInt(e.delta);
   }
-  return { wallet, supply };
+  return { wallet, supply, circulation };
 }
 
 export function atSite(at: number, offset: number) {

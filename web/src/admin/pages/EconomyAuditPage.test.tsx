@@ -5,6 +5,8 @@ import { renderWithProviders } from '../../../test/unit/support';
 import { EconomyAuditPage } from './EconomyAuditPage';
 
 const metrics = {
+  platform_in: '0',
+  platform_out: '0',
   issued: '9007199254740993123',
   reclaimed: '0',
   user_income: '9007199254740993123',
@@ -456,6 +458,8 @@ it('uses one snapshot for the trend and its ranked sources and drills from net t
           metadata: meta,
           reconciliation: {
             ...summary.reconciliation,
+            circulating_opening_net: '200000',
+            circulating_closing_net: '210500',
             wallet_opening_net: '100000',
             wallet_closing_net: '108500',
             interval_opening_net: '200000',
@@ -497,10 +501,13 @@ it('uses one snapshot for the trend and its ranked sources and drills from net t
   const metric = await screen.findByText('Net wallet change');
   expect(metric.nextElementSibling).toHaveTextContent('+8.5 credits');
   expect(metric).toHaveTextContent('Up 8.5% since start');
-  expect(screen.getByText('Net issued sitewide')).toHaveTextContent('Up 5.3% since start');
-  expect(screen.getByText('Net issued sitewide').nextElementSibling).toHaveTextContent(
-    '+10.5 credits',
+  expect(screen.getByText('Change in circulation', { selector: 'dt' })).toHaveTextContent(
+    'Up 5.3% since start',
   );
+  expect(
+    screen.getByText('Change in circulation', { selector: 'dt' }).nextElementSibling,
+  ).toHaveTextContent('+10.5 credits');
+  await view.user.click(screen.getByRole('radio', { name: 'Wallets' }));
   expect(screen.getByText('Top 1%').parentElement).toHaveTextContent('240 wallets');
   await view.user.click(screen.getByRole('button', { name: 'Change vs previous' }));
   expect(screen.getByRole('button', { name: /Daily welfare/ })).toHaveTextContent('-60 credits');

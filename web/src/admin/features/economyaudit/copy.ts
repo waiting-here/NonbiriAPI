@@ -22,7 +22,11 @@ export function assetLabel(asset: Asset, t: Text) {
   }[asset];
 }
 const channels: Record<string, readonly [zh: string, en: string]> = {
-  admin: ['后台调账与奖励', 'Administrator adjustments'],
+  admin: ['后台调账与早期奖励', 'Adjustments and earlier rewards'],
+  site_reward: ['站内派发', 'Site rewards'],
+  redemption_code: ['兑换码', 'Redemption codes'],
+  attendance: ['签到活动', 'Check-in events'],
+  treasury: ['平台积分与专款', 'Platform credits and funding'],
   account: ['账号删除', 'Account deletion'],
   checkin: ['签到', 'Check-in'],
   welfare: ['每日低保', 'Daily welfare'],
@@ -57,7 +61,20 @@ export function channelLabel(channel: string, t: Text) {
 // Only public, known operation/channel pairs belong in a shareable URL.
 // Future operation names stay readable but survive navigation in history state.
 const reasons: Record<string, readonly [channel: string | null, zh: string, en: string]> = {
-  reward_grant: ['admin', '奖励发放', 'Reward grant'],
+  reward_grant: ['admin', '早期奖励（未细分）', 'Earlier unclassified rewards'],
+  site_reward: ['site_reward', '普通派发', 'Standard delivery'],
+  redemption_code: ['redemption_code', '普通兑换', 'Standard redemption'],
+  attendance_tier: ['attendance', '签到档位奖励', 'Attendance milestone'],
+  funded_site_reward: ['site_reward', '专款派发', 'Funded delivery'],
+  funded_redemption_code: ['redemption_code', '专款兑换', 'Funded redemption'],
+  platform_issue: ['treasury', '增发到平台', 'Issue to platform'],
+  platform_retire: ['treasury', '销毁平台持有', 'Retire platform credits'],
+  platform_exchange: ['treasury', '平台两种积分互转', 'Platform conversion'],
+  fund_deposit: ['treasury', '拨入专款池', 'Allocate award funds'],
+  fund_return: ['treasury', '退回平台', 'Return unused funds'],
+  charity_retirement: ['charity', '公益实收批量销毁', 'Batch retirement of API fees'],
+  fishing_payout: ['fishing', '回收饵价并派奖', 'Retire bait costs and pay prizes'],
+  blackjack_payout: ['blackjack', '回收入场费并结算', 'Retire stakes and pay out'],
   admin_user_adjustment: ['admin', '调整用户余额', 'Wallet adjustment'],
   admin_pool_adjustment: ['admin', '调整奖池', 'Pool adjustment'],
   account_delete_zero: ['account', '余额归零', 'Clear balance'],
@@ -89,8 +106,8 @@ const reasons: Record<string, readonly [channel: string | null, zh: string, en: 
   duel_queue_release: [null, '退出排队退款', 'Queue refund'],
   duel_session_start: [null, '转入对局', 'Fund match'],
   duel_terminal: [null, '对局结算', 'Settle match'],
-  ai_ticket: [null, 'AI 对局门票', 'AI match ticket'],
-  ai_terminal: [null, 'AI 对局结算', 'Settle AI match'],
+  ai_ticket: [null, '旧版 AI 对局门票', 'Past paid AI match ticket'],
+  ai_terminal: [null, '旧版 AI 对局结算', 'Past paid AI match settlement'],
   blackjack_reserve: ['blackjack', '下注预扣', 'Bet hold'],
   blackjack_settle: ['blackjack', '对局结算', 'Settle match'],
   blackjack_release: ['blackjack', '退还预扣', 'Release hold'],
@@ -138,7 +155,7 @@ export function accountLabel(kind: 'user' | 'pool' | 'external' | 'platform', t:
   return {
     user: t('用户钱包', 'User wallet'),
     pool: t('奖池', 'Pool'),
-    platform: t('平台', 'Platform'),
+    platform: t('平台持有', 'Platform holdings'),
     external: t('发行与回收', 'Issuance and retirement'),
   }[kind];
 }

@@ -1,7 +1,8 @@
 import { ReportPeriod } from '../ReportPeriod';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { stationSessionWrite } from '@shared/charityManagement';
 import { formatCount } from '@shared/utils/formatNumber';
 import { Button, DataTable, Fold } from '@shared/components/ui';
 import { LoadingState, EmptyState } from '@shared/components/States';
@@ -15,6 +16,57 @@ import { atSite, entryNets, rangeDates } from './flow';
 import { AuditErrorState, Figure } from './AuditParts';
 
 type Operation = Operations['data'][number];
+
+function Note({ row }: { row: Operation }) {
+  const t = useEconomyText();
+  if (!row.note) return null;
+  if (row.classification.channel === 'treasury')
+    return (
+      <p className="audit-note">
+        <strong>
+          {row.admin_id
+            ? t('管理员', 'Administrator') + ' #' + row.admin_id
+            : t('管理员操作', 'Administrator action')}
+        </strong>{' '}
+        · {row.note}
+      </p>
+    );
+  if (row.kind !== 'charity_retirement') return null;
+  const b = readBatch(row.note);
+  if (!b) return null;
+  return (
+    <p className="audit-note">
+      <strong>
+        {formatCount(String(b.calls)).display} {t('笔结算', 'settlements')}
+      </strong>
+      {' · '}
+      {t('正常实收', 'Fees collected')} <Figure value={b.fees_milli} asset="general" />
+      {' · '}
+      {t('留给平台', 'Kept')} ({b.retain_bp / 100}%){' '}
+      <Figure value={b.retained_milli} asset="general" />
+      {' · '}
+      {t('另收罚金，全额销毁', 'Penalties retired in full')}{' '}
+      <Figure value={b.penalty_milli} asset="general" />
+    </p>
+  );
+}
+
+function readBatch(note: string) {
+  try {
+    const b = JSON.parse(note);
+    if (
+      ![b.fees_milli, b.penalty_milli, b.retained_milli].every(
+        (x) => typeof x === 'string' && /^\d{1,39}$/.test(x),
+      ) ||
+      !Number.isSafeInteger(b.calls) ||
+      !Number.isInteger(b.retain_bp)
+    )
+      return null;
+    return b;
+  } catch {
+    return null;
+  }
+}
 
 function Entries({ operation }: { operation: Operation }) {
   const t = useEconomyText();
@@ -36,7 +88,13 @@ function Entries({ operation }: { operation: Operation }) {
           header: t('账户', 'Account'),
           mobileLabel: t('账户', 'Account'),
           cell: 'meta',
-          render: (e) => (e.reserve ? t('预扣账户', 'Reserve') : accountLabel(e.account_kind, t)),
+          render: (e) =>
+            e.reserve
+              ? t('预扣账户', 'Reserve')
+              : e.account_kind === 'pool' &&
+                  (operation.kind.startsWith('fund_') || operation.kind.startsWith('funded_'))
+                ? t('专款池', 'Award fund')
+                : accountLabel(e.account_kind, t),
         },
         {
           key: 'user',
@@ -79,7 +137,16 @@ function OperationDetails({
   const t = useEconomyText();
   const { asset, offset_minutes } = metadata;
   const ids = [...new Set(row.entries.flatMap((e) => (e.user_id ? [e.user_id] : [])))];
-  const { wallet, supply } = entryNets(row.entries, asset);
+  const { wallet, supply, circulation } = entryNets(row.entries, asset);
+  const credits = asset === 'general' || asset === 'game';
+  const stake = row.kind === 'fishing_payout' || row.kind === 'blackjack_payout';
+  const selected = row.entries.filter((e) => e.asset === asset);
+  const cleared = selected.reduce((sum, e) => (e.reserve ? sum - BigInt(e.delta) : sum), 0n);
+  const treasury = row.classification.channel === 'treasury' || row.kind === 'charity_retirement';
+  const platform = selected.reduce(
+    (sum, e) => (e.account_kind === 'platform' && !e.reserve ? sum + BigInt(e.delta) : sum),
+    0n,
+  );
   return (
     <Fold
       plain
@@ -107,17 +174,41 @@ function OperationDetails({
                 : t('站内账户', 'Site account')}
           </span>
           <span className="audit-entry-value">
-            <span>{t('钱包', 'Wallet')}</span>
-            <Figure asset={asset} value={wallet} signed />
+            <span>{treasury ? t('平台', 'Platform') : t('钱包', 'Wallet')}</span>
+            <Figure asset={asset} value={treasury ? platform : wallet} signed />
           </span>
           <span className="audit-entry-value">
-            <span>{t('净发行', 'Net issued')}</span>
-            <Figure asset={asset} value={supply} signed />
+            <span>{credits ? t('流通', 'Circulation') : t('净发行', 'Net issued')}</span>
+            <Figure asset={asset} value={credits ? circulation : supply} signed />
           </span>
         </span>
       }
     >
-      {open && <Entries operation={row} />}
+      {open && (
+        <>
+          <Note row={row} />
+          {credits && (
+            <p className="audit-note">
+              {stake && (
+                <>
+                  {t('票款销毁', 'Stake retired')} <Figure value={cleared} asset={asset} /> ·{' '}
+                  {t('奖励与抽成', 'Payouts and cuts')}{' '}
+                  <Figure value={cleared + supply} asset={asset} /> ·{' '}
+                </>
+              )}
+              {t('净发行', 'Net issued')} <Figure value={supply} asset={asset} signed />
+              {!treasury && (
+                <>
+                  {' '}
+                  · {t('平台净入账', 'Net to platform')}{' '}
+                  <Figure value={platform} asset={asset} signed />
+                </>
+              )}
+            </p>
+          )}
+          <Entries operation={row} />
+        </>
+      )}
       {open && row.entries.some((e) => e.account_kind === 'external' && e.delta !== '0') && (
         <p className="audit-explainer">
           {t(
@@ -147,12 +238,15 @@ function OperationDetails({
 
 function EntryPage({
   filter,
+  locate,
   children,
 }: {
   filter: AuditFilter & { related?: string };
+  locate?: string;
   children: (data: Operations, pending: boolean) => ReactNode;
 }) {
   const t = useEconomyText();
+  const client = useQueryClient();
   const session = useAdminSession();
   const account = session.data?.admin.username;
   const [cursors, setCursors] = useState<string[]>([]);
@@ -166,15 +260,31 @@ function EntryPage({
   };
   const q = useQuery<Operations & { page: number }>({
     queryKey: ['admin', account, 'economy-operations', filter, cursor],
+    staleTime: 0,
     enabled: Boolean(account),
     placeholderData: (prev, query) => (query?.queryKey[1] === account ? prev : undefined),
     queryFn: async ({ signal }) => ({
-      ...(await getOperations({ ...filter, cursor }, signal)),
+      ...(await stationSessionWrite(client, 'admin', () =>
+        getOperations({ ...filter, cursor }, signal),
+      )),
       page: cursors.length + 1,
     }),
     retry: false,
   });
   const data = useRetainedQueryData(q, ['admin', account, 'economy-operations', filter]);
+  const located = useRef(false);
+  useEffect(() => {
+    if (!locate || !data || located.current) return;
+    const index = data.data.findIndex((row) => row.id === locate);
+    if (index < 0) return;
+    const summary = listStart.current?.querySelectorAll<HTMLElement>(
+      '.audit-lines .audit-operation > summary',
+    )[index];
+    if (!summary) return;
+    located.current = true;
+    summary.focus({ preventScroll: true });
+    summary.scrollIntoView?.({ block: 'center' });
+  }, [locate, data]);
   const retry = <AuditErrorState error={q.error} onRetry={() => void q.refetch()} />;
   if (!data) return q.error ? retry : <LoadingState />;
   const previous = q.data === undefined || q.isPlaceholderData;
@@ -216,17 +326,26 @@ function EntryPage({
 
 export function Ledger({
   filter,
+  initialEntry,
   showTotals,
   showAll,
 }: {
   filter: AuditFilter;
+  initialEntry?: string;
   showTotals: () => void;
   showAll: () => void;
 }) {
   const t = useEconomyText();
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>(() =>
+    initialEntry ? { [initialEntry]: true } : {},
+  );
+  const [selected, setSelected] = useState(initialEntry);
   return (
-    <EntryPage filter={filter}>
+    <EntryPage
+      key={selected ?? 'all'}
+      filter={selected ? { ...filter, related: selected } : filter}
+      locate={selected}
+    >
       {(data, pending) => {
         const detailStart = data.metadata.detail_retained_from;
         const expired = detailStart !== undefined && filter.to <= detailStart;
@@ -261,6 +380,11 @@ export function Ledger({
                   {assetLabel(filter.asset, t)} · {channelLabel(filter.channel ?? filter.kind, t)} ·{' '}
                   {reasonLabel(filter.kind, t)}
                 </strong>
+                {selected && (
+                  <Button size="sm" variant="link" onClick={() => setSelected(undefined)}>
+                    {t('查看同类流水', 'View related entries')}
+                  </Button>
+                )}
                 <Button size="sm" variant="link" onClick={showAll}>
                   {t('看本期全部流水', 'All entries for this period')}
                 </Button>

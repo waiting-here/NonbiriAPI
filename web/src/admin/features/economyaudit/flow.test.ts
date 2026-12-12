@@ -73,8 +73,13 @@ describe('sitewide credit flows', () => {
     expect(entryNets(entries, 'general')).toEqual({
       wallet: -9007199254740993123n,
       supply: -9007199254740993123n,
+      circulation: -9007199254740993123n,
     });
-    expect(entryNets(entries, 'sketch_paper')).toEqual({ wallet: 2000n, supply: 2000n });
+    expect(entryNets(entries, 'sketch_paper')).toEqual({
+      wallet: 2000n,
+      supply: 2000n,
+      circulation: 2000n,
+    });
   });
   it('keeps historical comparisons on full site days even in a half-hour offset', () => {
     const at = Date.UTC(2026, 11, 12, 23, 0) / 1000;

@@ -6,7 +6,7 @@ import { publicDrill } from './copy';
 import { day, preset, type Period } from './flow';
 import type { Focus } from './Drivers';
 
-const defaultFocus: Focus = { channel: '', basis: 'wallet', sort: 'impact' };
+const defaultFocus: Focus = { channel: '', basis: 'circulation', sort: 'impact' };
 
 interface Change {
   view?: View;
@@ -18,7 +18,14 @@ interface Change {
 export function useAuditAddress(account: string | undefined) {
   const [params, setParams] = useSearchState();
   const location = useLocation();
-  const [initial] = useState(() => preset(1, Math.floor(Date.now() / 1000), 0));
+  const [initial] = useState(() => {
+    const at = location.state?.audit?.at;
+    return preset(
+      1,
+      Number.isSafeInteger(at) && at >= 0 && at < 253402214400 ? at : Math.floor(Date.now() / 1000),
+      0,
+    );
+  });
   const one = (key: string) => (params.getAll(key).length === 1 ? params.get(key) : null);
   const rawView = one('view');
   const view: View = rawView === 'channels' || rawView === 'operations' ? rawView : 'series';
@@ -85,12 +92,33 @@ export function useAuditAddress(account: string | undefined) {
       { ...allOperations, from, to, bucket: 'hour' },
       { view: 'channels', period: null, focus: { ...defaultFocus, channel: filter.channel ?? '' } },
     );
-  const open = (next: Focus) => update(allOperations, { view: 'channels', focus: next });
+  const open = (next: Focus, assetOverride = asset) =>
+    update({ ...allOperations, asset: assetOverride }, { view: 'channels', focus: next });
+  const compare = () => open({ ...focus, channel: '', single: false });
   const adjust = (next: Focus) => update(allOperations, { focus: next, replace: true });
   const clear = () => update(allOperations, { focus: defaultFocus });
   const switchView = (next: View) =>
     next === 'channels' && filter.channel
       ? open({ ...focus, channel: filter.channel })
       : update(filter, { view: next });
-  return { filter, period, focus, view, update, open, adjust, inspect, clear, switchView };
+  const operation: string | undefined =
+    filter.channel === 'treasury' &&
+    typeof state?.operation === 'string' &&
+    /^op_[A-Za-z0-9_-]{21}[AQgw]$/.test(state.operation)
+      ? state.operation
+      : undefined;
+  return {
+    filter,
+    period,
+    focus,
+    view,
+    update,
+    open,
+    compare,
+    adjust,
+    inspect,
+    clear,
+    switchView,
+    operation,
+  };
 }

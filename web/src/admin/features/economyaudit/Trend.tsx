@@ -23,6 +23,7 @@ export function Trend({ series, rows, previous, busy, open, inspect }: TrendProp
   const { t: copy } = useTranslation();
   const [mode, setMode] = useState<Mode>('net');
   const { asset, offset_minutes: offset } = series.metadata;
+  const circulation = t('流通净变化', 'Change in circulation');
   const wallet = t('钱包净变化', 'Wallet change');
   const issued = t('净发行', 'Net issued');
   const count = t('笔数', 'Entries');
@@ -68,7 +69,7 @@ export function Trend({ series, rows, previous, busy, open, inspect }: TrendProp
             rows={rows}
             previous={previous}
             busy={busy}
-            open={(channel, basis, sort) => open({ channel, basis, sort })}
+            open={(channel, basis, sort) => open({ channel, basis, sort, single: true })}
           />
         )}
       </div>
@@ -103,6 +104,20 @@ export function Trend({ series, rows, previous, busy, open, inspect }: TrendProp
                   </Button>
                 ),
               },
+              ...(asset === 'general' || asset === 'game'
+                ? [
+                    {
+                      key: 'circulation',
+                      header: circulation,
+                      mobileLabel: circulation,
+                      cell: 'meta' as const,
+                      align: 'num' as const,
+                      render: (p: Series['data'][number]) => (
+                        <Figure value={net(p.metrics, 'circulation')} asset={asset} signed />
+                      ),
+                    },
+                  ]
+                : []),
               {
                 key: 'wallet',
                 header: wallet,

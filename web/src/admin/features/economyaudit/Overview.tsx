@@ -10,8 +10,8 @@ import {
   hasPeriodCoverage,
   endsToday,
   net,
-  incoming,
-  outgoing,
+  firstTerm,
+  secondTerm,
   rangeDates,
   walletShare,
   type Basis,
@@ -37,9 +37,20 @@ function NetFigure({
   } = summary;
   const value = net(flows, basis);
   const r = summary.reconciliation;
-  const base = basis === 'wallet' ? r.wallet_opening_net : r.interval_opening_net;
+  const prior = previous ? net(previous.flows, basis) : null;
+  const base =
+    basis === 'circulation'
+      ? r.circulating_opening_net
+      : basis === 'wallet'
+        ? r.wallet_opening_net
+        : r.interval_opening_net;
   const growth =
-    !filtered && r.status === 'matched' && base && BigInt(base) > 0n && value !== 0n
+    !filtered &&
+    r.status === 'matched' &&
+    base &&
+    BigInt(base) > 0n &&
+    value != null &&
+    value !== 0n
       ? walletShare(String(magnitude(value)), base)
       : null;
   return (
@@ -48,7 +59,7 @@ function NetFigure({
         {label}{' '}
         {growth && (
           <span className="audit-growth">
-            {value > 0n
+            {value != null && value > 0n
               ? t('较期初增加 ' + growth, 'Up ' + growth + ' since start')
               : t('较期初减少 ' + growth, 'Down ' + growth + ' since start')}
           </span>
@@ -61,14 +72,13 @@ function NetFigure({
         {previous && (
           <span className="audit-formula">
             <span>
-              {t('上期', 'Previous')}{' '}
-              <Figure showUnit={false} value={net(previous.flows, basis)} asset={asset} signed />
+              {t('上期', 'Previous')} <Figure showUnit={false} value={prior} asset={asset} signed />
             </span>
             <span>
               {t('增减', 'Change')}{' '}
               <Figure
                 showUnit={false}
-                value={value - net(previous.flows, basis)}
+                value={value === null || prior === null ? null : value - prior}
                 asset={asset}
                 signed
               />
@@ -77,12 +87,30 @@ function NetFigure({
         )}
         <span className="audit-formula">
           <span>
-            {basis === 'wallet' ? t('入账', 'In') : t('发行', 'Issued')}{' '}
-            <Figure showUnit={false} value={incoming(flows, basis)} asset={asset} />
+            {basis === 'circulation'
+              ? t('净发行', 'Net issued')
+              : basis === 'wallet'
+                ? t('入账', 'In')
+                : t('发行', 'Issued')}{' '}
+            <Figure
+              showUnit={false}
+              value={firstTerm(flows, basis)}
+              signed={basis === 'circulation'}
+              asset={asset}
+            />
           </span>
           <span>
-            {basis === 'wallet' ? t('支出', 'Out') : t('回收', 'Retired')}{' '}
-            <Figure showUnit={false} value={outgoing(flows, basis)} asset={asset} />
+            {basis === 'circulation'
+              ? t('平台净入账', 'Net to platform')
+              : basis === 'wallet'
+                ? t('支出', 'Out')
+                : t('回收', 'Retired')}{' '}
+            <Figure
+              showUnit={false}
+              value={secondTerm(flows, basis)}
+              signed={basis === 'circulation'}
+              asset={asset}
+            />
           </span>
         </span>
       </dd>
@@ -194,21 +222,30 @@ export function Overview({
         </p>
       )}
       <dl className="nb-stats audit-totals">
+        {asset === 'general' || asset === 'game' ? (
+          <NetFigure
+            summary={summary}
+            filtered={filtered}
+            basis="circulation"
+            label={
+              filtered
+                ? t('本项流通净变化', 'Change in circulation here')
+                : t('流通净变化', 'Change in circulation')
+            }
+          />
+        ) : (
+          <NetFigure
+            summary={summary}
+            filtered={filtered}
+            basis="supply"
+            label={t('净发行', 'Net issuance')}
+          />
+        )}
         <NetFigure
           summary={summary}
           filtered={filtered}
           basis="wallet"
           label={t('用户钱包净变化', 'Net wallet change')}
-        />
-        <NetFigure
-          summary={summary}
-          filtered={filtered}
-          basis="supply"
-          label={
-            filtered
-              ? t('本项净发行', 'Net issued by this operation')
-              : t('全站净发行', 'Net issued sitewide')
-          }
         />
         <div>
           <dt>{t('当前用户正余额合计', 'Current positive balances')}</dt>
@@ -237,10 +274,25 @@ export function Overview({
         </div>
       </dl>
       <p className="audit-explainer">
-        {t(
-          '钱包收支包括预扣和退款。全站净发行等于发行减去回收，用户、奖池和平台之间的转账不计入。',
-          'Wallet flows include holds and refunds. Net issuance is the amount issued minus the amount retired. Transfers between users, pools and the platform leave supply unchanged.',
-        )}
+        {asset === 'general' || asset === 'game'
+          ? t(
+              '流通净变化 = 净发行 − 平台净入账。预扣和可发放的奖池仍在流通。平台收下调用费时已扣除，稍后销毁不再扣一次。',
+              'Change in circulation = net issuance − net platform receipts. Holds and award pools remain in circulation. Fees leave circulation upon collection, so later retirement has no further effect.',
+            )
+          : t(
+              '钱包收支包括预扣和退回。净发行等于发行减去回收。',
+              'Wallet flows include holds and releases. Net issuance equals credits issued minus credits retired.',
+            )}
+        {net(summary.flows, 'circulation') === null &&
+          (asset === 'general' || asset === 'game') && (
+            <span className="audit-warning">
+              {' '}
+              {t(
+                '这段历史无法完整区分平台与奖池，仍可查钱包和净发行。',
+                'Some older entries cannot distinguish the platform from pools. Wallets and issuance are still available.',
+              )}
+            </span>
+          )}
       </p>
     </>
   );
@@ -272,14 +324,17 @@ export function Stock({ summary, retained }: { summary: Summary; retained?: bool
     [t('用户正余额', 'Positive balances'), s.user_available],
     [t('冻结与预扣', 'Frozen and reserved'), s.frozen],
     [t('奖池', 'Pools'), s.pools],
-    [t('平台持有', 'Platform holdings'), s.platform],
+    [t('平台持有', 'Platform holdings'), String(BigInt(s.platform) - BigInt(s.negative_platform))],
+    ...(s.circulating_net != null && (asset === 'general' || asset === 'game')
+      ? [[t('流通净额', 'In circulation'), s.circulating_net]]
+      : []),
     [t('净存量', 'Net stock'), s.net],
   ];
   const negative = [
     [t('用户负余额', 'Negative user balances'), s.negative_users],
     [t('预扣账户负余额', 'Negative reserve balances'), s.negative_frozen],
     [t('奖池负余额', 'Negative pool balances'), s.negative_pools],
-    [t('平台负余额', 'Negative platform balances'), s.negative_platform],
+    [t('平台赤字', 'Platform deficit'), s.negative_platform],
   ]
     .filter(([, value]) => value !== '0')
     .map(([label, value]) => [label, '-' + value]);
@@ -334,7 +389,7 @@ export function Stock({ summary, retained }: { summary: Summary; retained?: bool
               title={copy('admin.economyAudit.presentation.negative')}
               defaultOpen
               summary={
-                wallets
+                wallets && wallets.negative !== '0'
                   ? t('负余额用户', 'Wallets below zero') +
                     ' ' +
                     formatCount(wallets.negative).display
@@ -373,7 +428,7 @@ export function Stock({ summary, retained }: { summary: Summary; retained?: bool
               {r.status === 'matched'
                 ? t(
                     '净存量与账本一致，等于累计发行减去累计回收。',
-                    'Retained-ledger reconciliation matches: net stock = issuance − retirement.',
+                    'Balances match the ledger. Net stock equals cumulative issues minus retirements.',
                   )
                 : r.status === 'mismatch'
                   ? t(
@@ -391,6 +446,16 @@ export function Stock({ summary, retained }: { summary: Summary; retained?: bool
                 <Figure value={r.ledger_net} asset={asset} />
               </p>
             )}
+            {observed &&
+              r.circulating_opening_net != null &&
+              r.circulating_closing_net != null &&
+              (asset === 'general' || asset === 'game') && (
+                <p>
+                  {t('流通净额', 'Net circulation')}{' '}
+                  <Figure asset={asset} value={r.circulating_opening_net} /> →{' '}
+                  <Figure asset={asset} value={r.circulating_closing_net} />
+                </p>
+              )}
             {observed && r.wallet_opening_net != null && r.wallet_closing_net != null && (
               <p>
                 {t('全站用户钱包净额（含负余额）', 'Net wallet stock including negative balances')}{' '}

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { cleanupPath, hasPeriodCoverage, rangeLabel } from '../features/economyaudit/flow';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { stationSessionWrite } from '@shared/charityManagement';
 import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
 import { ApiError } from '@shared/query/http';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
@@ -22,6 +23,7 @@ import { PeriodPicker } from '../features/economyaudit/PeriodPicker';
 import { AuditErrorState, Coverage } from '../features/economyaudit/AuditParts';
 import { Overview, Stock } from '../features/economyaudit/Overview';
 import { Trend } from '../features/economyaudit/Trend';
+import { CreditComparison } from '../features/economyaudit/CreditComparison';
 import { ChannelDetails } from '../features/economyaudit/Drivers';
 import { Ledger } from '../features/economyaudit/Ledger';
 import '../features/economyaudit/economy.css';
@@ -46,6 +48,7 @@ function independentReadAllowed(error: unknown) {
 export function EconomyAuditPage() {
   const t = useEconomyText();
   const { t: copy } = useTranslation();
+  const client = useQueryClient();
   const session = useAdminSession();
   const account = session.data?.admin.username;
   const address = useAuditAddress(account);
@@ -64,7 +67,8 @@ export function EconomyAuditPage() {
 
   const summary = useQuery({
     queryKey: ['admin', account, 'economy-summary', filter],
-    queryFn: ({ signal }) => getSummary(filter, signal),
+    queryFn: ({ signal }) => stationSessionWrite(client, 'admin', () => getSummary(filter, signal)),
+    staleTime: 0,
     enabled: !!account,
     retry: false,
     refetchInterval: retryDelay,
@@ -96,14 +100,17 @@ export function EconomyAuditPage() {
   // if inventory is unavailable or one optional section could not be decoded.
   const trend = useQuery({
     queryKey: ['admin', account, 'economy-series', filter],
-    queryFn: ({ signal }) => getSeries(filter, signal),
+    queryFn: ({ signal }) => stationSessionWrite(client, 'admin', () => getSeries(filter, signal)),
+    staleTime: 0,
     enabled: supplement && view === 'series' && !data?.trend,
     retry: false,
     refetchInterval: retryDelay,
   });
   const channels = useQuery({
     queryKey: ['admin', account, 'economy-channels', filter],
-    queryFn: ({ signal }) => getChannels(filter, signal),
+    queryFn: ({ signal }) =>
+      stationSessionWrite(client, 'admin', () => getChannels(filter, signal)),
+    staleTime: 0,
     enabled: supplement && view === 'channels' && !data?.channels,
     retry: false,
     refetchInterval: retryDelay,
@@ -132,7 +139,8 @@ export function EconomyAuditPage() {
       return (
         <Ledger
           filter={filter}
-          key={JSON.stringify([account, filter, revision])}
+          initialEntry={address.operation}
+          key={JSON.stringify([account, filter, revision, address.operation])}
           showTotals={() => address.switchView('series')}
           showAll={address.clear}
         />
@@ -141,16 +149,49 @@ export function EconomyAuditPage() {
     if (view === 'channels' && rows) {
       if (!data?.channels && channels.data?.metadata.coverage.status === 'catching_up')
         return <Coverage meta={channels.data.metadata} />;
+      const pair = data?.counterpart;
+      const credit = filter.asset === 'general' || filter.asset === 'game' ? filter.asset : null;
+      if (pair && credit && data.channels && !focus.single && !focus.channel) {
+        return (
+          <CreditComparison
+            general={credit === 'general' ? rows : pair.channels}
+            game={credit === 'game' ? rows : pair.channels}
+            asset={credit}
+            disabled={busy}
+            basis={focus.basis}
+            change={(basis) => address.adjust({ ...focus, basis })}
+            select={(asset, channel) => {
+              entering.current = true;
+              address.open({ ...focus, channel, single: true }, asset);
+            }}
+          />
+        );
+      }
       return (
-        <ChannelDetails
-          rows={rows}
-          previous={data?.channels ? prior : null}
-          asset={filter.asset}
-          busy={busy}
-          focus={focus}
-          update={address.adjust}
-          select={drill}
-        />
+        <>
+          {pair && credit && (
+            <Button
+              size="sm"
+              variant="link"
+              className="audit-comparison-back"
+              onClick={() => {
+                entering.current = true;
+                address.compare();
+              }}
+            >
+              {t('← 返回两种积分对照', '← Compare both currencies')}
+            </Button>
+          )}
+          <ChannelDetails
+            rows={rows}
+            previous={data?.channels ? prior : null}
+            asset={filter.asset}
+            busy={busy}
+            focus={focus}
+            update={address.adjust}
+            select={drill}
+          />
+        </>
       );
     }
     if (view === 'series' && chart) {
@@ -194,6 +235,11 @@ export function EconomyAuditPage() {
           />
           <div className="audit-row audit-heading">
             <h2>{assetLabel(filter.asset, t)}</h2>
+            {!filter.kind && (filter.asset === 'general' || filter.asset === 'game') && (
+              <Link className="audit-fund-link" to="/credit-fund">
+                {t('平台积分与专款', 'Platform credits and funding')} →
+              </Link>
+            )}
             {filter.kind && (
               <div className="audit-filter">
                 <span>

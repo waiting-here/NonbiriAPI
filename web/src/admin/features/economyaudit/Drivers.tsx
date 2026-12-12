@@ -7,10 +7,10 @@ import { channelLabel, reasonLabel, useEconomyText } from './copy';
 import {
   contributions,
   impact,
-  incoming,
+  firstTerm,
   magnitude,
   net,
-  outgoing,
+  secondTerm,
   ranked,
   shareWidth,
   type Basis,
@@ -25,7 +25,15 @@ interface SourceData {
   busy: boolean;
 }
 
-function BasisSwitch({ basis, change }: { basis: Basis; change: (value: Basis) => void }) {
+function BasisSwitch({
+  basis,
+  change,
+  asset,
+}: {
+  basis: Basis;
+  change: (value: Basis) => void;
+  asset: Asset;
+}) {
   const t = useEconomyText();
   return (
     <Segmented
@@ -33,6 +41,9 @@ function BasisSwitch({ basis, change }: { basis: Basis; change: (value: Basis) =
       value={basis}
       onChange={change}
       options={[
+        ...(asset === 'general' || asset === 'game'
+          ? [{ value: 'circulation' as const, label: t('流通', 'Circulation') }]
+          : []),
         { value: 'wallet', label: t('钱包', 'Wallets') },
         { value: 'supply', label: t('发行', 'Supply') },
       ]}
@@ -48,13 +59,17 @@ export function Drivers({
   open,
 }: SourceData & { open: (channel: string, basis: Basis, sort: SortBy) => void }) {
   const t = useEconomyText();
-  const [basis, setBasis] = useState<Basis>('wallet');
+  const [preference, setBasis] = useState<Basis>('circulation');
+  const basis =
+    preference === 'circulation' && asset !== 'general' && asset !== 'game' ? 'wallet' : preference;
   const [sort, setSort] = useState<'impact' | 'change'>('impact');
   const compare = sort === 'change' && previous !== null;
   const effective = compare ? 'change' : 'impact';
   const source = contributions(rows, previous, 'channel');
-  const ordered = ranked(source, basis, effective);
-  const value = (part: Contribution) => impact(part, basis, compare);
+  const ordered = ranked(source, basis, effective).filter(
+    (p) => impact(p, basis, compare) !== null,
+  );
+  const value = (part: Contribution) => impact(part, basis, compare)!;
   const maximum = ordered.length > 0 ? magnitude(value(ordered[0])) : 0n;
   const gains = ordered.filter((row) => value(row) > 0n);
   const losses = ordered.filter((row) => value(row) < 0n);
@@ -87,7 +102,7 @@ export function Drivers({
     <section className="audit-drivers">
       <div className="audit-row">
         <h3>{t('影响最大的业务', 'Largest drivers')}</h3>
-        <BasisSwitch basis={basis} change={setBasis} />
+        <BasisSwitch asset={asset} basis={basis} change={setBasis} />
       </div>
       {previous && (
         <div className="audit-options">
@@ -109,7 +124,9 @@ export function Drivers({
           ? t('净额增加', 'Net change rose')
           : basis === 'wallet'
             ? t('钱包增加', 'Wallet gains')
-            : t('净发行', 'Net issued'),
+            : basis === 'circulation'
+              ? t('流通增加', 'Added to circulation')
+              : t('净发行', 'Net issued'),
         gains,
       )}
       {group(
@@ -117,10 +134,20 @@ export function Drivers({
           ? t('净额减少', 'Net change fell')
           : basis === 'wallet'
             ? t('钱包减少', 'Wallet losses')
-            : t('净回收', 'Net retired'),
+            : basis === 'circulation'
+              ? t('退出流通', 'Left circulation')
+              : t('净回收', 'Net retired'),
         losses,
       )}
-      {maximum === 0n && (
+      {ordered.length < source.length && (
+        <p className="audit-explainer">
+          {t(
+            '部分业务缺少旧明细，暂不参与排序。',
+            'Some older records lack a breakdown and are excluded from this ranking.',
+          )}
+        </p>
+      )}
+      {maximum === 0n && ordered.length === source.length && (
         <p className="audit-explainer">
           {rows.length === 0 && !compare
             ? t('本期没有流水。', 'No entries in this period.')
@@ -140,6 +167,7 @@ export interface Focus {
   channel: string;
   basis: Basis;
   sort: SortBy;
+  single?: boolean;
 }
 
 export function ChannelDetails({
@@ -156,7 +184,11 @@ export function ChannelDetails({
   update: (focus: Focus) => void;
 }) {
   const t = useEconomyText();
-  const { basis, channel } = focus;
+  const { channel } = focus;
+  const basis =
+    focus.basis === 'circulation' && asset !== 'general' && asset !== 'game'
+      ? 'wallet'
+      : focus.basis;
   const sort = focus.sort === 'change' && !previous ? 'impact' : focus.sort;
   const parts = contributions(rows, previous, 'kind');
   const channels = Array.from(new Set(parts.map((p) => p.channel)));
@@ -166,16 +198,35 @@ export function ChannelDetails({
   const subtotal = channel
     ? contributions(rows, previous, 'channel').find((part) => part.channel === channel)
     : null;
-  const inflow = basis === 'wallet' ? t('钱包入账', 'Wallet in') : t('发行', 'Issued');
-  const outflow = basis === 'wallet' ? t('钱包支出', 'Wallet out') : t('回收', 'Retired');
-  const label = basis === 'wallet' ? t('钱包净变化', 'Wallet change') : t('净发行', 'Net issued');
+  const inflow =
+    basis === 'circulation'
+      ? t('净发行', 'Net issued')
+      : basis === 'wallet'
+        ? t('钱包入账', 'Wallet in')
+        : t('发行', 'Issued');
+  const outflow =
+    basis === 'circulation'
+      ? t('平台净入账', 'Net to platform')
+      : basis === 'wallet'
+        ? t('钱包支出', 'Wallet out')
+        : t('回收', 'Retired');
+  const label =
+    basis === 'circulation'
+      ? t('流通净变化', 'Change in circulation')
+      : basis === 'wallet'
+        ? t('钱包净变化', 'Wallet change')
+        : t('净发行', 'Net issued');
   const priorLabel = t('较上期变化', 'Change');
   const count = t('本期笔数', 'Entries');
   const priorOnly = (part: Contribution) => part.current.operations === '0' && part.prior !== null;
   return (
     <div className="audit-channel-details">
       <div className="audit-channel-filters">
-        <BasisSwitch basis={basis} change={(next) => update({ ...focus, basis: next })} />
+        <BasisSwitch
+          asset={asset}
+          basis={basis}
+          change={(next) => update({ ...focus, basis: next })}
+        />
         <Field label={t('业务', 'Business')}>
           {(props) => (
             <select
@@ -234,15 +285,20 @@ export function ChannelDetails({
         </div>
       )}
       <p className="audit-explainer">
-        {basis === 'wallet'
+        {basis === 'circulation'
           ? t(
-              '预扣和退回分别列出。点业务名称只查这一项的逐笔明细。',
-              'Holds and refunds have separate rows. Select a channel name to see just that operation.',
+              '流通净变化等于净发行减去平台净入账。平台退回的款项记作负数。点操作名查看逐笔记录。',
+              'Subtract net platform receipts from net issuance to find the change in circulation. Refunds count as negative receipts. Select an operation to see its entries.',
             )
-          : t(
-              '只要仍在站内流转，净发行就是零。点业务名称查看对应流水。',
-              'Transfers within the site have zero net issuance. Select a channel name to inspect its entries.',
-            )}
+          : basis === 'wallet'
+            ? t(
+                '预扣和退回分别列出。点业务名称只查这一项的逐笔明细。',
+                'Holds and refunds have separate rows. Select a channel name to see just that operation.',
+              )
+            : t(
+                '只要仍在站内流转，净发行就是零。点业务名称查看对应流水。',
+                'Transfers within the site have zero net issuance. Select a channel name to inspect its entries.',
+              )}
         {previous && (
           <>
             {' '}
@@ -304,7 +360,13 @@ export function ChannelDetails({
               mobileLabel: inflow,
               cell: 'meta',
               align: 'num',
-              render: (part) => <Figure value={incoming(part.current, basis)} asset={asset} />,
+              render: (part) => (
+                <Figure
+                  value={firstTerm(part.current, basis)}
+                  signed={basis === 'circulation'}
+                  asset={asset}
+                />
+              ),
             },
             {
               key: 'out',
@@ -312,7 +374,13 @@ export function ChannelDetails({
               mobileLabel: outflow,
               cell: 'meta',
               align: 'num',
-              render: (part) => <Figure value={outgoing(part.current, basis)} asset={asset} />,
+              render: (part) => (
+                <Figure
+                  value={secondTerm(part.current, basis)}
+                  signed={basis === 'circulation'}
+                  asset={asset}
+                />
+              ),
             },
             {
               key: 'net',

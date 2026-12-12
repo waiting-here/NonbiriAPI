@@ -42,11 +42,22 @@ function sequence(value: unknown) {
 }
 
 export function metrics(value: unknown) {
-  const v = record(
-    value,
-    ['issued', 'reclaimed', 'user_income', 'user_expense', 'internal_transfer', 'operations'],
-    'audit metrics',
-  );
+  const base = [
+    'issued',
+    'reclaimed',
+    'user_income',
+    'user_expense',
+    'internal_transfer',
+    'operations',
+  ];
+  const v = record(value, [...base, 'platform_in', 'platform_out'], 'audit metrics', base);
+  const split =
+    v.platform_in == null || v.platform_out == null
+      ? null
+      : section(v, () => ({
+          platform_in: money(v.platform_in),
+          platform_out: money(v.platform_out),
+        }));
   return {
     issued: money(v.issued),
     reclaimed: money(v.reclaimed),
@@ -54,6 +65,8 @@ export function metrics(value: unknown) {
     user_expense: money(v.user_expense),
     internal_transfer: money(v.internal_transfer),
     operations: sequence(v.operations),
+    platform_in: split?.platform_in ?? null,
+    platform_out: split?.platform_out ?? null,
   };
 }
 export type Metrics = ReturnType<typeof metrics>;
@@ -126,7 +139,7 @@ function inventory(value: unknown) {
     'negative_platform',
     'net',
   ] as const;
-  const v = record(value, keys, 'inventory');
+  const v = record(value, [...keys, 'circulating_net'], 'inventory', keys);
   return {
     user_available: money(v.user_available),
     frozen: money(v.frozen),
@@ -137,13 +150,14 @@ function inventory(value: unknown) {
     negative_pools: money(v.negative_pools),
     negative_platform: money(v.negative_platform),
     net: money(v.net, true),
+    circulating_net: section(v.circulating_net, nullableMoney),
   };
 }
 
 // Supplementary analyses are independent of the checked amounts. A malformed
 // chart or comparison must not make the stock and ledger inaccessible.
 function section<T>(value: unknown, decode: (value: unknown) => T): T | null | undefined {
-  if (value === null) return null;
+  if (value === null || value === undefined) return value;
   try {
     return decode(value);
   } catch (error) {
@@ -181,7 +195,7 @@ export function decodeSummary(value: unknown) {
   const required = ['metadata', 'flows', 'inventory', 'reconciliation'];
   const v = record(
     value,
-    [...required, 'trend', 'channels', 'previous', 'wallets'],
+    [...required, 'trend', 'channels', 'previous', 'wallets', 'counterpart'],
     'audit summary',
     required,
   );
@@ -196,18 +210,32 @@ export function decodeSummary(value: unknown) {
   ];
   const r = record(
     v.reconciliation,
-    [...reconciled, 'wallet_opening_net', 'wallet_closing_net'],
+    [
+      ...reconciled,
+      'wallet_opening_net',
+      'wallet_closing_net',
+      'circulating_opening_net',
+      'circulating_closing_net',
+    ],
     'reconciliation',
     reconciled,
   );
   if (r.scope !== 'retained_ledger') invalidResponse('reconciliation scope');
+  const meta = metadata(v.metadata);
   return {
-    metadata: metadata(v.metadata),
+    metadata: meta,
     flows: metrics(v.flows),
     trend: section(v.trend, decodeSeries),
     channels: section(v.channels, channelRows),
     previous: section(v.previous, comparison),
     wallets: section(v.wallets, wallets),
+    counterpart: section(v.counterpart, (value) => {
+      const other = record(value, ['asset', 'channels'], 'credit comparison');
+      const asset = oneOf(other.asset, ['general', 'game'] as const, 'credit type');
+      if (asset === meta.asset || (meta.asset !== 'general' && meta.asset !== 'game'))
+        invalidResponse('counterpart asset');
+      return { asset, channels: channelRows(other.channels) };
+    }),
     inventory: v.inventory === null ? null : inventory(v.inventory),
     reconciliation: {
       status: oneOf(
@@ -222,6 +250,8 @@ export function decodeSummary(value: unknown) {
       interval_net_change: nullableMoney(r.interval_net_change),
       wallet_opening_net: section(r.wallet_opening_net, nullableMoney),
       wallet_closing_net: section(r.wallet_closing_net, nullableMoney),
+      circulating_opening_net: section(r.circulating_opening_net, nullableMoney),
+      circulating_closing_net: section(r.circulating_closing_net, nullableMoney),
     },
   };
 }
@@ -283,8 +313,20 @@ export function decodeOperations(value: unknown) {
           'created_at',
           'classification',
           'entries',
+          'note',
+          'admin_id',
         ],
         'audit operation',
+        [
+          'id',
+          'ledger_seq',
+          'kind',
+          'source_type',
+          'source_id',
+          'created_at',
+          'classification',
+          'entries',
+        ],
       );
       const c = record(
         o.classification,
@@ -298,6 +340,8 @@ export function decodeOperations(value: unknown) {
         source_type: string(o.source_type, 'source type'),
         source_id: string(o.source_id, 'source ID'),
         created_at: unixSecond(o.created_at, 'operation time'),
+        note: typeof o.note === 'string' ? o.note : undefined,
+        admin_id: section(o.admin_id, sequence),
         classification: {
           channel: string(c.channel, 'channel'),
           behavior: string(c.behavior, 'behavior'),

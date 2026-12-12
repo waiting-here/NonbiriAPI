@@ -15,12 +15,14 @@ export function Figure({
   signed: withSign = false,
   showUnit = true,
 }: {
-  value: string | bigint;
+  value: string | bigint | null | undefined;
   asset: Asset;
   signed?: boolean;
   showUnit?: boolean;
 }) {
   const t = useEconomyText();
+  if (value == null)
+    return <span className="audit-unavailable">{t('缺少明细', 'Unavailable')}</span>;
   const direction = withSign || BigInt(value) < 0n;
   const tone =
     direction && BigInt(value) !== 0n ? (BigInt(value) > 0n ? 'gain' : 'loss') : undefined;

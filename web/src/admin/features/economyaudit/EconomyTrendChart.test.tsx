@@ -60,6 +60,8 @@ function makeSeries(asset: Asset, amounts: readonly [string, string][]): Series 
       metrics: {
         issued,
         reclaimed,
+        platform_in: '0',
+        platform_out: '0',
         user_income: '0',
         user_expense: '0',
         internal_transfer: '0',

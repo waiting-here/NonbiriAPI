@@ -680,3 +680,191 @@
   background: var(--nb-color-surface-muted);
   font-size: var(--nb-font-size-sm);
 }
+
+.economy-audit .audit-note {
+  font-size: var(--nb-font-size-sm);
+  padding-block: var(--nb-space-2);
+  overflow-wrap: anywhere;
+}
+.economy-audit .audit-fund-link,
+.economy-audit .audit-comparison-back {
+  color: var(--nb-color-accent);
+  font-size: var(--nb-font-size-sm);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.economy-audit .audit-comparison-back {
+  margin-bottom: var(--nb-space-2);
+}
+.economy-audit .audit-unavailable {
+  font-size: var(--nb-font-size-sm);
+  color: var(--nb-color-text-muted);
+}
+.credit-comparison {
+  display: grid;
+  min-width: 0;
+  gap: var(--nb-space-3);
+}
+.audit-pair {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+.audit-pair :is(th, td) {
+  padding: var(--nb-space-1);
+  border-block-end: 1px solid var(--nb-color-border);
+}
+.audit-pair th {
+  vertical-align: middle;
+  text-align: start;
+  font-size: var(--nb-font-size-sm);
+}
+.audit-pair thead th:first-child {
+  width: 22%;
+}
+.audit-pair td,
+.audit-pair thead th:not(:first-child) {
+  text-align: end;
+}
+.audit-pair button {
+  appearance: none;
+  border: 0;
+  border-radius: var(--nb-radius-sm);
+  color: inherit;
+  background: transparent;
+  padding: var(--nb-space-2) var(--nb-space-3);
+  font: inherit;
+  text-align: inherit;
+  max-width: 100%;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.audit-pair [aria-sort='descending'] button {
+  color: var(--nb-color-accent);
+}
+.audit-pair button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--nb-color-accent-soft);
+}
+.audit-pair button:disabled {
+  cursor: progress;
+}
+.audit-pair-entry {
+  width: 100%;
+  display: grid;
+  gap: var(--nb-space-1);
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+}
+.audit-pair-entry strong {
+  grid-column: 2;
+  font-size: var(--nb-font-size-md);
+  color: var(--nb-color-accent);
+}
+.audit-pair-terms,
+.audit-pair-count,
+.audit-pair-none {
+  font-size: var(--nb-font-size-xs);
+  color: var(--nb-color-text-muted);
+}
+.audit-pair-none {
+  display: grid;
+  align-content: start;
+  gap: var(--nb-space-1);
+  padding: var(--nb-space-2) var(--nb-space-3);
+}
+.audit-pair :is(th, td):last-child {
+  border-inline-start: 1px solid var(--nb-color-border);
+}
+.audit-pair td {
+  vertical-align: middle;
+}
+.audit-pair-terms {
+  grid-column: 1/-1;
+  display: flex;
+  gap: var(--nb-space-1) var(--nb-space-3);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.audit-pair-count {
+  grid-area: 1/1;
+}
+.audit-pair-heading {
+  display: none;
+}
+@container audit (width < 52rem) {
+  .audit-pair-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .audit-pair-entry strong {
+    grid-column: 1;
+  }
+  .audit-pair-count {
+    grid-area: auto;
+  }
+  .audit-pair-terms {
+    display: grid;
+  }
+}
+@container audit (width < 39rem) {
+  .audit-pair tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--nb-color-border);
+    padding-block: var(--nb-space-2);
+  }
+  .audit-pair :is(tbody, thead) {
+    display: block;
+  }
+  .audit-pair :is(td, th) {
+    display: block;
+    border: none;
+    min-width: 0;
+  }
+  .audit-pair thead tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .audit-pair thead th:first-child {
+    display: none;
+  }
+  .audit-pair thead th:not(:first-child),
+  .audit-pair td {
+    text-align: start;
+  }
+  .audit-pair tbody th {
+    grid-column: 1/-1;
+  }
+  .audit-pair :is(th, td) {
+    padding-inline: 0;
+  }
+  .audit-pair button,
+  .audit-pair-none {
+    padding-inline: var(--nb-space-1);
+  }
+  .audit-pair :is(td, th):last-child {
+    padding-inline-start: var(--nb-space-2);
+  }
+  .audit-pair-entry strong {
+    font-size: var(--nb-font-size-sm);
+  }
+  .audit-pair-terms {
+    justify-content: start;
+  }
+  .audit-pair-terms > span {
+    display: grid;
+    text-align: start;
+  }
+  .audit-pair-terms .audit-figure {
+    font-size: var(--nb-font-size-sm);
+  }
+  .audit-pair .credit-number {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .audit-pair-heading {
+    display: block;
+    color: var(--nb-color-text-muted);
+    font-size: var(--nb-font-size-xs);
+  }
+}

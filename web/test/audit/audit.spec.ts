@@ -550,7 +550,7 @@ test.describe('administrator policy changes and subsequent steward review', () =
         await page.locator('summary').filter({ hasText: 'Reconciliation details' }).click();
         await expect(
           page.getByText(
-            'Retained-ledger reconciliation matches: net stock = issuance − retirement.',
+            'Balances match the ledger. Net stock equals cumulative issues minus retirements.',
             { exact: true },
           ),
         ).toBeVisible();
@@ -558,7 +558,12 @@ test.describe('administrator policy changes and subsequent steward review', () =
         await expect(
           page.getByRole('table', { name: 'Flows by time bucket', exact: true }),
         ).toBeVisible();
-        const compare = page.getByRole('slider', { name: 'Wallet change and net issuance' });
+        const compare = page.getByRole('slider', {
+          name:
+            asset === 'general' || asset === 'game'
+              ? 'Wallet change and change in circulation'
+              : 'Wallet change and net issuance',
+        });
         await expect(compare).toBeVisible();
         await page
           .getByRole('radiogroup', { name: 'Chart measure' })
@@ -631,7 +636,7 @@ test.describe('administrator policy changes and subsequent steward review', () =
       await expect(operation).toContainText('activity_exchange');
       await expect(operation.getByRole('table')).toContainText('Paint brushes');
       await expect(operation.getByRole('table')).toContainText('General credits');
-      await expect(page.getByRole('button', { name: 'Clear operation filter' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'All entries for this period' })).toBeVisible();
     } finally {
       await context.close();
     }

@@ -31,13 +31,16 @@ Chart.register(
 );
 
 export type Mode = 'net' | 'supply' | 'wallet';
-type FlowKey = 'issued' | 'reclaimed' | 'user_income' | 'user_expense' | 'wallet' | 'supply';
+type FlowKey =
+  'circulation' | 'issued' | 'reclaimed' | 'user_income' | 'user_expense' | 'wallet' | 'supply';
 const pairs: Record<Mode, [FlowKey, FlowKey]> = {
   net: ['wallet', 'supply'],
   supply: ['issued', 'reclaimed'],
   wallet: ['user_income', 'user_expense'],
 };
 function amount(metrics: Metrics, key: FlowKey) {
+  // The circulation line is selected only when the whole series is covered.
+  if (key === 'circulation') return net(metrics, key)!;
   return key === 'wallet' || key === 'supply' ? net(metrics, key) : BigInt(metrics[key]);
 }
 function axisLabel(value: string) {
@@ -72,8 +75,12 @@ export function EconomyTrendChart({
   const t = useEconomyText();
   const { t: text } = useTranslation();
   const captionId = useId();
-  const [first, second] = pairs[mode];
+  const credits = series.metadata.asset === 'general' || series.metadata.asset === 'game';
+  const canCompare =
+    mode === 'net' && credits && series.data.every((p) => net(p.metrics, 'circulation') !== null);
+  const [first, second]: [FlowKey, FlowKey] = canCompare ? ['wallet', 'circulation'] : pairs[mode];
   const legends = {
+    circulation: t('流通净变化', 'Change in circulation'),
     wallet: t('钱包净变化', 'Wallet change'),
     supply: t('净发行', 'Net issuance'),
     issued: t('新增发行', 'New issuance'),
@@ -210,6 +217,8 @@ export function EconomyTrendChart({
             },
           },
           tooltip: {
+            // On small charts the exact selection below leaves both lines and axes visible.
+            enabled: ({ chart }) => chart.width >= 480,
             backgroundColor: colors.surface,
             titleColor: colors.foreground,
             bodyColor: colors.foreground,
@@ -312,6 +321,14 @@ export function EconomyTrendChart({
     <figure className="audit-chart">
       {points.length > 0 ? (
         <>
+          {mode === 'net' && credits && !canCompare && (
+            <p className="audit-explainer">
+              {t(
+                '部分时段缺少平台明细，图中改为对照钱包与净发行。',
+                'Platform details are missing in some intervals. The chart compares wallets and net issuance.',
+              )}
+            </p>
+          )}
           <div className="audit-chart-canvas">
             <canvas
               ref={canvas}
@@ -321,7 +338,9 @@ export function EconomyTrendChart({
                 mode === 'supply'
                   ? t('发行与回收趋势时段', 'Issuance and retirement time bucket')
                   : mode === 'net'
-                    ? t('钱包变化与净发行', 'Wallet change and net issuance')
+                    ? canCompare
+                      ? t('钱包与流通净变化', 'Wallet change and change in circulation')
+                      : t('钱包变化与净发行', 'Wallet change and net issuance')
                     : t('钱包收支', 'Wallet flows')
               }
               aria-describedby={captionId}
