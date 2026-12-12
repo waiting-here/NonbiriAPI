@@ -19,7 +19,7 @@ import {
   isServiceStopped,
 } from '../common/request';
 import { creditsToMilli, formatCredits, multiplyCredits } from '../common/strict';
-import { RPS_MODES, type RPSMode } from '../common/types';
+import { RPS_MODES, type RPSMode, type RPSModeConfig } from '../common/types';
 import { gameKeys, useGamesSnapshot } from '../common/snapshot';
 import { useAuthoritativeCountdown } from '../common/countdown';
 import { useGameVisibility } from '../common/visibility';
@@ -81,7 +81,49 @@ type Operation =
     }
   | { readonly kind: 'action'; readonly intent: RPSActionIntent };
 
-function RPSRules({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
+function operationResolved(intent: Operation, home: RPSHomeState) {
+  if (intent.kind === 'queue') return home.kind !== 'idle';
+  if (intent.kind === 'cancel') return home.kind !== 'queue' || home.queue.id !== intent.queueID;
+  return (
+    home.kind !== 'session' ||
+    home.session.sessionID !== intent.intent.sessionID ||
+    home.session.phaseSeq !== intent.intent.phaseSeq ||
+    home.session.currentActorOptions.length === 0
+  );
+}
+
+function modeDetails(
+  text: ReturnType<typeof useGameCopy>['text'],
+  mode: RPSMode,
+  rules: RPSModeConfig['rules'],
+) {
+  if (!rules) return null;
+  const name = text(`rps.mode.${mode}`);
+  return {
+    times: text(mode === 'quick' ? 'rps.rules.quickTime' : 'rps.rules.roundTimes', {
+      mode: name,
+      gesture: rules.gestureSeconds,
+      dealer: rules.dealerSeconds,
+      follower: rules.followerSeconds,
+    }),
+    fees: text('rps.rules.rates', {
+      mode: name,
+      platform: rules.pumpsBP.platform / 100,
+      welfare: rules.pumpsBP.welfare / 100,
+      thursday: rules.pumpsBP.thursday / 100,
+    }),
+  };
+}
+
+function RPSRules({
+  open,
+  onClose,
+  details,
+}: {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly details: ReturnType<typeof modeDetails>;
+}) {
   const { text } = useGameCopy();
   const sections: readonly GameRulesSection[] = [
     {
@@ -90,7 +132,7 @@ function RPSRules({ open, onClose }: { readonly open: boolean; readonly onClose:
     },
     {
       title: text('rps.rules.roundTitle'),
-      paragraphs: [text('rps.rules.roundBody')],
+      paragraphs: [text('rps.rules.roundBody'), ...(details ? [details.times] : [])],
     },
     {
       title: text('rps.rules.scoreTitle'),
@@ -110,7 +152,7 @@ function RPSRules({ open, onClose }: { readonly open: boolean; readonly onClose:
     },
     {
       title: text('rps.rules.feesTitle'),
-      paragraphs: [text('rps.rules.feesBody')],
+      paragraphs: [text('rps.rules.feesBody'), ...(details ? [details.fees] : [])],
     },
     {
       title: text('rps.rules.dealerTitle'),
@@ -355,7 +397,7 @@ function Match({
   const { text } = useGameCopy();
   const visible = useGameVisibility();
   const remaining = useAuthoritativeCountdown(
-    `${state.phaseSeq}:${state.revision}`,
+    `${state.sessionID}:${state.phaseSeq}:${state.revision}`,
     state.deadline,
     state.serverNow,
     onRefresh,
@@ -625,8 +667,8 @@ function RoundReveal({ state }: { readonly state: RPSState }) {
           >
             <GestureArt gesture={value.gesture} />
             <span>
-              {value.seat_no === ownSeatNo ? text('rps.leaderboard.me') : `#${value.seat_no + 1}`}{' '}
-              · {text(`rps.gesture.${value.gesture}`)}
+              {value.seat_no === ownSeatNo ? text('rps.leaderboard.me') : `#${value.seat_no + 1}`} ·{' '}
+              {text(`rps.gesture.${value.gesture}`)}
             </span>
           </div>
         ))}
@@ -950,7 +992,7 @@ export function RPSGame() {
   const [playing, setPlaying] = useState(false);
   const snapshot = useGamesSnapshot({ paused: playing });
   const maintenance = isMaintenance(snapshot.error);
-  const homeQuery = useRPSState(Boolean(snapshot.data));
+  const homeQuery = useRPSState(Boolean(snapshot.data || (snapshot.error && !maintenance)));
   const home = homeQuery.data;
   const session = home?.kind === 'session' ? home.session : null;
   const activeRound = home?.kind === 'session';
@@ -968,12 +1010,17 @@ export function RPSGame() {
   const [operation, setOperation] = useState<Operation | null>(null);
   const [operationState, setOperationState] = useState<'idle' | 'sending' | 'unknown'>('idle');
   const [operationError, setOperationError] = useState<unknown>(null);
+  if (operationState === 'unknown' && operation && home && operationResolved(operation, home)) {
+    setOperation(null);
+    setOperationState('idle');
+    setOperationError(null);
+  }
   const [leaseState, setLeaseState] = useState<GameLeaseState | null>(null);
-  const [stream, setStream] = useState<'connecting' | 'connected' | 'disconnected' | 'gap'>(
-    'connecting',
-  );
+  const [stream, setStream] = useState<
+    'connecting' | 'connected' | 'disconnected' | 'gap' | 'polling'
+  >(typeof EventSource === 'undefined' ? 'polling' : 'connecting');
   const [phaseEmphasis, setPhaseEmphasis] = useState<string | null>(null);
-  const streamSynchronized = useRef(false);
+  const streamPhase = useRef<'opening' | 'live' | 'gap'>('opening');
   const [ackStatus, setAckStatus] = useState<{
     readonly sessionID: string;
     readonly value: 'sending' | 'failed';
@@ -1000,10 +1047,9 @@ export function RPSGame() {
     Object.values(snapshot.data.rps.modes).some((m) => m.enabled),
   );
   const tutorialOpen =
-    tutorialVisibility === 'open' ||
-    (tutorialVisibility === 'auto' &&
-      rpsOpen &&
-      Boolean(snapshot.data && !tutorialSeen && home?.kind !== 'pending_result'));
+    home?.kind === 'idle' &&
+    !shownResult &&
+    (tutorialVisibility === 'open' || (tutorialVisibility === 'auto' && rpsOpen && !tutorialSeen));
   const activeSessionID = session?.sessionID ?? null;
   const leaseSessionID =
     activeSessionID ?? (continuingPending ? (pending?.sessionID ?? null) : null);
@@ -1053,16 +1099,24 @@ export function RPSGame() {
     document.addEventListener('visibilitychange', changed);
     return () => document.removeEventListener('visibilitychange', changed);
   }, []);
-  const streamEnabled = Boolean(snapshot.data && (!maintenance || session || showPendingResult));
+  const streamEnabled = Boolean(
+    (snapshot.data && !maintenance) ||
+    session ||
+    showPendingResult ||
+    (home?.kind === 'queue' && !maintenance),
+  );
   useEffect(() => {
     if (!streamEnabled || typeof EventSource === 'undefined') return undefined;
     return connectRPSStream({
       onConnection: (state) => {
-        if (state !== 'connected') streamSynchronized.current = false;
-        setStream(state);
+        // A newly opened transport has not delivered its first snapshot yet.
+        if (state !== 'connected') {
+          if (streamPhase.current !== 'gap') streamPhase.current = 'opening';
+          setStream(state);
+        }
       },
       onResync: (reason) => {
-        streamSynchronized.current = false;
+        if (reason !== 'disconnect') streamPhase.current = 'gap';
         setPhaseEmphasis(null);
         setStream(reason === 'gap' || reason === 'malformed' ? 'gap' : 'disconnected');
         reconcile();
@@ -1075,12 +1129,40 @@ export function RPSGame() {
             (next.kind === 'pending_result' && next.result.sessionID === acked.current))
         )
           return;
-        replaceHome(next, isDelta && streamSynchronized.current);
-        if (!isDelta) streamSynchronized.current = true;
+        // A normal Last-Event-ID replay can start with a complete projection
+        // in a delta. A declared gap needs a fresh full state before replay.
+        if (isDelta && streamPhase.current === 'gap') return;
+        if (!replaceHome(next, isDelta && streamPhase.current === 'live')) return;
+        if (!isDelta) streamPhase.current = 'live';
         setStream('connected');
       },
     });
   }, [replaceHome, reconcile, streamEnabled]);
+  useEffect(() => {
+    if (
+      !streamEnabled ||
+      stream === 'connected' ||
+      (home?.kind !== 'queue' && home?.kind !== 'session')
+    )
+      return;
+    let stopped = false;
+    const poll = async () => {
+      const previous = queryClient.getQueryData<RPSHomeState>(rpsKeys.state);
+      const refreshed = await refetchHome({ cancelRefetch: false });
+      if (stopped) return;
+      // A stale response keeps the previous object. Only a fresh full state can clear a gap.
+      if (refreshed.isError) setStream('disconnected');
+      else if (refreshed.data !== previous) {
+        streamPhase.current = 'opening';
+        setStream('polling');
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 1_250);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [home?.kind, queryClient, refetchHome, stream, streamEnabled]);
   useEffect(() => {
     if (!leaseSessionID) return undefined;
     return keepGameLease(leaseSessionID, renewRPSLease, setLeaseState, reconcile);
@@ -1112,8 +1194,11 @@ export function RPSGame() {
         setDeathmatchReview(false);
       } catch (error) {
         setOperationError(error);
-        if (isResponseUnknown(error)) setOperationState('unknown');
-        else {
+        if (isResponseUnknown(error)) {
+          setOperationState('unknown');
+          setDeathmatchReview(false);
+          void refetchHome();
+        } else {
           setOperation(null);
           setOperationState('idle');
           if (isConflict(error)) await refetchHome();
@@ -1147,17 +1232,19 @@ export function RPSGame() {
   const sendACK = useCallback(async () => {
     if (home?.kind !== 'pending_result') return;
     const sessionID = home.result.sessionID;
+    // The server may remove this private projection even when its ACK response is lost.
+    setViewedResult(home.result);
     setAckStatus({ sessionID, value: 'sending' });
     try {
       await acknowledgeRPSResult(sessionID);
-      setViewedResult(home.result);
-      setAckStatus(null);
-      await refreshAll();
+      const refreshed = await refetchHome();
+      setAckStatus(refreshed.isError ? { sessionID, value: 'failed' } : null);
+      void queryClient.invalidateQueries({ queryKey: gameKeys.snapshot });
     } catch {
       setAckStatus({ sessionID, value: 'failed' });
       await refetchHome();
     }
-  }, [home, refetchHome, refreshAll]);
+  }, [home, queryClient, refetchHome]);
   useEffect(() => {
     if (
       home?.kind !== 'pending_result' ||
@@ -1166,8 +1253,9 @@ export function RPSGame() {
       resultRef.current?.querySelectorAll('[data-result-seat]').length !== 3
     )
       return;
-    const resultElement = resultRef.current;
-    if (!resultElement) return;
+    // On a short screen the full three-seat report can exceed two viewport heights.
+    const resultElement = resultRef.current.querySelector('.rps-result__net-row');
+    if (!resultElement || rulesOpen) return;
     let visible = false;
     let timer = 0;
     const schedule = () => {
@@ -1178,21 +1266,40 @@ export function RPSGame() {
         void sendACK();
       }, 800);
     };
-    const observer = new IntersectionObserver(
-      (entries) => {
-        visible = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.5);
-        schedule();
-      },
-      { threshold: [0, 0.5] },
-    );
-    observer.observe(resultElement);
+    const measure = () => {
+      const box = resultElement.getBoundingClientRect();
+      const height = Math.max(0, Math.min(window.innerHeight, box.bottom) - Math.max(0, box.top));
+      const width = Math.max(0, Math.min(window.innerWidth, box.right) - Math.max(0, box.left));
+      visible = width * height > 0 && width * height >= box.width * box.height * 0.5;
+      schedule();
+    };
+    const observer =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver(
+            (entries) => {
+              visible = entries.some(
+                (entry) => entry.isIntersecting && entry.intersectionRatio >= 0.5,
+              );
+              schedule();
+            },
+            { threshold: [0, 0.5] },
+          );
+    if (observer) observer.observe(resultElement);
+    else {
+      measure();
+      window.addEventListener('scroll', measure, true);
+      window.addEventListener('resize', measure);
+    }
     document.addEventListener('visibilitychange', schedule);
     return () => {
       window.clearTimeout(timer);
-      observer.disconnect();
+      observer?.disconnect();
+      window.removeEventListener('scroll', measure, true);
+      window.removeEventListener('resize', measure);
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [home, sendACK, showPendingResult]);
+  }, [home, rulesOpen, sendACK, showPendingResult]);
   const finishTutorial = async () => {
     setTutorialVisibility('closed');
     try {
@@ -1227,7 +1334,8 @@ export function RPSGame() {
     available &&
     creditsToMilli(available.total) >= creditsToMilli(minimumRequired),
   );
-  const canQueue = gateOpen && affordable && homeQuery.isSuccess && !homeQuery.error;
+  const canQueue =
+    gateOpen && affordable && homeQuery.isSuccess && !homeQuery.error && !snapshot.error;
   const deathmatchConfig = modes?.deathmatch;
   const deathmatchCommitment =
     deathmatchConfig && available
@@ -1243,7 +1351,11 @@ export function RPSGame() {
     creditsToMilli(available.total) >= creditsToMilli(deathmatchConfig.base),
   );
   const canQueueDeathmatch =
-    deathmatchGateOpen && deathmatchAffordable && homeQuery.isSuccess && !homeQuery.error;
+    deathmatchGateOpen &&
+    deathmatchAffordable &&
+    homeQuery.isSuccess &&
+    !homeQuery.error &&
+    !snapshot.error;
   const closeRules = useCallback(() => setRulesOpen(false), []);
   const header = (
     <GameHeader
@@ -1253,8 +1365,10 @@ export function RPSGame() {
       onRules={() => setRulesOpen(true)}
     />
   );
-  const rulesDialog = <RPSRules open={rulesOpen} onClose={closeRules} />;
-  if (snapshot.isPending)
+  const details = modeDetails(text, displayedMode, session?.ruleSnapshot ?? selectedConfig?.rules);
+  const rulesDialog = <RPSRules open={rulesOpen} onClose={closeRules} details={details} />;
+  const continuing = session || showPendingResult || home?.kind === 'queue';
+  if (snapshot.isPending && !continuing)
     return (
       <main className="game-page rps-page">
         {header}
@@ -1262,7 +1376,7 @@ export function RPSGame() {
         {rulesDialog}
       </main>
     );
-  if (snapshot.error && !maintenance)
+  if (snapshot.error && !maintenance && !snapshot.data && !continuing)
     return (
       <main className="game-page rps-page">
         {header}
@@ -1270,7 +1384,12 @@ export function RPSGame() {
         {rulesDialog}
       </main>
     );
-  if ((!snapshot.data || maintenance) && !session && !showPendingResult)
+  if (
+    (!snapshot.data || maintenance) &&
+    !session &&
+    !showPendingResult &&
+    (maintenance || home?.kind !== 'queue')
+  )
     return (
       <main className="game-page rps-page">
         {header}
@@ -1290,7 +1409,7 @@ export function RPSGame() {
         onRankings={() => setRankingsOpen(true)}
         rankingsAvailable={Boolean(snapshot.data) && home?.kind !== 'pending_result'}
         tools={
-          !session
+          home?.kind === 'idle' && !shownResult
             ? [
                 {
                   id: 'tutorial',
@@ -1314,6 +1433,9 @@ export function RPSGame() {
         <p className="game-inline-notice game-inline-notice--warning">
           {text('common.maintenanceContinuation')}
         </p>
+      ) : null}
+      {snapshot.error && !maintenance ? (
+        <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
       ) : null}
       {tutorialSaveFailed ? (
         <p className="game-inline-notice game-inline-notice--warning">
@@ -1431,6 +1553,11 @@ export function RPSGame() {
               );
             })}
           </div>
+          {details ? (
+            <p>
+              {details.times} {details.fees}
+            </p>
+          ) : null}
           {gateOpen && !affordable ? (
             <p className="game-inline-notice game-inline-notice--danger">
               {text('rps.insufficient')}
@@ -1482,7 +1609,7 @@ export function RPSGame() {
         </div>
       ) : null}
       <ConfirmDialog
-        open={deathmatchReview}
+        open={deathmatchReview && home?.kind === 'idle' && operationState !== 'unknown'}
         title={text('rps.mode.deathmatch')}
         description={text('rps.deathmatchReview')}
         confirmLabel={text('rps.deathmatchConfirm')}

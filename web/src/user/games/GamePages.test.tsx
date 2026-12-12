@@ -1311,6 +1311,45 @@ describe('beta.1 game pages', () => {
     expect(requests.size).toBe(6);
   });
 
+  it.each(['linklink', 'rps'] as const)(
+    'restores a timed %s session even if the wallet is unavailable',
+    async (game) => {
+      const puzzle = game === 'linklink';
+      installJsonFetchFixtures([
+        {
+          method: 'GET',
+          path: '/api/games',
+          status: 503,
+          body: { error: { code: 'unavailable', message: 'Wallet unavailable' } },
+        },
+        {
+          method: 'GET',
+          path: puzzle ? '/api/games/linklink/session' : '/api/games/rps/state',
+          body: puzzle ? linkLinkState() : { kind: 'session', session: rpsStateWire() },
+        },
+        {
+          method: 'POST',
+          path: puzzle
+            ? '/api/games/linklink/sessions/ll_AAAAAAAAAAAAAAAAAAAAAA/lease'
+            : '/api/games/rps/sessions/' + rpsTestSessionID + '/lease',
+          body: { expires_at: 1_800_000_015 },
+        },
+      ]);
+      await renderWithProviders(puzzle ? <LinkLinkGame /> : <RPSGame />, {
+        station: 'user',
+        route: '/games/' + game,
+        role: 'user',
+      });
+      const control = puzzle
+        ? (await screen.findAllByRole('gridcell'))[0]
+        : await screen.findByRole('button', { name: 'Rock' });
+      await waitFor(() => expect(control).toBeEnabled());
+      expect(
+        within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }),
+      ).toBeEnabled();
+    },
+  );
+
   it('renders the recoverable LinkLink board and moves its roving focus with arrows', async () => {
     installJsonFetchFixtures([
       { method: 'GET', path: '/api/games', body: gamesSnapshotWire() },
@@ -1446,8 +1485,10 @@ describe('beta.1 game pages', () => {
 
   it('renders three viewer-aware RPS seats and only the current gesture action', async () => {
     const snapshot = gamesSnapshotWire();
-    snapshot.tutorial_rps_seen = true;
+    snapshot.tutorial_rps_seen = false;
     const state = rpsStateWire();
+    state.rule_snapshot.gesture_seconds = 5;
+    state.rule_snapshot.pumps_bp = { platform: 0, welfare: 123, thursday: 7 };
     state.seats[0].fun_snapshot = {
       state: 'full',
       completed_count: '10',
@@ -1495,6 +1536,7 @@ describe('beta.1 game pages', () => {
       role: 'user',
     });
     expect(await screen.findByText('Live match')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'How this table works' })).not.toBeInTheDocument();
     expect(screen.getAllByText('Hidden until reveal')).toHaveLength(3);
     expect(screen.getByText(/A very long opponent name/)).toBeInTheDocument();
     expect(screen.getByText('Rock 4 · 40%')).toBeInTheDocument();
@@ -1513,7 +1555,8 @@ describe('beta.1 game pages', () => {
     await rendered.user.click(screen.getByRole('button', { name: 'How to play' }));
     const rules = screen.getByRole('dialog', { name: 'How three-player RPS works' });
     expect(rules).toHaveTextContent('Three players, three gestures');
-    expect(rules).toHaveTextContent('20-second limit');
+    expect(rules).toHaveTextContent('Standard gives you 5 seconds');
+    expect(rules).toHaveTextContent('0% to the platform, 1.23% to welfare and 0.07%');
     expect(rules).toHaveTextContent('first nine ordinary stakes');
     expect(rules).toHaveTextContent('latest 30 days');
     fireEvent(rules, new Event('cancel', { bubbles: false, cancelable: true }));
@@ -1526,6 +1569,8 @@ describe('beta.1 game pages', () => {
     await rendered.user.click(screen.getByRole('button', { name: '玩法说明' }));
     const chineseRules = screen.getByRole('dialog', { name: '三人猜拳怎么玩' });
     expect(chineseRules).toHaveTextContent('三名玩家，三种手势');
+    expect(chineseRules).toHaveTextContent('出招限时 5 秒');
+    expect(chineseRules).toHaveTextContent('平台 0%、低保 1.23%、疯四 0.07%');
     await rendered.user.click(within(chineseRules).getByRole('button', { name: '关闭玩法说明' }));
     expect(screen.queryByRole('dialog', { name: '三人猜拳怎么玩' })).not.toBeInTheDocument();
   });
@@ -1650,6 +1695,42 @@ describe('beta.1 game pages', () => {
     expect(stateReads).toBeGreaterThanOrEqual(2);
   });
 
+  it('finds a live RPS match during the queue countdown without EventSource', async () => {
+    vi.stubGlobal('EventSource', undefined);
+    const snapshot = gamesSnapshotWire();
+    const queue = {
+      id: 'rpsq_AAAAAAAAAAAAAAAAAAAAAA',
+      mode: 'standard',
+      state: 'waiting',
+      revision: '1',
+      deadline: 1_800_000_120,
+      server_now: 1_800_000_000,
+    };
+    const fetchMock = installJsonFetchFixtures([
+      { method: 'GET', path: '/api/games', body: snapshot },
+      { method: 'GET', path: '/api/games/rps/state', body: { kind: 'queue', queue } },
+      {
+        method: 'POST',
+        path: `/api/games/rps/sessions/${rpsTestSessionID}/lease`,
+        body: { expires_at: 1_800_000_015 },
+      },
+    ]);
+    const fixtures = fetchMock.getMockImplementation()!;
+    let matched = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (matched && String(input).endsWith('/api/games/rps/state'))
+        return Response.json({ kind: 'session', session: rpsStateWire() });
+      return fixtures(input, init);
+    });
+    await renderWithProviders(<RPSGame />, { station: 'user', route: '/games/rps', role: 'user' });
+    expect(await screen.findByText('Waiting for two other players…')).toBeInTheDocument();
+    matched = true;
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rock' })).toBeEnabled(), {
+      timeout: 2500,
+    });
+    expect(screen.getByText('Checking match status regularly')).toBeInTheDocument();
+  });
+
   it('keeps a newer identity epoch when a slower state GET resolves late', async () => {
     const snapshot = gamesSnapshotWire();
     snapshot.tutorial_rps_seen = true;
@@ -1755,6 +1836,7 @@ describe('beta.1 game pages', () => {
       role: 'user',
     });
     const standard = await screen.findByRole('button', { name: /Standard/ });
+    expect(screen.getByText(/Quick gives you 10 seconds/)).toHaveTextContent('1% to the platform');
     expect(standard).toHaveTextContent('Entry amount: 10 credits');
     await rendered.user.click(standard);
     expect(screen.getByRole('button', { name: 'Join Standard queue' })).toBeDisabled();
@@ -1769,6 +1851,45 @@ describe('beta.1 game pages', () => {
     await rendered.user.click(standard);
     expect(dialog).toHaveTextContent('Entry amount: 4 credits');
     expect(within(dialog).getByRole('button', { name: /join deathmatch/i })).toBeEnabled();
+  });
+
+  it('keeps a viewed RPS result after a committed ACK loses its response without IntersectionObserver', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const snapshot = gamesSnapshotWire();
+    const fetchMock = installJsonFetchFixtures([
+      { method: 'GET', path: '/api/games', body: snapshot },
+      { method: 'GET', path: '/api/games/rps/state', body: rpsPendingResult() },
+    ]);
+    const fixtures = fetchMock.getMockImplementation()!;
+    let acknowledgements = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/pending-result/ack')) {
+        acknowledgements++;
+        throw new TypeError('reply lost after commit');
+      }
+      if (acknowledgements && String(input).endsWith('/api/games/rps/state'))
+        return Response.json({ kind: 'idle', tutorial_seen: true, modes: snapshot.rps.modes });
+      return fixtures(input, init);
+    });
+    const view = await renderWithProviders(<RPSGame />, {
+      station: 'user',
+      route: '/games/rps',
+      role: 'user',
+    });
+    await screen.findByText('Identity-hidden seat');
+    const net = view.container.querySelector('.rps-result__net-row')!;
+    expect(acknowledgements).toBe(0);
+    vi.spyOn(net, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 240, 44));
+    fireEvent.scroll(window);
+    const dismiss = await screen.findByRole(
+      'button',
+      { name: 'Back to the lobby' },
+      { timeout: 2000 },
+    );
+    expect(screen.getByText('Identity-hidden seat')).toBeInTheDocument();
+    expect(acknowledgements).toBe(1);
+    await view.user.click(dismiss);
+    expect(screen.queryByText('Identity-hidden seat')).not.toBeInTheDocument();
   });
 
   it('ACKs a complete RPS result only after it becomes visible', async () => {

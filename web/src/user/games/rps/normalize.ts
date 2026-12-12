@@ -1,4 +1,4 @@
-import { rpsLobbyMode } from './lobbyMode';
+import { rpsLobbyMode, rpsModeRules } from './lobbyMode';
 import { RPS_MODES, type RPSMode } from '../common/types';
 import {
   booleanValue,
@@ -62,18 +62,6 @@ const TERMINAL_REASONS = [
 
 function mode(value: unknown, field: string): RPSMode {
   return enumValue(value, RPS_MODES, field);
-}
-
-function normalizePumps(value: unknown, field: string) {
-  const record = responseRecord(value, ['platform', 'welfare', 'thursday'], [], field);
-  const result = {
-    platform: safeInteger(record.platform, 0, 9_999, `${field} platform`),
-    welfare: safeInteger(record.welfare, 0, 9_999, `${field} welfare`),
-    thursday: safeInteger(record.thursday, 0, 9_999, `${field} Thursday`),
-  };
-  if (result.platform + result.welfare + result.thursday >= 10_000)
-    invalidResponse(`${field} total`);
-  return result;
 }
 
 export function normalizeRPSQueue(value: unknown): RPSQueue {
@@ -467,10 +455,7 @@ export function normalizeRPSState(value: unknown): RPSState {
   const ruleSnapshot = {
     rulesVersion: safeInteger(rules.rules_version, 1, 2, 'RPS rules version'),
     base: creditsValue(rules.base, { positive: true }, 'RPS base'),
-    pumpsBP: normalizePumps(rules.pumps_bp, 'RPS pumps'),
-    gestureSeconds: safeInteger(rules.gesture_seconds, 5, 20, 'RPS gesture seconds'),
-    dealerSeconds: safeInteger(rules.dealer_seconds, 5, 15, 'RPS dealer seconds'),
-    followerSeconds: safeInteger(rules.follower_seconds, 5, 15, 'RPS follower seconds'),
+    ...rpsModeRules(rules),
     standardMultiplier: safeInteger(
       rules.standard_multiplier,
       5,
@@ -914,7 +899,9 @@ export function shouldApplyRPSReplacement(
     return (
       nextEpoch > currentEpoch ||
       (nextEpoch === currentEpoch &&
-        BigInt(next.session.revision) > BigInt(current.session.revision))
+        (BigInt(next.session.revision) > BigInt(current.session.revision) ||
+          (next.session.revision === current.session.revision &&
+            next.session.serverNow >= current.session.serverNow)))
     );
   }
   if (current.kind === 'session')
@@ -928,7 +915,9 @@ export function shouldApplyRPSReplacement(
     if (next.kind === 'queue')
       return (
         next.queue.id === current.queue.id &&
-        BigInt(next.queue.revision) > BigInt(current.queue.revision)
+        (BigInt(next.queue.revision) > BigInt(current.queue.revision) ||
+          (next.queue.revision === current.queue.revision &&
+            next.queue.serverNow >= current.queue.serverNow))
       );
     if (next.kind === 'session') return next.session.mode === current.queue.mode;
     if (next.kind === 'pending_result') return next.result.mode === current.queue.mode;

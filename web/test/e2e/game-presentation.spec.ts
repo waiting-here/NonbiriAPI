@@ -1018,6 +1018,13 @@ test('RPS stream transitions emphasize a new phase, disable during a gap, and re
   await expect(page.getByText('Waiting for the current decision to sync…')).toBeVisible();
   await emitRPSFrame(
     page,
+    'delta',
+    { kind: 'session', session: dealer },
+    { revision: '2', identityEpoch: '1' },
+  );
+  await expect(page.getByRole('button', { name: 'Do not raise' })).toBeDisabled();
+  await emitRPSFrame(
+    page,
     'snapshot',
     { kind: 'session', session: dealer },
     { revision: '2', identityEpoch: '1' },
