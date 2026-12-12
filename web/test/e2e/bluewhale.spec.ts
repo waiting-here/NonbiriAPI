@@ -1,9 +1,10 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
 import { mockJson, mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import type { RuleClosure, Voyage } from '../../src/user/games/bluewhale/platform';
+import type { ReplayBody } from '../../src/user/games/bluewhale/harbor/replay';
 
 async function setup(
   page: Page,
@@ -157,6 +158,64 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   await page.locator('#game-rankings').getByText('标准航次', { exact: true }).click();
   await expect.poll(() => ranks).toContain('voyage');
 });
+
+for (const [recording, track] of [
+  ['voyage-42', 'win'],
+  ['express-idle-42', 'draw'],
+] as const) {
+  test(
+    'plays the ' + track + ' arrangement on the ' + recording + ' result screen',
+    async ({ page }) => {
+      const game: Pick<Voyage, 'mode' | 'seed' | 'score'> & { body: ReplayBody } = JSON.parse(
+        readFileSync('../internal/game/bluewhale/replay/testdata/' + recording + '.json', 'utf8'),
+      );
+      const current: Voyage = {
+        id: 'bw_' + 'a'.repeat(22),
+        mode: game.mode,
+        seed: game.seed,
+        status: 'playing',
+        score: 0,
+        first_clear: false,
+        reward: '0',
+        first_clear_reward: '1000',
+        payment: { general: '100', game: '0' },
+      };
+      await page.addInitScript(
+        (saved) => sessionStorage.setItem('nb.bluewhale.voyage', JSON.stringify(saved)),
+        { id: current.id, body: game.body },
+      );
+      const music: string[] = [];
+      page.on('response', (response) => {
+        const name = /\/harbor-([a-z]+)-[^/]+\.mp3$/.exec(response.url())?.[1];
+        if (name && response.ok()) music.push(name);
+      });
+      const { frame, start } = await setup(page, 'light', false, { current, closures: [] });
+      const standard = { first_clear: false, reward: '0', score: game.score };
+      await page.route(/\/sessions\/[^/]+\/(checkpoint|finish)\?/, (route) =>
+        route.fulfill({
+          json:
+            track === 'win'
+              ? { ...current, standard, segment: 1 }
+              : { ...current, status: 'failed', score: game.score },
+        }),
+      );
+      await start.click();
+      await expect(frame.locator('#finish')).toBeVisible({ timeout: 15_000 });
+      await expect.poll(() => music).toContain(track);
+      expect(music).not.toContain(track === 'win' ? 'draw' : 'win');
+      if (track === 'win') {
+        await frame.locator('#dive').click();
+        await expect(frame.locator('#hud')).toBeVisible();
+        await expect.poll(() => music).toContain('battle');
+      } else {
+        await frame.locator('#homeward').click();
+        await expect(start).toBeVisible();
+        await expect.poll(() => music).toContain('lobby');
+      }
+      expect(await page.pageErrors()).toEqual([]);
+    },
+  );
+}
 
 test('reads challenge levels from the same upgrade hand and pause menu', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
