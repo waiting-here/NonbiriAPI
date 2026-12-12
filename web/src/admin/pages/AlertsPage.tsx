@@ -433,6 +433,7 @@ export function AlertsPage() {
     fishing_retry_exhausted: t('admin.alerts.kindValue.fishingRetryExhausted'),
     rps_terminal_retrying: t('admin.alerts.kindValue.rpsTerminalRetrying'),
     worker_checkpoint_failed: t('admin.alerts.presentation.worker'),
+    risk_minute_capacity: t('admin.alerts.kindValue.riskMinuteCapacity'),
     invariant_violation: t('admin.alerts.kindValue.invariantViolation'),
     account_deleted: t('admin.alerts.kindValue.accountDeleted'),
   };
@@ -447,6 +448,7 @@ export function AlertsPage() {
         'issue_projection_incomplete',
         'report_retry_exhausted',
         'worker_checkpoint_failed',
+        'risk_minute_capacity',
       ],
     },
     { label: t('admin.alerts.presentation.security'), kinds: ['invariant_violation'] },
@@ -470,6 +472,7 @@ export function AlertsPage() {
     fishing_retry_exhausted: t('admin.alerts.kindDescription.fishingRetryExhausted'),
     rps_terminal_retrying: t('admin.alerts.kindDescription.rpsTerminalRetrying'),
     worker_checkpoint_failed: t('admin.alerts.kindDescription.workerCheckpointFailed'),
+    risk_minute_capacity: t('admin.alerts.kindDescription.riskMinuteCapacity'),
     invariant_violation: t('admin.alerts.kindDescription.invariantViolation'),
     account_deleted: t('admin.alerts.kindDescription.accountDeleted'),
   };
@@ -480,6 +483,8 @@ export function AlertsPage() {
     disablement !== undefined &&
     (trigger !== undefined ||
       (disablement.context_version > 0 && disablement.occurred_facts.length > 0));
+  const minuteCapacity = detail.data?.alert.kind === 'risk_minute_capacity';
+  const foldMessage = structuredDisablement || minuteCapacity;
   const eventFacts =
     detail.data?.occurred_facts.filter(
       (fact) =>
@@ -695,7 +700,7 @@ export function AlertsPage() {
                       : `${kindLabels[detail.data.alert.kind]} · ${kindDescriptions[detail.data.alert.kind]}`}
                 </p>
                 {trigger && <TriggerAttempt attempt={trigger} returnTo={alertPath} />}
-                {!structuredDisablement && originalMessage}
+                {!foldMessage && originalMessage}
                 <dl className="nb-facts nb-facts--inline">
                   <div>
                     <dt>{copy.occurred}</dt>
@@ -709,7 +714,7 @@ export function AlertsPage() {
                         : copy.unresolved}
                     </dd>
                   </div>
-                  {!structuredDisablement && technicalReference}
+                  {!foldMessage && technicalReference}
                 </dl>
                 {eventFacts.length > 0 ? (
                   <>
@@ -738,14 +743,16 @@ export function AlertsPage() {
                       ))}
                     </dl>
                   </>
-                ) : !trigger ? (
+                ) : !trigger && !minuteCapacity ? (
                   <>
                     <h3>{copy.facts}</h3>
                     <p className="nb-muted">{copy.noFacts}</p>
                   </>
                 ) : null}
                 <h3>{copy.targets}</h3>
-                {detail.data.targets.length === 0 ? (
+                {minuteCapacity ? (
+                  <Link to="/abuse-audit">{t('admin.alerts.openRiskAudit')}</Link>
+                ) : detail.data.targets.length === 0 ? (
                   <p className="nb-muted">{copy.noTarget}</p>
                 ) : (
                   <ul className="nb-stack nb-stack--sm alerts-target-list">
@@ -897,14 +904,16 @@ export function AlertsPage() {
                     )}
                   </>
                 ) : null}
-                {structuredDisablement && (
+                {foldMessage && (
                   <Fold
                     key={detail.data.alert.id}
                     plain
                     title={t('common.operations.logs.presentation.technical')}
                   >
                     {originalMessage}
-                    <dl className="nb-facts nb-facts--inline">{technicalReference}</dl>
+                    {!minuteCapacity && (
+                      <dl className="nb-facts nb-facts--inline">{technicalReference}</dl>
+                    )}
                   </Fold>
                 )}
               </div>

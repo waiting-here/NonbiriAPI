@@ -130,6 +130,7 @@ export const ALERT_KINDS = [
   'fishing_retry_exhausted',
   'rps_terminal_retrying',
   'worker_checkpoint_failed',
+  'risk_minute_capacity',
   'invariant_violation',
   'account_deleted',
 ] as const;

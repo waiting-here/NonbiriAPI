@@ -10,4 +10,4 @@ import (
 //go:embed generation_two.sql
 var generationTwoBaseSchema string
 
-var generationTwoSchema = generationTwoBaseSchema + "\n" + MaintenanceIndexes + creditretention.Schema() + CreditWalletHistorySchema + DiscordAccessSchema + AudienceSchema + CreditFundSchema
+var generationTwoSchema = generationTwoBaseSchema + "\n" + MaintenanceIndexes + creditretention.Schema() + CreditWalletHistorySchema + DiscordAccessSchema + AudienceSchema + CreditFundSchema + RiskMinuteCapacitySchema

@@ -289,6 +289,10 @@ CREATE INDEX idx_reward_claims_work ON reward_claims(status,id);
 DROP TABLE audience_days;
 DROP TABLE audience_members;
 DROP TABLE audience_clock;
+DROP TRIGGER risk_minute_full;
+DROP TRIGGER risk_minute_insert;
+DROP TRIGGER risk_minute_delete;
+DROP TABLE risk_minute_capacity;
 DROP VIEW discord_frozen_users;
 DROP TABLE discord_access_checks;
 INSERT INTO site_config(key) VALUES('discord_guild_id'), ('discord_role_id');
@@ -308,6 +312,8 @@ UPDATE schema_state SET version=63,release='v1.5.1'`); err != nil {
 replace(replace(sql,'CHECK(kind IN (''user'',''external'') OR (kind=''platform'' AND code=''platform'') OR balance_sign IN (0,1))','CHECK(kind IN (''user'',''external'') OR balance_sign IN (0,1))'),
 'CHECK(account_kind_snapshot<>''pool'' OR balance_after_sign IN (0,1))','CHECK(account_kind_snapshot NOT IN (''pool'',''platform'') OR balance_after_sign IN (0,1))')
 WHERE type='table' AND name IN ('credit_accounts','credit_entries')`, 2, "")
+	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,',''risk_minute_capacity''','')
+WHERE type='table' AND name='admin_alerts'`, 1, "")
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=
  replace(replace(replace(sql,'challenge BETWEEN 0 AND 20','challenge BETWEEN 0 AND 10'),
  'lane BETWEEN -1 AND 20','lane BETWEEN -1 AND 10'),

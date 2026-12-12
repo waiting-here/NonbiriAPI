@@ -1109,10 +1109,12 @@
         "reportRetryExhausted": "Report processing failed after retries",
         "fishingRetryExhausted": "Fishing recovery retries exhausted",
         "rpsTerminalRetrying": "RPS terminal recovery retrying",
+        "riskMinuteCapacity": "Abuse audit at capacity",
         "invariantViolation": "Data consistency issue",
         "accountDeleted": "Account deleted by user"
       },
       "filterKind": "Alert type",
+      "openRiskAudit": "Open abuse audit",
       "filterForwardErrorsAndReturns": "Forwarding errors and returned requests",
       "selectPage": "Select unresolved alerts on this page",
       "selectAlert": "Select alert {{id}}",
@@ -1152,6 +1154,7 @@
         "fishingRetryExhausted": "Fishing processing did not complete after repeated retries and needs review.",
         "rpsTerminalRetrying": "Completion of a rock-paper-scissors match is being retried.",
         "workerCheckpointFailed": "A background task could not finish recovery or cleanup. Open the details for progress and the error.",
+        "riskMinuteCapacity": "Some minute summaries were skipped at the 5 million row limit. Requests and billing are unaffected. Recording resumes automatically when cleanup frees space.",
         "invariantViolation": "The site found inconsistent data. Check the related records in the alert details.",
         "accountDeleted": "The user deleted their account. The alert includes the final balance before deletion."
       },

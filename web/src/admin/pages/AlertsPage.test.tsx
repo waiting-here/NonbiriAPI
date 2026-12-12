@@ -192,6 +192,57 @@ describe('administrator alerts page', () => {
     });
   });
 
+  it.each([
+    ['zh', '风险审计的分钟统计已满', '请求和计费不受影响', '详情', '查看风险审计'],
+    [
+      'en',
+      'Abuse audit at capacity',
+      'Requests and billing are unaffected',
+      'Details',
+      'Open abuse audit',
+    ],
+  ] as const)(
+    'shows a gap in minute summaries as its own alert type (%s)',
+    async (locale, title, note, open, link) => {
+      const capacity = alert('12', false, { kind: 'risk_minute_capacity' });
+      installJsonFetchFixtures([
+        { method: 'GET', path: '/admin/api/session', body: session() },
+        {
+          method: 'GET',
+          path: '/admin/api/alerts?resolved=false&page=1&page_size=20&kind=risk_minute_capacity',
+          body: page([capacity]),
+        },
+        {
+          method: 'GET',
+          path: '/admin/api/alerts/12',
+          body: {
+            alert: capacity,
+            context_version: 0,
+            occurred_facts: [],
+            targets: [],
+            current_state: [],
+            related_logs: null,
+            resolution_kind: '',
+          },
+        },
+      ]);
+      const view = await renderWithProviders(<AlertsPage />, {
+        station: 'admin',
+        role: 'admin',
+        locale,
+        route: '/alerts?resolved=false&page=1&page_size=20&kind=risk_minute_capacity',
+      });
+      const row = await screen.findByRole('row', { name: new RegExp(title) });
+      expect(screen.getByRole('option', { name: title, selected: true })).toBeInTheDocument();
+      expect(row).toHaveTextContent(note);
+      await view.user.click(within(row).getByRole('button', { name: open }));
+      expect(await screen.findByRole('link', { name: link })).toHaveAttribute(
+        'href',
+        '/abuse-audit',
+      );
+    },
+  );
+
   it('rejects off-site and ambiguous return destinations', () => {
     expect(validAlertReturnTo('https://evil.invalid')).toBeNull();
     expect(validAlertReturnTo('//evil.invalid')).toBeNull();
