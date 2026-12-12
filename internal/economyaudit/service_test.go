@@ -613,6 +613,15 @@ func TestOperationsSparseFiltersAndRangePlans(t *testing.T) {
 	f := newAuditFixture(t)
 	f.fund(t, 300, auditNow-1000)
 	filter := auditFilter(ledger.General)
+	query, args := operationProbeQuery(filter, 300)
+	if plan := auditQueryPlan(t, f.database, query, args...); !strings.Contains(plan, "COVERING INDEX idx_credit_operation_assets_seq") || strings.Contains(plan, "SCAN o") {
+		t.Fatalf("recent operations lost their asset sequence lookup: %s", plan)
+	}
+	// Compaction deletes headers one at a time. Even when their details
+	// are already gone, the foreign-key lookup must stay bounded.
+	if plan := auditQueryPlan(t, f.database, "DELETE FROM credit_operations WHERE ledger_seq=?", 1); !strings.Contains(plan, "SEARCH credit_operation_assets USING PRIMARY KEY (ledger_seq=?)") {
+		t.Fatalf("header deletion lost the asset sequence lookup: %s", plan)
+	}
 	filter.From = auditNow - 400
 	filter.To = auditNow - 300
 	noTimeMatch, err := f.service.Operations(f.ctx, f.admin, filter)
@@ -661,7 +670,7 @@ func TestOperationsSparseFiltersAndRangePlans(t *testing.T) {
 			t.Fatal(err)
 		}
 		plan := strings.Join(details, "\n")
-		if !strings.Contains(plan, "MATERIALIZE candidates") || !strings.Contains(plan, "MATERIALIZE page") || !strings.Contains(plan, scenario.index) || !strings.Contains(plan, "created_at>?") || strings.Contains(plan, "CORRELATED") {
+		if !strings.Contains(plan, "MATERIALIZE candidates") || !strings.Contains(plan, "MATERIALIZE page") || !strings.Contains(plan, "COVERING INDEX "+scenario.index) || !strings.Contains(plan, "created_at>?") || strings.Contains(plan, "CORRELATED") {
 			t.Fatalf("sparse operation page lost asset/time range: %s", plan)
 		}
 	}

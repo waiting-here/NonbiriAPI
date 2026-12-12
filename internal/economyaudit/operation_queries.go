@@ -12,7 +12,7 @@ const operationProbeSize = 256
 // of the ledger in sequence order.
 func operationProbeQuery(f Filter, head int64) (string, []any) {
 	query := `WITH recent AS MATERIALIZED (
- SELECT operation_id,ledger_seq FROM credit_operation_assets
+ SELECT ledger_seq FROM credit_operation_assets
  WHERE asset_type=? AND ledger_seq<=? ORDER BY ledger_seq DESC LIMIT 256
 )
 SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at,
@@ -23,7 +23,7 @@ SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at,
 		args = append(args, f.Kind)
 	}
 	query += operationChannelCondition(f, "o.source_id") + `)
-FROM recent p JOIN credit_operations o ON o.id=p.operation_id
+FROM recent p CROSS JOIN credit_operations o ON o.ledger_seq=p.ledger_seq
 ORDER BY p.ledger_seq DESC`
 	return query, args
 }
@@ -39,10 +39,10 @@ func relatedOperationQuery(f Filter, head, before int64) (string, []any) {
 	query := `SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at
 FROM credit_operations a CROSS JOIN credit_operations o
 WHERE a.id=? AND a.created_at>=? AND a.created_at<? AND a.ledger_seq<=?
- AND EXISTS(SELECT 1 FROM credit_operation_assets WHERE operation_id=a.id AND asset_type=?)
+ AND EXISTS(SELECT 1 FROM credit_operation_assets WHERE ledger_seq=a.ledger_seq AND asset_type=?)
  AND o.source_type=a.source_type AND o.source_id=a.source_id
  AND +o.ledger_seq<=? AND +o.created_at>=? AND +o.created_at<?
- AND EXISTS(SELECT 1 FROM credit_operation_assets WHERE operation_id=o.id AND asset_type=?)`
+ AND EXISTS(SELECT 1 FROM credit_operation_assets WHERE ledger_seq=o.ledger_seq AND asset_type=?)`
 	args := []any{f.Related, f.From, f.To, head, string(f.Asset), last, f.From, f.To, string(f.Asset)}
 	if f.Kind != "" {
 		query += ` AND o.kind=?`
@@ -111,17 +111,17 @@ func readOperationProbe(ctx context.Context, tx *sql.Tx, f Filter, head int64) (
 }
 
 func operationRangePageQuery(f Filter, head int64, limit int) (string, []any) {
-	// Select at most one page before reading full operations. The asset
-	// indexes also cover the operation ID. Unary + keeps SQLite on the
+	// Select at most one page of sequences from the covering asset index
+	// before reading full operations. Unary + keeps SQLite on the
 	// chosen date range for sparse filters instead of scanning all old
 	// sequence numbers in order to satisfy LIMIT.
 	query := `WITH candidates AS MATERIALIZED (
- SELECT p.operation_id,p.ledger_seq FROM credit_operation_assets p`
+ SELECT p.ledger_seq FROM credit_operation_assets p`
 	condition := operationChannelCondition(f, "origin.source_id")
 	if condition != "" {
 		// For shared duel kinds only the source identifies the game. This
 		// must be tested before applying the page limit.
-		query += " CROSS JOIN credit_operations origin ON origin.id=p.operation_id"
+		query += " CROSS JOIN credit_operations origin ON origin.ledger_seq=p.ledger_seq"
 	}
 	query += " WHERE p.asset_type=? AND p.created_at>=? AND p.created_at<? AND +p.ledger_seq<=?"
 	args := []any{string(f.Asset), f.From, f.To, head}
@@ -132,7 +132,7 @@ func operationRangePageQuery(f Filter, head int64, limit int) (string, []any) {
 	query += condition + ` ORDER BY +p.ledger_seq DESC LIMIT ?
 ), page AS MATERIALIZED (
  SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at
- FROM candidates p CROSS JOIN credit_operations o ON o.id=p.operation_id
+ FROM candidates p CROSS JOIN credit_operations o ON o.ledger_seq=p.ledger_seq
 )
 SELECT id,ledger_seq,kind,source_type,source_id,created_at FROM page ORDER BY ledger_seq DESC`
 	return query, append(args, limit)

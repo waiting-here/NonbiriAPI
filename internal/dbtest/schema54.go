@@ -5,6 +5,8 @@ import (
 	_ "embed"
 	"fmt"
 	"testing"
+
+	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 )
 
 // RestoreSchema54Fixture reconstructs the released layout around synthetic
@@ -246,7 +248,11 @@ func restoreReleasedChecks(t *testing.T, d *sql.DB, edit string, count int64, af
 // RestoreSchema63Fixture reconstructs the v1.5.1 layout on a synthetic database.
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	if _, err := source.ExecContext(t.Context(), `DROP TABLE credit_fund_allocations;
+	if _, err := source.ExecContext(t.Context(), `DROP TRIGGER credit_operation_assets_insert;
+DROP TRIGGER credit_operation_assets_delete;
+DROP TABLE credit_operation_assets;
+`+fixtureddl.CreditOperationAssetsSQL+`
+DROP TABLE credit_fund_allocations;
 DROP TABLE credit_fund;
 DROP INDEX idx_reward_claims_progress;
 DROP INDEX idx_reward_claims_work;

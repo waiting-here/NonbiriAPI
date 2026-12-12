@@ -31,11 +31,14 @@ func TestCreditOperationAssetsFollowRetainedEntries(t *testing.T) {
 	count := func(want int) {
 		t.Helper()
 		var got int
-		if err := database.QueryRow(`SELECT count(*) FROM credit_operation_assets WHERE operation_id=?`, id).Scan(&got); err != nil || got != want {
+		if err := database.QueryRow(`SELECT count(*) FROM credit_operation_assets WHERE ledger_seq=1`).Scan(&got); err != nil || got != want {
 			t.Fatalf("assets=%d, want=%d, err=%v", got, want, err)
 		}
 	}
 	count(0)
+	const invalidAsset = `INSERT INTO credit_operation_assets(ledger_seq,asset_type,created_at,kind) VALUES(?,?,0,'admin_user_adjustment')`
+	hostileMustFail(t, database, invalidAsset, 1, "unknown")
+	hostileMustFail(t, database, invalidAsset, 2, "general")
 	for line := range 2 {
 		hostileMustExec(t, database, `INSERT INTO credit_entries(operation_id,line_no,account_id,account_kind_snapshot,delta_sign,delta_mag)
 VALUES(?, ?, ?, 'user',1,?)`, id, line, account, hostileBlob16(1))
@@ -48,7 +51,7 @@ VALUES(?,2,'user','game',1,?)`, id, hostileBlob16(1))
 	count(2)
 	var seq, at int64
 	var kind string
-	if err := database.QueryRow(`SELECT ledger_seq,created_at,kind FROM credit_operation_assets WHERE operation_id=? AND asset_type='game'`, id).Scan(&seq, &at, &kind); err != nil || seq != 1 || at != 0 || kind != "admin_user_adjustment" {
+	if err := database.QueryRow(`SELECT ledger_seq,created_at,kind FROM credit_operation_assets WHERE ledger_seq=1 AND asset_type='game'`).Scan(&seq, &at, &kind); err != nil || seq != 1 || at != 0 || kind != "admin_user_adjustment" {
 		t.Fatal(seq, at, kind, err)
 	}
 	// Retention may retain an operation after compacting all its entries.
