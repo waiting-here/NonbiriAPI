@@ -177,7 +177,7 @@ func (coordinator *Coordinator) runRecovery(ctx context.Context, decisionNow int
 	}
 	for index, stage := range coordinator.recovery.ordered() {
 		done := observability.LifecycleStage(ctx, "recovery", stage.domain)
-		err := drainMaintenanceBatches(ctx, decisionNow, stage.adapter.RecoverBeforeListener)
+		err := drainMaintenanceBatches(ctx, decisionNow, stage.domain, stage.adapter.RecoverBeforeListener)
 		done(err)
 		if err != nil {
 			failures = append(failures, lifecycleStageError{phase: "recovery", domain: stage.domain, index: index, err: err})
@@ -202,7 +202,7 @@ func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow in
 			return
 		}
 		done := observability.LifecycleStage(ctx, "retention", domain)
-		err := drainMaintenanceBatches(ctx, decisionNow, retain)
+		err := drainMaintenanceBatches(ctx, decisionNow, domain, retain)
 		done(err)
 		if err != nil {
 			failures = append(failures, lifecycleStageError{phase: "retention", domain: domain, index: index, err: err})
@@ -219,7 +219,8 @@ func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow in
 
 // Each batch resumes from committed state at the same decision time. A heavily
 // loaded process can lose its entire time slice before the first record.
-func drainMaintenanceBatches(ctx context.Context, decisionNow int64, run func(context.Context, int64, int, time.Time) (WorkResult, error)) error {
+func drainMaintenanceBatches(ctx context.Context, decisionNow int64, domain string, run func(context.Context, int64, int, time.Time) (WorkResult, error)) error {
+	limit, ceiling := WorkerBatchLimit, WorkerBatchLimit
 	retried := false
 	for {
 		if err := ctx.Err(); err != nil {
@@ -227,7 +228,7 @@ func drainMaintenanceBatches(ctx context.Context, decisionNow int64, run func(co
 		}
 		deadline := time.Now().Add(WorkerBudget)
 		batchCtx, cancel := context.WithDeadline(ctx, deadline)
-		result, err := run(batchCtx, decisionNow, WorkerBatchLimit, deadline)
+		result, err := run(batchCtx, decisionNow, limit, deadline)
 		childErr := batchCtx.Err()
 		expired := !time.Now().Before(deadline)
 		cancel()
@@ -238,12 +239,19 @@ func drainMaintenanceBatches(ctx context.Context, decisionNow int64, run func(co
 		if err != nil && !missedBudget {
 			return err
 		}
-		if result.Processed < 0 || result.Processed > WorkerBatchLimit {
+		if result.Processed < 0 || result.Processed > limit {
 			return ErrInvariant
 		}
 		if missedBudget {
 			if retried {
 				return fmt.Errorf("two consecutive maintenance batches exhausted their time budget: %w", context.DeadlineExceeded)
+			}
+			if domain == "ledger" {
+				// A ledger batch commits as a unit. Retry just the first
+				// operation, then grow after successful commits. Keep this
+				// pass below the failed size. A new pass starts at full size.
+				ceiling = max(1, limit/2)
+				limit = 1
 			}
 			retried = true
 			continue
@@ -254,6 +262,7 @@ func drainMaintenanceBatches(ctx context.Context, decisionNow int64, run func(co
 		if result.Processed == 0 {
 			return ErrInvariant
 		}
+		limit = min(ceiling, limit*2)
 		retried = false
 	}
 }

@@ -445,6 +445,41 @@ func TestActivityRetentionRunsHealthyPeersAndResolvesOnRetry(t *testing.T) {
 	}
 }
 
+func TestLedgerRetentionAdaptsWithinOnePass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var limits []int
+		committed := 0
+		// A limit above three always rolls the entire prefix back.
+		err := drainMaintenanceBatches(t.Context(), 123, "ledger", func(ctx context.Context, now int64, limit int, deadline time.Time) (WorkResult, error) {
+			limits = append(limits, limit)
+			if now != 123 || limit < 1 || len(limits) > 10 {
+				t.Fatalf("now=%d, limits=%v", now, limits)
+			}
+			if limit > 3 {
+				<-ctx.Done()
+				return WorkResult{}, ctx.Err()
+			}
+			committed += limit
+			return WorkResult{Processed: limit, More: committed < 8}, nil
+		})
+		if err != nil || !slices.Equal(limits, []int{100, 1, 2, 4, 1, 2, 2}) || committed != 8 {
+			t.Fatal(limits, committed, err)
+		}
+
+		// The next pass starts at full size. If even one operation cannot
+		// fit, preserve the normal timeout and worker backoff.
+		limits = nil
+		err = drainMaintenanceBatches(t.Context(), 124, "ledger", func(ctx context.Context, _ int64, limit int, _ time.Time) (WorkResult, error) {
+			limits = append(limits, limit)
+			<-ctx.Done()
+			return WorkResult{}, sql.ErrTxDone
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(limits, []int{100, 1}) {
+			t.Fatal(limits, err)
+		}
+	})
+}
+
 func TestMaintenanceBatchDeadline(t *testing.T) {
 	hard := errors.New("storage failure")
 	tests := []struct {
@@ -474,7 +509,7 @@ func TestMaintenanceBatchDeadline(t *testing.T) {
 				defer cancel()
 				calls := 0
 				var prior time.Time
-				err := drainMaintenanceBatches(ctx, 123, func(batch context.Context, now int64, limit int, deadline time.Time) (WorkResult, error) {
+				err := drainMaintenanceBatches(ctx, 123, "sessions", func(batch context.Context, now int64, limit int, deadline time.Time) (WorkResult, error) {
 					calls++
 					if d, ok := batch.Deadline(); !ok || !d.Equal(deadline) || !deadline.After(prior) || now != 123 || limit != WorkerBatchLimit {
 						t.Fatalf("batch %d: now=%d limit=%d deadline=%v previous=%v", calls, now, limit, deadline, prior)
