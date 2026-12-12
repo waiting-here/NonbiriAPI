@@ -1,7 +1,9 @@
+import type { BoardWindow } from './boardModel';
 import { ApiError } from '@shared/query/http';
 import { createIdempotencyKey, gameRequest } from '../common/request';
 import type { GamesSnapshot, GamePayment } from '../common/types';
-import { savedVoyageID } from './savedVoyage';
+import { forgetSavedVoyage, savedVoyageID } from './savedVoyage';
+import { blueWhaleRules } from '@shared/games/bluewhale';
 import type { Mode } from './harbor/content';
 
 const base = '/api/games/bluewhale';
@@ -45,6 +47,7 @@ export function ruleClosures(cursor: string | null, signal?: AbortSignal) {
 }
 export interface BoardTarget {
   mode: Mode;
+  window?: BoardWindow;
   challenge?: number;
 }
 export interface Outcome {
@@ -109,7 +112,27 @@ type Mutation = {
   segment: number;
   checkpoint?: object;
 };
-type Pending = { action: 'start'; mode: Mode; challenge: number; key: string } | Mutation;
+type Purchase = {
+  action: 'start';
+  mode: Mode;
+  challenge: number;
+  key: string;
+  // No quote means a receipt lookup only. Never authorize a new charge
+  // for a start that lost its response on a previous version of the site.
+  expectedPrice?: string;
+  replace?: { id: string; segment: number };
+};
+type Pending = Purchase | Mutation;
+
+function rulesChanged(error: unknown) {
+  return error instanceof ApiError && error.code === 'refresh_required';
+}
+function askToRefresh(cause: unknown) {
+  const error = new Error('航行规则已更新，请刷新页面后再试。', { cause });
+  error.name = 'GameRulesChanged';
+  return error;
+}
+
 export class VoyageRequests {
   state: HarborState = { current: null, sealed: [], progress: { clears: {}, badges: [] } };
   get latest() {
@@ -117,7 +140,10 @@ export class VoyageRequests {
   }
   pending: Pending | null = null;
   private readonly storageKey: string;
-  constructor(userID: string) {
+  constructor(
+    userID: string,
+    private readonly refreshPrice?: () => Promise<void>,
+  ) {
     this.storageKey = 'nb.bluewhale.request.' + userID;
     try {
       this.pending = JSON.parse(sessionStorage.getItem(this.storageKey) ?? 'null');
@@ -186,31 +212,68 @@ export class VoyageRequests {
     this.state = { ...this.state, current, sealed, progress: v.progress ?? this.state.progress };
     return v;
   }
-  async start(mode: Mode, challenge: number) {
+  async start(mode: Mode, challenge: number, expectedPrice: string, replace?: Voyage) {
     if (this.latest?.status === 'playing' && this.pending?.action !== 'start') return this.latest;
     const op =
       this.pending?.action === 'start'
         ? this.pending
-        : { action: 'start' as const, mode, challenge, key: createIdempotencyKey() };
+        : {
+            action: 'start' as const,
+            mode,
+            challenge,
+            key: createIdempotencyKey(),
+            expectedPrice,
+            replace: replace ? { id: replace.id, segment: replace.segment ?? 0 } : undefined,
+          };
     this.remember(op);
     try {
-      const { data } = await gameRequest<Voyage>(base + '/sessions', {
+      const { data } = await gameRequest<Voyage>(base + '/sessions?rules=' + blueWhaleRules, {
         method: 'POST',
-        json: { mode: op.mode, challenge: op.challenge ?? 0 },
+        json: {
+          mode: op.mode,
+          challenge: op.challenge,
+          expected_price: op.expectedPrice,
+          replace: op.replace,
+        },
         idempotencyKey: op.key,
         maxResponseBytes: responseBudget,
       });
       this.complete(op);
+      if (op.replace) {
+        const previous = op.replace.id;
+        this.state = {
+          ...this.state,
+          sealed: (this.state.sealed ?? []).filter((slot) => slot.id !== previous),
+        };
+        forgetSavedVoyage(previous);
+      }
       return this.accept(data);
     } catch (error) {
       if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        if (error.code === 'ticket_price_increased') {
+          this.complete(op);
+          await this.refreshPrice?.();
+          const changed = new Error('门票已涨价，请核对新票价再出航。', { cause: error });
+          changed.name = 'TicketPriceIncreased';
+          throw changed;
+        }
+        if (rulesChanged(error)) {
+          this.complete(op);
+          if (op.expectedPrice === undefined)
+            throw new Error('没有找到旧版的购票记录，请核对港口里的航次后再决定是否出航。', {
+              cause: error,
+            });
+          throw askToRefresh(error);
+        }
         if (error.status === 409) {
           const state = await harborState();
           this.reconcile(state);
-          if (state.current?.status === 'playing') {
-            this.complete(op);
-            return state.current;
-          }
+          this.complete(op);
+          const changed = new Error('航次已在其他窗口更新，请在港口确认当前航次和存档。', {
+            cause: error,
+          });
+          changed.name = 'VoyageChanged';
+          throw changed;
         }
         this.complete(op);
       }
@@ -226,7 +289,9 @@ export class VoyageRequests {
           '/' +
           op.action +
           '?segment=' +
-          (op.segment ?? 0),
+          (op.segment ?? 0) +
+          '&rules=' +
+          blueWhaleRules,
         {
           method: 'POST',
           json: op.body,
@@ -296,6 +361,7 @@ export class VoyageRequests {
       this.complete(op);
       return this.accept(v);
     } catch (error) {
+      if (rulesChanged(error)) throw askToRefresh(error);
       const known = await harborState(undefined, op.id).catch(() => null);
       if (known) {
         if (this.pending && this.pending.key !== op.key) {
@@ -323,7 +389,7 @@ export class VoyageRequests {
             return v;
           // A later resume can leave the same id live with a different snapshot.
           // Don't attach old commands to that newer segment or show a false receipt.
-          const changed = new Error('航次已在其他窗口更新，已返回港口。');
+          const changed = new Error('航次已在其他窗口更新，已返回港口。', { cause: error });
           changed.name = 'VoyageChanged';
           throw changed;
         }
@@ -332,7 +398,7 @@ export class VoyageRequests {
     }
   }
 }
-export type HarborPhase = 'home' | 'sailing' | 'settling';
+export type HarborPhase = 'home' | 'sailing' | 'settling' | 'result';
 
 export interface HarborHost {
   config: GamesSnapshot['bluewhale'];
@@ -348,5 +414,10 @@ export interface HarborFrame extends HTMLIFrameElement {
   harborHost?: HarborHost;
 }
 export interface HarborWindow extends Window {
-  harborControls?: { update(): void; rules(): void; sound(): void; mode(): Mode };
+  harborControls?: {
+    update(): void;
+    rules(opener: HTMLElement | null): void;
+    sound(): void;
+    mode(): Mode;
+  };
 }

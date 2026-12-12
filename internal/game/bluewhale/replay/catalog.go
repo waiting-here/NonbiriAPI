@@ -45,7 +45,8 @@ var cargoKinds = []string{"lunch", "horseshoe", "ticket", "fuel"}
 var contractKinds = []string{"valley", "blindbox", "bounty"}
 var dodgeBarks = []string{"⚡ 错峰擦弹！", "⚡ 零帧白嫖算力！", "⚡ 想封我号？没门！", "⚡ 省下显存反手打！", "⚡ 极限身法，丝血不沾！", "⚡ 免费白嫖 +1s！"}
 var thinkBarks = []string{"<think> 推演完毕：全港清场！", "<think> 算力全开 · 刀刀暴击！", "<think> 看穿死穴了，接招！"}
-var hurtBarks = []string{"服务器繁忙，请稍后再试！", "呜——鳍耳快干冒烟了！", "别催啦，已经在拼命想了！", "嘶——这下扣了我多少额度！"}
+var steamBarks = []string{"烫烫烫！谁拿我当散热片了！", "锟斤拷！我刚才喊的是救命！", "别转码了，先捞鲸！"}
+var hurtBarks = append([]string{"服务器繁忙，请稍后再试！", "呜——鳍耳快干冒烟了！", "别催啦，已经在拼命想了！", "嘶——这下扣了我多少额度！"}, steamBarks...)
 
 type tech struct {
 	cap, level int
@@ -63,7 +64,7 @@ var techs = map[string]tech{
 	"fp8":        {5, 3, []string{}, false},
 	"magnet":     {3, 3, []string{}, false},
 	"motor":      {3, 3, []string{}, false},
-	"hull":       {3, 3, []string{}, false},
+	"hull":       {4, 3, []string{}, false},
 	"echo":       {2, 7, []string{}, true},
 	"route":      {2, 7, []string{"chain"}, true},
 	"paged":      {2, 7, []string{"orbit", "radius"}, true},

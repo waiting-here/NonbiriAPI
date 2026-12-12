@@ -12,6 +12,9 @@ var frame []byte
 
 var snapshot []byte
 
+//go:wasmexport rules
+func rules() uint32 { return replay.SnapshotVersion }
+
 //go:wasmexport start
 func start(mode, seed, w, h, challenge uint32) uint32 {
 	names := [...]string{"voyage", "express", "endless", "bossrush", "escort"}

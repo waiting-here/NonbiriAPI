@@ -85,6 +85,8 @@ test('a paid retired voyage records its score without qualifying for a clear', a
       express_first_clear_reward_a4: '0.001',
       voyage_first_clear_reward_a8: '4111',
       endless_first_clear_reward_a8: '0',
+      voyage_first_clear_reward_a17: '5117',
+      endless_first_clear_reward_a17: '0.001',
       bossrush_first_clear_reward: '550',
       escort_first_clear_reward: '1501',
     };
@@ -98,7 +100,7 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     const before = await read<Wallets>('/api/games');
     await page.reload();
     await expect(frame.locator('#terms')).toContainText(ticket);
-    await expect(frame.locator('#honors .honor')).toHaveCount(4);
+    await expect(frame.locator('#honors .honor')).toHaveCount(6);
     const visual = process.env.NONBIRI_VISUAL_DIR;
     if (visual) await page.screenshot({ path: `${visual}/whale-harbor.png` });
     await frame.locator('#honors .honor').first().click();
@@ -106,10 +108,16 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await frame.locator('.honor-view button').click();
     await frame.locator('[data-mode="voyage"]').click();
     await frame.locator('#challenge').click();
+    await frame.locator('[data-challenge-page="1"]').click();
     await expect(frame.locator('[data-level="8"]')).toContainText('4111');
     if (visual) await page.screenshot({ path: `${visual}/whale-challenges.png` });
-    await frame.locator('[data-level="0"]').press('End');
-    await expect(frame.locator('[data-level="10"]')).toBeInViewport();
+    await frame.locator('[data-challenge-page="3"]').click();
+    const a20 = frame.locator('[data-level="20"]');
+    await expect(a20).toBeDisabled();
+    await expect(a20).toContainText('首通 5117 通用积分');
+    await expect(a20).toContainText('深潜 0.001 通用积分');
+    await frame.locator('[data-challenge-page="3"]').press('End');
+    await expect(a20).toBeInViewport();
     await frame.locator('[data-action="close"]').click();
     await frame.locator('[data-mode="express"]').click();
     const sailing = page.waitForResponse(
@@ -119,6 +127,12 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await frame.locator('#start').click();
     const started = await sailing;
     expect(started.status()).toBe(200);
+    expect(new URL(started.url()).search).toBe('?rules=3');
+    expect(started.request().postDataJSON()).toEqual({
+      mode: 'express',
+      challenge: 0,
+      expected_price: ticket,
+    });
     const session = await read<Voyage>(base + '/session');
     expect(session).toMatchObject({ mode: 'express', status: 'playing' });
     const after = await read<Wallets>('/api/games');
@@ -161,6 +175,7 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await frame.locator('#pause').click();
     await frame.getByRole('button', { name: '进阶词条', exact: true }).click();
     await expect(frame.locator('.voyage-rules [aria-current] b')).toHaveText('A0');
+    await frame.locator('[data-challenge-page="3"]').click();
     await expect(frame.locator('.voyage-rules li').last()).toContainText('生命上限');
     await frame.getByRole('button', { name: '回到暂停菜单' }).click();
     await frame.locator('[data-action="leave"]').click();
@@ -172,6 +187,7 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await frame.locator('[data-action="retire"]').click();
     const settled = await returning;
     expect(settled.status()).toBe(200);
+    expect(new URL(settled.url()).search).toBe('?segment=0&rules=3');
     expect(settled.request().postDataJSON()).toMatchObject({
       retired: true,
       commands: expect.stringMatching(/.+/),
@@ -221,7 +237,13 @@ test('a paid retired voyage records its score without qualifying for a clear', a
           const active = await read<Voyage | null>(base + '/session');
           if (active?.status === 'playing') {
             const res = await context.request.post(
-              fixture.user_url + base + '/sessions/' + active.id + '/abandon',
+              fixture.user_url +
+                base +
+                '/sessions/' +
+                active.id +
+                '/abandon?segment=' +
+                (active.segment ?? 0) +
+                '&rules=3',
               { headers: { Origin: fixture.user_url, 'Idempotency-Key': randomUUID() }, data: {} },
             );
             expect(res.status(), await res.text()).toBe(200);

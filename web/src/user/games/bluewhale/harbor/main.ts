@@ -5,13 +5,20 @@ import {
   districts,
   tidePeriod,
   challengePanel,
-  challenges,
+  challengeChoices,
+  challengePageFor,
+  challengePageRows,
+  challengePageTabs,
+  challengeRule,
+  maxChallenge,
+  tideCycle,
   unlocked,
-  reward,
   tiered,
 } from './challenge';
-import { renderHonors } from './honors';
+import { awardTitles, checkpointOptions, entryTerms, escapeText } from './departure';
+import { honors, renderHonors } from './honors';
 import { deepNote } from './deep';
+import { enemyGuide, enemyDetails } from './guide';
 import { viewport } from './viewport';
 import * as engine from 'littlejsengine';
 import {
@@ -21,11 +28,13 @@ import {
   cargoItems,
   clamp,
   clockText,
+  elapsedSeconds,
+  secondsLeft,
+  tenthsLeft,
   contractDefs,
   enemies,
   bosses,
-  elites,
-  deckhands,
+  type EnemyId,
   bossRushTips,
   strongWait,
   scoreStep,
@@ -36,7 +45,7 @@ import {
   type Mode,
 } from './content';
 import type { Point } from './camera';
-import type { HarborFrame, HarborWindow, Voyage } from '../platform';
+import type { BoardTarget, HarborFrame, HarborWindow, Voyage } from '../platform';
 import { loadReplay, RecordedRun, type ReplayBody } from './replay';
 import { type Run, choiceInfo, trialBuilds, type BuildId, type Choice } from './run';
 import { techPage } from './tech';
@@ -46,8 +55,6 @@ import { defaultVolume, HarborAudio, type VolumeLevels } from './audio';
 import type { HarborTrack } from './music';
 
 const $ = (id: string) => document.getElementById(id)!;
-const escapeText = (s: string) =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const show = (id: string, on: boolean) => {
   const el = $(id);
   if (el.hidden === on) el.hidden = !on;
@@ -61,6 +68,7 @@ type Preferences = VolumeLevels & {
   levels: Partial<Record<Mode, number>>;
   sound: boolean;
   low: boolean;
+  detailedRules: boolean;
 };
 const saveKey = 'bluewhale.overflow-harbor.v1';
 const host = () => (window.frameElement as HarborFrame | null)?.harborHost;
@@ -71,6 +79,11 @@ const lifetime = new AbortController();
 let lastCheckpoint = 0;
 let checkpointRetryAt = 0;
 
+// Keep the displayed quote across WASM loading, standard return and retries.
+type Ticket = { mode: Mode; challenge: number; price: string };
+let entryTicket: Ticket | undefined;
+let repeatTicket: Ticket | undefined;
+let checkpointTicket: Ticket | undefined;
 let checkpoint: Voyage | undefined;
 let standardBody: ReplayBody | undefined;
 let checkpointFlight: Promise<Voyage> | undefined;
@@ -106,7 +119,11 @@ function saveProgress(force = false) {
     checkpointRetryAt = now + 30;
   }
 }
+function named(error: unknown, name: string) {
+  return !!error && typeof error === 'object' && 'name' in error && error.name === name;
+}
 function reason(error: unknown) {
+  if (named(error, 'GameRulesChanged')) return '航行规则已更新，请刷新页面后再试。';
   return error && typeof error === 'object' && 'message' in error
     ? String(error.message)
     : '请检查连接后重试。';
@@ -118,6 +135,7 @@ function read(): Preferences {
     sound: true,
     musicVolume: defaultVolume,
     effectsVolume: defaultVolume,
+    detailedRules: false,
     low: matchMedia('(prefers-reduced-motion: reduce)').matches,
   };
   try {
@@ -126,9 +144,9 @@ function read(): Preferences {
     if (Object.hasOwn(modes, saved.mode)) result.mode = course(saved.mode);
     for (const key of ['express', 'voyage'] as const) {
       if (Number.isInteger(saved.levels?.[key]))
-        result.levels[key] = clamp(saved.levels[key], 0, 10);
+        result.levels[key] = clamp(saved.levels[key], 0, maxChallenge);
     }
-    for (const k of ['sound', 'low'] as const)
+    for (const k of ['sound', 'low', 'detailedRules'] as const)
       if (typeof saved[k] === 'boolean') result[k] = saved[k];
     for (const k of ['musicVolume', 'effectsVolume'] as const)
       if (Number.isFinite(saved[k])) result[k] = clamp(Math.round(saved[k]), 0, 100);
@@ -139,9 +157,13 @@ function read(): Preferences {
 }
 const prefs = read(),
   audio = new HarborAudio();
-function persist() {
+// A settings change must not overwrite a newer level or volume in another tab.
+function persist(key: keyof Preferences) {
   try {
-    localStorage.setItem(saveKey, JSON.stringify(prefs));
+    const saved = read();
+    if (key === 'levels') saved.levels[prefs.mode] = prefs.levels[prefs.mode];
+    else Object.assign(saved, { [key]: prefs[key] });
+    localStorage.setItem(saveKey, JSON.stringify(saved));
   } catch {
     /* Session records remain available. */
   }
@@ -152,6 +174,7 @@ type Panel =
   | 'checkpoint'
   | 'challenge'
   | 'modifiers'
+  | 'guide'
   | 'manual'
   | 'loadout'
   | 'pick'
@@ -159,10 +182,20 @@ type Panel =
   | 'pause'
   | 'leave'
   | 'tree';
+let challengePage = 0;
 let displayedClosure: string | undefined;
 let primaryMode: Mode = 'express';
 let extraMode: 'bossrush' | 'escort' = 'bossrush';
-let referenceParent: 'manual' | 'loadout' | 'pick' | 'intermission' | 'pause' = 'manual';
+const returnLabels = {
+  none: '返回港口',
+  manual: '回到航行手册',
+  loadout: '回到出港点兵',
+  pause: '回到暂停菜单',
+  pick: '回到选卡',
+  intermission: '回到战间整备',
+} as const;
+let referenceParent: keyof typeof returnLabels = 'manual';
+let manualOpener: HTMLElement | null = null;
 let leaveParent: 'pause' | 'intermission' = 'pause';
 let shelf = 'weapons';
 const fixedStep = 1 / 60;
@@ -174,8 +207,10 @@ let screen: Screen = 'home',
   started = false,
   activeClock = false,
   ready = false,
+  loadFailed = false,
   terminalRecorded = false;
 let lastHud = -100,
+  lastDashReady = false,
   activePointer: number | null = null,
   originX = 0,
   originY = 0,
@@ -191,7 +226,7 @@ function updateSurface() {
     recorded.resize(bounds.width, bounds.height);
 }
 window.addEventListener('resize', updateSurface);
-new ResizeObserver(updateSurface).observe($('sea'));
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateSurface).observe($('sea'));
 let suspended = false;
 let requestedPortrait = false;
 const movement = new Map<string, readonly ['x' | 'y', number]>([
@@ -208,6 +243,7 @@ const fmt = (n: number) => Math.round(n).toLocaleString('zh-CN');
 function canPlay() {
   return (
     screen === 'sailing' &&
+    viewport.active &&
     panel === 'none' &&
     !viewport.portrait &&
     !suspended &&
@@ -240,8 +276,7 @@ function movementInput(): Point {
 function triggerDash() {
   if (!run || !canPlay() || !recorded?.dash(movementInput())) return;
   audio.unlock();
-  lastHud = -100;
-  updateHud();
+  updateHud(true);
 }
 function currentTrack(): HarborTrack {
   if (screen === 'sailing' && run) return run.hasBoss ? 'accelerated' : 'battle';
@@ -285,13 +320,6 @@ function selectedMode() {
 function slot(mode: Mode) {
   return host()?.requests.state.sealed?.find((item) => course(item.mode) === course(mode));
 }
-const awardTitles: Record<Mode, string> = {
-  express: '急速首通',
-  voyage: '标准首通',
-  endless: '首次深潜达标',
-  bossrush: '首王击破',
-  escort: '首次救援成功',
-};
 function homeControls() {
   const platform = host();
   const active = activeVoyage();
@@ -317,20 +345,23 @@ function homeControls() {
   for (const id of ['more', 'challenge']) ($(id) as HTMLButtonElement).disabled = fixed;
   const start = $('start') as HTMLButtonElement;
   const saved = slot(mode);
-  start.disabled = !ready || starting || !(active || intent || platform?.open || saved);
-  start.textContent = starting
-    ? '准备中…'
-    : intent
-      ? intent.action === 'start'
-        ? '重试出航'
-        : '重试上次操作'
-      : active
-        ? '返回本航次'
-        : saved
-          ? '出航 · 有存档'
-          : platform?.open
-            ? '出航'
-            : '暂未开放';
+  start.disabled =
+    !loadFailed && (!ready || starting || !(active || intent || platform?.open || saved));
+  start.textContent = loadFailed
+    ? '重新载入游戏资源'
+    : starting
+      ? '准备中…'
+      : intent
+        ? intent.action === 'start'
+          ? '重试出航'
+          : '重试上次操作'
+        : active
+          ? '返回本航次'
+          : saved
+            ? '出航 · 有存档'
+            : platform?.open
+              ? '出航'
+              : '暂未开放';
   if (!platform) return;
   const recovered = platform.requests.state.pending_closure;
   if (
@@ -342,28 +373,73 @@ function homeControls() {
     displayedClosure = recovered.id;
     readout('record', receipt(recovered));
   }
-  const title = awardTitles[mode];
-  const terms =
-    (active
-      ? '本航次已购票'
-      : (saved ? '免费续玩，重开 ' : '每局 ') + platform.config.price + ' 积分') +
-    ' · 没有常规积分奖励';
-  const bonus =
-    active?.mode === 'endless' ? '' : title + ' ' + reward(mode, selected, platform, active);
-  readout(
-    'terms',
-    terms +
-      '\n' +
-      bonus +
-      (mode === 'voyage'
-        ? (bonus ? ' · ' : '') + '首次深潜达标 ' + reward('endless', selected, platform, active)
-        : ''),
-  );
+  entryTicket = { mode, challenge: selected, price: platform.config.price };
+  if (intent?.action === 'start') {
+    const price =
+      intent.expectedPrice === undefined ? '' : ' · 原票价 ' + intent.expectedPrice + ' 积分';
+    readout('terms', '上次出航结果待确认' + price + '\n重试会核对原来的购票记录。');
+  } else readout('terms', entryTerms(mode, selected, platform, active, saved));
   renderHonors($('honors'), platform.requests.state.progress?.badges ?? []);
   platform.notifySound(prefs.sound);
 }
+// The station may receive new progress or a replacement save while a sheet is open.
+function checkpointChoices(saved: Voyage) {
+  const platform = host()!;
+  const mode = course(saved.mode);
+  const challenge = checkpointTicket?.challenge ?? level(mode);
+  checkpointTicket = { mode, challenge, price: platform.config.price };
+  return checkpointOptions(saved, checkpointTicket.challenge, platform);
+}
+function staleCheckpoint(saved: Voyage) {
+  const current = slot(saved.mode);
+  if (!activeVoyage() && current?.id === saved.id && current.segment === saved.segment)
+    return false;
+  for (const button of $('sheet').querySelectorAll<HTMLButtonElement>(
+    '[data-action="continue-save"],[data-action="discard-save"]',
+  ))
+    button.disabled = true;
+  readout('checkpoint-status', '其他窗口已经更新了这份存档。请回到港口查看当前航次。');
+  return true;
+}
+function refreshHarbor() {
+  if (screen === 'finish' && repeatTicket) refreshRepeatTicket();
+  if (screen !== 'home') return;
+  homeControls();
+  if (starting || writing) return;
+  if (panel === 'checkpoint' && checkpoint && !staleCheckpoint(checkpoint)) {
+    const previous = document.activeElement?.getAttribute('data-action');
+    const choices = $('ticket-options');
+    choices.innerHTML = checkpointChoices(checkpoint);
+    if (previous)
+      choices
+        .querySelector<HTMLButtonElement>('[data-action="' + previous + '"]')
+        ?.focus({ preventScroll: true });
+  }
+  if (panel !== 'challenge') return;
+  if (activeVoyage() || host()?.requests.pending) {
+    displayPanel('none');
+    readout('record', '已有航次待处理，请先回到本航次。');
+    return;
+  }
+  const list = $('challenge-items');
+  const focused = document.activeElement?.getAttribute('data-level');
+  const selected = level(prefs.mode);
+  readout('challenge-current', '已选 A' + selected);
+  list.innerHTML = challengeChoices(
+    prefs.mode,
+    selected,
+    host()!,
+    challengePage,
+    prefs.detailedRules,
+  );
+  if (focused)
+    list
+      .querySelector<HTMLButtonElement>('[data-level="' + focused + '"]')
+      ?.focus({ preventScroll: true });
+}
 function openHome() {
   resetView();
+  repeatTicket = undefined;
   screen = 'home';
   panel = 'none';
   recorded = undefined;
@@ -373,6 +449,8 @@ function openHome() {
   standardBody = undefined;
   checkpointFlight = undefined;
   host()?.notifyPhase?.('home');
+  $('home').inert = false;
+  manualOpener = null;
   show('home', true);
   show('hud', false);
   show('shade', false);
@@ -382,8 +460,7 @@ function openHome() {
   syncClock();
 }
 function updatedElsewhere(error: unknown) {
-  if (!(error && typeof error === 'object' && 'name' in error && error.name === 'VoyageChanged'))
-    return false;
+  if (!named(error, 'VoyageChanged')) return false;
   const platform = host()!;
   const changed = platform.requests.latest ?? platform.requests.state.sealed?.[0] ?? session;
   if (changed) platform.refresh(changed);
@@ -391,24 +468,27 @@ function updatedElsewhere(error: unknown) {
   readout('record', reason(error));
   return true;
 }
-function requestDeparture() {
-  if (!ready || starting || writing) return;
+function requestDeparture(ticket?: Ticket) {
+  if (!ready || !ticket || starting || writing) return;
   if (viewport.portrait) {
     requestedPortrait = true;
     showViewState();
     return;
   }
   if (!activeVoyage() && !host()?.requests.pending) {
-    checkpoint = slot(prefs.mode);
-    if (checkpoint) {
+    const saved = slot(ticket.mode);
+    if (saved) {
+      if (screen === 'finish') openHome();
+      checkpoint = saved;
+      checkpointTicket = ticket;
       displayPanel('checkpoint');
       return;
     }
   }
-  void begin();
+  void begin(ticket);
 }
 
-async function begin(preview?: Voyage, discard = false) {
+async function begin(ticket: Ticket, prior?: Voyage, replace = false) {
   const platform = host();
   if (!ready || starting || !platform || writing) return;
   if (viewport.portrait) {
@@ -427,10 +507,20 @@ async function begin(preview?: Voyage, discard = false) {
   try {
     await loadReplay();
     if (lifetime.signal.aborted) return;
-    if (viewport.portrait || suspended || document.hidden) {
+    if (!viewport.active || viewport.portrait || suspended || document.hidden) {
       resetView();
       requestedPortrait = viewport.portrait;
       showViewState();
+      return;
+    }
+    if (prior && staleCheckpoint(prior)) {
+      resetView();
+      return;
+    }
+    if (replace && prior && !host()?.open) {
+      resetView();
+      displayPanel('checkpoint', false);
+      readout('checkpoint-status', '暂时不能新开航次。你可以继续原来的存档。');
       return;
     }
     const op = platform.requests.pending;
@@ -443,19 +533,15 @@ async function begin(preview?: Voyage, discard = false) {
         return;
       }
     }
-    if (discard && preview) {
-      const result = await platform.requests.submit(preview, 'abandon');
-      platform.refresh(result);
-      preview = undefined;
-      checkpoint = undefined;
-      displayPanel('none');
-      if (!platform.open) {
-        openHome();
-        readout('record', receipt(result));
-        return;
-      }
-    }
-    session = preview ?? (await platform.requests.start(prefs.mode, level(prefs.mode)));
+    const preview = replace ? undefined : prior;
+    session =
+      preview ??
+      (await platform.requests.start(
+        ticket.mode,
+        ticket.challenge,
+        ticket.price,
+        replace ? prior : undefined,
+      ));
     if (!preview) platform.refresh(session);
     if (session.status !== 'playing' && session.status !== 'sealed') {
       const result = session;
@@ -499,13 +585,24 @@ async function begin(preview?: Voyage, discard = false) {
     run = recorded.run;
   } catch (error) {
     if (updatedElsewhere(error)) return;
+    if (named(error, 'TicketPriceIncreased')) {
+      openHome();
+      readout('record', '门票已涨价，本次没有扣费。请确认新票价后再决定是否出航。');
+      return;
+    }
+    if (replace && platform.requests.pending?.action === 'start') {
+      openHome();
+      readout('record', '暂时无法确认重开结果，请重试同一笔购票。');
+      return;
+    }
     resetView();
     if (panel === 'checkpoint') readout('checkpoint-status', '未能处理存档。' + reason(error));
     else readout(screen === 'finish' ? 'receipt' : 'record', '出航未完成。' + reason(error));
     return;
   } finally {
     starting = false;
-    homeControls();
+    if (panel === 'checkpoint' && screen === 'home') refreshHarbor();
+    else homeControls();
   }
   checkpoint = undefined;
   audio.reset();
@@ -515,6 +612,8 @@ async function begin(preview?: Voyage, discard = false) {
   renderAlpha = 1;
   rememberPose(run);
   terminalRecorded = false;
+  // Leaving native fullscreen after purchase must not start a battle in a small iframe.
+  suspended = !viewport.active;
   screen = 'sailing';
   panel = 'none';
   platform.notifyPhase?.('sailing');
@@ -530,8 +629,7 @@ async function begin(preview?: Voyage, discard = false) {
   else if (viewport.mobile) run.message('左手拖动走位，右手点冲刺。穿过红圈，白嫖大招能量！');
   else
     run.message('WASD、方向键或鼠标左键拖动走位，空格冲刺。\n冲过敌招红圈，擦弹白嫖大招能量！', 5);
-  lastHud = -100;
-  updateHud();
+  updateHud(true);
 
   if (run.phase === 'loadout' || run.phase === 'intermission' || run.phase === 'pick')
     displayPanel(run.phase);
@@ -541,26 +639,68 @@ async function begin(preview?: Voyage, discard = false) {
   } else syncClock();
   orient();
   if (!suspended && panel === 'none') $('pause').focus({ preventScroll: true });
+  else if (suspended && !viewport.portrait) $('resume-view').focus({ preventScroll: true });
 }
-function voyageRules(mode: Mode, level: number, backLabel: string) {
-  const current = tiered(mode) ? level : undefined;
-  const status = current === undefined ? '本航次不使用进阶' : '本局 A' + current;
-  const rows = challenges.map((rule, i) => {
+function crystalGuide() {
+  const grades = ['一', '二', '三', '四', '五', '六'];
+  const rows = grades
+    .map(
+      (grade, i) =>
+        '<li><i aria-hidden="true" style="--chip-x:' +
+        Math.max(0, i - 1) * 25 +
+        '%"></i><span>' +
+        grade +
+        '档 · ' +
+        (i + 1) +
+        ' 经验</span></li>',
+    )
+    .join('');
+  return (
+    '<section class="chip-guide"><h3>经验晶片</h3><p>敌人的档位决定每枚晶片值多少经验。一堆可以有多枚，精英和首领掉得更多。</p><ul>' +
+    rows +
+    '</ul></section>'
+  );
+}
+function voyageRules(mode: Mode | undefined, level: number, page: number, backLabel: string) {
+  const current = mode && tiered(mode) ? level : undefined;
+  const status = mode
+    ? modes[mode].title + ' · ' + (current === undefined ? '本航次不使用进阶' : '本局 A' + current)
+    : '急速、标准与无尽深潜';
+  const rows = challengePageRows(page, prefs.detailedRules, (i, rule) => {
     const highlight = i === current ? ' aria-current="step"' : '';
     const note =
-      i === 4 && current !== undefined && current >= 9 ? '（本局由 A9 三人值班取代）' : '';
-    return '<li' + highlight + '><b>A' + i + '</b><span>' + rule + note + '</span></li>';
+      current === undefined
+        ? ''
+        : i === 4 && current >= 9
+          ? '（本局由 A9 三人值班取代）'
+          : i === 10 && current >= 20
+            ? '（本局按 A20 磨损加剧结算）'
+            : i === 14 && current >= 19
+              ? '（本局按 A19 全员老手的档位出场）'
+              : '';
+    return (
+      '<li' +
+      highlight +
+      '><b>A' +
+      i +
+      '</b><span><span data-rule-level="' +
+      i +
+      '">' +
+      rule +
+      '</span>' +
+      note +
+      '</span></li>'
+    );
   });
   return (
     '<div class="challenge-heading rules-heading"><div><h2 id="sheet-title">进阶词条</h2><p>' +
-    modes[mode].title +
-    ' · ' +
     status +
     '</p></div>' +
     uiButton(backLabel, 'back') +
-    '</div><p class="explain">急速、标准与无尽从 A1 起逐级叠加挑战。</p>' +
-    '<ol class="voyage-rules">' +
-    rows.join('') +
+    '</div><p class="explain">每级保留此前的词条。急速与标准各自选级，续潜沿用本局等级。</p>' +
+    challengePageTabs(page, 'voyage-rule-items', prefs.detailedRules) +
+    '<ol class="voyage-rules" id="voyage-rule-items">' +
+    rows +
     '</ol>'
   );
 }
@@ -615,15 +755,25 @@ function bossPreviewHtml(bossId: BossId, roundNum: number, deep: boolean) {
 function displayPanel(kind: Panel, focus = true) {
   const previousPanel = panel;
   const changed = panel !== kind;
+  if (changed && kind === 'challenge') {
+    const selected = level(prefs.mode);
+    const next = unlocked(prefs.mode, host()?.requests.state.progress);
+    // Show a newly unlocked A6, A11 or A16 without changing the ticket selection.
+    challengePage = challengePageFor(selected + 1 === next ? next : selected);
+  }
+  if (changed && kind === 'modifiers') challengePage = challengePageFor(run?.challenge ?? 0);
+  if (changed && kind === 'pause') updateHud(true);
   if (
     changed &&
     previousPanel !== 'modifiers' &&
+    previousPanel !== 'guide' &&
     (kind === 'pick' || kind === 'pause' || kind === 'intermission')
   )
     saveProgress();
   if (
-    (kind === 'tree' || kind === 'modifiers') &&
-    (panel === 'manual' ||
+    (kind === 'tree' || kind === 'modifiers' || kind === 'guide') &&
+    (panel === 'none' ||
+      panel === 'manual' ||
       panel === 'loadout' ||
       panel === 'pick' ||
       panel === 'intermission' ||
@@ -632,6 +782,7 @@ function displayPanel(kind: Panel, focus = true) {
     referenceParent = panel;
   if (kind === 'leave' && (panel === 'pause' || panel === 'intermission')) leaveParent = panel;
   panel = kind;
+  $('home').inert = kind !== 'none';
   show('shade', kind !== 'none');
   syncClock();
   const sheet = $('sheet');
@@ -639,93 +790,47 @@ function displayPanel(kind: Panel, focus = true) {
   if (kind === 'none') {
     if (screen === 'sailing') $('pause').focus({ preventScroll: true });
     else if (screen === 'finish') $('finish-rank').focus({ preventScroll: true });
-    else
-      $(
-        previousPanel === 'challenge'
-          ? 'challenge'
-          : previousPanel === 'checkpoint'
-            ? 'start'
-            : 'help',
-      ).focus();
+    else if (previousPanel === 'challenge') $('challenge').focus();
+    else if (previousPanel === 'checkpoint') $('start').focus();
+    else if (previousPanel === 'manual' && manualOpener?.isConnected) manualOpener.focus();
+    else if (previousPanel === 'manual' && !$('help').hidden) $('help').focus();
+    else $('foes').focus();
+    manualOpener = null;
     return;
   }
   let html = '';
   if (kind === 'checkpoint' && checkpoint) {
-    const saved = checkpoint;
-    const platform = host()!;
     html =
-      '<h2 id="sheet-title">继续上次的航次？</h2><p class="resume-summary">' +
-      modes[saved.mode].title +
-      (tiered(saved.mode) ? ' A' + (saved.challenge ?? 0) : '') +
-      ' · ' +
-      clockText(saved.elapsed_seconds ?? 0) +
-      ' · ' +
-      fmt(saved.score) +
-      ' 分</p>' +
-      '<p class="explain">继续免门票，选卡后用掉存档点。丢弃按阵亡结算，已取得的战绩保留。</p><div class="actions">' +
-      uiButton('继续上次选卡', 'continue-save', 'gold') +
-      (platform.open
-        ? uiButton(
-            '丢弃存档，重开' +
-              modes[course(saved.mode)].title +
-              ' · ' +
-              escapeText(platform.config.price) +
-              ' 积分',
-            'discard-save',
-          )
-        : '') +
+      '<h2 id="sheet-title">继续上次的航次？</h2><div id="ticket-options">' +
+      checkpointChoices(checkpoint) +
+      '</div><div class="actions">' +
       uiButton('返回港口', 'shelve') +
       '</div><p id="checkpoint-status" role="status"></p>';
   } else if (kind === 'challenge') {
     html =
-      challengePanel(prefs.mode, level(prefs.mode), host()!) +
+      challengePanel(prefs.mode, level(prefs.mode), host()!, challengePage, prefs.detailedRules) +
       '<div class="actions">' +
       uiButton('返回港口', 'close') +
       '</div>';
-  } else if (kind === 'modifiers' && run)
+  } else if (kind === 'modifiers')
     html = voyageRules(
-      run.mode,
-      run.challenge,
-      referenceParent === 'pick' ? '回到选卡' : '回到暂停菜单',
+      run?.mode,
+      run?.challenge ?? 0,
+      challengePage,
+      returnLabels[referenceParent],
     );
-  else if (kind === 'tree')
-    html = techPage(
-      shelf,
-      {
-        manual: '回到航行手册',
-        loadout: '回到出港点兵',
-        pause: '回到暂停菜单',
-        pick: '回到选卡',
-        intermission: '回到战间整备',
-      }[referenceParent],
-      run,
-    );
+  else if (kind === 'guide') html = enemyGuide(returnLabels[referenceParent], run);
+  else if (kind === 'tree') html = techPage(shelf, returnLabels[referenceParent], run);
   else if (kind === 'manual') {
     html =
       '<h2 id="sheet-title">航行手册</h2>' +
+      '<div class="actions">' +
+      uiButton('进阶词条 · A0–A' + maxChallenge, 'modifiers') +
+      uiButton('敌情图鉴', 'guide') +
+      '</div>' +
       options() +
-      `<div class="guide"><p><b>走位与自动开火</b><br>WASD 或方向键八向移动，也可在战场任意位置按住鼠标左键拖动虚拟摇杆；触屏直接用手指拖动。喷筒自动索敌，靠近晶片升级。</p><p><b>穿浪冲刺 · 错峰擦弹</b><br>空格（手机点右下角冲刺）沿朝向穿浪并避伤。<b>冲刺穿过亮起的敌招预警可触发「错峰擦弹」</b>：返还 1 秒冷却并狂攒 <code>&lt;think&gt;</code> 深度思考槽，满槽开启 6 秒刀刀暴击超算！</p><p><b>夜班抽签排期</b><br>急速一班，标准四班。每班先等 ${strongWait} 秒迎来精英，击破后再过 ${strongWait} 秒迎战首领。暂停、选卡和整备时停表。Esc 或 P 暂停。</p><p><b>夜班绩效</b><br>每攒满 ${fmt(scoreStep)} 实战分，生命上限 +${scoreHealth}，同时回 ${scoreHealth} 点血。暂停可看进度，接着深潜还能继续攒。结算加分不计入。</p><p><b>升级存档与无尽深潜</b><br>升级选卡时可联网保存并退出，下次点出航可免费续玩。每段最多一小时，想继续记得提前存档。标准四班通关可带着整套装备继续无尽深潜，共用一个存档位，成绩分榜。急速与标准各自首通后解锁更高一级的终极挑战。</p><p><b>首次达标和港口殊荣</b><br>各进阶首次通关、无尽首次清完第五班精英、连战击破首王、护航首次救回至少一批并抵港，各领一次通用积分。标准与无尽可在一局中分别领取。选卡保存退出、标准通关或结算时自动核验。点首页的徽章可查看获得条件。</p><p><b>首领连战 · 十王轮战</b><br>出港任选一套 Lv.12 成型流派，十位首领随机登场，杂兵不断从四周赶来，战间继承生命！每战前预告下一位拆招口诀，战间在「强化舰装（连升 2 级解锁紫卡觉醒）」与「船坞抢修（回 45% 生命）」间二选一。</p><p><b>护航救援 · 限时停靠</b><br>护送橙白救援艇沿 3 座航标驶向内湾码头：每站 28 秒停靠窗口内守满 18 秒救起遇险者并加固 15% 船血；见红线就冲刺拦船，击破截击精英或踩紧急修船单恢复 20% 船血，至少救回 1 批随船抵港获胜！</p><p><b>迷彩护盾</b><br>护盾能顶住 5 只敌人贴身，还会慢慢修船。拉开距离的敌人可能发现救援艇，蓄力 3.8 秒后撞碎护盾。过载 5 秒内全员追船，再中一撞立刻沉没。</p></div>` +
-      `<details class="foe-guide"><summary>敌情手册 · ${Object.keys(elites).length} 精英、${Object.keys(bosses).length} 首领与 ${Object.keys(deckhands).length} 杂兵</summary>` +
-      '<p>杂兵的袖标越多，出招越难躲。深水区的精英和首领每三招还会使一次绝活。</p>' +
-      [elites, bosses, deckhands]
-        .map(
-          (group, i) =>
-            '<h3>' +
-            ['精英', '首领', '港区杂兵'][i] +
-            '（' +
-            Object.keys(group).length +
-            ' 种）' +
-            '</h3><ul>' +
-            Object.entries(group)
-              .map(
-                ([id, data]) =>
-                  `<li><img src="/assets/bluewhale/${id}.webp" alt=""><div><b>${data.name}</b><p class="foe-lore">「${data.lore}」</p><p>${data.guide}</p>${'breakWindow' in data ? '<p>' + data.breakWindow + '</p>' : ''}</div></li>`,
-              )
-              .join('') +
-            '</ul>',
-        )
-        .join('') +
-      '</details>' +
+      crystalGuide() +
+      `<div class="guide"><p><b>走位与自动开火</b><br>WASD 或方向键八向移动，也可在战场任意位置按住鼠标左键拖动虚拟摇杆；触屏直接用手指拖动。喷筒自动索敌，靠近晶片升级。</p><p><b>穿浪冲刺 · 错峰擦弹</b><br>空格（手机点右下角冲刺）沿朝向穿浪并避伤。<b>冲刺穿过亮起的敌招预警可触发「错峰擦弹」</b>：返还 1 秒冷却并狂攒 <code>&lt;think&gt;</code> 深度思考槽，满槽开启 6 秒刀刀暴击超算！攻击敌人时，只有打进强敌本体才加算力。</p><p><b>夜班抽签排期</b><br>急速一班，标准四班。每班先等 ${strongWait} 秒迎来精英，击破后再过 ${strongWait} 秒迎战首领。暂停、选卡和整备时停表。Esc 或 P 暂停。</p><p><b>夜班绩效</b><br>每攒满 ${fmt(scoreStep)} 实战分，生命上限 +${scoreHealth}，同时回 ${scoreHealth} 点血。暂停可看进度，接着深潜还能继续攒。结算加分不计入。</p><p><b>升级存档与无尽深潜</b><br>升级选卡时可联网保存并退出，下次点出航可免费续玩。每段最多一小时，想继续记得提前存档。标准四班通关可带着整套装备继续无尽深潜，共用一个存档位，成绩分榜。急速与标准各自从 A0 逐级解锁至 A${maxChallenge}。</p><p><b>首次达标和港口殊荣</b><br>各进阶首次通关、无尽首次清完第五班精英、连战击破首王、护航首次救回至少一批并抵港，各领一次通用积分。标准与无尽可在一局中分别领取。选卡保存退出、标准通关或结算时自动核验。急速和标准在 A10、A20 各有一枚通关徽章。点首页徽章可看获得条件。</p><p><b>首领连战 · 十王轮战</b><br>出港任选一套 Lv.12 成型流派，十位首领随机登场，杂兵不断从四周赶来，战间继承生命！每战前预告下一位拆招口诀，战间在「强化舰装（连升 2 级解锁紫卡觉醒）」与「船坞抢修（回 45% 生命）」间二选一。</p><p><b>护航救援 · 限时停靠</b><br>护送橙白救援艇沿 3 座航标驶向内湾码头：每站 28 秒停靠窗口内守满 18 秒救起遇险者并加固 15% 船血；见红线就冲刺拦船，击破截击精英或踩紧急修船单恢复 20% 船血，至少救回 1 批随船抵港获胜！</p><p><b>迷彩护盾</b><br>护盾能顶住 5 只敌人贴身，还会慢慢修船。拉开距离的敌人可能发现救援艇，蓄力 3.8 秒后撞碎护盾。过载 5 秒内全员追船，再中一撞立刻沉没。</p></div>` +
       '<div class="loot-guide">' +
       cargoIds
         .map(
@@ -836,6 +941,7 @@ function displayPanel(kind: Panel, focus = true) {
       '<div class="actions">' +
       uiButton('继续航行', 'close', 'gold') +
       uiButton('进阶词条', 'modifiers') +
+      uiButton('敌情图鉴', 'guide') +
       uiButton('科技树', 'tree') +
       uiButton('结束本局', 'leave') +
       '</div>';
@@ -896,25 +1002,36 @@ function displayPanel(kind: Panel, focus = true) {
       (recorded?.atLimit ? uiButton('结束本局', 'retire') : '') +
       '</div><p id="seal-status" role="status"></p>';
   }
-  if (screen === 'sailing')
-    html += '<div class="actions">' + uiButton(exitViewLabel(), 'exit-view') + '</div>';
   sheet.innerHTML = html;
+  if (screen === 'sailing') {
+    // Long reference pages keep both ways out in the sticky header.
+    const exit = uiButton(exitViewLabel(), 'exit-view');
+    const header = sheet.querySelector('.rules-heading');
+    if (header) header.insertAdjacentHTML('beforeend', exit);
+    else sheet.insertAdjacentHTML('beforeend', '<div class="actions">' + exit + '</div>');
+  }
   if (kind === 'pick' && recorded?.atLimit) {
     for (const card of sheet.querySelectorAll<HTMLButtonElement>('[data-pick]'))
       card.disabled = true;
   }
   if (changed) sheet.scrollTop = 0;
-  if (previousPanel === 'modifiers' && kind === referenceParent && focus) {
-    sheet.querySelector<HTMLButtonElement>('[data-action="modifiers"]')?.focus();
+  if (
+    (previousPanel === 'modifiers' || previousPanel === 'guide') &&
+    kind === referenceParent &&
+    focus
+  ) {
+    sheet.querySelector<HTMLButtonElement>('[data-action="' + previousPanel + '"]')?.focus();
     return;
   }
   if (kind === 'challenge' && focus) {
-    sheet.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+    const selected = sheet.querySelector<HTMLButtonElement>('[data-level][aria-pressed="true"]');
+    (selected ?? sheet.querySelector<HTMLButtonElement>('[data-level]:enabled'))?.focus();
     return;
   }
   if (focus && !viewport.portrait) {
     const noPreselect =
       kind === 'modifiers' ||
+      kind === 'guide' ||
       kind === 'checkpoint' ||
       kind === 'pick' ||
       kind === 'loadout' ||
@@ -973,8 +1090,7 @@ async function takeCard(id: Choice) {
   saveProgress(true);
   audio.unlock();
   audio.cue('choose');
-  lastHud = -100;
-  updateHud();
+  updateHud(true);
   displayPanel(run.phase === 'pick' ? 'pick' : 'none');
 }
 function takeBuild(id: BuildId) {
@@ -983,8 +1099,7 @@ function takeBuild(id: BuildId) {
   saveProgress(true);
   audio.unlock();
   audio.cue('choose');
-  lastHud = -100;
-  updateHud();
+  updateHud(true);
   displayPanel('none');
 }
 function takeRest(option: 'upgrade' | 'repair') {
@@ -993,8 +1108,7 @@ function takeRest(option: 'upgrade' | 'repair') {
   saveProgress(true);
   audio.unlock();
   audio.cue('choose');
-  lastHud = -100;
-  updateHud();
+  updateHud(true);
   displayPanel(run.phase === 'pick' ? 'pick' : 'none');
 }
 
@@ -1031,6 +1145,7 @@ function finish(retired = false) {
   const r = run,
     won = r.phase === 'won';
 
+  repeatTicket = undefined;
   host()?.notifyPhase?.('settling');
   for (const id of ['again', 'retry', 'forfeit', 'homeward', 'first-clear', 'finish-rank'])
     show(id, false);
@@ -1105,6 +1220,7 @@ function finish(retired = false) {
   }
   $('finish-title').textContent = title;
   $('finish-copy').textContent = copy;
+  $('finish-story').scrollTop = 0;
   const modeExtra =
     r.mode === 'bossrush'
       ? '<span>讨伐首领<b>' + r.bossesDown + '/10</b></span>'
@@ -1207,7 +1323,7 @@ function recordStanding(v: Voyage) {
   const mark = standard ? undefined : v.mark;
   const mode = r.mode;
   const challenge = tiered(mode) ? r.challenge : undefined;
-  const target = { mode, challenge };
+  const target: BoardTarget = { mode, challenge, window: 'all' };
   let goal = '';
   if (mode === 'bossrush')
     goal =
@@ -1226,7 +1342,7 @@ function recordStanding(v: Voyage) {
     goal =
       r.phase !== 'won'
         ? '通关后参加排名'
-        : r.challenge < 10
+        : r.challenge < maxChallenge
           ? '下一目标 · A' + (r.challenge + 1)
           : '挑战更快通关';
   const best = (standard || v).personal_best;
@@ -1249,6 +1365,7 @@ function recordStanding(v: Voyage) {
   const button = $('finish-rank');
   const render = (rank?: string) => {
     button.textContent =
+      (challenge === undefined ? '' : 'A' + challenge + ' · ') +
       stats +
       label +
       (rank ? ' · ' + (tiered(mode) ? '同级' : '个人') + '总榜第 ' + rank + ' 名' : '') +
@@ -1256,7 +1373,7 @@ function recordStanding(v: Voyage) {
       goal +
       '　›';
   };
-  button.onclick = () => openBoard(mode, challenge);
+  button.onclick = () => openBoard(target);
   render();
   show('finish-rank', true);
   if (mark || standard)
@@ -1268,20 +1385,47 @@ function recordStanding(v: Voyage) {
       .catch(() => {});
 }
 
+function refreshRepeatTicket() {
+  if (!run) return;
+  const platform = host()!;
+  const mode = course(run.mode);
+  const challenge = tiered(mode) ? run.challenge : 0;
+  repeatTicket = { mode, challenge, price: platform.config.price };
+  const label =
+    run.mode === 'endless'
+      ? '从标准 A' + challenge + ' 重开'
+      : tiered(mode)
+        ? '再开 A' + challenge
+        : '再开一局';
+  readout('again', label + ' · ' + repeatTicket.price + ' 积分');
+  show('again', platform.open);
+}
 function report(v: Voyage) {
+  // A confirmed standard clear may stay here until the player chooses to dive.
+  host()?.notifyPhase?.('result');
   readout('receipt', receipt(v));
   const level = run?.challenge ?? 0;
   const clear = run?.mode === 'voyage' && v.standard ? v.standard : v;
   if (clear.first_clear && run && (run.mode === 'voyage' || run.mode === 'express')) {
+    const badge = honors.find(
+      (h) =>
+        'challenge' in h &&
+        h.mode === run?.mode &&
+        h.challenge === level &&
+        v.progress?.badges?.includes(h.id),
+    );
     readout(
       'first-clear',
-      'A' + level + ' 首通！' + (level === 10 ? '终极挑战全通！' : '已解锁 A' + (level + 1)),
+      'A' +
+        level +
+        ' 首通！' +
+        (level === maxChallenge ? '终极挑战全通！' : '已解锁 A' + (level + 1)) +
+        (badge ? ' · 获得「' + badge.name + '」' : ''),
     );
     show('first-clear', true);
   }
   recordStanding(v);
-  readout('again', '再开一局 · ' + host()!.config.price + ' 积分');
-  show('again', host()!.open);
+  refreshRepeatTicket();
   show('homeward', true);
 }
 async function checkpointStandard() {
@@ -1324,8 +1468,10 @@ async function checkpointStandard() {
     checkpointFlight = undefined;
   }
 }
-async function endStandard(again: boolean) {
+async function endStandard(again?: Ticket) {
   if (writing || checkpointFlight || !session) return;
+  repeatTicket = undefined;
+  host()?.notifyPhase?.('settling');
   writing = true;
   for (const id of ['retry', 'again', 'dive', 'homeward']) show(id, false);
   readout('receipt', '正在返航…');
@@ -1333,7 +1479,7 @@ async function endStandard(again: boolean) {
     await writeSegment('abandon', {});
     openHome();
     writing = false;
-    if (again) requestDeparture();
+    if (again) requestDeparture(again);
     else $('start').focus();
   } catch (error) {
     if (updatedElsewhere(error)) return;
@@ -1354,7 +1500,6 @@ async function settle(retired: boolean, abandon = false) {
       abandon ? 'abandon' : 'finish',
       abandon ? {} : recorded.body(retired),
     );
-    host()?.notifyPhase?.('home');
     forgetSavedVoyage(result.id);
     report(result);
     if (result.status !== 'completed' && run?.phase === 'won')
@@ -1373,30 +1518,33 @@ async function settle(retired: boolean, abandon = false) {
     writing = false;
   }
 }
-function openBoard(mode: Mode, challenge?: number) {
+function openBoard(target: BoardTarget) {
   resetView();
-  host()?.notifyPhase?.('home');
-  host()?.openBoard({ mode, challenge });
+  host()?.notifyPhase?.(screen === 'finish' ? 'result' : 'home');
+  host()?.openBoard(target);
 }
 // A shield or frenzy counter changes the available space even when the viewport stays put.
 // Observe both widths so a resize, a font change or a shorter status can restore the full name.
-const rivalNames = new ResizeObserver((entries) => {
-  const labels = new Set(entries.map(({ target }) => target.closest('b')!));
-  for (const label of labels) {
-    const full = label.firstElementChild!;
-    label.classList.toggle(
-      'compact',
-      full.getBoundingClientRect().width > label.getBoundingClientRect().width,
-    );
-  }
-});
+const rivalNames =
+  typeof ResizeObserver === 'undefined'
+    ? undefined
+    : new ResizeObserver((entries) => {
+        const labels = new Set(entries.map(({ target }) => target.closest('b')!));
+        for (const label of labels) {
+          const full = label.firstElementChild!;
+          label.classList.toggle(
+            'compact',
+            full.getBoundingClientRect().width > label.getBoundingClientRect().width,
+          );
+        }
+      });
 function updateMajors(r: Run) {
   const bar = $('enemy-bar');
   const slots = r.rivalSlots;
   show('enemy-bar', !!slots.length);
   const actors = slots.map((f) => f.id + '-' + f.kind).join(',');
   if (bar.dataset.actors !== actors) {
-    rivalNames.disconnect();
+    rivalNames?.disconnect();
     bar.dataset.actors = actors;
     bar.innerHTML = slots
       .map(
@@ -1413,24 +1561,32 @@ function updateMajors(r: Run) {
       )
       .join('');
     for (const label of bar.querySelectorAll('b')) {
+      if (!rivalNames) {
+        label.classList.add('compact');
+        continue;
+      }
       rivalNames.observe(label);
       rivalNames.observe(label.firstElementChild!);
     }
   }
+  const majors = r.majors;
   slots.forEach(({ id }, index) => {
     const row = bar.children[index] as HTMLElement;
-    const f = r.majors.find((foe) => foe.id === id);
+    const f = majors.find((foe) => foe.id === id);
     const hp = f ? f.hp / f.maxHp : 0;
     const shield = f?.shield ? f.shield / f.maxHp : 0;
     row.style.setProperty('--life', 100 * hp + '%');
     row.style.setProperty('--ward', 100 * shield + '%');
+    const flashing = shield > 0 && (f?.flashShieldLeft ?? 0) > 0;
+    const wardLabel = flashing ? ' +闪盾' : shield > 0 ? ' +盾' : '';
     row.classList.toggle('raging', !!f?.frenzy);
+    row.classList.toggle('flash-shield', flashing);
     row.classList.toggle('defeated', !f);
     row.querySelector('small')!.textContent = !f
       ? '已击破'
       : f.frenzy
-        ? '狂暴 ' + Math.ceil(f.frenzy) + 's'
-        : Math.ceil(hp * 100) + '%' + (shield ? ' +盾' : '');
+        ? '狂暴 ' + secondsLeft(f.frenzy) + 's' + wardLabel
+        : Math.ceil(hp * 100) + '%' + wardLabel;
   });
   const voices = $('voices');
   const line = r.voices[0];
@@ -1444,23 +1600,48 @@ function updateTide(r: Run) {
   if (active < 0 && next < 0) return;
   const here = districtOf(r.player);
   $('tide').classList.toggle('warning', next >= 0);
-  $('tide').classList.toggle('inside', here === active && active >= 0);
+  const venting = r.venting > 0;
+  const onSteam = venting && here === -1;
+  $('tide').classList.toggle('inside', (here === active && active >= 0) || onSteam);
   const cells = $('tide').querySelectorAll('i');
   cells.forEach((el, i) => {
     el.classList.toggle('flooded', i === active);
     el.classList.toggle('incoming', i === next);
     el.classList.toggle('here', i === here);
   });
-  const seconds = Math.max(1, Math.ceil(tidePeriod - ((r.time + 1e-7) % tidePeriod)));
+  const seconds = Math.max(1, secondsLeft((tideCycle(r.time) + 1) * tidePeriod - r.time));
   const now = active < 0 ? '' : districts[active] + (here === active ? ' · 快撤' : '危险');
   const soon = next < 0 ? '' : districts[next] + ' ' + seconds + ' 秒后变红';
+  let cable = '';
+  if (r.cablePull) cable = '收缆中';
+  else if (r.challenge >= 11 && next >= 0) {
+    if (r.cableCut) cable = '已断缆';
+    else if (r.canCutCable) cable = r.canDash ? '现在冲刺断缆！' : '断缆窗口 · 冲刺未就绪';
+    else if (r.anchor) cable = '已落锚 · 等最后 1 秒';
+    else cable = '换区前 3 秒落锚';
+  }
+  const steam = venting
+    ? '中央排汽 ' + secondsLeft(r.venting) + ' 秒' + (onSteam ? ' · 快撤' : '')
+    : r.challenge >= 12 && next >= 0
+      ? '换区时中央排汽'
+      : '';
   readout('tide-now', now);
   readout('tide-soon', soon);
+  readout('tide-anchor', cable);
+  readout('tide-steam', steam);
 }
-function updateHud() {
+function updateHud(force = false) {
   const r = run;
-  if (!r || r.time - lastHud < 0.095) return;
+  if (!r) return;
+  if (
+    !force &&
+    r.time - lastHud < 0.095 &&
+    lastDashReady === r.canDash &&
+    elapsedSeconds(lastHud) === elapsedSeconds(r.time)
+  )
+    return;
   lastHud = r.time;
+  lastDashReady = r.canDash;
   readout('timer', clockText(r.time));
   readout('sector', (r.challenge ? 'A' + r.challenge + ' · ' : '') + r.stage);
   const rewarded = r.time < r.scoreReward.until;
@@ -1493,7 +1674,7 @@ function updateHud() {
     readout(
       'shield-state',
       e.boat.overload > 0
-        ? '过载 ' + e.boat.overload.toFixed(1) + 's'
+        ? '过载 ' + tenthsLeft(e.boat.overload) + 's'
         : '护盾 ' + Math.ceil(e.boat.shield) + '/' + e.boat.maxShield,
     );
     $('shield-fill').style.transform = 'scaleX(' + e.boat.shield / e.boat.maxShield + ')';
@@ -1504,21 +1685,21 @@ function updateHud() {
     const note =
       e.boat.overload > 0
         ? threat
-          ? '再撞就沉！截停 ' + threat.left.toFixed(1) + 's'
+          ? '再撞就沉！截停 ' + tenthsLeft(threat.left) + 's'
           : '迷彩失效！全员追船'
         : threat
-          ? '⚠ 撞船预警 ' + threat.left.toFixed(1) + 's · 快冲刺截停！'
+          ? '⚠ 撞船预警 ' + tenthsLeft(threat.left) + 's · 快冲刺截停！'
           : e.phase === 'docking'
             ? e.boat.disruptLeft > 0
               ? '⚠ 跳板受阻 ' +
-                e.boat.disruptLeft.toFixed(1) +
+                tenthsLeft(e.boat.disruptLeft) +
                 's · 窗口剩 ' +
-                Math.ceil(e.windowLeft) +
+                secondsLeft(e.windowLeft) +
                 's'
               : '停靠接人 ' +
                 e.boarded.toFixed(1) +
                 '/18s · 窗口剩 ' +
-                Math.ceil(e.windowLeft) +
+                secondsLeft(e.windowLeft) +
                 's'
             : '驶向' + (e.leg < 3 ? e.beacons[e.leg].name : e.pier.name);
     readout('escort-note', note);
@@ -1531,19 +1712,25 @@ function updateHud() {
     ')';
   readout(
     'think-state',
-    thinking ? '超算 ' + Math.ceil(r.thinkLeft) + 's' : Math.floor(r.thinkMeter) + '%',
+    thinking ? '超算 ' + secondsLeft(r.thinkLeft) + 's' : Math.floor(r.thinkMeter) + '%',
   );
   readout('power', r.powerText);
   readout('score', fmt(r.score));
   readout('kills', String(r.kills));
-  const ready = r.dashCharges > 0;
+  const ready = r.canDash;
   if ($('dash').getAttribute('aria-disabled') !== String(!ready))
     $('dash').setAttribute('aria-disabled', String(!ready));
   $('dash').classList.toggle('charging', !ready);
   const charge = r.maxCharges > 1 ? ' ' + r.dashCharges + '/' + r.maxCharges : '';
   readout(
     'dash-readout',
-    ready ? (viewport.mobile ? '就绪' : '空格') + charge : r.dashRecharge.toFixed(1) + ' 秒',
+    r.cablePull
+      ? '收缆中'
+      : r.dashLeft > 0
+        ? '冲刺中'
+        : ready
+          ? (viewport.mobile ? '就绪' : '空格') + charge
+          : tenthsLeft(r.dashRecharge) + ' 秒',
   );
   $('dash').style.setProperty(
     '--charge',
@@ -1552,7 +1739,7 @@ function updateHud() {
   const notice = r.lootTime > 0 ? r.lootNotice : '';
   if ($('cargo-notice').textContent !== notice) $('cargo-notice').textContent = notice;
   show('overdrive', r.overdrive > 0);
-  if (r.overdrive > 0) readout('overdrive', '超频汽水 ⚡ ' + Math.ceil(r.overdrive) + ' 秒');
+  if (r.overdrive > 0) readout('overdrive', '超频汽水 ⚡ ' + secondsLeft(r.overdrive) + ' 秒');
   show('contract-status', !!r.contract);
   if (r.contract) {
     const c = r.contract;
@@ -1561,9 +1748,9 @@ function updateHud() {
       'contract-status',
       contractDefs[c.kind].title +
         ' · 剩 ' +
-        Math.ceil(c.ttl) +
+        secondsLeft(c.ttl) +
         ' 秒' +
-        (c.hold > 0.05 ? ' · 还需 ' + remain.toFixed(1) + ' 秒' : ' · 进圈接单'),
+        (c.hold > 0.05 ? ' · 还需 ' + tenthsLeft(remain) + ' 秒' : ' · 进圈接单'),
     );
   }
   updateMajors(r);
@@ -1583,8 +1770,7 @@ function tick() {
   renderAlpha = clamp(remainder / fixedStep, 0, 1);
   for (const s of run.sounds) audio.cue(s);
   run.sounds.clear();
-  if (run.phase !== 'play') lastHud = -100;
-  updateHud();
+  updateHud(run.phase !== 'play');
   if (run.phase === 'pick' || run.phase === 'loadout' || run.phase === 'intermission')
     displayPanel(run.phase);
   else if (run.phase !== 'play') finish();
@@ -1647,7 +1833,7 @@ function toggleOption(button: HTMLButtonElement) {
       audio.cue('choose');
     }
   }
-  persist();
+  persist(key);
   button.textContent = (key === 'sound' ? '声音 ' : '低特效 ') + (prefs[key] ? '开' : '关');
   button.setAttribute('aria-pressed', String(prefs[key]));
 }
@@ -1663,12 +1849,23 @@ function changeVolume(e: Event) {
     slider.setAttribute('aria-valuetext', value + '%');
     syncSound();
     audio.unlock();
-    persist();
+    persist(key);
   }
   if (e.type === 'change' && key === 'effectsVolume') audio.cue('choose');
 }
 $('sheet').addEventListener('input', changeVolume);
 $('sheet').addEventListener('change', changeVolume);
+$('sheet').addEventListener('change', (e) => {
+  if (e.target instanceof HTMLSelectElement && e.target.id === 'foe-select') {
+    $('foe-guide').innerHTML = enemyDetails(e.target.value as EnemyId, run);
+    return;
+  }
+  if (!(e.target instanceof HTMLInputElement) || !e.target.hasAttribute('data-rule-detail')) return;
+  prefs.detailedRules = e.target.checked;
+  persist('detailedRules');
+  for (const el of $('sheet').querySelectorAll<HTMLElement>('[data-rule-level]'))
+    el.textContent = challengeRule(Number(el.dataset.ruleLevel), prefs.detailedRules);
+});
 $('sheet').addEventListener('click', (e) => {
   if (viewport.portrait && screen === 'sailing') return;
   const b = (e.target as Element).closest<HTMLButtonElement>('button');
@@ -1691,9 +1888,17 @@ $('sheet').addEventListener('click', (e) => {
     return;
   }
 
+  if ((panel === 'challenge' || panel === 'modifiers') && b.dataset.challengePage !== undefined) {
+    challengePage = Number(b.dataset.challengePage);
+    displayPanel(panel, false);
+    $('sheet')
+      .querySelector<HTMLButtonElement>('[data-challenge-page][aria-pressed="true"]')
+      ?.focus();
+    return;
+  }
   if (panel === 'challenge' && b.dataset.level !== undefined && !b.disabled) {
     prefs.levels[prefs.mode] = Number(b.dataset.level);
-    persist();
+    persist('levels');
     homeControls();
     displayPanel('none');
     return;
@@ -1716,7 +1921,8 @@ $('sheet').addEventListener('click', (e) => {
       break;
     case 'continue-save':
     case 'discard-save':
-      if (checkpoint) void begin(checkpoint, b.dataset.action === 'discard-save');
+      if (checkpoint && checkpointTicket)
+        void begin(checkpointTicket, checkpoint, b.dataset.action === 'discard-save');
       break;
     case 'seal':
       void seal();
@@ -1724,6 +1930,7 @@ $('sheet').addEventListener('click', (e) => {
     case 'exit-view':
       suspendView();
       break;
+    case 'guide':
     case 'modifiers':
     case 'tree':
       displayPanel(b.dataset.action);
@@ -1750,7 +1957,7 @@ $('sheet').addEventListener('click', (e) => {
 });
 function selectMode(mode: Mode) {
   prefs.mode = mode;
-  persist();
+  persist('mode');
   homeControls();
 }
 document
@@ -1759,21 +1966,27 @@ document
 $('more').addEventListener('click', () =>
   selectMode(prefs.mode === extraMode ? primaryMode : extraMode),
 );
-$('start').addEventListener('click', () => requestDeparture());
+$('start').addEventListener('click', () => {
+  if (!started) void init();
+  else if (loadFailed) location.reload();
+  else requestDeparture(entryTicket);
+});
 
 $('challenge').addEventListener('click', () => displayPanel('challenge'));
-$('ranks').addEventListener('click', () => openBoard(selectedMode()));
+$('ranks').addEventListener('click', () => openBoard({ mode: selectedMode() }));
 $('again').addEventListener('click', () => {
-  if (run?.canDive) void endStandard(true);
-  else requestDeparture();
+  if (!repeatTicket || writing || starting) return;
+  if (run?.canDive) void endStandard(repeatTicket);
+  else requestDeparture(repeatTicket);
 });
 $('homeward').addEventListener('click', () => {
-  if (run?.canDive) void endStandard(false);
+  if (run?.canDive) void endStandard();
   else {
     openHome();
     $('start').focus();
   }
 });
+$('foes').addEventListener('click', () => displayPanel('guide'));
 $('help').addEventListener('click', () => displayPanel('manual'));
 $('dive').addEventListener('click', () => {
   if (writing || screen !== 'finish' || !run?.canDive || !session || !recorded) return;
@@ -1783,6 +1996,7 @@ $('dive').addEventListener('click', () => {
     return;
   }
   if (!recorded.dive()) return;
+  repeatTicket = undefined;
   segment = (session.segment ?? 0) + (session.standard ? 0 : 1);
   host()?.notifyPhase?.('sailing');
   if (!viewport.active) viewport.enter();
@@ -1797,8 +2011,7 @@ $('dive').addEventListener('click', () => {
   spaceHeld = false;
   remainder = 0;
   rememberPose(run);
-  lastHud = -100;
-  updateHud();
+  updateHud(true);
 
   orient();
   saveProgress(true);
@@ -1853,6 +2066,7 @@ fullBtn.addEventListener('click', () => {
 });
 viewport.listen(orient, suspendView, () => {
   fullBtn.textContent = viewport.native ? '退出全屏' : '全屏';
+  show('help', viewport.native);
   $('exit-view').textContent = exitViewLabel();
   const sheetExit = $('sheet').querySelector('[data-action="exit-view"]');
   if (sheetExit) sheetExit.textContent = exitViewLabel();
@@ -1911,7 +2125,7 @@ document.addEventListener('keydown', (e) => {
     if (screen === 'sailing' && panel === 'none') {
       e.preventDefault();
       displayPanel('pause');
-    } else if (panel === 'tree' || panel === 'modifiers') {
+    } else if (panel === 'tree' || panel === 'modifiers' || panel === 'guide') {
       e.preventDefault();
       displayPanel(referenceParent);
     } else if (panel === 'leave') {
@@ -2024,6 +2238,7 @@ for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
 async function init() {
   if (started) return;
   started = true;
+  loadFailed = false;
   homeControls();
   orient();
   audio.unlock(false);
@@ -2040,9 +2255,20 @@ async function init() {
   engine.setInputPreventDefault(false);
   engine.setSoundEnable(false);
   engine.setEngineManualStep(true);
+  // Load artwork before the engine installs its canvas and event handlers.
+  // Retrying a missing file keeps the current mode and never buys a ticket.
+  try {
+    await loadArt();
+  } catch {
+    started = false;
+    loadFailed = true;
+    homeControls();
+    start.removeAttribute('aria-busy');
+    return;
+  }
   try {
     await engine.engineInit(
-      loadArt,
+      () => {},
       tick,
       () => {},
       () => {},
@@ -2056,34 +2282,41 @@ async function init() {
     homeControls();
     start.removeAttribute('aria-busy');
   } catch {
-    start.textContent = '重新载入游戏资源';
-    start.disabled = false;
-    start.onclick = () => location.reload();
+    loadFailed = true;
+    homeControls();
     start.removeAttribute('aria-busy');
   }
 }
-window.addEventListener(
-  'pagehide',
-  () => {
-    saveProgress(true);
-    lifetime.abort();
-    audio.dispose();
-  },
-  { once: true },
-);
+window.addEventListener('pagehide', (event) => {
+  saveProgress(true);
+  if (event.persisted) {
+    // BFCache restores this same document, with its controller and audio still in use.
+    if (screen === 'sailing') suspendView();
+    else viewport.leave();
+    return;
+  }
+  lifetime.abort();
+  audio.dispose();
+});
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  orient();
+  refreshHarbor();
+});
 if (window.frameElement) {
   (window as HarborWindow).harborControls = {
-    update: () => {
-      if (screen === 'home') homeControls();
-    },
+    update: refreshHarbor,
     mode: () => run?.mode ?? selectedMode(),
-    rules: () => {
-      if (screen === 'home' && !starting) displayPanel('manual');
+    rules: (opener) => {
+      if (screen === 'home' && !starting) {
+        manualOpener = opener;
+        displayPanel('manual');
+      }
     },
     sound: () => {
       prefs.sound = !prefs.sound;
       if (prefs.sound) audio.unlock();
-      persist();
+      persist('sound');
       syncSound();
       host()?.notifySound(prefs.sound);
       if (panel === 'manual' || panel === 'pause') displayPanel(panel);

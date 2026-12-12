@@ -1,5 +1,6 @@
 import { throwIfAborted } from '@shared/query/cancellation';
 import { cardIds, cargoIds, enemies, type EnemyId, type Mode } from './content';
+import type { Mailbag } from './mail';
 import type { Point } from './camera';
 import { Run, type BuildId, type Choice, type Foe, type Shot, type Cargo, type Drop } from './run';
 import { gameWasm, type HarborWasm } from './wasm';
@@ -241,8 +242,12 @@ export class RecordedRun {
     const size = view.getUint32(0, true);
     const header = JSON.parse(decoder.decode(new Uint8Array(view.buffer, ptr + 4, size))) as Omit<
       Run,
-      'sounds'
-    > & { sounds: Parameters<Run['sounds']['add']>[0][] | null };
+      'sounds' | 'mailFish' | 'shieldWaves'
+    > & {
+      sounds: Parameters<Run['sounds']['add']>[0][] | null;
+      mailFish: { id: number; mail: Mailbag } | null;
+      shieldWaves: Run['shieldWaves'] | null;
+    };
     const {
       player,
       ranks,
@@ -257,6 +262,8 @@ export class RecordedRun {
       lightInk,
       darkInk,
       scoreReward,
+      shieldWaves,
+      mailFish,
       ...hud
     } = header;
     const r = this.run;
@@ -269,6 +276,8 @@ export class RecordedRun {
     }
     r.escort = escort;
     r.lineup = lineup ?? [];
+    r.shieldWaves = shieldWaves ?? [];
+    r.mailFish = undefined;
     r.voices = voices ?? [];
     r.inkPools = inkPools ?? [];
     r.lightInk = lightInk ?? [];
@@ -331,6 +340,10 @@ export class RecordedRun {
         f.committed = value();
         f.lunge = !!value();
         f.boatHunter = !!value();
+        f.flashShieldLeft = value();
+        f.waveState = value();
+        f.mail = mailFish?.id === f.id ? mailFish.mail : undefined;
+        if (f.mail) r.mailFish = f;
       },
     );
     r.shots = group(
@@ -351,6 +364,7 @@ export class RecordedRun {
         d.x = value();
         d.y = value();
         d.value = value();
+        d.tier = value();
       },
     );
     r.cargo = group(
@@ -360,6 +374,7 @@ export class RecordedRun {
         c.x = value();
         c.y = value();
         c.kind = cargoIds[value()];
+        c.expiresIn = value();
       },
     );
   }

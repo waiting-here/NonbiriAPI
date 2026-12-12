@@ -578,6 +578,12 @@ func TestGenerationTwoHostileBlueWhaleRanksAndSealedEnvelope(t *testing.T) {
 	for i, mode := range []string{"express", "voyage", "endless", "bossrush", "escort"} {
 		u := hostileInsertUser(t, database, "bw-mode-"+mode, 0, 0)
 		hostileMustExec(t, database, `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,?,1,'playing',100,60,40,500,?,10,100)`, bwID(byte('a'+i)), u, mode, one)
+		if mode == "escort" || mode == "bossrush" {
+			hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET challenge=1 WHERE user_id=?`, u)
+			continue
+		}
+		hostileMustExec(t, database, `UPDATE game_bluewhale_sessions SET challenge=20 WHERE user_id=?`, u)
+		hostileMustFail(t, database, `UPDATE game_bluewhale_sessions SET challenge=21 WHERE user_id=?`, u)
 	}
 	hostileMustFail(t, database, `INSERT INTO game_bluewhale_sessions(id,user_id,mode,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at) VALUES(?,?,'arena',1,'playing',100,60,40,500,?,10,100)`, bwID('z'), other, one)
 
@@ -614,6 +620,9 @@ func TestGenerationTwoHostileBlueWhaleRanksAndSealedEnvelope(t *testing.T) {
 	// Public snapshots use one coherent set of fields per confirmation.
 	hostileMustExec(t, database, `INSERT INTO game_bluewhale_bests(user_id,session_id,mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,build,live,previous,achieved_at) VALUES(?,?,'express',2,-2,-1,0,0,19000,-950,'',0,-1,90)`, player, playingID)
 	hostileMustFail(t, database, `UPDATE game_bluewhale_bests SET lane=3`)
+	hostileMustExec(t, database, `UPDATE game_bluewhale_bests SET lane=20,neg_challenge=-20`)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_bests SET lane=21,neg_challenge=-21`)
+	hostileMustFail(t, database, `UPDATE game_bluewhale_bests SET lane=-1,neg_challenge=-21`)
 	hostileMustFail(t, database, `UPDATE game_bluewhale_bests SET live=1`)
 	hostileMustFail(t, database, `UPDATE game_bluewhale_bests SET previous=achieved_at`)
 

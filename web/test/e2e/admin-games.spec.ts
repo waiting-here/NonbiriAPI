@@ -67,14 +67,23 @@ const INITIAL_CONFIG: GamesConfig = {
     express_first_clear_reward_a1: '200',
     express_first_clear_reward_a4: '600',
     express_first_clear_reward_a8: '1000',
+    express_first_clear_reward_a11: '1000',
+    express_first_clear_reward_a14: '1000',
+    express_first_clear_reward_a17: '1000',
     voyage_first_clear_reward: '5000',
     voyage_first_clear_reward_a1: '1000',
     voyage_first_clear_reward_a4: '3000',
     voyage_first_clear_reward_a8: '5000',
+    voyage_first_clear_reward_a11: '5000',
+    voyage_first_clear_reward_a14: '5000',
+    voyage_first_clear_reward_a17: '5000',
     endless_first_clear_reward: '1000',
     endless_first_clear_reward_a1: '200',
     endless_first_clear_reward_a4: '600',
     endless_first_clear_reward_a8: '1000',
+    endless_first_clear_reward_a11: '1000',
+    endless_first_clear_reward_a14: '1000',
+    endless_first_clear_reward_a17: '1000',
     bossrush_first_clear_reward: '500',
     escort_first_clear_reward: '1500',
   },
@@ -663,26 +672,38 @@ test('save all Blue Whale reward bands independently with the shared entry price
     express_first_clear_reward_a1: '0.001',
     express_first_clear_reward_a4: '33',
     express_first_clear_reward_a8: '34',
+    express_first_clear_reward_a11: '45',
+    express_first_clear_reward_a14: '46',
+    express_first_clear_reward_a17: '47',
     voyage_first_clear_reward: '35',
     voyage_first_clear_reward_a1: '36',
     voyage_first_clear_reward_a4: '37',
     voyage_first_clear_reward_a8: '38',
+    voyage_first_clear_reward_a11: '48',
+    voyage_first_clear_reward_a14: '49',
+    voyage_first_clear_reward_a17: '50',
     endless_first_clear_reward: '39',
     endless_first_clear_reward_a1: '40',
     endless_first_clear_reward_a4: '41',
     endless_first_clear_reward_a8: '42',
+    endless_first_clear_reward_a11: '51',
+    endless_first_clear_reward_a14: '52',
+    endless_first_clear_reward_a17: '53',
     bossrush_first_clear_reward: '43',
     escort_first_clear_reward: '44',
   };
   const entry = (key: string) => dialog.locator('input[name="bluewhale.' + key + '"]');
-  await expect(dialog.getByRole('spinbutton')).toHaveCount(15);
+  await expect(dialog.getByRole('spinbutton')).toHaveCount(24);
+  await expect(entry('endless_first_clear_reward_a17')).toHaveAccessibleName(
+    'Endless A17–A20 per level',
+  );
   await expect(entry('voyage_first_clear_reward_a4')).toHaveAccessibleName(
     'Standard A4–A7 per level',
   );
   for (const [key, value] of Object.entries(expected))
     if (typeof value === 'string') await entry(key).fill(value);
   const visual = process.env.NONBIRI_VISUAL_DIR;
-  if (visual) await page.screenshot({ path: `${visual}/whale-settings.png` });
+  if (visual) await dialog.screenshot({ path: `${visual}/whale-settings.png` });
   await dialog.getByRole('button', { name: 'Save all changes' }).click();
   await expect.poll(() => config.current.bluewhale).toEqual(expected);
   expect(config.patches).toHaveLength(1);
@@ -691,9 +712,9 @@ test('save all Blue Whale reward bands independently with the shared entry price
   await row.getByRole('button').click();
   for (const [key, value] of Object.entries(expected))
     if (typeof value === 'string') await expect(entry(key)).toHaveValue(value);
-  await expect(entry('endless_first_clear_reward_a8')).toBeVisible();
-  if (visual) await page.screenshot({ path: `${visual}/whale-settings-mobile.png` });
-  await entry('endless_first_clear_reward_a8').click();
-  await expect(entry('endless_first_clear_reward_a8')).toBeFocused();
+  await expect(entry('endless_first_clear_reward_a17')).toBeVisible();
+  if (visual) await dialog.screenshot({ path: `${visual}/whale-settings-mobile.png` });
+  await entry('endless_first_clear_reward_a17').click();
+  await expect(entry('endless_first_clear_reward_a17')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

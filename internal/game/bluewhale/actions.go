@@ -24,13 +24,37 @@ func startActor(user int64) [32]byte {
 	return actor
 }
 
-func (s *Service) Start(ctx context.Context, user int64, mode, key string) (View, error) {
-	return s.StartChallenge(ctx, user, mode, 0, key)
+// A replacement always names the exact save that the player agreed to
+// abandon. Standard and Endless use the same save slot.
+type Replacement struct {
+	ID      string `json:"id"`
+	Segment int    `json:"segment"`
 }
 
-func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, challenge int, key string) (View, error) {
-	if user <= 0 || !config.ValidMode(mode) || mode == "endless" || challenge < 0 || challenge > 10 || challenge != 0 && mode != "express" && mode != "voyage" {
+// These fields also form the canonical request digest. With no quote or
+// replacement, it matches a pending start from before quoted tickets.
+type StartRequest struct {
+	Mode          string       `json:"mode"`
+	Challenge     int          `json:"challenge,omitempty"`
+	ExpectedPrice *string      `json:"expected_price,omitempty"`
+	Replace       *Replacement `json:"replace,omitempty"`
+}
+
+func (s *Service) Start(ctx context.Context, user int64, input StartRequest, key string) (View, error) {
+	mode, challenge := input.Mode, input.Challenge
+	if user <= 0 || !config.ValidMode(mode) || mode == "endless" || challenge < 0 || challenge > replay.MaxChallenge || challenge != 0 && mode != "express" && mode != "voyage" {
 		return View{}, ErrInvalid
+	}
+	if target := input.Replace; target != nil && (input.ExpectedPrice == nil || !db.ValidateOpaqueID(target.ID, "bw_") || target.Segment < 0) {
+		return View{}, ErrInvalid
+	}
+	var expected int64
+	if input.ExpectedPrice != nil {
+		price, err := game.ParseAmount(*input.ExpectedPrice)
+		if err != nil {
+			return View{}, ErrInvalid
+		}
+		expected = price
 	}
 	if _, err := idempotency.KeyHash(key); err != nil {
 		return View{}, ErrInvalid
@@ -45,10 +69,12 @@ func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, c
 		return View{}, err
 	}
 	actor := startActor(user)
-	digest, _ := idempotency.RequestDigest(idempotency.DigestInput{ActorScopeHash: actor, Method: "POST", Route: "/api/games/bluewhale/sessions", Body: game.ConfigJSON(struct {
-		Mode      string `json:"mode"`
-		Challenge int    `json:"challenge,omitempty"`
-	}{mode, challenge})})
+	digest, err := idempotency.RequestDigest(idempotency.DigestInput{
+		ActorScopeHash: actor, Method: "POST", Route: "/api/games/bluewhale/sessions", Body: game.ConfigJSON(input),
+	})
+	if err != nil {
+		return View{}, err
+	}
 	decision, err := idempotency.Begin(ctx, tx, idempotency.BeginInput{Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: key, RequestHash: digest, DecisionNow: now})
 	if err != nil {
 		return View{}, err
@@ -64,8 +90,11 @@ func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, c
 		if err != nil {
 			return View{}, err
 		}
-
 		return r.View, nil
+	}
+	// A pre-upgrade key can recover an existing receipt, never start a game.
+	if input.ExpectedPrice == nil {
+		return View{}, ErrRulesChanged
 	}
 	var maintenance bool
 	if err = tx.QueryRowContext(ctx, `SELECT enabled FROM maintenance_state WHERE id=1`).Scan(&maintenance); err != nil {
@@ -91,11 +120,17 @@ func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, c
 			return View{}, err
 		}
 	}
-	var occupied bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_bluewhale_sessions WHERE user_id=? AND status='sealed' AND CASE WHEN mode='endless' THEN 'voyage' ELSE mode END=?)`, user, mode).Scan(&occupied); err != nil {
+	var sealed Replacement
+	err = tx.QueryRowContext(ctx, `SELECT id,segment FROM game_bluewhale_sessions WHERE user_id=? AND status='sealed'
+ AND CASE WHEN mode='endless' THEN 'voyage' ELSE mode END=?`, user, mode).Scan(&sealed.ID, &sealed.Segment)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if input.Replace != nil {
+			return View{}, ErrConflict
+		}
+	case err != nil:
 		return View{}, err
-	}
-	if occupied {
+	case input.Replace == nil || *input.Replace != sealed:
 		return View{}, ErrConflict
 	}
 	if challenge > 0 {
@@ -114,6 +149,9 @@ func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, c
 	if !cfg.Enabled {
 		return View{}, ErrDisabled
 	}
+	if cfg.Price > expected {
+		return View{}, ErrTicketPriceIncreased
+	}
 	reservation, _, err := s.limiter.ReserveTx(ctx, tx, user)
 	if err != nil {
 		return View{}, err
@@ -130,6 +168,18 @@ func (s *Service) StartChallenge(ctx context.Context, user int64, mode string, c
 	seed, err := s.seed()
 	if err != nil {
 		return View{}, err
+	}
+	if input.Replace != nil {
+		// Release the old reservation in the same transaction as the new
+		// ticket. If charging or creating the new voyage fails, both roll back.
+		old, err := loadSession(ctx, tx, sealed.ID, user)
+		if err != nil {
+			return View{}, err
+		}
+		old.LastHash = nil
+		if err = finishVoyage(ctx, tx, s.finance, &old, "abandoned", now); err != nil {
+			return View{}, err
+		}
 	}
 	reward := cfg.Reward(mode, challenge)
 	var endless int64

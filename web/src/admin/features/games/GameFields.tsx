@@ -402,31 +402,33 @@ export function CatchFields({ draft, disabled, edit }: Props) {
 
 export function BluewhaleFields({ draft, disabled, edit }: Props) {
   const t = useGameAdminText();
-  const field = (
-    key: Exclude<keyof GamesConfig['bluewhale'], 'enabled'>,
-    label: string,
-    group?: string,
-  ) => (
-    <Field key={key} label={label} size="short">
-      {(props) => (
-        <Affix
-          {...props}
-          aria-label={group ? group + ' ' + label : label}
-          name={'bluewhale.' + key}
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="0.001"
-          unit={t('积分', 'credits')}
-          value={draft.bluewhale[key]}
-          onChange={(event) => {
-            const value = event.target.value;
-            edit((current) => ({ ...current, bluewhale: { ...current.bluewhale, [key]: value } }));
-          }}
-        />
-      )}
+  type Amount = Exclude<keyof GamesConfig['bluewhale'], 'enabled'>;
+  const amount = (key: Amount) => ({
+    name: 'bluewhale.' + key,
+    type: 'number',
+    inputMode: 'decimal' as const,
+    min: '0',
+    step: '0.001',
+    value: draft.bluewhale[key],
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+      const value = event.target.value;
+      edit((current) => ({ ...current, bluewhale: { ...current.bluewhale, [key]: value } }));
+    },
+  });
+  const field = (key: Amount, label: string) => (
+    <Field key={key} label={label}>
+      {(props) => <Affix {...props} {...amount(key)} unit={t('积分', 'credits')} />}
     </Field>
   );
+  const levels = [
+    ['', 'A0'],
+    ['_a1', t('A1～A3', 'A1–A3')],
+    ['_a4', t('A4～A7', 'A4–A7')],
+    ['_a8', t('A8～A10', 'A8–A10')],
+    ['_a11', t('A11～A13', 'A11–A13')],
+    ['_a14', t('A14～A16', 'A14–A16')],
+    ['_a17', t('A17～A20', 'A17–A20')],
+  ] as const;
   const groups = [
     ['express', t('急速航次', 'Express'), t('通关第一班', 'Clear the first watch')],
     ['voyage', t('标准航次', 'Standard'), t('通关第四班', 'Clear the fourth watch')],
@@ -440,7 +442,7 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
     <>
       <fieldset className="nb-fieldset" disabled={disabled}>
         <legend>{t('门票与单次奖励', 'Entry and one-time rewards')}</legend>
-        <Fields>
+        <Fields className="whale-entry">
           {field('price', t('每局门票', 'Entry per voyage'))}
           {field('bossrush_first_clear_reward', t('首领连战 · 首王击破', 'Boss rush · first boss'))}
           {field(
@@ -448,26 +450,40 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
             t('护航救援 · 首次救援成功', 'Escort · first rescue'),
           )}
         </Fields>
-        <p>
+        <p className="nb-fieldset__hint">
           {t(
-            '首次护送至少一批抵港即可获得救援奖励。以下通用积分按每级首次达标发放。标准通关后续潜免门票，同一局可领取两份奖励。',
-            'Deliver at least one group to earn the rescue reward. Each level below pays general credits once. Continuing into Endless costs no extra entry and can earn both rewards.',
+            '护航至少一批抵港即可获奖。标准通关后可免费续潜，同一局也能领取无尽奖励。',
+            'Escort at least one group to port. After a Standard clear, continue into Endless for free and earn both rewards in one run.',
           )}
         </p>
       </fieldset>
-      {groups.map(([mode, name, goal]) => (
-        <fieldset key={mode} className="nb-fieldset" disabled={disabled}>
-          <legend>
-            {name} · {goal}
-          </legend>
-          <Fields>
-            {field(`${mode}_first_clear_reward`, t('A0 基础', 'A0 base'), name)}
-            {field(`${mode}_first_clear_reward_a1`, t('A1～A3 每级', 'A1–A3 per level'), name)}
-            {field(`${mode}_first_clear_reward_a4`, t('A4～A7 每级', 'A4–A7 per level'), name)}
-            {field(`${mode}_first_clear_reward_a8`, t('A8～A10 每级', 'A8–A10 per level'), name)}
-          </Fields>
-        </fieldset>
-      ))}
+      <fieldset className="nb-fieldset whale-rewards" disabled={disabled}>
+        <legend>
+          {t('每级首次达标 · 通用积分', 'First clear at each level · general credits')}
+        </legend>
+        <div className="whale-rewards__grid">
+          {groups.map(([mode, name, goal]) => (
+            <div className="whale-rewards__mode" key={mode} role="group" aria-label={name}>
+              <div className="whale-rewards__goal">
+                <strong>{name}</strong>
+                <span>{goal}</span>
+              </div>
+              {levels.map(([suffix, level]) => (
+                <label key={level}>
+                  <span>{level}</span>
+                  <input
+                    className="nb-input"
+                    aria-label={
+                      name + ' ' + level + (suffix ? t(' 每级', ' per level') : t(' 基础', ' base'))
+                    }
+                    {...amount(`${mode}_first_clear_reward${suffix}`)}
+                  />
+                </label>
+              ))}
+            </div>
+          ))}
+        </div>
+      </fieldset>
     </>
   );
 }

@@ -75,7 +75,7 @@ func progress(ctx context.Context, tx *sql.Tx, user int64) (config.Progress, err
 	}
 	for _, mode := range []string{"express", "voyage", "endless", "bossrush", "escort"} {
 		p.Clears[mode] = []int{}
-		last := 10
+		last := replay.MaxChallenge
 		if mode == "bossrush" || mode == "escort" {
 			last = 0
 		}
@@ -85,9 +85,9 @@ func progress(ctx context.Context, tx *sql.Tx, user int64) (config.Progress, err
 			}
 		}
 	}
-	for _, badge := range []string{"express_a10", "voyage_a10", "bossrush_10", "escort_3"} {
-		if seen[badgePrefix+badge] {
-			p.Badges = append(p.Badges, badge)
+	for _, goal := range badgeGoals {
+		if seen[badgePrefix+goal.id] {
+			p.Badges = append(p.Badges, goal.id)
 		}
 	}
 	return p, nil

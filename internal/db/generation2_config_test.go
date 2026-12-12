@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/game/fishing"
 	fishingconfig "github.com/waiting-here/NonbiriAPI/internal/game/fishing/config"
@@ -197,13 +198,13 @@ func TestGenerationTwoConfigEveryFixedKeyHasExactScalarContract(t *testing.T) {
 			accept := func(value string) {
 				t.Helper()
 				if err := validateGenerationTwoConfigValue(key, value); err != nil {
-					t.Fatalf("value %q rejected: %v", value, err)
+					t.Fatalf("value %.100q (%d bytes) rejected: %v", value, len(value), err)
 				}
 			}
 			reject := func(value string) {
 				t.Helper()
 				if err := validateGenerationTwoConfigValue(key, value); err == nil {
-					t.Fatalf("value %q accepted", value)
+					t.Fatalf("value %.100q (%d bytes) accepted", value, len(value))
 				}
 			}
 
@@ -224,6 +225,14 @@ func TestGenerationTwoConfigEveryFixedKeyHasExactScalarContract(t *testing.T) {
 				}
 				reject("00")
 				reject("+1")
+			case generationTwoConfigDiscordPolicy:
+				accept("")
+				valid := discordgate.Single("123456789012345678", "234567890123456789")
+				full := valid + strings.Repeat(" ", discordgate.MaxBytes-len(valid))
+				accept(full)
+				reject(full + " ")
+				reject("broken")
+				reject("{}")
 			case generationTwoConfigText:
 				if spec.allowEmpty {
 					accept("")

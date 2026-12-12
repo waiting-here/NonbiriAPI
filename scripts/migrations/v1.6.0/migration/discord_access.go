@@ -26,7 +26,7 @@ func validateSourceControls(ctx context.Context, q queryer, codec *secret.Vault,
 		delete(values, "discord_role_id")
 		values[discordgate.ConfigKey] = raw
 		if source >= 63 {
-			return nil
+			return projectAdvancedVoyageRewards(values)
 		}
 		// Released v62 had only the original Blue Whale prices.
 		absent := (blueconfig.Codec{}).Keys()

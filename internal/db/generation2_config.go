@@ -58,6 +58,7 @@ const (
 	generationTwoConfigAmount
 	generationTwoConfigText
 	generationTwoConfigMultiline
+	generationTwoConfigDiscordPolicy
 	generationTwoConfigOptionalLocale
 	generationTwoConfigTimezone
 	generationTwoConfigEnum
@@ -150,7 +151,7 @@ func buildGenerationTwoConfigCatalog() map[string]generationTwoConfigSpec {
 		"global_rpm":                         uintSpec(formatGenerationTwoUint(uint64(ratelimit.DefaultRPMGlobalLimit)), 1, 4096),
 		"default_per_endpoint_concurrency":   uintSpec(formatGenerationTwoUint(uint64(egress.DefaultPerEndpointConcurrency)), 1, 100000),
 		"egress_global_concurrency":          uintSpec(formatGenerationTwoUint(uint64(egress.DefaultGlobalConcurrency)), 1, 100000),
-		discordgate.ConfigKey:                textSpec("", discordgate.MaxBytes, true),
+		discordgate.ConfigKey:                {kind: generationTwoConfigDiscordPolicy, seed: generationTwoSeed("")},
 		"oauth_start_rate_limit":             uintSpec(formatGenerationTwoUint(uint64(ratelimit.DefaultOAuthStartRateLimit)), 0, 1000),
 		"oauth_start_rate_window_seconds":    uintSpec(formatGenerationTwoUint(uint64(ratelimit.DefaultOAuthStartRateWindowSeconds)), 1, 3600),
 		"oauth_start_rate_penalty_seconds":   uintSpec(formatGenerationTwoUint(uint64(ratelimit.DefaultOAuthStartRatePenaltySeconds)), 0, 3600),
@@ -398,10 +399,6 @@ func validateGenerationTwoText(value string, maxBytes, maxRunes int, allowEmpty,
 }
 
 func validateGenerationTwoConfigValue(key, value string) error {
-	if key == discordgate.ConfigKey && value != "" {
-		_, err := discordgate.Parse(value)
-		return err
-	}
 	if key == "default_locale" {
 		return errors.New("deleted site configuration key")
 	}
@@ -432,6 +429,11 @@ func validateGenerationTwoConfigValue(key, value string) error {
 		n, err := parseGenerationTwoUint(value)
 		if err != nil || n < spec.minimum || n > spec.maximum {
 			return errors.New("invalid numeric site configuration")
+		}
+	case generationTwoConfigDiscordPolicy:
+		if value != "" {
+			_, err := discordgate.Parse(value)
+			return err
 		}
 	case generationTwoConfigText:
 		if !validateGenerationTwoText(value, spec.maxBytes, spec.maxRunes, spec.allowEmpty, false) {

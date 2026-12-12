@@ -42,3 +42,107 @@
     justify-self: start;
   }
 }
+.admin-games-page .nb-expandable-panel {
+  container: game-panel / inline-size;
+}
+@container game-panel (max-width: 54rem) {
+  .admin-games-page .nb-expandable-panel__foot {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .admin-games-page .nb-expandable-panel__foot > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+@container game-panel (width < 21rem) {
+  .admin-games-page .nb-expandable-panel__foot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.whale-entry > .nb-fields__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: var(--nb-space-4);
+}
+.whale-entry > .nb-fields__grid > .nb-field {
+  max-inline-size: none;
+}
+@container game-panel (min-width: 38rem) {
+  .whale-entry > .nb-fields__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.whale-rewards {
+  container: whale-rewards / inline-size;
+}
+.whale-rewards__grid,
+.whale-rewards__mode {
+  display: grid;
+  gap: var(--nb-space-2) var(--nb-space-4);
+}
+.whale-rewards__mode {
+  min-width: 0;
+}
+.whale-rewards__goal {
+  display: grid;
+  align-content: end;
+  gap: var(--nb-space-1);
+}
+.whale-rewards__goal span {
+  font-size: var(--nb-font-size-sm);
+  color: var(--nb-color-text-muted);
+}
+.whale-rewards__mode label {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--nb-space-2);
+  color: var(--nb-color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.whale-entry input,
+.whale-rewards__mode input {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.whale-rewards__mode + .whale-rewards__mode {
+  margin-top: var(--nb-space-3);
+  padding-top: var(--nb-space-3);
+  border-top: 1px solid var(--nb-color-border);
+}
+@supports (grid-template-rows: subgrid) {
+  @container whale-rewards (min-width: 41rem) {
+    .whale-rewards__grid {
+      grid-template-columns: 7.5rem repeat(3, minmax(0, 1fr));
+    }
+    .whale-rewards__mode {
+      grid-row: 1 / span 8;
+      grid-template-rows: subgrid;
+    }
+    .whale-rewards__mode:first-child {
+      grid-column: span 2;
+      grid-template-columns: subgrid;
+    }
+    .whale-rewards__mode:first-child .whale-rewards__goal {
+      grid-column: 2;
+    }
+    .whale-rewards__mode:first-child label {
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      column-gap: inherit;
+    }
+    .whale-rewards__mode + .whale-rewards__mode {
+      padding: 0;
+      margin: 0;
+      border: 0;
+    }
+    .whale-rewards__mode + .whale-rewards__mode label {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .whale-rewards__mode + .whale-rewards__mode label span {
+      display: none;
+    }
+  }
+}

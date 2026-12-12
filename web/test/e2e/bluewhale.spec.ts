@@ -3,14 +3,20 @@ import { expect, test, type Page } from './test';
 import { mockJson, mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
-import type { RuleClosure, Voyage } from '../../src/user/games/bluewhale/platform';
+import type { HarborProgress, RuleClosure, Voyage } from '../../src/user/games/bluewhale/platform';
 import type { ReplayBody } from '../../src/user/games/bluewhale/harbor/replay';
 
 async function setup(
   page: Page,
   theme: 'light' | 'dark',
   failFirstStart = false,
-  recovery?: { current: Voyage; selectedID?: string; closures: (Voyage & RuleClosure)[] },
+  recovery?: {
+    current: Voyage | null;
+    sealed?: Voyage[];
+    selectedID?: string;
+    closures: (Voyage & RuleClosure)[];
+  },
+  progress: HarborProgress = { clears: {}, badges: [] },
 ) {
   await page.addInitScript((theme) => {
     localStorage.setItem('nb.lang', 'zh');
@@ -31,6 +37,7 @@ async function setup(
   const snapshot = gamesSnapshotWire();
   snapshot.bluewhale.enabled = true;
   let voyage: Voyage | null = recovery?.current ?? null;
+  let sealed = recovery?.sealed ?? [];
   const starts: (string | undefined)[] = [];
   const abandon: (string | undefined)[] = [];
   const ranks: string[] = [];
@@ -45,8 +52,8 @@ async function setup(
       return route.fulfill({
         json: {
           current: voyage,
-          sealed: [],
-          progress: { clears: {}, badges: [] },
+          sealed,
+          progress,
           pending_closure: recovery?.closures.find(
             (refund) => refund.id === url.searchParams.get('pending_id'),
           ),
@@ -56,22 +63,38 @@ async function setup(
     if (url.pathname.endsWith('/rule-closures'))
       return route.fulfill({ json: { items: recovery?.closures ?? [], next_cursor: null } });
     if (url.pathname.endsWith('/sessions')) {
-      const mode = route.request().postDataJSON().mode;
-      starts.push(route.request().headers()['idempotency-key']);
-      voyage ??= {
-        id: 'bw_' + 'a'.repeat(22),
+      expect(url.search).toBe('?rules=3');
+      const body = route.request().postDataJSON();
+      const { mode, challenge } = body;
+      const previous = sealed.find(
+        (v) => v.mode === mode || (mode === 'voyage' && v.mode === 'endless'),
+      );
+      expect(body).toEqual({
         mode,
-        seed: 123,
-        status: 'playing',
-        score: 0,
-        first_clear: false,
-        reward: '0',
-        first_clear_reward: mode === 'express' ? '1000' : '5000',
-        payment: { general: '100', game: '0' },
-      };
+        challenge,
+        expected_price: snapshot.bluewhale.price,
+        ...(previous ? { replace: { id: previous.id, segment: previous.segment ?? 0 } } : {}),
+      });
+      if (previous) sealed = sealed.filter((v) => v.id !== previous.id);
+      starts.push(route.request().headers()['idempotency-key']);
+      if (voyage?.status !== 'playing')
+        voyage = {
+          id: 'bw_' + 'a'.repeat(22),
+          mode,
+          challenge,
+          seed: 123,
+          status: 'playing',
+          score: 0,
+          first_clear: false,
+          reward: '0',
+          first_clear_reward: mode === 'express' ? '1000' : '5000',
+          payment: { general: '100', game: '0' },
+        };
       if (failFirstStart && starts.length === 1) return route.abort();
       return route.fulfill({ json: voyage });
     }
+    if (url.pathname.includes('/sessions/'))
+      expect(url.search).toBe('?segment=' + (voyage?.segment ?? 0) + '&rules=3');
     if (url.pathname.endsWith('/finish') && voyage) {
       abandon.push(route.request().headers()['idempotency-key']);
       if (failFirstStart && abandon.length === 1) return route.abort();
@@ -86,7 +109,7 @@ async function setup(
   const frame = page.frameLocator('iframe.harbor-frame');
   const start = frame.locator('#start');
   await expect(start).toBeEnabled();
-  return { frame, start, starts, abandon, ranks };
+  return { frame, start, starts, abandon, ranks, snapshot };
 }
 async function screenshot(page: Page, name: string) {
   const dir = process.env.NONBIRI_VISUAL_DIR;
@@ -94,6 +117,119 @@ async function screenshot(page: Page, name: string) {
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: dir + '/bluewhale-' + name + '.png' });
 }
+
+test('a failed sprite stays retryable across mode changes and a restored page can still sail', async ({
+  page,
+}) => {
+  const loads = new Map<string, number>();
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/assets/bluewhale/')) loads.set(path, (loads.get(path) ?? 0) + 1);
+  });
+  await page.route('**/assets/bluewhale/diver.webp', (route) => route.abort(), { times: 1 });
+  const { frame, start, starts } = await setup(page, 'dark');
+  await expect(start).toHaveText('重新载入游戏资源');
+  await frame.locator('[data-mode="voyage"]').click();
+  await expect(start).toBeEnabled();
+  await expect(start).toHaveText('重新载入游戏资源');
+  await start.click();
+  await expect(start).toHaveText('出航');
+  await expect(start).toBeEnabled();
+  await expect(frame.locator('[data-mode="voyage"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(starts).toHaveLength(0);
+  expect(loads.get('/assets/bluewhale/diver.webp')).toBe(2);
+  expect(loads.get('/assets/bluewhale/stride-a.webp')).toBe(1);
+  expect(
+    await frame.locator('.portrait img').evaluate((img: HTMLImageElement) => img.naturalWidth),
+  ).toBeGreaterThan(0);
+  const cycle = () =>
+    start.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+  await cycle();
+  await start.click();
+  await expect(frame.locator('#hud')).toBeVisible();
+  await cycle();
+  await expect(frame.locator('#resume-view')).toBeVisible();
+  await frame.locator('#resume-view').click();
+  await expect(frame.locator('#timer')).not.toHaveText('00:00');
+  expect(starts).toHaveLength(1);
+  expect(await page.pageErrors()).toEqual([]);
+});
+
+test('replacement keeps the sealed ticket after a failed purchase and asks again at the new price', async ({
+  page,
+}) => {
+  const saved: Voyage = {
+    id: 'bw_' + 'B'.repeat(21) + 'A',
+    mode: 'endless',
+    challenge: 17,
+    segment: 4,
+    seed: 42,
+    status: 'sealed',
+    score: 392,
+    reward: '0',
+    first_clear: false,
+    first_clear_reward: '5000',
+    endless_first_clear_reward: '1000',
+    payment: { game: '100', general: '0' },
+  };
+  const { frame, start, starts, snapshot } = await setup(page, 'light', false, {
+    current: null,
+    sealed: [saved],
+    closures: [],
+  });
+  const orders: unknown[] = [];
+  await page.route('**/api/games/bluewhale/sessions**', (route) => {
+    expect(new URL(route.request().url()).search).toBe('?rules=3');
+    const payload = route.request().postDataJSON();
+    orders.push(payload);
+    if (orders.length === 1)
+      return route.fulfill({
+        status: 402,
+        json: { error: { code: 'insufficient_balance', message: '积分不足' } },
+      });
+    if (orders.length === 2) {
+      snapshot.bluewhale.price = '102.125';
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'ticket_price_increased', message: 'ticket price increased' } },
+      });
+    }
+    return route.fallback();
+  });
+  await frame.locator('[data-mode="voyage"]').click();
+  await expect(frame.locator('#terms')).toContainText('无尽深潜 A17 可免费续玩');
+  await start.click();
+  const existing = frame.locator('.ticket-option').first();
+  await expect(existing).toContainText('首次深潜达标 1000 通用积分');
+  await expect(existing).not.toContainText('标准首通');
+  const restart = frame.locator('[data-action="discard-save"]');
+  await screenshot(page, 'sealed-endless');
+  await restart.click();
+  await expect(frame.locator('#checkpoint-status')).toContainText('积分不足');
+  await expect(frame.locator('[data-action="continue-save"]')).toBeEnabled();
+  await restart.click();
+  await expect(frame.locator('#record')).toContainText('门票已涨价');
+  await expect(frame.locator('#terms')).toContainText('重开 102.125 积分');
+  expect(orders).toHaveLength(2);
+  await start.click();
+  await expect(frame.locator('.ticket-option').last()).toContainText(
+    '新开标准航次 A0 · 门票 102.125 积分',
+  );
+  await restart.click();
+  await expect(frame.locator('#hud')).toBeVisible();
+  expect(orders).toEqual(
+    ['100', '100', '102.125'].map((expected_price) => ({
+      mode: 'voyage',
+      challenge: 0,
+      expected_price,
+      replace: { id: saved.id, segment: 4 },
+    })),
+  );
+  expect(starts).toHaveLength(1);
+});
 
 test('voyage controls, refresh recovery, and purchase and settlement retries', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -108,10 +244,25 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   expect(await page.pageErrors()).toEqual([]);
   await expect(frame.locator('#fullscreen')).toBeVisible();
   await screenshot(page, 'desktop-lobby');
+  const manual = page.getByRole('button', { name: '航行手册', exact: true });
+  await manual.click();
+  await expect(frame.locator('#sheet-title')).toHaveText('航行手册');
+  await frame.locator('[data-action="close"]').click();
+  await expect(manual).toBeFocused();
+  const atlas = frame.getByRole('button', { name: '敌情图鉴' });
+  await atlas.click();
+  await expect(frame.locator('#foe-select option')).toHaveCount(30);
+  await frame.getByRole('button', { name: '返回港口' }).click();
+  await expect(atlas).toBeFocused();
   await frame.locator('#fullscreen').click();
   await expect(frame.locator('#fullscreen')).toHaveText('退出全屏');
+  await frame.locator('#help').click();
+  await expect(frame.locator('#sheet-title')).toHaveText('航行手册');
+  await page.keyboard.press('Escape');
+  await expect(frame.locator('#help')).toBeFocused();
   await frame.locator('#fullscreen').click();
   await expect(frame.locator('#fullscreen')).toHaveText('全屏');
+  await expect(frame.locator('#help')).toBeHidden();
   await frame.locator('[data-mode="voyage"]').click();
   await expect(frame.locator('#terms')).toContainText('5000');
   await start.click();
@@ -127,6 +278,7 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   await page.keyboard.up('ArrowRight');
   await page.keyboard.press('KeyP');
   await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
+  await expect(manual).toHaveCount(0);
   const time = await frame.locator('#timer').textContent();
   await page.reload();
   await expect(start).toHaveText('返回本航次');
@@ -142,6 +294,7 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   await expect(frame.locator('#retry')).toBeVisible();
   await frame.locator('#retry').click();
   await expect(frame.locator('#receipt')).toContainText('本局无积分奖励');
+  await expect(manual).toHaveCount(0);
   expect(abandon).toHaveLength(2);
   expect(abandon[0]).toBeTruthy();
   expect(abandon[1]).toBe(abandon[0]);
@@ -155,6 +308,7 @@ test('voyage controls, refresh recovery, and purchase and settlement retries', a
   await expect(homeward).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(start).toBeVisible();
+  await expect(manual).toBeVisible();
   await page.locator('#game-rankings').getByText('标准航次', { exact: true }).click();
   await expect.poll(() => ranks).toContain('voyage');
 });
@@ -191,14 +345,15 @@ for (const [recording, track] of [
       });
       const { frame, start } = await setup(page, 'light', false, { current, closures: [] });
       const standard = { first_clear: false, reward: '0', score: game.score };
-      await page.route(/\/sessions\/[^/]+\/(checkpoint|finish)\?/, (route) =>
-        route.fulfill({
+      await page.route(/\/sessions\/[^/]+\/(checkpoint|finish)\?/, (route) => {
+        expect(new URL(route.request().url()).search).toBe('?segment=0&rules=3');
+        return route.fulfill({
           json:
             track === 'win'
               ? { ...current, standard, segment: 1 }
               : { ...current, status: 'failed', score: game.score },
-        }),
-      );
+        });
+      });
       await start.click();
       await expect(frame.locator('#finish')).toBeVisible({ timeout: 15_000 });
       await expect.poll(() => music).toContain(track);
@@ -216,6 +371,108 @@ for (const [recording, track] of [
     },
   );
 }
+
+test('keeps A20 and the rule preference from the harbor through pause, guide and leaderboard', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const { frame, start, starts } = await setup(page, 'dark', false, undefined, {
+    clears: { express: Array.from({ length: 20 }, (_, i) => i) },
+    badges: ['express_a10'],
+  });
+  await expect(frame.locator('#honors .is-earned')).toHaveCount(1);
+  await frame.locator('#challenge').click();
+  await frame.locator('[data-challenge-page="3"]').click();
+  await frame.getByLabel('详版词条').check();
+  await frame.locator('[data-level="20"]').click();
+  await page.reload();
+  await expect(frame.locator('#challenge-value')).toHaveText('A20');
+  await page.getByRole('button', { name: '航行手册', exact: true }).click();
+  await expect(frame.locator('.chip-guide li')).toHaveCount(6);
+  await frame.locator('[data-action="modifiers"]').click();
+  await expect(frame.getByLabel('详版词条')).toBeChecked();
+  await page.keyboard.press('Escape');
+  const reference = frame.locator('#sheet').getByRole('button', { name: '敌情图鉴' });
+  await expect(frame.locator('#home')).toHaveJSProperty('inert', true);
+  await reference.click();
+  await frame.locator('#foe-select').selectOption('packet');
+  await expect(frame.locator('#foe-guide')).toContainText('35 枚晶片');
+  await page.keyboard.press('Escape');
+  await expect(reference).toBeFocused();
+  await page.keyboard.press('Escape');
+  await start.click();
+  await expect(frame.locator('#sector')).toContainText('A20');
+  await frame.locator('#pause').click();
+  const timer = await frame.locator('#timer').innerText();
+  await frame.locator('[data-action="modifiers"]').click();
+  await expect(frame.locator('.voyage-rules [aria-current] b')).toHaveText('A20');
+  await frame.locator('[data-challenge-page="2"]').click();
+  await expect(frame.locator('.voyage-rules')).toContainText('本局按 A19 全员老手');
+  await frame.locator('[data-challenge-page="1"]').click();
+  await expect(frame.locator('.voyage-rules')).toContainText('本局按 A20 磨损加剧');
+  await page.keyboard.press('Escape');
+  await reference.click();
+  await frame.locator('#foe-select').selectOption('boss');
+  await expect(frame.locator('#foe-guide')).toContainText('整页退稿');
+  await expect(frame.locator('#timer')).toHaveText(timer);
+  await screenshot(page, 'a20-foe-guide');
+  await frame.getByRole('button', { name: '回到暂停菜单' }).click();
+  await frame.locator('[data-action="leave"]').click();
+  await frame.locator('[data-action="retire"]').click();
+  await frame.locator('#finish-rank').click();
+  await expect(page.getByRole('button', { name: '航行手册', exact: true })).toHaveCount(0);
+  await expect(page.locator('#game-rankings').getByLabel('进阶等级')).toHaveValue('20');
+  await expect(page.locator('#game-rankings').getByLabel('总榜', { exact: true })).toBeChecked();
+  expect(starts).toHaveLength(1);
+  expect(await page.pageErrors()).toEqual([]);
+});
+
+test('replaying a recovered voyage uses its level and the price shown on the result screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const current: Voyage = {
+    id: 'bw_' + 'D'.repeat(21) + 'A',
+    mode: 'express',
+    challenge: 17,
+    seed: 42,
+    status: 'playing',
+    score: 0,
+    reward: '0',
+    first_clear: false,
+    first_clear_reward: '1000',
+    payment: { game: '100', general: '0' },
+  };
+  const { frame, start, starts, snapshot } = await setup(
+    page,
+    'light',
+    false,
+    { current, closures: [] },
+    {
+      clears: { express: Array.from({ length: 17 }, (_, i) => i) },
+      badges: [],
+    },
+  );
+  await start.click();
+  await expect(frame.locator('#timer')).not.toHaveText('00:00');
+  await frame.locator('#pause').click();
+  await frame.locator('[data-action="leave"]').click();
+  await frame.locator('[data-action="retire"]').click();
+  const again = frame.locator('#again');
+  await expect(again).toHaveText('再开 A17 · 100 积分');
+  snapshot.bluewhale.price = '12.125';
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(again).toHaveText('再开 A17 · 12.125 积分', { timeout: 15000 });
+  const request = page.waitForRequest('**/api/games/bluewhale/sessions?rules=3');
+  await again.click();
+  expect((await request).postDataJSON()).toEqual({
+    mode: 'express',
+    challenge: 17,
+    expected_price: '12.125',
+  });
+  await expect(frame.locator('#hud')).toBeVisible();
+  expect(starts).toHaveLength(1);
+});
 
 test('reads challenge levels from the same upgrade hand and pause menu', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -256,10 +513,16 @@ test('reads challenge levels from the same upgrade hand and pause menu', async (
   const openRules = frame.getByRole('button', { name: '进阶词条', exact: true });
   await openRules.press('Enter');
   await expect(frame.getByRole('heading', { name: '进阶词条' })).toBeFocused();
-  await expect(frame.locator('.voyage-rules li')).toHaveCount(11);
+  await expect(frame.locator('.voyage-rules li')).toHaveCount(5);
   await expect(frame.locator('.voyage-rules [aria-current] b')).toHaveText('A9');
-  await expect(frame.locator('.voyage-rules li').nth(4)).toContainText('本局由 A9 三人值班取代');
   await expect(frame.locator('.voyage-rules li').last()).toContainText('生命上限');
+  await frame.locator('[data-challenge-page="0"]').press('Enter');
+  await expect(frame.locator('.voyage-rules li').nth(4)).toContainText('本局由 A9 三人值班取代');
+  await frame.locator('[data-challenge-page="3"]').click();
+  await expect(frame.locator('[data-rule-level="17"]')).not.toContainText('35 枚');
+  await frame.getByLabel('详版词条').check();
+  await expect(frame.locator('[data-rule-level="17"]')).toContainText('35 枚');
+  await expect(frame.locator('[data-rule-level="20"]')).toContainText('0.2 点');
   await page.keyboard.press('Digit2');
   await expect(frame.getByRole('heading', { name: '进阶词条' })).toBeVisible();
   await expect(clock).toHaveText(before);
@@ -268,7 +531,7 @@ test('reads challenge levels from the same upgrade hand and pause menu', async (
   await expect(openRules).toBeFocused();
   await expect(cards).toHaveText(choices);
   await page.keyboard.press('Digit2');
-  // The same pickup grants a second upgrade. Finish the new hand before pausing.
+  // Orbit picks up the next chip eleven ticks later. Finish that hand before pausing.
   await expect(frame.locator('#sheet .explain')).toContainText('Lv.3');
   await expect(cards).not.toHaveText(choices);
   await page.keyboard.press('Digit1');
@@ -276,6 +539,8 @@ test('reads challenge levels from the same upgrade hand and pause menu', async (
   await frame.locator('#pause').click();
   await openRules.click();
   await expect(frame.locator('.rules-heading')).toContainText('本局 A9');
+  await expect(frame.getByLabel('详版词条')).toBeChecked();
+  await expect(frame.locator('[data-rule-level="10"]')).toContainText('0.1 点');
   await page.keyboard.press('Escape');
   await expect(frame.getByRole('heading', { name: '航行暂停' })).toBeVisible();
   await expect(openRules).toBeFocused();
@@ -405,6 +670,47 @@ test('a fresh browser finds a returned dive with its confirmed result and no tic
 
 test.describe('touch controls', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('leaving fullscreen cancels an unbilled launch and suspends a ticket already in flight', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const { start, frame, starts } = await setup(page, 'dark');
+    const iframe = page.locator('iframe.harbor-frame');
+    const exitWhilePending = async (path: string) => {
+      let continueRequest!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        continueRequest = resolve;
+      });
+      await page.route(
+        path,
+        async (route) => {
+          await gate;
+          await route.fallback();
+        },
+        { times: 1 },
+      );
+      const sent = page.waitForRequest(path);
+      try {
+        await start.tap();
+        await sent;
+        await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+        await page.evaluate(() => document.exitFullscreen());
+        await expect(iframe).not.toHaveAttribute('data-harbor-immersive', '');
+      } finally {
+        continueRequest();
+      }
+    };
+    await exitWhilePending('**/assets/bluewhale/rules.wasm?rules=3');
+    await expect(start).toBeEnabled();
+    expect(starts).toHaveLength(0);
+    await exitWhilePending('**/api/games/bluewhale/sessions?rules=3');
+    await expect(frame.locator('#resume-view')).toBeVisible();
+    await expect(frame.locator('#timer')).toHaveText('00:00');
+    await frame.locator('#resume-view').tap();
+    await expect(iframe).toHaveAttribute('data-harbor-immersive', '');
+    await expect(frame.locator('#timer')).not.toHaveText('00:00');
+    expect(starts).toHaveLength(1);
+  });
   for (const native of [true, false]) {
     test(
       'requires landscape and explicit resume with ' +
@@ -420,6 +726,16 @@ test.describe('touch controls', () => {
         const mode = native ? 'native' : 'fallback';
         const iframe = page.locator('iframe.harbor-frame');
         await expect(frame.locator('#landscape-hint')).toBeVisible();
+        // The page may scroll, but the badge shelf should fit inside the initial lobby.
+        await expect(
+          frame
+            .locator('#honors')
+            .evaluate(
+              (shelf) =>
+                shelf.getBoundingClientRect().bottom <=
+                shelf.ownerDocument.documentElement.clientHeight,
+            ),
+        ).resolves.toBe(true);
         await screenshot(page, 'mobile-' + mode + '-portrait-lobby');
         // A landscape-shaped embed on a portrait phone must still guard ticket purchases.
         const landscapeEmbed = await page.addStyleTag({
@@ -482,10 +798,14 @@ test.describe('touch controls', () => {
         await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
         await frame.getByRole('button', { name: '进阶词条', exact: true }).tap();
         await expect(frame.locator('.rules-heading')).toContainText('本局 A0');
-        await frame.locator('.voyage-rules li').last().scrollIntoViewIfNeeded();
-        await expect(frame.locator('.voyage-rules li').last()).toBeInViewport();
+        const rows = frame.locator('.voyage-rules li');
+        await expect(rows.first()).toBeInViewport({ ratio: 0.99 });
+        await expect(rows.last()).toBeInViewport({ ratio: 0.99 });
         const back = frame.getByRole('button', { name: '回到暂停菜单' });
-        await expect(back).toBeInViewport();
+        await expect(back).toBeInViewport({ ratio: 0.99 });
+        await expect(
+          frame.locator('.rules-heading').getByRole('button', { name: exitLabel, exact: true }),
+        ).toBeInViewport({ ratio: 0.99 });
         await screenshot(page, 'mobile-' + mode + '-challenge-rules');
         await back.tap();
         await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');

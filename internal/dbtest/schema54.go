@@ -209,7 +209,7 @@ CREATE INDEX idx_bluewhale_rank ON game_bluewhale_bests(mode,score DESC,achieved
 UPDATE schema_state SET version=62, release='v1.5.0';`
 
 // Restore the released CHECK vocabulary around populated business fixtures.
-func restoreReleasedOriginChecks(t *testing.T, d *sql.DB) {
+func restoreReleasedChecks(t *testing.T, d *sql.DB, edit string, count int64, after string) {
 	t.Helper()
 	ctx := t.Context()
 	tx, err := d.BeginTx(ctx, nil)
@@ -225,21 +225,17 @@ func restoreReleasedOriginChecks(t *testing.T, d *sql.DB) {
 		t.Fatal(err)
 	}
 	defer tx.Exec("PRAGMA writable_schema=RESET")
-	result, err := tx.ExecContext(ctx, `UPDATE sqlite_schema SET sql=replace(sql,'''default''','''legacy''')
- WHERE type='table' AND name IN ('endpoints','model_binding_targets','charity_binding_targets') AND instr(sql,'''default''')>0`)
+	result, err := tx.ExecContext(ctx, edit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := result.RowsAffected(); err != nil || n != 3 {
-		t.Fatal("released origin fixture definitions", n, err)
+	if n, err := result.RowsAffected(); err != nil || n != count {
+		t.Fatal("released fixture definitions", n, err)
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA schema_version=%d", cookie+1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.ExecContext(ctx, `PRAGMA writable_schema=RESET;
- UPDATE endpoints SET capability_origin='legacy' WHERE capability_origin='default';
- UPDATE model_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';
- UPDATE charity_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';`); err != nil {
+	if _, err := tx.ExecContext(ctx, "PRAGMA writable_schema=RESET;"+after); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -253,7 +249,7 @@ func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	if _, err := source.ExecContext(t.Context(), `DROP VIEW discord_frozen_users;
 DROP TABLE discord_access_checks;
 INSERT INTO site_config(key) VALUES('discord_guild_id'), ('discord_role_id');
-DELETE FROM site_config WHERE key='discord_access_rules';
+DELETE FROM site_config WHERE key='discord_access_rules' OR key GLOB 'game_bluewhale_*_first_reward_a1[147]_milli';
 DROP TRIGGER credit_wallet_history_insert;
 DROP TRIGGER credit_wallet_history_delete;
 DROP TABLE credit_wallet_history;
@@ -263,13 +259,21 @@ ALTER TABLE game_bluewhale_sessions DROP COLUMN closure_reason;
 UPDATE schema_state SET version=63,release='v1.5.1'`); err != nil {
 		t.Fatal(err)
 	}
+	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=
+ replace(replace(replace(sql,'challenge BETWEEN 0 AND 20','challenge BETWEEN 0 AND 10'),
+ 'lane BETWEEN -1 AND 20','lane BETWEEN -1 AND 10'),
+ 'neg_challenge BETWEEN -20 AND 0','neg_challenge BETWEEN -10 AND 0')
+ WHERE type='table' AND name IN ('game_bluewhale_sessions','game_bluewhale_bests')`, 2, "")
 }
 
 // RestoreSchema62Fixture reinstates the released v1.5.0 layout around test data.
 func RestoreSchema62Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
 	RestoreSchema63Fixture(t, source)
-	restoreReleasedOriginChecks(t, source)
+	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,'''default''','''legacy''')
+ WHERE type='table' AND name IN ('endpoints','model_binding_targets','charity_binding_targets') AND instr(sql,'''default''')>0`, 3, ` UPDATE endpoints SET capability_origin='legacy' WHERE capability_origin='default';
+ UPDATE model_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';
+ UPDATE charity_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';`)
 	var catalog, objects string
 	if err := source.QueryRowContext(t.Context(), `SELECT
  (SELECT replace(sql,'CASE source_type WHEN ''automatic'' THEN length(CAST(provider AS BLOB))<=1048576 ELSE length(provider)<=128 END','length(provider) BETWEEN 0 AND 128') FROM sqlite_schema WHERE name='model_catalog_entries'),

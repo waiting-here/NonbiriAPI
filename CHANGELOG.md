@@ -7,6 +7,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 ## 1.6.0 (unreleased)
 
 - Add ten independent Year of the Sheep SP collections. Each card unlocks its own illustration and day/night appearance. Cards, covers and illustrations can also be used as animated backgrounds. All ten limited pools start as unscheduled templates.
+- On narrow screens, switch between a full scene and a close-up of the character while viewing an outfit. Reframing and rotating the screen keep a paused animation on the same frame.
 - Keep the five adult collections separate from the five general collections. Both stations refresh artwork visibility when the rating setting changes. Administrators can search pool templates by character and title.
 
 - Set up a service with one address and key in a single save. Review the client name, service, masked key and upstream together. A name collision suggests a separate editable name. Attaching to an existing model is explicit.
@@ -20,7 +21,8 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Buy any Whale Haven food with game credits first and general credits for the remainder. The scene shows both balances and the purchase shows the split. Tea-rice descriptions use the flavor text in both languages.
 - The game center, activities and request records show their layouts while the first data loads. Character backgrounds stay mounted during navigation.
 - Authenticated CallerKeys use the account's explicit error language, then a supported language in the request, then its last authenticated foreground language. Account export format 43 includes the last observation.
-- Blue Whale ink trails join across neighboring tiles. At A5–A10 a seeded danger district starts immediately, with a five-second warning before every thirty-second change. Space remains a dodge during play and leaves the result screen open. During a voyage, the pause menu and upgrade cards open a reference for all challenge levels and mark the current level.
+- Extend Blue Whale to A20 with return cables, steam, shield waves, a chip-stealing courier and six chip tiers. Add two commemorative badges, level filters through A20 and three new reward bands per mode. A save now survives a failed replacement purchase. Players see a higher fare before being charged.
+- Blue Whale ink trails join across neighboring tiles. At A5–A20 a seeded danger district starts immediately, with a five-second warning before every thirty-second change. Space remains a dodge during play and leaves the result screen open. During a voyage, the pause menu and upgrade cards open a reference for all challenge levels and mark the current level.
 - During Blue Whale testing, a rules update closes all unfinished voyages. Ordinary tickets are refunded to the wallets that paid them. Endless voyages settle at their last confirmed checkpoint and keep earned rewards. This takes effect with the schema 64 upgrade.
 - Wallet history loads large accounts faster and keeps exact totals when filtering or jumping to a page.
 - Background cleanup reports the activity that failed. Lake Notes can select a batch of expired records directly from its indexes.

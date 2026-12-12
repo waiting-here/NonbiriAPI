@@ -30,11 +30,13 @@ const retentionSeconds = int64(30 * 86400)
 func clearScope(mode string) string { return "bluewhale:first_clear:" + mode }
 
 var (
-	ErrInvalid     = errors.New("bluewhale: invalid request")
-	ErrConflict    = errors.New("bluewhale: stale checkpoint")
-	ErrNotFound    = errors.New("bluewhale: session not found")
-	ErrDisabled    = errors.New("bluewhale: game disabled")
-	ErrUnavailable = errors.New("bluewhale: unavailable")
+	ErrInvalid              = errors.New("bluewhale: invalid request")
+	ErrConflict             = errors.New("bluewhale: stale checkpoint")
+	ErrRulesChanged         = errors.New("bluewhale: refresh to use current game rules")
+	ErrTicketPriceIncreased = errors.New("bluewhale: ticket price increased")
+	ErrNotFound             = errors.New("bluewhale: session not found")
+	ErrDisabled             = errors.New("bluewhale: game disabled")
+	ErrUnavailable          = errors.New("bluewhale: unavailable")
 )
 
 type Continuation interface {

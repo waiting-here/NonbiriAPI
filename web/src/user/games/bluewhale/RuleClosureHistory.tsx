@@ -86,7 +86,7 @@ export function RuleClosureHistory({
   });
   const rows = history.data?.pages.flatMap((page) => page.items);
   return (
-    <section className="nb-panel" aria-label={zh ? '航次结案' : 'Voyage receipts'}>
+    <section aria-label={zh ? '航次结案' : 'Voyage receipts'}>
       {recovered && (
         <p role="status">
           {zh ? '已找回航次回执' : 'Recovered voyage receipt'} ·{' '}
@@ -94,12 +94,7 @@ export function RuleClosureHistory({
           <ClosureDetails voyage={recovered} />
         </p>
       )}
-      <Fold
-        plain
-        title={zh ? '规则更新记录' : 'Rule change history'}
-        open={open}
-        onOpenChange={setOpen}
-      >
+      <Fold title={zh ? '规则更新记录' : 'Rule change history'} open={open} onOpenChange={setOpen}>
         {rows ? (
           rows.length ? (
             <ul>

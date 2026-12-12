@@ -1,4 +1,13 @@
 @import './scrollbars.css';
+.harbor-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-4);
+  align-content: start;
+}
+.harbor-page > .nb-page-header {
+  margin-bottom: 0;
+}
 .harbor-frame {
   display: block;
   width: 100%;
@@ -6,6 +15,11 @@
   border: 0;
   border-radius: var(--nb-radius-lg);
   background: #071527;
+}
+@media (max-width: 660px) and (orientation: portrait) {
+  .harbor-frame {
+    height: clamp(35rem, 69dvh, 44rem);
+  }
 }
 html:has(.harbor-frame[data-harbor-immersive]),
 html:has(.harbor-frame[data-harbor-immersive]) body {
@@ -20,7 +34,13 @@ html:has(.harbor-frame[data-harbor-immersive]) body {
   border-radius: 0;
 }
 .harbor-page #harbor-last {
-  padding: 1rem;
+  padding: var(--nb-space-4) var(--nb-space-5);
+}
+.harbor-page #harbor-last :is(h2, p) {
+  margin: 0;
+}
+.harbor-page #harbor-last p {
+  margin-top: var(--nb-space-2);
 }
 .harbor-board-controls,
 .harbor-board-filters,

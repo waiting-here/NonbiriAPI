@@ -45,14 +45,23 @@ vi.mock('../common/snapshot', async (original) => ({
         express_first_clear_reward_a1: '200',
         express_first_clear_reward_a4: '600',
         express_first_clear_reward_a8: '1000',
+        express_first_clear_reward_a11: '1000',
+        express_first_clear_reward_a14: '1000',
+        express_first_clear_reward_a17: '1000',
         voyage_first_clear_reward: '5000',
         voyage_first_clear_reward_a1: '1000',
         voyage_first_clear_reward_a4: '3000',
         voyage_first_clear_reward_a8: '5000',
+        voyage_first_clear_reward_a11: '5000',
+        voyage_first_clear_reward_a14: '5000',
+        voyage_first_clear_reward_a17: '5000',
         endless_first_clear_reward: '1000',
         endless_first_clear_reward_a1: '200',
         endless_first_clear_reward_a4: '600',
         endless_first_clear_reward_a8: '1000',
+        endless_first_clear_reward_a11: '1000',
+        endless_first_clear_reward_a14: '1000',
+        endless_first_clear_reward_a17: '1000',
         bossrush_first_clear_reward: '500',
         escort_first_clear_reward: '1500',
         voyage_first_cleared: false,
@@ -126,6 +135,8 @@ describe('Overflow Harbor qualifying runs', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: '进阶等级' }), '0');
     await user.click(screen.getByText('近 30 天'));
     await waitFor(() => expect(urls.at(-1)).toMatch(/mode=endless&window=30d&challenge=0$/));
+    await user.selectOptions(screen.getByRole('combobox', { name: '进阶等级' }), '20');
+    await waitFor(() => expect(urls.at(-1)).toMatch(/mode=endless&window=30d&challenge=20$/));
     await user.click(screen.getByText('首领连战'));
     expect(await screen.findAllByText('连战中')).toHaveLength(3);
     expect(screen.getAllByText('弹幕')).toHaveLength(3);
@@ -138,16 +149,19 @@ describe('Overflow Harbor qualifying runs', () => {
     await waitFor(() => expect(urls.at(-1)).toMatch(/mode=voyage&window=all$/));
   });
   it('opens the requested level from a result and can return to the same target', async () => {
-    api.gameRequest.mockResolvedValue({ data: boardPayload('voyage', '7d') });
+    api.gameRequest.mockResolvedValue({ data: boardPayload('voyage', 'all') });
     const view = await renderWithProviders(
-      <HarborLeaderboard target={{ mode: 'voyage', challenge: 8 }} />,
+      <HarborLeaderboard target={{ mode: 'voyage', challenge: 20, window: 'all' }} />,
       { station: 'user', locale: 'en' },
     );
     expect(await screen.findByText('No qualifying runs match these filters.')).toBeVisible();
-    expect(screen.getByRole('combobox')).toHaveValue('8');
+    expect(screen.getByRole('combobox')).toHaveValue('20');
+    expect(api.gameRequest.mock.calls.at(-1)?.[0]).toMatch(/mode=voyage&window=all&challenge=20$/);
     await view.user.click(screen.getByText('Boss rush'));
-    view.rerender(<HarborLeaderboard target={{ mode: 'voyage', challenge: 8 }} />);
-    expect(screen.getByRole('combobox')).toHaveValue('8');
+    await view.user.click(screen.getByText('Last 7 days'));
+    view.rerender(<HarborLeaderboard target={{ mode: 'voyage', challenge: 20, window: 'all' }} />);
+    expect(screen.getByRole('combobox')).toHaveValue('20');
+    expect(screen.getByRole('radio', { name: 'All time' })).toBeChecked();
   });
   it('suppresses focus refetches while paused and renders elapsed time and sealed status on BluewhalePage', async () => {
     let reads = 0;
@@ -190,6 +204,18 @@ describe('Overflow Harbor qualifying runs', () => {
       focusManager.setFocused(true);
     });
     expect(reads).toBe(0);
+    await pausedView.user.selectOptions(screen.getByRole('combobox'), '20');
+    expect(await screen.findByText('No qualifying runs match these filters.')).toBeVisible();
+    expect(api.gameRequest.mock.calls.at(-1)?.[0]).toMatch(/mode=express&window=7d&challenge=20$/);
+    await pausedView.queryClient.invalidateQueries({
+      queryKey: ['user', 'games', 'bluewhale', 'leaderboard'],
+      refetchType: 'none',
+    });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(reads).toBe(1);
     pausedView.unmount();
 
     await renderWithProviders(<BluewhalePage />, {

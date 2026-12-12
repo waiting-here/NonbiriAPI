@@ -5,19 +5,35 @@ import (
 	"slices"
 )
 
-func (r *Run) dropCrystal(p Point, value float64, pulling bool) {
+const cargoLifetime = 18
+
+func (d *Pickup) chipGroup() int {
+	return d.Tier + choose(d.fromCrew, maxTier, 0) + choose(d.pulling, 2*maxTier, 0)
+}
+func (r *Run) dropCrystal(p Point, value float64, pulling bool, tier int, fromCrew bool) {
 	if len(r.Drops) >= 112 {
-		old := r.Drops[0]
-		r.Drops = slices.Delete(r.Drops, 0, 1)
-		neighbor := r.Drops[0]
+		// There are only 24 groups. Merge the oldest eligible pile with
+		// its nearest equivalent, preserving value, ownership and pull.
+		var counts [4*maxTier + 1]int
 		for _, d := range r.Drops {
-			if distance(old.Point, d.Point) < distance(old.Point, neighbor.Point) {
-				neighbor = d
+			counts[d.chipGroup()]++
+		}
+		index := slices.IndexFunc(r.Drops, func(d *Pickup) bool { return counts[d.chipGroup()] > 1 })
+		old := r.Drops[index]
+		r.Drops = slices.Delete(r.Drops, index, index+1)
+		var neighbor *Pickup
+		best := math.Inf(1)
+		for _, d := range r.Drops {
+			if old.chipGroup() != d.chipGroup() {
+				continue
+			}
+			if gap := distance(old.Point, d.Point); gap < best {
+				best, neighbor = gap, d
 			}
 		}
 		neighbor.Value += old.Value
 	}
-	r.Drops = append(r.Drops, &Pickup{Point: p, ID: r.nextID(), Value: value, pulling: pulling})
+	r.Drops = append(r.Drops, &Pickup{Point: p, ID: r.nextID(), Value: value, Tier: tier, pulling: pulling, fromCrew: fromCrew && r.Challenge >= 17})
 }
 func (r *Run) dropCargo(p Point) {
 	if len(r.cargoBag) == 0 {
@@ -35,7 +51,7 @@ func (r *Run) dropCargo(p Point) {
 		}
 		r.Cargo = slices.Delete(r.Cargo, far, far+1)
 	}
-	r.Cargo = append(r.Cargo, &Pickup{Point: onDeck(p.X+17, p.Y+8, 15), ID: r.nextID(), Kind: k})
+	r.Cargo = append(r.Cargo, &Pickup{Point: onDeck(p.X+17, p.Y+8, 15), ID: r.nextID(), Kind: k, expiresAt: choose(r.Challenge >= 13, r.Time+cargoLifetime, 0.)})
 	r.cargoIn = 9 + int(r.random()*7)
 }
 func (r *Run) collectCargo(k string) {
@@ -44,7 +60,7 @@ func (r *Run) collectCargo(k string) {
 	case "lunch":
 		heal := r.repair(26, 0)
 		if heal > 0 {
-			effect = "爱你老己，热乎鱼排炫一口 +" + integer(heal)
+			effect = "爱你老己，热乎鱼排炫一口 +" + healthText(heal)
 		} else {
 			r.earn(150)
 			effect = "吃饱啦，便当挂闲鱼折现 +150 分"
@@ -90,17 +106,17 @@ func (r *Run) spawnContract() {
 	}
 	r.Contract = &Contract{Point: q, Kind: k, Radius: 68, Goal: choose(k == "shiprepair", 2.6, 2.8), TTL: choose(k == "shiprepair", 21., 19.)}
 }
-func (r *Run) tickContract() {
+func (r *Run) tickContract(dt float64) {
 	c := r.Contract
 	if c == nil {
 		r.contractIn -= dt
-		if r.contractIn <= 0 {
+		if r.contractIn <= timeEpsilon {
 			r.spawnContract()
 		}
 		return
 	}
 	avail := min(dt, c.TTL)
-	c.TTL = max(0, c.TTL-dt)
+	c.TTL = tickDown(c.TTL, dt)
 	if distance(r.Player, c.Point) <= c.Radius+8 {
 		c.Hold += avail
 		if c.Hold+1e-8 >= c.Goal {
@@ -123,7 +139,7 @@ func (r *Run) tickContract() {
 					r.dropCargo(c.Point)
 					for i := range 5 {
 						v := ray(c.Point, float64(i)*tau/5, 28)
-						r.dropCrystal(onDeck(v.X, v.Y, 18), 8, true)
+						r.dropCrystal(onDeck(v.X, v.Y, 18), 8, true, 1, false)
 					}
 				}
 				r.earn(750)
@@ -145,27 +161,32 @@ func (r *Run) tickContract() {
 					}
 				}
 				r.effect("shock", c.Point, .38, choose(c.Kind == "shiprepair", "#7ef7b8", "#ffae84"), "115", c.Point)
-				for i := 0; i < len(r.Foes); i++ {
-					f := r.Foes[i]
-					if f.HP <= 0 || distance(f.Point, c.Point) >= 115+f.data.radius {
-						continue
-					}
-					r.damage(f, damage)
-					if r.Phase != "play" {
-						return
-					}
-					if f.HP > 0 && !f.data.boss && !f.data.elite {
-						a := direction(c.Point, f.Point)
-						if f.Point == c.Point {
-							a = f.Seed
+				r.withDamageBatch(func() {
+					for i := 0; i < len(r.Foes); i++ {
+						f := r.Foes[i]
+						if f.HP <= 0 || distance(f.Point, c.Point) >= 115+f.data.radius {
+							continue
 						}
-						q := ray(f.Point, a, 72)
-						f.Point = onDeck(q.X, q.Y, 6)
-						r.clearHazards(f.ID)
-						f.lunge = nil
-						f.committed = 0
-						f.Next = max(.85, f.Next)
+						r.damage(f, damage)
+						if r.Phase != "play" {
+							return
+						}
+						if f.HP > 0 && !f.data.boss && !f.data.elite {
+							a := direction(c.Point, f.Point)
+							if f.Point == c.Point {
+								a = f.Seed
+							}
+							q := ray(f.Point, a, 72)
+							f.Point = onDeck(q.X, q.Y, 6)
+							r.clearHazards(f.ID)
+							f.lunge = nil
+							f.committed = 0
+							f.Next = max(.85, f.Next)
+						}
 					}
+				})
+				if r.Phase != "play" {
+					return
 				}
 			}
 			r.LootNotice = contractsDone[c.Kind]
@@ -197,9 +218,6 @@ func (r *Run) rollHand() {
 	var pool, options []string
 	for _, id := range cards {
 		t := techs[id]
-		if id == "hull" {
-			t.cap = 4
-		}
 		if r.Ranks[id] >= float64(t.cap) || r.Level < t.level {
 			continue
 		}
@@ -276,7 +294,7 @@ func (r *Run) Pick(i int) bool {
 	r.Pulse = .18
 	if r.visual {
 		rare := techs[id].rare
-		r.effect("callout", r.Player, choose(rare, 1.08, .95), choose(rare, "#ffd970", "#ffe39c"), choose(rare, "★ 船新神装 · 战力 ↑ ", "战力 ↑ ")+r.powerText(), r.Player)
+		r.effect("bark", r.Player, choose(rare, 1.08, .95), choose(rare, "#ffd970", "#ffe39c"), choose(rare, "★ 船新神装 · 战力 ↑ ", "战力 ↑ ")+r.powerText(), r.Player)
 	}
 	r.milestones()
 	if r.Mode == "bossrush" {
@@ -291,21 +309,25 @@ func (r *Run) Pick(i int) bool {
 	r.deal()
 	return true
 }
-func (r *Run) collect(item *Pickup) bool {
+func (r *Run) collect(item *Pickup, from Point, dt float64) bool {
 	d := distance(item.Point, r.Player)
+	gap := d
+	if r.crossed {
+		gap = segment(item.Point, from, r.Player)
+	}
 	cargo := item.Kind != ""
-	if d < choose(cargo, 32., r.magnet()) {
+	if gap < choose(cargo, 32., r.magnet()) {
 		item.pulling = true
 	}
 	if !item.pulling {
 		return false
 	}
-	if d < choose(cargo, 15., 13.) {
+	if gap < choose(cargo, 15., 13.) {
 		if cargo {
 			r.collectCargo(item.Kind)
 		} else {
 			r.XP += item.Value
-			r.gainThink(min(5.5, item.Value*.42))
+			r.gainThink(min(5.5, item.Value/float64(item.Tier)*.42))
 			r.sound("pickup")
 		}
 		return true
@@ -318,6 +340,10 @@ func (r *Run) collect(item *Pickup) bool {
 		pull := min(1, 410*dt/d)
 		item.X += (r.Player.X - item.X) * pull
 		item.Y += (r.Player.Y - item.Y) * pull
+		if distance(item.Point, r.Player) < 15 {
+			r.collectCargo(item.Kind)
+			return true
+		}
 	} else {
 		pull := min(d, (215+min(180, d*.9))*dt)
 		item.X += (r.Player.X - item.X) * pull / d
@@ -341,18 +367,46 @@ func (r *Run) Step(p Point) bool {
 			}
 		}()
 	}
-	r.crossed = r.DashLeft > 0
+	// Replay commands advance by fixed ticks. Landings and tides can split
+	// that tick, ending immunity at the same instant for all damage sources.
+	for left := tickDuration; left > timeEpsilon && r.Phase == "play"; {
+		until := r.untilTideEvent()
+		if pull := r.CablePull; pull != nil {
+			until = min(until, pull.Start+pull.Duration-r.Time)
+		}
+		if r.DashLeft > 0 {
+			until = min(until, r.DashLeft)
+		}
+		elapsed := left
+		if until > timeEpsilon && until < left-timeEpsilon {
+			elapsed = until
+		}
+		r.stepSlice(elapsed, p)
+		left -= elapsed
+	}
+	return true
+}
+
+func (r *Run) stepSlice(dt float64, p Point) {
+	steamDt := min(r.venting(), dt)
+	r.crossed = r.CablePull != nil || r.DashLeft > 0
 	r.Time += dt
+	if r.Challenge >= 13 {
+		r.Cargo = slices.DeleteFunc(r.Cargo, func(c *Pickup) bool { return c.expiresAt > 0 && r.Time+timeEpsilon >= c.expiresAt })
+	}
 	r.BannerTime -= dt
+	for len(r.Voices) > 0 && r.Voices[0].Until <= r.Time {
+		r.Voices = r.Voices[1:]
+	}
 	r.barkLeft = max(0, r.barkLeft-dt)
-	r.Hurt = max(0, r.Hurt-dt)
+	r.Hurt = tickDown(r.Hurt, dt)
 	r.ImpactLeft = max(0, r.ImpactLeft-dt)
 	r.ChargeGlow = max(0, r.ChargeGlow-dt)
-	r.Overdrive = max(0, r.Overdrive-dt)
-	r.ThinkLeft = max(0, r.ThinkLeft-dt)
+	r.Overdrive = tickDown(r.Overdrive, dt)
+	r.ThinkLeft = tickDown(r.ThinkLeft, dt)
 	r.LootTime = max(0, r.LootTime-dt)
 	if r.DashCharges < r.maxCharges() {
-		r.DashRecharge = max(0, r.DashRecharge-dt)
+		r.DashRecharge = tickDown(r.DashRecharge, dt)
 		if r.DashRecharge <= 0 {
 			if r.DashCharges == 0 {
 				r.sound("ready")
@@ -370,10 +424,15 @@ func (r *Run) Step(p Point) bool {
 	}
 	r.Effects = slices.DeleteFunc(r.Effects, func(e Effect) bool { return e.Life <= 0 })
 	beforeMove := r.Player
-	if r.DashLeft > 0 {
-		r.dashStep()
+	if r.CablePull != nil {
+		r.reelCable(r.CablePull)
 		if r.Phase != "play" {
-			return true
+			return
+		}
+	} else if r.DashLeft > 0 {
+		r.dashStep(dt)
+		if r.Phase != "play" {
+			return
 		}
 	} else {
 		n := length(p)
@@ -384,22 +443,27 @@ func (r *Run) Step(p Point) bool {
 			if math.Abs(p.X) > .08 {
 				r.Facing = choose(p.X < 0, -1, 1)
 			}
-			stride := (141 + r.Ranks["motor"]*12.7) * dt * r.inkPace() / max(1, n)
+			stride := r.walkSpeed() * dt / max(1, n)
 			r.Player = onDeck(r.Player.X+p.X*stride, r.Player.Y+p.Y*stride, 19)
 		}
 	}
 	r.crossMarkers(beforeMove)
-	r.tickInk()
+	r.tickInk(dt)
 	if r.Phase != "play" {
-		return true
+		return
 	}
-	r.tickDanger()
+	if steamDt > timeEpsilon {
+		r.tickSteamPilot(steamDt, beforeMove)
+		if r.Phase != "play" {
+			return
+		}
+	}
+	zone := r.DangerZone
+	r.tickDanger(dt, beforeMove)
 	if r.Phase != "play" {
-		return true
+		return
 	}
-	for len(r.Voices) > 0 && r.Voices[0].Until <= r.Time {
-		r.Voices = r.Voices[1:]
-	}
+
 	r.Angle += dt * (2.7 + .42*r.Ranks["radius"] + choose(r.Ranks["paged"] > 0, .45, 0.))
 	r.sampleIn -= dt
 	if r.sampleIn <= 0 {
@@ -410,16 +474,20 @@ func (r *Run) Step(p Point) bool {
 		r.sampleIn += .45
 	}
 	r.majorWave()
+	if r.Mode == "escort" {
+		r.tickEscort(dt)
+	}
 	if r.Phase != "play" {
-		return true
+		return
 	}
 	r.spawnIn -= dt
 	if r.spawnIn <= 0 {
 		r.wave()
 	}
-	r.tickContract()
+	r.scheduleMail()
+	r.tickContract(dt)
 	if r.Phase != "play" {
-		return true
+		return
 	}
 	r.fireIn -= dt
 	if r.fireIn <= 0 {
@@ -430,22 +498,58 @@ func (r *Run) Step(p Point) bool {
 		r.lightning()
 	}
 	if r.Phase != "play" {
-		return true
+		return
 	}
-	r.tickFoes()
+	// Foes can be appended during damage, but removals wait until all
+	// shots resolve. The original prefix is the set whose paths we swept.
+	var starts []Point
+	if steamDt > timeEpsilon || len(r.ShieldWaves) > 0 {
+		starts = make([]Point, len(r.Foes))
+		for i, f := range r.Foes {
+			starts[i] = f.Point
+		}
+	}
+	courier := r.mailFish()
+	var mailStart Point
+	if courier != nil {
+		mailStart = courier.Point
+	}
+	r.tickFoes(dt, choose(steamDt > timeEpsilon, -1, zone))
 	if r.Phase != "play" {
-		return true
+		return
 	}
-	r.tickHazards()
+	if steamDt > timeEpsilon {
+		r.withDamageBatch(func() {
+			for i, from := range starts {
+				f := r.Foes[i]
+				if f.HP > 0 {
+					r.tickEnemyTide(f, from, zone, dt, steamDt)
+				}
+			}
+		})
+		if r.Phase != "play" {
+			return
+		}
+	}
+	if len(r.ShieldWaves) > 0 {
+		r.tickShieldWaves(dt, beforeMove, starts)
+		if r.Phase != "play" {
+			return
+		}
+	}
+	r.tickHazards(dt)
 	if r.Phase != "play" {
-		return true
+		return
 	}
-	r.shootStep()
+	r.shootStep(dt)
 	if r.Phase != "play" {
-		return true
+		return
 	}
-	r.Cargo = slices.DeleteFunc(r.Cargo, r.collect)
-	r.Drops = slices.DeleteFunc(r.Drops, r.collect)
+	collect := func(item *Pickup) bool { return r.collect(item, beforeMove, dt) }
+	r.Cargo = slices.DeleteFunc(r.Cargo, collect)
+	r.Drops = slices.DeleteFunc(r.Drops, collect)
+	if courier != nil {
+		r.settleMail(mailStart)
+	}
 	r.deal()
-	return true
 }

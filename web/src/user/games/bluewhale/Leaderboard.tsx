@@ -10,6 +10,7 @@ import {
   DataTable,
   type DataColumn,
 } from '@shared/components/ui';
+import { maxBlueWhaleChallenge } from '@shared/games/bluewhale';
 import { formatCount } from '@shared/utils/formatNumber';
 import { GamePrivacyControl } from '../common/GamePrivacyControl';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
@@ -37,28 +38,30 @@ function build(id: string, zh: boolean) {
     : { salvo: 'Barrage', circuit: 'Circuit', wake: 'Dash' };
   return names[id] ?? '—';
 }
-type Props = { readonly paused?: boolean; readonly target?: BoardTarget };
-export function HarborLeaderboard({ paused = false, target }: Props = {}) {
-  const zh = !!useTranslation().i18n.resolvedLanguage?.startsWith('zh');
-  const [selection, setSelection] = useState({
+function initialSelection(target?: BoardTarget) {
+  return {
     target,
     mode: target?.mode ?? 'express',
     challenge: target?.challenge,
-    window: '7d' as BoardWindow,
-  });
-  if (selection.target !== target)
-    setSelection({
-      target,
-      mode: target?.mode ?? 'express',
-      challenge: target?.challenge,
-      window: '7d',
-    });
+    window: target?.window ?? '7d',
+    requested: !!target,
+  };
+}
+
+type Props = { readonly paused?: boolean; readonly target?: BoardTarget };
+export function HarborLeaderboard({ paused = false, target }: Props = {}) {
+  const zh = !!useTranslation().i18n.resolvedLanguage?.startsWith('zh');
+  const [selection, setSelection] = useState(() => initialSelection(target));
+  if (selection.target !== target) setSelection(initialSelection(target));
   const { mode, challenge, window } = selection;
   const board = useQuery({
     queryKey: boardQueryKey(mode, window, challenge),
     queryFn: ({ signal }) => getBoard(mode, window, challenge, signal),
     staleTime: 30_000,
-    enabled: !paused,
+    // A paused voyage can still leave fullscreen and open a particular ranking.
+    enabled: !paused || selection.requested,
+    refetchOnWindowFocus: paused ? false : undefined,
+    refetchOnReconnect: paused ? false : undefined,
   });
   const entries = [...(board.data?.rows ?? [])];
   if (board.data?.me && !entries.some((r) => r.is_me)) entries.push(board.data.me);
@@ -127,7 +130,9 @@ export function HarborLeaderboard({ paused = false, target }: Props = {}) {
             <Segmented<Mode>
               label={zh ? '玩法' : 'Mode'}
               value={mode}
-              onChange={(next) => setSelection({ ...selection, mode: next, challenge: undefined })}
+              onChange={(next) =>
+                setSelection({ ...selection, requested: true, mode: next, challenge: undefined })
+              }
               options={[
                 { value: 'express', label: zh ? '急速航次' : 'Express' },
                 { value: 'voyage', label: zh ? '标准航次' : 'Standard' },
@@ -140,7 +145,7 @@ export function HarborLeaderboard({ paused = false, target }: Props = {}) {
               <Segmented<BoardWindow>
                 label={zh ? '时间范围' : 'Time range'}
                 value={window}
-                onChange={(next) => setSelection({ ...selection, window: next })}
+                onChange={(next) => setSelection({ ...selection, requested: true, window: next })}
                 options={[
                   { value: '7d', label: zh ? '近 7 天' : 'Last 7 days' },
                   { value: '30d', label: zh ? '近 30 天' : 'Last 30 days' },
@@ -154,12 +159,13 @@ export function HarborLeaderboard({ paused = false, target }: Props = {}) {
                   onChange={(e) =>
                     setSelection({
                       ...selection,
+                      requested: true,
                       challenge: e.target.value === '' ? undefined : Number(e.target.value),
                     })
                   }
                 >
                   <option value="">{zh ? '全部进阶' : 'All levels'}</option>
-                  {Array.from({ length: 11 }, (_, a) => (
+                  {Array.from({ length: maxBlueWhaleChallenge + 1 }, (_, a) => (
                     <option key={a} value={a}>
                       A{a}
                     </option>

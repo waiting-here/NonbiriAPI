@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { blueWhaleRules } from '@shared/games/bluewhale';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameToolbar } from '../common/GameToolbar';
 import { GameWallets } from '../common/GameWallets';
@@ -37,10 +38,13 @@ function HarborPage({ userID }: { userID: string }) {
   const { t, i18n } = useTranslation();
   const zh = i18n.resolvedLanguage?.startsWith('zh');
   const client = useQueryClient();
-  const [requests] = useState(() => new VoyageRequests(userID));
+  const [requests] = useState(
+    () =>
+      new VoyageRequests(userID, () => client.invalidateQueries({ queryKey: gameKeys.snapshot })),
+  );
   const [phase, setPhase] = useState<HarborPhase>('home');
   const hasPendingSettlement = requests.pending !== null && requests.pending.action !== 'start';
-  const paused = phase !== 'home' || hasPendingSettlement;
+  const paused = phase === 'sailing' || phase === 'settling' || hasPendingSettlement;
   const snapshot = useGamesSnapshot({ paused });
   const [recoveryID] = useState(() => requests.recoveryID());
   const queryKey = [...sessionKey, userID, recoveryID ?? ''];
@@ -165,15 +169,20 @@ function HarborPage({ userID }: { userID: string }) {
             <GameToolbar
               sound={{ enabled: sound, toggle: () => controls()?.sound() }}
               items={[
-                {
-                  id: 'rules',
-                  icon: 'help',
-                  label: zh ? '航行手册' : 'Voyage manual (Chinese)',
-                  onClick: () => {
-                    frame.current?.scrollIntoView({ block: 'center' });
-                    controls()?.rules();
-                  },
-                },
+                ...(phase === 'home'
+                  ? [
+                      {
+                        id: 'rules',
+                        icon: 'help' as const,
+                        label: zh ? '航行手册' : 'Voyage manual (Chinese)',
+                        onClick: () => {
+                          frame.current?.scrollIntoView({ block: 'center' });
+                          const opener = document.activeElement;
+                          controls()?.rules(opener instanceof HTMLElement ? opener : null);
+                        },
+                      },
+                    ]
+                  : []),
                 ...(previous
                   ? [
                       {
@@ -210,7 +219,7 @@ function HarborPage({ userID }: { userID: string }) {
       )}
       <iframe
         ref={frame}
-        src="/assets/bluewhale/harbor.html"
+        src={'/assets/bluewhale/harbor.html?rules=' + blueWhaleRules}
         title={zh ? '溢出港战场' : 'Overflow Harbor · Chinese game'}
         allowFullScreen
         className="harbor-frame"

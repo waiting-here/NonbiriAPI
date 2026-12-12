@@ -356,6 +356,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "game_bluewhale_bests", "enable Blue Whale A11 to A20 and copy first clear rewards", func() error {
+		return migrateAdvancedVoyages(ctx, tx)
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "user_foreground_languages", "foreground language and cancellation records", func() error {
 		_, err := tx.ExecContext(ctx, schema64SQL)
 		return err

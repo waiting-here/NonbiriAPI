@@ -1,4 +1,7 @@
+import { blueWhaleRules } from '@shared/games/bluewhale';
+
 export interface HarborWasm {
+  rules(): number;
   memory: WebAssembly.Memory;
   _initialize(): void;
   start(mode: number, seed: number, w: number, h: number, challenge: number): number;
@@ -68,13 +71,22 @@ async function instantiate(): Promise<HarborWasm> {
       throw new Error('游戏引擎已退出（' + status + '）');
     },
   };
-  const response = await fetch('/assets/bluewhale/rules.wasm');
+  const response = await fetch('/assets/bluewhale/rules.wasm?rules=' + blueWhaleRules, {
+    cache: 'no-cache',
+  });
   if (!response.ok) throw new Error('游戏引擎加载失败');
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
     wasi_snapshot_preview1: wasi,
   });
   const api = instance.exports as unknown as HarborWasm;
   api._initialize();
+  // A tab can survive a deployment. Check the actual module before charging
+  // for a voyage or reading a single frame using a different layout.
+  if (api.rules?.() !== blueWhaleRules) {
+    const error = new Error('航行规则已更新，请刷新页面后再试。');
+    error.name = 'GameRulesChanged';
+    throw error;
+  }
   return api;
 }
 let current: HarborWasm | undefined;

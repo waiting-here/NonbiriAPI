@@ -44,8 +44,14 @@ func (r *Run) dodge() {
 	}
 	r.milestones()
 }
+func (r *Run) beginDodge(from Point) {
+	r.DashFrom = from
+	clear(r.dashHits)
+	r.dodged = false
+	r.sound("dash")
+}
 func (r *Run) Dash(p Point) bool {
-	if r.Phase != "play" || r.DashCharges == 0 || r.DashLeft > 0 {
+	if r.Phase != "play" || r.DashCharges == 0 || r.DashLeft > 0 || r.CablePull != nil {
 		return false
 	}
 	if d := length(p); d > .05 {
@@ -55,16 +61,16 @@ func (r *Run) Dash(p Point) bool {
 	if math.Abs(r.Heading.X) > .08 {
 		r.Facing = choose(r.Heading.X > 0, 1, -1)
 	}
-	r.DashFrom = r.Player
+	r.beginDodge(r.Player)
+	if r.canCutCable() {
+		r.CableCut = true
+	}
 	r.DashLeft = .22
-	clear(r.dashHits)
-	r.dodged = false
 	if r.DashCharges == r.maxCharges() {
 		r.DashRecharge = r.cooldown()
 	}
 	r.DashCharges--
 	r.ChargeGlow = 0
-	r.sound("dash")
 	return true
 }
 func crosses(h *Hazard, from, to Point) bool {
@@ -87,14 +93,20 @@ func segmentGap(from, to, a, b Point) float64 {
 	}
 	return min(segment(from, a, b), segment(to, a, b), segment(a, from, to), segment(b, from, to))
 }
-func (r *Run) dashStep() {
+func (r *Run) dashStep(dt float64) {
 	from := r.Player
 	travel := min(dt, r.DashLeft) * (138 + 24*r.Ranks["jets"]) / .22
 	r.Player = onDeck(from.X+r.dashDirection.X*travel, from.Y+r.dashDirection.Y*travel, 19)
-	r.DashLeft = max(0, r.DashLeft-dt)
+	r.DashLeft = tickDown(r.DashLeft, dt)
 	r.Moving = true
+	r.dodgeSegment(from, r.DashLeft <= 0)
+}
+func (r *Run) dodgeSegment(from Point, landed bool) {
 	if r.Mode == "escort" && from != r.Player {
 		r.intercept(from)
+		if r.Phase != "play" {
+			return
+		}
 	}
 	if !r.dodged && from != r.Player {
 		for _, h := range r.Hazards {
@@ -104,20 +116,28 @@ func (r *Run) dashStep() {
 			}
 		}
 	}
+	if fish := r.mailFish(); fish != nil && !fish.Mail.Provoked && from != r.Player && segment(fish.Point, from, r.Player) <= fish.data.radius+14 {
+		r.provokeMail(fish, false)
+	}
 	if wing := r.Ranks["wake"]; wing > 0 {
-		for i := 0; i < len(r.Foes); i++ {
-			f := r.Foes[i]
-			if f.HP <= 0 || r.dashHits[f.ID] || segment(f.Point, from, r.Player) > f.data.radius+16 {
-				continue
+		r.withDamageBatch(func() {
+			for i := 0; i < len(r.Foes); i++ {
+				f := r.Foes[i]
+				if f.HP <= 0 || r.dashHits[f.ID] || segment(f.Point, from, r.Player) > f.data.radius+16 {
+					continue
+				}
+				r.dashHits[f.ID] = true
+				r.damage(f, (16+wing*16)*r.attack())
+				if r.Phase != "play" {
+					return
+				}
 			}
-			r.dashHits[f.ID] = true
-			r.damage(f, (16+wing*16)*r.attack())
-			if r.Phase != "play" {
-				return
-			}
+		})
+		if r.Phase != "play" {
+			return
 		}
 	}
-	if r.DashLeft > 0 {
+	if !landed {
 		return
 	}
 	r.effect("wake", r.DashFrom, .24, "#72f7ee", "", r.Player)
@@ -127,14 +147,19 @@ func (r *Run) dashStep() {
 	if r.Ranks["breaker"] > 0 {
 		radius := 70 + 24*r.Ranks["breaker"] + r.extension(20)
 		r.effect("shock", r.Player, .34, "#ffc75e", integer(radius), r.Player)
-		for i := 0; i < len(r.Foes); i++ {
-			f := r.Foes[i]
-			if f.HP > 0 && distance(f.Point, r.Player) < radius+f.data.radius {
-				r.damage(f, (28+20*r.Ranks["breaker"])*r.attack())
-				if r.Phase != "play" {
-					return
+		r.withDamageBatch(func() {
+			for i := 0; i < len(r.Foes); i++ {
+				f := r.Foes[i]
+				if f.HP > 0 && distance(f.Point, r.Player) < radius+f.data.radius {
+					r.damage(f, (28+20*r.Ranks["breaker"])*r.attack())
+					if r.Phase != "play" {
+						return
+					}
 				}
 			}
+		})
+		if r.Phase != "play" {
+			return
 		}
 	}
 	if r.Ranks["trawl"] > 0 {
@@ -196,35 +221,55 @@ func (r *Run) hurt(amount float64, source Point, graze bool, attacker ...string)
 		r.Phase = "lost"
 	}
 }
-func (r *Run) damage(f *Foe, amount float64) {
-	if f.HP <= 0 {
+func (r *Run) damage(f *Foe, amount float64) { r.strike(f, amount, true) }
+
+func (r *Run) strike(f *Foe, amount float64, player bool) {
+	if f.HP <= 0 || amount <= 0 {
 		return
 	}
-	amount, half := r.absorb(f, amount)
-	f.Flash = .105
-	r.sound("hit")
-	crit := r.ThinkLeft > 0
-	major := f.data.boss || f.data.elite
-	if major {
-		r.gainThink(.45)
+	if player && f.Exposed > 0 {
+		amount *= 1.25
 	}
-	if major || crit || r.random() < .18 {
-		if r.visual {
-			r.effect("text", f.Point, choose(crit, .48, .42), choose(crit, "#ffd859", "#ffe898"), choose(crit && major, "✦", "")+integer(math.Ceil(amount)), f.Point)
+	before := f.HP
+	blocked, remaining, half := r.absorb(f, amount)
+	major := f.data.boss || f.data.elite
+	// Steam can break shields, kill and drop loot. It cannot trigger the
+	// pilot's critical hits, recharge computing power or advance hit RNG.
+	if player {
+		f.Flash = .105
+		r.sound("hit")
+		crit := r.ThinkLeft > 0
+		if major && f.HP < before {
+			r.gainThink(.45)
+		}
+		if (major || crit || r.random() < .18) && r.visual {
+			label := integer(math.Ceil(amount))
+			if blocked > 0 {
+				label = "盾 " + integer(math.Ceil(blocked))
+				if remaining > 0 {
+					label += " · 血 " + integer(math.Ceil(min(before, remaining)))
+				}
+			}
+			r.effect("text", f.Point, choose(crit, .48, .42), choose(crit, "#ffd859", "#ffe898"), choose(crit && major, "✦", "")+label, f.Point)
 		}
 	}
-	if f.data.boss && half && f.HP > 0 {
+	if f.data.boss && half {
 		r.speak(f, f.data.half)
 		r.sound("phase")
 		if f.Kind == "boss" {
 			r.spawn("rate", r.random())
 			r.spawn("stack", r.random())
-			f.pattern = 1
+			if f.Tuning.Tier < 5 {
+				f.pattern = 1
+			}
 		}
 		f.Next = min(f.Next, max(.5, f.committed+f.Tuning.recovery))
 	}
 	if f.HP > 0 {
 		return
+	}
+	if f.Mail != nil {
+		r.returnMail(f)
 	}
 	r.Kills++
 	r.earn(int(f.data.score))
@@ -234,13 +279,21 @@ func (r *Run) damage(f *Foe, amount float64) {
 	}
 	if major {
 		r.majors = slices.DeleteFunc(r.majors, func(v *Foe) bool { return v == f })
+		if r.Challenge >= 18 {
+			if r.batching {
+				r.inheritPending = true
+			} else {
+				r.grantLegacyShields()
+			}
+		}
 		r.sound("boom")
 	}
 	if r.defeated(f) {
 		return
 	}
 	r.milestones()
-	r.dropCrystal(f.Point, max(1, math.Round(f.data.xp*r.route.xp)), major)
+	count := max(1, math.Round(f.data.xp*r.route.xp))
+	r.dropCrystal(f.Point, count*float64(f.Tuning.Tier), major, f.Tuning.Tier, !major)
 	r.cargoIn--
 	if r.cargoIn <= 0 || major {
 		r.dropCargo(f.Point)
@@ -249,7 +302,7 @@ func (r *Run) damage(f *Foe, amount float64) {
 	if r.sinceRepair >= 32 {
 		r.sinceRepair = 0
 		if heal := r.repair(7, 0); heal > 0 {
-			r.effect("text", r.Player, .8, "#91ffc9", "维修 +"+integer(heal), r.Player)
+			r.effect("text", r.Player, .8, "#91ffc9", "维修 +"+healthText(heal), r.Player)
 		}
 	}
 	// A scheduled repair on the winning hit counts towards the hull bonus.
@@ -316,7 +369,8 @@ func (r *Run) launch() {
 	r.fireIn = .62 / r.tempo(.17)
 	r.sound(choose(whale, "cannon", "shot"))
 }
-func (r *Run) lightning() {
+func (r *Run) lightning() { r.withDamageBatch(r.castLightning) }
+func (r *Run) castLightning() {
 	rank := r.Ranks["chain"]
 	if rank == 0 {
 		return
@@ -332,20 +386,20 @@ func (r *Run) lightning() {
 		r.effect("arc", origin, .18, choose(r.ThinkLeft > 0, "#ffe57f", "#87fff1"), "", f.Point)
 		r.damage(f, (12+rank*3)*r.attack())
 		if r.Phase != "play" {
-			return
+			break
 		}
 		origin = f.Point
 	}
 	if len(struck) > 0 {
 		r.sound("arc")
-		if k := r.Ranks["route"]; k > 0 {
+		if k := r.Ranks["route"]; k > 0 && r.Phase == "play" {
 			r.effect("burst", origin, .35, "#f5c2fb", "", origin)
 			for i := 0; i < len(r.Foes); i++ {
 				f := r.Foes[i]
 				if f.HP > 0 && distance(f.Point, origin) < 70 {
 					r.damage(f, 12*k*r.attack())
 					if r.Phase != "play" {
-						return
+						break
 					}
 				}
 			}
@@ -353,36 +407,41 @@ func (r *Run) lightning() {
 	}
 	r.chainIn = choose(len(struck) > 0, 1.62, .2) / r.tempo(.16)
 }
-func (r *Run) shootStep() {
+func (r *Run) shootStep(dt float64) {
 	for i := 0; i < len(r.Shots); i++ {
 		s := r.Shots[i]
 		s.X += s.VX * dt
 		s.Y += s.VY * dt
 		s.life -= dt
 		pad := choose(s.Whale, 18., 4.)
-		for j := 0; j < len(r.Foes); j++ {
-			f := r.Foes[j]
-			if s.passes <= 0 {
-				break
-			}
-			if f.HP <= 0 || s.hits[f.ID] || math.Abs(s.X-f.X) > f.data.radius+pad || distance(s.Point, f.Point) >= f.data.radius+pad {
-				continue
-			}
-			s.hits[f.ID] = true
-			s.passes--
-			r.damage(f, s.damage)
-			if r.Phase != "play" {
-				return
-			}
-			if s.Whale && len(s.hits) <= 2 {
-				if spark := r.nearest(f.Point, 130, s.hits); spark != nil {
-					r.effect("arc", f.Point, .22, "#ffd868", "", spark.Point)
-					r.damage(spark, 15*r.attack())
-					if r.Phase != "play" {
-						return
+		r.withDamageBatch(func() {
+			for j := 0; j < len(r.Foes); j++ {
+				f := r.Foes[j]
+				if s.passes <= 0 {
+					break
+				}
+				if f.HP <= 0 || s.hits[f.ID] || math.Abs(s.X-f.X) > f.data.radius+pad || distance(s.Point, f.Point) >= f.data.radius+pad {
+					continue
+				}
+				s.hits[f.ID] = true
+				s.passes--
+				r.damage(f, s.damage)
+				if r.Phase != "play" {
+					return
+				}
+				if s.Whale && len(s.hits) <= 2 {
+					if spark := r.nearest(f.Point, 130, s.hits); spark != nil {
+						r.effect("arc", f.Point, .22, "#ffd868", "", spark.Point)
+						r.damage(spark, 15*r.attack())
+						if r.Phase != "play" {
+							return
+						}
 					}
 				}
 			}
+		})
+		if r.Phase != "play" {
+			return
 		}
 	}
 	r.Shots = slices.DeleteFunc(r.Shots, func(s *Shot) bool { return s.life <= 0 || s.passes <= 0 })

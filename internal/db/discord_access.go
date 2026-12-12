@@ -9,7 +9,7 @@ CREATE TABLE discord_access_checks (
  status TEXT NOT NULL CHECK(status IN ('allow','frozen','unavailable')),
  checked_at INTEGER NOT NULL CHECK(checked_at>=0),
  next_check INTEGER NOT NULL CHECK(next_check>=0)
-);
+) STRICT;
 CREATE VIEW discord_frozen_users AS
  SELECT d.user_id FROM discord_access_checks d JOIN users u ON u.id=d.user_id
  WHERE d.status<>'allow' AND u.is_admin=0 AND (u.discord_gate_policy='require' OR
