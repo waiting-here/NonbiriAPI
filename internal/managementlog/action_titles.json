@@ -1,4 +1,11 @@
 {
+  "credit-fund/create": {"zh": "调整平台积分与专款", "en": "Manage platform credits and funds"},
+  "credit-fund/settings": {"zh": "调整公益留存比例或专款上限", "en": "Set fee retention or the award fund limit"},
+  "credit-fund/issue": {"zh": "为平台增发积分", "en": "Issue platform credits"},
+  "credit-fund/exchange": {"zh": "转换平台积分", "en": "Convert platform credits"},
+  "credit-fund/retire": {"zh": "销毁平台积分", "en": "Retire platform credits"},
+  "credit-fund/deposit": {"zh": "拨入奖励专款", "en": "Allocate award funds"},
+  "credit-fund/return": {"zh": "把未预留的专款退回平台", "en": "Return unused award funds"},
   "alerts/retention.resume": {"zh": "恢复已阻塞的过期数据清理", "en": "Resume blocked retention cleanup"},
   "donations/keys.models.manual.create": {"zh": "手动添加捐赠密钥的上游模型", "en": "Add an upstream model to a donated key"},
   "donations/keys.models.manual.update": {"zh": "编辑捐赠密钥的手动模型", "en": "Edit a donated key’s manual model entry"},

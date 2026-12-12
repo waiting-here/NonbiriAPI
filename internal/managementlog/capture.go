@@ -233,6 +233,20 @@ func enrichCaptureTx(ctx context.Context, tx *sql.Tx, eventID string, items []It
 	if readErr != nil {
 		return nil, false, readErr
 	}
+	// The funding source is fixed at creation. Its allocation is inserted
+	// after the campaign trigger, so read it from the completed transaction.
+	for _, row := range captured {
+		if row.kind != "reward_campaigns" || row.before != nil || row.after == nil {
+			continue
+		}
+		var source string
+		if err := tx.QueryRowContext(ctx,
+			"SELECT CASE WHEN EXISTS(SELECT 1 FROM credit_fund_allocations WHERE campaign_id=?) THEN 'fund' ELSE 'standard' END",
+			row.id).Scan(&source); err != nil {
+			return nil, false, err
+		}
+		row.after["funding"] = &source
+	}
 	totals, err := tx.QueryContext(ctx, "SELECT kind,created,updated,deleted,(SELECT COUNT(*) FROM management_capture_rows r WHERE r.event_id=t.event_id AND r.kind=t.kind),omitted FROM management_capture_totals t WHERE event_id=? ORDER BY kind", eventID)
 	if err != nil {
 		return nil, false, err

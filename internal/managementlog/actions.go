@@ -1,6 +1,7 @@
 package managementlog
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"strings"
@@ -39,6 +40,20 @@ var operationLabels = map[string]string{
 	"decision": "决定计划", "ban": "封禁", "unban": "解封", "revoke": "撤销", "release": "解除",
 	"enable": "启用", "disable": "停用", "processed": "标记已处理", "apply-preset": "应用预设",
 	"bindings": "配置绑定", "start": "开始", "submit": "提交", "abandon": "终止",
+}
+
+// SelectAction refines a shared route once the service has validated its
+// command. A title must be registered for the route's original domain.
+func SelectAction(ctx context.Context, name string) {
+	state := stateFrom(ctx)
+	if state == nil {
+		return
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if title, ok := actionTitles[state.metadata.Domain+"/"+name]; ok {
+		state.metadata.Action, state.metadata.Summary = name, title.Zh
+	}
 }
 
 func routeAction(method string, parts []string) (string, string) {

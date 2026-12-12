@@ -11,13 +11,14 @@ import (
 )
 
 var (
-	ErrInvalid     = errors.New("rewards: invalid request")
-	ErrConflict    = errors.New("rewards: conflict")
-	ErrUnavailable = errors.New("rewards: unavailable")
-	ErrConditions  = errors.New("rewards: conditions not met")
-	ErrCapacity    = errors.New("rewards: capacity")
-	ErrRate        = errors.New("rewards: rate limit")
-	ErrExportLimit = errors.New("rewards: export limit")
+	ErrInvalid        = errors.New("rewards: invalid request")
+	ErrConflict       = errors.New("rewards: conflict")
+	ErrUnavailable    = errors.New("rewards: unavailable")
+	ErrConditions     = errors.New("rewards: conditions not met")
+	ErrCapacity       = errors.New("rewards: capacity")
+	ErrRate           = errors.New("rewards: rate limit")
+	ErrExportLimit    = errors.New("rewards: export limit")
+	ErrPreviewChanged = errors.New("rewards: preview changed")
 )
 
 const maxCount = int64(9007199254740991)
@@ -53,26 +54,29 @@ type Condition struct {
 	Value    string      `json:"value,omitempty"`
 }
 type Input struct {
-	Kind       string             `json:"kind"`
-	Title      string             `json:"title"`
-	Rewards    []rewardasset.Item `json:"rewards"`
-	Conditions Condition          `json:"conditions"`
-	Code       string             `json:"code,omitempty"`
-	Enabled    bool               `json:"enabled"`
-	Quota      *int64             `json:"quota,omitempty"`
-	StartsAt   *int64             `json:"starts_at,omitempty"`
-	EndsAt     *int64             `json:"ends_at,omitempty"`
+	Kind         string             `json:"kind"`
+	Title        string             `json:"title"`
+	Rewards      []rewardasset.Item `json:"rewards"`
+	Conditions   Condition          `json:"conditions"`
+	Code         string             `json:"code,omitempty"`
+	Enabled      bool               `json:"enabled"`
+	Quota        *int64             `json:"quota,omitempty"`
+	StartsAt     *int64             `json:"starts_at,omitempty"`
+	EndsAt       *int64             `json:"ends_at,omitempty"`
+	Funding      string             `json:"funding,omitempty"`
+	PreviewToken string             `json:"preview_token,omitempty"`
 }
 type Campaign struct {
 	ID string `json:"id"`
 	Input
-	Revision  int64 `json:"revision"`
-	Claimed   int64 `json:"claimed"`
-	Matched   int64 `json:"matched"`
-	Skipped   int64 `json:"skipped"`
-	Pending   int64 `json:"pending"`
-	Failed    int64 `json:"failed"`
-	CreatedAt int64 `json:"created_at"`
+	Revision      int64  `json:"revision"`
+	Claimed       int64  `json:"claimed"`
+	Matched       int64  `json:"matched"`
+	Skipped       int64  `json:"skipped"`
+	Pending       int64  `json:"pending"`
+	Failed        int64  `json:"failed"`
+	CreatedAt     int64  `json:"created_at"`
+	ReservedMilli string `json:"reserved_milli,omitempty"`
 }
 type Edit struct {
 	ID       string `json:"id"`
@@ -100,11 +104,14 @@ type Redemption struct {
 }
 
 type Preview struct {
-	Matched int64 `json:"matched"`
-	Banned  int64 `json:"banned"`
-	At      int64 `json:"at"`
+	Matched       int64  `json:"matched"`
+	Banned        int64  `json:"banned"`
+	At            int64  `json:"at"`
+	RequiredMilli string `json:"required_milli,omitempty"`
+	PreviewToken  string `json:"preview_token,omitempty"`
 }
 type CampaignPage struct {
+	At    int64      `json:"at"`
 	Items []Campaign `json:"items"`
 	Next  string     `json:"next_cursor"`
 }

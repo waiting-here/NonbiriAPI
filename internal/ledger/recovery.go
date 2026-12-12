@@ -132,7 +132,7 @@ FROM credit_accounts ORDER BY id`)
 		accountKind, ok := parseAccountKind(kind)
 		balance, decodeErr := amountFromParts(sign, mag)
 		if !ok || !asset.valid() || decodeErr != nil || !validAssetAmount(asset, balance) || id <= 0 || !validUnix(createdAt) || !validUnix(updatedAt) ||
-			(accountKind == AccountPool || accountKind == AccountPlatform) && balance.Sign() < 0 ||
+			requiresBalance(accountKind, code.String) && balance.Sign() < 0 ||
 			accountKind == AccountUser && (!user.Valid || code.Valid) || accountKind != AccountUser && (user.Valid || !code.Valid) {
 			rows.Close()
 			return ErrInvariant

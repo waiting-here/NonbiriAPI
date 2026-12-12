@@ -246,7 +246,12 @@ func restoreReleasedChecks(t *testing.T, d *sql.DB, edit string, count int64, af
 // RestoreSchema63Fixture reconstructs the v1.5.1 layout on a synthetic database.
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	if _, err := source.ExecContext(t.Context(), `DROP TABLE audience_days;
+	if _, err := source.ExecContext(t.Context(), `DROP TABLE credit_fund_allocations;
+DROP TABLE credit_fund;
+DROP INDEX idx_reward_claims_progress;
+DROP INDEX idx_reward_claims_work;
+CREATE INDEX idx_reward_claims_work ON reward_claims(status,id);
+DROP TABLE audience_days;
 DROP TABLE audience_members;
 DROP TABLE audience_clock;
 DROP VIEW discord_frozen_users;
@@ -264,6 +269,10 @@ ALTER TABLE economy_audit_buckets DROP COLUMN platform_in;
 UPDATE schema_state SET version=63,release='v1.5.1'`); err != nil {
 		t.Fatal(err)
 	}
+	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=
+replace(replace(sql,'CHECK(kind IN (''user'',''external'') OR (kind=''platform'' AND code=''platform'') OR balance_sign IN (0,1))','CHECK(kind IN (''user'',''external'') OR balance_sign IN (0,1))'),
+'CHECK(account_kind_snapshot<>''pool'' OR balance_after_sign IN (0,1))','CHECK(account_kind_snapshot NOT IN (''pool'',''platform'') OR balance_after_sign IN (0,1))')
+WHERE type='table' AND name IN ('credit_accounts','credit_entries')`, 2, "")
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=
  replace(replace(replace(sql,'challenge BETWEEN 0 AND 20','challenge BETWEEN 0 AND 10'),
  'lane BETWEEN -1 AND 20','lane BETWEEN -1 AND 10'),

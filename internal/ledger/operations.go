@@ -16,6 +16,19 @@ type operationRule struct {
 }
 
 var operationRules = map[Kind]operationRule{
+	KindFishingPayout:        {source: sourceFishingBatch, channel: "fishing", behavior: "settlement"},
+	KindBlackjackPayout:      {source: sourceBlackjackPayment, channel: "blackjack", behavior: "settlement"},
+	KindPlatformIssue:        {source: sourceOperation, channel: "treasury", behavior: "issue", reason: true},
+	KindPlatformRetire:       {source: sourceOperation, channel: "treasury", behavior: "retirement", reason: true},
+	KindPlatformExchange:     {source: sourceOperation, channel: "treasury", behavior: "exchange", reason: true},
+	KindFundDeposit:          {source: sourceOperation, channel: "treasury", behavior: "transfer", reason: true},
+	KindFundReturn:           {source: sourceOperation, channel: "treasury", behavior: "transfer", reason: true},
+	KindSiteReward:           {source: sourceOperation, channel: "site_reward", behavior: "reward", reason: true},
+	KindRedemptionCode:       {source: sourceOperation, channel: "redemption_code", behavior: "reward", reason: true},
+	KindAttendanceTier:       {source: sourceOperation, channel: "attendance", behavior: "reward", reason: true},
+	KindFundedSiteReward:     {source: sourceOperation, channel: "site_reward", behavior: "fund_payout", reason: true},
+	KindFundedRedemptionCode: {source: sourceOperation, channel: "redemption_code", behavior: "fund_payout", reason: true},
+	KindCharityRetirement:    {source: sourceOperation, channel: "charity", behavior: "retirement", reason: true},
 	KindRewardGrant:          {source: sourceOperation, channel: "admin", behavior: "adjustment", reason: true},
 	KindAdminUserAdjustment:  {source: sourceOperation, channel: "admin", behavior: "adjustment", reason: true, donation: true, allowNoPostings: true},
 	KindAdminPoolAdjustment:  {source: sourceOperation, channel: "admin", behavior: "adjustment", reason: true},

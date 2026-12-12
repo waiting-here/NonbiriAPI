@@ -18,6 +18,12 @@ type accountRole struct {
 	asset Asset
 }
 
+// Only the platform's own holdings can run a deficit. Escrows share
+// the platform kind, but every one of them owes its full balance.
+func requiresBalance(kind AccountKind, code string) bool {
+	return kind == AccountPool || kind == AccountPlatform && code != "platform"
+}
+
 func userRole(id int64) accountRole {
 	return accountRole{id: id, kind: AccountUser, asset: General}
 }
@@ -68,8 +74,8 @@ VALUES('user',?,NULL,?,0,?,?,?)`, userID, string(asset), zero, at, at)
 	return readAccount(ctx, tx, id)
 }
 
-// CreatePoolAccount creates the zero account paired with a shared pool. The
-// caller creates the shared_pools row in the same outer transaction.
+// CreatePoolAccount opens the zero account of a shared pool or a dedicated
+// award fund. The caller records its unique owner in the same transaction.
 func CreatePoolAccount(ctx context.Context, tx *sql.Tx, poolID string, at int64) (Account, error) {
 	if !db.ValidateOpaqueID(poolID, "pol_") {
 		return Account{}, ErrInvalidPlan
@@ -289,7 +295,7 @@ func scanAccount(row interface{ Scan(...any) error }) (Account, error) {
 		return Account{}, ErrInvariant
 	}
 	balance, err := amountFromParts(sign, mag)
-	if err != nil || !validAssetAmount(asset, balance) || (accountKind == AccountPool || accountKind == AccountPlatform) && balance.Sign() < 0 {
+	if err != nil || !validAssetAmount(asset, balance) || requiresBalance(accountKind, code.String) && balance.Sign() < 0 {
 		return Account{}, ErrInvariant
 	}
 	account := Account{ID: accountID, Kind: accountKind, Asset: asset, Balance: balance, CreatedAt: createdAt, UpdatedAt: updatedAt}

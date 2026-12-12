@@ -97,7 +97,7 @@ func validateAssetBalances(ctx context.Context, tx *sql.Tx, historical bool) err
 		entries += " AND EXISTS(SELECT 1 FROM credit_operations recent WHERE recent.id=e.operation_id AND recent.ledger_seq>" + fmt.Sprint(through) + ")"
 	}
 	rows, err := tx.QueryContext(ctx, `
-SELECT a.id,a.kind,a.asset_type,a.balance_sign,a.balance_mag,`+opening+`,
+SELECT a.id,(a.kind='pool' OR (a.kind='platform' AND a.code<>'platform')),a.asset_type,a.balance_sign,a.balance_mag,`+opening+`,
  e.delta_sign,e.delta_mag,e.balance_after_sign,e.balance_after_mag
 FROM credit_accounts a `+join+` `+entries+`
 LEFT JOIN credit_operations o ON o.id=e.operation_id
@@ -110,11 +110,12 @@ ORDER BY a.id,o.ledger_seq,e.line_no`)
 	running, expected := new(big.Int), new(big.Int)
 	for rows.Next() {
 		var id int64
-		var kind, asset string
+		var nonnegative bool
+		var asset string
 		var sign, openingSign int
 		var raw, openingRaw, deltaRaw, afterRaw []byte
 		var deltaSign, afterSign sql.NullInt64
-		if err := rows.Scan(&id, &kind, &asset, &sign, &raw, &openingSign, &openingRaw, &deltaSign, &deltaRaw, &afterSign, &afterRaw); err != nil {
+		if err := rows.Scan(&id, &nonnegative, &asset, &sign, &raw, &openingSign, &openingRaw, &deltaSign, &deltaRaw, &afterSign, &afterRaw); err != nil {
 			return err
 		}
 		if id != previous {
@@ -134,6 +135,9 @@ ORDER BY a.id,o.ledger_seq,e.line_no`)
 				return err
 			}
 			running.Set(opening.Big())
+			if nonnegative && running.Sign() < 0 {
+				return errors.New("negative opening reserve during ledger replay")
+			}
 			previous = id
 		}
 		if !deltaSign.Valid {
@@ -147,7 +151,7 @@ ORDER BY a.id,o.ledger_seq,e.line_no`)
 		if _, err := SM128FromBig(running); err != nil {
 			return err
 		}
-		if (kind == "platform" || kind == "pool") && running.Sign() < 0 {
+		if nonnegative && running.Sign() < 0 {
 			return errors.New("negative reserve during ledger replay")
 		}
 		if afterSign.Valid {

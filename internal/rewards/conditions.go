@@ -11,6 +11,7 @@ import (
 	whaleasset "github.com/waiting-here/NonbiriAPI/internal/whalehaven/assets"
 	"math/big"
 	"strconv"
+	"strings"
 )
 
 func validateCondition(c Condition) error { nodes := 0; return checkCondition(c, 0, &nodes) }
@@ -92,11 +93,14 @@ type facts struct {
 	assets            map[string]*big.Rat
 }
 
-func loadFacts(ctx context.Context, tx *sql.Tx, user, at int64, withAssets bool) (facts, error) {
-	f := facts{user: user, at: at, assets: map[string]*big.Rat{}}
+const recipientFacts = `SELECT id,COALESCE(level,auto_level),created_at,donation_credit_mag,
+ (is_banned=1 AND (banned_until IS NULL OR banned_until>?))
+ FROM users WHERE is_admin=0 AND NOT EXISTS(SELECT 1 FROM user_deletion_markers WHERE user_id=users.id)`
+
+func scanFacts(row scanner, at int64) (facts, error) {
+	f := facts{at: at}
 	var raw []byte
-	err := tx.QueryRowContext(ctx, "SELECT COALESCE(level,auto_level),created_at,donation_credit_mag,(is_banned=1 AND (banned_until IS NULL OR banned_until>?)) FROM users WHERE id=? AND is_admin=0 AND NOT EXISTS(SELECT 1 FROM user_deletion_markers WHERE user_id=users.id)", at, user).Scan(&f.level, &f.created, &raw, &f.banned)
-	if err != nil {
+	if err := row.Scan(&f.user, &f.level, &f.created, &raw, &f.banned); err != nil {
 		return f, err
 	}
 	n, err := db.DecodeU128(raw)
@@ -104,45 +108,87 @@ func loadFacts(ctx context.Context, tx *sql.Tx, user, at int64, withAssets bool)
 		return f, err
 	}
 	f.donation = new(big.Rat).SetFrac(n.Big(), big.NewInt(1000))
-	if !withAssets {
-		return f, nil
+	return f, nil
+}
+
+func loadFacts(ctx context.Context, tx *sql.Tx, user, at int64, c Condition) (facts, error) {
+	f, err := scanFacts(tx.QueryRowContext(ctx, recipientFacts+" AND id=?", at, user), at)
+	if err != nil {
+		return f, err
 	}
+	err = requiredBalances(c).load(ctx, tx, &f)
+	return f, err
+}
+
+type assetReaders struct {
+	wallets []ledger.Asset
+	games   []func(context.Context, *sql.Tx, int64) (map[string]string, error)
+}
+
+// A condition on a wallet should not fetch every player's cards, fish and
+// inventory. Evaluate each referenced balance source once per candidate.
+func requiredBalances(c Condition) assetReaders {
+	wanted := map[string]bool{}
+	var visit func(Condition)
+	visit = func(c Condition) {
+		if c.Field == "asset" {
+			group, _, _ := strings.Cut(c.Asset, ":")
+			wanted[group] = true
+		}
+		for _, child := range c.Children {
+			visit(child)
+		}
+	}
+	visit(c)
+	var readers assetReaders
 	for _, asset := range ledger.Assets() {
-		a, e := ledger.UserAssetAccount(ctx, tx, user, asset)
-		if e != nil {
-			if errors.Is(e, ledger.ErrNotFound) {
-				continue
-			}
-			return f, e
+		if wanted[string(asset)] {
+			readers.wallets = append(readers.wallets, asset)
+		}
+	}
+	if wanted["gacha"] {
+		readers.games = append(readers.games, gacha.RewardBalancesTx)
+	}
+	if wanted["lake"] {
+		readers.games = append(readers.games, lakenotes.RewardBalancesTx)
+	}
+	if wanted["whale"] {
+		readers.games = append(readers.games, whaleasset.RewardBalancesTx)
+	}
+	return readers
+}
+
+func (r assetReaders) load(ctx context.Context, tx *sql.Tx, f *facts) error {
+	if len(r.wallets) == 0 && len(r.games) == 0 {
+		return nil
+	}
+	f.assets = map[string]*big.Rat{}
+	for _, asset := range r.wallets {
+		a, err := ledger.UserAssetAccount(ctx, tx, f.user, asset)
+		if errors.Is(err, ledger.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
 		}
 		f.assets[string(asset)] = new(big.Rat).SetFrac(a.Balance.Big(), big.NewInt(1000))
 	}
-	for _, read := range []func(context.Context, *sql.Tx, int64) (map[string]string, error){gacha.RewardBalancesTx, lakenotes.RewardBalancesTx, whaleasset.RewardBalancesTx} {
-		balances, e := read(ctx, tx, user)
-		if e != nil {
-			return f, e
+	for _, read := range r.games {
+		balances, err := read(ctx, tx, f.user)
+		if err != nil {
+			return err
 		}
-		for id, s := range balances {
-			n, ok := new(big.Rat).SetString(s)
+		for id, v := range balances {
+			n, ok := new(big.Rat).SetString(v)
 			if !ok {
-				return f, ErrInvalid
+				return ErrInvalid
 			}
 			f.assets[id] = n
 		}
 	}
-	return f, nil
+	return nil
 }
-func usesAssets(c Condition) bool {
-	if c.Field == "asset" {
-		return true
-	}
-	for _, child := range c.Children {
-		if usesAssets(child) {
-			return true
-		}
-	}
-	return false
-}
+
 func matches(c Condition, f facts) bool {
 	switch c.Op {
 	case "all":

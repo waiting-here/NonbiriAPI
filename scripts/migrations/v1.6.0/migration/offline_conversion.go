@@ -349,6 +349,21 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 		}
 	}
 	// No historical usage can be inferred from a last-seen timestamp.
+	if err := offlineStep(ctx, "migration", 64, "credit_fund", "start tracking new community receipts", func() error {
+		// Widen the two checks in place. No row format changes and no
+		// multi-gigabyte copy of live credit entries is required.
+		if err := replaceReleasedChecks(ctx, tx,
+			releasedTableChecks{"credit_accounts", "876626136736ee9dab1db6c2e12b2ac49370cca3c5a0e5817193f25a21149e50", [][2]string{{"CHECK(kind IN ('user','external') OR balance_sign IN (0,1))", "CHECK(kind IN ('user','external') OR (kind='platform' AND code='platform') OR balance_sign IN (0,1))"}}},
+			releasedTableChecks{"credit_entries", "376840c0754ab9fcb9e087ca6771ebaf148b27e7b1c782680e66ad84d8d4ea47", [][2]string{{"CHECK(account_kind_snapshot NOT IN ('pool','platform') OR balance_after_sign IN (0,1))", "CHECK(account_kind_snapshot<>'pool' OR balance_after_sign IN (0,1))"}}},
+		); err != nil {
+			return err
+		}
+		// Reuse the space from the former all-status queue for live work only.
+		_, err := tx.ExecContext(ctx, "DROP INDEX idx_reward_claims_work;"+db.CreditFundSchema)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "audience_days", "create daily participation tables", func() error {
 		_, err := tx.ExecContext(ctx, db.AudienceSchema)
 		return err

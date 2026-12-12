@@ -162,6 +162,13 @@ func validateCurrentSource(ctx context.Context, path string, source *sourceSnaps
 // validateStartupSeed reads only fixed identities and singleton control rows.
 // Closed pools and dynamic game accounts are audited by maintenance verify.
 func validateStartupSeed(ctx context.Context, q queryer) error {
+	if err := validateCommonControls(ctx, q); err != nil {
+		return err
+	}
+	return validateCreditFund(ctx, q)
+}
+
+func validateCommonControls(ctx context.Context, q queryer) error {
 	expected := expectedGenerationTwoSeedManifest()
 	for _, account := range expected.FixedAccounts {
 		var count int
@@ -262,7 +269,11 @@ func FillMissingOfflineDefaults(values map[string]string, absentKeys []string) e
 // ValidateOfflineStorageControls allows the offline converter to validate
 // and project the source config in memory, without changing the database.
 func ValidateOfflineStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec, project func(map[string]string) error) error {
-	if err := validateStartupSeed(ctx, q); err != nil {
+	controls := validateStartupSeed
+	if project != nil {
+		controls = validateCommonControls
+	}
+	if err := controls(ctx, q); err != nil {
 		return err
 	}
 	values, err := readSiteConfigRows(ctx, q)

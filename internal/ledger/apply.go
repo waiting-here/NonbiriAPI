@@ -15,6 +15,13 @@ import (
 // accepted reservation must use ConsumeReserved so the domain remaining CAS,
 // global capacity and ledger operation cannot split.
 func Apply(ctx context.Context, tx *sql.Tx, plan Plan) (Result, error) {
+	return ApplyWithMutation(ctx, tx, plan, nil)
+}
+
+// ApplyWithMutation runs an immediate operation and its domain update under
+// the same savepoint. A replay returns the original result without repeating
+// the update. Delayed operations use ConsumeReserved.
+func ApplyWithMutation(ctx context.Context, tx *sql.Tx, plan Plan, mutate func() error) (Result, error) {
 	if err := validatePlan(plan); err != nil {
 		return Result{}, err
 	}
@@ -30,6 +37,11 @@ func Apply(ctx context.Context, tx *sql.Tx, plan Plan) (Result, error) {
 		if found {
 			result = existing
 			return nil
+		}
+		if mutate != nil {
+			if err := mutate(); err != nil {
+				return err
+			}
 		}
 		sequence, err := allocateImmediate(ctx, tx)
 		if err != nil {
@@ -291,9 +303,9 @@ func applyAtSequence(ctx context.Context, tx *sql.Tx, plan Plan, sequence int64)
 		account := accounts[entry.role.id]
 		updated, err := addAmounts(account.Balance, entry.delta)
 		if err != nil {
-			return Result{}, ErrInvariant
+			return Result{}, errors.Join(ErrInvariant, err)
 		}
-		if (account.Kind == AccountPool || account.Kind == AccountPlatform) && updated.Sign() < 0 {
+		if requiresBalance(account.Kind, account.Code) && updated.Sign() < 0 {
 			return Result{}, ErrInsufficientBalance
 		}
 		if _, required := plan.spec.requireNonnegative[account.ID]; required && updated.Sign() < 0 {
@@ -616,7 +628,9 @@ func loadLedgerEntries(ctx context.Context, tx *sql.Tx, results []Result) error 
 		byID[id] = &results[i]
 	}
 	rows, err := tx.QueryContext(ctx, `
-SELECT operation_id,line_no,account_id,account_kind_snapshot,asset_type,delta_sign,delta_mag,balance_after_sign,balance_after_mag
+SELECT operation_id,line_no,account_id,account_kind_snapshot,asset_type,delta_sign,delta_mag,balance_after_sign,balance_after_mag,
+CASE WHEN account_kind_snapshot='platform' AND balance_after_sign<0 THEN
+ (SELECT a.code FROM credit_accounts a WHERE a.id=credit_entries.account_id) END
 FROM credit_entries WHERE operation_id IN (?`+strings.Repeat(",?", len(ids)-1)+`) ORDER BY operation_id,line_no`, ids...)
 	if err != nil {
 		return classifySQLError("load ledger entries", err)
@@ -632,8 +646,9 @@ FROM credit_entries WHERE operation_id IN (?`+strings.Repeat(",?", len(ids)-1)+`
 			deltaMag    []byte
 			afterSign   sql.NullInt64
 			afterMag    []byte
+			code        sql.NullString
 		)
-		if err := rows.Scan(&operationID, &entry.LineNo, &accountID, &kind, &entry.Asset, &deltaSign, &deltaMag, &afterSign, &afterMag); err != nil {
+		if err := rows.Scan(&operationID, &entry.LineNo, &accountID, &kind, &entry.Asset, &deltaSign, &deltaMag, &afterSign, &afterMag, &code); err != nil {
 			return classifySQLError("scan ledger entry", err)
 		}
 		result := byID[operationID]
@@ -661,7 +676,7 @@ FROM credit_entries WHERE operation_id IN (?`+strings.Repeat(",?", len(ids)-1)+`
 				return ErrInvariant
 			}
 			value, decodeErr := amountFromParts(int(afterSign.Int64), afterMag)
-			if decodeErr != nil || !validAssetAmount(entry.Asset, value) || (entry.AccountKind == AccountPool || entry.AccountKind == AccountPlatform) && value.Sign() < 0 {
+			if decodeErr != nil || !validAssetAmount(entry.Asset, value) || requiresBalance(entry.AccountKind, code.String) && value.Sign() < 0 {
 				return ErrInvariant
 			}
 			entry.BalanceAfter = &value

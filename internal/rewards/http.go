@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/limitedactivities"
@@ -242,6 +243,10 @@ func respond(w http.ResponseWriter, out any, err error) {
 	switch {
 	case errors.Is(err, ErrInvalid):
 		code, message = httperr.CodeInvalidRequest, "Check the reward settings."
+	case errors.Is(err, ErrPreviewChanged):
+		code, message = httperr.CodeRefreshRequired, "Review the current recipients and reward amount before sending."
+	case errors.Is(err, creditfund.ErrInsufficient):
+		code, message = httperr.CodeInsufficientCredits, "The reward fund does not have enough available credits."
 	case errors.Is(err, ErrConflict), errors.Is(err, idempotency.ErrConflict):
 		code, message = httperr.CodeConflict, "The code or configuration has changed."
 	case errors.Is(err, authz.ErrUnauthorized):

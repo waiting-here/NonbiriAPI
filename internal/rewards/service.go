@@ -84,6 +84,9 @@ func validateInput(in Input) error {
 	if err := validateWindow(in.Quota, in.StartsAt, in.EndsAt); err != nil {
 		return err
 	}
+	if err := validateFunding(in); err != nil {
+		return err
+	}
 	switch in.Kind {
 	case "broadcast":
 		if in.Code != "" || in.Quota != nil || in.StartsAt != nil || in.EndsAt != nil {
@@ -116,57 +119,20 @@ func (s *Service) Preview(ctx context.Context, actor int64, in Input) (Preview, 
 	if err = s.config.Admins.AuthorizeAdmin(ctx, tx, actor); err != nil {
 		return out, err
 	}
-	out, err = s.selectRecipients(ctx, tx, in.Conditions, at, "")
-	return out, err
-}
-func (s *Service) selectRecipients(ctx context.Context, tx *sql.Tx, c Condition, at int64, campaign string) (Preview, error) {
-	out := Preview{At: at}
-	last := int64(0)
-	for {
-		rows, err := tx.QueryContext(ctx, "SELECT id FROM users WHERE id>? AND is_admin=0 AND NOT EXISTS(SELECT 1 FROM user_deletion_markers WHERE user_id=users.id) ORDER BY id LIMIT 256", last)
+	out, err = s.selectRecipients(ctx, tx, in, at, "")
+	if err != nil {
+		return Preview{}, err
+	}
+	if in.Funding == fundingFund {
+		amount, err := requiredFund(in, out.Matched, 0, at)
 		if err != nil {
-			return out, err
+			return Preview{}, err
 		}
-		ids := []int64{}
-		for rows.Next() {
-			var id int64
-			if err = rows.Scan(&id); err != nil {
-				break
-			}
-			ids = append(ids, id)
-		}
-		if err == nil {
-			err = rows.Err()
-		}
-		rows.Close()
-		if err != nil {
-			return out, err
-		}
-		if len(ids) == 0 {
-			break
-		}
-		for _, id := range ids {
-			f, err := loadFacts(ctx, tx, id, at, usesAssets(c))
-			if err != nil {
-				return out, err
-			}
-			if !matches(c, f) {
-				continue
-			}
-			out.Matched++
-			if f.banned {
-				out.Banned++
-			}
-			if campaign != "" {
-				if _, err = tx.ExecContext(ctx, "INSERT INTO reward_claims(campaign_id,user_id,status,created_at) VALUES(?,?,'pending',?)", campaign, id, at); err != nil {
-					return out, err
-				}
-			}
-		}
-		last = ids[len(ids)-1]
+		out.RequiredMilli = amount.Decimal()
 	}
 	return out, nil
 }
+
 func (s *Service) Create(ctx context.Context, actor int64, key string, in Input) (Campaign, error) {
 	var out Campaign
 	if err := validateInput(in); err != nil {
@@ -179,11 +145,12 @@ func (s *Service) Create(ctx context.Context, actor int64, key string, in Input)
 	if in.Code != "" {
 		in.Code, _ = normalizeCode(in.Code)
 	}
-	digest := sha256.Sum256([]byte(jsonText(in)))
-	at, err := s.now()
-	if err != nil {
-		return out, err
+	// Omitted funding was always ordinary issuance. Keep the same digest
+	// when an administrator retries a pre-upgrade request with that default.
+	if in.Funding == fundingStandard {
+		in.Funding = ""
 	}
+	digest := sha256.Sum256([]byte(jsonText(in)))
 	tx, err := s.config.Database.BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
@@ -204,6 +171,13 @@ func (s *Service) Create(ctx context.Context, actor int64, key string, in Input)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
+	}
+	at, err := s.now()
+	if err != nil {
+		return out, err
+	}
+	if in.Kind == "broadcast" && in.Funding == fundingFund && len(in.PreviewToken) != sha256.Size*2 {
+		return out, ErrPreviewChanged
 	}
 	if in.Kind == "code" && in.Code == "" {
 		var random [12]byte
@@ -234,19 +208,28 @@ func (s *Service) Create(ctx context.Context, actor int64, key string, in Input)
 	if err != nil {
 		return out, err
 	}
+	var matched int64
 	if in.Kind == "broadcast" {
-		selected, e := s.selectRecipients(ctx, tx, in.Conditions, at, id)
+		selected, e := s.selectRecipients(ctx, tx, in, at, id)
 		if e != nil {
 			return out, e
 		}
-		if _, err = tx.ExecContext(ctx, "UPDATE reward_campaigns SET matched=? WHERE id=?", selected.Matched, id); err != nil {
+		if in.Funding == fundingFund && selected.PreviewToken != in.PreviewToken {
+			return out, ErrPreviewChanged
+		}
+		matched = selected.Matched
+		if _, err = tx.ExecContext(ctx, "UPDATE reward_campaigns SET matched=? WHERE id=?", matched, id); err != nil {
 			return out, err
 		}
+	}
+	if err = reserveFund(ctx, tx, id, in, matched, 0, at); err != nil {
+		return out, err
 	}
 	out, err = readCampaign(ctx, tx, id)
 	if err != nil {
 		return out, err
 	}
+	in.PreviewToken = ""
 	metadata, _ := json.Marshal(in)
 	managementlog.ChangedFields(ctx, metadata)
 	managementlog.SetTarget(ctx, "reward_campaign", id, in.Title)
@@ -257,16 +240,37 @@ func (s *Service) Create(ctx context.Context, actor int64, key string, in Input)
 	return out, managementlog.Commit(ctx, tx)
 }
 
-const campaignColumns = "id,kind,title,rewards,conditions,COALESCE(code,''),enabled,quota,starts_at,ends_at,revision,claimed,matched,skipped,created_at"
+const campaignColumns = `id,kind,title,rewards,conditions,COALESCE(code,''),enabled,quota,starts_at,ends_at,revision,claimed,matched,skipped,created_at,
+ (SELECT remaining_milli FROM credit_fund_allocations WHERE campaign_id=reward_campaigns.id)`
 
 type scanner interface{ Scan(...any) error }
 
-func scanCampaign(row scanner) (Campaign, error) {
+// The delivery worker only needs configuration. Management pages also need
+// progress, which is covered by the live-work index, even for a large send.
+const campaignProgress = campaignColumns + `,rowid,
+ CASE WHEN kind='broadcast' THEN (SELECT count(*) FROM reward_claims WHERE campaign_id=reward_campaigns.id AND status='pending') ELSE 0 END,
+ CASE WHEN kind='broadcast' THEN (SELECT count(*) FROM reward_claims WHERE campaign_id=reward_campaigns.id AND status='failed') ELSE 0 END`
+
+func scanCampaign(row scanner, progressRowID *int64) (Campaign, error) {
 	var c Campaign
 	var items, condition string
-	err := row.Scan(&c.ID, &c.Kind, &c.Title, &items, &condition, &c.Code, &c.Enabled, &c.Quota, &c.StartsAt, &c.EndsAt, &c.Revision, &c.Claimed, &c.Matched, &c.Skipped, &c.CreatedAt)
+	var allocation []byte
+	fields := []any{&c.ID, &c.Kind, &c.Title, &items, &condition, &c.Code, &c.Enabled, &c.Quota, &c.StartsAt, &c.EndsAt, &c.Revision, &c.Claimed, &c.Matched, &c.Skipped, &c.CreatedAt, &allocation}
+	if progressRowID != nil {
+		fields = append(fields, progressRowID, &c.Pending, &c.Failed)
+	}
+	err := row.Scan(fields...)
 	if err != nil {
 		return c, err
+	}
+	c.Funding = fundingStandard
+	if allocation != nil {
+		reserved, err := db.DecodeU128(allocation)
+		if err != nil {
+			return c, err
+		}
+		c.Funding = fundingFund
+		c.ReservedMilli = reserved.Decimal()
 	}
 	if err = json.Unmarshal([]byte(items), &c.Rewards); err != nil {
 		return c, err
@@ -275,15 +279,11 @@ func scanCampaign(row scanner) (Campaign, error) {
 	return c, err
 }
 func readConfiguration(ctx context.Context, tx *sql.Tx, id string) (Campaign, error) {
-	return scanCampaign(tx.QueryRowContext(ctx, "SELECT "+campaignColumns+" FROM reward_campaigns WHERE id=?", id))
+	return scanCampaign(tx.QueryRowContext(ctx, "SELECT "+campaignColumns+" FROM reward_campaigns WHERE id=?", id), nil)
 }
 func readCampaign(ctx context.Context, tx *sql.Tx, id string) (Campaign, error) {
-	c, err := readConfiguration(ctx, tx, id)
-	if err != nil {
-		return c, err
-	}
-	err = tx.QueryRowContext(ctx, "SELECT COALESCE(sum(status='pending'),0),COALESCE(sum(status='failed'),0) FROM reward_claims WHERE campaign_id=?", id).Scan(&c.Pending, &c.Failed)
-	return c, err
+	var rowID int64
+	return scanCampaign(tx.QueryRowContext(ctx, "SELECT "+campaignProgress+" FROM reward_campaigns WHERE id=?", id), &rowID)
 }
 func cursorValue(cursor string) (int64, error) {
 	if cursor == "" {
@@ -316,7 +316,11 @@ func (s *Service) list(ctx context.Context, actor int64, cursor, kind string) (C
 	if err = s.config.Admins.AuthorizeAdmin(ctx, tx, actor); err != nil {
 		return out, err
 	}
-	query := "SELECT rowid,id FROM reward_campaigns WHERE rowid<?"
+	out.At, err = s.now()
+	if err != nil {
+		return out, err
+	}
+	query := "SELECT " + campaignProgress + " FROM reward_campaigns WHERE rowid<?"
 	args := []any{before}
 	if kind != "" {
 		query += " AND kind=?"
@@ -326,37 +330,23 @@ func (s *Service) list(ctx context.Context, actor int64, cursor, kind string) (C
 	if err != nil {
 		return out, err
 	}
-	type entry struct {
-		row int64
-		id  string
-	}
-	ids := []entry{}
+	defer rows.Close()
+	var rowID int64
 	for rows.Next() {
-		var e entry
-		if err = rows.Scan(&e.row, &e.id); err != nil {
+		if len(out.Items) == 50 {
+			out.Next = strconv.FormatInt(rowID, 10)
 			break
 		}
-		ids = append(ids, e)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		return out, err
-	}
-	if len(ids) > 50 {
-		out.Next = strconv.FormatInt(ids[49].row, 10)
-		ids = ids[:50]
-	}
-	for _, e := range ids {
-		c, err := readCampaign(ctx, tx, e.id)
+		c, err := scanCampaign(rows, &rowID)
 		if err != nil {
 			return out, err
 		}
+		if c.Funding == fundingFund && c.EndsAt != nil && *c.EndsAt <= out.At {
+			c.ReservedMilli = "0"
+		}
 		out.Items = append(out.Items, c)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 func (s *Service) Update(ctx context.Context, actor int64, in Edit) (Campaign, error) {
 	var out Campaign
@@ -364,10 +354,6 @@ func (s *Service) Update(ctx context.Context, actor int64, in Edit) (Campaign, e
 		return out, ErrInvalid
 	}
 	if err := validateWindow(in.Quota, in.StartsAt, in.EndsAt); err != nil {
-		return out, err
-	}
-	at, err := s.now()
-	if err != nil {
 		return out, err
 	}
 	tx, err := s.config.Database.BeginTx(ctx, nil)
@@ -393,8 +379,16 @@ func (s *Service) Update(ctx context.Context, actor int64, in Edit) (Campaign, e
 		}
 		return out, ErrConflict
 	}
+	at, err := s.now()
+	if err != nil {
+		return out, err
+	}
+	c.Enabled, c.Quota, c.StartsAt, c.EndsAt = in.Enabled, in.Quota, in.StartsAt, in.EndsAt
 	_, err = tx.ExecContext(ctx, "UPDATE reward_campaigns SET title=?,enabled=?,quota=?,starts_at=?,ends_at=?,revision=revision+1,updated_at=? WHERE id=?", in.Title, in.Enabled, in.Quota, in.StartsAt, in.EndsAt, at, in.ID)
 	if err != nil {
+		return out, err
+	}
+	if err = reserveFund(ctx, tx, c.ID, c.Input, c.Matched, c.Claimed, at); err != nil {
 		return out, err
 	}
 	out, err = readCampaign(ctx, tx, in.ID)
