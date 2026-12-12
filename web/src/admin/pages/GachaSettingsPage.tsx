@@ -37,10 +37,11 @@ import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useAdminSession } from '../data';
 import { getGachaConfiguration, saveGachaConfiguration } from '../../user/activities/gacha/api';
 import { GachaDialog } from '../../user/activities/gacha/GachaDialog';
-import { cards, themes, rarities } from '../../user/activities/gacha/catalog';
+import { cards, themes, rarities, cardById, themeById } from '../../user/activities/gacha/catalog';
 import { consolidatedRates, defaultRules, poolOpen } from '../../user/activities/gacha/rules';
 import type {
   AdminInput,
+  Card,
   Configuration,
   Pool,
   Preset,
@@ -71,6 +72,18 @@ function Field({
 }
 type Draft = { pool: Pool; preset?: Preset };
 const covers = artworkCovers.map(({ id, name, name_en }) => [id, name, name_en]);
+function cardSearchTerms(id: string) {
+  const card = cardById[id];
+  if (!card) return [id];
+  const theme = themeById[card.theme];
+  return [id, card.character, card.name, card.name_en, theme.id, theme.name, theme.name_en];
+}
+
+function matchesSearch(query: string, fields: (string | undefined)[]) {
+  const text = fields.join(' ').toLocaleLowerCase();
+  return query.split(/\s+/).every((word) => text.includes(word));
+}
+
 function emptyPool(at: number): Pool {
   return {
     id: 'gp_' + operationKey(),
@@ -494,17 +507,28 @@ function PoolEditor({
     currentRevision !== (draft.preset?.revision ?? draft.pool.revision);
   const term = cardSearch.toLocaleLowerCase().trim();
   const matches = cards.filter(
-    (card) =>
-      card.source === 'limited' &&
-      [
-        card.id,
-        card.character,
-        card.theme,
-        ...themes
-          .filter((theme) => theme.id === card.theme)
-          .flatMap((theme) => [theme.name, theme.name_en]),
-      ].some((value) => value.toLocaleLowerCase().includes(term)),
+    (card) => card.source === 'limited' && (!term || matchesSearch(term, cardSearchTerms(card.id))),
   );
+  const singles = matches.filter((card) => card.rarity === 'SP');
+  const toggleCard = (card: Card) => (
+    <input
+      type="checkbox"
+      checked={pool.featured.includes(card.id)}
+      onChange={(event) =>
+        setPool({
+          ...pool,
+          featured: event.target.checked
+            ? [...pool.featured, card.id]
+            : pool.featured.filter((id) => id !== card.id),
+        })
+      }
+    />
+  );
+  const coverAvailable = artworkPolicy.allowed('cover:' + pool.cover);
+  const validCover =
+    coverAvailable ||
+    (pool.cover === draft.pool.cover &&
+      (draft.pool.revision > 0 || (draft.preset?.revision ?? 0) > 0));
   const valid =
     !stale &&
     (!draft.preset || Boolean(presetName.trim())) &&
@@ -512,9 +536,7 @@ function PoolEditor({
     endValue !== undefined &&
     (startValue == null || endValue == null || endValue > startValue) &&
     validRules(pool.rules) &&
-    (artworkPolicy.allowed('cover:' + pool.cover) ||
-      (pool.cover === draft.pool.cover &&
-        (draft.pool.revision > 0 || (draft.preset?.revision ?? 0) > 0))) &&
+    validCover &&
     !!pool.name.trim() &&
     pool.featured.length > 0 &&
     (!pool.published || (startValue != null && endValue != null && endValue > startValue));
@@ -603,6 +625,14 @@ function PoolEditor({
             </Field>
           </div>
           <h3>{t('内置封面', 'Built-in cover')}</h3>
+          {!validCover && (
+            <Note tone="warn">
+              {t(
+                '此封面暂不可用。请换一张封面再保存，已选卡牌和概率会保留。',
+                'Choose an available cover before saving. Your featured cards and rates will stay the same.',
+              )}
+            </Note>
+          )}
           <div className="gacha-admin-covers">
             {covers.map(([id, zh, en]) => (
               <button
@@ -615,6 +645,7 @@ function PoolEditor({
                 <ArtworkImage
                   artworkKey={'cover:' + id}
                   src={'/assets/gacha/covers/' + id + '.webp'}
+                  loading="lazy"
                   alt=""
                 />
                 <ArtworkBadge artworkKey={'cover:' + id} />
@@ -678,6 +709,9 @@ function PoolEditor({
             <input
               type="search"
               value={cardSearch}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+              }}
               onChange={(event) => setCardSearch(event.target.value)}
             />
           </Field>
@@ -693,7 +727,9 @@ function PoolEditor({
           </p>
           <fieldset disabled={locked || busy} className="gacha-admin-fieldset">
             {themes
-              .filter((theme) => matches.some((card) => card.theme === theme.id))
+              .filter(
+                (theme) => theme.rarity !== 'SP' && matches.some((card) => card.theme === theme.id),
+              )
               .map((theme) => (
                 <section key={theme.id} className="gacha-admin-roster">
                   <header>
@@ -709,22 +745,16 @@ function PoolEditor({
                       .filter((card) => card.theme === theme.id)
                       .map((card) => (
                         <label key={card.id}>
-                          <ArtworkImage artworkKey={'card:' + card.id} src={card.thumb} alt="" />
+                          <ArtworkImage
+                            artworkKey={'card:' + card.id}
+                            src={card.thumb}
+                            alt=""
+                            loading="lazy"
+                          />
                           <ArtworkBadge artworkKey={'card:' + card.id} />
                           <ArtworkUnavailable artworkKey={'card:' + card.id} />
-                          <span>
-                            <input
-                              type="checkbox"
-                              checked={pool.featured.includes(card.id)}
-                              onChange={(event) =>
-                                setPool({
-                                  ...pool,
-                                  featured: event.target.checked
-                                    ? [...pool.featured, card.id]
-                                    : pool.featured.filter((id) => id !== card.id),
-                                })
-                              }
-                            />
+                          <span className="gacha-admin-choice">
+                            {toggleCard(card)}
                             {card.character}
                           </span>
                         </label>
@@ -732,6 +762,34 @@ function PoolEditor({
                   </div>
                 </section>
               ))}
+            {singles.length > 0 && (
+              <section className="gacha-admin-roster gacha-admin-singles">
+                <h4>{t('SP 单卡主题', 'Single-card SP themes')}</h4>
+                <div>
+                  {singles.map((card) => {
+                    const theme = themeById[card.theme];
+                    return (
+                      <label className="nb-choice-row" key={card.id}>
+                        {toggleCard(card)}
+                        <ArtworkImage
+                          artworkKey={'card:' + card.id}
+                          src={card.thumb}
+                          loading="lazy"
+                          alt=""
+                        />
+                        <span className="nb-choice-row__content">
+                          <strong>{t(theme.name, theme.name_en)}</strong>
+                          <small>
+                            {card.character} <ArtworkBadge artworkKey={'card:' + card.id} />
+                          </small>
+                          <ArtworkUnavailable artworkKey={'card:' + card.id} />
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </fieldset>
           {!valid && (
             <Note tone="warn">
@@ -749,7 +807,20 @@ function PoolEditor({
                           '请检查概率合计、限定占比与保底。',
                           'Check the rate total, featured shares and pity limits.',
                         )
-                      : t('请检查封面和开放时间。', 'Check the cover and opening times.')}
+                      : !validCover
+                        ? t(
+                            '请换一张可用的封面再保存。',
+                            'Select an available cover before saving.',
+                          )
+                        : t('请检查开放时间。', 'Check the opening times.')}
+            </Note>
+          )}
+          {!draft.preset && !coverAvailable && validCover && (
+            <Note>
+              {t(
+                '现有奖池可以保留此封面。另存为模板前，请换一张可用的封面。',
+                'This pool can keep its cover. Select an available cover to save a new template.',
+              )}
             </Note>
           )}
           <div className="gacha-admin-actions">
@@ -764,7 +835,11 @@ function PoolEditor({
               <Button
                 type="button"
                 disabled={
-                  busy || !validRules(pool.rules) || !pool.name.trim() || pool.featured.length === 0
+                  busy ||
+                  !coverAvailable ||
+                  !validRules(pool.rules) ||
+                  !pool.name.trim() ||
+                  pool.featured.length === 0
                 }
                 onClick={() =>
                   save({
@@ -822,6 +897,20 @@ function GachaSettingsContent() {
       else next.set('gacha_view', value);
       return next;
     });
+  const [presetSearch, setPresetSearch] = useState('');
+  const search = presetSearch.trim().toLocaleLowerCase();
+  const presets = query.data?.presets ?? [];
+  const matchingPresets =
+    section === 'presets' && search
+      ? presets.filter(({ name, pool }) =>
+          matchesSearch(search, [
+            name,
+            pool.name,
+            pool.name_en,
+            ...pool.featured.flatMap(cardSearchTerms),
+          ]),
+        )
+      : presets;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [remove, setRemove] = useState<{
     kind: 'delete_pool' | 'delete_preset';
@@ -969,6 +1058,7 @@ function GachaSettingsContent() {
                               <ArtworkImage
                                 artworkKey={'cover:' + pool.cover}
                                 src={'/assets/gacha/covers/' + pool.cover + '.webp'}
+                                loading="lazy"
                                 alt={pool.name}
                               />
                               <div className="nb-stack nb-stack--sm">
@@ -1055,55 +1145,76 @@ function GachaSettingsContent() {
                   )}
                 />
                 <PanelBody>
-                  <div className="gacha-admin-pools">
-                    {query.data.presets.map((preset) => (
-                      <article key={preset.id}>
-                        <ArtworkImage
-                          artworkKey={'cover:' + preset.pool.cover}
-                          src={'/assets/gacha/covers/' + preset.pool.cover + '.webp'}
-                          alt={preset.name}
-                        />
-                        <div className="nb-stack nb-stack--sm">
-                          <h3>{preset.name}</h3>
-                          <ArtworkBadge artworkKey={'cover:' + preset.pool.cover} />
-                          <ArtworkUnavailable artworkKey={'cover:' + preset.pool.cover} />
-                          <p className="nb-small nb-muted">
-                            {formatCount(preset.pool.featured.length).display}{' '}
-                            {t('张限定卡', 'limited cards')}
-                          </p>
-                          <div className="gacha-admin-actions">
-                            {/^gt_[A-Za-z0-9_-]{22}$/.test(preset.id) && (
-                              <Button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  setRemove({
-                                    kind: 'delete_preset',
-                                    name: preset.name,
-                                    id: preset.id,
-                                    revision: preset.revision,
-                                  })
-                                }
-                              >
-                                {t('删除自建模板', 'Delete custom template')}
+                  <Field label={t('搜索模板、卡牌或角色', 'Search templates, cards or characters')}>
+                    <input
+                      type="search"
+                      value={presetSearch}
+                      onChange={(event) => setPresetSearch(event.target.value)}
+                    />
+                  </Field>
+                  <div className="gacha-admin-pools gacha-admin-presets">
+                    {search && matchingPresets.length === 0 && (
+                      <p role="status">{t('没有匹配的模板。', 'No matching templates.')}</p>
+                    )}
+                    {matchingPresets.map((preset) => {
+                      const single =
+                        preset.pool.featured.length === 1
+                          ? cardById[preset.pool.featured[0]]
+                          : undefined;
+                      return (
+                        <article key={preset.id}>
+                          <ArtworkImage
+                            artworkKey={'cover:' + preset.pool.cover}
+                            src={'/assets/gacha/covers/' + preset.pool.cover + '.webp'}
+                            loading="lazy"
+                            alt={preset.name}
+                          />
+                          <div className="nb-stack nb-stack--sm">
+                            <div className="gacha-admin-actions">
+                              <h3>{preset.name}</h3>
+                              <ArtworkBadge artworkKey={'cover:' + preset.pool.cover} />
+                            </div>
+                            <ArtworkUnavailable artworkKey={'cover:' + preset.pool.cover} />
+                            <p className="nb-small nb-muted">
+                              {single
+                                ? single.rarity + ' · ' + single.character
+                                : formatCount(preset.pool.featured.length).display +
+                                  t(' 张限定卡', ' limited cards')}
+                            </p>
+                            <div className="gacha-admin-actions">
+                              {/^gt_[A-Za-z0-9_-]{22}$/.test(preset.id) && (
+                                <Button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setRemove({
+                                      kind: 'delete_preset',
+                                      name: preset.name,
+                                      id: preset.id,
+                                      revision: preset.revision,
+                                    })
+                                  }
+                                >
+                                  {t('删除自建模板', 'Delete custom template')}
+                                </Button>
+                              )}
+                              <Button disabled={busy} onClick={() => copyPool(preset.pool)}>
+                                {t('读取并微调', 'Load and adjust')}
                               </Button>
-                            )}
-                            <Button disabled={busy} onClick={() => copyPool(preset.pool)}>
-                              {t('读取并微调', 'Load and adjust')}
-                            </Button>
-                            <Button
-                              disabled={busy}
-                              onClick={() => {
-                                mutation.reset();
-                                setDraft({ pool: preset.pool, preset });
-                              }}
-                            >
-                              {t('编辑模板', 'Edit template')}
-                            </Button>
+                              <Button
+                                disabled={busy}
+                                onClick={() => {
+                                  mutation.reset();
+                                  setDraft({ pool: preset.pool, preset });
+                                }}
+                              >
+                                {t('编辑模板', 'Edit template')}
+                              </Button>
+                            </div>
                           </div>
-                        </div>
-                      </article>
-                    ))}
+                        </article>
+                      );
+                    })}
                   </div>
                 </PanelBody>
               </Panel>

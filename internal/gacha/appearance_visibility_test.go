@@ -18,26 +18,13 @@ import (
 func newAppearanceService(t *testing.T, f *fixture, visibilityRead func()) *appearance.Service {
 	t.Helper()
 	service, err := appearance.New(appearance.Config{
-		Database: f.db, ReadDatabase: f.s.config.ReadDatabase, Users: testAuthority{f.admin}, Gate: f.gate, Moments: f.s.MomentOptionsTx, Now: func() time.Time { return time.Unix(f.at.Load(), 0) },
-		Unlock: func(ctx context.Context, tx *sql.Tx, user int64, key string) (bool, error) {
-			var owned bool
-			err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM gacha_owned WHERE user_id=? AND card_id=?)", user, strings.TrimPrefix(key, "card:")).Scan(&owned)
-			return owned, err
-		},
-		Visible: func(ctx context.Context, tx *sql.Tx, keys []string) (map[string]bool, error) {
+		Database: f.db, ReadDatabase: f.s.config.ReadDatabase, Users: testAuthority{f.admin}, Gate: f.gate,
+		Now: func() time.Time { return time.Unix(f.at.Load(), 0) },
+		Options: func(ctx context.Context, tx *sql.Tx, user int64) ([]string, map[string]bool, error) {
 			if visibilityRead != nil {
 				visibilityRead()
 			}
-			ids := make([]string, len(keys))
-			for i, key := range keys {
-				ids[i] = strings.TrimPrefix(key, "card:")
-			}
-			offered, err := f.s.CardsWereOfferedTx(ctx, tx, ids)
-			out := make(map[string]bool, len(keys))
-			for i, key := range keys {
-				out[key] = offered[ids[i]]
-			}
-			return out, err
+			return f.s.AppearanceOptionsTx(ctx, tx, user)
 		},
 	})
 	if err != nil {
@@ -57,7 +44,7 @@ func TestAppearanceVisibilityFollowsOwnershipAndActualOpening(t *testing.T) {
 		if err != nil || !slices.Equal(got.Visible, visible) || !slices.Equal(got.Unlocked, unlocked) {
 			t.Fatal(got, err)
 		}
-		if visibilityReads-before > 1 {
+		if visibilityReads-before != 1 {
 			t.Fatal("appearance repeated eligibility reads")
 		}
 	}

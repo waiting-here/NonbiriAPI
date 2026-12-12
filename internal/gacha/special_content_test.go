@@ -43,7 +43,7 @@ func TestNewSpecialOwnershipUnlocksCardAndThemeMomentsWithoutOpeningPool(t *test
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	options, err := f.s.MomentOptionsTx(t.Context(), tx, f.user)
+	options, _, err := f.s.AppearanceOptionsTx(t.Context(), tx, f.user)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestNewSpecialOwnershipUnlocksCardAndThemeMomentsWithoutOpeningPool(t *test
 			t.Fatal("ownership and pool publication boundaries changed", id, options)
 		}
 	}
-	other, err := f.s.MomentOptionsTx(t.Context(), tx, f.other)
+	other, _, err := f.s.AppearanceOptionsTx(t.Context(), tx, f.other)
 	if err != nil || len(other) != 1 {
 		t.Fatal(other, err)
 	}

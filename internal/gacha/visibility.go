@@ -101,53 +101,11 @@ func readPoolEntries(ctx context.Context, tx *sql.Tx, at int64) ([]PoolEntry, er
 	return out, rows.Err()
 }
 
-// CardsWereOfferedTx reads saved opening intervals once for all requested
-// cards, including completed pools. Unknown identifiers remain unavailable.
-func (s *Service) CardsWereOfferedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[string]bool, error) {
-	out := make(map[string]bool, len(ids))
-	limited := false
-	for _, id := range ids {
-		card, ok := cardsByID[id]
-		out[id] = ok && card.Source != "limited"
-		limited = limited || ok && card.Source == "limited"
-	}
-	if !limited {
-		return out, nil
-	}
-	at, err := s.now()
-	if err != nil {
-		return nil, err
-	}
-	offered, err := readOfferedCards(ctx, tx, at)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		out[id] = out[id] || offered[id]
-	}
-	return out, nil
-}
-
 // Each configuration applies from its save time until the next revision.
 // A scheduled pool paused before its opening time has never been open.
-func readOfferedCards(ctx context.Context, tx *sql.Tx, at int64) (map[string]bool, error) {
-	pools, err := readOfferedPools(ctx, tx, at)
-	if err != nil {
-		return nil, err
-	}
+// Keep the distinct keys, not a copy of every historical pool revision.
+func readOfferedArtwork(ctx context.Context, tx *sql.Tx, at int64) (map[string]bool, error) {
 	offered := map[string]bool{}
-	for _, pool := range pools {
-		for _, id := range pool.Featured {
-			if _, ok := cardsByID[id]; ok {
-				offered[id] = true
-			}
-		}
-	}
-	return offered, nil
-}
-
-func readOfferedPools(ctx context.Context, tx *sql.Tx, at int64) ([]Pool, error) {
-	offered := []Pool{}
 	rows, err := tx.QueryContext(ctx, `
   SELECT config FROM (
    SELECT config,created_at,lead(created_at,1,?) OVER (PARTITION BY target ORDER BY seq) AS next_at
@@ -168,7 +126,12 @@ func readOfferedPools(ctx context.Context, tx *sql.Tx, at int64) ([]Pool, error)
 		if err = json.Unmarshal([]byte(raw), &pool); err != nil {
 			return nil, err
 		}
-		offered = append(offered, pool)
+		offered["cover:"+pool.Cover] = true
+		for _, id := range pool.Featured {
+			if _, known := cardsByID[id]; known {
+				offered["card:"+id] = true
+			}
+		}
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
@@ -177,29 +140,20 @@ func readOfferedPools(ctx context.Context, tx *sql.Tx, at int64) ([]Pool, error)
 }
 
 func readVisibleThemes(ctx context.Context, tx *sql.Tx, at int64, owned map[string]Owned) ([]string, error) {
-	visible := map[string]bool{}
-	for id := range owned {
-		if card, ok := cardsByID[id]; ok {
-			visible[card.Theme] = true
-		}
-	}
-	offered, err := readOfferedCards(ctx, tx, at)
+	offered, err := readOfferedArtwork(ctx, tx, at)
 	if err != nil {
 		return nil, err
 	}
-	for id := range offered {
-		visible[cardsByID[id].Theme] = true
+	visible := make(map[string]bool, len(catalog.Themes))
+	for _, card := range catalog.Cards {
+		_, collected := owned[card.ID]
+		if card.Source != "limited" || collected || offered["card:"+card.ID] {
+			visible[card.Theme] = true
+		}
 	}
 	out := []string{}
 	for _, theme := range catalog.Themes {
-		limitedOnly := true
-		for _, card := range catalog.Cards {
-			if card.Theme == theme.ID && card.Source != "limited" {
-				limitedOnly = false
-				break
-			}
-		}
-		if !limitedOnly || visible[theme.ID] {
+		if visible[theme.ID] {
 			out = append(out, theme.ID)
 		}
 	}

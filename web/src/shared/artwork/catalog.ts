@@ -1,4 +1,4 @@
-import data from '../../../../internal/artwork/catalog.json';
+import data from '../../../../internal/artwork/catalog.json' with { type: 'json' };
 
 export type Rating = 'general' | 'r18';
 export interface ArtworkDefinition {

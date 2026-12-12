@@ -4,6 +4,66 @@ import type { DrawReceipt } from './types';
 export type Voice = readonly [string, string, string?, string?];
 
 export const VOICE: Record<string, Voice> = {
+  'v-glm': [
+    '这枚蹄印算它的落款。现在，该你了。',
+    'That hoofprint counts as a signature. Your turn.',
+    '名字写在我旁边吧。往后每年，咱们都一起写春联。',
+    "Sign next to me. Let's write our spring couplets together every year.",
+  ],
+  'w-claude': [
+    '看，两只小羊的角刚好拼成一颗心。你怎么光看我呀？',
+    "Look, their horns make a heart. Oh, you're looking at me!",
+    '那就再看一会儿。其实，我也一直在偷看你。',
+    "Stay a little longer. I've been stealing glances at you, too.",
+  ],
+  'x-chatgpt': [
+    '怪不得它一个劲儿地拱我。它比我还先认出你啦！',
+    'No wonder it kept nudging me. It spotted you before I did!',
+    '这枚铃给你。想我了就摇一摇，我会跑过来抱你。',
+    "Take this bell. Ring it when you miss me and I'll come running for a hug.",
+  ],
+  'y-deepseek': [
+    '羊灯扶稳啦！哎呀，我的袖子先下水了。',
+    'Got the lantern! Oh dear, my sleeve went for a dip.',
+    '往我这边坐一点。等船到桥下，我想偷偷亲你一下。',
+    "Sit by me. When we slip under the bridge, I'd like to steal a kiss.",
+  ],
+  'z-gemini': [
+    '第一朵烟花我看见了，在你眼睛里。',
+    'I saw the first firework reflected in your eyes.',
+    '我许了个很贪心的愿。想和你一起看好多好多年的烟花。',
+    'I made a greedy wish. I want years and years of fireworks with you.',
+  ],
+  'aa-glm': [
+    '掌心摊平。好，先别握拳，印泥还没干。',
+    'Hold your palm flat. There. Keep it open till the ink dries.',
+    '该你给我盖章了。没带印？用嘴唇也可以。',
+    'Your turn to leave a mark on me. No seal? Your lips will do.',
+  ],
+  'ab-claude': [
+    '陪我守岁，辛苦你了。这根发带，也能帮我解开吗？',
+    'Thank you for staying up with me. Will you untie my ribbon?',
+    '灯先留着。我想看清你低头吻我的样子。',
+    'Leave the light on. I want to see your face as you lean in to kiss me.',
+  ],
+  'ac-chatgpt': [
+    '系松一点，这样你抱我的时候就不会硌到啦。',
+    "I'll tie it loosely so it won't pinch when you hold me.",
+    '谁先把铃弄响，谁就亲对方一下。来，抱紧我试试？',
+    'Whoever rings it owes the other a kiss. Try holding me tight.',
+  ],
+  'ad-deepseek': [
+    '湿衣裳换下来了，手还是冰的。你摸摸。',
+    "I'm out of those wet clothes, but feel how cold my hands are.",
+    '把我也搂进怀里吧。我想枕着你的心跳，跟着船一起晃。',
+    'Hold me, too. I want to feel your heartbeat as the boat rocks us.',
+  ],
+  'ae-gemini': [
+    '星星放你手里了。另一件礼物，得闭上眼睛才能收。',
+    'The star is yours. Close your eyes for the other gift.',
+    '再低一点。对，我等了一整晚，就想这样吻你。',
+    "A little lower. There. I've waited all night to kiss you like this.",
+  ],
   'u-gemini': [
     '最后一个和弦还没落下，我就看见你了。这首安可，想唱给你听。',
     'I saw you before the last chord faded. This encore is the song I wanted to sing for you.',
@@ -329,6 +389,46 @@ export const VOICE: Record<string, Voice> = {
 };
 
 export const VOICE_AGAIN: Record<string, Voice> = {
+  'v-glm': [
+    '这回我来磨墨。手把手教我写你的名字，怎么样？',
+    "I'll grind the ink. Guide my hand as I write your name?",
+  ],
+  'w-claude': [
+    '窗花贴好了。你从背后抱住我，我们一起看，好吗？',
+    "It's up on the window. Come put your arms around me and take a look.",
+  ],
+  'x-chatgpt': [
+    '我才刚想你，你就来啦。这铃也太灵了吧！',
+    'I was just thinking of you. That bell really works!',
+  ],
+  'y-deepseek': [
+    '上回那座桥太短了。这次咱们划慢点，好不好？',
+    'That bridge went by too fast last time. Shall we paddle slower?',
+  ],
+  'z-gemini': [
+    '这次轮到你许愿了。凑到我耳边说，我替你保密。',
+    "Your turn to make a wish. Whisper it to me. I'll keep it safe.",
+  ],
+  'aa-glm': [
+    '掌心的印洗掉了？那就换个地方，再盖一次。',
+    "Did it wash off? Let's find a new spot for your seal.",
+  ],
+  'ab-claude': [
+    '今天的发带打了个活结。你只要轻轻一拉。',
+    'I tied a loose bow tonight. All it takes is a little tug.',
+  ],
+  'ac-chatgpt': [
+    '刚才那声算我的。嗯，我是故意的。',
+    'That one was me. And yes, I did it on purpose.',
+  ],
+  'ad-deepseek': [
+    '今晚袖子没湿。可是我还想要昨晚那个拥抱。',
+    "Dry sleeves tonight. Could I still have a hug like last night's?",
+  ],
+  'ae-gemini': [
+    '星星还在吗？另一件礼物，今天可以再领一次。',
+    'Still got that star? You can have the other gift again today.',
+  ],
   'u-gemini': [
     '又坐在这个位置呀。今天也有一首特别的歌，要送给你哦。',
     'The same seat again! I have another special song just for you today.',
@@ -389,6 +489,46 @@ export const VOICE_AGAIN: Record<string, Voice> = {
 };
 
 export const PRELUDE: Record<string, Voice> = {
+  'v-glm': [
+    '她才搁下笔，墨里就跑出一只小羊。',
+    'She sets down her brush. A lamb trots out of the ink.',
+  ],
+  'w-claude': [
+    '红纸慢慢展开，一双眼睛从窗花里望过来。',
+    'The red paper unfolds. A pair of eyes peeks through.',
+  ],
+  'x-chatgpt': [
+    '云羊拱了拱她的手肘，金铃叮当一响。',
+    'A cloud lamb nudges her elbow. A little gold bell rings.',
+  ],
+  'y-deepseek': [
+    '一尾小鲸钻进灯影，船头也跟着一晃。',
+    'A little whale dives through the lantern light. The bow dips.',
+  ],
+  'z-gemini': [
+    '三只金羊跃过屋脊，她却还在看你。',
+    'Three golden sheep leap over the rooftops. Her eyes are on you.',
+  ],
+  'aa-glm': [
+    '书斋里静了下来。她把最后一枚印留给了你。',
+    "The shop falls quiet. She's saved the last seal for you.",
+  ],
+  'ab-claude': [
+    '窗外的灯一盏盏熄了，她身边的羊灯还亮着。',
+    'The street goes dark, window by window. Her lamb lantern stays lit.',
+  ],
+  'ac-chatgpt': [
+    '暖阁的门合上了，一声轻响落在你腕间。',
+    'The door clicks shut. A soft chime settles on your wrist.',
+  ],
+  'ad-deepseek': [
+    '她挑开半幅帘子，满舱的水光都晃了起来。',
+    'She lifts the curtain. Ripples of light spread across the cabin.',
+  ],
+  'ae-gemini': [
+    '烟花散尽，她从发间摘下最后一颗星。',
+    'The fireworks fade. She slips one last star out of her hair.',
+  ],
   'r-chatgpt': [
     '昨天渐渐走远，明天仍看不清。她回过头，眼里有忐忑，也有期待。',
     'Yesterday grows distant; tomorrow is still unclear. She looks back, her eyes full of both unease and hope.',

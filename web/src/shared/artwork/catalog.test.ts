@@ -26,11 +26,16 @@ it('inherits shared textures without adding scene restrictions to normal card vi
 });
 
 it('resolves all declared files, nested hires, and neutral shared ornaments', () => {
-  for (const rule of source.assets)
-    for (const file of rule.files ?? [])
-      expect(artworkCatalog.assetRating('/assets/gacha/' + file), file).toBe(
-        artworkCatalog.rating(rule.owner),
-      );
+  for (const rule of source.assets) {
+    const derived = (rule.prefixes ?? []).map((prefix) => prefix + 'layer.webp');
+    for (const file of [...(rule.files ?? []), ...derived]) {
+      const src = '/assets/gacha/' + file + '?v=1';
+      const rating = artworkCatalog.rating(rule.owner);
+      expect(artworkCatalog.assetRating(src), file).toBe(rating);
+      expect(artworkCatalog.sourceAllowed(src, true), file).toBe(rating === 'general');
+      expect(artworkCatalog.sourceAllowed(src, false), file).toBe(true);
+    }
+  }
   expect(
     artworkCatalog.assetRating('/assets/gacha/appearances/layers/hires/celestial-light-hero.webp'),
   ).toBe(artworkCatalog.rating('appearance:celestial'));

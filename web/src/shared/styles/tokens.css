@@ -355,6 +355,99 @@
   --nb-btn-gradient-hover-end: var(--nb-color-accent-hover);
 }
 
+/* Keep ink and paper lightness stable as the scene changes. Individual designs
+   can pair their surface with a second hue for actions, or override the palette. */
+:root[data-appearance]:where(:not([data-appearance='default'])),
+.nb-appearance-option[data-preview]:where(:not([data-preview='default'])) {
+  --nb-moment-hue: 215deg;
+  --nb-action-hue: var(--nb-moment-hue);
+  --nb-color-bg: hsl(var(--nb-moment-hue) 24% 94%);
+  --nb-color-surface: hsl(var(--nb-moment-hue) 32% 98%);
+  --nb-color-surface-raised: hsl(var(--nb-moment-hue) 24% 99%);
+  --nb-color-surface-muted: hsl(var(--nb-moment-hue) 26% 93%);
+  --nb-color-surface-emphasis: hsl(var(--nb-moment-hue) 28% 89%);
+  --nb-color-surface-alt: hsl(var(--nb-moment-hue) 26% 95%);
+  --nb-color-text: hsl(var(--nb-moment-hue) 13% 15%);
+  --nb-color-text-muted: hsl(var(--nb-moment-hue) 18% 28%);
+  --nb-color-text-subtle: hsl(var(--nb-moment-hue) 14% 30%);
+  --nb-color-border: hsl(var(--nb-moment-hue) 24% 78%);
+  --nb-color-border-strong: hsl(var(--nb-moment-hue) 26% 57%);
+  --nb-color-accent: hsl(var(--nb-action-hue) 44% 24%);
+  --nb-color-accent-hover: hsl(var(--nb-action-hue) 23% 22%);
+  --nb-color-accent-soft: hsl(var(--nb-action-hue) 30% 89%);
+  --nb-color-accent-quiet: hsl(var(--nb-action-hue) 26% 94%);
+  --nb-color-accent-contrast: #ffffff;
+}
+:root[data-appearance]:where(:not([data-appearance='default']))[data-theme='dark'],
+[data-theme='dark'] .nb-appearance-option[data-preview]:where(:not([data-preview='default'])) {
+  --nb-color-bg: hsl(var(--nb-moment-hue) 16% 8%);
+  --nb-color-surface: hsl(var(--nb-moment-hue) 12% 13%);
+  --nb-color-surface-raised: hsl(var(--nb-moment-hue) 12% 16%);
+  --nb-color-surface-muted: hsl(var(--nb-moment-hue) 11% 18%);
+  --nb-color-surface-emphasis: hsl(var(--nb-moment-hue) 12% 22%);
+  --nb-color-surface-alt: hsl(var(--nb-moment-hue) 11% 15%);
+  --nb-color-text: hsl(var(--nb-moment-hue) 28% 94%);
+  --nb-color-text-muted: hsl(var(--nb-moment-hue) 20% 80%);
+  --nb-color-text-subtle: hsl(var(--nb-moment-hue) 16% 72%);
+  --nb-color-border: hsl(var(--nb-moment-hue) 20% 32%);
+  --nb-color-border-strong: hsl(var(--nb-moment-hue) 24% 46%);
+  --nb-color-accent: hsl(var(--nb-action-hue) 50% 76%);
+  --nb-color-accent-hover: hsl(var(--nb-action-hue) 52% 86%);
+  --nb-color-accent-soft: hsl(var(--nb-action-hue) 30% 24%);
+  --nb-color-accent-quiet: hsl(var(--nb-action-hue) 14% 18%);
+  --nb-color-accent-contrast: hsl(var(--nb-action-hue) 30% 14%);
+}
+:root[data-appearance='ink-spring'],
+.nb-appearance-option[data-preview='ink-spring'] {
+  --nb-moment-hue: 170deg;
+  --nb-action-hue: 7deg;
+}
+:root[data-appearance='paper-pair'],
+.nb-appearance-option[data-preview='paper-pair'] {
+  --nb-moment-hue: 8deg;
+  --nb-action-hue: 352deg;
+}
+:root[data-appearance='bell-call'],
+.nb-appearance-option[data-preview='bell-call'] {
+  --nb-moment-hue: 153deg;
+  --nb-action-hue: 174deg;
+}
+:root[data-appearance='star-river'],
+.nb-appearance-option[data-preview='star-river'] {
+  --nb-moment-hue: 216deg;
+  --nb-action-hue: 198deg;
+}
+:root[data-appearance='first-spring'],
+.nb-appearance-option[data-preview='first-spring'] {
+  --nb-moment-hue: 269deg;
+  --nb-action-hue: 287deg;
+}
+:root[data-appearance='palm-seal'],
+.nb-appearance-option[data-preview='palm-seal'] {
+  --nb-moment-hue: 185deg;
+  --nb-action-hue: 24deg;
+}
+:root[data-appearance='after-midnight'],
+.nb-appearance-option[data-preview='after-midnight'] {
+  --nb-moment-hue: 23deg;
+  --nb-action-hue: 356deg;
+}
+:root[data-appearance='hush-bell'],
+.nb-appearance-option[data-preview='hush-bell'] {
+  --nb-moment-hue: 349deg;
+  --nb-action-hue: 159deg;
+}
+:root[data-appearance='spring-tide'],
+.nb-appearance-option[data-preview='spring-tide'] {
+  --nb-moment-hue: 229deg;
+  --nb-action-hue: 202deg;
+}
+:root[data-appearance='star-embrace'],
+.nb-appearance-option[data-preview='star-embrace'] {
+  --nb-moment-hue: 306deg;
+  --nb-action-hue: 265deg;
+}
+
 /* Account cosmetics share all dimensions with the default appearance. */
 :root[data-appearance='celestial'],
 .nb-appearance-option[data-preview='celestial'] {
@@ -435,47 +528,6 @@
   --nb-color-accent-quiet: #15343e;
   --nb-color-accent-contrast: #12303a;
   --nb-elevation-1: 0 6px 22px #01101748, inset 0 1px 0 rgb(255 255 255 / 0.08);
-}
-
-/* Moment palettes use the registered theme hue and bounded surface and text lightness. */
-:root[data-appearance='heart-moment'],
-.nb-appearance-option[data-preview='heart-moment'] {
-  --nb-moment-hue: 215deg;
-  --nb-color-bg: hsl(var(--nb-moment-hue) 24% 94%);
-  --nb-color-surface: hsl(var(--nb-moment-hue) 32% 98%);
-  --nb-color-surface-raised: hsl(var(--nb-moment-hue) 24% 99%);
-  --nb-color-surface-muted: hsl(var(--nb-moment-hue) 26% 93%);
-  --nb-color-surface-emphasis: hsl(var(--nb-moment-hue) 28% 89%);
-  --nb-color-surface-alt: hsl(var(--nb-moment-hue) 26% 95%);
-  --nb-color-text: hsl(var(--nb-moment-hue) 13% 15%);
-  --nb-color-text-muted: hsl(var(--nb-moment-hue) 18% 28%);
-  --nb-color-text-subtle: hsl(var(--nb-moment-hue) 14% 30%);
-  --nb-color-border: hsl(var(--nb-moment-hue) 24% 78%);
-  --nb-color-border-strong: hsl(var(--nb-moment-hue) 26% 57%);
-  --nb-color-accent: hsl(var(--nb-moment-hue) 44% 24%);
-  --nb-color-accent-hover: hsl(var(--nb-moment-hue) 23% 22%);
-  --nb-color-accent-soft: hsl(var(--nb-moment-hue) 30% 89%);
-  --nb-color-accent-quiet: hsl(var(--nb-moment-hue) 26% 94%);
-  --nb-color-accent-contrast: #ffffff;
-}
-:root[data-appearance='heart-moment'][data-theme='dark'],
-[data-theme='dark'] .nb-appearance-option[data-preview='heart-moment'] {
-  --nb-color-bg: hsl(var(--nb-moment-hue) 16% 8%);
-  --nb-color-surface: hsl(var(--nb-moment-hue) 12% 13%);
-  --nb-color-surface-raised: hsl(var(--nb-moment-hue) 12% 16%);
-  --nb-color-surface-muted: hsl(var(--nb-moment-hue) 11% 18%);
-  --nb-color-surface-emphasis: hsl(var(--nb-moment-hue) 12% 22%);
-  --nb-color-surface-alt: hsl(var(--nb-moment-hue) 11% 15%);
-  --nb-color-text: hsl(var(--nb-moment-hue) 28% 94%);
-  --nb-color-text-muted: hsl(var(--nb-moment-hue) 20% 80%);
-  --nb-color-text-subtle: hsl(var(--nb-moment-hue) 16% 72%);
-  --nb-color-border: hsl(var(--nb-moment-hue) 20% 32%);
-  --nb-color-border-strong: hsl(var(--nb-moment-hue) 24% 46%);
-  --nb-color-accent: hsl(var(--nb-moment-hue) 50% 76%);
-  --nb-color-accent-hover: hsl(var(--nb-moment-hue) 52% 86%);
-  --nb-color-accent-soft: hsl(var(--nb-moment-hue) 30% 24%);
-  --nb-color-accent-quiet: hsl(var(--nb-moment-hue) 14% 18%);
-  --nb-color-accent-contrast: hsl(var(--nb-moment-hue) 30% 14%);
 }
 
 /*
