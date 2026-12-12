@@ -295,7 +295,7 @@ func (service *Service) Action(ctx context.Context, input ActionInput) (Mutation
 	if err != nil || len(body) > idempotency.MaxResponseBytes {
 		return MutationResult{}, ErrResourceLimit
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: useractivity.RPS, Fresh: true}); err != nil {
 		return MutationResult{}, err
 	}
 	if err := idempotency.Complete(ctx, tx, decision, http.StatusOK, body); err != nil {

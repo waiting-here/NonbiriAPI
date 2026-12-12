@@ -242,7 +242,7 @@ VALUES(?,?,?,'active',?,?,?,?,0,?,?,?,?,?,?,?,?,?)`, sessionID, input.UserID, in
 }
 
 func recordGameActivity(ctx context.Context, tx *sql.Tx, userID, now int64) error {
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.LinkLink, Fresh: true}); err != nil {
 		return err
 	}
 

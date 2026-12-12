@@ -22,6 +22,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/strictjson"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/assets"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules"
@@ -310,6 +311,9 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 		return nil, errUnavailable
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err = useractivity.ObserveTx(ctx, tx, id, w.now/1000, useractivity.WhaleHaven); err != nil {
 		return nil, err
 	}
 	if err = db.FreezeSiteTimezoneTx(ctx, tx, w.now/1000); err != nil {

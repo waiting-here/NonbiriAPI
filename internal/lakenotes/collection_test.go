@@ -141,7 +141,7 @@ func TestCollectionRollbackAndQualification(t *testing.T) {
 	completeCollection(t, f, "lake")
 	before := f.profile(t)
 	failed := errors.New("activity failed")
-	f.service.activity = func(context.Context, *sql.Tx, int64, int64) error { return failed }
+	f.service.activity = func(context.Context, *sql.Tx, int64, int64, bool) error { return failed }
 	if _, err := f.service.ClaimCollection(f.ctx(f.user), f.user, testKey(911), in); !errors.Is(err, failed) {
 		t.Fatalf("rollback: %v", err)
 	}

@@ -278,7 +278,7 @@ WHERE id=? AND revision=? AND state IN ('configured','open') AND opens_at<=? AND
 	if err := mustRowsAffected(result, 1, true); err != nil {
 		return MutationResult[ThursdayContributionResult]{}, PublishFacts{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "activity", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.Thursday, Fresh: true}); err != nil {
 		return MutationResult[ThursdayContributionResult]{}, PublishFacts{}, err
 	}
 	value := ThursdayContributionResult{

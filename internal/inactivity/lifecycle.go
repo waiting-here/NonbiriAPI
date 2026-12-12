@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"time"
 )
 
@@ -53,6 +54,9 @@ func DeleteTx(ctx context.Context, tx *sql.Tx, userID int64) error {
 		`UPDATE inactivity_runs SET user_id=NULL,ledger_operation_id=NULL WHERE user_id=?`,
 		`UPDATE inactivity_audits SET actor_user_id=NULL WHERE actor_user_id=?`,
 		`UPDATE inactivity_policy SET updated_by=NULL WHERE updated_by=?`,
+		// Unlink on retirement even if the user row is retained. The slot cannot
+		// be allocated again and its anonymous history expires with the day.
+		`DELETE FROM audience_members WHERE user_id=?`,
 		`DELETE FROM user_activity_state WHERE user_id=?`,
 	} {
 		if _, err := tx.ExecContext(ctx, query, userID); err != nil {
@@ -157,4 +161,12 @@ func (s *Service) Retain(ctx context.Context, at int64, limit int, deadline time
 		return out, err
 	}
 	return out, tx.Commit()
+}
+
+// ExpireParticipation runs independently of policy enablement and audit holds.
+func (s *Service) ExpireParticipation(ctx context.Context, at int64) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_, err := useractivity.Expire(ctx, s.readDB, s.db, at)
+	return err
 }

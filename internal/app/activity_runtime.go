@@ -31,6 +31,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/rewards"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven"
 )
 
@@ -54,10 +55,10 @@ type activityRuntime struct {
 	recovered   atomic.Bool
 }
 
-type activeActivityRecorder struct{}
+type activeActivityRecorder struct{ source useractivity.Source }
 
-func (activeActivityRecorder) RecordLimitedActivityTx(ctx context.Context, tx *sql.Tx, user, at int64) error {
-	return inactivity.RecordActiveTx(ctx, tx, inactivity.ActiveEvent{UserID: user, At: at, Kind: "activity", Fresh: true})
+func (a activeActivityRecorder) RecordLimitedActivityTx(ctx context.Context, tx *sql.Tx, user, at int64) error {
+	return inactivity.RecordActiveTx(ctx, tx, inactivity.ActiveEvent{UserID: user, At: at, Kind: a.source, Fresh: true})
 }
 
 type limitedUserAuthority struct{ runtime *auth.Runtime }
@@ -116,7 +117,7 @@ func newActivityRuntime(ctx context.Context, store *db.Store, vault *secret.Vaul
 			return a.limited.CheckAdmissionTx(ctx, tx, user, key, at)
 		},
 		Vault: vault, Egress: outbound, Sources: audits.observations, Diagnostics: audits.observations,
-		Activity: activeActivityRecorder{}, Now: now, ReportError: reportImageFailure,
+		Activity: activeActivityRecorder{source: useractivity.PictureBook}, Now: now, ReportError: reportImageFailure,
 	})
 	if err != nil {
 		return nil, err
@@ -131,7 +132,7 @@ func newActivityRuntime(ctx context.Context, store *db.Store, vault *secret.Vaul
 	}
 	a.gacha, err = gacha.New(gacha.Config{
 		Database: store.DB(), ReadDatabase: store.ReadDB(), Users: users, Admins: roles, Gate: admission,
-		Keys: vault, Activity: activeActivityRecorder{}, Now: now,
+		Keys: vault, Activity: activeActivityRecorder{source: useractivity.Gacha}, Now: now,
 	})
 	if err == nil {
 		err = a.gacha.SyncCatalog(ctx)
@@ -140,12 +141,12 @@ func newActivityRuntime(ctx context.Context, store *db.Store, vault *secret.Vaul
 		_ = a.Close()
 		return nil, err
 	}
-	a.rewards, err = rewards.New(rewards.Config{Database: store.DB(), ReadDatabase: store.ReadDB(), Users: users, Admins: roles, Gate: admission, Keys: vault, Activity: activeActivityRecorder{}, Now: now})
+	a.rewards, err = rewards.New(rewards.Config{Database: store.DB(), ReadDatabase: store.ReadDB(), Users: users, Admins: roles, Gate: admission, Keys: vault, Activity: activeActivityRecorder{source: useractivity.Rewards}, Now: now})
 	if err != nil {
 		_ = a.Close()
 		return nil, err
 	}
-	a.attendance, err = attendance.New(attendance.Config{Database: store.DB(), ReadDatabase: store.ReadDB(), Users: users, Admins: roles, Gate: admission, Keys: vault, Activity: activeActivityRecorder{}, Now: now})
+	a.attendance, err = attendance.New(attendance.Config{Database: store.DB(), ReadDatabase: store.ReadDB(), Users: users, Admins: roles, Gate: admission, Keys: vault, Activity: activeActivityRecorder{source: useractivity.Attendance}, Now: now})
 	if err != nil {
 		_ = a.Close()
 		return nil, err
@@ -160,7 +161,7 @@ func newActivityRuntime(ctx context.Context, store *db.Store, vault *secret.Vaul
 	}
 	a.limited, err = limitedactivities.New(limitedactivities.Config{
 		Database: store.DB(), ReadDatabase: store.ReadDB(), Users: users, Admins: roles, Gate: admission, Keys: vault,
-		Registry: limitedactivities.NewRegistry(a.images, a.fish.ActivityRuntime()), Activity: activeActivityRecorder{}, Now: now,
+		Registry: limitedactivities.NewRegistry(a.images, a.fish.ActivityRuntime()), Activity: activeActivityRecorder{source: useractivity.PictureBook}, Now: now,
 	})
 	if err == nil {
 		a.inactivity, err = inactivity.New(inactivity.Config{
@@ -261,6 +262,9 @@ func (a *activityRuntime) Start(parent context.Context, failures chan<- error, u
 		for {
 			if _, err := a.inactivity.Process(ctx, a.now().Unix(), 100, time.Now().Add(2*time.Second)); err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
 				slog.Error("inactivity policy batch failed", "err", err)
+			}
+			if err := a.inactivity.ExpireParticipation(ctx, a.now().Unix()); err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+				slog.Error("activity statistics cleanup failed", "err", err)
 			}
 			select {
 			case <-ctx.Done():

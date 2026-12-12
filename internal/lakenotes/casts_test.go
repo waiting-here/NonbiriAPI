@@ -1,10 +1,12 @@
 package lakenotes
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +207,57 @@ func TestTerminalExactlyOnceAndExportDeletion(t *testing.T) {
 	}
 	if _, e = f.service.Retain(f.ctx(f.admin), f.now.Load()/int64(time.Second)+31*86400, lifecycle.WorkerBatchLimit, time.Second); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestParticipationIgnoresAutomaticSavesAndRestoredCasts(t *testing.T) {
+	f := newFixture(t)
+	f.enable(t)
+	ctx := f.ctx(f.user)
+	var events []bool
+	f.service.activity = func(_ context.Context, _ *sql.Tx, user, _ int64, played bool) error {
+		if user != f.user {
+			t.Fatal("wrong player")
+		}
+		events = append(events, played)
+		return nil
+	}
+	input := StartInput{f.profile(t).Revision}
+	started, err := f.service.Start(ctx, f.user, testKey(60), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Start(ctx, f.user, testKey(61), input); err != nil {
+		t.Fatal(err)
+	}
+	c := started.Value.Cast
+	auto := checkpoint(c, 1)
+	ack, err := f.service.Checkpoint(ctx, f.user, c.ID, testKey(62), auto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Checkpoint(ctx, f.user, c.ID, testKey(62), auto); err != nil {
+		t.Fatal(err)
+	}
+	pressed := checkpoint(ack.Value.Cast, 1)
+	pressed.Edges = []Edge{{Tick: pressed.FromTick, Held: true}}
+	ack, err = f.service.Checkpoint(ctx, f.user, c.ID, testKey(63), pressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ack, err = f.service.Checkpoint(ctx, f.user, c.ID, testKey(64), checkpoint(ack.Value.Cast, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused, err := f.service.Pause(ctx, f.user, c.ID, testKey(65), control(ack.Value.Cast))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Resume(ctx, f.user, c.ID, testKey(66), control(paused.Value.Cast)); err != nil {
+		t.Fatal(err)
+	}
+	// A replay triggers neither path. Fresh passive operations still reach the policy hook.
+	if !slices.Equal(events, []bool{true, false, false, true, true, false, true}) {
+		t.Fatalf("participation per fresh mutation: %v", events)
 	}
 }

@@ -17,7 +17,7 @@ func (s *Service) ClaimCollection(ctx context.Context, user int64, key string, i
 	if _, _, ok := rules.CollectionProgress(rules.InitialProfile(), input.Location); !ok {
 		return MutationResult[ProfileView]{}, ErrInvalid
 	}
-	return mutate(ctx, s, user, false, key, "POST", baseRoute+"/collection-claims", input, func(tx *sql.Tx, now time.Time, _ []byte) (ProfileView, error) {
+	return mutate(ctx, s, user, false, key, "POST", baseRoute+"/collection-claims", input, func(tx *sql.Tx, now time.Time, _ *mutation) (ProfileView, error) {
 		if _, err := s.qualifiedTx(ctx, tx, user, now.Unix()); err != nil {
 			return ProfileView{}, err
 		}

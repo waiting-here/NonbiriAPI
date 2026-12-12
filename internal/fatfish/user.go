@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 type UnlockInput struct {
@@ -101,6 +102,9 @@ func (s *Service) Unlock(ctx context.Context, userID int64, periodID, nodeID str
 		_, err = tx.ExecContext(ctx, `INSERT INTO fatfish_progress(user_id,period_id,node_id,unlock_operation_id,unlocked_at,
  passed,best_stars,best_score_units) VALUES(?,?,?,?,?,0,0,0)`, userID, periodID, nodeID, op.String, nowMS/1000)
 		if err != nil {
+			return Progress{}, err
+		}
+		if err = useractivity.ObserveTx(ctx, tx, userID, nowMS/1000, useractivity.FatFish); err != nil {
 			return Progress{}, err
 		}
 		value = Progress{Unlocked: true, BestScoreUnits: "0"}

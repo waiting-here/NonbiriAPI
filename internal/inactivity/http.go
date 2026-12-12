@@ -35,7 +35,7 @@ func RegisterAdminRoutes(registrar AdminRouteRegistrar, s *Service) error {
 			return err
 		}
 	}
-	return nil
+	return registrar.RegisterAdminRoute(http.MethodGet, "/admin/api/activity-stats", http.HandlerFunc(s.statisticsHTTP))
 }
 
 func query(r *http.Request, allowed ...string) (url.Values, error) {

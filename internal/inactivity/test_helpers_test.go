@@ -10,6 +10,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"path/filepath"
 	"strconv"
 	"sync/atomic"
@@ -160,7 +161,7 @@ func active(t *testing.T, e *testEnv, id, at int64, fresh bool) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err = RecordActiveTx(context.Background(), tx, ActiveEvent{UserID: id, At: at, Kind: "api", Fresh: fresh}); err != nil {
+	if err = RecordActiveTx(context.Background(), tx, ActiveEvent{UserID: id, At: at, Kind: useractivity.PersonalAPI, Fresh: fresh}); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {

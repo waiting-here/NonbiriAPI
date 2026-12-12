@@ -341,7 +341,7 @@ func (r *Repository) Borrow(ctx context.Context, user int64, mutation ControlMut
 	if err != nil {
 		return empty, PublishFacts{}, classifyDatabaseError("record loan", err)
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: user, At: now, Kind: "activity", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: user, At: now, Kind: useractivity.Loan, Fresh: true}); err != nil {
 		return empty, PublishFacts{}, err
 	}
 	value := LoanReceipt{LoanTerms: projectLoanTerms(terms), LoanBalances: projectLoanBalances(general.Balance, game.Balance, generalAfter.Balance, gameAfter.Balance), ID: id, OperationID: op, Sequence: strconv.FormatInt(posted.LedgerSeq, 10), CreatedAt: now, ConfigRevision: p.Revision}

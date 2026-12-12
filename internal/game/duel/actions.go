@@ -131,7 +131,7 @@ func (s *Service) act(ctx context.Context, in ActionInput, surrender bool) (Muta
 	if err != nil {
 		return MutationResult{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: in.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: in.UserID, At: now, Kind: useractivity.Find(s.descriptor.ID), Fresh: true}); err != nil {
 		return MutationResult{}, err
 	}
 	result, err := finish(ctx, tx, d, 200, ActionReceipt{SessionID: v.ID, Revision: v.Revision.Decimal(), PhaseSeq: v.PhaseSeq.Decimal(), Locked: v.Seats[seat].Locked})

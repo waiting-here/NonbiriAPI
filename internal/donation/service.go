@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"math/big"
 	"net/http"
 	"reflect"
@@ -1257,6 +1258,13 @@ func beginMutation(ctx context.Context, tx *sql.Tx, actorKind string, actorID in
 	}
 	if err != nil {
 		return idempotency.Decision{}, fmt.Errorf("donation: accept idempotency record: %w", err)
+	}
+	// Only the winning mutation can commit this observation. A failed
+	// write rolls back the receipt and the participation bit together.
+	if actorKind == "user" && scope == idempotency.ScopeDonation && decision.Kind == idempotency.Proceed {
+		if err = useractivity.ObserveTx(ctx, tx, actorID, now, useractivity.Donation); err != nil {
+			return idempotency.Decision{}, err
+		}
 	}
 	return decision, nil
 }

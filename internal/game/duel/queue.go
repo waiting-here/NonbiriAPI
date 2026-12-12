@@ -163,7 +163,7 @@ func (s *Service) Enqueue(ctx context.Context, in EnqueueInput) (MutationResult,
 	if err != nil {
 		return MutationResult{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: in.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: in.UserID, At: now, Kind: useractivity.Find(s.descriptor.ID), Fresh: true}); err != nil {
 		return MutationResult{}, err
 	}
 	result, err := finish(ctx, tx, d, 202, QueueReceipt{QueueID: id, Revision: q.Revision.Decimal(), Deadline: q.Deadline})
@@ -241,7 +241,7 @@ func (s *Service) CancelQueue(ctx context.Context, in CancelInput) (MutationResu
 	if err != nil {
 		return MutationResult{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: in.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: in.UserID, At: now, Kind: useractivity.Find(s.descriptor.ID), Fresh: true}); err != nil {
 		return MutationResult{}, err
 	}
 	result, err := finish(ctx, tx, d, 204, nil)

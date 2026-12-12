@@ -66,9 +66,14 @@ type ActiveStateExport struct {
 	ActivityEpoch        int64  `json:"activity_epoch,string"`
 	LastDecayAt          *int64 `json:"last_decay_at"`
 }
+type ParticipationDayExport struct {
+	Date    string   `json:"date"`
+	Sources []string `json:"sources"`
+}
 type InactivityExport struct {
-	Activity *ActiveStateExport    `json:"activity"`
-	Runs     []InactivityRunExport `json:"runs"`
+	Participation []ParticipationDayExport `json:"participation"`
+	Activity      *ActiveStateExport       `json:"activity"`
+	Runs          []InactivityRunExport    `json:"runs"`
 }
 type InactivityRunExport struct {
 	ID             string  `json:"id"`

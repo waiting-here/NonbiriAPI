@@ -173,7 +173,7 @@ VALUES(?,?,?,?,?,?,?,?,'game')`, userID, day, operationID, config.welfareThresho
 	if err := freezeSiteTimezoneTx(ctx, tx, now); err != nil {
 		return MutationResult[WelfareClaimResult]{}, PublishFacts{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "welfare", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.Welfare, Fresh: true}); err != nil {
 		return MutationResult[WelfareClaimResult]{}, PublishFacts{}, err
 	}
 	value := WelfareClaimResult{

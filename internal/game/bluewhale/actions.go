@@ -205,7 +205,7 @@ func (s *Service) Start(ctx context.Context, user int64, input StartRequest, key
 	if err != nil {
 		return View{}, err
 	}
-	if err = useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: user, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err = useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: user, At: now, Kind: useractivity.BlueWhale, Fresh: true}); err != nil {
 		return View{}, err
 	}
 	receipt, _ := json.Marshal(struct {
@@ -343,7 +343,7 @@ func (s *Service) Resume(ctx context.Context, identity Identity, id, key string)
 		}
 		return View{}, ErrConflict
 	}
-	if err = useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: identity.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err = useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: identity.UserID, At: now, Kind: useractivity.BlueWhale, Fresh: true}); err != nil {
 		return View{}, err
 	}
 	receipt, _ := json.Marshal(struct {

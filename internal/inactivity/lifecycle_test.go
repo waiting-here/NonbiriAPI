@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"sync"
 	"testing"
 	"time"
@@ -168,7 +169,7 @@ func TestDeletionAndWorkerCannotResurrectActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = RecordActiveTx(ctx, tx, ActiveEvent{UserID: id, At: testNow, Kind: "api", Fresh: true}); err != nil {
+	if err = RecordActiveTx(ctx, tx, ActiveEvent{UserID: id, At: testNow, Kind: useractivity.PersonalAPI, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(); err != nil {

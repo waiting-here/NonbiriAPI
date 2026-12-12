@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"io"
 	"strconv"
 )
@@ -102,6 +103,9 @@ WHERE user_id=? AND generation=?`, digest[:], head, tail, now, now, userID, expe
 	if updated != 1 {
 		return CallerKeySecret{}, ErrConflict
 	}
+	if err := useractivity.ObserveTx(ctx, tx, userID, now, useractivity.CallingKey); err != nil {
+		return CallerKeySecret{}, err
+	}
 	if err := commitTx(tx, &committed); err != nil {
 		return CallerKeySecret{}, err
 	}
@@ -151,6 +155,9 @@ WHERE user_id=? AND generation=?`, now, userID, expectedGeneration)
 	}
 	if updated != 1 {
 		return "", ErrConflict
+	}
+	if err := useractivity.ObserveTx(ctx, tx, userID, now, useractivity.CallingKey); err != nil {
+		return "", err
 	}
 	if err := commitTx(tx, &committed); err != nil {
 		return "", err

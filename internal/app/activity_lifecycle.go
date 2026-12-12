@@ -16,6 +16,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 	"github.com/waiting-here/NonbiriAPI/internal/limitedactivities"
 	"github.com/waiting-here/NonbiriAPI/internal/rewards"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven"
 )
 
@@ -48,6 +49,14 @@ func (a *activityRuntime) ExportGovernance(ctx context.Context, tx *sql.Tx, r li
 	policy, err := inactivity.ExportTx(ctx, tx, r.UserID, r.Limit)
 	if err != nil {
 		return out, activityExportError(err)
+	}
+	days, err := useractivity.ParticipationTx(ctx, tx, r.UserID, a.now().Unix())
+	if err != nil {
+		return out, activityExportError(err)
+	}
+	out.Inactivity.Participation = make([]lifecycle.ParticipationDayExport, 0, len(days))
+	for _, item := range days {
+		out.Inactivity.Participation = append(out.Inactivity.Participation, lifecycle.ParticipationDayExport(item))
 	}
 	if e := policy.Activity; e != nil {
 		out.Inactivity.Activity = &lifecycle.ActiveStateExport{

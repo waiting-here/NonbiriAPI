@@ -96,7 +96,7 @@ func (s *Service) Exchange(ctx context.Context, user int64, key string, in Excha
 	if e != nil {
 		return MutationResult[ExchangeResult]{}, e
 	}
-	return mutate(ctx, s, user, false, key, "POST", baseRoute+"/exchange", in, func(tx *sql.Tx, now time.Time, _ []byte) (ExchangeResult, error) {
+	return mutate(ctx, s, user, false, key, "POST", baseRoute+"/exchange", in, func(tx *sql.Tx, now time.Time, _ *mutation) (ExchangeResult, error) {
 		p, e := s.qualifiedTx(ctx, tx, user, now.Unix())
 		if e != nil {
 			return ExchangeResult{}, e

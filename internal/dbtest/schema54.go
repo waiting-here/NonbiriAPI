@@ -246,7 +246,10 @@ func restoreReleasedChecks(t *testing.T, d *sql.DB, edit string, count int64, af
 // RestoreSchema63Fixture reconstructs the v1.5.1 layout on a synthetic database.
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	if _, err := source.ExecContext(t.Context(), `DROP VIEW discord_frozen_users;
+	if _, err := source.ExecContext(t.Context(), `DROP TABLE audience_days;
+DROP TABLE audience_members;
+DROP TABLE audience_clock;
+DROP VIEW discord_frozen_users;
 DROP TABLE discord_access_checks;
 INSERT INTO site_config(key) VALUES('discord_guild_id'), ('discord_role_id');
 DELETE FROM site_config WHERE key='discord_access_rules' OR key GLOB 'game_bluewhale_*_first_reward_a1[147]_milli';

@@ -242,7 +242,7 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 	if e != nil {
 		return MutationResult[CastResult]{}, e
 	}
-	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts", in, func(tx *sql.Tx, now time.Time, _ []byte) (CastResult, error) {
+	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts", in, func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
 		settings, e := s.qualifiedTx(ctx, tx, user, now.Unix())
 		if e != nil {
 			return CastResult{}, e
@@ -252,6 +252,7 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 		}
 		c, e := currentCastTx(ctx, tx, user)
 		if e == nil {
+			event.passive = true
 			return s.castResultTx(ctx, tx, c, now, profileProjection{settings: &settings})
 		}
 		if !errors.Is(e, ErrNotFound) {
@@ -433,7 +434,7 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 	if e = s.budget(user, now); e != nil {
 		return MutationResult[CastResult]{}, e
 	}
-	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+"/checkpoint", in, func(tx *sql.Tx, now time.Time, inputJSON []byte) (CastResult, error) {
+	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+"/checkpoint", in, func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
 		c, e := castTx(ctx, tx, user, id)
 		if e != nil {
 			return CastResult{}, e
@@ -450,6 +451,7 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 		}
 		expired := !c.state.Paused && c.lease.Valid && now.UnixNano() >= c.lease.Int64
 		if gateErr != nil || expired {
+			event.passive = true
 			if !c.state.Paused {
 				if e = c.stop(now.UnixNano()); e != nil {
 					return CastResult{}, e
@@ -508,7 +510,8 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 		}
 		// CanonicalJSON and the former Marshal(in) use the same typed JSON.
 		// Reuse its bytes, keeping this plain input hash separate from HMAC.
-		digest := sha256.Sum256(inputJSON)
+		event.passive = !in.InitialHeld && len(in.Edges) == 0
+		digest := sha256.Sum256(event.canonical)
 		ack := map[string]any{"from_tick": in.FromTick, "ack_tick": c.state.Tick, "input_digest": hex.EncodeToString(digest[:])}
 		if e = saveCastTx(ctx, tx, &c, now, ack); e != nil {
 			return CastResult{}, e
@@ -548,11 +551,12 @@ func (s *Service) control(ctx context.Context, user int64, id, key string, in Co
 	if resume {
 		suffix = "/resume"
 	}
-	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+suffix, in, func(tx *sql.Tx, now time.Time, _ []byte) (CastResult, error) {
+	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+suffix, in, func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
 		c, e := castTx(ctx, tx, user, id)
 		if e != nil {
 			return CastResult{}, e
 		}
+		event.passive = !resume || castEnded(c.state)
 		if castEnded(c.state) {
 			if _, e = tx.ExecContext(ctx, "UPDATE lake_notes_casts SET updated_at=? WHERE id=? AND user_id=?", now.Unix(), id, user); e != nil {
 				return CastResult{}, e

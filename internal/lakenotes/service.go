@@ -32,7 +32,7 @@ type Service struct {
 	admins       host.AdminAuthorizer
 	gate         AdmissionGate
 	keys         KeyDeriver
-	activity     func(context.Context, *sql.Tx, int64, int64) error
+	activity     func(context.Context, *sql.Tx, int64, int64, bool) error
 	reward       func(context.Context, *sql.Tx, int64, string, int64) error
 	now          func() time.Time
 	random       rules.Random53
@@ -149,7 +149,15 @@ func (s *Service) prepare(user int64, admin bool, key, method, route string, bod
 	copy(digest[:], h.Sum(nil))
 	return idempotency.BeginInput{Scope: idempotency.ScopeLakeNotes, ActorHash: ah, Key: key, RequestHash: digest, DecisionNow: now}, raw, nil
 }
-func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key, method, route string, input any, fn func(*sql.Tx, time.Time, []byte) (T, error)) (_ MutationResult[T], resultErr error) {
+
+// The original inactivity policy still sees each fresh mutation. The
+// participation report also needs to distinguish automatic saves from play.
+type mutation struct {
+	canonical []byte
+	passive   bool
+}
+
+func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key, method, route string, input any, fn func(*sql.Tx, time.Time, *mutation) (T, error)) (_ MutationResult[T], resultErr error) {
 	var out MutationResult[T]
 	if _, e := idempotency.KeyHash(key); e != nil {
 		return out, ErrInvalid
@@ -191,7 +199,8 @@ func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key,
 		}
 		out.Replayed = true
 	} else {
-		out.Value, e = fn(tx, now, inputJSON)
+		event := mutation{canonical: inputJSON}
+		out.Value, e = fn(tx, now, &event)
 		if e != nil {
 			return out, e
 		}
@@ -210,7 +219,7 @@ func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key,
 		out.freshJSON = raw
 		if !admin && s.activity != nil {
 			activity := lakePhase(ctx, "activity")
-			e = s.activity(ctx, tx, user, now.Unix())
+			e = s.activity(ctx, tx, user, now.Unix(), !event.passive)
 			activity(e)
 			if e != nil {
 				return out, e
@@ -393,7 +402,7 @@ func (s *Service) Action(ctx context.Context, user int64, key string, input Acti
 	if e != nil {
 		return MutationResult[ActionResult]{}, e
 	}
-	return mutate(ctx, s, user, false, key, "POST", baseRoute+"/actions", input, func(tx *sql.Tx, now time.Time, _ []byte) (ActionResult, error) {
+	return mutate(ctx, s, user, false, key, "POST", baseRoute+"/actions", input, func(tx *sql.Tx, now time.Time, _ *mutation) (ActionResult, error) {
 		settings, e := s.qualifiedTx(ctx, tx, user, now.Unix())
 		if e != nil {
 			return ActionResult{}, e

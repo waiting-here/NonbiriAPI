@@ -7,6 +7,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 func (s *Service) Finish(ctx context.Context, i Identity, id string, body []byte) (View, error) {
@@ -134,6 +135,9 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 	status := "abandoned"
 	if action != "abandon" && action != "read" && now < r.ExpiresAt {
 		if err = s.confirm(ctx, tx, &r, result, action, now); err != nil {
+			return View{}, err
+		}
+		if err = useractivity.ObserveTx(ctx, tx, i.UserID, now, useractivity.BlueWhale); err != nil {
 			return View{}, err
 		}
 		switch action {

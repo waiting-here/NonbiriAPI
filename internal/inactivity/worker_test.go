@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"sync"
 	"testing"
 	"time"
@@ -212,7 +213,7 @@ func TestConcurrentWorkersAndActivityDoNotDuplicateCharges(t *testing.T) {
 			return
 		}
 		defer tx.Rollback()
-		err = RecordActiveTx(context.Background(), tx, ActiveEvent{UserID: id, At: testNow, Kind: "game", Fresh: true})
+		err = RecordActiveTx(context.Background(), tx, ActiveEvent{UserID: id, At: testNow, Kind: useractivity.Gwent, Fresh: true})
 		if err == nil {
 			err = tx.Commit()
 		}

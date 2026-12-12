@@ -348,6 +348,13 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 			return err
 		}
 	}
+	// No historical usage can be inferred from a last-seen timestamp.
+	if err := offlineStep(ctx, "migration", 64, "audience_days", "create daily participation tables", func() error {
+		_, err := tx.ExecContext(ctx, db.AudienceSchema)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "site_config", "convert Discord eligibility rules", func() error { return upgradeDiscord(ctx, tx) }); err != nil {
 		return err
 	}

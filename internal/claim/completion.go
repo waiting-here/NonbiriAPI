@@ -683,7 +683,11 @@ WHERE logical_request_id=?
 			return err
 		}
 		if input.Caller.Class == ResultSuccess && dispatchedClaims > 0 && request.UserID != nil && (request.Route.IsSelf() || request.Route.IsCharity()) {
-			if err := useractivity.RecordActiveTx(callbackCtx, callbackTx, useractivity.ActiveEvent{UserID: *request.UserID, At: at, Kind: "api", Fresh: true}); err != nil {
+			source := useractivity.PersonalAPI
+			if request.Route.IsCharity() {
+				source = useractivity.CharityAPI
+			}
+			if err := useractivity.RecordActiveTx(callbackCtx, callbackTx, useractivity.ActiveEvent{UserID: *request.UserID, At: at, Kind: source, Fresh: true}); err != nil {
 				return err
 			}
 		}

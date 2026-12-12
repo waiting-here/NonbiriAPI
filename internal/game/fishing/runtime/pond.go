@@ -10,6 +10,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	"github.com/waiting-here/NonbiriAPI/internal/game/fishing"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 const (
@@ -365,6 +366,9 @@ FROM users u LEFT JOIN game_user_preferences p ON p.user_id=u.id WHERE u.id=?`, 
 		receipt.ReturnedAt = now
 	}
 	if err = service.addPondCountTx(ctx, tx, userID, "gifts", now, count); err != nil {
+		return PondBatchReturnReceipt{}, err
+	}
+	if err = useractivity.ObserveTx(ctx, tx, userID, now, useractivity.Fishing); err != nil {
 		return PondBatchReturnReceipt{}, err
 	}
 	if err = tx.Commit(); err != nil {

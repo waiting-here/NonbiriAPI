@@ -168,7 +168,7 @@ func (s *Service) enqueueAI(ctx context.Context, in EnqueueInput) (MutationResul
 	if err != nil {
 		return MutationResult{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: in.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: in.UserID, At: now, Kind: useractivity.Find(s.descriptor.ID), Fresh: true}); err != nil {
 		return MutationResult{}, err
 	}
 	result, err := finish(ctx, tx, d, 202, QueueReceipt{QueueID: id, Revision: "1", Deadline: now + QueueSeconds})

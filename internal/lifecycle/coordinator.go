@@ -517,7 +517,7 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 	if document.Continuity, err = coordinator.export.Continuity.ExportContinuity(ctx, tx, request); err != nil {
 		return nil, err
 	}
-	if len(document.LimitedActivities.Exchanges) > CollectionLimit || len(document.ImageTasks) > CollectionLimit || len(document.Inactivity.Runs) > CollectionLimit {
+	if len(document.LimitedActivities.Exchanges) > CollectionLimit || len(document.ImageTasks) > CollectionLimit || len(document.Inactivity.Runs) > CollectionLimit || len(document.Inactivity.Participation) > CollectionLimit {
 		return nil, ErrTooLarge
 	}
 	normalizeExportDocument(&document)
@@ -597,6 +597,9 @@ func normalizeExportDocument(document *ExportDocument) {
 	}
 	if document.ImageTasks == nil {
 		document.ImageTasks = []ImageTaskExport{}
+	}
+	if document.Inactivity.Participation == nil {
+		document.Inactivity.Participation = []ParticipationDayExport{}
 	}
 	if document.Inactivity.Runs == nil {
 		document.Inactivity.Runs = []InactivityRunExport{}

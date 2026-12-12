@@ -36,7 +36,7 @@ type Config struct {
 	Admins       host.AdminAuthorizer
 	Gate         AdmissionGate
 	Keys         KeyDeriver
-	Activity     func(context.Context, *sql.Tx, int64, int64) error
+	Activity     func(context.Context, *sql.Tx, int64, int64, bool) error
 	Reward       func(context.Context, *sql.Tx, int64, string, int64) error
 	Now          func() time.Time
 	Random       rules.Random53

@@ -13,6 +13,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -188,6 +189,33 @@ func TestHTTPFinalSessionAuthorityRevisionAndReplay(t *testing.T) {
 	if scalar(t, e.store.DB(), `SELECT count(*) FROM inactivity_runs`) != 0 {
 		t.Fatal("configuration or pagination executed policy")
 	}
+	statsTx, err := e.store.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = useractivity.ObserveTx(context.Background(), statsTx, user, testNow, useractivity.Gwent); err != nil {
+		_ = statsTx.Rollback()
+		t.Fatal(err)
+	}
+	if err = statsTx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	api := "/admin/api/activity-stats"
+	statsResponse := call("GET", api+"?any=bluewhale,gwent&grain=week", "", "")
+	var statistics activityStatistics
+	if statsResponse.Code != 200 || statsResponse.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(statsResponse.Body.Bytes(), &statistics) != nil || statistics.Day.Active != 1 || statistics.Cleanup == nil {
+		t.Fatal(statsResponse.Code, statsResponse.Body.String())
+	}
+	for _, field := range []string{`"user_id"`, `"username"`, `"slot"`, `"band"`, `"members"`, `"inactivity-review"`} {
+		if strings.Contains(statsResponse.Body.String(), field) {
+			t.Fatal("account data returned with totals", field)
+		}
+	}
+	for _, query := range []string{"?any=gwent&any=unknown", "?user_id=1", "?grain=week&grain=month", "?through=2025-02-31", "?from=2000-01-01", "?without=gwent,"} {
+		if result := call("GET", api+query, "", ""); result.Code != 400 {
+			t.Fatal(query, result.Code, result.Body.String())
+		}
+	}
 	auditPage := call("GET", "/admin/api/inactivity-policy/audits?page_size=1", "", "")
 	if auditPage.Code != 200 || !strings.Contains(auditPage.Body.String(), `"next_cursor":"`) {
 		t.Fatal("audit page missing", auditPage.Code, auditPage.Body.String())
@@ -211,6 +239,9 @@ func TestHTTPFinalSessionAuthorityRevisionAndReplay(t *testing.T) {
 	}
 	if _, err = e.store.DB().Exec(`UPDATE sessions SET cred_gen='replaced' WHERE token_hash=?`, actor.SessionTokenHash); err != nil {
 		t.Fatal(err)
+	}
+	if _, err = e.s.statistics(ctx, useractivity.Query{}); !errors.Is(err, ErrForbidden) {
+		t.Fatal("replaced session could read activity statistics", err)
 	}
 	if _, err = e.s.Get(ctx); !errors.Is(err, ErrForbidden) {
 		t.Fatal("replaced session accepted", err)
@@ -248,6 +279,9 @@ func TestHTTPFinalSessionAuthorityRevisionAndReplay(t *testing.T) {
 	runtime.UserHandler().ServeHTTP(response, request)
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"exempt_reason":"steward"`) {
 		t.Fatal(response.Code, response.Body.String())
+	}
+	if _, err = e.s.statistics(userContext, useractivity.Query{}); !errors.Is(err, ErrForbidden) {
+		t.Fatal("steward could read activity statistics", err)
 	}
 	if _, err = e.s.Get(userContext); !errors.Is(err, ErrForbidden) {
 		t.Fatal("level 6 edited policy", err)

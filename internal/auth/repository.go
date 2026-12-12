@@ -618,7 +618,7 @@ func (r *Runtime) refreshExistingSession(ctx context.Context, userID int64, iden
 	if err != nil {
 		return "", 0, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "login", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.Login, Fresh: true}); err != nil {
 		return "", 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -701,7 +701,7 @@ func (r *Runtime) registerUser(ctx context.Context, identity DiscordIdentity, me
 	if err != nil {
 		return 0, "", 0, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "login", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.Login, Fresh: true}); err != nil {
 		return 0, "", 0, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -296,7 +296,7 @@ func (service *Service) Match(ctx context.Context, input MatchInput) (Result, er
 		}
 		result := summaryResult(summary, false)
 		result.MatchPath = path
-		if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+		if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: useractivity.LinkLink, Fresh: true}); err != nil {
 			return Result{}, err
 		}
 		if err := completeResult(ctx, tx, decision, result); err != nil {
@@ -326,7 +326,7 @@ WHERE id=? AND user_id=? AND revision=?`, db.EncodeU128(next), record.Board.tile
 	record.Revision, record.UpdatedAt = next, now
 	result := stateResult(stateFromRecord(record, now), http.StatusOK, false)
 	result.MatchPath = path
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: useractivity.LinkLink, Fresh: true}); err != nil {
 		return Result{}, err
 	}
 	if err := completeResult(ctx, tx, decision, result); err != nil {
@@ -456,7 +456,7 @@ func (service *Service) Abandon(ctx context.Context, input AbandonInput) (Summar
 	if err != nil {
 		return Summary{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: useractivity.LinkLink, Fresh: true}); err != nil {
 		return Summary{}, err
 	}
 	if err := completeResult(ctx, tx, decision, summaryResult(summary, false)); err != nil {

@@ -236,7 +236,7 @@ device_token_hash,source_ip_hash,deadline,created_at,rules_version,game_paid) VA
 	if err != nil {
 		return QueueMutationResult{}, ErrInvariant
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: useractivity.RPS, Fresh: true}); err != nil {
 		return QueueMutationResult{}, err
 	}
 	if err := idempotency.Complete(ctx, tx, decision, http.StatusAccepted, response); err != nil {
@@ -307,7 +307,7 @@ func (service *Service) Cancel(ctx context.Context, input CancelInput) (EmptyMut
 	if err := service.releaseQueueTx(ctx, tx, record, now, input.UserID); err != nil {
 		return EmptyMutationResult{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: input.UserID, At: now, Kind: useractivity.RPS, Fresh: true}); err != nil {
 		return EmptyMutationResult{}, err
 	}
 	if err := idempotency.Complete(ctx, tx, decision, http.StatusNoContent, nil); err != nil {
