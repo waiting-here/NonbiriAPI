@@ -7,6 +7,7 @@ import { Icon } from '@shared/components/Icon';
 import { useBackgroundPlayback } from './playback-context';
 import { useArtworkPolicy } from '@shared/artwork/context';
 import { momentByKey } from './moments';
+import { lunarMoment } from '../activities/gacha/special-scenes';
 import { isRare } from '../activities/gacha/catalog';
 import { useOptionalAppearance } from './context';
 
@@ -24,7 +25,9 @@ export function BackgroundViewButton({
   const moment = momentByKey.get(appearance?.state.moment ?? '');
   const moving =
     id !== 'heart-moment' ||
-    (!!moment?.card && isRare(moment.card.rarity) && policy.allowed(policy.momentKeys(moment.key)));
+    (!!moment &&
+      policy.allowed(policy.momentKeys(moment.key)) &&
+      (!!lunarMoment(moment.key) || (!!moment.card && isRare(moment.card.rarity))));
   const available =
     id !== 'default' &&
     appearance?.state.unlocked.includes(id) &&
