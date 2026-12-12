@@ -39,11 +39,13 @@ export function CatchBoard({
     let frame: number | null = null;
     const node = canvas.current!,
       renderer = createRenderer(node, phrases, english, schedule);
-    const observer = new ResizeObserver(() => {
+    const resize = () => {
       renderer.resize();
       schedule();
-    });
-    observer.observe(node);
+    };
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
+    if (observer) observer.observe(node);
+    else window.addEventListener('resize', resize);
     renderer.resize();
     const text = (zh: string, en: string) => (english ? en : zh);
     const held = keys.current;
@@ -63,6 +65,9 @@ export function CatchBoard({
     const keydown = (e: KeyboardEvent) => {
       if (
         !session ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -86,7 +91,12 @@ export function CatchBoard({
           ? session.pause()
           : session.beginCountdown(2));
       }
-      if (key === ' ' && session.active && !e.repeat) {
+      if (
+        key === ' ' &&
+        session.active &&
+        !e.repeat &&
+        !(e.target instanceof Element && e.target.closest('button, a, [role="button"]'))
+      ) {
         e.preventDefault();
         session.shield();
       }
@@ -261,13 +271,14 @@ export function CatchBoard({
       if (!session || session.active || session.countdown !== null) schedule();
       else lastTime = 0;
     }
-    document.fonts?.addEventListener('loadingdone', schedule);
+    document.fonts?.addEventListener?.('loadingdone', schedule);
     schedule();
     return () => {
       clear();
       if (frame !== null) cancelAnimationFrame(frame);
-      document.fonts?.removeEventListener('loadingdone', schedule);
-      observer.disconnect();
+      document.fonts?.removeEventListener?.('loadingdone', schedule);
+      observer?.disconnect();
+      if (!observer) window.removeEventListener('resize', resize);
       renderer.destroy();
       off?.();
       node.removeEventListener('pointerdown', clear);

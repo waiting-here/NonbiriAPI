@@ -91,9 +91,11 @@ function EntryTerms({ entry, playing }: { entry: Entry; playing: boolean }) {
         <span>
           {entry.firstCleared ? (
             t(
-              '已领过首通奖励，本局不再发放积分。',
+              '已完成首通，本局不再发放积分。',
               'First clear already completed; this game awards no credits.',
             )
+          ) : entry.firstClearReward === '0' ? (
+            t('本局不发积分。', 'No credits this game.')
           ) : (
             <>
               {t('仅首次通关可领取游戏积分：', 'Only the first clear awards game credits: ')}
@@ -182,7 +184,9 @@ function Round({
     }
     let terminal = session.terminal;
     const syncPlaying = () =>
-      onPlayingChange?.(!session.terminal && (session.active || session.countdown != null || session.busy));
+      onPlayingChange?.(
+        !session.terminal && (session.active || session.countdown != null || session.busy),
+      );
     syncPlaying();
     const unsubscribe = session.subscribe(() => {
       update((v) => v + 1);
