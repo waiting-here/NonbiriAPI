@@ -69,6 +69,7 @@ describe('central route and navigation wiring', () => {
     ]);
     expect(adminNav.map(({ to, key }) => `${to}:${key}`)).toEqual([
       '/:admin-home',
+      '/activity-stats:admin-activity-stats',
       '/charity:admin-charity',
       '/mainstream-channels:admin-mainstream-channels',
       '/endpoints:admin-endpoints',

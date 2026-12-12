@@ -47,6 +47,12 @@ export const router = createBrowserRouter([
         lazy: async () => ({ Component: (await import('./pages/UsersPage')).UsersPage }),
       },
       {
+        path: pathFor('admin-activity-stats'),
+        lazy: async () => ({
+          Component: (await import('./pages/ActivityStatsPage')).ActivityStatsPage,
+        }),
+      },
+      {
         path: pathFor('admin-inactivity-policy'),
         lazy: async () => ({
           Component: (await import('@shared/inactivity/InactivityPolicyPage')).InactivityPolicyPage,

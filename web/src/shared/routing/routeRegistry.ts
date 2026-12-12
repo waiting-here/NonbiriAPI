@@ -416,6 +416,17 @@ export const ADMIN_ROUTE_DESCRIPTORS = [
     labelKey: 'common.rewards.adminTitle',
   }),
   admin({
+    id: 'admin-activity-stats',
+    path: '/activity-stats',
+    access: 'admin',
+    layout: 'wide',
+    nav: true,
+    registered: true,
+    navGroup: 'overview',
+    icon: 'audience',
+    labelKey: 'admin.activityStats.title',
+  }),
+  admin({
     id: 'admin-inactivity-policy',
     path: '/inactivity-policy',
     access: 'admin',

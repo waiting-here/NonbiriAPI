@@ -33,7 +33,7 @@ export type AdminNavGroupKey = (typeof ADMIN_NAV_GROUPS)[number];
  * exactly once; the registry still owns paths, labels and icons.
  */
 const ADMIN_NAV_ORDER: Record<AdminNavGroupKey, readonly string[]> = {
-  overview: ['admin-home'],
+  overview: ['admin-home', 'admin-activity-stats'],
   services: [
     'admin-charity',
     'admin-mainstream-channels',
@@ -90,6 +90,7 @@ interface SearchPage {
 const SEARCH_PAGES: Partial<
   Record<string, { keywordKeys?: readonly CopyKey[]; subpages?: readonly SearchPage[] }>
 > = {
+  'admin-activity-stats': { keywordKeys: ['admin.activityStats.keywords'] },
   'admin-charity': {
     subpages: [
       {
