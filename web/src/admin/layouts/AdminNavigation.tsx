@@ -206,7 +206,8 @@ export function AdminNavigation({
         const title = t(groupLabels[group]);
         const current = group === currentGroup;
         const open = searching || current || !navGroups.collapsed.includes(group);
-        const titled = searching || items.length > 1;
+        // Keep the three overview links directly reachable on both desktop and mobile.
+        const titled = searching || (group !== 'overview' && items.length > 1);
         const listId = `admin-nav-${group}`;
         return (
           <section className="nb-admin-sidebar__group" key={group}>

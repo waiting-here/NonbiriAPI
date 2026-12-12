@@ -1,8 +1,8 @@
 import { expect, test, type Page } from './test';
 import { mockRoleSession, mockPublicConfig } from './support';
 import { ADMIN_ORIGIN } from './ports';
-import zh from '../../src/admin/i18n/zh.json';
-import en from '../../src/admin/i18n/en.json';
+import zh from '../../src/admin/i18n/zh.json' with { type: 'json' };
+import en from '../../src/admin/i18n/en.json' with { type: 'json' };
 import type { Period, Report } from '../../src/admin/features/audience/report';
 
 const today = '2026-12-12';
@@ -113,7 +113,11 @@ for (const width of [1440, 390]) {
         ? zh.admin.activityStats
         : en.admin.activityStats;
       const overview = page.locator('#activity-filters');
-      await overview.getByRole('switch', { name: copy.includeLogin }).click();
+      const logins = overview.getByRole('switch', { name: copy.includeLogin });
+      await expect(logins).not.toBeChecked();
+      if (width === 390) await overview.getByText(copy.includeLogin, { exact: true }).click();
+      else await logins.press('Space');
+      await expect(logins).toBeChecked();
       await expect(cards).toContainText(/15,?390/);
       await overview.getByRole('button', { name: copy.gamesAll }).click();
       await expect(cards.locator('strong').first()).toHaveText('789');
@@ -133,7 +137,8 @@ for (const width of [1440, 390]) {
       expect(new URL(page.url()).searchParams.get('without')).toBe('gacha');
       await page.getByRole('slider', { name: copy.people }).press('Home');
       await expect(page.locator('.activity-cursor')).toContainText(copy.unavailable);
-      await page.getByRole('radio', { name: copy.ungrouped }).check();
+      await page.getByText(copy.ungrouped, { exact: true }).click();
+      await expect(page.getByRole('radio', { name: copy.ungrouped })).toBeChecked();
       await expect(page.locator('.activity-breakdown tbody tr')).toHaveCount(8);
       const cleanup = page.locator('#cleanup');
       await expect(cleanup).toContainText(copy.deidentified);

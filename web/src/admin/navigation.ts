@@ -33,7 +33,7 @@ export type AdminNavGroupKey = (typeof ADMIN_NAV_GROUPS)[number];
  * exactly once; the registry still owns paths, labels and icons.
  */
 const ADMIN_NAV_ORDER: Record<AdminNavGroupKey, readonly string[]> = {
-  overview: ['admin-home', 'admin-activity-stats'],
+  overview: ['admin-home', 'admin-activity-stats', 'admin-economy-audit'],
   services: [
     'admin-charity',
     'admin-mainstream-channels',
@@ -41,13 +41,7 @@ const ADMIN_NAV_ORDER: Record<AdminNavGroupKey, readonly string[]> = {
     'admin-endpoint-policies',
   ],
   users: ['admin-users', 'admin-blacklist', 'admin-reports', 'admin-inactivity-policy'],
-  records: [
-    'admin-logs',
-    'admin-management-operations',
-    'admin-risk-audit',
-    'admin-economy-audit',
-    'admin-alerts',
-  ],
+  records: ['admin-logs', 'admin-management-operations', 'admin-risk-audit', 'admin-alerts'],
   activities: [
     'admin-activities',
     'admin-limited-activities',
