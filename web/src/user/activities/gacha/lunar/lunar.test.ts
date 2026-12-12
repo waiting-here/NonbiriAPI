@@ -115,6 +115,42 @@ it('keeps all three sheep in the sky when viewing on a phone or a wide display',
   }
 });
 
+it('keeps the terrace rockets above the roofs and clear of the lamp', () => {
+  const rig = lunarRig('first-spring');
+  const sky = { ...rig, layers: rig.layers?.filter((layer) => layer.name === 'ram') };
+  for (const [width, height] of [
+    [1920, 1080],
+    [2160, 900],
+    [390, 844],
+  ]) {
+    const layout = lunarLayout(rig, width, height, 'appearance', 'viewer');
+    const stray: Point[] = [];
+    let launches = 0;
+    for (let frame = 0; frame < 180; frame++) {
+      fireworks(
+        (shape, x, y, w, h, angle, _color, alpha) => {
+          if (alpha < 0.02 || shape === 'ram' || (shape === 'glow' && w > 32)) return;
+          const bottom = y + (Math.abs(Math.sin(angle) * w) + Math.abs(Math.cos(angle) * h)) * 0.5;
+          if (shape === 'streak' && w > 20) launches++;
+          const roof = x < 266 ? 371 : x < 300 ? 394 : x < 419 ? 412 : 440;
+          if (bottom > roof || x < 185 || (x < 310 && y < 114) || (x < 345 && y < 77))
+            stray.push([x, y]);
+        },
+        poseAt('first-spring', rig, frame / 20),
+        sky,
+        [
+          [0, 0.41],
+          [-0.35, 0.23],
+          [0.33, -0.37],
+        ],
+        layout,
+      );
+    }
+    expect(stray.slice(0, 2)).toEqual([]);
+    expect(launches).toBeGreaterThan(0);
+  }
+});
+
 it('can isolate a character without scenery, shadows or the firework texture', () => {
   const layers = lunarLayers('first-spring', lunarRig('first-spring'), { characterOnly: true });
   expect(layers.map((x) => x.name)).toEqual(['hero', 'closed']);

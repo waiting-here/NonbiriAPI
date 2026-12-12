@@ -113,6 +113,49 @@ export function riverWater(draw: Stamp, pose: Pose, rig: LunarRig, prop: Point, 
   }
 }
 
+/** Fireworks start at the visible skyline. Their trailing sparks cannot
+ * extend below that point as they emerge from behind a roof. */
+export function ascent(
+  draw: Stamp,
+  [sx, sy]: Point,
+  [x, y]: Point,
+  t: number,
+  color: number,
+  alpha: number,
+  size = 1,
+) {
+  const u = t * (1.53 - 0.53 * t);
+  const tail = Math.min(u, 0.27 - 0.16 * t);
+  const dx = x - sx,
+    dy = y - sy;
+  const px = sx + dx * u,
+    py = sy + dy * u;
+  const a = alpha * beat(t, 0, 0.13, 0.87, 1.02);
+  draw(
+    'streak',
+    px - dx * tail * 0.5,
+    py - dy * tail * 0.5,
+    Math.hypot(dx, dy) * tail,
+    8 * size,
+    Math.atan2(dy, dx),
+    color,
+    a,
+  );
+  draw('glow', px, py, 9 * size, 9 * size, 0, color, a);
+  draw('glow', px, py, 3.8 * size, 3.8 * size, 0, pearl, a);
+}
+
+// The left eaves and suspended lantern occupy the corner of the terrace.
+// Falling embers disappear on the far side of the houses and mountain ridge.
+function terraceRidge(x: number) {
+  return 356 + 34 * ramp(263, 327, x) + 28 * ramp(465, 553, x);
+}
+function terraceSky(x: number, y: number) {
+  const eaves = 172 - 51 * ramp(205, 305, x) - 86 * ramp(303, 372, x) - 36 * ramp(376, 454, x);
+  const ridge = terraceRidge(x);
+  return ramp(184, 209, x) * ramp(eaves + 8, eaves + 32, y) * (1 - ramp(ridge - 18, ridge, y));
+}
+
 function rocket(
   draw: Stamp,
   path: Point[],
@@ -126,11 +169,8 @@ function rocket(
 ) {
   if (t < -0.94 || t > 3.6) return;
   if (t <= 0) {
-    const u = clamp(1 + t / 0.94);
-    const px = x - 51 * flip * (1 - u),
-      py = y + (1 - u) * (371 - 132 * u);
-    draw('streak', px, py + 36, 101, 18, 0.19 * flip - Math.PI * 0.5, color, 0.96 * u);
-    glint(draw, px, py, 10 + 9 * u, u, 0.25, color);
+    const sx = x - 19 * flip;
+    ascent(draw, [sx, terraceRidge(sx) - 15], [x, y], clamp(1 + t / 0.94), color, 0.98, 2.1);
     return;
   }
   const burst = ramp(0, 0.72, t),
@@ -146,7 +186,7 @@ function rocket(
       dy = radius * sin(angle) * 0.83;
     const xx = x + speed * dx,
       yy = y + speed * dy + t * t * 13;
-    const a = beat(t, 0, 0.07, 0.45 + 0.17 * sin(i), 2 + 0.53 * cos(i));
+    const a = terraceSky(xx, yy) * beat(t, 0, 0.07, 0.45 + 0.17 * sin(i), 2 + 0.53 * cos(i));
     draw('streak', xx, yy, 58 * (1 - speed) + 12, 8, Math.atan2(dy + 47 * t * t, dx), color, a);
     draw('glow', xx, yy, 9, 9, 0, pearl, a);
   }
@@ -156,7 +196,7 @@ function rocket(
     const lag = ramp(1.28 + 0.29 * sin(q), 3.44, t);
     const xx = x + w * s * flip * p[0] + lag * 33 * sin(q);
     const yy = cy + h * s * p[1] + lag * lag * (79 + 42 * cos(q));
-    const a = fade * (0.52 + 0.45 * cos(q + 8.4 * t));
+    const a = terraceSky(xx, yy) * fade * (0.52 + 0.45 * cos(q + 8.4 * t));
     draw('glow', xx, yy, 13, 13, 0, color, a);
     if (i % 7 === 0) draw('star', xx, yy, 11, 14, q + 0.3 * t, pearl, Math.max(0, a - 0.14));
   }
