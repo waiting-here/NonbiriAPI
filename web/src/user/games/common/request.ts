@@ -109,6 +109,7 @@ export async function gameRequest<T>(
   if (options.json !== undefined) headers.set('Content-Type', 'application/json');
   if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey);
   let response: Response;
+  let body: unknown;
   try {
     response = await fetch(path, {
       method: options.method ?? 'GET',
@@ -118,11 +119,12 @@ export async function gameRequest<T>(
       headers,
       signal: options.signal,
     });
+    body = await responseJSON(response, response.ok ? maximum : MAX_RESPONSE_BYTES);
   } catch (error) {
+    if (error instanceof ApiError) throw error;
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError('network_error', 'The game request response is unknown.', 0);
   }
-  const body = await responseJSON(response, response.ok ? maximum : MAX_RESPONSE_BYTES);
   if (!response.ok) throw errorFrom(response.status, body);
   if (options.expectedStatuses && !options.expectedStatuses.includes(response.status)) {
     throw new ApiError(
