@@ -474,6 +474,186 @@
       "rating": "r18",
       "name": "安可谢礼",
       "name_en": "Private Encore"
+    },
+    "card:v-glm": {
+      "rating": "general",
+      "scene": "illustration:v"
+    },
+    "illustration:v": {
+      "rating": "general"
+    },
+    "cover:v": {
+      "rating": "general",
+      "name": "墨里生春",
+      "name_en": "Spring in Ink"
+    },
+    "appearance:ink-spring": {
+      "rating": "general",
+      "uses": [
+        "card:v-glm"
+      ]
+    },
+    "card:w-claude": {
+      "rating": "general",
+      "scene": "illustration:w"
+    },
+    "illustration:w": {
+      "rating": "general"
+    },
+    "cover:w": {
+      "rating": "general",
+      "name": "窗花成双",
+      "name_en": "Paper Cut for Two"
+    },
+    "appearance:paper-pair": {
+      "rating": "general",
+      "uses": [
+        "card:w-claude"
+      ]
+    },
+    "card:x-chatgpt": {
+      "rating": "general",
+      "scene": "illustration:x"
+    },
+    "illustration:x": {
+      "rating": "general"
+    },
+    "cover:x": {
+      "rating": "general",
+      "name": "听铃来",
+      "name_en": "Follow the Chime"
+    },
+    "appearance:bell-call": {
+      "rating": "general",
+      "uses": [
+        "card:x-chatgpt"
+      ]
+    },
+    "card:y-deepseek": {
+      "rating": "general",
+      "scene": "illustration:y"
+    },
+    "illustration:y": {
+      "rating": "general"
+    },
+    "cover:y": {
+      "rating": "general",
+      "name": "一河星灯",
+      "name_en": "A River of Lanterns"
+    },
+    "appearance:star-river": {
+      "rating": "general",
+      "uses": [
+        "card:y-deepseek"
+      ]
+    },
+    "card:z-gemini": {
+      "rating": "general",
+      "scene": "illustration:z"
+    },
+    "illustration:z": {
+      "rating": "general"
+    },
+    "cover:z": {
+      "rating": "general",
+      "name": "第一声春",
+      "name_en": "Spring’s First Chime"
+    },
+    "appearance:first-spring": {
+      "rating": "general",
+      "uses": [
+        "card:z-gemini"
+      ]
+    },
+    "card:aa-glm": {
+      "rating": "r18",
+      "scene": "illustration:aa"
+    },
+    "illustration:aa": {
+      "rating": "r18"
+    },
+    "cover:aa": {
+      "rating": "r18",
+      "name": "印在掌心",
+      "name_en": "A Seal in Your Palm"
+    },
+    "appearance:palm-seal": {
+      "rating": "r18",
+      "uses": [
+        "card:aa-glm"
+      ]
+    },
+    "card:ab-claude": {
+      "rating": "r18",
+      "scene": "illustration:ab"
+    },
+    "illustration:ab": {
+      "rating": "r18"
+    },
+    "cover:ab": {
+      "rating": "r18",
+      "name": "守岁以后",
+      "name_en": "After Midnight"
+    },
+    "appearance:after-midnight": {
+      "rating": "r18",
+      "uses": [
+        "card:ab-claude"
+      ]
+    },
+    "card:ac-chatgpt": {
+      "rating": "r18",
+      "scene": "illustration:ac"
+    },
+    "illustration:ac": {
+      "rating": "r18"
+    },
+    "cover:ac": {
+      "rating": "r18",
+      "name": "铃声轻些",
+      "name_en": "Hush, Little Bell"
+    },
+    "appearance:hush-bell": {
+      "rating": "r18",
+      "uses": [
+        "card:ac-chatgpt"
+      ]
+    },
+    "card:ad-deepseek": {
+      "rating": "r18",
+      "scene": "illustration:ad"
+    },
+    "illustration:ad": {
+      "rating": "r18"
+    },
+    "cover:ad": {
+      "rating": "r18",
+      "name": "半帘春水",
+      "name_en": "A Glimpse of Spring"
+    },
+    "appearance:spring-tide": {
+      "rating": "r18",
+      "uses": [
+        "card:ad-deepseek"
+      ]
+    },
+    "card:ae-gemini": {
+      "rating": "r18",
+      "scene": "illustration:ae"
+    },
+    "illustration:ae": {
+      "rating": "r18"
+    },
+    "cover:ae": {
+      "rating": "r18",
+      "name": "摘星入怀",
+      "name_en": "An Armful of Stars"
+    },
+    "appearance:star-embrace": {
+      "rating": "r18",
+      "uses": [
+        "card:ae-gemini"
+      ]
     }
   },
   "assets": [
@@ -1899,6 +2079,376 @@
       "files": [
         "covers/u.webp",
         "hires/covers/u.webp"
+      ]
+    },
+    {
+      "owner": "card:v-glm",
+      "files": [
+        "cards/v-glm.webp",
+        "hires/cards/v-glm.webp",
+        "thumbs/v-glm.webp"
+      ],
+      "prefixes": [
+        "motion/v-glm/",
+        "moment/v-glm/",
+        "hires/motion/v-glm/",
+        "hires/moment/v-glm/"
+      ]
+    },
+    {
+      "owner": "illustration:v",
+      "files": [
+        "groups/v.webp",
+        "hires/groups/v.webp"
+      ]
+    },
+    {
+      "owner": "cover:v",
+      "files": [
+        "covers/v.webp",
+        "hires/covers/v.webp"
+      ]
+    },
+    {
+      "owner": "appearance:ink-spring",
+      "files": [
+        "appearances/ink-spring-light.webp",
+        "appearances/ink-spring-dark.webp",
+        "hires/appearances/ink-spring-light.webp",
+        "hires/appearances/ink-spring-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:w-claude",
+      "files": [
+        "cards/w-claude.webp",
+        "hires/cards/w-claude.webp",
+        "thumbs/w-claude.webp"
+      ],
+      "prefixes": [
+        "motion/w-claude/",
+        "moment/w-claude/",
+        "hires/motion/w-claude/",
+        "hires/moment/w-claude/"
+      ]
+    },
+    {
+      "owner": "illustration:w",
+      "files": [
+        "groups/w.webp",
+        "hires/groups/w.webp"
+      ]
+    },
+    {
+      "owner": "cover:w",
+      "files": [
+        "covers/w.webp",
+        "hires/covers/w.webp"
+      ]
+    },
+    {
+      "owner": "appearance:paper-pair",
+      "files": [
+        "appearances/paper-pair-light.webp",
+        "appearances/paper-pair-dark.webp",
+        "hires/appearances/paper-pair-light.webp",
+        "hires/appearances/paper-pair-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:x-chatgpt",
+      "files": [
+        "cards/x-chatgpt.webp",
+        "hires/cards/x-chatgpt.webp",
+        "thumbs/x-chatgpt.webp"
+      ],
+      "prefixes": [
+        "motion/x-chatgpt/",
+        "moment/x-chatgpt/",
+        "hires/motion/x-chatgpt/",
+        "hires/moment/x-chatgpt/"
+      ]
+    },
+    {
+      "owner": "illustration:x",
+      "files": [
+        "groups/x.webp",
+        "hires/groups/x.webp"
+      ]
+    },
+    {
+      "owner": "cover:x",
+      "files": [
+        "covers/x.webp",
+        "hires/covers/x.webp"
+      ]
+    },
+    {
+      "owner": "appearance:bell-call",
+      "files": [
+        "appearances/bell-call-light.webp",
+        "appearances/bell-call-dark.webp",
+        "hires/appearances/bell-call-light.webp",
+        "hires/appearances/bell-call-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:y-deepseek",
+      "files": [
+        "cards/y-deepseek.webp",
+        "hires/cards/y-deepseek.webp",
+        "thumbs/y-deepseek.webp"
+      ],
+      "prefixes": [
+        "motion/y-deepseek/",
+        "moment/y-deepseek/",
+        "hires/motion/y-deepseek/",
+        "hires/moment/y-deepseek/"
+      ]
+    },
+    {
+      "owner": "illustration:y",
+      "files": [
+        "groups/y.webp",
+        "hires/groups/y.webp"
+      ]
+    },
+    {
+      "owner": "cover:y",
+      "files": [
+        "covers/y.webp",
+        "hires/covers/y.webp"
+      ]
+    },
+    {
+      "owner": "appearance:star-river",
+      "files": [
+        "appearances/star-river-light.webp",
+        "appearances/star-river-dark.webp",
+        "hires/appearances/star-river-light.webp",
+        "hires/appearances/star-river-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:z-gemini",
+      "files": [
+        "cards/z-gemini.webp",
+        "hires/cards/z-gemini.webp",
+        "thumbs/z-gemini.webp"
+      ],
+      "prefixes": [
+        "motion/z-gemini/",
+        "moment/z-gemini/",
+        "hires/motion/z-gemini/",
+        "hires/moment/z-gemini/"
+      ]
+    },
+    {
+      "owner": "illustration:z",
+      "files": [
+        "groups/z.webp",
+        "hires/groups/z.webp"
+      ]
+    },
+    {
+      "owner": "cover:z",
+      "files": [
+        "covers/z.webp",
+        "hires/covers/z.webp"
+      ]
+    },
+    {
+      "owner": "appearance:first-spring",
+      "files": [
+        "appearances/first-spring-light.webp",
+        "appearances/first-spring-dark.webp",
+        "hires/appearances/first-spring-light.webp",
+        "hires/appearances/first-spring-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:aa-glm",
+      "files": [
+        "cards/aa-glm.webp",
+        "hires/cards/aa-glm.webp",
+        "thumbs/aa-glm.webp"
+      ],
+      "prefixes": [
+        "motion/aa-glm/",
+        "moment/aa-glm/",
+        "hires/motion/aa-glm/",
+        "hires/moment/aa-glm/"
+      ]
+    },
+    {
+      "owner": "illustration:aa",
+      "files": [
+        "groups/aa.webp",
+        "hires/groups/aa.webp"
+      ]
+    },
+    {
+      "owner": "cover:aa",
+      "files": [
+        "covers/aa.webp",
+        "hires/covers/aa.webp"
+      ]
+    },
+    {
+      "owner": "appearance:palm-seal",
+      "files": [
+        "appearances/palm-seal-light.webp",
+        "appearances/palm-seal-dark.webp",
+        "hires/appearances/palm-seal-light.webp",
+        "hires/appearances/palm-seal-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:ab-claude",
+      "files": [
+        "cards/ab-claude.webp",
+        "hires/cards/ab-claude.webp",
+        "thumbs/ab-claude.webp"
+      ],
+      "prefixes": [
+        "motion/ab-claude/",
+        "moment/ab-claude/",
+        "hires/motion/ab-claude/",
+        "hires/moment/ab-claude/"
+      ]
+    },
+    {
+      "owner": "illustration:ab",
+      "files": [
+        "groups/ab.webp",
+        "hires/groups/ab.webp"
+      ]
+    },
+    {
+      "owner": "cover:ab",
+      "files": [
+        "covers/ab.webp",
+        "hires/covers/ab.webp"
+      ]
+    },
+    {
+      "owner": "appearance:after-midnight",
+      "files": [
+        "appearances/after-midnight-light.webp",
+        "appearances/after-midnight-dark.webp",
+        "hires/appearances/after-midnight-light.webp",
+        "hires/appearances/after-midnight-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:ac-chatgpt",
+      "files": [
+        "cards/ac-chatgpt.webp",
+        "hires/cards/ac-chatgpt.webp",
+        "thumbs/ac-chatgpt.webp"
+      ],
+      "prefixes": [
+        "motion/ac-chatgpt/",
+        "moment/ac-chatgpt/",
+        "hires/motion/ac-chatgpt/",
+        "hires/moment/ac-chatgpt/"
+      ]
+    },
+    {
+      "owner": "illustration:ac",
+      "files": [
+        "groups/ac.webp",
+        "hires/groups/ac.webp"
+      ]
+    },
+    {
+      "owner": "cover:ac",
+      "files": [
+        "covers/ac.webp",
+        "hires/covers/ac.webp"
+      ]
+    },
+    {
+      "owner": "appearance:hush-bell",
+      "files": [
+        "appearances/hush-bell-light.webp",
+        "appearances/hush-bell-dark.webp",
+        "hires/appearances/hush-bell-light.webp",
+        "hires/appearances/hush-bell-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:ad-deepseek",
+      "files": [
+        "cards/ad-deepseek.webp",
+        "hires/cards/ad-deepseek.webp",
+        "thumbs/ad-deepseek.webp"
+      ],
+      "prefixes": [
+        "motion/ad-deepseek/",
+        "moment/ad-deepseek/",
+        "hires/motion/ad-deepseek/",
+        "hires/moment/ad-deepseek/"
+      ]
+    },
+    {
+      "owner": "illustration:ad",
+      "files": [
+        "groups/ad.webp",
+        "hires/groups/ad.webp"
+      ]
+    },
+    {
+      "owner": "cover:ad",
+      "files": [
+        "covers/ad.webp",
+        "hires/covers/ad.webp"
+      ]
+    },
+    {
+      "owner": "appearance:spring-tide",
+      "files": [
+        "appearances/spring-tide-light.webp",
+        "appearances/spring-tide-dark.webp",
+        "hires/appearances/spring-tide-light.webp",
+        "hires/appearances/spring-tide-dark.webp"
+      ]
+    },
+    {
+      "owner": "card:ae-gemini",
+      "files": [
+        "cards/ae-gemini.webp",
+        "hires/cards/ae-gemini.webp",
+        "thumbs/ae-gemini.webp"
+      ],
+      "prefixes": [
+        "motion/ae-gemini/",
+        "moment/ae-gemini/",
+        "hires/motion/ae-gemini/",
+        "hires/moment/ae-gemini/"
+      ]
+    },
+    {
+      "owner": "illustration:ae",
+      "files": [
+        "groups/ae.webp",
+        "hires/groups/ae.webp"
+      ]
+    },
+    {
+      "owner": "cover:ae",
+      "files": [
+        "covers/ae.webp",
+        "hires/covers/ae.webp"
+      ]
+    },
+    {
+      "owner": "appearance:star-embrace",
+      "files": [
+        "appearances/star-embrace-light.webp",
+        "appearances/star-embrace-dark.webp",
+        "hires/appearances/star-embrace-light.webp",
+        "hires/appearances/star-embrace-dark.webp"
       ]
     }
   ]

@@ -150,32 +150,9 @@ func newActivityRuntime(ctx context.Context, store *db.Store, vault *secret.Vaul
 		_ = a.Close()
 		return nil, err
 	}
-	a.appearance, err = appearance.New(appearance.Config{Database: store.DB(), ReadDatabase: store.ReadDB(), Users: users, Gate: admission, Now: now, Moments: a.gacha.MomentOptionsTx,
-		Visible: func(ctx context.Context, tx *sql.Tx, keys []string) (map[string]bool, error) {
-			ids := make([]string, 0, len(keys))
-			for _, key := range keys {
-				if strings.HasPrefix(key, "card:") {
-					ids = append(ids, strings.TrimPrefix(key, "card:"))
-				}
-			}
-			offered, err := a.gacha.CardsWereOfferedTx(ctx, tx, ids)
-			if err != nil {
-				return nil, err
-			}
-			visible := make(map[string]bool, len(keys))
-			for _, key := range keys {
-				visible[key] = strings.HasPrefix(key, "card:") && offered[strings.TrimPrefix(key, "card:")]
-			}
-			return visible, nil
-		},
-		Unlock: func(ctx context.Context, tx *sql.Tx, user int64, key string) (bool, error) {
-			if !strings.HasPrefix(key, "card:") {
-				return false, nil
-			}
-			var owned bool
-			err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM gacha_owned WHERE user_id=? AND card_id=?)", user, strings.TrimPrefix(key, "card:")).Scan(&owned)
-			return owned, err
-		},
+	a.appearance, err = appearance.New(appearance.Config{
+		Database: store.DB(), ReadDatabase: store.ReadDB(), Users: users, Gate: admission, Now: now,
+		Options: a.gacha.AppearanceOptionsTx,
 	})
 	if err != nil {
 		_ = a.Close()

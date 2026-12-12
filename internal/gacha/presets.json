@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "presets": [
     {
       "id": "summer",
@@ -435,6 +435,356 @@
           "u-gemini",
           "u-glm",
           "u-deepseek"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "ink-spring",
+      "name": "墨里生春",
+      "pool": {
+        "id": "",
+        "name": "墨里生春",
+        "name_en": "Spring in Ink",
+        "cover": "v",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "v-glm"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "paper-pair",
+      "name": "窗花成双",
+      "pool": {
+        "id": "",
+        "name": "窗花成双",
+        "name_en": "Paper Cut for Two",
+        "cover": "w",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "w-claude"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "bell-call",
+      "name": "听铃来",
+      "pool": {
+        "id": "",
+        "name": "听铃来",
+        "name_en": "Follow the Chime",
+        "cover": "x",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "x-chatgpt"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "star-river",
+      "name": "一河星灯",
+      "pool": {
+        "id": "",
+        "name": "一河星灯",
+        "name_en": "A River of Lanterns",
+        "cover": "y",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "y-deepseek"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "first-spring",
+      "name": "第一声春",
+      "pool": {
+        "id": "",
+        "name": "第一声春",
+        "name_en": "Spring’s First Chime",
+        "cover": "z",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "z-gemini"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "palm-seal",
+      "name": "印在掌心",
+      "pool": {
+        "id": "",
+        "name": "印在掌心",
+        "name_en": "A Seal in Your Palm",
+        "cover": "aa",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "aa-glm"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "after-midnight",
+      "name": "守岁以后",
+      "pool": {
+        "id": "",
+        "name": "守岁以后",
+        "name_en": "After Midnight",
+        "cover": "ab",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "ab-claude"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "hush-bell",
+      "name": "铃声轻些",
+      "pool": {
+        "id": "",
+        "name": "铃声轻些",
+        "name_en": "Hush, Little Bell",
+        "cover": "ac",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "ac-chatgpt"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "spring-tide",
+      "name": "半帘春水",
+      "pool": {
+        "id": "",
+        "name": "半帘春水",
+        "name_en": "A Glimpse of Spring",
+        "cover": "ad",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "ad-deepseek"
+        ],
+        "starts_at": null,
+        "ends_at": null,
+        "paused": false,
+        "published": false,
+        "revision": 0
+      }
+    },
+    {
+      "id": "star-embrace",
+      "name": "摘星入怀",
+      "pool": {
+        "id": "",
+        "name": "摘星入怀",
+        "name_en": "An Armful of Stars",
+        "cover": "ae",
+        "kind": "limited",
+        "group": "",
+        "rules": {
+          "weights": [
+            5500,
+            3500,
+            900,
+            100
+          ],
+          "sr_pity": 10,
+          "ssr_pity": 60,
+          "sr_featured": 5000,
+          "ssr_featured": 1500,
+          "sr_guarantee": true,
+          "ssr_guarantee": true,
+          "ssr_guarantee_misses": 2
+        },
+        "featured": [
+          "ae-gemini"
         ],
         "starts_at": null,
         "ends_at": null,

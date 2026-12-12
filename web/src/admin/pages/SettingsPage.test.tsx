@@ -187,6 +187,40 @@ describe('Discord access rules', () => {
 });
 
 describe('site settings discovery and saving', () => {
+  it('updates the cached administrator artwork policy only after saving', async () => {
+    bundle.values = { artwork_r18_disabled: false };
+    bundle.catalog = [
+      {
+        ...entry(
+          'artwork_r18_disabled',
+          'activities',
+          pair('Disable R-18 artwork', '禁用 R-18 美术'),
+        ),
+        type: 'boolean',
+        unit: null,
+        minimum: null,
+        maximum: null,
+        step: null,
+        raw_default: true,
+        effective_fallback: true,
+      },
+    ];
+    const view = await renderWithProviders(<SettingsPage />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/settings?group=activities',
+    });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    const key = ['public-config', '/admin/api/config'];
+    const previous = { siteName: 'Fixture', artworkR18Disabled: false };
+    view.queryClient.setQueryData(key, previous);
+    await view.user.click(await screen.findByRole('button', { name: 'Restore default' }));
+    expect(view.queryClient.getQueryData(key)).toEqual(previous);
+    await view.user.click(screen.getByRole('button', { name: 'Save all changes' }));
+    await screen.findByText('Settings saved.');
+    expect(view.queryClient.getQueryData(key)).toEqual({ ...previous, artworkR18Disabled: true });
+  });
+
   it('searches immediately and resets without discarding setting edits', async () => {
     const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
     const field = await screen.findByLabelText('Response wait');

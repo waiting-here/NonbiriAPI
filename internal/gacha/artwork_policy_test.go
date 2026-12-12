@@ -1,14 +1,12 @@
 package gacha
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -62,14 +60,8 @@ func TestArtworkPolicyPreservesPreferencesAndRejectsNewUnavailableSelections(t *
 	f := newFixture(t)
 	classified := syntheticArtwork(t, "card:l-chatgpt", "illustration:a")
 	service, err := appearance.New(appearance.Config{
-		Database: f.db, Users: testAuthority{f.admin}, Gate: f.gate, Artwork: classified, Moments: f.s.MomentOptionsTx,
+		Database: f.db, Users: testAuthority{f.admin}, Gate: f.gate, Artwork: classified, Options: f.s.AppearanceOptionsTx,
 		Now: func() time.Time { return time.Unix(f.at.Load(), 0) },
-		Unlock: func(ctx context.Context, tx *sql.Tx, user int64, key string) (bool, error) {
-			var owned bool
-			err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM gacha_owned WHERE user_id=? AND card_id=?)", user, strings.TrimPrefix(key, "card:")).Scan(&owned)
-			return owned, err
-		},
-		Visible: func(context.Context, *sql.Tx, []string) (map[string]bool, error) { return map[string]bool{}, nil },
 	})
 	if err != nil {
 		t.Fatal(err)

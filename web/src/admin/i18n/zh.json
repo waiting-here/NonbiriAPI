@@ -2188,7 +2188,7 @@
       "downloadSVG": "下载 SVG",
       "chartDownloadError": "图表下载失败，请重试。也可下载 SVG 或完整统计数据。",
       "selectedPoolStatistics": "当前奖池统计",
-      "pageDescription": "管理奖池期次与商店设置，查看抽卡和卡牌兑换统计。",
+      "pageDescription": "管理奖池和商店，查看抽卡与兑换统计。",
       "firstOwners": "首次获得人数"
     },
     "gachaShopStats": {

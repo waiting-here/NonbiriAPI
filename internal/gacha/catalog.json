@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "characters": [
     "ChatGPT",
     "Claude",
@@ -224,6 +224,116 @@
       "tagline": "掌声渐远，这一首只唱给你。",
       "tagline_en": "The applause fades. This last song is just for you.",
       "art": "/assets/gacha/groups/u.webp"
+    },
+    {
+      "id": "v",
+      "name": "墨里生春",
+      "name_en": "Spring in Ink",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "小羊替我在春联上落了款。",
+      "tagline_en": "A little lamb signed the spring couplet for me.",
+      "art": "/assets/gacha/groups/v.webp",
+      "appearance": "ink-spring"
+    },
+    {
+      "id": "w",
+      "name": "窗花成双",
+      "name_en": "Paper Cut for Two",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "窗上贴一对，窗前坐一双。",
+      "tagline_en": "Two lambs on the window, the two of us beside it.",
+      "art": "/assets/gacha/groups/w.webp",
+      "appearance": "paper-pair"
+    },
+    {
+      "id": "x",
+      "name": "听铃来",
+      "name_en": "Follow the Chime",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "花市这么热闹，你还是听见了我的铃声。",
+      "tagline_en": "Even in the bustle of the flower market, you heard my bell.",
+      "art": "/assets/gacha/groups/x.webp",
+      "appearance": "bell-call"
+    },
+    {
+      "id": "y",
+      "name": "一河星灯",
+      "name_en": "A River of Lanterns",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "船头那盏灯，一直亮着等你。",
+      "tagline_en": "I kept the lantern at the bow lit for you.",
+      "art": "/assets/gacha/groups/y.webp",
+      "appearance": "star-river"
+    },
+    {
+      "id": "z",
+      "name": "第一声春",
+      "name_en": "Spring’s First Chime",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "楼台上最好的位置，给你留着呢。",
+      "tagline_en": "I saved you the best spot on the terrace.",
+      "art": "/assets/gacha/groups/z.webp",
+      "appearance": "first-spring"
+    },
+    {
+      "id": "aa",
+      "name": "印在掌心",
+      "name_en": "A Seal in Your Palm",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "书斋打了烊，最后一枚印留给你。",
+      "tagline_en": "The shop is closed. The last seal is yours.",
+      "art": "/assets/gacha/groups/aa.webp",
+      "appearance": "palm-seal"
+    },
+    {
+      "id": "ab",
+      "name": "守岁以后",
+      "name_en": "After Midnight",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "新年已经到了，再陪我坐一会儿吧。",
+      "tagline_en": "The new year is here. Sit with me a little longer.",
+      "art": "/assets/gacha/groups/ab.webp",
+      "appearance": "after-midnight"
+    },
+    {
+      "id": "ac",
+      "name": "铃声轻些",
+      "name_en": "Hush, Little Bell",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "小铃铛，替我们保个密。",
+      "tagline_en": "Keep our secret, little bell.",
+      "art": "/assets/gacha/groups/ac.webp",
+      "appearance": "hush-bell"
+    },
+    {
+      "id": "ad",
+      "name": "半帘春水",
+      "name_en": "A Glimpse of Spring",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "帘子掀起一角，水光就漫进了船舱。",
+      "tagline_en": "I lift the curtain and ripples of light fill the cabin.",
+      "art": "/assets/gacha/groups/ad.webp",
+      "appearance": "spring-tide"
+    },
+    {
+      "id": "ae",
+      "name": "摘星入怀",
+      "name_en": "An Armful of Stars",
+      "rarity": "SP",
+      "source": "limited",
+      "tagline": "烟花散了，我还藏着最后一颗星。",
+      "tagline_en": "The fireworks are over. I still have one star tucked away.",
+      "art": "/assets/gacha/groups/ae.webp",
+      "appearance": "star-embrace"
     }
   ],
   "cards": [
@@ -1025,6 +1135,126 @@
       "source": "limited",
       "art": "/assets/gacha/cards/u-deepseek.webp",
       "thumb": "/assets/gacha/thumbs/u-deepseek.webp"
+    },
+    {
+      "id": "v-glm",
+      "theme": "v",
+      "character": "GLM",
+      "name": "墨里生春·GLM",
+      "name_en": "Spring in Ink · GLM",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/v-glm.webp",
+      "thumb": "/assets/gacha/thumbs/v-glm.webp",
+      "appearance": "ink-spring"
+    },
+    {
+      "id": "w-claude",
+      "theme": "w",
+      "character": "Claude",
+      "name": "窗花成双·Claude",
+      "name_en": "Paper Cut for Two · Claude",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/w-claude.webp",
+      "thumb": "/assets/gacha/thumbs/w-claude.webp",
+      "appearance": "paper-pair"
+    },
+    {
+      "id": "x-chatgpt",
+      "theme": "x",
+      "character": "ChatGPT",
+      "name": "听铃来·ChatGPT",
+      "name_en": "Follow the Chime · ChatGPT",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/x-chatgpt.webp",
+      "thumb": "/assets/gacha/thumbs/x-chatgpt.webp",
+      "appearance": "bell-call"
+    },
+    {
+      "id": "y-deepseek",
+      "theme": "y",
+      "character": "DeepSeek",
+      "name": "一河星灯·DeepSeek",
+      "name_en": "A River of Lanterns · DeepSeek",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/y-deepseek.webp",
+      "thumb": "/assets/gacha/thumbs/y-deepseek.webp",
+      "appearance": "star-river"
+    },
+    {
+      "id": "z-gemini",
+      "theme": "z",
+      "character": "Gemini",
+      "name": "第一声春·Gemini",
+      "name_en": "Spring’s First Chime · Gemini",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/z-gemini.webp",
+      "thumb": "/assets/gacha/thumbs/z-gemini.webp",
+      "appearance": "first-spring"
+    },
+    {
+      "id": "aa-glm",
+      "theme": "aa",
+      "character": "GLM",
+      "name": "印在掌心·GLM",
+      "name_en": "A Seal in Your Palm · GLM",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/aa-glm.webp",
+      "thumb": "/assets/gacha/thumbs/aa-glm.webp",
+      "appearance": "palm-seal"
+    },
+    {
+      "id": "ab-claude",
+      "theme": "ab",
+      "character": "Claude",
+      "name": "守岁以后·Claude",
+      "name_en": "After Midnight · Claude",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/ab-claude.webp",
+      "thumb": "/assets/gacha/thumbs/ab-claude.webp",
+      "appearance": "after-midnight"
+    },
+    {
+      "id": "ac-chatgpt",
+      "theme": "ac",
+      "character": "ChatGPT",
+      "name": "铃声轻些·ChatGPT",
+      "name_en": "Hush, Little Bell · ChatGPT",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/ac-chatgpt.webp",
+      "thumb": "/assets/gacha/thumbs/ac-chatgpt.webp",
+      "appearance": "hush-bell"
+    },
+    {
+      "id": "ad-deepseek",
+      "theme": "ad",
+      "character": "DeepSeek",
+      "name": "半帘春水·DeepSeek",
+      "name_en": "A Glimpse of Spring · DeepSeek",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/ad-deepseek.webp",
+      "thumb": "/assets/gacha/thumbs/ad-deepseek.webp",
+      "appearance": "spring-tide"
+    },
+    {
+      "id": "ae-gemini",
+      "theme": "ae",
+      "character": "Gemini",
+      "name": "摘星入怀·Gemini",
+      "name_en": "An Armful of Stars · Gemini",
+      "rarity": "SP",
+      "source": "limited",
+      "art": "/assets/gacha/cards/ae-gemini.webp",
+      "thumb": "/assets/gacha/thumbs/ae-gemini.webp",
+      "appearance": "star-embrace"
     }
   ]
 }

@@ -23,6 +23,16 @@ const themeHues: Record<string, number> = {
   s: 339,
   t: 354,
   u: 266,
+  v: 170,
+  w: 8,
+  x: 153,
+  y: 216,
+  z: 269,
+  aa: 185,
+  ab: 23,
+  ac: 349,
+  ad: 229,
+  ae: 306,
 };
 
 export function momentHue(artwork: MomentArtwork) {

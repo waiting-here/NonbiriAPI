@@ -2188,7 +2188,7 @@
       "downloadSVG": "Download SVG",
       "chartDownloadError": "Could not download the chart. Retry, or download the SVG or full statistics instead.",
       "selectedPoolStatistics": "Selected pool statistics",
-      "pageDescription": "Manage pool periods and shop settings, and view draw and card-redemption statistics.",
+      "pageDescription": "Manage pools and the shop. View draw and redemption statistics.",
       "firstOwners": "First-time owners"
     },
     "gachaShopStats": {

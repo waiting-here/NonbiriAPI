@@ -646,7 +646,9 @@ test('gacha management groups prices and lays out one, two and five member roste
     await page.getByRole('tab', { name: 'Limited pools', exact: true }).click();
     await page.getByRole('button', { name: 'New pool', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Limited pool', exact: true });
+    const search = dialog.getByRole('searchbox', { name: 'Search cards or themes' });
     for (const count of [1, 2, 5]) {
+      await search.fill(count === 1 ? 'n-gemini' : '');
       const groups = await dialog.locator('.gacha-admin-roster').all();
       const match = (
         await Promise.all(
@@ -666,7 +668,14 @@ test('gacha management groups prices and lays out one, two and five member roste
             return { y: Math.round(bounds.y), width: bounds.width };
           }),
         );
-        expect(cards.every((card) => card.width <= (width === 390 ? 160 : 192))).toBe(true);
+        if (count === 1) {
+          await expect(
+            match!.item.getByRole('heading', { name: 'Single-card SP themes' }),
+          ).toBeVisible();
+          await expect(grid.getByRole('checkbox', { name: /Across the Mirror Sea/ })).toBeVisible();
+        } else {
+          expect(cards.every((card) => card.width <= (width === 390 ? 160 : 192))).toBe(true);
+        }
         if (width === 1440) expect(new Set(cards.map((card) => card.y)).size).toBe(1);
       });
     }

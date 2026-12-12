@@ -6,6 +6,9 @@ Each version entry describes its source and compatibility boundary; a release ta
 
 ## 1.6.0 (unreleased)
 
+- Add ten independent Year of the Sheep SP collections. Each card unlocks its own illustration and day/night appearance. Cards, covers and illustrations can also be used as animated backgrounds. All ten limited pools start as unscheduled templates.
+- Keep the five adult collections separate from the five general collections. Both stations refresh artwork visibility when the rating setting changes. Administrators can search pool templates by character and title.
+
 - Set up a service with one address and key in a single save. Review the client name, service, masked key and upstream together. A name collision suggests a separate editable name. Attaching to an existing model is explicit.
 - Keep donation choices on return and show review actions according to the reader's permissions. Find a request by ID alongside time filters and return to the current log page.
 - Refresh navigation, the default mark, light and dark colors and the admin dashboard. On small screens the home page, activities and game center use a scrolling artwork cover that opens the full scene.

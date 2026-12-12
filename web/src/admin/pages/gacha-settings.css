@@ -51,7 +51,7 @@
   aspect-ratio: 16/9;
   object-fit: cover;
 }
-.gacha-admin-covers span {
+.gacha-admin-covers button > span:last-child {
   display: block;
   padding: var(--nb-space-2);
 }
@@ -78,6 +78,9 @@
 .gacha-admin-pools {
   display: grid;
   gap: var(--nb-space-4);
+}
+.gacha-admin-presets {
+  margin-top: var(--nb-space-4);
 }
 .gacha-admin-pools article {
   display: grid;
@@ -127,12 +130,57 @@
   object-fit: cover;
   border-radius: var(--nb-radius-sm);
 }
-.gacha-admin-roster label span {
+.gacha-admin-roster .gacha-admin-choice {
   display: flex;
   gap: var(--nb-space-1);
   align-items: flex-start;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The label beside each preview already names the design and explains a disabled cover. */
+.gacha-admin-pools > article > .nb-artwork-placeholder,
+.gacha-admin-covers button > .nb-artwork-placeholder,
+.gacha-admin-roster label > .nb-artwork-placeholder {
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  align-self: start;
+  border-radius: var(--nb-radius-sm);
+  padding: var(--nb-space-1);
+}
+.gacha-admin-roster label > .nb-artwork-placeholder {
+  aspect-ratio: 2 / 3;
+}
+:is(.gacha-admin-pools, .gacha-admin-covers, .gacha-admin-roster)
+  .nb-artwork-placeholder
+  > :not(svg) {
+  display: none;
+}
+.gacha-admin-singles > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+.gacha-admin-singles > div > label {
+  max-width: none;
+  grid-template-columns: auto 3rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--nb-space-3);
+  padding: var(--nb-space-2);
+  background: var(--nb-color-surface-muted);
+}
+.gacha-admin-singles label > span:last-child {
+  display: grid;
+  gap: var(--nb-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gacha-admin-singles label small {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2);
+  color: var(--nb-color-text-muted);
 }
 @media (width < 40rem) {
   .gacha-admin-grid {
@@ -143,6 +191,10 @@
   }
   .gacha-admin-pools article {
     grid-template-columns: 1fr;
+  }
+  .gacha-admin-presets article {
+    grid-template-columns: minmax(5rem, 28%) minmax(0, 1fr);
+    gap: var(--nb-space-3);
   }
   .gacha-admin-roster label {
     flex-basis: 8rem;

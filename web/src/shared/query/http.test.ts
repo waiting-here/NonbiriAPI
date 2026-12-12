@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { createQueryClient } from './client';
+import { publicConfigOptions } from './publicConfig';
 import {
   ApiError,
   apiFetch,
@@ -18,6 +20,18 @@ it('preserves a full diagnostic and truncates longer UTF-8 text at a character b
   expect(diagnostic(emoji)).toBe(emoji);
   expect(diagnostic(ascii + 'z')).toBe('a'.repeat(4093) + '…');
   expect(diagnostic(emoji + 'z')).toBe('🐋'.repeat(1023) + '…');
+});
+
+it('refreshes the artwork policy on return only when public configuration is stale', () => {
+  const client = createQueryClient();
+  const key = ['public-config', '/api/config'];
+  const data = { artworkR18Disabled: false };
+  client.setQueryData(key, data);
+  const observer = new QueryObserver(client, publicConfigOptions());
+  expect(observer.shouldFetchOnWindowFocus()).toBe(false);
+  client.setQueryData(key, data, { updatedAt: Date.now() - 61_000 });
+  expect(observer.shouldFetchOnWindowFocus()).toBe(true);
+  client.clear();
 });
 
 it('refreshes visible pages together and leaves old pages stale until revisited', async () => {
