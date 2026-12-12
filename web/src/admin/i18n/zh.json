@@ -1,5 +1,11 @@
 {
   "admin": {
+    "creditFund": {
+      "funded": "奖励专款",
+      "standard": "普通发放",
+      "title": "平台积分与专款",
+      "keywords": "拨款 退回 余额 赤字 互转 增发 销毁 公益 留存 分流 兑换码"
+    },
     "activityStats": {
       "title": "活跃统计",
       "keywords": "日活 周活 月活 DAU WAU MAU 实际使用 低活跃清理 活跃度",
@@ -294,6 +300,7 @@
         "attendance": "签到活动",
         "limited-activities": "限时活动",
         "inactivity-policy": "低活跃策略",
+        "credit-fund": "平台积分与专款",
         "pools": "共享奖池",
         "rewards": "奖励活动",
         "gacha": "抽卡与商店",
@@ -451,6 +458,7 @@
           "gacha_pools": "卡池",
           "gacha_presets": "卡池预设",
           "reward_campaigns": "奖励活动",
+          "credit_fund": "平台积分与专款",
           "reward_claims": "奖励发放",
           "admin_endpoint_tags": "端点标签",
           "endpoint_tag_rules": "端点域名规则",
@@ -528,6 +536,12 @@
           "kind": "类型",
           "user_id": "所属用户",
           "asset_type": "积分类型",
+          "platform_general_milli": "平台持有的通用积分",
+          "platform_game_milli": "平台持有的游戏积分",
+          "fund_milli": "专款余额",
+          "cap_milli": "专款上限",
+          "retention_percent": "公益留存比例",
+          "funding": "发放来源",
           "balance_mag": "余额",
           "balance_sign": "余额正负",
           "reason_type": "暂停原因",

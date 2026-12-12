@@ -1,6 +1,7 @@
 import { rejectionLabels } from '@shared/rewards/copy';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { adminCreditRequest } from './adminSession';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '@shared/query/http';
 import { queryPath } from '@shared/operations/api';
@@ -14,17 +15,22 @@ interface Failure {
   reason: string;
   at: number;
 }
-export function DeliveryFailures({ campaign }: { campaign: string }) {
+export function DeliveryFailures({ account, campaign }: { account: string; campaign: string }) {
   const { t } = useTranslation();
   const time = useDateTimeFormatter();
   const [cursor, setCursor] = useState('');
   const [pages, setPages] = useState<string[]>([]);
+  const client = useQueryClient();
   const query = useQuery({
-    queryKey: [...rewardKeys.admin, 'failures', campaign, cursor],
+    queryKey: [...rewardKeys.list(account), 'failures', campaign, cursor],
+    staleTime: 0,
+    retry: false,
     queryFn: ({ signal }) =>
-      apiFetch<Page<Failure>>(
-        queryPath('/admin/api/rewards/failures', { campaign_id: campaign, cursor }),
-        { signal },
+      adminCreditRequest(client, () =>
+        apiFetch<Page<Failure>>(
+          queryPath('/admin/api/rewards/failures', { campaign_id: campaign, cursor }),
+          { signal },
+        ),
       ),
   });
   if (query.isPending) return <LoadingState />;

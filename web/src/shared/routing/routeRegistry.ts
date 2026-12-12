@@ -416,6 +416,17 @@ export const ADMIN_ROUTE_DESCRIPTORS = [
     labelKey: 'common.rewards.adminTitle',
   }),
   admin({
+    id: 'admin-credit-fund',
+    path: '/credit-fund',
+    access: 'admin',
+    layout: 'wide',
+    nav: true,
+    navGroup: 'overview',
+    registered: true,
+    icon: 'economy',
+    labelKey: 'admin.creditFund.title',
+  }),
+  admin({
     id: 'admin-activity-stats',
     path: '/activity-stats',
     access: 'admin',

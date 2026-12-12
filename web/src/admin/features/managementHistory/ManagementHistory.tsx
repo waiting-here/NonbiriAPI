@@ -79,6 +79,7 @@ const domains = [
   'limited-activities',
   'inactivity-policy',
   'pools',
+  'credit-fund',
   'rewards',
   'gacha',
   'games',
@@ -132,6 +133,7 @@ function OutcomeBadge({ outcome }: { outcome: string }) {
   );
 }
 function targetLink(kind: string, id: string | undefined) {
+  if (kind === 'credit_fund') return '/credit-fund';
   if (!id) return undefined;
   if (/^[1-9]\d{0,18}$/.test(id)) {
     if (kind === 'user') return '/users?user=' + id;
@@ -394,9 +396,11 @@ function Filters({
               ))}
             </datalist>
             <datalist id="history-options-target_kind">
-              {['user', 'donation', 'donation_key', 'model', 'report', 'alert'].map((kind) => (
-                <option key={kind} value={kind} />
-              ))}
+              {['user', 'donation', 'donation_key', 'model', 'report', 'alert', 'credit_fund'].map(
+                (kind) => (
+                  <option key={kind} value={kind} />
+                ),
+              )}
             </datalist>
             {field('event_id')}
             <p className="management-history__filter-help nb-small nb-muted">
@@ -875,14 +879,20 @@ function OperationDetail({
                         <span>
                           {targetLink(item.target_kind, item.target_id) ? (
                             <Link to={targetLink(item.target_kind, item.target_id)!}>
-                              {item.target_name || item.target_id}
+                              {item.target_kind === 'credit_fund'
+                                ? t('admin.creditFund.title')
+                                : item.target_name || item.target_id}
                             </Link>
                           ) : (
                             item.target_name || item.target_id || '—'
                           )}
                           <small className="nb-muted management-history__target-kind">
-                            {item.target_kind}{' '}
-                            {item.target_name && item.target_id ? ' · ' + item.target_id : ''}
+                            {item.target_kind === 'credit_fund'
+                              ? item.target_id === '1'
+                                ? ''
+                                : item.target_id
+                              : item.target_kind +
+                                (item.target_name && item.target_id ? ' · ' + item.target_id : '')}
                           </small>
                         </span>
                       ),

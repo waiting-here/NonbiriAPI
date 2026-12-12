@@ -48,6 +48,7 @@ describe('central route and navigation wiring', () => {
     );
     for (const path of [
       'rewards',
+      'credit-fund',
       'blacklist',
       'inactivity-policy',
       'limited-activities',
@@ -71,6 +72,7 @@ describe('central route and navigation wiring', () => {
       '/:admin-home',
       '/activity-stats:admin-activity-stats',
       '/economy-audit:admin-economy-audit',
+      '/credit-fund:admin-credit-fund',
       '/charity:admin-charity',
       '/mainstream-channels:admin-mainstream-channels',
       '/endpoints:admin-endpoints',

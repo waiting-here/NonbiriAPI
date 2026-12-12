@@ -1,5 +1,11 @@
 {
   "admin": {
+    "creditFund": {
+      "funded": "Award fund",
+      "standard": "Standard issuance",
+      "title": "Platform credits and funding",
+      "keywords": "balance deficit convert issue retire allocation charity retention budget redemption codes"
+    },
     "activityStats": {
       "title": "Active users",
       "keywords": "DAU WAU MAU usage participation audience inactivity cleanup",
@@ -294,6 +300,7 @@
         "attendance": "Sign-in activities",
         "limited-activities": "Limited-time activities",
         "inactivity-policy": "Inactivity policy",
+        "credit-fund": "Platform credits and funding",
         "pools": "Shared pools",
         "rewards": "Rewards",
         "gacha": "Cards and shop",
@@ -451,6 +458,7 @@
           "gacha_pools": "Gacha pools",
           "gacha_presets": "Gacha presets",
           "reward_campaigns": "Reward campaigns",
+          "credit_fund": "Platform credits and funding",
           "reward_claims": "Reward claims",
           "admin_endpoint_tags": "Admin endpoint tags",
           "endpoint_tag_rules": "Endpoint tag rules",
@@ -528,6 +536,12 @@
           "kind": "Kind",
           "user_id": "User id",
           "asset_type": "Asset type",
+          "platform_general_milli": "Platform general credits",
+          "platform_game_milli": "Platform game credits",
+          "fund_milli": "Fund balance",
+          "cap_milli": "Fund limit",
+          "retention_percent": "API fee retention",
+          "funding": "Funding source",
           "balance_mag": "Balance mag",
           "balance_sign": "Balance sign",
           "reason_type": "Reason type",

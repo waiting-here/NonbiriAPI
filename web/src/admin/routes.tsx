@@ -35,6 +35,10 @@ export const router = createBrowserRouter([
         lazy: async () => ({ Component: (await import('./pages/RewardsPage')).RewardsPage }),
       },
       {
+        path: pathFor('admin-credit-fund'),
+        lazy: async () => ({ Component: (await import('./pages/CreditFundPage')).CreditFundPage }),
+      },
+      {
         path: pathFor('admin-blacklist'),
         lazy: async () => ({ Component: (await import('./pages/BlacklistPage')).BlacklistPage }),
       },

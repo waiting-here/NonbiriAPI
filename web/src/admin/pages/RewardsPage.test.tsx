@@ -110,10 +110,13 @@ describe('reward management', () => {
     await screen.findByText(/No confirmation yet/);
     await user.click(within(prompt).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByLabelText('Reward name')).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await user.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retry' }),
-    );
+    expect(writes).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Review pending reward' }));
+    const review = await screen.findByRole('alertdialog');
+    expect(review).toHaveTextContent('Welcome bonus');
+    expect(review).toHaveTextContent('2.02');
+    expect(writes).toHaveLength(1);
+    await user.click(within(review).getByRole('button', { name: 'Check original request' }));
     await screen.findByText(/Reward created · Welcome bonus/);
     expect(writes).toHaveLength(2);
     expect(writes[0].key).toBeTruthy();

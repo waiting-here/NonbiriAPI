@@ -1,8 +1,25 @@
+import { CodeStatus, RewardCodeDialog, type CodeTask } from '../features/rewards/RewardCodeDialog';
+import { RewardConfirmation, type PendingReward } from '../features/rewards/RewardConfirmation';
 import { rewardLabels, conditionSummary } from '@shared/rewards/copy';
-import { useState, useRef } from 'react';
+import {
+  adminCreditRequest,
+  closeDeniedSession,
+  expireCreditReports,
+} from '@shared/rewards/adminSession';
+import { useEffect, useState, useRef, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { Amount } from '@shared/components/Amount';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
-import { scaledAmount } from '@shared/inactivity/amounts';
+import { isUnauthorized, isForbidden, isMfaRequired } from '@shared/query/http';
+import {
+  creditFundKey,
+  nextRewardCheck,
+  insufficient,
+  quoteFund,
+  useRewardFund,
+  type RewardFund,
+} from '../features/rewards/funding';
+import { FundingChoice, FundOverview, QuotaField } from '../features/rewards/RewardFunding';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { TimeContextNotice } from '@shared/components/TimeContext';
 import { ButtonLink } from '../features/operations/ButtonLink';
@@ -61,10 +78,18 @@ const initial = (kind: Input['kind']): Input => ({
 export function RewardsPage() {
   const session = useAdminSession();
   if (session.isPending) return <LoadingState />;
-  if (session.error || !session.data) return <ErrorState error={session.error} />;
-  return <RewardsContent key={session.data.admin.username} account={session.data.admin.username} />;
+  const retry = <ErrorState error={session.error} onRetry={() => void session.refetch()} />;
+  if (
+    !session.data ||
+    isUnauthorized(session.error) ||
+    isForbidden(session.error) ||
+    isMfaRequired(session.error)
+  )
+    return retry;
+  const account = session.data.admin.username;
+  return <RewardsContent key={account} account={account} offline={session.error ? retry : null} />;
 }
-function RewardsContent({ account }: { account: string }) {
+function RewardsContent({ account, offline }: { account: string; offline: ReactNode }) {
   const { t, i18n } = useTranslation();
   const english = i18n.language.startsWith('en');
   const client = useQueryClient();
@@ -87,21 +112,55 @@ function RewardsContent({ account }: { account: string }) {
   const [pages, setPages] = useState<string[]>([]);
   const [working, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [feedback, setFeedback] = useState<{ id: string; message?: string; error?: unknown }>();
+  const feedbackRef = useRef<HTMLDivElement>(null);
   const [created, setCreated] = useState<Campaign>();
-  const [disabling, setDisabling] = useState<Campaign>();
-  const [editing, setEditing] = useState<Campaign>();
+  const [editor, setEditor] = useState<CodeTask>();
   const [kindFilter, setKindFilter] = useState<'all' | 'broadcast' | 'code'>('all');
-  const [pending, setPending] = useState<{ input: Input; preview: Preview }>();
-  const listRoot = [...rewardKeys.admin, account, 'list'] as const;
-  const refresh = () => client.invalidateQueries({ queryKey: listRoot });
+  const [params, setParams] = useSearchParams();
+  const reserved = params.get('reserved') === '1';
+  const historyRef = useRef<HTMLElement>(null);
+  const jumpToHistory = useRef(reserved);
+  function setReserved(onlyReserved: boolean) {
+    setFeedback(undefined);
+    const query = new URLSearchParams(params);
+    if (onlyReserved) query.set('reserved', '1');
+    else query.delete('reserved');
+    setParams(query, { replace: true, preventScrollReset: true });
+    setPages([]);
+    setCursor('');
+  }
+  const [pending, setPending] = useState<PendingReward>();
+  const funded = draft.funding === 'fund';
+  const openedCode = editor?.code;
+  const balance = useRewardFund(account, funded || openedCode?.funding === 'fund', [
+    pending?.input.ends_at,
+    openedCode?.ends_at,
+    timeDraftValue(end),
+  ]);
+  const listRoot = rewardKeys.list(account);
+  const fund: RewardFund = {
+    ...balance,
+    refresh: () => {
+      balance.refresh();
+      if (openedCode) void client.invalidateQueries({ queryKey: listRoot });
+    },
+  };
+  const refresh = () => {
+    expireCreditReports(client, account);
+    void client.invalidateQueries({ queryKey: creditFundKey(account) });
+    return client.invalidateQueries({ queryKey: listRoot });
+  };
   const create = useRetainedOperation(
     createReward,
     async (_input, error) => {
       if (!error) await refresh();
+      else expireCreditReports(client, account);
     },
     listRoot,
   );
-  const busy = working || create.isPending;
+  const saving = working || create.isPending;
+  const busy = saving || !!offline;
   const unknown = create.outcome === 'unknown';
   const setDraft = (next: Input) => {
     setForms((current) => ({ ...current, [next.kind]: next }));
@@ -121,6 +180,7 @@ function RewardsContent({ account }: { account: string }) {
         rewards: target.rewards,
         conditions: target.conditions,
         enabled: target.enabled,
+        funding: target.funding === 'fund' ? 'fund' : undefined,
       });
     if (selected === 'code') {
       const copy = target === 'discard' ? undefined : target;
@@ -141,39 +201,94 @@ function RewardsContent({ account }: { account: string }) {
   };
   const assetsQuery = useQuery({
     queryKey: [...rewardKeys.admin, account, 'assets'],
-    queryFn: ({ signal }) => getAssets(true, signal),
+    queryFn: ({ signal }) => adminCreditRequest(client, () => getAssets(true, signal)),
   });
   const list = useQuery({
-    queryKey: [...listRoot, kindFilter, cursor],
-    queryFn: ({ signal }) => listCampaigns(cursor, signal, kindFilter),
-    refetchInterval: (q) => (q.state.data?.items.some((c) => c.pending > 0) ? 2000 : false),
+    queryKey: [...listRoot, kindFilter, reserved, cursor],
+    queryFn: ({ signal }) =>
+      adminCreditRequest(client, () => listCampaigns(cursor, signal, kindFilter, reserved)),
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: (q) => {
+      const data = q.state.data;
+      if (!data || q.state.error) return false;
+      if (data.items.some((c) => c.pending > 0)) return 2000;
+      return nextRewardCheck(
+        data.at,
+        data.items.flatMap((c) => (c.enabled ? [c.starts_at, c.ends_at] : [])),
+      );
+    },
   });
+  useEffect(() => {
+    if (!jumpToHistory.current || assetsQuery.isPending || list.isPending) return;
+    const target = historyRef.current;
+    if (!target) return;
+    jumpToHistory.current = false;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  }, [assetsQuery.isPending, list.isPending]);
+  const visibleItems = list.data?.items ?? [];
+  const inList = !!feedback && !list.error && visibleItems.some((item) => item.id === feedback.id);
+  useEffect(() => {
+    if (!feedback || saving) return;
+    const frame = requestAnimationFrame(() => {
+      const target = feedbackRef.current;
+      if (!target) return;
+      if (!inList || document.activeElement === document.body)
+        target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [feedback, inList, saving]);
+  const notice = feedback && (
+    <div ref={feedbackRef} tabIndex={-1} className="reward-feedback">
+      {feedback.message ? (
+        <Note tone="ok" role="status">
+          {feedback.message}
+        </Note>
+      ) : (
+        <ErrorState error={feedback.error} />
+      )}
+    </div>
+  );
   const assets = assetsQuery.data ?? [];
   const windowValid = validRewardWindow(quota, start, end);
   const codeValid = !draft.code || /^[a-zA-Z0-9_-]{4,64}$/.test(draft.code.trim());
-  async function run(action: () => Promise<unknown>, update = true) {
+  const draftPlan = quoteFund(
+    { ...draft, quota: Number(quota), ends_at: timeDraftValue(end) ?? undefined },
+    fund,
+  );
+  const cannotPreview =
+    (!!draftPlan && !draftPlan.ready) || (draft.kind === 'code' && (!windowValid || !codeValid));
+  async function run(action: () => Promise<unknown>, result?: { id: string; message: string }) {
+    if (busy) return;
     setBusy(true);
     setError(undefined);
+    if (result) setFeedback(undefined);
     try {
       await action();
-      if (update) await refresh();
+      if (result) {
+        await refresh();
+        setFeedback(result);
+      }
     } catch (e) {
-      setError(e);
-      if (update) void refresh();
+      if (result && !editor) setFeedback({ id: result.id, error: e });
+      else setError(e);
+      if (result) void refresh();
     } finally {
       setBusy(false);
     }
   }
+  async function showPreview(input: Input, previous?: Preview) {
+    if (input.funding === 'fund') fund.refresh();
+    const preview = await adminCreditRequest(client, () => previewReward(input));
+    create.reset();
+    setPending({ input, preview, previous });
+    setHold(false);
+  }
   const prepare = () =>
     run(async () => {
-      if (
-        busy ||
-        pending ||
-        !draft.title.trim() ||
-        (draft.kind === 'code' && (!windowValid || !codeValid))
-      )
-        return;
-      create.reset();
+      if (busy || pending || !draft.title.trim() || cannotPreview) return;
       const input: Input = {
         ...draft,
         ...(draft.kind === 'code'
@@ -185,13 +300,24 @@ function RewardsContent({ account }: { account: string }) {
             }
           : { code: undefined, quota: undefined, starts_at: undefined, ends_at: undefined }),
       };
-      const preview = await previewReward(input);
-      setPending({ input, preview });
-      setHold(false);
-    }, false);
-  const confirm = () => {
+      await showPreview(input);
+    });
+  const confirm = (needsPreview: boolean) => {
     if (!pending || busy) return;
-    create.mutate(pending.input, {
+    if (needsPreview) {
+      void run(() => showPreview(pending.input, pending.preview));
+      return;
+    }
+    const { input, preview } = pending;
+    const submission =
+      input.funding === 'fund' && input.kind === 'broadcast'
+        ? { ...input, preview_token: preview.preview_token }
+        : input;
+    create.mutate(submission, {
+      onError: (e) => {
+        if (closeDeniedSession(client, e)) return;
+        if (input.funding === 'fund' && insufficient(e)) fund.refresh();
+      },
       onSuccess: (c) => {
         setCreated(c);
         setPending(undefined);
@@ -203,16 +329,47 @@ function RewardsContent({ account }: { account: string }) {
           setEnd(createTimeDraft(null, 'second'));
         }
         setFormKey((n) => n + 1);
+        if (reserved && (!c.reserved_milli || c.reserved_milli === '0')) setReserved(false);
         if (kindFilter !== 'all' && kindFilter !== c.kind) setKindFilter(c.kind);
         setCursor('');
         setPages([]);
       },
     });
   };
-  const visibleItems = list.data?.items ?? [];
+  function applyCode(code: Campaign, mode: 'edit' | 'toggle') {
+    const message =
+      mode === 'edit'
+        ? text('已保存「' + code.title + '」的设置。', 'Saved changes to “' + code.title + '”.')
+        : code.enabled
+          ? text('已启用「' + code.title + '」。', 'Enabled “' + code.title + '”.')
+          : text('已停用「' + code.title + '」。', 'Disabled “' + code.title + '”.');
+    void run(
+      async () => {
+        await adminCreditRequest(client, () => updateReward(code));
+        setEditor(undefined);
+      },
+      { id: code.id, message },
+    );
+  }
+  function openCode(code: Campaign, action: 'edit' | 'toggle') {
+    setFeedback(undefined);
+    setError(undefined);
+    // If the composer is already using this query, opening the code does not
+    // mount a new observer. Check again before quoting an existing reserve.
+    if (funded && code.funding === 'fund') fund.refresh();
+    if (action === 'edit' || code.enabled || code.funding === 'fund')
+      setEditor({ code, mode: action });
+    else applyCode({ ...code, enabled: true }, 'toggle');
+  }
+  const at = Math.max(fund.at ?? 0, list.data?.at ?? 0) || Math.floor(list.dataUpdatedAt / 1000);
   return (
     <div className="page reward-stack reward-admin">
-      <DraftLeaveGuard dirty={dirty('broadcast') || dirty('code') || !!pending || !!editing} />
+      <DraftLeaveGuard
+        allowNavigation={({ currentLocation, nextLocation }) =>
+          currentLocation.pathname === nextLocation.pathname
+        }
+        dirty={dirty('broadcast') || dirty('code') || !!pending || editor?.mode === 'edit'}
+      />
       <PageHeader
         title={t('common.rewards.adminTitle')}
         description={t('common.rewards.adminIntro')}
@@ -227,7 +384,8 @@ function RewardsContent({ account }: { account: string }) {
           </div>
         }
       />
-      {!!error && !editing && !disabling && <ErrorState error={error} />}
+      {!editor && (!pending || hold) && offline}
+      {!!error && !editor && !pending && <ErrorState error={error} />}
       {assetsQuery.error && (
         <ErrorState error={assetsQuery.error} onRetry={() => void assetsQuery.refetch()} />
       )}
@@ -235,7 +393,11 @@ function RewardsContent({ account }: { account: string }) {
       {unknown && hold && pending && (
         <Note
           tone="warn"
-          action={<Button onClick={() => setHold(false)}>{t('common.retry')}</Button>}
+          action={
+            <Button onClick={() => setHold(false)}>
+              {text('查看待核实的奖励', 'Review pending reward')}
+            </Button>
+          }
         >
           {text(
             `「${pending.input.title}」可能已创建。请先核对原请求，避免重复发奖。`,
@@ -314,10 +476,18 @@ function RewardsContent({ account }: { account: string }) {
                     onChange={(rewards) => setDraft({ ...draft, rewards })}
                     disabled={busy || !!pending}
                   />
+                  <FundingChoice input={draft} change={setDraft} disabled={busy || !!pending} />
                   <Fold
                     plain
                     title={t('common.rewards.conditions')}
-                    summary={conditionSummary(draft.conditions, assets, english, t, time)}
+                    summary={
+                      draft.kind === 'broadcast' && draft.conditions.op === 'all'
+                        ? text(
+                            '全站发放，含封禁账号。展开可按条件筛选。',
+                            'Everyone, including banned accounts. Expand to filter recipients.',
+                          )
+                        : conditionSummary(draft.conditions, assets, english, t, time)
+                    }
                   >
                     <p>{t('common.rewards.conditionHelp')}</p>
                     <ConditionEditor
@@ -345,19 +515,7 @@ function RewardsContent({ account }: { account: string }) {
                             />
                           )}
                         </Field>
-                        <Field
-                          label={t('common.rewards.quota')}
-                          help={t('common.rewards.optionalLimit')}
-                        >
-                          {(props) => (
-                            <input
-                              {...props}
-                              inputMode="numeric"
-                              value={quota}
-                              onChange={(e) => setQuota(e.target.value)}
-                            />
-                          )}
-                        </Field>
+                        <QuotaField value={quota} change={setQuota} pooled={funded} />
                         <TimeInput
                           label={t('common.rewards.starts')}
                           station="admin"
@@ -395,11 +553,16 @@ function RewardsContent({ account }: { account: string }) {
                   {draft.kind === 'code' && !windowValid && (
                     <Note tone="warn">{t('common.rewards.invalidWindow')}</Note>
                   )}
-                  <Note>
-                    {draft.kind === 'broadcast'
-                      ? t('common.rewards.broadcastHelp')
-                      : t('common.rewards.codeRule')}
-                  </Note>
+                  {(!funded || draft.kind === 'code') && (
+                    <Note>
+                      {draft.kind === 'broadcast'
+                        ? t('common.rewards.broadcastHelp')
+                        : t('common.rewards.codeRule')}
+                    </Note>
+                  )}
+                  {draftPlan && (
+                    <FundOverview fund={fund} plan={draftPlan} locked={busy || !!pending} />
+                  )}
                   <FormActions>
                     {dirty(kind) && (
                       <Button variant="ghost" onClick={() => requestReplacement('discard')}>
@@ -409,9 +572,7 @@ function RewardsContent({ account }: { account: string }) {
                     <Button
                       type="submit"
                       variant="primary"
-                      disabled={
-                        busy || !!pending || (draft.kind === 'code' && (!windowValid || !codeValid))
-                      }
+                      disabled={busy || !!pending || cannotPreview}
                     >
                       {t('common.rewards.preview')}
                     </Button>
@@ -422,39 +583,76 @@ function RewardsContent({ account }: { account: string }) {
           </PanelBody>
         </Panel>
       )}
-      <section id="reward-history" tabIndex={-1}>
+      <section id="reward-history" ref={historyRef} tabIndex={-1}>
         <Panel>
           <PanelHead
             title={t('common.rewards.management')}
             actions={
-              <Button type="button" disabled={busy} onClick={() => void list.refetch()}>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => void client.invalidateQueries({ queryKey: listRoot })}
+              >
                 {t('common.rewards.refresh')}
               </Button>
             }
           />
           <PanelBody>
-            <Segmented
-              label={t('common.rewards.kind')}
-              value={kindFilter}
-              options={[
-                { value: 'all', label: t('common.all') },
-                { value: 'broadcast', label: t('common.rewards.broadcast') },
-                { value: 'code', label: t('common.rewards.code') },
-              ]}
-              onChange={(kind) => {
-                setKindFilter(kind);
-                setCursor('');
-                setPages([]);
-              }}
-            />
+            <div className="reward-history-filters">
+              <Segmented
+                label={t('common.rewards.kind')}
+                value={kindFilter}
+                options={[
+                  { value: 'all', label: t('common.all') },
+                  { value: 'broadcast', label: t('common.rewards.broadcast') },
+                  { value: 'code', label: t('common.rewards.code') },
+                ]}
+                onChange={(kind) => {
+                  setFeedback(undefined);
+                  setKindFilter(kind);
+                  setCursor('');
+                  setPages([]);
+                }}
+              />
+              <Toggle
+                label={text('只看仍占用专款的奖励', 'With reserved funds only')}
+                checked={reserved}
+                onChange={setReserved}
+              />
+            </div>
+            {reserved && (
+              <div className="reward-reservations">
+                <p>
+                  {text(
+                    '兑换码停用或到期后会释放未用的专款。派发失败的份额会留给重试。',
+                    'Unused credits return when a code expires or is paused. Failed deliveries keep their share for retries.',
+                  )}
+                </p>
+                <ButtonLink size="sm" to="/credit-fund">
+                  {text('查看专款余额', 'View award fund')}
+                </ButtonLink>
+              </div>
+            )}
+            {!inList && notice}
             {list.isPending ? (
               <LoadingState />
             ) : list.error ? (
               <ErrorState error={list.error} onRetry={() => void list.refetch()} />
             ) : visibleItems.length === 0 ? (
               <EmptyState
-                title={t('common.rewards.noCampaigns')}
-                body={t('common.rewards.noCampaignsHelp')}
+                title={
+                  reserved
+                    ? text('这里没有仍占用专款的奖励', 'No outstanding reservations here')
+                    : t('common.rewards.noCampaigns')
+                }
+                body={
+                  reserved
+                    ? text(
+                        '关闭预留筛选可查看已发完的奖励和普通发放记录。',
+                        'Turn off the filter to see completed and standard awards.',
+                      )
+                    : t('common.rewards.noCampaignsHelp')
+                }
               />
             ) : (
               <div className="reward-list">
@@ -470,19 +668,7 @@ function RewardsContent({ account }: { account: string }) {
                           {t(rewardLabels[c.kind === 'code' ? 'code' : 'broadcast'])}
                         </span>
                         {c.kind === 'code' ? (
-                          <StatusBadge
-                            tone={
-                              c.enabled && !(c.quota != null && c.claimed >= c.quota)
-                                ? 'ok'
-                                : 'neutral'
-                            }
-                          >
-                            {!c.enabled
-                              ? t('common.rewards.disabled')
-                              : c.quota != null && c.claimed >= c.quota
-                                ? text('名额已满', 'All claimed')
-                                : t('common.rewards.enabled')}
-                          </StatusBadge>
+                          <CodeStatus code={c} at={at} />
                         ) : (
                           <StatusBadge tone={c.failed > 0 ? 'bad' : c.pending > 0 ? 'warn' : 'ok'}>
                             {t(
@@ -506,16 +692,33 @@ function RewardsContent({ account }: { account: string }) {
                       </div>
                     )}
                     <RewardSummary items={c.rewards} assets={assets} />
+                    {c.funding === 'fund' && (
+                      <p className="reward-hold">
+                        {text('专款发放 · 仍预留', 'Funded · Still reserved')}{' '}
+                        <Amount
+                          value={
+                            c.ends_at != null && c.ends_at <= at ? '0' : (c.reserved_milli ?? '')
+                          }
+                          unit={text('通用积分', 'general credits')}
+                        />
+                        {c.failed > 0 &&
+                          text('，含待重试的份额。', ', including grants awaiting retry.')}
+                      </p>
+                    )}
                     <p className="reward-summary-text">
                       {conditionSummary(c.conditions, assets, english, t, time)}
                     </p>
                     <p>
-                      {t('common.rewards.claimedCount', { amount: formatCount(c.claimed).display })}
+                      {english && c.claimed === 1
+                        ? '1 recipient'
+                        : t('common.rewards.claimedCount', {
+                            amount: formatCount(c.claimed).display,
+                          })}
                       {c.quota != null
                         ? ' / ' +
                           formatCount(c.quota).display +
                           ' · ' +
-                          text('还可兑换 ', 'Remaining ') +
+                          text('剩余名额 ', 'Remaining ') +
                           formatCount(Math.max(0, c.quota - c.claimed)).display
                         : ''}
                       {c.kind === 'broadcast' &&
@@ -541,10 +744,7 @@ function RewardsContent({ account }: { account: string }) {
                             type="button"
                             size="sm"
                             disabled={busy}
-                            onClick={() => {
-                              setError(undefined);
-                              setEditing(c);
-                            }}
+                            onClick={() => openCode(c, 'edit')}
                           >
                             {t('common.rewards.editLimits')}
                           </Button>
@@ -552,12 +752,7 @@ function RewardsContent({ account }: { account: string }) {
                             type="button"
                             size="sm"
                             disabled={busy}
-                            onClick={() => {
-                              if (c.enabled) {
-                                setError(undefined);
-                                setDisabling(c);
-                              } else void run(() => updateReward({ ...c, enabled: true }));
-                            }}
+                            onClick={() => openCode(c, 'toggle')}
                           >
                             {t(rewardLabels[c.enabled ? 'disable' : 'enable'])}
                           </Button>
@@ -568,7 +763,15 @@ function RewardsContent({ account }: { account: string }) {
                           type="button"
                           size="sm"
                           disabled={busy}
-                          onClick={() => void run(() => retryReward(c.id))}
+                          onClick={() =>
+                            void run(() => adminCreditRequest(client, () => retryReward(c.id)), {
+                              id: c.id,
+                              message: text(
+                                '已安排重试「' + c.title + '」中发放失败的奖励。',
+                                'Retry scheduled for failed deliveries of “' + c.title + '”.',
+                              ),
+                            })
+                          }
                         >
                           {t('common.rewards.retryFailed')}
                         </Button>
@@ -582,9 +785,10 @@ function RewardsContent({ account }: { account: string }) {
                         {t('common.rewards.copyConfiguration')}
                       </Button>
                     </div>
+                    {inList && feedback?.id === c.id && notice}
                     {c.failed > 0 && (
-                      <Fold plain title={t('common.rewards.failedRecipients')}>
-                        <DeliveryFailures campaign={c.id} />
+                      <Fold lazy plain title={t('common.rewards.failedRecipients')}>
+                        <DeliveryFailures key={c.failed} account={account} campaign={c.id} />
                       </Fold>
                     )}
                   </article>
@@ -596,10 +800,12 @@ function RewardsContent({ account }: { account: string }) {
                 page={pages.length + 1}
                 nextCursor={list.data?.next_cursor}
                 onPrevious={() => {
+                  setFeedback(undefined);
                   setCursor(pages.at(-1) ?? '');
                   setPages(pages.slice(0, -1));
                 }}
                 onNext={(next) => {
+                  setFeedback(undefined);
                   setPages([...pages, cursor]);
                   setCursor(next);
                 }}
@@ -627,280 +833,44 @@ function RewardsContent({ account }: { account: string }) {
           }
         />
       )}
-      {disabling && (
-        <ConfirmDialog
-          open
-          danger
-          busy={busy}
-          title={t('common.rewards.disable')}
-          confirmLabel={t('common.rewards.disable')}
-          description={t('common.rewards.disableExplanation', { title: disabling.title })}
-          onCancel={() => setDisabling(undefined)}
-          onConfirm={() =>
-            void run(async () => {
-              await updateReward({ ...disabling, enabled: false });
-              setDisabling(undefined);
-            })
-          }
-        >
-          {error ? <ErrorState error={error} /> : null}
-        </ConfirmDialog>
-      )}
-      <ConfirmDialog
-        open={!!pending && !hold}
-        title={t('common.rewards.confirmTitle')}
-        description={
-          pending?.input.kind === 'broadcast'
-            ? t('common.rewards.confirmBroadcast', {
-                amount: formatCount(pending.preview.matched).display,
-                banned: formatCount(pending.preview.banned).display,
-              })
-            : t('common.rewards.confirmCode')
-        }
-        confirmLabel={
-          unknown
-            ? t('common.retry')
-            : t(rewardLabels[pending?.input.kind === 'broadcast' ? 'send' : 'createCode'])
-        }
-        busy={busy}
-        onCancel={() => {
-          if (unknown) setHold(true);
-          else {
-            setPending(undefined);
-            create.reset();
-          }
-        }}
-        onConfirm={() => void confirm()}
-      >
-        {pending && (
-          <>
-            <h3>{pending.input.title}</h3>
-            {pending.input.kind === 'code' && (
-              <dl className="nb-facts nb-facts--inline">
-                <div>
-                  <dt>{t('common.rewards.codeText')}</dt>
-                  <dd>{pending.input.code || text('自动生成', 'Generated on creation')}</dd>
-                </div>
-                <div>
-                  <dt>{t('common.rewards.quota')}</dt>
-                  <dd>
-                    {pending.input.quota != null
-                      ? formatCount(pending.input.quota).display
-                      : t('common.rewards.unlimited')}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('common.rewards.starts')}</dt>
-                  <dd>
-                    {pending.input.starts_at != null
-                      ? time(pending.input.starts_at)
-                      : t('common.rewards.unlimited')}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('common.rewards.ends')}</dt>
-                  <dd>
-                    {pending.input.ends_at != null
-                      ? time(pending.input.ends_at)
-                      : t('common.rewards.unlimited')}
-                  </dd>
-                </div>
-              </dl>
-            )}
-            {pending.input.kind === 'code' && !pending.input.enabled && (
-              <Note>{text('创建后仍为停用状态。', 'This code will be disabled on creation.')}</Note>
-            )}
-            <strong>{text('每人可得', 'Per person')}</strong>
-            <RewardSummary items={pending.input.rewards} assets={assets} />
-            {pending.input.kind === 'broadcast' &&
-              pending.input.rewards
-                .filter((item) => item.asset === 'general' || item.asset === 'game')
-                .map((item) => {
-                  const milli = scaledAmount(item.quantity, 3);
-                  return (
-                    milli !== null && (
-                      <p className="reward-budget" key={item.asset}>
-                        {text('按当前人数估算', 'Estimated total')}{' '}
-                        <Amount
-                          value={BigInt(milli) * BigInt(pending.preview.matched)}
-                          unit={
-                            item.asset === 'game'
-                              ? text('游戏积分', 'game credits')
-                              : text('通用积分', 'general credits')
-                          }
-                        />
-                      </p>
-                    )
-                  );
-                })}
-            <p className="reward-summary-text">
-              {conditionSummary(pending.input.conditions, assets, english, t, time)}
-            </p>
-          </>
-        )}
-        {unknown ? (
-          <Note tone="warn">
-            {text(
-              '还没收到创建结果。重试会核对同一次发放，不会另发一次。',
-              'No confirmation yet. Retry checks this same request and does not create a second reward.',
-            )}
-          </Note>
-        ) : (
-          create.error && <ErrorState error={create.error} />
-        )}
-        {create.outcome === 'conflict' && pending?.input.kind === 'code' && (
-          <p>
-            {text(
-              '请检查兑换码是否已用过，或留空自动生成新码。',
-              'Check whether this code already exists, or leave it blank to generate one.',
-            )}
-          </p>
-        )}
-      </ConfirmDialog>
-      {editing && (
-        <LimitEditor
-          campaign={editing}
-          latest={visibleItems.find((item) => item.id === editing.id)}
-          review={(latest) => {
-            setEditing(latest);
+      {editor && (
+        <RewardCodeDialog
+          account={account}
+          task={editor}
+          visible={visibleItems.find((item) => item.id === editor.code.id)}
+          asOf={at}
+          fund={fund}
+          saving={saving}
+          error={error}
+          offline={offline}
+          setCode={(value) => {
+            setEditor(value ? { ...editor, code: value } : undefined);
             setError(undefined);
           }}
+          save={applyCode}
+        />
+      )}
+      {pending && (
+        <RewardConfirmation
+          pending={pending}
+          open={!hold}
+          fund={fund}
+          assets={assets}
+          offline={offline}
+          saving={saving}
           error={error}
-          busy={busy}
-          close={() => setEditing(undefined)}
-          save={(next) =>
-            void run(async () => {
-              await updateReward(next);
-              setEditing(undefined);
-            })
-          }
+          create={create}
+          close={() => {
+            setError(undefined);
+            if (unknown) setHold(true);
+            else {
+              setPending(undefined);
+              create.reset();
+            }
+          }}
+          confirm={confirm}
         />
       )}
     </div>
-  );
-}
-function LimitEditor({
-  campaign,
-  latest,
-  review,
-  error,
-  busy,
-  close,
-  save,
-}: {
-  campaign: Campaign;
-  latest?: Campaign;
-  review: (c: Campaign) => void;
-  error: unknown;
-  busy: boolean;
-  close: () => void;
-  save: (c: Campaign) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const english = i18n.language.startsWith('en');
-  const time = useDateTimeFormatter();
-  const stale = latest && latest.revision !== campaign.revision;
-  const currentClaimed = latest?.claimed ?? campaign.claimed;
-  const [title, setTitle] = useState(campaign.title);
-  const [quota, setQuota] = useState(campaign.quota == null ? '' : String(campaign.quota));
-  const [start, setStart] = useState(() => createTimeDraft(campaign.starts_at ?? null, 'second'));
-  const [end, setEnd] = useState(() => createTimeDraft(campaign.ends_at ?? null, 'second'));
-  return (
-    <ConfirmDialog
-      open
-      title={t('common.rewards.editLimits')}
-      description={t('common.rewards.frozenBundle')}
-      confirmLabel={t('common.rewards.save')}
-      onCancel={close}
-      busy={busy}
-      confirmDisabled={Boolean(stale) || !validRewardWindow(quota, start, end) || !title.trim()}
-      onConfirm={() =>
-        save({
-          ...campaign,
-          title,
-          quota: quota === '' ? undefined : Number(quota),
-          starts_at: timeDraftValue(start) ?? undefined,
-          ends_at: timeDraftValue(end) ?? undefined,
-        })
-      }
-    >
-      {!!error && !stale && <ErrorState error={error} />}
-      {stale && latest && (
-        <Note
-          tone="warn"
-          action={
-            <Button
-              disabled={busy}
-              onClick={() => {
-                if (title === campaign.title) setTitle(latest.title);
-                if (quota === (campaign.quota?.toString() ?? ''))
-                  setQuota(latest.quota?.toString() ?? '');
-                if (timeDraftValue(start) === (campaign.starts_at ?? null))
-                  setStart(createTimeDraft(latest.starts_at ?? null, 'second'));
-                if (timeDraftValue(end) === (campaign.ends_at ?? null))
-                  setEnd(createTimeDraft(latest.ends_at ?? null, 'second'));
-                review(latest);
-              }}
-            >
-              {english ? 'Keep edits and review' : '保留改动并核对'}
-            </Button>
-          }
-        >
-          {english
-            ? 'This code changed. Review the latest settings before saving.'
-            : '兑换码设置已更新。核对最新设置后再保存。'}
-          <p>
-            {latest.title} · {t(rewardLabels[latest.enabled ? 'enabled' : 'disabled'])} ·{' '}
-            {latest.quota ?? t('common.rewards.unlimited')} ·{' '}
-            {latest.starts_at != null ? time(latest.starts_at) : t('common.rewards.unlimited')} —{' '}
-            {latest.ends_at != null ? time(latest.ends_at) : t('common.rewards.unlimited')}
-          </p>
-        </Note>
-      )}
-      <p>
-        {campaign.code} ·{' '}
-        {t('common.rewards.claimedCount', { amount: formatCount(currentClaimed).display })}
-      </p>
-      {quota !== '' && Number(quota) <= currentClaimed && Number(quota) > 0 && (
-        <Note tone="warn">
-          {english
-            ? 'The quota has already been reached. No one else can redeem this code.'
-            : '新上限不超过已领取人数，保存后不会再有新名额。'}
-        </Note>
-      )}
-      {!validRewardWindow(quota, start, end) && (
-        <Note tone="warn">{t('common.rewards.invalidWindow')}</Note>
-      )}
-      <fieldset className="nb-fieldset reward-form" disabled={busy}>
-        <Field label={t('common.rewards.title')}>
-          {(p) => (
-            <input
-              {...p}
-              required
-              maxLength={80}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t('common.rewards.quota')} help={t('common.rewards.optionalLimit')}>
-          {(p) => (
-            <input
-              {...p}
-              inputMode="numeric"
-              value={quota}
-              onChange={(e) => setQuota(e.target.value)}
-            />
-          )}
-        </Field>
-        <TimeInput
-          label={t('common.rewards.starts')}
-          station="admin"
-          draft={start}
-          onChange={setStart}
-        />
-        <TimeInput label={t('common.rewards.ends')} station="admin" draft={end} onChange={setEnd} />
-      </fieldset>
-    </ConfirmDialog>
   );
 }
