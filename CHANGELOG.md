@@ -6,26 +6,42 @@ Each version entry describes its source and compatibility boundary; a release ta
 
 ## 1.6.0 (unreleased)
 
-- Add ten independent Year of the Sheep SP collections. Each card unlocks its own illustration and day/night appearance. Cards, covers and illustrations can also be used as animated backgrounds. All ten limited pools start as unscheduled templates.
-- On narrow screens, switch between a full scene and a close-up of the character while viewing an outfit. Reframing and rotating the screen keep a paused animation on the same frame.
-- Keep the five adult collections separate from the five general collections. Both stations refresh artwork visibility when the rating setting changes. Administrators can search pool templates by character and title.
+### Before you upgrade
 
-- Set up a service with one address and key in a single save. Review the client name, service, masked key and upstream together. A name collision suggests a separate editable name. Attaching to an existing model is explicit.
-- Keep donation choices on return and show review actions according to the reader's permissions. Find a request by ID alongside time filters and return to the current log page.
-- Refresh navigation, the default mark, light and dark colors and the admin dashboard. On small screens the home page, activities and game center use a scrolling artwork cover that opens the full scene.
-- Restore cancellation and timeouts on browsers without newer AbortSignal methods, including request logs, discovery and games.
-- Accept equivalent optional fields and Gemini field spellings, preserve tool-call history and distinguish catalog errors from a successful empty list.
-- Upgrade saved assistant defaults and active donation receipts offline. Batch recovery checks for the ledger, verify transferred database images in one pass and share immutable artwork between build outputs.
+- [Run the offline upgrade](docs/database-upgrades.md) before starting an existing site. You can go directly from 1.5.1 to 1.6.0. The server opens schema 64 only. Fresh installations create it on first start.
+- The upgrade closes unfinished Blue Whale test voyages. It refunds ordinary tickets to the wallets that paid for them. Endless voyages settle at the last confirmed checkpoint and keep earned rewards.
+- Account export 43 includes the latest language observation, the account's recorded participation and claimed Blue Whale honors. Activity measurement starts with this version. Update your site's privacy notice if you supply your own.
 
-- Find newly linked accounts in the shared-browser audit. Search accounts within the reader's permissions, sort by additions, activity or group size, and return from an account to the same group.
-- Buy any Whale Haven food with game credits first and general credits for the remainder. The scene shows both balances and the purchase shows the split. Tea-rice descriptions use the flavor text in both languages.
-- The game center, activities and request records show their layouts while the first data loads. Character backgrounds stay mounted during navigation.
-- Authenticated CallerKeys use the account's explicit error language, then a supported language in the request, then its last authenticated foreground language. Account export format 43 includes the last observation.
-- Extend Blue Whale to A20 with return cables, steam, shield waves, a chip-stealing courier and six chip tiers. Add two commemorative badges, level filters through A20 and three new reward bands per mode. A save now survives a failed replacement purchase. Players see a higher fare before being charged.
-- Blue Whale ink trails join across neighboring tiles. At A5–A20 a seeded danger district starts immediately, with a five-second warning before every thirty-second change. Space remains a dodge during play and leaves the result screen open. During a voyage, the pause menu and upgrade cards open a reference for all challenge levels and mark the current level.
-- During Blue Whale testing, a rules update closes all unfinished voyages. Ordinary tickets are refunded to the wallets that paid them. Endless voyages settle at their last confirmed checkpoint and keep earned rewards. This takes effect with the schema 64 upgrade.
-- Wallet history loads large accounts faster and keeps exact totals when filtering or jumping to a page.
-- Background cleanup reports the activity that failed. Lake Notes can select a batch of expired records directly from its indexes.
+### Accounts and API access
+
+- Set up a service with one address and key in a single save. Review the client name, service, masked key and upstream model together. When names collide, the suggested name keeps the models separate. You can also attach a source to an existing model.
+- Keep donation choices when returning from a detail view. Search logs by request ID alongside time filters. Open a request or alert without resizing the table, then return to the same row.
+- Restore cancellation and timeouts in browsers that lack newer AbortSignal methods. This covers request logs, discovery and games.
+- Accept equivalent optional fields and Gemini field spellings. Preserve tool-call history and distinguish a catalog error from a successful empty list.
+- Authenticated CallerKeys use the account's explicit error language, then a supported request language, then the account's last authenticated foreground language.
+- Load wallet history faster on large accounts and keep exact totals when filtering or jumping to a page.
+
+### Site administration
+
+- Combine Discord server and role conditions in the [access rule editor](docs/discord-access.md). Sign-in checks work without a bot. With a bot, look up names, choose member queries or events per server and observe the results before enforcing changes.
+- [Measure active accounts](docs/activity-and-credits.md) by day, week, month or custom period. Combine services, games and activities without counting anyone twice. Include sign-in when needed. Reports show totals only. Removing an account severs its link to the counts, which expire after 400 site days.
+- Review low-activity cleanup separately from participation. Distinguish actual changes, protected accounts and dry runs.
+- Compare net issuance with wallet changes in the read-only credit audit. Follow a spike to the contributing activities and their ledger entries. See the current balance distribution alongside the selected period.
+- Search level 5 steward permissions, review presets and undo individual changes to grants, donation scope or limits. From a request log, follow a donated key to its bound model and return through the same views.
+- Search game settings by task, check current and edited values side by side, and review schedules and reward budgets before saving an event. Search draw templates by character or title.
+- Find newly linked accounts in the shared-browser audit. Search within your permissions, sort by additions, activity or group size and return from an account to the same group.
+- Inspect SQLite page use and sidecar sizes with [the lightweight size report](docs/database-upgrades.md#how-much-disk-space-is-available-for-the-upgrade). Background cleanup identifies the activity that failed. Lake Notes uses its indexes to find expired records in batches.
+- Upgrade saved assistant defaults and active donation receipts offline. Batch ledger recovery checks, verify transferred database images in one pass and share immutable artwork between build outputs.
+
+### Games and artwork
+
+- Blue Whale now goes to A20. Each challenge mode adds three reward bands. Earn two new A20 honors and [claim 10 donation credits per honor](docs/api-contract.md#blue-whale-test), including earlier unlocks. Open a badge marked with a red dot and claim it once. These rewards leave both wallets unchanged.
+- Blue Whale adds return cables, steam, shield waves, a chip-stealing courier and six chip tiers. Ink trails join across tiles. At A5–A20 a danger district starts immediately. The district changes every 30 seconds with a five-second warning. The pause menu and upgrade cards explain every level and highlight the current one.
+- A failed replacement purchase preserves the saved voyage. Players see higher fares before being charged. Space dodges during play and leaves the result screen open. Filter leaderboard results through A20.
+- In Whale Haven, buy food with game credits first and use general credits for the remainder. Check both balances and the split at purchase. Chazuke now has its flavor text in both languages. Administrators can set how often eligible whales try a neighbor first and how many open homes they check. Automatic visits still require the keeper to opt in. The search defaults remain 75% and 16 homes.
+- Add ten independent Year of the Sheep SP collections. Each card unlocks an illustration and a theme with day and night scenes. The five adult collections remain separate from the five general collections. All ten limited pools start as unscheduled templates.
+- Use cards, covers and illustrations as animated backgrounds. On narrow screens, switch between the full scene and a close-up. Rotating or reframing keeps a paused animation on the same frame. Both stations refresh artwork visibility when rating settings change.
+- Refresh the navigation, site mark, colors and admin dashboard. Small screens show a short artwork cover on the home, activities and game center pages. Page layouts appear while data loads. Character backgrounds stay mounted during navigation.
 
 ## 1.5.1
 
