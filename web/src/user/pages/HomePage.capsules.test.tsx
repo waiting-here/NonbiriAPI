@@ -243,7 +243,7 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
       { station: 'user', locale: 'zh', role: 'user' },
     );
     expect(await screen.findByText('碗中有粮 · 待喂点心或亲喂解锁串门')).toBeVisible();
-    expect(await screen.findByText('今日有 2 期活动可签')).toBeVisible();
+    expect(await screen.findByText('今天有 2 期可以分别签到')).toBeVisible();
     expect(document.querySelectorAll('.home-reminder')).toHaveLength(2);
     twoView.unmount();
 
@@ -262,8 +262,10 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
     expect(
       await screen.findByText('Bowl stocked · Feed a treat or keeper meal to visit'),
     ).toBeVisible();
-    expect(await screen.findByText('Standard & limited free tickets ready')).toBeVisible();
-    expect(await screen.findByText('2 events ready today')).toBeVisible();
+    expect(
+      await screen.findByText('Claim one standard and one limited ticket today'),
+    ).toBeVisible();
+    expect(await screen.findByText('Check in separately for 2 events today')).toBeVisible();
     expect(document.querySelectorAll('.home-reminder')).toHaveLength(3);
 
     signableCount = 0;
@@ -276,7 +278,9 @@ describe('HomeDashboard 3-item reminder horizontal bar', () => {
         expect(screen.queryByRole('link', { name: /Daily attendance/ })).not.toBeInTheDocument(),
       );
       await waitFor(() =>
-        expect(screen.queryByText('Standard & limited free tickets ready')).not.toBeInTheDocument(),
+        expect(
+          screen.queryByText('Claim one standard and one limited ticket today'),
+        ).not.toBeInTheDocument(),
       );
       expect(document.querySelectorAll('.home-reminder')).toHaveLength(1);
     } finally {

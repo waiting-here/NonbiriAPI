@@ -1,17 +1,26 @@
 # Fat Fish level editor
 
-Open **Limited-time activities → Fat Fish → Levels and versions** in the administrator station. Edit a draft, playtest it, then select the resulting version under **Periods and nodes**. Playtesting saves and checks the captured draft automatically. Publishing a version does not open a period.
+## Publish a playable level
 
-The status beside Save explains missing titles, unplaced legacy fish and invalid shapes. Select an issue to find its object or field. Technical error details remain available in a disclosure. Geometry previews must be corrected or cancelled before saving.
+1. Open **Limited-time activities → Fat Fish → Levels and versions** in the administrator station. Start a draft or open an existing level.
+2. Select **Playtest this level**. The editor saves and checks the draft. Start the free playtest and earn at least one star. Wait for the server to verify the result.
+3. Select **Publish version**. If you changed the draft, save it and check whether the editor needs a new playtest.
+4. Choose the published version under **Periods and nodes**. Existing periods keep their current versions. Publishing a level alone opens no event.
 
-On desktop, creation tools appear on the left, the canvas in the middle and selected-object properties on the right. New shapes appear near the visible center. Add Fish enters continuous placement; a translucent fish and direction arrow show the next placement. Red previews identify collisions. Press Escape to stop.
+## Fix a draft
+
+The status beside **Save draft** explains missing titles, unplaced legacy fish and invalid shapes. Select an issue to find its object or field. Technical error details remain available in a disclosure. Geometry previews must be corrected or cancelled before saving.
+
+## Place and edit objects
+
+On desktop, creation tools appear on the left, the canvas in the middle and selected-object properties on the right. New shapes appear near the visible center. **Add Fish** lets you place several fish in a row. A translucent fish and arrow preview the next position and direction. Red previews identify collisions. Press Escape to stop.
 
 - Select a shape before editing its vertices, outer contour or holes. In vertex mode, Delete removes only the selected vertex.
-- Use the eight direction buttons or clockwise degrees; 0° points right. Numeric edits become one undo step when you leave the field or press Enter.
-- Ctrl + wheel zooms around the pointer; Space + drag pans. Fit screen restores the full view.
+- Use the eight direction buttons or enter a clockwise angle. At 0° the fish faces right. Numeric edits become one undo step when you leave the field or press Enter.
+- Use Ctrl + wheel to zoom at the pointer, Space + drag to pan, and **Fit screen** to see the whole level again.
 - Arrow keys move the selection by 8 pixels with grid snapping enabled, or 5 pixels without it. Hold Shift for 1-pixel adjustments.
-- File contains import, export, examples, optional server checks and deletion. Deleting a library entry does not remove its published versions.
+- **File** contains import, export, examples, optional server checks and deletion. Deleting a library entry keeps all its published versions.
 
 On phones, use one finger to select objects or pan empty space, and two fingers to zoom. Properties and playtesting remain available. Use a computer for contour and vertex editing. Secondary actions are under More.
 
-Exported level files and older 0.6 files can be imported. Older rules remain identifiable and are converted only when requested. Rules, level formats, verification and game accounting are unchanged.
+To reuse a level, import an exported file or a 0.6 file from **File**. The editor identifies older rules and converts them only when you request it.

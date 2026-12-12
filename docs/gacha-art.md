@@ -1,6 +1,13 @@
 # Card artwork and presentation standard
 
-This standard applies to every existing and future Gacha Simulator card. Rarity determines presentation requirements, not the quality of the underlying illustration. The [activity rules](gacha.md) define acquisition and collection behavior.
+Every illustration needs the same care, from the smallest thumbnail to a
+full-screen scene. Rarity changes the presentation requirements. See the
+[activity rules](gacha.md) for acquisition and collection behavior.
+
+For a new card, begin with [classification](#content-classification) and
+[rarity](#rarity-requirements). Before accepting it, use the
+[review checklist](#acceptance-for-additions) in the
+[local preview](gacha.md#standalone-local-preview).
 
 ## Content classification
 
@@ -200,9 +207,20 @@ Acquisition unlocks the appearance immediately, including shop redemption. Selec
 
 ## Acceptance for additions
 
-Review the original, thumbnail, close-up and complete theme together. Inspect faces, hands, accessories, character identity, layer edges and crop safety. Watch a complete animation loop and its seam at normal speed; inspect motion on a phone-sized card, including pause and static fallback.
+Use the production components on desktop and phone in light and dark
+modes. Check the same scene at rest, in motion and with reduced motion.
 
-Check the production components at desktop and phone sizes, in light and dark modes. Review readable rarity, SR-or-higher hold, skip, duplicate conversion, theme unlock and SP appearance selection. Asset availability, automated checks and a still screenshot do not replace watching the actual motion.
+| View | What to inspect |
+| --- | --- |
+| Thumbnail, card, close-up and theme | Compare identity, proportions, crop, hands, fingers, accessories and visible edges between views. |
+| Character in motion | Watch a complete loop and its seam at normal speed. Check a blink, a head turn, a moving hand and any point where a limb passes in front of clothing or the torso. |
+| Frame-by-frame review | Pause at the largest displacement. Look for doubled outlines, missing backing layers, drifting facial features and unintended movement of nearby anatomy. |
+| Background and foreground | Check the start, peak and end of each transient effect. Verify that particles clear, the background stays continuous and controls remain readable. |
+| Reveal and collection | Read the rarity, check the SR-or-higher hold, skip, reunion, duplicate conversion and theme unlock. Check both languages on the narrowest view. |
+| Site appearance | Apply the SP scene, scroll into a long page and return. Open the full scene. Pause it and check the static fallback. |
+
+Watch the actual motion after edits. Asset checks and screenshots alone
+cannot show whether a blink looks natural or a loop hesitates at its seam.
 
 ## Copy
 

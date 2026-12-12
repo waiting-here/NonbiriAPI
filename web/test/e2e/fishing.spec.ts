@@ -369,7 +369,9 @@ test('fishing uses desktop space, fits mobile results, and retains the anonymity
   });
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(`${USER_ORIGIN}/games/fishing`);
-  await expect(page.getByRole('heading', { name: 'Largest single catch' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Longest in 30 days', exact: true }),
+  ).toBeVisible();
   expect((await page.locator('.fishing-page').boundingBox())!.width).toBeGreaterThan(1500);
   const cost = await page.locator('.game-actionbar__cost .game-money').boundingBox();
   const start = await page.locator('.fishing-start').boundingBox();
@@ -537,7 +539,7 @@ test('Fishing pending survives reload, settles from authority, auto-ACKs, and pe
   await expect(page.getByRole('heading', { name: 'Pond fishing' })).toBeVisible();
   await page.getByRole('button', { name: 'Start fishing' }).click();
   await expect(page.locator('[data-phase="pending"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your catch is on its way' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'The float’s bobbing…' })).toBeVisible();
   expect(fixture.starts).toBe(1);
   expect(await page.locator('.fishing-result').count()).toBe(0);
 
@@ -663,9 +665,9 @@ test('Fishing recovery is identical across a second page and leaderboard identit
       'data-art-key',
       'koi',
     );
-    await expect(secondPage.getByRole('button', { name: 'Retry marking as viewed' })).toBeVisible();
+    await expect(secondPage.getByRole('button', { name: 'Save progress again' })).toBeVisible();
     fixture.failACK = false;
-    await secondPage.getByRole('button', { name: 'Retry marking as viewed' }).click();
+    await secondPage.getByRole('button', { name: 'Save progress again' }).click();
     await expect(
       secondPage.getByRole('heading', { name: 'Total catch', exact: true }),
     ).toBeVisible();
@@ -755,7 +757,7 @@ test('Fishing remains keyboard usable in Chinese at 390px, 200% zoom, both theme
   await expect(start).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(() => fixture.starts).toBe(1);
-  await expect(page.getByRole('heading', { name: '正在等待收获' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '浮漂动了…' })).toBeVisible();
   consoleGuard.assertNone();
 });
 
@@ -898,7 +900,9 @@ for (const theme of ['light', 'dark'] as const)
       await page.goto(`${USER_ORIGIN}/games/fishing`);
       const caught = page.locator('.fishing-outcome');
       await expect(caught).toHaveCount(10);
-      await expect(page.getByText(/之后开启游戏匿名.*保留署名/)).toBeVisible();
+      await expect(
+        page.getByText(/投回时的 Discord 昵称和头像.*开启匿名也不会隐藏这份署名/),
+      ).toBeVisible();
       const gift = caught.filter({ has: page.locator('[data-art-key="old_tire"]') });
       await expect(gift).toContainText(donor);
       await expect(gift).toContainText('来自');
@@ -916,7 +920,7 @@ for (const theme of ['light', 'dark'] as const)
       await capture('batch-mixed');
       const junk = page.locator('.fishing-outcome[data-ordinal="0"]');
       await junk.getByRole('button', { name: '投回池塘', exact: true }).click();
-      await expect(junk.getByRole('alert')).toContainText('尚未确认结果');
+      await expect(junk.getByRole('alert')).toContainText('还没查到结果');
       await junk.scrollIntoViewIfNeeded();
       await capture('retry');
       await junk.getByRole('button', { name: '重试这件收获' }).click();
@@ -926,7 +930,7 @@ for (const theme of ['light', 'dark'] as const)
       await fry.getByRole('button', { name: '放生', exact: true }).click();
       await expect(fry).toContainText('已放生');
       await batchAction.getByRole('button', { name: '全部投回／放生（2 件）' }).click();
-      await expect(batchAction.getByRole('alert')).toContainText('尚未确认结果');
+      await expect(batchAction.getByRole('alert')).toContainText('还没查到这批收获的结果');
       await expect(
         page.locator('.fishing-outcome[data-ordinal="4"]').getByRole('button'),
       ).toBeEnabled();
@@ -1003,7 +1007,9 @@ for (const theme of ['light', 'dark'] as const)
       await expect(page.getByRole('button', { name: '投回池塘', exact: true })).toBeDisabled();
       await anonymity.locator('xpath=ancestor::label[1]').click();
       await expect(page.getByRole('button', { name: '投回池塘', exact: true })).toBeEnabled();
-      await expect(page.getByText(/之后开启游戏匿名.*保留署名/)).toHaveCount(1);
+      await expect(
+        page.getByText(/投回时的 Discord 昵称和头像.*开启匿名也不会隐藏这份署名/),
+      ).toHaveCount(1);
       await expect(page).toHaveURL(`${USER_ORIGIN}/games/fishing`);
       await expect(page.locator('[data-batch-id]')).toHaveAttribute('data-batch-id', BATCH_ID);
       await page.getByRole('button', { name: '投回池塘', exact: true }).click();

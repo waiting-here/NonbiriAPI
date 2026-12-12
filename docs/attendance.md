@@ -1,40 +1,55 @@
 # Attendance activities
 
-Administrators configure attendance periods from activity management. Users
-sign in independently to each period from complete cards on the main activity
-page. There is no separate activity route, admission ticket or claim button.
-Multiple published periods can overlap and accept sign-ins on the same day.
+Open **Activities** and check in on each event card. A check-in counts for
+that event alone. If two events overlap, you can check in once on each card
+today. You need no ticket, and rewards arrive as soon as you reach a milestone.
 
-Each period uses cumulative or consecutive signed-in days. A missed site date
-restarts the current consecutive count; the best count and already awarded
-milestones remain. Only configured milestones have rewards. Every milestone
-bundle uses the same asset, quantity, duplicate-conversion and capacity rules
-as site-wide rewards and redemption codes.
+## What happens if I miss a day?
 
-The sign-in reaching a milestone grants its reward in the same transaction.
-Any failed item rolls back the complete bundle, progress and daily sign-in.
-The unique period/account/day and period/account/milestone facts prevent a
-double award from simultaneous requests, repeated clicks or a rebuilt streak.
-An uncertain request retains its original date and idempotency key. Replaying
-an existing daily record returns that day's receipt and current progress without
-signing in on a later day. Once all rewards have arrived, that user's sign-ins
-for the period are complete. The final sign-in and its awards remain available
-on retry. Completion persists across later site dates, including after a streak
-ends. Each overlapping period follows its own progress. An ended period accepts
-no new daily records.
+Suppose the first reward is on day 3. You check in on Monday and Tuesday,
+miss Wednesday and return on Thursday.
+
+| Counting rule | Progress on Thursday | First chance to get the reward |
+| --- | --- | --- |
+| Cumulative | 3 days | Thursday |
+| Consecutive | 1 day | Saturday, if you also check in on Friday and Saturday |
+
+Missing a day breaks the current streak. You keep your best streak and
+rewards. Each milestone pays once, even if you build the same streak again.
+Only the days listed in the schedule grant rewards. When you collect the
+last reward, the card stays complete until the event ends.
+
+## What happens if a check-in fails?
+
+If the connection drops, retry the same check-in. The server looks up the
+original site date and request key. If it already recorded the check-in,
+you get that day's receipt and your current progress. Retrying yesterday's
+request does not use today's check-in. An ended event accepts no new days.
+
+Progress, the check-in and every item in the reward bundle commit together.
+If one item fails, the whole check-in rolls back. Unique records for each
+account, period and date prevent double counting. A separate record for
+each account, period and milestone prevents a double grant. Bundles follow
+the [shared reward rules](rewards.md) for assets, quantities, duplicates
+and capacity.
 
 ## Calendar and editing
 
-Dates use the site's configured fixed UTC offset, captured by the period.
-The first instant is the start date at 00:00; the exclusive end is midnight
-after the end date. The range cannot include the site date of creation or a
-rules edit, and must contain at least as many days as its largest milestone.
-Creating a period freezes the existing site time-zone configuration.
+In activity management, set a future start date and choose cumulative or
+consecutive days. Schedule enough dates for the last milestone. A day-7
+reward needs at least seven calendar days, counting both the start date
+and the end date.
 
-Before the start date an administrator can edit the full period using its
-current revision. After that date the title, description, cover and featured
-milestones remain editable. Dates, sign-in mode, publication state and reward
-definitions are locked. Editing presentation preserves sign-ins and awards.
+Creating a period freezes the site's fixed UTC offset. The period opens at
+00:00 on the start date and closes at 00:00 on the day after the end date.
+The schedule must start after the site date on which you create it or edit
+the rules.
+
+Before the start, administrators can edit the whole period using its current
+revision. Publish it before it starts. Once it starts, only its title,
+description, cover and featured milestones can change. These edits preserve
+all check-ins and awards. Dates, counting rule, publication state and reward
+definitions stay locked.
 
 ## Covers and featured rewards
 
@@ -78,14 +93,14 @@ returns its original receipt without awarding the reward again.
 date as `{ "site_date": "YYYY-MM-DD" }`. Its receipt includes the original
 date, automatic `awards` and a fresh `period` projection. A request for a new
 sign-in in a completed active period returns HTTP 409 `conflict`. Administrator
-creation uses `POST /admin/api/attendance`; updates use `PUT /admin/api/attendance/{id}`
+creation uses `POST /admin/api/attendance`. Updates use `PUT /admin/api/attendance/{id}`
 with an `expected_revision`. Both use idempotency and management audit records.
 
-Schema 49 adds `attendance_periods`, `attendance_tiers`, `attendance_progress`,
+Attendance uses `attendance_periods`, `attendance_tiers`, `attendance_progress`,
 `attendance_sign_ins` and `attendance_awards`. Daily facts and awards remain
-for the lifetime of the account, including ended periods. Export format 34
-includes the account's period descriptions, progress, sign-in dates and reward
+for the lifetime of the account, including ended periods. The account export
+includes the owner's period descriptions, progress, sign-in dates and reward
 receipts, bounded by the existing export size and collection limits. Deleting
-the account removes its progress, dates, awards and retry records atomically;
-the creator link on shared period definitions becomes null. Internal retry
+the account removes its progress, dates, awards and retry records in one
+transaction. The creator link on shared period definitions becomes null. Internal retry
 hashes and other participants are excluded from export.

@@ -1,10 +1,27 @@
 # Limited-time activities
 
-The activity-key system described here uses separate pages under `/activities/{activity_key}`. [Attendance periods](attendance.md) instead operate entirely in cards on the main activities page and use independent sign-in APIs without tickets. Permanent activities keep their existing APIs and rules.
+Open **Activities** to find a scheduled event. Each event has its own
+`/activities/{activity_key}` page. [Attendance events](attendance.md) run on
+the main page with their own check-in buttons and no tickets.
 
-The first activity key is `picture-book`. It starts hidden and has no opening or closing time. Both timestamps must be configured, with the opening strictly before the closing, before new exchanges or tasks can be accepted. The interval includes the opening time and excludes the closing time. Times are Unix seconds; the administration form explicitly displays UTC.
+## Which control should I use?
 
-Hiding an activity removes its directory entry. An authenticated user who knows its link can still view it. Participation additionally requires an active user account, an open schedule, complete execution configuration, and no activity pause or site maintenance. Administrator-station accounts cannot participate. Reopening preserves existing balances, records and cumulative exchange totals.
+| Goal | Administrator action | What players see |
+| --- | --- | --- |
+| Remove a directory card | Hide the activity | People with the link can still open it and participate if it is running. |
+| Set the opening window | Set both start and end in UTC | The event opens at the start instant and closes at the end instant. |
+| Stop new exchanges and tasks immediately | Pause the activity | In Picture Book, waiting tasks are cancelled and refunded. Already dispatched tasks finish settlement. |
+| Let accepted Picture Book tasks finish normally | Let the schedule end | No new tasks or exchanges. Accepted tasks, including queued ones, can finish. |
+| Run another period | Set new dates and unpause | Balances, receipts and cumulative exchange totals carry over. |
+
+[Picture Book](image-activity.md) uses `picture-book`. It starts hidden with
+no dates. Set an opening time strictly before the closing time and configure
+its image service. API dates are Unix seconds. The administrator form shows UTC.
+
+The player needs an active account, a running event and a ready service.
+Site maintenance and activity pauses block new entries. Administrator
+sessions cannot participate. For a level-based event, see the
+[Fat Fish editor](fatfish-editor.md).
 
 ## Directory and configuration
 
@@ -15,7 +32,7 @@ Hiding an activity removes its directory entry. An authenticated user who knows 
 | GET | `/admin/api/limited-activities/{key}` | Administrator session |
 | PUT | `/admin/api/limited-activities/{key}` | Administrator session, CSRF and Idempotency-Key |
 
-The directory is an array containing only visible activities. A detail response has:
+The directory lists only visible events. A direct request can also return a hidden event like this one.
 
 ```json
 {
@@ -39,7 +56,7 @@ The directory is an array containing only visible activities. A detail response 
 
 Status is one of `unconfigured`, `unavailable`, `scheduled`, `open`, `paused`, or `ended`. An open time range alone does not make an unconfigured execution engine available.
 
-The PUT body includes every common field, an expected revision and only editable module settings:
+When saving, send all common fields, the expected revision and only editable module settings.
 
 ```json
 {
@@ -56,9 +73,7 @@ The PUT body includes every common field, an expected revision and only editable
 }
 ```
 
-Prices are positive general-credit amounts with up to three fractional digits. The maximum unit price is 9000000000000 credits. The cap is a nonnegative decimal integer string. Stock counters in GET responses are derived and cannot be submitted as editable settings. A stale revision returns `conflict`. Successful changes create an immutable configuration revision; old exchange receipts retain their original price and revision.
-
-For picture-book, pausing the activity or entering site maintenance cancels its undispatched tasks and refunds their charges. Tasks already dispatched continue settlement. Natural closing time stops new exchanges and new tasks, while previously accepted tasks continue. Execution and queue endpoints belong to the activity's execution module.
+Prices are positive general-credit amounts with up to three fractional digits. The maximum unit price is 9000000000000 credits. The cap is a nonnegative decimal integer string. Stock counters in GET responses are derived and cannot be submitted as editable settings. A stale revision returns `conflict`. Each successful change creates a new revision. Existing receipts retain their original price and revision.
 
 ## Wallet and exchange
 
@@ -69,7 +84,7 @@ For picture-book, pausing the activity or entering site maintenance cancels its 
 
 Wallet responses contain `general`, `sketch_paper`, and `sketch_brush` as exact decimal strings. Activity currency balances are whole units; general credits allow three fractional digits. Reading a wallet does not create activity accounts.
 
-An exchange body is:
+For example, this request exchanges general credits for two sheets of paper.
 
 ```json
 {"asset":"sketch_paper","quantity":"2"}
@@ -79,13 +94,13 @@ Only `sketch_paper` and `sketch_brush` are accepted. Quantity is a positive whol
 
 The general-credit deduction, activity-currency issuance, cumulative counter and receipt commit in one transaction. A failed exchange changes none of them. Values must fit the ledger's signed 128-bit magnitude after conversion to milliunits; multiplication is exact and overflow is rejected.
 
-The brush cap means the **total ever exchanged**, initially 10. Reducing it below the total already exchanged stops subsequent exchanges without taking existing balances away. Task refunds restore user balances but do not replenish this global capacity. Reopening, pausing and account deletion do not reset the cumulative total. Paper has no configured global cap.
+The brush cap counts the **total ever exchanged** across all users. With the default cap of 10, if eight brushes have been exchanged, only two more are available, even if every player has used theirs. Reducing it below the total already exchanged stops subsequent exchanges without taking existing balances away. Task refunds restore user balances but do not replenish this global capacity. Reopening, pausing and account deletion do not reset the cumulative total. Paper has no configured global cap.
 
 A successful exchange returns `receipt`, `wallet` and `supply`. The receipt contains the local `operation_id`, activity key, configuration revision, asset, quantity, unit price, total cost, ledger sequence and creation time. It does not contain other users or upstream execution information.
 
 ## Replay and data handling
 
-Every mutation requires a 22–128-character URL-safe ASCII `Idempotency-Key`. Retry an uncertain response with the same key and the same operation. A matching completed request returns its original receipt; a different payload with that key returns `conflict`. Replay uses the existing 24-hour control-mutation window and rechecks the current session and account authority. A banned account or revoked session cannot retrieve a receipt through replay.
+Every mutation requires a 22–128-character URL-safe ASCII `Idempotency-Key`. Retry an uncertain response with the same key and the same operation. A matching completed request returns its original receipt. A different payload with that key returns `conflict`. Replay uses the existing 24-hour control-mutation window and rechecks the current session and account authority. A banned account or revoked session cannot retrieve a receipt through replay.
 
 Responses use `Cache-Control: no-store`. Requests reject unknown or duplicate JSON fields, unsupported query parameters and oversized bodies. Balances and monetary counters must never be parsed through floating-point arithmetic.
 

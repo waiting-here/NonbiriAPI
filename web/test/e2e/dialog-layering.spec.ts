@@ -340,7 +340,7 @@ for (const theme of ['light', 'dark'] as const)
       const abandon = page.locator('.linklink-abandon');
       await abandon.click();
       await inspect('.nb-dialog-backdrop', 'linklink-abandon');
-      await cycleFocus(page.getByRole('alertdialog', { name: 'Abandon without refund?' }));
+      await cycleFocus(page.getByRole('alertdialog', { name: 'Give up this game?' }));
       await page.keyboard.press('Escape');
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
       await expect(abandon).toBeFocused();

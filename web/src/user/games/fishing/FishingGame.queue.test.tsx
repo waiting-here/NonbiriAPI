@@ -255,7 +255,7 @@ describe('Fishing result presentation and queue recovery', () => {
       await vi.advanceTimersByTimeAsync(650);
     });
     expect(firstAcknowledgements).toBe(1);
-    expect(screen.getByRole('button', { name: 'Retry marking as viewed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save progress again' })).toBeInTheDocument();
     expect(visibleBatchID()).toBe(OLD_BATCH_ID);
 
     const start = screen.getByRole('button', { name: 'Start fishing' });
@@ -486,7 +486,7 @@ describe('Fishing result presentation and queue recovery', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(650);
     });
-    expect(screen.getByRole('button', { name: 'Retry marking as viewed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save progress again' })).toBeInTheDocument();
     expect(firstAcknowledgements).toBe(1);
     expect(screen.getByRole('list', { name: 'Your catch is ready' })).toBeInTheDocument();
 
@@ -495,7 +495,7 @@ describe('Fishing result presentation and queue recovery', () => {
     });
     expect(firstAcknowledgements).toBe(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry marking as viewed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress again' }));
     for (let attempt = 0; attempt < 5 && visibleBatchID() !== NEW_BATCH_ID; attempt += 1) {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
@@ -558,7 +558,7 @@ it('hides zero-credit junk species in legacy length boards while preserving trea
   });
   await flushInitialFishing();
   const rankings = within(document.querySelector('.fishing-board')! as HTMLElement);
-  expect(rankings.getByText('Zero-credit catch')).toBeVisible();
+  expect(rankings.getByText('No credits for this catch')).toBeVisible();
   expect(rankings.getByText(/Treasure bottle/)).toBeVisible();
   expect(rankings.queryByText(/Old boot/)).not.toBeInTheDocument();
   rendered.unmount();

@@ -27,8 +27,8 @@ export function GachaEntry() {
         <h2 id="gacha-entry-title">{english ? 'The Gacha Simulator' : '真·抽卡模拟器'}</h2>
         <p>
           {english
-            ? 'Collect illustrated AI companions. Complete themes for credits, tickets and donation credit, and unlock site appearances with SP cards.'
-            : '抽取并收藏 AI 少女卡牌，集齐主题可领取悠哉积分、抽奖券与捐赠回馈，获得 SP 卡牌还能解锁主题装扮。'}
+            ? 'Collect cards, revisit your encounters and finish themes for credits, tickets and donation credit. An SP card lets you bring its scene to the whole site.'
+            : '和她们初见，也会重逢。集齐主题就能领积分、抽奖券和捐赠回馈。抽到 SP，还能把那一幕设成主题装扮。'}
         </p>
         <Link className="nb-btn nb-btn--primary" to="/activities/gacha">
           <Icon name="spark" />

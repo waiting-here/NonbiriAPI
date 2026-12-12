@@ -2807,7 +2807,7 @@ export function mountLake(root, bridge) {
       if (!basket.length) {
         const empty = createElement('p');
         empty.className = 'collection-empty';
-        empty.textContent = '鱼篓还是空的，去钓点钓一竿吧。';
+        empty.textContent = '鱼篓里只有风。要去试一竿吗？';
         ui.basketItems.append(empty);
         return;
       }
@@ -3668,7 +3668,7 @@ export function mountLake(root, bridge) {
       ui.rarityValue.dataset.rarity = '';
     } else if (phase === 'playing') {
       ui.sceneMessage.textContent =
-        c.bitePreparationRemaining > 0 ? '鱼上钩了！准备控竿。' : '鱼上钩了！快稳住它！';
+        c.bitePreparationRemaining > 0 ? '鱼上钩了！准备控竿。' : '跟住它！用捕捉条罩住鱼。';
       ui.hintLine.textContent =
         c.bitePreparationRemaining > 0
           ? `${CONFIG.bitePreparationSeconds} 秒后鱼儿开始游动，按住上浮，松开下落。`

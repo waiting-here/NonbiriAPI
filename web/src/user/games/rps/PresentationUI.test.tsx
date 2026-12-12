@@ -85,7 +85,9 @@ describe('RPS presentation in the real game page', () => {
       const fetch = install(pending(known));
       const view = await renderWithProviders(<RPSGame />, { station: 'user', route: '/games/rps' });
       await screen.findByRole('heading', { name: 'Quick' });
-      const seats = within(screen.getByRole('list', { name: 'Player results' })).getAllByRole('listitem');
+      const seats = within(screen.getByRole('list', { name: 'Player results' })).getAllByRole(
+        'listitem',
+      );
       expect(seats).toHaveLength(3);
       expect(seats[0]).toHaveTextContent('You');
       expect(seats[2]).toHaveTextContent('Identity-hidden seat');
@@ -97,9 +99,9 @@ describe('RPS presentation in the real game page', () => {
         expect(screen.getByText('Starting buy-in (actual input)').parentElement).toHaveTextContent(
           /General creditss*3 creditss*Game creditss*2 credits/,
         );
-        expect(screen.getByText('Ending cash-out in general credits').parentElement).toHaveTextContent(
-          '6 credits',
-        );
+        expect(
+          screen.getByText('Ending cash-out in general credits').parentElement,
+        ).toHaveTextContent('6 credits');
       } else {
         expect(view.container.querySelectorAll('.rps-result__seats svg')).toHaveLength(0);
         expect(screen.getAllByText('Not recorded for this historical result')).toHaveLength(5);
@@ -161,7 +163,7 @@ describe('RPS presentation in the real game page', () => {
     await waitFor(() => expect(view.container.querySelector('.rps-phase-flash')).not.toBeNull());
     expect(screen.getByRole('button', { name: 'Do not raise' })).toBeEnabled();
     expect(
-      screen.getByText('You are the dealer: raise or keep the current stake.'),
+      screen.getByText('You’re the dealer. Raise? No action means no raise.'),
     ).toBeInTheDocument();
     const flash = view.container.querySelector('.rps-phase-flash');
     frame('delta', next);

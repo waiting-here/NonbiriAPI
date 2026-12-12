@@ -229,14 +229,14 @@ function Round({
     counting = session?.countdown != null;
   const title =
     result?.status === 'completed'
-      ? t('这次，真的接住了', 'This time, you caught it')
+      ? t('这回换你，稳稳接住了！', 'Your turn to save the day!')
       : result?.status === 'cancelled'
         ? t('本局已中止，门票已退还', 'Game cancelled; entry refunded')
         : result?.status === 'abandoned'
           ? t('本局已放弃', 'Game abandoned')
           : state.cause === 'hp'
-            ? t('耐心暂时用完了', 'Patience ran out')
-            : t('再接几句就过关了', 'A few more catches next time');
+            ? t('耐心耗尽，这版先撤回', 'Out of patience. Take five.')
+            : t('还没凑够 600 分', 'Still short of 600 points');
   const resume = () =>
     asset === 'ready' &&
     void session?.beginCountdown(2).then(() => {
@@ -359,7 +359,7 @@ function Round({
                 {!session ? (
                   <div className="start-panel">
                     <span className="eyebrow">
-                      {t('今天的八股，真的会掉下来。', 'Today, the phrases really are falling.')}
+                      {t('你只问了句「在吗」。', 'All you said was “Hi.”')}
                     </span>
                     <h1>
                       {t('稳稳地', 'Catch you')}
@@ -370,9 +370,9 @@ function Round({
                       </i>
                     </h1>
                     <p className="intro">
-                      {t('接住那些熟悉的句子。', 'Catch those familiar phrases.')}
+                      {t('它回了八百字。接住白卡和金卡！', '800 words back. Catch white and gold!')}
                       <br />
-                      {t('红色错误卡，请让它落地。', 'Let the red error cards fall.')}
+                      {t('红色报错，让它自己落地。', 'Let the red errors drop.')}
                     </p>
                     <div className="start-rules">
                       <span>
@@ -471,15 +471,20 @@ function Round({
                       </>
                     ) : (
                       <>
-                        <p>{t('八股文已在半空待命。', 'The phrases are waiting mid-air.')}</p>
+                        <p>
+                          {t(
+                            '输出暂停。那半句还悬在空中。',
+                            'Output paused. Mid-sentence, mid-air.',
+                          )}
+                        </p>
                         <p className="paused-detail">
                           {session.busy
                             ? t('正在保存，请稍候。', 'Saving, please wait.')
                             : state.cause
                               ? t('正在保存最终成绩。', 'Saving the final result.')
                               : t(
-                                  '时间、道具和掉落物都已暂停。',
-                                  'Time, power-ups and cards are paused.',
+                                  '倒计时、道具和卡片都停了。开局 30 分钟后本局过期。',
+                                  'The clock, cards and power-ups are paused. The game still expires 30 minutes after you start.',
                                 )}
                         </p>
                         {!state.cause && (
@@ -617,7 +622,10 @@ function Round({
               </div>
             ))}
             <p className="prop-note">
-              {t('报错与道具的名称均为游戏梗。', 'Error and power-up names are game jokes.')}
+              {t(
+                '这里的 429 是游戏梗，管不到你的 API。',
+                'A 429 here is a game joke. It won’t slow your API.',
+              )}
             </p>
           </section>
           <section className="recent-box">
@@ -637,7 +645,7 @@ function Round({
                 ))
               ) : (
                 <li className="empty-recent">
-                  {t('“极其”正在来路上。', '“Extremely” is on its way.')}
+                  {t('正在生成第一个「极其」…', 'Generating the first “extremely”…')}
                 </li>
               )}
             </ul>
@@ -648,8 +656,8 @@ function Round({
             <span>{t('分', 'points')}</span>
             <p>
               {t(
-                '从一句八股开始，接出自己的名场面。',
-                'Start with one phrase. Catch your own golden moment.',
+                '你说「简短点」，它又列了十条。',
+                'You said “shorter.” It sent ten bullet points.',
               )}
             </p>
           </section>

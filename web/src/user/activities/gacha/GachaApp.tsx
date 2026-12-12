@@ -285,8 +285,8 @@ export function GachaApp({
         setNotice(
           result.message === 'receipt-expired'
             ? t(
-                '原操作已完成，明细已超过 180 天保留期；没有再次扣券。',
-                'The original action completed. Its detail has expired; no tickets were charged again.',
+                '上次已经抽过了。明细只保留 180 天，这次没有再扣券。',
+                'The original draw went through. Details expire after 180 days. No more tickets were spent.',
               )
             : operation.message || t('已完成', 'Done'),
         );
@@ -317,10 +317,7 @@ export function GachaApp({
         }
       } else {
         setError(
-          t(
-            '还未收到操作结果，请重试原操作。',
-            'The result has not arrived. Retry the original action.',
-          ),
+          t('还没收到结果。请重试，核对上一笔。', 'No result yet. Retry to check this request.'),
         );
       }
     } finally {
@@ -407,8 +404,8 @@ export function GachaApp({
       <Note tone="warn">
         <p>
           {t(
-            '上一笔操作的结果尚未确认，完成重试后即可继续。',
-            'The previous action is awaiting confirmation. Retry it to continue.',
+            '先核对上一笔。重试会沿用原来的记录，已经扣过的不会再扣。',
+            'Check the previous request before continuing. Retrying reuses its record and won’t charge you twice.',
           )}
         </p>
         <Button onClick={() => void act(pendingState.input, pendingState.message)}>
@@ -644,7 +641,7 @@ export function GachaApp({
                         ? t('常驻召唤 · 永久开放', 'STANDARD · ALWAYS OPEN')
                         : upcoming
                           ? t('限定召唤 · 尚未开始', 'LIMITED · NOT STARTED')
-                          : t('限定召唤 · 期间开放', 'LIMITED · FOR A MOMENT')}
+                          : t('限定召唤 · 限时开放', 'LIMITED · OPEN NOW')}
                     </span>
                     <ArtworkBadge artworkKey={'cover:' + pool.cover} />
                     <ArtworkUnavailable artworkKey={'cover:' + pool.cover} />
@@ -662,18 +659,18 @@ export function GachaApp({
                     <p className="gacha-banner__description">
                       {pool.kind === 'permanent'
                         ? t(
-                            '五位少女，万千日常。收藏属于你的悠哉时光。',
-                            'Five companions. Countless little moments. Start a collection of your own.',
+                            '翻开这一页，看看今天会遇见谁。',
+                            'Turn the page. Who will you meet today?',
                           )
                         : t(
-                            '本期限定角色登场，与常驻卡牌共同回应你的期待。',
-                            'Meet the featured companions alongside the permanent collection.',
+                            '这一期，奖池里既有限定卡，也有常驻卡。',
+                            'This pool includes the featured cards and the standard collection.',
                           )}
                     </p>
                     <span className="gacha-banner__tag">
                       {pool.kind === 'permanent'
                         ? t('全部常驻卡牌', 'All permanent cards')
-                        : t('同规则奖池共享保底', 'Shared pity within this rule group')}
+                        : t('规则相同的限定池共享保底', 'Shared pity for matching limited pools')}
                     </span>
                     {upcoming && (
                       <p className="gacha-banner__time">
@@ -833,8 +830,8 @@ export function GachaApp({
                 <div className="gacha-underbar">
                   <p>
                     {t(
-                      '每抽必得 1 张卡牌 · 重复卡自动转为同稀有度碎片',
-                      'One card every pull · duplicates become matching shards',
+                      '每抽 1 张卡 · 重复卡变成 1 枚碎片，SP 与 SSR 共用',
+                      'One card per pull · each duplicate gives one shard. SP shares SSR shards.',
                     )}
                   </p>
                   <Button variant="link" size="sm" onClick={() => setDialog('rules')}>
@@ -847,8 +844,8 @@ export function GachaApp({
                     <h3>{t('有些美好，要一起才完整', 'Some memories need everyone')}</h3>
                     <p>
                       {t(
-                        '集齐一个主题，解锁主题插画与特别回馈。',
-                        'Complete a theme to unlock its illustration and rewards.',
+                        '集齐主题就能看完整插画，记得在收藏册里领奖。',
+                        'Complete a theme for the full illustration. Claim your reward in the collection.',
                       )}
                     </p>
                   </div>
@@ -895,8 +892,8 @@ export function GachaApp({
           <footer className="gacha-footer">
             <p>
               {t(
-                '卡牌仅供收藏，不能交易或兑换积分。抽卡没有常规积分收益，集齐主题可领取一次性奖励。',
-                'Cards are collectibles and cannot be traded or redeemed for credits. Draws have no regular credit income; complete themes for one-time rewards.',
+                '抽卡没有常规积分收益，卡牌不能交易或换回积分。每集齐一个主题，可到收藏册领一次奖励。',
+                'Draws have no regular credit payout. You can’t trade cards or turn them into credits. Claim one reward per complete theme in your collection.',
               )}
             </p>
             <span>{t('悠哉 · 收集一点点开心', 'NONBIRI · COLLECT A LITTLE JOY')}</span>
@@ -1227,14 +1224,14 @@ export function GachaApp({
             {t(
               '每 ' +
                 pool.rules.sr_pity +
-                ' 抽内至少一张 SR 或 SSR；每 ' +
+                ' 抽内至少有一张 SR 或更高稀有度的卡。每 ' +
                 pool.rules.ssr_pity +
-                ' 抽内至少一张 SSR。抽中 SSR 同时重置两档计数。普通十连与单抽规则相同。',
+                ' 抽内至少有一张 SSR 档的卡。抽中 SSR 档同时重置两档计数。普通十连与单抽规则相同。',
               'At least SR within ' +
                 pool.rules.sr_pity +
-                ' pulls and SSR within ' +
+                ' pulls and an SSR-tier card within ' +
                 pool.rules.ssr_pity +
-                '. SSR resets both counters. Ten-pulls follow the same rules as single pulls.',
+                '. An SSR-tier card resets both counters. Regular ten-pulls follow the same rules as single pulls.',
             )}
           </p>
           <p>
@@ -1250,8 +1247,8 @@ export function GachaApp({
             <>
               <p>
                 {t(
-                  '规则完全相同的限定奖池共享进度并跨期继承；SR 与 SSR 的限定保证分别计算。',
-                  'Limited pools with identical rules share progress across periods. SR and SSR featured guarantees are independent.',
+                  '两期限定池的规则完全相同，保底进度就能接着算。SR、SSR 各算各的限定保证。',
+                  'Progress carries between limited pools with identical rules, even across events. SR and SSR each have their own featured guarantee.',
                 )}
               </p>
               {(['SR', 'SSR'] as const).map((rarity) => {
@@ -1279,8 +1276,8 @@ export function GachaApp({
               })}
               <p>
                 {t(
-                  '本池没有某档限定时，该档保证进度保持不变。SP 与 SSR 共用初始出率、小保底及 SSR 碎片，限定占比、未中次数与兑换价以当前配置为准。',
-                  'A pool without a featured rarity preserves that guarantee. SP uses the SSR rarity roll, hard pity and shards; featured share, misses and exchange price follow this configuration.',
+                  '本期奖池缺少某档限定卡时，保留该档限定保证进度。SP 和 SSR 共用初始出率、小保底和 SSR 碎片。限定占比、连续几次未中触发保证、兑换要多少碎片，都看本期规则。',
+                  'If a tier has no featured cards in this pool, its featured guarantee stays where it is. SP uses the SSR base odds, pity counter and shards. Check this pool for the featured share, miss limit and exchange price.',
                 )}
               </p>
             </>
@@ -1288,16 +1285,16 @@ export function GachaApp({
           <Fold title={t('新手、签到与碎片', 'Welcome gifts, check-in and shards')}>
             <p>
               {t(
-                '首次进入赠送 10 张常驻抽奖券，首次常驻十连至少获得一张 SSR；先单抽不消耗资格。每日可分别手动领取 1 张常驻券和 1 张限定券，两种都可领，按站点时区零点刷新。每张重复卡自动转为 1 枚同稀有度卡牌碎片。',
-                'Receive 10 standard tickets on your first visit. Your first standard ten-pull includes at least one SSR; single pulls do not use this guarantee. Claim one standard ticket and one limited ticket with separate daily check-in buttons. Both can be claimed each site day. Each duplicate becomes one matching rarity shard.',
+                '第一次来送 10 张常驻券。首次常驻十连至少有 1 张 SSR，先单抽也不会用掉这个机会。每天可手动领 1 张常驻券和 1 张限定券，两个签到按钮都记得点。按站点时区零点刷新。每张重复卡自动换成 1 枚对应碎片，重复 SP 给的是 SSR 碎片。',
+                'Your first visit comes with 10 standard tickets. Your first standard ten-pull guarantees at least one SSR, even if you’ve made single pulls. Use both check-in buttons for one standard and one limited ticket each day. They reset at midnight in the site time zone. Each duplicate becomes one shard of its tier. SP duplicates give SSR shards.',
               )}
             </p>
           </Fold>
           <Fold title={t('收集与记录', 'Collection and records')}>
             <p>
               {t(
-                '卡牌仅供收藏，无积分返还或交易功能。集齐主题自动解锁插画，可手动领取一次票券、10 捐赠回馈和 10,000 悠哉积分；常驻主题发放游戏积分，其他主题发放通用积分。抽卡逐条明细保留 180 天，收藏、保底和领取状态在账号存在期间长期保留。',
-                'Cards are collectibles with no credit redemption or trading. A complete theme unlocks its illustration immediately; claim its ticket, 10 donation credit and 10,000 credits once. Permanent themes grant game credits; all other themes grant general credits. Draw details are kept for 180 days. Collection, pity and claim status remain while your account exists.',
+                '卡牌只供收藏，不能交易或换回积分。集齐一个主题，插画自动解锁。去收藏册手动领一次抽奖券、10 捐赠回馈和 10,000 悠哉积分。常驻主题给游戏积分，其他主题给通用积分。抽卡明细保留 180 天。只要账号还在，收藏、保底和领奖进度都会保留。',
+                'You can’t trade or redeem cards. Completing a theme unlocks its illustration. In your collection, claim a ticket, 10 donation credits and 10,000 credits once per theme. Permanent themes pay game credits. Others pay general credits. Draw details last 180 days. Your collection, guarantees and claim status stay with your account.',
               )}
             </p>
           </Fold>

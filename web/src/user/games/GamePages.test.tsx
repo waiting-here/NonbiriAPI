@@ -210,7 +210,7 @@ describe('beta.1 game pages', () => {
     act(() =>
       view.queryClient.setQueryData(linkLinkKeys.current, normalizeLinkLinkCurrent(terminal)),
     );
-    await screen.findByText('Time ran out');
+    await screen.findByText('Time’s up. Count those pairs!');
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     act(() => document.dispatchEvent(new Event('visibilitychange')));
     expect(audio.play.mock.calls).toEqual([['link_match', { chain: 1 }]]);
@@ -267,7 +267,7 @@ describe('beta.1 game pages', () => {
         }),
       ),
     );
-    await screen.findByText('Your catch is on its way');
+    await screen.findByText('The float’s bobbing…');
     const result = {
       ...fishingResult(),
       batch_id: batch,
@@ -318,7 +318,7 @@ describe('beta.1 game pages', () => {
         }),
       ),
     );
-    await screen.findByText('Your catch is on its way');
+    await screen.findByText('The float’s bobbing…');
     act(() =>
       view.queryClient.setQueryData(
         fishingKeys.state,
@@ -350,10 +350,10 @@ describe('beta.1 game pages', () => {
     expect(await screen.findAllByText('Open')).toHaveLength(2);
     expect(rendered.container.querySelectorAll('.game-center-card.is-closed')).toHaveLength(8);
     expect(rendered.container.querySelector('.game-center-card--linklink')).toHaveTextContent(
-      'From 3 credits',
+      'From 3 cr.',
     );
     expect(rendered.container.querySelector('.game-center-card--rps')).toHaveTextContent(
-      'View play options and costs',
+      'Modes & fees',
     );
     expect(
       rendered.container.querySelector('.game-center-card--likes .game-card-meta'),
@@ -414,14 +414,14 @@ describe('beta.1 game pages', () => {
     });
     await screen.findByRole('heading', { name: 'Games' });
     const card = (id: string) => view.container.querySelector('.game-center-card--' + id);
-    await waitFor(() => expect(card('fishing')).toHaveTextContent('From 2 credits'));
-    expect(card('linklink')).toHaveTextContent('From 2 credits');
-    expect(card('bidding')).toHaveTextContent('From 3,000 credits');
+    await waitFor(() => expect(card('fishing')).toHaveTextContent('From 2 cr.'));
+    expect(card('linklink')).toHaveTextContent('From 2 cr.');
+    expect(card('bidding')).toHaveTextContent('From 3,000 cr.');
     expect(card('steadycatch')).toHaveTextContent('Free play');
     expect(card('steadycatch')).toHaveTextContent('No credit rewards');
     expect(card('linklink')).toHaveTextContent('No credit rewards');
     expect(card('lakenotes')).toHaveTextContent('No credit rewards');
-    expect(card('rps')).toHaveTextContent('View play options and costs');
+    expect(card('rps')).toHaveTextContent('Modes & fees');
   });
 
   it.each([true, false])(
@@ -813,23 +813,21 @@ describe('beta.1 game pages', () => {
     expect(screen.getAllByText(`${length} cm`).length).toBeGreaterThan(0);
     const leaderboardTabs = screen.getByRole('tablist', { name: 'Choose a leaderboard' });
     expect(within(leaderboardTabs).getAllByRole('tab')[0]).toHaveTextContent(
-      'Largest single catch',
+      'Longest single catch',
     );
     expect(
-      within(leaderboardTabs).getByRole('tab', { name: 'Largest single catch' }),
+      within(leaderboardTabs).getByRole('tab', { name: 'Longest single catch' }),
     ).toHaveAttribute('aria-selected', 'true');
-    const periodTabs = screen.getByRole('tablist', { name: 'Largest single catch' });
-    expect(within(periodTabs).getAllByRole('tab')[0]).toHaveTextContent('Rolling 30-day window');
-    expect(screen.getByRole('tab', { name: 'Rolling 30-day window' })).toHaveAttribute(
+    const periodTabs = screen.getByRole('tablist', { name: 'Longest single catch' });
+    expect(within(periodTabs).getAllByRole('tab')[0]).toHaveTextContent('Last 30 days');
+    expect(screen.getByRole('tab', { name: 'Last 30 days' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    expect(
-      await screen.findByRole('heading', { name: 'Largest single catch · last 30 days' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Longest in 30 days' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Largest single catches from the last 30 days, showing the top 20 and your position.',
+        'The 20 longest catches in the last 30 days and your rank, measured in centimetres.',
       ),
     ).toBeInTheDocument();
     expect(
@@ -837,10 +835,10 @@ describe('beta.1 game pages', () => {
         String(input).endsWith('/api/games/fishing/leaderboard?board=recent_single'),
       ),
     ).toBe(true);
-    expect(screen.getByRole('tabpanel', { name: 'Rolling 30-day window' })).toHaveTextContent(
+    expect(screen.getByRole('tabpanel', { name: 'Last 30 days' })).toHaveTextContent(
       `Blue fat fish · Koi · ${length} cm`,
     );
-    expect(screen.getByRole('tabpanel', { name: 'Rolling 30-day window' })).not.toHaveTextContent(
+    expect(screen.getByRole('tabpanel', { name: 'Last 30 days' })).not.toHaveTextContent(
       'Original legendary species:',
     );
 
@@ -849,7 +847,9 @@ describe('beta.1 game pages', () => {
     ).toBe(false);
     await rendered.user.click(screen.getByRole('tab', { name: 'Historical board' }));
     expect(
-      screen.getByText('Historical largest single catches, showing the top 20 and your position.'),
+      screen.getByText(
+        'The 20 longest catches of all time and your rank, measured in centimetres.',
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole('tabpanel', { name: 'Historical board' })).toHaveTextContent(
       `Blue fat fish · Koi · ${length} cm`,
@@ -938,17 +938,15 @@ describe('beta.1 game pages', () => {
         screen.getByRole('list', { name: /Your catch is ready|收获已揭晓/ }),
       ).toHaveTextContent('Whitebait'),
     );
-    const retry = await screen.findByRole('button', { name: 'Retry marking as viewed' });
-    expect(screen.getByText(/result could not be marked viewed/i)).toBeInTheDocument();
+    const retry = await screen.findByRole('button', { name: 'Save progress again' });
+    expect(screen.getByText(/we couldn’t save your place/i)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: /Your catch is ready|收获已揭晓/ })).toHaveTextContent(
       'Whitebait',
     );
     expect(screen.getByRole('button', { name: 'Start fishing' })).toBeEnabled();
     await rendered.user.click(retry);
     await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'Retry marking as viewed' }),
-      ).not.toBeInTheDocument(),
+      expect(screen.queryByRole('button', { name: 'Save progress again' })).not.toBeInTheDocument(),
     );
     expect(screen.getByRole('list', { name: /Your catch is ready|收获已揭晓/ })).toHaveTextContent(
       'Whitebait',
@@ -1002,7 +1000,7 @@ describe('beta.1 game pages', () => {
       route: '/games/fishing',
       role: 'user',
     });
-    await view.user.click(await screen.findByRole('button', { name: 'Continue fishing' }));
+    await view.user.click(await screen.findByRole('button', { name: 'See last catch' }));
     await view.user.click(await screen.findByRole('button', { name: 'Check this operation' }));
     await waitFor(() => expect(checkedAfterACK).toBe(true), { timeout: 2500 });
     await waitFor(() =>
@@ -1091,10 +1089,10 @@ describe('beta.1 game pages', () => {
       route: '/games/fishing',
       role: 'user',
     });
-    await rendered.user.click(await screen.findByRole('button', { name: 'Continue fishing' }));
+    await rendered.user.click(await screen.findByRole('button', { name: 'See last catch' }));
     expect(await screen.findByText(/result could not be confirmed/i)).toBeInTheDocument();
     const replay = screen
-      .getAllByRole('button', { name: 'Continue fishing' })
+      .getAllByRole('button', { name: 'See last catch' })
       .find((button) => !(button as HTMLButtonElement).disabled);
     expect(replay).toBeDefined();
     await rendered.user.click(replay!);
@@ -1168,7 +1166,7 @@ describe('beta.1 game pages', () => {
       route: '/games/linklink',
       role: 'user',
     });
-    const button = await screen.findByRole('button', { name: 'Hint / Refresh (2 left)' });
+    const button = await screen.findByRole('button', { name: 'Hint / shuffle (2 left)' });
     await waitFor(() => expect(button).toBeEnabled());
     await rendered.user.click(button);
     expect(button).toBeDisabled();
@@ -1193,7 +1191,7 @@ describe('beta.1 game pages', () => {
         ),
       ),
     );
-    expect(await screen.findByRole('button', { name: 'Hint / Refresh (1 left)' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Hint / shuffle (1 left)' })).toBeEnabled();
     const grid = screen.getByRole('grid');
     expect(grid.querySelectorAll('.is-hinted')).toHaveLength(2);
     expect(grid.querySelector('.linklink-match-effect.is-hint polyline')).toBeInTheDocument();
@@ -1291,12 +1289,11 @@ describe('beta.1 game pages', () => {
     for (const spec of ['6x8', '8x8', '10x10']) {
       await rendered.user.selectOptions(screen.getByRole('combobox', { name: 'Board size' }), spec);
       for (const days of ['7', '30']) {
-        await rendered.user.selectOptions(
-          screen.getByRole('combobox', { name: 'Time window' }),
-          days,
-        );
+        await rendered.user.selectOptions(screen.getByRole('combobox', { name: 'Period' }), days);
         await waitFor(() =>
-          expect(screen.getByText('No qualifying scores in this window yet.')).toBeInTheDocument(),
+          expect(
+            screen.getByText('No clears for this board size in that period.'),
+          ).toBeInTheDocument(),
         );
         expect(
           screen.getByRole('heading', { name: `Best single-game score in the past ${days} days` }),
@@ -1380,7 +1377,7 @@ describe('beta.1 game pages', () => {
     await waitFor(() => expect(cells[0]).toBeEnabled());
     await rendered.user.click(cells[0]);
     expect(
-      screen.getByText('Pick the same picture again, or tap the selected tile to cancel.'),
+      screen.getByText('Pick its twin, or tap the same tile again to deselect it.'),
     ).toBeInTheDocument();
     expect(cells[0]).toHaveAttribute('aria-selected', 'true');
     await rendered.user.click(screen.getByRole('button', { name: 'How to play' }));
@@ -1465,9 +1462,9 @@ describe('beta.1 game pages', () => {
       locale: 'zh',
       role: 'user',
     });
-    expect(await screen.findByText('棋盘已完成')).toBeInTheDocument();
+    expect(await screen.findByText('最后一对，消掉啦！')).toBeInTheDocument();
     expect(screen.getByText('本局用时').parentElement).toHaveTextContent('140 秒');
-    expect(screen.getByText('结束时剩余时间').parentElement).toHaveTextContent('10 秒');
+    expect(screen.getByText('剩余时间').parentElement).toHaveTextContent('10 秒');
     expect(screen.getByText('表现分').parentElement).toHaveTextContent('2,410');
     await rendered.user.click(screen.getByRole('button', { name: '玩法说明' }));
     const rules = screen.getByRole('dialog', { name: '连连看怎么玩' });
@@ -1480,7 +1477,7 @@ describe('beta.1 game pages', () => {
     expect(within(start).queryByRole('button', { name: '继续游玩' })).not.toBeInTheDocument();
     await rendered.user.click(within(start).getByRole('button', { name: '关闭' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(screen.getByText('棋盘已完成')).toBeInTheDocument();
+    expect(screen.getByText('最后一对，消掉啦！')).toBeInTheDocument();
   });
 
   it('renders three viewer-aware RPS seats and only the current gesture action', async () => {
@@ -1723,7 +1720,7 @@ describe('beta.1 game pages', () => {
       return fixtures(input, init);
     });
     await renderWithProviders(<RPSGame />, { station: 'user', route: '/games/rps', role: 'user' });
-    expect(await screen.findByText('Waiting for two other players…')).toBeInTheDocument();
+    expect(await screen.findByText('Waiting for the other seats to fill…')).toBeInTheDocument();
     matched = true;
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rock' })).toBeEnabled(), {
       timeout: 2500,

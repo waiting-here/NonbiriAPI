@@ -57,7 +57,7 @@ export function checkpointOptions(saved: Voyage, selected: number, platform: Har
   const keep = `<section class="ticket-option">
       <div>
         <h3>${voyageName(saved.mode, oldLevel)} · 免费续玩</h3>
-        <p>${clockText(saved.elapsed_seconds ?? 0)} · ${Math.round(saved.score).toLocaleString('zh-CN')} 分 · 选卡后用掉存档点</p>
+        <p>${clockText(saved.elapsed_seconds ?? 0)} · ${Math.round(saved.score).toLocaleString('zh-CN')} 分 · 选卡后消耗这个存档点</p>
         <p class="ticket-reward">本局已锁定 · ${bonuses(saved.mode, oldLevel, platform, saved)}</p>
       </div>
       <button class="gold" data-action="continue-save">继续上次选卡</button>
@@ -68,7 +68,7 @@ export function checkpointOptions(saved: Voyage, selected: number, platform: Har
     `<section class="ticket-option">
       <div>
         <h3>新开${voyageName(nextMode, selected)} · 门票 ${escapeText(platform.config.price)} 积分</h3>
-        <p>购票成功后，旧存档按阵亡结算。购票失败会保留存档。</p>
+        <p>买到新票，旧存档就按阵亡结算，不能再续玩。买票失败会保留旧存档。</p>
         <p class="ticket-reward">${bonuses(nextMode, selected, platform)}</p>
       </div>
       <button class="ghost" data-action="discard-save">购票并替换存档</button>

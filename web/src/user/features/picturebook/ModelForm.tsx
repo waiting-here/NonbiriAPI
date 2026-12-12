@@ -137,8 +137,8 @@ function Fields({
       {uncertain ? (
         <p role="status">
           {t(
-            '提交结果尚未确认。请重试同一次提交；内容和价格保持原样，不会重复扣币。',
-            'The submission result is unconfirmed. Retry the same submission with its original content and price; it will not charge twice.',
+            '还没收到提交结果。请重试，系统会用原来的内容和价格核对这一单，不会重复扣画材。',
+            'No confirmation yet. Retry this order with the same content and price. You won’t spend supplies twice.',
           )}
         </p>
       ) : null}
