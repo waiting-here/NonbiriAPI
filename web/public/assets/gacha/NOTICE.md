@@ -45,7 +45,7 @@ Summer Fireworks uses a clean night-sky backing and repaired foliage beneath
 finite, separately drawn firework volleys. Trails fade completely before a quiet
 interval; the static illustrations retain their original painted fireworks.
 
-All cards now have retained background and foreground inputs. Forty ordinary card foregrounds, twenty character-free theme backgrounds, and the registered foregrounds and plates for group illustrations and covers were derived from the established artwork. `composition.json` records source-over composition and retained rare-card layers. Native generated portraits are 1024×1536; native landscape dimensions are recorded per theme below. Larger derivatives are resampled from these inputs and do not add native detail.
+All cards now have retained background and foreground inputs. Forty ordinary card foregrounds, twenty character-free theme backgrounds, and the registered foregrounds and plates for group illustrations and covers were derived from the established artwork. `composition.json` records source-over composition and retained rare-card layers. Source canvas sizes vary by theme. The notes below distinguish original dimensions from delivery sizes. Larger derivatives are resampled from these inputs and do not add native detail.
 
 A Date in the Snow contains five adult characters in non-explicit Christmas attire, with varied standing and seated poses. Each native 1024 × 1536 transparent portrait is inset to preserve motion margins; registered closed-eye edits contribute only eye pixels. ChatGPT and DeepSeek wear white stockings, GLM wears black stockings without glasses, and Claude and Gemini retain bare legs. ChatGPT stands with both shoes grounded and wears a green high-neck top with a separate skirt. Her skin, hands and accessories use softer material shading; the revised RGB is registered to the approved silhouette to preserve clean transparent edges. GLM offers a gift with both hands while Gemini holds a raised star ornament. DeepSeek is redrawn with a lively expression, a whale-themed navy and ivory dress, layered embroidered panels and a snow globe; her adult proportions and identity refer to her established Wandering Free portrait. Her new face, hand contacts, footwear, hair, cloth and left-facing tail use freshly registered motion regions. The native 1536 × 1024 drawing-room background keeps falling snow outside its windows. The five characters gather closely around Claude's chair; separate group and cover compositions retain foreground and background layers. Standard cards are 1024 × 1536, thumbnails 320 × 480 and landscapes 1672 × 941; 2560 × 3840 and 3840 × 2160 variants use high-quality Canvas2D resampling. Localized breathing, hair, fabric and companion movement preserve hands, feet, props and the chair. This theme adds no site appearance.
 
@@ -121,6 +121,33 @@ Heartfelt moments keep each portrait's registered static scenery behind its char
 The retained portrait sources are 1024 × 1536; the group source is 1536 × 864 and the cover is 1920 × 1080. Their standard portraits, 320 × 480 thumbnails and 1672 × 941 landscapes keep the accepted framing. The 2560 × 3840 portrait and 3840 × 2160 group derivatives use resampling, not additional native detail. The cover's large foreground reuses its existing enhanced source with the current cleaned alpha and the same adopted background. Open, half-closed and closed eye inputs share the source coordinates; only the face region is retained in the two alternate product textures to avoid downloading duplicate body pixels. A localized face edit removes an unintended lash extension. The original background and character sources remain separate; the group and cover each retain a combined character-and-prop foreground.
 
 Private Encore contains three adult characters, Gemini, GLM and DeepSeek, with nudity. Its cards, illustration, cover, thumbnails, alternate scene images and all motion derivatives are classified R-18 and follow the same administrator content switch. The three limited SSR cards share the standard seasonal pool rules and do not unlock a dedicated site appearance. Registered eyelid contours restrict blinking to each eye opening; accessory tips use fixed attachment points. Stage spots, curtain washes, fixture glows and floor projections use independent continuous periods. Occasional party poppers launch folded paper and curling ribbons with ballistic flight, flutter, full fade-out and quiet intervals; no debris accumulates. Standard portraits are 1024 × 1536 and enhanced portraits are 2560 × 3840. Localized shoe corrections and newly generated empty stage plates were assembled with the supplied character layers; individual contact shadows anchor shoes, stool legs and the microphone base to a continuous floor. Illustration and cover use separate registered layouts. The development-only preview displays all artwork directly. DeepSeek’s opaque shoe connectors and satin sleeve material were refined from isolated neutral clothing crops. Card-based Heartfelt Moments for Sweet Hide-and-Seek, A Date in the Snow and Private Encore now combine a full-viewport empty scene with separate animated characters and registered contact shadows; these SSR scene backgrounds remain static.
+
+## Year of the Sheep
+
+The ten Lunar New Year SP cards each depict one of the project's five original
+adult women. Each title has its own portrait, wide illustration, pool cover
+and light and dark site appearance.
+
+| Character | General | R-18 (adult nudity) |
+| --- | --- | --- |
+| GLM | Spring in Ink | A Seal in Your Palm |
+| Claude | Paper Cut for Two | After Midnight |
+| ChatGPT | Follow the Chime | Hush, Little Bell |
+| DeepSeek | A River of Lanterns | A Glimpse of Spring |
+| Gemini | Spring’s First Chime | An Armful of Stars |
+
+The five adult titles retain the R-18 classification across all derivatives,
+including thumbnails, cover and illustration variants, Heartfelt moments,
+appearance backgrounds and animation layers. The public distribution includes
+these files. Both sites disable their display by default.
+
+The character, closed eyes and separate accessories use layers under `motion/`.
+Contact shadows are under `moment/`, with day and night backgrounds under
+`appearances/`. The corresponding large derivatives use `hires/`. Standard
+cards measure 1024 × 1536, thumbnails 256 × 384 and landscapes 1672 × 941.
+Larger card and landscape exports measure 2560 × 3840 and 3840 × 2160
+respectively. These are delivery sizes. The original layers retain the
+proportions of each composition.
 
 ## Moment-only expanded frames
 

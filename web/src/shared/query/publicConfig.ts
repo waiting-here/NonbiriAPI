@@ -183,9 +183,9 @@ export function publicConfigOptions(path = '/api/config') {
         throw new ApiError('invalid_response', 'The server returned an invalid response.', 200);
       return normalizePublicConfig(payload);
     },
-    // Operator changes are infrequent and the response is no-store; a short
-    // staleTime keeps a name/logo flip visible on reload without hammering.
+    // Recheck the artwork policy when returning to a stale tab without polling.
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 }

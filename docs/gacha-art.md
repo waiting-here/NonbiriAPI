@@ -4,7 +4,6 @@ This standard applies to every existing and future Gacha Simulator card. Rarity 
 
 ## Content classification
 
-
 All five original Gacha Simulator characters (ChatGPT, Claude, DeepSeek, Gemini and GLM) are adult women aged 18 or older. Their ages are the same in the regular and chibi art styles.
 
 `internal/artwork/catalog.json` is the shared Go and browser classification
@@ -38,6 +37,30 @@ the public source distribution and remains disabled by default in the product.
 Heartfelt moments retain each card's aligned static scenery behind the animated
 character so the hand-to-door and foreground contact points remain supported.
 
+### Year of the Sheep
+
+Each of the [ten Lunar New Year SP themes](gacha.md#year-of-the-sheep) has a
+single character, a card, a separately framed wide illustration and pool
+cover, and a dedicated light and dark site appearance. The general and R-18
+editions use distinct card and theme IDs. The adult editions contain nudity.
+Rate each card, illustration, cover and appearance, including every thumbnail,
+background, shadow, eye layer, accessory and high-resolution derivative.
+A general edition must be usable with R-18 artwork disabled.
+
+Under the gacha asset root, `motion/<card-id>/` holds the character, registered
+closed eyes and any separate accessories. `moment/<card-id>/` holds the contact
+shadow. `appearances/` supplies the light and dark scene backgrounds. Keep the
+same registrations for larger exports under `hires/`. Use each finished
+composition's dimensions when placing the layers. The card's output size does
+not determine the original character canvas.
+
+For these themes, choosing the card, illustration or cover in Heartfelt
+moments brings the same scene to life, with both character and environmental
+motion. Check the two color modes, pause and reduced motion in both Heartfelt
+moments and the dedicated appearance. Verify that the collection keeps the
+original still illustration and pool cover. The [asset notice](../web/public/assets/gacha/NOTICE.md#year-of-the-sheep)
+lists the editions and delivery sizes.
+
 ## Artwork and identity
 
 A Date in the Snow adds five general-rated limited SSR portraits. Its Christmas
@@ -70,7 +93,7 @@ Keep the objects that make an action coherent in the same registered foreground:
 
 Existing N/R/SR cards use separate theme backgrounds and character layers. Existing group illustrations and covers retain their original cast compositions as registered foreground layers. Existing SSR/SP character, eyelid and scene layers remain reusable. The asset composition manifest records the inputs and placement. Keep the former flattened masters in the local archive.
 
-SSR card backgrounds stay static while their characters animate. SP also requires coordinated background animation and the complete dedicated site appearance. Heartfelt moments uses a static theme background for every selected card, including SP, and only animates SSR/SP characters.
+SSR card backgrounds stay static while their characters animate. SP also requires coordinated background animation and the complete dedicated site appearance. In Heartfelt moments, earlier cards keep a static background and only SSR/SP characters animate. The [Year of the Sheep](#year-of-the-sheep) scenes also animate the surroundings.
 
 New SSR and SP motion should remain visible at the actual desktop and phone
 display sizes. Combine anatomically constrained breathing with pose-appropriate
@@ -143,9 +166,9 @@ Keep loops continuous in both position and velocity. Preserve a complete static 
 
 ## Themes and companion illustrations
 
-Ordinary themes contain the established five-character set with a common rarity and art direction. Every SP theme contains one character card; obtaining that card completes its theme. Published membership is immutable; additions belong to new themes.
+Most non-SP themes contain all five characters with a common rarity and art direction. Sweet Hide-and-Seek has two cards and Private Encore has three. Every SP theme contains one character card. Obtaining that card completes its theme. Published membership is immutable; additions belong to new themes.
 
-Every theme has a separate 16:9 appreciation illustration. Ordinary themes use a coherent group scene based on the five approved portraits; SP uses a dedicated scene for its single character. Do not substitute a row of portrait crops. Show a blurred preview and collection progress before completion; show the full clear illustration immediately on completion. Ticket, credit and donation-credit rewards are claimed separately.
+Every theme has a separate 16:9 appreciation illustration. Multi-card themes use a coherent group scene based on their approved portraits. SP uses a dedicated scene for its single character. Do not substitute a row of portrait crops. Show a blurred preview and collection progress before completion; show the full clear illustration immediately on completion. Ticket, credit and donation-credit rewards are claimed separately.
 
 Pool covers use independent compositions and safe desktop/mobile crops. They do not expose the complete locked appreciation illustration or bake configurable pool names into the image.
 
