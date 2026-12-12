@@ -7,7 +7,6 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
-	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
 func TestKnownUsageChargesBeyondReservation(t *testing.T) {
@@ -16,24 +15,7 @@ func TestKnownUsageChargesBeyondReservation(t *testing.T) {
 			e := newCharityTestEnv(t)
 			rail := e.billingRail(t)
 			ctx := context.Background()
-			tx := beginTestTx(t, e.store.DB())
-			defer tx.Rollback()
-			caller, err := ledger.UserAccount(ctx, tx, e.callerID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			external, err := ledger.CodedAccount(ctx, tx, "external")
-			if err != nil {
-				t.Fatal(err)
-			}
-			plan, err := ledger.NewAdminUserAdjustment(ledger.Meta{OperationID: mustOpaqueID(t, "op_"), ActorUserID: e.callerID, CreatedAt: charityTestNow}, caller.ID, external.ID, ledger.AmountFromMilli(-9995), 0, ledger.Amount{}, "leave only the reservation")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := ledger.Apply(ctx, tx, plan); err != nil {
-				t.Fatal(err)
-			}
-			commitTestTx(t, tx)
+			e.setBillingBalance(t, 5)
 
 			request := e.billingRequest(t, rail, e.tokenModel, 5, 1, route)
 			e.billingBalance(t, e.callerID, 0)
@@ -54,6 +36,7 @@ func TestKnownUsageChargesBeyondReservation(t *testing.T) {
 			}
 			e.billingBalance(t, e.callerID, -2)
 			e.billingBalance(t, e.donorID, 10004)
+			e.requirePending(t, 5, 0, 1)
 
 			var original, charge, price, reward, tokens, calls int64
 			if err := e.store.DB().QueryRow(`SELECT cr.original_charge_milli,cr.user_charge_milli,u.price_actual_milli,c.donor_reward_actual_milli,u.tokens_actual,u.calls_actual FROM charity_reservations cr JOIN dispatch_claims c ON c.logical_request_id=cr.logical_request_id JOIN donation_usage_reservations u ON u.claim_id=c.id WHERE cr.logical_request_id=?`, request.ID).Scan(&original, &charge, &price, &reward, &tokens, &calls); err != nil {
@@ -125,6 +108,7 @@ func TestMixedUnknownUsageKeepsReservationCap(t *testing.T) {
 	}
 	e.billingBalance(t, e.callerID, 9995)
 	e.billingBalance(t, e.donorID, 10004)
+	e.requirePending(t, 5, 0, 1)
 	var original, charge, unknown int
 	if err := e.store.DB().QueryRow(`SELECT original_charge_milli,user_charge_milli,usage_unknown FROM charity_reservations WHERE logical_request_id=?`, request.ID).Scan(&original, &charge, &unknown); err != nil {
 		t.Fatal(err)

@@ -21,9 +21,11 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/credits"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
+	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/sessionheader"
@@ -1143,7 +1145,10 @@ func (s *Service) CompleteRequest(ctx context.Context, tx *sql.Tx, input claim.C
 		return claim.ErrInvalidInput
 	}
 	var state string
-	if err := tx.QueryRowContext(ctx, `SELECT state FROM charity_reservations WHERE logical_request_id=?`, input.RequestID).Scan(&state); err != nil {
+	var caller sql.NullInt64
+	var reserved int64
+	if err := tx.QueryRowContext(ctx, `SELECT state,user_id,user_reserved_milli FROM charity_reservations
+WHERE logical_request_id=?`, input.RequestID).Scan(&state, &caller, &reserved); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return claim.ErrNotFound
 		}
@@ -1192,9 +1197,34 @@ user_charge_milli=?,finalized_at=?,updated_at=? WHERE logical_request_id=? AND s
 		return err
 	}
 	if input.Disposition == claim.AccountingCommit {
+		if err := charge.accrueTx(ctx, tx, caller, reserved, input.CompletedAt); err != nil {
+			return fmt.Errorf("charity: accrue settled charge: %w", err)
+		}
 		return recordModelOutcome(ctx, tx, input.RequestID, input.Caller.Class == claim.ResultSuccess, input.CompletedAt)
 	}
 	return nil
+}
+
+// ConsumeReserved runs this callback once, just before the settlement postings.
+// The reservation was already funded. Only a live caller's positive balance
+// can cover an overage. Later deposits have no attribution to individual debts.
+func (c requestCharge) accrueTx(ctx context.Context, tx *sql.Tx, caller sql.NullInt64, reserved, at int64) error {
+	paid := min(c.charge, reserved)
+	if extra := c.charge - paid; extra > 0 && caller.Valid {
+		wallet, err := ledger.UserAccount(ctx, tx, caller.Int64)
+		if err != nil {
+			return err
+		}
+		if wallet.Balance.Sign() > 0 {
+			// Wallets can be wider than the largest single charge.
+			if available := wallet.Balance.Big(); available.Cmp(big.NewInt(extra)) < 0 {
+				extra = available.Int64()
+			}
+			paid += extra
+		}
+	}
+	ordinary := min(paid, c.charge-c.fine)
+	return creditfund.AccrueTx(ctx, tx, ordinary, paid-ordinary, at)
 }
 
 // RequestCharge computes the caller settlement inside the claim transaction.

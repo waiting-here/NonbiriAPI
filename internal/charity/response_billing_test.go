@@ -158,6 +158,11 @@ func testResponseBillingRecovery(t *testing.T, route claim.RouteKind) {
 					}
 					e.billingBalance(t, e.callerID, 10000-wantCharge)
 					e.billingBalance(t, e.donorID, 10000)
+					if started {
+						e.requirePending(t, wantCharge, 0, 1)
+					} else {
+						e.requirePending(t, 0, 0, 0)
+					}
 					var actualPrice, actualCalls, actualTokens, charge int64
 					if err := e.store.DB().QueryRow(`SELECT u.price_actual_milli,u.calls_actual,u.tokens_actual,cr.user_charge_milli FROM donation_usage_reservations u JOIN dispatch_claims c ON c.id=u.claim_id JOIN charity_reservations cr ON cr.logical_request_id=c.logical_request_id WHERE c.id=?`, handle.ClaimID()).Scan(&actualPrice, &actualCalls, &actualTokens, &charge); err != nil {
 						t.Fatal(err)
@@ -205,6 +210,7 @@ func TestResponseBillingRetryIgnoresUnknownUsageBeforeResponse(t *testing.T) {
 	}
 	e.billingBalance(t, e.callerID, 9996)
 	e.billingBalance(t, e.donorID, 10002)
+	e.requirePending(t, 4, 0, 1)
 	var unknown int
 	if err := e.store.DB().QueryRow(`SELECT usage_unknown FROM charity_reservations WHERE logical_request_id=?`, request.ID).Scan(&unknown); err != nil || unknown != 0 {
 		t.Fatalf("pre-response failure poisoned billable usage: %d %v", unknown, err)
