@@ -20,7 +20,17 @@
     "q": "backgrounds/q.webp",
     "s": "backgrounds/s.webp",
     "t": "backgrounds/t.webp",
-    "u": "backgrounds/u.webp"
+    "u": "backgrounds/u.webp",
+    "v": "appearances/ink-spring-light.webp",
+    "w": "appearances/paper-pair-light.webp",
+    "x": "appearances/bell-call-light.webp",
+    "y": "appearances/star-river-light.webp",
+    "z": "appearances/first-spring-light.webp",
+    "aa": "appearances/palm-seal-light.webp",
+    "ab": "appearances/after-midnight-light.webp",
+    "ac": "appearances/hush-bell-light.webp",
+    "ad": "appearances/spring-tide-light.webp",
+    "ae": "appearances/star-embrace-light.webp"
   },
   "characters": {
     "a-chatgpt": "layers/a-chatgpt.webp",
@@ -94,7 +104,17 @@
     "t-gemini": "motion/t-gemini/hero.webp",
     "u-gemini": "motion/u-gemini/hero.webp",
     "u-glm": "motion/u-glm/hero.webp",
-    "u-deepseek": "motion/u-deepseek/hero.webp"
+    "u-deepseek": "motion/u-deepseek/hero.webp",
+    "v-glm": "motion/v-glm/hero.webp",
+    "w-claude": "motion/w-claude/hero.webp",
+    "x-chatgpt": "motion/x-chatgpt/hero.webp",
+    "y-deepseek": "motion/y-deepseek/hero.webp",
+    "z-gemini": "motion/z-gemini/hero.webp",
+    "aa-glm": "motion/aa-glm/hero.webp",
+    "ab-claude": "motion/ab-claude/hero.webp",
+    "ac-chatgpt": "motion/ac-chatgpt/hero.webp",
+    "ad-deepseek": "motion/ad-deepseek/hero.webp",
+    "ae-gemini": "motion/ae-gemini/hero.webp"
   },
   "cards": {
     "a-chatgpt": {
@@ -2492,6 +2512,621 @@
           }
         }
       }
+    },
+    "v-glm": {
+      "source": "registered-motion-layers",
+      "background": "appearances/ink-spring-light.webp",
+      "character": "motion/v-glm/hero.webp",
+      "scene": "ink-spring",
+      "inputs": [
+        "appearances/ink-spring-light.webp",
+        "appearances/ink-spring-dark.webp",
+        "moment/v-glm/shadow.webp",
+        "motion/v-glm/hero.webp",
+        "motion/v-glm/closed.webp",
+        "motion/v-glm/scroll.webp",
+        "motion/v-glm/sheep.webp"
+      ],
+      "eye_states": "motion/v-glm/closed.webp",
+      "motion": "The ewe crosses the spring scroll. Fingers steady the glasses as the seal catches the light.",
+      "moment_layers": {
+        "background": "appearances/ink-spring-light.webp",
+        "character": "motion/v-glm/hero.webp",
+        "shadow": "moment/v-glm/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/ink-spring-{light,dark}.webp",
+        "character": "motion/v-glm/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#ink-spring",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          1672,
+          941
+        ],
+        "night_native": [
+          1671,
+          941
+        ],
+        "character_native": [
+          1024,
+          1536
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "w-claude": {
+      "source": "registered-motion-layers",
+      "background": "appearances/paper-pair-light.webp",
+      "character": "motion/w-claude/hero.webp",
+      "scene": "paper-pair",
+      "inputs": [
+        "appearances/paper-pair-light.webp",
+        "appearances/paper-pair-dark.webp",
+        "moment/w-claude/shadow.webp",
+        "motion/w-claude/hero.webp",
+        "motion/w-claude/closed.webp",
+        "motion/w-claude/bell.webp",
+        "motion/w-claude/paper.webp",
+        "motion/w-claude/pinch.webp"
+      ],
+      "eye_states": "motion/w-claude/closed.webp",
+      "motion": "The sheep are cut out of a separate sheet. Her grip and the paper move together, in front of the sash.",
+      "moment_layers": {
+        "background": "appearances/paper-pair-light.webp",
+        "character": "motion/w-claude/hero.webp",
+        "shadow": "moment/w-claude/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/paper-pair-{light,dark}.webp",
+        "character": "motion/w-claude/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#paper-pair",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          1672,
+          941
+        ],
+        "night_native": [
+          1671,
+          941
+        ],
+        "character_native": [
+          1024,
+          1536
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "x-chatgpt": {
+      "source": "registered-motion-layers",
+      "background": "appearances/bell-call-light.webp",
+      "character": "motion/x-chatgpt/hero.webp",
+      "scene": "bell-call",
+      "inputs": [
+        "appearances/bell-call-light.webp",
+        "appearances/bell-call-dark.webp",
+        "moment/x-chatgpt/shadow.webp",
+        "motion/x-chatgpt/hero.webp",
+        "motion/x-chatgpt/closed.webp",
+        "motion/x-chatgpt/forearm.webp",
+        "motion/x-chatgpt/tassel.webp",
+        "motion/x-chatgpt/tassel-long.webp",
+        "motion/x-chatgpt/sheep.webp"
+      ],
+      "eye_states": "motion/x-chatgpt/closed.webp",
+      "motion": "She offers a bell as the small cloud sheep floats up to meet it. Sleeves and tassels settle afterwards.",
+      "moment_layers": {
+        "background": "appearances/bell-call-light.webp",
+        "character": "motion/x-chatgpt/hero.webp",
+        "shadow": "moment/x-chatgpt/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/bell-call-{light,dark}.webp",
+        "character": "motion/x-chatgpt/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#bell-call",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          1672,
+          941
+        ],
+        "night_native": [
+          1672,
+          941
+        ],
+        "character_native": [
+          1024,
+          1536
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "y-deepseek": {
+      "source": "registered-motion-layers",
+      "background": "appearances/star-river-light.webp",
+      "character": "motion/y-deepseek/hero.webp",
+      "scene": "star-river",
+      "inputs": [
+        "appearances/star-river-light.webp",
+        "appearances/star-river-dark.webp",
+        "moment/y-deepseek/shadow.webp",
+        "motion/y-deepseek/hero.webp",
+        "motion/y-deepseek/closed.webp",
+        "motion/y-deepseek/lantern.webp",
+        "motion/y-deepseek/prow-bell.webp",
+        "motion/y-deepseek/whale.webp"
+      ],
+      "eye_states": "motion/y-deepseek/closed.webp",
+      "motion": "The whale swims past the lantern. The boat, hand, handle and warm reflections move together.",
+      "moment_layers": {
+        "background": "appearances/star-river-light.webp",
+        "character": "motion/y-deepseek/hero.webp",
+        "shadow": "moment/y-deepseek/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/star-river-{light,dark}.webp",
+        "character": "motion/y-deepseek/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#star-river",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          1672,
+          941
+        ],
+        "night_native": [
+          1671,
+          941
+        ],
+        "character_native": [
+          1024,
+          1536
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "z-gemini": {
+      "source": "registered-motion-layers",
+      "background": "appearances/first-spring-light.webp",
+      "character": "motion/z-gemini/hero.webp",
+      "scene": "first-spring",
+      "inputs": [
+        "appearances/first-spring-light.webp",
+        "appearances/first-spring-dark.webp",
+        "moment/z-gemini/shadow.webp",
+        "motion/z-gemini/hero.webp",
+        "motion/z-gemini/closed.webp",
+        "motion/z-gemini/boat.webp",
+        "motion/z-gemini/ram.webp"
+      ],
+      "eye_states": "motion/z-gemini/closed.webp",
+      "motion": "She looks toward the light above the rooftops. The star trails and the boat move at different distances.",
+      "moment_layers": {
+        "background": "appearances/first-spring-light.webp",
+        "character": "motion/z-gemini/hero.webp",
+        "shadow": "moment/z-gemini/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/first-spring-{light,dark}.webp",
+        "character": "motion/z-gemini/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#first-spring",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          1672,
+          941
+        ],
+        "night_native": [
+          1672,
+          941
+        ],
+        "character_native": [
+          1024,
+          1536
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "aa-glm": {
+      "source": "registered-motion-layers",
+      "background": "appearances/palm-seal-light.webp",
+      "character": "motion/aa-glm/hero.webp",
+      "scene": "palm-seal",
+      "inputs": [
+        "appearances/palm-seal-light.webp",
+        "appearances/palm-seal-dark.webp",
+        "moment/aa-glm/shadow.webp",
+        "motion/aa-glm/hero.webp",
+        "motion/aa-glm/closed.webp",
+        "motion/aa-glm/tassel.webp",
+        "motion/aa-glm/knot.webp",
+        "motion/aa-glm/bracelet.webp"
+      ],
+      "eye_states": "motion/aa-glm/closed.webp",
+      "motion": "The gold relief in her hand answers the seal in the study. Her other hand follows the rim of her glasses.",
+      "moment_layers": {
+        "background": "appearances/palm-seal-light.webp",
+        "character": "motion/aa-glm/hero.webp",
+        "shadow": "moment/aa-glm/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/palm-seal-{light,dark}.webp",
+        "character": "motion/aa-glm/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#palm-seal",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          1672,
+          941
+        ],
+        "night_native": [
+          1672,
+          941
+        ],
+        "character_native": [
+          1536,
+          1664
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "ab-claude": {
+      "source": "registered-motion-layers",
+      "background": "appearances/after-midnight-light.webp",
+      "character": "motion/ab-claude/hero.webp",
+      "scene": "after-midnight",
+      "inputs": [
+        "appearances/after-midnight-light.webp",
+        "appearances/after-midnight-dark.webp",
+        "moment/ab-claude/shadow.webp",
+        "motion/ab-claude/hero.webp",
+        "motion/ab-claude/closed.webp",
+        "motion/ab-claude/ribbon.webp",
+        "motion/ab-claude/ribbon-long.webp",
+        "motion/ab-claude/pendant.webp",
+        "motion/ab-claude/tassel.webp",
+        "motion/ab-claude/tassel-long.webp"
+      ],
+      "eye_states": "motion/ab-claude/closed.webp",
+      "motion": "The paired sheep light the room. Two ribbon ends, a pendant and hair ornaments settle around her hands and face.",
+      "moment_layers": {
+        "background": "appearances/after-midnight-light.webp",
+        "character": "motion/ab-claude/hero.webp",
+        "shadow": "moment/ab-claude/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/after-midnight-{light,dark}.webp",
+        "character": "motion/ab-claude/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#after-midnight",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          2112,
+          1216
+        ],
+        "night_native": [
+          1653,
+          952
+        ],
+        "character_native": [
+          1536,
+          1664
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "ac-chatgpt": {
+      "source": "registered-motion-layers",
+      "background": "appearances/hush-bell-light.webp",
+      "character": "motion/ac-chatgpt/hero.webp",
+      "scene": "hush-bell",
+      "inputs": [
+        "appearances/hush-bell-light.webp",
+        "appearances/hush-bell-dark.webp",
+        "moment/ac-chatgpt/shadow.webp",
+        "motion/ac-chatgpt/hero.webp",
+        "motion/ac-chatgpt/closed.webp",
+        "motion/ac-chatgpt/tassel.webp",
+        "motion/ac-chatgpt/tassel-long.webp",
+        "motion/ac-chatgpt/bracelet.webp",
+        "motion/ac-chatgpt/pendant.webp",
+        "motion/ac-chatgpt/knot.webp"
+      ],
+      "eye_states": "motion/ac-chatgpt/closed.webp",
+      "motion": "The little bell on her wrist tilts as she raises her finger for silence.",
+      "moment_layers": {
+        "background": "appearances/hush-bell-light.webp",
+        "character": "motion/ac-chatgpt/hero.webp",
+        "shadow": "moment/ac-chatgpt/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/hush-bell-{light,dark}.webp",
+        "character": "motion/ac-chatgpt/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#hush-bell",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          2048,
+          1152
+        ],
+        "night_native": [
+          1672,
+          941
+        ],
+        "character_native": [
+          1536,
+          1664
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "ad-deepseek": {
+      "source": "registered-motion-layers",
+      "background": "appearances/spring-tide-light.webp",
+      "character": "motion/ad-deepseek/hero.webp",
+      "scene": "spring-tide",
+      "inputs": [
+        "appearances/spring-tide-light.webp",
+        "appearances/spring-tide-dark.webp",
+        "moment/ad-deepseek/shadow.webp",
+        "motion/ad-deepseek/hero.webp",
+        "motion/ad-deepseek/closed.webp",
+        "motion/ad-deepseek/fluke.webp",
+        "motion/ad-deepseek/tassel.webp",
+        "motion/ad-deepseek/tassel-long.webp",
+        "motion/ad-deepseek/anklet.webp"
+      ],
+      "eye_states": "motion/ad-deepseek/closed.webp",
+      "motion": "The reflected light from lanterns outside moves across the cabin and her hair.",
+      "moment_layers": {
+        "background": "appearances/spring-tide-light.webp",
+        "character": "motion/ad-deepseek/hero.webp",
+        "shadow": "moment/ad-deepseek/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/spring-tide-{light,dark}.webp",
+        "character": "motion/ad-deepseek/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#spring-tide",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          2048,
+          1152
+        ],
+        "night_native": [
+          1672,
+          941
+        ],
+        "character_native": [
+          1792,
+          1664
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
+    },
+    "ae-gemini": {
+      "source": "registered-motion-layers",
+      "background": "appearances/star-embrace-light.webp",
+      "character": "motion/ae-gemini/hero.webp",
+      "scene": "star-embrace",
+      "inputs": [
+        "appearances/star-embrace-light.webp",
+        "appearances/star-embrace-dark.webp",
+        "moment/ae-gemini/shadow.webp",
+        "motion/ae-gemini/hero.webp",
+        "motion/ae-gemini/closed.webp",
+        "motion/ae-gemini/star-lamp.webp",
+        "motion/ae-gemini/lamb.webp",
+        "motion/ae-gemini/ear-star.webp",
+        "motion/ae-gemini/sleeve-stars.webp"
+      ],
+      "eye_states": "motion/ae-gemini/closed.webp",
+      "motion": "The last star shines in the room as she turns to the viewer.",
+      "moment_layers": {
+        "background": "appearances/star-embrace-light.webp",
+        "character": "motion/ae-gemini/hero.webp",
+        "shadow": "moment/ae-gemini/shadow.webp"
+      },
+      "appearance_layers": {
+        "background": "appearances/star-embrace-{light,dark}.webp",
+        "character": "motion/ae-gemini/hero.webp",
+        "character_high_resolution": true,
+        "registration": "src/user/activities/gacha/lunar/registration.json#star-embrace",
+        "layout": "Shared actor and plate coordinates for each framing. Positions are in original pixels before scaling."
+      },
+      "resolution": {
+        "background_native": [
+          2048,
+          1152
+        ],
+        "night_native": [
+          1672,
+          941
+        ],
+        "character_native": [
+          1664,
+          1600
+        ],
+        "card_standard": [
+          1024,
+          1536
+        ],
+        "card_high": [
+          2560,
+          3840
+        ],
+        "landscape_standard": [
+          1672,
+          941
+        ],
+        "landscape_high": [
+          3840,
+          2160
+        ],
+        "high_method": "Composited at output size. Resampling does not add source detail."
+      }
     }
   },
   "groups": {
@@ -2641,6 +3276,106 @@
         "u-glm",
         "u-deepseek"
       ]
+    },
+    "v": {
+      "path": "groups/v.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "v-glm"
+      ]
+    },
+    "w": {
+      "path": "groups/w.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "w-claude"
+      ]
+    },
+    "x": {
+      "path": "groups/x.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "x-chatgpt"
+      ]
+    },
+    "y": {
+      "path": "groups/y.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "y-deepseek"
+      ]
+    },
+    "z": {
+      "path": "groups/z.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "z-gemini"
+      ]
+    },
+    "aa": {
+      "path": "groups/aa.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "aa-glm"
+      ]
+    },
+    "ab": {
+      "path": "groups/ab.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "ab-claude"
+      ]
+    },
+    "ac": {
+      "path": "groups/ac.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "ac-chatgpt"
+      ]
+    },
+    "ad": {
+      "path": "groups/ad.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "ad-deepseek"
+      ]
+    },
+    "ae": {
+      "path": "groups/ae.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "ae-gemini"
+      ]
     }
   },
   "covers": {
@@ -2735,6 +3470,106 @@
         "u-gemini",
         "u-glm",
         "u-deepseek"
+      ]
+    },
+    "v": {
+      "path": "covers/v.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "v-glm"
+      ]
+    },
+    "w": {
+      "path": "covers/w.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "w-claude"
+      ]
+    },
+    "x": {
+      "path": "covers/x.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "x-chatgpt"
+      ]
+    },
+    "y": {
+      "path": "covers/y.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "y-deepseek"
+      ]
+    },
+    "z": {
+      "path": "covers/z.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "z-gemini"
+      ]
+    },
+    "aa": {
+      "path": "covers/aa.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "aa-glm"
+      ]
+    },
+    "ab": {
+      "path": "covers/ab.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "ab-claude"
+      ]
+    },
+    "ac": {
+      "path": "covers/ac.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "ac-chatgpt"
+      ]
+    },
+    "ad": {
+      "path": "covers/ad.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "ad-deepseek"
+      ]
+    },
+    "ae": {
+      "path": "covers/ae.webp",
+      "canvas": [
+        1672,
+        941
+      ],
+      "members": [
+        "ae-gemini"
       ]
     }
   },
