@@ -401,6 +401,39 @@ func TestTerminalConcurrentRetryAndExpiry(t *testing.T) {
 	}
 }
 
+func TestTerminalControlsFollowTheReadWindowBeforeCleanup(t *testing.T) {
+	f := newFixture(t)
+	who := Identity{UserID: f.user}
+	v := f.start("timed-controls")
+	f.now.Add(12 * 1000)
+	command := Controls{Revision: v.Revision, Action: "abandon", Until: 0}
+	first, err := f.s.Control(f.ctx, who, v.ID, command)
+	if err != nil || first.Status != "abandoned" {
+		t.Fatal(first, err)
+	}
+	if replay := f.start("timed-controls"); replay.ID != first.ID || replay.Revision != first.Revision {
+		t.Fatalf("start retry changed settlement: %+v", replay)
+	}
+	f.now.Add(30*86400*1000 - 1)
+	if got, err := f.s.Control(f.ctx, who, v.ID, command); err != nil || got.ID != first.ID || got.Revision != first.Revision {
+		t.Fatal(got, err)
+	}
+	f.now.Add(1)
+	if current, err := f.s.Read(f.ctx, who); err != nil || current != nil {
+		t.Fatal(current, err)
+	}
+	if _, err := f.s.Control(f.ctx, who, v.ID, command); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired control still replays: %v", err)
+	}
+	command.Revision++
+	if _, err := f.s.Control(f.ctx, who, v.ID, command); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("fresh control disclosed an expired session: %v", err)
+	}
+	if general, game := f.balances(); general != 98000 || game != 0 {
+		t.Fatalf("terminal retry changed balances: %d %d", general, game)
+	}
+}
+
 // Load the schema on both connections before timing concurrent reads.
 func warmReaders(t *testing.T, database *sql.DB) {
 	t.Helper()

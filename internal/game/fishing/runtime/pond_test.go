@@ -293,6 +293,25 @@ func TestPondExportDeletionRetentionAndWindowBoundaries(t *testing.T) {
 	if err != nil || len(ownerExport.PondQueue) != 1 || ownerExport.PondQueue[0].SpeciesKey != "seaweed" || ownerExport.PondQueue[0].Identity.DisplayName != "private-donor-label" {
 		t.Fatalf("own queue export=%#v %v", ownerExport.PondQueue, err)
 	}
+	// Inspect the retained gift after donor deletion, while its batch is visible.
+	tx, err = f.database.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.service.Lifecycle().PrepareDeleteTx(context.Background(), tx, donor, f.clock.Load()); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := f.service.FishingState(context.Background(), receiver)
+	if err != nil || state.Unrevealed == nil || state.Unrevealed.Outcomes[0].Pond.Gift.Kind != "anonymous" || state.Unrevealed.Outcomes[0].SpeciesKey != "boot" {
+		t.Fatalf("deleted gift=%#v err=%v", state, err)
+	}
+	if f.scalar(`SELECT item_count FROM game_fishing_pond_queue_state WHERE id=1`) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_counts WHERE user_id=?`, donor) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_totals WHERE user_id=?`, donor) != 0 {
+		t.Fatal("donor deletion left data")
+	}
 	for _, test := range []struct {
 		offset       int64
 		period, want string
@@ -312,24 +331,8 @@ func TestPondExportDeletionRetentionAndWindowBoundaries(t *testing.T) {
 			t.Fatalf("offset%d period%s count=%s", test.offset, test.period, got)
 		}
 	}
-	// Delete before retention to inspect another user's retained gift snapshot.
-	tx, err = f.database.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = f.service.Lifecycle().PrepareDeleteTx(context.Background(), tx, donor, f.clock.Load()); err != nil {
-		tx.Rollback()
-		t.Fatal(err)
-	}
-	if err = tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	state, err := f.service.FishingState(context.Background(), receiver)
-	if err != nil || state.Unrevealed.Outcomes[0].Pond.Gift.Kind != "anonymous" || state.Unrevealed.Outcomes[0].SpeciesKey != "boot" {
-		t.Fatalf("deleted gift=%#v err=%v", state, err)
-	}
-	if f.scalar(`SELECT item_count FROM game_fishing_pond_queue_state WHERE id=1`) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_counts WHERE user_id=?`, donor) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_totals WHERE user_id=?`, donor) != 0 {
-		t.Fatal("donor deletion left data")
+	if state, err := f.service.FishingState(t.Context(), receiver); err != nil || state.Unrevealed != nil {
+		t.Fatalf("expired gift after donor deletion: %#v err=%v", state, err)
 	}
 	for pass := 0; pass < 10; pass++ {
 		retained, err := f.service.Lifecycle().Retain(context.Background(), f.clock.Load(), 1, time.Now().Add(time.Second))

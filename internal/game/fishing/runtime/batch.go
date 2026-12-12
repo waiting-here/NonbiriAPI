@@ -337,7 +337,7 @@ func (service *Service) RecoverFishing(ctx context.Context, input RecoverInput) 
 	}
 	var state string
 	var exhausted int
-	if err = tx.QueryRowContext(ctx, `SELECT state,retry_exhausted FROM game_fishing_batches WHERE id=? AND user_id=?`, input.BatchID, input.UserID).Scan(&state, &exhausted); errors.Is(err, sql.ErrNoRows) {
+	if err = tx.QueryRowContext(ctx, `SELECT state,retry_exhausted FROM game_fishing_batches WHERE id=? AND user_id=? AND (settled_at IS NULL OR settled_at>?)`, input.BatchID, input.UserID, batchCutoff(now)).Scan(&state, &exhausted); errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	} else if err != nil {
 		return nil, nil, classifyDB(err)

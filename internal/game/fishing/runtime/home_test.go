@@ -26,7 +26,7 @@ func TestHomeSummaryTxClosedSourcesOwnershipAndOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary, err := fishing.HomeSummaryTx(context.Background(), tx, 1)
+	summary, err := fishing.HomeSummaryTx(context.Background(), tx, 1, 1000)
 	if err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestHomeSummaryTxClosedSourcesOwnershipAndOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := fishing.HomeSummaryTx(context.Background(), foreignTx, 2)
+	foreign, err := fishing.HomeSummaryTx(context.Background(), foreignTx, 2, 1000)
 	_ = foreignTx.Rollback()
 	if err != nil || len(foreign.Continue) != 0 || len(foreign.PendingResults) != 1 || foreign.PendingResults[0].CreatedAt != 1 {
 		t.Fatalf("foreign summary=(%+v,%v)", foreign, err)
@@ -66,7 +66,7 @@ func TestHomeSummaryTxRecoveryEmptyAndInvariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	empty, err := fishing.HomeSummaryTx(context.Background(), tx, 1)
+	empty, err := fishing.HomeSummaryTx(context.Background(), tx, 1, 1000)
 	_ = tx.Rollback()
 	if err != nil || empty.Continue == nil || empty.PendingResults == nil || len(empty.Continue) != 0 || len(empty.PendingResults) != 0 {
 		t.Fatalf("empty=(%#v,%v)", empty, err)
@@ -77,7 +77,7 @@ func TestHomeSummaryTxRecoveryEmptyAndInvariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recovery, err := fishing.HomeSummaryTx(context.Background(), tx, 1)
+	recovery, err := fishing.HomeSummaryTx(context.Background(), tx, 1, 1000)
 	_ = tx.Rollback()
 	if err != nil || len(recovery.Continue) != 1 || recovery.Continue[0].State != fishing.HomeStateRecoveryRequired {
 		t.Fatalf("recovery=(%+v,%v)", recovery, err)
@@ -90,7 +90,7 @@ func TestHomeSummaryTxRecoveryEmptyAndInvariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fishing.HomeSummaryTx(context.Background(), tx, 1)
+	_, err = fishing.HomeSummaryTx(context.Background(), tx, 1, 1000)
 	_ = tx.Rollback()
 	if !errors.Is(err, fishing.ErrHomeInvariant) {
 		t.Fatalf("invalid persisted state error=%v", err)
@@ -106,7 +106,7 @@ func TestHomeSummaryTxBoundsPendingProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fishing.HomeSummaryTx(context.Background(), tx, 1)
+	_, err = fishing.HomeSummaryTx(context.Background(), tx, 1, 1000)
 	_ = tx.Rollback()
 	if !errors.Is(err, fishing.ErrHomeResourceLimit) {
 		t.Fatalf("pending projection error=%v", err)
@@ -122,7 +122,7 @@ func openFishingHomeDatabase(t *testing.T) *sql.DB {
 	database.SetMaxOpenConns(1)
 	if _, err := database.Exec(`CREATE TABLE game_fishing_batches(
 id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,state TEXT NOT NULL,retry_exhausted INTEGER NOT NULL,
-next_attempt_at INTEGER,created_at INTEGER NOT NULL,revealed_at INTEGER)`); err != nil {
+next_attempt_at INTEGER,created_at INTEGER NOT NULL,settled_at INTEGER,revealed_at INTEGER)`); err != nil {
 		_ = database.Close()
 		t.Fatal(err)
 	}
@@ -132,8 +132,12 @@ next_attempt_at INTEGER,created_at INTEGER NOT NULL,revealed_at INTEGER)`); err 
 
 func seedFishingHomeRow(t *testing.T, database *sql.DB, id string, userID int64, state string, retry int, next *int64, created int64, revealed *int64) {
 	t.Helper()
-	if _, err := database.Exec(`INSERT INTO game_fishing_batches(id,user_id,state,retry_exhausted,next_attempt_at,created_at,revealed_at) VALUES(?,?,?,?,?,?,?)`,
-		id, userID, state, retry, next, created, revealed); err != nil {
+	var settled *int64
+	if state != "reserved" {
+		settled = &created
+	}
+	if _, err := database.Exec(`INSERT INTO game_fishing_batches(id,user_id,state,retry_exhausted,next_attempt_at,created_at,settled_at,revealed_at) VALUES(?,?,?,?,?,?,?,?)`,
+		id, userID, state, retry, next, created, settled, revealed); err != nil {
 		t.Fatal(err)
 	}
 }
