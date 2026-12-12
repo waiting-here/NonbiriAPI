@@ -48,7 +48,13 @@ export function BiddingBoard({
         {onAction && (
           <BiddingControls
             key={match.id + ':' + match.round + ':' + match.phase}
-            state={{ view, you, locked, phase: match.phase === 'joker' ? 'joker' : 'bid' }}
+            state={{
+              view,
+              you,
+              locked,
+              round: match.round,
+              phase: match.phase === 'joker' ? 'joker' : 'bid',
+            }}
             timed={false}
             blocked={busy}
             onAction={onAction}

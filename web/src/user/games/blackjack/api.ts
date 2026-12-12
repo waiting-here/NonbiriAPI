@@ -94,6 +94,17 @@ export function useBlackjack() {
   const refresh = useCallback(() => {
     void refetch();
   }, [refetch]);
+  const write = useBlackjackWrite(async (intent) => {
+    await refetch();
+    if (intent.kind === 'leave' || intent.kind === 'queue')
+      void client.invalidateQueries({ queryKey: gameKeys.snapshot });
+  });
+  return { query, refresh, ...write, blocked: write.blocked || query.isError || !query.data };
+}
+
+// A delayed emote receipt must not block a time-limited hand decision.
+export function useBlackjackWrite(after?: (intent: BlackjackIntent) => Promise<void>) {
+  const client = useQueryClient();
   const operation = useRef<{ intent: BlackjackIntent; key: string } | null>(null);
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
@@ -109,26 +120,24 @@ export function useBlackjack() {
       await sendBlackjack(operation.current.intent, operation.current.key);
       operation.current = null;
       setUncertain(false);
-      void client.invalidateQueries({ queryKey: [...blackjackKeys.root, 'history'] });
+      if (intent.kind !== 'emote')
+        void client.invalidateQueries({ queryKey: [...blackjackKeys.root, 'history'] });
     } catch (failure) {
       setError(failure);
       const unknown = isResponseUnknown(failure);
       setUncertain(unknown);
       if (!unknown) operation.current = null;
     } finally {
-      await refetch();
-      void client.invalidateQueries({ queryKey: gameKeys.snapshot });
+      await after?.(intent);
       busy.current = false;
       setPending(false);
     }
   };
   return {
-    query,
-    refresh,
     pending,
     uncertain,
     error,
-    blocked: pending || uncertain || query.isError || !query.data,
+    blocked: pending || uncertain,
     run: (intent: BlackjackIntent) => {
       void execute(intent);
     },

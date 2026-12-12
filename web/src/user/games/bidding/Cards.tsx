@@ -2,7 +2,7 @@ import type { Reward, BiddingView, BiddingAction } from './normalize';
 import type { DuelState, Seat } from '../common/duel/types';
 import { useState } from 'react';
 import { useDuelText } from '../common/duel/copy';
-import { cardLabel, handSuit } from './labels';
+import { cardLabel, handSuit, lastJokerRound } from './labels';
 export function RewardCard({ card }: { readonly card: Reward }) {
   const text = useDuelText();
   const suitSymbol = card.side === 0 ? '♦' : '♣';
@@ -89,7 +89,10 @@ export function BiddingControls({
   onSelect,
   timed = true,
 }: {
-  readonly state: Pick<DuelState<BiddingView, never, never>, 'view' | 'you' | 'locked' | 'phase'>;
+  readonly state: Pick<
+    DuelState<BiddingView, never, never>,
+    'view' | 'you' | 'locked' | 'phase' | 'round'
+  >;
   readonly blocked: boolean;
   readonly onAction: (action: BiddingAction) => void;
   readonly onSelect?: () => void;
@@ -100,6 +103,7 @@ export function BiddingControls({
   const suit = handSuit(state.you, text);
   const locked = state.locked[state.you];
   const selection = locked ? state.view.selected : draft;
+  const lastChance = state.round === lastJokerRound(state.you);
   if (state.phase === 'joker')
     return (
       <section className="bid-decision" aria-label={text('bidding.jokerDecision')}>
@@ -108,7 +112,13 @@ export function BiddingControls({
             ? text('bidding.yourJokerYourMoment')
             : text('bidding.waitingForTheOpponentSJokerDecision')}
         </h2>
-        <p>{text('bidding.doubleYourRewardCardThisRoundYour')}</p>
+        <p>
+          {state.view.dealer !== state.you
+            ? text('bidding.opponentJoker')
+            : lastChance
+              ? text('bidding.lastJoker')
+              : text('bidding.doubleYourRewardCardThisRoundYour')}
+        </p>
         {state.view.dealer === state.you && (
           <div className="duel-actions">
             <button
@@ -125,7 +135,7 @@ export function BiddingControls({
               disabled={blocked || locked}
               onClick={() => onAction({ kind: 'joker', use: false })}
             >
-              {text('bidding.saveJoker')}
+              {lastChance ? text('bidding.passJoker') : text('bidding.saveJoker')}
             </button>
           </div>
         )}
@@ -139,8 +149,7 @@ export function BiddingControls({
       </section>
     );
   const availableCards = [...state.view.hands[state.you]].sort((a, b) => a - b);
-  const sliderIndex =
-    selection !== null ? Math.max(0, availableCards.indexOf(selection)) : 0;
+  const sliderIndex = selection !== null ? Math.max(0, availableCards.indexOf(selection)) : 0;
   return (
     <section className="bid-decision" aria-label={text('bidding.yourHand')}>
       <div className="bid-section-heading">
@@ -208,7 +217,9 @@ export function BiddingControls({
                   }
                 }}
               />
-              <small aria-hidden="true">{cardLabel(availableCards[availableCards.length - 1])}</small>
+              <small aria-hidden="true">
+                {cardLabel(availableCards[availableCards.length - 1])}
+              </small>
             </div>
           )}
         </div>

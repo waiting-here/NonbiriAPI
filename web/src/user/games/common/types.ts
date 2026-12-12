@@ -15,6 +15,16 @@ export interface RPSModeConfig {
   readonly enabled: boolean;
   readonly base: string;
   readonly queueSeconds: number;
+  readonly rules?: {
+    readonly gestureSeconds: number;
+    readonly dealerSeconds: number;
+    readonly followerSeconds: number;
+    readonly pumpsBP: {
+      readonly platform: number;
+      readonly welfare: number;
+      readonly thursday: number;
+    };
+  };
 }
 
 export interface GamePayment {

@@ -240,7 +240,7 @@ test('RPS separates past reveals from hidden choices and keeps its hidden ending
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${USER_ORIGIN}/games/rps`);
-  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page.getByRole('button', { name: 'Skip for now' })).toHaveCount(0);
   await expect(page.locator('.game-onboarding details')).not.toHaveAttribute('open');
   await expect(page.locator('.rps-hidden-gesture')).toHaveCount(3);
   await expect(page.locator('.rps-tie-marks .is-lit')).toHaveCount(5);
@@ -267,9 +267,9 @@ test('RPS separates past reveals from hidden choices and keeps its hidden ending
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: '../tmp/rps-mobile-ending.png', fullPage: true });
   const raysAnimation = () =>
-    page.locator('.rps-result-hero').evaluate((element) =>
-      getComputedStyle(element, '::before').animationName,
-    );
+    page
+      .locator('.rps-result-hero')
+      .evaluate((element) => getComputedStyle(element, '::before').animationName);
   await expect.poll(raysAnimation).toBe('rps-ascend-rays');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(raysAnimation).toBe('none');

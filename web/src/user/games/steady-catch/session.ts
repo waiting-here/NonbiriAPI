@@ -159,12 +159,13 @@ export class CatchSession {
       this.countdownTimer = null;
       this.finishCountdownWait = null;
     }
+    // Keep preview controls live until the server accepts the start. The
+    // preview position itself never replaces the authoritative position.
+    await this.resume();
+    if (run !== this.countdownRun) return;
     this.countdown = null;
     this.previewX = null;
-    this.target = this.state.x;
-    this.direction = 0;
     this.notify();
-    await this.resume();
   }
 
   cancelCountdown() {
@@ -208,6 +209,8 @@ export class CatchSession {
     this.cancelCountdown();
     this.active = false;
     this.pauseWanted = true;
+    this.shieldWanted = false;
+    this.target = this.state.x;
     this.direction = 0;
     this.notify();
     if (this.inFlight) await this.inFlight;

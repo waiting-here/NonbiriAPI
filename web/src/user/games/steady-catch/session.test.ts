@@ -47,6 +47,11 @@ describe('catch preparation countdown', () => {
     });
     expect(session.active).toBe(true);
     expect(session.countdown).toBeNull();
+    expect(session.state).toEqual(value.state);
+    await vi.advanceTimersByTimeAsync(17);
+    session.frame();
+    expect(session.state.tick).toBe(1);
+    expect(session.state.direction).toBe(1);
   });
   it('cancels without dispatch, including a replacement countdown', async () => {
     vi.useFakeTimers();

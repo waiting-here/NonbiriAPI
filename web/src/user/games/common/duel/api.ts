@@ -177,7 +177,9 @@ export function useDuel<V, F, P, S, L, A>(
       setUncertain(unknown);
       if (!unknown) retained.current = null;
     } finally {
-      await Promise.allSettled([query.refetch(), refreshWallets?.()]);
+      // Only admission and exit move credits. Settlement refreshes on leaving play.
+      if (operation.intent.kind === 'action') await query.refetch();
+      else await Promise.allSettled([query.refetch(), refreshWallets?.()]);
       inFlight.current = false;
       setPending(false);
     }

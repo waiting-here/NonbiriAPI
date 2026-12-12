@@ -118,6 +118,8 @@ export async function renewLinkLinkLease(
 export function useLinkLinkCurrent(enabled: boolean) {
   return useQuery<LinkLinkCurrent>({
     queryKey: linkLinkKeys.current,
+    // On re-entry, another device may already have finished and started a new board.
+    gcTime: 0,
     queryFn: ({ signal }) => readLinkLinkCurrent(signal),
     enabled,
     staleTime: 0,

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { biddingCodec } from '../../bidding/normalize';
@@ -17,7 +17,14 @@ describe('two-player request recovery', () => {
           key: new Headers(options.headers).get('Idempotency-Key'),
           body: String(options.body),
         });
-        if (requests.length === 1) throw new TypeError('lost response');
+        if (requests.length === 1)
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new TypeError('lost receipt'));
+              },
+            }),
+          );
         return json({ session_id: biddingID, revision: '2', phase_seq: '1', locked: true });
       }
       return json(biddingHomeWire());
@@ -66,13 +73,9 @@ describe('two-player request recovery', () => {
       action: { kind: 'bid', card: 7 },
     });
   });
-  it('keeps the next phase blocked until the previous wallet refresh completes', async () => {
+  it('unlocks the next timed decision without a wallet request', async () => {
     const state = biddingHomeWire();
-    let releaseWallets!: () => void;
-    const wallets = new Promise<void>((resolve) => {
-      releaseWallets = resolve;
-    });
-    const refreshWallets = vi.fn(() => wallets);
+    const refreshWallets = vi.fn();
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_url: unknown, options?: RequestInit) => {
@@ -109,10 +112,8 @@ describe('two-player request recovery', () => {
     await waitFor(() => expect(button).toBeEnabled());
     await rendered.user.click(button);
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('2'));
-    expect(refreshWallets).toHaveBeenCalledOnce();
-    expect(button).toBeDisabled();
-    await act(async () => releaseWallets());
     await waitFor(() => expect(button).toBeEnabled());
+    expect(refreshWallets).not.toHaveBeenCalled();
   });
   it('rejects a receipt for a different session', async () => {
     vi.stubGlobal(

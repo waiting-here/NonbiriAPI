@@ -79,7 +79,7 @@
   height: auto;
 }
 
-/* Water caustics, sunbeams, swimming shadows & bobber rig */
+/* Water caustics, sunbeams, swimming shadows and ripples */
 .fishing-stage__sunbeams polygon {
   fill: #ffffff;
   opacity: 0.055;
@@ -109,7 +109,7 @@
   stroke-width: 2;
   stroke-linecap: round;
   opacity: 0.42;
-  transform-origin: 598px 388px;
+  transform-origin: 598px 395px;
 }
 
 .fishing-stage__ripple--3 {
@@ -149,44 +149,6 @@
   stroke: var(--fishing-pond-gold);
   stroke-dasharray: none;
   opacity: 0.85;
-}
-
-.fishing-stage__line {
-  fill: none;
-  stroke: rgb(248 250 252 / 0.72);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-.fishing-stage[data-phase='bite'] .fishing-stage__line {
-  stroke: #fff7ed;
-  stroke-width: 2;
-}
-
-.fishing-stage__bobber-stem {
-  stroke: #f8fafc;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-}
-
-.fishing-stage__bobber-tip {
-  fill: #fbbf24;
-}
-
-.fishing-stage[data-phase='bite'] .fishing-stage__bobber-tip {
-  fill: #ef4444;
-}
-
-.fishing-stage__bobber-top {
-  fill: #ef4444;
-  stroke: #ffffff;
-  stroke-width: 1;
-}
-
-.fishing-stage__bobber-bottom {
-  fill: #f8fafc;
-  stroke: #0f172a;
-  stroke-width: 0.9;
 }
 
 .fishing-stage__splash {
@@ -466,7 +428,7 @@
 }
 
 .fishing-start {
-  width: 100%;
+  flex: 1 1 auto;
   justify-content: center;
 }
 
@@ -1096,26 +1058,6 @@
   }
 }
 
-@keyframes fishing-bob {
-  0%,
-  100% {
-    transform: translate(598px, 380px);
-  }
-  50% {
-    transform: translate(598px, 384px);
-  }
-}
-
-@keyframes fishing-bite-tug {
-  0%,
-  100% {
-    transform: translate(598px, 383px) rotate(-4deg);
-  }
-  50% {
-    transform: translate(598px, 391px) rotate(5deg);
-  }
-}
-
 @keyframes fishing-caustic-drift {
   0%,
   100% {
@@ -1223,14 +1165,6 @@
 
   .fishing-stage__shadow--b {
     animation: fishing-shadow-glide 6.4s ease-in-out -2.5s infinite reverse;
-  }
-
-  .fishing-stage__bobber {
-    animation: fishing-bob 2.8s ease-in-out infinite;
-  }
-
-  .fishing-stage[data-phase='bite'] .fishing-stage__bobber {
-    animation: fishing-bite-tug 0.36s ease-in-out infinite;
   }
 
   .fishing-stage[data-phase='casting'] .fishing-stage__ripple--1,

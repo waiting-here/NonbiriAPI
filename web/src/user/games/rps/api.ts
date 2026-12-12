@@ -144,6 +144,7 @@ export function useRPSState(enabled: boolean) {
     queryKey: rpsKeys.state,
     queryFn: ({ signal }) => readRPSState(signal),
     enabled,
+    gcTime: 0,
     staleTime: 0,
     retry: false,
     structuralSharing: (current, next) => {

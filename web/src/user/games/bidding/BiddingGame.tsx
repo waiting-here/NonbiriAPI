@@ -1,3 +1,4 @@
+import { lastJokerRound } from './labels';
 import { AIActionLog } from './AIPlayers';
 import { Link } from 'react-router';
 import { useAIText } from '@shared/aiPlayers';
@@ -188,6 +189,10 @@ export function BiddingGame({
           <div className="bid-scoreboard">
             {[current.you, (1 - current.you) as 0 | 1].map((seat) => {
               const other = (1 - seat) as 0 | 1;
+              const last = lastJokerRound(seat);
+              const hasTurn =
+                current.round < last || (current.round === last && current.phase === 'joker');
+              const jokerReady = current.view.jokers[seat] && hasTurn;
               const leading = current.view.scores[seat] > current.view.scores[other];
               return (
                 <section
@@ -205,14 +210,17 @@ export function BiddingGame({
                     <small>{text('bidding.pts')}</small>
                   </strong>
                   <div className="bid-pod__meta">
-                    <span
-                      className={`bid-joker-tag ${current.view.jokers[seat] ? 'is-ready' : 'is-spent'}`}
-                    >
-                      {current.view.jokers[seat]
-                        ? `♛ ${text('bidding.jokerAvailable')}`
-                        : `♛ ${text('bidding.jokerUsed')}`}
+                    <span className={`bid-joker-tag ${jokerReady ? 'is-ready' : 'is-spent'}`}>
+                      ♛{' '}
+                      {jokerReady
+                        ? text('bidding.jokerAvailable')
+                        : current.view.jokers[seat]
+                          ? text('bidding.jokerExpired')
+                          : text('bidding.jokerUsed')}
                     </span>
-                    <span className={`bid-lock ${current.locked[seat] ? 'is-locked' : 'is-choosing'}`}>
+                    <span
+                      className={`bid-lock ${current.locked[seat] ? 'is-locked' : 'is-choosing'}`}
+                    >
                       {current.locked[seat] ? text('bidding.locked') : text('bidding.choosing')}
                     </span>
                   </div>
