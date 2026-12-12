@@ -56,7 +56,9 @@ test('administrator history defers the snapshot dictionary until retained target
 }) => {
   await mockPublicConfig(page, 'admin');
   await mockRoleSession(page, 'admin', 'admin');
-  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('nb.lang')) localStorage.setItem('nb.lang', 'en');
+  });
   const requests: string[] = [];
   page.on('request', (r) => {
     const match = /station-copy-management-snapshot-(en|zh)-/.exec(r.url());
@@ -129,8 +131,16 @@ test('administrator history defers the snapshot dictionary until retained target
   await page.goto(ADMIN_ORIGIN + '/management-operations?mh_detail=27');
   await expect(page.getByText(adminEn.admin.managementHistory.snapshot.legacy)).toBeVisible();
   expect(requests).toEqual(['en']);
+  // The detail drawer is modal. Return to the list before opening the account menu.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
   await page.getByRole('button', { name: /Account actions/ }).click();
   await page.getByRole('button', { name: '中文', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: adminZh.admin.managementHistory.title, exact: true }).first(),
+  ).toBeVisible();
+  expect(requests).toEqual(['en']);
+  await page.goto(ADMIN_ORIGIN + '/management-operations?mh_detail=27');
   await expect(page.getByText(adminZh.admin.managementHistory.snapshot.legacy)).toBeVisible();
   expect(requests).toEqual(['en', 'zh']);
 });
