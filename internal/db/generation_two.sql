@@ -492,7 +492,7 @@ CREATE TABLE dispatch_claims (
  CHECK((purpose='discovery' AND frozen_price_milli=0 AND frozen_reward_milli=0 AND reserved_price_milli=0 AND reserved_calls=0 AND reserved_tokens=0) OR purpose<>'discovery'),
  CHECK((purpose<>'charity' AND donor_reward_actual_milli IS NULL AND donor_reward_state='not_applicable') OR
        (purpose='charity' AND state IN ('claimed','dispatched') AND donor_reward_state='pending' AND donor_reward_actual_milli IS NULL) OR
-       (purpose='charity' AND state='committed' AND donor_reward_state='posted' AND donor_reward_actual_milli>0 AND receiver_user_id IS NOT NULL) OR
+       (purpose='charity' AND state='committed' AND donor_reward_state='posted' AND donor_reward_actual_milli>0) OR
        (purpose='charity' AND state='committed' AND donor_reward_state='zero' AND donor_reward_actual_milli=0) OR
        (purpose='charity' AND state='committed' AND donor_reward_state='receiver_deleted' AND donor_reward_actual_milli>0 AND receiver_user_id IS NULL) OR
        (purpose='charity' AND state='released' AND donor_reward_actual_milli IS NULL AND donor_reward_state='not_due'))
