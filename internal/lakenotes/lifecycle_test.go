@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 )
 
@@ -301,9 +302,15 @@ func TestRecoveryBatchesCancelEachCastOnceWithoutAdvancingProgress(t *testing.T)
 	read := func(id string) progress {
 		t.Helper()
 		var saved progress
-		if err := f.database.QueryRow("SELECT phase,paused,json_extract(snapshot,'$.tick'),revision,active_elapsed_ns FROM lake_notes_casts WHERE id=?", id).Scan(&saved.phase, &saved.paused, &saved.tick, &saved.revision, &saved.elapsed); err != nil {
+		var raw []byte
+		if err := f.database.QueryRow("SELECT phase,paused,snapshot,revision,active_elapsed_ns FROM lake_notes_casts WHERE id=?", id).Scan(&saved.phase, &saved.paused, &raw, &saved.revision, &saved.elapsed); err != nil {
 			t.Fatal(err)
 		}
+		state, err := storedcheckpoint.Decode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved.tick = int64(state.Tick)
 		return saved
 	}
 	before := map[string]progress{}
@@ -382,10 +389,11 @@ func TestRestartRefundsActualBaitFromPausedCastAndLeavesNewCastAlone(t *testing.
 	}
 	// The offline converter restores the playable phase inside older cancellation snapshots.
 	for _, phase := range []string{"waiting", "cancelled"} {
-		if _, err := f.database.Exec(`UPDATE lake_notes_casts SET snapshot=CAST(json_set(snapshot,'$.phase',?) AS BLOB) WHERE id=?`, phase, c.Value.Cast.ID); err != nil {
-			t.Fatal(err)
-		}
 		if phase == "cancelled" {
+			old := releaseCheckpoint(t, f, c.Value.Cast.ID)
+			if _, err := f.database.Exec(`UPDATE lake_notes_casts SET storage_version=2,snapshot=CAST(json_set(CAST(? AS TEXT),'$.phase',?) AS BLOB) WHERE id=?`, old, phase, c.Value.Cast.ID); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := f.service.Cast(ctx, f.user, c.Value.Cast.ID); !errors.Is(err, ErrInvariant) {
 				t.Fatal("runtime accepted the old cancellation encoding", err)
 			}

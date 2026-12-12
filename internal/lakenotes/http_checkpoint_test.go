@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 )
 
@@ -132,7 +133,7 @@ func testHTTPCheckpointPersistence(t *testing.T, returning bool) {
 		restored.BarY = 1 - restored.Snapshot.BarHeight/2
 	}
 	restored.BarVelocity = 0
-	raw, err := rules.EncodeCast(restored)
+	raw, err := storedcheckpoint.Encode(restored)
 	if err != nil {
 		t.Fatal(err)
 	}

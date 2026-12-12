@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
@@ -80,6 +81,20 @@ func TestRulesUpgradeReplaysOriginalPlayerReceiptsAfterRestart(t *testing.T) {
 	// With an unequipped rod these snapshots are identical to the released wire
 	// shape apart from the ID. Retain the real request digests and operation keys.
 	const old = "lake-notes-b01b7204c3eec33dfe679523a2855ede5f782cc7ab967c3809fd06319bfe7601"
+	oldState := releaseCheckpoint(t, f, id)
+	if _, err = f.database.Exec("UPDATE lake_notes_casts SET storage_version=2, snapshot=? WHERE id=?", oldState, id); err != nil {
+		t.Fatal(err)
+	}
+	for key, body := range map[int][]byte{6703: begun.freshJSON, 6705: paused.freshJSON, 6706: resumed.freshJSON} {
+		h, err := idempotency.KeyHash(testKey(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.database.Exec(`INSERT OR REPLACE INTO idempotency_records(rowid,scope,actor_scope_hash,key_hash,request_hash,lookup_fingerprint,state,http_status,response_body,created_at,expires_at)
+    SELECT rowid,scope,actor_scope_hash,key_hash,request_hash,lookup_fingerprint,state,http_status,?,created_at,expires_at FROM idempotency_records WHERE scope='lake_notes' AND key_hash=?`, body, h[:]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, q := range []struct{ sql, from, to string }{
 		{"UPDATE lake_notes_profiles SET rules_id=? WHERE rules_id=?", old, rules.RulesID},
 		{"UPDATE lake_notes_casts SET snapshot=CAST(replace(CAST(snapshot AS TEXT),?,?) AS BLOB)", rules.RulesID, old},

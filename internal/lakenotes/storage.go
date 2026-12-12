@@ -9,7 +9,7 @@ import (
 // carry a separate format version because movement state participates in replay.
 const (
 	profileStorageVersion = 1
-	castStorageVersion    = 2
+	castStorageVersion    = storedcheckpoint.Version
 )
 
 func decodeStoredProfile(version int, identity string, raw []byte) (rules.Profile, error) {
