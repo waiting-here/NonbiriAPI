@@ -305,6 +305,22 @@ for (const locale of ['en', 'zh'] as const)
           locale === 'zh' ? 'zh-CN' : 'en',
         );
         await assertViewportContract(page);
+        const status = page.locator('.debug-v2-status');
+        await expect(status.locator('.nb-stat')).toHaveCount(3);
+        expect(
+          await status
+            .locator('.nb-stat')
+            .evaluateAll((cells) =>
+              cells.every((cell) => cell.scrollWidth <= cell.clientWidth + 1),
+            ),
+        ).toBe(true);
+        if (process.env.NONBIRI_VISUAL_DIR)
+          await status.screenshot({
+            path: resolve(
+              process.env.NONBIRI_VISUAL_DIR,
+              `debug-status-${locale}-${theme}-${width}.png`,
+            ),
+          });
         if (process.env.NONBIRI_VISUAL_DIR)
           await trace.screenshot({
             path: resolve(

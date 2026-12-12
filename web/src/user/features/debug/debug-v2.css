@@ -1,10 +1,90 @@
-.debug-v2-status,.debug-v2-actions,.debug-v2-traces,.debug-v2-sections{display:grid;gap:var(--nb-space-3)}
-.debug-v2-status{grid-template-columns:repeat(auto-fit,minmax(12rem,1fr))}
-.debug-v2-actions{grid-template-columns:repeat(auto-fit,minmax(10rem,max-content));align-items:end}
-.debug-v2-trace{overflow:hidden}
-.debug-v2-trace summary{cursor:pointer;font-weight:700;overflow-wrap:anywhere}
-.debug-v2-sections{margin-top:var(--nb-space-4)}
-.debug-v2-json{max-height:28rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-.debug-v2-presence{display:grid;grid-template-columns:minmax(8rem,12rem) minmax(0,1fr);gap:.5rem 1rem;margin:0}
-.debug-v2-presence>div{display:contents}.debug-v2-presence dt{font-weight:700}.debug-v2-presence dd{margin:0;overflow-wrap:anywhere}
-@media(width <= 40rem){.debug-v2-presence{grid-template-columns:1fr}.debug-v2-presence>div{display:block}.debug-v2-presence dd{margin-top:.25rem}}
+.debug-v2-actions,
+.debug-v2-traces,
+.debug-v2-sections {
+  display: grid;
+  gap: var(--nb-space-3);
+}
+.debug-v2-status.nb-stats {
+  container: debug-status / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+}
+.debug-v2-status .nb-stat {
+  flex: 1 1 0;
+  align-content: start;
+}
+.debug-v2-status .nb-stat:first-child {
+  flex-grow: 1.4;
+}
+.debug-v2-status .debug-v2-mode {
+  flex-grow: 2;
+}
+.debug-v2-status .nb-badge {
+  max-width: 100%;
+  white-space: normal;
+}
+.debug-v2-mode .nb-stat__value {
+  font-size: var(--nb-font-size-md);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+@container debug-status (width < 42rem) {
+  .debug-v2-status .debug-v2-mode {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+@container debug-status (width < 17rem) {
+  .debug-v2-status .nb-stat {
+    flex-basis: 100%;
+    order: 0;
+  }
+}
+.debug-v2-actions {
+  grid-template-columns: repeat(auto-fit, minmax(10rem, max-content));
+  align-items: end;
+}
+.debug-v2-trace {
+  overflow: hidden;
+}
+.debug-v2-trace summary {
+  cursor: pointer;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.debug-v2-sections {
+  margin-top: var(--nb-space-4);
+}
+.debug-v2-json {
+  max-height: 28rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.debug-v2-presence {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+.debug-v2-presence > div {
+  display: contents;
+}
+.debug-v2-presence dt {
+  font-weight: 700;
+}
+.debug-v2-presence dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (width <= 40rem) {
+  .debug-v2-presence {
+    grid-template-columns: 1fr;
+  }
+  .debug-v2-presence > div {
+    display: block;
+  }
+  .debug-v2-presence dd {
+    margin-top: 0.25rem;
+  }
+}

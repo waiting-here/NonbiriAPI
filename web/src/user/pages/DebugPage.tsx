@@ -478,7 +478,7 @@ export function DebugPage() {
               </StatusBadge>
             </div>
           </div>
-          <div className="nb-stat">
+          <div className="nb-stat debug-v2-mode">
             <div className="nb-stat__label">{t('user.debug.connection.mode')}</div>
             <div className="nb-stat__value">
               {session.active ? t(MODE_LABEL_KEYS[session.mode]) : t('common.none')}
@@ -574,10 +574,7 @@ export function DebugPage() {
 
       <Fold defaultOpen={Boolean(queryModel)} title={t('user.debug.quickCurl.title')}>
         <div className="nb-stack nb-stack--sm">
-          <Field
-            label={t('user.debug.quickCurl.modelLabel')}
-            help={t('user.debug.quickCurl.help')}
-          >
+          <Field label={t('user.debug.quickCurl.modelLabel')} help={t('user.debug.quickCurl.help')}>
             {(props) => (
               <input
                 {...props}
