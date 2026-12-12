@@ -1,4 +1,5 @@
-import { eyelidProfileWidth, eyelidShader } from '@shared/animation/illustration';
+import { portraitEyeShader } from '../portrait-glance';
+import { eyelidProfileWidth } from '@shared/animation/illustration';
 import type { EyelidProfile } from '@shared/animation/illustration';
 import { characterRigs, registeredParts, partWeight, partMotion, smooth } from './layers';
 import type { MythicID, Part, Point, RegisteredPart } from './layers';
@@ -56,11 +57,12 @@ varying vec2 uv,localUV;
 uniform sampler2D art,closed,lids;
 uniform vec4 leftEye,rightEye;
 uniform float blink,time,metal;
-${eyelidShader}
+uniform vec2 gaze;
+${portraitEyeShader}
 void main(){
  if(localUV.x<0.||localUV.y<0.||localUV.x>1.||localUV.y>1.)discard;
- vec4 color=texture2D(art,localUV);
- color=eyelid(uv,leftEye,.125,color);color=eyelid(uv,rightEye,.625,color);
+ vec4 color=dot(gaze,gaze)>0.||blink>0.
+    ?lookingAt(uv,gaze*leftEye.zw):texture2D(art,localUV);
  float sweep=pow(max(0.,sin(uv.x*27.+uv.y*9.-time*.65)),48.);
  color.rgb+=vec3(.035,.027,.012)*metal*sweep*color.a;
  gl_FragColor=color;
@@ -253,6 +255,7 @@ export async function createMythicCharacter(
       'floatY',
       'turn',
       'incline',
+      'gaze',
       'blink',
       'time',
       'metal',
@@ -292,9 +295,16 @@ export async function createMythicCharacter(
       gl.uniform1f(uniforms.get('breath')!, motion ? -1.15 * Math.sin(time * 1.17) : 0);
       gl.uniform1f(uniforms.get('floatY')!, motion ? rig.floating * Math.sin(time * 0.51) : 0);
       gl.uniform1f(uniforms.get('turn')!, motion ? 0.0012 * Math.sin(time * 0.43) : 0);
-      const beat = (time % 17.6) - (curious ? 5.88 : 6.42);
+      const t = time % 17.6;
+      const beat = t - (curious ? 5.88 : 6.42);
+      // Notice the companion before turning. The gaze returns first.
+      const glance = motion ? smooth((beat + 1.02) / 0.44) - smooth((beat - 1) / 0.62) : 0;
+      const greeting = smooth((t - 1.3) / 1.13) - smooth((t - 2.52) / 1.45);
       const tilt = smooth((beat + 0.64) / 1.14) - smooth((beat - 1.32) / 2.32);
-      gl.uniform1f(uniforms.get('incline')!, motion ? (curious ? 0.036 : -0.028) * tilt : 0);
+      gl.uniform1f(
+        uniforms.get('incline')!,
+        motion ? (curious ? 0.036 : -0.028) * (tilt - 0.62 * greeting) : 0,
+      );
       for (const entry of drawParts) {
         const { definition } = entry,
           p = definition.part;
@@ -312,6 +322,8 @@ export async function createMythicCharacter(
         gl.bindTexture(gl.TEXTURE_2D, entry.texture);
         gl.uniform4f(uniforms.get('rect')!, ...definition.rect);
         gl.uniform2f(uniforms.get('shift')!, ...shift);
+        const look = definition.eyes ? glance : 0;
+        gl.uniform2f(uniforms.get('gaze')!, -0.045 * look, (curious ? -0.05 : 0.035) * look);
         gl.uniform1f(uniforms.get('blink')!, definition.eyes ? blink : 0);
         gl.uniform1f(uniforms.get('metal')!, motion && p?.material === 'jewel' ? 1 : 0);
         gl.drawArrays(gl.TRIANGLES, 0, entry.count);

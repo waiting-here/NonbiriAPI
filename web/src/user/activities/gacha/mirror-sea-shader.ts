@@ -1,5 +1,5 @@
-import { eyelidShader } from '@shared/animation/illustration';
 import { mirrorSeaOptics } from './mirror-sea-optics';
+import { portraitGlance } from './portrait-glance';
 import { anatomicalBreathShader, mirrorSeaBreath } from './romance/anatomical-breath';
 
 export const mirrorSeaShader = `precision highp float;
@@ -34,9 +34,26 @@ float waterMask(vec2 p){
                   feather(p,vec2(.492,.908),vec2(.023,.027)));
   return clamp(outside+inside+right+sunset,0.,1.)*(1.-lotus);
 }
-${eyelidShader}
-${mirrorSeaOptics}
+${portraitGlance}
 ${anatomicalBreathShader('ribBreath', mirrorSeaBreath)}
+vec4 mirrorPortrait(vec2 q,out vec2 source){
+  source=q;
+  if(q.y*portraitSize.y<254.){
+    // Look towards the fingertip just after its ripple, then lift the
+    // gaze back to the viewer before the tilt settles. Both hands stay put.
+    float t=mod(time,17.6);
+    float turn=gesture(t,vec4(4.88,5.97,6.66,8.06));
+    float glance=gesture(t,vec4(4.60,5.06,6.40,6.96));
+    source=headSource(q,vec2(469.,239.),vec4(223.,348.,599.,817.),vec2(220.,254.),
+                      turn,-.042,vec2(-2.,1.2));
+    return portraitEyes(source,vec2(-1.8,.6)*glance);
+  }
+  // Only the ribcage can sample the breath triangles. This also keeps the
+  // reflected figure in phase without evaluating a mesh across the glass.
+  if(q.x>.37&&q.x<.61&&q.y>.22&&q.y<.36)source-=ribBreath(q,time);
+  return texture2D(art,source);
+}
+${mirrorSeaOptics}
 vec3 touchLight(vec2 offset){
   float phase=TAU*time/17.6;
   vec2 d=offset*vec2(1.77778,1.);
@@ -108,21 +125,17 @@ void main(){
   vec4 contact=texture2D(shadow,q);
   background.rgb=mix(background.rgb,contact.rgb,contact.a);
   float phase=TAU*time/17.6;
-  // The art texture is assembled from registered material plates. Its free
-  // silhouettes already moved; a second texture warp would pull skin and gold.
-  q-=ribBreath(q,time);
-  vec4 hero=texture2D(art,q);
-  hero=eyelid(q,leftEye,.125,hero);
-  hero=eyelid(q,rightEye,.625,hero);
+  vec2 source;
+  vec4 hero=mirrorPortrait(q,source);
   if(polish>.5){
-    float focus=feather(q,vec2(.46,.14),vec2(.30,.25));
+    float focus=feather(source,vec2(.46,.14),vec2(.30,.25));
     float value=dot(hero.rgb,vec3(.2126,.7152,.0722));
     hero.rgb=mix(vec3(value),hero.rgb,.92+.08*focus);
-    float rim=max(0.,hero.a-texture2D(art,q+vec2(-.002,.001)).a);
+    float rim=max(0.,hero.a-texture2D(art,source+vec2(-.002,.001)).a);
     hero.rgb+=vec3(.16,.12,.20)*rim*.45;
     hero.rgb*=1.+focus*.025;
     // Specular response stays on the small star clasp, away from eyes and skin.
-    float star=feather(q,vec2(.515,.267),vec2(.025,.02));
+    float star=feather(source,vec2(.515,.267),vec2(.025,.02));
     hero.rgb+=vec3(.10,.08,.045)*star*pow(.5+.5*sin(phase-.7),5.);
   }
   hero.rgb*=mix(vec3(1.),vec3(.80,.82,.95),night);

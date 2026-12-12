@@ -51,7 +51,8 @@ vec3 mirrorEcho(vec3 color,vec2 p,vec4 box,float lag){
   reflected.x+=.018*sin(q.y*8.-phase)+.007*sin(q.y*18.+phase);
   reflected.y+=.007*sin(q.x*5.+phase);
   if(reflected.x<0. || reflected.x>1. || reflected.y<0. || reflected.y>1.)return color;
-  vec4 silhouette=texture2D(art,reflected);
+  vec2 source;
+  vec4 silhouette=mirrorPortrait(reflected,source);
   float wave=.5+.5*sin(q.y*5.-phase);
   float presence=.12+.17*pow(.5+.5*cos(phase),2.);
   float value=dot(silhouette.rgb,vec3(.2126,.7152,.0722));
@@ -63,7 +64,8 @@ vec4 centralEchoLayer(vec2 q){
   q.x=1.-q.x+.026*sin(q.y*7.-phase);
   q.y+=.004*sin(q.x*6.+phase);
   if(q.x<0. || q.x>1. || q.y<0. || q.y>1.)return vec4(0.);
-  vec4 echo=texture2D(art,q);
+  vec2 source;
+  vec4 echo=mirrorPortrait(q,source);
   float value=dot(echo.rgb,vec3(.2126,.7152,.0722));
   vec3 spectral=mix(vec3(value),echo.rgb,.25)*.8+prism(q.y*.2-phase/TAU*.5)*.08;
   return vec4(spectral,echo.a*(.07+.065*pow(.5+.5*sin(phase-q.y*4.),2.)));
@@ -76,10 +78,14 @@ vec3 centralEcho(vec3 color,vec2 p){
   return mix(color,echo.rgb,echo.a*mask);
 }
 vec3 mirrorOptics(vec3 color,vec2 p){
-  color=mirrorEcho(color,p,gardenGlass,2.4);
-  color=mirrorEcho(color,p,rainGlass,1.8);
-  color=mirrorEcho(color,p,sunsetGlass,.9);
-  color=mirrorEcho(color,p,cloudGlass,1.3);
+  // The distant mirrors do not overlap. Select one before sampling the
+  // portrait so the shader only needs a single copy of the eyelid pass.
+  vec4 glass=gardenGlass;
+  float lag=2.4;
+  if(abs(p.x-rainGlass.x)<rainGlass.z){glass=rainGlass;lag=1.8;}
+  else if(abs(p.x-sunsetGlass.x)<sunsetGlass.z){glass=sunsetGlass;lag=.9;}
+  else if(abs(p.x-cloudGlass.x)<cloudGlass.z){glass=cloudGlass;lag=1.3;}
+  color=mirrorEcho(color,p,glass,lag);
   // A common phase links the central invitation to the four distant answers.
   float light=mix(.86,.66,night);
   color+=light*(glassLight(p,mainGlass,0.,1.)

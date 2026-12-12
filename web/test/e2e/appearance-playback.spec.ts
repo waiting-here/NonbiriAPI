@@ -47,6 +47,16 @@ test('retries the current scene at highest quality, pauses in place and restores
       (node as HTMLCanvasElement).height,
     ]),
   ).toEqual([Math.round(box!.width * 2), Math.round(box!.height * 2)]);
+  // Changing the backing size clears WebGL. Require a fresh paint of the
+  // paused phase in both orientations, not a timestamp left by the old frame.
+  for (const size of [
+    { width: 480, height: 800 },
+    { width: 800, height: 480 },
+  ]) {
+    await canvas.evaluate((node) => node.removeAttribute('data-motion-time'));
+    await page.setViewportSize(size);
+    await expect(canvas).toHaveAttribute('data-motion-time', paused.toFixed(3));
+  }
   // Several real refreshes elapse while the canvas retains its exact painted phase.
   await page.evaluate(
     () =>

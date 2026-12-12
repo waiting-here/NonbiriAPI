@@ -100,7 +100,7 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
     stopped = false,
     time = 0,
     last = performance.now(),
-    painted = false;
+    paintedTime = 0;
   function lost(event: Event) {
     event.preventDefault();
     options.playback?.setFailed(true);
@@ -274,33 +274,36 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
       (layer.width * layout.heroBox[2]) / view[2],
       (layer.height * layout.heroBox[3]) / view[3],
     );
-    painted = false;
     cadence.reset();
-    if (frozenTime !== undefined) frame(performance.now());
+    if (frozenTime !== undefined || activity.hidden || options.paused?.()) {
+      paint(frozenTime ?? paintedTime);
+    }
   };
   function frame(at: number) {
-    if (stopped || options.signal?.aborted) return;
-    const paused = options.paused?.() ?? false;
-    if (!paused) time += Math.min(at - last, 100) / 1000;
-    last = at;
-    if ((!painted || !paused) && (frozenTime !== undefined || cadence.due(at))) {
-      const t = frozenTime ?? time;
-      if (materials) {
-        gl!.activeTexture(gl!.TEXTURE1);
-        uploadMaterialPlate(gl!, textures[1], materials.draw(t));
-      }
-      gl!.uniform1f(timeUniform, t);
-      gl!.uniform1f(blinkUniform, options.blink ?? blinkAt(t, 'mirrorsea'));
-      gl!.drawArrays(gl!.TRIANGLES, 0, 6);
-      painted = true;
-      context!.clearRect(0, 0, canvas.width, canvas.height);
-      context!.imageSmoothingQuality = 'high';
-      context!.drawImage(layer, 0, 0, canvas.width, canvas.height);
-      canvas.dataset.ready = 'true';
-      canvas.dataset.time = t.toFixed(3);
-      canvas.dataset.blink = (options.blink ?? blinkAt(t, 'mirrorsea')).toFixed(3);
+    if (stopped || options.signal?.aborted || activity.hidden) return;
+    if (!options.paused?.()) {
+      time += Math.min(Math.max(0, at - last), 100) / 1000;
+      if (cadence.due(at)) paint(time);
     }
-    if (frozenTime === undefined && !activity.hidden) raf = requestAnimationFrame(frame);
+    last = at;
+    if (!activity.hidden) raf = requestAnimationFrame(frame);
+  }
+  // A resize clears the canvas even when playback has no scheduled frame.
+  function paint(t: number) {
+    if (materials) {
+      gl!.activeTexture(gl!.TEXTURE1);
+      uploadMaterialPlate(gl!, textures[1], materials.draw(t));
+    }
+    gl!.uniform1f(timeUniform, t);
+    gl!.uniform1f(blinkUniform, options.blink ?? blinkAt(t, 'mirrorsea'));
+    gl!.drawArrays(gl!.TRIANGLES, 0, 6);
+    paintedTime = t;
+    context!.clearRect(0, 0, canvas.width, canvas.height);
+    context!.imageSmoothingQuality = 'high';
+    context!.drawImage(layer, 0, 0, canvas.width, canvas.height);
+    canvas.dataset.ready = 'true';
+    canvas.dataset.time = t.toFixed(3);
+    canvas.dataset.blink = (options.blink ?? blinkAt(t, 'mirrorsea')).toFixed(3);
   }
   function visibility() {
     cancelAnimationFrame(raf);
@@ -315,6 +318,6 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
   layer.addEventListener('webglcontextlost', lost);
   options.signal?.addEventListener('abort', dispose, { once: true });
   resize();
-  if (frozenTime === undefined) frame(last);
+  if (frozenTime === undefined && !activity.hidden) frame(last);
   return dispose;
 }

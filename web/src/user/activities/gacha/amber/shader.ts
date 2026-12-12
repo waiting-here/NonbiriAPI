@@ -1,4 +1,4 @@
-import { eyelidShader } from '@shared/animation/illustration';
+import { portraitEyeShader } from '../portrait-glance';
 import { environmentLayers } from './environment';
 
 const sceneEffects = `
@@ -152,13 +152,15 @@ precision highp float;
 varying vec2 uv;
 uniform sampler2D art, closed, lids, boots;
 uniform vec4 leftEye, rightEye;
-uniform float blink, night, polish;
-${eyelidShader}
+uniform float blink, night, polish, time;
+${portraitEyeShader}
 void main(){
   // Eyes are evaluated in source coordinates, before joint deformation.
-  vec4 hero=texture2D(art,uv);
-  hero=eyelid(uv,leftEye,.125,hero);
-  hero=eyelid(uv,rightEye,.625,hero);
+  // Look down at the book before the head follows. Meet the viewer's
+  // gaze again on opening the eyes, while the wrist is still raised.
+  float t=mod(time,17.6);
+  float look=smoothstep(6.78,7.22,t)-smoothstep(8.50,8.78,t);
+  vec4 hero=lookingAt(uv,vec2(.045,.065)*leftEye.zw*look);
   if(polish>.5){
     // The footwear patch preserves the original face, hands, costume and eye plates.
     vec2 bootUV=(uv-vec2(440./1037.,1300./1516.))/vec2(210./1037.,216./1516.);
@@ -169,7 +171,7 @@ void main(){
     float windowSide=1.-smoothstep(.15,.8,uv.x);
     float face=exp(-dot((uv-vec2(.5,.16))/vec2(.2,.18),(uv-vec2(.5,.16))/vec2(.2,.18)));
     vec3 daylight=hero.rgb*vec3(.91,.84,.74)+vec3(.075,.043,.012)*(windowSide*.65+.35);
-    vec3 candlelight=hero.rgb*vec3(.64,.51,.41)+vec3(.09,.042,.012)*windowSide+hero.rgb*face*.10;
+    vec3 candlelight=hero.rgb*vec3(.64,.51,.41)+vec3(.09,.042,.012)*windowSide+hero.rgb*face*vec3(.23,.24,.23);
     hero.rgb=mix(daylight,candlelight,night);
     hero.rgb+=mix(vec3(.11,.065,.022),vec3(.08,.05,.025),night)*rim;
     float floorBounce=smoothstep(.86,1.,uv.y);
