@@ -1,3 +1,4 @@
+import { expressionAt } from './expression';
 import { nightRooms } from './lighting';
 import { bindMesh, fabric } from './mesh';
 import { identity, moved, turn, tau, ramp, beat, type Pose, type Turn } from './performance';
@@ -162,7 +163,21 @@ export function makeActor(
   illuminate: boolean,
 ) {
   const { gl } = gpu;
-  const shader = gpu.program(actorVertex, actorFragment);
+  const invitation = theme === 'bell-call' || theme === 'first-spring' ? theme : undefined;
+  const shader = gpu.program(
+    invitation
+      ? `#define INVITATION
+${actorVertex}`
+      : actorVertex,
+    actorFragment,
+  );
+  const attributes: [string, number][] = [
+    ['point', 2],
+    ['joints', 4],
+    ['arms', 4],
+    ['breeze', 4],
+  ];
+  if (invitation) attributes.push(['follow', 4]);
   const at = shader.at;
   shader.use();
   const unit = rig.actor[1] / 1536;
@@ -184,7 +199,7 @@ export function makeActor(
     .filter((x) => !x.effect && !['scene', 'closed'].includes(x.name))
     .map((layer) => ({
       layer,
-      mesh: gpu.mesh(bindMesh(rig, layer)),
+      mesh: gpu.mesh(bindMesh(rig, layer, invitation)),
       texture: gpu.texture(images.get(layer.name)!),
     }));
   const [red, green, blue] = colorOf(rig.tint);
@@ -235,7 +250,14 @@ export function makeActor(
     gl.uniform4f(at('otherGrip'), ...pose.otherHand);
     gl.uniform2f(at('elbow'), ...pose.elbow);
     gl.uniform2f(at('otherElbow'), ...pose.otherElbow);
-    gl.uniform2f(at('shoulder'), ...pose.shoulder);
+    gl.uniform4f(at('shoulder'), ...pose.body);
+    if (pose.gesture) {
+      const { face, hang, hair } = pose.gesture;
+      // A pendant adds its own rotation to the head transform.
+      const [c, s] = compose(turn([0, 0], hang), pose.head);
+      gl.uniform4f(at('projectionSwing'), ...face, c - pose.head[0], s - pose.head[1]);
+      gl.uniform2f(at('hairDrag'), ...hair);
+    }
     gl.uniform4f(
       at('chest'),
       pose.breath * 3.3 * unit,
@@ -245,6 +267,11 @@ export function makeActor(
     );
     for (const [i, eye] of eyes.entries())
       gl.uniform4f(eye.at, eye.x, eye.y, eye.stroke, pose.blink[i]);
+    const lips = expressionAt(pose);
+    if (lips) {
+      const sourcePixel = (rig.actor[0] * width) / (gl.drawingBufferWidth * layout.actor.width);
+      gl.uniform4f(at('expression'), lips.depth, lips.closure, sourcePixel * 0.68, lips.bow);
+    }
     const lightPos = propPoint(rig, pose, rig.glow);
     const edge = !grounded
       ? 0
@@ -278,12 +305,7 @@ export function makeActor(
       gl.uniform4f(at('look'), ...pose.glance, lit ? pose.reach : 0, body ? pose.smile : -1);
       gl.uniform4f(at('tint'), red, green, blue, scene || shadow ? 0 : edge);
       texture();
-      shader.bind(mesh.vbo, [
-        ['point', 2],
-        ['joints', 4],
-        ['arms', 4],
-        ['breeze', 4],
-      ]);
+      shader.bind(mesh.vbo, attributes);
       if (lit && layer.shadow) {
         const [dx, dy] = layer.shadow;
         gl.uniform4f(at('frame'), frameX + sx * dx, frameY + sy * dy, sx, sy);

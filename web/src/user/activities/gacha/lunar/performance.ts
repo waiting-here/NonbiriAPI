@@ -205,7 +205,7 @@ function elbow(arm: Arm, shoulder: Point, wrist: Point): Point {
   // Soften that part of the bend before it pulls the sleeve across itself.
   const exShift = sx + shoulder[0] + (x * dx - y * dy) / next - ex;
   const eyShift = sy + shoulder[1] + (x * dy + y * dx) / next - ey;
-  const amount = Math.hypot(exShift, eyShift) / (0.49 * arm.radius);
+  const amount = Math.hypot(exShift, eyShift) / (arm.elbowTravel ?? 0.49 * arm.radius);
   const limit = 1 / Math.sqrt(1 + amount * amount);
   return [exShift * limit, eyShift * limit];
 }
@@ -240,6 +240,104 @@ function bendArm(
   return { hand, elbow: elbow(arm, shoulder, moved(arm.wrist, hand)) };
 }
 
+// These two standing portraits have enough exposed neck for a change of
+// direction. The hand, shoulders and face arrive at different points on
+// the arc. All delays are sampled from the clock, including when seeking.
+const radians = tau / 360;
+function invitation(t: number, time: number, bell: boolean) {
+  const start = ramp(0, 0.94, time);
+  const idle = start * Math.sin(time * 1.31 + 0.37 * Math.sin(time * 0.73));
+  const arc = (a: number, b: number, c: number) => beat(t, a, b, b, c);
+  // Residual swing after a change of direction. Fade it out well before
+  // the next phrase so the two sides of the loop have the same velocity.
+  function trail(from: number) {
+    const s = Math.max(0, t - from);
+    return ramp(0, 0.34, s) * Math.sin(6.92 * s) * Math.exp(-1.55 * s) * (1 - ramp(2, 3, s));
+  }
+  if (bell) {
+    // Catch the lamb's chime, look down at the matching bell, then
+    // answer it. The wrist rolls the palm up after the elbow rises.
+    const listen = arc(0.27, 1.22, 2.56);
+    const dip = arc(0.49, 1.43, 2.44);
+    const scoop = arc(0.76, 1.48, 2.18);
+    const lean = beat(t, 1.48, 2.65, 3.04, 5.69);
+    const offer = beat(t, 1.5, 2.58, 3.16, 5.94);
+    const lift = arc(1.58, 2.38, 3.61);
+    const turnBack = arc(1.62, 2.74, 5.37);
+    const answer = arc(2.47, 2.97, 3.88);
+    const relax = arc(4.02, 5.54, 7.46);
+    const lag = trail(1.02) - trail(2.08) + 0.52 * trail(4.91);
+    return {
+      shift: [4.7 * listen - 7.7 * lean + 1.2 * idle, 3 * listen - 2.5 * lean] as Point,
+      roll: radians * (1.2 * listen - 1.51 * lean + 0.27 * idle),
+      neck: [2.7 * dip - 2.4 * turnBack, 2.32 * dip - 2.65 * lift + 0.67 * idle] as Point,
+      angle: radians * (3.65 * dip - 2.34 * turnBack + 1.37 * relax + 0.57 * idle),
+      // The nose projects farther than the ears as she dips her chin.
+      face: [2.4 * dip - 1.94 * lift, 4.3 * dip - 2.9 * lift + 1.15 * answer] as Point,
+      glance: [
+        2.78 * arc(0.12, 0.48, 1.36) + 0.78 * scoop,
+        2.14 * arc(0.18, 0.53, 1.83) + 2.23 * arc(0.55, 1.34, 1.81) - 0.55 * lift,
+      ] as Point,
+      wrist: [
+        6 * scoop - 9.4 * offer + 3 * answer,
+        4.2 * scoop - 19.7 * offer - 4.2 * lift + 2.8 * answer + 1.45 * idle,
+      ] as Point,
+      palm: radians * (2.6 * scoop - 4.9 * arc(1.89, 2.69, 4.57) + 1.24 * relax),
+      hang: radians * (-3.1 * dip + 2.8 * turnBack + 6.2 * lag + idle),
+      hair: [
+        -4.1 * listen + 5.43 * turnBack - 2.35 * lag,
+        -5.5 * dip + 4.1 * lift + 3.62 * lag,
+      ] as Point,
+    };
+  }
+  // A hand invites us onto the terrace. The first two rockets draw
+  // her eyes across the sky, then she looks back at us under the third.
+  const gather = beat(t, -0.16, 0.78, 1.18, 3.38);
+  const sweep = arc(1.47, 2.56, 4.76);
+  const offer = beat(t, 0.08, 1.12, 2.13, 4.81);
+  const invite = arc(0.05, 0.92, 2.41);
+  const arch = arc(1.05, 1.83, 3.07);
+  const follow = arc(1.29, 2.64, 4.32);
+  const lift = arc(1.86, 3.54, 5.22);
+  const check = arc(3.24, 3.78, 4.89);
+  const turnBack = arc(3.91, 5.12, 7.43);
+  const ease = arc(6.07, 7.34, 9.04);
+  const lag = trail(0.62) - trail(2.71) + trail(4.26) - 0.48 * trail(6.06);
+  return {
+    shift: [
+      -8.95 * invite + 2.38 * follow - 2.4 * turnBack + 1.24 * idle,
+      3.4 * invite - 2.28 * lift,
+    ] as Point,
+    roll: radians * (-1.6 * invite + 1.38 * follow - 0.89 * turnBack - 0.33 * idle),
+    neck: [
+      -2.81 * invite - 5.06 * lift + 3.18 * turnBack,
+      1.5 * invite - 1.8 * lift + 1.53 * turnBack,
+    ] as Point,
+    angle: radians * (1.61 * invite - 4.22 * lift + 2.77 * turnBack - 0.98 * ease - 0.55 * idle),
+    face: [-3.4 * lift + 1.5 * turnBack, 2.8 * invite - 4.7 * lift + 2.39 * turnBack] as Point,
+    glance: [
+      -2.69 * arc(0.8, 1.27, 2.17) + 1.8 * arc(1.6, 2.11, 2.91) - 3.2 * arc(2.4, 3.08, 4.37),
+      -1.63 * arch - 2.87 * lift - 0.61 * check + 0.66 * turnBack,
+    ] as Point,
+    wrist: [
+      -19.6 * offer + 2.72 * arch - 7.55 * turnBack,
+      -14.2 * offer - 4.15 * arch + 3.5 * lift - 8.61 * turnBack - 1.57 * idle,
+    ] as Point,
+    palm: radians * (3.96 * arc(0.48, 1.25, 2.62) - 1.62 * lift + 2.39 * turnBack),
+    // Gather the silk first, then let it drift out as she turns back.
+    hem: [
+      4.8 * gather + 7.7 * sweep - 2 * turnBack,
+      -15.5 * gather - 7.1 * sweep + 1.7 * lift - 4.8 * turnBack - 0.81 * idle,
+    ] as Point,
+    pinch: radians * (-1.8 * gather + 1.74 * sweep),
+    hang: radians * (-1.71 * invite + 3.65 * lift - 2.68 * turnBack - 9.74 * lag + 0.87 * idle),
+    hair: [
+      6.71 * invite - 4.7 * follow + 6.4 * turnBack + 3.83 * lag,
+      -3.6 * invite + 3.14 * lift - 4.2 * lag,
+    ] as Point,
+  };
+}
+
 export type Pose = ReturnType<typeof poseAt>;
 export function poseAt(theme: LunarTheme, rig: LunarRig, time: number, blink?: number) {
   const cue = cues[theme];
@@ -251,37 +349,60 @@ export function poseAt(theme: LunarTheme, rig: LunarRig, time: number, blink?: n
     theme === 'star-river' ? beat(t, 0, 0.77, 1.08, 2.51) : beat(t, 0, 0.85, 1.23, 2.97);
   const breathPhase = (time * tau) / (4.7 + cue.lead * 0.54) + 0.11 * Math.sin(time * 0.53);
   const breath = (1 - Math.cos(breathPhase)) * 0.5;
+  const gesture =
+    theme === 'bell-call' || theme === 'first-spring'
+      ? invitation(t, time, theme === 'bell-call')
+      : undefined;
   const shoulder: Point = [
-    (cue.tilt * 0.81 * tilt - 0.67 * breath) * unit,
-    (-4.1 * breath - 2.25 * reach) * unit,
+    ((gesture?.shift[0] ?? cue.tilt * 0.81 * tilt) - 0.67 * breath) * unit,
+    ((gesture?.shift[1] ?? -2.25 * reach) - 4.1 * breath) * unit,
   ];
-  const angle = (((rig.tilt ?? cue.tilt) * tilt - 0.32 * breath) * tau) / 360;
+  const [left, right] = rig.shoulders;
+  const body = gesture
+    ? turn([(left[0] + right[0]) / 2, (left[1] + right[1]) / 2], gesture.roll, ...shoulder)
+    : ([0, 0, ...shoulder] as Turn);
+  const shift = (p: Point): Point => {
+    if (!gesture) return shoulder;
+    const [x, y] = moved(p, body);
+    return [x - p[0], y - p[1]];
+  };
+  const neck = shift(rig.neck);
+  const incline = (rig.tilt ?? cue.tilt) * tilt;
   const head = turn(
     rig.neck,
-    angle,
-    shoulder[0] + (rig.tilt ?? cue.tilt) * tilt * unit * 0.68,
-    shoulder[1] + 1.45 * tilt * unit,
+    (gesture?.angle ?? incline * radians) - 0.32 * breath * radians,
+    neck[0] + (gesture?.neck[0] ?? incline * 0.68) * unit,
+    neck[1] + (gesture?.neck[1] ?? 1.45 * tilt) * unit,
   );
   const [hx, hy] = rig.reach ?? cue.lift;
   const arm = bendArm(
     rig.hand,
-    shoulder,
-    [hx * reach * unit + shoulder[0] * 0.47, hy * reach * unit + shoulder[1] * 0.38],
-    cue.tilt * 0.008 * reach,
+    shift(left),
+    gesture?.wrist ?? [
+      hx * reach * unit + shoulder[0] * 0.47,
+      hy * reach * unit + shoulder[1] * 0.38,
+    ],
+    gesture?.palm ?? cue.tilt * 0.008 * reach,
     head,
     undefined,
-    theme === 'hush-bell' ? rig.mouth[1] : undefined,
+    theme === 'hush-bell'
+      ? [(rig.mouth[0][0] + rig.mouth[1][0]) / 2, (rig.mouth[0][1] + rig.mouth[1][1]) / 2]
+      : undefined,
   );
+  // Keep the hand holding the cape on the brooch. The other portrait
+  // lifts a fold of her skirt without releasing the pinch.
   const other = bendArm(
     rig.otherHand,
-    shoulder,
-    [shoulder[0] * 0.51, shoulder[1] * 0.87],
-    tilt * 0.017,
+    shift(right),
+    theme === 'bell-call' && rig.otherHand
+      ? shift(rig.otherHand.wrist)
+      : (gesture?.hem ?? [shoulder[0] * 0.51, shoulder[1] * 0.87]),
+    gesture?.pinch ?? gesture?.roll ?? tilt * 0.017,
     head,
     arm.hand,
   );
   const [gx, gy] = rig.glance ?? cue.glance;
-  const glance: Point = [gx * unit * look, gy * unit * look];
+  const glance: Point = gesture?.glance ?? [gx * unit * look, gy * unit * look];
   const close =
     blink ?? blinkAt(time * (0.98 + cue.lead * 0.059) + cue.lead - 1.15, lunarCards[theme]);
   const wink = theme === 'star-river' && blink === undefined ? beat(t, 2.22, 2.37, 2.53, 2.82) : 0;
@@ -307,6 +428,8 @@ export function poseAt(theme: LunarTheme, rig: LunarRig, time: number, blink?: n
     head,
     glance,
     shoulder,
+    body,
+    gesture,
     theme,
     hull,
     hand: arm.hand,

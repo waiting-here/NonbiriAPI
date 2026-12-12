@@ -1,5 +1,6 @@
 import type { Arm, Breeze, LunarLayer, LunarRig, Point } from './types';
 import { clamp, ramp, tau } from './performance';
+import { invitationWeights, type Invitation } from './invitation-rig';
 
 function project(x: number, y: number, a: Point, b: Point) {
   const u = b[0] - a[0],
@@ -90,7 +91,8 @@ function armField(arm: Arm | undefined, split: boolean, forearm: boolean) {
 }
 
 export const stride = 14;
-export function bindMesh(rig: LunarRig, layer: LunarLayer) {
+export function bindMesh(rig: LunarRig, layer: LunarLayer, invitation?: Invitation) {
+  const width = invitation ? stride + 4 : stride;
   const [x0, y0, w, h] = layer.rect;
   const unit = rig.actor[1] / 1536;
   const body = !layer.parent || layer.parent === 'body';
@@ -104,6 +106,10 @@ export function bindMesh(rig: LunarRig, layer: LunarLayer) {
     otherIsolated,
     otherForearm,
   );
+  const torso =
+    body && rig.torso
+      ? { ...rig.torso, near: region(rig.torso.polygon, rig.torso.feather) }
+      : undefined;
   const pins = body
     ? (rig.pins?.map((path) => ({ path, near: region(path, 48 * unit) })) ?? [])
     : [];
@@ -121,7 +127,7 @@ export function bindMesh(rig: LunarRig, layer: LunarLayer) {
       : Infinity;
   const cols = Math.max(1, Math.ceil(w / step));
   const rows = Math.max(1, Math.ceil(h / step));
-  const vertices = new Float32Array((cols + 1) * (rows + 1) * stride);
+  const vertices = new Float32Array((cols + 1) * (rows + 1) * width);
   const indices = new Uint16Array(cols * rows * 6);
   const [sx, sy] = rig.shoulders[0],
     [ex, ey] = rig.shoulders[1];
@@ -147,11 +153,18 @@ export function bindMesh(rig: LunarRig, layer: LunarLayer) {
         const primary = leading(x, y);
         const secondary = following(x, y);
         const spare = Math.max(0, 1 - primary[0] - primary[1]);
-        vertices[i + 6] = primary[0] * influence;
-        vertices[i + 7] = primary[1] * influence;
-        vertices[i + 8] = secondary[0] * spare * influence;
-        vertices[i + 9] = secondary[1] * spare * influence;
-        influence *= spare * Math.max(0, 1 - secondary[0] - secondary[1]);
+        // A bent arm can sit just behind the figure. Return the overlap to
+        // the shoulder and rib cage, keeping the normal breathing motion.
+        const unbound = spare * Math.max(0, 1 - secondary[0] - secondary[1]);
+        const weight =
+          unbound < 1 && torso?.near(x, y)
+            ? influence * ramp(4 * unit, torso.feather, -edge(x, y, torso.polygon))
+            : influence;
+        vertices[i + 6] = primary[0] * weight;
+        vertices[i + 7] = primary[1] * weight;
+        vertices[i + 8] = secondary[0] * spare * weight;
+        vertices[i + 9] = secondary[1] * spare * weight;
+        influence = influence - weight + weight * unbound;
         const neckY = (y - ny) / span;
         const local = clamp((y - baseY) / Math.max(span * 0.7, cy - baseY));
         const centreX = (1 - local) * midX + local * cx;
@@ -179,7 +192,12 @@ export function bindMesh(rig: LunarRig, layer: LunarLayer) {
           vertices.set(fabric(x, y, hem, unit, ramp(0, feather, inside) * influence), i + 10);
           break;
         }
-      i += stride;
+      if (invitation && layer.name === 'hero') invitationWeights(vertices, i, invitation);
+      if (invitation === 'bell-call' && forearm) {
+        vertices[i + 6] = 0;
+        vertices[i + 7] = 1;
+      }
+      i += width;
       if (col < cols && row < rows) {
         const first = row * (cols + 1) + col,
           below = first + cols + 1;
@@ -187,5 +205,5 @@ export function bindMesh(rig: LunarRig, layer: LunarLayer) {
         triangle += 6;
       }
     }
-  return { vertices, indices };
+  return { vertices, indices, stride: width };
 }

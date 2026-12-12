@@ -20,6 +20,8 @@ export interface Arm {
   palm: Point;
   /** Radius of the forearm. A polygon around the fingers and held object overrides it. */
   radius: number;
+  /** Clearance for the projected elbow in source pixels when the arm rests by the ribs. */
+  elbowTravel?: number;
   grip?: Point[];
   /** Supports fixed to the scene, the head or the other hand share that transform. */
   follow?: 'fixed' | 'head' | 'hand';
@@ -84,6 +86,8 @@ export interface LunarRig {
   neck: Point;
   shoulders: [Point, Point];
   waist: Point;
+  /** Visible torso outline. Nearby arm joints must not carry these pixels. */
+  torso?: { polygon: Point[]; feather: number };
   /** First hand drives the narrative gesture, other hand may follow in concert. */
   hand?: Arm;
   otherHand?: Arm;

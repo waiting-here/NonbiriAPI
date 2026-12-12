@@ -3,7 +3,13 @@ attribute vec2 point;
 attribute vec4 joints, arms, breeze;
 uniform vec4 head, grip, otherGrip, local, hull;
 uniform vec4 swimming;
-uniform vec2 shoulder, elbow, otherElbow;
+uniform vec4 shoulder;
+uniform vec2 elbow, otherElbow;
+#ifdef INVITATION
+attribute vec4 follow;
+uniform vec4 projectionSwing;
+uniform vec2 hairDrag;
+#endif
 uniform vec4 chest; // amount, seconds, wind, quiet entry
 uniform vec4 frame; // actor origin and scale in clip units
 varying vec2 source;
@@ -13,7 +19,12 @@ vec2 delta(vec4 pose,vec2 p) {
 void main() {
   source = point;
   vec2 posed = point + delta(local,point);
-  posed += delta(head,point)*joints.x + shoulder*joints.y;
+  posed += delta(head,point)*joints.x + delta(shoulder,point)*joints.y;
+#ifdef INVITATION
+  vec2 swing = projectionSwing.zw;
+  posed += projectionSwing.xy*follow.x + hairDrag*follow.w;
+  posed += mat2(swing.x,swing.y,-swing.y,swing.x)*follow.yz;
+#endif
   posed += vec2(joints.w*.42,-1.)*joints.z*chest.x;
   posed += elbow*arms.x + delta(grip,point)*arms.y;
   posed += otherElbow*arms.z + delta(otherGrip,point)*arms.w;
@@ -38,6 +49,7 @@ uniform sampler2D art, closed, projection;
 uniform vec4 leftBox, rightBox, leftArc, rightArc;
 uniform vec4 leftIris, rightIris; // centre, thickness and amount closed
 uniform vec4 shut, lidOffsets, mouth, look;
+uniform vec4 expression; // depth, closure, filter radius in source pixels, bow
 uniform vec4 rect, patch;
 uniform vec4 light, tint;
 uniform vec2 water;
@@ -138,6 +150,66 @@ vec4 eye(vec4 original,vec4 corner,vec4 curve,vec4 iris,vec2 lid,vec2 slope) {
   return mix(col,result,coverage*smoothstep(.0,.13,iris.w));
 }
 
+vec4 lips(vec4 original) {
+  vec2 axis=mouth.zw-mouth.xy;
+  float span=length(axis);
+  vec2 h=axis/span, v=vec2(-h.y,h.x);
+  vec2 centre=(mouth.xy+mouth.zw)*.5;
+  vec2 p=(source-centre)/span;
+  vec2 q=vec2(dot(p,h),dot(p,v));
+  float depth=expression.x, close=expression.y;
+  if(close==0. && look.w==0.)return original;
+  // Preserve the original cheeks outside the painted lip contour.
+  if(abs(q.x)>.64||q.y<-.35||q.y>depth+.28)return original;
+  float blend=smoothstep(0.,.056,close+look.w)*(1.-smoothstep(.56,.64,abs(q.x)))*
+    smoothstep(-.35,-.18,q.y)*(1.-smoothstep(depth+.11,depth+.28,q.y));
+
+  // Smile corners separate. The lower lip travels farther than the upper
+  // lip as they meet along a shallow curve on the tilted face.
+  close+=.39*q.x*close*(1.-close);
+  float x=clamp(q.x/(1.+.063*look.w-.114*close),-.575,.575);
+  float tip=smoothstep(.07,.49,abs(x));
+  float bow=max(0.,1.-4.*x*x);
+  float meeting=.129*depth+expression.w*bow-.017*x;
+  float y=q.y+look.w*(.005+.042*tip)-meeting*close;
+  vec2 column=centre+span*h*x;
+  float gap=max(.09,1.-close), row=y/gap;
+  // Uncover skin from above and below the painted mouth. Extending
+  // the last texel would streak the gloss down toward the chin.
+  float lo=-.18,hi=depth+.115;
+  vec4 skin=mix(ink(centre+span*(h*q.x-v*.21)),
+    ink(centre+span*(h*q.x*.64+v*(depth+.203-.216*abs(q.x)))),smoothstep(lo,hi,q.y));
+  vec4 color=skin;
+  float pixel=expression.z/span;
+  if(close<.924 && row>lo && row<hi){
+    vec4 paint=ink(column+v*span*row);
+    // Filter along the lip normal as the painted teeth get thinner.
+    if(close>.12){
+      float r=min(.089,pixel*(close-.12)/gap);
+      paint=.5*paint+.25*(ink(column+v*span*(row-r))+ink(column+v*span*(row+r)));
+    }
+    float inside=smoothstep(lo,lo+.032,row)*(1.-smoothstep(hi-.032,hi,row));
+    color=mix(skin,paint,inside);
+  }
+  if(close>.63) {
+    // A tapered lip seam and a little reflected light stay legible when
+    // the last trace of the smile is smaller than a display pixel.
+    float dist=y-(1.-close)*depth*.37;
+    float soft=max(.018,pixel);
+    float halfWidth=.010+.015*tip;
+    float line=(1.-smoothstep(.436-soft,.517+soft,abs(x)))*
+      (1.-smoothstep(halfWidth-soft,halfWidth+soft,abs(dist)));
+    float shadow=bow*(1.-smoothstep(.019,.142,abs(dist-.049)));
+    vec4 lip=skin;
+    lip.rgb-=vec3(.015,.133,.106)*shadow;
+    float glint=1.-smoothstep(.004,.036,length(vec2(x*.47-.04,dist-.065)));
+    lip.rgb+=vec3(.06,.142,.118)*glint;
+    lip.rgb=mix(lip.rgb,vec3(.37,.053,.05),(.32+.48*tip)*line);
+    color=mix(color,lip,smoothstep(.63,.924,close));
+  }
+  return mix(original,color,blend);
+}
+
 vec2 smiling() {
   vec2 h=normalize(mouth.zw-mouth.xy);
   vec2 v=vec2(-h.y,h.x);
@@ -159,7 +231,7 @@ void main() {
   }
   vec4 color;
   if(look.w>=0.){
-    color=ink(smiling());
+    color=expression.x>0.?lips(ink(source)):ink(smiling());
     color=eye(color,leftBox,leftArc,leftIris,shut.xy,lidOffsets.xy);
     color=eye(color,rightBox,rightArc,rightIris,shut.zw,lidOffsets.zw);
   } else color=ink(source);

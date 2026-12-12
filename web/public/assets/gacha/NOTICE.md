@@ -141,6 +141,12 @@ including thumbnails, cover and illustration variants, Heartfelt moments,
 appearance backgrounds and animation layers. The public distribution includes
 these files. Both sites disable their display by default.
 
+A Seal in Your Palm pairs gold bamboo embroidery with a black lace-up
+corset. Hush, Little Bell uses narcissus lace, pearls and mint ribbons.
+The new portraits were illustrated locally with MOSS Image and character
+LoRAs. Their eyelids and the paint behind the raised hand use local Qwen
+edits. The hand and wrist bell move over a complete smile.
+
 The character, closed eyes and separate accessories use layers under `motion/`.
 Contact shadows are under `moment/`, with day and night backgrounds under
 `appearances/`. The corresponding large derivatives use `hires/`. Standard

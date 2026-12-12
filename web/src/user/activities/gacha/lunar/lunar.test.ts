@@ -48,7 +48,8 @@ it('lets the whale bump the light without pulling its handle out of the hand', (
 
 it('pivots the hand about the lip as the wrist and its bell rise', () => {
   const rig = lunarRig('hush-bell');
-  const fingertip = rig.mouth[1];
+  const fingertip = [809, 376] as const;
+  expect(rig.layers?.find((layer) => layer.name === 'forearm')?.parent).toBe('forearm');
   for (const t of [0, 1.73, 3.25, 5.63]) {
     const pose = poseAt('hush-bell', rig, t);
     const [x, y] = moved(fingertip, pose.hand);

@@ -2954,9 +2954,10 @@
         "motion/ac-chatgpt/closed.webp",
         "motion/ac-chatgpt/tassel.webp",
         "motion/ac-chatgpt/tassel-long.webp",
+        "motion/ac-chatgpt/knot.webp",
+        "motion/ac-chatgpt/forearm.webp",
         "motion/ac-chatgpt/bracelet.webp",
-        "motion/ac-chatgpt/pendant.webp",
-        "motion/ac-chatgpt/knot.webp"
+        "motion/ac-chatgpt/pendant.webp"
       ],
       "eye_states": "motion/ac-chatgpt/closed.webp",
       "motion": "The little bell on her wrist tilts as she raises her finger for silence.",
