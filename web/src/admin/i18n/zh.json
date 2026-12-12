@@ -1109,10 +1109,12 @@
         "reportRetryExhausted": "举报多次处理失败",
         "fishingRetryExhausted": "钓鱼恢复重试已耗尽",
         "rpsTerminalRetrying": "猜拳终局恢复正在重试",
+        "riskMinuteCapacity": "风险审计的分钟统计已满",
         "invariantViolation": "数据一致性异常",
         "accountDeleted": "用户主动删号"
       },
       "filterKind": "告警类型",
+      "openRiskAudit": "查看风险审计",
       "filterForwardErrorsAndReturns": "转发错误与请求回流",
       "selectPage": "选择本页未解决告警",
       "selectAlert": "选择告警 {{id}}",
@@ -1152,6 +1154,7 @@
         "fishingRetryExhausted": "垂钓处理多次重试后仍未完成，需要检查。",
         "rpsTerminalRetrying": "猜拳对局的结束处理正在重试。",
         "workerCheckpointFailed": "后台任务没能完成恢复或清理。请打开详情查看进度和失败原因。",
+        "riskMinuteCapacity": "分钟统计达到 500 万条，部分时段的统计不完整。请求和计费不受影响。清理过期数据腾出空间后，系统会自动恢复记录。",
         "invariantViolation": "系统发现数据不一致。请查看详情，核对相关记录。",
         "accountDeleted": "用户已删除账号。详情里可查看删号前的余额等记录。"
       },
