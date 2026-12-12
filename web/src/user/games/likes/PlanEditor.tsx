@@ -7,7 +7,7 @@ import type { Choice, LikesEvent, LikesView, Plan, Presentation, Purchase } from
 import { buffName, chosenEffect, kindName, shopName, skillName } from './labels';
 import { SkillCost } from './Glossary';
 import { EffectSummary } from './GuideText';
-import { planControls } from './planControls';
+import { planControls, shopPrices, targetsSelf, withPurchases } from './planControls';
 export function PlanSummary({
   catalog,
   plan,
@@ -60,6 +60,7 @@ function ChoiceOptions({
   catalog,
   state,
   value,
+  removedTarget,
   onChange,
   disabled,
 }: {
@@ -69,6 +70,7 @@ function ChoiceOptions({
     'view' | 'you' | 'locked' | 'round' | 'phase'
   >;
   readonly value: Choice;
+  readonly removedTarget?: string;
   readonly onChange: (v: Choice) => void;
   readonly disabled: boolean;
 }) {
@@ -78,9 +80,11 @@ function ChoiceOptions({
   const effect = chosenEffect(catalog, player, value);
   const removable =
     effect?.kind === 'CLEANSE_OR_DISPEL' || effect?.kind === 'CLEANSE' || effect?.kind === 'DISPEL';
-  const side = effect?.kind === 'DISPEL' ? 'opponent' : (value.cleanseMode ?? 'self');
+  const side = targetsSelf(catalog, player, value) ? 'self' : 'opponent';
   const statuses = state.view.players[side === 'self' ? state.you : 1 - state.you].effects.filter(
-    (s) => s.category !== 'state' && (side === 'self' ? !s.positive : s.positive),
+    (s) =>
+      s.category !== 'state' &&
+      (side === 'self' ? !s.positive && s.key !== removedTarget : s.positive),
   );
   return (
     <div className="likes-choice-options">
@@ -144,7 +148,8 @@ function ChoiceOptions({
                     })
                   }
                 />
-                {s.name} ×{s.layers}
+                {s.name}
+                {s.layers > 0 ? ' ×' + s.layers : ''}
               </label>
             ))
           )}
@@ -192,16 +197,26 @@ export function PlanEditor({
   const effect = chosenEffect(catalog, player, plan.main),
     allowExtra = effect?.kind === 'INSERT';
   const skills = catalog.skills.filter((sk) => player.loadout?.includes(sk.id));
-  const prices = {
-    sub: catalog.parameters.SUB_PRICE,
-    api: catalog.parameters.API_PRICE,
-    charge: catalog.parameters.CHARGE_PRICE,
-    cleanse: catalog.parameters.CLEANSE_PRICE,
-    regulator: catalog.parameters.REGULATOR_PRICE,
-  };
+  const prices = shopPrices(catalog, player);
+  const removedTarget = plan.purchases.find((p) => p.item === 'cleanse')?.target;
+  // A ban forbids image use even with API payment. A plain quota shortage
+  // still permits a plan that deliberately risks overload.
+  const banned = player.effects.some(
+    (status) => status.kind === 'SUBSCRIPTION_BAN' && status.key !== removedTarget,
+  );
+  const selectedSkills =
+    banned && plan.main
+      ? [plan.main, ...plan.extra].map((choice) =>
+          skills.find((skill) => skill.id === choice.skillId),
+        )
+      : [];
+  const imageBlocked = selectedSkills.some((skill) => (skill?.resourceCosts.R_IMAGE ?? 0) > 0);
+  const subscriptionOnly = selectedSkills.some((skill) => skill?.payment === 'sub');
+  const setPurchases = (purchases: Purchase[]) =>
+    setDraft(withPurchases(catalog, player, draft, purchases));
   const cleansable = player.effects.filter((s) => s.category !== 'state' && !s.positive);
   const addPurchase = (purchase: Purchase) => {
-    setDraft({ ...draft, purchases: [...draft.purchases, purchase] });
+    setPurchases([...draft.purchases, purchase]);
     onSelect?.();
   };
   const selectMain = (main: Choice | null) => {
@@ -224,7 +239,7 @@ export function PlanEditor({
           type="button"
           className="likes-primary"
           data-guide="lock"
-          disabled={disabled || !affordable || (!skipCasting && !plan.main)}
+          disabled={disabled || !affordable || imageBlocked || (!skipCasting && !plan.main)}
           onClick={() => onLock(plan)}
         >
           {locked
@@ -233,6 +248,9 @@ export function PlanEditor({
               ? text('likes.skipCasting')
               : text('likes.lockInPlan')}
         </button>
+        {!locked && (imageBlocked || subscriptionOnly) && (
+          <p className="likes-warning">{text(imageBlocked ? 'likes.imageBan' : 'likes.subBan')}</p>
+        )}
         {!locked && !affordable && (
           <p className="likes-warning">{text('likes.notEnoughGoldAdjustYourPurchases')}</p>
         )}
@@ -288,13 +306,13 @@ export function PlanEditor({
                 <div key={item} className={selected ? 'is-selected' : undefined}>
                   <strong>{shopName(item, text)}</strong>
                   <span>
-                    {prices[item]} {text('likes.baseGold')}
+                    {prices[item]} {text('likes.gold')}
                   </span>
                   <small>
                     {item === 'api'
                       ? `${player.apiPack} K tokens`
                       : item === 'charge'
-                        ? `+${catalog.parameters.CHARGE_PACK} ϟ`
+                        ? `+${Math.min(catalog.parameters.CHARGE_PACK, catalog.parameters.ENERGY_CAP - state.view.energy)} ϟ`
                         : item === 'sub'
                           ? `+${catalog.parameters.SUB_BURST_UPGRADE} / +${catalog.parameters.SUB_TOTAL_UPGRADE} K`
                           : item === 'regulator'
@@ -307,10 +325,7 @@ export function PlanEditor({
                     disabled={(unavailable && !selected) || disabled}
                     onClick={() =>
                       selected
-                        ? setDraft({
-                            ...draft,
-                            purchases: draft.purchases.filter((p) => p.item !== item),
-                          })
+                        ? setPurchases(draft.purchases.filter((p) => p.item !== item))
                         : addPurchase({
                             item,
                             ...(item === 'cleanse' ? { target: cleansable[0]?.key } : {}),
@@ -325,12 +340,11 @@ export function PlanEditor({
                       disabled={disabled}
                       value={plan.purchases.find((p) => p.item === 'cleanse')?.target ?? ''}
                       onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          purchases: draft.purchases.map((p) =>
+                        setPurchases(
+                          draft.purchases.map((p) =>
                             p.item === 'cleanse' ? { item: 'cleanse', target: e.target.value } : p,
                           ),
-                        })
+                        )
                       }
                     >
                       {cleansable.map((s) => (
@@ -397,6 +411,7 @@ export function PlanEditor({
           </div>
           {plan.main && (
             <ChoiceOptions
+              removedTarget={removedTarget}
               catalog={catalog}
               state={state}
               value={plan.main}
@@ -420,7 +435,15 @@ export function PlanEditor({
                 >
                   <option value="">{text('likes.noExtraSkill')}</option>
                   {skills.map((sk) => (
-                    <option key={sk.id} value={sk.id}>
+                    <option
+                      key={sk.id}
+                      value={sk.id}
+                      disabled={
+                        sk.maxUses !== null &&
+                        (player.used[sk.id] ?? 0) + Number(plan.main?.skillId === sk.id) >=
+                          sk.maxUses
+                      }
+                    >
                       {sk.name}
                     </option>
                   ))}
@@ -428,6 +451,7 @@ export function PlanEditor({
               </label>
               {plan.extra[0] && (
                 <ChoiceOptions
+                  removedTarget={removedTarget}
                   catalog={catalog}
                   state={state}
                   value={plan.extra[0]}

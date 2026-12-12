@@ -970,6 +970,8 @@ export const duelCopyKeys = {
   'likes.chooseASkill': 'user.games.duel.likes.chooseASkill',
   'likes.skipCasting': 'user.games.duel.likes.skipCasting',
   'likes.lockInPlan': 'user.games.duel.likes.lockInPlan',
+  'likes.imageBan': 'user.games.duel.likes.imageBan',
+  'likes.subBan': 'user.games.duel.likes.subBan',
   'likes.notEnoughGoldAdjustYourPurchases':
     'user.games.duel.likes.notEnoughGoldAdjustYourPurchases',
   'likes.chooseAMainSkillForThisRound': 'user.games.duel.likes.chooseAMainSkillForThisRound',
