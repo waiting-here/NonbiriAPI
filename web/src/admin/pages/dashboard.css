@@ -112,7 +112,18 @@
   overflow-x: auto;
   font-variant-numeric: tabular-nums;
 }
-.overview-activity-disabled,
+.overview-analysis-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nb-space-1);
+  min-height: 2.5rem;
+  color: var(--nb-color-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.overview-analysis-link:hover {
+  text-decoration: underline;
+}
 .overview-usage-note {
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-xs);

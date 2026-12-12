@@ -625,7 +625,7 @@ test('administrator dashboard accepts the runtime activity day contract', async 
   await page.goto(`${ADMIN_ORIGIN}/`);
   const activity = page
     .locator('.nb-fold')
-    .filter({ has: page.locator('summary').filter({ hasText: '产品活动' }) });
+    .filter({ has: page.locator('summary').filter({ hasText: '近期签到与游戏记录' }) });
   await activity.locator('summary').click();
   await expect(activity).toBeVisible();
   await expect(page.getByText('2026-09-04')).toBeVisible();

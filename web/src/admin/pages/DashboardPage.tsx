@@ -76,6 +76,7 @@ export function DashboardPage() {
   const siteTimezone = useQuery({
     queryKey: adminCoreKeys.siteTimezone,
     queryFn: getAdminSiteTimezoneOffset,
+    enabled: !!activity.data?.data.length,
     retry: false,
   });
   const endpoints = useQuery({
@@ -157,7 +158,19 @@ export function DashboardPage() {
         ) : null}
       </section>
       <Panel aria-label={t('admin.dashboard.usageTitle')}>
-        <PanelHead title={t('admin.dashboard.usageTitle')} />
+        <PanelHead
+          title={t('admin.dashboard.usageTitle')}
+          actions={
+            <>
+              <Link className="overview-analysis-link" to="/activity-stats">
+                {t('admin.dashboard.openAudience')} <span aria-hidden="true">→</span>
+              </Link>
+              <Link className="overview-analysis-link" to="/economy-audit">
+                {t('admin.dashboard.openEconomy')} <span aria-hidden="true">→</span>
+              </Link>
+            </>
+          }
+        />
         <PanelBody>
           <div className="nb-stats">
             {stats.map((stat) => (
@@ -198,15 +211,16 @@ export function DashboardPage() {
         <LoadingState />
       ) : activity.error ? (
         <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />
-      ) : activity.data?.enabled === false ? (
-        <p className="overview-activity-disabled">{t('admin.dashboard.activityDisabled')}</p>
-      ) : (
+      ) : activity.data?.enabled === false ? null : (
         <Fold
           title={t('admin.dashboard.activityTitle')}
           summary={
             activity.data?.data.length ? formatCount(activity.data.data.length).display : undefined
           }
         >
+          {siteTimezone.error && (
+            <ErrorState error={siteTimezone.error} onRetry={() => void siteTimezone.refetch()} />
+          )}
           {activity.data?.data.length ? (
             activity.data.data.map((day) => (
               <dl key={day.day} className="nb-facts nb-facts--inline">
