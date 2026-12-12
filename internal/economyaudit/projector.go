@@ -90,7 +90,9 @@ func operationMeasuresBatch(ctx context.Context, tx *sql.Tx, operations []operat
 	for i, o := range operations {
 		marks[i], args[i] = "?", o.id
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT operation_id,asset_type,account_kind_snapshot,delta_sign,delta_mag FROM credit_entries WHERE operation_id IN (`+strings.Join(marks, ",")+`) ORDER BY operation_id,line_no`, args...)
+	rows, err := tx.QueryContext(ctx, `SELECT e.operation_id,e.asset_type,e.account_kind_snapshot,e.delta_sign,e.delta_mag,a.code
+FROM credit_entries e LEFT JOIN credit_accounts a ON e.account_kind_snapshot='platform' AND a.id=e.account_id
+WHERE e.operation_id IN (`+strings.Join(marks, ",")+`) ORDER BY e.operation_id,e.line_no`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -101,8 +103,12 @@ func operationMeasuresBatch(ctx context.Context, tx *sql.Tx, operations []operat
 		var e posting
 		var sign int
 		var raw []byte
-		if err := rows.Scan(&id, &e.asset, &e.kind, &sign, &raw); err != nil {
+		var code sql.NullString
+		if err := rows.Scan(&id, &e.asset, &e.kind, &sign, &raw, &code); err != nil {
 			return nil, err
+		}
+		if reserveAccount(e.kind, code.String) {
+			e.kind = "reserve"
 		}
 		amount, err := db.NewSM128(sign, raw)
 		if err != nil {
@@ -191,16 +197,13 @@ func AdvanceTx(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, item := range batch {
-		for asset, m := range item.amounts {
-			for _, bucket := range []struct {
-				name    string
-				seconds int64
-			}{{"hour", 3600}, {"day", 86400}} {
-				if err := addBucket(ctx, tx, asset, item.dim, bucket.name, bucketStart(item.at, c.offset, bucket.seconds), c.offset, item.seq, m); err != nil {
-					return false, err
-				}
-			}
+	buckets, err := groupBuckets(batch, c.offset)
+	if err != nil {
+		return false, err
+	}
+	for key, update := range buckets {
+		if err := addBucket(ctx, tx, key, c.offset, update); err != nil {
+			return false, err
 		}
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE economy_audit_checkpoint SET last_ledger_seq=?,first_ledger_seq=?,first_occurred_at=?,offset_minutes=?,unclassified_operations=?,updated_at=? WHERE id=1 AND last_ledger_seq=?`, c.last, c.first.Int64, c.started.Int64, c.offset, c.unknown, now, previous)
@@ -214,30 +217,77 @@ func AdvanceTx(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
 	return c.last == c.head, nil
 }
 
-func addBucket(ctx context.Context, tx *sql.Tx, asset ledger.Asset, d dimension, bucket string, start int64, offset int, seq int64, delta *measures) error {
-	key := []any{string(asset), d.kind, d.source, d.channel, bucket, start, offset}
-	var values [5]string
-	var count, first, last int64
-	err := tx.QueryRowContext(ctx, `SELECT issued,reclaimed,user_income,user_expense,internal_transfer,operation_count,first_ledger_seq,last_ledger_seq FROM economy_audit_buckets WHERE asset_type=? AND kind=? AND source_type=? AND channel=? AND bucket=? AND bucket_start=? AND offset_minutes=?`, key...).Scan(&values[0], &values[1], &values[2], &values[3], &values[4], &count, &first, &last)
-	current := &measures{}
+type bucketKey struct {
+	asset  ledger.Asset
+	dim    dimension
+	bucket string
+	start  int64
+}
+
+type bucketUpdate struct {
+	first, last int64
+	delta       measures
+}
+
+// A hundred operations in the same hour and channel need two bucket updates,
+// not a read and write of the same two rows for every individual operation.
+func groupBuckets(items []movement, offset int) (map[bucketKey]*bucketUpdate, error) {
+	out := make(map[bucketKey]*bucketUpdate)
+	for _, item := range items {
+		for asset, m := range item.amounts {
+			for _, span := range []struct {
+				name    string
+				seconds int64
+			}{{"hour", 3600}, {"day", 86400}} {
+				key := bucketKey{asset, item.dim, span.name, bucketStart(item.at, offset, span.seconds)}
+				u := out[key]
+				if u == nil {
+					u = &bucketUpdate{first: item.seq}
+					out[key] = u
+				}
+				if err := u.delta.add(m); err != nil {
+					return nil, err
+				}
+				u.last = item.seq
+			}
+		}
+	}
+	return out, nil
+}
+
+func addBucket(ctx context.Context, tx *sql.Tx, k bucketKey, offset int, u *bucketUpdate) error {
+	key := []any{string(k.asset), k.dim.kind, k.dim.source, k.dim.channel, k.bucket, k.start, offset}
+	var raw storedMeasures
+	var first, last int64
+	err := tx.QueryRowContext(ctx, `SELECT `+measureColumns+`,first_ledger_seq,last_ledger_seq FROM economy_audit_buckets
+WHERE asset_type=? AND kind=? AND source_type=? AND channel=? AND bucket=? AND bucket_start=? AND offset_minutes=?`, key...).Scan(append(raw.dest(), &first, &last)...)
+	current := &u.delta
 	if errors.Is(err, sql.ErrNoRows) {
-		first = seq
+		first = u.first
 	} else if err != nil {
 		return err
 	} else {
-		if last >= seq {
+		if last >= u.first {
 			return ErrInvariant
 		}
-		current, err = decodeMeasures(values, count)
+		current, err = raw.decode()
 		if err != nil {
 			return err
 		}
+		if err := current.add(&u.delta); err != nil {
+			return err
+		}
 	}
-	if err := current.add(delta); err != nil {
-		return err
+	var in, out any
+	if !current.missingSplit {
+		in, out = current.platformIn.String(), current.platformOut.String()
 	}
-	args := append(key, current.issued.String(), current.reclaimed.String(), current.income.String(), current.expense.String(), current.transfer.String(), current.count, first, seq)
-	_, err = tx.ExecContext(ctx, `INSERT INTO economy_audit_buckets(asset_type,kind,source_type,channel,bucket,bucket_start,offset_minutes,issued,reclaimed,user_income,user_expense,internal_transfer,operation_count,first_ledger_seq,last_ledger_seq) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(asset_type,kind,source_type,channel,bucket,bucket_start,offset_minutes) DO UPDATE SET issued=excluded.issued,reclaimed=excluded.reclaimed,user_income=excluded.user_income,user_expense=excluded.user_expense,internal_transfer=excluded.internal_transfer,operation_count=excluded.operation_count,last_ledger_seq=excluded.last_ledger_seq`, args...)
+	args := append(key, current.issued.String(), current.reclaimed.String(), current.income.String(), current.expense.String(), current.transfer.String(), in, out, current.count, first, u.last)
+	_, err = tx.ExecContext(ctx, `INSERT INTO economy_audit_buckets(asset_type,kind,source_type,channel,bucket,bucket_start,offset_minutes,`+measureColumns+`,first_ledger_seq,last_ledger_seq)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(asset_type,kind,source_type,channel,bucket,bucket_start,offset_minutes)
+DO UPDATE SET issued=excluded.issued,reclaimed=excluded.reclaimed,user_income=excluded.user_income,user_expense=excluded.user_expense,
+internal_transfer=excluded.internal_transfer,platform_in=excluded.platform_in,platform_out=excluded.platform_out,
+operation_count=excluded.operation_count,last_ledger_seq=excluded.last_ledger_seq`, args...)
 	return err
 }
 

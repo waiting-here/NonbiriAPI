@@ -374,6 +374,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "economy_audit_buckets", "recover historical platform receipts and refunds", func() error {
+		return backfillPlatformFlows(ctx, tx)
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "credit_wallet_history", "index retained wallet entries", func() error {
 		// Read entries in their physical primary-key order. Only owned nonzero lines
 		// probe the covering operation index, in the same operation-ID order.

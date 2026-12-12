@@ -19,10 +19,10 @@ func TestEveryRegisteredLedgerKindFitsAuditChannelsForEveryAsset(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec("INSERT INTO economy_audit_buckets VALUES('general','audit_fixture','operation','invalid channel','day',0,0,'0','0','0','0','0',1,1,1)"); err == nil {
+	if _, err := tx.Exec("INSERT INTO economy_audit_buckets VALUES('general','audit_fixture','operation','invalid channel','day',0,0,'0','0','0','0','0',1,1,1,'0','0')"); err == nil {
 		t.Fatal("fresh schema accepted malformed channel")
 	}
-	if _, err := tx.Exec("INSERT INTO economy_audit_buckets VALUES('general','audit_fixture','operation','future_activity','day',0,0,'0','0','0','0','0',1,1,1)"); err != nil {
+	if _, err := tx.Exec("INSERT INTO economy_audit_buckets VALUES('general','audit_fixture','operation','future_activity','day',0,0,'0','0','0','0','0',1,1,1,'0','0')"); err != nil {
 		t.Fatal("new audit channels must not require DDL", err)
 	}
 	for _, kind := range ledger.RegisteredKinds() {
@@ -40,7 +40,7 @@ func TestEveryRegisteredLedgerKindFitsAuditChannelsForEveryAsset(t *testing.T) {
 			}
 			seen[classification.Channel] = true
 			for _, asset := range ledger.Assets() {
-				_, err := tx.Exec(`INSERT INTO economy_audit_buckets VALUES(?,?,'operation',?,'day',0,0,'0','0','0','0','0',1,1,1)`, asset, kind, classification.Channel)
+				_, err := tx.Exec(`INSERT INTO economy_audit_buckets VALUES(?,?,'operation',?,'day',0,0,'0','0','0','0','0',1,1,1,'0','0')`, asset, kind, classification.Channel)
 				if err != nil {
 					t.Fatalf("asset %s kind %s channel %s: %v", asset, kind, classification.Channel, err)
 				}

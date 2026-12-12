@@ -5026,7 +5026,7 @@ CREATE TABLE economy_audit_buckets (
  internal_transfer TEXT NOT NULL CHECK(typeof(internal_transfer)='text' AND length(internal_transfer) BETWEEN 1 AND 64 AND internal_transfer NOT GLOB '*[^0-9]*' AND (internal_transfer='0' OR substr(internal_transfer,1,1)<>'0')),
  operation_count INTEGER NOT NULL CHECK(typeof(operation_count)='integer' AND operation_count BETWEEN 1 AND 9223372036854775807),
  first_ledger_seq INTEGER NOT NULL CHECK(typeof(first_ledger_seq)='integer' AND first_ledger_seq BETWEEN 1 AND 9223372036854775807),
- last_ledger_seq INTEGER NOT NULL CHECK(typeof(last_ledger_seq)='integer' AND last_ledger_seq BETWEEN first_ledger_seq AND 9223372036854775807),
+ last_ledger_seq INTEGER NOT NULL CHECK(typeof(last_ledger_seq)='integer' AND last_ledger_seq BETWEEN first_ledger_seq AND 9223372036854775807), platform_in TEXT CHECK(platform_in IS NULL OR (length(platform_in) BETWEEN 1 AND 64 AND platform_in NOT GLOB '*[^0-9]*' AND (platform_in='0' OR substr(platform_in,1,1)<>'0'))), platform_out TEXT CHECK(platform_out IS NULL OR (length(platform_out) BETWEEN 1 AND 64 AND platform_out NOT GLOB '*[^0-9]*' AND (platform_out='0' OR substr(platform_out,1,1)<>'0'))),
  PRIMARY KEY(asset_type,kind,source_type,channel,bucket,bucket_start,offset_minutes),
  CHECK((bucket_start+offset_minutes*60)%CASE bucket WHEN 'hour' THEN 3600 ELSE 86400 END=0)
 ) STRICT, WITHOUT ROWID;

@@ -113,7 +113,7 @@ func storedRangeMeasures(ctx context.Context, tx *sql.Tx, c checkpoint, f Filter
 }
 
 func aggregateMeasures(ctx context.Context, tx *sql.Tx, c checkpoint, f Filter, bucket string, from, to int64, out map[dimension]*measures) error {
-	query := `SELECT kind,source_type,channel,issued,reclaimed,user_income,user_expense,internal_transfer,operation_count FROM economy_audit_buckets WHERE asset_type=? AND bucket=? AND bucket_start>=? AND bucket_start<? AND offset_minutes=?`
+	query := `SELECT kind,source_type,channel,` + measureColumns + ` FROM economy_audit_buckets WHERE asset_type=? AND bucket=? AND bucket_start>=? AND bucket_start<? AND offset_minutes=?`
 	args := []any{string(f.Asset), bucket, from, to, c.offset}
 	if f.Kind != "" {
 		query += ` AND kind=?`
@@ -130,12 +130,11 @@ func aggregateMeasures(ctx context.Context, tx *sql.Tx, c checkpoint, f Filter, 
 	defer rows.Close()
 	for rows.Next() {
 		var d dimension
-		var values [5]string
-		var count int64
-		if err := rows.Scan(&d.kind, &d.source, &d.channel, &values[0], &values[1], &values[2], &values[3], &values[4], &count); err != nil {
+		var raw storedMeasures
+		if err := rows.Scan(raw.dest(&d.kind, &d.source, &d.channel)...); err != nil {
 			return err
 		}
-		m, err := decodeMeasures(values, count)
+		m, err := raw.decode()
 		if err != nil {
 			return err
 		}
@@ -181,7 +180,7 @@ func seriesMeasures(ctx context.Context, tx *sql.Tx, c checkpoint, f Filter, sta
 		return values[(at-start)/step].add(m)
 	}
 	if first < last {
-		query := `SELECT bucket_start,kind,source_type,channel,issued,reclaimed,user_income,user_expense,internal_transfer,operation_count
+		query := `SELECT bucket_start,kind,source_type,channel,` + measureColumns + `
 FROM economy_audit_buckets WHERE asset_type=? AND bucket=? AND bucket_start>=? AND bucket_start<? AND offset_minutes=?`
 		args := []any{string(f.Asset), f.Bucket, first, last, c.offset}
 		if f.Kind != "" {
@@ -197,14 +196,14 @@ FROM economy_audit_buckets WHERE asset_type=? AND bucket=? AND bucket_start>=? A
 			return nil, err
 		}
 		for rows.Next() {
-			var at, count int64
+			var at int64
 			var d dimension
-			var raw [5]string
-			if err := rows.Scan(&at, &d.kind, &d.source, &d.channel, &raw[0], &raw[1], &raw[2], &raw[3], &raw[4], &count); err != nil {
+			var raw storedMeasures
+			if err := rows.Scan(raw.dest(&at, &d.kind, &d.source, &d.channel)...); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			m, err := decodeMeasures(raw, count)
+			m, err := raw.decode()
 			if err == nil {
 				err = add(at, d, m)
 			}
@@ -411,19 +410,18 @@ func operationChannelCondition(f Filter, column string) string {
 }
 
 func allTimeMeasures(ctx context.Context, tx *sql.Tx, asset ledger.Asset, c checkpoint) (*measures, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT issued,reclaimed,user_income,user_expense,internal_transfer,operation_count FROM economy_audit_buckets WHERE asset_type=? AND bucket='day' AND offset_minutes=?`, string(asset), c.offset)
+	rows, err := tx.QueryContext(ctx, `SELECT `+measureColumns+` FROM economy_audit_buckets WHERE asset_type=? AND bucket='day' AND offset_minutes=?`, string(asset), c.offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	total := &measures{}
 	for rows.Next() {
-		var values [5]string
-		var count int64
-		if err := rows.Scan(&values[0], &values[1], &values[2], &values[3], &values[4], &count); err != nil {
+		var raw storedMeasures
+		if err := rows.Scan(raw.dest()...); err != nil {
 			return nil, err
 		}
-		m, err := decodeMeasures(values, count)
+		m, err := raw.decode()
 		if err != nil {
 			return nil, err
 		}
@@ -480,7 +478,7 @@ func inventoryTx(ctx context.Context, tx *sql.Tx, asset ledger.Asset) (Inventory
 			group = 2
 		case "platform":
 			group = 3
-			if frozenAccount(code) {
+			if reserveAccount(kind, code) {
 				group = 1
 			}
 		default:
@@ -500,7 +498,13 @@ func inventoryTx(ctx context.Context, tx *sql.Tx, asset ledger.Asset) (Inventory
 		net.Add(net, &positive[i])
 		net.Sub(net, &negative[i])
 	}
-	return Inventory{positive[0].String(), positive[1].String(), positive[2].String(), positive[3].String(), negative[0].String(), negative[1].String(), negative[2].String(), negative[3].String(), net.String()}, walletDistribution(positiveWallets, negativeWallets), nil
+	circulating := new(big.Int).Sub(net, &positive[3])
+	circulating.Add(circulating, &negative[3])
+	return Inventory{
+		UserAvailable: positive[0].String(), Frozen: positive[1].String(), Pools: positive[2].String(), Platform: positive[3].String(),
+		NegativeUsers: negative[0].String(), NegativeFrozen: negative[1].String(), NegativePools: negative[2].String(), NegativePlatform: negative[3].String(),
+		Net: net.String(), CirculatingNet: circulating.String(),
+	}, walletDistribution(positiveWallets, negativeWallets), nil
 }
 
 // Keep just the 16-byte magnitudes from the existing inventory scan. No
@@ -602,7 +606,7 @@ WHERE e.operation_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY e.ope
 			return nil, ErrInvariant
 		}
 		e.Delta = amount.Big().String()
-		e.Reserve = e.AccountKind == "platform" && frozenAccount(code.String)
+		e.Reserve = reserveAccount(e.AccountKind, code.String)
 		if user.Valid {
 			value := strconv.FormatInt(user.Int64, 10)
 			e.UserID = &value

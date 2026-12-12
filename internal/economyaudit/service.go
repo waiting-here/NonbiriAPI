@@ -198,6 +198,20 @@ func (s *Service) Summary(ctx context.Context, admin int64, f Filter) (Summary, 
 		}
 		out.Flows = m.wire()
 		out.Channels = channelsWire(values)
+		// Read only the other credit's channel totals, not a second inventory
+		// or a later snapshot. Paper and brushes have no counterpart.
+		if f.Kind == "" && (f.Asset == ledger.General || f.Asset == ledger.Game) {
+			other := f
+			other.Asset = ledger.Game
+			if f.Asset == ledger.Game {
+				other.Asset = ledger.General
+			}
+			pair, err := rangeMeasures(ctx, tx, c, other)
+			if err != nil {
+				return err
+			}
+			out.Counterpart = &CreditChannels{Asset: other.Asset, Channels: channelsWire(pair)}
+		}
 		out.Previous, err = precedingInterval(ctx, tx, c, f, now)
 		if err != nil {
 			return err
@@ -220,7 +234,7 @@ func (s *Service) Summary(ctx context.Context, admin int64, f Filter) (Summary, 
 			return nil
 		}
 		out.Reconciliation.Status = "matched"
-		if stock.Net != ledgerNet {
+		if circulation := all.circulatingDelta(); stock.Net != ledgerNet || (circulation != nil && circulation.String() != stock.CirculatingNet) {
 			out.Reconciliation.Status = "mismatch"
 		} else if c.unknown > 0 {
 			out.Reconciliation.Status = "unclassified"
@@ -273,6 +287,18 @@ func (s *Service) Summary(ctx context.Context, admin int64, f Filter) (Summary, 
 		wa, wb := opening.String(), closing.String()
 		out.Reconciliation.WalletOpeningNet = &wa
 		out.Reconciliation.WalletClosingNet = &wb
+		// Work backwards from today's known stock. An unrecoverable historical
+		// pool split earlier than the requested interval cannot affect it.
+		if laterDelta := tail.circulatingDelta(); laterDelta != nil && out.Reconciliation.Status == "matched" {
+			current, _ := new(big.Int).SetString(stock.CirculatingNet, 10)
+			end := current.Sub(current, laterDelta)
+			to := end.String()
+			out.Reconciliation.CirculatingClosingNet = &to
+			if delta := change.circulatingDelta(); delta != nil {
+				from := new(big.Int).Sub(end, delta).String()
+				out.Reconciliation.CirculatingOpeningNet = &from
+			}
+		}
 		return nil
 	})
 	return out, err

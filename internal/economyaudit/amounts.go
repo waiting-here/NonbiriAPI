@@ -1,9 +1,9 @@
 package economyaudit
 
 import (
+	"database/sql"
 	"math/big"
 	"strconv"
-	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
@@ -11,20 +11,24 @@ import (
 
 type measures struct {
 	issued, reclaimed, income, expense, transfer big.Int
+	platformIn, platformOut                      big.Int
+	missingSplit                                 bool
 	count                                        int64
+}
+
+func (m *measures) amounts() [7]*big.Int {
+	return [7]*big.Int{&m.issued, &m.reclaimed, &m.income, &m.expense, &m.transfer, &m.platformIn, &m.platformOut}
 }
 
 func (m *measures) add(n *measures) error {
 	if n == nil || n.count < 0 || m.count > int64(^uint64(0)>>1)-n.count {
 		return ErrInvariant
 	}
-	m.issued.Add(&m.issued, &n.issued)
-	m.reclaimed.Add(&m.reclaimed, &n.reclaimed)
-	m.income.Add(&m.income, &n.income)
-	m.expense.Add(&m.expense, &n.expense)
-	m.transfer.Add(&m.transfer, &n.transfer)
+	m.missingSplit = m.missingSplit || n.missingSplit
 	m.count += n.count
-	for _, amount := range []*big.Int{&m.issued, &m.reclaimed, &m.income, &m.expense, &m.transfer} {
+	right := n.amounts()
+	for i, amount := range m.amounts() {
+		amount.Add(amount, right[i])
 		if amount.Sign() < 0 || len(amount.String()) > 64 {
 			return ErrInvariant
 		}
@@ -36,14 +40,23 @@ func (m *measures) subtract(n *measures) error {
 	if n == nil || n.count < 0 || n.count > m.count {
 		return ErrInvariant
 	}
-	left := []*big.Int{&m.issued, &m.reclaimed, &m.income, &m.expense, &m.transfer}
-	right := []*big.Int{&n.issued, &n.reclaimed, &n.income, &n.expense, &n.transfer}
+	left, right := m.amounts(), n.amounts()
+	// Only raw, retained entries are removed from a complete hour.
+	if n.missingSplit {
+		return ErrInvariant
+	}
 	for i := range left {
+		if m.missingSplit && i >= 5 {
+			continue
+		}
 		if right[i].Sign() < 0 || left[i].Cmp(right[i]) < 0 {
 			return ErrInvariant
 		}
 	}
 	for i := range left {
+		if m.missingSplit && i >= 5 {
+			continue
+		}
 		left[i].Sub(left[i], right[i])
 	}
 	m.count -= n.count
@@ -58,7 +71,19 @@ func (m *measures) subtract(n *measures) error {
 }
 
 func (m *measures) wire() Metrics {
-	return Metrics{m.issued.String(), m.reclaimed.String(), m.income.String(), m.expense.String(), m.transfer.String(), strconv.FormatInt(m.count, 10)}
+	out := Metrics{Issued: m.issued.String(), Reclaimed: m.reclaimed.String(), UserIncome: m.income.String(), UserExpense: m.expense.String(), InternalTransfer: m.transfer.String(), Operations: strconv.FormatInt(m.count, 10)}
+	if !m.missingSplit {
+		out.PlatformIn, out.PlatformOut = m.platformIn.String(), m.platformOut.String()
+	}
+	return out
+}
+
+func (m *measures) circulatingDelta() *big.Int {
+	if m.missingSplit {
+		return nil
+	}
+	v := new(big.Int).Sub(&m.issued, &m.reclaimed)
+	return v.Sub(v, &m.platformIn).Add(v, &m.platformOut)
 }
 
 func zeroMetrics() Metrics { return (&measures{}).wire() }
@@ -79,17 +104,34 @@ func decimal(value string) (*big.Int, error) {
 	return n, nil
 }
 
-func decodeMeasures(values [5]string, count int64) (*measures, error) {
-	if count < 0 {
+const measureColumns = "issued,reclaimed,user_income,user_expense,internal_transfer,platform_in,platform_out,operation_count"
+
+type storedMeasures struct {
+	base    [5]string
+	in, out sql.NullString
+	count   int64
+}
+
+func (s *storedMeasures) dest(keys ...any) []any {
+	return append(keys, &s.base[0], &s.base[1], &s.base[2], &s.base[3], &s.base[4], &s.in, &s.out, &s.count)
+}
+
+func (s *storedMeasures) decode() (*measures, error) {
+	if s.count < 0 || s.in.Valid != s.out.Valid {
 		return nil, ErrInvariant
 	}
-	m := &measures{count: count}
-	for i, dest := range []*big.Int{&m.issued, &m.reclaimed, &m.income, &m.expense, &m.transfer} {
-		n, err := decimal(values[i])
+	m := &measures{count: s.count, missingSplit: !s.in.Valid}
+	values := s.base[:]
+	if s.in.Valid {
+		values = append(values, s.in.String, s.out.String)
+	}
+	fields := m.amounts()
+	for i, value := range values {
+		n, err := decimal(value)
 		if err != nil {
 			return nil, err
 		}
-		dest.Set(n)
+		fields[i].Set(n)
 	}
 	return m, nil
 }
@@ -110,7 +152,7 @@ type posting struct {
 }
 
 func classifyPostings(entries []posting) (map[ledger.Asset]*measures, error) {
-	type totals struct{ external, positive, negative, income, expense, conservation big.Int }
+	type totals struct{ external, positive, negative, income, expense, conservation, platformIn, platformOut big.Int }
 	assets := map[ledger.Asset]*totals{}
 	for _, e := range entries {
 		if !validAsset(e.asset) || e.delta == nil {
@@ -132,7 +174,7 @@ func classifyPostings(entries []posting) (map[ledger.Asset]*measures, error) {
 			t.external.Add(&t.external, e.delta)
 			continue
 		}
-		if e.kind != "user" && e.kind != "pool" && e.kind != "platform" {
+		if e.kind != "user" && e.kind != "pool" && e.kind != "platform" && e.kind != "reserve" {
 			return nil, ErrInvariant
 		}
 		if e.delta.Sign() > 0 {
@@ -146,6 +188,12 @@ func classifyPostings(entries []posting) (map[ledger.Asset]*measures, error) {
 			} else {
 				t.expense.Sub(&t.expense, e.delta)
 			}
+		} else if e.kind == "platform" {
+			if e.delta.Sign() > 0 {
+				t.platformIn.Add(&t.platformIn, e.delta)
+			} else {
+				t.platformOut.Sub(&t.platformOut, e.delta)
+			}
 		}
 	}
 	out := map[ledger.Asset]*measures{}
@@ -156,6 +204,8 @@ func classifyPostings(entries []posting) (map[ledger.Asset]*measures, error) {
 		m := &measures{count: 1}
 		m.income.Set(&t.income)
 		m.expense.Set(&t.expense)
+		m.platformIn.Set(&t.platformIn)
+		m.platformOut.Set(&t.platformOut)
 		if t.external.Sign() < 0 {
 			m.issued.Neg(&t.external)
 		} else {
@@ -180,8 +230,6 @@ func bucketStart(at int64, offset int, seconds int64) int64 {
 	return q*seconds - int64(offset)*60
 }
 
-func frozenAccount(code string) bool {
-	return code == "forward_reserve" || code == "charity_reserve" || code == "game_fishing_reserve" || code == "image_activity_reserve" ||
-		strings.HasPrefix(code, "rps-queue:") || strings.HasPrefix(code, "rps-session:") || strings.HasPrefix(code, "duel-queue:") ||
-		strings.HasPrefix(code, "duel-session:") || strings.HasPrefix(code, "blackjack-payment:")
-}
+// Holds and the final settlement account share a ledger kind. Only the
+// permanent account, which is never pruned, takes credits out of circulation.
+func reserveAccount(kind, code string) bool { return kind == "platform" && code != "platform" }

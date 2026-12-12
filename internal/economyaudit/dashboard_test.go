@@ -86,10 +86,10 @@ func TestLiveDashboardMatchesDurableTotalsAcrossEdgesAndFilters(t *testing.T) {
 				t.Fatal("unfiltered wallet stock must follow transfers as well as issuance", r)
 			}
 			if filtered.Kind == "" {
-				if current != (Metrics{"3000", "0", "3000", "350", "350", "4"}) || previous.Flows != (Metrics{"3000", "0", "3000", "0", "0", "3"}) {
+				if current != (Metrics{"3000", "0", "3000", "350", "350", "4", "350", "0"}) || previous.Flows != (Metrics{"3000", "0", "3000", "0", "0", "3", "0", "0"}) {
 					t.Fatal(current, previous.Flows)
 				}
-			} else if current != (Metrics{"0", "0", "0", "350", "350", "1"}) || previous.Flows != zeroMetrics() {
+			} else if current != (Metrics{"0", "0", "0", "350", "350", "1", "350", "0"}) || previous.Flows != zeroMetrics() {
 				t.Fatal(current, previous.Flows)
 			}
 		}

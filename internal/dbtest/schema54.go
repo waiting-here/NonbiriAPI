@@ -259,6 +259,8 @@ DROP TABLE credit_wallet_history;
 CREATE INDEX idx_credit_entries_history ON credit_entries(account_id,operation_id,line_no,delta_sign) WHERE account_kind_snapshot='user' AND delta_sign<>0;
 DROP TABLE user_foreground_languages;
 ALTER TABLE game_bluewhale_sessions DROP COLUMN closure_reason;
+ALTER TABLE economy_audit_buckets DROP COLUMN platform_out;
+ALTER TABLE economy_audit_buckets DROP COLUMN platform_in;
 UPDATE schema_state SET version=63,release='v1.5.1'`); err != nil {
 		t.Fatal(err)
 	}
