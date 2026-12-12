@@ -9,6 +9,8 @@ interface RecordedGame {
   seed: number;
   won: boolean;
   score: number;
+  challenge?: number;
+  resultScore?: number;
   ticks: number;
   body: ReplayBody;
 }
@@ -24,11 +26,15 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllGlobals());
 
-it.each(['express-42', 'voyage-42', 'express-idle-42'])(
+it.each(['express-42', 'voyage-42', 'express-idle-42', 'express-a20-283'])(
   'resumes the full %s recording with its verified score',
   async (name) => {
     const game = fixture(name);
-    const saved = await RecordedRun.restore(game.mode, game.seed, game.body);
+    const saved = await RecordedRun.restore(game.mode, game.seed, game.body, undefined, {
+      challenge: game.challenge,
+    });
+    expect(saved.run.challenge).toBe(game.challenge ?? 0);
+    if (game.resultScore !== undefined) expect(saved.run.resultScore).toBe(game.resultScore);
     expect(saved.run.phase).toBe(game.won ? 'won' : 'lost');
     expect(saved.run.score).toBe(game.score);
     expect(saved.body()).toEqual(game.body);
@@ -50,6 +56,60 @@ it('round trips fresh joystick, dash and resize inputs', async () => {
   expect(saved.run.viewport).toEqual(play.run.viewport);
   expect(saved.run.score).toEqual(play.run.score);
   expect(saved.body()).toEqual(body);
+});
+
+it('restores the A20 tide, courier and cable at the same frames as the live voyage', async () => {
+  const origin = { challenge: 20 };
+  const play = new RecordedRun('express', 42, 1280, 720, origin);
+  const { run } = play;
+  let tick = 0;
+  function advance(to: number) {
+    for (; tick < to; tick++) {
+      play.step({ x: tick >= 1619 ? 1 : 0, y: 0 });
+      while (run.phase === 'pick') {
+        if (!run.choices.length) throw new Error('Missing upgrade choices');
+        play.pick(run.choices[0]);
+      }
+    }
+    expect(run.phase).toBe('play');
+  }
+  advance(1500);
+  expect(run.mailFish?.mail?.piles).toEqual([]);
+  expect(run.mailFish?.tuning.tier).toBe(3);
+  expect(run.drops.some((drop) => drop.tier === 3)).toBe(true);
+  expect(run.cargo.some((item) => item.expiresIn > 0 && item.expiresIn <= 18)).toBe(true);
+  const courierFrame = play.body();
+  const courier = run.mailFish;
+  advance(1620);
+  expect(run.anchor).toEqual(run.player);
+  expect(run.canCutCable).toBe(false);
+  const anchor = run.anchor;
+  advance(1740);
+  expect(run.canCutCable).toBe(true);
+  const lastSecond = play.body();
+  advance(1800);
+  expect(run.venting).toBeCloseTo(5);
+  expect(run.cablePull?.to).toEqual(anchor);
+  expect(run.cablePull?.duration).toBeCloseTo(0.375);
+  expect(run.mailFish).toBeUndefined();
+  expect(run.canDash).toBe(false);
+  advance(1805);
+  const pulling = play.body();
+  const sampled = { ...run.player };
+  advance(1823);
+  expect(run.cablePull).toBeNull();
+  expect(run.canDash).toBe(true);
+  const restored = await RecordedRun.restore('express', 42, pulling, undefined, origin);
+  expect(restored.run.player).toEqual(sampled);
+  expect(restored.run.cablePull?.to).toEqual(anchor);
+  const restoredCourier = await RecordedRun.restore('express', 42, courierFrame, undefined, origin);
+  expect(restoredCourier.run.mailFish?.id).toBe(courier?.id);
+  const cut = await RecordedRun.restore('express', 42, lastSecond, undefined, origin);
+  expect(cut.dash({ x: 1, y: 0 })).toBe(true);
+  expect(cut.run.cableCut).toBe(true);
+  for (let i = 0; i < 60; i++) cut.step({ x: 1, y: 0 });
+  expect(cut.run.cablePull).toBeNull();
+  expect(cut.run.venting).toBeCloseTo(5);
 });
 
 it('interrupts restoration after a navigation', async () => {

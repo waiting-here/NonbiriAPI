@@ -1,11 +1,11 @@
-/* A permanent place on the title screen for all four honors. */
+/* Keep medals clear of the departure controls on short landscape screens. */
 #honors {
-  --medal-size: clamp(46px, min(6.8vw, 11.5vh), 98px);
+  --medal-size: clamp(46px, min(6.1vw, 10.8vh), 92px);
   position: absolute;
   bottom: max(3.4%, env(safe-area-inset-bottom));
   right: max(3%, env(safe-area-inset-right));
   display: grid;
-  grid-template-columns: repeat(4, var(--medal-size));
+  grid-template-columns: repeat(6, var(--medal-size));
   gap: 0 clamp(2px, 0.55vw, 10px);
   padding: 0 clamp(5px, 1.1vw, 19px) clamp(5px, 1vh, 12px);
   background: linear-gradient(100deg, #04132ceb, #102d47f7 47%, #041127f5);
@@ -195,6 +195,12 @@
   #honors {
     bottom: max(2%, env(safe-area-inset-bottom));
     right: max(1.8%, env(safe-area-inset-right));
+  }
+}
+@media (max-width: 980px), (orientation: portrait) {
+  #honors {
+    grid-template-columns: repeat(3, var(--medal-size));
+    row-gap: 4px;
   }
 }
 @media (max-width: 620px), (orientation: portrait) {

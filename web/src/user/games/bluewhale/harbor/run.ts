@@ -1,6 +1,8 @@
 import {
   cards,
   cardIds,
+  elapsedSeconds,
+  secondsLeft,
   isBoss,
   isMajor,
   modes,
@@ -15,6 +17,8 @@ import {
 import type { InkPool } from './ink';
 import type { Hazard } from './attacks';
 import type { Point, ViewSize } from './camera';
+import type { Mailbag } from './mail';
+import type { ShieldWave } from './shield-wave-art';
 import type { ArcadeCue } from './effects';
 
 export type { Point } from './camera';
@@ -167,6 +171,9 @@ export interface Foe extends Point {
   committed: number;
   lunge: boolean;
   boatHunter: boolean;
+  flashShieldLeft: number;
+  waveState: number;
+  mail?: Mailbag;
 }
 export interface Shot extends Point {
   id: number;
@@ -177,13 +184,15 @@ export interface Shot extends Point {
 export interface Drop extends Point {
   id: number;
   value: number;
+  tier: number;
 }
 export interface Cargo extends Point {
   id: number;
   kind: CargoId;
+  expiresIn: number;
 }
 export interface Effect extends Point {
-  kind: 'arc' | 'burst' | 'text' | 'wake' | 'shock' | 'net' | 'callout' | 'bark';
+  kind: 'arc' | 'burst' | 'text' | 'wake' | 'shock' | 'net' | 'callout' | 'bark' | 'mailSpeech';
   tx: number;
   ty: number;
   text: string;
@@ -251,6 +260,17 @@ export class Run {
   challenge = 0;
   dangerZone = -1;
   warningZone = -1;
+  declare anchor: Point | null;
+  declare cablePull: { from: Point; to: Point; start: number; duration: number } | null;
+  declare cableCut: boolean;
+  declare canCutCable: boolean;
+  declare venting: number;
+  declare steamBarkUntil: number;
+  shieldWaves: ShieldWave[] = [];
+  mailFish?: Foe;
+  get canDash() {
+    return this.phase === 'play' && !this.cablePull && this.dashCharges > 0 && this.dashLeft === 0;
+  }
   voices: { kind: MajorId; text: string }[] = [];
   lineup: Pick<Foe, 'id' | 'kind'>[] = [];
   declare escort?: EscortState;
@@ -319,11 +339,11 @@ export class Run {
         return (
           prefix +
           ' · 接人 ' +
-          Math.floor(e.boarded) +
+          elapsedSeconds(e.boarded) +
           '/' +
           e.boardGoal +
           's（剩 ' +
-          Math.ceil(e.windowLeft) +
+          secondsLeft(e.windowLeft) +
           's）'
         );
       }
@@ -341,7 +361,7 @@ export class Run {
       ' · ' +
       (this.nextRole === 'elite' ? '精英' : '首领') +
       ' ' +
-      Math.max(0, Math.ceil(this.nextArrival - this.time)) +
+      secondsLeft(this.nextArrival - this.time) +
       ' 秒'
     );
   }

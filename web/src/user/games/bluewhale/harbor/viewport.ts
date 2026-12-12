@@ -69,11 +69,12 @@ export const viewport = {
     );
     window.addEventListener(
       'pagehide',
-      () => {
+      (event) => {
+        if (event.persisted) return;
         events.abort();
         this.leave();
       },
-      { once: true },
+      options,
     );
   },
 };

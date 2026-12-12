@@ -239,7 +239,9 @@ function drawWarning(ctx: CanvasRenderingContext2D, h: Hazard) {
     ctx.save();
     ctx.rotate(angle);
     ctx.beginPath();
-    ctx.roundRect(-h.radius, -h.radius, len + 2 * h.radius, 2 * h.radius, h.radius);
+    ctx.arc(0, 0, h.radius, Math.PI / 2, -Math.PI / 2);
+    ctx.arc(len, 0, h.radius, -Math.PI / 2, Math.PI / 2);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);

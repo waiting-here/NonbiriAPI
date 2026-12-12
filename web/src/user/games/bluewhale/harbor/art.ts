@@ -3,6 +3,8 @@ import {
   cargoItems,
   clamp,
   contractDefs,
+  secondsLeft,
+  tenthsLeft,
   enemies,
   isBoss,
   isHeavy,
@@ -10,8 +12,11 @@ import {
   type EnemyId,
 } from './content';
 import { grade, beeBraking } from './marks';
+import { drawMailFish, drawMailLabel, mailLabel } from './mail-art';
+import { drawFlashShield, drawShieldWaves, drawWaveStun } from './shield-wave-art';
 import { cameraBounds } from './camera';
 import { createDeckLayer, drawDanger } from './deck';
+import { cargoWarning, paintCable, paintExpiry, paintVent } from './tide-art';
 import { orbitAngle, pose } from './motion';
 import { drawTrawl, drawPilotStatus } from './feedback';
 import { drawAttackField, drawCounterTargets } from './warnings';
@@ -23,6 +28,7 @@ const sprites = [
   'stride-b',
   ...(Object.keys(enemies) as EnemyId[]),
   'crystal',
+  'crystal-tiers',
   'deck',
   'quay-crest',
   'quay-fittings',
@@ -43,7 +49,11 @@ export function loadSprite(key: Sprite, url: string) {
   });
 }
 export async function loadArt() {
-  await Promise.all(sprites.map((key) => loadSprite(key, '/assets/bluewhale/' + key + '.webp')));
+  await Promise.all(
+    sprites.map((key) =>
+      loadSprite(key, '/assets/bluewhale/' + key + (key === 'crystal-tiers' ? '.svg' : '.webp')),
+    ),
+  );
   drawDeck = createDeckLayer(
     document.getElementById('deck-layer') as HTMLCanvasElement,
     images.deck,
@@ -272,6 +282,8 @@ export function paint(
   if (!w || !h) return;
   const { width: viewW, height: viewH } = run.viewport;
   const p = pose(run.player, alpha);
+  const dodging = run.dashLeft > 0 || !!run.cablePull;
+  const wakeFrom = run.cablePull?.from ?? run.dashFrom;
   const view = cameraBounds(p, run.viewport);
   const { left, top } = view;
   const zx = w / viewW,
@@ -284,6 +296,7 @@ export function paint(
   ctx.setTransform(zx, 0, 0, zy, -px, -py);
   drawDanger(ctx, view, run.dangerZone, false, run.time, quiet);
   drawDanger(ctx, view, run.warningZone, true, run.time, quiet);
+  paintVent(ctx, run, view, quiet);
   ctx.imageSmoothingEnabled = true;
   const visible = (p: Point, m = 105) =>
     p.x >= left - m && p.x <= left + viewW + m && p.y >= top - m && p.y <= top + viewH + m;
@@ -385,8 +398,8 @@ export function paint(
       const label =
         b.status === 'docking'
           ? e.boat.disruptLeft > 0
-            ? `⚠ 登船受阻 ${e.boat.disruptLeft.toFixed(1)}s · 窗口剩 ${Math.ceil(e.windowLeft)}s`
-            : `登船 ${e.boarded.toFixed(1)}/${e.boardGoal}s · 窗口剩 ${Math.ceil(e.windowLeft)}s`
+            ? `⚠ 登船受阻 ${tenthsLeft(e.boat.disruptLeft)}s · 窗口剩 ${secondsLeft(e.windowLeft)}s`
+            : `登船 ${e.boarded.toFixed(1)}/${e.boardGoal}s · 窗口剩 ${secondsLeft(e.windowLeft)}s`
           : b.status === 'rescued'
             ? `✓ ${b.name} · 已获救`
             : b.status === 'missed'
@@ -437,7 +450,7 @@ export function paint(
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#091929';
         ctx.fillStyle = '#ffd27d';
-        const tag = `⚠ 撞船 ${t.left.toFixed(1)}s · 冲刺截停`;
+        const tag = `⚠ 撞船 ${tenthsLeft(t.left)}s · 冲刺截停`;
         ctx.strokeText(tag, t.from.x, t.from.y - 33);
         ctx.fillText(tag, t.from.x, t.from.y - 33);
         ctx.restore();
@@ -479,16 +492,31 @@ export function paint(
     ctx.fillText(tag, 0, -c.radius - 8);
     ctx.restore();
   }
-  if (run.dashLeft > 0) wake(run.dashFrom, p, 0.88);
+  if (dodging) wake(wakeFrom, p, 0.88);
   for (const e of run.effects)
     if (e.kind === 'wake') wake(e, { x: e.tx, y: e.ty }, (0.7 * e.life) / e.length);
   for (const g of run.drops)
     if (visible(g, 15)) {
       const { x, y } = pose(g, alpha);
-      const s = g.value >= 25 ? 19 : g.value >= 7 ? 16 : 13;
+      const tier = g.tier,
+        count = g.value / tier;
+      const s = (count >= 25 ? 19 : count >= 7 ? 16 : 13) + (tier > 1 ? 3 : 0);
       ellipse(x, y - 2, s * 0.47, s * 0.44, '#07283ec9');
       if (!quiet) ellipse(x, y + 3, s * 0.6, 3, '#62dfce60');
-      sprite('crystal', x, y + (quiet ? 0 : Math.sin(x + run.time * 4) * 1.7), s);
+      const bobY = y + (quiet ? 0 : Math.sin(x + run.time * 4) * 1.7);
+      if (tier === 1) sprite('crystal', x, bobY, s);
+      else
+        ctx.drawImage(
+          images['crystal-tiers'],
+          (tier - 2) * 32,
+          0,
+          32,
+          32,
+          x - s / 2,
+          bobY - s * 0.78,
+          s,
+          s,
+        );
     }
   for (const d of run.cargo)
     if (visible(d, 30)) {
@@ -502,6 +530,8 @@ export function paint(
       ctx.ellipse(x, y + 4, 13, 5, 0, 0, Math.PI * 2);
       ctx.stroke();
       sprite(d.kind, x, y - 1 + bob, 29);
+      if (d.expiresIn > 0 && d.expiresIn <= cargoWarning)
+        paintExpiry(ctx, { x, y }, d.expiresIn, quiet);
       if (!quiet) {
         ctx.fillStyle = color;
         ctx.fillRect(x + 13, y - 18 + bob, 5, 1.5);
@@ -548,15 +578,15 @@ export function paint(
     }
   const figures = run.foes.filter((f) => f.hp > 0 && visible(f)).sort((a, b) => a.y - b.y);
   function hero() {
-    if (run.dashLeft > 0 && !quiet) {
+    if (dodging && !quiet) {
       for (let i = 1; i <= 2; i++) {
         ctx.save();
         ctx.globalAlpha = 0.17 * i;
         const t = i / 3;
         sprite(
           'stride-a',
-          run.dashFrom.x + (p.x - run.dashFrom.x) * t,
-          run.dashFrom.y + (p.y - run.dashFrom.y) * t,
+          wakeFrom.x + (p.x - wakeFrom.x) * t,
+          wakeFrom.y + (p.y - wakeFrom.y) * t,
           52,
           run.facing < 0,
         );
@@ -625,8 +655,9 @@ export function paint(
     const size = enemies[f.kind].size;
     ellipse(x, y + 4, size * 0.29, size * 0.1, '#06101ab3');
     const bob = quiet ? 0 : Math.sin(f.age * (f.kind === 'rate' ? 10 : 4) + f.seed) * 1.8;
-    const flip = flipEnemy(f.kind, x, p.x);
-    sprite(f.kind, x, y + bob, size, flip);
+    const flip = f.mail?.facingLeft ?? flipEnemy(f.kind, x, p.x);
+    if (f.mail) drawMailFish(ctx, images.packet, x, y + bob, size + 5, flip);
+    else sprite(f.kind, x, y + bob, size, flip);
     if (f.exposed > 0) {
       ctx.save();
       ctx.strokeStyle = '#c6ffda';
@@ -645,6 +676,13 @@ export function paint(
       ctx.arc(x, y - size * 0.23, enemies[f.kind].radius + 2, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (f.waveState === 2)
+      drawWaveStun(
+        ctx,
+        clamp(x, left + 13, left + viewW - 13),
+        Math.max(top + 16, y - size * 0.65),
+        run.time,
+      );
     if (beeBraking(f, run.hazards)) alerts.push({ x, y: y + bob, flip, tier: f.tuning.tier });
     if (isMajor(f.kind)) {
       ctx.fillStyle = '#151525';
@@ -655,7 +693,7 @@ export function paint(
         ctx.fillStyle = '#78edff';
         ctx.fillRect(x - 23 + (46 * f.hp) / f.maxHp, y - size * 0.82, (46 * f.shield) / f.maxHp, 3);
       }
-    } else if (isHeavy(f.kind) && f.hp < f.maxHp) {
+    } else if ((isHeavy(f.kind) && f.hp < f.maxHp) || (!f.mail && f.waveState)) {
       ctx.fillStyle = '#162738';
       ctx.fillRect(x - 15, y - size * 0.84, 30, 2.5);
       ctx.fillStyle = '#9cd7cc';
@@ -669,7 +707,7 @@ export function paint(
   }
   if (!boatPainted) rescueBoat();
   if (!heroPainted) hero();
-  if (run.dashLeft === 0) {
+  if (!dodging) {
     const { x, y } = run.heading;
     ctx.save();
     // Keep the arrow just beyond the silhouette, including when pointing up.
@@ -721,8 +759,11 @@ export function paint(
     }
   }
   for (const e of run.effects) {
-    const callout = e.kind === 'callout' || e.kind === 'bark';
-    if (e.kind === 'wake' || !visible(e) || (quiet && (e.kind === 'text' || callout))) continue;
+    const mailSpeech = e.kind === 'mailSpeech';
+    const callout = e.kind === 'callout' || e.kind === 'bark' || mailSpeech;
+    const steamBark = e.kind === 'bark' && run.steamBarkUntil > run.time;
+    if (e.kind === 'wake' || !visible(e) || (quiet && (e.kind === 'text' || callout) && !steamBark))
+      continue;
     const ratio = e.life / e.length;
     ctx.save();
     ctx.globalAlpha = Math.min(1, ratio * 2);
@@ -754,11 +795,18 @@ export function paint(
         ctx.stroke();
       }
     } else if (callout) {
-      ctx.translate(e.x, e.y - (e.kind === 'bark' ? 80 : 54) - (1 - ratio) * 15);
-      ctx.rotate(-0.055);
       ctx.font = '900 14px system-ui';
       ctx.textAlign = 'center';
       const half = ctx.measureText(e.text).width / 2 + 9;
+      const rise = (1 - ratio) * 15;
+      let x = e.x,
+        y = e.y - (e.kind === 'bark' || mailSpeech ? 80 : 54) - rise;
+      if (mailSpeech) {
+        x = clamp(x, left + half + 6, left + viewW - half - 6);
+        if (y < top + 24) y = e.y + 38;
+      }
+      ctx.translate(x, y);
+      ctx.rotate(-0.055);
       ctx.fillStyle = '#bf4c79';
       ctx.fillRect(-half + 3, -13, half * 2, 20);
       ctx.fillStyle = '#11243b';
@@ -809,6 +857,13 @@ export function paint(
     }
     ctx.restore();
   }
+  drawShieldWaves(ctx, run.shieldWaves, run.time, view);
+  for (const f of run.majors) {
+    if (f.hp <= 0 || !f.shield || f.flashShieldLeft <= 0 || !visible(f)) continue;
+    const at = pose(f, alpha);
+    drawFlashShield(ctx, at.x, at.y, enemies[f.kind].size, f.flashShieldLeft);
+  }
+  paintCable(ctx, run, p, view);
   drawCounterTargets(ctx, run);
   drawPilotStatus(ctx, run, p, quiet);
   if (run.contract && !visible(run.contract, -12)) {
@@ -847,46 +902,61 @@ export function paint(
     ctx.fill();
     ctx.restore();
   }
+  const edgeArrow = (target: Point, color: string, label: string) => {
+    const mx = clamp(target.x, left + 42, left + viewW - 42),
+      my = clamp(target.y, top + 86, top + viewH - 38);
+    const ang = Math.atan2(target.y - my, target.x - mx);
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.save();
+    ctx.rotate(ang);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#071828';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(11, 0);
+    ctx.lineTo(-6, -7);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-6, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.font = '800 11px system-ui';
+    ctx.textAlign = mx > left + viewW - 95 ? 'right' : mx < left + 95 ? 'left' : 'center';
+    const tx = mx > left + viewW - 95 ? -13 : mx < left + 95 ? 13 : 0;
+    const ty = tx === 0 ? (my > top + viewH - 70 ? -13 : 19) : 4;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#071828';
+    ctx.fillStyle = color;
+    ctx.strokeText(label, tx, ty);
+    ctx.fillText(label, tx, ty);
+    ctx.restore();
+  };
+  const courier = run.mailFish;
+  if (courier?.mail) {
+    const at = pose(courier, alpha);
+    if (visible(at, -18)) {
+      drawMailLabel(
+        ctx,
+        courier,
+        run.time,
+        clamp(at.x, left + 47, left + viewW - 47),
+        Math.max(top + 18, at.y - 48),
+      );
+    } else {
+      edgeArrow(at, '#ffcd89', mailLabel(courier.mail, courier.tuning.tier, run.time));
+    }
+  }
   if (run.escort && boatPose) {
     const e = run.escort;
-    const edgeArrow = (target: Point, color: string, label: string) => {
-      const mx = clamp(target.x, left + 42, left + viewW - 42),
-        my = clamp(target.y, top + 86, top + viewH - 38);
-      const ang = Math.atan2(target.y - my, target.x - mx);
-      ctx.save();
-      ctx.translate(mx, my);
-      ctx.save();
-      ctx.rotate(ang);
-      ctx.fillStyle = color;
-      ctx.strokeStyle = '#071828';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(11, 0);
-      ctx.lineTo(-6, -7);
-      ctx.lineTo(-3, 0);
-      ctx.lineTo(-6, 7);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-      ctx.font = '800 11px system-ui';
-      ctx.textAlign = mx > left + viewW - 95 ? 'right' : mx < left + 95 ? 'left' : 'center';
-      const tx = mx > left + viewW - 95 ? -13 : mx < left + 95 ? 13 : 0;
-      const ty = tx === 0 ? (my > top + viewH - 70 ? -13 : 19) : 4;
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#071828';
-      ctx.fillStyle = color;
-      ctx.strokeText(label, tx, ty);
-      ctx.fillText(label, tx, ty);
-      ctx.restore();
-    };
     if (!visible(boatPose, -18)) {
       const alert = e.threats.length > 0 || e.boat.overload > 0;
       edgeArrow(
         boatPose,
         alert ? '#ff7b6b' : '#7af7e4',
         e.boat.overload > 0
-          ? '过载 ' + e.boat.overload.toFixed(1) + 's'
+          ? '过载 ' + tenthsLeft(e.boat.overload) + 's'
           : `救援艇 ${Math.ceil((e.boat.hp / e.boat.maxHp) * 100)}%`,
       );
     }
@@ -896,7 +966,7 @@ export function paint(
     }
     for (const t of e.threats) {
       if (!visible(t.from, -14)) {
-        edgeArrow(t.from, '#ff685c', `⚠ 撞船 ${t.left.toFixed(1)}s`);
+        edgeArrow(t.from, '#ff685c', `⚠ 撞船 ${tenthsLeft(t.left)}s`);
       }
     }
   }

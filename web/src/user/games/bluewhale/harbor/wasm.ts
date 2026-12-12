@@ -68,7 +68,8 @@ async function instantiate(): Promise<HarborWasm> {
       throw new Error('游戏引擎已退出（' + status + '）');
     },
   };
-  const response = await fetch('/assets/bluewhale/rules.wasm');
+  // The unversioned reactor and this renderer must agree on the binary frame layout.
+  const response = await fetch('/assets/bluewhale/rules.wasm', { cache: 'no-cache' });
   if (!response.ok) throw new Error('游戏引擎加载失败');
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
     wasi_snapshot_preview1: wasi,
