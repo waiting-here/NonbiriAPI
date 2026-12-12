@@ -71,7 +71,7 @@ func (a *activityRuntime) ExportGovernance(ctx context.Context, tx *sql.Tx, r li
 			Action: e.Action, GeneralMilli: e.GeneralMilli, GameMilli: e.GameMilli, OperationID: e.OperationID, CreatedAt: e.CreatedAt,
 		})
 	}
-	lake, err := a.lake.ExportUserTx(ctx, tx, r.UserID, r.Limit)
+	lake, err := a.lake.ExportUserTx(ctx, tx, r.UserID, r.DecisionNow, r.Limit)
 	if err != nil {
 		return out, activityExportError(err)
 	}

@@ -140,6 +140,8 @@ func (s *Service) cancelCastTx(ctx context.Context, tx *sql.Tx, id string, now i
 	return saveCastTx(ctx, tx, &c, time.Unix(now, 0), struct{}{})
 }
 
+const terminalRetentionSeconds = int64(30 * 86400)
+
 func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.Duration) (_ lifecycle.WorkResult, resultErr error) {
 	ctx = context.WithValue(ctx, lakeOperationContextKey{}, "lake_retention")
 	if limit < 1 || limit > lifecycle.WorkerBatchLimit || budget <= 0 || budget > lifecycle.WorkerBudget {
@@ -152,7 +154,7 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, budget time.
 		return lifecycle.WorkResult{}, e
 	}
 	defer func() { finish(resultErr) }()
-	rows, e := tx.QueryContext(ctx, retentionCandidatesSQL, now*int64(time.Second), now-30*86400, now-idempotency.ReplayWindowSeconds, limit+1)
+	rows, e := tx.QueryContext(ctx, retentionCandidatesSQL, now*int64(time.Second), now-terminalRetentionSeconds, now-idempotency.ReplayWindowSeconds, limit+1)
 	if e != nil {
 		return lifecycle.WorkResult{}, e
 	}

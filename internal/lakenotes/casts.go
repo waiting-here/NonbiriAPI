@@ -77,6 +77,16 @@ func scanCastContext(ctx context.Context, scan func(...any) error) (_ castRow, r
 	row.state.Phase = row.storedPhase
 	return row, nil
 }
+
+// A terminal cast may still exist for a live receipt or pending cleanup.
+// Ordinary reads, new operations and export all use the same half-open window.
+const visibleCastSQL = "(terminal_at IS NULL OR terminal_at>?)"
+
+func visibleCastTx(ctx context.Context, tx *sql.Tx, user int64, id string, now int64) (castRow, error) {
+	return scanCastContext(ctx, tx.QueryRowContext(ctx, "SELECT "+castColumns+" FROM lake_notes_casts WHERE id=? AND user_id=? AND "+visibleCastSQL, id, user, now-terminalRetentionSeconds).Scan)
+}
+
+// Only a previously authorized, unexpired replay may read past that window.
 func castTx(ctx context.Context, tx *sql.Tx, user int64, id string) (castRow, error) {
 	return scanCastContext(ctx, tx.QueryRowContext(ctx, "SELECT "+castColumns+" FROM lake_notes_casts WHERE id=? AND user_id=?", id, user).Scan)
 }
@@ -237,12 +247,49 @@ func (s *Service) capacityTx(ctx context.Context, tx *sql.Tx, now int64, except 
 	}
 	return nil
 }
+
+// Start chooses an ID. Pause and resume already bind it into the request digest.
+// A full receipt issued earlier decodes into CastResult in exactly the same way.
+func (s *Service) controllerReplay(ctx context.Context, user int64, target string) *replayProjection[CastResult] {
+	return &replayProjection[CastResult]{
+		stored: func(v CastResult) any {
+			if target != "" {
+				return struct{}{}
+			}
+			return map[string]map[string]string{"cast": {"id": v.Cast.ID}}
+		},
+		readTx: func(tx *sql.Tx, now time.Time, saved CastResult) (CastResult, error) {
+			id := target
+			if id == "" {
+				id = saved.Cast.ID
+				if !db.ValidateOpaqueID(id, "lnc_") {
+					return CastResult{}, ErrInvariant
+				}
+			}
+			// Do not let cleanup slip between accepting the original key and
+			// projecting its historical target alongside today's active cast.
+			known, err := s.castAdmissionTx(ctx, tx, user, now)
+			if err != nil {
+				return CastResult{}, err
+			}
+			if err = s.expireUserTx(ctx, tx, user, now, known.readonly); err != nil {
+				return CastResult{}, err
+			}
+			c, err := castTx(ctx, tx, user, id)
+			if err != nil {
+				return CastResult{}, err
+			}
+			return s.castResultTx(ctx, tx, c, now, known)
+		},
+	}
+}
+
 func (s *Service) Start(ctx context.Context, user int64, key string, in StartInput) (MutationResult[CastResult], error) {
 	expected, e := revision(in.ExpectedProfileRevision, false)
 	if e != nil {
 		return MutationResult[CastResult]{}, e
 	}
-	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts", in, func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
+	return mutateWithProjection(ctx, s, user, false, key, "POST", baseRoute+"/casts", in, s.controllerReplay(ctx, user, ""), func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
 		settings, e := s.qualifiedTx(ctx, tx, user, now.Unix())
 		if e != nil {
 			return CastResult{}, e
@@ -305,10 +352,6 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 			started: sql.NullInt64{Int64: now.UnixNano(), Valid: true}, lease: sql.NullInt64{Int64: deadline, Valid: true}}
 		return s.castResultTx(ctx, tx, c, now, profileProjection{row: &row, settings: &settings})
 	})
-	if e == nil && result.Replayed {
-		result.Value, e = s.Cast(ctx, user, result.Value.Cast.ID)
-	}
-	return result, e
 }
 
 func (s *Service) Cast(ctx context.Context, user int64, id string) (CastResult, error) {
@@ -333,6 +376,14 @@ func (s *Service) readCastProfile(ctx context.Context, user int64, id string) (C
 	return out, err
 }
 
+func (s *Service) castAdmissionTx(ctx context.Context, tx *sql.Tx, user int64, now time.Time) (profileProjection, error) {
+	settings, err := s.qualifiedTx(ctx, tx, user, now.Unix())
+	if err != nil && !closedError(err) {
+		return profileProjection{}, err
+	}
+	return profileProjection{settings: &settings, readonly: err != nil}, nil
+}
+
 func (s *Service) readCastProfileAt(ctx context.Context, user int64, id string, now time.Time, readOnly bool) (_ CastResult, needsPause bool, resultErr error) {
 	pool := s.database
 	if readOnly {
@@ -346,11 +397,11 @@ func (s *Service) readCastProfileAt(ctx context.Context, user int64, id string, 
 	if err = s.authorize(ctx, tx, user, false); err != nil {
 		return CastResult{}, false, err
 	}
-	settings, gateErr := s.qualifiedTx(ctx, tx, user, now.Unix())
-	if gateErr != nil && !closedError(gateErr) {
-		return CastResult{}, false, gateErr
+	known, err := s.castAdmissionTx(ctx, tx, user, now)
+	if err != nil {
+		return CastResult{}, false, err
 	}
-	closed := gateErr != nil
+	closed := known.readonly
 	if readOnly {
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM lake_notes_casts
 WHERE user_id=? AND phase IN ('waiting','playing') AND paused=0 AND (? OR lease_until_ns<=?))`, user, closed, now.UnixNano()).Scan(&needsPause)
@@ -360,13 +411,12 @@ WHERE user_id=? AND phase IN ('waiting','playing') AND paused=0 AND (? OR lease_
 	} else if err := s.expireUserTx(ctx, tx, user, now, closed); err != nil {
 		return CastResult{}, false, err
 	}
-	known := profileProjection{settings: &settings, readonly: closed}
 	var out CastResult
 	if id == "" {
 		out.Profile, err = s.profileViewFromTx(ctx, tx, user, now, known)
 	} else {
 		var cast castRow
-		cast, err = castTx(ctx, tx, user, id)
+		cast, err = visibleCastTx(ctx, tx, user, id, now.Unix())
 		if err == nil {
 			out, err = s.castResultTx(ctx, tx, cast, now, known)
 		}
@@ -435,7 +485,7 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 		return MutationResult[CastResult]{}, e
 	}
 	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+"/checkpoint", in, func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
-		c, e := castTx(ctx, tx, user, id)
+		c, e := visibleCastTx(ctx, tx, user, id, now.Unix())
 		if e != nil {
 			return CastResult{}, e
 		}
@@ -551,14 +601,16 @@ func (s *Service) control(ctx context.Context, user int64, id, key string, in Co
 	if resume {
 		suffix = "/resume"
 	}
-	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+suffix, in, func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
-		c, e := castTx(ctx, tx, user, id)
+	return mutateWithProjection(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+suffix, in, s.controllerReplay(ctx, user, id), func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
+		c, e := visibleCastTx(ctx, tx, user, id, now.Unix())
 		if e != nil {
 			return CastResult{}, e
 		}
 		event.passive = !resume || castEnded(c.state)
 		if castEnded(c.state) {
-			if _, e = tx.ExecContext(ctx, "UPDATE lake_notes_casts SET updated_at=? WHERE id=? AND user_id=?", now.Unix(), id, user); e != nil {
+			// Concurrent requests can acquire the writer in a different order
+			// from their decision times. Keep the newest receipt protected.
+			if _, e = tx.ExecContext(ctx, "UPDATE lake_notes_casts SET updated_at=max(updated_at,?) WHERE id=? AND user_id=?", now.Unix(), id, user); e != nil {
 				return CastResult{}, e
 			}
 			return s.castResultTx(ctx, tx, c, now, profileProjection{})
@@ -595,10 +647,6 @@ func (s *Service) control(ctx context.Context, user int64, id, key string, in Co
 		}
 		return s.castResultTx(ctx, tx, c, now, known)
 	})
-	if e == nil && result.Replayed {
-		result.Value, e = s.Cast(ctx, user, id)
-	}
-	return result, e
 }
 func (s *Service) Pause(ctx context.Context, user int64, id, key string, in ControlInput) (MutationResult[CastResult], error) {
 	return s.control(ctx, user, id, key, in, false)

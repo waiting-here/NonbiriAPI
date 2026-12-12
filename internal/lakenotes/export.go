@@ -19,9 +19,9 @@ type UserExport struct {
 }
 
 // ExportUserTx joins the lifecycle owner's authorized consistent snapshot.
-func (s *Service) ExportUserTx(ctx context.Context, tx *sql.Tx, user int64, limit int) (UserExport, error) {
+func (s *Service) ExportUserTx(ctx context.Context, tx *sql.Tx, user, now int64, limit int) (UserExport, error) {
 	var out UserExport
-	if user <= 0 || tx == nil || limit < 1 || limit > lifecycle.CollectionLimit {
+	if user <= 0 || tx == nil || now < 0 || now > maxUnix || limit < 1 || limit > lifecycle.CollectionLimit {
 		return out, ErrInvalid
 	}
 	var exists bool
@@ -36,7 +36,7 @@ func (s *Service) ExportUserTx(ctx context.Context, tx *sql.Tx, user int64, limi
 		return out, e
 	}
 	out = UserExport{RulesID: rules.RulesID, ProfileRevision: rev(row.revision), Profile: row.profile, Casts: []CastView{}, Entries: []EntryReceipt{}, Exchanges: []ExchangeReceipt{}}
-	rows, e := tx.QueryContext(ctx, "SELECT "+castColumns+" FROM lake_notes_casts WHERE user_id=? ORDER BY created_at,id LIMIT ?", user, limit+1)
+	rows, e := tx.QueryContext(ctx, "SELECT "+castColumns+" FROM lake_notes_casts WHERE user_id=? AND "+visibleCastSQL+" ORDER BY created_at,id LIMIT ?", user, now-terminalRetentionSeconds, limit+1)
 	if e != nil {
 		return out, e
 	}

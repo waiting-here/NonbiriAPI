@@ -94,7 +94,7 @@ func TestDailyExchangeFourDirectionsActualSpendAndReplay(t *testing.T) {
 		t.Fatal("failed cap changed money")
 	}
 	f.tx(t, func(tx *sql.Tx) {
-		exported, err := f.service.ExportUserTx(f.ctx(f.user), tx, f.user, 100)
+		exported, err := f.service.ExportUserTx(f.ctx(f.user), tx, f.user, f.now.Load()/int64(time.Second), 100)
 		if err != nil || len(exported.Exchanges) != 4 || exported.Exchanges[0].SourceAmount != "14" {
 			t.Fatal(exported, err)
 		}

@@ -112,8 +112,8 @@ func key(r *http.Request) (string, error) {
 	return v[0], nil
 }
 
-// A fresh mutation's receipt contains exactly the JSON prepared for this
-// response. Replays may have a newer controller projection after authorization.
+// Send the complete fresh response, even when the stored replay identity is
+// smaller. Replays may have a newer controller projection after authorization.
 type encodedReceipt []byte
 
 func (out MutationResult[T]) httpValue() any {

@@ -3,6 +3,7 @@ package lakenotes
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -98,7 +99,7 @@ func TestTreasurePrivateSamplingTerminalAtomicReplay(t *testing.T) {
 		if e := json.Unmarshal(private, &reward); e != nil || reward != *result.Value.Cast.State.Reward {
 			t.Fatal(reward, e)
 		}
-		export, e := f.service.ExportUserTx(f.ctx(f.user), tx, f.user, 100)
+		export, e := f.service.ExportUserTx(f.ctx(f.user), tx, f.user, f.now.Load()/int64(time.Second), 100)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -152,19 +153,84 @@ func TestTerminalRetentionKeepsNewReplayIdentity(t *testing.T) {
 			t.Fatal(e)
 		}
 	})
-	f.now.Store((testNow + 30*86400) * int64(time.Second))
-	state, e := f.service.Cast(f.ctx(f.user), f.user, start.Value.Cast.ID)
+	ctx, id := f.ctx(f.user), start.Value.Cast.ID
+	const cutoff = testNow + 30*86400
+	const expires = cutoff - 1 + 86400
+	f.now.Store((cutoff - 1) * int64(time.Second))
+	state, e := f.service.Cast(ctx, f.user, id)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.service.Pause(f.ctx(f.user), f.user, state.Cast.ID, testKey(521), control(state.Cast)); e != nil {
+	input := control(state.Cast)
+	if _, e = f.service.Pause(ctx, f.user, id, testKey(521), input); e != nil {
 		t.Fatal(e)
 	}
-	work, e := f.service.Retain(f.ctx(f.admin), testNow+30*86400, 100, time.Second)
+	// Model an older decision reaching the writer afterwards. Its receipt
+	// expires a second earlier and must not shorten the first one's lifetime.
+	f.now.Store((cutoff - 2) * int64(time.Second))
+	if _, e = f.service.Resume(ctx, f.user, id, testKey(522), input); e != nil {
+		t.Fatal(e)
+	}
+	f.now.Store(cutoff * int64(time.Second))
+	if _, e = f.service.Cast(ctx, f.user, id); !errors.Is(e, ErrNotFound) {
+		t.Fatal("expired cast still visible before cleanup", e)
+	}
+	if _, e = f.service.Pause(ctx, f.user, id, testKey(523), input); !errors.Is(e, ErrNotFound) {
+		t.Fatal("new pause extended expired cast", e)
+	}
+	if _, e = f.service.Resume(ctx, f.user, id, testKey(524), input); !errors.Is(e, ErrNotFound) {
+		t.Fatal("new resume extended expired cast", e)
+	}
+	if _, e = f.service.Checkpoint(ctx, f.user, id, testKey(525), checkpoint(state.Cast, 1)); !errors.Is(e, ErrNotFound) {
+		t.Fatal("expired cast disclosed by checkpoint", e)
+	}
+	if _, e = f.service.Resume(ctx, f.user, id, testKey(521), input); !errors.Is(e, ErrConflict) {
+		t.Fatal("different operation used the pause receipt", e)
+	}
+	f.tx(t, func(tx *sql.Tx) {
+		before, err := f.service.ExportUserTx(ctx, tx, f.user, cutoff-1, 1)
+		if err != nil || len(before.Casts) != 1 || before.Casts[0].ID != id {
+			t.Fatal("export ignored its decision time", err)
+		}
+	})
+	next, e := f.service.Start(ctx, f.user, testKey(526), StartInput{state.Profile.Revision})
+	if e != nil {
+		t.Fatal(e)
+	}
+	f.tx(t, func(tx *sql.Tx) {
+		// Apply visibility before the collection limit, and keep the new cast.
+		data, _, err := f.service.Module().ExportTx(ctx, tx, f.user, cutoff, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if casts := data.(UserExport).Casts; len(casts) != 1 || casts[0].ID != next.Value.Cast.ID {
+			t.Fatal("export included an expired cast")
+		}
+	})
+	work, e := f.service.Retain(f.ctx(f.admin), cutoff, 100, time.Second)
 	if e != nil || work.Processed != 0 {
 		t.Fatal(work, e)
 	}
-	work, e = f.service.Retain(f.ctx(f.admin), testNow+31*86400, 100, time.Second)
+	f.now.Store((expires - 1) * int64(time.Second))
+	if _, e = f.service.Resume(ctx, f.user, id, testKey(522), input); !errors.Is(e, ErrNotFound) {
+		t.Fatal("expired receipt extended the original cast", e)
+	}
+	// Cleanup must pause the new lease but protect the older target until
+	// the last eligible receipt expires. Replaying it cannot move that time.
+	work, e = f.service.Retain(f.ctx(f.admin), expires-1, 100, time.Second)
+	if e != nil || work.Processed != 1 {
+		t.Fatal(work, e)
+	}
+	replayed, e := f.service.Pause(ctx, f.user, id, testKey(521), input)
+	current := replayed.Value.Profile.Cast
+	if e != nil || !replayed.Replayed || replayed.Value.Cast.ID != id || current == nil || current.ID != next.Value.Cast.ID || !current.Paused {
+		t.Fatal("last second of replay lost target or current cast", e)
+	}
+	f.now.Store(expires * int64(time.Second))
+	if _, e = f.service.Pause(ctx, f.user, id, testKey(521), input); !errors.Is(e, ErrNotFound) {
+		t.Fatal("receipt replayable at expiry", e)
+	}
+	work, e = f.service.Retain(f.ctx(f.admin), expires, 100, time.Second)
 	if e != nil || work.Processed != 1 {
 		t.Fatal(work, e)
 	}
