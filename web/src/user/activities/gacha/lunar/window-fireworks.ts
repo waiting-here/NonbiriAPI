@@ -1,3 +1,4 @@
+import { ascent } from './festival';
 import { beat, clamp, tau } from './performance';
 import type { Layout } from './layout';
 import type { Stamp } from './sprites';
@@ -31,6 +32,14 @@ const farBank: Shell = {
   radius: 24,
   color: copper,
   count: 19,
+};
+// The portrait crop only leaves a narrow strip of sky beyond Claude's hair.
+const portrait: Shell = {
+  launch: [813, 320],
+  centre: [822, 269],
+  radius: 26,
+  color: rose,
+  count: 23,
 };
 const lowerWindow: Shell = {
   launch: [703, 332],
@@ -72,34 +81,13 @@ const byTower: Shell = {
 function burst(draw: Stamp, shell: Shell, age: number, alpha: number) {
   if (age < -0.88 || age >= 2.04) return;
   const {
-    launch: [sx, sy],
     centre: [x, y],
     radius: r,
     color,
     count,
   } = shell;
   if (age < 0) {
-    // The tail starts at the roof line. Shorten it as the rocket slows.
-    const t = 1 + age / 0.88;
-    const u = t * (1.53 - 0.53 * t);
-    const tail = Math.min(u, 0.27 - 0.16 * t);
-    const dx = x - sx,
-      dy = y - sy;
-    const px = sx + dx * u,
-      py = sy + dy * u;
-    const a = alpha * beat(t, 0, 0.13, 0.87, 1.02);
-    draw(
-      'streak',
-      px - dx * tail * 0.5,
-      py - dy * tail * 0.5,
-      Math.hypot(dx, dy) * tail,
-      8,
-      Math.atan2(dy, dx),
-      color,
-      a,
-    );
-    draw('glow', px, py, 9, 9, 0, color, a);
-    draw('glow', px, py, 3.8, 3.8, 0, ivory, a);
+    ascent(draw, shell.launch, shell.centre, 1 + age / 0.88, color, alpha);
     return;
   }
 
@@ -157,7 +145,8 @@ export function windowFireworks(
   const period = midnight ? 13.6 : 14.9;
   const age = ((time + 1.28) % period) - 0.88;
   if (midnight) {
-    burst(draw, top > 203 ? lowerWindow : courtyard, age, dark ? 0.84 : 1);
+    const main = top > 203 ? lowerWindow : right < 894 ? portrait : courtyard;
+    burst(draw, main, age, dark ? 0.84 : 1);
     if (right > 894 && top < 236) burst(draw, farBank, age - 1.07, dark ? 0.73 : 0.85);
   } else {
     // One distant, quieter shell. Leave room for the two passing meteors.
