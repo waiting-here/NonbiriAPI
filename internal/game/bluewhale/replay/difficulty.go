@@ -5,6 +5,10 @@ import (
 	"slices"
 )
 
+const maxTier = 6
+
+func validTier(tier int) bool { return tier >= 1 && tier <= maxTier }
+
 var anchors = [...][4]float64{
 	{0, 1.02, .76, 1}, {5, 1.06, .8, 1}, {11, 1.72, .86, 1.03}, {15, 2.43, 1.25, 1.15},
 	{19, 2.66, 1.7, 1.2}, {23, 3.65, 2.2, 1.22}, {27, 4.83, 3.53, 1.27}, {31, 6.18, 3.85, 1.43},
@@ -49,8 +53,33 @@ func speedFactor(a int) float64 { return choose(a >= 6, 1.18, choose(a >= 1, 1.0
 
 var drills = []string{"wrap", "spinner", "probe", "tabskipper"}
 
+// Higher ascensions advance the move set and chip denomination without
+// giving early watches the late-game hull and speed curve.
+func (r *Run) routeTier(d float64) int {
+	natural := 1
+	for _, start := range [...]float64{14, 30, 41, 52, 72} {
+		if d >= start {
+			natural++
+		}
+	}
+	if r.Challenge < 14 {
+		return natural
+	}
+	shift := choose(r.Challenge >= 19, 2, 1)
+	switch r.Mode {
+	case "express":
+		return 1 + shift
+	case "voyage":
+		return min(3, r.BossesDown) + 1 + shift
+	case "endless":
+		return min(maxTier, max(r.BossesDown+1, natural)+shift)
+	}
+	return natural
+}
+
 // Tuning is locked at spawn, even when a card choice changes the next wave.
-func voyageTuning(kind string, d float64, challenge int) (tuning, float64) {
+func (r *Run) voyageTuning(kind string, d float64) (tuning, float64) {
+	challenge := r.Challenge
 	e := bestiary[kind]
 	major := e.elite || e.boss
 	depth := max(0, d-46)
@@ -58,12 +87,7 @@ func voyageTuning(kind string, d float64, challenge int) (tuning, float64) {
 	late := depth / (24 + depth)
 	pace := interpolate(d, 3) + .15*late
 	progress := clip(d/44, 0, 1)
-	t := tuning{Tier: 1}
-	for _, start := range [...]float64{14, 30, 41, 52, 72} {
-		if d >= start {
-			t.Tier++
-		}
-	}
+	t := tuning{Tier: r.routeTier(d)}
 	hull := 1 + 1.08*min(1, d/29)
 	switch {
 	case e.boss:
@@ -123,22 +147,18 @@ func (r *Run) rushWave() {
 	}
 }
 func (r *Run) majorWave() {
-	if r.Mode == "escort" {
-		r.tickEscort()
-		return
-	}
-	if r.Mode != "bossrush" && len(r.majors) == 0 && r.Time >= r.NextArrival {
+	if r.Mode != "bossrush" && r.Mode != "escort" && len(r.majors) == 0 && r.Time+timeEpsilon >= r.NextArrival {
 		r.sendMajors()
 	}
 }
-func (r *Run) drill(kind string, d float64) string {
-	if !bestiary[kind].heavy && d >= 30 && r.Time >= r.nextDrillAt {
+func (r *Run) drill(kind string, tier int) string {
+	if !bestiary[kind].heavy && tier >= 3 && r.Time >= r.nextDrillAt {
 		for i := range drills {
 			idx := (r.drillTurn + i) % len(drills)
 			k := drills[idx]
 			if r.lightSlot(k) {
 				r.drillTurn = (idx + 1) % len(drills)
-				r.nextDrillAt = r.Time + choose(r.Mode == "express", 16., choose(d >= 41, 19., 25.))
+				r.nextDrillAt = r.Time + choose(r.Mode == "express", 16., choose(tier >= 4, 19., 25.))
 				return k
 			}
 		}

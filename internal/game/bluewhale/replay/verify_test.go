@@ -11,18 +11,18 @@ import (
 )
 
 func TestRecordedGames(t *testing.T) {
-	for _, game := range []string{"express-42", "voyage-42", "express-idle-42"} {
+	for _, game := range []string{"express-42", "voyage-42", "express-idle-42", "express-a20-283"} {
 		t.Run(game, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("testdata", game+".json"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			var fixture struct {
-				Body         json.RawMessage
-				Mode         string
-				Seed         uint32
-				Won          bool
-				Score, Ticks int
+				Body                                 json.RawMessage
+				Mode                                 string
+				Seed                                 uint32
+				Won                                  bool
+				Score, Ticks, Challenge, ResultScore int
 			}
 			if err = json.Unmarshal(data, &fixture); err != nil {
 				t.Fatal(err)
@@ -31,7 +31,10 @@ func TestRecordedGames(t *testing.T) {
 			if err != nil || count != fixture.Ticks {
 				t.Fatalf("ticks %d, err %v", count, err)
 			}
-			got, err := Verify(t.Context(), fixture.Seed, fixture.Mode, fixture.Body)
+			got, err := VerifyRun(t.Context(), fixture.Seed, fixture.Mode, fixture.Challenge, nil, fixture.Body, "finish")
+			if fixture.ResultScore > 0 && got.Score != fixture.ResultScore {
+				t.Fatalf("score including hull bonus: %d, want %d", got.Score, fixture.ResultScore)
+			}
 			if err != nil || got.Won != fixture.Won || got.BattleScore != fixture.Score || got.Ticks != fixture.Ticks {
 				t.Fatalf("got %+v, err %v; want won=%v battle score=%d ticks=%d", got, err, fixture.Won, fixture.Score, fixture.Ticks)
 			}
@@ -79,20 +82,22 @@ func TestRestoreOnlyCurrentVoyageSnapshots(t *testing.T) {
 	if err := json.Unmarshal(body, &saved); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"1", "2"} {
-		delete(saved, "voyage")
-		saved["version"] = json.RawMessage(version)
+	for _, version := range []int{1, 2, SnapshotVersion} {
+		if version == SnapshotVersion {
+			delete(saved, "voyage")
+		}
+		saved["version"], _ = json.Marshal(version)
 		raw, err := json.Marshal(saved)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := RestoreSnapshot(raw); !errors.Is(err, ErrInvalid) {
-			t.Fatal("missing voyage origin accepted", version, err)
+			t.Fatal("prior version or missing voyage accepted", version, err)
 		}
 	}
 }
 
-func TestSnapshotKeepsRetiredScheduleEmpty(t *testing.T) {
+func TestSnapshotOmitsRetiredSchedule(t *testing.T) {
 	r := NewVoyage("voyage", 42, 800, 600, 0, false)
 	body, err := r.MarshalSnapshot()
 	if err != nil {
@@ -102,8 +107,8 @@ func TestSnapshotKeepsRetiredScheduleEmpty(t *testing.T) {
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if string(fields["orders"]) != "[]" || string(fields["next_order"]) != "0" {
-		t.Fatal("current snapshot changed its empty schedule")
+	if fields["orders"] != nil || fields["next_order"] != nil {
+		t.Fatal("current snapshot includes retired schedule")
 	}
 	for _, tc := range []struct{ orders, cursor string }{
 		{`[{"kind":"boss","at":1,"watch":1}]`, "0"},
@@ -210,7 +215,7 @@ func TestVoyageSegmentedSnapshotMatchesContinuousPlay(t *testing.T) {
 	overHour.Mode = "endless"
 	overHour.route = routes["endless"]
 	overHour.ticks = MaxTicks - 1
-	overHour.Time = float64(overHour.ticks) * dt
+	overHour.Time = float64(overHour.ticks) * tickDuration
 	overHour.HP = overHour.MaxHp
 	for range 10 {
 		if overHour.Phase == "pick" {

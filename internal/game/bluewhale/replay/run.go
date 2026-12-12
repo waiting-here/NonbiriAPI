@@ -6,11 +6,18 @@ import (
 	"strconv"
 )
 
-const dt = 1.0 / 60
+const tickDuration = 1.0 / 60
 const tau = 2 * math.Pi
 const worldW = 3000
 const worldH = 1960
-const crewLimit = 112
+const timeEpsilon = 1e-7
+
+func tickDown(v, elapsed float64) float64 {
+	if v <= elapsed+timeEpsilon {
+		return 0
+	}
+	return v - elapsed
+}
 
 type Point struct {
 	X float64 `json:"x"`
@@ -71,8 +78,8 @@ func choose[T any](ok bool, a, b T) T {
 }
 
 type tuning struct {
-	Tier                                                           int
-	eliteHp, bossHp, speed, reach, cadence, tell, impact, recovery float64
+	Tier                                          int
+	speed, reach, cadence, tell, impact, recovery float64
 }
 
 type lunge struct {
@@ -102,6 +109,9 @@ type Shot struct {
 	hits         map[int]bool
 }
 type Pickup struct {
+	Tier      int
+	fromCrew  bool
+	expiresAt float64
 	Point
 	ID      int
 	Kind    string
@@ -114,7 +124,9 @@ type Gate struct {
 	Angle *float64 `json:"angle,omitempty"`
 }
 type Hazard struct {
-	Cue *Cue `json:"cue,omitempty"`
+	fresh bool
+	held  float64
+	Cue   *Cue `json:"cue,omitempty"`
 	Point
 	Shape   string  `json:"shape"`
 	Ink     string  `json:"ink"`
@@ -149,6 +161,8 @@ type Effect struct {
 	Length float64 `json:"length"`
 }
 type Run struct {
+	batching       bool
+	inheritPending bool
 	*VoyageState
 	ticks int
 	// The replay budget resets on a verified save or a dive, not on a pause.
@@ -276,14 +290,22 @@ func newRun(mode string, seed uint32, w, h int, visual bool, v VoyageState) *Run
 		r.spawn("token", (float64(i)+.5)/6)
 	}
 	for i := range 4 {
-		r.dropCrystal(ray(r.Player, float64(i)*math.Pi/2+.16, 103), 2, false)
+		r.dropCrystal(ray(r.Player, float64(i)*math.Pi/2+.16, 103), 2, false, 1, false)
 	}
 	return r
 }
 func (r *Run) Resize(w, h int) { r.Viewport = fieldOfView(w, h) }
 func (r *Run) needed() float64 {
 	n := float64(r.Level - 1)
-	return 6 + max(0, 6-n) + n*4 + math.Floor(math.Pow(n, 1.55)*.52)
+	base := 6 + max(0, 6-n) + n*4 + math.Floor(math.Pow(n, 1.55)*.52)
+	ramp := func(from, to int) float64 {
+		return clip(float64(r.Level-from)/float64(to-from), 0, 1)
+	}
+	scale := 1 + ramp(13, 20)
+	if r.Mode != "express" {
+		scale += ramp(27, 33) + ramp(46, 54) + 2*ramp(61, 86)
+	}
+	return math.Round(base * scale)
 }
 func (r *Run) power() float64 {
 	k := r.Ranks
@@ -296,11 +318,14 @@ func (r *Run) attack() float64 {
 func (r *Run) magnet() float64   { return 62 + r.Ranks["magnet"]*28 }
 func (r *Run) cooldown() float64 { return 4.2 - .6*r.Ranks["reflux"] }
 func (r *Run) maxCharges() int   { return 1 + int(r.Ranks["twin"]) }
+func (r *Run) walkSpeed() float64 {
+	return (141 + r.Ranks["motor"]*12.7) * r.inkPace()
+}
 func (r *Run) speed() float64 {
 	if !r.Moving {
 		return 0
 	}
-	return (141 + r.Ranks["motor"]*12.7) * r.strideFraction * r.inkPace()
+	return r.walkSpeed() * r.strideFraction
 }
 func (r *Run) hasBoss() bool {
 	return slices.ContainsFunc(r.majors, func(f *Foe) bool { return f.data.boss })
@@ -314,6 +339,12 @@ func (r *Run) effect(kind string, p Point, life float64, color, text string, to 
 	if !r.visual {
 		return
 	}
+	if kind == "bark" && r.SteamBarkUntil > r.Time+timeEpsilon {
+		return
+	}
+	if kind == "bark" || kind == "mailSpeech" {
+		r.Effects = slices.DeleteFunc(r.Effects, func(e Effect) bool { return e.Kind == kind })
+	}
 	if len(r.Effects) >= 120 {
 		r.Effects = slices.Delete(r.Effects, 0, 1)
 	}
@@ -324,7 +355,7 @@ func (r *Run) bark(s, color string, life float64, force bool) {
 		return
 	}
 	r.barkLeft = 1.15
-	r.effect("callout", r.Player, life, color, s, r.Player)
+	r.effect("bark", r.Player, life, color, s, r.Player)
 }
 func (r *Run) milestones() {
 	for r.milestone < len(milestones) && r.power() >= milestones[r.milestone].at {
@@ -333,6 +364,7 @@ func (r *Run) milestones() {
 		r.milestone++
 	}
 }
-func (r *Run) message(s string) { r.Banner = s; r.BannerTime = 3 }
-func (r *Run) nextID() int      { r.visualID++; return r.visualID }
-func integer(x float64) string  { return strconv.FormatFloat(x, 'f', 0, 64) }
+func (r *Run) message(s string)   { r.Banner = s; r.BannerTime = 3 }
+func (r *Run) nextID() int        { r.visualID++; return r.visualID }
+func healthText(x float64) string { return strconv.FormatFloat(x, 'f', -1, 64) }
+func integer(x float64) string    { return strconv.FormatFloat(x, 'f', 0, 64) }

@@ -20,28 +20,42 @@ var enemyIndices = func() map[string]int {
 	return m
 }()
 
+type mailView struct {
+	ID   int      `json:"id"`
+	Mail *mailbag `json:"mail"`
+}
+
 func (r *Run) EnableVisuals() { r.visual = true }
 func (r *Run) Frame(dst []byte) []byte {
 	header := struct {
 		*Run
-		NextOrder   int     `json:"nextOrder"`
-		Needed      float64 `json:"needed"`
-		Power       float64 `json:"power"`
-		Difficulty  float64 `json:"difficulty"`
-		ResultScore int     `json:"resultScore"`
-		NextBoss    string  `json:"nextBoss"`
-		WarningZone int     `json:"warningZone"`
-		InkStatus   string  `json:"inkStatus"`
-		DarkInk     []int   `json:"darkInk"`
-		LightInk    []int   `json:"lightInk"`
-		InkCells    bool    `json:"inkCells,omitempty"`
-	}{Run: r, NextOrder: 0, Needed: r.needed(), Power: r.power(), WarningZone: -1, ResultScore: r.resultScore(), DarkInk: []int{}, LightInk: []int{}}
+		CanCutCable bool          `json:"canCutCable"`
+		Venting     float64       `json:"venting"`
+		ShieldWaves []shieldFront `json:"shieldWaves"`
+		MailFish    *mailView     `json:"mailFish"`
+		Needed      float64       `json:"needed"`
+		Power       float64       `json:"power"`
+		Difficulty  float64       `json:"difficulty"`
+		ResultScore int           `json:"resultScore"`
+		NextBoss    string        `json:"nextBoss"`
+		WarningZone int           `json:"warningZone"`
+		InkStatus   string        `json:"inkStatus"`
+		DarkInk     []int         `json:"darkInk"`
+		LightInk    []int         `json:"lightInk"`
+		InkCells    bool          `json:"inkCells,omitempty"`
+	}{Run: r, CanCutCable: r.canCutCable(), Venting: r.venting(), Needed: r.needed(), Power: r.power(), WarningZone: -1, ResultScore: r.resultScore(), DarkInk: []int{}, LightInk: []int{}}
 	header.Difficulty = r.difficulty()
 	if r.Mode == "bossrush" && r.BossesDown < len(r.BossOrder) {
 		header.NextBoss = r.BossOrder[r.BossesDown]
 	}
-	if r.Challenge >= 5 && (r.ticks+tideWarningTicks)/tideCycleTicks > r.TideCycle {
+	if r.Challenge >= 5 && cycleAt(r.Time+tideWarning) > r.TideCycle {
 		header.WarningZone = r.NextZone
+	}
+	for _, w := range r.ShieldWaves {
+		header.ShieldWaves = append(header.ShieldWaves, w.shieldFront)
+	}
+	if f := r.mailFish(); f != nil {
+		header.MailFish = &mailView{ID: f.ID, Mail: f.Mail}
 	}
 	for k, c := range r.InkCells {
 		if c == 2 {
@@ -75,7 +89,7 @@ func (r *Run) Frame(dst []byte) []byte {
 	}
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(r.Foes)))
 	for _, f := range r.Foes {
-		numbers(float64(f.ID), float64(enemyIndices[f.Kind]), f.X, f.Y, f.HP, f.MaxHp, f.Age, f.Seed, f.Flash, f.Next, float64(f.Tuning.Tier), f.Exposed, f.Shield, f.Frenzy, f.committed, choose(f.lunge != nil, 1., 0.), choose(f.EscortRole != "", 1., 0.))
+		numbers(float64(f.ID), float64(enemyIndices[f.Kind]), f.X, f.Y, f.HP, f.MaxHp, f.Age, f.Seed, f.Flash, f.Next, float64(f.Tuning.Tier), f.Exposed, f.Shield, f.Frenzy, f.committed, choose(f.lunge != nil, 1., 0.), choose(f.EscortRole != "", 1., 0.), tickDown(f.FlashShieldUntil, r.Time), f.waveState())
 	}
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(r.Shots)))
 	for _, s := range r.Shots {
@@ -83,11 +97,11 @@ func (r *Run) Frame(dst []byte) []byte {
 	}
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(r.Drops)))
 	for _, d := range r.Drops {
-		numbers(float64(d.ID), d.X, d.Y, d.Value)
+		numbers(float64(d.ID), d.X, d.Y, d.Value, float64(d.Tier))
 	}
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(r.Cargo)))
 	for _, d := range r.Cargo {
-		numbers(float64(d.ID), d.X, d.Y, float64(slices.Index(cargoKinds, d.Kind)))
+		numbers(float64(d.ID), d.X, d.Y, float64(slices.Index(cargoKinds, d.Kind)), tickDown(d.expiresAt, r.Time))
 	}
 	r.Sounds = r.Sounds[:0]
 	return dst
