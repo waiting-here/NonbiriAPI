@@ -205,7 +205,8 @@ func mutateWithProjection[T any](ctx context.Context, s *Service, user int64, ad
 		return out, e
 	}
 	if d.Kind == idempotency.Replay {
-		if e = json.Unmarshal(d.ResponseBody, &out.Value); e != nil {
+		saved, err := unpackReceipt(d.ResponseBody)
+		if err != nil || json.Unmarshal(saved, &out.Value) != nil {
 			return out, ErrInvariant
 		}
 		if projection != nil {
@@ -232,7 +233,7 @@ func mutateWithProjection[T any](ctx context.Context, s *Service, user int64, ad
 			return out, ErrCapacity
 		}
 		write := lakePhase(ctx, "write")
-		e = idempotency.Complete(ctx, tx, d, 200, receipt)
+		e = idempotency.Complete(ctx, tx, d, 200, packReceipt(receipt))
 		write(e)
 		if e != nil {
 			return out, e

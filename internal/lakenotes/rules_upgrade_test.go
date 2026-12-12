@@ -85,7 +85,11 @@ func TestRulesUpgradeReplaysOriginalPlayerReceiptsAfterRestart(t *testing.T) {
 	if _, err = f.database.Exec("UPDATE lake_notes_casts SET storage_version=2, snapshot=? WHERE id=?", oldState, id); err != nil {
 		t.Fatal(err)
 	}
-	for key, body := range map[int][]byte{6703: begun.freshJSON, 6705: paused.freshJSON, 6706: resumed.freshJSON} {
+	// The released store kept the full, uncompressed reply for every key.
+	for key, body := range map[int][]byte{
+		6700: collection.freshJSON, 6701: acted.freshJSON, 6702: exchanged.freshJSON,
+		6703: begun.freshJSON, 6704: saved.freshJSON, 6705: paused.freshJSON, 6706: resumed.freshJSON, 6707: last.freshJSON,
+	} {
 		h, err := idempotency.KeyHash(testKey(key))
 		if err != nil {
 			t.Fatal(err)
