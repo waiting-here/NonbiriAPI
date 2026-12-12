@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@shared/components/States';
 import { Note } from '@shared/components/ui';
 import { usePublicConfig } from '@shared/query/publicConfig';
-import { LegalLayout } from '../components/LegalLayout';
+import { LegalLayout, LegalParagraphs } from '../components/LegalLayout';
 import { FeatureCopy } from '@shared/i18n/FeatureCopy';
 import { privacyCopy } from '../i18n/legalCopy';
 import { LegalSections } from '../components/LegalSections';
@@ -43,80 +43,86 @@ function PrivacyPageContent() {
           <>
             <section>
               <h2>{t('user.legal.privacy.operatorTitle')}</h2>
-              <p>{t('user.legal.privacy.operatorBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.operatorBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.identityTitle')}</h2>
-              <p>{t('user.legal.privacy.identityBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.identityBody')}</LegalParagraphs>
+            </section>
+            <section>
+              <h2 data-legal-anchor="privacy-participation">
+                {t('user.legal.privacy.participationTitle')}
+              </h2>
+              <LegalParagraphs>{t('user.legal.privacy.participationBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.dataTitle')}</h2>
-              <p>{t('user.legal.privacy.dataBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.dataBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.economyTitle')}</h2>
-              <p>{t('user.legal.privacy.economyBody')}</p>
-              <p>{t('user.legal.privacy.creditHistoryBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.economyBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.creditHistoryBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.credentialsTitle')}</h2>
-              <p>{t('user.legal.privacy.credentialsBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.credentialsBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.trafficTitle')}</h2>
-              <p>{t('user.legal.privacy.trafficBody')}</p>
-              <p>{t('user.legal.privacy.routingBody')}</p>
-              <p>{t('user.legal.privacy.activityCoverBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.trafficBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.routingBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.activityCoverBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.diagnosticsTitle')}</h2>
-              <p>{t('user.legal.privacy.diagnosticsBody')}</p>
-              <p>{t('user.legal.privacy.sourcesBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.diagnosticsBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.sourcesBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.auditTitle')}</h2>
-              <p>{t('user.legal.privacy.auditBody')}</p>
-              <p>{t('user.legal.privacy.scanBody')}</p>
-              <p>{t('user.legal.privacy.browserAuditBody')}</p>
-              <p>{t('user.legal.privacy.returnAlertBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.auditBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.scanBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.browserAuditBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.returnAlertBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.imageTitle')}</h2>
-              <p>{t('user.legal.privacy.imageBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.imageBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.fatFishTitle')}</h2>
-              <p>{t('user.legal.privacy.fatFishBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.fatFishBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.gachaTitle')}</h2>
-              <p>{t('user.legal.privacy.gachaBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.gachaBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.aiPlayersTitle')}</h2>
-              <p>{t('user.legal.privacy.aiPlayersBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.aiPlayersBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.sharingTitle')}</h2>
-              <p>{t('user.legal.privacy.sharingBody')}</p>
-              <p>{t('user.legal.privacy.keyLimitsBody')}</p>
-              <p>{t('user.legal.privacy.charityManagementBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.sharingBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.keyLimitsBody')}</LegalParagraphs>
+              <LegalParagraphs>{t('user.legal.privacy.charityManagementBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.retentionTitle')}</h2>
-              <p>{t('user.legal.privacy.retentionBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.retentionBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.rightsTitle')}</h2>
-              <p>{t('user.legal.privacy.rightsBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.rightsBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.securityTitle')}</h2>
-              <p>{t('user.legal.privacy.securityBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.securityBody')}</LegalParagraphs>
             </section>
             <section>
               <h2>{t('user.legal.privacy.contactTitle')}</h2>
-              <p>{t('user.legal.privacy.contactBody')}</p>
+              <LegalParagraphs>{t('user.legal.privacy.contactBody')}</LegalParagraphs>
             </section>
           </>
         )}

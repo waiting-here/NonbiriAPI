@@ -9,6 +9,11 @@ interface Heading {
   level: string;
 }
 
+/** The translated document sets its own paragraph breaks. Site overrides use Markdown. */
+export function LegalParagraphs({ children }: { children: string }) {
+  return children.split('\n\n').map((text, index) => <p key={index}>{text}</p>);
+}
+
 export function LegalLayout({
   documentKey,
   children,
@@ -21,8 +26,10 @@ export function LegalLayout({
   const [headings, setHeadings] = useState<Heading[]>([]);
   useEffect(() => {
     const nodes = Array.from(body.current?.querySelectorAll<HTMLHeadingElement>('h2, h3') ?? []);
-    const next = nodes.map((heading, index) => {
-      const id = `${documentKey}-section-${index + 1}`;
+    // New named sections should not renumber previously shared links.
+    let ordinal = 0;
+    const next = nodes.map((heading) => {
+      const id = heading.dataset.legalAnchor ?? `${documentKey}-section-${++ordinal}`;
       const text = heading.textContent ?? '';
       heading.id = id;
       const anchor = document.createElement('a');
