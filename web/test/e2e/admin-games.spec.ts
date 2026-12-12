@@ -892,6 +892,33 @@ for (const width of [344, 1440]) {
         name: zh ? '保存设置' : 'Save settings',
         exact: true,
       });
+      if (zh) {
+        // A newly sticky bar must leave the field visible, even if the
+        // operator scrolled just far enough to bring it above the fold.
+        await page.setViewportSize({ width, height: 610 });
+        await visit.focus();
+        await visit.selectText();
+        await visit.evaluate((el) =>
+          window.scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 10),
+        );
+        await page.keyboard.type('9');
+        await expect(visit).toHaveValue('9');
+        await expect
+          .poll(
+            () =>
+              visit.evaluate((input) => {
+                const box = input.getBoundingClientRect();
+                return (
+                  document.elementFromPoint(box.left + box.width / 2, box.bottom - 2) === input
+                );
+              }),
+            { timeout: 2000 },
+          )
+          .toBe(true);
+        if (process.env.NONBIRI_VISUAL_DIR)
+          await page.screenshot({ path: process.env.NONBIRI_VISUAL_DIR + '/haven-first-edit.png' });
+        await page.setViewportSize({ width, height: 900 });
+      }
       await visit.fill('100.5');
       await expect(save).toBeDisabled();
       await visit.fill('100');
@@ -906,8 +933,10 @@ for (const width of [344, 1440]) {
       await filter.selectOption('all');
       await expect(save).toBeEnabled();
       const visual = process.env.NONBIRI_VISUAL_DIR;
-      if (visual)
-        await page.screenshot({ path: visual + '/haven-' + width + '.png', fullPage: true });
+      if (visual) {
+        await homes.evaluate((field) => field.scrollIntoView({ block: 'center' }));
+        await page.screenshot({ path: visual + '/haven-' + width + '.png' });
+      }
       await search.fill('platform_cut_bp');
       const cut = page.locator('[name="platform_cut_bp"]');
       await expect(cut).toHaveValue('3');
@@ -919,8 +948,10 @@ for (const width of [344, 1440]) {
       await expect(review.locator('li')).toHaveCount(3);
       await expect(review).toContainText('0.01%');
       await expect(review).toContainText('75%');
-      if (visual)
-        await page.screenshot({ path: visual + '/haven-review-' + width + '.png', fullPage: true });
+      if (visual) {
+        await review.evaluate((field) => field.scrollIntoView({ block: 'center' }));
+        await page.screenshot({ path: visual + '/haven-review-' + width + '.png' });
+      }
       await save.click();
       await expect.poll(() => patches.length).toBe(1);
       expect(patches[0]).toEqual({

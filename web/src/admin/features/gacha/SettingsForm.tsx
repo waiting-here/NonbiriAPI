@@ -1,6 +1,6 @@
 import { useAmountSelection } from '@shared/components/useAmountSelection';
 import { ruleChanges } from './review';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import {
@@ -216,13 +216,6 @@ function Quantity({
   );
 }
 
-function keepInputVisible(container: HTMLDivElement | null) {
-  const field = container?.querySelector<HTMLInputElement>('input:focus');
-  const bar = container?.querySelector('.nb-savebar');
-  if (field && bar && field.getBoundingClientRect().bottom > bar.getBoundingClientRect().top)
-    field.scrollIntoView?.({ block: 'center' });
-}
-
 export function SettingsForm({
   config,
   busy,
@@ -250,10 +243,6 @@ export function SettingsForm({
   const stale = dirty && base.revision !== config.revision;
   const overview = useRef<HTMLDivElement>(null);
   const review = useRef<HTMLDivElement>(null);
-  // The first edit adds a sticky save bar. Check the already-focused field too.
-  useLayoutEffect(() => {
-    if (dirty) keepInputVisible(overview.current);
-  }, [dirty]);
   function edit(patch: Partial<Settings>) {
     clearFeedback();
     const next = { ...value, ...patch };
@@ -280,11 +269,7 @@ export function SettingsForm({
     target?.scrollIntoView?.({ block: 'center' });
   };
   return (
-    <div
-      className="gacha-admin-settings"
-      ref={overview}
-      onFocusCapture={(e) => keepInputVisible(e.currentTarget)}
-    >
+    <div className="gacha-admin-settings" ref={overview}>
       <DraftLeaveGuard dirty={dirty} />
       <Panel>
         <PanelBody>
