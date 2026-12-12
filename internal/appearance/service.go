@@ -47,15 +47,14 @@ type Config struct {
 	ReadDatabase *sql.DB
 	Users        limitedactivities.UserAuthorizer
 	Gate         limitedactivities.AdmissionGate
-	Unlock       func(context.Context, *sql.Tx, int64, string) (bool, error)
-	Visible      func(context.Context, *sql.Tx, []string) (map[string]bool, error)
-	Moments      func(context.Context, *sql.Tx, int64) ([]string, error)
-	Now          func() time.Time
+	// Options returns owned moments and offered card keys in the same snapshot.
+	Options func(context.Context, *sql.Tx, int64) (moments []string, offered map[string]bool, err error)
+	Now     func() time.Time
 }
 type Service struct{ config Config }
 
 func New(c Config) (*Service, error) {
-	if c.Database == nil || c.Users == nil || c.Gate == nil || c.Unlock == nil || c.Visible == nil || c.Moments == nil {
+	if c.Database == nil || c.Users == nil || c.Gate == nil || c.Options == nil {
 		return nil, ErrInvalid
 	}
 	if c.Artwork == nil {
@@ -91,29 +90,27 @@ func (s *Service) authorize(ctx context.Context, tx *sql.Tx, user int64) error {
 	return nil
 }
 func (s *Service) ExportUserTx(ctx context.Context, tx *sql.Tx, user int64) (State, error) {
-	out, err := s.readStateTx(ctx, tx, user)
-	out.Moments = nil
+	out, err := s.stateTx(ctx, tx, user)
+	// Catalogue visibility and moment choices are projections, not saved preferences.
+	out.Moments, out.Visible = nil, nil
 	return out, err
 }
 
-func (s *Service) readStateTx(ctx context.Context, tx *sql.Tx, user int64) (State, error) {
+func (s *Service) stateTx(ctx context.Context, tx *sql.Tx, user int64) (State, error) {
 	out := State{Selected: "default", Moment: "cover:permanent", Unlocked: []string{}}
-	options, err := s.config.Moments(ctx, tx, user)
+	options, offered, err := s.config.Options(ctx, tx, user)
 	if err != nil {
 		return out, err
 	}
 	out.Moments = options
 	for _, d := range catalog {
-		unlocked := d.Unlock == ""
-		if !unlocked {
-			var err error
-			unlocked, err = s.config.Unlock(ctx, tx, user, d.Unlock)
-			if err != nil {
-				return out, err
-			}
-		}
+		// Card moments and their SP appearances unlock together, even while art is restricted.
+		unlocked := d.Unlock == "" || slices.Contains(options, d.Unlock)
 		if unlocked {
 			out.Unlocked = append(out.Unlocked, d.ID)
+		}
+		if unlocked || offered[d.Unlock] {
+			out.Visible = append(out.Visible, d.ID)
 		}
 	}
 	var selected, moment string
@@ -127,42 +124,8 @@ func (s *Service) readStateTx(ctx context.Context, tx *sql.Tx, user int64) (Stat
 		if slices.Contains(options, moment) {
 			out.Moment = moment
 		}
-		for _, id := range out.Unlocked {
-			if id == selected {
-				out.Selected = id
-			}
-		}
-	}
-	return out, nil
-}
-
-// Visibility is a catalogue projection, not part of the account export.
-func (s *Service) stateTx(ctx context.Context, tx *sql.Tx, user int64) (State, error) {
-	out, err := s.readStateTx(ctx, tx, user)
-	if err != nil {
-		return out, err
-	}
-	out.Visible = []string{}
-	unlocked := make(map[string]bool, len(out.Unlocked))
-	for _, id := range out.Unlocked {
-		unlocked[id] = true
-	}
-	locked := make([]string, 0, len(catalog))
-	for _, d := range catalog {
-		if !unlocked[d.ID] {
-			locked = append(locked, d.Unlock)
-		}
-	}
-	var visible map[string]bool
-	if len(locked) > 0 {
-		visible, err = s.config.Visible(ctx, tx, locked)
-		if err != nil {
-			return out, err
-		}
-	}
-	for _, d := range catalog {
-		if unlocked[d.ID] || visible[d.Unlock] {
-			out.Visible = append(out.Visible, d.ID)
+		if slices.Contains(out.Unlocked, selected) {
+			out.Selected = selected
 		}
 	}
 	return out, nil

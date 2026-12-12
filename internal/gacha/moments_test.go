@@ -17,7 +17,7 @@ func TestMomentOptionsUseOwnedArtworkAndActualPoolIntervals(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback()
-		value, err := f.s.MomentOptionsTx(t.Context(), tx, user)
+		value, _, err := f.s.AppearanceOptionsTx(t.Context(), tx, user)
 		if err != nil {
 			t.Fatal(err)
 		}
