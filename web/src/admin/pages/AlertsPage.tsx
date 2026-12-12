@@ -641,6 +641,23 @@ export function AlertsPage() {
         title={copy.details + ' #' + focusedID}
         closeLabel={copy.close}
         onClose={() => focusAlert(null)}
+        navigation={
+          (previousAlert || nextAlert) && (
+            <>
+              {' '}
+              {previousAlert && (
+                <Button variant="secondary" onClick={() => focusAlert(previousAlert.id)}>
+                  {t('admin.audit.openPrevious')}
+                </Button>
+              )}
+              {nextAlert && (
+                <Button variant="secondary" onClick={() => focusAlert(nextAlert.id)}>
+                  {t('admin.audit.openNext')}
+                </Button>
+              )}
+            </>
+          )
+        }
         detail={
           <div className="nb-stack">
             {returnTo && (
@@ -668,16 +685,6 @@ export function AlertsPage() {
                   >
                     {t(detail.data.alert.resolved ? 'admin.alerts.reopen' : 'admin.alerts.resolve')}
                   </Button>
-                  {previousAlert && (
-                    <Button variant="secondary" onClick={() => focusAlert(previousAlert.id)}>
-                      {t('admin.audit.openPrevious')}
-                    </Button>
-                  )}
-                  {nextAlert && (
-                    <Button variant="secondary" onClick={() => focusAlert(nextAlert.id)}>
-                      {t('admin.audit.openNext')}
-                    </Button>
-                  )}
                 </div>
                 {mutation.error && <ErrorState error={mutation.error} />}
                 <p>

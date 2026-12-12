@@ -233,9 +233,7 @@ for (const { role, width } of logExportScenarios) {
       });
     }
     await page.getByRole('button', { name: 'Details', exact: true }).click();
-    const detail = page
-      .locator('.inspection-dock, .nb-sheet:has(.log-detail-content)')
-      .filter({ hasText: base.id });
+    const detail = page.locator('.nb-sheet:has(.log-detail-content)').filter({ hasText: base.id });
     await expect(detail.getByText('Rejected before a call', { exact: true })).toBeVisible();
     await expect(detail.getByText('POST /v1/chat/completions', { exact: true })).toBeVisible();
     guard.assertNone();

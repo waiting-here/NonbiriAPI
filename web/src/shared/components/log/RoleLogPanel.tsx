@@ -1566,26 +1566,31 @@ function ScopedRoleLogPanel({
         title={t('logs.drawerTitle') + (selectedID ? ' ' + selectedID : '')}
         closeLabel={t('common.close')}
         onClose={closeDetail}
+        navigation={
+          pageData &&
+          selectedIndex >= 0 && (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={selectedIndex === 0}
+                onClick={() => openDetail(pageData.data[selectedIndex - 1].id)}
+              >
+                {t('common.logAdjacentPrevious')}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={selectedIndex + 1 >= pageData.data.length}
+                onClick={() => openDetail(pageData.data[selectedIndex + 1].id)}
+              >
+                {t('common.logAdjacentNext')}
+              </Button>
+            </>
+          )
+        }
         detail={
           <LogReadError value={setRevokedError}>
-            {pageData && selectedIndex >= 0 && (
-              <div className="nb-actions">
-                <Button
-                  type="button"
-                  disabled={selectedIndex === 0}
-                  onClick={() => openDetail(pageData.data[selectedIndex - 1].id)}
-                >
-                  {t('common.logAdjacentPrevious')}
-                </Button>
-                <Button
-                  type="button"
-                  disabled={selectedIndex + 1 >= pageData.data.length}
-                  onClick={() => openDetail(pageData.data[selectedIndex + 1].id)}
-                >
-                  {t('common.logAdjacentNext')}
-                </Button>
-              </div>
-            )}
             {alertOrigin && (
               <Link className="nb-btn nb-btn--secondary" to={alertOrigin}>
                 {t('logs.returnToAlert')}

@@ -1576,12 +1576,14 @@ for (const scenario of [
           .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
           .toBe(true);
         const panes = page.locator('.charity-donations__panes.nb-md');
-        if (width <= 1280 && (await panes.count())) {
+        if (await panes.count()) {
           const list = await panes.locator('.charity-donations__list').boundingBox();
           const detail = await panes.locator(':scope > .nb-detail-target').boundingBox();
           expect(list).not.toBeNull();
           expect(detail).not.toBeNull();
           expect(detail!.y).toBeGreaterThanOrEqual(list!.y + list!.height);
+          expect(detail!.width).toBeCloseTo(list!.width, 0);
+          expect(detail!.width).toBeCloseTo((await panes.boundingBox())!.width, 0);
         }
         if (width >= 1440) {
           const dimensions = await key.evaluate((el) => ({

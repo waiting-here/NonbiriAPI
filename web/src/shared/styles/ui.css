@@ -2,24 +2,13 @@
 
 .nb-md {
   display: grid;
-  grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   align-items: start;
 }
 .nb-md__detail {
-  position: sticky;
-  top: 5rem;
-  max-height: calc(100dvh - 6rem);
-  overflow: auto;
-}
-@media (width < 64rem) {
-  .nb-md {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .nb-md__detail {
-    position: static;
-    max-height: none;
-  }
+  min-width: 0;
+  scroll-margin-block-start: 6rem;
 }
 
 .nb-panel {

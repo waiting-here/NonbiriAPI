@@ -120,7 +120,7 @@ for (const [language, width, theme] of [
             'operation=model_discovery&request_id=' +
             requestID,
         );
-        const panel = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+        const panel = page.locator('.nb-sheet:has(.log-detail-content)');
         const accepted = panel.getByRole('status').filter({ hasText: copy.discoveryAccepted });
         await expect(accepted).toBeVisible();
         await expect(accepted).toContainText(copy.discoveryAcceptedHint);
@@ -230,7 +230,7 @@ for (const [language, width, theme] of [
       await expect(page.locator('.log-attempt-diagnostic')).toBeVisible();
       await expect(
         page
-          .locator('.inspection-dock, .nb-sheet:has(.log-detail-content)')
+          .locator('.nb-sheet:has(.log-detail-content)')
           .getByRole('status')
           .filter({ hasText: copy.discoveryAccepted }),
       ).toBeVisible();

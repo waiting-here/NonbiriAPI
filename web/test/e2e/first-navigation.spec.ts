@@ -160,7 +160,7 @@ for (const width of [1440, 390])
         );
         await page.getByRole('button', { name: 'Details', exact: true }).click();
         await expect(page).toHaveURL(new RegExp('request_id=' + row.id));
-        const inspector = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+        const inspector = page.locator('.nb-sheet:has(.log-detail-content)');
         await expect(inspector.locator('.log-detail-content')).toBeVisible();
         await inspector.getByRole('button', { name: 'Close', exact: true }).click();
 

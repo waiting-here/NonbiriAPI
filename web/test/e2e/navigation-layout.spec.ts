@@ -69,7 +69,13 @@ test('user management separates identifiers and copies Discord IDs exactly at de
     path: '/admin/api/users/7',
     body: user,
   });
-  await identity.getByRole('button', { name: 'fixture-user', exact: true }).click();
+  const openUser = identity.getByRole('button', { name: 'fixture-user', exact: true });
+  const listWidth = (await table.boundingBox())!.width;
+  await openUser.click();
+  await expect(table).toBeHidden();
+  expect((await page.locator('.nb-md__detail').boundingBox())!.width).toBeGreaterThanOrEqual(
+    listWidth,
+  );
   await page.getByRole('button', { name: 'Copy Discord ID', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(user.discord_id);
   const expectReadableUserCard = async () => {
@@ -77,13 +83,16 @@ test('user management separates identifiers and copies Discord IDs exactly at de
     const level = (await table.getByText('Lv1', { exact: true }).boundingBox())!;
     expect(level.y).toBeGreaterThanOrEqual(name.y + name.height);
   };
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expectReadableUserCard();
+  await page.getByRole('button', { name: 'Back to list', exact: true }).click();
+  await expect(openUser).toBeFocused();
+  expect((await table.boundingBox())!.width).toBe(listWidth);
+  await openUser.click();
   for (const width of [320, 390, 1440, 1935]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
+    await expect(table).toBeHidden();
     await expect(
       page.locator('.nb-md__detail').getByText(user.discord_id, { exact: true }),
     ).toBeVisible();
