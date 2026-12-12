@@ -354,7 +354,7 @@ SELECT id,user_id,created_at,terminal_at,caller_result_class,caller_status,calle
 			args = append([]any{user}, args...)
 			index = "idx_request_logs_user_started"
 		}
-		query := `SELECT ` + commonListColumns + `,l.user_id FROM request_logs l ` + scope + ` ORDER BY l.started_at DESC,l.id DESC LIMIT 10 OFFSET 10000`
+		query := `SELECT ` + commonListColumns + `,l.user_id FROM request_logs l` + charityReceiptJoin + scope + ` ORDER BY l.started_at DESC,l.id DESC LIMIT 10 OFFSET 10000`
 		rows, err := f.store.DB().Query("EXPLAIN QUERY PLAN "+query, args...)
 		if err != nil {
 			t.Fatal(err)

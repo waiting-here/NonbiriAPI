@@ -98,7 +98,7 @@ func newLogFixture(t *testing.T) *logFixture {
 		`INSERT INTO users(id,is_admin) VALUES(101,0),(202,0),(1,1)`,
 		`CREATE TABLE admin_account_deletions(alert_id INTEGER PRIMARY KEY,former_user_id INTEGER UNIQUE)`,
 		`CREATE TABLE charity_models(id INTEGER PRIMARY KEY,full_name TEXT NOT NULL UNIQUE)`,
-		`CREATE TABLE charity_reservations(logical_request_id TEXT NOT NULL UNIQUE,charity_model_id INTEGER)`,
+		`CREATE TABLE charity_reservations(logical_request_id TEXT NOT NULL UNIQUE,charity_model_id INTEGER,user_charge_milli INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE donations(id INTEGER PRIMARY KEY)`,
 		`CREATE TABLE donation_keys(id INTEGER PRIMARY KEY,donation_id INTEGER NOT NULL,endpoint_key_id INTEGER,ended_at INTEGER,streak_generation BLOB,next_fold_seq BLOB)`,
 		`CREATE TABLE donation_uses(id INTEGER PRIMARY KEY,donation_key_id INTEGER)`,
