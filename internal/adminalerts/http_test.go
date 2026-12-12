@@ -169,7 +169,7 @@ func TestAdminAlertKindAndDTOClosedSets(t *testing.T) {
 		KindFetchFailed, KindForwardError, KindRegistrationRejected, KindMaintenanceEnabled,
 		KindDonationFailureDisabled, KindIssueProjectionIncomplete, KindReportRetryExhausted,
 		KindFishingRetryExhausted, KindRPSTerminalRetrying, KindWorkerCheckpointFailed,
-		KindInvariantViolation,
+		KindRiskMinuteCapacity, KindInvariantViolation,
 	}
 	ids := make(map[int64]struct{}, len(kinds))
 	for index, kind := range kinds {

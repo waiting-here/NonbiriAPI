@@ -80,7 +80,7 @@ CREATE TRIGGER policy_audits_no_delete BEFORE DELETE ON policy_audits
 BEGIN SELECT RAISE(ABORT,'policy_audits is append-only'); END;
 CREATE TABLE admin_alerts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind TEXT NOT NULL CHECK(kind IN ('fetch_failed','forward_error','registration_rejected','maintenance_enabled','donation_failure_disabled','issue_projection_incomplete','report_retry_exhausted','fishing_retry_exhausted','rps_terminal_retrying','worker_checkpoint_failed','invariant_violation','account_deleted')),
+  kind TEXT NOT NULL CHECK(kind IN ('fetch_failed','forward_error','registration_rejected','maintenance_enabled','donation_failure_disabled','issue_projection_incomplete','report_retry_exhausted','fishing_retry_exhausted','rps_terminal_retrying','worker_checkpoint_failed','invariant_violation','account_deleted','risk_minute_capacity')),
  message TEXT NOT NULL DEFAULT '',
  ref TEXT NOT NULL DEFAULT '',
  subject_user_id INTEGER,

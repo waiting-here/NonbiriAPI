@@ -370,6 +370,18 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "risk_audit_minutes", "count retained risk review minutes and enable capacity alerts", func() error {
+		if err := replaceReleasedChecks(ctx, tx, releasedTableChecks{
+			"admin_alerts", "e9c18cf07ee2a71c65ae49907a6559332692bc20916f261fc4798c283392a8b5",
+			[][2]string{{"'account_deleted'", "'account_deleted','risk_minute_capacity'"}},
+		}); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, db.RiskMinuteCapacitySchema)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "site_config", "convert Discord eligibility rules", func() error { return upgradeDiscord(ctx, tx) }); err != nil {
 		return err
 	}

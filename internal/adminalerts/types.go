@@ -16,6 +16,7 @@ const (
 	KindFishingRetryExhausted     Kind = "fishing_retry_exhausted"
 	KindRPSTerminalRetrying       Kind = "rps_terminal_retrying"
 	KindWorkerCheckpointFailed    Kind = "worker_checkpoint_failed"
+	KindRiskMinuteCapacity        Kind = "risk_minute_capacity"
 	KindInvariantViolation        Kind = "invariant_violation"
 )
 
@@ -25,7 +26,7 @@ func validKind(value string) bool {
 		KindMaintenanceEnabled, KindDonationFailureDisabled,
 		KindIssueProjectionIncomplete, KindReportRetryExhausted,
 		KindFishingRetryExhausted, KindRPSTerminalRetrying,
-		KindWorkerCheckpointFailed, KindInvariantViolation:
+		KindWorkerCheckpointFailed, KindRiskMinuteCapacity, KindInvariantViolation:
 		return true
 	default:
 		return false
