@@ -120,7 +120,9 @@ html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
   }
 }
 
-html[data-appearance]:where(:not([data-appearance='default'])) .nb-page-header {
+/* The greeting and shortcuts are siblings in one header. Frost their shared grid once. */
+html[data-appearance]:where(:not([data-appearance='default']))
+  :is(.home-welcome, .nb-page-header:where(:not(.home-welcome > *))) {
   background: var(--nb-color-surface);
   border-radius: var(--nb-radius-sm);
   padding: var(--nb-space-4);
@@ -201,8 +203,8 @@ html[data-appearance='default'] body::after {
 html[data-appearance]:where(:not([data-appearance='default']))
   :is(
     .nb-panel,
-    .home-reminders,
-    .nb-page-header,
+    .home-welcome,
+    .nb-page-header:not(.home-welcome > *),
     .nb-fold:not(.nb-fold--plain, .activity-slot.is-available),
     .card,
     .core-card,
@@ -246,6 +248,7 @@ html[data-appearance]:where(:not([data-appearance='default']))
 /* Nested surfaces share their parent's frost instead of stacking blur and shadows. */
 html[data-appearance]:where(:not([data-appearance='default']))
   :is(
+    .home-welcome,
     .nb-panel,
     .card,
     .core-card,
@@ -279,7 +282,8 @@ html[data-appearance]:where(:not([data-appearance='default'])) .nb-panel--danger
   html[data-appearance]:where(:not([data-appearance='default']))
     :is(
       .nb-panel,
-      .nb-page-header,
+      .home-welcome,
+      .nb-page-header:not(.home-welcome > *),
       .nb-fold,
       .card,
       .core-card,
@@ -306,6 +310,8 @@ html[data-appearance]:where(:not([data-appearance='default']))
         .time-context-notice,
         .game-privacy-control,
         .home-announcements__archive,
+        a:not([class]),
+        p[role='alert'],
         .nb-btn--ghost,
         [role='status']:not(.nb-note)
       ),
@@ -389,6 +395,7 @@ html[data-appearance]:not([data-appearance='default'])
     .table-wrap,
     .nb-filter,
     .nb-fold,
+    .home-welcome,
     .nb-page-header,
     .nb-subcard,
     .nb-pager,
@@ -402,6 +409,7 @@ html[data-appearance]:not([data-appearance='default'])
     .game-privacy-control,
     .home-announcements__archive,
     .nb-btn--ghost,
+    :is(.page, .nb-page) > :is(a:not([class]), p[role='alert']),
     [role='status'],
     h2
   ) {
@@ -429,6 +437,7 @@ html[data-theme='dark'][data-appearance]:not([data-appearance='default'])
     .table-wrap,
     .nb-filter,
     .nb-fold,
+    .home-welcome,
     .nb-page-header,
     .nb-subcard,
     .nb-pager,
@@ -442,6 +451,7 @@ html[data-theme='dark'][data-appearance]:not([data-appearance='default'])
     .game-privacy-control,
     .home-announcements__archive,
     .nb-btn--ghost,
+    :is(.page, .nb-page) > :is(a:not([class]), p[role='alert']),
     [role='status'],
     h2
   ) {
