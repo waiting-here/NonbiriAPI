@@ -303,6 +303,37 @@ func TestConditionalSubmissionRecordsOnlyInternalRule(t *testing.T) {
 	}
 }
 
+func TestRewardTargetsRemainDistinctAfterClaimNumberReuse(t *testing.T) {
+	s := fixture(t)
+	ctx := t.Context()
+	campaigns := []string{"rw_first", "rw_second"}
+	for _, campaign := range campaigns {
+		v := recordValue(campaign, 7200000, 0)
+		v.Outcome, v.Domain, v.Action = Accepted, "rewards", "create"
+		v.CorrelationKind, v.CorrelationID = "reward_campaign", campaign
+		insert(t, s, v)
+		tx, err := s.DB.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		item := Item{Action: "deliver", TargetKind: "reward_claim", TargetID: "1", Outcome: Succeeded}
+		if err := AppendRelatedTx(ctx, tx, "reward_campaign", campaign, item, true); err != nil {
+			tx.Rollback()
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, campaign := range campaigns {
+		f := Filter{TargetKind: "reward_claim", TargetID: campaign + "/1"}
+		page, err := s.Query(ctx, 1, Query{View: "operations", Filter: f})
+		if err != nil || page.Total != 1 || page.Operations[0].CorrelationID != campaign {
+			t.Fatalf("target %s matched another campaign: %+v, err=%v", f.TargetID, page, err)
+		}
+	}
+}
+
 func TestAsyncCompletionAndInterruptedBatchKeepRollupsConsistent(t *testing.T) {
 	s := fixture(t)
 	ctx := context.Background()
