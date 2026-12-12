@@ -283,6 +283,8 @@ CREATE INDEX idx_donation_usage_retention ON donation_usage_reservations(finaliz
 	}
 	if _, err := source.ExecContext(t.Context(), `DROP TABLE credit_fund_allocations;
 DROP TABLE credit_fund;
+DROP INDEX idx_whale_receipts_time;
+CREATE INDEX idx_whale_receipts_time ON whale_haven_receipts(user_id,created_at);
 DROP INDEX idx_reward_claims_progress;
 DROP INDEX idx_reward_claims_work;
 CREATE INDEX idx_reward_claims_work ON reward_claims(status,id);

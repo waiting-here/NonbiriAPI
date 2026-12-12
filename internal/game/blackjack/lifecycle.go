@@ -89,6 +89,9 @@ func (s *Service) exportTx(ctx context.Context, tx *sql.Tx, user, now int64, lim
 	}
 	return out, nil
 }
+
+const expiredWaiters = `state='released' AND session_id IS NULL AND resolved_at<=?`
+
 func (s *Service) Retain(ctx context.Context, now int64, limit int, deadline time.Time) (host.WorkResult, error) {
 	out := host.WorkResult{}
 	if now < 0 || now > maxTime || limit < 1 || limit > 100 || deadline.IsZero() {
@@ -175,7 +178,18 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, deadline tim
 		}
 		out.Processed++
 	}
-	if out.Processed >= limit || !time.Now().Before(deadline) {
+	if out.More || !time.Now().Before(deadline) {
+		out.More = true
+		return out, nil
+	}
+	// A full final batch of tables may still leave players who withdrew
+	// before a deal. Probe the expiry index before taking another writer.
+	var pending bool
+	if err := s.readDB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_blackjack_entries INDEXED BY idx_blackjack_entry_retention WHERE `+expiredWaiters+`)`, now-retentionSeconds).Scan(&pending); err != nil || !pending {
+		return out, err
+	}
+	if out.Processed == limit || !time.Now().Before(deadline) {
+		out.More = true
 		return out, nil
 	}
 	tx, err := s.database.BeginTx(ctx, nil)
@@ -183,7 +197,7 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, deadline tim
 		return out, err
 	}
 	defer tx.Rollback()
-	list, err := entries(ctx, tx, `state='released' AND session_id IS NULL AND resolved_at<=? ORDER BY ordinal LIMIT ?`, now-retentionSeconds, limit-out.Processed+1)
+	list, err := entries(ctx, tx, expiredWaiters+` ORDER BY resolved_at,ordinal LIMIT ?`, now-retentionSeconds, limit-out.Processed+1)
 	if err != nil {
 		return out, err
 	}

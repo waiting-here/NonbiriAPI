@@ -226,7 +226,7 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 		}
 		hash = sha256.Sum256(append([]byte(route+"\n"), packed...))
 		var previous []byte
-		err = tx.QueryRowContext(ctx, "SELECT request_hash,operation_id FROM whale_haven_receipts WHERE user_id=? AND key_hash=? AND created_at>?", id, kh[:], w.now/1000-idempotency.ReplayWindowSeconds).Scan(&previous, &operation)
+		err = tx.QueryRowContext(ctx, "SELECT request_hash,operation_id FROM whale_haven_receipts WHERE user_id=? AND key_hash=? AND created_at>?", id, kh[:], receiptCutoff(w.now)).Scan(&previous, &operation)
 		if err == nil {
 			if !bytes.Equal(hash[:], previous) {
 				return nil, conflict("此操作号已用于另一项操作。")
@@ -326,7 +326,7 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 	if err = w.save(reason, operation); err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM whale_haven_receipts WHERE user_id=? AND created_at<=?", id, w.now/1000-idempotency.ReplayWindowSeconds)
+	_, err = tx.ExecContext(ctx, "DELETE FROM whale_haven_receipts WHERE user_id=? AND key_hash=? AND created_at<=?", id, kh[:], receiptCutoff(w.now))
 	if err != nil {
 		return nil, err
 	}

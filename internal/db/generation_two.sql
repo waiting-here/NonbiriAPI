@@ -11838,7 +11838,7 @@ CREATE TABLE whale_haven_receipts (
  operation_id TEXT NOT NULL, created_at INTEGER NOT NULL,
  PRIMARY KEY(user_id,key_hash)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX idx_whale_receipts_time ON whale_haven_receipts(user_id,created_at);
+CREATE INDEX idx_whale_receipts_time ON whale_haven_receipts(created_at);
 CREATE TABLE whale_haven_assets (
  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
  pearls INTEGER NOT NULL CHECK(pearls BETWEEN 0 AND 9000000000000),
