@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, isForbidden, isStewardPermissionDenied } from '@shared/query/http';
 import {
   defaultStewardPermissions,
+  type StewardPermissions,
   hasStewardPermission,
   normalizeStewardPermissions,
   stewardDonationScope,
   stewardPermissionKeys,
   canAccessStewardCharityManagement,
 } from './stewardPermissions';
-import { parseStewardLimitInput } from '../components/StewardPermissionEditor';
+import { parseStewardLimitInput } from './stewardPermissionDraft';
 
 describe('per-user steward permissions', () => {
   it('defaults new configuration grants off for level 5 and on for level 6', () => {
@@ -70,22 +71,13 @@ describe('per-user steward permissions', () => {
     ).toThrow();
   });
 
-  it('leaves the new threshold grant disabled when an older response omits it', () => {
+  it('never fills in absent grants when editing the full policy', () => {
     const policy = defaultStewardPermissions(5);
-    const { ['risk.configure']: omitted, ...permissions } = policy.permissions;
-    expect(omitted).toBe(false);
-    expect(
-      normalizeStewardPermissions({ ...policy, permissions }).permissions['risk.configure'],
-    ).toBe(false);
-  });
-
-  it('keeps resource adjustments disabled when an older response omits the grant', () => {
-    const policy = defaultStewardPermissions(5);
-    const { ['users.resources']: omitted, ...permissions } = policy.permissions;
-    expect(omitted).toBe(false);
-    expect(
-      normalizeStewardPermissions({ ...policy, permissions }).permissions['users.resources'],
-    ).toBe(false);
+    for (const key of stewardPermissionKeys) {
+      const partial: Partial<StewardPermissions['permissions']> = { ...policy.permissions };
+      delete partial[key];
+      expect(() => normalizeStewardPermissions({ ...policy, permissions: partial })).toThrow();
+    }
   });
 
   it('keeps donation scope independent from identity visibility and model targets', () => {

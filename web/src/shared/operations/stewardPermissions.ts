@@ -108,31 +108,13 @@ export function normalizeStewardPermissions(value: unknown): StewardPermissions 
     ['revision', 'donation_scope', 'permissions', 'limits'],
     'steward permissions',
   );
-  const added = [
-    'users.resources',
-    'charity.request_adaptation',
-    'charity.affinity',
-    'charity.price_templates.manage',
-    'risk.configure',
-  ];
-  const permissions = record(
-    root.permissions,
-    stewardPermissionKeys,
-    'steward grants',
-    stewardPermissionKeys.filter((key) => !added.includes(key)),
-  );
+  const permissions = record(root.permissions, stewardPermissionKeys, 'steward grants');
   const limits = record(root.limits, stewardLimitKeys, 'steward limits');
   return {
     revision: decimal(root.revision, 'permission revision'),
     donation_scope: oneOf(root.donation_scope, DONATION_SCOPES, 'donation scope'),
     permissions: Object.fromEntries(
-      stewardPermissionKeys.map((key) => [
-        key,
-        boolean(
-          permissions[key] === undefined && added.includes(key) ? false : permissions[key],
-          key,
-        ),
-      ]),
+      stewardPermissionKeys.map((key) => [key, boolean(permissions[key], key)]),
     ) as StewardPermissions['permissions'],
     limits: Object.fromEntries(
       stewardLimitKeys.map((key) => [key, decimal(limits[key], key)]),

@@ -346,9 +346,20 @@ function UserAuthority({
   }
   const [permissionDirty, setPermissionDirty] = useState(false);
   const tabID = useId();
-  const [tab, setTab] = useState<
-    'overview' | 'limits' | 'economy' | 'resources' | 'penalties' | 'donations' | 'permissions'
-  >('overview');
+  type UserTab =
+    'overview' | 'limits' | 'economy' | 'resources' | 'penalties' | 'donations' | 'permissions';
+  const [params, setParams] = useSearchState();
+  const [selectedTab, setSelectedTab] = useState<UserTab>('overview');
+  const grantsRequested = params.get('panel') === 'permissions';
+
+  const setTab = (next: UserTab) => {
+    setSelectedTab(next === 'permissions' ? 'overview' : next);
+    if (grantsRequested === (next === 'permissions')) return;
+    const address = new URLSearchParams(params);
+    if (next === 'permissions') address.set('panel', 'permissions');
+    else address.delete('panel');
+    setParams(address, { replace: true, preventScrollReset: true });
+  };
   const [penaltiesVisited, setPenaltiesVisited] = useState(false);
   const [coordinating, setCoordinating] = useState(false);
   const [confirmedUser, setConfirmedUser] = useState<AdminUser | null>(null);
@@ -388,6 +399,12 @@ function UserAuthority({
   const canUnban = editable && may('users.unban');
   const banActionAllowed = user.is_banned ? canUnban : canBan;
   const canManagePermissions = user.level.effective === 5 && (role === 'admin' || actorLevel === 6);
+  const tab: UserTab = grantsRequested && canManagePermissions ? 'permissions' : selectedTab;
+  const [lostGrantAccess, setLostGrantAccess] = useState(false);
+  if (!canManagePermissions && permissionDirty) {
+    setPermissionDirty(false);
+    setLostGrantAccess(true);
+  } else if (canManagePermissions && lostGrantAccess) setLostGrantAccess(false);
   const canReadDonations =
     role === 'admin' ||
     actorLevel === 6 ||
@@ -655,7 +672,10 @@ function UserAuthority({
 
   return (
     <div className="nb-stack user-authority">
-      {permissionDirty && (
+      {(lostGrantAccess || (grantsRequested && !canManagePermissions)) && (
+        <p role="status">{t('management.permissions.levelChanged')}</p>
+      )}
+      {canManagePermissions && permissionDirty && (
         <DraftLeaveGuard
           dirty
           allowNavigation={({ currentLocation, nextLocation }) =>
@@ -698,14 +718,14 @@ function UserAuthority({
         value={tab}
         tabs={[
           { value: 'overview', label: t('management.users.tabOverview') },
+          ...(canManagePermissions
+            ? [{ value: 'permissions', label: t('management.permissions.title') }]
+            : []),
           { value: 'limits', label: t('management.users.tabLimits') },
           { value: 'economy', label: t('management.users.tabEconomy') },
           { value: 'resources', label: t('management.resources.title') },
           { value: 'penalties', label: t('management.users.tabPenalties') },
           { value: 'donations', label: t('management.permissions.history') },
-          ...(canManagePermissions
-            ? [{ value: 'permissions', label: t('management.permissions.title') }]
-            : []),
         ].map(({ value, label }) => ({
           value: value as typeof tab,
           label,
@@ -1238,6 +1258,7 @@ function UserAuthority({
           aria-labelledby={`${tabID}-permissions`}
         >
           <StewardPermissionEditor
+            userName={user.username}
             role={role}
             account={account}
             userId={user.id}
@@ -1573,6 +1594,7 @@ export function UserManagement({
       next.delete('page_size');
       next.set('page_size', String(pager.pageSize));
       next.delete('user');
+      next.delete('panel');
       next.delete('deleted');
       return next;
     });
@@ -1590,11 +1612,13 @@ export function UserManagement({
         ? !detail.isPending && !detail.isFetching
         : !deletedDetail.isPending && !deletedDetail.isFetching));
   const { listRef, detailRef, remember } = useDetailNavigation(selection, navigationReady);
-  const selectUser = (id: string) => {
+  const selectUser = (id: string, grants = false) => {
     remember();
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.set('user', id);
+      if (grants) next.set('panel', 'permissions');
+      else next.delete('panel');
       next.delete('deleted');
       if (users.data) next.set('page', users.data.pagination.page);
       return next;
@@ -1606,6 +1630,7 @@ export function UserManagement({
       const next = new URLSearchParams(previous);
       next.set('deleted', id);
       next.delete('user');
+      next.delete('panel');
       if (users.data) next.set('page', users.data.pagination.page);
       return next;
     });
@@ -1614,6 +1639,7 @@ export function UserManagement({
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.delete('user');
+      next.delete('panel');
       next.delete('deleted');
       if (users.data) next.set('page', users.data.pagination.page);
       return next;
@@ -1952,6 +1978,21 @@ export function UserManagement({
                               t('management.users.levelValue', {
                                 level: entry.user.level.effective,
                               })}
+                          {entry.account_state !== 'deleted' &&
+                            entry.user.level.effective === 5 &&
+                            (role === 'admin' || actorLevel === 6) && (
+                              <button
+                                type="button"
+                                className="user-list-grants"
+                                disabled={!scopeReady || users.isFetching}
+                                onClick={() => selectUser(entry.user.id, true)}
+                                aria-label={t('management.permissions.reviewFor', {
+                                  name: entry.user.username,
+                                })}
+                              >
+                                {t('management.permissions.title')}
+                              </button>
+                            )}
                         </span>
                       ),
                     },

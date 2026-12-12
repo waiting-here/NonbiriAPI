@@ -223,6 +223,7 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
         animations: 'disabled',
       });
     }
+    await page.getByText(copy.management.permissions.allSettings, { exact: true }).click();
     await page.getByRole('button', { name: copy.management.permissions.none, exact: true }).click();
     await page.getByRole('button', { name: copy.management.permissions.save, exact: true }).click();
     await page
@@ -249,6 +250,7 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
     expect(denied.status()).toBe(403);
     expect((await denied.json()).error.code).toBe('steward_permission_denied');
 
+    await page.getByText(copy.management.permissions.allSettings, { exact: true }).click();
     await page.getByRole('button', { name: copy.management.permissions.all, exact: true }).click();
     await page.getByRole('button', { name: copy.management.permissions.save, exact: true }).click();
     await page
@@ -303,20 +305,22 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
       `${state.user_url}/api/steward/users/${five.id}/steward-permissions`,
     );
     expect(forbiddenDelegate.status()).toBe(403);
+    await page.getByText(copy.management.permissions.allSettings, { exact: true }).click();
     await page
       .getByRole('button', { name: copy.management.permissions.defaults, exact: true })
       .click();
     await page
       .getByRole('button', { name: new RegExp(copy.management.permissions.groups.donations.title) })
       .click();
-    const scope = page.getByRole('slider', {
-      name: copy.management.permissions.scope.title,
-      exact: true,
+    const scope = page.getByRole('radiogroup', { name: copy.management.permissions.scope.title });
+    const standard = scope.getByRole('radio', {
+      name: copy.management.permissions.scope.standard.label,
     });
-    await expect(scope).toHaveValue('1');
-    await scope.focus();
-    await scope.press('ArrowRight');
-    await expect(scope).toHaveValue('2');
+    await expect(standard).toBeChecked();
+    await standard.press('ArrowRight');
+    await expect(
+      scope.getByRole('radio', { name: copy.management.permissions.scope.enhanced.label }),
+    ).toBeChecked();
     await page.getByRole('button', { name: copy.management.permissions.save, exact: true }).click();
     await page
       .getByRole('alertdialog')
