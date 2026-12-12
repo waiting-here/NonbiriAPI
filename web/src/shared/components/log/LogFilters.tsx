@@ -312,21 +312,23 @@ export function LogFilters({
           secondary={
             <>
               {renderFields(fields.filter((field) => !primaryNames.includes(field.name)))}
-              {timeBounds.map((bound) => (
-                <Field key={bound.name} label={bound.label} error={errors[bound.name]}>
-                  {(props) => (
-                    <TimeInput
-                      {...props}
-                      name={bound.name}
-                      station={station}
-                      showZoneHint={false}
-                      draft={bound.draft}
-                      onChange={bound.setDraft}
-                      aria-label={bound.ariaLabel}
-                    />
-                  )}
-                </Field>
-              ))}
+              <div className="log-filter-dates">
+                {timeBounds.map((bound) => (
+                  <Field key={bound.name} label={bound.label} error={errors[bound.name]}>
+                    {(props) => (
+                      <TimeInput
+                        {...props}
+                        name={bound.name}
+                        station={station}
+                        showZoneHint={false}
+                        draft={bound.draft}
+                        onChange={bound.setDraft}
+                        aria-label={bound.ariaLabel}
+                      />
+                    )}
+                  </Field>
+                ))}
+              </div>
             </>
           }
           footer={
