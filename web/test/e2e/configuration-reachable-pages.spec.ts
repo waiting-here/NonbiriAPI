@@ -608,7 +608,7 @@ test('reachable admin settings consumes the bilingual catalog and rejects a 345-
     .filter({ has: page.getByLabel('RPM auto-ban duration') })
     .locator('summary')
     .click();
-  await expect(page.getByText('Human-readable duration: 1h 1m 1s')).toBeVisible();
+  await expect(page.getByText('Equivalent to 1h 1m 1s')).toBeVisible();
   await expect(page.getByLabel('Check-in credit threshold')).toHaveValue('9000000000000');
   for (const width of [900, 1280, 1920]) {
     await page.setViewportSize({ width, height: 1080 });

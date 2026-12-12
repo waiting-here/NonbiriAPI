@@ -706,7 +706,7 @@ describe('authoritative site-config frontend', () => {
     expect(
       within(amountDetails).getByText('credits', { selector: '.nb-affix__unit' }),
     ).toBeVisible();
-    expect(screen.getByText('Human-readable duration: 1h 1m 1s')).toBeVisible();
+    expect(screen.getByText('Equivalent to 1h 1m 1s')).toBeVisible();
 
     const amountInput = screen.getByLabelText('Check-in credit threshold');
     expect(amountInput).toHaveAttribute('min', '0');

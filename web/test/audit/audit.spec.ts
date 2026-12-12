@@ -817,6 +817,15 @@ test('administrator check-in choice persists and both cards follow real daily el
     );
     expect(forbidden.status()).toBe(401);
 
+    const participation = async () => {
+      const response = await api(admin, '/admin/api/activity-stats?any=checkin,game_checkin', true);
+      expect(response.status()).toBe(200);
+      const report = await response.json();
+      const days = (key: string) =>
+        report.categories.find((c: { key: string }) => c.key === key).day;
+      return { people: report.day.active, general: days('checkin'), game: days('game_checkin') };
+    };
+    const initial = await participation();
     const beforeGeneral = await (await api(user, '/api/checkin')).json();
     const beforeGame = await (await api(user, '/api/checkin/game')).json();
     expect(beforeGeneral.mutually_exclusive).toBe(true);
@@ -825,7 +834,9 @@ test('administrator check-in choice persists and both cards follow real daily el
     const failures: string[] = [];
     page.on('pageerror', (error) => failures.push(error.message));
     await page.goto(fixture().user_url + '/');
-    await expect(page.locator('.core-checkin-choice-note')).toContainText('Choose one check-in');
+    await expect(page.locator('.core-checkin-choice-note')).toContainText(
+      'Choose general or game credits each day',
+    );
     const general = page.locator('.core-checkin-card').filter({
       has: page.getByRole('heading', { name: 'General-credit check-in', exact: true }),
     });
@@ -858,6 +869,11 @@ test('administrator check-in choice persists and both cards follow real daily el
     const blocked = await api(user, '/api/checkin/game', false, 'POST');
     expect(blocked.status()).toBe(409);
     expect((await blocked.json()).error.code).toBe('already_checked_in');
+    expect(await participation()).toEqual({
+      people: initial.people + 1,
+      general: initial.general + 1,
+      game: initial.game,
+    });
     await page.reload();
     await expect(gameButton).toHaveCount(0);
     await expect(game.getByText('Available tomorrow', { exact: true })).toBeVisible();
@@ -877,6 +893,12 @@ test('administrator check-in choice persists and both cards follow real daily el
     const claimedGame = await (await api(user, '/api/checkin/game')).json();
     expect(claimedGame.checked_in_today).toBe(true);
     expect(Number(claimedGame.balance) - Number(beforeGame.balance)).toBe(2);
+    // Both check-ins now count, but they belong to just one participant.
+    expect(await participation()).toEqual({
+      people: initial.people + 1,
+      general: initial.general + 1,
+      game: initial.game + 1,
+    });
     expect(failures).toEqual([]);
   } finally {
     await admin.close();

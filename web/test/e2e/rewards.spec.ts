@@ -159,7 +159,7 @@ for (const theme of ['light', 'dark'] as const)
       await capture(page, `user-rewards-empty-${theme}-${width}`);
       await page.getByRole('textbox', { name: '兑换码', exact: true }).fill('INVALID');
       await page.getByRole('button', { name: '领取奖励', exact: true }).click();
-      await expect(page.locator('.nb-note')).toContainText('兑换码不可用');
+      await expect(page.getByRole('alert')).toContainText('请核对兑换码和领取时间');
       await capture(page, `user-rewards-error-${theme}-${width}`);
       await page.getByRole('textbox', { name: '兑换码', exact: true }).fill('AUTUMN-GIFT');
       await page.getByRole('button', { name: '领取奖励', exact: true }).click();
@@ -172,7 +172,7 @@ for (const theme of ['light', 'dark'] as const)
       await expect(page.getByText('你已领取过此兑换码', { exact: true })).toBeVisible();
       await expect(page.getByText('奖励已到账', { exact: true })).toHaveCount(0);
       await expect(page.locator('.reward-list > article')).toHaveCount(1);
-      await expect(page.locator('.reward-form').locator('..')).toContainText('奖励不会重复发放');
+      await expect(page.locator('.reward-form').locator('..')).toContainText('下方是当时的奖励');
       await capture(page, `user-rewards-already-claimed-${theme}-${width}`);
       guard.assertNone();
     });

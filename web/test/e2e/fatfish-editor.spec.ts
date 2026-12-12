@@ -61,6 +61,23 @@ test('admin level and period editors remain usable at desktop and mobile widths'
   await mockJson(page, {
     origin: ADMIN_ORIGIN,
     method: 'GET',
+    path: base,
+    body: {
+      key: 'fat-fish',
+      name: 'Fat Fish',
+      cover_key: 'fat-fish',
+      revision: '1',
+      visible: true,
+      paused: false,
+      starts_at: period.starts_at,
+      ends_at: period.ends_at,
+      status: 'scheduled',
+      module_config: {},
+    },
+  });
+  await mockJson(page, {
+    origin: ADMIN_ORIGIN,
+    method: 'GET',
     path: `${base}/periods?page=1`,
     body: { items: [period], page: 1, page_size: 20, has_more: false },
   });
@@ -146,7 +163,7 @@ test('admin level and period editors remain usable at desktop and mobile widths'
 test('anonymous visitors cannot load the administrator editor data', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => {
-    if (request.url().includes('/limited-activities/fat-fish/')) requests.push(request.url());
+    if (new URL(request.url()).pathname.startsWith(base)) requests.push(request.url());
   });
   await mockPublicConfig(page, 'admin');
   await mockRoleSession(page, 'admin', 'anonymous');
