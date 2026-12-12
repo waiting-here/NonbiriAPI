@@ -41,8 +41,8 @@ export const VOICE: Record<string, Voice> = {
     'Your turn to leave a mark on me. No seal? Your lips will do.',
   ],
   'ab-claude': [
-    '陪我守岁，辛苦你了。这根发带，也能帮我解开吗？',
-    'Thank you for staying up with me. Will you untie my ribbon?',
+    '都过了子时，你还在呀。能帮我解开这个结吗？',
+    "It's past midnight and you're still here. Will you untie this bow for me?",
     '灯先留着。我想看清你低头吻我的样子。',
     'Leave the light on. I want to see your face as you lean in to kiss me.',
   ],
@@ -414,7 +414,7 @@ export const VOICE_AGAIN: Record<string, Voice> = {
     "Did it wash off? Let's find a new spot for your seal.",
   ],
   'ab-claude': [
-    '今天的发带打了个活结。你只要轻轻一拉。',
+    '今天打的是活结。你只要轻轻一拉。',
     'I tied a loose bow tonight. All it takes is a little tug.',
   ],
   'ac-chatgpt': [
@@ -494,8 +494,8 @@ export const PRELUDE: Record<string, Voice> = {
     'She sets down her brush. A lamb trots out of the ink.',
   ],
   'w-claude': [
-    '红纸慢慢展开，一双眼睛从窗花里望过来。',
-    'The red paper unfolds. A pair of eyes peeks through.',
+    '她把窗花放低了一点，悄悄看你的表情。',
+    'She lowers the paper cut a little to catch your expression.',
   ],
   'x-chatgpt': [
     '云羊拱了拱她的手肘，金铃叮当一响。',
@@ -518,8 +518,8 @@ export const PRELUDE: Record<string, Voice> = {
     'The street goes dark, window by window. Her lamb lantern stays lit.',
   ],
   'ac-chatgpt': [
-    '暖阁的门合上了，一声轻响落在你腕间。',
-    'The door clicks shut. A soft chime settles on your wrist.',
+    '暖阁的门刚合上，她腕上的铃就响了一声。',
+    'As the door clicks shut, the bell on her wrist chimes once.',
   ],
   'ad-deepseek': [
     '她挑开半幅帘子，满舱的水光都晃了起来。',
