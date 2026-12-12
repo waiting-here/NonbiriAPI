@@ -1,3 +1,4 @@
+import { headRigs } from './performance';
 import { expect, it } from 'vitest';
 import {
   createMotionMesh,
@@ -156,10 +157,10 @@ it.each(ids)(
     let smallestArea = Infinity,
       largestArea = 0,
       largestStretch = 0;
-    // The joint period is 163.2 s; include respiratory extrema as well as its beat with wind.
+    // Sample the breathing peaks and their changing phase relative to the wind.
     const times = [2.584, 2.864, 6.8, 7.08, ...Array.from({ length: 103 }, (_, i) => i * 1.6)];
     for (const time of times) {
-      motionDrivers(time, drivers);
+      motionDrivers(time, drivers, headRigs[id].tempo);
       for (let i = 0; i < vertices.length / vertexStride; i++) {
         const base = i * vertexStride;
         let x = vertices[base],

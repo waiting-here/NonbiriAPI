@@ -1,4 +1,29 @@
-import type { CardParts, ClassicCard } from './types';
+import type { CardParts, ClassicCard, RigidMotion, MeshMotion } from './types';
+
+const theaterLantern: RigidMotion = {
+  kind: 'rigid',
+  pivot: [270, 223],
+  amplitude: [0, 0],
+  rotation: 0.038,
+  period: 7.5,
+  delay: 0.5,
+};
+
+const theaterTail: MeshMotion = {
+  kind: 'mesh',
+  root: [775, 1116],
+  tip: [1008, 659],
+  amplitude: [22, 9],
+  protect: [[688, 725, 145, 84]],
+  period: 13.7,
+  delay: 1.45,
+  seams: [
+    [725, 800, 766, 781],
+    [766, 781, 826, 790],
+    [826, 790, 857, 779],
+    [899, 758, 903, 750],
+  ],
+};
 
 export const parts: Partial<Record<ClassicCard, CardParts>> = {
   'i-chatgpt': {
@@ -308,25 +333,19 @@ export const parts: Partial<Record<ClassicCard, CardParts>> = {
       {
         name: 'lantern',
         rect: [170, 190, 199, 416],
-        motion: {
-          kind: 'rigid',
-          pivot: [270, 223],
-          amplitude: [0, 0],
-          rotation: 0.038,
-          period: 7.5,
-          delay: 0.5,
-        },
+        motion: theaterLantern,
       },
       {
         name: 'lantern-drop',
         rect: [251, 505, 49, 95],
         motion: {
           kind: 'rigid',
+          parent: theaterLantern,
           pivot: [274, 520],
           amplitude: [0, 0],
-          rotation: 0.062,
-          period: 7.9,
-          delay: 0.5,
+          rotation: 0.022,
+          period: 7.5,
+          delay: -0.42,
         },
       },
     ],
@@ -2306,6 +2325,8 @@ export const parts: Partial<Record<ClassicCard, CardParts>> = {
           period: 13.7,
           delay: 1.45,
           seams: [
+            [758, 867, 765, 934],
+            [765, 934, 758, 966],
             [930, 1058, 918, 1070],
             [918, 1070, 910, 1094],
             [762, 1249, 755, 1244],
@@ -2519,6 +2540,8 @@ export const parts: Partial<Record<ClassicCard, CardParts>> = {
           delay: 1.45,
           protect: [[690, 276, 115, 150]],
           seams: [
+            [925, 769, 860, 695],
+            [860, 695, 805, 629],
             [904, 741, 854, 770],
             [854, 770, 757, 765],
             [757, 765, 701, 726],
@@ -3402,21 +3425,8 @@ export const parts: Partial<Record<ClassicCard, CardParts>> = {
       },
       {
         name: 'tail',
-        rect: [695, 579, 329, 611],
-        motion: {
-          kind: 'mesh',
-          root: [775, 1116],
-          tip: [1008, 659],
-          amplitude: [22, 9],
-          period: 13.7,
-          delay: 1.45,
-          seams: [
-            [725, 800, 766, 781],
-            [766, 781, 826, 790],
-            [826, 790, 857, 779],
-            [899, 758, 903, 750],
-          ],
-        },
+        rect: [663, 579, 361, 611],
+        motion: theaterTail,
       },
       {
         name: 'skirt-right',
@@ -3546,14 +3556,7 @@ export const parts: Partial<Record<ClassicCard, CardParts>> = {
       {
         name: 'tail-charm',
         rect: [939, 884, 58, 159],
-        motion: {
-          kind: 'rigid',
-          pivot: [961, 903],
-          amplitude: [0, 0],
-          rotation: 0.022,
-          period: 10.1,
-          delay: 0.5,
-        },
+        motion: theaterTail,
       },
     ],
   },

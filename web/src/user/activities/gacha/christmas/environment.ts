@@ -1,5 +1,30 @@
 import type { ChristmasCard } from './motion';
 
+// Lamp cores in the common 1024 × 1536 room plate. The mask also includes
+// pale ceiling trim, so a procedural row would light the wood instead.
+const bulbs = [
+  [37, 116],
+  [85, 120],
+  [128, 147],
+  [172, 106],
+  [229, 116],
+  [264, 94],
+  [325, 65],
+  [390, 77],
+  [420, 114],
+  [479, 87],
+  [528, 94],
+  [572, 120],
+  [610, 99],
+  [649, 77],
+  [731, 91],
+  [818, 32],
+  [891, 45],
+  [921, 79],
+  [978, 87],
+  [1012, 42],
+] as const;
+
 /** Weather and light are painted behind the character, through registered material masks. */
 export function createChristmasEnvironment(windows: HTMLImageElement, lamps: HTMLImageElement) {
   const layer = document.createElement('canvas');
@@ -53,15 +78,19 @@ export function createChristmasEnvironment(windows: HTMLImageElement, lamps: HTM
       context.clearRect(0, 0, width, height);
       context.save();
       context.scale(sx, sy);
-      for (let i = 0; i < 10; i++) {
-        const x = 43 + i * 105,
-          y = 62 + Math.sin(i * 1.7) * 26,
-          r = 19;
+      // A wave runs across the garland and recedes. The idle bulbs stay warm.
+      const chase = time % 29.7;
+      for (let i = 0; i < bulbs.length; i++) {
+        const [x, y] = bulbs[i];
+        const age = chase - 1.1 - i * 0.19;
+        const flash = age > 0 && age < 1.65 ? Math.sin((Math.PI * age) / 1.65) ** 2 : 0;
+        const pulse = 0.5 + 0.5 * Math.sin(time * (0.58 + 0.044 * (i % 5)) - i * 0.91);
+        const r = 17 + 9 * flash + 2 * pulse;
         const glow = context.createRadialGradient(x, y, 0, x, y, r);
-        glow.addColorStop(0, 'rgba(255,217,127,.6)');
-        glow.addColorStop(1, 'rgba(255,184,79,0)');
-        const breathe = 0.5 + 0.5 * Math.sin(time * 0.53 - i * 0.9);
-        context.globalAlpha = 0.13 + 0.2 * breathe * breathe;
+        glow.addColorStop(0, 'rgba(255,236,164,.96)');
+        glow.addColorStop(0.26, 'rgba(255,195,91,.68)');
+        glow.addColorStop(1, 'rgba(255,155,58,0)');
+        context.globalAlpha = 0.08 + 0.19 * pulse * pulse + 0.56 * flash;
         context.fillStyle = glow;
         context.fillRect(x - r, y - r, 2 * r, 2 * r);
       }
@@ -69,7 +98,10 @@ export function createChristmasEnvironment(windows: HTMLImageElement, lamps: HTM
       context.globalCompositeOperation = 'destination-in';
       context.drawImage(lamps, 0, 0, width, height);
       context.globalCompositeOperation = 'source-over';
+      output.save();
+      output.globalCompositeOperation = 'screen';
       output.drawImage(layer, 0, 0);
+      output.restore();
     },
     dispose() {
       layer.width = layer.height = 0;
@@ -91,13 +123,19 @@ export function paintChristmasDetail(
   output.beginPath();
   output.arc(733, 523, 43, 0, Math.PI * 2);
   output.clip();
+  // The snow swirls around the little whale as DeepSeek leans in. Let it
+  // settle before the next glance, fading out above the gold bow on the base.
+  const age = (time % 17.6) - 0.45;
+  const swirl = age > 0 && age < 4.8 ? Math.sin((Math.PI * age) / 4.8) ** 2 : 0;
   for (let i = 0; i < 13; i++) {
-    const angle = i * 2.399 + time * 0.14,
+    const angle = i * 2.399 + time * 0.14 + swirl * (0.54 + 0.24 * (i % 4)),
       r = 12 + (i % 4) * 8;
-    const fall = (i * 13 + time * 5) % 81;
+    const fall = (i * 13 + time * (4 + (i % 3))) % 72;
+    const depth = Math.sin((Math.PI * fall) / 72);
     const x = 733 + Math.sin(angle) * r,
-      y = 483 + fall;
-    output.globalAlpha = 0.53 * Math.sin((Math.PI * fall) / 81);
+      y = 482 + fall - swirl * depth * (8 + 5 * Math.cos(angle));
+    const rim = Math.max(0, Math.min(1, (43 - Math.hypot(x - 733, y - 523)) / 5, (550 - y) / 7));
+    output.globalAlpha = (0.53 + 0.25 * swirl) * depth * rim;
     output.fillStyle = '#f3f7ff';
     output.beginPath();
     output.arc(x, y, 0.8 + (i % 3) * 0.35, 0, Math.PI * 2);

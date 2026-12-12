@@ -245,20 +245,20 @@ export function cutLayers(id: ChristmasCard): ArtLayer[] {
           [168, 1022],
           [121, 1022],
         ],
-        [146, 967],
+        [146, 959],
         'left-hair',
       ),
       pendant(
         'right-emerald',
-        '右发梢翡翠坠饰',
+        '右披肩翡翠坠饰',
         [
           [780, 1066],
           [820, 1066],
           [826, 1138],
           [775, 1138],
         ],
-        [800, 1077],
-        'right-hair',
+        [800, 1069],
+        'right-cape',
       ),
     );
   if (id === 't-glm')

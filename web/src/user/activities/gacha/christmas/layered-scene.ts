@@ -1,6 +1,12 @@
 import { eyelidProfileWidth, eyelidShader } from '@shared/animation/illustration';
 import { highResolutionArt } from '../art-resolution';
 import { motionDrivers } from '../sweet-hide-and-seek/motion';
+import {
+  headRigs,
+  headShader,
+  headTransform,
+  performanceAt,
+} from '../sweet-hide-and-seek/performance';
 import { createMotionMesh, vertexStride, meshColumns, meshStep } from './motion';
 import type { ChristmasCard, MotionMesh, Point } from './motion';
 import { christmasRigs } from './rigs';
@@ -18,14 +24,16 @@ const vertexShader = `
 attribute vec2 position,ribs,follow;
 attribute vec4 primary,secondary;
 uniform vec4 flow,artRect;
-uniform float breath,settle,rotation;
+uniform float breath,settle,rotation,headFollow;
+${headShader}
 uniform vec2 pivot,translation;
 varying vec2 uv,localUV;
 void main(){
  uv=position/vec2(1024.,1536.);localUV=(position-artRect.xy)/artRect.zw;
  vec2 offset=primary.xy*flow.x+primary.zw*flow.y+secondary.xy*flow.z+secondary.zw*flow.w+ribs*breath+follow*settle;
  float c=cos(rotation),s=sin(rotation);vec2 q=position-pivot;
- vec2 p=(pivot+vec2(c*q.x-s*q.y,s*q.x+c*q.y)+offset+translation)/vec2(1024.,1536.);
+ vec2 moved=pivot+vec2(c*q.x-s*q.y,s*q.x+c*q.y)+offset+translation;
+ vec2 p=poseHead(position,moved,headFollow)/vec2(1024.,1536.);
  gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,0.,1.);
 }`;
 const fragmentShader = `precision highp float;
@@ -212,6 +220,8 @@ export async function createChristmasScene(
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('shader-unavailable');
     gl.useProgram(program);
+    gl.uniform4f(uniform('neck'), ...headRigs[id].neck);
+    gl.uniform4f(uniform('sides'), ...headRigs[id].sides);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     const texture = (unit: number, image?: HTMLImageElement) => {
       const t = gl.createTexture();
@@ -305,6 +315,8 @@ export async function createChristmasScene(
   }));
   const uniforms = Object.fromEntries(
     [
+      'headPose',
+      'headFollow',
       'flow',
       'breath',
       'settle',
@@ -335,7 +347,11 @@ export async function createChristmasScene(
         return;
       }
       environment?.paint(output, time, canvas.width, canvas.height);
-      motionDrivers(time, drivers);
+      const pose = performanceAt(id, time);
+      // When the girl inclines towards the cloud, it drifts back in reply.
+      const cloudReply = id === 't-chatgpt' ? -performanceAt(id, time - 0.32).angle : 0;
+      gl.uniform4f(uniforms.headPose, ...headTransform(pose));
+      motionDrivers(time, drivers, headRigs[id].tempo);
       gl.uniform4f(uniforms.flow, drivers[0], drivers[1], drivers[2], drivers[3]);
       gl.uniform1f(uniforms.breath, drivers[4]);
       gl.uniform1f(uniforms.settle, drivers[5]);
@@ -359,7 +375,8 @@ export async function createChristmasScene(
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, layer.texture);
         gl.uniform4f(uniforms.artRect, ...d.rect);
-        gl.uniform1f(uniforms.blink, d.name === 'body' ? blink : 0);
+        gl.uniform1f(uniforms.headFollow, d.floating || d.rigid ? 0 : 1);
+        gl.uniform1f(uniforms.blink, d.name === 'body' ? blink + pose.lids * (1 - blink) : 0);
         const p = d.rigid?.pivot ?? [0, 0];
         gl.uniform2f(uniforms.pivot, p[0], p[1]);
         gl.uniform1f(
@@ -368,8 +385,8 @@ export async function createChristmasScene(
         );
         gl.uniform2f(
           uniforms.translation,
-          d.floating ? d.floating[0] * Math.sin(time * 0.61) : 0,
-          d.floating ? d.floating[1] * Math.cos(time * 0.73) : 0,
+          d.floating ? d.floating[0] * Math.sin(time * 0.61) + 64 * cloudReply : 0,
+          d.floating ? d.floating[1] * Math.cos(time * 0.73) - 105 * Math.abs(cloudReply) : 0,
         );
         gl.uniform1f(uniforms.metal, d.rigid ? 1 : 0);
         gl.drawElements(gl.TRIANGLES, layer.count, gl.UNSIGNED_SHORT, 0);

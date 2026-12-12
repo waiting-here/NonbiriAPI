@@ -483,7 +483,7 @@ export function createMotionMesh(
       if (protection === 0) continue;
       let totalWeight = 0;
       for (const region of selection?.materials ?? motionRegions[id]) {
-        const weight = regionWeight(region, point) * protection;
+        const weight = regionWeight(region, point);
         if (weight === 0) continue;
         totalWeight += weight;
         const lag = along(region, point) * 0.95;
@@ -499,9 +499,10 @@ export function createMotionMesh(
         vertices[index + 8] += region.amplitude[0] * weight * 0.18 * Math.sin(secondary);
         vertices[index + 9] += region.amplitude[1] * weight * 0.18 * Math.sin(secondary + 0.4);
       }
-      // Shared pixels at a hair/cloth overlap follow the blended material motion.
-      if (totalWeight > 1)
-        for (let channel = 2; channel < 10; channel++) vertices[index + channel] /= totalWeight;
+      // Blend hair and cloth before pinning the seam. Normalizing afterwards
+      // cancels the falloff where both materials cross the same contact edge.
+      const influence = protection / Math.max(1, totalWeight);
+      for (let channel = 2; channel < 10; channel++) vertices[index + channel] *= influence;
       const ribs = selection?.breathing === false ? [0, 0, 0] : breathingOffset(id, point);
       vertices[index + 10] = ribs[0] * bodyProtection;
       vertices[index + 11] = ribs[1] * bodyProtection;
@@ -533,14 +534,17 @@ const breathingCycle = (seconds: number) => {
 };
 
 /** Caller-owned storage is reused on every frame. */
-export function motionDrivers(seconds: number, result: Float32Array): void {
-  const angle = (seconds * Math.PI * 2) / 9.6;
+export function motionDrivers(seconds: number, result: Float32Array, tempo = 1): void {
+  // Lighter drafts arrive in small waves. All pieces on one garment keep a shared clock.
+  const wind = seconds * tempo + 0.34 * Math.sin(seconds * 0.21) + 0.19 * Math.sin(seconds * 0.073);
+  const angle = (wind * Math.PI * 2) / 9.6;
   result[0] = Math.sin(angle);
   result[1] = Math.cos(angle);
   result[2] = Math.sin(angle * 2);
   result[3] = Math.cos(angle * 2);
-  const breath = breathingCycle(seconds);
+  const inhale = (t: number) => breathingCycle(t / tempo + 0.29 * Math.sin(t * 0.14));
+  const breath = inhale(seconds);
   result[4] = breath;
   // Lower contours follow the same breath, settling toward their original rest shape.
-  result[5] = breathingCycle(seconds - 0.28) - breath;
+  result[5] = inhale(seconds - 0.28) - breath;
 }

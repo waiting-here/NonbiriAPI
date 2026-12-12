@@ -9,14 +9,14 @@ const ease = (amount: number) => {
 function edgeWeight(x: number, y: number, [left, top, width, height]: Rect) {
   const distanceX = Math.max(left - x, x - left - width, 0);
   const distanceY = Math.max(top - y, y - top - height, 0);
-  return ease((Math.hypot(distanceX, distanceY) - 4) / 23);
+  return ease((Math.hypot(distanceX, distanceY) - 4) / 42);
 }
 
 function seamWeight(x: number, y: number, [x0, y0, x1, y1]: Rect) {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const fraction = unit(((x - x0) * dx + (y - y0) * dy) / Math.max(1, dx * dx + dy * dy));
-  return ease((Math.hypot(x - x0 - dx * fraction, y - y0 - dy * fraction) - 5) / 27);
+  return ease((Math.hypot(x - x0 - dx * fraction, y - y0 - dy * fraction) - 5) / 45);
 }
 
 function pathPosition(x: number, y: number, path: readonly Point[]) {
@@ -40,9 +40,10 @@ function pathPosition(x: number, y: number, path: readonly Point[]) {
   return along / length;
 }
 /** The raster belongs to one material. Each mesh weight is authored in the original frame. */
-export function createMesh(layer: Layer) {
+export function createMesh(layer: Layer, bounds: Rect = [0, 0, 1024, 1536]) {
   const [left, top, width, height] = layer.rect;
   const motion = layer.motion;
+  const [x0, y0, w, h] = bounds;
   const step = layer.swim || motion?.kind === 'mesh' || motion?.kind === 'breath' ? 14 : Infinity;
   const cols = Math.max(1, Math.ceil(width / step));
   const rows = Math.max(1, Math.ceil(height / step));
@@ -73,6 +74,10 @@ export function createMesh(layer: Layer) {
         }
         for (const seam of motion.seams ?? [])
           weight = Math.min(weight, ease(progress) * seamWeight(x, y, seam));
+        // A cut edge belongs to the source frame, never to a moving strand.
+        // Keep the outer contour pinned while letting free ends sway further in.
+        const margin = Math.min(x - x0, y - y0, x0 + w - x, y0 + h - y);
+        weight *= ease(margin / 54);
       } else if (motion?.kind === 'breath') {
         const [cx, cy, w, h] = motion.chest;
         const horizontal = ease(1 - Math.abs(x - cx) / (w / 2));

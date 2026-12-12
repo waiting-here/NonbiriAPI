@@ -1,10 +1,12 @@
 import { eyelidShader } from './eyelid';
+import { headShader } from './performance';
 
 export const vertexShader = `
 attribute vec2 position,ribs,follow;
 attribute vec4 primary,secondary;
 uniform vec4 flow,artRect;uniform vec2 sourceOffset,sourceCanvas,pivot,translation;
-uniform float breath,settle,rotation;
+uniform float breath,settle,rotation,hatEdge;
+${headShader}
 varying vec2 uv,localUV;
 void main(){
   uv=position/vec2(1024.,1536.);
@@ -12,7 +14,10 @@ void main(){
   vec2 offset=primary.xy*flow.x+primary.zw*flow.y+
     secondary.xy*flow.z+secondary.zw*flow.w+ribs*breath+follow*settle;
   float c=cos(rotation),s=sin(rotation);vec2 q=position-pivot;
-  vec2 p=(pivot+vec2(c*q.x-s*q.y,s*q.x+c*q.y)+offset+translation+sourceOffset)/sourceCanvas;
+  vec2 moved=pivot+vec2(c*q.x-s*q.y,s*q.x+c*q.y)+offset+translation;
+  // The brim continues past the top of the portrait, but the wider moment includes it.
+  float followHead=mix(1.,smoothstep(0.,64.,position.y),hatEdge);
+  vec2 p=(poseHead(position,moved,followHead)+sourceOffset)/sourceCanvas;
   gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,0.,1.);
 }
 `;
