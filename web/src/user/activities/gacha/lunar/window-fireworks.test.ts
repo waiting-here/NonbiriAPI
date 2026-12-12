@@ -10,6 +10,7 @@ const clearSky: Record<'after-midnight' | 'star-embrace', Rect[]> = {
   'after-midnight': [
     [650, 190, 139, 151],
     [811, 240, 86, 79],
+    [790, 228, 63, 100],
   ],
   'star-embrace': [
     [414, 116, 93, 206],
@@ -49,7 +50,11 @@ for (const theme of ['after-midnight', 'star-embrace'] as const) {
               stray.push([x, y]);
             const [px, py] = place([x, y], layout.scene, rig.plate);
             if (px < 0 || py < 0 || px > width || py > height) return;
-            if (shape === 'streak') rays++;
+            if (shape === 'streak') {
+              if (theme === 'after-midnight' && variant === 'card' && px < width * 0.9)
+                stray.push([x, y]);
+              rays++;
+            }
             light += alpha;
           },
           theme,

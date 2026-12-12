@@ -33,6 +33,14 @@ const farBank: Shell = {
   color: copper,
   count: 19,
 };
+// The portrait crop only leaves a narrow strip of sky beyond Claude's hair.
+const portrait: Shell = {
+  launch: [813, 320],
+  centre: [822, 269],
+  radius: 26,
+  color: rose,
+  count: 23,
+};
 const lowerWindow: Shell = {
   launch: [703, 332],
   centre: [719, 290],
@@ -137,7 +145,8 @@ export function windowFireworks(
   const period = midnight ? 13.6 : 14.9;
   const age = ((time + 1.28) % period) - 0.88;
   if (midnight) {
-    burst(draw, top > 203 ? lowerWindow : courtyard, age, dark ? 0.84 : 1);
+    const main = top > 203 ? lowerWindow : right < 894 ? portrait : courtyard;
+    burst(draw, main, age, dark ? 0.84 : 1);
     if (right > 894 && top < 236) burst(draw, farBank, age - 1.07, dark ? 0.73 : 0.85);
   } else {
     // One distant, quieter shell. Leave room for the two passing meteors.
