@@ -2,10 +2,23 @@
 
 Run this script after stopping NonbiriAPI and preserving its database, SQLite sidecars, master key and deployment configuration together. It accepts the released database layouts used by v1.3.10 through v1.5.1. The target is v1.6.0, schema 64. Earlier registered sources first use the v1.3.12 bridge. [Source fingerprints and recovery procedure](../../../docs/database-upgrades.md)
 
-Load the existing `NONBIRI_MASTER_KEY` or `NONBIRI_MASTER_KEY_FILE` from the protected deployment environment. Run the following commands from the target checkout.
+Use the original `NONBIRI_MASTER_KEY` or `NONBIRI_MASTER_KEY_FILE` from the
+protected deployment environment. The examples assume a stopped instance
+and run from the target checkout. Measure the time for each step during
+rehearsal and change `--timeout` if the 30-minute default is too short.
+
+**Audit the source.** Inspect the exit code and the JSON result on stdout.
+The tool writes progress to stderr.
 
 ```sh
 ./scripts/migrations/v1.6.0/migrate.sh --check --database /path/to/database.sqlite
+```
+
+**Convert a ready source.** Keep the database stopped between the audit
+and the conversion. `--apply` checks the source identity, then validates
+the converted target before commit. It does not run the full `--check` audit.
+
+```sh
 ./scripts/migrations/v1.6.0/migrate.sh --apply --database /path/to/database.sqlite
 ```
 
@@ -16,7 +29,7 @@ Load the existing `NONBIRI_MASTER_KEY` or `NONBIRI_MASTER_KEY_FILE` from the pro
 | `--apply` | Verify the source, convert in one exclusive transaction and validate the target before commit. Success returns `converted`. |
 | Either mode on the target | An exact target returns `current`. |
 
-### Resuming a source audit
+## Resuming a source audit
 
 Use a private, stopped audit copy of the accepted recovery set. Keep the verified custody receipt for the complete set, its matching deployment configuration and the same compiled helper. Load the matching master key as above. Repeat this command after an interruption.
 
@@ -33,6 +46,8 @@ The helper saves each completed step and its duration in `DATABASE.v160-audit.js
 
 When converting a source, apply performs the target foreign-key check and target structure and configuration validation inside its exclusive conversion transaction. The two target timings are reported separately.
 
+## What changes during conversion
+
 For all supported sources, offline conversion updates matching historical
 assistant defaults, retains custom templates and explicit tool choices, and
 fills the original default driver fields. It upgrades active donation receipts
@@ -45,7 +60,9 @@ For schema 63, conversion cancels ordinary playing and sealed voyages at every l
 
 For earlier sources, the conversion keeps the source, manual and effective capability documents of every picture-book model revision, including inherited settings. It records inherited parameter keys and catalog type separately and marks usable policies ready. Model availability, pricing revisions and accepted task receipts keep their original values and references.
 
-The database path defaults to `NONBIRI_DB_PATH` and the deadline to 30 minutes. Override it with `--timeout` for a larger instance. Progress goes to stderr and the JSON result to stdout. Failure or cancellation returns a nonzero exit code. Start the new service after a successful conversion. To recover before reopening, restore the complete matching recovery set.
+## Running the tool
+
+The database path defaults to `NONBIRI_DB_PATH`. Failure or cancellation returns a nonzero exit code. Start the new service after a successful conversion. To recover before reopening, restore the complete matching recovery set.
 
 The script builds its helper using the Go toolchain specified by the source tree. For a production host without Go, build the helper for the host's OS and architecture on the build machine. Transfer it alongside `migrate.sh` and invoke the same commands there. This command builds the Linux/amd64 helper.
 

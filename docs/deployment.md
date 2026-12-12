@@ -1,8 +1,15 @@
 # VPS deployment with systemd
 
-This guide covers one Linux/amd64 application instance with a dedicated service user, local SQLite and a TLS reverse proxy. Check the [supported upgrade sources](#database-compatibility-and-version-changes) before updating. See [configuration.md](configuration.md) for settings and [image-activity.md](image-activity.md) for activity operations.
+Deploy one Linux/amd64 instance behind a TLS reverse proxy. Keep its SQLite
+database on local storage. The commands below assume Ubuntu and the sample
+paths. Adapt the service account, paths and hostnames for your server.
 
-The commands are examples. Replace paths, hostnames, users, and package-manager commands for the target VPS. Do not copy real secrets into a Git checkout.
+| Starting point | Procedure |
+| --- | --- |
+| First install | [Prepare the host](#prepare-the-host), [build](#build-a-release-binary), [install the unit](#example-systemd-unit), [configure the proxy](#reverse-proxy-requirements) and [test sign-in](first-run-setup.md#7-first-boot-smoke-test). |
+| Upgrade | [Identify the database](#database-compatibility-and-version-changes), then use the [deployment procedure](#manual-deployment-procedure). Prepare the new build before closing access. |
+| Restore | Use the [matching recovery set](#backup-and-restore-test). Keep newer writes safe if the site has already reopened. |
+| Change a setting | Check whether it takes effect [online or at startup](configuration.md). See [image activity operations](image-activity.md) for that feature. |
 
 ## Recommended layout
 
@@ -19,36 +26,19 @@ Use a dedicated system user such as `nonbiriapi`. The service only needs to read
 
 ## Prepare the host
 
-For the ordered walkthrough of preparing the environment file, master key, Discord application, DNS, and trusted-proxy list before the first boot, see [first-run-setup.md](first-run-setup.md); the full variable reference is in [configuration.md](configuration.md). The steps below are the host-level mechanics.
-
-Create the service and directories using the distribution's normal administration tools. For example:
+Follow [first-run setup](first-run-setup.md) once for the service user,
+database directory, private environment file, master key and Discord application.
+If a database already exists, preserve its original key. Create the release and
+backup directories separately.
 
 ```sh
-sudo useradd --system --user-group --home /var/lib/nonbiriapi --shell /usr/sbin/nologin nonbiriapi
-sudo install -d -o nonbiriapi -g nonbiriapi -m 0700 /var/lib/nonbiriapi
-sudo install -d -o root -g nonbiriapi -m 0750 /etc/nonbiriapi
 sudo install -d -o root -g root -m 0755 /opt/nonbiriapi/releases
 sudo install -d -o root -g root -m 0750 /var/backups/nonbiriapi
 ```
 
-Install the real `admin.env` from [admin.env.example](../admin.env.example), then:
-
-```sh
-sudo chown root:nonbiriapi /etc/nonbiriapi/admin.env
-sudo chmod 0640 /etc/nonbiriapi/admin.env
-```
-
-The environment file must set `NONBIRI_DB_PATH=/var/lib/nonbiriapi/nonbiriapi.db` and `NONBIRI_MASTER_KEY_FILE=/etc/nonbiriapi/master.key`. It contains the administrator password and Discord client secret, so `nonbiriapi` must be a dedicated group with no unrelated members. Keep `NONBIRI_LISTEN_ADDR` on loopback when a reverse proxy is in front.
-
-Generate the master key once, before the first start. Do not regenerate it for an existing database: a new key makes encrypted upstream credentials unreadable.
-
-```sh
-sudo install -o nonbiriapi -g nonbiriapi -m 0600 /dev/null /etc/nonbiriapi/master.key
-openssl rand -hex 32 | sudo -u nonbiriapi tee /etc/nonbiriapi/master.key >/dev/null
-sudo chmod 0600 /etc/nonbiriapi/master.key
-```
-
-Run those key-generation commands only on a new installation: the first command truncates its target. Replace the example key only before the first database is created. If a real database already exists, preserve its original key. The loader deliberately rejects group-readable modes such as `0640`; the service account must own the file. Unix mode `0400` or `0600` is accepted (`0600` is used by the generation commands).
+In the sample layout, set `NONBIRI_DB_PATH=/var/lib/nonbiriapi/nonbiriapi.db`
+and `NONBIRI_MASTER_KEY_FILE=/etc/nonbiriapi/master.key`. Keep the listener on
+loopback when a reverse proxy runs on the same host.
 
 For a manual launch outside the example systemd unit, the application enforces owner-only access to the database directory and files. It resolves the database directory to an absolute path and verifies that the current account owns it with no group/other access. Existing database/WAL/SHM paths must already be owner-owned regular non-symlink files with mode `0600`; a permissive, wrong-owner, substituted, or non-regular source is rejected without chmod, creation, removal, or SQLite recovery. Fresh files are created as `0600`, and later SQLite sidecars inherit that owner-only mode. Setting `umask 077` remains useful defense in depth but is not the sole protection.
 
@@ -63,18 +53,26 @@ npm --prefix web run lint
 npm --prefix web run build
 scripts/check-go.sh
 scripts/race-check.sh
-CGO_ENABLED=0 go build -tags dist -trimpath -o nonbiriapi .
+CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 ```
 
 The `dist` build tag is required for the real frontend. An untagged binary contains development placeholder pages. Verify the output before installation with `go version -m ./nonbiriapi` and a temporary configuration/database.
 
-Install into a versioned directory and publish the symlink with a same-filesystem rename. Set `version` to the release being installed:
+On the build host, record the exact commit with `git rev-parse --verify HEAD`.
+Transfer the verified binary and commit ID to the target. In the installation
+shell, set `version` to that ID, then install in a new release directory.
 
 ```sh
-version=1.0.0
-release=/opt/nonbiriapi/releases/$version
-sudo install -d -o root -g root -m 0755 "$release"
-sudo install -o root -g root -m 0755 nonbiriapi "$release/nonbiriapi"
+release=/opt/nonbiriapi/releases/${version:?Set version to the verified commit ID}
+sudo mkdir -m 0755 "$release" &&
+  sudo install -o root -g root -m 0755 nonbiriapi "$release/nonbiriapi"
+```
+
+On a new installation, point `current` at that directory now. For an upgrade,
+switch only at [deployment step 5](#manual-deployment-procedure), after a
+successful conversion if one is needed.
+
+```sh
 sudo ln -sfn "$release" /opt/nonbiriapi/current.next
 sudo mv -Tf /opt/nonbiriapi/current.next /opt/nonbiriapi/current
 ```
@@ -94,11 +92,15 @@ sudo systemctl status nonbiriapi.service
 sudo journalctl -u nonbiriapi.service -n 100 --no-pager
 ```
 
-The service should start only after the environment file, master key, release binary, and database directory are readable/writable by the service account.
+The service account needs read access to its environment and key, permission
+to execute the binary, and write access to the database directory.
+Keep systemd's `TimeoutStopSec` longer than `NONBIRI_SHUTDOWN_TIMEOUT_SECONDS`
+so the process can finish shutdown. The sample allows 45 seconds for the
+default 30-second budget. Increase the unit timeout if you raise that budget.
 
 `NONBIRI_STARTUP_TIMEOUT_SECONDS` defaults to `300` and accepts whole integer seconds from `30` through `1800`; it is one total budget for configuration, validation, database recovery, application initialization, and listener binding. `NONBIRI_SHUTDOWN_TIMEOUT_SECONDS` defaults to `30` and accepts whole integer seconds from `5` through `120`; it is one total graceful-shutdown budget, and expiration causes a nonzero process exit. See [configuration.md](configuration.md#startup-environment) for the full environment reference. Opening the database alone does not mean the application is ready.
 
-The anonymous `GET /readyz` returns HTTP 200 with `{"status":"ready"}` only when fully initialized and the listener is bound and serving. During shutdown or after a critical worker fails, it returns HTTP 503 with `{"status":"not_ready"}`. Before initialization and listener binding, requests may be unreachable. The existing `/healthz` response remains unchanged.
+The anonymous `GET /readyz` returns HTTP 200 with `{"status":"ready"}` only when fully initialized and the listener is bound and serving. During shutdown or after a critical worker fails, it returns HTTP 503 with `{"status":"not_ready"}`. Before initialization and listener binding, requests may be unreachable. `/healthz` reports liveness only.
 
 ## Reverse proxy requirements
 
@@ -368,7 +370,7 @@ preserve the source and deliberately invoke conversion.
 
 The server validates the current schema before starting workers. Startup cancels unfinished games and clears waiting entries, returning charged entries to their original sources or releasing holds. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
 
-The three game companions run inside the main server. In v1.4.3 the global program-upload switch and each game's upload switch are fixed off. Administrators can enable companion play for each game. [Game companions](ai-players.md)
+The three game companions run inside the main server. In this build the global program-upload switch and each game's upload switch are fixed off. Administrators can enable companion play for each game. [Game companions](ai-players.md)
 
 Use `./nonbiriapi maintenance verify` on a stopped current database or consistent
 copy when a full historical/credential audit is needed. Historical conversion
@@ -402,9 +404,9 @@ separate operator action.
 4. If the schema differs, verify that the matching upgrader declares the exact
    source. After the recovery set is ready, deliberately invoke
    `./scripts/migrations/v1.6.0/migrate.sh --apply --database /path/to/database.sqlite` under
-   exclusive database access with the existing key. Use `--check` instead for a
-   full offline audit; reuse an already-valid audit rather than repeat it without
-   a new reason.
+   exclusive database access with the existing key. Use `--check` for the separate
+   full audit, or reuse a valid audit of this exact stopped source.
+   [Compare the serial and two-copy paths](database-upgrades.md#one-time-conversion).
    Complete the manual switch after conversion so the target service starts on
    its new database.
 5. Switch to the prepared release and start it once. Confirm both local station

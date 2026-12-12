@@ -1,13 +1,20 @@
 # Services, endpoints and keys
 
-A service groups upstream endpoints and saved keys. Each endpoint names a
-complete base URL and protocol. New or edited submissions
-explicitly authorize that protocol's complete native-service set. Grouping entries
-does not authorize a credential at another destination.
-The same key can be used by several endpoints within its own service without
-re-entering its secret. Users select each destination explicitly. Other services
-cannot read, select or reference that key. API routes retain their existing
-connection and credential names.
+## What goes where
+
+| If you have… | Put it here |
+| --- | --- |
+| A provider address and key | Add them in **My services → Services**. The endpoint stores the protocol and address. The service owns the key. |
+| The same key for two protocols | Keep both endpoints in one service and explicitly authorize that key at each destination. A different service cannot reuse it. |
+| A second provider for an existing model | Choose **Add to existing model** if one client name should route to both providers. Otherwise save a separate name. |
+| A site API key | Enter it in the [client](../README.md#connect-a-client). It authenticates you to the site. |
+
+The HTTP API uses `connection` for a service and `credential` for its saved
+provider key. The web form grants the selected protocol's full service set on
+new or edited submissions. The [model binding](#configure-entries-and-models)
+chooses which of those operations a particular model can use.
+See [key changes and donations](#key-changes-and-donations) before rotating a
+shared key.
 
 Connection lists show the primary entry's address and note. Search includes the
 name and note of the connection and the addresses and notes of all its entries.

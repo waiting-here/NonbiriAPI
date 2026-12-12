@@ -27,8 +27,9 @@ ProtectSystem=strict
 ReadOnlyPaths=/etc/nonbiriapi
 ReadWritePaths=/var/lib/nonbiriapi
 
-# Keep shutdown bounded and avoid an unbounded service stop during deployment.
-TimeoutStopSec=20s
+# Allow the default 30-second shutdown budget to finish. Keep this value
+# above NONBIRI_SHUTDOWN_TIMEOUT_SECONDS when changing that setting.
+TimeoutStopSec=45s
 
 [Install]
 WantedBy=multi-user.target

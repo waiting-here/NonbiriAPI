@@ -1,11 +1,29 @@
 # NonbiriAPI HTTP API Contract
 
-Service, endpoint, service-owned key, model-list and donation semantics are described in [service connections](service-connections.md). Existing endpoint and single-target clients retain their original explicit scope.
+This document describes the **v1.6.0 source tree**. Confirm which build the
+site runs before using new routes or settings. For a first connection,
+[configure a client](../README.md#connect-a-client). For a version change,
+start with the [changelog](../CHANGELOG.md).
 
-- Status: **v1.3.0 source contract**. Check an instance's deployed build before using routes or configuration added by an update.
-- Scope: model discovery and direct HTTP/SSE text, image, audio, embedding, moderation, rerank, Decisions and System One inference. See the [operation and connector matrix](direct-inference.md) for exact paths, conversion limits and the excluded persistent/realtime APIs. There is no Anthropic-native public ingress.
-- Authority: this document reflects the current source route registry, strict request/response types, stable error catalog, and contract tests. A future wire change requires a changelog entry; undocumented database fields never enter an API response automatically. The session-authenticated picture-book activity has its own configuration and accounting, separate from the public image-generation model route.
-- Release boundary: new source behavior is listed in the [changelog](../CHANGELOG.md). This document does not assert that an instance has deployed it.
+| I need to… | Start here |
+| --- | --- |
+| Choose a host and credential | [Authentication](#11-stations-and-authentication), [pagination and safe retries](#12-strict-json-scalars-pagination-and-replay), [errors](#13-error-envelope) |
+| Find and call a model | [Model list](#21-get-v1models), [public inference routes](#2-openai-compatible-ingress), [operation and connector matrix](direct-inference.md), [streaming](#8-server-sent-events) |
+| Connect a provider or script account setup | [Service connections](service-connections.md), [user resources](#3-user-identity-account-resources-and-logs), [personal automation](#34-personal-callerkey-automation) |
+| Donate or review a key | [Donations and charity models](#4-donations-charity-capability-and-public-reports), [key binding](charity-bindings.md) |
+| Run a site | [Steward access](#6-debug-and-steward-surfaces), [administrator API](#7-administrator-api), [economy and inactivity](#12-economy-and-inactivity-administration) |
+| Investigate a request or recover data | [Failure details](#request-failure-observations), [restricted diagnostics](#11-restricted-diagnostics-and-manual-risk-auditing), [account lifecycle](#9-export-privacy-and-account-deletion), [recovery](#10-maintenance-recovery-and-retention) |
+| Integrate games or events | [Games and check-in](#5-announcements-activities-check-in-and-games), [limited activities](#13-limited-activities-and-image-generation), [collectible cards](#collectible-card-activity) |
+
+Public inference supports HTTP and, for selected operations, SSE. Anthropic
+is an upstream connector. Clients use the listed public routes. The picture-book
+activity uses a session and has its own settings and accounting, independent
+of public image generation.
+
+Routes, request and response types, error codes and contract tests define the
+wire format. Database fields enter responses only through an explicit API
+change. Document wire changes in the changelog. Existing endpoint and
+single-target clients keep their explicit scope.
 
 ## 1. Shared wire rules
 
@@ -246,7 +264,7 @@ Personal and charity models expose `transport_rule`. Existing and new models def
 | `force_non_stream` | Upstream returns JSON. An SSE caller receives 20-second idle comments while waiting, then standard completion chunks and termination. |
 | `force_stream` | Upstream returns SSE. A JSON caller receives one completion only after valid stream termination. |
 
-Conversion preserves representable tools, reasoning, refusal, finish reason and usage within the existing 8 MiB completion-JSON and 32 MiB cumulative-stream limits; invalid or oversized conversion fails explicitly. Nonstream callers receive real HTTP errors without an early 200 or whitespace keepalive. Forcing SSE upstream does not keep a JSON caller connection active: client or proxy idle timeouts may still end it before the result. Disconnect immediately cancels upstream. Buffering is separate from caller delivery and does not exempt upstream consumption from charity settlement.
+Conversion preserves representable tools, reasoning, refusal, finish reason and usage within the existing 8 MiB completion-JSON and 32 MiB cumulative-stream limits; invalid or oversized conversion fails explicitly. By default a JSON caller receives the normal HTTP error status on failure. [Optional JSON keepalives](#optional-non-streaming-json-keepalives) can commit HTTP 200 before the result. Always check the final response body. Forcing SSE upstream alone does not keep a JSON connection alive. A client or proxy idle timeout can still end it. Disconnect immediately cancels upstream. Buffering is separate from caller delivery and does not exempt upstream consumption from charity settlement.
 
 `openai-compatible` appends `/chat/completions` to the configured versioned base. `anthropic-compatible` appends `/messages`, translates the strict supported subset, and sends only the required Anthropic key/version/content headers. The Anthropic subset supports system/developer and user/assistant text, HTTPS or bounded image data parts, OpenAI function tools and matched tool results, `temperature`, `top_p`, stop strings, tool choice, parallel-tool indication, and streaming usage. Lossy or unsupported fields make that candidate incompatible; they are never silently dropped. If neither token-limit field is supplied, Anthropic uses the nullable administrator default or the built-in 65,536 fallback. The fallback is not a cap on explicit values.
 
@@ -254,7 +272,7 @@ For OpenAI-compatible SSE, an invalid first string completion ID is replaced wit
 
 Native Chat accepts Azure prompt-filter and completion-filter annotations with empty completion identity. It preserves their order and offsets. An annotation stream needs a real output choice before it can complete. Tool flattening rejects offset annotations that would refer to rewritten tool output.
 
-Native Chat retains its compatible valid-choice plus `[DONE]` completion rule; it does not newly require a nonempty finish reason on every candidate. This does not relax the terminal requirements of Responses, Anthropic, Gemini or Gateway. Forced-stream JSON aggregation decodes and rejoins valid audio data fragments, accumulates transcript text and retains the audio ID and expiry metadata within the existing response limits. It does not concatenate arbitrary metadata strings. Anthropic thinking and opaque continuation histories use the bounded [content-protocol extensions](content-protocols.md#anthropic-thinking-and-continuation); its optional empty-choices usage frame requires `stream_options.include_usage:true`.
+Native Chat retains its compatible valid-choice plus `[DONE]` completion rule; it does not newly require a nonempty finish reason on every candidate. This does not relax the terminal requirements of Responses, Anthropic, Gemini or Gateway. Forced-stream JSON aggregation decodes and rejoins valid audio data fragments, accumulates transcript text and retains the audio ID and expiry metadata within the existing response limits. It does not concatenate arbitrary metadata strings. Anthropic thinking and opaque continuation histories use the bounded [content-protocol extensions](content-protocols.md#anthropic-mid-conversation-system-messages-thinking-and-continuation); its optional empty-choices usage frame requires `stream_options.include_usage:true`.
 
 Usage is normalized into uncached input, cache-write input, cache-read input, and output. OpenAI-compatible streams may send cumulative snapshots: fixed input buckets and nondecreasing output replace the previous value without being added together. Missing/null snapshots preserve the last credible value. Tool flattening emits only the last usage frame after finish and before `[DONE]`. Invalid, negative, regressing, ambiguous, or internally inconsistent individual buckets mark usage unknown rather than fabricating numbers. A redundant upstream total that disagrees with valid individual buckets does not invalidate those buckets: billing uses the buckets and privileged request logs record `usage_total_mismatch`. The marker remains set if any attempt or cumulative snapshot observed a mismatch; a later consistent snapshot cannot erase it. Literal and semantic response guards block reflection of the exact credential, including across bounded JSON/SSE fragments; this is defense in depth, not general data-loss prevention.
 

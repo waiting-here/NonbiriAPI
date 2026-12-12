@@ -1,17 +1,38 @@
 # Rewards and redemption codes
 
-`internal/rewards` owns campaign eligibility, transactional delivery and receipts;
-`internal/antiabuse` owns redemption windows and penalties. The admin and user
-surfaces use session HTTP endpoints below. Campaigns, claims and control-mutation
-receipts participate in the shared lifecycle; no CallerKey route is added.
+## Claim or check a reward
+
+Open **Redeem** on the user site. Enter a code once and select **Claim rewards**.
+The page shows what arrived, including any items converted or skipped. A site-wide
+gift arrives automatically.
+
+| What happened | What to do |
+| --- | --- |
+| You want to check an earlier claim | Select **Refresh** in **My reward history**. Entering the code again can count toward a temporary ban, even if the site shows the original receipt. |
+| The result is unknown | Keep the code unchanged and select **Retry** on this page. It checks the same submission. If you left the page, check your history first. |
+| A code is unavailable | Check the spelling, dates and availability with whoever shared the code. |
+| An item would exceed its limit | Make room before trying again. None of this bundle has been claimed. |
+
+## Choose how to send a reward
+
+In **Rewards and redemption codes** on the admin site, choose a delivery method
+before setting up the bundle.
+
+| If you want to… | Choose | Who receives it |
+| --- | --- | --- |
+| Give everyone who qualifies now a gift | [Site-wide reward](#site-wide-delivery) | The accounts that qualify when you confirm. The preview is an estimate. |
+| Let people claim a gift over time | [Redemption code](#codes) | Each account that qualifies at redemption, while the code is active and places remain. |
+
+To exclude banned accounts, add a **Ban status** condition and choose **Not banned**.
+With no conditions, a site-wide reward includes them.
 
 ## Bundles and eligibility
 
-A bundle can combine general credits, game credits, sketch paper, paintbrushes, standard/limited gacha tickets, rarity shards, cards, and Lake Notes coins, experience, equipment, bait and debris. Direct donation-credit rewards are excluded. Game results, captures and temporary round resources are not reward items.
+A bundle can combine general credits, game credits, sketch paper, paintbrushes, standard/limited gacha tickets, rarity shards, cards, Lake Notes coins, experience, equipment, bait and debris, and Whale Haven coins and conch shards. Direct donation-credit rewards are excluded. Game results, captures and temporary round resources are not reward items.
 
 Credits support three decimal places; other assets use whole units and their existing capacity limits. Duplicate cards become matching-rarity shards (SP becomes SSR). Duplicate equipment with no conversion rule is skipped; other items still arrive. Bait overflow follows the existing coin conversion. Receipts list grants, conversions and skipped quantities. Capacity failures roll back the entire account's bundle.
 
-Eligibility supports nested **all**, **AND**, **OR** and **NOT** groups. Comparisons support equality, inequality and ordered thresholds for effective account level, cumulative donation credit, registration time, completed days since registration, ban status, credit balances and item quantities. Thresholds do not spend assets. With no condition, a broadcast includes banned accounts. Account login restrictions still apply to code redemption.
+Eligibility supports nested **all**, **AND**, **OR** and **NOT** groups. Comparisons support equality, inequality and ordered thresholds for effective account level, cumulative donation credit, registration time, completed days since registration, ban status, credit balances and item quantities. Checking eligibility does not spend assets. Account login restrictions still apply to code redemption.
 
 ## Site-wide delivery
 
@@ -51,7 +72,7 @@ Successful receipts and claim eligibility remain for the account lifetime, indep
 
 ## Session HTTP API
 
-These endpoints use the appropriate station session and same-origin protections. They are not CallerKey or steward automation APIs.
+Use the appropriate site session and same-origin protections. CallerKeys and steward automation cannot call these routes. Campaigns, claims and control-mutation receipts participate in the shared lifecycle. `internal/rewards` handles eligibility, delivery and receipts. `internal/antiabuse` tracks attempts and penalties.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
@@ -70,7 +91,7 @@ The campaign list filters by type across the full result set before paging. Pass
 
 Creation and redemption require `Idempotency-Key`. Preserve the key and complete body when retrying an uncertain result. Bodies are limited to 32 KiB; unknown fields and duplicate JSON keys are rejected. Bundles accept up to 32 distinct asset entries. Condition trees accept 64 nodes, a maximum depth of eight below the root, and up to sixteen children per group; NOT takes one child. Amounts are decimal strings.
 
-Example creation body:
+This example creates a code for up to 100 unbanned accounts at level 2 or higher.
 
 ```json
 {

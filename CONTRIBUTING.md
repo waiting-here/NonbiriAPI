@@ -20,25 +20,32 @@ The frontend dependencies are not part of the Go module. Run npm commands from t
 
 ## Required checks
 
-Install the locked frontend dependencies and Chromium before browser checks:
-
-```sh
-npm --prefix web ci
-cd web && npm exec -- playwright install chromium
-```
-
-From the repository root, inspect and execute the current change's verification
-plan. An omitted or unavailable base selects the complete checks.
+From the repository root, first see which checks this change selects.
+Use the branch you plan to merge into as the base. If the base is missing
+or unavailable, the script selects the full checks.
 
 ```sh
 bash scripts/check-risk.sh --base origin/master --plan-only
+```
+
+For browser checks, install the locked dependencies and Chromium. Using a
+subshell keeps the next command in the repository root.
+
+```sh
+npm --prefix web ci
+(cd web && npm exec -- playwright install chromium)
+```
+
+Run the selected checks with the same base.
+
+```sh
 bash scripts/check-risk.sh --base origin/master
 ```
 
 The plan includes staged, unstaged and untracked inputs, reverse Go dependencies,
 concurrency risks, browser specs and real-backend suites. Known API modules select
-their browser contracts; shared or unknown inputs retain full coverage. Use
-`--component go|race|web|browser` for an individual layer. `web` builds both
+their browser contracts; shared or unknown inputs retain full coverage. Choose a single component with `--component go`, `--component race`,
+`--component web` or `--component browser`. `web` builds both
 stations and runs its selected browser tests; `browser` reuses an existing build.
 `GO`, `NPM` and `CC` can select installed tool executables.
 
@@ -49,7 +56,7 @@ implementation. Pure prose or style changes only need checks for their actual
 impact. New browser modules belong in the small module map in `riskplan`; unknown
 modules remain covered by the full fallback.
 
-Stable integration points and final candidates use:
+For a stable integration point or a final candidate, run the full plan.
 
 ```sh
 bash scripts/check-risk.sh --mode full
@@ -201,7 +208,7 @@ its finish.
 
 `master` is protected and PR-only; never commit or push directly to it, including for emergency fixes. Maintainers may designate a version integration branch, merge reviewed short-lived work branches into it locally, and open one final GitHub pull request to `master` after the complete version passes its gates. Contributors should confirm the intended base branch before starting work.
 
-Use a concise public commit subject such as:
+Use a concise public commit subject that describes the behavior.
 
 ```text
 feat: add endpoint health summary

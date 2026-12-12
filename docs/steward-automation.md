@@ -1,13 +1,29 @@
 # Steward automation
 
-Administrators can give these instructions to selected stewards with automation permission. These controls have no user-station menu or help entry. They run on the configured **user host**, using the steward's own site CallerKey:
+Use these endpoints to automate a specific steward task. They have no user-site
+menu entry. Use the configured **user host** and the steward’s own **site API
+key** (`CallerKey`). Browser cookies cannot authenticate these calls.
 
 ```http
 Authorization: Bearer nbk_REPLACE_WITH_YOUR_CALLER_KEY
 Content-Type: application/json
 ```
 
-The caller must remain an active steward with `automation` and the corresponding action grants. Level 6 has all steward actions; level 5 requires explicit automation permission and retains its configured source/model scope. Session cookies cannot replace the CallerKey. Revocation, rotation, bans, deletion and current grants are checked before replay and writes; protected background completion also rechecks authority. These controls grant no access to another donor's private endpoint, key or model catalog. See [steward permissions](steward-permissions.md) for the 54 actions, six limits, four donation scopes and combined actions. This document describes the current source contract; use a matching server release. Price templates, donation processing/history, compact management binding receipts and the management assistant use browser-session APIs.
+1. [Check current grants and resource range](#current-grants-and-resource-range).
+   Level 6 has every steward action. Level 5 needs `automation` plus the specific
+   actions for each step, within the configured scope.
+2. [Create and approve one donation](#create-and-approve-one-donation), then
+   [discover or add a model and bind keys](#discover-or-add-a-model-then-bind-keys).
+3. Check [price details](#model-price-reads) and
+   [temporary waits](#temporary-upstream-cooldowns) when diagnosing a source.
+
+The site checks current permissions, bans, key changes and account status before
+replaying or writing, and again when protected background work finishes.
+Access never extends to another donor's private services, keys or model lists.
+See [steward permissions](steward-permissions.md) for the complete action list,
+six limits and four donation scopes. Price templates, donation processing and
+history, compact management binding receipts and the management assistant use
+browser sessions. Confirm the site's build before relying on a new route.
 
 Account MFA applies to browser sessions. These CallerKey routes retain their
 existing credentials and do not require authenticator codes. Browser controls
@@ -303,6 +319,6 @@ Global pressure is a separate browser-session read: `GET /api/steward/logs/press
 
 ## Verified caller-parameter errors
 
-A bounded, complete standard JSON parameter error can leave a donated key's consecutive-failure count unchanged, without clearing it. Explicit length errors for `messages`, `input` and `prompt` are recognized on supported OpenAI-compatible JSON paths, including adapted or converted requests. Other recognized parameter errors require the native connector to prove that the reported parameter reached the upstream unchanged from the caller. HTTP 400/422, an `invalid_request_error` type or message text alone is insufficient. Uncertain, authorization, billing, platform, network and model-configuration errors retain their ordinary treatment. See [the exact codes, parameters and exclusions](api-contract.md#414-verified-caller-parameter-errors).
+A bounded, complete standard JSON parameter error can leave a donated key's consecutive-failure count unchanged, without clearing it. Explicit length errors for `messages`, `input` and `prompt` are recognized on supported OpenAI-compatible JSON paths, including adapted or converted requests. Other recognized parameter errors require the native connector to prove that the reported parameter reached the upstream unchanged from the caller. HTTP 400/422, an `invalid_request_error` type or message text alone is insufficient. Uncertain, authorization, billing, platform, network and model-configuration errors retain their ordinary treatment. See [the exact codes, parameters and exclusions](api-contract.md#414-reported-caller-input-errors).
 
 The request remains a failure with normal diagnostics and accounting. This classification neither changes automation permissions/failure-policy fields nor adds a probe or billing exemption. Its minimal internal receipt follows the claim lifecycle and is excluded from account exports.

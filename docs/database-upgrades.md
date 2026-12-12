@@ -46,30 +46,43 @@ The SQLite application ID stays `0x4E425249` and its `user_version` stays 2.
 
 ## One-time conversion
 
-While the service is open, rehearse the upgrade on a recent, consistent SQLite
-backup in isolation with its matching configuration and master key. Use the
-candidate converter and record the time for each migration stage and commit.
-At cutover, verify the source release and account for data growth since the
-rehearsal when budgeting the maintenance window.
+[Rehearse against an isolated, consistent backup](deployment.md#manual-deployment-procedure).
+Use the target revision's [migration tool](../scripts/migrations/v1.6.0/README.md),
+the source's protected environment and the original master key. Measure
+the audit, conversion, commit and first start separately. Allow for database
+growth, temporary SQLite files and the complete recovery set. The tool's
+default timeout is **30 minutes** per invocation. Adjust `--timeout` to fit
+your measurements.
 
-1. Stop the service. Preserve the database and any sidecars, matching master
-   key, environment, application and deployment configuration as a complete
-   recovery set.
-2. Use the [v1.6.0 migration script](../scripts/migrations/v1.6.0/README.md) from the target service revision. Supply the existing master key through the protected deployment
-   environment and run the conversion with exclusive access.
-3. Start the target on the converted database. Current-schema validation and
-   unfinished-work recovery run before normal service resumes.
+1. Stop the old service. Preserve the database and sidecars, their master key,
+   running build, environment and deployment configuration together.
+2. Audit the stopped source with `--check`. This checks credentials, SQLite
+   integrity, foreign keys and source-specific data. Resolve failures before
+   switching versions.
+3. Run `--apply` explicitly with exclusive database access. It verifies source
+   identity and validates the converted target inside the transaction. It does
+   not repeat the full source audit.
+4. Start the matching service. Confirm readiness and recovery before opening
+   access. No startup or deployment hook performs the conversion.
 
 ```sh
 ./scripts/migrations/v1.6.0/migrate.sh --check --database /path/to/database.sqlite
+```
+
+After a successful audit, use the same stopped source for the conversion.
+
+```sh
 ./scripts/migrations/v1.6.0/migrate.sh --apply --database /path/to/database.sqlite
 ```
 
-Use `--check` for an optional offline audit of credentials, integrity and
-foreign keys. Conversion checks the source and validates the target before
-committing. A failed or cancelled conversion rolls back. Successful upgrades
-go forward only. Preserve any new data accepted after reopening. Service startup
-and deployment hooks never invoke `--apply`.
+The [two-copy procedure](../scripts/operations/dual-upgrade/README.md) can run
+audit and conversion in parallel when its separate workspace, custody and disk
+requirements are met. Use distinct copies of the same verified snapshot.
+Both jobs must succeed before installing the result.
+
+A failed or cancelled conversion rolls back. Once converted, a database cannot
+be downgraded. If recovery is needed before opening, restore the matching set.
+After opening, preserve new writes.
 
 The following commands print their compiled identities without loading
 configuration or opening storage. The service declares release `v1.6.0` and exact schema 64.
