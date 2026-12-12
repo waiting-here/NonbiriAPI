@@ -42,7 +42,6 @@ import {
 } from './normalizers';
 import { coreRawRequest, coreRequest, operationHeaders } from './request';
 import {
-  ACCOUNT_EXPORT_VERSIONS,
   CONNECTOR_TYPES,
   type AccountAuthority,
   type AccountExportAttachment,
@@ -327,8 +326,10 @@ function validateAccountExport(
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new ApiError('invalid_response', 'The server returned an invalid account export.', 200);
   const record = value as Record<string, unknown>;
-  const version = ACCOUNT_EXPORT_VERSIONS.find((version) => version === record.schema_version);
-  if (version === undefined)
+  // Download the original bytes. Optional sections belong to the exporting
+  // server, so a tab left open across an upgrade can save a newer document.
+  const version = record.schema_version;
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1)
     throw new ApiError('invalid_response', 'The server returned an invalid account export.', 200);
   validateAccountExportIdentity(record, accountId);
   return version;
@@ -348,17 +349,12 @@ export async function exportAccount(
   expectedStatus(response.status, 200, 'account export');
   const contentType = response.headers.get('Content-Type')?.toLowerCase() ?? '';
   const disposition = response.headers.get('Content-Disposition') ?? '';
-  const fileVersion =
-    ACCOUNT_EXPORT_VERSIONS.find(
-      (version) =>
-        disposition === 'attachment; filename="nonbiriapi-account-export-v' + version + '.json"',
-    ) ?? null;
-  if (!contentType.startsWith('application/json') || fileVersion === null) {
+  const fileName = /^attachment\s*;\s*filename\s*=\s*(?:"([^"]+)"|([^;\s"]+))$/i.exec(disposition);
+  if (contentType.split(';', 1)[0].trim() !== 'application/json' || !fileName)
     throw new ApiError('invalid_response', 'The server returned invalid export metadata.', 200);
-  }
   const bytes = await boundedAccountExport(response);
   const schemaVersion = validateAccountExport(bytes, accountId);
-  if (schemaVersion !== fileVersion)
+  if ((fileName[1] ?? fileName[2]) !== `nonbiriapi-account-export-v${schemaVersion}.json`)
     throw new ApiError('invalid_response', 'The server returned invalid export metadata.', 200);
   const buffer = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(buffer).set(bytes);

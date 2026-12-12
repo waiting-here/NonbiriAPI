@@ -270,7 +270,7 @@ describe('production account lifecycle adapter', () => {
         exportResponse(
           { ...exportDocument(), schema_version: 43 },
           {
-            'Content-Disposition': 'attachment; filename="nonbiriapi-account-export-v43.json"',
+            'Content-Disposition': 'attachment; filename="../nonbiriapi-account-export-v43.json"',
           },
         ),
       )
@@ -290,182 +290,68 @@ describe('production account lifecycle adapter', () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
-  it.each([
-    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
-    36, 37, 38, 39, 40, 41, 42,
-  ])(
-    'downloads a v%s attachment and rejects a version mismatch in its filename',
+  it.each([42, 43, 44])(
+    'preserves the complete v%s attachment and rejects a mismatched filename',
     async (version) => {
       const document = {
-        ...exportDocument(),
+        ...populatedExportDocument(),
         schema_version: version,
-        ...(version >= 37
-          ? {
-              donations: [
-                {
-                  id: '41',
-                  keys: [
-                    {
-                      id: '51',
-                      model_limits: [
-                        {
-                          upstream_model_id: 'shared-upstream',
-                          historical_costs_partial: true,
-                          limits: {
-                            credits: '123.456',
-                            calls: null,
-                            tokens: null,
-                            input_tokens: null,
-                            output_tokens: null,
-                          },
-                          used: {
-                            credits: '10.025',
-                            calls: '7',
-                            tokens: '10',
-                            input_tokens: '4',
-                            output_tokens: '6',
-                          },
-                          reserved: {
-                            credits: '0',
-                            calls: '0',
-                            tokens: '0',
-                            input_tokens: '0',
-                            output_tokens: '0',
-                          },
-                          remaining: {
-                            credits: '113.431',
-                            calls: null,
-                            tokens: null,
-                            input_tokens: null,
-                            output_tokens: null,
-                          },
-                          tracking_started_at: 1_700_000_000,
-                          unattributed_total_tokens: '0',
-                          recurring_limits: [],
-                        },
-                      ],
-                    },
-                  ],
-                },
-              ],
-            }
-          : {}),
-        ...(version >= 36
-          ? {
-              endpoints: [{ id: '41', rerank_path: '/compatible-api/v1/reranks' }],
-              donation_uses: [
-                {
-                  id: '51',
-                  rerank_path_override: '/managed/reranks',
-                  revisions: [{ rerank_path: '/compatible-api/v1/reranks' }],
-                },
-              ],
-            }
-          : {}),
-        ...(version >= 34
-          ? {
-              attendance: {
-                periods: [
-                  { id: 'att_example', total_days: 7, tiers: [{ days: 7, awarded: true }] },
-                ],
-                sign_ins: [
-                  { period_id: 'att_example', site_date: '2026-11-03', signed_at: 1793664000 },
-                ],
-              },
-            }
-          : {}),
-        ...(version >= 33
-          ? {
-              browser_associations: [
-                { first_seen: 1_700_000_000, last_seen: 1_700_000_100, expires_at: 1_702_592_000 },
-              ],
-            }
-          : {}),
-        ...(version >= 27
-          ? {
-              models: [
-                {
-                  id: '31',
-                  session_headers: [{ name: 'x-session', idle_seconds: 300, format: 'uuid_v4' }],
-                },
-              ],
-            }
-          : {}),
-        ...(version === 24
-          ? {
-              donations: [
-                {
-                  id: '41',
-                  keys: [
-                    {
-                      id: '51',
-                      smart_backoff: {
-                        state: 'waiting',
-                        reason: 'month_quota',
-                        source: 'custom_rule',
-                        retry_at: 1_900_000_000,
-                      },
-                    },
-                  ],
-                },
-              ],
-            }
-          : {}),
-        ...(version === 16
-          ? { appearance: { selected: 'default', unlocked: ['default'], updated_at: null } }
-          : {}),
-        lake_notes: { server_projection: true },
-        ...(version >= 15 ? { gacha: { collection: [{ card_id: 'g-chatgpt' }] } } : {}),
+        feature_added_after_page_load: { value: '9007199254740993' },
+        endpoints: [{ id: '41', rerank_path: '/compatible-api/v1/reranks' }],
+        bluewhale: { claimed_badges: ['express_a10'] },
+        gacha: { collection: [{ card_id: 'g-chatgpt' }] },
       };
+      const filename = `nonbiriapi-account-export-v${version}.json`;
       const fetchMock = vi
         .fn<typeof fetch>()
         .mockResolvedValueOnce(
           exportResponse(document, {
-            'Content-Disposition': `attachment; filename="nonbiriapi-account-export-v${version}.json"`,
+            'Content-Disposition': 'attachment; filename="' + filename + '"',
+          }),
+        )
+        .mockResolvedValueOnce(
+          exportResponse(document, {
+            'Content-Disposition': 'attachment;filename=' + filename,
           }),
         )
         .mockResolvedValueOnce(exportResponse(document));
       vi.stubGlobal('fetch', fetchMock);
-      const result = await productionAccountLifecycleAdapter.exportAccount({
-        accountId: '1',
-        elevatedToken: 'elevated_token',
-      });
-      expect(result.schemaVersion).toBe(version);
-      expect(JSON.parse(await result.blob.text())).toEqual(document);
-      await expect(
+      const download = () =>
         productionAccountLifecycleAdapter.exportAccount({
           accountId: '1',
           elevatedToken: 'elevated_token',
-        }),
-      ).rejects.toMatchObject({ code: 'invalid_response' });
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+        });
+      for (let i = 0; i < 2; ++i) {
+        const result = await download();
+        expect(result.schemaVersion).toBe(version);
+        expect(await result.blob.text()).toBe(JSON.stringify(document));
+      }
+      await expect(download()).rejects.toMatchObject({ code: 'invalid_response' });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     },
   );
 
-  it('rejects the previous export schema and filename without retrying', async () => {
-    const previousDocument = exportDocument();
-    previousDocument.schema_version = 10;
-    delete previousDocument.request_adaptations;
-    delete previousDocument.continuity;
-    delete previousDocument.fat_fish;
-    const fetchMock = vi.fn<typeof fetch>();
-    fetchMock.mockResolvedValueOnce(exportResponse(previousDocument)).mockResolvedValueOnce(
-      exportResponse(exportDocument(), {
-        'Content-Disposition': 'attachment; filename="nonbiriapi-account-export-v10.json"',
-      }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-
-    for (let index = 0; index < 2; index += 1) {
+  it.each([0, -1, 1.1, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid schema version %s even when the filename agrees',
+    async (schema_version) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        exportResponse(
+          { ...exportDocument(), schema_version },
+          {
+            'Content-Disposition': `attachment; filename="nonbiriapi-account-export-v${schema_version}.json"`,
+          },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
       await expect(
         productionAccountLifecycleAdapter.exportAccount({
           accountId: '1',
           elevatedToken: 'elevated_token',
         }),
       ).rejects.toMatchObject({ code: 'invalid_response' });
-    }
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('binds the attachment to the current account but leaves domain interpretation to the server', async () => {
     const document = populatedExportDocument();
