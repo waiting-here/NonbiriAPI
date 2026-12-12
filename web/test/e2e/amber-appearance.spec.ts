@@ -67,7 +67,17 @@ for (const width of [1440, 390]) {
       .toBe(1037);
     const before = await still.boundingBox();
     const stage = await page.locator('.nb-art-stage').boundingBox();
-    expect(before!.height * (1516 / 1560)).toBeGreaterThan(width === 390 ? 520 : 590);
+    const characterHeight = before!.height * (1516 / 1560);
+    if (width === 390) {
+      // Mobile pages use a short cover. Keep the full figure prominent
+      // and the activities visible below it in the same viewport.
+      expect(stage!.height).toBeGreaterThan(844 * 0.3);
+      expect(stage!.height).toBeLessThan(844 * 0.36);
+      expect(characterHeight).toBeGreaterThan(stage!.height * 0.8);
+      expect(before!.y).toBeGreaterThan(stage!.y);
+    } else {
+      expect(characterHeight).toBeGreaterThan(590);
+    }
     expect(before!.x + before!.width).toBeLessThan(stage!.x + stage!.width - 8);
     expect(before!.y + before!.height).toBeLessThan(stage!.y + stage!.height);
     if (width === 1440) {

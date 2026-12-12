@@ -863,9 +863,14 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
     .nb-art-stage
     .nb-moment-backdrop:not([data-viewport='true'])
     .nb-moment-character {
-    height: calc(98% / var(--nb-moment-height-ratio, 1));
+    /* A percentage alone leaves only a few pixels above hair and umbrellas
+       on a short landscape cover. Keep that gap independent of the crop. */
+    height: calc(
+      (100% - var(--nb-space-2) - var(--nb-moment-foot-room, 0px)) /
+        var(--nb-moment-height-ratio, 1)
+    );
     top: auto;
-    bottom: 0;
+    bottom: var(--nb-moment-foot-room, 0px);
   }
 }
 /* In a group painting a right gutter would reserve only one of the faces. */

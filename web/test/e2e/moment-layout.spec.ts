@@ -21,6 +21,8 @@ const examples = new Set([
   'f-chatgpt',
   'g-gemini',
   'h-chatgpt',
+  'i-gemini',
+  'j-chatgpt',
   'r-chatgpt',
   's-chatgpt',
   's-claude',
