@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
@@ -127,4 +128,23 @@ func TestDonorRestrictionsAgreeAcrossCatalogRuntimeAndKeyModels(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Discord freeze preserves bindings and other donors", func(t *testing.T) {
+		dbfixture.FreezeDiscord(t, env.store.DB(), owners[0])
+		snapshot, err := env.service.snapshot(ctx, modelID, now, false, nil, connectorcontract.OperationChatCompletions)
+		if err != nil || len(snapshot.Candidates()) != 1 || snapshot.Candidates()[0].DonationKeyID != keys[1] {
+			t.Fatalf("unfrozen donor should remain available: %+v %v", snapshot.Candidates(), err)
+		}
+		dbfixture.FreezeDiscord(t, env.store.DB(), owners[1])
+		available, err := env.service.ListAvailableModels(ctx, env.caller, now, 100)
+		if err != nil || len(available) != 0 {
+			t.Fatalf("all donors frozen: %+v %v", available, err)
+		}
+		if _, err := env.store.DB().Exec("UPDATE discord_access_checks SET status='allow'"); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err = env.service.snapshot(ctx, modelID, now, false, nil, connectorcontract.OperationChatCompletions)
+		if err != nil || len(snapshot.Candidates()) != 2 {
+			t.Fatalf("original bindings not restored: %+v %v", snapshot.Candidates(), err)
+		}
+	})
 }

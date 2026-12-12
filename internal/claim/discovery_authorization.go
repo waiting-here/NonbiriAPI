@@ -89,8 +89,9 @@ JOIN discovery_source_states s ON s.source_revision_id=r.source_revision_id AND 
 JOIN accepted_operations op ON op.id=r.operation_id
 WHERE r.operation_id=? AND r.source_revision_id=? AND r.credential_version_id=? AND r.state='checking'
 AND r.authorization_kind=? AND COALESCE(r.authorization_use_id,0)=? AND COALESCE(r.authorization_use_revision_id,0)=?
-AND op.state IN ('accepted','running'))`, operationID, source.SourceRevisionID, source.CredentialVersionID,
-		source.Purpose, source.DonationUseID, source.UseApprovedRevisionID).Scan(&available)
+AND op.state IN ('accepted','running')
+AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=?))`, operationID, source.SourceRevisionID, source.CredentialVersionID,
+		source.Purpose, source.DonationUseID, source.UseApprovedRevisionID, source.OwnerUserID).Scan(&available)
 	if err != nil {
 		return err
 	}

@@ -68,6 +68,7 @@ Copy [admin.env.example](../admin.env.example) to a private path outside the che
 | `NONBIRI_ADMIN_USERNAME` | yes | single administrator username |
 | `NONBIRI_ADMIN_PASSWORD` | yes | single administrator password; changing it and restarting revokes old admin sessions |
 | `NONBIRI_MASTER_KEY_FILE` or `NONBIRI_MASTER_KEY` | exactly one | 32-byte encryption root; the file form is preferred for production |
+| `NONBIRI_DISCORD_BOT_TOKEN` | no | Raw Discord bot token for optional membership checks and administrator name lookup. Keep this in the service environment. |
 | `NONBIRI_DISCORD_CLIENT_ID` | yes | Discord OAuth application ID |
 | `NONBIRI_DISCORD_CLIENT_SECRET` | yes | Discord OAuth application secret |
 | `NONBIRI_DISCORD_OAUTH_SCOPES` | no | provider scope override; default `identify guilds.members.read` |
@@ -178,9 +179,8 @@ The administrator station exposes the following authoritative keys. Unknown keys
 | `default_per_endpoint_concurrency` | integer `[1,100000]` | 8 per normalized base URL |
 | `egress_global_concurrency` | integer `[1,100000]` | 32 across all outbound requests |
 | `anthropic_default_max_tokens` | nullable integer `[1,2147483647]` | raw `null`; effective fallback 65536 when an Anthropic attempt receives neither token-limit field; it is not a maximum for explicit values |
-| `discord_guild_id` | text, ≤128 bytes, blank allowed | required together with `discord_role_id` for registration and sign-in without an exemption |
-| `discord_role_id` | text, ≤128 bytes, blank allowed | required together with `discord_guild_id` for registration and sign-in without an exemption |
-| `discord_registered_user_gate_exempt` | boolean | false; exempts registered users from guild and role checks at their next sign-in, unless overridden per user |
+| `discord_access_rules` | text, empty or a JSON string | [Discord membership conditions](discord-access.md) and optional post-login checks |
+| `discord_registered_user_gate_exempt` | boolean | false by default. Exempts existing users from membership checks unless overridden per user |
 | `oauth_start_rate_limit` | integer `[0,1000]` | 10 starts per client IP; `0` disables the in-process layer |
 | `oauth_start_rate_window_seconds` | integer `[1,3600]` | 60-second window |
 | `oauth_start_rate_penalty_seconds` | integer `[0,3600]` | 60-second penalty; `0` disables the penalty duration |
@@ -285,15 +285,11 @@ Donated-key `max_concurrency` and `max_rpm` edit the same physical `endpoint_key
 
 ### Registration gate
 
-A brand-new account is accepted only when all of these are true:
+New accounts require open registration and a successful Discord membership check. Set a [membership rule](discord-access.md) before opening registration. With an empty rule, only exempt existing users can sign in through Discord. Existing accounts can sign in when registration is closed.
 
-1. `registration_open` is `true`;
-2. both `discord_guild_id` and `discord_role_id` are non-empty;
-3. Discord confirms membership in that guild and possession of that role.
+Administrators may enable `discord_registered_user_gate_exempt` globally or set `discord_gate_policy` in a user's profile to `inherit` (the default), `require`, or `exempt`. The per-user setting takes priority. Only administrators can change this setting through `PATCH /admin/api/users/{id}` in profile mode; stewards and users cannot change it. The current value is included in the user's account export and disappears with account deletion.
 
-If either ID is blank, registration and sign-in without an exemption cannot complete. Existing accounts can sign in while registration is closed, but by default must still satisfy the guild and role checks. Administrators may enable `discord_registered_user_gate_exempt` globally or set `discord_gate_policy` in a user's profile to `inherit` (the default), `require`, or `exempt`. The per-user setting takes priority. Only administrators can change this setting through `PATCH /admin/api/users/{id}` in profile mode; stewards and users cannot change it. The current value is included in the user's account export and disappears with account deletion.
-
-Changes apply at the next OAuth sign-in. Existing sessions and API keys keep their current lifetime and authority checks. Exemption never bypasses Discord identity verification, bans, blacklists, account deletion or new-registration requirements. Normal users may update their interface language and `game_profile_public` leaderboard preference through `PATCH /api/me`; endpoint quotas require administrator authority or `users.profile`. Steward inference-limit changes require `users.limits`, a strictly lower-level target and configured numeric bounds. See [steward permissions](steward-permissions.md).
+By default rules apply at the next OAuth sign-in. In bot enforcement mode the application checks eligibility for existing sessions and keys as well. Exemptions apply to both checks. Exemption never bypasses Discord identity verification, bans, blacklists, account deletion or new-registration requirements. Normal users may update their interface language and `game_profile_public` leaderboard preference through `PATCH /api/me`; endpoint quotas require administrator authority or `users.profile`. Steward inference-limit changes require `users.limits`, a strictly lower-level target and configured numeric bounds. See [steward permissions](steward-permissions.md).
 
 ### Mainstream channel catalog
 

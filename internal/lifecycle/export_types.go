@@ -89,6 +89,8 @@ type UserExport struct {
 	CharityProfilePublic           bool    `json:"charity_profile_public"`
 	CreatedAt                      int64   `json:"created_at"`
 	UpdatedAt                      int64   `json:"updated_at"`
+
+	DiscordAccess *DiscordAccessExport `json:"discord_access"`
 }
 
 type UsageExport struct {

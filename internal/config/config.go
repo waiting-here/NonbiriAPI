@@ -62,6 +62,7 @@ type Config struct {
 	masterVault         *secret.Vault
 	DiscordClientID     string
 	DiscordClientSecret string
+	DiscordBotToken     string
 	// DiscordOAuthScopes is an optional provider policy value. It is kept in
 	// startup configuration rather than persisted in user data because the
 	// exact scope policy remains configurable.
@@ -93,6 +94,7 @@ func Load() (*Config, error) {
 		AdminPassword:       os.Getenv("NONBIRI_ADMIN_PASSWORD"),
 		DiscordClientID:     os.Getenv("NONBIRI_DISCORD_CLIENT_ID"),
 		DiscordClientSecret: os.Getenv("NONBIRI_DISCORD_CLIENT_SECRET"),
+		DiscordBotToken:     os.Getenv("NONBIRI_DISCORD_BOT_TOKEN"),
 		DiscordOAuthScopes:  os.Getenv("NONBIRI_DISCORD_OAUTH_SCOPES"),
 	}
 
@@ -142,6 +144,9 @@ func Load() (*Config, error) {
 	}
 	if err := validateStartupAuthValue("NONBIRI_DISCORD_CLIENT_SECRET", c.DiscordClientSecret, 4096, false); err != nil {
 		errs = append(errs, "NONBIRI_DISCORD_CLIENT_SECRET: "+err.Error())
+	}
+	if err := validateStartupAuthValue("NONBIRI_DISCORD_BOT_TOKEN", c.DiscordBotToken, 4096, true); err != nil {
+		errs = append(errs, "NONBIRI_DISCORD_BOT_TOKEN: "+err.Error())
 	}
 	if err := validateStartupAuthValue("NONBIRI_DISCORD_OAUTH_SCOPES", c.DiscordOAuthScopes, 256, true); err != nil {
 		errs = append(errs, "NONBIRI_DISCORD_OAUTH_SCOPES: "+err.Error())

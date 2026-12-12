@@ -14,7 +14,7 @@ func TestBlacklistedIdentityCannotRegisterAndRemovalRestoresEligibility(t *testi
 	}
 	identity := DiscordIdentity{ID: id, Username: "blocked-fixture"}
 	member := GuildMember{Nick: "fixture", Roles: []string{"role-1"}}
-	user, token, _, err := f.runtime.registerUser(context.Background(), identity, member, "guild-1", "role-1")
+	user, token, _, err := f.runtime.registerUser(context.Background(), identity, singleGuildProof(t, member))
 	if !errors.Is(err, errSessionForbidden) || user != 0 || token != "" {
 		t.Fatalf("blocked registration=%d %v", user, err)
 	}
@@ -25,7 +25,7 @@ func TestBlacklistedIdentityCannotRegisterAndRemovalRestoresEligibility(t *testi
 	if _, err = f.store.DB().Exec("DELETE FROM discord_blacklist WHERE discord_id=?", id); err != nil {
 		t.Fatal(err)
 	}
-	user, token, _, err = f.runtime.registerUser(context.Background(), identity, member, "guild-1", "role-1")
+	user, token, _, err = f.runtime.registerUser(context.Background(), identity, singleGuildProof(t, member))
 	if err != nil || user <= 0 || token == "" {
 		t.Fatalf("restored registration=%d %v", user, err)
 	}

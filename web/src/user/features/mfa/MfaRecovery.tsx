@@ -8,7 +8,7 @@ import {
 } from '@shared/charityManagement';
 import { Button, Note } from '@shared/components/ui';
 import { isMfaRequired } from '@shared/query/http';
-import { observeMfaRequired } from '@shared/query/mfaRequired';
+import { observeSessionChallenge } from '@shared/query/sessionChallenge';
 import { useUserSession } from '../../data';
 import { MfaChallenge } from './MfaChallenge';
 
@@ -22,15 +22,23 @@ export function MfaRecovery({ children }: { children: ReactNode }) {
   const [recovered, setRecovered] = useState<StationSessionSnapshot | null>(null);
   useEffect(
     () =>
-      observeMfaRequired(() => {
+      observeSessionChallenge(() => {
         let snapshot: StationSessionSnapshot;
         try {
           snapshot = captureStationSession(client, 'steward');
         } catch {
           return;
         }
-        return () => {
+        return (code) => {
           if (!stationSessionMatches(client, 'steward', snapshot)) return;
+          if (code !== 'mfa_required') {
+            // A late denial must not freeze an account that has already recovered.
+            void client.refetchQueries(
+              { queryKey: ['user', 'session'], exact: true },
+              { cancelRefetch: false },
+            );
+            return;
+          }
           setRecovered(null);
           setPending(snapshot);
           setOpen(true);

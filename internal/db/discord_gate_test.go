@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"testing"
+
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 )
 
 func TestDiscordGatePolicyPreservesAccountAndConfiguration(t *testing.T) {
@@ -20,7 +22,7 @@ func TestDiscordGatePolicyPreservesAccountAndConfiguration(t *testing.T) {
 	}
 	userID := hostileInsertUser(t, database, "gate-account", 0, 0)
 	hostileMustExec(t, database, "UPDATE users SET username='gate-account' WHERE id=?", userID)
-	hostileMustExec(t, database, "UPDATE site_config SET value='preserved-guild',updated_at=42 WHERE key='discord_guild_id'")
+	hostileMustExec(t, database, "UPDATE site_config SET value=?,updated_at=42 WHERE key='discord_access_rules'", discordgate.Single("preserved-guild", "role"))
 	for range 2 {
 		var policy, name, exempt, guild string
 		var updated int
@@ -30,7 +32,7 @@ func TestDiscordGatePolicyPreservesAccountAndConfiguration(t *testing.T) {
 		if err := database.QueryRow(`SELECT value FROM site_config WHERE key='discord_registered_user_gate_exempt'`).Scan(&exempt); err != nil || exempt != "0" {
 			t.Fatal("upgrade default is not strict", exempt, err)
 		}
-		if err := database.QueryRow(`SELECT value,updated_at FROM site_config WHERE key='discord_guild_id'`).Scan(&guild, &updated); err != nil || guild != "preserved-guild" || updated != 42 {
+		if err := database.QueryRow(`SELECT value,updated_at FROM site_config WHERE key='discord_access_rules'`).Scan(&guild, &updated); err != nil || guild != discordgate.Single("preserved-guild", "role") || updated != 42 {
 			t.Fatal("existing gate configuration changed", guild, updated, err)
 		}
 		assertRetainedManifest(t, database, PinnedGenerationTwoManifestHash)

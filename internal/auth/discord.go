@@ -171,29 +171,30 @@ func (p *HTTPDiscordProvider) fetchGuildMember(ctx context.Context, token, guild
 		return GuildMember{}, ErrGuildRoleMismatch
 	}
 	var out struct {
-		Roles  []string `json:"roles"`
-		Nick   string   `json:"nick"`
-		Avatar string   `json:"avatar"`
+		Roles  []string        `json:"roles"`
+		Nick   json.RawMessage `json:"nick"`
+		Avatar json.RawMessage `json:"avatar"`
+		Code   json.RawMessage `json:"code"`
 	}
 	status, err := p.getJSON(ctx, "/users/@me/guilds/"+url.PathEscape(guild)+"/member", token, &out)
 	if err != nil {
 		return GuildMember{}, ErrProviderUnavailable
 	}
-	if status == 401 || status == 403 || status == 404 {
+	// An unavailable guild or an invalid OAuth scope does not prove a user
+	// left it. In particular an exclusion must not succeed in either case.
+	var code int
+	if status == http.StatusNotFound && json.Unmarshal(out.Code, &code) == nil && code == 10007 {
 		return GuildMember{}, nil
 	}
-	if status != 200 {
+	if status != http.StatusOK || out.Roles == nil {
 		return GuildMember{}, ErrProviderUnavailable
 	}
-	if len(out.Roles) > maxDiscordRoleIDs || !validateBoundedText(out.Nick, maxUsernameBytes, true) || !validateBoundedText(out.Avatar, 1024, true) {
-		return GuildMember{}, ErrInvalidIdentity
-	}
-	for _, r := range out.Roles {
-		if !validateBoundedText(r, 128, false) {
-			return GuildMember{}, ErrInvalidIdentity
-		}
-	}
-	return GuildMember{Nick: out.Nick, Avatar: out.Avatar, Roles: out.Roles}, nil
+	// Optional display fields are not evidence of role membership.
+	var member GuildMember
+	member.Roles = out.Roles
+	_ = json.Unmarshal(out.Nick, &member.Nick)
+	_ = json.Unmarshal(out.Avatar, &member.Avatar)
+	return member, nil
 }
 
 func (p *HTTPDiscordProvider) getJSON(ctx context.Context, path, token string, dst any) (int, error) {

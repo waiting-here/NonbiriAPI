@@ -12,6 +12,11 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
+const eligibleQueueUser = `EXISTS(SELECT 1 FROM users u WHERE u.id=q.user_id
+  AND u.is_admin=0 AND u.discord_id IS NOT NULL AND u.discord_id<>''
+  AND (u.is_banned=0 OR u.banned_until<=?)
+  AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=u.id))`
+
 func (s *Service) match(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
 	maintenance, err := maintenanceOn(ctx, tx)
 	if err != nil || maintenance {
@@ -21,7 +26,7 @@ func (s *Service) match(ctx context.Context, tx *sql.Tx, now int64) (bool, error
 	if err != nil || !cfg.Enabled {
 		return false, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+queueColumns+` FROM game_duel_queue q WHERE game_key=? AND deadline>? AND EXISTS(SELECT 1 FROM users u WHERE u.id=q.user_id AND u.is_admin=0 AND u.discord_id IS NOT NULL AND u.discord_id<>'' AND (u.is_banned=0 OR u.banned_until<=?)) ORDER BY created_at,id LIMIT 4096`, s.rules.ID(), now, now)
+	rows, err := tx.QueryContext(ctx, `SELECT `+queueColumns+` FROM game_duel_queue q WHERE game_key=? AND deadline>? AND `+eligibleQueueUser+` ORDER BY created_at,id LIMIT 4096`, s.rules.ID(), now, now)
 	if err != nil {
 		return false, err
 	}

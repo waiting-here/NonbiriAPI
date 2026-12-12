@@ -18,11 +18,11 @@ const visiblePeer = ` (u.is_banned=0 OR (u.banned_until IS NOT NULL AND u.banned
 const publicProfile = `COALESCE(pref.game_profile_public,u.game_profile_public)`
 
 func (w *world) accessible(door string) (*resident, error) {
-	return w.residentAtDoor(door, true)
+	return w.residentAtDoor(door, true, visiblePeer)
 }
 
-func (w *world) residentAtDoor(door string, openOnly bool) (*resident, error) {
-	query := "SELECT h.user_id" + peerFrom + "WHERE h.door=? AND " + visiblePeer
+func (w *world) residentAtDoor(door string, openOnly bool, eligibility string) (*resident, error) {
+	query := "SELECT h.user_id" + peerFrom + "WHERE h.door=? AND " + eligibility
 	if openOnly {
 		query += " AND h.is_open=1"
 	}

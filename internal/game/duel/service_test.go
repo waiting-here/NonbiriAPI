@@ -482,3 +482,19 @@ func warmReaders(t *testing.T, database *sql.DB) {
 		}
 	}
 }
+
+func TestDiscordFreezeReleasesQueueBeforeDuel(t *testing.T) {
+	f := newFixture(t, "bidding")
+	f.enqueue(0, 0)
+	f.enqueue(1, 1)
+	dbfixture.FreezeDiscord(t, f.db, f.users[0])
+	f.tick()
+	if h := f.read(1); h.Queue == nil || h.Current != nil {
+		t.Fatal("the other player should still be waiting")
+	}
+	var queued int
+	if err := f.db.QueryRow("SELECT COUNT(*) FROM game_duel_queue WHERE user_id=?", f.users[0]).Scan(&queued); err != nil || queued != 0 {
+		t.Fatalf("frozen player's queue: %d %v", queued, err)
+	}
+	f.ledger()
+}

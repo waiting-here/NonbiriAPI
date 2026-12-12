@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	blueconfig "github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
@@ -149,8 +150,7 @@ func buildGenerationTwoConfigCatalog() map[string]generationTwoConfigSpec {
 		"global_rpm":                         uintSpec(formatGenerationTwoUint(uint64(ratelimit.DefaultRPMGlobalLimit)), 1, 4096),
 		"default_per_endpoint_concurrency":   uintSpec(formatGenerationTwoUint(uint64(egress.DefaultPerEndpointConcurrency)), 1, 100000),
 		"egress_global_concurrency":          uintSpec(formatGenerationTwoUint(uint64(egress.DefaultGlobalConcurrency)), 1, 100000),
-		"discord_guild_id":                   textSpec("", 128, true),
-		"discord_role_id":                    textSpec("", 128, true),
+		discordgate.ConfigKey:                textSpec("", discordgate.MaxBytes, true),
 		"oauth_start_rate_limit":             uintSpec(formatGenerationTwoUint(uint64(ratelimit.DefaultOAuthStartRateLimit)), 0, 1000),
 		"oauth_start_rate_window_seconds":    uintSpec(formatGenerationTwoUint(uint64(ratelimit.DefaultOAuthStartRateWindowSeconds)), 1, 3600),
 		"oauth_start_rate_penalty_seconds":   uintSpec(formatGenerationTwoUint(uint64(ratelimit.DefaultOAuthStartRatePenaltySeconds)), 0, 3600),
@@ -398,6 +398,10 @@ func validateGenerationTwoText(value string, maxBytes, maxRunes int, allowEmpty,
 }
 
 func validateGenerationTwoConfigValue(key, value string) error {
+	if key == discordgate.ConfigKey && value != "" {
+		_, err := discordgate.Parse(value)
+		return err
+	}
 	if key == "default_locale" {
 		return errors.New("deleted site configuration key")
 	}

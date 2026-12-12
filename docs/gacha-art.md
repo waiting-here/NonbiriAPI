@@ -4,6 +4,9 @@ This standard applies to every existing and future Gacha Simulator card. Rarity 
 
 ## Content classification
 
+
+All five original Gacha Simulator characters (ChatGPT, Claude, DeepSeek, Gemini and GLM) are adult women aged 18 or older. Their ages are the same in the regular and chibi art styles.
+
 `internal/artwork/catalog.json` is the shared Go and browser classification
 registry. Every card, illustration, cover and appearance has an explicit
 `general` or `r18` rating. Sweet Hide-and-Seek's two cards, theme illustration

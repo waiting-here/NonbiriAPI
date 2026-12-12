@@ -272,6 +272,7 @@ func (service *Service) recoveryQueueIDs(ctx context.Context, now int64, limit i
 	}
 	rows, err := service.readDatabase.QueryContext(ctx, `SELECT q.id FROM game_rps_queue q JOIN users u ON u.id=q.user_id
 WHERE q.deadline<=? OR u.is_admin<>0 OR (u.is_banned<>0 AND (u.banned_until IS NULL OR u.banned_until>?))
+OR EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=u.id)
 OR (q.mode='quick' AND ?) OR (q.mode='standard' AND ?) OR (q.mode='deathmatch' AND ?)
 ORDER BY q.deadline,q.created_at,q.id LIMIT ?`, now, now, disabled[game.RPSModeQuick], disabled[game.RPSModeStandard], disabled[game.RPSModeDeathmatch], limit)
 	if err != nil {

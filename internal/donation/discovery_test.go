@@ -17,6 +17,7 @@ import (
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector"
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 )
 
@@ -517,5 +518,24 @@ func TestManagedDiscoveryPendingReplacementInterruptsCompletion(t *testing.T) {
 	var count int
 	if err = f.store.DB().QueryRow("SELECT state,safe_class,model_count FROM discovery_runs WHERE operation_id=?", accepted.Value.OperationID).Scan(&state, &safe, &count); err != nil || state != "failed" || safe != "interrupted" || count != 0 {
 		t.Fatalf("obsolete pending result: %s %s %d %v", state, safe, count, err)
+	}
+}
+
+func TestManagedDiscoverySkipsFrozenDonor(t *testing.T) {
+	f := newDiscoveryFixture(t, false)
+	dbfixture.FreezeDiscord(t, f.store.DB(), f.owner)
+	if _, err := f.start(t, "admin", f.admin, 'G'); !errors.Is(err, resources.ErrResourceLocked) {
+		t.Fatalf("frozen discovery start: %v", err)
+	}
+	page, err := f.service.selectDiscoveries(t.Context(), reviewerAdmin, 0, 0, "")
+	if err != nil || len(page.Items) != 0 || f.rail.calls.Load() != 0 {
+		t.Fatalf("frozen discovery: %+v err=%v dispatched=%d", page, err, f.rail.calls.Load())
+	}
+	if _, err := f.store.DB().Exec("UPDATE discord_access_checks SET status='allow' WHERE user_id=?", f.owner); err != nil {
+		t.Fatal(err)
+	}
+	page, err = f.service.selectDiscoveries(t.Context(), reviewerAdmin, 0, 0, "")
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("restored discovery: %+v %v", page, err)
 	}
 }

@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { SettingsPage } from './SettingsPage';
 import type { SiteConfigBundle, SiteConfigCatalogEntry } from '../features/operations/core';
@@ -69,6 +69,121 @@ beforeEach(() => {
     },
   );
   api.patchSiteSettings.mockClear();
+});
+
+describe('Discord access rules', () => {
+  const serverId = '112233445566778899';
+  const roleId = '998877665544332211';
+  async function editor(
+    withBot: boolean,
+    issues: { retry_at?: number; unavailable_guilds?: string[] } = {},
+  ) {
+    bundle.values = { discord_access_rules: '' };
+    bundle.catalog = [
+      {
+        ...entry(
+          'discord_access_rules',
+          'access',
+          pair('Discord access rules', 'Discord 准入条件'),
+        ),
+        type: 'text',
+        maximum: 65536,
+        raw_default: '',
+        effective_fallback: '',
+      },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        Response.json({
+          ...issues,
+          configured: withBot,
+          connected: withBot,
+          allowed: 2,
+          denied: 3,
+          unknown: 0,
+          last_event_at: 0,
+          last_check_at: 0,
+          guild: url.includes('guild_id=' + serverId)
+            ? {
+                id: serverId,
+                name: 'Library',
+                roles: [
+                  { id: roleId, name: 'Reader' },
+                  { id: '20', name: 'Staff' },
+                ],
+              }
+            : undefined,
+        }),
+      ),
+    );
+    const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    fireEvent.change(await screen.findByLabelText('Server ID'), { target: { value: serverId } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Role ID' }), {
+      target: { value: roleId },
+    });
+    return view.user;
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows bot retry time and names for affected servers while manual edits remain available', async () => {
+    const user = await editor(true, {
+      retry_at: 1_900_000_000,
+      unavailable_guilds: [serverId, '77'],
+    });
+    await user.type(screen.getByLabelText('Server name'), 'Library');
+    expect(await screen.findByText(/Discord is rate limiting requests/)).toBeVisible();
+    expect(screen.getByText('Library · 112233445566778899')).toBeVisible();
+    expect(screen.getByText('77')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save all changes' })).toBeEnabled();
+  });
+  it('saves hand-entered names and presents the change without JSON', async () => {
+    const user = await editor(false);
+    await screen.findByText('No bot configured. Sign-in checks still work.');
+    await user.type(screen.getByLabelText('Server name'), 'Library');
+    await user.type(screen.getByLabelText('Role name'), 'Reader');
+    await user.click(screen.getByRole('button', { name: 'Save all changes' }));
+    const review = within(screen.getByRole('alertdialog'));
+    expect(review.getByText(/Reader · 998877665544332211/)).toBeInTheDocument();
+    expect(review.queryByText(/guild_id/)).not.toBeInTheDocument();
+    await user.click(review.getByRole('button', { name: 'Save all changes' }));
+    await waitFor(() => expect(api.patchSiteSettings).toHaveBeenCalledTimes(1));
+    const saved = JSON.parse(api.patchSiteSettings.mock.calls[0][0].values.discord_access_rules);
+    expect(saved.guilds).toEqual([
+      { id: serverId, name: 'Library', mode: 'login', roles: [{ id: roleId, name: 'Reader' }] },
+    ]);
+    expect(saved.rule.children[0]).toEqual({ op: 'role', guild_id: serverId, role_id: roleId });
+  });
+  it('loads names for a pasted role, combines servers, and guards against admitting outsiders', async () => {
+    const user = await editor(true);
+    await user.click(await screen.findByRole('button', { name: 'Look up names' }));
+    await user.click(await screen.findByRole('button', { name: 'Use Discord names' }));
+    expect(screen.getByLabelText('Role name')).toHaveValue('Reader');
+    await user.selectOptions(screen.getByLabelText('Condition'), 'excluded');
+    expect(screen.getByRole('button', { name: 'Save all changes' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.change(screen.getAllByLabelText('Server ID')[1], { target: { value: '77' } });
+    await user.selectOptions(screen.getAllByLabelText('Verification')[1], 'events');
+    await user.click(screen.getByRole('button', { name: 'Add group' }));
+    await user.selectOptions(screen.getAllByLabelText('Condition')[1], 'member');
+    await user.selectOptions(screen.getAllByLabelText('Server')[1], '1');
+    await user.click(screen.getByRole('button', { name: 'Save all changes' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Save all changes' }),
+    );
+    await waitFor(() => expect(api.patchSiteSettings).toHaveBeenCalledTimes(1));
+    const saved = JSON.parse(api.patchSiteSettings.mock.calls[0][0].values.discord_access_rules);
+    expect(saved.guilds[0].roles).toEqual([{ id: roleId, name: 'Reader' }]);
+    expect(saved.guilds[1].mode).toBe('events');
+    expect(saved.rule).toEqual({
+      op: 'all',
+      children: [
+        { op: 'role', guild_id: serverId, role_id: roleId, negate: true },
+        { op: 'any', children: [{ op: 'member', guild_id: '77' }] },
+      ],
+    });
+  });
 });
 
 describe('site settings discovery and saving', () => {

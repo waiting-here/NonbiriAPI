@@ -644,6 +644,10 @@ settlement, penalties or protocol completion.
 
 ### Temporary denied-sign-in reasons
 
+The [Discord access rules](discord-access.md) control registration, sign-in and optional continued access. `GET /api/session` and `GET /api/me` may include `user.discord_access`. The values `frozen` and `unavailable` identify a restricted user. Business calls return `403 discord_access_frozen` or `503 discord_access_unavailable` respectively. The same restrictions apply to CallerKeys. The account export includes the last recorded membership evidence when present. Account deletion removes it.
+
+The administrator-only `GET /admin/api/discord-access` returns bot configuration and connection flags, last event and check times, and decision counts. Optional `?guild_id=…` asks the bot for that server's name and roles. A failed lookup leaves local status readable and sets `lookup_error`. The bot token is never returned.
+
 After verified Discord OAuth refuses sign-in for an active ban or blacklist, `GET /api/auth/access-denied-reasons` uses a separate HttpOnly read-only cookie valid for five minutes. It creates no session or CallerKey authority. With no body and only an optional opaque `cursor`, it returns `{restricted,items,next_cursor?}` containing current reasons and applicable times, at most 20 items and 128 KiB per page. A lifted or expired restriction no longer appears. It omits operator identity and internal audit IDs; automatic reasons are localized from typed metadata, while manual and historical original text remains unchanged. Another Discord identity cannot use this grant.
 
 ### 3.1 Endpoints and keys

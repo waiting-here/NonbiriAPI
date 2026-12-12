@@ -17,7 +17,8 @@ const discoveryEligibleSQL = `d.status IN ('pending','approved') AND d.terminal_
  AND dk.enabled=1 AND dk.failure_disabled=0 AND k.enabled=1 AND e.enabled=1
  AND EXISTS(SELECT 1 FROM donation_key_memberships m WHERE m.donation_key_id=dk.id AND m.endpoint_key_id=k.id)
  AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions x WHERE x.endpoint_key_id=k.id)
-	AND (u.is_banned=0 OR (u.banned_until IS NOT NULL AND u.banned_until<=?) OR (u.banned_until IS NULL AND u.ban_kind='protective_inactivity'))
+ AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=u.id)
+ AND (u.is_banned=0 OR (u.banned_until IS NOT NULL AND u.banned_until<=?) OR (u.banned_until IS NULL AND u.ban_kind='protective_inactivity'))
  AND nbi_u128_remaining(dk.price_limit_mag,dk.price_used_mag,dk.price_reserved_mag,nbi_u128(0))<>nbi_u128(0)
  AND nbi_u128_remaining(dk.call_limit_mag,dk.calls_used,dk.calls_reserved,nbi_u128(0))<>nbi_u128(0)
  AND nbi_u128_remaining(dk.token_limit_mag,dk.tokens_used,dk.tokens_reserved,nbi_u128(0))<>nbi_u128(0)

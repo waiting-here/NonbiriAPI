@@ -43,7 +43,9 @@ func mergePublishFacts(left, right activities.PublishFacts) activities.PublishFa
 
 func (service *Service) loadMatchCandidates(ctx context.Context, tx *sql.Tx, mode string, now int64) ([]queueRecord, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT `+queueColumns+` FROM game_rps_queue
-WHERE mode=? AND deadline>? ORDER BY created_at,id LIMIT ?`, mode, now, matchCandidateLimit)
+WHERE mode=? AND deadline>?
+AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=game_rps_queue.user_id)
+ORDER BY created_at,id LIMIT ?`, mode, now, matchCandidateLimit)
 	if err != nil {
 		return nil, classifyDB(err)
 	}

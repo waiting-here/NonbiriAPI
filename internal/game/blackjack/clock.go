@@ -30,8 +30,14 @@ func (s *Service) progress(ctx context.Context, tx *sql.Tx, now int64, allowSeat
 	}
 	if err == nil {
 		if v.Phase == "seating" {
-			if !open {
-				list, err := sessionEntries(ctx, tx, v.ID)
+			dealDue := now >= v.StartedAt+engine.SeatingSeconds
+			if !open || dealDue {
+				// A seat is still refundable until the first deal.
+				filter := `session_id=? AND state='seated'`
+				if open {
+					filter += ` AND EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=game_blackjack_entries.user_id)`
+				}
+				list, err := entries(ctx, tx, filter, v.ID)
 				if err != nil {
 					return facts, err
 				}
@@ -43,10 +49,12 @@ func (s *Service) progress(ctx context.Context, tx *sql.Tx, now int64, allowSeat
 						facts.AccountIDs = append(facts.AccountIDs, e.User.Int64)
 					}
 				}
+			}
+			if !open {
 				if _, err := tx.ExecContext(ctx, `DELETE FROM game_blackjack_sessions WHERE id=?`, v.ID); err != nil {
 					return facts, err
 				}
-			} else if now >= v.StartedAt+engine.SeatingSeconds {
+			} else if dealDue {
 				list, err := sessionEntries(ctx, tx, v.ID)
 				if err != nil {
 					return facts, err

@@ -18,6 +18,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -114,8 +115,7 @@ func TestReadPublicConfigProjectsOnlyAllowlist(t *testing.T) {
 		{"default_per_endpoint_concurrency", "999"},
 		{"egress_global_concurrency", "999"},
 		{"default_endpoint_limit", "999"},
-		{"discord_guild_id", "secret-guild"},
-		{"discord_role_id", "secret-role"},
+		{discordgate.ConfigKey, discordgate.Single("secret-guild", "secret-role")},
 		{"oauth_start_rate_limit", "999"},
 		{"oauth_start_rate_window_seconds", "999"},
 		{"oauth_start_rate_penalty_seconds", "999"},

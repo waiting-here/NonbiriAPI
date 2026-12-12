@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 )
 
 func newForagingFixture(t *testing.T) *stationFixture {
@@ -103,6 +105,21 @@ func TestForagingFindsFoodWhileKeepersAreOffline(t *testing.T) {
 		}
 		set(id, "is_open=1")
 	}
+	// The worker must recheck eligibility after selection and before writing.
+	dbfixture.FreezeDiscord(t, f.store.DB(), guest)
+	if len(plan(0)) != 0 {
+		t.Fatal("frozen guest selected")
+	}
+	if err := f.service.commitFoodVisit(t.Context(), pair); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.DB().Exec("DELETE FROM discord_access_checks WHERE user_id=?", guest); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(plan(0), pairs) {
+		t.Fatal("a stale selection sent the frozen guest away")
+	}
+
 	// A ban or a meal between the read-pool selection and the write must win.
 	if _, err := f.store.DB().Exec("UPDATE users SET is_banned=1 WHERE id=?", host); err != nil {
 		t.Fatal(err)

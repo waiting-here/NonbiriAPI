@@ -471,6 +471,9 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 	if document.User, document.Usage, document.LogSummary, err = coordinator.export.Identity.ExportIdentity(ctx, tx, request); err != nil {
 		return nil, err
 	}
+	if document.User.DiscordAccess, err = exportDiscordAccess(ctx, tx, userID); err != nil {
+		return nil, err
+	}
 	if document.Endpoints, document.CatalogPairs, document.Models, document.CallerKey, err = coordinator.export.Resources.ExportResources(ctx, tx, request); err != nil {
 		return nil, err
 	}

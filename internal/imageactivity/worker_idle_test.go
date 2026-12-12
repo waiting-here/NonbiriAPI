@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 )
 
 func TestIdleWorkerDoesNotWaitForWriter(t *testing.T) {
@@ -62,6 +64,27 @@ func TestQueueExpiryProbePreservesDeadlineAndRetry(t *testing.T) {
 	result, err := f.service.GetTask(f.ctx(f.user), f.user, task.ID)
 	if err != nil || result.Status != "cancelled" || result.ErrorCode == nil || *result.ErrorCode != "queue_timeout" || result.Refund != (Price{"2", "1"}) {
 		t.Fatalf("deadline refund: %+v %v", result, err)
+	}
+	f.checkLedger(t)
+}
+
+func TestDiscordFreezeRefundsBeforeImageDispatch(t *testing.T) {
+	f := newFixture(t)
+	f.configure(t)
+	task := f.submit(t, f.user, 1)
+	row, err := f.service.readTask(t.Context(), task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbfixture.FreezeDiscord(t, f.database, f.user)
+	for range 2 {
+		if err := f.service.dispatchHead(t.Context(), row.queueDeadline-1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := f.service.GetTask(f.ctx(f.user), f.user, task.ID)
+	if err != nil || result.Status != "cancelled" || result.ErrorCode == nil || *result.ErrorCode != "account_restricted" || result.Refund != (Price{"2", "1"}) {
+		t.Fatalf("access refund: %+v %v", result, err)
 	}
 	f.checkLedger(t)
 }

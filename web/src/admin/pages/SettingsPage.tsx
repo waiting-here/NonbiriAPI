@@ -25,6 +25,15 @@ import { Icon } from '@shared/components/Icon';
 import { MarkdownText } from '@shared/components/MarkdownText';
 import { MemoryDiff } from '@shared/agent/AgentParts';
 import './settings/settings.css';
+import { DiscordEditor } from './settings/DiscordEditor';
+import {
+  discordDraftError,
+  discordKey,
+  discordSummary,
+  readDiscordDraft,
+  serializeDiscord,
+  type DiscordDraft,
+} from './settings/discordRules';
 import { MaintenancePanel } from '@shared/operations/MaintenancePanel';
 import {
   adminCoreKeys,
@@ -234,7 +243,12 @@ const timezonePreview = (minutes: number) => {
   const absolute = Math.abs(minutes);
   return `UTC${minutes < 0 ? '-' : '+'}${String(Math.floor(absolute / 60)).padStart(2, '0')}:${String(absolute % 60).padStart(2, '0')}`;
 };
-type SettingDraft = { text: string; isNull: boolean; original: CatalogValue };
+type SettingDraft = {
+  discord?: DiscordDraft;
+  text: string;
+  isNull: boolean;
+  original: CatalogValue;
+};
 type EditorProps = {
   values: Record<string, CatalogValue>;
   drafts: Record<string, SettingDraft>;
@@ -246,6 +260,12 @@ type EditorProps = {
 };
 
 function parsedDraft(entry: SiteConfigCatalogEntry, draft: SettingDraft, t: TFunction) {
+  if (entry.key === discordKey && draft.discord) {
+    const error = discordDraftError(draft.discord, t);
+    if (error !== null) return { value: undefined, error };
+    const raw = serializeDiscord(draft.discord);
+    return parseSetting(entry, raw, false, t);
+  }
   const text =
     entry.type === 'text'
       ? draft.text.replace(/\r\n|\r/g, '\n')
@@ -351,13 +371,16 @@ function SettingField({
       <input {...props} {...inputProps} />
     );
   const size =
-    entry.type === 'text' || /url|origin|override|notice/.test(entry.key)
+    entry.key === discordKey ||
+    entry.type === 'text' ||
+    /url|origin|override|notice/.test(entry.key)
       ? 'long'
       : entry.type === 'integer' || entry.type === 'amount'
         ? 'short'
         : 'medium';
   const isMultiline = MULTILINE_KEYS.has(entry.key);
   const longOriginal =
+    entry.key === discordKey ||
     isMultiline ||
     (typeof draft.original === 'string' &&
       (draft.original.includes('\n') || draft.original.length > 80));
@@ -366,7 +389,16 @@ function SettingField({
       id={`site-setting-${entry.key}`}
       className={`nb-setting${size === 'long' ? ' nb-field--span' : ''}${dirty ? ' is-dirty' : ''}`}
     >
-      {entry.type === 'boolean' ? (
+      {entry.key === discordKey ? (
+        <DiscordEditor
+          draft={draft.discord ?? readDiscordDraft(draft.text)}
+          title={title}
+          help={entry.description[locale]}
+          disabled={busy}
+          error={dirty ? parsed.error : null}
+          onChange={(discord) => onEdit(entry.key, { ...draft, discord })}
+        />
+      ) : entry.type === 'boolean' ? (
         <Toggle
           label={title}
           description={entry.description[locale]}
@@ -404,7 +436,7 @@ function SettingField({
                     : scalar(entry.raw_default)}
           </p>
           {preview ? <p className="muted">{preview}</p> : null}
-          {entry.type === 'text' ? (
+          {entry.type === 'text' && entry.key !== discordKey ? (
             <p className="muted">
               {t('admin.settings.legalBytes', {
                 count: utf8Bytes(draft.text),
@@ -457,7 +489,7 @@ function SettingField({
 
             {draft.text === '0' ? <p className="muted">{entry.zero_semantics[locale]}</p> : null}
             {draft.isNull ? <p className="muted">{entry.null_semantics[locale]}</p> : null}
-            {!draft.isNull && draft.text === '' ? (
+            {!draft.discord && !draft.isNull && draft.text === '' ? (
               <p className="muted">{entry.empty_semantics[locale]}</p>
             ) : null}
           </Fold>
@@ -470,12 +502,15 @@ function SettingField({
             onClick={() =>
               onEdit(entry.key, {
                 ...draft,
+                discord: undefined,
                 text: entry.raw_default === null ? '' : String(entry.raw_default),
                 isNull: entry.raw_default === null,
               })
             }
           >
-            {t('admin.settings.restoreDefault')}
+            {entry.key === discordKey
+              ? t('admin.discord.clear')
+              : t('admin.settings.restoreDefault')}
           </Button>
         ) : null}
 
@@ -502,7 +537,12 @@ function SettingField({
         ) : null}
       </div>
       {isMultiline && !draft.isNull && draft.text.trim() ? (
-        <Fold plain lazy className="settings-markdown-preview" title={t('admin.settings.markdownPreview')}>
+        <Fold
+          plain
+          lazy
+          className="settings-markdown-preview"
+          title={t('admin.settings.markdownPreview')}
+        >
           <MarkdownText>{draft.text}</MarkdownText>
         </Fold>
       ) : null}
@@ -602,7 +642,11 @@ function Group({
         <Fields columns={2}>
           {entries.map((entry) => {
             if (used.has(entry.key)) return null;
-            if (!multiline.searching && legalEntries.length >= 2 && LEGAL_OVERRIDE_KEYS.includes(entry.key as never)) {
+            if (
+              !multiline.searching &&
+              legalEntries.length >= 2 &&
+              LEGAL_OVERRIDE_KEYS.includes(entry.key as never)
+            ) {
               legalEntries.forEach((item) => used.add(item.key));
               const hasPrivacy =
                 byKey.has('legal_privacy_override_zh') || byKey.has('legal_privacy_override_en');
@@ -612,8 +656,7 @@ function Group({
                 (multiline.legalDoc === 'privacy' && hasPrivacy) || !hasTerms ? 'privacy' : 'terms';
               const zhEntry = byKey.get(`legal_${doc}_override_zh`);
               const enEntry = byKey.get(`legal_${doc}_override_en`);
-              const lang =
-                (multiline.legalLang === 'zh' && zhEntry) || !enEntry ? 'zh' : 'en';
+              const lang = (multiline.legalLang === 'zh' && zhEntry) || !enEntry ? 'zh' : 'en';
               const activeEntry = (lang === 'zh' ? zhEntry : enEntry)!;
               const privacyDirty =
                 isEntryDirty('legal_privacy_override_zh') ||
@@ -662,7 +705,11 @@ function Group({
                 </div>
               );
             }
-            if (!multiline.searching && noticeEntries.length === 2 && DONATION_NOTICE_KEYS.includes(entry.key as never)) {
+            if (
+              !multiline.searching &&
+              noticeEntries.length === 2 &&
+              DONATION_NOTICE_KEYS.includes(entry.key as never)
+            ) {
               noticeEntries.forEach((item) => used.add(item.key));
               const zhEntry = byKey.get('charity_donation_notice_zh')!;
               const enEntry = byKey.get('charity_donation_notice_en')!;
@@ -986,6 +1033,10 @@ export function SettingsPage() {
     control.focus();
     field?.scrollIntoView?.({ block: 'center' });
   }, [activeGroup, legalDoc, legalLang, noticeLang, search]);
+  const onlyDiscord =
+    confirmation &&
+    Object.keys(confirmation.values).length === 1 &&
+    discordKey in confirmation.values;
   const dangerousChanges = editedGroups.some((name) => DANGEROUS_GROUPS.has(name));
   const saveDisabled =
     invalidDrafts.length > 0 ||
@@ -1281,10 +1332,16 @@ export function SettingsPage() {
           <ConfirmDialog
             open={confirmation !== null}
             danger
-            title={t('admin.settings.confirmTitle', {
-              defaultValue: 'Save settings requiring care?',
-            })}
-            description={t('admin.settings.dangerousDescription')}
+            title={
+              onlyDiscord
+                ? t('admin.discord.saveTitle')
+                : t('admin.settings.confirmTitle', {
+                    defaultValue: 'Save settings requiring care?',
+                  })
+            }
+            description={
+              onlyDiscord ? t('admin.discord.saveHelp') : t('admin.settings.dangerousDescription')
+            }
             confirmLabel={t('admin.settings.saveAll')}
             confirmDisabled={saveDisabled}
             busy={save.isPending}
@@ -1302,6 +1359,7 @@ export function SettingsPage() {
                   const beforeText = previous === null ? '' : String(previous);
                   const afterText = value === null ? '' : String(value);
                   const isLong =
+                    key === discordKey ||
                     MULTILINE_KEYS.has(key) ||
                     (typeof value === 'string' && (value.includes('\n') || value.length > 160)) ||
                     (typeof previous === 'string' &&
@@ -1313,7 +1371,14 @@ export function SettingsPage() {
                     >
                       <dt>{catalogLabels[key] ?? key}</dt>
                       <dd>
-                        {isLong ? (
+                        {key === discordKey ? (
+                          <div className="dc-review">
+                            <strong>{t('admin.discord.before')}</strong>
+                            <p>{discordSummary(beforeText, t)}</p>
+                            <strong>{t('admin.discord.after')}</strong>
+                            <p>{discordSummary(afterText, t)}</p>
+                          </div>
+                        ) : isLong ? (
                           <Fold
                             plain
                             defaultOpen={Object.keys(confirmation.values).length === 1}

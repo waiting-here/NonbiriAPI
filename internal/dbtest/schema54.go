@@ -250,7 +250,11 @@ func restoreReleasedOriginChecks(t *testing.T, d *sql.DB) {
 // RestoreSchema63Fixture reconstructs the v1.5.1 layout on a synthetic database.
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	if _, err := source.ExecContext(t.Context(), `DROP TRIGGER credit_wallet_history_insert;
+	if _, err := source.ExecContext(t.Context(), `DROP VIEW discord_frozen_users;
+DROP TABLE discord_access_checks;
+INSERT INTO site_config(key) VALUES('discord_guild_id'), ('discord_role_id');
+DELETE FROM site_config WHERE key='discord_access_rules';
+DROP TRIGGER credit_wallet_history_insert;
 DROP TRIGGER credit_wallet_history_delete;
 DROP TABLE credit_wallet_history;
 CREATE INDEX idx_credit_entries_history ON credit_entries(account_id,operation_id,line_no,delta_sign) WHERE account_kind_snapshot='user' AND delta_sign<>0;

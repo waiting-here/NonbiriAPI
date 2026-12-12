@@ -191,6 +191,9 @@ Unwritten adds a single ChatGPT card with animated light/dark site appearances;
 its limited-pool template remains unpublished. Amber Vow keeps its
 character beside desktop content, with matching static fallback and enhanced
 artwork; composition and source details are in the [art guide](docs/gacha-art.md).
+
+All five original Gacha Simulator characters (ChatGPT, Claude, DeepSeek, Gemini and GLM) are adult women aged 18 or older. Their ages are the same in the regular and chibi art styles.
+
 R-18 built-in artwork is disabled across the site by default and can be enabled
 by an administrator. Candidate lists label rated artwork, while permitted individual viewing
 stays unobstructed. Sweet Hide-and-Seek includes two adult-only R-18 limited SSR
@@ -324,6 +327,8 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 `-tags dist` embeds both built stations; without it, the binary serves development placeholders. [CONTRIBUTING](CONTRIBUTING.md) is the canonical entry for local checks, browser setup, shared fixtures, CI selection and protected-branch changes. Update implementation and affected tests together.
 
 ## Configure and deploy
+
+[Discord access rules](docs/discord-access.md) can combine server memberships, required roles and exclusions. Sign-in checks work without a bot. Communities that opt in can allow per-user queries or member events. Start in observation mode and review the results before enforcing the rules on existing sessions, API keys and donations.
 
 [First-run setup](docs/first-run-setup.md) covers private paths, the encryption key, Discord OAuth and public origins. Copy [admin.env.example](admin.env.example) outside the checkout, replace placeholders and load it before starting. Preserve the database with its matching key.
 

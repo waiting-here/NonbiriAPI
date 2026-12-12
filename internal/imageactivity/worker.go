@@ -228,7 +228,9 @@ func (s *Service) dispatchHead(ctx context.Context, now int64) error {
 		return nil
 	}
 	var first string
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM image_activity_tasks WHERE state='queued' ORDER BY accepted_seq LIMIT 1").Scan(&first); err != nil {
+	var frozen bool
+	if err = tx.QueryRowContext(ctx, `SELECT id, EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=image_activity_tasks.user_id)
+FROM image_activity_tasks WHERE state='queued' ORDER BY accepted_seq LIMIT 1`).Scan(&first, &frozen); err != nil {
 		return err
 	}
 	if first != row.id {
@@ -243,6 +245,8 @@ func (s *Service) dispatchHead(ctx context.Context, now int64) error {
 		code = "activity_paused"
 	} else if now >= current.queueDeadline {
 		code = "queue_timeout"
+	} else if frozen {
+		code = "account_restricted"
 	} else if err = eligibleUserTx(ctx, tx, current.user, now); err != nil {
 		if !errors.Is(err, authz.ErrUnauthorized) && !errors.Is(err, authz.ErrForbidden) {
 			return err

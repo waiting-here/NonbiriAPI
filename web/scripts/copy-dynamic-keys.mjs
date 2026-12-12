@@ -19,12 +19,7 @@ const charityModels = 'src/shared/components/charity/CharityModels.tsx';
 const charityPriceFields = 'src/shared/components/charity/PriceConfigFields.tsx';
 
 function charityRoleSource(key) {
-  const donationFields = [
-    'allStatuses',
-    'noDonations',
-    'noDonationsBody',
-    'statusFilter',
-  ];
+  const donationFields = ['allStatuses', 'noDonations', 'noDonationsBody', 'statusFilter'];
   const field = key.split('.').at(-1);
   const priceFields = [
     'discountEnabled',
@@ -1433,8 +1428,7 @@ dynamicCopyKeys.push(
         'model_request_body_limit_mib',
         'default_per_endpoint_concurrency',
         'egress_global_concurrency',
-        'discord_guild_id',
-        'discord_role_id',
+        'discord_access_rules',
         'discord_registered_user_gate_exempt',
         'oauth_start_rate_limit',
         'oauth_start_rate_window_seconds',

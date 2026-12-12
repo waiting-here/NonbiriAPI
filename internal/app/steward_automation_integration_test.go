@@ -185,7 +185,7 @@ func newAutomationFixture(t *testing.T) *automationFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	automation, err := newAutomationHandler(service, repository, f.app.forward.lifecycle, f.app.gate)
+	automation, err := newAutomationHandler(service, repository, f.app.forward.lifecycle, f.app.gate, f.app.discordAccess.Access)
 	if err != nil {
 		t.Fatal(err)
 	}

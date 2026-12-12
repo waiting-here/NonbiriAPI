@@ -1,4 +1,4 @@
-import { captureMfaRequiredHandlers } from '@shared/query/mfaRequired';
+import { captureSessionChallenge } from '@shared/query/sessionChallenge';
 import { requestLanguage } from '@shared/query/language';
 import { ApiError, isApiError } from '@shared/query/http';
 import { validateIdempotencyKey } from './normalizers';
@@ -65,7 +65,7 @@ export async function coreRawRequest(
   path: string,
   options: CoreRequestOptions = {},
 ): Promise<Response> {
-  const mfaHandlers = path.startsWith('/api/') ? captureMfaRequiredHandlers() : [];
+  const challenge = captureSessionChallenge(path);
   const { json, headers, ...init } = options;
   const requestHeaders = new Headers(headers);
   requestHeaders.set('Accept', 'application/json');
@@ -88,7 +88,7 @@ export async function coreRawRequest(
   }
   if (!response.ok) {
     const error = await apiError(response);
-    if (error.code === 'mfa_required') for (const notify of mfaHandlers) notify();
+    challenge(response.status, error.code);
     throw error;
   }
   return response;

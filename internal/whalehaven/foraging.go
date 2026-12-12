@@ -110,7 +110,8 @@ func forageEnabled(ctx context.Context, tx *sql.Tx) (bool, error) {
 }
 
 func (w *world) forager(door string, openOnly bool) (*resident, error) {
-	r, err := w.residentAtDoor(door, openOnly)
+	const eligibleForager = visiblePeer + ` AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=u.id)`
+	r, err := w.residentAtDoor(door, openOnly, eligibleForager)
 	if errors.Is(err, errUnavailable) {
 		return nil, nil
 	}

@@ -31,6 +31,9 @@ import (
 var adminCredentialPurpose = []byte("NonbiriAPI/admin-session-credential-generation/v1")
 
 type Runtime struct {
+	discordAccess                     func(context.Context, int64) string
+	discordRoleUnavailable            func(string) bool
+	onDiscordVerified                 DiscordVerified
 	db                                *sql.DB
 	managementLog                     *managementlog.Service
 	readDB                            *sql.DB
@@ -161,7 +164,7 @@ func NewRuntime(c RuntimeConfig) (*Runtime, error) {
 	if now == nil {
 		now = time.Now
 	}
-	r := &Runtime{db: c.Store.DB(), readDB: c.Store.ReadDB(), provider: c.Provider, clientID: c.DiscordClientID, redirectURI: redirect, siteOrigin: origin, adminUsername: c.AdminUsername, adminPassword: newAdminPasswordVerifier(c.AdminPassword), adminCredentialGeneration: generation, authorizer: c.Authorizer, maintenance: c.Maintenance, states: states, elevation: elev, oauthThrottle: oauthThrottle, adminThrottle: adminThrottle, now: now, idleTTL: idle, absoluteTTL: absolute, userMux: http.NewServeMux(), adminMux: http.NewServeMux(), routes: make(map[string]struct{})}
+	r := &Runtime{discordAccess: c.DiscordAccess, onDiscordVerified: c.OnDiscordVerified, discordRoleUnavailable: c.DiscordRoleUnavailable, db: c.Store.DB(), readDB: c.Store.ReadDB(), provider: c.Provider, clientID: c.DiscordClientID, redirectURI: redirect, siteOrigin: origin, adminUsername: c.AdminUsername, adminPassword: newAdminPasswordVerifier(c.AdminPassword), adminCredentialGeneration: generation, authorizer: c.Authorizer, maintenance: c.Maintenance, states: states, elevation: elev, oauthThrottle: oauthThrottle, adminThrottle: adminThrottle, now: now, idleTTL: idle, absoluteTTL: absolute, userMux: http.NewServeMux(), adminMux: http.NewServeMux(), routes: make(map[string]struct{})}
 	var codecOK bool
 	r.mfaCodec, codecOK = c.CredentialKeyDeriver.(secret.AccountMFACodec)
 	if !codecOK {
@@ -443,6 +446,10 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			return
 		}
 		w = httperr.WithAccountLanguage(w, p.language, strings.Join(req.Header.Values("Accept-Language"), ","), p.foregroundLanguage)
+		req = r.applyDiscordAccess(w, req, p.actor.UserID)
+		if req == nil {
+			return
+		}
 		if err := managementlog.SetIdentity(req.Context(), r.readDatabase(), p.actor.UserID, managementlog.SourceWeb); err != nil {
 			writeStableError(w, httperr.CodeInternal, "authentication failed")
 			return
@@ -494,6 +501,10 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 			return
 		}
 		w = httperr.WithAccountLanguage(w, p.language, strings.Join(req.Header.Values("Accept-Language"), ","), p.foregroundLanguage)
+		req = r.applyDiscordAccess(w, req, p.actor.UserID)
+		if req == nil {
+			return
+		}
 		requestContext, release, err := r.admitUserLifecycle(req.Context(), p.actor, false)
 		if err != nil {
 			r.writeUserLifecycleFailure(w, err)
