@@ -54,13 +54,19 @@ export function SaveBar({
     const bar = element.current;
     const parent = bar?.parentElement;
     if (!bar || !parent) return;
-    const check = () => keepEditorVisible(bar);
+    const check = () => {
+      // A pointer press focuses the target before the click. Moving a partially
+      // covered button at that point makes the release land on a different row.
+      if (!parent.matches(':active')) keepEditorVisible(bar);
+    };
     check();
     parent.addEventListener('focusin', check);
+    parent.addEventListener('click', check);
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
     sizes?.observe(bar);
     return () => {
       parent.removeEventListener('focusin', check);
+      parent.removeEventListener('click', check);
       sizes?.disconnect();
     };
   }, [visible]);

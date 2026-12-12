@@ -1055,7 +1055,7 @@
         "sessionHeaders": {
           "readOnly": "Some stored header rules cannot be edited here. You can save other model settings while keeping these rules.",
           "title": "Managed session headers",
-          "help": "Generate request header values automatically. Managed values override fixed and forwarded headers with the same name.",
+          "help": "Generated values override fixed or forwarded headers with the same name.",
           "name": "Header {{n}} name",
           "idle": "Idle expiry (seconds)",
           "format": "Random value format",
@@ -1063,7 +1063,7 @@
           "remove": "Remove header {{n}}",
           "add": "Add managed header",
           "saveHelp": "Saved with model settings. Forwarded and fixed headers are saved separately.",
-          "idleHelp": "Leave blank for 300 seconds. A positive value reuses a session for the same user and model until idle expiry. Use 0 to generate a new value for each request; internal retries keep that value.",
+          "idleHelp": "Each user keeps the same value for this model until the idle timeout. Leave blank for 300 seconds or enter 0 for a new value on each request. Internal retries keep the original value.",
           "opencodeSession": "OpenCode session ID (ses)",
           "opencodeMessage": "OpenCode message ID (msg)",
           "opencodePart": "OpenCode part ID (prt)",

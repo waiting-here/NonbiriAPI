@@ -319,6 +319,13 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
         await page.reload();
         if (personal)
           await page.getByRole('button', { name: core['models.editModel'], exact: true }).click();
+        const headerInset = await sessionFold.evaluate((summary) => {
+          const first = summary.parentElement!.querySelector('input')!;
+          return (
+            first.getBoundingClientRect().left - summary.parentElement!.getBoundingClientRect().left
+          );
+        });
+        expect(headerInset).toBeGreaterThanOrEqual(12);
         const idle = () => page.getByLabel(headers.idle, { exact: true }).first();
         await expect(idle()).toHaveValue('0');
         await expect(page.getByLabel(headers.idle, { exact: true }).nth(1)).toHaveValue('300');
@@ -335,6 +342,7 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
           await sessionFold.evaluate((element) => element.scrollIntoView({ block: 'start' }));
           await page.evaluate(() => window.scrollBy(0, -100));
           await page.screenshot({
+            animations: 'disabled',
             path: resolve(evidence, `${kind}-${width}-${theme}-session.png`),
           });
         }
@@ -357,10 +365,38 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
         await expect(page.getByLabel(headers.format, { exact: true }).first()).toHaveValue(
           'opencode_message',
         );
-        for (let i = 0; i < 2; i++)
-          await page
-            .getByRole('button', { name: headers.remove.replace('{{n}}', '1'), exact: true })
-            .click();
+        const removeFirst = page.getByRole('button', {
+          name: headers.remove.replace('{{n}}', '1'),
+          exact: true,
+        });
+        if (personal && width === 390) {
+          // The last 5px sit behind the sticky actions. A pointer must still
+          // click once, while keyboard focus should reveal the whole button.
+          const overlap = await removeFirst.evaluate((button) => {
+            const bar = button.closest('form')!.querySelector('.nb-savebar')!;
+            let parent = button.parentElement;
+            while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY))
+              parent = parent.parentElement;
+            const overlap = () =>
+              button.getBoundingClientRect().bottom - bar.getBoundingClientRect().top;
+            (parent ?? document.scrollingElement!).scrollTop += overlap() - 5;
+            return overlap();
+          });
+          expect(overlap).toBeCloseTo(5, 0);
+          if (theme === 'dark') {
+            await removeFirst.focus();
+            expect(
+              await removeFirst.evaluate((button) => {
+                const bar = button.closest('form')!.querySelector('.nb-savebar')!;
+                return button.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top;
+              }),
+            ).toBe(true);
+          }
+        }
+        for (let remaining = 1; remaining >= 0; remaining--) {
+          await removeFirst.click();
+          await expect(page.getByLabel(headers.idle, { exact: true })).toHaveCount(remaining);
+        }
         await saveModel().click();
         await expect.poll(() => f.current.session_headers).toEqual([]);
         if (personal)
@@ -404,6 +440,7 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
             .evaluate((element) => element.scrollIntoView({ block: 'start' }));
           await page.evaluate(() => window.scrollBy(0, -100));
           await page.screenshot({
+            animations: 'disabled',
             path: resolve(evidence, `${kind}-${width}-${theme}-adaptation.png`),
           });
         }
@@ -460,6 +497,7 @@ for (const kind of ['admin', 'steward'] as const) {
         await locator.evaluate((element) => element.scrollIntoView({ block: 'start' }));
         await page.evaluate(() => window.scrollBy(0, -100));
         await page.screenshot({
+          animations: 'disabled',
           path: resolve(evidence, `${kind}-${scenario.width}-${scenario.theme}-${suffix}.png`),
         });
       };

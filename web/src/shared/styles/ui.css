@@ -147,7 +147,7 @@
 .nb-fold--plain > summary {
   padding: var(--nb-space-2) 0;
 }
-.nb-fold--plain:not(:has(.nb-fold__meta)) > summary {
+.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) {
   width: fit-content;
   max-width: 100%;
   gap: var(--nb-space-2);
@@ -155,20 +155,20 @@
   margin-inline-start: calc(-1 * var(--nb-space-2));
   border-radius: var(--nb-radius-sm);
 }
-.nb-fold--plain:not(:has(.nb-fold__meta)) .nb-fold__title {
+.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) > .nb-fold__title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--nb-space-2);
 }
-.nb-fold--plain:not(:has(.nb-fold__meta)) > summary::after {
+.nb-fold--plain > summary:not(:has(> .nb-fold__meta))::after {
   margin-left: var(--nb-space-1);
 }
 .nb-fold--plain[open] > summary {
   border-bottom: 0;
   margin-bottom: 0;
 }
-.nb-fold--plain .nb-fold__body {
+.nb-fold--plain > .nb-fold__body {
   padding: var(--nb-space-2) 0 0;
 }
 
