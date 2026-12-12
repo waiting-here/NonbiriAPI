@@ -44,6 +44,28 @@ required version, the actual version when readable and the upgrade entry point.
 An empty placeholder file, partial database or orphaned sidecar is an error.
 The SQLite application ID stays `0x4E425249` and its `user_version` stays 2.
 
+## How much disk space is available for the upgrade?
+
+On a stopped working copy with its matching SQLite sidecars, get a quick
+snapshot before deciding whether to investigate individual tables.
+
+```sh
+python3 scripts/operations/database-size.py --summary-only /path/to/copy.sqlite
+```
+
+- `total_file_bytes` adds the file lengths on disk, including any WAL, shared
+  memory and rollback journal. Check the volume's available space separately.
+- `logical_bytes` counts the pages SQLite can see, including committed changes
+  in the WAL. Do not add it to the file lengths.
+- `freelist_bytes` is space SQLite can reuse inside the database. The filesystem
+  cannot use those pages for another file. Compare `nonfree_bytes` between
+  backups to see whether the occupied portion is growing.
+
+Omit `--summary-only` for a full breakdown by table and index, including
+unused space inside B-tree pages. This reads the database with SQLite's
+`dbstat` module and can take minutes. Neither mode checks integrity or
+estimates peak disk space. Keep the source audit and rehearsal below.
+
 ## One-time conversion
 
 [Rehearse against an isolated, consistent backup](deployment.md#manual-deployment-procedure).
