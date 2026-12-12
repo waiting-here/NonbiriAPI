@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '@shared/query/http';
+import { publicConfigOptions } from '@shared/query/publicConfig';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
@@ -830,6 +831,10 @@ export function SettingsPage() {
       const result = await patchSiteSettings(input, key);
       context.assertCurrent();
       await client.cancelQueries({ queryKey: adminCoreKeys.settings });
+      const artworkR18Disabled = input.values.artwork_r18_disabled;
+      const adminConfig = publicConfigOptions('/admin/api/config').queryKey;
+      if (typeof artworkR18Disabled === 'boolean')
+        await client.cancelQueries({ queryKey: adminConfig });
       context.commit(() => {
         client.setQueryData<SiteConfigBundle>(adminCoreKeys.settings, (current) =>
           current
@@ -840,6 +845,14 @@ export function SettingsPage() {
               }
             : current,
         );
+        if (typeof artworkR18Disabled === 'boolean') {
+          // The pool editor reads this projection even when the settings page has unmounted.
+          client.setQueryData(
+            adminConfig,
+            (current) => current && { ...current, artworkR18Disabled },
+          );
+          void client.invalidateQueries({ queryKey: adminConfig });
+        }
         setDrafts({});
       });
       return result;
