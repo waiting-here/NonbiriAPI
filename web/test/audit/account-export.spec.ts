@@ -162,6 +162,7 @@ test('account page downloads the current export with personal session-header set
       progress: {
         clears: { express: [], voyage: [], endless: [], bossrush: [], escort: [] },
         badges: [],
+        claimed_badges: [],
       },
       express_first_cleared: false,
       voyage_first_cleared: false,

@@ -473,6 +473,12 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
             </strong>
           )}
         </div>
+        <p className="nb-muted nb-small">
+          {t(
+            '六枚荣誉徽章各可手动领取 10 捐赠回馈，共 60。回馈金额固定，不另发积分。',
+            'Each of the six badges offers 10 donation credit on manual claim, for a total of 60. The amount is fixed and adds no wallet credits.',
+          )}
+        </p>
         <div className="whale-rewards__grid">
           {groups.map(([mode, name, goal]) => (
             <div className="whale-rewards__mode" key={mode} role="group" aria-label={name}>

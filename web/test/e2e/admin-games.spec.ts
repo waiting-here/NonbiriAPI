@@ -711,6 +711,7 @@ test('save all Blue Whale reward bands independently with the shared entry price
   };
   const entry = (key: string) => dialog.locator('input[name="bluewhale.' + key + '"]');
   await expect(dialog.getByRole('spinbutton')).toHaveCount(24);
+  await expect(dialog.getByText(/six badges.*10 donation credit.*total of 60/)).toBeVisible();
   await expect(entry('endless_first_clear_reward_a17')).toHaveAccessibleName(
     'Endless A17–A20 per level',
   );

@@ -16,7 +16,7 @@ async function setup(
     selectedID?: string;
     closures: (Voyage & RuleClosure)[];
   },
-  progress: HarborProgress = { clears: {}, badges: [] },
+  progress: HarborProgress = { clears: {}, badges: [], claimed_badges: [] },
 ) {
   await page.addInitScript((theme) => {
     localStorage.setItem('nb.lang', 'zh');
@@ -116,6 +116,122 @@ async function screenshot(page: Page, name: string) {
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: dir + '/bluewhale-' + name + '.png' });
+}
+
+for (const [width, height] of [
+  [1344, 900],
+  [844, 390],
+  [390, 844],
+] as const) {
+  test(
+    'claims one harbor honor by hand and keeps the other reminder at ' + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const history = {
+        clears: {},
+        badges: ['express_a10', 'voyage_a20', 'escort_3'],
+        claimed_badges: ['escort_3'],
+      };
+      const posts: string[] = [];
+      let confirm!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        confirm = resolve;
+      });
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname.endsWith('/badge-claims')) {
+          expect(request.method()).toBe('POST');
+          expect(request.postDataJSON()).toEqual({ badge: 'express_a10' });
+          posts.push(request.headers()['idempotency-key']);
+        }
+      });
+      const { frame, starts } = await setup(page, 'light', false, undefined, history);
+      await page.route('**/api/games/bluewhale/badge-claims', async (route) => {
+        if (posts.length === 1) return route.abort('failed');
+        await waiting;
+        history.claimed_badges.push('express_a10');
+        return route.fulfill({ json: { badge: 'express_a10', donation_credit: '10' } });
+      });
+      const shelf = frame.locator('#honors');
+      const due = shelf.locator('button.is-unclaimed');
+      const medal = shelf.getByRole('button', { name: /破晓流星/ });
+      const dialog = frame.getByRole('dialog');
+      const back = dialog.getByRole('button', { name: '回到港口' });
+      const claim = dialog.getByRole('button', { name: /领取/ });
+      await expect(due).toHaveCount(2);
+      await medal.scrollIntoViewIfNeeded();
+      await expect(medal).toHaveAccessibleName(/回馈待领取/);
+      await expect
+        .poll(() =>
+          medal
+            .locator('.honor-art')
+            .evaluate((el) => parseFloat(getComputedStyle(el, '::after').width)),
+        )
+        .toBeGreaterThan(4);
+      await screenshot(page, 'honors-' + width);
+      await shelf.getByRole('button', { name: /一矢穿潮/ }).click();
+      await expect(dialog.getByRole('status')).toContainText('解锁后可领取 10 捐赠回馈');
+      await expect(claim).toHaveCount(0);
+      await back.click();
+      await shelf.getByRole('button', { name: /万家归航/ }).click();
+      await expect(dialog.getByRole('status')).toHaveText('已领取 10 捐赠回馈');
+      await expect(claim).toHaveCount(0);
+      await back.click();
+      await medal.click();
+      await expect(claim).toHaveText('领取 10 捐赠回馈');
+      await expect(claim).toBeInViewport({ ratio: 0.99 });
+      // The sticky outer header can hide the title even when the button
+      // and dialog are fully inside the iframe.
+      const headerBottom = await page
+        .locator('.nb-user-header')
+        .evaluate((el) => el.getBoundingClientRect().bottom);
+      await expect
+        .poll(async () => (await dialog.boundingBox())?.y ?? -1)
+        .toBeGreaterThanOrEqual(headerBottom - 1);
+      await expect(back).toBeInViewport({ ratio: 0.99 });
+      await screenshot(page, 'honor-claim-' + width);
+      expect(posts).toHaveLength(0);
+      await claim.click();
+      await expect(claim).toHaveText('重试领取');
+      await expect(due).toHaveCount(2);
+      await page.keyboard.press('Escape');
+      await expect(medal).toBeFocused();
+      await medal.click();
+      await claim.click();
+      await expect(claim).toBeDisabled();
+      await expect.poll(() => posts.length).toBe(2);
+      expect(posts[0]).toBeTruthy();
+      expect(posts[1]).toBe(posts[0]);
+      await expect(due).toHaveCount(2);
+      if (width === 390) {
+        await back.click();
+        await medal.click();
+        await expect(claim).toBeDisabled();
+      }
+      confirm();
+      await expect(dialog.getByRole('status')).toHaveText(
+        width === 390 ? '已领取 10 捐赠回馈' : '+10 捐赠回馈 · 已入账',
+      );
+      await expect(claim).toHaveCount(0);
+      await expect(due).toHaveCount(1);
+      await screenshot(page, 'honor-paid-' + width);
+      await back.click();
+      await expect(medal).toBeFocused();
+      await page.reload();
+      await expect(medal).toHaveAccessibleName(/回馈已领取/);
+      await expect(due).toHaveCount(1);
+      await expect(due).toHaveAccessibleName(/四海长明/);
+      expect(posts).toHaveLength(2);
+      expect(starts).toEqual([]);
+      if (width === 844) {
+        await frame.locator('#challenge').click();
+        await expect(frame.locator('#sheet-title')).toBeVisible();
+        await expect
+          .poll(async () => (await frame.locator('#sheet').boundingBox())?.y ?? -1)
+          .toBeGreaterThanOrEqual(headerBottom - 1);
+        await screenshot(page, 'honor-challenge-landscape');
+      }
+    },
+  );
 }
 
 test('a failed sprite stays retryable across mode changes and a restored page can still sail', async ({
@@ -379,6 +495,7 @@ test('keeps A20 and the rule preference from the harbor through pause, guide and
   const { frame, start, starts } = await setup(page, 'dark', false, undefined, {
     clears: { express: Array.from({ length: 20 }, (_, i) => i) },
     badges: ['express_a10'],
+    claimed_badges: [],
   });
   await expect(frame.locator('#honors .is-earned')).toHaveCount(1);
   await frame.locator('#challenge').click();
@@ -452,6 +569,7 @@ test('replaying a recovered voyage uses its level and the price shown on the res
     {
       clears: { express: Array.from({ length: 17 }, (_, i) => i) },
       badges: [],
+      claimed_badges: [],
     },
   );
   await start.click();

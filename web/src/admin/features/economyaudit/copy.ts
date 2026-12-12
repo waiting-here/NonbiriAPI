@@ -97,6 +97,7 @@ const reasons: Record<string, readonly [channel: string | null, zh: string, en: 
   bluewhale_ticket: ['bluewhale', '门票', 'Entry ticket'],
   bluewhale_refund: ['bluewhale', '退还门票', 'Ticket refund'],
   bluewhale_reward: ['bluewhale', '首通奖励', 'First-clear reward'],
+  bluewhale_badge_reward: ['bluewhale', '徽章捐赠回馈', 'Badge donation credit'],
   catch_ticket: ['steadycatch', '门票', 'Entry ticket'],
   catch_refund: ['steadycatch', '退还门票', 'Ticket refund'],
   catch_reward: ['steadycatch', '首通奖励', 'First-clear reward'],

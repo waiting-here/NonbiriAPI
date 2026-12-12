@@ -225,7 +225,10 @@ function updateSurface() {
   if (recorded && screen === 'sailing' && viewport.active && !viewport.portrait)
     recorded.resize(bounds.width, bounds.height);
 }
-window.addEventListener('resize', updateSurface);
+window.addEventListener('resize', () => {
+  updateSurface();
+  if (panel !== 'none' || document.querySelector('.honor-view[open]')) viewport.reveal();
+});
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateSurface).observe($('sea'));
 let suspended = false;
 let requestedPortrait = false;
@@ -379,7 +382,12 @@ function homeControls() {
       intent.expectedPrice === undefined ? '' : ' · 原票价 ' + intent.expectedPrice + ' 积分';
     readout('terms', '上次买票还没收到结果' + price + '\n重试会查原来那张票，不会重复扣款。');
   } else readout('terms', entryTerms(mode, selected, platform, active, saved));
-  renderHonors($('honors'), platform.requests.state.progress?.badges ?? []);
+  const progress = platform.requests.state.progress;
+  renderHonors($('honors'), progress?.badges ?? [], {
+    claimed: progress?.claimed_badges ?? [],
+    claim: platform.open ? platform.claimBadge : undefined,
+    onOpen: viewport.reveal,
+  });
   platform.notifySound(prefs.sound);
 }
 // The station may receive new progress or a replacement save while a sheet is open.
@@ -830,7 +838,7 @@ function displayPanel(kind: Panel, focus = true) {
       '</div>' +
       options() +
       crystalGuide() +
-      `<div class="guide"><p><b>走位与自动开火</b><br>WASD 或方向键八向移动，也可在战场任意位置按住鼠标左键拖动虚拟摇杆；触屏直接用手指拖动。喷筒自动索敌，靠近晶片升级。</p><p><b>穿浪冲刺 · 错峰擦弹</b><br>空格（手机点右下角冲刺）沿朝向穿浪并避伤。<b>冲刺穿过亮起的敌招预警可触发「错峰擦弹」</b>：返还 1 秒冷却并狂攒 <code>&lt;think&gt;</code> 深度思考槽，满槽开启 6 秒刀刀暴击超算！攻击敌人时，只有打进强敌本体才加算力。</p><p><b>夜班抽签排期</b><br>急速一班，标准四班。每班先等 ${strongWait} 秒迎来精英，击破后再过 ${strongWait} 秒迎战首领。暂停、选卡和整备时停表。Esc 或 P 暂停。</p><p><b>夜班绩效</b><br>每攒满 ${fmt(scoreStep)} 实战分，生命上限 +${scoreHealth}，同时回 ${scoreHealth} 点血。暂停可看进度，接着深潜还能继续攒。结算加分不计入。</p><p><b>升级存档与无尽深潜</b><br>升级选卡时可联网保存并退出，下次点出航可免费续玩。每段最多一小时，想继续记得提前存档。标准四班通关可带着整套装备继续无尽深潜，共用一个存档位，成绩分榜。急速与标准各自从 A0 逐级解锁至 A${maxChallenge}。</p><p><b>首次达标和港口殊荣</b><br>各进阶首次通关、无尽首次清完第五班精英、连战击破首王、护航首次救回至少一批并抵港，各领一次通用积分。标准与无尽可在一局中分别领取。选卡保存退出、标准通关或结算时自动核验。急速和标准在 A10、A20 各有一枚通关徽章。点首页徽章可看获得条件。</p><p><b>首领连战 · 十王轮战</b><br>出港任选一套 Lv.12 成型流派，十位首领随机登场，杂兵不断从四周赶来，战间继承生命！每战前预告下一位拆招口诀，战间在「强化舰装（连升 2 级解锁紫卡觉醒）」与「船坞抢修（回 45% 生命）」间二选一。</p><p><b>护航救援 · 限时停靠</b><br>护送橙白救援艇沿 3 座航标驶向内湾码头：每站 28 秒停靠窗口内守满 18 秒救起遇险者并加固 15% 船血；见红线就冲刺拦船，击破截击精英或踩紧急修船单恢复 20% 船血，至少救回 1 批随船抵港获胜！</p><p><b>迷彩护盾</b><br>护盾能顶住 5 只敌人贴身，还会慢慢修船。拉开距离的敌人可能发现救援艇，蓄力 3.8 秒后撞碎护盾。过载 5 秒内全员追船，再中一撞立刻沉没。</p></div>` +
+      `<div class="guide"><p><b>走位与自动开火</b><br>WASD 或方向键八向移动，也可在战场任意位置按住鼠标左键拖动虚拟摇杆；触屏直接用手指拖动。喷筒自动索敌，靠近晶片升级。</p><p><b>穿浪冲刺 · 错峰擦弹</b><br>空格（手机点右下角冲刺）沿朝向穿浪并避伤。<b>冲刺穿过亮起的敌招预警可触发「错峰擦弹」</b>：返还 1 秒冷却并狂攒 <code>&lt;think&gt;</code> 深度思考槽，满槽开启 6 秒刀刀暴击超算！攻击敌人时，只有打进强敌本体才加算力。</p><p><b>夜班抽签排期</b><br>急速一班，标准四班。每班先等 ${strongWait} 秒迎来精英，击破后再过 ${strongWait} 秒迎战首领。暂停、选卡和整备时停表。Esc 或 P 暂停。</p><p><b>夜班绩效</b><br>每攒满 ${fmt(scoreStep)} 实战分，生命上限 +${scoreHealth}，同时回 ${scoreHealth} 点血。暂停可看进度，接着深潜还能继续攒。结算加分不计入。</p><p><b>升级存档与无尽深潜</b><br>升级选卡时可联网保存并退出，下次点出航可免费续玩。每段最多一小时，想继续记得提前存档。标准四班通关可带着整套装备继续无尽深潜，共用一个存档位，成绩分榜。急速与标准各自从 A0 逐级解锁至 A${maxChallenge}。</p><p><b>首次达标和港口殊荣</b><br>各进阶首次通关、无尽首次清完第五班精英、连战击破首王、护航首次救回至少一批并抵港，各领一次通用积分。标准与无尽可在一局中分别领取。选卡保存退出、标准通关或结算时自动核验。急速和标准各有 A10、A20 两枚徽章，连战和护航各有一枚。点港口带红点的徽章，手动领取 10 捐赠回馈。每枚限领一次，不另发积分。</p><p><b>首领连战 · 十王轮战</b><br>出港任选一套 Lv.12 成型流派，十位首领随机登场，杂兵不断从四周赶来，战间继承生命！每战前预告下一位拆招口诀，战间在「强化舰装（连升 2 级解锁紫卡觉醒）」与「船坞抢修（回 45% 生命）」间二选一。</p><p><b>护航救援 · 限时停靠</b><br>护送橙白救援艇沿 3 座航标驶向内湾码头：每站 28 秒停靠窗口内守满 18 秒救起遇险者并加固 15% 船血；见红线就冲刺拦船，击破截击精英或踩紧急修船单恢复 20% 船血，至少救回 1 批随船抵港获胜！</p><p><b>迷彩护盾</b><br>护盾能顶住 5 只敌人贴身，还会慢慢修船。拉开距离的敌人可能发现救援艇，蓄力 3.8 秒后撞碎护盾。过载 5 秒内全员追船，再中一撞立刻沉没。</p></div>` +
       '<div class="loot-guide">' +
       cargoIds
         .map(
@@ -1014,7 +1022,10 @@ function displayPanel(kind: Panel, focus = true) {
     for (const card of sheet.querySelectorAll<HTMLButtonElement>('[data-pick]'))
       card.disabled = true;
   }
-  if (changed) sheet.scrollTop = 0;
+  if (changed) {
+    sheet.scrollTop = 0;
+    viewport.reveal();
+  }
   if (
     (previousPanel === 'modifiers' || previousPanel === 'guide') &&
     kind === referenceParent &&
@@ -1413,7 +1424,8 @@ function report(v: Voyage) {
         'challenge' in h &&
         h.mode === run?.mode &&
         h.challenge === level &&
-        v.progress?.badges?.includes(h.id),
+        v.progress?.badges?.includes(h.id) &&
+        !v.progress.claimed_badges?.includes(h.id),
     );
     readout(
       'first-clear',
@@ -1421,9 +1433,22 @@ function report(v: Voyage) {
         level +
         ' 首通！' +
         (level === maxChallenge ? '终极挑战全通！' : '已解锁 A' + (level + 1)) +
-        (badge ? ' · 获得「' + badge.name + '」' : ''),
+        (badge ? ' · 获得「' + badge.name + '」，回港点徽章领回馈' : ''),
     );
     show('first-clear', true);
+  } else if (v.mark && (v.mode === 'bossrush' || v.mode === 'escort')) {
+    const badge = honors.find(
+      (h) =>
+        'progress' in h &&
+        h.mode === v.mode &&
+        h.progress === v.mark?.progress &&
+        v.progress?.badges.includes(h.id) &&
+        !v.progress.claimed_badges?.includes(h.id),
+    );
+    if (badge) {
+      readout('first-clear', '「' + badge.name + '」已点亮，回港点徽章领回馈');
+      show('first-clear', true);
+    }
   }
   recordStanding(v);
   refreshRepeatTicket();

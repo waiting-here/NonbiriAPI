@@ -18,7 +18,7 @@ type Wallets = { balance: string; game_balance: string };
 test.skip(process.env.NONBIRI_MANAGEMENT_BROWSER !== '1', 'Requires the management fixture.');
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-test('a paid retired voyage records its score without qualifying for a clear', async ({
+test('a returning player claims an old honor and a paid retired voyage records no new clear', async ({
   browser,
   request,
 }) => {
@@ -105,7 +105,38 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     if (visual) await page.screenshot({ path: `${visual}/whale-harbor.png` });
     await frame.locator('#honors .honor').first().click();
     await expect(frame.locator('.honor-view')).toContainText('急速航次 · 通关 A10');
-    await frame.locator('.honor-view button').click();
+    const dialog = frame.getByRole('dialog');
+    const claim = dialog.getByRole('button', { name: '领取 10 捐赠回馈', exact: true });
+    const close = dialog.getByRole('button', { name: '回到港口' });
+    await expect(claim).toHaveCount(0);
+    await close.click();
+
+    const donationCredit = async () =>
+      creditsToMilli(
+        (await read<{ user: { donation_credit: string } }>('/api/me')).user.donation_credit,
+      );
+    const creditBefore = await donationCredit();
+    const honor = frame.getByRole('button', { name: /^十王尽黯，/ });
+    await expect(honor).toHaveClass(/is-unclaimed/);
+    await honor.click();
+    await expect(claim).toBeEnabled();
+    expect(await donationCredit()).toBe(creditBefore);
+    await claim.click();
+    await expect(dialog.getByRole('status')).toContainText('+10 捐赠回馈');
+    await expect(claim).toHaveCount(0);
+    expect(await donationCredit()).toBe(creditBefore + 10_000n);
+    await expect(honor).not.toHaveClass(/is-unclaimed/);
+    expect(await read<Wallets>('/api/games')).toMatchObject({
+      balance: before.balance,
+      game_balance: before.game_balance,
+    });
+    if (visual) await page.screenshot({ path: `${visual}/whale-claim-receipt.png` });
+    await page.reload();
+    await expect(honor).toHaveAccessibleName(/已领取/);
+    await honor.click();
+    await expect(claim).toHaveCount(0);
+    await expect(dialog.getByRole('status')).toHaveText('已领取 10 捐赠回馈');
+    await close.click();
     await frame.locator('[data-mode="voyage"]').click();
     await frame.locator('#challenge').click();
     await frame.locator('[data-challenge-page="1"]').click();

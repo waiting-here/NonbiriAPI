@@ -184,7 +184,13 @@ describe('Overflow Harbor qualifying runs', () => {
           first_clear_reward: '10',
           payment: { general: '0', game: '5' },
         };
-        return { data: { current: null, sealed: [voyage], progress: { clears: {}, badges: [] } } };
+        return {
+          data: {
+            current: null,
+            sealed: [voyage],
+            progress: { clears: {}, badges: [], claimed_badges: [] },
+          },
+        };
       }
       throw new Error('Unexpected gameRequest: ' + url);
     });
@@ -268,7 +274,7 @@ it('finds both retired slots on demand and recovers an old local recording besid
       return {
         data: {
           current,
-          progress: { clears: {}, badges: [] },
+          progress: { clears: {}, badges: [], claimed_badges: [] },
           sealed: [],
           pending_closure: { ...paid, status: 'cancelled' },
         },

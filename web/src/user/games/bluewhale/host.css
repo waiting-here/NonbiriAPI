@@ -8,6 +8,12 @@
 .harbor-page > .nb-page-header {
   margin-bottom: 0;
 }
+/* Keep embedded dialogs inside the space below the sticky navigation.
+   Fullscreen and the immersive canvas still own the entire viewport. */
+.harbor-frame:not([data-harbor-immersive]):not(:fullscreen) {
+  max-height: calc(100dvh - 4.5rem);
+  scroll-margin-block-start: 4rem;
+}
 .harbor-frame {
   display: block;
   width: 100%;

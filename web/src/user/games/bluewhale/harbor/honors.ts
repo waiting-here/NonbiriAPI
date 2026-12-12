@@ -114,42 +114,150 @@ function seal(h: Honor, large = false) {
     ${h.mode === 'escort' ? '<path fill="#fffad5" d="m35 17 2 4 5 1-4 3 1 5-4-3-5 3 1-5-4-3 5-1zm30 0 2 4 5 1-4 3 1 5-4-3-5 3 1-5-4-3 5-1Z"/>' : ''}
   </svg>`;
 }
-function openHonor(host: HTMLElement, h: Honor, earned: boolean) {
-  const dialog = host.ownerDocument.createElement('dialog');
-  dialog.className = 'honor-view';
-  dialog.style.setProperty('--shine', h.tone);
-  dialog.setAttribute('aria-labelledby', 'honor-title');
-  dialog.innerHTML = `<div class="honor-art">${seal(h, true)}</div>
-    <div><small>${earned ? '已获殊荣' : '尚未获得 · 徽章预览'}</small>
-    <h2 id="honor-title">${h.name}</h2><strong>${h.goal}</strong><p>${h.line}</p>
-    <button class="ghost" type="button" autofocus>回到港口</button></div>`;
-  dialog.addEventListener('keydown', (e) => e.stopPropagation());
-  dialog.querySelector('button')?.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
-  host.append(dialog);
-  dialog.showModal();
+export interface HonorRewards {
+  claimed: readonly string[];
+  claim?: (id: Honor['id']) => Promise<'credited' | 'already'>;
+  onOpen?: () => void;
 }
-export function renderHonors(host: HTMLElement, badges: readonly string[]) {
-  const key = honors.map((h) => Number(badges.includes(h.id))).join('');
-  if (host.dataset.medals === key) return;
-  host.dataset.medals = key;
+
+// Keep the seal and the open dialog mounted when a background refresh or
+// another tab reports a claim. Only the controls and their labels change.
+function createShelf(host: HTMLElement) {
+  const doc = host.ownerDocument;
+  let unlocked: readonly string[] = [];
+  let rewards: HonorRewards = { claimed: [] };
+  const pending = new Set<string>();
+  const confirmed = new Set<string>();
+  let updateDialog: (() => void) | undefined;
   host.setAttribute('role', 'group');
   host.setAttribute('aria-label', '港口殊荣');
   host.innerHTML = '<div class="honor-label" aria-hidden="true">港口殊荣</div>';
-  for (const h of honors) {
-    const earned = badges.includes(h.id);
-    const button = host.ownerDocument.createElement('button');
+  const seals = honors.map((honor) => {
+    const button = doc.createElement('button');
     button.type = 'button';
-    button.className = 'honor' + (earned ? ' is-earned' : '');
-    button.style.setProperty('--shine', h.tone);
-    button.setAttribute(
-      'aria-label',
-      h.name + '，' + (earned ? '已获得' : '未获得') + '，' + h.goal,
-    );
+    button.className = 'honor';
+    button.style.setProperty('--shine', honor.tone);
     button.setAttribute('aria-haspopup', 'dialog');
-    button.title = h.goal;
-    button.innerHTML = `<span class="honor-art">${seal(h)}${earned ? '' : '<i aria-hidden="true"></i>'}</span><span>${h.name}</span>`;
-    button.addEventListener('click', () => openHonor(host, h, earned));
+    button.innerHTML = `<span class="honor-art">${seal(honor)}<i aria-hidden="true"></i></span><span>${honor.name}</span>`;
+    button.addEventListener('click', () => inspect(honor, button));
     host.append(button);
+    return { honor, button };
+  });
+
+  function update() {
+    for (const { honor, button } of seals) {
+      const earned = unlocked.includes(honor.id);
+      const due = earned && !confirmed.has(honor.id);
+      button.classList.toggle('is-earned', earned);
+      button.classList.toggle('is-unclaimed', due);
+      const state = !earned ? '未获得' : due ? '已获得，回馈待领取' : '已获得，回馈已领取';
+      button.setAttribute('aria-label', [honor.name, state, honor.goal].join('，'));
+      button.title = due ? honor.goal + ' · 领取 10 捐赠回馈' : honor.goal;
+    }
+    updateDialog?.();
   }
+
+  function inspect(h: Honor, opener: HTMLButtonElement) {
+    if (updateDialog) return;
+    const dialog = doc.createElement('dialog');
+    dialog.className = 'honor-view';
+    dialog.style.setProperty('--shine', h.tone);
+    dialog.setAttribute('aria-labelledby', 'honor-title');
+    dialog.innerHTML = `<div class="honor-art">${seal(h, true)}</div>
+      <div class="honor-copy"><small></small>
+      <h2 id="honor-title">${h.name}</h2><strong>${h.goal}</strong><p>${h.line}</p>
+      <div class="honor-reward">
+        <div role="status" aria-live="polite"></div>
+        <button type="button" class="honor-claim"></button>
+      </div>
+      <button class="ghost" type="button" autofocus>回到港口</button></div>`;
+    const heading = dialog.querySelector('small')!;
+    const claim = dialog.querySelector<HTMLButtonElement>('.honor-claim')!;
+    const close = dialog.querySelector<HTMLButtonElement>('.ghost')!;
+    const status = dialog.querySelector<HTMLElement>('[role="status"]')!;
+    let message = '';
+    let credited = false;
+    const display = () => {
+      const earned = unlocked.includes(h.id);
+      const claimed = confirmed.has(h.id);
+      const busy = pending.has(h.id);
+      heading.textContent = earned ? '已获殊荣' : '尚未获得 · 徽章预览';
+      const award = '10 捐赠回馈';
+      const label = '领取';
+      const active = earned && !claimed && !!rewards.claim;
+      if (!active && doc.activeElement === claim) close.focus({ preventScroll: true });
+      claim.hidden = !active;
+      claim.disabled = busy;
+      claim.textContent = busy ? '正在领取…' : message ? '重试领取' : label + ' ' + award;
+      status.classList.toggle('is-confirmed', claimed);
+      status.textContent = !earned
+        ? '解锁后可' + label + ' ' + award
+        : claimed
+          ? credited
+            ? '+10 捐赠回馈 · 已入账'
+            : '已领取 ' + award
+          : !rewards.claim
+            ? '回馈已保留，港口开放后可领取。'
+            : message;
+    };
+    updateDialog = display;
+    claim.addEventListener('click', async () => {
+      if (!rewards.claim || !unlocked.includes(h.id) || confirmed.has(h.id) || pending.has(h.id))
+        return;
+      pending.add(h.id);
+      message = '';
+      display();
+      try {
+        const result = await rewards.claim(h.id);
+        credited = result === 'credited';
+        confirmed.add(h.id);
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        message =
+          code === 'feature_disabled' || code === 'maintenance'
+            ? '港口暂时关闭，稍后再来领取。'
+            : code === 'forbidden' || code === 'unauthorized'
+              ? '当前账号暂时无法领取，请检查登录和账号状态。'
+              : code === 'conflict'
+                ? '港口还没确认这枚徽章，请刷新后再查看。'
+                : '还没收到领取结果。可以重试，同一枚只发一次。';
+      } finally {
+        pending.delete(h.id);
+        update();
+      }
+    });
+    dialog.addEventListener('keydown', (e) => e.stopPropagation());
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener(
+      'close',
+      () => {
+        updateDialog = undefined;
+        dialog.remove();
+        if (opener.isConnected) opener.focus({ preventScroll: true });
+      },
+      { once: true },
+    );
+    display();
+    host.append(dialog);
+    dialog.showModal();
+    rewards.onOpen?.();
+  }
+
+  return (badges: readonly string[], latest: HonorRewards) => {
+    unlocked = badges;
+    rewards = latest;
+    for (const id of latest.claimed) confirmed.add(id);
+    update();
+  };
+}
+
+const shelves = new WeakMap<HTMLElement, ReturnType<typeof createShelf>>();
+
+export function renderHonors(host: HTMLElement, badges: readonly string[], rewards: HonorRewards) {
+  let render = shelves.get(host);
+  if (!render) {
+    render = createShelf(host);
+    shelves.set(host, render);
+  }
+  render(badges, rewards);
 }

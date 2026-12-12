@@ -7,7 +7,7 @@ import { GameBackLink } from '../common/GameBackLink';
 import { GameToolbar } from '../common/GameToolbar';
 import { GameWallets } from '../common/GameWallets';
 import { gameKeys, useGamesSnapshot } from '../common/snapshot';
-import { useUserSession } from '../../data';
+import { userKeys, useUserSession } from '../../data';
 import { GameMoney } from '../common/GameMoney';
 import { formatCentis, getBoard } from './boardModel';
 import { forgetSavedVoyage } from './savedVoyage';
@@ -17,6 +17,8 @@ import {
   boardKey,
   formatElapsedSeconds,
   harborState,
+  markBadgeClaimed,
+  type HarborState,
   type BoardTarget,
   sessionKey,
   VoyageRequests,
@@ -110,6 +112,18 @@ function HarborPage({ userID }: { userID: string }) {
       config,
       open: snapshot.data.gamesEnabled && config.enabled && config.available,
       refresh,
+      claimBadge: async (id) => {
+        const result = await requests.claimBadge(id);
+        // A delayed badge receipt must not replace a newer ticket, or recreate
+        // a harbor cleared on sign-out. All recovery views share this honor.
+        client.setQueriesData<HarborState>(
+          { queryKey: [...sessionKey, userID] },
+          (current) => current && markBadgeClaimed(current, id),
+        );
+        void client.invalidateQueries({ queryKey: userKeys.session });
+        void client.invalidateQueries({ queryKey: ['user', 'games', 'rankings'] });
+        return result;
+      },
       openBoard,
       standing,
       notifySound: setSound,
@@ -117,7 +131,18 @@ function HarborPage({ userID }: { userID: string }) {
     };
     frame.current.harborHost = host;
     controls()?.update();
-  }, [requests, snapshot.data, latest.data, refresh, openBoard, standing, notifyPhase]);
+  }, [
+    requests,
+    snapshot.data,
+    latest.data,
+    refresh,
+    openBoard,
+    standing,
+    notifyPhase,
+    client,
+    recoveryID,
+    userID,
+  ]);
   const title = t('user.games.copy.center.bluewhale.title');
   const error = snapshot.error ?? latest.error;
   if ((!snapshot.data || latest.data === undefined) && error)
@@ -176,7 +201,6 @@ function HarborPage({ userID }: { userID: string }) {
                         icon: 'help' as const,
                         label: zh ? '航行手册' : 'Voyage manual (Chinese)',
                         onClick: () => {
-                          frame.current?.scrollIntoView({ block: 'center' });
                           const opener = document.activeElement;
                           controls()?.rules(opener instanceof HTMLElement ? opener : null);
                         },
@@ -212,9 +236,10 @@ function HarborPage({ userID }: { userID: string }) {
       />
       {!zh && (
         <p>
-          Game content in Chinese. Entry <GameMoney value={snapshot.data.bluewhale.price} /> per
-          voyage. First-time rewards are separate for each mode and challenge level. Continuing into
-          Endless or resuming a save is free. No recurring rewards.
+          Game in Chinese. Entry costs <GameMoney value={snapshot.data.bluewhale.price} /> per
+          voyage. Resuming or continuing into Endless is free. Each mode and challenge level has a
+          one-time reward. Open a badge with a red dot to add 10 to your donation credit. Your
+          wallet balances stay the same.
         </p>
       )}
       <iframe

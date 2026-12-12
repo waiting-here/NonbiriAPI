@@ -18,6 +18,7 @@ export {
 export interface HarborProgress {
   clears: Partial<Record<Mode, number[]>>;
   badges: string[];
+  claimed_badges: string[];
 }
 export interface HarborState {
   current: Voyage | null;
@@ -25,6 +26,14 @@ export interface HarborState {
   sealed: Voyage[];
   progress: HarborProgress;
 }
+export function markBadgeClaimed(state: HarborState, id: string): HarborState {
+  const { progress } = state;
+  // Retained voyage receipts can predate the first claim.
+  const claimed = progress.claimed_badges ?? [];
+  if (claimed.includes(id)) return state;
+  return { ...state, progress: { ...progress, claimed_badges: [...claimed, id] } };
+}
+
 export interface RuleClosure {
   status: 'cancelled' | 'returned';
   score: number;
@@ -134,12 +143,33 @@ function askToRefresh(cause: unknown) {
 }
 
 export class VoyageRequests {
-  state: HarborState = { current: null, sealed: [], progress: { clears: {}, badges: [] } };
+  state: HarborState = {
+    current: null,
+    sealed: [],
+    progress: { clears: {}, badges: [], claimed_badges: [] },
+  };
   get latest() {
     return this.state.current;
   }
   pending: Pending | null = null;
   private readonly storageKey: string;
+  private readonly badgeKeys = new Map<string, string>();
+
+  // A claim is independent of the voyage slot. Retrying one must not replace
+  // an unresolved purchase, checkpoint or settlement.
+  async claimBadge(id: string): Promise<'credited' | 'already'> {
+    const key = this.badgeKeys.get(id) ?? createIdempotencyKey();
+    this.badgeKeys.set(id, key);
+    const { data } = await gameRequest<{ badge: string; donation_credit: string }>(
+      base + '/badge-claims',
+      { method: 'POST', json: { badge: id }, idempotencyKey: key },
+    );
+    if (data?.badge !== id || !['0', '10'].includes(data.donation_credit))
+      throw new ApiError('invalid_response', 'Unconfirmed badge reward.', 200);
+    this.badgeKeys.delete(id);
+    this.state = markBadgeClaimed(this.state, id);
+    return data.donation_credit === '10' ? 'credited' : 'already';
+  }
   constructor(
     userID: string,
     private readonly refreshPrice?: () => Promise<void>,
@@ -405,6 +435,7 @@ export interface HarborHost {
   open: boolean;
   requests: VoyageRequests;
   refresh: (result: Voyage) => void;
+  claimBadge: (id: string) => Promise<'credited' | 'already'>;
   openBoard: (target: BoardTarget) => void;
   standing: (target: BoardTarget) => Promise<string | undefined>;
   notifySound: (enabled: boolean) => void;

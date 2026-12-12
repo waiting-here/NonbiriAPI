@@ -24,6 +24,18 @@ export const viewport = {
   get canFullscreen() {
     return !!surface.requestFullscreen && owner.fullscreenEnabled;
   },
+  reveal() {
+    if (
+      !window.frameElement ||
+      surface.hasAttribute(attribute) ||
+      owner.fullscreenElement === surface
+    )
+      return;
+    const bounds = surface.getBoundingClientRect();
+    const top = owner.querySelector('.nb-user-header')?.getBoundingClientRect().bottom ?? 0;
+    if (bounds.top < top || bounds.bottom > outer.innerHeight)
+      surface.scrollIntoView({ block: 'center', behavior: 'instant' });
+  },
   enter() {
     surface.setAttribute(attribute, '');
     if (this.mobile && !this.native && this.canFullscreen) {

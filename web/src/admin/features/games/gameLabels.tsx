@@ -18,7 +18,7 @@ export const searchTerms: Record<ConfigGame, string> = {
   blackjack: '二十一点 21 点 快捷 投入 步长 抽成 费用 对战 blackjack stakes fees quick',
   steadycatch: '稳稳 接住 耐心 门票 首通 奖励 游戏积分 catch entry rewards',
   bluewhale:
-    '贪玩 蓝鲸 夜班 门票 首通 奖励 通用积分 急速 标准 无尽 深潜 护航 首领 blue whale express voyage endless escort boss rewards entry ' +
+    '贪玩 蓝鲸 夜班 门票 首通 奖励 通用积分 急速 标准 无尽 深潜 护航 首领 徽章 荣誉 殊荣 捐赠回馈 honor badges donation credit blue whale express voyage endless escort boss rewards entry ' +
     Array.from({ length: 21 }, (_, i) => 'A' + i).join(' '),
   lakenotes:
     '垂钓 手记 兑换 金币 通用积分 游戏积分 每日上限 期次 lake notes exchange coins daily cap',

@@ -47,7 +47,7 @@ const sailing: Voyage = {
 const state: HarborState = {
   current: sailing,
   sealed: [],
-  progress: { clears: { voyage: [0, 1], express: [0] }, badges: [] },
+  progress: { clears: { voyage: [0, 1], express: [0] }, badges: [], claimed_badges: [] },
 };
 const standard = {
   ...sailing,
@@ -110,7 +110,7 @@ it('separates sealed rewards from a new challenge or changed pricing, including 
     ...state,
     current: null,
     sealed: [saved],
-    progress: { clears: { voyage: [17] }, badges: [] },
+    progress: { clears: { voyage: [17] }, badges: [], claimed_badges: [] },
   });
   expect(checkpointOptions(saved, 17, host)).toContain(
     '标准首通 已领取 · 首次深潜达标 1000 通用积分',
@@ -197,7 +197,10 @@ it('keeps each reward independent and maps all seven reward bands through A20', 
   expect(reward('voyage', 20, host, sailing)).toBe('1000 通用积分');
   expect(reward('endless', 20, host, sailing)).toBe('200 通用积分');
   const cleared = Array.from({ length: 20 }, (_, i) => i);
-  requests.reconcile({ ...state, progress: { clears: { voyage: cleared }, badges: [] } });
+  requests.reconcile({
+    ...state,
+    progress: { clears: { voyage: cleared }, badges: [], claimed_badges: [] },
+  });
   sheet.innerHTML = challengePanel('voyage', 20, host);
   expect(sheet.querySelector('[data-level="20"]:enabled')?.textContent).toContain('可挑战');
   expect(sheet.querySelector('[data-rule-level="20"]')?.textContent).not.toContain('0.2');
@@ -206,18 +209,50 @@ it('keeps each reward independent and maps all seven reward bands through A20', 
 });
 it('lights the earned A20 medal independently from A10 and the other mode', () => {
   const host = document.createElement('div');
-  renderHonors(host, ['voyage_a20']);
+  renderHonors(host, ['voyage_a20'], { claimed: [] });
   expect(host.querySelectorAll('.honor')).toHaveLength(6);
   expect(host.querySelectorAll('.is-earned')).toHaveLength(1);
   expect(host.querySelector('.is-earned')?.getAttribute('aria-label')).toContain(
     '标准航次 · 通关 A20',
   );
-  renderHonors(host, ['express_a10', 'express_a20']);
+  renderHonors(host, ['express_a10', 'express_a20'], { claimed: ['express_a10'] });
   expect(Array.from(host.querySelectorAll('.is-earned'), (el) => el.textContent?.trim())).toEqual([
     '破晓流星',
     '一矢穿潮',
   ]);
 });
+it('keeps one receipt per badge, independent of a pending ticket and the other five rewards', async () => {
+  const client = new VoyageRequests('test');
+  const ticket = {
+    action: 'start',
+    mode: 'express',
+    challenge: 0,
+    key: 'unconfirmed-ticket',
+    expectedPrice: '100',
+  } as const;
+  client.pending = ticket;
+  client.state = {
+    ...state,
+    progress: { ...state.progress, badges: ['express_a10', 'voyage_a20'] },
+  };
+  request
+    .mockResolvedValueOnce({ data: { badge: 'voyage_a20', donation_credit: '10' } })
+    .mockResolvedValueOnce({ data: { badge: 'voyage_a20', donation_credit: '0' } })
+    .mockResolvedValueOnce({ data: { badge: 'express_a10', donation_credit: '10' } });
+  await expect(client.claimBadge('express_a10')).rejects.toMatchObject({
+    code: 'invalid_response',
+  });
+  expect(client.state.progress.claimed_badges).toEqual([]);
+  await expect(client.claimBadge('voyage_a20')).resolves.toBe('already');
+  await expect(client.claimBadge('express_a10')).resolves.toBe('credited');
+  expect(client.state.progress.claimed_badges).toEqual(['voyage_a20', 'express_a10']);
+  const keys = request.mock.calls.map(([, options]) => options.idempotencyKey);
+  expect(keys[0]).not.toBe(keys[1]);
+  expect(keys[0]).toBe(keys[2]);
+  expect(client.pending).toBe(ticket);
+  expect(client.latest).toBe(sailing);
+});
+
 it('matches live enemy tiers, courier counters and deep-water attacks to the same roster', () => {
   const holder = document.createElement('div');
   holder.innerHTML = enemyGuide('返回');
