@@ -1,20 +1,42 @@
 # Limited image generation activity
 
-The picture-book activity uses one dedicated administrator-configured endpoint
-and key. Image generation is available only inside this activity; ordinary
+## Generate a picture
+
+1. Open Picture Book through **Activities**. Choose a model, image size and
+   count. Check the quote before exchanging general credits for paper or
+   brushes. Exchange is one-way. Use the [event guide](limited-activities.md)
+   to check supplies, dates and prices.
+2. Submit once. While the task waits in the queue, you can withdraw it.
+   After dispatch, check its status instead of submitting a second task.
+3. **Save the images within ten minutes.** A successful result lives in
+   memory. History keeps task status and charges for 30 days. You cannot
+   retrieve expired images from history.
+
+If a task returns fewer images than requested, a valid completed response
+with at least one usable image still costs the full quoted amount. For
+example, at two sheets and one brush per image, a request for three
+reserves six sheets and three brushes. That remains the charge if one of
+those images is usable.
+
+## Prepare the service
+
+Picture Book has its own administrator-configured connection. The site's
 personal and charity API models do not expose image-generation requests.
+
+1. Save the image service endpoint and key. Refresh the model catalog.
+2. Enable a discovered model and set the price per image. Check a sample
+   selection before saving. The local check shows a quote without sending
+   a generation request or charging a wallet.
+3. Set the period and exchange limits. Make the event visible when you
+   want it listed. Hiding it leaves the direct link usable. To stop new
+   tasks, pause it or let the period end.
 
 ## Configuration and charging
 
-The picture-book activity uses a single administrator-configured connection to its
-supported upstream image-service specification. Administrators set the endpoint
-and encrypted key, enable or disable discovered models, and set each model's
-prices. Model discovery supplies the catalog, supported parameters, and size
-capabilities automatically. Administrators do not configure protocol details,
-request or response formats, parameter catalogs, or mappings. User responses
-contain local model identifiers and model-specific supported parameters; they
-never contain the endpoint, credentials, upstream model or task identifiers, or
-raw upstream errors.
+Model discovery supplies the catalog, supported parameters and sizes. The
+server handles the protocol and mappings. Users see local model IDs and
+their available controls. The endpoint, credentials, upstream model and
+task IDs, and raw upstream errors stay private.
 
 The activity starts hidden with no opening period. Hidden activities remain
 accessible by their direct link; participation still requires an open period and
@@ -58,7 +80,7 @@ unsupported size available. If `pricing` is omitted for an existing model, its
 tiers, exact-size prices, and fallback are retained while `price` updates its
 default. For a new model, `price` supplies the default.
 
-A successful task reserves both currencies at the selected per-image price
+An accepted task reserves both currencies at the selected per-image price
 times the requested image count. A complete, valid terminal response with at
 least one valid image charges the accepted total, including partial success.
 An invalid or truncated response does not establish successful generation.
@@ -210,11 +232,10 @@ tasks but allows accepted tasks to finish.
 ## Memory, recovery, and privacy
 
 The execution copy of prompts and parameters exists only in server memory.
-The site does not proactively log request bodies; an upstream error that echoes
+The site does not proactively log request bodies. An upstream error that echoes
 request content can nevertheless retain that content in restricted raw error
 diagnostics under the [data retention rules](data-lifecycle-checklist.md).
-A service restart
-refunds queued tasks whose payload was lost. Known upstream task identifiers
+A service restart refunds queued tasks whose payload was lost. Known upstream task identifiers
 resume status queries. A dispatch with no confirmed identifier remains uncertain
 and is never submitted again.
 

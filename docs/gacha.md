@@ -1,13 +1,25 @@
 # The Gacha Simulator
 
+Open **Activities → The Gacha Simulator** to draw cards and revisit
+encounters. Choose a task below to see what it costs or unlocks.
+
+| I want to… | Where to start |
+| --- | --- |
+| Use the welcome tickets | [Your first ten-pull](#getting-started) |
+| Tell an SP guarantee from an SSR-tier guarantee | [Rates and guarantees](#rates-and-guarantees) |
+| Spend duplicate-card shards | [Mystery shop](#mystery-shop) |
+| Set an unlocked scene as my background | [Site appearances](#site-appearance) and [Heartfelt moments](#heartfelt-moments) |
+| Schedule a holiday pool | [Pool templates](#administration) and [Year of the Sheep](#year-of-the-sheep) |
+| Try the activity without an account | [Local preview](#standalone-local-preview) |
+
 ## Integration and content maintenance
 
-`internal/gacha` owns the catalog, rules, balances, transactions and HTTP API;
+`internal/gacha` owns the catalog, rules, balances, transactions and HTTP API.
 `web/src/user/activities/gacha` implements the activity presentation. Card
 and theme IDs are stable. Catalog and `presets.json` content versions are separate
 from the database schema. Adding cards, pool templates or a new period of an
-existing activity type requires no DDL; new persistent semantics still require a
-registered migration.
+existing activity type requires no DDL. Changes to stored data still follow
+the [database upgrade process](database-upgrades.md).
 
 `SyncCatalog` inserts missing built-in templates only. It preserves administrator
 edits, does not open pools and does not reset collection, eligibility, pity or
@@ -45,7 +57,16 @@ See [deployment guidance](deployment.md#artwork-caching) for proxies and CDNs.
 
 ## Entry and admission
 
-Activity entrances are hidden by default. Administrators can show them from the activity settings. This display switch does not stop scheduled pools or disable the activity URL. The permanent pool, catalogue and mystery shop stay open. Limited pools have individual schedules. When entrances are enabled, the main banner appears below Cyber Loan under permanent activities. Each open limited pool also appears under limited activities, with its cover, featured cards and opening dates, and links directly to that pool. Draft, paused, future and ended pools have no entrance. Open **Activities → The Gacha Simulator**; administrators configure it from **Activity management**. Site login, account restrictions and maintenance still apply.
+Administrators can show entrances from **Activity management**. They start
+hidden. Hiding an entrance removes the banner but leaves the direct link
+and pool schedule active. Site login, account restrictions and maintenance
+still apply.
+
+- The main banner appears below Cyber Loan in permanent activities. It
+  opens the simulator, with the permanent pool, collection and mystery shop.
+- Each open limited pool has a separate banner in limited activities. It
+  shows its cover, featured cards and dates, and opens that pool directly.
+  Draft, paused, future and ended pools have no banner.
 
 R-18 limited-pool banners label their rating and blur the cover by default.
 Clicking the cover reveals it or restores the blur; clicking the separate text
@@ -57,9 +78,18 @@ Cards are cosmetic collectibles. They cannot be transferred, traded, sold or con
 
 ## Getting started
 
-Opening the activity for the first time grants ten standard tickets. The first permanent ten-pull guarantees at least one SSR. Single pulls leave this guarantee available. Two independent daily check-in buttons grant one standard ticket and one limited ticket. Both can be claimed on the same day; missed days cannot be claimed later. An existing standard-ticket check-in does not use the limited-ticket entitlement. Days and calendar-month limits use the configured site time zone.
+1. **Collect ten welcome tickets.** Opening the activity for the first time
+   grants ten standard tickets.
+2. **Choose when to use the first permanent ten-pull.** It guarantees at least
+   one SSR. Single pulls leave that guarantee available. Spending some
+   tickets on singles means you need to get back to ten for a ten-pull.
+3. **Claim both daily tickets.** The two check-in buttons give one standard
+   ticket and one limited ticket. You can claim both on the same site day.
+   Missed days cannot be claimed later.
 
-One ticket buys one pull; ten-pulls cost ten tickets. By default, a ticket costs 10,000 credits:
+Each pull costs one ticket. A ten-pull costs ten. The default purchase
+price is 10,000 credits per ticket. Daily resets and calendar-month
+limits use the site's time zone.
 
 | Ticket | Direct purchase |
 | --- | --- |
@@ -152,9 +182,23 @@ Completing a theme immediately unlocks its horizontal illustration: all five car
 
 ## Rates and guarantees
 
-Default base rates are N 55%, R 35%, SR 9% and SSR 1%. SR-or-better hard pity is ten pulls; SSR hard pity is sixty pulls. SSR resets both counters; SR resets the SR counter. At the SR threshold, the SSR base chance still applies and the remaining probability becomes SR. There is no soft pity.
+**An SSR-tier result can be an SP or an SSR.** The featured SP rate
+applies only when you reach the SSR tier. With the default SP template,
+your first SSR-tier result has a 15% chance of being the featured SP. If both the first and second are permanent SSRs,
+the third is the featured SP. Check the selected pool for its actual rules.
 
-Default long-run consolidated rates including hard pity are approximately N 51.317544%, R 32.656619%, SR 13.817568% and SSR 2.208269%. The one-time newcomer guarantee is separate. Each pool's rules dialog shows its current configuration.
+| Rarity | Default base rate | Long-run rate including pity (approx.) |
+| --- | ---: | ---: |
+| N | 55% | 51.317544% |
+| R | 35% | 32.656619% |
+| SR | 9% | 13.817568% |
+| SSR tier | 1% | 2.208269% |
+
+The default guarantees are SR or better within ten pulls and an SSR-tier
+card within sixty. At the SR threshold, the SSR base chance still applies
+and the remaining chance goes to SR. An SSR-tier card resets both counters.
+An SR resets only the SR counter. There is no soft pity. The welcome
+guarantee is separate.
 
 In limited pools, the default featured share within each SR/SSR tier is 50%. A permanent hit makes the next hit of that same tier featured. SR and SSR guarantees are independent. A pool without featured cards of a particular tier preserves that tier's guarantee. Selection is uniform within the chosen rarity and permanent/featured group.
 
@@ -183,7 +227,7 @@ Changing permanent rules preserves progress. A closer pity threshold takes effec
 
 ## Mystery shop
 
-Each duplicate card grants one shard of its rarity. Duplicate SP cards grant one SSR shard; there is no separate SP shard. Default permanent offers are:
+Each duplicate grants one shard of its rarity. A duplicate SP grants one SSR shard. The following permanent offers are the defaults.
 
 | Cost | Reward | Limit |
 | --- | --- | --- |
@@ -322,8 +366,6 @@ Draft removal requires a complete configuration history showing that the pool wa
 
 Gacha POST routes require `Idempotency-Key`. Retry uncertain operations with the same key and identical body. Confirmed retries never repeat charges or rewards. Expired draw receipts report completion without a new draw. Price-dependent actions include the displayed `revision`; administrator edits include `expected_revision`. Unknown fields and oversized bodies are rejected.
 
-Appearance POST accepts `selected` (`default`, `heart-moment`, `celestial` or `wandering`) and an optional `moment` artwork key, with a 1 KiB body limit. It is an idempotent desired-state update and does not require an idempotency key. The visible catalogue is derived at read time and is excluded from account exports. Both appearance routes return `selected,moment,moments,unlocked,visible,updated_at`, reject query parameters and use `Cache-Control: no-store`. Locked designs are forbidden; malformed or unknown selections are invalid requests.
-
 The state `redeemed` array contains redeemed product IDs: card IDs remain for the lifetime of the account; `bulk-permanent` and `bulk-limited` appear only when bought on the current site-calendar day. Another purchase of that bundle on the same day returns `{"rejection":"daily-limit"}`. Replaying a successful request after midnight returns the current state without purchasing again or consuming the new day's allowance. Exports include each bundle's latest claim timestamp and retained purchase operations; deletion follows the existing activity lifecycle.
 
 The shard-to-ticket products `ticket-n`, `ticket-r`, `ticket-sr` and `ticket-ssr` grant one standard ticket, one standard ticket, one limited ticket and two limited tickets respectively. Their `-unlimited` counterparts grant the same quantities for twice the current corresponding monthly price, without consuming monthly exchange allowance. Both use the current shop revision; shard debit and ticket grant commit atomically. Unlimited exchanges remain available when the monthly allowance is exhausted.
@@ -341,13 +383,42 @@ Example action bodies:
 | Buy a daily bundle | `{"action":"redeem","product":"bulk-permanent","revision":1}` or `{"action":"redeem","product":"bulk-limited","revision":1}` |
 | Claim a theme reward | `{"action":"claim","theme":"a"}` |
 
-`GET /api/appearance` returns `selected`, `moment`, `moments`, `unlocked`, `visible` and `updated_at`. Artwork keys are `card:<card-id>`, `illustration:<theme-id>` or `cover:<cover-id>`. `POST /api/appearance` accepts `{ "selected": "heart-moment", "moment": "card:g-chatgpt" }`; omit `moment` to keep the remembered artwork. A supplied artwork requires `selected=heart-moment`. The server validates account access and collection/opening eligibility in the same transaction. Repeating a selection leaves its timestamp unchanged. Reads do not enter the activity or grant tickets.
+### Appearance requests
+
+Use `GET /api/appearance` to find the design IDs available to this account.
+`visible` includes previews of locked designs. `unlocked` lists designs the
+account owns, including any temporarily restricted by the site's content
+setting. `moments` lists the account's artwork keys. The server derives
+`visible` and `moments` on each read and excludes those lists from exports.
+Reading the selection neither opens the activity nor grants tickets.
+
+Send `POST /api/appearance` with a `selected` design ID from the
+[appearance catalogue](../internal/appearance/catalog.json). For example,
+`{ "selected": "heart-moment", "moment": "card:g-chatgpt" }` selects a
+card. Only `heart-moment` accepts a `moment`. Use `card:<card-id>`,
+`illustration:<theme-id>` or `cover:<cover-id>`. Omit `moment` to keep the
+previous artwork. The body limit is 1 KiB. Repeating a selection leaves its
+timestamp unchanged, so this route needs no idempotency key.
+
+The server checks account access, unlocks and content restrictions in the
+same transaction. Unknown design IDs and malformed selections are invalid.
+Locked or restricted designs are forbidden. Both routes reject query
+parameters and return `selected`, `moment`, `moments`, `unlocked`, `visible`
+and `updated_at` with `Cache-Control: no-store`.
 
 ## Standalone local preview
 
-From `web/`, run `npm run dev:gacha`, or `npm run build:gacha` followed by `npm run preview:gacha`. Production activity components use isolated browser-local sample data. Only this activity is included, with fresh-account and complete-collection modes, light/dark themes, unlockable appearances, mixed SSR/SP and SR ten-pull samples, single-card and SP-reunion samples, and Chinese/English text. The preview does not connect to a live account or spend real site credits.
-It can display the included R-18 artwork independently of the deployed site's
-settings. Keep this preview local.
+From `web/`, start the preview with `npm run dev:gacha`. To check the
+built version, run `npm run build:gacha` followed by `npm run preview:gacha`.
+
+The preview runs the activity components with browser-local sample data.
+Try fresh-account and complete-collection modes, switch between light and
+dark themes or Chinese and English, select unlocked appearances and test
+single draws, mixed ten-pulls and SP reunions. No live account or site
+credits are involved.
+
+**Keep the preview local.** It can display the included R-18 artwork
+independently of the deployed site's settings.
 
 See the [artwork and audio notices](../web/public/assets/gacha/NOTICE.md).
 

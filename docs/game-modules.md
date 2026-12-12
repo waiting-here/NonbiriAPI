@@ -1,8 +1,15 @@
 # Game modules
 
+For player-facing rules, start with [two-player games](duel-games.md),
+[Blackjack](blackjack.md) or [Steady Catch](steady-catch.md). To check a
+result, use the [randomness guide](game-randomness.md). This page explains
+how the server registers a game and protects its saved state and payments.
+
+## Registration and startup
+
 The backend assembles games explicitly at build time. Each module owns its rules,
 configuration codec, HTTP handlers, persistent state, rankings, and recovery work.
-The registry is sealed before listeners open; invalid declarations or conflicting
+The registry closes before listeners open. Invalid declarations or conflicting
 routes stop startup.
 
 `internal/game` contains shared contracts and the start limiter. `game/host`
@@ -26,6 +33,8 @@ module projections from the same read transaction. Modules validate their own
 states; the host checks declared identifiers, resource prefixes, bounds, and
 ordering. Reading these projections does not acknowledge results or advance games.
 
+## Payments and account data
+
 Game commands retain their existing authorization, idempotency, and transaction
 boundaries. Financial ports expose only the operations registered for each game.
 Their adapters select the existing closed ledger constructors and verify source
@@ -39,6 +48,8 @@ Retention and recovery receive explicit limits and deadlines. The fixed export
 envelope remains owned by the central lifecycle service; legacy game sections are
 assembled at its compatibility boundary.
 
+## Adding a game
+
 Adding a game requires a descriptor, codec, factory, routes, observation and
 lifecycle capabilities, plus registration in the production catalog. Persistent
 objects and export sections are added through the central schema and lifecycle
@@ -49,6 +60,8 @@ migrations or register themselves through package initialization.
 Persistent changes follow the [database upgrade chain](database-upgrades.md).
 Save-format versions and gameplay-rule versions evolve independently; live work
 retains its recorded rules and settlement facts until converted or completed.
+
+## Rule versions and recovery
 
 New Fishing, LinkLink and RPS entries use their registered version-2 rules.
 Recovery selects saved version-1 or version-2 rules for accepted old work.
@@ -74,14 +87,15 @@ become anonymous long-term traces through one transactional migration, and the
 administrator exporter uses bounded pages without copying opponent identities
 into ordinary user exports.
 
-Blackjack uses a separate multi-seat module, not the two-player service. A single
-table starts every server :00 and :30, with 5 seconds for seating, 20 for decisions
+[Blackjack](blackjack.md) has its own multi-seat module. One table starts at
+0 and 30 seconds past each server minute, with 5 seconds for seating, 20 for decisions
 and 5 for results. An early finish extends results to the next scheduled start.
 Up to nine players are admitted from a persistent FIFO queue, with
 at most 4,096 waiters. Queue entry and each split or double reserve actual payment
 sources atomically; normal per-hand returns become General Credits after the
 frozen fees, while cancellation refunds the original sources. The game starts
-disabled and adds no newcomer rewards. Completed players explicitly rejoin at
+disabled. Five once-only newcomer tasks reward completing a game, winning
+a hand, busting, reaching 21 and getting a natural. Completed players explicitly rejoin at
 the tail. Startup cancels unsettled tables, clears waiting entries and refunds
 or releases the original payments. During ordinary operation,
 maintenance releases waiters and undealt seats while dealt tables finish. Bans
@@ -112,7 +126,7 @@ its own simulation. Lake Notes owns persistent progression and an in-progress ca
 Both modules participate in the same configuration, account and shutdown boundaries.
 See [Steady Catch](steady-catch.md) and [Lake Notes](lake-notes.md).
 
-The [companion decision interface](ai-players.md) supplies each program with its seat's current view, legal action space and authorized history. One scheduler provides two execution slots for all three games. It starts the 20-second decision clock after queueing. Waiting for the human player releases the slot. The game validates the answer and stores it in the current window. The same rule engine reconstructs replay steps. The main binary contains all three opponents. The global and per-game upload switches are fixed off in v1.4.3.
+The [companion decision interface](ai-players.md) supplies each program with its seat's current view, legal action space and authorized history. One scheduler provides two execution slots for all three games. It starts the 20-second decision clock after queueing. Waiting for the human player releases the slot. The game validates the answer and stores it in the current window. The same rule engine reconstructs replay steps. The main binary contains all three opponents. The global and per-game upload switches are fixed off.
 
 Gwent's automatic human-turn choices still use its native scorer. Its separate rating module commits game-scoped competitive records with the terminal result. [AI Gwent](ai-gwent.md)
 
