@@ -34,6 +34,7 @@ export const duelCopyKeys = {
   'bidding.simultaneousBidding': 'user.games.duel.bidding.simultaneousBidding',
   'bidding.secondsRemaining': 'user.games.duel.bidding.secondsRemaining',
   'bidding.pts': 'user.games.duel.bidding.pts',
+  'bidding.jokerExpired': 'user.games.duel.bidding.jokerExpired',
   'bidding.jokerAvailable': 'user.games.duel.bidding.jokerAvailable',
   'bidding.jokerUsed': 'user.games.duel.bidding.jokerUsed',
   'bidding.locked': 'user.games.duel.bidding.locked',
@@ -102,6 +103,9 @@ export const duelCopyKeys = {
   'bidding.doubleYourRewardCardThisRoundYour':
     'user.games.duel.bidding.doubleYourRewardCardThisRoundYour',
   'bidding.useJokerDoubleReward': 'user.games.duel.bidding.useJokerDoubleReward',
+  'bidding.lastJoker': 'user.games.duel.bidding.lastJoker',
+  'bidding.passJoker': 'user.games.duel.bidding.passJoker',
+  'bidding.opponentJoker': 'user.games.duel.bidding.opponentJoker',
   'bidding.saveJoker': 'user.games.duel.bidding.saveJoker',
   'bidding.yourThirteenCards': 'user.games.duel.bidding.yourThirteenCards',
   'bidding.yourHand': 'user.games.duel.bidding.yourHand',
