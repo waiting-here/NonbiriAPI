@@ -400,7 +400,49 @@ test('platform credit changes, response loss and real award reservations agree a
   await expect(
     page.locator('.management-history [title="credit-fund · issue"]:visible'),
   ).toHaveCount(2);
+  const filters = page.getByRole('form', { name: '查找记录' });
+  const input = filters.getByRole('searchbox');
+  const submitSearch = filters.getByRole('button', { name: '搜索', exact: true });
+  const bottom = async (locator: typeof input) =>
+    locator.evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(Math.abs((await bottom(input)) - (await bottom(submitSearch)))).toBeLessThanOrEqual(1);
   await shot('history');
+  const more = filters.locator('summary').filter({ hasText: '更多筛选' });
+  await more.click();
+  await expect(filters.getByLabel('操作人 ID')).toBeVisible();
+  await shot('history-filters');
+  await more.click();
+  const logTable = page.getByRole('table', { name: '逐次操作' });
+  const firstLog = logTable.getByRole('button', { name: /^详情 · / }).first();
+  const oldWidth = await logTable.evaluate((el) => el.clientWidth);
+  await firstLog.click();
+  await expect(sheet.getByRole('link', { name: '平台积分与专款' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: '上一条记录' })).toBeDisabled();
+  const link = page.url();
+  expect(
+    await page
+      .locator('.management-history .nb-table:visible')
+      .first()
+      .evaluate((el) => el.clientWidth),
+  ).toBe(oldWidth);
+  await shot('history-detail');
+  await sheet.getByText('事件 ID 与操作标识').click();
+  await expect(sheet.getByText('credit-fund', { exact: true })).toBeVisible();
+  await sheet.getByRole('button', { name: '下一条记录' }).click();
+  await expect(page).not.toHaveURL(link);
+  await expect(sheet.getByRole('link', { name: '平台积分与专款' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(sheet).toBeInViewport();
+  await shot('history-mobile');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(scope).toHaveValue('credit-fund');
+  await expect(page).not.toHaveURL(/mh_detail/);
+  await firstLog.click();
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(firstLog).toBeFocused();
 
   // Default values follow refreshes, edited amounts do not. Re-focusing
   // the page cannot turn an untouched setting into a write.

@@ -189,6 +189,40 @@ describe('management history workflows', () => {
     expect(mocks.start.mock.calls[0]?.[0].cutoff_max_id).toBe('9007199254740993');
     await screen.findByText('3 active operations retained');
   });
+  it('checks the target type before applying and shows the exact scope when collapsed', async () => {
+    const { user } = await renderWithProviders(<ManagementHistory account="operator" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    await screen.findByRole('button', { name: 'Open 123' });
+    const more = screen.getByText('More filters');
+    await user.click(more);
+    await user.type(screen.getByLabelText('Target ID'), '921');
+    await user.click(more);
+    const submit = screen.getByRole('button', { name: 'Search' });
+    await user.click(submit);
+    expect(
+      await screen.findByText('Include the target type when looking up a target ID.'),
+    ).toBeVisible();
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+    await user.type(screen.getByLabelText('Target type'), 'donation_key');
+    await user.click(submit);
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        { target_kind: 'donation_key', target_id: '921' },
+        'groups',
+        '1',
+        20,
+        '',
+        expect.any(AbortSignal),
+      ),
+    );
+    await user.click(more);
+    expect(screen.getByText('Target ID 921')).toBeVisible();
+    expect(screen.getByText('Target type donation_key')).toBeVisible();
+    expect(mocks.prepare).not.toHaveBeenCalled();
+  });
+
   it('keeps free-text search scoped to the account and off the network until applied', async () => {
     const view = await renderWithProviders(
       <>
