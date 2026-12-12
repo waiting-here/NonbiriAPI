@@ -473,8 +473,8 @@ function LakeContent({ account }: { account: string }) {
         actions={
           <GameWallets
             wallets={{
-              balance: formatCredits(unitsToNatural(view.wallet.general_milli, 'general')),
-              gameBalance: formatCredits(unitsToNatural(view.wallet.game_milli, 'game')),
+              balance: unitsToNatural(view.wallet.general_milli, 'general'),
+              gameBalance: unitsToNatural(view.wallet.game_milli, 'game'),
             }}
           />
         }

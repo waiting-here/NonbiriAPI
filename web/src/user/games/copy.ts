@@ -93,6 +93,7 @@ const keys = {
   'center.modesAll': 'user.games.copy.center.modesAll',
   'center.reviewCosts': 'user.games.copy.center.reviewCosts',
   'center.firstClearReward': 'user.games.copy.center.firstClearReward',
+  'center.noGameReward': 'user.games.copy.center.noGameReward',
   'center.winCredits': 'user.games.copy.center.winCredits',
   'center.learn': 'user.games.copy.center.learn',
   'fishing.pond.zeroCatch': 'user.games.copy.fishing.pond.zeroCatch',

@@ -347,7 +347,7 @@ describe('beta.1 game pages', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Games' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Pond fishing' })).toBeInTheDocument();
-    expect(screen.getAllByText('Open')).toHaveLength(2);
+    expect(await screen.findAllByText('Open')).toHaveLength(2);
     expect(rendered.container.querySelectorAll('.game-center-card.is-closed')).toHaveLength(8);
     expect(rendered.container.querySelector('.game-center-card--linklink')).toHaveTextContent(
       'From 3 credits',
@@ -405,6 +405,7 @@ describe('beta.1 game pages', () => {
       ticket: '1',
     };
     snapshot.steadycatch.enabled = true;
+    for (const item of snapshot.onboarding.linklink.items) item.completed = item.key !== '6x8';
     installJsonFetchFixtures([{ method: 'GET', path: '/api/games', body: snapshot }]);
     const view = await renderWithProviders(<GameCenter />, {
       station: 'user',
@@ -413,12 +414,39 @@ describe('beta.1 game pages', () => {
     });
     await screen.findByRole('heading', { name: 'Games' });
     const card = (id: string) => view.container.querySelector('.game-center-card--' + id);
-    expect(card('fishing')).toHaveTextContent('From 2 credits');
+    await waitFor(() => expect(card('fishing')).toHaveTextContent('From 2 credits'));
     expect(card('linklink')).toHaveTextContent('From 2 credits');
     expect(card('bidding')).toHaveTextContent('From 3,000 credits');
     expect(card('steadycatch')).toHaveTextContent('Free play');
+    expect(card('steadycatch')).toHaveTextContent('No credit rewards');
+    expect(card('linklink')).toHaveTextContent('No credit rewards');
+    expect(card('lakenotes')).toHaveTextContent('No credit rewards');
     expect(card('rps')).toHaveTextContent('View play options and costs');
   });
+
+  it.each([true, false])(
+    'reflects Whale Haven exchange availability (%s) on the center card',
+    async (exchange) => {
+      installJsonFetchFixtures([
+        { method: 'GET', path: '/api/games', body: gamesSnapshotWire() },
+        {
+          method: 'GET',
+          path: '/api/games/whale-haven/availability',
+          body: { enabled: true, exchange_enabled: exchange },
+        },
+      ]);
+      const view = await renderWithProviders(<GameCenter />, {
+        station: 'user',
+        route: '/games',
+        role: 'user',
+      });
+      await waitFor(() =>
+        expect(view.container.querySelector('.game-center-card--whalehaven')).toHaveTextContent(
+          exchange ? 'Redeemable credits' : 'No credit rewards',
+        ),
+      );
+    },
+  );
 
   it('keeps all closed game cards accessible for rules during maintenance', async () => {
     installJsonFetchFixtures([

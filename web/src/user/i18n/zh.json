@@ -1360,6 +1360,7 @@
           "modesAll": "{{count}} 种模式",
           "reviewCosts": "查看玩法与费用",
           "firstClearReward": "首通奖励",
+          "noGameReward": "无积分奖励",
           "winCredits": "可赢积分"
         },
         "fishing": {

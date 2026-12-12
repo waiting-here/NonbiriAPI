@@ -1360,6 +1360,7 @@
           "modesAll": "Modes: {{count}}",
           "reviewCosts": "View play options and costs",
           "firstClearReward": "First-clear reward",
+          "noGameReward": "No credit rewards",
           "winCredits": "Win credits"
         },
         "fishing": {
