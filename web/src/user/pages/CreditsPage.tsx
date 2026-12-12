@@ -5,14 +5,14 @@ import { RecordsHeader } from '../components/RecordsHeader';
 import { getWallet } from '@shared/limitedactivities/api';
 import { limitedActivityKeys } from '../features/limitedactivities/queries';
 import { economySessionRequest } from '../features/economy/queries';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CancelledError, keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { TimeInput } from '@shared/components/TimeInput';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { DEFAULT_PAGE } from '@shared/operations/usePagePager';
-import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
+import { browserTimeZone, createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
 import { formatDateTime } from '@shared/utils/datetime';
 import { UserPageGate } from '../components/UserPageGate';
 import { useUserSession } from '../data';
@@ -47,17 +47,20 @@ function CreditHistory({
     createTimeDraft(url.filter.to ?? null),
   );
   const [validation, setValidation] = useState<'range' | null>(null);
+  const restoreDates = useCallback((from?: number, to?: number) => {
+    setFromTimeDraft(createTimeDraft(from ?? null));
+    setToTimeDraft(createTimeDraft(to ?? null));
+    setValidation(null);
+  }, []);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
-      if (!active) return;
-      setFromTimeDraft(createTimeDraft(url.filter.from ?? null));
-      setToTimeDraft(createTimeDraft(url.filter.to ?? null));
+      if (active) restoreDates(url.filter.from, url.filter.to);
     });
     return () => {
       active = false;
     };
-  }, [url.filter.from, url.filter.to]);
+  }, [url.filter.from, url.filter.to, restoreDates]);
   const historyScope = creditHistoryKeys.account(accountID);
   const history = useQuery<HistoryPage, Error>({
     queryKey: [...historyScope, url.filter],
@@ -81,22 +84,27 @@ function CreditHistory({
   });
   const data = useRetainedQueryData(history, historyScope);
   const busy = history.isFetching;
-  const setPeriod = (days: number) => {
-    const end = new Date();
-    const utc = fromTimeDraft.zone === 'UTC';
-    if (utc) {
-      end.setUTCHours(0, 0, 0, 0);
-      end.setUTCDate(end.getUTCDate() + 1);
-    } else {
-      end.setHours(0, 0, 0, 0);
-      end.setDate(end.getDate() + 1);
+  const pendingTime = [fromTimeDraft, toTimeDraft].some(
+    (draft) => draft.invalidInput || draft.text !== draft.originalText,
+  );
+  const applyDates = (from?: number, to?: number) => {
+    if (!url.apply({ from, to })) {
+      setValidation('range');
+      return;
     }
-    const start = new Date(end);
-    if (utc) start.setUTCDate(end.getUTCDate() - days);
-    else start.setDate(end.getDate() - days);
-    setFromTimeDraft(createTimeDraft(start.getTime() / 1000, 'minute', fromTimeDraft.zone));
-    setToTimeDraft(createTimeDraft(end.getTime() / 1000, 'minute', toTimeDraft.zone));
-    setValidation(null);
+    // Picking the current range again can still discard an unsubmitted edit.
+    if (from === url.filter.from && to === url.filter.to) restoreDates(from, to);
+  };
+  const setPeriod = (days: number) => {
+    const now = new Date();
+    const zone = browserTimeZone();
+    const utc = !zone || (zone === fromTimeDraft.browserZone && fromTimeDraft.zone === 'UTC');
+    // Calendar days can be shorter or longer than 24 hours at a clock change.
+    const midnight = (offset: number) =>
+      (utc
+        ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)
+        : new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime()) / 1000;
+    applyDates(midnight(1 - days), midnight(1));
   };
   const refresh = () => {
     // Mark cached pages stale before returning to the first page without its old anchor.
@@ -108,39 +116,17 @@ function CreditHistory({
     void wallet.refetch();
   };
   const reset = () => {
-    setValidation(null);
-    setFromTimeDraft(createTimeDraft(null));
-    setToTimeDraft(createTimeDraft(null));
+    restoreDates();
     url.reset();
   };
   const apply = () => {
-    const fromValue = timeDraftValue(fromTimeDraft);
-    const toValue = timeDraftValue(toTimeDraft);
-    if (fromValue === undefined || toValue === undefined) {
+    const from = timeDraftValue(fromTimeDraft);
+    const to = timeDraftValue(toTimeDraft);
+    if (from === undefined || to === undefined) {
       setValidation('range');
       return;
     }
-    const from = fromValue === null ? undefined : fromValue;
-    const to = toValue === null ? undefined : toValue;
-    if (
-      [from, to].some(
-        (value) =>
-          value !== undefined &&
-          (!Number.isSafeInteger(value) || value < 0 || value > 253_402_300_799),
-      ) ||
-      (from !== undefined && to !== undefined && from >= to)
-    ) {
-      setValidation('range');
-      return;
-    }
-    setValidation(null);
-    url.apply({
-      asset_type: url.filter.asset_type ?? 'all',
-      category: url.filter.category,
-      direction: url.filter.direction,
-      from,
-      to,
-    });
+    applyDates(from ?? undefined, to ?? undefined);
   };
   return (
     <div className="page credit-history">
@@ -202,7 +188,7 @@ function CreditHistory({
                 label: copy[value as (typeof HISTORY_ASSET_FILTERS)[number]],
               }),
             )}
-            onChange={(asset_type) => url.apply({ ...url.filter, asset_type })}
+            onChange={(asset_type) => url.apply({ asset_type })}
           />
           <div className="nb-actions credit-history__periods">
             {([1, 7, 30] as const).map((days) => (
@@ -218,11 +204,7 @@ function CreditHistory({
             <button
               type="button"
               className="nb-btn nb-btn--ghost nb-btn--sm"
-              onClick={() => {
-                setFromTimeDraft(createTimeDraft(null));
-                setToTimeDraft(createTimeDraft(null));
-                setValidation(null);
-              }}
+              onClick={() => applyDates()}
             >
               {copy.clearTime}
             </button>
@@ -243,9 +225,7 @@ function CreditHistory({
                   <select
                     {...props}
                     value={url.filter.category ?? ''}
-                    onChange={(event) =>
-                      url.apply({ ...url.filter, category: event.target.value || undefined })
-                    }
+                    onChange={(event) => url.apply({ category: event.target.value || undefined })}
                   >
                     <option value="">{copy.all}</option>
                     {HISTORY_CATEGORIES.map((key) => (
@@ -261,9 +241,7 @@ function CreditHistory({
                   <select
                     {...props}
                     value={url.filter.direction ?? ''}
-                    onChange={(event) =>
-                      url.apply({ ...url.filter, direction: event.target.value || undefined })
-                    }
+                    onChange={(event) => url.apply({ direction: event.target.value || undefined })}
                   >
                     <option value="">{copy.all}</option>
                     <option value="income">{copy.income}</option>
@@ -298,6 +276,7 @@ function CreditHistory({
         />
         <p className="credit-history__time-note">
           {copy.localTime} ({fromTimeDraft.zone})
+          {pendingTime && !validation ? <span role="status"> {copy.pendingTime}</span> : null}
         </p>
         {validation ? (
           <p className="field-error" role="alert">

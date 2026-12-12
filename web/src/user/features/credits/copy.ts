@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import type { HistoryEntry, HistoryKind } from './data';
+import { isKnownHistoryKind, type HistoryEntry, type HistoryKind } from './data';
 
 const en = {
   title: 'Nonbiri credit history',
@@ -26,7 +26,8 @@ const en = {
   lastWeek: 'Last 7 days',
   lastMonth: 'Last 30 days',
   clearTime: 'Clear time range',
-  localTime: 'Times use your device time zone.',
+  localTime: 'Filter time zone',
+  pendingTime: 'Select “Apply filters” to use the edited dates.',
   invalidRange: 'Enter a valid time range, with the end after the start.',
   time: 'Time',
   change: 'Change',
@@ -48,6 +49,12 @@ const en = {
   records: 'records',
   note: 'Funds set aside for calls, games and image generation appear as outflows. Refunds appear as separate entries. Each asset is shown separately.',
   checkin: 'Daily check-in',
+  attendance: 'Check-in events',
+  site_reward: 'Site rewards',
+  redemption_code: 'Redemption codes',
+  blackjack: 'Blackjack',
+  duel: 'Player duels',
+  ai_match: 'Past paid AI matches',
   welfare: 'Welfare pool',
   thursday: 'Thursday pool',
   fishing: 'Pond fishing',
@@ -63,12 +70,12 @@ const en = {
   api: 'Own API calls',
   charity: 'Charity calls',
   donation: 'Donation rewards',
-  admin: 'Admin adjustments & rewards',
+  admin: 'Admin & older rewards',
   penalty: 'Short-request penalties',
 };
 const zh: typeof en = {
   title: '悠哉积分流水',
-  description: '查看最近30天的积分变化，以及相关的请求记录。',
+  description: '近 30 天的积分变化和相关请求。',
   balance: '通用积分',
   game: '游戏积分',
   general: '通用积分',
@@ -91,7 +98,8 @@ const zh: typeof en = {
   lastWeek: '近 7 天',
   lastMonth: '近 30 天',
   clearTime: '清空时间范围',
-  localTime: '时间按当前设备时区显示。',
+  localTime: '筛选时区',
+  pendingTime: '时间已修改，点「应用筛选」后生效。',
   invalidRange: '请填写有效时间，结束时间应晚于开始时间。',
   time: '时间',
   change: '积分变化',
@@ -113,6 +121,12 @@ const zh: typeof en = {
   records: '条记录',
   note: '调用、游戏和图像生成预扣的积分或活动币会先记为支出，退款另列记录。各种资产分别显示。',
   checkin: '每日签到',
+  attendance: '签到活动',
+  site_reward: '站内奖励',
+  redemption_code: '兑换码',
+  blackjack: '二十一点',
+  duel: '双人对决',
+  ai_match: '旧版 AI 对局',
   welfare: '低保池',
   thursday: '疯狂星期四',
   fishing: '池塘垂钓',
@@ -128,7 +142,7 @@ const zh: typeof en = {
   api: '自有 API 调用',
   charity: '公益调用',
   donation: '捐赠回馈',
-  admin: '管理员调整与奖励发放',
+  admin: '管理员调整与历史奖励',
   penalty: '过短请求惩罚',
 };
 const reasons: Record<Exclude<HistoryKind, 'lake_entry' | 'lake_exchange'>, [string, string]> = {
@@ -152,12 +166,19 @@ const reasons: Record<Exclude<HistoryKind, 'lake_entry' | 'lake_exchange'>, [str
   donor_reward: ['捐赠回馈', 'Donation reward'],
   gacha_ticket_purchase: ['抽奖券兑换', 'Draw ticket exchange'],
   gacha_theme_reward: ['主题全收集回馈', 'Theme collection reward'],
-  reward_grant: ['奖励发放', 'Reward delivery'],
+  reward_grant: ['历史奖励', 'Earlier reward'],
+  attendance_tier: ['签到活动达标奖励', 'Check-in event milestone'],
+  site_reward: ['站内奖励', 'Site reward'],
+  funded_site_reward: ['站内奖励（专款）', 'Site reward (funded)'],
+  redemption_code: ['兑换码奖励', 'Code redemption'],
+  funded_redemption_code: ['兑换码奖励（专款）', 'Code redemption (funded)'],
   lake_collection_reward: ['钓点图鉴回馈', 'Lake collection reward'],
   fishing_reserve: ['垂钓：鱼饵费用', 'Fishing: bait cost'],
-  fishing_settle: ['垂钓：收获奖励', 'Fishing: catch reward'],
+  fishing_settle: ['垂钓：结算', 'Fishing: settlement'],
+  fishing_payout: ['垂钓：收获奖励', 'Fishing: catch reward'],
   fishing_release: ['垂钓：费用退还', 'Fishing: refund'],
   linklink_entry: ['连连看：入场费用', 'LinkLink: entry cost'],
+  linklink_refund: ['连连看：退还入场费', 'LinkLink: entry refunded'],
   bluewhale_ticket: ['蓝鲸门票', 'Blue Whale entry'],
   bluewhale_refund: ['蓝鲸门票退还', 'Blue Whale entry refunded'],
   bluewhale_reward: ['蓝鲸首通奖励', 'Blue Whale first-clear reward'],
@@ -169,14 +190,16 @@ const reasons: Record<Exclude<HistoryKind, 'lake_entry' | 'lake_exchange'>, [str
   rps_session_start: ['猜拳：对局资金调整', 'RPS: match funds adjusted'],
   rps_round_cut: ['猜拳：本轮结算', 'RPS: round settlement'],
   rps_terminal: ['猜拳：对局结算', 'RPS: match settlement'],
+  rps_refund: ['猜拳：对局退款', 'RPS: match refunded'],
   duel_queue_reserve: ['对决：入场资金预留', 'Duel: entry funds reserved'],
   duel_queue_release: ['对决：排队资金退还', 'Duel: queue funds returned'],
   duel_session_start: ['对决：对局资金调整', 'Duel: match funds adjusted'],
-  ai_ticket: ['AI 对局：门票', 'AI match: ticket'],
-  ai_terminal: ['AI 对局：结算', 'AI match: settlement'],
+  ai_ticket: ['旧版 AI 对局：门票', 'Past paid AI match: ticket'],
+  ai_terminal: ['旧版 AI 对局：结算', 'Past paid AI match: settlement'],
   duel_terminal: ['对决：对局结算', 'Duel: match settlement'],
   blackjack_reserve: ['二十一点：资金预留', 'Blackjack: funds reserved'],
   blackjack_settle: ['二十一点：对局结算', 'Blackjack: match settlement'],
+  blackjack_payout: ['二十一点：派彩', 'Blackjack: payout'],
   blackjack_release: ['二十一点：资金退还', 'Blackjack: funds returned'],
   activity_exchange: ['活动币兑换', 'Activity currency exchange'],
   image_reserve: ['图像生成：预扣', 'Image generation: funds reserved'],
@@ -197,6 +220,7 @@ export function useCreditCopy() {
   return {
     copy: { ...(chinese ? zh : en), lake_notes: t('common.lakeNotes.title') },
     reason: (entry: HistoryEntry) => {
+      if (!isKnownHistoryKind(entry.kind)) return chinese ? '其他积分变动' : 'Other credit change';
       if (entry.kind === 'lake_entry') return t('user.lakeNotes.ledgerEntry');
       if (entry.kind === 'lake_exchange') return t('user.lakeNotes.ledgerExchange');
       if (

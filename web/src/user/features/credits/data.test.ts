@@ -92,10 +92,17 @@ describe('owner credit history projection', () => {
     }
     for (const invalid of [
       { ...data[0], asset_type: 'unknown_asset' },
-      { ...data[0], kind: 'unknown_operation' },
+      { ...data[0], kind: '' },
+      { ...data[0], kind: 37 },
       { ...data[0], request_id: entry.request_id },
     ])
       expect(() => normalizeHistory({ ...page, data: [invalid] })).toThrow();
+  });
+
+  it('keeps future operations on the page without exposing unrecognized request associations', () => {
+    const next = { ...entry, kind: 'future_award', line: 2, delta: '9007199254740993.001' };
+    const reply = normalizeHistory({ ...page, total: '2', data: [entry, next] });
+    expect(reply.data).toEqual([entry, { ...next, request_id: null }]);
   });
 
   it('accepts activity and inactivity filters without broadening unknown values', () => {

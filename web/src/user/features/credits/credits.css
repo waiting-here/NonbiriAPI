@@ -56,8 +56,8 @@
   }
 }
 @container nb-filter (width < 32rem) {
-  .credit-history .nb-filter__row .nb-field:has(input[type='datetime-local']) {
-    grid-column: 1 / -1;
+  .credit-history .nb-filter__row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (width < 32rem) {
@@ -108,7 +108,8 @@
   color: var(--nb-color-danger);
 }
 .credit-change {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .credit-history__pagination {
