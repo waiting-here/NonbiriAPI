@@ -286,19 +286,23 @@ func NewFishingReserve(meta Meta, batchID string, userAccountID, reserveAccountI
 	return plan.requireAvailable(userAccountID), nil
 }
 
-func NewFishingSettle(meta Meta, batchID string, reserveAccountID, platformAccountID, externalAccountID, userAccountID int64, entry, payout Amount) (Plan, error) {
-	if reserveAccountID <= 0 || platformAccountID <= 0 || externalAccountID <= 0 || userAccountID <= 0 || !validNonnegativePrimitive(entry) || !validNonnegativePrimitive(payout) {
+func NewFishingSettle(meta Meta, batchID string, reserveAccountID, externalAccountID, userAccountID int64, entry, payout Amount) (Plan, error) {
+	if reserveAccountID <= 0 || externalAccountID <= 0 || userAccountID <= 0 || !validNonnegativePrimitive(entry) || !validNonnegativePrimitive(payout) {
 		return Plan{}, ErrInvalidPlan
 	}
 	ref, err := FishingReservation(batchID)
 	if err != nil {
 		return Plan{}, err
 	}
-	plan, err := fishingPlan(meta, KindFishingSettle, batchID)
+	plan, err := fishingPlan(meta, KindFishingPayout, batchID)
 	if err != nil {
 		return Plan{}, err
 	}
-	plan = plan.add(reserveRole(reserveAccountID, "game_fishing_reserve"), negate(entry)).add(platformRole(platformAccountID), entry).add(externalRole(externalAccountID), negate(payout)).add(userRole(userAccountID), payout)
+	clearing, err := subtractAmounts(entry, payout)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan = plan.add(reserveRole(reserveAccountID, "game_fishing_reserve"), negate(entry)).add(externalRole(externalAccountID), clearing).add(userRole(userAccountID), payout)
 	return plan.consume(ref), nil
 }
 

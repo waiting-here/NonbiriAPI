@@ -51,7 +51,7 @@ func TestFishingDeletionDualOrderConverges(t *testing.T) {
 		if fixture.scalar(`SELECT COUNT(*) FROM game_fishing_outcome_lengths`) != 0 {
 			t.Fatal("delete-first left presentation")
 		}
-		if fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_release' AND source_id=?`, pending.BatchID) != 1 || fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_settle' AND source_id=?`, pending.BatchID) != 0 {
+		if fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_release' AND source_id=?`, pending.BatchID) != 1 || fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_payout' AND source_id=?`, pending.BatchID) != 0 {
 			t.Fatal("delete-first chose an invalid terminal operation")
 		}
 		tx, err = fixture.database.BeginTx(context.Background(), nil)
@@ -108,7 +108,7 @@ func TestFishingDeletionDualOrderConverges(t *testing.T) {
 				t.Fatalf("settle-first left %s", table)
 			}
 		}
-		if fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_settle' AND source_id=?`, result.BatchID) != 1 || fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_release' AND source_id=?`, result.BatchID) != 0 {
+		if fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_payout' AND source_id=?`, result.BatchID) != 1 || fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_release' AND source_id=?`, result.BatchID) != 0 {
 			t.Fatal("settle-first changed the terminal winner")
 		}
 		if _, settleErr := fixture.service.settle(context.Background(), result.BatchID, userID, fixture.clock.Load()+2, false); !errors.Is(settleErr, ErrNotFound) {
@@ -252,7 +252,7 @@ WHERE b.id=? AND b.state='reserved'`, pending.BatchID).Scan(&entry, &payout, &sp
 		t.Fatalf("race errors: settlement=%v deletion=%v", settleErr, deleteErr)
 	}
 
-	settled := fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_settle' AND source_id=?`, pending.BatchID)
+	settled := fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_payout' AND source_id=?`, pending.BatchID)
 	released := fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_release' AND source_id=?`, pending.BatchID)
 	if settled+released != 1 {
 		t.Fatalf("terminal operations: settle=%d release=%d", settled, released)

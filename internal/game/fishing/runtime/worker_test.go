@@ -72,7 +72,7 @@ func TestFishingWorkerExhaustionRecoverAndACK(t *testing.T) {
 		t.Fatalf("successful manual recovery = (%#v,%#v,%v)", result, stillPending, err)
 	}
 	var terminalOperation string
-	if err = fixture.database.QueryRow(`SELECT id FROM credit_operations WHERE kind='fishing_settle' AND source_id=?`, pending.BatchID).Scan(&terminalOperation); err != nil {
+	if err = fixture.database.QueryRow(`SELECT id FROM credit_operations WHERE kind='fishing_payout' AND source_id=?`, pending.BatchID).Scan(&terminalOperation); err != nil {
 		t.Fatal(err)
 	}
 	if terminalOperation != operationID {
@@ -157,7 +157,7 @@ func TestSettlementWorkerAndAuthorityRaceConverges(t *testing.T) {
 	if err != nil || result == nil || authorityPending != nil {
 		t.Fatalf("race authority = (%#v,%#v,%v)", result, authorityPending, err)
 	}
-	if fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_settle' AND source_id=?`, pending.BatchID) != 1 {
+	if fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_payout' AND source_id=?`, pending.BatchID) != 1 {
 		t.Fatal("race wrote more than one settlement")
 	}
 }

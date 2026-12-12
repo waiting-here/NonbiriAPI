@@ -113,7 +113,7 @@ func TestSplitBothDoublesActualFourStakeLedgerAndCommittedRestart(t *testing.T) 
 		t.Fatal("incorrect normal currency conversion")
 	}
 	var operations int
-	if err := f.db.QueryRow(`SELECT COUNT(*) FROM credit_operations WHERE kind IN ('blackjack_reserve','blackjack_settle','blackjack_release')`).Scan(&operations); err != nil {
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM credit_operations WHERE kind IN ('blackjack_reserve','blackjack_payout','blackjack_release')`).Scan(&operations); err != nil {
 		t.Fatal(err)
 	}
 	f.s.Close()
@@ -122,7 +122,7 @@ func TestSplitBothDoublesActualFourStakeLedgerAndCommittedRestart(t *testing.T) 
 		t.Fatal("restart reversed committed result")
 	}
 	var after int
-	if err := f.db.QueryRow(`SELECT COUNT(*) FROM credit_operations WHERE kind IN ('blackjack_reserve','blackjack_settle','blackjack_release')`).Scan(&after); err != nil || after != operations {
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM credit_operations WHERE kind IN ('blackjack_reserve','blackjack_payout','blackjack_release')`).Scan(&after); err != nil || after != operations {
 		t.Fatal("restart duplicated ledger", err)
 	}
 	f.recovery()

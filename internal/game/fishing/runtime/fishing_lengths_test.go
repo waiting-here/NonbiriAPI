@@ -64,7 +64,7 @@ func TestFishingEasterEggKeepsOriginalSpeciesRewardAndReplay(t *testing.T) {
 			if err != nil || state.Unrevealed != nil {
 				t.Fatalf("ack: %+v %v", state, err)
 			}
-			if f.scalar(`SELECT COUNT(*) FROM game_fishing_length_facts`) != 1 || f.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_settle'`) != 1 {
+			if f.scalar(`SELECT COUNT(*) FROM game_fishing_length_facts`) != 1 || f.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_payout'`) != 1 {
 				t.Fatal("ACK/replay changed settlement or ranking")
 			}
 		})
@@ -196,7 +196,7 @@ func TestFishingLengthFactFailureRecoversWithoutRerollOrPartialPayout(t *testing
 			t.Fatal("partial settlement left", table)
 		}
 	}
-	if f.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_settle'`) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_outcome_lengths`) != 1 {
+	if f.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_payout'`) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_outcome_lengths`) != 1 {
 		t.Fatal("failed settlement lost draw or credited payout")
 	}
 	calls := f.random.callCount()
@@ -210,7 +210,7 @@ func TestFishingLengthFactFailureRecoversWithoutRerollOrPartialPayout(t *testing
 	if err != nil || pending != nil || result == nil || *result.Outcomes[0].BlueFatFishLengthCM != "201" || f.random.callCount() != calls {
 		t.Fatalf("recover: %+v %+v %v", result, pending, err)
 	}
-	if f.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_settle'`) != 1 || f.scalar(`SELECT COUNT(*) FROM game_fishing_length_facts`) != 1 {
+	if f.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_payout'`) != 1 || f.scalar(`SELECT COUNT(*) FROM game_fishing_length_facts`) != 1 {
 		t.Fatal("recovery not exact once")
 	}
 }

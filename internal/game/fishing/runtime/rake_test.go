@@ -104,8 +104,18 @@ func TestFishingV2NetPayoutLedgerAndPerOutcomeRounding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if platform.Balance.Big().Int64() != generalFee+cut*int64(count) || gamePlatform.Balance.Big().Int64() != 1_000_000 {
-				t.Fatal("ticket/rake platform accounts")
+			if platform.Balance.Big().Int64() != cut*int64(count) || !gamePlatform.Balance.IsZero() {
+				t.Fatal("the platform must retain only the cut")
+			}
+			for asset, amount := range map[ledger.Asset]int64{ledger.General: generalFee - gross*int64(count), ledger.Game: 1_000_000} {
+				var sign int
+				var raw []byte
+				if err = tx.QueryRowContext(ctx, `SELECT delta_sign,delta_mag FROM credit_entries e JOIN credit_operations o ON e.operation_id=o.id WHERE o.kind='fishing_payout' AND e.account_kind_snapshot='external' AND e.asset_type=?`, asset).Scan(&sign, &raw); err != nil {
+					t.Fatal(err)
+				}
+				if got := new(big.Int).SetBytes(raw).Int64() * int64(sign); got != amount {
+					t.Fatal("wrong clearing amount", asset, got, amount)
+				}
 			}
 			for _, kind := range []string{"welfare", "thursday"} {
 				var accountID, revision int64
@@ -176,7 +186,7 @@ func TestFishingV2FrozenRakeRollsBackWithPoolFailure(t *testing.T) {
 	}
 	for _, query := range []string{
 		"SELECT COUNT(*) FROM game_onboarding_completions",
-		"SELECT COUNT(*) FROM credit_operations WHERE kind IN ('fishing_settle','game_onboarding_reward')",
+		"SELECT COUNT(*) FROM credit_operations WHERE kind IN ('fishing_payout','game_onboarding_reward')",
 		"SELECT COUNT(*) FROM game_fishing_rank_facts",
 	} {
 		if f.scalar(query) != 0 {

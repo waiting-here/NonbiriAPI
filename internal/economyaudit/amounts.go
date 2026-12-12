@@ -151,7 +151,7 @@ type posting struct {
 	delta *big.Int
 }
 
-func classifyPostings(entries []posting) (map[ledger.Asset]*measures, error) {
+func classifyPostings(kind ledger.Kind, entries []posting) (map[ledger.Asset]*measures, error) {
 	type totals struct{ external, positive, negative, income, expense, conservation, platformIn, platformOut big.Int }
 	assets := map[ledger.Asset]*totals{}
 	for _, e := range entries {
@@ -206,6 +206,15 @@ func classifyPostings(entries []posting) (map[ledger.Asset]*measures, error) {
 		m.expense.Set(&t.expense)
 		m.platformIn.Set(&t.platformIn)
 		m.platformOut.Set(&t.platformOut)
+		// A single clearing posting nets two independent flows. In these
+		// settlements all escrow debits retire tickets, while all credits
+		// pay prizes and cuts. Older settlements kept tickets on platform.
+		if kind == ledger.KindFishingPayout || kind == ledger.KindBlackjackPayout {
+			m.issued.Set(&t.positive)
+			m.reclaimed.Set(&t.negative)
+			out[asset] = m
+			continue
+		}
 		if t.external.Sign() < 0 {
 			m.issued.Neg(&t.external)
 		} else {

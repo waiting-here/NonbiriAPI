@@ -567,6 +567,43 @@ func channelsWire(values map[dimension]*measures) []Channel {
 	return out
 }
 
+// Only platform changes made for this purpose have administrator-visible
+// notes. Reasons from user adjustments or unrelated operations stay private.
+func readFundingNotes(ctx context.Context, tx *sql.Tx, ops []Operation) error {
+	ids := make([]any, 0, len(ops))
+	byID := make(map[string]*Operation)
+	for i := range ops {
+		o := &ops[i]
+		if o.Classification.Channel != "treasury" && o.Kind != string(ledger.KindCharityRetirement) {
+			continue
+		}
+		ids = append(ids, o.ID)
+		byID[o.ID] = o
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id,COALESCE(reason,''),COALESCE(actor_user_id,0)
+FROM credit_operations WHERE id IN (?`+strings.Repeat(",?", len(ids)-1)+")", ids...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, reason string
+		var actor int64
+		if err := rows.Scan(&id, &reason, &actor); err != nil {
+			return err
+		}
+		o := byID[id]
+		o.Note = reason
+		if actor > 0 {
+			o.AdminID = strconv.FormatInt(actor, 10)
+		}
+	}
+	return rows.Err()
+}
+
 // readOperationEntriesBatch keeps the immutable entry lookup bounded while
 // avoiding one query per operation in the administrator ledger view.
 func readOperationEntriesBatch(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]OperationEntry, error) {

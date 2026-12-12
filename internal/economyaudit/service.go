@@ -386,7 +386,10 @@ func (s *Service) Operations(ctx context.Context, admin int64, f Filter) (Operat
 			if len(entries) == 0 {
 				return ErrInvariant
 			}
-			out.Data = append(out.Data, Operation{o.id, strconv.FormatInt(o.seq, 10), o.kind, o.source, o.sourceID, o.at, ledger.ClassifyForAudit(ledger.Kind(o.kind), o.sourceID), entries})
+			out.Data = append(out.Data, Operation{ID: o.id, LedgerSeq: strconv.FormatInt(o.seq, 10), Kind: o.kind, SourceType: o.source, SourceID: o.sourceID, CreatedAt: o.at, Classification: ledger.ClassifyForAudit(ledger.Kind(o.kind), o.sourceID), Entries: entries})
+		}
+		if err := readFundingNotes(ctx, tx, out.Data); err != nil {
+			return err
 		}
 		if more {
 			token, err := s.encodeCursor(admin, f, now, head, batch[len(batch)-1].seq)

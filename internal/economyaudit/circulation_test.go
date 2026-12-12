@@ -26,7 +26,7 @@ func TestCirculationDistinguishesSettlementFromHoldsAndCreditsOnly(t *testing.T)
 		{"retire from settlement account", []posting{leg("platform", -600), leg("external", 600)}, "0", "600", "0"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := classifyPostings(tt.entries)
+			got, err := classifyPostings("", tt.entries)
 			if err != nil {
 				t.Fatal(err)
 			}

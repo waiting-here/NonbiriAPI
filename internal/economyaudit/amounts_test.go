@@ -22,7 +22,7 @@ func TestFinancialClassificationUsesExternalNetNotOperationLabel(t *testing.T) {
 		{"debt forgiveness", []posting{p("user", 5000), p("external", -5000)}, "5000", "0", "5000", "0", "0"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			values, err := classifyPostings(test.entries)
+			values, err := classifyPostings("", test.entries)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -39,7 +39,7 @@ func TestFinancialClassificationRejectsCrossCurrencyConservationAndFractionalAct
 		{{ledger.General, "external", big.NewInt(-1000)}, {ledger.SketchPaper, "user", big.NewInt(1000)}},
 		{{ledger.SketchPaper, "external", big.NewInt(-1001)}, {ledger.SketchPaper, "user", big.NewInt(1001)}},
 	} {
-		if _, err := classifyPostings(entries); err == nil {
+		if _, err := classifyPostings("", entries); err == nil {
 			t.Fatal("invalid asset posting accepted")
 		}
 	}

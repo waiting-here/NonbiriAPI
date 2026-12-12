@@ -239,13 +239,13 @@ func (blackjackPort) Settle(ctx context.Context, tx *sql.Tx, input ports.Blackja
 			return err
 		}
 	}
-	external, err := ledger.CodedAccount(ctx, tx, "external")
+	external, err := codedAccounts(ctx, tx, "external")
 	if err != nil {
 		return err
 	}
 	var destination ledger.SettlementDestination
 	if f.user == 0 {
-		destination, err = ledger.ExternalSettlementDestination(external.ID)
+		destination, err = ledger.ExternalSettlementDestination(external.General)
 	} else {
 		wallet, readErr := ledger.UserAccount(ctx, tx, f.user)
 		if readErr != nil {
@@ -256,7 +256,7 @@ func (blackjackPort) Settle(ctx context.Context, tx *sql.Tx, input ports.Blackja
 	if err != nil {
 		return err
 	}
-	platforms, err := codedAccounts(ctx, tx, "platform")
+	platform, err := ledger.CodedAccount(ctx, tx, "platform")
 	if err != nil {
 		return err
 	}
@@ -264,7 +264,7 @@ func (blackjackPort) Settle(ctx context.Context, tx *sql.Tx, input ports.Blackja
 	if err != nil {
 		return err
 	}
-	plan, err := ledger.NewBlackjackSettle(input.Meta, input.ResourceID, f.accounts, platforms, external.ID, destination, payment, ledger.FishingPayout{Net: input.Net, Platform: input.Platform, Welfare: input.Welfare, Thursday: input.Thursday, WelfareAccountID: input.WelfareAccountID, ThursdayAccountID: input.ThursdayAccountID})
+	plan, err := ledger.NewBlackjackSettle(input.Meta, input.ResourceID, f.accounts, external, platform.ID, destination, payment, ledger.FishingPayout{Net: input.Net, Platform: input.Platform, Welfare: input.Welfare, Thursday: input.Thursday, WelfareAccountID: input.WelfareAccountID, ThursdayAccountID: input.ThursdayAccountID})
 	if err != nil {
 		return err
 	}

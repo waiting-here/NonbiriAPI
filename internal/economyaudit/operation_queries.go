@@ -111,27 +111,28 @@ func readOperationProbe(ctx context.Context, tx *sql.Tx, f Filter, head int64) (
 }
 
 func operationRangePageQuery(f Filter, head int64, limit int) (string, []any) {
-	// Materialize narrow identifiers from the selected asset/time/kind range.
-	// Keeping sequence ordering outside this range prevents LIMIT from making
-	// the planner scan unrelated history to find sparse matches. Materializing
-	// the result page also completes that work before QueryContext returns its
-	// first row, while the driver's CPU-query cancellation is still active.
+	// Select at most one page before reading full operations. The asset
+	// indexes also cover the operation ID. Unary + keeps SQLite on the
+	// chosen date range for sparse filters instead of scanning all old
+	// sequence numbers in order to satisfy LIMIT.
 	query := `WITH candidates AS MATERIALIZED (
- SELECT operation_id,ledger_seq FROM credit_operation_assets
- WHERE asset_type=? AND created_at>=? AND created_at<?`
-	args := []any{string(f.Asset), f.From, f.To}
+ SELECT p.operation_id,p.ledger_seq FROM credit_operation_assets p`
+	condition := operationChannelCondition(f, "origin.source_id")
+	if condition != "" {
+		// For shared duel kinds only the source identifies the game. This
+		// must be tested before applying the page limit.
+		query += " CROSS JOIN credit_operations origin ON origin.id=p.operation_id"
+	}
+	query += " WHERE p.asset_type=? AND p.created_at>=? AND p.created_at<? AND +p.ledger_seq<=?"
+	args := []any{string(f.Asset), f.From, f.To, head}
 	if f.Kind != "" {
-		query += ` AND kind=?`
+		query += " AND p.kind=?"
 		args = append(args, f.Kind)
 	}
-	query += `
+	query += condition + ` ORDER BY +p.ledger_seq DESC LIMIT ?
 ), page AS MATERIALIZED (
  SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at
  FROM candidates p CROSS JOIN credit_operations o ON o.id=p.operation_id
- WHERE p.ledger_seq<=?`
-	args = append(args, head)
-	query += operationChannelCondition(f, "o.source_id")
-	query += ` ORDER BY p.ledger_seq DESC LIMIT ?
 )
 SELECT id,ledger_seq,kind,source_type,source_id,created_at FROM page ORDER BY ledger_seq DESC`
 	return query, append(args, limit)

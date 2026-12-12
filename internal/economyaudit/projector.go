@@ -124,7 +124,7 @@ WHERE e.operation_id IN (`+strings.Join(marks, ",")+`) ORDER BY e.operation_id,e
 		return nil, err
 	}
 	for _, o := range operations {
-		amounts, err := classifyPostings(entries[o.id])
+		amounts, err := classifyPostings(ledger.Kind(o.kind), entries[o.id])
 		if err != nil {
 			return nil, err
 		}

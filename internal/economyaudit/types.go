@@ -193,6 +193,8 @@ type Operation struct {
 	CreatedAt      int64                      `json:"created_at"`
 	Classification ledger.AuditClassification `json:"classification"`
 	Entries        []OperationEntry           `json:"entries"`
+	Note           string                     `json:"note,omitempty"`
+	AdminID        string                     `json:"admin_id,omitempty"`
 }
 
 type Operations struct {
