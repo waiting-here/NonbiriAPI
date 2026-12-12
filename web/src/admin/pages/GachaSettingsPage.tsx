@@ -1,7 +1,7 @@
 import { PercentInput } from '../features/games/PercentInput';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { cloneElement, useState, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { ConfiguredArtworkPolicy } from '@shared/artwork/policy';
 import { useArtworkPolicy } from '@shared/artwork/context';
@@ -37,6 +37,7 @@ import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useAdminSession } from '../data';
 import { getGachaConfiguration, saveGachaConfiguration } from '../../user/activities/gacha/api';
 import { GachaDialog } from '../../user/activities/gacha/GachaDialog';
+import { isLunarTheme } from '../../user/activities/gacha/special-scenes';
 import { cards, themes, rarities, cardById, themeById } from '../../user/activities/gacha/catalog';
 import { consolidatedRates, defaultRules, poolOpen } from '../../user/activities/gacha/rules';
 import type {
@@ -76,7 +77,27 @@ function cardSearchTerms(id: string) {
   const card = cardById[id];
   if (!card) return [id];
   const theme = themeById[card.theme];
-  return [id, card.character, card.name, card.name_en, theme.id, theme.name, theme.name_en];
+  return [
+    id,
+    card.character,
+    card.name,
+    card.name_en,
+    theme.id,
+    theme.name,
+    theme.name_en,
+    card.appearance && isLunarTheme(card.appearance)
+      ? '羊年新春 春节 灯火照新岁 2027 Lunar New Year Year of the Sheep'
+      : undefined,
+  ];
+}
+
+// A saved template can pair a general cover with adult cards.
+function poolArtwork(pool: Pool) {
+  return ['cover:' + pool.cover, ...pool.featured.map((id) => 'card:' + id)];
+}
+
+function ratingTerms(rating: 'general' | 'r18') {
+  return rating === 'r18' ? 'R-18 R18 成人向 adult' : '全年龄 general all ages';
 }
 
 function matchesSearch(query: string, fields: (string | undefined)[]) {
@@ -475,6 +496,18 @@ function PoolEditor({
 }) {
   const [pool, setPool] = useState(draft.pool);
   const [cardSearch, setCardSearch] = useState('');
+  const coverTitle = useRef<HTMLHeadingElement>(null);
+  const chooseCover = (
+    <Button
+      type="button"
+      onClick={() => {
+        coverTitle.current?.focus({ preventScroll: true });
+        coverTitle.current?.scrollIntoView({ block: 'start' });
+      }}
+    >
+      {t('去选封面', 'Choose a cover')}
+    </Button>
+  );
   const [discarding, setDiscarding] = useState(false);
   const artworkPolicy = useArtworkPolicy();
   const [presetName, setPresetName] = useState(draft.preset?.name ?? draft.pool.name);
@@ -496,7 +529,7 @@ function PoolEditor({
   const withTime = { ...pool, starts_at: startValue ?? null, ends_at: endValue ?? null };
   const dirty =
     JSON.stringify(pool) !== JSON.stringify(draft.pool) ||
-    presetName !== (draft.preset?.name ?? draft.pool.name) ||
+    (!!draft.preset && presetName !== draft.preset.name) ||
     startValue !== draft.pool.starts_at ||
     endValue !== draft.pool.ends_at;
   const currentRevision = draft.preset
@@ -507,7 +540,13 @@ function PoolEditor({
     currentRevision !== (draft.preset?.revision ?? draft.pool.revision);
   const term = cardSearch.toLocaleLowerCase().trim();
   const matches = cards.filter(
-    (card) => card.source === 'limited' && (!term || matchesSearch(term, cardSearchTerms(card.id))),
+    (card) =>
+      card.source === 'limited' &&
+      (!term ||
+        matchesSearch(term, [
+          ...cardSearchTerms(card.id),
+          ratingTerms(artworkPolicy.rating('card:' + card.id)),
+        ])),
   );
   const singles = matches.filter((card) => card.rarity === 'SP');
   const toggleCard = (card: Card) => (
@@ -582,7 +621,6 @@ function PoolEditor({
           onConfirm={close}
         />
       )}
-      {feedback}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -624,7 +662,9 @@ function PoolEditor({
               />
             </Field>
           </div>
-          <h3>{t('内置封面', 'Built-in cover')}</h3>
+          <h3 ref={coverTitle} tabIndex={-1}>
+            {t('内置封面', 'Built-in cover')}
+          </h3>
           {!validCover && (
             <Note tone="warn">
               {t(
@@ -708,6 +748,7 @@ function PoolEditor({
           <Field label={t('搜索卡牌或主题', 'Search cards or themes')}>
             <input
               type="search"
+              placeholder={t('羊年 DeepSeek 全年龄', '2027 DeepSeek general')}
               value={cardSearch}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
@@ -721,8 +762,8 @@ function PoolEditor({
           </p>
           <p>
             {t(
-              '所有奖池自动包含全部常驻卡牌。下方仅选择本期限定卡。',
-              'Every pool includes all permanent cards. Select the limited cards for this period below.',
+              '常驻卡已包含在内，只需选择本期限定卡。',
+              'Permanent cards are included. Choose the featured cards below.',
             )}
           </p>
           <fieldset disabled={locked || busy} className="gacha-admin-fieldset">
@@ -812,7 +853,8 @@ function PoolEditor({
                             '请换一张可用的封面再保存。',
                             'Select an available cover before saving.',
                           )
-                        : t('请检查开放时间。', 'Check the opening times.')}
+                        : t('请检查开放时间。', 'Check the opening times.')}{' '}
+              {!validCover && !stale && chooseCover}
             </Note>
           )}
           {!draft.preset && !coverAvailable && validCover && (
@@ -820,9 +862,11 @@ function PoolEditor({
               {t(
                 '现有奖池可以保留此封面。另存为模板前，请换一张可用的封面。',
                 'This pool can keep its cover. Select an available cover to save a new template.',
-              )}
+              )}{' '}
+              {chooseCover}
             </Note>
           )}
+          {feedback}
           <div className="gacha-admin-actions">
             <Button variant="primary" type="submit" disabled={busy || !valid}>
               {draft.preset
@@ -897,6 +941,7 @@ function GachaSettingsContent() {
       else next.set('gacha_view', value);
       return next;
     });
+  const artworkPolicy = useArtworkPolicy();
   const [presetSearch, setPresetSearch] = useState('');
   const search = presetSearch.trim().toLocaleLowerCase();
   const presets = query.data?.presets ?? [];
@@ -908,6 +953,7 @@ function GachaSettingsContent() {
             pool.name,
             pool.name_en,
             ...pool.featured.flatMap(cardSearchTerms),
+            ratingTerms(artworkPolicy.rating(poolArtwork(pool))),
           ]),
         )
       : presets;
@@ -935,7 +981,14 @@ function GachaSettingsContent() {
     mutation.mutate(input, {
       onSuccess: () => {
         setRemove(null);
-        if (!(input.kind === 'preset' && draft && !draft.preset)) setDraft(null);
+        if (input.kind === 'preset' && draft && !draft.preset) {
+          // New pools start with suggested dates. Saving a template records the
+          // roster and rules. Keep the original schedule as the comparison point.
+          if (draft.pool.revision === 0) {
+            const { starts_at, ends_at, published, paused } = draft.pool;
+            setDraft({ pool: { ...input.preset.pool, starts_at, ends_at, published, paused } });
+          }
+        } else setDraft(null);
       },
     });
   const copyPool = (pool?: Pool) => {
@@ -969,7 +1022,13 @@ function GachaSettingsContent() {
           </Button>
         </Note>
       )}
-      {mutation.isSuccess && <Note tone="ok">{t('设置已保存。', 'Settings saved.')}</Note>}
+      {mutation.isSuccess && (
+        <Note tone="ok">
+          {mutation.variables?.kind === 'preset'
+            ? t('模板已保存，奖池未改动。', 'Template saved. The pool is unchanged.')
+            : t('设置已保存。', 'Settings saved.')}
+        </Note>
+      )}
     </>
   );
   return (
@@ -1088,7 +1147,7 @@ function GachaSettingsContent() {
                                             : t('即将开放', 'Scheduled')}
                                   </StatusBadge>
                                 </div>
-                                <ArtworkBadge artworkKey={'cover:' + pool.cover} />
+                                <ArtworkBadge artworkKey={poolArtwork(pool)} />
                                 <ArtworkUnavailable artworkKey={'cover:' + pool.cover} />
                                 <p className="nb-small nb-muted">
                                   {pool.starts_at ? formatDateTime(pool.starts_at) : '—'} →{' '}
@@ -1148,6 +1207,7 @@ function GachaSettingsContent() {
                   <Field label={t('搜索模板、卡牌或角色', 'Search templates, cards or characters')}>
                     <input
                       type="search"
+                      placeholder={t('羊年 全年龄', '2027 general')}
                       value={presetSearch}
                       onChange={(event) => setPresetSearch(event.target.value)}
                     />
@@ -1172,7 +1232,7 @@ function GachaSettingsContent() {
                           <div className="nb-stack nb-stack--sm">
                             <div className="gacha-admin-actions">
                               <h3>{preset.name}</h3>
-                              <ArtworkBadge artworkKey={'cover:' + preset.pool.cover} />
+                              <ArtworkBadge artworkKey={poolArtwork(preset.pool)} />
                             </div>
                             <ArtworkUnavailable artworkKey={'cover:' + preset.pool.cover} />
                             <p className="nb-small nb-muted">

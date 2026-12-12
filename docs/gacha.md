@@ -204,10 +204,17 @@ Price and monthly-cap changes affect future exchanges. They do not refund past p
 Administrators may publish any number of limited pools and reuse saved templates.
 The original templates combine 夏夜花火, 童话剧场, 星月神话 or 逍遥游 with the five
 万象化身 cards. Under **Templates**, search by template, card or character in
-English or Chinese. Choose **Load and adjust** to create a pool with a new
-schedule or **Edit template** to update the saved configuration. The roster
+English or Chinese. For example, enter `2027 Claude` for both holiday collections
+or `羊年 Claude 全年龄` for the general one. The card picker accepts the same
+terms. A template matches `R-18` when either its cover or a featured card
+has that rating. An available cover can still be used with restricted cards.
+
+Choose **Load and adjust** to create a pool with a new schedule or **Edit
+template** to update the saved configuration. The roster
 groups single-card SP themes together. Filtering keeps the selected cards
-and edits. Set opening and closing times and publish the pool to schedule it.
+and edits. **Save as a template** saves the configuration and leaves the pool
+editor open. Changes to an existing pool and any dates you enter still need
+to be saved on the pool. Set opening and closing times and publish to schedule it.
 
 A pool has a name, built-in cover, schedule, featured card selection and rules. Once opened, its start time, rules and roster are fixed. Administrators may rename it, change its cover, pause/resume it or extend its end time. Different configurations use new pools.
 
