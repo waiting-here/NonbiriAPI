@@ -81,6 +81,8 @@ func parseFilter(r *http.Request, now int64) (Filter, error) {
 			f.Bucket = value
 		case "cursor":
 			f.Cursor = value
+		case "related":
+			f.Related = value
 		case "from", "to":
 			n, err := strconv.ParseInt(value, 10, 64)
 			if err != nil || strconv.FormatInt(n, 10) != value {

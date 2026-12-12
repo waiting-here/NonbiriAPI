@@ -10,11 +10,13 @@ import {
   Tooltip,
   type ChartConfiguration,
 } from 'chart.js';
-import { displayAmount, siteDateTime, type Series } from './api';
-import { chartAmountAtRatio, chartRatio } from './chartMath';
+import { displayAmount, siteDateTime, type Metrics, type Series } from './api';
+import { chartAmountAtRatio, chartRatio, chartDivisor } from './chartMath';
 import { assetLabel, useEconomyText } from './copy';
 import { useTranslation } from 'react-i18next';
-import { Fold } from '@shared/components/ui';
+import { net, magnitude, creditUnit, rangeLabel, hasTimeCoverage } from './flow';
+import { formatCompact } from '@shared/utils/formatNumber';
+import { Button, Fold } from '@shared/components/ui';
 import { CreditNumber } from '@shared/components/CreditNumber';
 
 Chart.register(
@@ -27,9 +29,22 @@ Chart.register(
   Legend,
 );
 
-type FlowKey = 'issued' | 'reclaimed';
-const PLOT_SCALE = 1_000_000;
-
+export type Mode = 'net' | 'supply' | 'wallet';
+type FlowKey = 'issued' | 'reclaimed' | 'user_income' | 'user_expense' | 'wallet' | 'supply';
+const pairs: Record<Mode, [FlowKey, FlowKey]> = {
+  net: ['wallet', 'supply'],
+  supply: ['issued', 'reclaimed'],
+  wallet: ['user_income', 'user_expense'],
+};
+function amount(metrics: Metrics, key: FlowKey) {
+  return key === 'wallet' || key === 'supply' ? net(metrics, key) : BigInt(metrics[key]);
+}
+function axisLabel(value: string) {
+  const units = BigInt(value) / 1000n;
+  if (magnitude(units) < 10000n) return displayAmount(value);
+  const compact = formatCompact(units).display;
+  return compact.length > 12 ? '' : compact;
+}
 function chartColors() {
   const style = getComputedStyle(document.documentElement);
   const token = (name: string) => style.getPropertyValue(name).trim();
@@ -39,14 +54,35 @@ function chartColors() {
     grid: token('--nb-color-border'),
     surface: token('--nb-color-surface-raised'),
     issued: token('--nb-color-success'),
+    wallet: token('--nb-color-accent'),
     reclaimed: token('--nb-color-warning'),
   };
 }
 
-export function EconomyTrendChart({ series }: { readonly series: Series }) {
+export function EconomyTrendChart({
+  series,
+  mode = 'supply',
+  inspect,
+}: {
+  readonly series: Series;
+  readonly mode?: Mode;
+  readonly inspect?: (from: number, to: number) => void;
+}) {
   const t = useEconomyText();
   const { t: text } = useTranslation();
   const captionId = useId();
+  const [first, second] = pairs[mode];
+  const legends = {
+    wallet: t('钱包净变化', 'Wallet change'),
+    supply: t('净发行', 'Net issuance'),
+    issued: t('新增发行', 'New issuance'),
+    reclaimed: t('永久回收', 'Permanent retirement'),
+    user_income: t('钱包入账', 'Wallet credits'),
+    user_expense: t('钱包支出', 'Wallet debits'),
+  };
+  const one = legends[first],
+    two = legends[second];
+  const unit = creditUnit(series.metadata.asset, t);
   const canvas = useRef<HTMLCanvasElement>(null);
   const chart = useRef<Chart<'line'> | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -62,9 +98,27 @@ export function EconomyTrendChart({ series }: { readonly series: Series }) {
       ),
     [points, series.metadata.offset_minutes],
   );
-  const selectedText = selectedPoint
-    ? `${labels[selectedIndex!]} · ${t('新增发行', 'New issuance')} ${displayAmount(selectedPoint.metrics.issued)} · ${t('永久回收', 'Permanent retirement')} ${displayAmount(selectedPoint.metrics.reclaimed)}`
+  const covered = selectedPoint ? hasTimeCoverage(selectedPoint, series.metadata) : false;
+  const selectedLabel = selectedPoint
+    ? rangeLabel(selectedPoint.start, selectedPoint.end, series.metadata.offset_minutes)
     : '';
+  const gapText = selectedLabel + ' · ' + t('不在记录范围内', 'Outside recorded history');
+  const selectedText =
+    selectedPoint && !covered
+      ? gapText
+      : selectedPoint
+        ? selectedLabel +
+          ' · ' +
+          one +
+          ' ' +
+          displayAmount(String(amount(selectedPoint.metrics, first))) +
+          ' · ' +
+          two +
+          ' ' +
+          displayAmount(String(amount(selectedPoint.metrics, second))) +
+          ' ' +
+          unit
+        : '';
 
   useEffect(() => {
     const observer = new MutationObserver(() => setThemeRevision((value) => value + 1));
@@ -87,45 +141,50 @@ export function EconomyTrendChart({ series }: { readonly series: Series }) {
     if (!context) return undefined;
 
     const colors = chartColors();
+    const visible = points.filter((point) => hasTimeCoverage(point, series.metadata)).length;
+    const pointRadius = visible > 60 ? 0 : visible > 14 ? 2 : 3;
     const maximum = points.reduce((max, point) => {
-      const issued = BigInt(point.metrics.issued);
-      const reclaimed = BigInt(point.metrics.reclaimed);
-      return issued > max
-        ? reclaimed > issued
-          ? reclaimed
-          : issued
-        : reclaimed > max
-          ? reclaimed
-          : max;
+      const a = magnitude(amount(point.metrics, first));
+      const b = magnitude(amount(point.metrics, second));
+      return a > max ? (b > a ? b : a) : b > max ? b : max;
     }, 0n);
-    const values = (key: FlowKey) => points.map((point) => chartRatio(point.metrics[key], maximum));
+    const divisor = chartDivisor(maximum);
+    const firstColor = first === 'wallet' ? colors.wallet : colors.issued;
+    const values = (key: FlowKey) =>
+      points.map((point) =>
+        hasTimeCoverage(point, series.metadata)
+          ? chartRatio(String(amount(point.metrics, key)), divisor)
+          : null,
+      );
     const exact = (key: FlowKey, index: number) =>
-      displayAmount(points[index]?.metrics[key] ?? '0');
+      displayAmount(String(amount(points[index].metrics, key))) + ' ' + unit;
     const configuration: ChartConfiguration<'line'> = {
       type: 'line',
       data: {
         labels,
         datasets: [
           {
-            label: t('新增发行', 'New issuance'),
-            data: values('issued'),
-            borderColor: colors.issued,
-            backgroundColor: colors.issued,
-            pointRadius: 4,
+            label: one,
+            data: values(first),
+            borderColor: firstColor,
+            backgroundColor: firstColor,
+            // Chart.js paints the first series on top. The dashed line lets
+            // both remain visible when all activity is issuance or retirement.
+            borderDash: [5, 3],
+            pointRadius,
             pointHoverRadius: 6,
             pointHitRadius: 12,
-            tension: 0.15,
+            tension: 0,
           },
           {
-            label: t('永久回收', 'Permanent retirement'),
-            data: values('reclaimed'),
+            label: two,
+            data: values(second),
             borderColor: colors.reclaimed,
             backgroundColor: colors.reclaimed,
-            borderDash: [5, 3],
-            pointRadius: 4,
+            pointRadius,
             pointHoverRadius: 6,
             pointHitRadius: 12,
-            tension: 0.15,
+            tension: 0,
           },
         ],
       },
@@ -157,7 +216,7 @@ export function EconomyTrendChart({ series }: { readonly series: Series }) {
             callbacks: {
               title: (items) => (items[0] ? labels[items[0].dataIndex] : ''),
               label: (item) =>
-                `${item.dataset.label ?? ''}: ${exact(item.datasetIndex === 0 ? 'issued' : 'reclaimed', item.dataIndex)}`,
+                `${item.dataset.label ?? ''}: ${exact(item.datasetIndex === 0 ? first : second, item.dataIndex)}`,
             },
           },
         },
@@ -169,20 +228,31 @@ export function EconomyTrendChart({ series }: { readonly series: Series }) {
               maxTicksLimit: 12,
               maxRotation: 0,
               autoSkipPadding: 16,
-              callback: (value) => labels[Number(value)]?.split(' ') ?? '',
+              callback: (value) => {
+                const stamp = labels[Number(value)];
+                if (!stamp) return '';
+                return series.bucket === 'day'
+                  ? stamp.slice(5, 10)
+                  : [stamp.slice(5, 10), stamp.slice(11)];
+              },
             },
-            title: { display: true, color: colors.foreground, text: t('业务时间', 'Site time') },
+            title: { display: true, color: colors.foreground, text: t('站点时间', 'Site time') },
           },
           y: {
             beginAtZero: true,
-            max: PLOT_SCALE,
-            grid: { color: colors.grid },
+            ...(maximum === 0n ? { max: 1 } : {}),
+            grid: { color: colors.grid, lineWidth: ({ tick }) => (tick.value === 0 ? 1.8 : 1) },
             ticks: {
+              precision: 0,
+              maxTicksLimit: 8,
+              ...(series.metadata.asset.startsWith('sketch_') && maximum > 0n && maximum < 10000n
+                ? { stepSize: 1000 }
+                : {}),
               color: colors.muted,
               callback: (value) =>
                 maximum === 0n && Number(value) !== 0
                   ? ''
-                  : displayAmount(chartAmountAtRatio(Number(value), maximum)),
+                  : axisLabel(chartAmountAtRatio(Number(value), divisor)),
             },
             title: {
               display: true,
@@ -198,19 +268,22 @@ export function EconomyTrendChart({ series }: { readonly series: Series }) {
       chart.current?.destroy();
       chart.current = null;
     };
-  }, [series, points, labels, t, themeRevision]);
+  }, [series, points, labels, first, second, one, two, t, unit, themeRevision]);
 
   useEffect(() => {
     const current = chart.current;
     if (!current || selectedIndex === null) return;
-    const active = [0, 1].map((datasetIndex) => ({ datasetIndex, index: selectedIndex }));
+    const active = (covered ? [0, 1] : []).map((datasetIndex) => ({
+      datasetIndex,
+      index: selectedIndex,
+    }));
     const position = (
       current.getDatasetMeta(0).data[selectedIndex] as PointElement | undefined
     )?.getCenterPoint();
     current.setActiveElements(active);
-    if (position) current.tooltip?.setActiveElements(active, position);
+    current.tooltip?.setActiveElements(active, covered && position ? position : { x: 0, y: 0 });
     current.update('none');
-  }, [selectedIndex, series, themeRevision]);
+  }, [selectedIndex, covered, series, themeRevision, mode]);
 
   function selectFromKeyboard(key: string): boolean {
     if (points.length === 0) return false;
@@ -242,7 +315,13 @@ export function EconomyTrendChart({ series }: { readonly series: Series }) {
               ref={canvas}
               role="slider"
               tabIndex={0}
-              aria-label={t('发行与回收趋势时段', 'Issuance and retirement time bucket')}
+              aria-label={
+                mode === 'supply'
+                  ? t('发行与回收趋势时段', 'Issuance and retirement time bucket')
+                  : mode === 'net'
+                    ? t('钱包变化与净发行', 'Wallet change and net issuance')
+                    : t('钱包收支', 'Wallet flows')
+              }
               aria-describedby={captionId}
               aria-valuemin={1}
               aria-valuemax={points.length}
@@ -255,17 +334,34 @@ export function EconomyTrendChart({ series }: { readonly series: Series }) {
             />
           </div>
           <output className="audit-chart-selection" aria-live="polite">
-            {selectedPoint ? (
+            {selectedPoint && !covered ? (
+              gapText
+            ) : selectedPoint ? (
               <>
-                {labels[selectedIndex!]} · {t('新增发行', 'New issuance')}{' '}
-                <CreditNumber value={displayAmount(selectedPoint.metrics.issued)} /> ·{' '}
-                {t('永久回收', 'Permanent retirement')}{' '}
-                <CreditNumber value={displayAmount(selectedPoint.metrics.reclaimed)} />
+                {selectedLabel} · {one}{' '}
+                <CreditNumber value={displayAmount(String(amount(selectedPoint.metrics, first)))} />{' '}
+                · {two}{' '}
+                <CreditNumber
+                  value={displayAmount(String(amount(selectedPoint.metrics, second)))}
+                />{' '}
+                {unit}
               </>
             ) : (
-              t('聚焦图表以查看首个时段。', 'Focus the chart to inspect the first time bucket.')
+              t(
+                '点图上的时段查看收支和明细。',
+                'Select a period on the chart to see its exact amounts.',
+              )
             )}
           </output>
+          {inspect && selectedPoint && covered && (
+            <Button
+              size="sm"
+              variant="link"
+              onClick={() => inspect(selectedPoint.start, selectedPoint.end)}
+            >
+              {t('查这个时段的业务', 'Inspect this period')} →
+            </Button>
+          )}
         </>
       ) : (
         <p>{t('所选区间没有趋势数据。', 'No trend data for this interval.')}</p>

@@ -186,3 +186,40 @@ it('keeps canvas accessibility text plain while splitting its visible exact sele
   expect(selection).toHaveTextContent('New issuance 0.001 · Permanent retirement 0.002');
   expect(selection.querySelectorAll('.credit-number__fraction')).toHaveLength(2);
 });
+
+it('leaves gaps outside recorded history and keeps both series visible when they coincide', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    () => ({}) as CanvasRenderingContext2D,
+  );
+  const series = makeSeries('general', [
+    ['0', '0'],
+    ['1000', '0'],
+    ['0', '0'],
+    ['0', '0'],
+  ]);
+  series.metadata.coverage.first_occurred_at = series.data[1].start;
+  series.metadata.snapshot_at = series.data[2].start;
+  for (const row of series.data) {
+    row.metrics.user_income = row.metrics.issued;
+    row.metrics.operations = row.metrics.issued === '0' ? '0' : '1';
+  }
+  const inspect = vi.fn();
+  await renderWithProviders(<EconomyTrendChart series={series} mode="net" inspect={inspect} />, {
+    station: 'admin',
+    locale: 'en',
+  });
+  const [wallet, supply] = latestConfiguration().data.datasets;
+  expect(wallet.data).toEqual([null, 1000, 0, null]);
+  expect(supply.data).toEqual(wallet.data);
+  expect(wallet.borderDash).not.toEqual(supply.borderDash);
+  const slider = screen.getByRole('slider');
+  fireEvent.focus(slider);
+  expect(slider).toHaveAttribute(
+    'aria-valuetext',
+    expect.stringContaining('Outside recorded history'),
+  );
+  expect(screen.queryByRole('button', { name: /Inspect this period/ })).toBeNull();
+  fireEvent.keyDown(slider, { key: 'ArrowRight' });
+  fireEvent.click(screen.getByRole('button', { name: /Inspect this period/ }));
+  expect(inspect).toHaveBeenCalledWith(series.data[1].start, series.data[1].end);
+});

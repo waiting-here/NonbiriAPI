@@ -28,7 +28,35 @@ ORDER BY p.ledger_seq DESC`
 	return query, args
 }
 
+// Resolve the source through a retained operation. Both ends must refer
+// to the selected asset within the detail window. Sort only the siblings of
+// that source, never a scan of the site's entire journal in sequence order.
+func relatedOperationQuery(f Filter, head, before int64) (string, []any) {
+	last := head
+	if before > 0 {
+		last = min(last, before-1)
+	}
+	query := `SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at
+FROM credit_operations a CROSS JOIN credit_operations o
+WHERE a.id=? AND a.created_at>=? AND a.created_at<? AND a.ledger_seq<=?
+ AND EXISTS(SELECT 1 FROM credit_operation_assets WHERE operation_id=a.id AND asset_type=?)
+ AND o.source_type=a.source_type AND o.source_id=a.source_id
+ AND +o.ledger_seq<=? AND +o.created_at>=? AND +o.created_at<?
+ AND EXISTS(SELECT 1 FROM credit_operation_assets WHERE operation_id=o.id AND asset_type=?)`
+	args := []any{f.Related, f.From, f.To, head, string(f.Asset), last, f.From, f.To, string(f.Asset)}
+	if f.Kind != "" {
+		query += ` AND o.kind=?`
+		args = append(args, f.Kind)
+	}
+	query += operationChannelCondition(f, "o.source_id") + ` ORDER BY +o.ledger_seq DESC LIMIT 101`
+	return query, args
+}
+
 func readOperationPage(ctx context.Context, tx *sql.Tx, f Filter, head, before int64) ([]operation, error) {
+	if f.Related != "" {
+		query, args := relatedOperationQuery(f, head, before)
+		return queryOperations(ctx, tx, query, args...)
+	}
 	if before > 0 {
 		head = min(head, before-1)
 	}

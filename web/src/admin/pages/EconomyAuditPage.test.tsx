@@ -77,8 +77,9 @@ function AuditHistoryControls() {
 
 describe('administrator economy audit', () => {
   it.each([
-    ['welfare_claim', 'welfare', 'Daily welfare', true],
-    ['fixture_adjustment', 'fixture_channel', 'fixture_channel', false],
+    ['welfare_claim', 'welfare', 'Daily welfare · Claim', true],
+    ['fixture_adjustment', 'fixture_channel', 'fixture_channel · fixture_adjustment', false],
+    ['fixture_credit', 'constructor', 'constructor · fixture_credit', false],
   ] as const)(
     'drills into %s in one navigation and restores only the allowed address context',
     async (kind, channel, label, linkable) => {
@@ -218,7 +219,14 @@ describe('administrator economy audit', () => {
                 classification: { channel: 'picture_book', behavior: 'exchange', known: true },
                 entries: [
                   { asset: 'general', account_kind: 'user', user_id: null, delta: '-1000000' },
+                  { asset: 'general', account_kind: 'external', user_id: null, delta: '1000000' },
                   { asset: 'sketch_paper', account_kind: 'user', user_id: null, delta: '1000' },
+                  {
+                    asset: 'sketch_paper',
+                    account_kind: 'external',
+                    user_id: null,
+                    delta: '-1000',
+                  },
                 ],
               },
             ],
@@ -231,10 +239,11 @@ describe('administrator economy audit', () => {
       locale: 'en',
     });
     expect(await screen.findByRole('heading', { name: 'Current stock' })).toBeVisible();
-    expect(screen.getByText('Available user balances').nextElementSibling).toHaveTextContent(
-      /^9,007,199,254,740,993\.123$/,
+    expect(screen.getByText('Positive balances').nextElementSibling).toHaveTextContent(
+      /^9,007,199,254,740,993\.123 credits$/,
     );
     expect(screen.getByText('Negative user balances')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom dates' }));
     expect(screen.getByLabelText('From')).toBeVisible();
     expect(container.querySelectorAll('.time-context-notice')).toHaveLength(1);
     await waitFor(() =>
@@ -243,12 +252,14 @@ describe('administrator economy audit', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Ledger' }));
     const text = await screen.findByText(hostile);
     expect(text.tagName).toBe('CODE');
+    fireEvent.click(screen.getByRole('button', { name: 'Expand this page' }));
     expect(container.querySelector('img')).toBeNull();
     expect(
       screen.getAllByText('Sketch paper').find((element) => element.tagName === 'TD'),
     ).toBeInTheDocument();
     expect(screen.getAllByText('Deidentified')).toHaveLength(2);
-    expect(screen.getByText(/Pagination is anchored at ledger watermark/)).toBeVisible();
+    expect(screen.getByText(/Pages include entries through sitewide ID #1/)).toBeVisible();
+    expect(screen.getByText(/A negative change in the issuance/)).toBeVisible();
   });
 
   it('never presents a forbidden audit as an empty inventory', async () => {
@@ -296,7 +307,7 @@ describe('administrator economy audit', () => {
       }),
     );
     await renderWithProviders(<EconomyAuditPage />, { station: 'admin', locale: 'zh' });
-    expect(await screen.findAllByText('账务审计暂时无法加载，请重试。')).not.toHaveLength(0);
+    expect(await screen.findAllByText('暂时查不到积分记录，请稍后重试。')).not.toHaveLength(0);
     expect(screen.queryByText(/private database detail/)).toBeNull();
   });
 });
@@ -325,7 +336,12 @@ it('keeps the previous stock visible after a replacement summary times out', asy
   );
   await renderWithProviders(<EconomyAuditPage />, { station: 'admin', locale: 'en' });
   await screen.findByRole('heading', { name: 'Current stock' });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Bucket' }), { target: { value: 'day' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Custom dates' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Apply dates' })).toBeEnabled());
+  fireEvent.change(screen.getByRole('combobox', { name: 'Group by' }), {
+    target: { value: 'day' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply dates' }));
   await screen.findByRole('heading', { name: 'Accounting audit unavailable' });
   expect(screen.getByRole('heading', { name: 'Current stock' })).toBeVisible();
   expect(screen.getByText('The query failed. The previous results are still shown.')).toBeVisible();
@@ -379,6 +395,7 @@ it('keeps failed retained cursor navigation recoverable through Previous and Ret
   await screen.findByText('previous-source');
   await view.user.click(screen.getByRole('button', { name: 'Next' }));
   await screen.findByRole('heading', { name: 'Accounting audit unavailable' });
+  expect(screen.getByText('Page 2 has not loaded. Still showing page 1.')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
   await view.user.click(screen.getByRole('button', { name: 'Next' }));
@@ -394,3 +411,255 @@ it('keeps failed retained cursor navigation recoverable through Previous and Ret
   await screen.findByText('new-source');
   expect(reads.filter((cursor) => cursor === 'next-page')).toHaveLength(3);
 });
+
+it('uses one snapshot for the trend and its ranked sources and drills from net transfers to a single operation', async () => {
+  const reads: URL[] = [];
+  const make = (kind: string, channel: string, values: Partial<typeof metrics>) => ({
+    kind,
+    channel,
+    source_type: 'operation',
+    known: true,
+    metrics: { ...metrics, issued: '0', user_income: '0', ...values },
+  });
+  const flows = {
+    ...metrics,
+    issued: '10500',
+    user_income: '12500',
+    user_expense: '4000',
+    internal_transfer: '6000',
+    operations: '3',
+  };
+  const channels = [
+    make('checkin_award', 'checkin', { user_income: '10500', issued: '10500' }),
+    make('charity_reserve', 'charity', { user_expense: '4000', internal_transfer: '4000' }),
+    make('charity_release', 'charity', { user_income: '2000', internal_transfer: '2000' }),
+  ];
+  const earlier = make('welfare_claim', 'welfare', {
+    user_income: '60000',
+    internal_transfer: '60000',
+  });
+  const meta = { ...metadata, from: 1000, to: 2000 };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const u = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin,
+      );
+      if (u.pathname.endsWith('/session')) return response({ admin: { username: 'audit-admin' } });
+      if (u.pathname.endsWith('/time-context'))
+        return response({ mode: 'site', offset_minutes: 330 });
+      reads.push(u);
+      if (u.pathname.endsWith('/summary'))
+        return response({
+          ...summary,
+          metadata: meta,
+          reconciliation: {
+            ...summary.reconciliation,
+            wallet_opening_net: '100000',
+            wallet_closing_net: '108500',
+            interval_opening_net: '200000',
+            interval_closing_net: '210500',
+            interval_net_change: '10500',
+          },
+          flows,
+          channels,
+          previous: { from: 0, to: 1000, flows: earlier.metrics, channels: [earlier] },
+          trend: {
+            metadata: meta,
+            bucket: 'hour',
+            data: [{ start: 1000, end: 2000, metrics: flows }],
+          },
+          wallets: {
+            positive: '24000',
+            negative: '1',
+            p50: '3200',
+            top_count: '240',
+            top_amount: '12550000',
+          },
+        });
+      if (u.pathname.endsWith('/operations'))
+        return response({
+          metadata: { ...meta, detail_retained_from: 2100 },
+          anchor_seq: '1',
+          next_cursor: null,
+          data: [],
+        });
+      throw Error('The overview must not repeat range queries');
+    }),
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null);
+  const view = await renderWithProviders(<EconomyAuditPage />, {
+    route: '/economy-audit?from=1000&to=2000',
+    station: 'admin',
+    locale: 'en',
+  });
+  const metric = await screen.findByText('Net wallet change');
+  expect(metric.nextElementSibling).toHaveTextContent('+8.5 credits');
+  expect(metric).toHaveTextContent('Up 8.5% since start');
+  expect(screen.getByText('Net issued sitewide')).toHaveTextContent('Up 5.3% since start');
+  expect(screen.getByText('Net issued sitewide').nextElementSibling).toHaveTextContent(
+    '+10.5 credits',
+  );
+  expect(screen.getByText('Top 1%').parentElement).toHaveTextContent('240 wallets');
+  await view.user.click(screen.getByRole('button', { name: 'Change vs previous' }));
+  expect(screen.getByRole('button', { name: /Daily welfare/ })).toHaveTextContent('-60 credits');
+  await view.user.click(screen.getByRole('button', { name: 'Net amount' }));
+  const charity = screen.getByRole('button', { name: /Charity API/ });
+  expect(charity).toHaveTextContent('-2 credits');
+  await view.user.click(charity);
+  expect(await screen.findByRole('combobox', { name: 'Business' })).toHaveValue('charity');
+  expect(reads.map((u) => u.pathname)).toEqual(['/admin/api/economy-audit/summary']);
+  const release = screen.getByRole('button', { name: 'Charity API · Release hold' });
+  await view.user.click(release);
+  await waitFor(() =>
+    expect(reads.find((u) => u.pathname.endsWith('/operations'))?.searchParams.get('kind')).toBe(
+      'charity_release',
+    ),
+  );
+  expect(await screen.findByText(/Only hourly and daily totals remain/)).toBeVisible();
+  expect(screen.queryByText('No matching ledger entries')).toBeNull();
+  await view.user.click(screen.getByRole('button', { name: 'View period totals' }));
+  expect(screen.getByRole('tab', { name: 'Trends' })).toHaveAttribute('aria-selected', 'true');
+  await view.user.click(screen.getByRole('tab', { name: 'Channels' }));
+  expect(await screen.findByRole('combobox', { name: 'Business' })).toHaveValue('charity');
+  expect(screen.queryByRole('button', { name: 'Clear operation filter' })).toBeNull();
+  await view.user.click(screen.getByRole('button', { name: 'Show all channels' }));
+  await view.user.click(screen.getByRole('button', { name: /Daily welfare.*previous period/ }));
+  await waitFor(() =>
+    expect(reads.filter((u) => u.pathname.endsWith('/operations'))).toHaveLength(2),
+  );
+  const previous = reads.find(
+    (u) => u.pathname.endsWith('/operations') && u.searchParams.get('kind') === 'welfare_claim',
+  );
+  expect(previous?.searchParams.get('from')).toBe('0');
+  expect(previous?.searchParams.get('to')).toBe('1000');
+});
+
+it('looks up the hold behind a release on demand without changing the ledger filter', async () => {
+  const requests: URL[] = [];
+  const make = (release: boolean) => ({
+    id: 'op_' + (release ? 'A' : 'B').repeat(21) + 'A',
+    ledger_seq: release ? '2' : '1',
+    kind: release ? 'charity_release' : 'charity_reserve',
+    source_type: 'logical_request',
+    source_id: 'request-1',
+    created_at: release ? 1799999999 : 1799999900,
+    classification: { channel: 'charity', behavior: release ? 'refund' : 'reserve', known: true },
+    entries: [
+      { asset: 'general', account_kind: 'user', user_id: '41', delta: release ? '5000' : '-5000' },
+      {
+        asset: 'general',
+        account_kind: 'platform',
+        user_id: null,
+        delta: release ? '-5000' : '5000',
+        reserve: true,
+      },
+    ],
+  });
+  const row = make(true);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin,
+      );
+      if (url.pathname.endsWith('/session'))
+        return response({ admin: { username: 'audit-admin' } });
+      if (url.pathname.endsWith('/time-context'))
+        return response({ mode: 'site', offset_minutes: 330 });
+      if (url.pathname.endsWith('/summary')) return response(summary);
+      if (!url.pathname.endsWith('/operations')) throw Error(url.pathname);
+      requests.push(url);
+      return response({
+        metadata,
+        anchor_seq: '2',
+        next_cursor: null,
+        data: url.searchParams.has('related') ? [row, make(false)] : [row],
+      });
+    }),
+  );
+  const view = await renderWithProviders(<EconomyAuditPage />, {
+    station: 'admin',
+    locale: 'en',
+    route:
+      '/economy-audit?view=operations&from=1799999998&to=1800000000&kind=charity_release&channel=charity',
+  });
+  await view.user.click(
+    await screen.findByText('Charity API · Release hold', {
+      selector: '.audit-operation-row span span',
+    }),
+  );
+  expect(screen.getByText('Reserve')).toBeVisible();
+  expect(screen.queryByText(/A negative change in the issuance/)).toBeNull();
+  expect(screen.getByText('General credits · Charity API · Release hold')).toBeVisible();
+  expect(requests).toHaveLength(1);
+  await view.user.click(screen.getByText('See related entries'));
+  const group = await screen.findByRole('table', { name: 'Related entries' });
+  expect(group).toHaveTextContent('Request hold');
+  expect(group).toHaveTextContent('Release hold (selected)');
+  expect(screen.getByText(/Wallet change on this page/)).toHaveTextContent('0 credits');
+  expect(requests).toHaveLength(2);
+  const params = requests[1].searchParams;
+  expect(params.get('related')).toBe(row.id);
+  expect(params.get('from')).toBe('0');
+  expect(params.has('kind')).toBe(false);
+  expect(screen.getByRole('button', { name: 'Clear operation filter' })).toBeVisible();
+  await view.user.click(screen.getByRole('button', { name: 'All entries for this period' }));
+  await waitFor(() => expect(requests).toHaveLength(3));
+  const cleared = requests[2].searchParams;
+  expect(cleared.get('from')).toBe('1799999998');
+  expect(cleared.has('kind') || cleared.has('channel') || cleared.has('related')).toBe(false);
+});
+
+it.each(['general', 'game'])(
+  'keeps %s inactivity links on the same site days in both directions',
+  async (asset) => {
+    const from = Date.UTC(2026, 10, 1) / 1000 - 330 * 60,
+      to = from + 30 * 86400;
+    const params = new URLSearchParams({
+      view: 'operations',
+      asset,
+      bucket: 'day',
+      from: String(from),
+      to: String(to),
+      kind: 'inactivity_decay',
+      channel: 'inactivity',
+    });
+    const queries: URL[] = [];
+    const meta = { ...metadata, asset, from, to };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const u = new URL(
+          input instanceof Request ? input.url : String(input),
+          window.location.origin,
+        );
+        if (u.pathname.endsWith('/session'))
+          return response({ admin: { username: 'audit-admin' } });
+        if (u.pathname.endsWith('/time-context'))
+          return response({ mode: 'site', offset_minutes: 330 });
+        if (u.pathname.endsWith('/summary')) return response({ ...summary, metadata: meta });
+        if (!u.pathname.endsWith('/operations')) throw Error(u.pathname);
+        queries.push(u);
+        return response({ metadata: meta, anchor_seq: '9', next_cursor: null, data: [] });
+      }),
+    );
+    await renderWithProviders(<EconomyAuditPage />, {
+      station: 'admin',
+      locale: 'zh',
+      route: '/economy-audit?' + params,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: /查看清理人数/ })).toHaveAttribute(
+        'href',
+        '/activity-stats?from=2026-11-01&through=2026-11-30#cleanup',
+      ),
+    );
+    expect(screen.getByText('低活跃清理 · 扣减余额')).toBeVisible();
+    expect(queries).toHaveLength(1);
+    for (const [key, value] of params)
+      if (key !== 'view') expect(queries[0].searchParams.get(key)).toBe(value);
+  },
+);
