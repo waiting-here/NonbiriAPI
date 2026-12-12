@@ -3506,7 +3506,7 @@
       "activate": "启用此版本",
       "globalUploads": "全站程序上传",
       "gameUploads": "本游戏程序上传",
-      "uploadNotice": "v1.4.3 暂不支持程序上传。",
+      "uploadNotice": "目前只提供内置 AI 陪玩，不能上传或切换程序。",
       "officialProgram": "官方陪玩程序",
       "officialVersion": "官方程序版本",
       "open": "开放新的陪玩对局",

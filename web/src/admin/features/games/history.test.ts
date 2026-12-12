@@ -3,6 +3,7 @@ import recent from './testdata/recent.json';
 import anonymous from './testdata/anonymous.json';
 import { normalizeExport, normalizeMatch, normalizeRound, type Match } from './history';
 import { historyDownloadURL } from './export';
+import { modesFor } from './copy';
 import { normalizeDuelConfig, percentBP, validateDuelConfigurations } from './config';
 
 describe('admin match records', () => {
@@ -21,6 +22,14 @@ describe('admin match records', () => {
       normalizeMatch(recent.items[0], 'likes', 'recent'),
     );
     expect(() => normalizeRound({ ...recent.items[1].record, round: 76 }, 'recent')).toThrow();
+  });
+  it('accepts AI challenge records in both Bidding and Gwent without exposing them as paid tiers', () => {
+    const match = anonymous.items[0];
+    for (const game of ['gwent', 'bidding'] as const) {
+      expect(modesFor(game)).not.toContain('ai');
+      const facts = { ...match.facts, game, mode: 'ai' };
+      expect(normalizeMatch({ ...match, facts }, game, 'anonymous').facts.mode).toBe('ai');
+    }
   });
   it('rejects oversized pages, misplaced round references, and malformed cursors', () => {
     expect(() =>

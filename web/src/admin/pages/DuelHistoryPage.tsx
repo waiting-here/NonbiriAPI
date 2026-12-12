@@ -13,7 +13,7 @@ import {
   StatusBadge,
 } from '@shared/components/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -24,7 +24,7 @@ import { resolveFixedLocalTime } from '@shared/time';
 import {
   gameLabel,
   modeLabel,
-  modesFor,
+  historyModesFor,
   useGameAdminText,
   type GameID,
 } from '../features/games/copy';
@@ -62,16 +62,16 @@ function selectionFor(f: Filter, offsetMinutes: number | null): Selection {
   }
   if (f.outcome) selection.outcome = f.outcome;
   if (f.from || f.to) {
-    if ((f.from || f.to) && offsetMinutes === null) throw new Error('site time unavailable');
+    if (offsetMinutes === null) throw new Error('site time unavailable');
     if (f.from)
       selection.from = resolveFixedLocalTime(
         f.from.length === 16 ? `${f.from}:00` : f.from,
-        offsetMinutes!,
+        offsetMinutes,
       ).instant;
     if (f.to)
       selection.to = resolveFixedLocalTime(
         f.to.length === 16 ? `${f.to}:00` : f.to,
-        offsetMinutes!,
+        offsetMinutes,
       ).instant;
     if (
       [selection.from, selection.to].some(
@@ -116,11 +116,8 @@ function HistoryResults({
           <>
             {query.data.items.length === 0 ? (
               <EmptyState
-                title={t('没有符合条件的对局', 'No matching matches')}
-                body={t(
-                  '只有已经结束的对局会出现在这里。',
-                  'Only completed matches appear here.',
-                )}
+                title={t('没有符合条件的对局', 'No matches found')}
+                body={t('只有已经结束的对局会出现在这里。', 'Only completed matches appear here.')}
               />
             ) : (
               <div className="admin-duel-history-list">
@@ -234,10 +231,13 @@ function HistoryResults({
 }
 export function DuelHistoryPage() {
   const siteOffset = useSiteTimeOffset();
+  const [params] = useSearchParams();
+  const route = params.get('game');
+  const defaultGame = route === 'gwent' || route === 'likes' ? route : initialFilter.game;
   const t = useGameAdminText(),
-    [draft, setDraft] = useState(initialFilter),
+    [draft, setDraft] = useState<Filter>({ ...initialFilter, game: defaultGame }),
     [applied, setApplied] = useState({
-      game: initialFilter.game,
+      game: defaultGame,
       dataset: initialFilter.dataset,
       selection: {} as Selection,
     }),
@@ -257,24 +257,24 @@ export function DuelHistoryPage() {
     }
     setError(false);
   };
+  let candidate: Selection | null;
+  try {
+    candidate = selectionFor(draft, siteOffset);
+  } catch {
+    candidate = null;
+  }
+  const pending =
+    !candidate ||
+    candidate.from !== applied.selection.from ||
+    candidate.to !== applied.selection.to ||
+    candidate.rules_version !== applied.selection.rules_version;
   const submit = () => {
-    let invalid = false;
-    let selection: Selection = {
-      mode: draft.mode || undefined,
-      outcome: draft.outcome || undefined,
-    };
-    try {
-      selection = { ...selection, ...selectionFor({ ...draft, from: '', to: '' }, siteOffset) };
-    } catch {
-      invalid = true;
+    if (!candidate) {
+      setError(true);
+      return;
     }
-    try {
-      selection = { ...selection, ...selectionFor({ ...draft, version: '' }, siteOffset) };
-    } catch {
-      invalid = true;
-    }
-    setApplied({ game: draft.game, dataset: draft.dataset, selection });
-    setError(invalid);
+    setApplied({ game: draft.game, dataset: draft.dataset, selection: candidate });
+    setError(false);
   };
   return (
     <div className="page admin-duel-page">
@@ -282,7 +282,7 @@ export function DuelHistoryPage() {
         back={<Link to="/games">{t('返回游戏配置', 'Back to game settings')}</Link>}
         title={t('对战历史与导出', 'Match history and exports')}
         description={t(
-          '完整过程保留30天；到期后只保留移除身份与原始时间的匿名资料。',
+          '完整过程保留 30 天。到期后只保留匿名资料，移除身份和原始时间。',
           'Complete records remain available for 30 days, then become anonymous archives without identities or original timestamps.',
         )}
       />
@@ -301,9 +301,9 @@ export function DuelHistoryPage() {
             }
             onSubmit={submit}
             onReset={() => {
-              setDraft(initialFilter);
+              setDraft({ ...initialFilter, game: defaultGame });
               setApplied({
-                game: initialFilter.game,
+                game: defaultGame,
                 dataset: initialFilter.dataset,
                 selection: {},
               });
@@ -346,7 +346,7 @@ export function DuelHistoryPage() {
                       onChange={(e) => edit({ mode: e.target.value })}
                     >
                       <option value="">{t('全部模式', 'All modes')}</option>
-                      {modesFor(draft.game).map((mode) => (
+                      {historyModesFor(draft.game).map((mode) => (
                         <option key={mode} value={mode}>
                           {modeLabel(mode, t)}
                         </option>
@@ -410,18 +410,28 @@ export function DuelHistoryPage() {
             }
           />
           <TimeContextNotice station="admin" />
-          {error && (
+          {error ? (
             <p className="field-error" role="alert">
-              {t('请检查版本号和时间范围。', 'Check the version and time range.')}
+              {t(
+                '请检查版本号和时间范围。下方仍是上次的查询结果。',
+                'Check the rules version and time range. The previous search results are still shown.',
+              )}
             </p>
-          )}
+          ) : pending ? (
+            <p className="nb-muted" role="status">
+              {t(
+                '点「搜索」应用新的版本号和时间范围后再下载。下方仍是上次的查询结果。',
+                'Choose Search to apply the new version and dates before downloading. The previous results are still shown.',
+              )}
+            </p>
+          ) : null}
           {applied.dataset === 'anonymous' &&
           (applied.selection.from !== undefined || applied.selection.to !== undefined) ? null : (
             <HistoryResults key={JSON.stringify(applied)} {...applied} />
           )}
         </PanelBody>
       </Panel>
-      <ExportPanel {...applied} />
+      {!pending && <ExportPanel {...applied} />}
     </div>
   );
 }

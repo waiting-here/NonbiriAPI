@@ -25,6 +25,8 @@ export const units = {
   general_credits: ['通用积分', 'general credits'],
   credits: ['积分', 'credits'],
   percent: ['%', '%'],
+  whole_percent: ['%', '%'],
+  households: ['户', 'households'],
   grams: ['克', 'g'],
   seconds: ['秒', 's'],
   pearls: ['小鲸币', 'pearls'],
@@ -57,7 +59,7 @@ export interface WhalePatch {
   exchange_enabled?: boolean;
   values?: Record<string, number>;
 }
-function normalize(value: unknown): WhaleConfig {
+export function normalizeWhaleConfig(value: unknown): WhaleConfig {
   const body = record(
     value,
     ['revision', 'enabled', 'exchange_enabled', 'values', 'fields'],
@@ -100,11 +102,15 @@ function normalize(value: unknown): WhaleConfig {
 }
 const path = '/admin/api/games/whale-haven/config';
 export const whaleQueryKey = ['admin', 'operations', 'whale-haven-config'] as const;
-export const getWhaleConfig = () => decoded(path, normalize);
+export const getWhaleConfig = () => decoded(path, normalizeWhaleConfig);
 export const patchWhaleConfig = (input: WhalePatch, key: string, signal?: AbortSignal) =>
-  decoded(path, normalize, idempotentOptions(key, { method: 'PATCH', json: input, signal }));
+  decoded(
+    path,
+    normalizeWhaleConfig,
+    idempotentOptions(key, { method: 'PATCH', json: input, signal }),
+  );
 
-function precision(unit: WhaleField['unit']) {
+export function precision(unit: WhaleField['unit']) {
   if (unit === 'percent') return 2;
   if (
     unit === 'general_credits' ||

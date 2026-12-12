@@ -3506,7 +3506,7 @@
       "activate": "Activate version",
       "globalUploads": "Site-wide program uploads",
       "gameUploads": "Program uploads for this game",
-      "uploadNotice": "Program uploads are unavailable in v1.4.3.",
+      "uploadNotice": "Only built-in AI companions are available. Uploading and switching programs is disabled.",
       "officialProgram": "Official companion program",
       "officialVersion": "Official program version",
       "open": "Allow new companion matches",

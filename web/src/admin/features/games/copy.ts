@@ -12,7 +12,7 @@ export const modesFor = (game: GameID) =>
       ? ['tier1', 'tier2', 'tier3']
       : ['quick', 'standard'];
 export const historyModesFor = (game: GameID) =>
-  game === 'bidding' ? [...modesFor(game), 'ai'] : modesFor(game);
+  game === 'likes' ? modesFor(game) : [...modesFor(game), 'ai'];
 export function gameLabel(
   game: GameID | 'blackjack' | 'steadycatch' | 'bluewhale' | 'lakenotes',
   t: (zh: string, en: string) => string,
@@ -36,6 +36,9 @@ export function modeLabel(mode: string, t: (zh: string, en: string) => string) {
       tier3: t('高级场', 'Tier 3'),
       express: t('急速航次', 'Express voyage'),
       voyage: t('标准航次', 'Standard voyage'),
+      endless: t('无尽深潜', 'Endless'),
+      bossrush: t('首领连战', 'Boss rush'),
+      escort: t('护航救援', 'Escort'),
       quick: t('快速', 'Quick'),
       standard: t('标准', 'Standard'),
     }[mode] ?? mode

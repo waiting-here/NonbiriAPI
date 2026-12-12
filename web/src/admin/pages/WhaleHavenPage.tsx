@@ -1,3 +1,6 @@
+import { WhaleFields, WhaleValue } from '../features/games/WhaleFields';
+import { Review, type ReviewLine } from '../features/games/Review';
+import { adminEconomyKeys, getGamesConfig } from '../features/operations/economy';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -5,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Amount } from '@shared/components/Amount';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import {
-  Field,
+  Button,
   Fold,
   Note,
   Panel,
@@ -22,10 +25,8 @@ import {
   economyProblem,
   exchangePreview,
   getWhaleConfig,
-  groups,
   patchWhaleConfig,
   readField,
-  units,
   whaleQueryKey,
   type WhaleConfig,
   type WhalePatch,
@@ -53,7 +54,7 @@ function Preview({ values }: { values: Record<string, number> }) {
   return (
     <Panel>
       <PanelHead
-        title={t('收益预览', 'Return preview')}
+        title={t('每手到账与长期回报', 'Per-lot and long-run returns')}
         description={t(
           '按当前表单计算，每手分别向下取整三项抽成。',
           'Uses the values in this form. Each pool cut is rounded down separately per lot.',
@@ -96,9 +97,11 @@ function Preview({ values }: { values: Record<string, number> }) {
 export function WhaleEditor({
   authority,
   refetch,
+  master,
 }: {
   authority: WhaleConfig;
   refetch: () => Promise<unknown>;
+  master?: boolean;
 }) {
   const t = useGameAdminText();
   const toast = useOptionalToast();
@@ -138,17 +141,25 @@ export function WhaleEditor({
     (_input, error) => (error ? refetch() : undefined),
     whaleQueryKey,
   );
+  const uncertain = save.outcome === 'unknown';
+  const busy = save.isPending || uncertain;
+  const [review, setReview] = useState(false);
   const discard = () => {
     setDraft(null);
+    setReview(false);
     save.reset();
   };
-  const submit = () => {
-    if (stale || !changed.size || invalid.size || problem || save.isPending) return;
+  const submit = (input: WhalePatch = patch) => {
+    if (save.isPending || (!uncertain && (stale || !changed.size || invalid.size || problem)))
+      return;
     void save
-      .mutateAsync(patch)
+      .mutateAsync(input)
       .then((result) => {
-        client.setQueryData(whaleQueryKey, result);
+        client.setQueryData<WhaleConfig>(whaleQueryKey, (live) =>
+          live && BigInt(live.revision) > BigInt(result.revision) ? live : result,
+        );
         setDraft(null);
+        setReview(false);
         toast?.push({
           message: t('已保存鲸鱼湾小筑设置。', 'Whale Haven settings saved.'),
           tone: 'success',
@@ -173,32 +184,93 @@ export function WhaleEditor({
   };
   // A semantically reverted form follows later server revisions just like a fresh form.
   if (draft && !changed.size && stale) setDraft(null);
+  const lines: ReviewLine[] = [];
+  for (const key of ['enabled', 'exchange_enabled'] as const) {
+    if (!changed.has(key)) continue;
+    const state = (on: boolean) => (on ? t('开启', 'On') : t('关闭', 'Off'));
+    lines.push({
+      path: key,
+      label:
+        key === 'enabled'
+          ? t('开放鲸鱼湾小筑', 'Open Whale Haven')
+          : t('开放小鲸币兑换', 'Allow pearl exchange'),
+      before: state(base[key]),
+      after: state(!!draft?.switches[key]),
+      latest: state(authority[key]),
+      conflict: false,
+    });
+  }
+  for (const field of base.fields) {
+    const k = field.key;
+    if (!changed.has(k)) continue;
+    const live = authority.values[k];
+    lines.push({
+      path: k,
+      label: t(field.zh, field.en),
+      before: <WhaleValue field={field} value={base.values[k]} />,
+      after: invalid.has(k) ? (
+        draft?.inputs[k] || t('留空', 'Empty')
+      ) : (
+        <WhaleValue field={field} value={edits[k]} />
+      ),
+      latest: <WhaleValue field={field} value={live} />,
+      conflict: live !== base.values[k] && live !== edits[k],
+    });
+  }
+  const merge = (mine: boolean) => {
+    if (!draft || busy) return;
+    const next = start();
+    for (const line of lines) {
+      if (line.conflict && !mine) continue;
+      const path = line.path;
+      if (path === 'enabled' || path === 'exchange_enabled')
+        next.switches[path] = draft.switches[path];
+      else next.inputs[path] = draft.inputs[path];
+    }
+    save.reset();
+    setDraft(next);
+    setReview(true);
+  };
+  const open = draft?.switches.enabled ?? base.enabled;
+  const exchange = draft?.switches.exchange_enabled ?? base.exchange_enabled;
+  const revealChanges = () => {
+    setReview(true);
+    requestAnimationFrame(() =>
+      document.getElementById('whale-review')?.scrollIntoView?.({ block: 'center' }),
+    );
+  };
+  const { net } = exchangePreview(values);
   return (
     <>
-      <DraftLeaveGuard dirty={changed.size > 0} />
+      <DraftLeaveGuard dirty={changed.size > 0 || busy} />
       <Panel>
-        <PanelHead title={t('开放状态', 'Availability')} />
         <PanelBody>
-          <Toggle
-            label={t('开放鲸鱼湾小筑', 'Open Whale Haven')}
-            checked={draft?.switches.enabled ?? base.enabled}
-            disabled={save.isPending}
-            onChange={(next) => editSwitch('enabled', next)}
-            description={t(
-              '同时受游戏管理中的小游戏总开关控制。',
-              'Also requires the master switch in Game settings.',
-            )}
-          />
-          <Toggle
-            label={t('开放小鲸币兑换', 'Allow pearl exchange')}
-            checked={draft?.switches.exchange_enabled ?? base.exchange_enabled}
-            disabled={save.isPending}
-            onChange={(next) => editSwitch('exchange_enabled', next)}
-            description={t(
-              '小筑关闭期间暂停兑换。',
-              'Exchange pauses while Whale Haven is closed.',
-            )}
-          />
+          <div className="whale-switches">
+            <Toggle
+              label={t('开放鲸鱼湾小筑', 'Open Whale Haven')}
+              checked={open}
+              disabled={busy}
+              onChange={(enabled) => editSwitch('enabled', enabled)}
+              description={
+                master === false
+                  ? t(
+                      '游戏总开关已关，小筑暂不开放。',
+                      'The games master switch is off. Whale Haven is paused.',
+                    )
+                  : t('同时受游戏总开关控制。', 'Also requires the games master switch.')
+              }
+            />
+            <Toggle
+              label={t('开放小鲸币兑换', 'Allow pearl exchange')}
+              checked={exchange}
+              disabled={busy}
+              onChange={(enabled) => editSwitch('exchange_enabled', enabled)}
+              description={t(
+                '小筑关闭期间暂停兑换。',
+                'Exchange pauses while Whale Haven is closed.',
+              )}
+            />
+          </div>
         </PanelBody>
       </Panel>
       {invalid.size || problem ? (
@@ -206,96 +278,96 @@ export function WhaleEditor({
           {problem
             ? t(...problem)
             : t(
-                '请修正标出的数值，收益预览将在数值有效后更新。',
-                'Correct the highlighted values to update the return preview.',
+                `${invalid.size} 项数值有误，筛选「待修正」即可找到。`,
+                `${invalid.size} values need attention. Choose Invalid to find them.`,
               )}
         </Note>
       ) : (
-        <Preview values={values} />
+        <Fold
+          plain
+          title={t('收益预览', 'Return preview')}
+          summary={
+            <>
+              {t('每手 ', 'Each lot of ')}
+              {values.lot_pearls.toLocaleString()} {t('小鲸币，扣除抽成后到账 ', 'pearls pays ')}
+              <Amount value={String(net)} unit={t('通用积分', 'general credits')} />
+              {!exchange || !open || master === false || !values.daily_exchange_pearls
+                ? t(' · 暂停兑换', ' · Exchange paused')
+                : null}
+            </>
+          }
+        >
+          <Preview values={values} />
+        </Fold>
       )}
-      {Object.entries(groups).map(([group, names]) => {
-        const fields = base.fields.filter((f) => f.group === group);
-        const pending = fields.filter((f) => changed.has(f.key)).length;
-        return (
-          <Fold
-            key={group}
-            title={t(names[0], names[1])}
-            defaultOpen={group === 'exchange'}
-            lazy
-            meta={pending ? t(`${pending} 项未保存`, `${pending} unsaved`) : undefined}
-          >
-            <div className="whale-admin-fields">
-              {fields.map((f) => {
-                const unit = t(units[f.unit][0], units[f.unit][1]);
-                const input = draft?.inputs[f.key] ?? displayValue(base.values[f.key], f.unit);
-                const range = displayValue(f.min, f.unit) + '–' + displayValue(f.max, f.unit);
-                return (
-                  <Field
-                    key={f.key}
-                    label={t(f.zh, f.en) + ' (' + unit + ')'}
-                    help={
-                      changed.has(f.key)
-                        ? t('已保存', 'Saved') +
-                          ' ' +
-                          displayValue(base.values[f.key], f.unit) +
-                          ' ' +
-                          unit
-                        : undefined
-                    }
-                    error={
-                      invalid.has(f.key)
-                        ? t('请输入范围内有效的数值', 'Enter a valid value in range') +
-                          ' ' +
-                          range +
-                          ' ' +
-                          unit
-                        : undefined
-                    }
-                  >
-                    {(props) => (
-                      <input
-                        {...props}
-                        className="nb-input"
-                        type="text"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        value={input}
-                        maxLength={24}
-                        disabled={save.isPending}
-                        onChange={(e) => editInput(f.key, e.currentTarget.value)}
-                      />
-                    )}
-                  </Field>
-                );
-              })}
-            </div>
-          </Fold>
-        );
-      })}
-      {stale && changed.size > 0 ? (
-        <Note tone="warn">
+      <WhaleFields
+        base={base}
+        inputs={draft?.inputs ?? {}}
+        invalid={invalid}
+        changed={changed}
+        edit={editInput}
+        disabled={busy}
+      />
+      {changed.size > 0 && (
+        <div id="whale-review">
+          <Review
+            lines={lines}
+            stale={stale}
+            disabled={busy}
+            onMerge={merge}
+            open={review}
+            onOpenChange={setReview}
+          />
+        </div>
+      )}
+      {save.error && <ErrorState error={save.error} />}
+      {uncertain && (
+        <Note
+          tone="warn"
+          action={
+            <Button
+              disabled={save.isPending}
+              onClick={() => {
+                if (save.variables) submit(save.variables);
+              }}
+            >
+              {t('重试原请求', 'Retry original request')}
+            </Button>
+          }
+        >
           {t(
-            '其他管理员已更新设置。放弃草稿可载入最新值。',
-            'Another administrator updated these settings. Discard the draft to load the latest values.',
+            '上次保存结果尚未确认。请重试原请求，再继续编辑。',
+            'The previous save is unconfirmed. Retry it before editing.',
           )}
         </Note>
-      ) : null}
-      {save.error ? <ErrorState error={save.error} /> : null}
+      )}
       <SaveBar
         dirtyCount={changed.size}
-        busy={save.isPending}
+        busy={busy}
         saveDisabled={!!problem || invalid.size > 0 || stale}
-        onSave={submit}
+        scope={
+          <Button variant="link" size="sm" onClick={revealChanges}>
+            {t('查看改动', 'View changes')}
+          </Button>
+        }
+        onSave={() => submit()}
         onDiscard={discard}
         saveLabel={t('保存设置', 'Save settings')}
         discardLabel={t('放弃更改', 'Discard changes')}
-        dirtyLabel={(n) => t(`${n} 项未保存`, `${n} unsaved changes`)}
+        dirtyLabel={(n) =>
+          t(`${n} 项未保存`, n === 1 ? '1 unsaved change' : `${n} unsaved changes`)
+        }
       />
     </>
   );
 }
 export function WhaleHavenPage() {
   const t = useGameAdminText();
+  const games = useQuery({
+    queryKey: adminEconomyKeys.games,
+    queryFn: getGamesConfig,
+    retry: false,
+  });
   const query = useQuery({ queryKey: whaleQueryKey, queryFn: getWhaleConfig, retry: false });
   return (
     <div className="page whale-admin-page">
@@ -309,7 +381,13 @@ export function WhaleHavenPage() {
       />
       {query.isPending ? <LoadingState /> : null}
       {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
-      {query.data ? <WhaleEditor authority={query.data} refetch={() => query.refetch()} /> : null}
+      {query.data ? (
+        <WhaleEditor
+          master={games.error ? undefined : games.data?.master_enabled}
+          authority={query.data}
+          refetch={() => query.refetch()}
+        />
+      ) : null}
     </div>
   );
 }

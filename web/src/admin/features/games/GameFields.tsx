@@ -1,3 +1,7 @@
+import { FeeFields } from './FeeFields';
+import { levelBands } from './gameLabels';
+import { amountMilli } from './gameDraft';
+import { Amount } from '@shared/components/Amount';
 import { PercentInput } from './PercentInput';
 import { useTranslation } from 'react-i18next';
 import { Affix, Field, Fields, Fold, Toggle } from '@shared/components/ui';
@@ -11,7 +15,6 @@ type Props = {
 };
 const numeric = (value: number) => (Number.isNaN(value) ? '' : value);
 const numberFromInput = (value: string) => (value === '' ? Number.NaN : Number(value));
-const pumps = ['platform', 'welfare', 'thursday'] as const;
 
 export function FishingFields({ draft, disabled, edit }: Props) {
   const { t } = useTranslation();
@@ -47,7 +50,7 @@ export function FishingFields({ draft, disabled, edit }: Props) {
         </Fields>
       </fieldset>
       <fieldset className="nb-fieldset" disabled={disabled}>
-        <legend>{text('返还率与特别鱼种', 'Returns and special fish')}</legend>
+        <legend>{text('返还率', 'Returns')}</legend>
         <p className="nb-fieldset__hint">
           {text(
             '长期平均每投入 100 积分返还多少。',
@@ -83,14 +86,18 @@ export function FishingFields({ draft, disabled, edit }: Props) {
               )}
             </Field>
           ))}
-          <Field
-            size="short"
-            label={text('蓝色大肥鱼概率', 'Blue-fish probability')}
-            help={text(
-              '传奇鱼的彩蛋概率；与奶蟹互斥，合计不超过 100%，奖励不变。',
-              'Legendary catch chance, mutually exclusive with milk crab. Combined maximum 100%; rewards stay the same.',
-            )}
-          >
+        </Fields>
+      </fieldset>
+      <fieldset className="nb-fieldset" disabled={disabled}>
+        <legend>{text('传奇鱼彩蛋', 'Legendary catch variants')}</legend>
+        <p className="nb-fieldset__hint">
+          {text(
+            '蓝色大肥鱼和奶蟹不会同时出现，两项概率合计不能超过 100%。彩蛋不影响奖励。',
+            'Blue fish and milk crab are mutually exclusive. Their chances can total up to 100%. Rewards stay the same.',
+          )}
+        </p>
+        <Fields>
+          <Field size="short" label={text('蓝色大肥鱼概率', 'Blue-fish probability')}>
             {(props) => (
               <PercentInput
                 {...props}
@@ -117,28 +124,11 @@ export function FishingFields({ draft, disabled, edit }: Props) {
         </Fields>
       </fieldset>
       <fieldset className="nb-fieldset" disabled={disabled}>
-        <legend>{text('抽成去向', 'Fee destinations')}</legend>
-        <p className="nb-fieldset__hint">
-          {text('三项合计须小于 100%。', 'The total must be below 100%.')}
-        </p>
-        <Fields>
-          {pumps.map((pump) => (
-            <Field size="short" key={pump} label={t(`admin.games.rps.pumps.${pump}`)}>
-              {(props) => (
-                <PercentInput
-                  {...props}
-                  unit="%"
-                  max="99.99"
-                  basisPoints={value.rake_bp[pump]}
-                  name={`fishing.rake_bp.${pump}`}
-                  onBasisChange={(points) =>
-                    update({ rake_bp: { ...value.rake_bp, [pump]: points } })
-                  }
-                />
-              )}
-            </Field>
-          ))}
-        </Fields>
+        <FeeFields
+          prefix="fishing.rake_bp"
+          rates={value.rake_bp}
+          onChange={(rake_bp) => update({ rake_bp })}
+        />
       </fieldset>
       <Fold plain title={text('宝物倍率', 'Treasure multipliers')}>
         <p className="nb-field__help">
@@ -183,7 +173,7 @@ export function LinklinkFields({ draft, disabled, edit }: Props) {
   const { t } = useTranslation();
   const text = useGameAdminText();
   return (
-    <>
+    <div className="admin-game-slots">
       {(['6x8', '8x8', '10x10'] as const).map((spec) => {
         const value = draft.linklink.specs[spec];
         const update = (patch: Partial<typeof value>) =>
@@ -227,7 +217,7 @@ export function LinklinkFields({ draft, disabled, edit }: Props) {
           </fieldset>
         );
       })}
-    </>
+    </div>
   );
 }
 
@@ -274,79 +264,72 @@ export function RPSFields({ draft, disabled, edit }: Props) {
                 />
               )}
             </Field>
-            <fieldset className="nb-fieldset">
-              <legend>{text('抽成去向', 'Fee destinations')}</legend>
-              <p className="nb-fieldset__hint">
-                {text('三项合计须小于 100%。', 'The total must be below 100%.')}
-              </p>
+            <FeeFields
+              prefix={'rps.' + mode + '.pumps_bp'}
+              rates={value.pumps_bp}
+              onChange={(pumps_bp) => update({ pumps_bp })}
+            />
+            <Fold
+              plain
+              title={text('匹配与出手时限', 'Queue and turn timers')}
+              summary={text(
+                '排队 30–120 秒，出拳 5–20 秒，其余 5–15 秒。',
+                'Queue 30–120 seconds, gestures 5–20, other decisions 5–15.',
+              )}
+            >
               <Fields>
-                {pumps.map((pump) => (
-                  <Field size="short" key={pump} label={t(`admin.games.rps.pumps.${pump}`)}>
-                    {(props) => (
-                      <PercentInput
-                        {...props}
-                        unit="%"
-                        max="99.99"
-                        basisPoints={value.pumps_bp[pump]}
-                        name={`rps.${mode}.pumps_bp.${pump}`}
-                        onBasisChange={(points) =>
-                          update({
-                            pumps_bp: { ...value.pumps_bp, [pump]: points },
-                          })
-                        }
-                      />
-                    )}
-                  </Field>
-                ))}
+                {(
+                  [
+                    'queue_seconds',
+                    'gesture_seconds',
+                    'dealer_seconds',
+                    'follower_seconds',
+                  ] as const
+                ).map((field) => {
+                  const labels = {
+                    queue_seconds: 'queue',
+                    gesture_seconds: 'gesture',
+                    dealer_seconds: 'dealerRaise',
+                    follower_seconds: 'followers',
+                  };
+                  const deadlineKey = {
+                    queue_seconds: 'queue',
+                    gesture_seconds: 'gesture',
+                    dealer_seconds: 'dealer',
+                    follower_seconds: 'follower',
+                  };
+                  const bounds =
+                    field === 'queue_seconds'
+                      ? [30, 120]
+                      : field === 'gesture_seconds'
+                        ? [5, 20]
+                        : [5, 15];
+                  return (
+                    <Field
+                      size="short"
+                      key={labels[field]}
+                      label={t(`admin.games.rps.deadlines.${deadlineKey[field]}`)}
+                    >
+                      {(props) => (
+                        <Affix
+                          {...props}
+                          unit={text('秒', 'seconds')}
+                          type="number"
+                          min={bounds[0]}
+                          max={bounds[1]}
+                          step="1"
+                          value={numeric(value[field])}
+                          name={`rps.${mode}.${field}`}
+                          onChange={(event) =>
+                            update({ [field]: numberFromInput(event.target.value) })
+                          }
+                        />
+                      )}
+                    </Field>
+                  );
+                })}
               </Fields>
-            </fieldset>
-            <Fields>
-              {(
-                ['queue_seconds', 'gesture_seconds', 'dealer_seconds', 'follower_seconds'] as const
-              ).map((field) => {
-                const labels = {
-                  queue_seconds: 'queue',
-                  gesture_seconds: 'gesture',
-                  dealer_seconds: 'dealerRaise',
-                  follower_seconds: 'followers',
-                };
-                const deadlineKey = {
-                  queue_seconds: 'queue',
-                  gesture_seconds: 'gesture',
-                  dealer_seconds: 'dealer',
-                  follower_seconds: 'follower',
-                };
-                const bounds =
-                  field === 'queue_seconds'
-                    ? [30, 120]
-                    : field === 'gesture_seconds'
-                      ? [5, 20]
-                      : [5, 15];
-                return (
-                  <Field
-                    size="short"
-                    key={labels[field]}
-                    label={t(`admin.games.rps.deadlines.${deadlineKey[field]}`)}
-                  >
-                    {(props) => (
-                      <Affix
-                        {...props}
-                        unit={text('秒', 'seconds')}
-                        type="number"
-                        min={bounds[0]}
-                        max={bounds[1]}
-                        step="1"
-                        value={numeric(value[field])}
-                        name={`rps.${mode}.${field}`}
-                        onChange={(event) =>
-                          update({ [field]: numberFromInput(event.target.value) })
-                        }
-                      />
-                    )}
-                  </Field>
-                );
-              })}
-            </Fields>
+            </Fold>
           </fieldset>
         );
       })}
@@ -383,7 +366,8 @@ export function CatchFields({ draft, disabled, edit }: Props) {
                 inputMode="decimal"
                 min="0"
                 step="0.001"
-                unit={t('积分', 'credits')}
+                unit={key === 'price' ? t('积分', 'credits') : t('游戏积分', 'game credits')}
+                name={'steadycatch.' + key}
                 value={draft.steadycatch[key]}
                 onChange={(event) =>
                   edit((current) => ({
@@ -398,6 +382,18 @@ export function CatchFields({ draft, disabled, edit }: Props) {
       </Fields>
     </fieldset>
   );
+}
+
+function firstClearTotal(values: GamesConfig['bluewhale']) {
+  let total = 0n;
+  for (const [key, price] of Object.entries(values)) {
+    if (typeof price !== 'string' || key === 'price') continue;
+    const milli = amountMilli(price);
+    if (milli === null) return null;
+    const perLevel = levelBands.find(([suffix]) => key.endsWith('_reward' + suffix))?.[2] ?? 1;
+    total += BigInt(perLevel) * milli;
+  }
+  return total;
 }
 
 export function BluewhaleFields({ draft, disabled, edit }: Props) {
@@ -417,18 +413,16 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
   });
   const field = (key: Amount, label: string) => (
     <Field key={key} label={label}>
-      {(props) => <Affix {...props} {...amount(key)} unit={t('积分', 'credits')} />}
+      {(props) => (
+        <Affix
+          {...props}
+          {...amount(key)}
+          unit={key === 'price' ? t('积分', 'credits') : t('通用积分', 'general credits')}
+        />
+      )}
     </Field>
   );
-  const levels = [
-    ['', 'A0'],
-    ['_a1', t('A1～A3', 'A1–A3')],
-    ['_a4', t('A4～A7', 'A4–A7')],
-    ['_a8', t('A8～A10', 'A8–A10')],
-    ['_a11', t('A11～A13', 'A11–A13')],
-    ['_a14', t('A14～A16', 'A14–A16')],
-    ['_a17', t('A17～A20', 'A17–A20')],
-  ] as const;
+  const levels = levelBands;
   const groups = [
     ['express', t('急速航次', 'Express'), t('通关第一班', 'Clear the first watch')],
     ['voyage', t('标准航次', 'Standard'), t('通关第四班', 'Clear the fourth watch')],
@@ -438,6 +432,7 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
       t('击破第五班全部精英', 'Defeat every elite in the fifth watch'),
     ],
   ] as const;
+  const total = firstClearTotal(draft.bluewhale);
   return (
     <>
       <fieldset className="nb-fieldset" disabled={disabled}>
@@ -461,6 +456,23 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
         <legend>
           {t('每级首次达标 · 通用积分', 'First clear at each level · general credits')}
         </legend>
+        <div className="admin-game-recap">
+          <span>
+            {t(
+              '每格填每一级发多少，填 0 不发积分。',
+              'Set the reward per level. Enter 0 for no payout.',
+            )}
+          </span>
+          {total !== null && (
+            <strong>
+              {t(
+                '全部首通合计（含首领和护航） ',
+                'All first clears including Boss rush and Escort ',
+              )}
+              <Amount value={String(total)} unit={t('通用积分', 'general credits')} />
+            </strong>
+          )}
+        </div>
         <div className="whale-rewards__grid">
           {groups.map(([mode, name, goal]) => (
             <div className="whale-rewards__mode" key={mode} role="group" aria-label={name}>

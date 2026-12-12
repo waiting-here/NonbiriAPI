@@ -32,7 +32,10 @@ export function LakePeriodsPage() {
         back={<Link to="/games">{lakeText('back')}</Link>}
       />
       {session.error || periods.error ? (
-        <ErrorState error={session.error ?? periods.error} />
+        <ErrorState
+          error={session.error ?? periods.error}
+          onRetry={() => void (session.error ? session.refetch() : periods.refetch())}
+        />
       ) : periods.isPending ? (
         <LoadingState />
       ) : (
@@ -62,7 +65,7 @@ export function LakePeriodsPage() {
                       {format(p.starts_at)} — {format(p.ends_at)}
                     </p>
                     <p>
-                      {lakeText('fee')}：
+                      {lakeText('fee')}{' '}
                       {p.entry_fee_milli === null ? (
                         '—'
                       ) : (
