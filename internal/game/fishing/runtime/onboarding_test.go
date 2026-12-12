@@ -21,7 +21,7 @@ func TestFishingOnboardingAwardsEachBaitOnceAcrossBatchSizes(t *testing.T) {
 		if index == 1 {
 			count = 10
 		}
-		input := StartInput{UserID: user, Bait: bait, Count: count, IdempotencyKey: validTestKey(9910 + index)}
+		input := quotedStart(user, bait, count, validTestKey(9910+index))
 		result, pending, err := fixture.service.startFishing(ctx, input, 2)
 		if err != nil || result == nil || pending != nil {
 			t.Fatalf("bait=%s result=%+v pending=%+v err=%v", bait, result, pending, err)

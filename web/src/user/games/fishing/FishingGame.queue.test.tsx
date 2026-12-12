@@ -1,10 +1,11 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../../test/unit/support';
 import { FishingGame } from './FishingGame';
 import { fishingKeys } from './api';
 import { FISHING_REVEAL_MS } from './stateMachine';
 import { gamesSnapshotWire } from '../common/testFixtures';
+import { gameKeys } from '../common/snapshot';
 
 const OLD_BATCH_ID = 'fb_AAAAAAAAAAAAAAAAAAAAAA';
 const NEW_BATCH_ID = 'fb_AQEBAQEBAQEBAQEBAQEBAQ';
@@ -327,6 +328,107 @@ describe('Fishing result presentation and queue recovery', () => {
     );
     expect(starts[0][1]?.body).toBe(starts[1][1]?.body);
     rendered.unmount();
+  });
+
+  it('refreshes a rejected ten-catch quote without charging on refresh or cancel', async () => {
+    const fetchMock = installJsonFetchFixtures(fishingFixtures(emptyStateWire()));
+    const fixtureFetch = fetchMock.getMockImplementation()!;
+    const requests: { body: unknown; key: string | null }[] = [];
+    let failRefresh = true;
+    fetchMock.mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input), window.location.origin);
+      if (pathname === '/api/games' && requests.length > 0) {
+        if (failRefresh) return jsonResponse({ error: { code: 'service_unavailable' } }, 503);
+        const next = gamesSnapshotWire();
+        next.fishing.bait_prices.lure = requests.length > 1 ? '3.128' : '3.017';
+        return jsonResponse(next);
+      }
+      if (pathname === '/api/games/fishing/batches' && init?.method === 'POST') {
+        requests.push({
+          body: JSON.parse(String(init.body)),
+          key: new Headers(init.headers).get('Idempotency-Key'),
+        });
+        return jsonResponse({ error: { code: 'refresh_required' } }, 409);
+      }
+      return fixtureFetch(input, init);
+    });
+    const { user } = await renderWithProviders(<FishingGame />, {
+      station: 'user',
+      route: '/games/fishing',
+      role: 'user',
+    });
+    const start = await screen.findByRole('button', { name: 'Start fishing' });
+    await waitFor(() => expect(start).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /Lure/ }));
+    await user.click(screen.getByRole('button', { name: /Ten-catch batch/ }));
+    await user.click(start);
+    expect(await screen.findByText(/Price unavailable/)).toHaveTextContent(
+      'Price unavailable. No charge.',
+    );
+    expect(requests[0].body).toEqual({ bait: 'lure', count: 10, expected_price: '25' });
+    failRefresh = false;
+    await user.click(screen.getByRole('button', { name: 'Refresh price' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Lure');
+    expect(dialog).toHaveTextContent('Ten-catch batch');
+    expect(dialog).toHaveTextContent('25 credits');
+    expect(dialog).toHaveTextContent('30.17 credits');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(requests).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Review price' }));
+    await user.click(screen.getByRole('button', { name: 'Cast at this price' }));
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1].body).toEqual({ bait: 'lure', count: 10, expected_price: '30.17' });
+    expect(requests[0].key).toBeTruthy();
+    expect(requests[1].key).not.toBe(requests[0].key);
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('31.28 credits');
+  });
+
+  it('reviews a price increase seen on a poll and passes on a lower price directly', async () => {
+    let price = '1';
+    const fetchMock = installJsonFetchFixtures(fishingFixtures(emptyStateWire()));
+    const fixtureFetch = fetchMock.getMockImplementation()!;
+    const starts: unknown[] = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), window.location.origin).pathname;
+      if (path === '/api/games') {
+        const snapshot = gamesSnapshotWire();
+        snapshot.fishing.bait_prices.worm = price;
+        snapshot.balance = '1';
+        return jsonResponse(snapshot);
+      }
+      if (path === '/api/games/fishing/batches' && init?.method === 'POST') {
+        starts.push(JSON.parse(String(init.body)));
+        throw new TypeError('synthetic connection loss');
+      }
+      return fixtureFetch(input, init);
+    });
+    const { user, queryClient } = await renderWithProviders(<FishingGame />, {
+      station: 'user',
+      route: '/games/fishing',
+      role: 'user',
+    });
+    const start = await screen.findByRole('button', { name: 'Start fishing' });
+    await waitFor(() => expect(start).toBeEnabled());
+    const refresh = async (next: string) => {
+      price = next;
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: gameKeys.snapshot });
+      });
+    };
+    await refresh('1.001');
+    await user.click(await screen.findByRole('button', { name: 'Review price' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('1.001 credits');
+    expect(within(dialog).getByRole('button', { name: 'Cast at this price' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(starts).toHaveLength(0);
+    await refresh('0.999');
+    await user.click(await screen.findByRole('button', { name: 'Start fishing' }));
+    expect(await screen.findByText(/result could not be confirmed/i)).toBeInTheDocument();
+    await refresh('2');
+    await user.click(screen.getByRole('button', { name: /retry the same action/i }));
+    expect(starts).toEqual(Array(2).fill({ bait: 'worm', count: 1, expected_price: '0.999' }));
   });
 
   it('does not restart a same-batch result reveal after a balance refresh', async () => {

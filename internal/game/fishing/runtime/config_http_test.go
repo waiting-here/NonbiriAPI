@@ -59,7 +59,7 @@ func TestFishingHTTPRequiresOneValidIdempotencyKey(t *testing.T) {
 	}
 	for _, test := range invalid {
 		t.Run("start "+test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, "http://example.test"+RouteFishingBatches, bytes.NewBufferString(`{"bait":"worm","count":1}`))
+			request := httptest.NewRequest(http.MethodPost, "http://example.test"+RouteFishingBatches, bytes.NewBufferString(`{"bait":"worm","count":1,"expected_price":"2500"}`))
 			for _, value := range test.headers {
 				request.Header.Add("Idempotency-Key", value)
 			}
@@ -70,7 +70,7 @@ func TestFishingHTTPRequiresOneValidIdempotencyKey(t *testing.T) {
 			}
 		})
 	}
-	validStart := httptest.NewRequest(http.MethodPost, "http://example.test"+RouteFishingBatches, bytes.NewBufferString(`{"bait":"worm","count":1}`))
+	validStart := httptest.NewRequest(http.MethodPost, "http://example.test"+RouteFishingBatches, bytes.NewBufferString(`{"bait":"worm","count":1,"expected_price":"2500"}`))
 	validStart.Header.Set("Idempotency-Key", validTestKey(127))
 	validResponse := httptest.NewRecorder()
 	api.start(validResponse, validStart, resources.UserPrincipal{UserID: userID})

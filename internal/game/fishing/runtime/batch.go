@@ -21,9 +21,11 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
+// Omitting the quote preserves the exact digest of pre-upgrade receipts.
 type startBody struct {
-	Bait  string `json:"bait"`
-	Count int    `json:"count"`
+	Bait          string  `json:"bait"`
+	Count         int     `json:"count"`
+	ExpectedPrice *string `json:"expected_price,omitempty"`
 }
 type replayLocator struct {
 	BatchID string `json:"batch_id"`
@@ -50,9 +52,17 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	if bait != fishing.BaitWorm && bait != fishing.BaitLure && bait != fishing.BaitPremium {
 		return nil, nil, ErrInvalidRequest
 	}
+	var expected int64
+	if input.ExpectedPrice != nil {
+		price, err := game.ParseAmount(*input.ExpectedPrice)
+		if err != nil {
+			return nil, nil, ErrInvalidRequest
+		}
+		expected = price
+	}
 	now := service.now().UTC()
 	decisionNow := now.Unix()
-	body := startBody{Bait: input.Bait, Count: input.Count}
+	body := startBody{Bait: input.Bait, Count: input.Count, ExpectedPrice: input.ExpectedPrice}
 	canonical, err := idempotency.CanonicalJSON(body)
 	if err != nil {
 		return nil, nil, ErrInvalidRequest
@@ -94,6 +104,10 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 		rollback = false
 		return service.loadAuthority(ctx, input.UserID, locator.BatchID, true)
 	}
+	// An unquoted request may retrieve an old batch, never buy a new one.
+	if input.ExpectedPrice == nil {
+		return nil, nil, ErrPriceRefresh
+	}
 	maintenance, err := maintenanceEnabled(ctx, tx)
 	if err != nil {
 		return nil, nil, err
@@ -110,6 +124,19 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	}
 	if !service.available() {
 		return nil, nil, ErrServiceUnavailable
+	}
+	entry, err := snapshot.Rules.EntryMilli(bait)
+	if err != nil {
+		return nil, nil, ErrInvariant
+	}
+	entryTotal, err := credits.Mul(entry, int64(input.Count))
+	if err != nil || entryTotal > game.MaxMoneyMilli {
+		return nil, nil, ErrInvariant
+	}
+	// Compare the entire batch before reserving a start or drawing a catch.
+	// Price cuts are passed on to the player.
+	if entryTotal > expected {
+		return nil, nil, ErrPriceRefresh
 	}
 	reservation, _, err := service.limiter.ReserveTx(ctx, tx, input.UserID)
 	if err != nil {
@@ -128,14 +155,6 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	}
 	if existing != 0 {
 		return nil, nil, ErrConflict
-	}
-	entry, err := snapshot.Rules.EntryMilli(bait)
-	if err != nil {
-		return nil, nil, ErrInvariant
-	}
-	entryTotal, err := credits.Mul(entry, int64(input.Count))
-	if err != nil || entryTotal > game.MaxMoneyMilli {
-		return nil, nil, ErrInvariant
 	}
 	userAccount, err := ledger.UserAccount(ctx, tx, input.UserID)
 	if err != nil {

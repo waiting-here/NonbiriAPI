@@ -361,7 +361,12 @@ describe('Fishing wire', () => {
       ),
     );
     await expect(
-      startFishing({ bait: 'worm', count: 10, idempotencyKey: 'stable-key' }),
+      startFishing({
+        bait: 'worm',
+        count: 10,
+        expectedPrice: '12.5',
+        idempotencyKey: 'stable-key',
+      }),
     ).resolves.toMatchObject({ batchID: id, state: 'settlement_pending' });
     expect(fetch).toHaveBeenCalledTimes(1);
   });

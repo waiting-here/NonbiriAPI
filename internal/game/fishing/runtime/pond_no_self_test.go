@@ -93,7 +93,7 @@ func TestPondSkipsOwnQueueKeepsProbabilityAndFIFO(t *testing.T) {
 			if f.scalar(`SELECT item_count FROM game_fishing_pond_queue_state WHERE id=1`) != int64(remaining) || f.scalar(`SELECT item_count FROM game_fishing_pond_totals WHERE user_id=? AND board='cleanup'`, owner) != int64(3+gifts) {
 				t.Fatal("queue size or cleanup score changed incorrectly")
 			}
-			replay, pending, err := f.service.StartFishing(t.Context(), StartInput{UserID: owner, Bait: "worm", Count: 10, IdempotencyKey: validTestKey(1103)})
+			replay, pending, err := f.service.StartFishing(t.Context(), quotedStart(owner, "worm", 10, validTestKey(1103)))
 			if err != nil || pending != nil || !reflect.DeepEqual(replay.Outcomes, result.Outcomes) || !reflect.DeepEqual(random.bounds, expectedBounds) {
 				t.Fatal("retry changed results or consumed randomness", err)
 			}

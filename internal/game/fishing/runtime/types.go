@@ -27,6 +27,7 @@ var (
 	ErrNotFound            = errors.New("game runtime: not found")
 	ErrConflict            = errors.New("game runtime: conflict")
 	ErrRateLimited         = errors.New("game runtime: rate limited")
+	ErrPriceRefresh        = errors.New("game runtime: fishing price needs confirmation")
 	ErrFeatureDisabled     = errors.New("game runtime: feature disabled")
 	ErrInsufficientCredits = errors.New("game runtime: insufficient credits")
 	ErrMaintenance         = errors.New("game runtime: maintenance")
@@ -206,6 +207,7 @@ type StartInput struct {
 	UserID         int64
 	Bait           string
 	Count          int
+	ExpectedPrice  *string // Maximum total in credits, including all casts.
 	IdempotencyKey string
 }
 type RecoverInput struct {

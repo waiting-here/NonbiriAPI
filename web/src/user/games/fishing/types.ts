@@ -146,6 +146,7 @@ export type FishingLeaderboardBoard = FishingLeaderboard['board'];
 export interface FishingStartIntent {
   readonly bait: Bait;
   readonly count: 1 | 10;
+  readonly expectedPrice: string;
   readonly idempotencyKey: string;
 }
 

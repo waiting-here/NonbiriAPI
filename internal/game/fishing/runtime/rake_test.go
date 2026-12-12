@@ -55,8 +55,8 @@ func TestFishingV2NetPayoutLedgerAndPerOutcomeRounding(t *testing.T) {
 			if err = tx.Commit(); err != nil {
 				t.Fatal(err)
 			}
-			input := StartInput{UserID: user, Bait: "worm", Count: count, IdempotencyKey: validTestKey(9971)}
-			body, err := json.Marshal(startBody{Bait: input.Bait, Count: input.Count})
+			input := quotedStart(user, "worm", count, validTestKey(9971))
+			body, err := json.Marshal(startBody{Bait: input.Bait, Count: input.Count, ExpectedPrice: input.ExpectedPrice})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -160,7 +160,7 @@ func TestFishingV2FrozenRakeRollsBackWithPoolFailure(t *testing.T) {
 	ctx := context.Background()
 	user := f.seedUser("retry-rake", fixtureFunding)
 	f.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := f.service.StartFishing(ctx, StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(9972)})
+	_, pending, err := f.service.StartFishing(ctx, quotedStart(user, "worm", 1, validTestKey(9972)))
 	if err != nil || pending == nil {
 		t.Fatal("reserve", err)
 	}

@@ -205,6 +205,7 @@
 
 /* Tackle & Entry Controls */
 .fishing-controls {
+  container: fishing-controls / inline-size;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
   border-color: color-mix(in srgb, var(--nb-color-accent) 22%, var(--nb-color-border));
@@ -262,6 +263,31 @@
   text-align: left;
   cursor: pointer;
   overflow-wrap: anywhere;
+}
+
+.fishing-choice-grid .game-money {
+  align-self: end;
+  min-width: 0;
+  white-space: normal;
+}
+
+/* Keep bait names and prices paired when the controls occupy a narrow rail. */
+@container fishing-controls (width < 22rem) {
+  .fishing-choice-grid button {
+    grid-column: 1 / -1;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.35fr);
+    align-items: center;
+    column-gap: var(--nb-space-2);
+  }
+
+  .fishing-choice-grid button > strong {
+    grid-column: 2;
+  }
+
+  .fishing-choice-grid .game-money {
+    align-self: center;
+    text-align: right;
+  }
 }
 
 .fishing-choice-grid button:hover:not(:disabled),
@@ -427,9 +453,40 @@
   font-size: clamp(var(--nb-font-size-xs), 4cqi, var(--nb-font-size-md));
 }
 
-.fishing-start {
+.fishing-page .fishing-start {
   flex: 1 1 auto;
   justify-content: center;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container fishing-controls (width < 17rem) {
+  .fishing-choice-grid .fishing-bait-icon {
+    display: none;
+  }
+
+  .fishing-choice-grid button {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  .fishing-choice-grid button > strong {
+    grid-column: 1;
+  }
+
+  .fishing-count {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width < 22rem) {
+  .fishing-page .game-actionbar {
+    gap: var(--nb-space-2);
+  }
+
+  .fishing-page .fishing-start {
+    padding-inline: var(--nb-space-2);
+  }
 }
 
 /* Catch Result & Rarity Reveal Cards */
@@ -542,11 +599,7 @@
       color-mix(in srgb, var(--catch-color) 16%, transparent),
       transparent 68%
     ),
-    linear-gradient(
-      125deg,
-      color-mix(in srgb, var(--catch-color) 8%, transparent),
-      transparent 70%
-    );
+    linear-gradient(125deg, color-mix(in srgb, var(--catch-color) 8%, transparent), transparent 70%);
 }
 
 .fishing-outcome__media {

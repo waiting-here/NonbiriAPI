@@ -1488,7 +1488,7 @@ New game entries spend positive game credits first, then positive general credit
 
 | Method and path | Request / response |
 | --- | --- |
-| `POST /api/games/fishing/batches` | Idempotency key plus `{bait,count:1|10}`; 200 committed result or 202 settlement state. |
+| `POST /api/games/fishing/batches` | Send an idempotency key and `{bait,count,expected_price}`. For 1 or 10 casts, quote the displayed total in credits as a decimal string. New orders require a quote. A price increase returns 409 `refresh_required` before charging. A lower price is honored. Replay with the original body and key, including pre-upgrade bodies. Returns 200 for a committed result or 202 for pending settlement. |
 | `GET /api/games/fishing/state` | One settlement-pending/recovery state, one oldest unacknowledged result, and `has_more_unrevealed`. |
 | `POST /api/games/fishing/batches/{id}/ack` | Business-unique render acknowledgement; 204. |
 | `POST /api/games/fishing/batches/{id}/recover` | Idempotent owner recovery of the same exhausted batch; 200 or 202. |

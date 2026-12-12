@@ -52,7 +52,7 @@ func TestFishingMixedPaymentAndOriginalRelease(t *testing.T) {
 			if tc.release {
 				fixture.service.beforeSettlement = func(string) error { return errInjected }
 			}
-			input := StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(9901)}
+			input := quotedStart(user, "worm", 1, validTestKey(9901))
 			result, pending, err := fixture.service.startFishing(ctx, input, 2)
 			if tc.insufficient {
 				if !errors.Is(err, ErrInsufficientCredits) || result != nil || pending != nil || fixture.scalar(`SELECT COUNT(*) FROM game_fishing_batches`) != 0 {

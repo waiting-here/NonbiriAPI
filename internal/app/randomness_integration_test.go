@@ -160,7 +160,7 @@ func TestRandomnessOlderSinglePlayerHTTP(t *testing.T) {
 	if _, err := f.store.DB().Exec(`UPDATE site_config SET value='1000' WHERE key='game_linklink_10x10_price_milli'`); err != nil {
 		t.Fatal(err)
 	}
-	r := f.call(0, "POST", "/api/games/fishing/batches", map[string]any{"bait": "worm", "count": 10}, false)
+	r := f.call(0, "POST", "/api/games/fishing/batches", map[string]any{"bait": "worm", "count": 10, "expected_price": "25000"}, false)
 	var fish fishruntime.FishingBatchResult
 	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &fish) != nil {
 		t.Fatal("fishing start", r.Code, r.Body.String())

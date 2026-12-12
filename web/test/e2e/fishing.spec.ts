@@ -193,8 +193,12 @@ async function installFishingRoutes(
       return;
     }
     if (requestURL.pathname === '/api/games/fishing/batches' && request.method() === 'POST') {
-      const body = request.postDataJSON() as { bait?: unknown; count?: unknown };
-      if (body.bait !== 'worm' || body.count !== 1) {
+      const body = request.postDataJSON() as {
+        bait?: unknown;
+        count?: unknown;
+        expected_price?: unknown;
+      };
+      if (body.bait !== 'worm' || body.count !== 1 || body.expected_price !== '2.5') {
         await route.fulfill(
           jsonResponse(
             { error: { code: 'invalid_request', message: 'Unexpected test intent.' } },
@@ -263,6 +267,111 @@ async function installUserShell(
   );
   await mockPublicConfig(page, 'user');
   await mockRoleSession(page, 'user', 'level4');
+}
+
+for (const width of [320, 390, 1440]) {
+  test(`Fishing shows both batch prices before retrying a declined cast at ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width < 500 ? 780 : 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const zh = width !== 320;
+    await installUserShell(page, zh ? 'zh' : 'en', width === 390 ? 'light' : 'dark');
+    const fixture = fixtureWith();
+    await installFishingRoutes(page, fixture);
+    const quotes: unknown[] = [];
+    const keys: string[] = [];
+    let offline = width === 320;
+    await page.route('**/api/games', async (route) => {
+      if (offline && quotes.length > 0) {
+        await route.fulfill(jsonResponse({ error: { code: 'service_unavailable' } }, 503));
+        return;
+      }
+      const next = gamesSnapshotWire();
+      next.balance = fixture.balance;
+      next.fishing.bait_prices = {
+        worm: quotes.length ? '2500.001' : '2500',
+        lure: '5000',
+        premium: '7500',
+      };
+      await route.fulfill(jsonResponse(next));
+    });
+    await page.route('**/api/games/fishing/batches', async (route) => {
+      quotes.push(route.request().postDataJSON());
+      keys.push(route.request().headers()['idempotency-key']);
+      if (quotes.length === 1) {
+        await route.fulfill(jsonResponse({ error: { code: 'refresh_required' } }, 409));
+        return;
+      }
+      const pending = {
+        batch_id: BATCH_ID,
+        bait: 'worm',
+        count: 10,
+        entry_total: '25000.01',
+        rules_version: 2,
+        payment: { general: '25000.01', game: '0' },
+        state: 'settlement_pending',
+        next_attempt_at: 1800000010,
+        retry_exhausted: false,
+      };
+      fixture.state.settlement_pending = pending;
+      await route.fulfill(jsonResponse(pending, 202));
+    });
+    const capture = async (state: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      const dir = process.env.NONBIRI_FISHING_LAYOUT_EVIDENCE;
+      if (!dir) return;
+      mkdirSync(dir, { recursive: true });
+      await page.screenshot({ path: resolve(dir, `quote-${width}-${state}.png`) });
+    };
+    await page.goto(`${USER_ORIGIN}/games/fishing`);
+    if (width === 320)
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '120%';
+      });
+    await page.getByRole('button', { name: zh ? '十连收获' : 'Ten-catch batch' }).click();
+    const bar = page.locator('.game-actionbar');
+    await expect(bar).toContainText('25,000');
+    await bar.getByRole('button', { name: zh ? '开始垂钓' : 'Start fishing' }).click();
+    if (offline) {
+      const retry = bar.getByRole('button', { name: 'Refresh price' });
+      await expect(retry).toBeInViewport();
+      await expect(bar).toContainText('No charge.');
+      await capture('retry');
+      offline = false;
+      await retry.click();
+    }
+    const review = page.getByRole('alertdialog');
+    await expect(review).toContainText(zh ? '这次没有扣积分' : 'No credits were spent');
+    await expect(review.locator('dd')).toHaveText([
+      zh ? '25,000 积分' : '25,000 credits',
+      zh ? '25,000.01 积分' : '25,000.01 credits',
+    ]);
+    const confirm = review.getByRole('button', { name: zh ? '按新价开钓' : 'Cast at this price' });
+    await expect(confirm).toBeInViewport();
+    await capture('review');
+    expect(quotes).toEqual([{ bait: 'worm', count: 10, expected_price: '25000' }]);
+    await page.keyboard.press('Escape');
+    await expect(review).toHaveCount(0);
+    await expect(bar).toContainText('25,000.01');
+    await expect(bar.getByRole('button')).toBeFocused();
+    const labelsFit = await page
+      .locator('.fishing-choice-grid button')
+      .evaluateAll((buttons) =>
+        buttons.every((button) => button.scrollWidth <= button.clientWidth + 1),
+      );
+    expect(labelsFit).toBe(true);
+    await capture('cancelled');
+    await bar.getByRole('button', { name: zh ? '核对新价' : 'Review price' }).click();
+    await confirm.click();
+    await expect(page.locator('.fishing-pending')).toContainText('25,000.01');
+    expect(quotes).toHaveLength(2);
+    expect(quotes[1]).toEqual({ bait: 'worm', count: 10, expected_price: '25000.01' });
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
+  });
 }
 
 for (const appearance of ['default', 'celestial'])

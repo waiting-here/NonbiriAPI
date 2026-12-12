@@ -2,6 +2,8 @@ import { watchGameMedia } from '../common/media';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { CreditText } from '@shared/components/CreditText';
+import { ConfirmDialog } from '@shared/components/ConfirmDialog';
+import { ApiError } from '@shared/query/http';
 import { Fold } from '@shared/components/ui/Fold';
 import { GameActionBar } from '../common/GameActionBar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -722,13 +724,19 @@ function FishingTotalBoard() {
   return <LeaderboardCard board="total" query={query} />;
 }
 
+type PriceReview =
+  | { state: 'checking' | 'failed'; previous: string }
+  | { state: 'ready'; previous: string; total: string };
+
 export function FishingGame() {
   const { text, language } = useGameCopy();
   const sound = useGameSound('fishing');
   const playSound = sound.play;
   const queryClient = useQueryClient();
   const [casting, setCasting] = useState(false);
-  const snapshot = useGamesSnapshot({ paused: casting });
+  const [priceReview, setPriceReview] = useState<PriceReview | null>(null);
+  const snapshot = useGamesSnapshot({ paused: casting || priceReview?.state === 'ready' });
+  const refetchPrices = snapshot.refetch;
   const maintenance = isMaintenance(snapshot.error);
   const state = useFishingState(Boolean(snapshot.data) && !maintenance);
   const runtimeMaintenance = maintenance || isMaintenance(state.error);
@@ -736,6 +744,7 @@ export function FishingGame() {
   const reducedMotion = useReducedMotion();
   const [selectedBait, setSelectedBait] = useState<Bait>('worm');
   const [count, setCount] = useState<1 | 10>(1);
+  const [seenPrice, setSeenPrice] = useState<{ bait: Bait; unit: string } | null>(null);
   const [operation, setOperation] = useState<
     FishingStartIntent | { readonly batchID: string; readonly idempotencyKey: string } | null
   >(null);
@@ -760,6 +769,7 @@ export function FishingGame() {
   const ackAttempted = useRef<string | null>(null);
   const ackInFlight = useRef<string | null>(null);
   const requestInFlight = useRef(false);
+  const startButton = useRef<HTMLButtonElement>(null);
   const authoritative = state.data;
   const refetchState = state.refetch;
   const result = authoritative?.unrevealed ?? null;
@@ -924,6 +934,20 @@ export function FishingGame() {
     [queryClient],
   );
 
+  const checkPrice = useCallback(
+    async (previous: string) => {
+      setPriceReview({ state: 'checking', previous });
+      const fresh = await refetchPrices();
+      if (fresh.error || !fresh.data) {
+        setPriceReview({ state: 'failed', previous });
+        return;
+      }
+      const total = multiplyCredits(fresh.data.fishing.baitPrices[selectedBait], count);
+      setPriceReview({ state: 'ready', previous, total });
+    },
+    [count, refetchPrices, selectedBait],
+  );
+
   const adoptStart = useCallback(
     async (intent: FishingStartIntent) => {
       if (requestInFlight.current) return;
@@ -938,6 +962,17 @@ export function FishingGame() {
         setOperation(null);
         setActionState('idle');
       } catch (error) {
+        if (
+          error instanceof ApiError &&
+          error.status === 409 &&
+          error.code === 'refresh_required'
+        ) {
+          // This purchase was declined. Refresh the quote, never retry the charge.
+          setOperation(null);
+          setActionState('idle');
+          await checkPrice(intent.expectedPrice);
+          return;
+        }
         setActionError(error);
         if (isResponseUnknown(error)) setActionState('unknown');
         else {
@@ -949,14 +984,26 @@ export function FishingGame() {
         requestInFlight.current = false;
       }
     },
-    [adoptResponse, refetchState, refreshAfterMutation],
+    [adoptResponse, checkPrice, refetchState, refreshAfterMutation],
   );
 
-  const start = () => {
-    if (requestInFlight.current || locked || !startsOpen || !affordable) return;
+  const start = (confirmedTotal?: string) => {
+    if (requestInFlight.current || locked || !startsOpen) return;
+    if (confirmedTotal === undefined && priceIncreased) {
+      setPriceReview({
+        state: 'ready',
+        previous: multiplyCredits(previousUnit, count),
+        total: frozenTotal,
+      });
+      return;
+    }
+    if (!affordable) return;
+    setPriceReview(null);
+    setSeenPrice({ bait: selectedBait, unit });
     const intent = {
       bait: selectedBait,
       count,
+      expectedPrice: confirmedTotal ?? frozenTotal,
       idempotencyKey: createIdempotencyKey(),
     };
     playSound('select');
@@ -990,14 +1037,33 @@ export function FishingGame() {
 
   const prices = snapshot.data?.fishing.baitPrices;
   const unit = prices?.[selectedBait] ?? '0';
-  const frozenTotal = multiplyCredits(unit, count);
+  // A focus refresh or the ten-second poll can change the selected price
+  // just as the player taps Start. Ask before accepting that increase too.
+  const previousUnit = seenPrice?.bait === selectedBait ? seenPrice.unit : unit;
+  const priceChange = creditsToMilli(unit) - creditsToMilli(previousUnit);
+  const priceIncreased = priceChange > 0n;
+  if (prices && (seenPrice?.bait !== selectedBait || priceChange < 0n)) {
+    setSeenPrice({ bait: selectedBait, unit });
+  }
+  const waitingForPrice = priceReview && priceReview.state !== 'ready';
+  const frozenTotal =
+    replayOperation?.expectedPrice ??
+    (priceReview?.state === 'ready' ? priceReview.total : multiplyCredits(unit, count));
   const affordable = snapshot.data
     ? creditsToMilli(spendableGameCredits(snapshot.data).total) >= creditsToMilli(frozenTotal)
     : false;
   const startsOpen = Boolean(
     snapshot.data?.gamesEnabled && snapshot.data.fishing.enabled && snapshot.data.fishing.available,
   );
+  const closedMessage = startsOpen
+    ? null
+    : text(
+        snapshot.data?.gamesEnabled && snapshot.data.fishing.enabled
+          ? 'fishing.runtimeUnavailable'
+          : 'fishing.closed',
+      );
   const locked = Boolean(
+    waitingForPrice ||
     pondBusy ||
     snapshot.error ||
     state.isPending ||
@@ -1099,7 +1165,7 @@ export function FishingGame() {
   return (
     <main className="game-page fishing-page">
       {header}
-      {snapshot.error ? (
+      {snapshot.error && !waitingForPrice ? (
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
       ) : null}
       <div className="fishing-layout">
@@ -1221,12 +1287,8 @@ export function FishingGame() {
         </div>
         <Card className="fishing-controls">
           <h2>{text('fishing.start')}</h2>
-          {!startsOpen ? (
-            <p className="game-inline-notice game-inline-notice--warning">
-              {text(
-                snapshot.data.fishing.enabled ? 'fishing.runtimeUnavailable' : 'fishing.closed',
-              )}
-            </p>
+          {closedMessage ? (
+            <p className="game-inline-notice game-inline-notice--warning">{closedMessage}</p>
           ) : null}
           <fieldset disabled={locked || !startsOpen}>
             <legend>{text('fishing.selected')}</legend>
@@ -1298,7 +1360,7 @@ export function FishingGame() {
           <div className="fishing-entry-summary">
             <dl className="fishing-totals">
               <div>
-                <dt>{text('fishing.totalPrice')}</dt>
+                <dt>{text(waitingForPrice ? 'fishing.price.before' : 'fishing.totalPrice')}</dt>
                 <dd>
                   <GameMoney value={frozenTotal} />
                 </dd>
@@ -1313,18 +1375,93 @@ export function FishingGame() {
               {text('fishing.insufficient')}
             </p>
           ) : null}
-          <GameActionBar cost={<GameMoney value={frozenTotal} />}>
-            <button
-              type="button"
-              className="nb-btn nb-btn--primary fishing-start"
-              disabled={!startsOpen || locked || !affordable}
-              onClick={start}
-            >
-              {text(actionState === 'sending' ? 'fishing.starting' : 'fishing.start')}
-            </button>
+          <GameActionBar
+            cost={
+              waitingForPrice ? (
+                <span role="status">
+                  {text(
+                    priceReview.state === 'checking'
+                      ? 'fishing.price.refreshing'
+                      : 'fishing.price.failed',
+                  )}
+                </span>
+              ) : (
+                <GameMoney value={frozenTotal} />
+              )
+            }
+          >
+            {waitingForPrice ? (
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary fishing-start"
+                disabled={priceReview.state === 'checking'}
+                onClick={() => void checkPrice(priceReview.previous)}
+              >
+                {text('fishing.price.retry')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                ref={startButton}
+                className="nb-btn nb-btn--primary fishing-start"
+                disabled={!startsOpen || locked || (!affordable && !priceIncreased)}
+                onClick={() => start()}
+              >
+                {text(
+                  actionState === 'sending'
+                    ? 'fishing.starting'
+                    : priceIncreased
+                      ? 'fishing.price.review'
+                      : 'fishing.start',
+                )}
+              </button>
+            )}
           </GameActionBar>
         </Card>
       </div>
+      {priceReview?.state === 'ready' ? (
+        <ConfirmDialog
+          open
+          title={text('fishing.price.title')}
+          description={text('fishing.price.noCharge')}
+          confirmLabel={text('fishing.price.confirm')}
+          confirmDisabled={!startsOpen || locked || !affordable}
+          onConfirm={() => start(priceReview.total)}
+          onCancel={() => {
+            setPriceReview(null);
+            // The original button lost focus when the request disabled it.
+            window.setTimeout(() => startButton.current?.focus({ preventScroll: true }), 0);
+          }}
+        >
+          <div className="fishing-entry-summary">
+            <strong>
+              {text(`fishing.bait.${selectedBait}`)} ·{' '}
+              {text(count === 1 ? 'fishing.batch.one' : 'fishing.batch.ten')}
+            </strong>
+            <dl className="fishing-totals">
+              <div>
+                <dt>{text('fishing.price.before')}</dt>
+                <dd>
+                  <GameMoney value={priceReview.previous} />
+                </dd>
+              </div>
+              <div>
+                <dt>{text('fishing.price.now')}</dt>
+                <dd>
+                  <GameMoney value={priceReview.total} />
+                </dd>
+              </div>
+            </dl>
+          </div>
+          {closedMessage ? (
+            <p className="game-inline-notice game-inline-notice--warning">{closedMessage}</p>
+          ) : !affordable ? (
+            <p className="game-inline-notice game-inline-notice--danger">
+              {text('fishing.insufficient')}
+            </p>
+          ) : null}
+        </ConfirmDialog>
+      ) : null}
       <div id="game-rankings">
         <LeaderboardTabs
           items={[

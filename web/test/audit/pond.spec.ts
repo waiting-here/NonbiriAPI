@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
+import { multiplyCredits } from '../../src/user/games/common/strict';
 
 type Cookie = { Name: string; Value: string };
 type Fixture = {
@@ -106,10 +107,24 @@ test('real pond batch return recovers a lost response and keeps single receipts 
     expect(enabled.status(), await enabled.text()).toBe(200);
     await privacy(false);
     const before = await myCount();
+    const offers = await api(user, origin, '/api/games');
+    expect(offers.status()).toBe(200);
+    const { fishing } = (await offers.json()) as { fishing: { bait_prices: { worm: string } } };
+    const batchPrice = multiplyCredits(fishing.bait_prices.worm, 10);
+    for (const quote of [{}, { expected_price: '0' }]) {
+      const declined = await api(user, origin, '/api/games/fishing/batches', 'POST', {
+        bait: 'worm',
+        count: 10,
+        ...quote,
+      });
+      expect(declined.status()).toBe(409);
+      expect(await declined.json()).toMatchObject({ error: { code: 'refresh_required' } });
+    }
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const started = await api(user, origin, '/api/games/fishing/batches', 'POST', {
         bait: 'worm',
         count: 10,
+        expected_price: batchPrice,
       });
       expect([200, 202]).toContain(started.status());
       let settled: Batch | undefined;

@@ -90,7 +90,7 @@ SELECT ?,printf('fb_%021dA',?+n),0,'boot','Scale donor',? FROM seq`, count, user
 			}
 			f.random.mu.Unlock()
 			f.service.beforeSettlement = func(string) error { return errInjected }
-			_, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: receiver, Bait: "worm", Count: 10, IdempotencyKey: validTestKey(key)})
+			_, pending, err := f.service.StartFishing(context.Background(), quotedStart(receiver, "worm", 10, validTestKey(key)))
 			f.service.beforeSettlement = nil
 			key++
 			if err != nil || pending == nil {
