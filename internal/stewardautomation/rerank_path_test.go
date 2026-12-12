@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 func TestAutomationCreateFreezesRerankPathWithoutManagementOverride(t *testing.T) {
 	f := newPersonalFixture(t)
+	f.recordSiteDays(t)
 	f.exec(t, "UPDATE users SET level=6 WHERE id=?", f.userID)
 	f.exec(t, "UPDATE site_config SET value='1' WHERE key IN ('donation_accept_enabled','charity_enabled')")
 	ctx := authz.WithStewardCaller(t.Context(), authz.StewardCaller{UserID: f.userID, Generation: 1})
@@ -20,6 +22,14 @@ func TestAutomationCreateFreezesRerankPathWithoutManagementOverride(t *testing.T
 	if response.Code != http.StatusCreated {
 		t.Fatal(response.Code, response.Body.String())
 	}
+	f.wantParticipation(t, useractivity.Donation, 1)
+	f.wantParticipation(t, useractivity.PersonalSetup, 0)
+	f.clock.Add(10)
+	replay := f.request(ctx, http.MethodPost, DonationsPath, strings.Repeat("r", 22), body)
+	if replay.Code != http.StatusCreated || replay.Body.String() != response.Body.String() {
+		t.Fatal("replayed donation changed")
+	}
+	f.wantParticipation(t, useractivity.Donation, 1)
 	var result createdDonation
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
