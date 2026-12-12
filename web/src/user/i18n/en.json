@@ -3897,6 +3897,8 @@
       "staticFallback": "Animation unavailable. Showing the still artwork.",
       "retryMotion": "Retry animation",
       "openCover": "Expand cover",
+      "closeUp": "Close-up",
+      "fullScene": "Full scene",
       "viewBackground": "View background",
       "restorePage": "Return to page",
       "title": "Appearance",

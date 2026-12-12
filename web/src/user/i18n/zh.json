@@ -3897,6 +3897,8 @@
       "staticFallback": "动效未能加载，正在显示静态画面。",
       "retryMotion": "重试动效",
       "openCover": "放大封面",
+      "closeUp": "看近景",
+      "fullScene": "看全景",
       "viewBackground": "欣赏背景",
       "restorePage": "返回页面",
       "title": "装扮",

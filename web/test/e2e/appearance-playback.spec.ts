@@ -56,6 +56,17 @@ test('retries the current scene at highest quality, pauses in place and restores
     await canvas.evaluate((node) => node.removeAttribute('data-motion-time'));
     await page.setViewportSize(size);
     await expect(canvas).toHaveAttribute('data-motion-time', paused.toFixed(3));
+    const zoom = view.getByRole('button', { name: 'Close-up', exact: true });
+    if (size.width < size.height) {
+      await canvas.evaluate((node) => node.removeAttribute('data-motion-time'));
+      await zoom.click();
+      await expect(canvas).toHaveAttribute('data-motion-time', paused.toFixed(3));
+      expect((await canvas.boundingBox())!.height).toBeGreaterThan(size.height * 0.8);
+      await view.getByRole('button', { name: 'Full scene', exact: true }).click();
+      await expect(canvas).toHaveCSS('height', (size.width * 9) / 16 + 'px');
+    } else {
+      await expect(zoom).not.toBeVisible();
+    }
   }
   // Several real refreshes elapse while the canvas retains its exact painted phase.
   await page.evaluate(
@@ -144,6 +155,17 @@ test('pauses a persistently slow background and honors resume and full motion', 
   await sheet.getByRole('button', { name: 'View background' }).click();
   const viewer = page.getByRole('dialog', { name: 'View background' });
   await expect(viewer.getByText(notice)).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await viewer.getByRole('button', { name: 'Close-up', exact: true }).click();
+  await expect
+    .poll(async () => {
+      const note = (await viewer.getByText(notice).boundingBox())!;
+      return (await canvas.boundingBox())!.y - (note.y + note.height);
+    })
+    .toBeGreaterThanOrEqual(0);
+  expect(await phase()).toBe(still);
+  if (process.env.NONBIRI_VISUAL_DIR)
+    await page.screenshot({ path: resolve(process.env.NONBIRI_VISUAL_DIR, 'close-up-slow.png') });
   await viewer.getByRole('button', { name: 'Resume', exact: true }).click();
   const resumed = await phase();
   await expect.poll(phase, { timeout: 15_000 }).toBeGreaterThan(resumed + 6);

@@ -608,6 +608,94 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
   transform: translate(-50%, -50%);
 }
 
+/* The same scene can be reframed without changing the selected outfit or clock. */
+.nb-background-view__framing,
+.nb-background-view__caption {
+  display: none;
+}
+@media (aspect-ratio < 4/3) {
+  html[data-background-view='true']:not([data-appearance='heart-moment']) {
+    --nb-viewer-pad: max(env(safe-area-inset-top), var(--nb-space-2));
+    background: radial-gradient(
+      ellipse 110% 63% at 45% 50%,
+      color-mix(in srgb, var(--nb-color-accent) 32%, var(--nb-palette-night-900)),
+      color-mix(in srgb, var(--nb-color-accent) 18%, black)
+    );
+  }
+  .nb-background-view:has(.nb-background-view__framing) {
+    text-align: center;
+    padding: var(--nb-viewer-pad) var(--nb-space-2);
+    color: var(--nb-palette-night-100);
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing) {
+    justify-content: center;
+    background: transparent;
+    gap: var(--nb-space-1);
+    padding: 0 0 var(--nb-space-2);
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing) [role='status'] {
+    order: 1;
+    flex-basis: 100%;
+    font-size: 0.875rem;
+    text-wrap: balance;
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing) .nb-btn {
+    display: inline-flex;
+    padding-inline: clamp(0.4rem, 2.4vw, 1rem);
+    gap: var(--nb-space-1);
+    min-height: 2.75rem;
+    font-size: 0.9375rem;
+    color: inherit;
+    background: transparent;
+    border-color: transparent;
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing)
+    .nb-btn:is(:hover, :focus-visible, :active, .nb-background-view__framing) {
+    color: inherit;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    border-color: color-mix(in srgb, currentColor 24%, transparent);
+  }
+  html[data-background-view='true']:has(.nb-background-view__framing[data-close-up='true'])
+    .nb-art-stage {
+    inset: calc(var(--nb-viewer-pad) + var(--nb-viewer-controls, 3.25rem)) 0 0;
+    width: auto;
+    aspect-ratio: auto;
+    transform: none;
+  }
+}
+@media (aspect-ratio <= 1) and (height >= 30rem) {
+  .nb-background-view:has(.nb-background-view__framing[data-close-up='false'])
+    .nb-background-view__caption {
+    display: block;
+    position: absolute;
+    top: calc(50% + 100vw * 9 / 32);
+    margin: 0;
+    inset-inline: var(--nb-space-4);
+    padding-top: clamp(1rem, 5dvh, 3rem);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    text-wrap: balance;
+  }
+  .nb-background-view__caption strong {
+    display: block;
+    font-size: 1.5rem;
+    font-family: ui-serif, 'Songti SC', 'Noto Serif SC', serif;
+    letter-spacing: 0.08em;
+    margin-block-end: var(--nb-space-2);
+  }
+}
+@media (width < 25rem) {
+  .nb-background-view__actions:has(.nb-background-view__framing) .nb-btn {
+    padding-inline: var(--nb-space-1);
+    font-size: 0.875rem;
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing)
+    .nb-btn:not(.nb-background-view__framing)
+    .nb-icon {
+    display: none;
+  }
+}
+
 /* At tablet-desktop widths a dense workspace keeps its columns and gets a full artwork band. */
 @media (80rem <= width < 88rem) {
   html:not([data-background-view='true'])
