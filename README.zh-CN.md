@@ -71,11 +71,13 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 ## 可选游戏与美术资源
 
-「鲸鱼湾小筑」支持领养、喂养、装扮和跨账号串门。串门时可以看见正在用餐或帮工的客鲸。屋主可以雇佣自愿帮工的客鲸，玩家可通过来往获得社交奖励。小鲸币和海螺碎片可用于站内奖励，也可由获授权的管理人员调整。游戏和独立兑出开关默认关闭。[鲸鱼湾小筑](docs/api-contract.md#whale-haven)
+「鲸鱼湾小筑」支持领养、喂养、装扮和跨账号串门。串门时可以看见正在用餐或帮工的客鲸。屋主可以雇佣自愿帮工的客鲸，玩家可通过来往获得社交奖励。小鲸币和海螺碎片可用于站内奖励，也可由获授权的管理人员调整。游戏和独立兑出开关默认关闭。管理员可调整小鲸自动出门时先找邻居的概率和最多查看的户数。[鲸鱼湾小筑](docs/api-contract.md#whale-haven)
 
 《竞标对决》《回合制对战小游戏（测试）》和《AI 昆特牌》各提供一款可免费挑战的内置陪玩。服务持续运行时可以关页后继续，结束后可从自己的席位逐步复盘。服务重启会取消未完局、清退候场。鲸鱼湾的串门、工资与离线生产仍按原有时间结算。[游戏陪玩](docs/ai-players.md)
 
-《贪玩蓝鲸（测试）》有急速航次、标准航次、无尽深潜、首领连战和护航救援五种玩法。标准通关可用同一张门票续潜，升级选卡时能保存退出。急速和标准分别解锁 A0～A20，无尽沿用标准进阶。每种玩法各有一张排行榜，可查近 7 天、近 30 天和总榜。首次达到参排条件可领对应奖励，共 65 份，另有六枚纪念徽章。游戏默认关闭，管理员可设置门票（默认 100 悠哉积分）、五项基础奖励和六档共十八项分段奖励。[玩法与结算](docs/api-contract.md#blue-whale-test)
+《贪玩蓝鲸（测试）》有急速航次、标准航次、无尽深潜、首领连战和护航救援五种玩法。标准通关可用同一张门票续潜，升级选卡时能保存退出。急速和标准分别解锁 A0～A20，无尽沿用标准进阶。每种玩法各有一张排行榜，可查近 7 天、近 30 天和总榜。首次达标奖励共 65 份。另有六枚荣誉徽章，每枚可领 10 捐赠回馈，不增加通用或游戏积分。点开带红点的徽章，查看详情后手动领取。以前解锁的也能补领。
+
+游戏默认关闭，管理员可设置门票（默认 100 悠哉积分）、五项基础奖励和六档共十八项分段奖励。[玩法与结算](docs/api-contract.md#blue-whale-test)
 
 《真·抽卡模拟器》新增[十套羊年春节 SP](docs/gacha.md#year-of-the-sheep)。每位角色各有一张全年龄卡和一张 R-18 卡。每张卡自成一套，获得后即可解锁对应插画和一套能随明暗模式切换的动态装扮。十个奖池模板均未排期，不会自动开池。分层美术和「明天你好」「琥珀誓章」等装扮的制作说明见[美术指南](docs/gacha-art.md)。
 
@@ -94,6 +96,7 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 | 运营公益模型 | [绑定捐赠密钥](docs/charity-bindings.md)、[定价与用量](docs/charity-context-pricing.md)、[折扣](docs/charity-discounts.md)、[自动暂停与恢复](docs/api-contract.md#413-smart-donated-key-backoff) |
 | 委派管理工作 | [协管权限](docs/steward-permissions.md)、[协管自动化](docs/steward-automation.md)、[管理操作记录](docs/api-contract.md#79-management-operation-history) |
 | 启用实验性管理助手 | [访问与审批](docs/api-contract.md#78-experimental-ai-assistant)、[预置](docs/ai-agent-presets.md)、[ChatGPT](docs/chatgpt-agent.md)、[Codex](docs/codex-agent.md) |
+| 看运营数据 | [有多少人在用、低活跃清理执行了多少次、积分流向哪里](docs/activity-and-credits.md) |
 | 维护站点 | [配置参考](docs/configuration.md)、[数据库访问](docs/database-access.md)、[性能验证](docs/performance-validation.md)、[数据留存与删除](docs/data-lifecycle-checklist.md) |
 | 开发游戏 | [游戏模块](docs/game-modules.md)、[随机性](docs/game-randomness.md)、[对战](docs/duel-games.md)、[游戏陪玩](docs/ai-players.md) |
 | 查阅玩法 | [二十一点](docs/blackjack.md)、[稳稳地接住你](docs/steady-catch.md)、[AI 昆特牌](docs/ai-gwent.md)、[垂钓手记](docs/lake-notes.md)、[大肥鱼编辑器](docs/fatfish-editor.md) |
@@ -101,6 +104,8 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 | 准备发布 | [发布检查](docs/release-checklist.md)、[仓库设置](docs/github-settings.md) |
 
 ## 隐私与许可
+
+活跃统计保留最近 400 个站点日的参与记录。你可以导出自己在哪天用过哪些功能。删号后，系统解除这些记录与你账号的关联，保留当时的人数。
 
 实例运营者按本站实际做法维护隐私政策和服务条款。上游服务商有各自的数据留存政策，即使设置了 `store:false`，也可能保留数据。受限错误诊断可能包含上游回显的内容。发现漏洞请[私下报告](SECURITY.md)。
 

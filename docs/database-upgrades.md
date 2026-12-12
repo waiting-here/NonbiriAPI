@@ -9,7 +9,7 @@ complete recovery set before running the explicit offline conversion.
 | --- | --- |
 | Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 64 directly. |
 | v1.6.0, exact schema 64 | Start the service with its matching configuration and master key. |
-| Exact v1.5.1 schema 63 | Run the offline upgrader to settle outstanding Blue Whale voyages, add A11–A20, and create the foreground-language table. |
+| Exact v1.5.1 schema 63 | Run the offline upgrader to settle outstanding Blue Whale voyages, add A11–A20, and prepare the account language and active-user records. |
 | Exact v1.5.0 schema 62 | Run the offline upgrader. It converts saved Lake Notes data to the new rule identifier, retires Gateway capability declarations, updates Whale Haven visits, and adds five Blue Whale rankings, four save slots and challenge rewards. |
 | Exact v1.4.3 schema 59 | The same converter also prepares caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
 | Exact v1.4.2 schema 56 | Use the v1.6.0 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
@@ -95,7 +95,18 @@ The upgrader lists the accepted source versions and their source identities.
 
 ## Schema changes
 
-Schema 64 raises the Blue Whale level limit to A20. The converter initializes the A11–A13, A14–A16 and A17–A20 amounts from the previous A8–A10 amount for each mode, including zero. A missing source amount uses that mode’s default. These nine amounts can then be edited independently. Existing first clears, personal bests and badges carry forward.
+Schema 64 raises the Blue Whale level limit to A20. The converter initializes the A11–A13, A14–A16 and A17–A20 amounts from the previous A8–A10 amount for each mode, including zero. A missing source amount uses that mode’s default. These nine amounts can then be edited independently. Existing first clears, personal bests and badges carry forward. Players can
+manually claim the donation credit for honors earned before the upgrade.
+The converter pays no badge rewards.
+
+The upgrade starts Whale Haven's neighbor search at 75% and 16 homes.
+These are the old gameplay defaults. Operators can change both in the game
+settings. Existing visits finish under their original terms.
+
+The new activity tables start empty. The site records participation as it
+happens, instead of inferring visits from logins or purchases in old logs.
+See [Active users](activity-and-credits.md) for how the first partial day
+affects weekly and monthly counts.
 
 Schema 64 cancels playing and sealed express, standard, boss rush and escort voyages at every challenge level. It refunds the original ticket split, including a receipt for a free ticket. An Endless voyage settles at its last confirmed checkpoint. At entry into Endless this is the standard clear. Confirmed ranks and rewards stay on record. Each terminal outcome releases the outstanding reservation. Existing accounts receive their first foreground-language record on their next authenticated foreground visit.
 
@@ -147,9 +158,10 @@ Model waits start empty. Conversion derives historical log details only where
 retained evidence supports them. Whale Haven and cash-out both start closed.
 Existing game saves and recorded decisions keep their original rules and facts.
 
-Account export uses format 43. It includes retained Blue Whale sessions, five-mode rank records, first achievements and permanent badges. It includes the owner's model
+Account export uses format 43. It includes retained Blue Whale sessions, five-mode rank records, first achievements, permanent badges and claim status. It includes the owner's model
 consumption limits and usage plus Whale Haven balances, home when adopted and
-currency movements. It also includes retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v43.json`.
+currency movements. It includes up to 400 site days of the owner's participation
+dates and categories, as well as retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v43.json`.
 [Account export contract](api-contract.md#9-export-privacy-and-account-deletion)
 [Earlier schema changes](https://github.com/waiting-here/NonbiriAPI/blob/v1.3.12/docs/database-upgrades.md#schema-changes)
 

@@ -207,7 +207,7 @@ Startup initializes absent storage or opens an existing database with the exact 
 
 `maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.0"`, `schema_version=64`, `minimum_schema_version=64`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.0/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
 
-Current account export `schema_version=43` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v43.json`. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
+Current account export `schema_version=43` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v43.json`. The download preserves the original JSON. The client checks the attachment name against the numeric version in the document, the owner's account, the timestamp and the size limit. Optional sections can change independently. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
 
 ### 1.5 Display time context
 
@@ -1568,7 +1568,8 @@ Blue Whale starts closed. An administrator can set the ticket price (default 100
 | User route | Contract |
 | --- | --- |
 | `POST /api/games/bluewhale/sessions` | Send `{mode,expected_price,challenge?,replace?}` and `Idempotency-Key`. Start `express`, `voyage`, `bossrush` or `escort`. Challenge defaults to 0. Express and standard each unlock levels 1–20 by clearing the previous level. |
-| `GET /api/games/bluewhale/state` | Returns `{current,sealed,progress}`. The current session is the active voyage, latest retained terminal result or null. Saved sessions include the verified snapshot with the original hand. Progress lists earned levels by mode in `clears` and permanent badge IDs in `badges`. Optionally pass `pending_id` from a saved voyage or pending operation. The same snapshot includes `pending_closure` when that ticket belongs to the caller and has a retained rule-change refund or Endless return. |
+| `GET /api/games/bluewhale/state` | Returns `{current,sealed,progress}`. The current session is the active voyage, latest retained terminal result or null. Saved sessions include the verified snapshot with the original hand. Progress lists earned levels by mode in `clears` and permanent badge IDs in `badges`. `claimed_badges` lists the subset already redeemed. Optionally pass `pending_id` from a saved voyage or pending operation. The same snapshot includes `pending_closure` when that ticket belongs to the caller and has a retained rule-change refund or Endless return. |
+| `POST /api/games/bluewhale/badge-claims` | Send `{"badge":"express_a10"}` and `Idempotency-Key` after the player selects Claim. No voyage ID, price or rule version is needed. A locked badge returns 409. |
 | `GET /api/games/bluewhale/rule-closures` | A signed-in player can read their last 30 days of rule-change outcomes, including free cancellations and Endless returns. Each page contains up to 20 `items` and a nullable `next_cursor` for the next request's `cursor`. Items include `id,mode,challenge,created_at,terminal_at,closure_reason,status,payment,score,elapsed_centis`. Timestamps use Unix seconds. For `cancelled`, `payment` gives the amounts refunded to the original wallets. For `returned`, score and elapsed time describe the confirmed checkpoint. Saved standard results and marks may also be present. |
 | `GET /api/games/bluewhale/session` | Compatibility lookup for one active voyage, saved voyage, latest retained result or null, in that order. |
 | `POST /api/games/bluewhale/sessions/{id}/seal` | Submit the current recording segment at an upgrade choice. Saves the hand, combat state and random state. |
@@ -1578,7 +1579,7 @@ Blue Whale starts closed. An administrator can set the ticket price (default 100
 | `POST /api/games/bluewhale/sessions/{id}/abandon` | Send `{}` to discard the active or sealed voyage. The ticket stays spent and confirmed awards and ranks stand. |
 | `GET /api/games/bluewhale/leaderboard` | Supply `mode`, optional `window` (`7d` by default, `30d` or `all`) and optionally `challenge=0` through `20` for express, standard or endless. Omitting the level compares all levels. |
 
-Send `rules=3` in the query string on all six POST routes, including start. A missing or different version returns `409 refresh_required` before any ticket or save changes. Reload the game and read the current state. On routes with a session ID, use `?rules=3&segment=N` with the returned segment number. The segment starts at 0, which may be omitted, and increments on resume and checkpoint.
+Send `rules=3` in the query string on all six voyage POST routes under `/sessions`, including start. A missing or different version returns `409 refresh_required` before any ticket or save changes. Reload the game and read the current state. On routes with a session ID, use `?rules=3&segment=N` with the returned segment number. The segment starts at 0, which may be omitted, and increments on resume and checkpoint.
 
 For a new ticket, send the displayed price as a decimal string in `expected_price`. A price drop takes effect immediately. An increase returns `409 ticket_price_increased` without charging. Show the new price before retrying. A start without a price can only recover an existing receipt with the original key.
 
@@ -1605,7 +1606,9 @@ Each stable identity can earn each of 65 rewards once, for a total of 121,000 cr
 | A14–A16 | 1,000 | 5,000 | 1,000 |
 | A17–A20 | 1,000 | 5,000 | 1,000 |
 
-A10 and A20 clears in express or standard grant `express_a10`, `voyage_a10`, `express_a20` or `voyage_a20`. Defeating all ten bosses grants `bossrush_10`. Rescuing all three groups grants `escort_3`. These badges pay no additional credits.
+A10 and A20 clears in express or standard grant `express_a10`, `voyage_a10`, `express_a20` or `voyage_a20`. Defeating all ten bosses grants `bossrush_10`. Rescuing all three groups grants `escort_3`. Each earned badge, including one earned before this feature shipped, can be redeemed once while the game is open. Show a reminder for each ID in `badges` missing from `claimed_badges`. Opening the details does not claim it.
+
+The first claim returns `{"badge":"express_a10","donation_credit":"10"}`. This increases the cumulative donation total and can raise the player's automatic level. The general and game wallets are unchanged. Retry an interrupted request with the same key to recover its receipt. A different key or an expired receipt returns the same badge with `"donation_credit":"0"` if already claimed. The claim follows the same identity as the honor, even after account closure and registration again.
 
 Boards return `{as_of,mode,challenge?,window,rows,me}` with the best qualifying result per player in the selected window, up to 20 rows and the reader’s eligible row outside that set. Tied ranks skip positions (1, 1, 3) and retain confirmation order. Current profile visibility applies. A verified `mark` uses `elapsed_centis` and `loss_tenths`. Endless and boss rush lock score and time at each completed milestone. Qualifying saves can rank immediately with `live=true`. Repeating the same progress keeps the original confirmation time. The receipt’s `personal_best` concerns that level’s all-time record.
 
@@ -2846,7 +2849,7 @@ not proof that deletion has finished; read its cleanup status.
 
 ## 9. Export, privacy, and account deletion
 
-`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v43.json`, with `schema_version:43` and `generated_at`. The user projection includes the latest foreground language and its Unix millisecond observation time, both null before the first observation. All fields below describe that current format. Blue Whale includes retained voyage receipts, challenge levels, elapsed time, seal and resume timestamps, ranked results for five modes, earned qualifications and badges. Internal run snapshots and raw controls are omitted. Whale Haven includes the auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
+`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v43.json`, with `schema_version:43` and `generated_at`. The user projection includes the latest foreground language and its Unix millisecond observation time, both null before the first observation. All fields below describe that current format. Blue Whale includes retained voyage receipts, challenge levels, elapsed time, seal and resume timestamps, ranked results for five modes, earned qualifications, badges and redeemed badge IDs. Internal run snapshots and raw controls are omitted. Whale Haven includes the auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
 Structured failure/delivery snapshots and restricted raw diagnostics are also
 excluded; the export retains its existing safe request summaries.
 
@@ -2900,7 +2903,7 @@ anonymous kind, never another donor's name, avatar or account identity.
 Deleting an account removes its queued contributions and statistics and clears
 its signature from other players' retained catches.
 
-The top-level fields include `limited_activities`, `image_tasks` and `inactivity`. Limited activities contain the safe general/paper/brush wallet projection and own exchange receipts; the existing game wallet remains separate. Image tasks contain only local ID, state, requested/actual image counts, times, billing state and two-currency charge/refund facts. Inactivity contains safe own activity timestamps and retained execution outcomes. No prompts, complete execution parameters, images, source facts, raw errors, risk rules, private adapter/configuration or upstream task identifiers are included.
+The top-level fields include `limited_activities`, `image_tasks` and `inactivity`. Limited activities contain the safe general/paper/brush wallet projection and own exchange receipts; the existing game wallet remains separate. Image tasks contain only local ID, state, requested/actual image counts, times, billing state and two-currency charge/refund facts. Inactivity contains safe own activity timestamps, retained execution outcomes and `participation`. The latter is an array of `{date,sources}` in ascending site-date order with only the requesting account's recorded categories for that day. Days without participation are absent. See [activity statistics](#12-economy-and-inactivity-administration) for the retention window. No prompts, complete execution parameters, images, source facts, raw errors, risk rules, private adapter/configuration or upstream task identifiers are included.
 
 The export includes safe account, resource, wallet, activity, donation and game fields, including `game_onboarding_holds`, `loans`, `game_rankings` and `penalties`. `user` contains `charity_profile_public` and nullable `donation_credit_achieved_at`, without internal tie sequence. `game_onboarding` includes `game_key,task_key,award,completed_at,operation_id`; pending qualifications contain only `id,game_key,task_key,created_at`, never internal capacity or parent/account IDs. Loan exports contain `loan_id,operation_id,created_at`, the terms and actual balances listed in §5.9, excluding quote tokens, nonces, internal sequence and configuration revision. `game_rankings` contains `statistics_start,totals,events`: totals contain `board,window,amount,achieved_at`; events contain `game,settled_at,loss,positive_profit` with expired amounts null. Charity contributions expire at seven days and profit events at 30 days; historical totals remain until account deletion. `penalties` contains safe reason codes, actual/expected times, state/result and actions, with owner request/operation links where available; it excludes rules, thresholds, counted members and management evidence. Active cases persist; ended cases and direct deductions expire after 90 days, while request links expire after 30 days. Every collection, and the combined actions across penalty cases, is capped at 10,000; the complete JSON is capped at 16 MiB. Exceeding either fails without truncation. Bounded ranking catch-up can return retryable 503. Game settlement and safe projections share one transaction, so exported balances and qualifications agree.
 
@@ -2916,7 +2919,7 @@ The following fields are top-level (an excerpt, not a complete export):
 
 ```json
 {
-  "schema_version": 35,
+  "schema_version": 43,
   "request_adaptations": [],
   "continuity": [],
   "fat_fish": {"summaries": [], "progress": []}
@@ -3152,15 +3155,73 @@ Targeted scans use the exact original account ID and the selected [from,to) inte
 
 ## 12. Economy and inactivity administration
 
+For practical examples of combining activities and interpreting transfers, see
+[Active users and credit economy](activity-and-credits.md).
+
+### Activity statistics
+
+Only administrators can read `GET /admin/api/activity-stats`. The response
+uses `Cache-Control: no-store`. The endpoint accepts no request body, user ID,
+account dimension or list of matching members.
+
+| Parameter | Meaning |
+| --- | --- |
+| `from`, `through` | Inclusive site dates in `YYYY-MM-DD` within the last 400 site days. End defaults to today and start to 29 days before the end, clipped to the retention window. |
+| `grain` | Chart buckets of `day` (default), `week` (Monday start) or `month`, clipped to the selected range. |
+| `any` | A comma-separated list of keys from `categories[].key`. At least one must match. Repeat the parameter to require **each** group. The default is all activities except `login` in one group. |
+| `without` | Exclude anyone with any listed category in the interval. Use one comma-separated list. |
+
+For example, `?any=gwent,bluewhale&any=personal,charity&without=gacha` asks
+for players of either game who also used either API and did not participate in
+the card draw. Each interval evaluates the whole expression independently
+after combining all its days. Adding daily counts or intersecting daily totals
+cannot recover the weekly result.
+
+- `offset_minutes`, `started_at`, `today` and `earliest` describe the site clock
+  and coverage. A null offset means site dates are unavailable. Collection
+  starts at the first qualifying action with a configured site offset. No
+  historical login, game or API events are inferred during conversion.
+- `day`, `week` and `month` end on `through` and cover 1, 7 and 30 days.
+  `period`, `previous` and `trend` use the chosen interval, the preceding
+  interval of equal length and the chart buckets respectively. Compare
+  `observed` with `days` before interpreting a zero. A partial first day
+  starts at `started_at`. All windows count accounts once. `active` includes
+  since-deleted accounts. `current` counts only those still registered.
+  `registered` is the current number of non-administrator accounts.
+- `filter` returns the effective selection. `categories` and `groups` give
+  distinct counts by source or source family plus the in-range overlap
+  (`matching`) with that selection. Categories can overlap.
+- `cleanup` is site-wide regardless of the activity filter. `decay` includes
+  `no_charge` executions. `protection` counts protective restrictions.
+  `general_milli` and `game_milli` are exact decimal strings. `protected_now` is
+  current. `people` becomes null when any execution has lost its account link.
+  `trend` aligns with the participation buckets. No report changes cleanup
+  eligibility, applies a deduction or grants an exemption.
+
+### Inactivity policy and execution history
+
 Inactivity policy accepts optional `execution_time` in `HH:mm` form. Empty or omitted keeps the existing per-account due-time calculation. A configured clock uses the authoritative site timezone; configuration responses include `site_timezone_offset_minutes` when a clock is set. The timezone must be configured first and is pinned through the existing timezone freeze when the timed policy is enabled. Decay and protective bans become due at the first selected time at or after their inactivity threshold and grace deadline. Later decay uses the actual processing site's date plus `interval_days` at the selected time, so a late minute batch does not skip the following day. Changing the clock on an active rule grants at least seven days of grace. Execution remains bounded minute batches with at most one catch-up decay.
 
 The preview body accepts `page` as a positive decimal string and `page_size` as 10, 20, 50 or 100 (default 20 in page mode). It returns `pagination: {page,page_size,total_items,total_pages}` using the same metadata types as other numbered collections. Count and rows use one transaction, with out-of-range pages clamped to the last page. Omitting `page` selects cursor mode. Supplying both a page and a cursor is invalid. Preview records a management audit but never changes balances or applies bans.
 
 Execution records (`/runs`) and configuration/preview audits (`/audits`) accept the same numbered query parameters when `page` is present. They return accurate totals and rows from one snapshot, ordered by descending insertion order, with out-of-range pages clamped to the last page. Numbered responses have a null `next_cursor`. Without `page`, the existing cursor protocol retains its default 100 and any integer `page_size` from 1 to 100. Supplying both `page` and `cursor`, even an empty cursor, is invalid. The two history panels keep independent page and page-size URL parameters and support refresh, previous/next, direct page selection and retry. Retention remains 400 days with account associations removed after 90 days.
 
+### Credit economy
+
+`GET /admin/api/economy-audit/summary` reads totals, channels, the preceding
+comparison period when covered, and inventory in one snapshot. `trend` is
+available for supported chart windows. Check synchronization and coverage
+before relying on numbers. `wallets` describes **current** user balances.
+`p50` is the lower median among positive balances. `top_count` rounds the top
+one percent of positive wallets up to the next whole wallet and `top_amount`
+is their combined balance. The two `wallet_*_net` values under `reconciliation`
+describe the interval when reconstructable. Treat missing values as unknown.
+
 Economy-audit metadata includes `detail_retained_from` for the 30-day transaction window. `/operations` excludes older details even when internally held. Non-personal aggregates remain available after ledger compaction. Historical summary, series and channel query edges that intersect compacted hours expand to complete site-hour boundaries; `range_adjusted: true` identifies an adjustment and metadata `from,to` reports the actual range. Recent ranges retain second precision.
 
 Only administrators may read `/admin/api/economy-audit/summary`, `/series`, `/channels` and `/operations`. General credits, game credits, draft paper and brushes are separate assets, never summed. Reports distinguish new issuance/permanent retirement from user income/expense/internal transfers, so refunds, releases and pool movements do not create false issuance. Stock separates positive available user balances, frozen balances, pools and platform holdings; negative balances are shown separately. Hour/day series use the site's business time zone. Reconstructable ledger history carries a coverage start and explicit gaps; no opening balance is invented.
+
+### Inactivity safeguards
 
 Only administrators may `GET / PUT /admin/api/inactivity-policy`, `POST /admin/api/inactivity-policy/preview`, or read `/admin/api/inactivity-policy/runs` and `/audits`. Master policy, decay and protective ban start disabled with no inactive-day threshold. When enabled, bounded periodic execution uses current policy, role, activity and balances in one transaction. Administrators and levels 5/6 are exempt; donors are not. Qualifying activity is a successful login/API call, check-in, benefit claim or effective game/activity action. Passive rewards, page/background polling, failed actions and idempotent replays do not refresh activity.
 
@@ -3238,7 +3299,7 @@ For a bowl refill, `use_feed` accepts an optional nonnegative integer `maxSpillG
 
 The server checks named whales in open and closed havens even while the keeper is offline. An awake whale at home with satiety at or below 24, an empty bowl and no available automatic refill may set out for food. The departure chance is 38% after 20 seconds of elapsed care and 3% for a shorter positive interval.
 
-Automatic meal visits are off by default. Use `set_preference` with `key: "autoVisitEnabled"` and a boolean `enabled`. With this preference on, an open home and an eligible host, a departing whale visits a neighbor 75% of the time and forages at sea 25% of the time. Hosts need at least 50 g in the bowl, room in the bank and a free guest slot. Automatic visitors allow hiring. Manual visits retain the keeper's choice per trip. Changing the preference applies to future departures.
+Automatic meal visits are off by default. Use `set_preference` with `key: "autoVisitEnabled"` and a boolean `enabled`. A hungry whale that decides to leave can try a neighbor first if its home is open, automatic visits are enabled and it does not need a meal from its keeper. Administrators can set `forage_visit_percent` (whole percent from 0 to 100, default 75) and `forage_host_limit` (1 to 128 open homes, default 16). Departures in the same batch share the sample. Hosts need at least 50 g in the bowl, room in the bank and a free guest slot. At 100% every eligible departure tries a neighbor first, but the whale still heads to sea if nobody can host. At 0% all automatic departures go directly to sea. Automatic visitors allow hiring. Manual visits retain the keeper's choice per trip. Changing the preference applies to future departures.
 
 With a closed door, automatic meal visits off, a feeding restriction or no eligible host in the current sample, a departing whale always goes to sea. The owner's `whale.location.kind` is `foraging` until `recall_home`. Hunger continues at the empty-bowl rate. This trip has no host, footprint, wages or rewards. An open haven can still host guests while its own whale is away.
 

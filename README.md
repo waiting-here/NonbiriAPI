@@ -114,11 +114,15 @@ Whale Haven lets players adopt and care for a whale, visit other open homes,
 and see which guests are eating or working. Players can hire consenting guests
 and earn social rewards. Whale coins and conch
 shards also work with site rewards and authorized user-resource management.
-The game and its optional cash-out both start closed. [Whale Haven](docs/api-contract.md#whale-haven)
+Administrators can adjust the chance that an eligible whale looks for a meal
+next door and how many homes it tries. The game and its optional cash-out
+both start closed. [Whale Haven](docs/api-contract.md#whale-haven)
 
 Bidding Duel, Likes Duel and AI Gwent offer free matches against their built-in opponents. Leave a game and return while the server is running, or replay it after it ends. A server restart cancels unfinished matches and clears waiting queues. Whale Haven visits, wages and offline production continue under their existing schedules. [Game companions](docs/ai-players.md)
 
-Blue Whale (Test) offers Express, Standard, Endless, Boss Rush and Escort. Clear Standard to continue into Endless on the same ticket. Save at an upgrade choice and resume from the same hand. Express and Standard unlock A0–A20 independently. Endless uses the Standard level. Each mode has one leaderboard with seven-day, thirty-day and all-time views. Earn 65 first-time rewards and six commemorative badges. The game starts closed. Administrators can change the shared entry price (100 credits by default), five base rewards and eighteen amounts across six level bands. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
+Blue Whale (Test) offers Express, Standard, Endless, Boss Rush and Escort. Clear Standard to continue into Endless on the same ticket. Save at an upgrade choice and resume from the same hand. Express and Standard unlock A0–A20 independently. Endless uses the Standard level. Each mode has one leaderboard with seven-day, thirty-day and all-time views. There are 65 first-time rewards. Each of the six honors also grants 10 donation credits when claimed. Open a badge with a red dot and use the claim button in its details. Previously earned badges qualify. Your general and game credits stay unchanged.
+
+The game starts closed. Administrators can change the shared entry price (100 credits by default), five base rewards and eighteen amounts across six level bands. [Blue Whale rules](docs/api-contract.md#blue-whale-test)
 
 The optional Gacha Simulator includes [ten Lunar New Year SP themes](docs/gacha.md#year-of-the-sheep)
 for the Year of the Sheep. Each character has a general and an adult-only R-18
@@ -150,6 +154,7 @@ safe backgrounds and preserve collections, draw results and saved preferences.
 | Run shared models | [Binding donated keys](docs/charity-bindings.md), [prices and usage](docs/charity-context-pricing.md), [discounts](docs/charity-discounts.md), [automatic backoff](docs/api-contract.md#413-smart-donated-key-backoff) |
 | Delegate work | [Steward permissions](docs/steward-permissions.md), [steward automation](docs/steward-automation.md), [operation history](docs/api-contract.md#79-management-operation-history) |
 | Use the experimental assistant | [Access and approvals](docs/api-contract.md#78-experimental-ai-assistant), [presets](docs/ai-agent-presets.md), [ChatGPT](docs/chatgpt-agent.md), [Codex](docs/codex-agent.md) |
+| Understand site usage | [Active accounts, cleanup and credit circulation](docs/activity-and-credits.md) |
 | Operate a site | [Configuration](docs/configuration.md), [database access](docs/database-access.md), [performance checks](docs/performance-validation.md), [data lifecycle](docs/data-lifecycle-checklist.md) |
 | Integrate games | [Game modules](docs/game-modules.md), [randomness](docs/game-randomness.md), [duels](docs/duel-games.md), [game companions](docs/ai-players.md) |
 | Check game rules | [Blackjack](docs/blackjack.md), [Steady Catch](docs/steady-catch.md), [AI Gwent](docs/ai-gwent.md), [Lake Notes](docs/lake-notes.md), [Fat Fish editor](docs/fatfish-editor.md) |
@@ -157,6 +162,10 @@ safe backgrounds and preserve collections, draw results and saved preferences.
 | Prepare a release | [Release checklist](docs/release-checklist.md), [repository settings](docs/github-settings.md) |
 
 ## Privacy and licensing
+
+Active-user reports keep 400 site days of activity categories. The owner
+can export their own dates and categories. Account deletion removes the
+link to the account and leaves the historical counts intact.
 
 Operators maintain privacy and terms text for their site's actual practices.
 Providers have their own retention policies. Even with `store:false`, a provider

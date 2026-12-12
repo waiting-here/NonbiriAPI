@@ -6,6 +6,21 @@ every grant, the highest limits and full donation scope, a level-5 steward
 can only act on users at levels 1–4. They cannot promote a user to level 5,
 change another steward’s permissions or use administrator-only tools.
 
+## Change one person's permissions
+
+1. Open **User management** and find the level-5 steward. Use the permissions
+   shortcut on that row or open the permissions tab in the account details.
+2. Search for an action by label or identifier. The enabled filter shows what
+   is already granted. For a limited action, check its grant and limit together.
+   Changing a limit never grants the action.
+3. Use the changes filter to review everything you touched, including other
+   categories. A preset replaces multiple draft settings and can be undone.
+   Review the old and new values and restore individual entries before saving.
+4. Confirm the target and the change list. If someone saved a different policy
+   first, refresh to compare the current policy with your draft. Unrelated edits
+   carry over. For a conflicting field, choose which value to keep and review
+   the resulting changes again.
+
 ## Why a steward may be unable to act
 
 1. **Check the action.** Reviewing a donation and connecting it to a model
@@ -117,7 +132,7 @@ from the current policy. It cannot grant shared-memory writes to a steward.
 | `charity.presets` | Read/update/apply channel binding presets | false |
 | `charity.backoff` | Read/update endpoint backoff policy | false |
 | `charity.price_templates.read` | Read enabled price templates | false |
-| `charity.price_templates.manage` | Read all price templates; create, edit and delete templates | false |
+| `charity.price_templates.manage` | Read, create, edit and delete all price templates | false |
 | `logs.read` | Request log list/detail/export | true |
 | `logs.unredacted` | Full upstream diagnostic text | false |
 | `diagnostics.read` | Independent diagnostics and detailed request diagnostics | true |
@@ -176,10 +191,15 @@ Permanent bans use their separate boolean rather than a duration allowance.
 
 ## Combined actions and source scope
 
-Permissions remain independent when an operation has several effects:
+Check all the grants a task uses before assigning it.
 
-- Adding an existing account to the blacklist also requires `users.ban` and
-  `users.ban_permanent`; replacing its active ban also needs `users.unban`.
+- Adding a Discord ID requires `blacklist.add`. If the ID belongs to an existing
+  account, the steward must also have `users.ban` and `users.ban_permanent`.
+  Replacing an active ban also needs `users.unban`.
+- Rejecting a previously approved donation requires both `donations.review` and
+  `donations.force_reject`. The donation must also fall within the steward's scope.
+- Managing price templates already includes reading them. A steward who only
+  needs to select enabled templates can use `charity.price_templates.read`.
 - Ordinary binding options and key-to-model batch bindings require `charity.manage`.
   Applying a channel binding preset requires both `charity.presets` and
   `charity.manage`. Preset reads and edits require `charity.presets`.
@@ -187,10 +207,10 @@ Permissions remain independent when an operation has several effects:
   `automation`, `donations.manage_keys` and `donations.review`.
   Automated binding discovery also requires `donations.discover` and the
   binding action, within the current model/source scope.
-- A model PATCH checks its supplied fields: `role_policy` requires
-  `charity.manage`; pricing, discounts and `token_reserve_credits` require
-  `charity.pricing`; `affinity_ttl_seconds` requires `charity.affinity`; other
-  editable settings require `charity.model_settings`. Creation uses
+- A model PATCH checks each supplied field. Changing `role_policy` requires
+  `charity.manage`. Pricing, discounts and `token_reserve_credits` require
+  `charity.pricing`. The `affinity_ttl_seconds` field requires `charity.affinity`.
+  Other editable settings require `charity.model_settings`. Creation uses
   `charity.create` and also requires `charity.affinity` when that field is supplied.
 - Request-adaptation GET accepts `charity.model_settings` or
   `charity.request_adaptation`; PUT requires the latter. Model-level writes check
@@ -200,7 +220,7 @@ Permissions remain independent when an operation has several effects:
 ## Donation scope and endpoint access
 
 `donation_scope` is required and accepts one of four values. The permission editor
-presents these as four labeled slider positions. Scope never grants an action by
+shows each choice and its effect alongside the other three. Scope never grants an action by
 itself.
 
 | Value | Donation resources available with the relevant action |

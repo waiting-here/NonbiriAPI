@@ -118,6 +118,11 @@ commitments are excluded from anonymous archives. See the
 
 Blue Whale shares tick rules between the browser WebAssembly module and native replay. Movement, dash, card and build choices, intermissions, dives and viewport changes form bounded recording segments. Combat stays local. At a save, standard victory or final return the server verifies the segment against its seed and last snapshot, then rechecks the owner and segment in the write transaction. A standard victory commits before a dive and only combat points carry forward.
 
+Each Blue Whale honor has a separate, permanent claim. Opening the details
+does not issue a reward. A manual claim grants 10 donation credits once per
+honor, including honors earned before the feature shipped. It issues no
+general or game credits. See [badge claims](api-contract.md#blue-whale-test).
+
 The ticket reserves capacity for each possible intermediate payment and any cancellation refund. A standard award uses ledger source sequence 0 and the dive on the same ticket uses 1. Each verified milestone commits its identity claim, general-credit payment, rank and receipt together. Replays keep the original confirmation time. Unneeded reservations are released. Sealed saves survive restarts and consume no active slot. The browser can restore an in-progress recording on the same device. On touchscreens, rotate to landscape before buying a ticket. The battle fills the viewport and requests native fullscreen when supported. Leaving the battle view or rotating back to portrait pauses the voyage. Tap Continue in landscape to resume the same ticket and any pending upgrade choice. [Game and settlement contract](api-contract.md#blue-whale-test)
 
 Steady Catch owns a deterministic tick engine and bounded, revisioned input batches.
