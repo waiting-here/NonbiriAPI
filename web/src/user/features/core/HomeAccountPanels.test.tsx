@@ -1138,7 +1138,9 @@ describe('account deletion confirmation', () => {
       within(dialog).getByRole('button', { name: 'Permanently delete account' }),
     );
 
-    expect(await screen.findByText(/deletion response was unknown/i)).toBeVisible();
+    expect(
+      await screen.findByText(/couldn't confirm whether the account was deleted/i),
+    ).toBeVisible();
     expect(deleteAccount).toHaveBeenCalledTimes(1);
     expect(readAccountAuthority).not.toHaveBeenCalled();
     expect(document.cookie).not.toContain('unknown_delete_token');
@@ -1178,9 +1180,7 @@ describe('account deletion confirmation', () => {
       user: { id: '1', username: 'account-1', level: 2, effective_level: 2 },
     });
 
-    expect(
-      await screen.findByText(/verify your Discord identity again to create a new export/i),
-    ).toBeVisible();
+    expect(await screen.findByText(/verify with Discord and start a new export/i)).toBeVisible();
     expect(exportAccount).toHaveBeenCalledTimes(1);
     expect(exportAccount).toHaveBeenCalledWith({
       accountId: '1',

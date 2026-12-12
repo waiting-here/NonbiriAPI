@@ -1,9 +1,26 @@
 # Steward permissions
 
 Administrators and level-6 stewards can configure each level-5 steward separately.
-An unconfigured level-5 account keeps the defaults below. Granting every action
-and full donation scope enables available level-6 workflows while preserving actual level 5. Permissions
-do not promote an account or change administrator-only operations.
+Until someone saves a policy, the account uses the defaults below. Even with
+every grant, the highest limits and full donation scope, a level-5 steward
+can only act on users at levels 1–4. They cannot promote a user to level 5,
+change another steward’s permissions or use administrator-only tools.
+
+## Why a steward may be unable to act
+
+1. **Check the action.** Reviewing a donation and connecting it to a model
+   are [separate grants](#actions-and-defaults). Applying a saved preset
+   requires [both permissions](#combined-actions-and-source-scope).
+2. **Check the target.** A user must be below the acting steward’s actual
+   level. For a donation, check [all eligible keys together](#donation-scope-and-endpoint-access).
+3. **Check the amount or duration** against the [limits](#limits). For a script,
+   check the extra [automation grant](steward-automation.md) as well.
+
+For example, a level-5 reviewer can have `donations.review` and still miss
+a submission. With standard scope, one unexpired, unended custom key that
+meets none of the mainstream conditions puts the whole submission outside
+their range. Granting the ability to read donor identities alone will not
+change that result.
 
 ## Live authority and account hierarchy
 
@@ -39,8 +56,7 @@ account. GET accepts no query or body and returns
 `Idempotency-Key`, and replaces the complete policy with
 `{expected_revision,donation_scope,permissions,limits}`. It returns the updated policy.
 The scope, every boolean and every limit listed below are required. Unknown or
-missing keys,
-null values and noncanonical or out-of-range limits are rejected. Revision is
+missing keys, null values and noncanonical or out-of-range limits are rejected. Revision is
 a canonical decimal string; `"0"` means no stored policy. A stale revision or
 conflicting idempotency request returns 409. Reuse the identical request and key
 when the result is unknown.
@@ -48,8 +64,7 @@ when the result is unknown.
 `GET /api/me` includes `user.steward_permissions` with this complete shape.
 Level 6 receives all actions, maximum limits and full donation scope; levels 1–4
 receive false actions, zero limits and no donation scope. Stored settings survive
-a level change but apply only while
-the account is level 5. Permission changes do not replace browser sessions.
+a level change but apply only while the account is level 5. Permission changes do not replace browser sessions.
 
 Missing grants and configured numeric-bound violations return HTTP 403 with
 `code=steward_permission_denied`. Clients should refresh the policy and keep
@@ -58,7 +73,9 @@ their existing distinct errors.
 
 ## Actions and defaults
 
-There are 56 independent boolean permissions.
+A complete policy contains 56 booleans. The editor offers 55 actions. When
+replacing a policy through the API, copy the remaining field, `ai.memory.edit`,
+from the current policy. It cannot grant shared-memory writes to a steward.
 
 | Permission | Allows | Level-5 default |
 |---|---|---|
@@ -115,9 +132,9 @@ There are 56 independent boolean permissions.
 | `maintenance.enable` | Enable maintenance | false |
 | `egress.read` | Cloudflare route configuration reads | false |
 | `automation` | Steward CallerKey automation ingress | false |
-| `ai.chat` | Use the operator's management-assistant conversation | true |
+| `ai.chat` | Chat with the assistant, read shared memories and edit personal memory | true |
 | `ai.review.read` | Read automatic-review history and details | false |
-| `ai.memory.edit` | Read and edit the two shared assistant memories | false |
+| `ai.memory.edit` | Retained field. Only administrators can edit shared memories | false |
 
 The three charity configuration grants above are false for new level-5 defaults
 and are added as false when upgrading existing saved policies. Existing grants,

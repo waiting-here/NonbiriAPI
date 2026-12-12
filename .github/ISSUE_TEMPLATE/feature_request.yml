@@ -7,18 +7,20 @@ body:
     id: problem
     attributes:
       label: Problem or use case
+      description: Who is trying to do what? Where do they get stuck today? Use fictional data.
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
       label: Proposed behavior
+      description: Describe a specific example and what the user should see or be able to do.
     validations:
       required: true
   - type: textarea
     id: impact
     attributes:
       label: Security, privacy, compatibility, and operational impact
-      description: Mention ownership, credentials, data lifecycle, API compatibility, migrations, and rollback considerations.
+      description: Note any effect on access, stored data, API clients, upgrades or recovery. If you are unsure, describe what should stay the same.
     validations:
       required: true

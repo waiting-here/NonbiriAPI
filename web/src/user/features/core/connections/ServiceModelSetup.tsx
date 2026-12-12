@@ -82,11 +82,19 @@ export function ServiceModelSetup({
   const started = useRef(false);
   useEffect(() => {
     if (!autoRefresh || !entryKey.discovery_source_id || !available || started.current) return;
-    started.current = true;
-    onAutoRefreshStarted?.();
-    void refresh
-      .run({ kind: 'refresh', endpointId: entry.id, keyId: entryKey.id })
-      .catch(() => undefined);
+    // An effect replay aborts queued mutations. Only consume auto-refresh on a live mount.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      started.current = true;
+      onAutoRefreshStarted?.();
+      void refresh
+        .run({ kind: 'refresh', endpointId: entry.id, keyId: entryKey.id })
+        .catch(() => undefined);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [
     autoRefresh,
     onAutoRefreshStarted,
@@ -220,7 +228,9 @@ export function ServiceModelSetup({
           ) : null}
         </Sheet>
         <ConnectionOperationNotice operation={refresh} showSaved={false} />
-        {showResult && evidence ? <DiscoveryStatus evidence={evidence} /> : null}
+        {showResult && evidence ? (
+          <DiscoveryStatus evidence={evidence} failureHint={t('user.services.retainedCatalog')} />
+        ) : null}
         {evidence?.last_success_at ? (
           <p className="nb-small nb-muted">
             {t('user.services.lastSuccessfulFetch')} · <CoreTime value={evidence.last_success_at} />
@@ -236,9 +246,6 @@ export function ServiceModelSetup({
               removed: evidence.removed_count,
             })}
           </Note>
-        ) : null}
-        {showResult && evidence?.state === 'failed' ? (
-          <Note tone="warn">{t('user.services.retainedCatalog')}</Note>
         ) : null}
       </div>
       <Tabs

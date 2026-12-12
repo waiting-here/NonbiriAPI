@@ -38,9 +38,34 @@ export function DirectoryBatch({
   const saves = useRef<Record<string, () => Promise<boolean>>>({});
   const client = useQueryClient();
   const savingBatch = useRef(false);
+  const progress = useRef<HTMLParagraphElement>(null);
+  const result = useRef<{ button: HTMLButtonElement; stoppedAt?: string } | null>(null);
   const bindingSteps = useRef(new Map<string, string>());
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState<Set<string>>(() => new Set());
+  // Saving collapses completed rows and expands the first unfinished one. Wait
+  // for that layout before revealing the result, unless the user moved on.
+  useEffect(() => {
+    const pending = result.current;
+    if (busy || !pending) return;
+    const frame = requestAnimationFrame(() => {
+      result.current = null;
+      if (
+        !progress.current ||
+        (document.activeElement !== document.body && document.activeElement !== pending.button)
+      )
+        return;
+      const issue = pending.stoppedAt
+        ? document
+            .getElementById('mapping-' + pending.stoppedAt)
+            ?.querySelector<HTMLElement>('[role="alert"]')
+        : null;
+      const target = issue ?? progress.current;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [busy, attempted]);
   const availableServices = [
     ...new Set(Object.values(grants).flatMap((key) => key.native_services ?? [])),
   ];
@@ -202,7 +227,7 @@ export function DirectoryBatch({
         })}
       </fieldset>
       {rows.some((row) => attempted.has(row.id)) ? (
-        <p role="status">
+        <p role="status" tabIndex={-1} ref={progress}>
           {t('user.services.batchProgress', {
             saved: rows.length - remaining.length,
             total: rows.length,
@@ -240,20 +265,24 @@ export function DirectoryBatch({
             type="button"
             className="nb-btn nb-btn--primary"
             disabled={locked || checks.pending || incomplete.length > 0}
-            onClick={() => {
+            onClick={(event) => {
+              const button = event.currentTarget;
               setAttempted(new Set(remaining.map((row) => row.id)));
               savingBatch.current = true;
               setBusy(true);
               void (async () => {
+                let stoppedAt: string | undefined;
                 try {
                   for (const row of remaining) {
                     if (!(await saves.current[row.id]?.())) {
+                      stoppedAt = row.id;
                       setExpansions((current) => ({ ...current, [row.id]: true }));
                       break;
                     }
                   }
                 } finally {
                   savingBatch.current = false;
+                  result.current = { button, stoppedAt };
                   void client.invalidateQueries({ queryKey: coreKeys.account(accountId) });
                   setBusy(false);
                 }

@@ -1,6 +1,18 @@
 # Configuration reference
 
-NonbiriAPI separates **startup security roots** from **runtime site settings**. Startup values are read only when the process starts; `site_config` values are administrator-controlled and applied without rebuilding the binary.
+Choose a setting by the task you are doing.
+
+| Task | Where to change it | When it takes effect |
+| --- | --- | --- |
+| Set up the host, database, credentials or Discord application | [Startup environment](#startup-environment) and [first-run setup](first-run-setup.md) | Restart the service. Keep the original master key for an existing database. |
+| Open registration, control admission or adjust limits | [Administrator settings](#runtime-administrator-settings), [access rules](#registration-gate) and [per-user overrides](#per-user-limit-overrides) | Save in the admin site. Check whether the setting applies to the next request or the next sign-in. |
+| Configure a model, price or donated key | [Model settings](#model-game-and-review-settings), [billing](#charity-context-prices) and [binding sources](charity-bindings.md) | Save the relevant form. Already accepted calls retain their admission terms. |
+| Delegate work | [Steward permissions](steward-permissions.md) and [management assistant](#experimental-management-assistant) | A saved policy applies to existing sessions and keys. |
+| Change compiled behavior | [Build-time choices](#what-requires-a-rebuild-or-code-change) | Install a matching build. See [deployment](deployment.md). |
+
+The application reads environment variables when it starts. Administrators
+change `site_config` online. Keep [deployment data](#private-deployment-data)
+outside the checkout.
 
 ## Model, game and review settings
 
@@ -64,7 +76,7 @@ Copy [admin.env.example](../admin.env.example) to a private path outside the che
 | `NONBIRI_DB_PATH` | no | SQLite path; blank/unset defaults to `nonbiriapi.db` |
 | `NONBIRI_LOG_LEVEL` | no | `debug`, `info`, `warn`, or `error` |
 | `NONBIRI_STARTUP_TIMEOUT_SECONDS` | no | Whole integer seconds; default `300`, inclusive range `30`–`1800`. One total startup budget from process start through configuration, validation, database recovery, application initialization, and listener bind. |
-| `NONBIRI_SHUTDOWN_TIMEOUT_SECONDS` | no | Whole integer seconds; default `30`, inclusive range `5`–`120`. One total graceful-shutdown budget; expiration results in a nonzero process exit. |
+| `NONBIRI_SHUTDOWN_TIMEOUT_SECONDS` | no | Whole seconds, `5`–`120`. The default is `30`. Exceeding this total shutdown budget causes a nonzero exit. Set the [service manager timeout](deployment.md#example-systemd-unit) higher. |
 | `NONBIRI_ADMIN_USERNAME` | yes | single administrator username |
 | `NONBIRI_ADMIN_PASSWORD` | yes | single administrator password; changing it and restarting revokes old admin sessions |
 | `NONBIRI_MASTER_KEY_FILE` or `NONBIRI_MASTER_KEY` | exactly one | 32-byte encryption root; the file form is preferred for production |

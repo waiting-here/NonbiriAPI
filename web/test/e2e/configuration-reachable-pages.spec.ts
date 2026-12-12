@@ -919,7 +919,7 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
   });
   await editor.getByText('Advanced request settings', { exact: true }).click();
   const flatten = editor.getByRole('switch', {
-    name: 'Experimental: flatten tool calls (chat only)',
+    name: 'Convert tool calls to plain text (experimental, chat only)',
   });
   await flatten.focus();
   await page.keyboard.press('Space');

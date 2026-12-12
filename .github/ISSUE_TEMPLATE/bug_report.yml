@@ -6,35 +6,37 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do not include credentials, caller keys, master keys, cookies, production databases, exports, or unredacted logs. For a vulnerability, follow SECURITY.md instead.
+        Do not include credentials, caller keys, master keys, cookies, production databases, exports, or unredacted logs. Report vulnerabilities privately through [the security policy](https://github.com/waiting-here/NonbiriAPI/security/policy).
   - type: textarea
     id: summary
     attributes:
       label: What happened?
-      description: Describe the observed behavior and the expected behavior.
+      description: What did you try to do? What did you expect, and what did you see instead?
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Version or commit
+      description: Include the deployed version for site issues or the source revision for a build or documentation issue.
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
       label: Environment
-      description: OS, architecture, deployment mode, browser, reverse proxy, and relevant non-secret settings.
+      description: Mention the affected site (user or admin), role, device and browser. For server issues include the OS, architecture, deployment mode and reverse proxy. Omit private settings.
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
       label: Reproduction steps
+      description: Start at the page or API route. List the smallest steps using sample data. For a documentation problem, include the file and section.
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Sanitized diagnostics
-      description: Remove secrets, tokens, cookies, personal data, and upstream credentials before posting.
+      description: Share only the relevant status, error code and redacted message. Check screenshots and upstream errors for echoed inputs.

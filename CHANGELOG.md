@@ -963,7 +963,7 @@ here. Installations already running that build retain schema 50 and their data.
   opens only the exact current schema or initializes an absent database. Older,
   newer, unknown and incomplete storage is rejected before migration, repair or
   recovery writes. Preserve a complete matching recovery set, then deliberately
-  run the matching [standalone upgrader](cmd/nonbiri-upgrade-v1/README.md) for exact
+  run the matching [standalone upgrader](https://github.com/waiting-here/NonbiriAPI/blob/v1.2.0/cmd/nonbiri-upgrade-v1/README.md) for exact
   registered schema 16–26 or 33–37 sources. Startup and deployment helpers must
   not apply upgrades implicitly. Upgrades are one-way, with no schema downgrade.
 

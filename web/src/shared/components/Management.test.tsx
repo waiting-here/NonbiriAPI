@@ -966,7 +966,7 @@ describe('shared account management', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Limits and level' }));
     expect(
       await within(screen.getByRole('tabpanel', { name: 'Limits and level' })).findByText(
-        /Your account and other stewards can be viewed here/,
+        /You can view your own and other stewards' accounts here/,
       ),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();

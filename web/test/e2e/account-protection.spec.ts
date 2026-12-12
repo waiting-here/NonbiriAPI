@@ -243,7 +243,8 @@ test('all alert filters and retained details accept current deletion snapshots a
   await page.setViewportSize({ width: 1280, height: 1000 });
   await expect(page.getByLabel('Resolution status')).toHaveValue('all');
   const fetchAlert = page.getByRole('row').filter({
-    hasText: 'Could not fetch the model list. Check the service address and key.',
+    hasText:
+      'Could not fetch the model list. Check the provider URL, key and permissions to list models.',
   });
   await expect(fetchAlert).toBeVisible();
   await expect(page.getByText('Other synthetic alert')).toHaveCount(0);

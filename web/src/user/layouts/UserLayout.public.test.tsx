@@ -73,7 +73,7 @@ describe('public pages during session resolution', () => {
           level: 1,
           name:
             state === 'frozen'
-              ? 'Discord access requirements no longer met'
+              ? "Your Discord account no longer meets this site's requirements"
               : 'Discord verification unavailable',
         }),
       ).toBeVisible();

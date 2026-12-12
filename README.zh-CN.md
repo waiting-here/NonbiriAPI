@@ -1,73 +1,81 @@
 # NonbiriAPI
 
-[English](README.md)
+[English](README.md) · [首次部署](docs/first-run-setup.md) · [升级旧站](docs/database-upgrades.md) · [HTTP 接口](docs/api-contract.md) · [寻求帮助](SUPPORT.md)
 
-NonbiriAPI 是可自行部署的 AI 端点管理平台，提供 OpenAI-compatible 调用入口。用户管理服务、端点及服务内的 API 密钥，按端点与密钥维护模型列表，通过可撤销的 CallerKey 调用个人或公益模型。可选活动和小游戏共用服务端权威的账务及生命周期规则。
+NonbiriAPI 是可自行部署的 AI 网关。社区成员可以用一个地址调用不同来源的 AI 模型。你可以接入自己的服务，也可以用大家分享的公益模型，或把部分额度捐给社区。以后想换服务商，修改模型的来源就行，客户端仍然用原来的名字。站点管理人员可以审核捐赠、设置积分价格，按请求 ID 排查一次调用。
 
-**v1.4.2** 支持为签到活动标出重点奖励，并从奖池封面、全收集插画或外部图片中选择封面。多项活动并列时，参与者可以先看重点，再展开完整奖励。[签到活动](docs/attendance.md)
+这里介绍的是 **v1.6.0** 的源码。你访问的站点可能还在用其他版本，差异见[版本记录](CHANGELOG.md)。
 
-v1.4.1 将未完成的接入指引放在首页最上方，钱包和每日签到放在公告上方。《鲸鱼湾小筑》开放时可从首页直达。管理员也可从导航搜索直接进入常用配置子页。
+> **内容提示**　公开仓库含仅供成年人的美术资源。用户站和管理站默认隐藏这部分内容。部署或分发前请先了解[美术开关](docs/gacha.md#artwork-availability)。
 
-v1.4.0 改进用户站与管理站的服务接入、模型发现、公益绑定、请求排查和活动布局。捐赠密钥可按上游模型设定积分、次数、总 Token、输入 Token 和输出 Token 的总量与循环额度。识别到 Google 模型额度错误时，系统会暂时等待并保留连续失败次数。请求日志支持按完整请求 ID 打开详情，获授权的管理人员可查看实际记录的失败次数、退避和触发停用的调用。
+## 在客户端里使用
+
+已经拿到站点地址的话，用 Discord 登录用户站即可，无需安装本项目。
+
+1. 打开「API 接入」，点「创建密钥」。完整密钥只显示一次，请当场保存。更换后，所有客户端里的旧密钥会立即失效。
+2. 选一个模型。用公益模型时，先到「公益」看使用条件、价格和最低输入长度。用自己的服务时，先[接入服务商](#接入服务商)。
+3. 在客户端里选「OpenAI 兼容」，对照「API 接入」填写下面三项。
+
+| 客户端里的字段 | 填什么 |
+| --- | --- |
+| API 地址（Base URL） | 用户站显示的地址，例如 `https://api.example.com/v1`。如果客户端会自动加 `/v1`，填到域名即可。 |
+| API 密钥 | 刚才保存的**本站 API 密钥**。接口文档里叫 `CallerKey`。服务商发的密钥只填在「自有服务」里。 |
+| 模型名 | 连同前缀一起复制。选中模型还能查看它支持哪些接口。 |
+
+**先试连接，不花积分。** 展开「检查 API 接入」，复制本站的 `curl` 命令读取 `GET /v1/models`。如果返回 HTTP 200 但 `data` 为空，说明密钥能用，账号暂时没有可调用的模型。如果能看到模型，提问却失败了，打开「记录 → 调用记录」，按请求 ID [查找失败原因](docs/api-contract.md#request-failure-observations)。实际调用模型可能产生费用。
+
+### 接入服务商
+
+打开「自有服务 → 服务」，填入服务商给的 API 地址和密钥。默认协议是 OpenAI 兼容，其他协议按需选择。点「添加并获取模型」，勾选要用的模型并保存。服务已经保存但没拿到列表时，可以在原服务里重试，也可以手动添加模型。
+
+假设客户端已经在用 `my/chat`。第二家服务也有 `chat` 时，可以单独取名 `my/chat-2`，两个名字各用各的来源。希望两家都能接到 `my/chat` 的请求时，再选「接到已有模型」。保存前可以核对服务、密钥标识和上游模型名。
+
+想分享额度，可以从密钥发起捐赠，选择范围和限额。更换服务商密钥后，自用会改用新密钥。已通过审核的捐赠保留原来的密钥版本。如果不想再分享旧密钥，请撤回授权，或提交新密钥并等候审核通过。详见[服务、模型列表与捐赠](docs/service-connections.md)。
+
+## 配置与部署
+
+一个 Go 进程提供两套内嵌的 React 站点，分别使用独立主机名，共用一个本地 SQLite 数据库。生产环境面向 Linux/amd64，Windows 可用于开发和构建验证。
+
+| 你准备做什么 | 从哪里开始 |
+| --- | --- |
+| 搭建新站 | [准备两个主机名、Discord 应用和主密钥](docs/first-run-setup.md)。把[环境文件](admin.env.example)放在仓库外，首次启动前不要创建空数据库文件。 |
+| 安装程序 | [从源码构建](#构建与开发)，再[配置服务和 HTTPS 反向代理](docs/deployment.md)。忘记加 `-tags dist` 会看到开发占位页。 |
+| 开放注册 | 新站默认处于维护状态，注册和公共功能都关闭。先设置 [Discord 进入条件](docs/discord-access.md)、确认本站条款并演练恢复。只在登录时核验无需机器人。 |
+| 升级旧站 | [核对来源版本](docs/database-upgrades.md)，用一致的备份演练。正式升级时先停服，保存完整的恢复材料，再手动运行[离线升级脚本](scripts/migrations/v1.6.0/README.md)，成功后启动新版本。 |
+
+v1.6.0 直接创建或打开带有本版标记的 **schema 64** 数据库。离线工具可以从 v1.3.10 至 v1.5.1 的正式版升级。更早的受支持版本先用 v1.3.12 的工具中转。账号导出格式为 43。请配套保管数据库及其 SQLite 辅助文件、主密钥、配置和程序。升级只能向前进行。重新开放后切勿用旧快照覆盖新数据。
+
+## 构建与开发
+
+准备 Go **1.26.11**、Node.js **22.23.4+**（22.x）、**24.22.1+**（24.x）或 **26.12.1+**（26.x）、npm **12.0.1** 和 Bash（Windows 用 Git Bash）。在仓库根目录执行以下命令。
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
+```
+
+构建出的程序已包含两套网站，部署时无需另外安装 Node.js 或 C 运行时。[贡献指南](CONTRIBUTING.md)介绍本地检查、浏览器测试和 CI。
+
+## 架构
+
+| 从一次请求看 | 代码入口 |
+| --- | --- |
+| 启动、恢复与请求分发 | `main.go`、`internal/app/`、`internal/db/` |
+| 连接服务商、访问上游 | `internal/connector/`、`internal/forward/`、`internal/egress/` |
+| 结算积分、导出或删除账号数据 | `internal/ledger/`、`internal/lifecycle/` |
+| 审阅管理助手提议的操作 | `internal/aiagent/`、`internal/agentrequest/` |
+| 查找站点页面与共用控件 | `web/src/user/`、`web/src/admin/`、`web/src/shared/` |
+
+共用控件采用 React Aria Components 和原生 HTML。游戏画布和图表独立绘制，读屏支持有一定限制。
+
+## 可选游戏与美术资源
 
 「鲸鱼湾小筑」支持领养、喂养、装扮和跨账号串门。串门时可以看见正在用餐或帮工的客鲸。屋主可以雇佣自愿帮工的客鲸，玩家可通过来往获得社交奖励。小鲸币和海螺碎片可用于站内奖励，也可由获授权的管理人员调整。游戏和独立兑出开关默认关闭。[鲸鱼湾小筑](docs/api-contract.md#whale-haven)
 
 《竞标对决》《回合制对战小游戏（测试）》和《AI 昆特牌》各提供一款可免费挑战的内置陪玩。服务持续运行时可以关页后继续，结束后可从自己的席位逐步复盘。服务重启会取消未完局、清退候场。鲸鱼湾的串门、工资与离线生产仍按原有时间结算。[游戏陪玩](docs/ai-players.md)
 
 《贪玩蓝鲸（测试）》有急速航次、标准航次、无尽深潜、首领连战和护航救援五种玩法。标准通关可用同一张门票续潜，升级选卡时能保存退出。急速和标准分别解锁 A0～A20，无尽沿用标准进阶。每种玩法各有一张排行榜，可查近 7 天、近 30 天和总榜。首次达到参排条件可领对应奖励，共 65 份，另有六枚纪念徽章。游戏默认关闭，管理员可设置门票（默认 100 悠哉积分）、五项基础奖励和六档共十八项分段奖励。[玩法与结算](docs/api-contract.md#blue-whale-test)
-
-v1.6.0 支持空白启动，或打开带有本版标记、结构匹配的数据库（schema 64）。从 v1.5.1 及更早受支持正式版升级时，管理员须在停服后单独执行随源码提供的迁移脚本。[数据库升级](docs/database-upgrades.md) · [版本记录](CHANGELOG.md)
-
-## 架构
-
-单个 Go 进程提供两套内嵌 React 站点和一个本地 SQLite 数据库。用户站与管理员站采用独立主机名及权限边界。生产目标为 Linux/amd64；Windows 用于开发和构建验证。
-
-通用交互控件采用 React Aria Components，继续使用项目现有 CSS 和外观变量。通过稳定的 React Aria hooks，将弹层接入游戏原生对话框与全屏。普通输入、下拉选择、折叠内容和静态表格保留原生 HTML 语义，游戏画面独立渲染。通用控件接受键盘与焦点验证，不据此宣称游戏画布或图表已全面支持读屏。
-
-模型目录通过只读 SQLite 快照即时判断可用性，批量读取候选和近期成功率；个人模型列表也使用现有的有界读连接池。没有完整列表缓存或 TTL，用户身份、等级、捐赠归属和当前配额仍参与判定。实现约束见[数据库访问](docs/database-access.md)，运行指标见[部署指南](docs/deployment.md)。
-可用绑定计数在每份绑定找到首个合格目标后停止，避免对等价目标重复检查权限与配额。
-近期成功率查询使用覆盖时间索引。垂钓清理和奖励投递先从读池判断是否有待处理工作，需要执行时才取得写连接，并在写事务内重新核对和认领。
-
-《垂钓手记》检查点在同一事务内复用权威数据，活动通知快照使用现有读池；版本号、重放回执和租约仍原子保存。[混合负载实验](docs/performance-validation.md)同时报告两池等待、真实检查点完成数及发压延迟。
-
-写连接有界复用读写 SQL 的预编译语句，打开的结果游标保持独占；独立配置读取使用读池，当前完整内容相同时复用校验结果。每次调用仍读取数据库现值，账务、权限和可用性保持权威判定。
-
-尝试与请求完成在并发积压时采用小批同步提交，持久化提交成功后才确认。匿名指标分别报告应用队列和数据库连接池等待。
-
-| 范围 | 源码与契约 |
-| --- | --- |
-| 启动、恢复与 HTTP 接线 | `main.go`、`internal/app/` |
-| 正式结构与迁移 | `internal/db/`、[数据库升级](docs/database-upgrades.md) |
-| 一次性数据库转换 | `scripts/migrations/v1.6.0/` |
-| 账务、导出、删除与留存 | `internal/ledger/`、`internal/lifecycle/`、[生命周期](docs/data-lifecycle-checklist.md) |
-| 连接器、转发与出站策略 | `internal/connector/`、`internal/forward/`、`internal/egress/` |
-| 实验性管理助手 | `internal/aiagent/`、`internal/agentrequest/`、[API 契约](docs/api-contract.md#78-experimental-ai-assistant) |
-| 共享组件与双站页面 | `web/src/shared/`、`web/src/user/`、`web/src/admin/` |
-| 验证与部署示例 | `scripts/`、`.github/workflows/`、`deploy/` |
-
-[服务](docs/service-connections.md)包含端点与密钥；密钥可明确用于同一服务的多个端点，在其他服务不可见。拉取和手动模型列表按端点＋密钥独立维护。新建或编辑服务与捐赠时，授权所选协议的完整服务集合；既有捐赠在捐赠者再次编辑提交前保留原授权，已批准快照不会自动扩张。模型绑定按端点、密钥、模型分级多选，并保留适用调用方式。换密钥后，已批准的公益用途保留旧版本，新的版本另行审核。
-
-新增服务默认只填地址与 API 密钥，可增加其他密钥；协议和特殊模型列表设置按需展开。保存后直接获取并管理模型，某一步失败时保留已完成内容并继续恢复。拉取失败保留上次成功结果，手动条目始终可维护。审核结果保留服务类型和遮罩密钥标签，成功批准且当前有维护权限时可继续配置到公益模型，保留手动调整；批量绑定按每个目标保存明确选定的服务子集。
-
-审核人员可对整份当前待审内容一次通过或退回，并填写可选备注。后端检查完整待审版本集合，将决定、审计和回执一起提交；任一内容变化便整份不执行。未知结果使用原请求恢复，退回替换内容保留此前批准版本。具体启用哪些服务在公益模型绑定时选择。
-
-创建自定义入口时会显示地址相符的当前主流预置详情，可明确采用其中一个入口，也可继续使用自定义草稿。提示不会自动授权凭据或批准捐赠。
-
-注册表包含 13 种连接器，覆盖 OpenAI-compatible、专用 Chat 与 Responses、Anthropic、Gateway v3/v4、Gemini、Decisions、System One 及四种明确选择的 rerank 协议。两种 Gateway 版本均支持文本生成、图像生成、embeddings 和 rerank，使用完整端点地址，无需维护专用模型能力表，也不自动探测版本。直接 HTTP 接口支持文本、图像、音频、嵌入、内容审核和重排，部分操作支持 SSE。Chat Completions 与 Responses 是独立的模型接口和绑定选项，已有有限双向转换按支持范围保留；其余服务仍可独立多选。[直接推理](docs/direct-inference.md)列出接口、转换限制和排除的持久资源／实时能力；所有权、凭据、SSRF、账务和取消规则见 [API 契约](docs/api-contract.md)。
-
-公益价格支持按次、按 Token 和按 search unit 计费，可分别设置输入／输出模态价格、捐赠奖励和长上下文档位。标准分类不完整时，对应一侧使用聚合价格。[定价说明](docs/charity-context-pricing.md)解释精度、预留和失败生成的有效用量。轻重型请求各有一个自用与公益共用的并发池，公益 RPM 也分为两个窗口；所有请求继续共同受全局限额约束。
-
-自用与公益模型共用[会话请求头代管控件](docs/charity-session-headers.md)，提供五种格式；0 秒为每条逻辑请求重新生成，内部重试复用，不保证绝对唯一。模型设置与请求适配分别保存。
-
-有权读取请求适配配置的用户可查看未标记响应防回显的固定请求头和主体值；任何保护标记都会隐藏整项已保存值。保存回执和账户导出继续省略这些值。
-
-管理员及 5／6 级协管的日志页显示[全站并发与 RPM](docs/api-contract.md#global-pressure)、近似 24 小时峰值和持久化最大观测值。上游明确报告调用参数或输入长度错误时，捐赠密钥保留当前连续失败次数。
-
-公益短请求的拒绝说明会以中文或英文解释最低长度要求。字符计数包括消息文本、工具说明、参数定义及历史调用参数；工具存在不豁免真正的短请求。Dry 调试仅提醒并继续捕获，不扣分、不计入自动限制；Live 调试和普通请求保留现行处罚。未来字段校验或协议转换失败会保存安全的字段、原因与修正提示，显示在本人日志及获授权管理视图和导出中，不记录提交值或秘密；没有历史原因的旧记录仍显示未知。
-
-浏览器外观设置提供明亮、暗色、跟随系统及三档玻璃强度，手动选择优先。专注模式可临时查看完整背景，返回后恢复阅读表面。
-
-匿名分钟指标分别记录游戏检查点、请求账务及后台维护的连接获取和事务执行；跨窗口尚未结束的工作也有累计占用时间。对照已完成请求延迟和当前占用时，请参阅运行指标说明。
 
 《真·抽卡模拟器》新增[十套羊年春节 SP](docs/gacha.md#year-of-the-sheep)。每位角色各有一张全年龄卡和一张 R-18 卡。每张卡自成一套，获得后即可解锁对应插画和一套能随明暗模式切换的动态装扮。十个奖池模板均未排期，不会自动开池。分层美术和「明天你好」「琥珀誓章」等装扮的制作说明见[美术指南](docs/gacha-art.md)。
 
@@ -77,83 +85,23 @@ v1.6.0 支持空白启动，或打开带有本版标记、结构匹配的数据�
 
 用户站和管理站默认禁用 [R-18 美术](docs/gacha.md#artwork-availability)，管理员可以启用。禁用时，缩略图、封面、插画、动画图层和装扮等均使用占位图或安全背景，收藏、抽卡结果和已保存偏好都会保留。
 
-神秘商店的“量大管饱”提供 10 张常驻抽奖券和 10 张限定抽奖券，每件 10,000 悠哉积分，优先消耗游戏积分，每件每天各限购一次。管理请求日志支持直接按 Discord ID 精确筛选，“调用的公益模型”位于常用条件，“所用模型”位于更多条件。
-
-获授权的管理人员可从日志直接进入对应公益模型，以及每次调用所用的捐赠密钥管理；返回后保留日志筛选与页码。
-
-公益模型添加服务连接时，选中密钥后可直接重新拉取模型列表或管理该密钥，返回后保留当前选择。
-
-公益调用会自动识别可恢复的额度错误，暂时等待后由下一次真实公益请求试用恢复，无需为每把密钥配置。管理员和获授权协管可按完整端点添加错误码或消息片段规则，同端点的公益密钥共用。有效重试响应头优先，其他错误仍遵循连续失败策略。恢复节奏和状态见[API 契约](docs/api-contract.md#413-smart-donated-key-backoff)。
-
-5 级协管采用每人独立的 56 项操作权限、6 项数值上限和四档捐赠范围，由管理员或实际 6 级协管设置。标准档为默认：捐赠至少有一把未结束且未过期的密钥，并且每把这样的密钥均来自主流渠道或当前绑定主流公益模型，整份才符合范围。增强档额外包含任意端点带管理标签的整份捐赠，完全访问采用 6 级资源范围，无则关闭捐赠访问。审核、标记和维护共用整份范围，仍需各自操作授权；身份可见性另行授权。安全的用户捐赠历史读取独立于操作范围。全部撤权仍保留实际等级；5 级不能委派权限，用户操作要求目标等级严格低于实际操作者，管理员专属能力保持。撤权对现有会话、CallerKey 和待执行任务生效。详见[权限、范围和上限](docs/steward-permissions.md)。
-
-6 级协管可使用共享的端点与端点策略页面；5 级默认未获授权，可单独开放端点读取、标签、回退策略和路由配置读取。端点新增「用户自建网关」「协管自建网关」「错误填写」标签，保留原有多标签。审核列表支持按站内 ID 和 Discord ID 精确筛选；用户管理中的捐赠历史含已收起与终止记录，只展示安全摘要，不提供密钥控制。按来源管理默认显示全部来源和密钥状态。
-
-6 级协管的公益模型配置操作与管理员一致；请求适配、亲和时间和价格模板维护采用独立权限，5 级默认关闭。管理员和获价格模板维护权限的协管可在独立「价格模板」界面查找、新增、编辑和删除模板，直接填写全部价格字段。管理员和获价格模板读取或维护权限的协管可将模板复制到模型表单，按需修改后保存。
-模型和模板支持按时区、星期和每日时段配置[周期折扣](docs/charity-discounts.md)。启用固定时段折扣后，周期折扣暂停；已受理请求保持受理时的价格。
-
-绑定选择器显示已有连接，获授权管理人员可一次将一把捐赠密钥绑定到多个公益模型。管理员和获预置权限的协管可在独立界面维护主流渠道预置，具备绑定权限时可一次应用到已通过捐赠的全部密钥；自定义端点捐赠也可选择其他渠道模板，地址和协议匹配项优先推荐，来源和授权保持。缺少模型和已存在绑定会逐项提示。密钥、来源和绑定显示当前批准服务的失败暂停、等待及部分可用性，便于找到相应恢复入口。
-
-平台模型可选择经 [Cloudflare Worker](docs/cloudflare-egress.md) 转发，各类上游无需逐个配置映射。自用模型默认开启、公益模型默认关闭；管理员和获路由配置读取权限的协管可查看实际加载的配置。未配置 Worker 时兼容旧 AI Gateway 映射。支持 Google AI Studio 和 Vertex AI 的官方 OpenAI 兼容入口，配置状态不代表上游连通性。
-
-实验性[管理助手](docs/api-contract.md#78-experimental-ai-assistant)支持 Chat Completions API、外部 Responses API、已连接的 ChatGPT 账号及独立的 Codex 连接。管理员可设置默认来源、按用途覆盖或为具体协管另选来源；移除覆盖后恢复继承。来源不改变操作者权限，失败也不会静默切换其它来源。原有 API 配置继续可用；本地上下文与回复预留预算和上游输出上限分开设置。
-
-连接 [Codex](docs/codex-agent.md) 时，在管理员 AI 设置发起设备码登录，再前往显示的官方页面完成授权。Go 服务负责轮询和加密保存凭据，无需外部 CLI。管理员可查看官方返回的额度窗口与重置时间、本站历次 Codex 连接最近 24 小时的留存用量，以及连接、模型拉取和额度查询的安全错误详情。缺失额度不视为零，刷新失败保留并标注上次数据。此来源只能绑定管理员对话或逐人选定的协管，不能通过全局／协管默认来源继承，不用于自动审批，也不进入自用或公益模型路由。固定官方 Codex 请求使用受保护直连；现有连接的模型、额度及最小推理已验证，尚未验证全新设备码授权及所有账号方案的适用性。
-
-连接 ChatGPT 时，先在管理员 AI 设置下载实例目标文件，再在有浏览器的电脑上运行仓库内登录助手：
-
-```sh
-go build -o nonbiri-chatgpt-login ./cmd/nonbiri-chatgpt-login
-./nonbiri-chatgpt-login --target instance-target.json --output connection.json
-```
-
-Windows 使用 `nonbiri-chatgpt-login.exe`。打开显示的链接，授权 NonbiriAPI，再通过 HTTPS 将加密的 `connection.json` 导入同一实例，成功后删除传输文件。保留本机 host-ID 文件；重新尝试时请换一个输出文件名。一个实例共用一个 ChatGPT 连接，请求需要时自动刷新令牌，并按账号拉取模型目录；可用性取决于账号与当前预览政策。连接页面显示更新时间和当前令牌到期时间；公开接口未提供账号剩余额度及重置时间，请前往 [ChatGPT 用量设置](https://chatgpt.com/settings/usage)查看。本实例近 24 小时用量仅统计仍留存的已结束 ChatGPT 请求，包含此前连接，清理明细后会减少。详见[连接指南](docs/chatgpt-agent.md)、OpenAI [自托管说明](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)和[预览限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。
-
-[内置预置](docs/ai-agent-presets.md)提供可编辑消息、记忆和工具说明。默认对话消息包含 `{{interlocutor}}` 和 `{{personal_memory}}`，既有自定义模板保持。对话仍默认关闭，每名获授权操作者有一个独立会话，可编辑和压缩上下文。全局对话／审批记忆仅管理员可修改；个人记忆由有工作区权限的本人和管理员维护，账号删除后继续供管理员留存，不进入普通账号自助导出。对话中的写操作须先批准完整计划，再核对当前权限和版本，整套提交或整套回滚。
-
-自动审批独立控制，默认停用；预览只保存建议，自动模式可在确定性规则之后审批并绑定已有公益模型。只处理启用期间新提交或新修改的待审内容，不扫描积压、不提供手工入队。每次实际模型请求以共用 FIFO 排队并计入全站 RPM 和并发，不消耗个人 RPM 或积分。自动审批记录授权该配置的管理员。
-
-捐赠审批页面及对应 AI 工具显示提交时的主流订阅／主流 API 类别和端点当前有效标签。
-
-管理员可查阅完整助手请求和返回，并按确认范围手动清理。会话原文、记忆和累计 Token 统计作为管理员资产独立保留；AI 审批证据跟随对应捐赠生命周期。普通调用日志保持现有规则。
-
-独立的管理操作记录从升级后开始，覆盖管理写入的成功、失败、拒绝及部分成功／无变化结果，区分网页人工、CallerKey 自动化、主流规则、AI 自动审批和经批准的 AI 计划，保留操作者与授权者快照、安全目标及结果。新记录保存操作时的对象名称、白名单字段实际前后值及关联影响；大批量变化保留准确数量和有界样本，旧记录未保存的事实不补造。普通读取不记。管理员可筛选汇总、下钻分页明细，并按筛选、时间或全部范围创建可恢复的分批清理任务。记录无自动到期，账号或资源删除后继续保留，不进入个人导出；清理自身摘要和截止点之后的新记录保留。
-
-请求详情区分实际客户端 HTTP 状态、最终处理结果和已确认的上游状态，按实际观测保留失败阶段、安全原因、请求关联及流式进度，也覆盖管理助手和图片请求。缺失证据明确标注，原始错误的权限与隐私规则保持。详见[诊断契约](docs/api-contract.md#request-failure-observations)。
-
-## 构建与开发
-
-使用 **Go 1.26.11**、**Node.js 22.23.4+（22.x）、24.22.1+（24.x）或 26.12.1+（26.x）**、**npm 12.0.1** 和 Bash；Windows 使用 Git Bash。最终程序无需 Node.js 或 C 运行时。
-
-```sh
-npm --prefix web ci
-npm --prefix web run build
-CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
-```
-
-`-tags dist` 嵌入双站构建产物；不带该标记时提供开发占位页。[贡献指南](CONTRIBUTING.md) 集中说明本地检查、浏览器准备、共享 fixture、CI 范围和受保护分支流程。实现与受影响测试应同时更新。
-
-## 配置与部署
-
-管理员可以在“站点参数 → 访问”中组合多个 Discord 服务器和身份组条件。默认只在登录时核验。社区允许机器人加入后，可按服务器选择单人查询或成员事件。建议先观察结果，再决定是否对已有会话、调用密钥和捐赠的密钥执行限制。[查看接入和运维说明](docs/discord-access.md)
-
-[首次配置](docs/first-run-setup.md) 涵盖私有目录、加密密钥、Discord OAuth 和公共域名。将 [admin.env.example](admin.env.example) 复制到检出目录外，替换占位值并在启动前加载。数据库与对应密钥须配套保留。
-
-新库使用 schema 64，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.6.0 的脚本支持从 v1.3.10 至 v1.5.1 正式版升级，并核对来源结构指纹。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 43。[迁移脚本及使用说明](scripts/migrations/v1.6.0/README.md)
-
-[部署指南](docs/deployment.md) 说明 systemd、代理、不可变产物、升级和完整快照恢复；启动变量及在线设置统一维护在 [配置参考](docs/configuration.md)。
-
 ## 技术文档
 
-| 主题 | 文档 |
+| 你想做什么 | 文档 |
 | --- | --- |
-| HTTP 与自动化 | [API 契约](docs/api-contract.md)、[协管权限](docs/steward-permissions.md)、[协管接入](docs/steward-automation.md) |
-| Gateway 与计费 | [模型控制](docs/gateway-model-controls.md)、[上下文价格](docs/charity-context-pricing.md)、[托管请求头](docs/charity-session-headers.md) |
-| 游戏接入 | [游戏模块](docs/game-modules.md)、[随机性](docs/game-randomness.md)、[对战](docs/duel-games.md)、[游戏陪玩](docs/ai-players.md) |
-| 游戏数据与规则 | [二十一点](docs/blackjack.md)、[稳稳地接住你](docs/steady-catch.md)、[AI 昆特牌](docs/ai-gwent.md)、[垂钓手记](docs/lake-notes.md)、[大肥鱼编辑器](docs/fatfish-editor.md) |
-| 收藏与活动 | [真·抽卡模拟器](docs/gacha.md)、[美术资源](docs/gacha-art.md)、[活动周期](docs/limited-activities.md)、[绘本活动](docs/image-activity.md)、[奖励](docs/rewards.md) |
-| 候选验收与发布 | [发布检查](docs/release-checklist.md)、[仓库设置](docs/github-settings.md) |
+| 接入模型 | [HTTP 契约](docs/api-contract.md)、[协议与接口对照](docs/direct-inference.md)、[消息格式](docs/content-protocols.md)、[请求检查顺序](docs/request-admission.md) |
+| 配置请求转发 | [Gateway 模型设置](docs/gateway-model-controls.md)、[会话请求头](docs/charity-session-headers.md)、[Cloudflare 出站](docs/cloudflare-egress.md) |
+| 运营公益模型 | [绑定捐赠密钥](docs/charity-bindings.md)、[定价与用量](docs/charity-context-pricing.md)、[折扣](docs/charity-discounts.md)、[自动暂停与恢复](docs/api-contract.md#413-smart-donated-key-backoff) |
+| 委派管理工作 | [协管权限](docs/steward-permissions.md)、[协管自动化](docs/steward-automation.md)、[管理操作记录](docs/api-contract.md#79-management-operation-history) |
+| 启用实验性管理助手 | [访问与审批](docs/api-contract.md#78-experimental-ai-assistant)、[预置](docs/ai-agent-presets.md)、[ChatGPT](docs/chatgpt-agent.md)、[Codex](docs/codex-agent.md) |
+| 维护站点 | [配置参考](docs/configuration.md)、[数据库访问](docs/database-access.md)、[性能验证](docs/performance-validation.md)、[数据留存与删除](docs/data-lifecycle-checklist.md) |
+| 开发游戏 | [游戏模块](docs/game-modules.md)、[随机性](docs/game-randomness.md)、[对战](docs/duel-games.md)、[游戏陪玩](docs/ai-players.md) |
+| 查阅玩法 | [二十一点](docs/blackjack.md)、[稳稳地接住你](docs/steady-catch.md)、[AI 昆特牌](docs/ai-gwent.md)、[垂钓手记](docs/lake-notes.md)、[大肥鱼编辑器](docs/fatfish-editor.md) |
+| 开展活动 | [真·抽卡模拟器](docs/gacha.md)、[美术资源](docs/gacha-art.md)、[签到](docs/attendance.md)、[活动周期](docs/limited-activities.md)、[绘本活动](docs/image-activity.md)、[奖励](docs/rewards.md) |
+| 准备发布 | [发布检查](docs/release-checklist.md)、[仓库设置](docs/github-settings.md) |
 
-实例运营者按实际数据处理维护隐私政策和服务条款。上游各自适用其政策；`store:false` 无法保证零留存。受限错误诊断可能含上游回显内容，访问和留存遵循生命周期文档。
+## 隐私与许可
 
-漏洞按 [SECURITY.md](SECURITY.md) 报告。代码采用 [AGPL-3.0](LICENSE)；署名见 [NOTICE](NOTICE)、[前端声明](web/THIRD_PARTY_NOTICES.md) 和 [音频署名](web/src/shared/assets/game-audio/NOTICE.md)。
+实例运营者按本站实际做法维护隐私政策和服务条款。上游服务商有各自的数据留存政策，即使设置了 `store:false`，也可能保留数据。受限错误诊断可能包含上游回显的内容。发现漏洞请[私下报告](SECURITY.md)。
+
+代码采用 [AGPL-3.0](LICENSE)。署名见 [NOTICE](NOTICE)、[前端声明](web/THIRD_PARTY_NOTICES.md)和[音频署名](web/src/shared/assets/game-audio/NOTICE.md)。

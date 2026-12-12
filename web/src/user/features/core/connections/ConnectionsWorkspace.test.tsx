@@ -193,9 +193,7 @@ describe('connection identification', () => {
       role: 'user',
       route: '/endpoints?connection_id=2',
     });
-    await screen.findByText(
-      'This service has no endpoints yet. Add one to manage keys and models.',
-    );
+    await screen.findByText('Add an endpoint, then choose the key and models to use.');
     expect(paths).toEqual(['/api/connections/2', '/api/connections/2/entries']);
     await view.user.click(screen.getByRole('tab', { name: 'Service settings' }));
     const name = screen.getByRole('textbox', { name: 'Name' });
@@ -203,7 +201,10 @@ describe('connection identification', () => {
     await view.user.type(name, 'Unfinished name');
     await view.user.click(screen.getByRole('tab', { name: 'Keys' }));
     await view.user.click(await screen.findByRole('button', { name: 'Add new key' }));
-    await view.user.type(await screen.findByLabelText('API key', { exact: true }), 'synthetic-tab-draft');
+    await view.user.type(
+      await screen.findByLabelText('API key', { exact: true }),
+      'synthetic-tab-draft',
+    );
     await view.user.click(screen.getByRole('tab', { name: 'Endpoints' }));
     await view.user.click(screen.getByRole('tab', { name: 'Service settings' }));
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Unfinished name');
@@ -459,9 +460,7 @@ describe('connection identification', () => {
     const search = await form.findByRole('searchbox');
     const bulk = () => form.getByRole('button', { name: 'Select all endpoints on this page' });
     await view.user.click(form.getByRole('checkbox', { name: 'Endpoint 1' }));
-    await view.user.click(
-      within(form.getByRole('navigation')).getByRole('button', { name: '2' }),
-    );
+    await view.user.click(within(form.getByRole('navigation')).getByRole('button', { name: '2' }));
     await form.findByRole('checkbox', { name: 'Endpoint 21' });
     await view.user.click(bulk());
     await view.user.type(search, 'Endpoint 140{Enter}');
@@ -511,7 +510,7 @@ describe('connection identification', () => {
       route:
         '/endpoints?connection_id=2&connection_view=credentials&connection-credentials_q=Project',
     });
-    await view.user.click(await screen.findByText('Key & endpoint authorization matrix'));
+    await view.user.click(await screen.findByText('Key access by endpoint'));
     await view.user.click(await screen.findByRole('button', { name: 'Manage grants by endpoint' }));
     expect(screen.getByRole('tab', { name: 'Endpoints' })).toHaveAttribute('aria-selected', 'true');
     await view.user.click(screen.getByRole('tab', { name: 'Keys' }));
@@ -573,7 +572,7 @@ describe('connection identification', () => {
       route: '/endpoints?connection_id=2&connection_view=credentials',
     });
     view.queryClient.setQueryData(['user', 'session'], { user: account });
-    await view.user.click(await screen.findByText('Key & endpoint authorization matrix'));
+    await view.user.click(await screen.findByText('Key access by endpoint'));
     await view.user.click(await screen.findByRole('checkbox', { name: endpoint.note }));
     await view.user.click(await screen.findByRole('button', { name: 'Check saved result' }));
     await waitFor(() =>
@@ -632,21 +631,19 @@ describe('connection identification', () => {
       route: '/endpoints?connection_id=2&connection_view=credentials',
     });
     view.queryClient.setQueryData(['user', 'session'], { user: account });
-    await view.user.click(await screen.findByText('Key & endpoint authorization matrix'));
-    const matrix = screen.getByRole('table', { name: 'Key & endpoint authorization matrix' });
+    await view.user.click(await screen.findByText('Key access by endpoint'));
+    const matrix = screen.getByRole('table', { name: 'Key access by endpoint' });
     const targetRow = (
       await within(matrix).findByText(credential.note, { selector: 'strong' })
     ).closest('tr')!;
     const purgeButton = within(targetRow).getByRole('button', {
-      name: 'Purge credential everywhere',
+      name: 'Delete key from service',
     });
     await view.user.click(purgeButton);
     const dialog = await screen.findByRole('alertdialog', {
-      name: 'Purge this credential everywhere?',
+      name: 'Delete this key from every endpoint in this service?',
     });
-    await view.user.click(
-      within(dialog).getByRole('button', { name: 'Purge credential everywhere' }),
-    );
+    await view.user.click(within(dialog).getByRole('button', { name: 'Delete key from service' }));
     await waitFor(() => expect(purgeButton).not.toBeInTheDocument());
     expect(within(matrix).getByText(survivor.note, { selector: 'strong' })).toBeVisible();
     expect(purges[0].key).toBeTruthy();

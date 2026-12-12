@@ -405,31 +405,28 @@ describe('donation review result copy', () => {
     ['steward', 'zh', 'approve', '批准'],
     ['steward', 'zh', 'reject', '驳回'],
     ['steward', 'zh', 'force_reject', '强制驳回'],
-  ] as const)(
-    'shows %s %s %s with the reason',
-    async (frame, locale, decision, expected) => {
-      installDonationFetch({
-        ...approvedDonation(
-          managedKey({
-            charity_state: decision === 'approve' ? 'available' : 'ended',
-            ended_reason: decision === 'approve' ? null : 'terminated',
-          }),
-        ),
-        status: decision === 'approve' ? 'approved' : 'rejected',
-        review_result: { decision, reason: 'Review finding', reviewed_at: 10 },
-      });
-      await renderWithProviders(<SessionBackedManagement frame={frame} />, {
-        station: frame === 'admin' ? 'admin' : 'user',
-        role: frame === 'admin' ? 'admin' : 'level6',
-        locale,
-        route: '/?charity_section=donations&donation_id=1',
-      });
-      const label = await screen.findByText(locale === 'zh' ? '审核结果' : 'Review', {
-        selector: 'dt',
-      });
-      expect(label.nextElementSibling).toHaveTextContent(`${expected} · Review finding ·`);
-    },
-  );
+  ] as const)('shows %s %s %s with the reason', async (frame, locale, decision, expected) => {
+    installDonationFetch({
+      ...approvedDonation(
+        managedKey({
+          charity_state: decision === 'approve' ? 'available' : 'ended',
+          ended_reason: decision === 'approve' ? null : 'terminated',
+        }),
+      ),
+      status: decision === 'approve' ? 'approved' : 'rejected',
+      review_result: { decision, reason: 'Review finding', reviewed_at: 10 },
+    });
+    await renderWithProviders(<SessionBackedManagement frame={frame} />, {
+      station: frame === 'admin' ? 'admin' : 'user',
+      role: frame === 'admin' ? 'admin' : 'level6',
+      locale,
+      route: '/?charity_section=donations&donation_id=1',
+    });
+    const label = await screen.findByText(locale === 'zh' ? '审核结果' : 'Review', {
+      selector: 'dt',
+    });
+    expect(label.nextElementSibling).toHaveTextContent(`${expected} · Review finding ·`);
+  });
 });
 
 describe('donation review source context', () => {
@@ -1487,7 +1484,7 @@ describe('CharityManagement corrective controls', () => {
     const card = heading.closest('.card');
     if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
     const editor = within(card);
-    const discountPercent = editor.getByLabelText(/Discount percentage/);
+    const discountPercent = editor.getByLabelText(/Percentage of full price to charge/);
     const discountDetails = discountPercent.closest('details');
     fireEvent.change(discountPercent, { target: { value: '101' } });
     expect(discountDetails).toHaveAttribute('open');
@@ -1776,7 +1773,7 @@ describe('CharityManagement corrective controls', () => {
     expect(screen.getByRole('checkbox', { name: 'L5' })).toBeChecked();
     await view.user.click(screen.getByRole('button', { name: 'Clear all levels' }));
     expect(
-      screen.getByText('No ordinary user can call this model (including level 6 users).'),
+      screen.getByText('No user level has access at the moment, including level 6.'),
     ).toBeVisible();
     await view.user.click(screen.getByRole('checkbox', { name: 'L2' }));
     await view.user.click(screen.getByRole('checkbox', { name: 'L5' }));

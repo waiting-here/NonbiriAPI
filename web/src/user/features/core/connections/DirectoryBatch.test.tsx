@@ -563,6 +563,10 @@ it.each([false, true])(
     await waitFor(() => expect(save).toBeEnabled());
     await view.user.click(save);
     await waitFor(() => expect(screen.getAllByText(c.mappingSaved)).toHaveLength(2));
+    expect(row.getByText(copy.sourcePath)).toBeVisible();
+    expect(row.getByText('Second service')).toBeVisible();
+    expect(row.queryByText(copy.originalSource)).toBeNull();
+    expect(row.queryByText(copy.addedSource)).toBeNull();
     const writes = mocks.run.mock.calls.map(([intent]) => intent as ConnectionIntent);
     expect(writes.map((intent) => intent.kind)).toEqual(
       attach ? ['binding', 'model', 'binding'] : ['model', 'binding', 'model', 'binding'],

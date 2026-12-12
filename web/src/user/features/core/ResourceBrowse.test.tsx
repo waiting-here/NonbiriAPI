@@ -130,7 +130,7 @@ describe('resource connection browsing', () => {
       route: '/endpoints/11?routes_21_page=2&routes_21_page_size=20',
     });
     expect(
-      await screen.findByText('Your current session no longer permits this operation.'),
+      await screen.findByText('This account no longer has permission for that action.'),
     ).toBeVisible();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toHaveAttribute('aria-expanded', 'true');

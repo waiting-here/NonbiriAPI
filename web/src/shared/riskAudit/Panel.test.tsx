@@ -508,7 +508,7 @@ describe('Risk audit access and evidence presentation', () => {
     });
     expect(await screen.findByText(/User ID: 9007199254740993/)).toBeVisible();
     await view.user.click(screen.getByText('Audit basis', { exact: true }));
-    expect(screen.getByText(/not proof of identity or misuse/)).toBeVisible();
+    expect(screen.getByText(/cannot establish identity or prove misuse/)).toBeVisible();
     expect(screen.getByText(/Incomplete minutes/)).toBeVisible();
   });
   it('exposes thresholds as read-only without a configuration grant', async () => {
