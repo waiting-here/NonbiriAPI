@@ -432,6 +432,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "credit_operation_assets", "rekey retained asset lookups by ledger sequence", func() error {
+		return rekeyCreditOperationAssets(ctx, tx)
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "credit_wallet_history", "index retained wallet entries", func() error {
 		// Read entries in their physical primary-key order. Only owned nonzero lines
 		// probe the covering operation index, in the same operation-ID order.

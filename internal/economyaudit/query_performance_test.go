@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
+	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
@@ -191,13 +191,17 @@ func sampleAuditProjectionWriteCost(t *testing.T, f *auditFixture) {
 	t.Logf("normal ledger writes=100 projection=off elapsed=%s", time.Since(start))
 	start = time.Now()
 	f.tx(t, func(tx *sql.Tx) {
-		if _, err := tx.Exec(fixtureddl.CreditOperationAssetsSQL); err != nil {
+		if _, err := tx.Exec(db.CreditOperationAssetsTable + `
+INSERT INTO credit_operation_assets(ledger_seq,asset_type,created_at,kind)
+ SELECT o.ledger_seq,e.asset_type,o.created_at,o.kind
+ FROM credit_operations o JOIN credit_entries e ON e.operation_id=o.id
+ GROUP BY o.ledger_seq,e.asset_type;` + db.CreditOperationAssetsSearch); err != nil {
 			t.Fatal(err)
 		}
 	})
 	t.Logf("projection rebuild including DDL/backfill/commit elapsed=%s", time.Since(start))
 	var missing int
-	if err := f.database.QueryRow(`SELECT count(*) FROM (SELECT operation_id,asset_type FROM credit_entries GROUP BY operation_id,asset_type EXCEPT SELECT operation_id,asset_type FROM credit_operation_assets)`).Scan(&missing); err != nil || missing != 0 {
+	if err := f.database.QueryRow(`SELECT count(*) FROM (SELECT operation_id,asset_type FROM credit_entries GROUP BY operation_id,asset_type EXCEPT SELECT o.id,p.asset_type FROM credit_operation_assets p JOIN credit_operations o ON o.ledger_seq=p.ledger_seq)`).Scan(&missing); err != nil || missing != 0 {
 		t.Fatal("projection rebuild missed retained assets", missing, err)
 	}
 }
