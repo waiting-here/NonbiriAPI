@@ -93,48 +93,51 @@
             ><button id="pause" class="square" aria-label="暂停航行">Ⅱ</button>
           </div>
         </div>
-        <div class="xpbar">
-          <b id="lv">Lv.1</b>
-          <div class="track"><i id="xp-fill"></i></div>
-          <small id="xp-count"></small>
-        </div>
-        <div id="think-box" class="thinkbar">
-          <b id="think-label">&lt;think&gt;</b>
-          <div class="track"><i id="think-fill"></i></div>
-          <small id="think-state">0%</small>
-        </div>
-        <div id="ink-box" class="thinkbar" hidden>
-          <b>积墨</b>
-          <div class="track"><i id="ink-fill"></i></div>
-          <small id="ink-state"></small>
-        </div>
-        <div id="tide" hidden>
-          <span class="tide-map" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span id="tide-label" role="status"
-            ><span id="tide-now"></span><span id="tide-soon"></span><span id="tide-anchor"></span
-            ><span id="tide-steam"></span
-          ></span>
-        </div>
-        <div id="escort-bar" class="escort-bar" hidden>
-          <div class="escort-head">
-            <b id="escort-rescued">已救 0/3 批</b>
-            <small id="escort-hp">250/250</small>
+        <div class="flight-status">
+          <div class="xpbar">
+            <b id="lv">Lv.1</b>
+            <div class="track"><i id="xp-fill"></i></div>
+            <small id="xp-count"></small>
           </div>
-          <div class="track"><i id="escort-fill"></i></div>
-          <div class="escort-shield">
-            <small id="shield-state"></small>
-            <div class="track"><i id="shield-fill"></i></div>
+          <div id="think-box" class="thinkbar">
+            <b id="think-label">&lt;think&gt;</b>
+            <div class="track"><i id="think-fill"></i></div>
+            <small id="think-state">0%</small>
           </div>
-          <small id="escort-note">驶向一号浅滩航标</small>
+          <div id="ink-box" class="thinkbar" hidden>
+            <b>积墨</b>
+            <div class="track"><i id="ink-fill"></i></div>
+            <small id="ink-state"></small>
+          </div>
+          <div id="tide" hidden>
+            <span class="tide-map" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span id="tide-label" role="status"
+              ><span id="tide-now"></span><span id="tide-soon"></span><span id="tide-anchor"></span
+              ><span id="tide-steam"></span
+            ></span>
+          </div>
+          <div id="escort-bar" class="escort-bar" hidden>
+            <div class="escort-head">
+              <b id="escort-rescued">已救 0/3 批</b>
+              <small id="escort-hp">250/250</small>
+            </div>
+            <div class="track"><i id="escort-fill"></i></div>
+            <div class="escort-shield">
+              <small id="shield-state"></small>
+              <div class="track"><i id="shield-fill"></i></div>
+            </div>
+            <small id="escort-note">驶向一号浅滩航标</small>
+          </div>
+          <div class="cargo-status">
+            <span id="overdrive" hidden></span><span id="contract-status" hidden></span
+            ><span id="cargo-notice" role="status"></span>
+          </div>
+          <div id="stick-hint" aria-hidden="true">拖动走位</div>
         </div>
         <div class="battle-center">
           <div id="enemy-bar" hidden></div>
           <div id="voices" aria-live="polite"></div>
           <div id="announce" role="status"></div>
-        </div>
-        <div class="cargo-status">
-          <span id="overdrive" hidden></span><span id="contract-status" hidden></span
-          ><span id="cargo-notice" role="status"></span>
         </div>
         <div class="battle-corner">
           <div class="power">
@@ -147,7 +150,6 @@
             <i class="dash-meter" aria-hidden="true"></i>
           </button>
         </div>
-        <div id="stick-hint" aria-hidden="true">拖动走位</div>
         <div id="stick" hidden><i></i></div>
       </section>
       <div id="touchpad" aria-label="拖动移动" hidden></div>
