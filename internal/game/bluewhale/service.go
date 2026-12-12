@@ -158,6 +158,12 @@ func loadSession(ctx context.Context, tx *sql.Tx, id string, user int64) (record
 	return scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE id=? AND user_id=?`, id, user))
 }
 
+// Player submissions can name a closed voyage directly, including a retry
+// from an old tab. Limit them to the same window as the player's history.
+func loadRetainedSession(ctx context.Context, tx *sql.Tx, id string, user, now int64) (record, error) {
+	return scanSession(tx.QueryRowContext(ctx, selectSession+` WHERE id=? AND user_id=? AND (terminal_at IS NULL OR terminal_at>?)`, id, user, now-retentionSeconds))
+}
+
 func scanSession(row interface{ Scan(...any) error }) (record, error) {
 	var r record
 	var snap, standard, mark sql.NullString

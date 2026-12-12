@@ -222,7 +222,7 @@ func (adapter *LifecycleAdapter) ExportTx(
 	for _, record := range pendingRecords {
 		result.Pending = append(result.Pending, *pendingFromRecord(record))
 	}
-	cutoff := decisionNow - int64(rankWindow/time.Second)
+	cutoff := batchCutoff(decisionNow)
 	rows, err = tx.QueryContext(ctx, `SELECT `+batchColumns+` FROM game_fishing_batches WHERE user_id=? AND state='committed' AND settled_at>? ORDER BY created_at,id LIMIT ?`, userID, cutoff, limit+1)
 	if err != nil {
 		return result, classifyDB(err)
@@ -342,7 +342,7 @@ ORDER BY expires_at,batch_id_text LIMIT ?`, decisionNow, limit)
 	}
 	processed += len(facts)
 
-	cutoff := decisionNow - int64(rankWindow/time.Second)
+	cutoff := batchCutoff(decisionNow)
 	if processed < limit {
 		rows, err = tx.QueryContext(workerCtx, `SELECT id FROM game_fishing_batches
 WHERE state IN ('committed','released') AND settled_at<=?

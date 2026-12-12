@@ -53,11 +53,10 @@ func (service *Service) Module() *host.Module {
 }
 
 func (service *Service) ModuleHomeSummaryTx(ctx context.Context, tx *sql.Tx, userID int64) (game.HomeSummary, error) {
-	result := game.HomeSummary{Continue: []game.ContinueItem{}, PendingResults: []game.PendingResult{}}
 	if service.closed.Load() {
-		return result, host.ErrServiceUnavailable
+		return game.HomeSummary{}, host.ErrServiceUnavailable
 	}
-	value, err := HomeSummaryTx(ctx, tx, userID)
+	value, err := HomeSummaryTx(ctx, tx, userID, service.now().Unix())
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrHomeUnavailable):
@@ -67,8 +66,13 @@ func (service *Service) ModuleHomeSummaryTx(ctx context.Context, tx *sql.Tx, use
 		case errors.Is(err, ErrHomeInvalid), errors.Is(err, ErrHomeInvariant):
 			err = host.ErrInvariant
 		}
-		return result, err
+		return game.HomeSummary{}, err
 	}
+	return ProjectHomeSummary(value)
+}
+
+func ProjectHomeSummary(value HomeSummary) (game.HomeSummary, error) {
+	result := game.HomeSummary{Continue: []game.ContinueItem{}, PendingResults: []game.PendingResult{}}
 	for _, item := range value.Continue {
 		if item.State != HomeStateSettlementPending && item.State != HomeStateRecoveryRequired {
 			return result, host.ErrInvariant

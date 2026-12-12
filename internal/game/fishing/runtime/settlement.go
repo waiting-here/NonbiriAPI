@@ -52,6 +52,14 @@ const batchColumns = `id,user_id,bait,count,unit_price_milli,entry_total_milli,p
 
 const batchSelect = `SELECT ` + batchColumns + ` FROM game_fishing_batches WHERE id=?`
 
+const unrevealedBatch = `user_id=? AND state='committed' AND revealed_at IS NULL AND settled_at>?`
+
+// A pending settlement has no deadline here. The batch's lifetime starts
+// when it settles, regardless of the cast or acknowledgement time.
+func batchCutoff(now int64) int64 {
+	return now - int64(rankWindow/time.Second)
+}
+
 // settle is the only reserved->committed primitive. HTTP, worker and recovery
 // all invoke it; no caller can supply new outcomes or amounts.
 func (service *Service) settle(ctx context.Context, batchID string, expectedUserID, decisionNow int64, worker bool) (_ *FishingBatchResult, resultErr error) {
@@ -486,7 +494,8 @@ func (service *Service) AcknowledgeFishing(ctx context.Context, userID int64, ba
 	if err = service.userAuthorizer.AuthorizeUserMutation(ctx, tx, userID); err != nil {
 		return mapAuthorization(err)
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE game_fishing_batches SET revealed_at=COALESCE(revealed_at,?) WHERE id=? AND user_id=? AND state='committed'`, service.now().UTC().Unix(), batchID, userID)
+	now := service.now().Unix()
+	result, err := tx.ExecContext(ctx, `UPDATE game_fishing_batches SET revealed_at=COALESCE(revealed_at,?) WHERE id=? AND user_id=? AND state='committed' AND settled_at>?`, now, batchID, userID, batchCutoff(now))
 	if err != nil {
 		return classifyDB(err)
 	}
@@ -513,7 +522,8 @@ func (service *Service) FishingState(ctx context.Context, userID int64) (Fishing
 	if !errors.Is(err, sql.ErrNoRows) {
 		return FishingState{}, classifyDB(err)
 	}
-	row = tx.QueryRowContext(ctx, `SELECT `+batchColumns+` FROM game_fishing_batches WHERE user_id=? AND state='committed' AND revealed_at IS NULL ORDER BY settled_at,id LIMIT 1`, userID)
+	cutoff := batchCutoff(service.now().Unix())
+	row = tx.QueryRowContext(ctx, `SELECT `+batchColumns+` FROM game_fishing_batches WHERE `+unrevealedBatch+` ORDER BY settled_at,id LIMIT 1`, userID, cutoff)
 	record, err = scanBatch(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return FishingState{}, nil
@@ -525,7 +535,7 @@ func (service *Service) FishingState(ctx context.Context, userID int64) (Fishing
 		return FishingState{}, err
 	}
 	var more int
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_fishing_batches WHERE user_id=? AND state='committed' AND revealed_at IS NULL AND id<>?)`, userID, record.ID).Scan(&more); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_fishing_batches WHERE `+unrevealedBatch+` AND id<>?)`, userID, cutoff, record.ID).Scan(&more); err != nil {
 		return FishingState{}, classifyDB(err)
 	}
 	return FishingState{Unrevealed: result, HasMoreUnrevealed: more == 1}, nil

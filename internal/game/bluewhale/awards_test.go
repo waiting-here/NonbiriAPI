@@ -265,12 +265,14 @@ func TestClosedDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T) {
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	for _, request := range []func() (View, error){
+	retries := []func() (View, error){
 		func() (View, error) { return f.s.Finish(f.ctx, who, v.ID, returnBody) },
 		func() (View, error) { return f.s.Seal(f.ctx, who, v.ID, pickBody) },
 		func() (View, error) { return f.s.Checkpoint(f.ctx, who, v.ID, pickBody) },
 		func() (View, error) { return f.s.Resume(f.ctx, who, v.ID, "late-resume-after-upgrade") },
-	} {
+		func() (View, error) { return f.s.Abandon(f.ctx, who, v.ID) },
+	}
+	for _, request := range retries {
 		got, err := request()
 		if err != nil || got.Status != "returned" || got.ClosureReason != "rules_changed" || got.Standard == nil || got.Standard.Score != 1920 || got.Mark == nil || got.Mark.Live || got.Mark.Score != 2000 || !got.FirstClear {
 			t.Fatal(got, err)
@@ -290,6 +292,55 @@ func TestClosedDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T) {
 	}
 	if err != nil || state.Current == nil || state.Current.Status != "returned" || len(state.Sealed) != 0 || len(state.Progress.Clears["voyage"]) != 1 || len(state.Progress.Clears["endless"]) != 1 {
 		t.Fatal(state, err)
+	}
+	f.now.Add(30*86400*1000 - 1)
+	for _, request := range retries {
+		if got, err := request(); err != nil || got.ID != v.ID || got.Status != "returned" {
+			t.Fatalf("early loss of rule-change receipt: %+v %v", got, err)
+		}
+	}
+	f.now.Add(1)
+	for _, request := range retries {
+		if _, err := request(); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("rule-change receipt still readable before physical cleanup: %v", err)
+		}
+	}
+	if general, game := f.balances(); general != 1099000 || game != 0 {
+		t.Fatal(general, game)
+	}
+}
+
+func TestSealedVoyageKeepsItsSaveAndExpiresOnlyAfterClosing(t *testing.T) {
+	f := newFixture(t)
+	who := Identity{UserID: f.user}
+	v, err := f.start("express", "save-not-terminal-start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.result(replay.Result{Score: 200, Ticks: 100, Snapshot: []byte(`{"phase":"pick"}`)})
+	if saved, err := f.s.Seal(f.ctx, who, v.ID, pickBody); err != nil || saved.Status != "sealed" {
+		t.Fatal(saved, err)
+	}
+	f.now.Add(31 * 86400 * 1000)
+	const key = "resume-after-long-break"
+	resumed, err := f.s.Resume(f.ctx, who, v.ID, key)
+	if err != nil || resumed.Status != "playing" {
+		t.Fatal(resumed, err)
+	}
+	if retry, err := f.s.Resume(f.ctx, who, v.ID, key); err != nil || retry.Segment != resumed.Segment {
+		t.Fatal(retry, err)
+	}
+	closed, err := f.s.Abandon(f.ctx, who, v.ID)
+	if err != nil || closed.Status != "abandoned" {
+		t.Fatal(closed, err)
+	}
+	f.now.Add(30*86400*1000 - 1)
+	if got, err := f.s.Abandon(f.ctx, who, v.ID); err != nil || got.ID != closed.ID || got.Status != closed.Status {
+		t.Fatal(got, err)
+	}
+	f.now.Add(1)
+	if _, err := f.s.Abandon(f.ctx, who, v.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired abandon still replays: %v", err)
 	}
 }
 

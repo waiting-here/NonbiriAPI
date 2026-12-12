@@ -149,7 +149,7 @@ func (service *Service) expireRankFactsInTx(ctx context.Context, tx *sql.Tx, que
 const terminalBatchCandidatesSQL = `SELECT id FROM game_fishing_batches WHERE settled_at<=? ORDER BY settled_at,id LIMIT ?`
 
 func (service *Service) cleanupTerminalBatches(ctx context.Context, now int64) (processed int, resultErr error) {
-	cutoff := now - int64(rankWindow/time.Second)
+	cutoff := batchCutoff(now)
 	// The worker polls every second. An empty expiry queue needs no writer;
 	// candidates are selected again in the write transaction when work is due.
 	var due bool

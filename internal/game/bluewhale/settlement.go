@@ -50,7 +50,7 @@ func (s *Service) submit(ctx context.Context, i Identity, id string, body []byte
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, i.UserID); err != nil {
 		return View{}, err
 	}
-	r, err := loadSession(ctx, tx, id, i.UserID)
+	r, err := loadRetainedSession(ctx, tx, id, i.UserID, ms/1000)
 	if err != nil {
 		return View{}, err
 	}
@@ -112,7 +112,7 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, i.UserID); err != nil {
 		return View{}, err
 	}
-	r, err := loadSession(ctx, tx, id, i.UserID)
+	r, err := loadRetainedSession(ctx, tx, id, i.UserID, ms/1000)
 	if err != nil {
 		return View{}, err
 	}

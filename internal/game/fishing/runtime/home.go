@@ -37,8 +37,8 @@ type HomeSummary struct {
 
 // HomeSummaryTx reads only the Fishing-owned rows used by the home summary.
 // The caller owns the transaction so all game domains share one snapshot.
-func HomeSummaryTx(ctx context.Context, tx *sql.Tx, userID int64) (HomeSummary, error) {
-	if ctx == nil || tx == nil || userID <= 0 {
+func HomeSummaryTx(ctx context.Context, tx *sql.Tx, userID, now int64) (HomeSummary, error) {
+	if ctx == nil || tx == nil || userID <= 0 || !validHomeTime(now) {
 		return HomeSummary{}, ErrHomeInvalid
 	}
 	result := HomeSummary{Continue: []HomeContinue{}, PendingResults: []HomePendingResult{}}
@@ -70,9 +70,9 @@ WHERE user_id=? AND state='reserved'`, userID).Scan(&batchID, &retryExhausted, &
 	rows, err := tx.QueryContext(ctx, `
 SELECT id,created_at
 FROM game_fishing_batches
-WHERE user_id=? AND state='committed' AND revealed_at IS NULL
+WHERE `+unrevealedBatch+`
 ORDER BY created_at,id
-LIMIT ?`, userID, maxHomePendingResults+1)
+LIMIT ?`, userID, batchCutoff(now), maxHomePendingResults+1)
 	if err != nil {
 		return HomeSummary{}, classifyHomeDB(err)
 	}

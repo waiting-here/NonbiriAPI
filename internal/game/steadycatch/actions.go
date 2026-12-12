@@ -212,6 +212,11 @@ func (s *Service) Control(ctx context.Context, identity Identity, id string, c C
 	if err != nil {
 		return View{}, err
 	}
+	// A duplicate control returns the whole result. It must expire along
+	// with the result even when the retention worker has not run yet.
+	if r.TerminalAt != nil && *r.TerminalAt <= now-retentionSeconds {
+		return View{}, ErrNotFound
+	}
 	if err = s.authorizeExisting(ctx, tx, r, identity, "controls"); err != nil {
 		return View{}, err
 	}
