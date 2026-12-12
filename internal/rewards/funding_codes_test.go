@@ -39,7 +39,7 @@ func TestReservationListUsesLiveAmountsBeforePagination(t *testing.T) {
 	}
 	check := func(kind string, ids ...string) {
 		t.Helper()
-		list, err := f.s.list(t.Context(), f.admin, "", kind, true)
+		list, err := f.s.list(t.Context(), f.admin, campaignFilter{kind: kind, reserved: true})
 		if err != nil || len(list.Items) != len(ids) || list.Next != "" {
 			t.Fatalf("unexpected %q page size=%d next=%q error=%v", kind, len(list.Items), list.Next, err)
 		}
@@ -54,6 +54,34 @@ func TestReservationListUsesLiveAmountsBeforePagination(t *testing.T) {
 	check("", delivery.ID, live.ID)
 	check("broadcast", delivery.ID)
 	check("code", live.ID)
+	latest, err := f.s.list(t.Context(), f.admin, campaignFilter{id: expiring.ID})
+	if err != nil || len(latest.Items) != 1 || latest.Items[0].ID != expiring.ID || latest.Items[0].ReservedMilli != "0" {
+		t.Fatalf("expired code unavailable to the open editor: %+v err=%v", latest, err)
+	}
+	if _, err := f.s.list(t.Context(), f.user, campaignFilter{id: live.ID}); err == nil {
+		t.Fatal("regular member could inspect a campaign")
+	}
+}
+
+func TestExpiredCodeReceiptsUseCurrentReservation(t *testing.T) {
+	f := setup(t)
+	f.fund(t, 10125)
+	in := fundedCode(1)
+	end := f.at.Load() + 60
+	in.EndsAt = &end
+	c := f.create(t, in, "expires")
+	edit := codeEdit(c)
+	edit.Title = "Edited shortly before expiry"
+	if saved, err := f.s.Update(t.Context(), f.admin, edit); err != nil || saved.ReservedMilli != "10125" {
+		t.Fatalf("before expiry: %+v err=%v", saved, err)
+	}
+	f.at.Store(end)
+	if replay := f.create(t, in, "expires"); replay.ID != c.ID || replay.ReservedMilli != "0" {
+		t.Fatalf("create replay: %+v", replay)
+	}
+	if replay, err := f.s.Update(t.Context(), f.admin, edit); err != nil || replay.ID != c.ID || replay.ReservedMilli != "0" {
+		t.Fatalf("edit replay: %+v err=%v", replay, err)
+	}
 }
 
 func TestFundCodeValidationAndMaxPrecision(t *testing.T) {

@@ -87,7 +87,10 @@ func RegisterRoutes(users limitedactivities.UserRouteRegistrar, admins limitedac
 			respond(w, nil, err)
 			return
 		}
-		out, e := s.list(r.Context(), p.UserID, query.Get("cursor"), query.Get("kind"), query.Get("reserved") == "1")
+		out, e := s.list(r.Context(), p.UserID, campaignFilter{
+			cursor: query.Get("cursor"), kind: query.Get("kind"),
+			id: query.Get("campaign_id"), reserved: query.Get("reserved") == "1",
+		})
 		respond(w, out, e)
 	}); err != nil {
 		return err
@@ -208,10 +211,23 @@ func readListQuery(r *http.Request, campaigns bool) (url.Values, error) {
 		if len(values) != 1 {
 			return nil, ErrInvalid
 		}
-		if campaigns && (key == "kind" || key == "reserved" && (values[0] == "1" || values[0] == "0")) {
+		if key == "cursor" {
 			continue
 		}
-		if key != "cursor" {
+		if !campaigns {
+			return nil, ErrInvalid
+		}
+		switch key {
+		case "kind":
+		case "campaign_id":
+			if values[0] == "" {
+				return nil, ErrInvalid
+			}
+		case "reserved":
+			if values[0] != "0" && values[0] != "1" {
+				return nil, ErrInvalid
+			}
+		default:
 			return nil, ErrInvalid
 		}
 	}

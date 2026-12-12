@@ -162,19 +162,20 @@ func (s *Service) Create(ctx context.Context, actor int64, key string, in Input)
 	}
 	var id string
 	var previous []byte
+	at, err := s.now()
+	if err != nil {
+		return out, err
+	}
 	err = tx.QueryRowContext(ctx, "SELECT id,request_hash FROM reward_campaigns WHERE key_hash=?", keyHash[:]).Scan(&id, &previous)
 	if err == nil {
 		if subtle.ConstantTimeCompare(previous, digest[:]) != 1 {
 			return out, ErrConflict
 		}
 		managementlog.MarkReplay(ctx)
-		return readCampaign(ctx, tx, id)
+		current, err := readCampaign(ctx, tx, id)
+		return current.asOf(at), err
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return out, err
-	}
-	at, err := s.now()
-	if err != nil {
 		return out, err
 	}
 	if in.Kind == "broadcast" && in.Funding == fundingFund && len(in.PreviewToken) != sha256.Size*2 {
@@ -286,6 +287,16 @@ func readCampaign(ctx context.Context, tx *sql.Tx, id string) (Campaign, error) 
 	var rowID int64
 	return scanCampaign(tx.QueryRowContext(ctx, "SELECT "+campaignProgress+" FROM reward_campaigns WHERE id=?", id), &rowID)
 }
+
+// Expired reservations stop counting immediately, even before the next
+// cleanup pass. A receipt replay must agree with the list and fund balance.
+func (c Campaign) asOf(at int64) Campaign {
+	if c.Funding == fundingFund && c.EndsAt != nil && *c.EndsAt <= at {
+		c.ReservedMilli = "0"
+	}
+	return c
+}
+
 func cursorValue(cursor string) (int64, error) {
 	if cursor == "" {
 		return 9223372036854775807, nil
@@ -297,15 +308,25 @@ func cursorValue(cursor string) (int64, error) {
 	return v, nil
 }
 func (s *Service) List(ctx context.Context, actor int64, cursor string) (CampaignPage, error) {
-	return s.list(ctx, actor, cursor, "", false)
+	return s.list(ctx, actor, campaignFilter{cursor: cursor})
 }
 
-func (s *Service) list(ctx context.Context, actor int64, cursor, kind string, reserved bool) (CampaignPage, error) {
+// An editor can outlive the page or filter that opened it. Look up the
+// same campaign by its immutable ID even after it releases its reservation.
+type campaignFilter struct {
+	cursor, kind, id string
+	reserved         bool
+}
+
+func (s *Service) list(ctx context.Context, actor int64, filter campaignFilter) (CampaignPage, error) {
 	out := CampaignPage{Items: []Campaign{}}
-	if kind != "" && kind != "broadcast" && kind != "code" {
+	if filter.id != "" && !db.ValidateOpaqueID(filter.id, "rw_") {
 		return out, ErrInvalid
 	}
-	before, err := cursorValue(cursor)
+	if filter.kind != "" && filter.kind != "broadcast" && filter.kind != "code" {
+		return out, ErrInvalid
+	}
+	before, err := cursorValue(filter.cursor)
 	if err != nil {
 		return out, err
 	}
@@ -323,11 +344,15 @@ func (s *Service) list(ctx context.Context, actor int64, cursor, kind string, re
 	}
 	query := "SELECT " + campaignProgress + " FROM reward_campaigns WHERE rowid<?"
 	args := []any{before}
-	if kind != "" {
-		query += " AND kind=?"
-		args = append(args, kind)
+	if filter.id != "" {
+		query += " AND id=?"
+		args = append(args, filter.id)
 	}
-	if reserved {
+	if filter.kind != "" {
+		query += " AND kind=?"
+		args = append(args, filter.kind)
+	}
+	if filter.reserved {
 		query += " AND id IN (SELECT campaign_id" + creditfund.ActiveReservations + ")"
 		args = append(args, out.At)
 	}
@@ -346,10 +371,7 @@ func (s *Service) list(ctx context.Context, actor int64, cursor, kind string, re
 		if err != nil {
 			return out, err
 		}
-		if c.Funding == fundingFund && c.EndsAt != nil && *c.EndsAt <= out.At {
-			c.ReservedMilli = "0"
-		}
-		out.Items = append(out.Items, c)
+		out.Items = append(out.Items, c.asOf(out.At))
 	}
 	return out, rows.Err()
 }
@@ -376,17 +398,17 @@ func (s *Service) Update(ctx context.Context, actor int64, in Edit) (Campaign, e
 	if c.Kind != "code" {
 		return out, ErrInvalid
 	}
+	at, err := s.now()
+	if err != nil {
+		return out, err
+	}
 	if c.Revision != in.Revision {
 		if c.Title == in.Title && c.Enabled == in.Enabled && jsonText(c.Quota) == jsonText(in.Quota) && jsonText(c.StartsAt) == jsonText(in.StartsAt) && jsonText(c.EndsAt) == jsonText(in.EndsAt) {
 			managementlog.SetTarget(ctx, "reward_campaign", in.ID, in.Title)
 			managementlog.SetResult(ctx, managementlog.Result{Outcome: managementlog.NoChange, Code: "unchanged"})
-			return c, managementlog.Commit(ctx, tx)
+			return c.asOf(at), managementlog.Commit(ctx, tx)
 		}
 		return out, ErrConflict
-	}
-	at, err := s.now()
-	if err != nil {
-		return out, err
 	}
 	c.Enabled, c.Quota, c.StartsAt, c.EndsAt = in.Enabled, in.Quota, in.StartsAt, in.EndsAt
 	_, err = tx.ExecContext(ctx, "UPDATE reward_campaigns SET title=?,enabled=?,quota=?,starts_at=?,ends_at=?,revision=revision+1,updated_at=? WHERE id=?", in.Title, in.Enabled, in.Quota, in.StartsAt, in.EndsAt, at, in.ID)
