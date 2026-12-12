@@ -191,6 +191,9 @@ Unwritten adds a single ChatGPT card with animated light/dark site appearances;
 its limited-pool template remains unpublished. Amber Vow keeps its
 character beside desktop content, with matching static fallback and enhanced
 artwork; composition and source details are in the [art guide](docs/gacha-art.md).
+
+All five original Gacha Simulator characters (ChatGPT, Claude, DeepSeek, Gemini and GLM) are adult women aged 18 or older. Their ages are the same in the regular and chibi art styles.
+
 R-18 built-in artwork is disabled across the site by default and can be enabled
 by an administrator. Candidate lists label rated artwork, while permitted individual viewing
 stays unobstructed. Sweet Hide-and-Seek includes two adult-only R-18 limited SSR
