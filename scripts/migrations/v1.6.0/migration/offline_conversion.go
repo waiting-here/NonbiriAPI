@@ -382,6 +382,21 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "dispatch_claims", "allow account deletion after a donor reward was posted", func() error {
+		if err := replaceReleasedChecks(ctx, tx, releasedTableChecks{
+			"dispatch_claims", "b680d8e2188322809da034a41c58661334cac5b7c25e1e8fe0c8b31fdd4e18f8",
+			[][2]string{{
+				"donor_reward_state='posted' AND donor_reward_actual_milli>0 AND receiver_user_id IS NOT NULL)",
+				"donor_reward_state='posted' AND donor_reward_actual_milli>0)",
+			}},
+		}); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, db.DispatchRewardSchema)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "site_config", "convert Discord eligibility rules", func() error { return upgradeDiscord(ctx, tx) }); err != nil {
 		return err
 	}

@@ -258,6 +258,8 @@ DROP TRIGGER risk_minute_full;
 DROP TRIGGER risk_minute_insert;
 DROP TRIGGER risk_minute_delete;
 DROP TABLE risk_minute_capacity;
+DROP TRIGGER dispatch_posted_reward_insert;
+DROP TRIGGER dispatch_posted_reward_update;
 DROP VIEW discord_frozen_users;
 DROP TABLE discord_access_checks;
 INSERT INTO site_config(key) VALUES('discord_guild_id'), ('discord_role_id');
@@ -279,6 +281,10 @@ replace(replace(sql,'CHECK(kind IN (''user'',''external'') OR (kind=''platform''
 WHERE type='table' AND name IN ('credit_accounts','credit_entries')`, 2, "")
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,',''risk_minute_capacity''','')
 WHERE type='table' AND name='admin_alerts'`, 1, "")
+	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,
+ 'donor_reward_state=''posted'' AND donor_reward_actual_milli>0)',
+ 'donor_reward_state=''posted'' AND donor_reward_actual_milli>0 AND receiver_user_id IS NOT NULL)')
+WHERE type='table' AND name='dispatch_claims'`, 1, "")
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=
  replace(replace(replace(sql,'challenge BETWEEN 0 AND 20','challenge BETWEEN 0 AND 10'),
  'lane BETWEEN -1 AND 20','lane BETWEEN -1 AND 10'),
