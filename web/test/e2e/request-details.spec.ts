@@ -344,6 +344,15 @@ test('keeps list geometry stable and returns to the last inspected row across re
   await page.setViewportSize({ width: 390, height: 844 });
   const sheet = page.getByRole('dialog', { name: 'Log details ' + ids[1] });
   await expect(sheet).toBeVisible();
+  // The whole identifier should fit on one line even if the title needs two.
+  const identifier = sheet.getByRole('heading').getByText(ids[1], { exact: true });
+  expect(
+    await identifier.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getClientRects().length;
+    }),
+  ).toBe(1);
   await page.keyboard.press('Tab');
   expect(await sheet.evaluate((node) => node.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');

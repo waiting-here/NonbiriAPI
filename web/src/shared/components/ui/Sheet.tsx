@@ -17,7 +17,7 @@ export function Sheet({
   children,
 }: {
   open: boolean;
-  title: string;
+  title: ReactNode;
   description?: ReactNode;
   closeLabel: string;
   onClose: () => void;

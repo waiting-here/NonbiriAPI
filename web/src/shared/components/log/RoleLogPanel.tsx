@@ -1563,7 +1563,14 @@ function ScopedRoleLogPanel({
       {alertOrigin && !selectedID && <Link to={alertOrigin}>{t('logs.returnToAlert')}</Link>}
       <InspectionWorkspace
         selected={selectedID}
-        title={t('logs.drawerTitle') + (selectedID ? ' ' + selectedID : '')}
+        title={
+          <>
+            {t('logs.drawerTitle')}{' '}
+            <bdi className="inspection-request-id" dir="ltr">
+              {selectedID}
+            </bdi>
+          </>
+        }
         closeLabel={t('common.close')}
         onClose={closeDetail}
         navigation={

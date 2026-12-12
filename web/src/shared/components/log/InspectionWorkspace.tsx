@@ -4,7 +4,7 @@ import './inspection.css';
 
 interface Props {
   selected: string | null;
-  title: string;
+  title: ReactNode;
   closeLabel: string;
   onClose: () => void;
   navigation?: ReactNode;

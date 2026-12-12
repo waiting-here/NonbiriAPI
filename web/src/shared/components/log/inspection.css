@@ -16,6 +16,15 @@
 .inspection-record {
   overflow-wrap: anywhere;
 }
+.inspection-request-id {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--nb-color-text-muted);
+  font-family: var(--nb-font-mono);
+  font-size: var(--nb-font-size-sm);
+  font-weight: var(--nb-font-weight-medium);
+  user-select: all;
+}
 .inspection-list [aria-current='true'][data-inspect-trigger] {
   border-color: var(--nb-color-accent);
   background: var(--nb-color-accent-soft);
