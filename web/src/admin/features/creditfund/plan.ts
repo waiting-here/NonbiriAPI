@@ -124,15 +124,3 @@ export function review(s: Status, d: Draft, t: Text): Plan {
   if (!reason) return { rows };
   return { rows, change: { revision, action, asset: source, amount_milli: n, reason } };
 }
-
-export function auditPath(change: Change) {
-  if (change.action === 'settings') return '/economy-audit';
-  const kind = {
-    deposit: 'fund_deposit',
-    return: 'fund_return',
-    issue: 'platform_issue',
-    exchange: 'platform_exchange',
-    retire: 'platform_retire',
-  }[change.action];
-  return `/economy-audit?view=operations&asset=${change.asset}&channel=treasury&kind=${kind}`;
-}

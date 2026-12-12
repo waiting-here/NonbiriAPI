@@ -43,6 +43,7 @@ import {
   type PreparedCleanup,
   type Subject,
 } from './api';
+import { historyReceipt } from '../creditfund/receipt';
 import { HistoryFilters } from './HistoryFilters';
 import './management-history.css';
 import { SnapshotChanges } from './SnapshotChanges';
@@ -681,27 +682,33 @@ function OperationDetail({
                     key: 'target',
                     header: t('admin.managementHistory.target'),
                     cell: 'title',
-                    render: (item) => (
-                      <span>
-                        {targetLink(item.target_kind, item.target_id) ? (
-                          <Link to={targetLink(item.target_kind, item.target_id)!}>
-                            {item.target_kind === 'credit_fund'
-                              ? t('admin.creditFund.title')
-                              : item.target_name || item.target_id}
-                          </Link>
-                        ) : (
-                          item.target_name || item.target_id || '—'
-                        )}
-                        <small className="nb-muted management-history__target-kind">
-                          {item.target_kind === 'credit_fund'
-                            ? item.target_id === '1'
-                              ? ''
-                              : item.target_id
-                            : item.target_kind +
-                              (item.target_name && item.target_id ? ' · ' + item.target_id : '')}
-                        </small>
-                      </span>
-                    ),
+                    render: (item) => {
+                      const target = targetLink(item.target_kind, item.target_id);
+                      const fund = item.target_kind === 'credit_fund';
+                      const entry = fund && historyReceipt(item, detail.data?.created_at, account);
+                      const label = fund
+                        ? t('admin.creditFund.title')
+                        : item.target_name || item.target_id || '—';
+                      const hint = fund
+                        ? item.target_id !== '1' && item.target_id
+                        : item.target_kind +
+                          (item.target_name && item.target_id ? ' · ' + item.target_id : '');
+                      return (
+                        <span>
+                          {target ? <Link to={target}>{label}</Link> : label}
+                          {hint && (
+                            <small className="nb-muted management-history__target-kind">
+                              {hint}
+                            </small>
+                          )}
+                          {entry && (
+                            <Link className="management-history__entry" {...entry}>
+                              {t('admin.creditFund.entry')} →
+                            </Link>
+                          )}
+                        </span>
+                      );
+                    },
                   },
                   {
                     key: 'outcome',

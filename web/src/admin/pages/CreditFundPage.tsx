@@ -22,14 +22,9 @@ import { formatCount } from '@shared/utils/formatNumber';
 import { useAdminSession } from '../data';
 import { creditFundKey, nextRewardCheck } from '../features/rewards/funding';
 import { useEconomyText, assetLabel } from '../features/economyaudit/copy';
+import { auditPath } from '../features/creditfund/receipt';
 import { readFund, changeFund, type Change, type Status } from '../features/creditfund/api';
-import {
-  afterBatch,
-  actionNames,
-  auditPath,
-  rateText,
-  type Action,
-} from '../features/creditfund/plan';
+import { afterBatch, actionNames, rateText, type Action } from '../features/creditfund/plan';
 import { ActionSheet, Balance } from '../features/creditfund/ActionSheet';
 import '../features/creditfund/fund.css';
 
@@ -203,7 +198,7 @@ function Accounts({
                     }}
                   >
                     {change.data?.operation
-                      ? t('查看这笔流水', 'View this entry')
+                      ? copy('admin.creditFund.entry')
                       : t('查看同类流水', 'View related entries')}{' '}
                     →
                   </Link>

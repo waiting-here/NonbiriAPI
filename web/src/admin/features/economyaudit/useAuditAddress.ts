@@ -1,3 +1,4 @@
+import { fundOperation } from '../creditfund/receipt';
 import { useState } from 'react';
 import { useLocation } from 'react-router';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -101,12 +102,7 @@ export function useAuditAddress(account: string | undefined) {
     next === 'channels' && filter.channel
       ? open({ ...focus, channel: filter.channel })
       : update(filter, { view: next });
-  const operation: string | undefined =
-    filter.channel === 'treasury' &&
-    typeof state?.operation === 'string' &&
-    /^op_[A-Za-z0-9_-]{21}[AQgw]$/.test(state.operation)
-      ? state.operation
-      : undefined;
+  const operation = filter.channel === 'treasury' ? fundOperation(state?.operation) : undefined;
   return {
     filter,
     period,

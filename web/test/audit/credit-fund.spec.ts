@@ -425,7 +425,18 @@ test('platform credit changes, response loss and real award reservations agree a
       .first()
       .evaluate((el) => el.clientWidth),
   ).toBe(oldWidth);
+  const receiptLink = sheet.getByRole('link', { name: /查看这笔流水/ });
+  await expect(receiptLink).toBeVisible();
   await shot('history-detail');
+  await receiptLink.click();
+  await expect(page).toHaveURL(/asset=game&channel=treasury&kind=platform_retire/);
+  await expect(page).not.toHaveURL(/op_/);
+  const retired = page.locator('.audit-operation[open]');
+  await expect(retired).toContainText('收回未用游戏积分');
+  await expect(retired.locator('summary').first()).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(link);
+  await expect(receiptLink).toBeVisible();
   await sheet.getByText('事件 ID 与操作标识').click();
   await expect(sheet.getByText('credit-fund', { exact: true })).toBeVisible();
   await sheet.getByRole('button', { name: '下一条记录' }).click();
@@ -433,6 +444,7 @@ test('platform credit changes, response loss and real award reservations agree a
   await expect(sheet.getByRole('link', { name: '平台积分与专款' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(sheet).toBeInViewport();
+  await expect(receiptLink).toBeVisible();
   await shot('history-mobile');
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();

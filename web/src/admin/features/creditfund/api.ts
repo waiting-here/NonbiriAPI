@@ -1,3 +1,4 @@
+import { fundOperation } from './receipt';
 import { apiFetch } from '@shared/query/http';
 import { idempotentOptions } from '@shared/operations/api';
 import { decimal, integer, record, signedDecimal } from '@shared/operations/wire';
@@ -78,6 +79,6 @@ export async function changeFund(change: Change, key: string, context: Operation
   return {
     revision,
     at,
-    operation: typeof id === 'string' && /^op_[A-Za-z0-9_-]{21}[AQgw]$/.test(id) ? id : undefined,
+    operation: fundOperation(id),
   };
 }

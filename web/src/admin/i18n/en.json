@@ -1,6 +1,7 @@
 {
   "admin": {
     "creditFund": {
+      "entry": "View this entry",
       "funded": "Award fund",
       "standard": "Standard issuance",
       "title": "Platform credits and funding",

@@ -116,8 +116,11 @@ to confirm what happened with the same request ID.
 
 To review an adjustment, open **Management history**, select **Platform
 credits and funding** under **Area**, and choose **Individual operations**.
-Open **Details** to compare the recorded values. A failed request or a
-repeated check can appear in the history without a second credit entry.
+Open **Details** to compare the recorded values. For a posted adjustment,
+select **View this entry** to see the amount and reason in the ledger.
+Use Back to return to the same record. Management history can outlast
+the 30-day ledger detail window. A failed request or a repeated check
+can appear in the history without a second credit entry.
 When another tab saves a setting, compare its new value with your draft
 before submitting it.
 

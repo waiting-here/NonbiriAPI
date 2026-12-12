@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { Text } from '../economyaudit/copy';
 import { decodeStatus } from './api';
-import { draftFor, review, auditPath, type Action, type Draft } from './plan';
+import { draftFor, review, type Action, type Draft } from './plan';
+import { auditPath, historyReceipt } from './receipt';
 const t: Text = Object.assign((zh: string) => zh, { lakeTitle: '' });
 const wire = {
   at: 100,
@@ -79,4 +80,42 @@ describe('credit fund preview', () => {
     expect(plan('issue', '170141183460469231731687303715884104.877').change).toBeDefined();
     expect(() => decodeStatus({ ...wire, platform_game_milli: 20 })).toThrow();
   });
+});
+
+it('follows the original currency across a delayed conversion without sharing the receipt ID', () => {
+  const game = {
+    field: 'platform_game_milli',
+    operation: 'updated',
+    before: '-9007199254740992',
+    after: '-9007199254740993',
+  };
+  const item = {
+    ordinal: '1',
+    action: 'exchange',
+    target_kind: 'credit_fund',
+    outcome: 'succeeded',
+    target_id: 'op_AAAAAAAAAAAAAAAAAAAAAA',
+    target_name: '',
+    code: '',
+    changes: [game],
+  };
+  const timestamp = Date.UTC(2026, 11, 2, 23, 59, 59, 800);
+  const receipt = historyReceipt(item, timestamp, 'owner')!;
+  expect(receipt.state.audit).toEqual({ account: 'owner', operation: item.target_id });
+  expect(receipt.to).not.toContain(item.target_id);
+  const params = new URL(receipt.to, 'https://example.test').searchParams;
+  expect(params.get('asset')).toBe('game');
+  expect(Number(params.get('from'))).toBeLessThan(timestamp / 1000);
+  expect(Number(params.get('to'))).toBeGreaterThan(timestamp / 1000 + 1);
+  expect(
+    historyReceipt(
+      { ...item, changes: [{ ...game, before: game.after, after: game.before }] },
+      timestamp,
+      'owner',
+    )?.to,
+  ).toContain('asset=general');
+  expect(historyReceipt({ ...item, outcome: 'failed' }, timestamp, 'owner')).toBeUndefined();
+  expect(
+    historyReceipt({ ...item, action: 'settings', target_id: '1' }, timestamp, 'owner'),
+  ).toBeUndefined();
 });

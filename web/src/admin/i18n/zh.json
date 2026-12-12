@@ -1,6 +1,7 @@
 {
   "admin": {
     "creditFund": {
+      "entry": "查看这笔流水",
       "funded": "奖励专款",
       "standard": "普通发放",
       "title": "平台积分与专款",

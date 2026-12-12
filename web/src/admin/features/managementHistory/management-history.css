@@ -169,8 +169,14 @@
 .management-history__facts dt {
   color: var(--nb-color-text-muted);
 }
+.management-history__entry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+}
 .management-history__target-kind {
   display: block;
+  overflow-wrap: anywhere;
 }
 .management-history__object-name {
   overflow-wrap: anywhere;
