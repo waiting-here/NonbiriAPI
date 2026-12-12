@@ -91,5 +91,115 @@
     "card": "r-chatgpt",
     "light": "/assets/gacha/appearances/tomorrow-light.webp",
     "dark": "/assets/gacha/appearances/tomorrow-dark.webp"
+  },
+  {
+    "id": "ink-spring",
+    "name": "墨里生春",
+    "name_en": "Spring in Ink",
+    "description": "小羊替我在春联上落了款。",
+    "description_en": "A little lamb signed the spring couplet for me.",
+    "unlock": "card:v-glm",
+    "card": "v-glm",
+    "light": "/assets/gacha/appearances/ink-spring-light.webp",
+    "dark": "/assets/gacha/appearances/ink-spring-dark.webp"
+  },
+  {
+    "id": "paper-pair",
+    "name": "窗花成双",
+    "name_en": "Paper Cut for Two",
+    "description": "窗上贴一对，窗前站一双。",
+    "description_en": "Two lambs on the window, the two of us beside it.",
+    "unlock": "card:w-claude",
+    "card": "w-claude",
+    "light": "/assets/gacha/appearances/paper-pair-light.webp",
+    "dark": "/assets/gacha/appearances/paper-pair-dark.webp"
+  },
+  {
+    "id": "bell-call",
+    "name": "听铃来",
+    "name_en": "Follow the Chime",
+    "description": "花市这么热闹，你还是听见了我的铃声。",
+    "description_en": "Even in the bustle of the flower market, you heard my bell.",
+    "unlock": "card:x-chatgpt",
+    "card": "x-chatgpt",
+    "light": "/assets/gacha/appearances/bell-call-light.webp",
+    "dark": "/assets/gacha/appearances/bell-call-dark.webp"
+  },
+  {
+    "id": "star-river",
+    "name": "一河星灯",
+    "name_en": "A River of Lanterns",
+    "description": "船头那盏灯，一直亮着等你。",
+    "description_en": "I kept the lantern at the bow lit for you.",
+    "unlock": "card:y-deepseek",
+    "card": "y-deepseek",
+    "light": "/assets/gacha/appearances/star-river-light.webp",
+    "dark": "/assets/gacha/appearances/star-river-dark.webp"
+  },
+  {
+    "id": "first-spring",
+    "name": "第一声春",
+    "name_en": "Spring’s First Chime",
+    "description": "楼台上最好的位置，给你留着呢。",
+    "description_en": "I saved you the best spot on the terrace.",
+    "unlock": "card:z-gemini",
+    "card": "z-gemini",
+    "light": "/assets/gacha/appearances/first-spring-light.webp",
+    "dark": "/assets/gacha/appearances/first-spring-dark.webp"
+  },
+  {
+    "id": "palm-seal",
+    "name": "印在掌心",
+    "name_en": "A Seal in Your Palm",
+    "description": "书斋打了烊，最后一枚印留给你。",
+    "description_en": "The shop is closed. The last seal is yours.",
+    "unlock": "card:aa-glm",
+    "card": "aa-glm",
+    "light": "/assets/gacha/appearances/palm-seal-light.webp",
+    "dark": "/assets/gacha/appearances/palm-seal-dark.webp"
+  },
+  {
+    "id": "after-midnight",
+    "name": "守岁以后",
+    "name_en": "After Midnight",
+    "description": "新年已经到了，再陪我坐一会儿吧。",
+    "description_en": "The new year is here. Sit with me a little longer.",
+    "unlock": "card:ab-claude",
+    "card": "ab-claude",
+    "light": "/assets/gacha/appearances/after-midnight-light.webp",
+    "dark": "/assets/gacha/appearances/after-midnight-dark.webp"
+  },
+  {
+    "id": "hush-bell",
+    "name": "铃声轻些",
+    "name_en": "Hush, Little Bell",
+    "description": "小铃铛，替我们保个密。",
+    "description_en": "Keep our secret, little bell.",
+    "unlock": "card:ac-chatgpt",
+    "card": "ac-chatgpt",
+    "light": "/assets/gacha/appearances/hush-bell-light.webp",
+    "dark": "/assets/gacha/appearances/hush-bell-dark.webp"
+  },
+  {
+    "id": "spring-tide",
+    "name": "半帘春水",
+    "name_en": "A Glimpse of Spring",
+    "description": "帘子掀起一角，水光就漫进了船舱。",
+    "description_en": "I lift the curtain and ripples of light fill the cabin.",
+    "unlock": "card:ad-deepseek",
+    "card": "ad-deepseek",
+    "light": "/assets/gacha/appearances/spring-tide-light.webp",
+    "dark": "/assets/gacha/appearances/spring-tide-dark.webp"
+  },
+  {
+    "id": "star-embrace",
+    "name": "摘星入怀",
+    "name_en": "An Armful of Stars",
+    "description": "烟花散了，我还藏着最后一颗星。",
+    "description_en": "The fireworks are over. I still have one star tucked away.",
+    "unlock": "card:ae-gemini",
+    "card": "ae-gemini",
+    "light": "/assets/gacha/appearances/star-embrace-light.webp",
+    "dark": "/assets/gacha/appearances/star-embrace-dark.webp"
   }
 ]
