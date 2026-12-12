@@ -66,9 +66,7 @@ export function MatchEffect({
       svg.querySelector('polyline')?.setAttribute('points', pointsAttr);
       const pathData =
         resolved.length > 0
-          ? resolved
-              .map(([x, y], idx) => `${idx === 0 ? 'M' : 'L'}${x} ${y}`)
-              .join(' ')
+          ? resolved.map(([x, y], idx) => `${idx === 0 ? 'M' : 'L'}${x} ${y}`).join(' ')
           : '';
       svg
         .querySelectorAll<SVGPathElement>('.linklink-match-halo, .linklink-match-core')
@@ -100,17 +98,18 @@ export function MatchEffect({
         frame = requestAnimationFrame(position);
       });
     };
-    const observer = new ResizeObserver(schedule);
-    observer.observe(board);
-    if (board.parentElement) observer.observe(board.parentElement);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    observer?.observe(board);
+    if (board.parentElement) observer?.observe(board.parentElement);
     window.addEventListener('resize', schedule);
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener('resize', schedule);
     };
   }, [animation]);
-  const turnCount = !hint && animation.path && animation.path.length > 2 ? animation.path.length - 2 : 0;
+  const turnCount =
+    !hint && animation.path && animation.path.length > 2 ? animation.path.length - 2 : 0;
   return (
     <svg
       ref={ref}

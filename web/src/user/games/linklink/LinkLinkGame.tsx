@@ -123,7 +123,11 @@ function SpecGridEmblem({ spec }: { readonly spec: LinkLinkSpec }) {
             width={size}
             height={size}
             rx="1.4"
-            className={index === 0 || index === cells - 1 ? 'linklink-spec-icon__pair' : 'linklink-spec-icon__cell'}
+            className={
+              index === 0 || index === cells - 1
+                ? 'linklink-spec-icon__pair'
+                : 'linklink-spec-icon__cell'
+            }
           />
         );
       })}
@@ -133,7 +137,12 @@ function SpecGridEmblem({ spec }: { readonly spec: LinkLinkSpec }) {
 
 function SummaryCrest({ completed }: { readonly completed: boolean }) {
   return (
-    <svg className="linklink-summary__crest" viewBox="0 0 56 56" aria-hidden="true" focusable="false">
+    <svg
+      className="linklink-summary__crest"
+      viewBox="0 0 56 56"
+      aria-hidden="true"
+      focusable="false"
+    >
       <circle cx="28" cy="28" r="25" className="linklink-summary__crest-halo" />
       {completed ? (
         <>
@@ -209,7 +218,11 @@ function SummaryCard({
           <dd>{text('linklink.summary.seconds', { seconds: remaining })}</dd>
         </div>
       </dl>
-      <button type="button" className="nb-btn nb-btn--primary linklink-summary__cta" onClick={onNew}>
+      <button
+        type="button"
+        className="nb-btn nb-btn--primary linklink-summary__cta"
+        onClick={onNew}
+      >
         {text('linklink.summary.new')}
       </button>
       <div className="linklink-summary__payment">
@@ -253,7 +266,7 @@ export function LinkLinkGame() {
   const [playing, setPlaying] = useState(false);
   const snapshot = useGamesSnapshot({ paused: playing });
   const maintenance = isMaintenance(snapshot.error);
-  const current = useLinkLinkCurrent(Boolean(snapshot.data));
+  const current = useLinkLinkCurrent(Boolean(snapshot.data || (snapshot.error && !maintenance)));
   const activeSession = isActiveLinkLink(current.data);
   if (activeSession !== playing) setPlaying(activeSession);
   const matchSequence = useRef({ id: '', at: -Infinity, count: 0 });
@@ -342,6 +355,14 @@ export function LinkLinkGame() {
   const hint = hintState?.identity === stateIdentity ? hintState.hint : null;
   const feedback = feedbackState?.identity === stateIdentity ? feedbackState.value : null;
   const sessionID = state?.sessionID ?? null;
+  const playArea = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sessionID) return;
+    const frame = requestAnimationFrame(() => {
+      playArea.current?.scrollIntoView?.({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sessionID]);
   const lease = sessionID
     ? leaseState?.sessionID === sessionID
       ? leaseState.value
@@ -440,9 +461,11 @@ export function LinkLinkGame() {
         setSelection(null);
         // Matching and hinting do not change wallets or game availability.
         if (intent.kind === 'start')
-          await queryClient.invalidateQueries({ queryKey: gameKeys.snapshot });
+          void queryClient.invalidateQueries({ queryKey: gameKeys.snapshot });
       } catch (error) {
         setMutationError(error);
+        if (intent.kind === 'start') setReview(false);
+        if (intent.kind === 'abandon') setAbandonReview(false);
         if (isResponseUnknown(error)) setMutationState('unknown');
         else {
           setMutation(null);
@@ -524,7 +547,7 @@ export function LinkLinkGame() {
     <LinkLinkRules open={rulesOpen} onClose={closeRules} legacy={state?.rulesVersion === 1} />
   );
 
-  if (snapshot.isPending)
+  if (snapshot.isPending && !state)
     return (
       <main className="game-page linklink-page">
         {header}
@@ -532,7 +555,7 @@ export function LinkLinkGame() {
         {rulesDialog}
       </main>
     );
-  if (snapshot.error && !maintenance)
+  if (snapshot.error && !maintenance && !state)
     return (
       <main className="game-page linklink-page">
         {header}
@@ -571,12 +594,15 @@ export function LinkLinkGame() {
           {text('common.maintenanceContinuation')}
         </p>
       ) : null}
+      {state && snapshot.error && !maintenance ? (
+        <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
+      ) : null}
       {current.isPending ? <LoadingState label={text('common.loading')} /> : null}
       {current.error && !state ? (
         <ErrorState error={current.error} onRetry={() => void current.refetch()} />
       ) : null}
       {state ? (
-        <div className="linklink-active">
+        <div ref={playArea} className="linklink-active">
           <Card className="linklink-status">
             <div className="linklink-heading">
               <div className="linklink-heading__main">
@@ -632,15 +658,17 @@ export function LinkLinkGame() {
               className={`linklink-feedback${feedback === 'rejected' ? ' is-warning' : ''}`}
               role="status"
             >
-              {feedback === 'rejected'
-                ? text('linklink.matchRejected')
-                : feedback === 'rearranged'
-                  ? text('linklink.rearranged')
-                  : feedback === 'hint'
-                    ? text('linklink.hintHelp')
-                    : feedback === 'refreshed'
-                      ? text('linklink.refreshed')
-                      : text('linklink.selectFirst')}
+              {selected && !pendingPair
+                ? text('linklink.choosePartner')
+                : feedback === 'rejected'
+                  ? text('linklink.matchRejected')
+                  : feedback === 'rearranged'
+                    ? text('linklink.rearranged')
+                    : feedback === 'hint'
+                      ? text('linklink.hintHelp')
+                      : feedback === 'refreshed'
+                        ? text('linklink.refreshed')
+                        : text('linklink.selectFirst')}
             </p>
           </Card>
           <LinkBoard
@@ -658,7 +686,9 @@ export function LinkLinkGame() {
                 type="button"
                 className="nb-btn nb-btn--primary linklink-hint"
                 disabled={
-                  mutationState !== 'idle' || lease !== 'active' || state.opportunitiesRemaining === 0
+                  mutationState !== 'idle' ||
+                  lease !== 'active' ||
+                  state.opportunitiesRemaining === 0
                 }
                 onClick={() =>
                   void execute({
@@ -747,7 +777,7 @@ export function LinkLinkGame() {
           </div>
           {gateOpen && !affordable ? (
             <p className="game-inline-notice game-inline-notice--danger">
-              {text('fishing.insufficient')}
+              {text('linklink.lowBalance')}
             </p>
           ) : null}
           <GameActionBar cost={<GameMoney value={spec?.price ?? '0'} />}>
@@ -765,7 +795,7 @@ export function LinkLinkGame() {
       {current.isSuccess && !state && !maintenance ? (
         <div id="game-rankings">
           <Fold
-            title={text('linklink.leaderboard.title', { days: 7 })}
+            title={text('linklink.scoreBoard')}
             open={rankingsOpen}
             onOpenChange={setRankingsOpen}
             lazy

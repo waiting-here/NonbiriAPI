@@ -1286,7 +1286,7 @@ describe('beta.1 game pages', () => {
     const start = await screen.findByRole('button', { name: 'Start 6x8' });
     await waitFor(() => expect(start).toBeEnabled());
     await rendered.user.click(
-      screen.getByText('Best single-game score in the past 7 days', { selector: 'summary strong' }),
+      screen.getByText('Best single-game scores', { selector: 'summary strong' }),
     );
     for (const spec of ['6x8', '8x8', '10x10']) {
       await rendered.user.selectOptions(screen.getByRole('combobox', { name: 'Board size' }), spec);
@@ -1341,7 +1341,7 @@ describe('beta.1 game pages', () => {
     await waitFor(() => expect(cells[0]).toBeEnabled());
     await rendered.user.click(cells[0]);
     expect(
-      screen.getByText('Connect identical pictures with no more than two turns.'),
+      screen.getByText('Pick the same picture again, or tap the selected tile to cancel.'),
     ).toBeInTheDocument();
     expect(cells[0]).toHaveAttribute('aria-selected', 'true');
     await rendered.user.click(screen.getByRole('button', { name: 'How to play' }));

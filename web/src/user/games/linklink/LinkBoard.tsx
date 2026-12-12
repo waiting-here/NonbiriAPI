@@ -1,4 +1,12 @@
-import { memo, useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { useGameCopy } from '../copy';
 import { TileGlyph } from './TileGlyph';
 import { MatchEffect, type MatchAnimation } from './MatchEffect';
@@ -90,11 +98,16 @@ export const LinkBoard = memo(function LinkBoard({
     if (node) refs.current.set(key, node);
     else refs.current.delete(key);
   }, []);
+  const focusWithin = useRef(false);
   const effectiveFocus = active.some((tile) => positionKey(tile) === focus)
     ? focus
     : active[0]
       ? positionKey(active[0])
       : '';
+  useLayoutEffect(() => {
+    if (!focusWithin.current || focus === effectiveFocus || !effectiveFocus) return;
+    refs.current.get(effectiveFocus)?.focus();
+  }, [effectiveFocus, focus]);
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>, row: number, col: number) => {
       const delta = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[
@@ -102,16 +115,23 @@ export const LinkBoard = memo(function LinkBoard({
       ];
       if (!delta) return;
       event.preventDefault();
-      const target = active.reduce<(typeof active)[number] | undefined>((best, tile) => {
-        const distance = Math.abs(tile.row - row - delta[0]) + Math.abs(tile.col - col - delta[1]);
-        return !best ||
-          distance < Math.abs(best.row - row - delta[0]) + Math.abs(best.col - col - delta[1])
-          ? tile
-          : best;
-      }, undefined);
+      const [dy, dx] = delta;
+      // Skip gaps in the same row or column, then try the nearest parallel line.
+      let best = Infinity;
+      let target: LinkLinkCoordinate | undefined;
+      for (const tile of active) {
+        const forward = (tile.row - row) * dy + (tile.col - col) * dx;
+        if (forward <= 0) continue;
+        const sideways = Math.abs((tile.row - row) * dx + (tile.col - col) * dy);
+        const distance = sideways * Math.max(state.board.rows, state.board.cols) + forward;
+        if (distance < best) {
+          target = tile;
+          best = distance;
+        }
+      }
       if (target) refs.current.get(positionKey(target))?.focus();
     },
-    [active],
+    [active, state.board.rows, state.board.cols],
   );
   const before = useMemo(
     () => new Map(animation?.before.board.tiles.map((tile) => [positionKey(tile), tile.tileKey])),
@@ -135,6 +155,14 @@ export const LinkBoard = memo(function LinkBoard({
         className="linklink-board"
         style={{ '--linklink-cols': state.board.cols } as React.CSSProperties}
         role="grid"
+        onFocusCapture={() => {
+          focusWithin.current = true;
+        }}
+        onBlurCapture={(event) => {
+          // Disabling the focused tile may blur it before the layout effect runs.
+          if (!(event.target instanceof HTMLButtonElement && event.target.disabled))
+            focusWithin.current = false;
+        }}
         aria-rowcount={state.board.rows}
         aria-colcount={state.board.cols}
         aria-label={text('linklink.active')}

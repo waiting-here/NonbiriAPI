@@ -170,6 +170,9 @@ describe('LinkLink authoritative projection', () => {
 
   it('rejects late mutation or GET projections that would regress the current session', () => {
     const current = normalizeLinkLinkState(active('3'));
+    const later = { ...current, serverNow: current.serverNow + 60 };
+    expect(shouldApplyLinkLinkReplacement(current, later)).toBe(true);
+    expect(shouldApplyLinkLinkReplacement(later, current)).toBe(false);
     expect(shouldApplyLinkLinkReplacement(current, normalizeLinkLinkState(active('2')))).toBe(
       false,
     );

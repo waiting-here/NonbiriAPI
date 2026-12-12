@@ -21,7 +21,51 @@
   gap: var(--nb-space-4);
 }
 
-/* Active Session HUD: Constant-height header, timer bar, combo pill, and progress */
+.linklink-active {
+  min-width: 0;
+  scroll-margin-top: 4.75rem;
+}
+
+@media (width >= 56rem) {
+  .linklink-active {
+    grid-template-columns: minmax(17rem, 21rem) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    justify-content: center;
+  }
+
+  .linklink-active > .linklink-board-scroll {
+    grid-area: 1 / 2 / 3;
+    width: 100%;
+    /* Keep the outer routing lane visible alongside the clock on short screens. */
+    max-width: max(28rem, 100svh - 6rem);
+    justify-self: center;
+  }
+
+  .linklink-active > .linklink-board-scroll--6x8 {
+    max-width: max(32rem, (100svh - 6rem) * 1.26);
+  }
+
+  .linklink-active .linklink-controls-bar {
+    display: grid;
+    justify-items: stretch;
+  }
+
+  .linklink-active .linklink-abandon {
+    justify-self: stretch;
+  }
+}
+
+@media (width < 56rem) {
+  .linklink-page .linklink-status {
+    padding: var(--nb-space-3);
+    gap: var(--nb-space-1);
+  }
+
+  .linklink-active {
+    gap: var(--nb-space-2);
+  }
+}
 .linklink-status {
   gap: 0.6rem;
   border-color: color-mix(in srgb, var(--nb-color-accent) 26%, var(--nb-color-border));
@@ -328,9 +372,8 @@
     color-mix(in srgb, var(--nb-color-highlight-soft) 65%, var(--nb-color-accent-soft)),
     var(--nb-color-surface-raised)
   );
-  box-shadow:
-    0 0 0 max(2px, calc(var(--linklink-tile) * 0.045))
-      color-mix(in srgb, var(--nb-color-highlight) 28%, transparent);
+  box-shadow: 0 0 0 max(2px, calc(var(--linklink-tile) * 0.045))
+    color-mix(in srgb, var(--nb-color-highlight) 28%, transparent);
 }
 
 .linklink-hint-tag {
