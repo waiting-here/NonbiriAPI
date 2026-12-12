@@ -186,26 +186,26 @@ game checkpoints, request accounting and background maintenance. In-flight
 elapsed time remains visible across reporting windows; see the runtime metrics
 guide before comparing completed latency with current occupancy.
 
-The optional Gacha Simulator includes layered SP artwork. Tomorrow, Still
-Unwritten adds a single ChatGPT card with animated light/dark site appearances;
-its limited-pool template remains unpublished. Amber Vow keeps its
-character beside desktop content, with matching static fallback and enhanced
-artwork; composition and source details are in the [art guide](docs/gacha-art.md).
+The optional Gacha Simulator includes [ten Lunar New Year SP themes](docs/gacha.md#year-of-the-sheep)
+for the Year of the Sheep. Each character has a general and an adult-only R-18
+card. Each card completes a separate theme and unlocks its illustration and
+animated site appearance in light and dark modes. The ten pool templates have no
+schedule and publish no pools automatically. See the [art guide](docs/gacha-art.md)
+for the layered artwork, including Hello, Tomorrow and Amber Vow.
 
-All five original Gacha Simulator characters (ChatGPT, Claude, DeepSeek, Gemini and GLM) are adult women aged 18 or older. Their ages are the same in the regular and chibi art styles.
+All five original Gacha Simulator characters (ChatGPT, Claude, DeepSeek, Gemini
+and GLM) are adult women aged 18 or older. Their ages are the same in the
+regular and chibi art styles.
 
-R-18 built-in artwork is disabled across the site by default and can be enabled
-by an administrator. Candidate lists label rated artwork, while permitted individual viewing
-stays unobstructed. Sweet Hide-and-Seek includes two adult-only R-18 limited SSR
-cards, a theme illustration and an independent pool cover with adult nudity and
-transparent clothing. These assets and their derivatives are included in the
-public source distribution. Its unpublished pool
-template gives the two featured cards equal weight. Collections and saved choices
-remain intact when artwork is disabled; see [artwork availability](docs/gacha.md#artwork-availability).
+The public source distribution includes adult nudity in the five R-18 New Year
+themes and two limited SSR themes. Sweet Hide-and-Seek features ChatGPT and
+Claude with transparent clothing. Private Encore features Gemini, GLM and
+DeepSeek. Neither SSR theme grants a dedicated appearance.
 
-Private Encore adds three adult-only limited SSR cards, Gemini, GLM and DeepSeek,
-with the same default-off artwork gate, seasonal pool rules and no dedicated
-site appearance. Its portraits, illustration, cover and derivatives contain nudity.
+An administrator can enable [R-18 artwork](docs/gacha.md#artwork-availability).
+Both sites disable it by default, including thumbnails, covers, illustrations,
+animation layers and backgrounds. The sites show placeholders or
+safe backgrounds and preserve collections, draw results and saved preferences.
 
 The mystery shop offers daily bundles of ten standard or limited tickets for
 10,000 credits each, using game credits first. Each bundle has its own daily limit.

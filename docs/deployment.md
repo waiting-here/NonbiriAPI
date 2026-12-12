@@ -290,10 +290,6 @@ Collect CPU, RSS/available memory and network throughput using host tools;
 application concurrency alone does not establish capacity. Compare equivalent
 load windows and account for request mix when evaluating a deployment.
 
-Existing content-hashed JS/CSS files use a one-year immutable cache. HTML and
-SPA fallbacks remain `no-store`; fixed-path artwork and other files do not gain
-immutable caching. Preserve these headers at the reverse proxy.
-
 The image activity accepts a task promptly and uses separate status/image reads; the browser does not hold one generation connection open for its 30-minute default execution deadline. All provider requests are made by the server under the activity's shared limits. Configure the endpoint and encrypted key privately in the administrator station, and review the [image activity guide](image-activity.md). The separate `/v1/images/generations` API serves CallerKey requests through platform models with image generation enabled; it uses the model-call timeouts above and does not use the activity queue or image cache.
 
 Allow sufficient process memory beyond the activity's default 512 MiB budget, database and normal request overhead. Images and queued prompts are intentionally not durable: maintenance cancels queued image tasks with refunds, dispatched work continues where possible, and stopping the service loses cached images. A restart refunds queued tasks with lost payloads; known upstream tasks resume queries, while uncertain submissions pause new dispatch and require administrator recovery. Do not attempt to recover an uncertain result by manually repeating its generation POST.
@@ -301,6 +297,20 @@ Allow sufficient process memory beyond the activity's default 512 MiB budget, da
 Administrators configure the model request-body limit with `model_request_body_limit_mib`, an integer from 1 to 64 MiB, defaulting to 10 MiB. Match the reverse-proxy body limit to the intended application limit; for example, a 64 MiB application limit needs Nginx `client_max_body_size 64m` on both relevant hosts. Oversized application requests return 413 before upstream dispatch or credit reservation. Other APIs retain their own limits.
 
 Raw error retention defaults to 30 days, 1 MiB per event and a 1 GiB raw-payload budget. Database, indexes, WAL, summaries and backups need additional disk capacity; the payload cap is not a disk-size cap. Held bodies count toward it. Full capacity omits new originals, leaving safe summaries and API service available. Restrict diagnostic pages and snapshots: original errors can contain prompts or credentials echoed by an upstream, despite the absence of active request-body logging. Review instance legal overrides for these source/error policies before opening the new behavior; they are preserved, not automatically rewritten by upgrade.
+
+### Artwork caching
+
+Preserve the application's cache headers at the reverse proxy and CDN on
+**both** hosts. Content-hashed JavaScript and CSS can be cached for one year.
+HTML and SPA fallbacks use `no-store`. Fixed-path artwork needs revalidation.
+
+Route `/assets/gacha/` through the application so the current
+[R-18 setting](gacha.md#artwork-availability) applies to direct requests,
+including high-resolution images and animation layers. R-18 artwork uses
+`Cache-Control: no-store` even when enabled. The application returns 403
+when disabled. Serving this directory from a static mirror or overriding
+these headers with a blanket asset cache rule bypasses the setting. Purge
+any copies previously stored under such a rule.
 
 ## Proxy maintenance page
 
