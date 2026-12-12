@@ -24,7 +24,7 @@ func TestOnboardingAutomaticQuickCompletionAndReplay(t *testing.T) {
 	}
 	for round := 0; round < 2; round++ {
 		for i, user := range users {
-			fixture.enqueueVersion(user, game.RPSModeQuick, 2, 90600+round*10+i)
+			fixture.enqueueDistinct(user, game.RPSModeQuick, 90600+round*10+i)
 		}
 		wantHolds := int64(3)
 		if round == 1 {
@@ -77,7 +77,7 @@ func TestOnboardingRewardUsesItsAcceptedCapacityAtFinalSequence(t *testing.T) {
 	for i := range users {
 		users[i], _ = fixture.seedUser("last-capacity-"+string(rune('a'+i)), 0)
 		fixture.fundGameWallet(users[i], 1_000)
-		fixture.enqueueVersion(users[i], game.RPSModeQuick, 2, 90700+i)
+		fixture.enqueueDistinct(users[i], game.RPSModeQuick, 90700+i)
 	}
 	if matched, err := fixture.service.MatchOnce(context.Background(), game.RPSModeQuick); err != nil || !matched {
 		t.Fatal(matched, err)
@@ -123,8 +123,8 @@ func TestOnboardingAdmissionCapacityFailureRollsBackPayment(t *testing.T) {
 	}
 	raw := make([]byte, 32)
 	raw[0] = 1
-	_, err := fixture.service.enqueue(context.Background(), EnqueueInput{UserID: user, Mode: game.RPSModeQuick,
-		DeviceToken: base64.RawURLEncoding.EncodeToString(raw), IdempotencyKey: fixture.key(90800)}, 2)
+	_, err := fixture.service.Enqueue(context.Background(), EnqueueInput{UserID: user, Mode: game.RPSModeQuick,
+		DeviceToken: base64.RawURLEncoding.EncodeToString(raw), IdempotencyKey: fixture.key(90800)})
 	if !errors.Is(err, ErrServiceUnavailable) {
 		t.Fatalf("admission error=%v", err)
 	}
@@ -141,7 +141,7 @@ func TestOnboardingAwardsRollBackWithFailedTerminalFacts(t *testing.T) {
 	for i := range users {
 		users[i], _ = fixture.seedUser("terminal-atomic-"+string(rune('a'+i)), 4_000)
 		fixture.fundGameWallet(users[i], 3_000)
-		fixture.enqueueVersion(users[i], game.RPSModeQuick, 2, 90900+i)
+		fixture.enqueueDistinct(users[i], game.RPSModeQuick, 90900+i)
 	}
 	if matched, err := fixture.service.MatchOnce(context.Background(), game.RPSModeQuick); err != nil || !matched {
 		t.Fatal(matched, err)
@@ -202,7 +202,7 @@ func TestOnboardingOtherNormalTerminalReasonsAndRetention(t *testing.T) {
 					funding = int64(i+1) * 1_000
 				}
 				fixture.fundGameWallet(user, funding)
-				fixture.enqueueVersion(user, test.mode, 2, 91000+i)
+				fixture.enqueueDistinct(user, test.mode, 91000+i)
 			}
 			if matched, err := fixture.service.MatchOnce(context.Background(), test.mode); err != nil || !matched {
 				t.Fatal(matched, err)

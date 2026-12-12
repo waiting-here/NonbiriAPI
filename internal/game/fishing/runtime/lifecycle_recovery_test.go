@@ -21,10 +21,7 @@ func TestFishingLifecycleRecoveryIsBoundedAndRestartSafe(t *testing.T) {
 	batches := make([]string, 0, 3)
 	for index := range 3 {
 		userID := fixture.seedUser("lifecycle-recovery-"+string(rune('a'+index)), fixtureFunding)
-		_, pending, err := fixture.service.startLegacy(context.Background(), StartInput{
-			UserID: userID, Bait: string(fishing.BaitWorm), Count: 1,
-			IdempotencyKey: validTestKey(800 + index),
-		})
+		_, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, string(fishing.BaitWorm), 1, validTestKey(800+index)))
 		if err != nil || pending == nil || pending.NextAttemptAt == nil {
 			t.Fatalf("pending %d = (%#v,%v)", index, pending, err)
 		}
@@ -33,7 +30,10 @@ func TestFishingLifecycleRecoveryIsBoundedAndRestartSafe(t *testing.T) {
 	}
 
 	decisionNow := fixtureNow + int64(firstRetryDelay/time.Second)
-	beforeCapacity := fishingCapacityHeadroom(t, fixture.database)
+	if fixture.scalar("SELECT COUNT(*) FROM game_onboarding_holds") != 3 {
+		t.Fatal("each cast needs a slot for the first worm reward")
+	}
+	beforeCapacity := fishingUsedAndReservedRows(t, fixture.database)
 	randomCalls := fixture.random.callCount()
 	fixture.service.beforeSettlement = nil
 	deadline := time.Now().Add(time.Minute)
@@ -59,8 +59,14 @@ func TestFishingLifecycleRecoveryIsBoundedAndRestartSafe(t *testing.T) {
 	if fixture.random.callCount() != randomCalls {
 		t.Fatal("recovery generated new Fishing outcomes")
 	}
-	if after := fishingCapacityHeadroom(t, fixture.database); after.Cmp(beforeCapacity) != 0 {
-		t.Fatalf("capacity headroom changed: before=%s after=%s", beforeCapacity, after)
+	// Refunds use the three reserved release rows. Each unearned onboarding
+	// reward must give its separate slot back without writing a ledger row.
+	wantRows := new(big.Int).Sub(beforeCapacity, big.NewInt(3))
+	if after := fishingUsedAndReservedRows(t, fixture.database); after.Cmp(wantRows) != 0 {
+		t.Fatalf("rows used and reserved after refunds = %s, want %s", after, wantRows)
+	}
+	if fixture.scalar("SELECT COUNT(*) FROM game_onboarding_holds") != 0 || fixture.scalar("SELECT COUNT(*) FROM game_onboarding_completions") != 0 {
+		t.Fatal("cancelled casts kept or paid onboarding rewards")
 	}
 	if got := fixture.scalar("SELECT count(*) FROM credit_operations WHERE kind='fishing_release'"); got != 3 {
 		t.Fatal(got)
@@ -74,7 +80,7 @@ func TestFishingLifecycleRecoveryIsBoundedAndRestartSafe(t *testing.T) {
 			t.Fatal(state, err)
 		}
 	}
-	committed, _, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: users[0], Bait: "worm", Count: 1, IdempotencyKey: validTestKey(850)})
+	committed, _, err := fixture.service.StartFishing(context.Background(), quotedStart(users[0], "worm", 1, validTestKey(850)))
 	if err != nil || committed == nil {
 		t.Fatal(committed, err)
 	}
@@ -116,15 +122,11 @@ func TestFishingLifecycleRecoverySchedulesFailuresAndExhaustion(t *testing.T) {
 	fixture.service.beforeSettlement = func(string) error { return errInjected }
 	firstUser := fixture.seedUser("lifecycle-retry", fixtureFunding)
 	secondUser := fixture.seedUser("lifecycle-exhaust", fixtureFunding)
-	_, first, err := fixture.service.startLegacy(context.Background(), StartInput{
-		UserID: firstUser, Bait: string(fishing.BaitLure), Count: 1, IdempotencyKey: validTestKey(810),
-	})
+	_, first, err := fixture.service.StartFishing(context.Background(), quotedStart(firstUser, string(fishing.BaitLure), 1, validTestKey(810)))
 	if err != nil || first == nil || first.NextAttemptAt == nil {
 		t.Fatalf("first pending = (%#v,%v)", first, err)
 	}
-	_, second, err := fixture.service.startLegacy(context.Background(), StartInput{
-		UserID: secondUser, Bait: string(fishing.BaitLure), Count: 1, IdempotencyKey: validTestKey(811),
-	})
+	_, second, err := fixture.service.StartFishing(context.Background(), quotedStart(secondUser, string(fishing.BaitLure), 1, validTestKey(811)))
 	if err != nil || second == nil || second.NextAttemptAt == nil {
 		t.Fatalf("second pending = (%#v,%v)", second, err)
 	}
@@ -133,7 +135,7 @@ func TestFishingLifecycleRecoverySchedulesFailuresAndExhaustion(t *testing.T) {
 	}
 
 	decisionNow := *first.NextAttemptAt
-	beforeCapacity := fishingCapacityHeadroom(t, fixture.database)
+	beforeCapacity := fishingUsedAndReservedRows(t, fixture.database)
 	randomCalls := fixture.random.callCount()
 	result, err := fixture.service.RecoverBeforeListenAt(
 		context.Background(), decisionNow, 2, time.Now().Add(time.Minute),
@@ -161,7 +163,7 @@ func TestFishingLifecycleRecoverySchedulesFailuresAndExhaustion(t *testing.T) {
 	if fixture.random.callCount() != randomCalls {
 		t.Fatal("failure recovery generated new Fishing outcomes")
 	}
-	if after := fishingCapacityHeadroom(t, fixture.database); after.Cmp(beforeCapacity) != 0 {
+	if after := fishingUsedAndReservedRows(t, fixture.database); after.Cmp(beforeCapacity) != 0 {
 		t.Fatalf("failed recovery changed capacity headroom: before=%s after=%s", beforeCapacity, after)
 	}
 	again, err := fixture.service.RecoverBeforeListenAt(
@@ -179,9 +181,7 @@ func TestFishingLifecycleRecoveryUsesFrozenTimeAndBudget(t *testing.T) {
 	}
 	fixture.service.beforeSettlement = func(string) error { return errInjected }
 	userID := fixture.seedUser("lifecycle-frozen-time", fixtureFunding)
-	_, pending, err := fixture.service.startLegacy(context.Background(), StartInput{
-		UserID: userID, Bait: string(fishing.BaitPremium), Count: 1, IdempotencyKey: validTestKey(820),
-	})
+	_, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, string(fishing.BaitPremium), 1, validTestKey(820)))
 	if err != nil || pending == nil || pending.NextAttemptAt == nil {
 		t.Fatalf("pending = (%#v,%v)", pending, err)
 	}
@@ -252,9 +252,7 @@ func TestFishingLifecycleRecoveryPreservesStartupCapacityValidation(t *testing.T
 	fixture := newGameFixture(t, &scriptedSource{})
 	fixture.service.beforeSettlement = func(string) error { return errInjected }
 	userID := fixture.seedUser("lifecycle-capacity-validation", fixtureFunding)
-	_, pending, err := fixture.service.startLegacy(context.Background(), StartInput{
-		UserID: userID, Bait: string(fishing.BaitWorm), Count: 1, IdempotencyKey: validTestKey(830),
-	})
+	_, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, string(fishing.BaitWorm), 1, validTestKey(830)))
 	if err != nil || pending == nil || pending.NextAttemptAt == nil {
 		t.Fatalf("pending = (%#v,%v)", pending, err)
 	}
@@ -275,7 +273,7 @@ func TestFishingLifecycleRecoveryPreservesStartupCapacityValidation(t *testing.T
 	}
 }
 
-func fishingCapacityHeadroom(t *testing.T, database *sql.DB) *big.Int {
+func fishingUsedAndReservedRows(t *testing.T, database *sql.DB) *big.Int {
 	t.Helper()
 	var last int64
 	var raw []byte
@@ -287,4 +285,81 @@ func fishingCapacityHeadroom(t *testing.T, database *sql.DB) *big.Int {
 		t.Fatal(err)
 	}
 	return new(big.Int).Add(big.NewInt(last), reserved.Big())
+}
+
+// Simulate an accepted, paid cast carried over from before rake, separate
+// game balances and pond eligibility. Do not start an obsolete game.
+func (f *gameFixture) oldPaidCast(userID int64) string {
+	f.t.Helper()
+	ctx := f.t.Context()
+	tx, err := f.database.BeginTx(ctx, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer tx.Rollback()
+	user, err := ledger.UserAccount(ctx, tx, userID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	reserve, err := ledger.CodedAccount(ctx, tx, "game_fishing_reserve")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	id, now := f.mustID("fb_"), f.clock.Load()
+	ref, err := ledger.FishingReservation(id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	one, _ := db.U128FromBig(big.NewInt(1))
+	err = ledger.Reserve(ctx, tx, ref, one, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO game_fishing_batches(
+id,user_id,bait,count,unit_price_milli,entry_total_milli,payout_total_milli,operation_id,
+request_hash,state,ledger_rows_remaining,next_attempt_at,created_at,rules_version)
+VALUES(?,?,'worm',1,2500000,2500000,0,?,zeroblob(32),'reserved',?,?,?,1)`, id, userID, f.mustID("op_"), db.EncodeU128(one), now, now); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO game_fishing_outcomes(batch_id,ordinal,species_key,tier,size_cm,payout_milli) VALUES(?,0,'boot','junk',0,0)`, id)
+		return err
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	plan, err := ledger.NewFishingReserve(ledger.Meta{OperationID: f.mustID("op_"), ActorUserID: userID, CreatedAt: now}, id, user.ID, reserve.ID, ledger.AmountFromMilli(2_500_000))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err = ledger.Apply(ctx, tx, plan); err != nil {
+		f.t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+func TestRestartRefundsOldPaidCastOnce(t *testing.T) {
+	f := newGameFixture(t, nil)
+	user := f.seedUser("restart-old-cast", fixtureFunding)
+	id := f.oldPaidCast(user)
+	for range 2 {
+		if err := f.service.RecoverBeforeListen(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := f.database.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	account, err := ledger.UserAccount(t.Context(), tx, user)
+	if err != nil || account.Balance.Decimal() != "1000000000" {
+		t.Fatal("wrong refund", account.Balance.Decimal(), err)
+	}
+	if err := ledger.ValidateRecovery(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
+	var releases int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_release' AND source_id=?`, id).Scan(&releases); err != nil || releases != 1 {
+		t.Fatal("releases", releases, err)
+	}
 }

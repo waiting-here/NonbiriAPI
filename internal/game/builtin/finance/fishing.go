@@ -59,45 +59,29 @@ func (port fishingPort) Reserve(ctx context.Context, tx *sql.Tx, input ports.Ent
 	}); err != nil {
 		return err
 	}
-	var plan ledger.Plan
-	if funding.version == 2 {
-		wallets, err := walletAccounts(ctx, tx, input.UserID)
-		if err != nil {
-			return err
-		}
-		reserves, err := codedAccounts(ctx, tx, "game_fishing_reserve")
-		if err != nil {
-			return err
-		}
-		payment, err := entryPayment(input)
-		if err != nil {
-			return err
-		}
-		plan, err = ledger.NewFishingReserveWithPayment(input.Meta, input.ResourceID, wallets, reserves, payment)
-		if err != nil {
-			return err
-		}
-	} else {
-		user, err := ledger.UserAccount(ctx, tx, input.UserID)
-		if err != nil {
-			return err
-		}
-		reserve, err := ledger.CodedAccount(ctx, tx, "game_fishing_reserve")
-		if err != nil {
-			return err
-		}
-		plan, err = ledger.NewFishingReserve(input.Meta, input.ResourceID, user.ID, reserve.ID, input.Amount)
-		if err != nil {
-			return err
-		}
+	if funding.version != 2 {
+		return ledger.ErrInvalidPlan
+	}
+	wallets, err := walletAccounts(ctx, tx, input.UserID)
+	if err != nil {
+		return err
+	}
+	reserves, err := codedAccounts(ctx, tx, "game_fishing_reserve")
+	if err != nil {
+		return err
+	}
+	payment, err := entryPayment(input)
+	if err != nil {
+		return err
+	}
+	plan, err := ledger.NewFishingReserveWithPayment(input.Meta, input.ResourceID, wallets, reserves, payment)
+	if err != nil {
+		return err
 	}
 	if _, err = ledger.Apply(ctx, tx, plan); err != nil {
 		return err
 	}
-	if funding.version == 2 {
-		return port.reserve(ctx, tx, input.UserID, funding.task, onboardingParent{column: "fishing_batch_id", id: input.ResourceID}, input.Meta.CreatedAt)
-	}
-	return nil
+	return port.reserve(ctx, tx, input.UserID, funding.task, onboardingParent{column: "fishing_batch_id", id: input.ResourceID}, input.Meta.CreatedAt)
 }
 
 func (port fishingPort) Settle(ctx context.Context, tx *sql.Tx, input ports.FishingSettlement, write ports.Mutation) error {

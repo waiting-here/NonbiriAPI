@@ -71,9 +71,10 @@ func TestQuickMatchRevealTerminalAndACK(t *testing.T) {
 		t.Fatalf("terminal operations=%d", got)
 	}
 	for _, userID := range users {
-		want := int64(99_485)
+		const firstQuickReward = 1_000_000
+		want := int64(99_485 + firstQuickReward)
 		if userID == winner {
-			want = 100_940
+			want = 100_940 + firstQuickReward
 		}
 		if got := fixture.balance(userID); got.Cmp(big.NewInt(want)) != 0 {
 			t.Fatalf("user %d balance=%s want=%d", userID, got, want)

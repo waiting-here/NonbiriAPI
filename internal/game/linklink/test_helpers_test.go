@@ -351,6 +351,47 @@ func boolInt(value bool) int {
 	return 0
 }
 
-func (service *Service) startLegacy(ctx context.Context, input StartInput) (Result, error) {
-	return service.start(ctx, input, 1)
+// Old 6x8 boards had no hint budget or onboarding hold. Only persistence and
+// recovery tests need one. New starts always use the current rules.
+func (f *fixture) oldBoard(userID int64) string {
+	f.t.Helper()
+	ctx := f.t.Context()
+	definition, _ := resolveSpec(game.LinkLinkSpec6x8)
+	generated, _, err := generateBoard(definition, f.random)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	tx, err := f.database.BeginTx(ctx, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer tx.Rollback()
+	user, err := ledger.UserAccount(ctx, tx, userID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	platform, err := ledger.CodedAccount(ctx, tx, "platform")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	id, op, now := f.mustID("ll_"), f.mustID("op_"), f.clock.Load()
+	_, err = tx.ExecContext(ctx, `INSERT INTO game_linklink_sessions(
+id,user_id,spec,state,revision,price_milli,board_blob,removed_bits,pairs_removed,deadline,
+operation_id,request_hash,created_at,updated_at,rules_version,assists_initial,assists_remaining)
+VALUES(?,?,'6x8','active',x'00000000000000000000000000000001',1000,?,?,0,?,?,zeroblob(32),?,?,1,0,0)`,
+		id, userID, generated.tiles, generated.removed, now+definition.Seconds, op, now, now)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	plan, err := ledger.NewLinkLinkEntry(ledger.Meta{OperationID: op, ActorUserID: userID, CreatedAt: now}, id, user.ID, platform.ID, ledger.AmountFromMilli(1000))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err = ledger.Apply(ctx, tx, plan); err != nil {
+		f.t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
 }

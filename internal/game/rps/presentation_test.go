@@ -46,7 +46,8 @@ func TestQuickPresentationPersistsRevealedGesturesAndOwnTransfers(t *testing.T) 
 		if wire["own_buy_in"] != formatMilli(seat.StartingBalance.Big()) {
 			t.Fatalf("buy-in=%v", wire["own_buy_in"])
 		}
-		outsideMatch := new(big.Int).Sub(big.NewInt(100_000), seat.StartingBalance.Big())
+		// The first quick task pays separately from the match.
+		outsideMatch := new(big.Int).Sub(big.NewInt(100_000+1_000_000), seat.StartingBalance.Big())
 		cashOut := new(big.Int).Sub(fixture.balance(userID), outsideMatch)
 		if wire["own_cash_out"] != formatMilli(cashOut) {
 			t.Fatalf("cash-out=%v wallet return=%s", wire["own_cash_out"], cashOut)
@@ -275,7 +276,9 @@ func TestStandardPresentationDistinguishesWalletTransfersFromRoundTotals(t *test
 			t.Fatalf("completed standard=%+v found=%v err=%v", pending, found, err)
 		}
 		starting := record.Seats[pending.OwnSeatNo].StartingBalance.Big()
-		cashOut := new(big.Int).Sub(fixture.balance(userID), new(big.Int).Sub(big.NewInt(100_000), starting))
+		// Ignore the separate first standard reward when comparing transfers.
+		outsideMatch := new(big.Int).Sub(big.NewInt(100_000+2_000_000), starting)
+		cashOut := new(big.Int).Sub(fixture.balance(userID), outsideMatch)
 		if pending.OwnBuyIn == nil || *pending.OwnBuyIn != formatMilli(starting) ||
 			pending.OwnCashOut == nil || *pending.OwnCashOut != formatMilli(cashOut) {
 			t.Fatalf("wallet transfers=%+v", pending)

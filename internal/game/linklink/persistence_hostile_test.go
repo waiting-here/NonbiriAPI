@@ -11,9 +11,10 @@ import (
 
 func TestHostilePersistedSessionRowsFailClosed(t *testing.T) {
 	tests := []struct {
-		name    string
-		spec    string
-		corrupt func(*fixture, string)
+		name       string
+		historical bool
+		spec       string
+		corrupt    func(*fixture, string)
 	}{
 		{
 			name: "board shape",
@@ -50,7 +51,8 @@ func TestHostilePersistedSessionRowsFailClosed(t *testing.T) {
 			},
 		},
 		{
-			name: "dead board",
+			name:       "dead board before hints",
+			historical: true,
 			corrupt: func(fixture *fixture, sessionID string) {
 				definition, _ := resolveSpec(game.LinkLinkSpec6x8)
 				dead := validBoardWithActive(definition, map[Coordinate]byte{
@@ -122,13 +124,19 @@ func TestHostilePersistedSessionRowsFailClosed(t *testing.T) {
 			if spec == "" {
 				spec = game.LinkLinkSpec6x8
 			}
-			started, err := fixture.service.startLegacy(context.Background(), StartInput{
-				UserID: userID, Spec: spec, IdempotencyKey: fixture.key(170 + index),
-			})
-			if err != nil {
-				t.Fatal(err)
+			var sessionID string
+			if test.historical {
+				sessionID = fixture.oldBoard(userID)
+			} else {
+				started, err := fixture.service.Start(context.Background(), StartInput{
+					UserID: userID, Spec: spec, IdempotencyKey: fixture.key(170 + index),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				sessionID = started.State.SessionID
 			}
-			test.corrupt(fixture, started.State.SessionID)
+			test.corrupt(fixture, sessionID)
 
 			if current, err := fixture.service.Read(context.Background(), ReadInput{UserID: userID, SessionBinding: binding}); current.State != nil || current.Summary != nil || !errors.Is(err, ErrInvariant) {
 				t.Fatalf("read accepted hostile row: current=%+v err=%v", current, err)
@@ -142,8 +150,8 @@ func TestHostilePersistedSessionRowsFailClosed(t *testing.T) {
 			if err := fixture.service.StartWorker(context.Background()); err == nil {
 				t.Fatal("worker started after hostile recovery failure")
 			}
-			if fixture.scalar(`SELECT COUNT(*) FROM game_linklink_sessions WHERE id=?`, started.State.SessionID) != 1 ||
-				fixture.scalar(`SELECT COUNT(*) FROM game_linklink_summaries WHERE session_id=?`, started.State.SessionID) != 0 ||
+			if fixture.scalar(`SELECT COUNT(*) FROM game_linklink_sessions WHERE id=?`, sessionID) != 1 ||
+				fixture.scalar(`SELECT COUNT(*) FROM game_linklink_summaries WHERE session_id=?`, sessionID) != 0 ||
 				fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='linklink_entry' AND actor_user_id=?`, userID) != 1 ||
 				fixture.balance(userID) != "999000" {
 				t.Fatal("hostile row rejection mutated game or economic authority")

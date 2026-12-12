@@ -334,8 +334,3 @@ func quotedStart(userID int64, bait string, count int, key string) StartInput {
 	total := strconv.Itoa(unit * count)
 	return StartInput{UserID: userID, Bait: bait, Count: count, ExpectedPrice: &total, IdempotencyKey: key}
 }
-
-// startLegacy constructs a batch using the pre-upgrade settlement rules.
-func (service *Service) startLegacy(ctx context.Context, input StartInput) (*FishingBatchResult, *FishingSettlementPending, error) {
-	return service.startFishing(ctx, quotedStart(input.UserID, input.Bait, input.Count, input.IdempotencyKey), 1)
-}

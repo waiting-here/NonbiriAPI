@@ -401,7 +401,6 @@ func (fixture *rpsFixture) setRPSConfig(enabled bool, base int64, pumps PumpsBP)
 	}
 }
 
-// enqueue builds accepted legacy games; new-rule tests use enqueueVersion or Enqueue.
 func (fixture *rpsFixture) enqueue(userID int64, mode string, deviceByte, ipByte byte, key int) QueueMutationResult {
 	fixture.t.Helper()
 	raw := make([]byte, 32)
@@ -410,9 +409,9 @@ func (fixture *rpsFixture) enqueue(userID int64, mode string, deviceByte, ipByte
 	}
 	var ip [16]byte
 	ip[15] = ipByte
-	result, err := fixture.service.enqueue(context.Background(), EnqueueInput{UserID: userID, Mode: mode,
+	result, err := fixture.service.Enqueue(context.Background(), EnqueueInput{UserID: userID, Mode: mode,
 		DeviceToken: base64.RawURLEncoding.EncodeToString(raw), CanonicalSourceIP: ip,
-		DeathmatchConfirmed: mode == game.RPSModeDeathmatch, IdempotencyKey: fixture.key(key)}, 1)
+		DeathmatchConfirmed: mode == game.RPSModeDeathmatch, IdempotencyKey: fixture.key(key)})
 	if err != nil {
 		fixture.t.Fatal(err)
 	}
@@ -460,4 +459,55 @@ func boolIntRPS(value bool) int {
 		return 1
 	}
 	return 0
+}
+
+// A paid queue carried over from before game wallets had one reserve account
+// and no task hold. The player may now also have a game balance.
+func (f *rpsFixture) seedOldQuickQueue(userID int64) {
+	f.t.Helper()
+	ctx := f.t.Context()
+	tx, err := f.database.BeginTx(ctx, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer tx.Rollback()
+	now, op := f.clock.Load(), f.mustID("op_")
+	q := queueCandidate(f.mustID("rpsq_"), now, byte(userID), byte(userID))
+	user, err := ledger.UserAccount(ctx, tx, userID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	account, err := ledger.CreateRPSQueueAccount(ctx, tx, q.ID, now)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	ref, err := ledger.RPSQueueReservation(q.ID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	one, _ := db.U128FromBig(big.NewInt(1))
+	amount, _ := db.U128FromBig(big.NewInt(1000))
+	err = ledger.Reserve(ctx, tx, ref, one, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO game_rps_queue(
+id,user_id,account_id,mode,revision,reservation_operation_id,reserved,ledger_rows_remaining,
+device_token_hash,source_ip_hash,deadline,created_at,rules_version,game_paid)
+VALUES(?,?,?,'quick',?,?,?,?,?,?,?,?,1,zeroblob(16))`, q.ID, userID, account.ID, db.EncodeU128(one), op, db.EncodeU128(amount), db.EncodeU128(one), q.DeviceHash[:], q.IPHash[:], now+120, now); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO game_rps_user_slots(user_id,queue_id,session_id,created_at) VALUES(?,?,NULL,?)`, userID, q.ID, now)
+		return err
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	plan, err := ledger.NewRPSQueueReserve(ledger.Meta{OperationID: op, ActorUserID: userID, CreatedAt: now}, q.ID, user.ID, account.ID, ledger.AmountFromMilli(1000))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err = ledger.Apply(ctx, tx, plan); err != nil {
+		f.t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		f.t.Fatal(err)
+	}
 }

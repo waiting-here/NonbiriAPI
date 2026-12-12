@@ -13,8 +13,8 @@ func TestFishingChanceAndRevisionAreFrozenAtAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.service.beforeSettlement = func(string) error { return errInjected }
-	input := StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(9801)}
-	_, pending, err := f.service.startLegacy(ctx, input)
+	input := quotedStart(user, "worm", 1, validTestKey(9801))
+	_, pending, err := f.service.StartFishing(ctx, input)
 	if err != nil || pending == nil {
 		t.Fatal(pending, err)
 	}
@@ -45,7 +45,7 @@ func TestFishingChanceAndRevisionAreFrozenAtAcceptance(t *testing.T) {
 	if _, err := f.service.settle(ctx, pending.BatchID, user, fixtureNow, false); err != nil {
 		t.Fatal(err)
 	}
-	replay, _, err := f.service.startLegacy(ctx, input)
+	replay, _, err := f.service.StartFishing(ctx, input)
 	if err != nil || replay == nil || replay.Outcomes[0].BlueFatFishLengthCM == nil || *replay.Outcomes[0].BlueFatFishLengthCM != "201" || f.random.callCount() != calls {
 		t.Fatal("retry rerolled frozen catch", replay, err)
 	}
@@ -56,7 +56,7 @@ func TestFishingChanceAndRevisionAreFrozenAtAcceptance(t *testing.T) {
 	f.random.values = []uint64{4728, 2, 37}
 	f.random.mu.Unlock()
 	input.IdempotencyKey = validTestKey(9802)
-	next, pending, err := f.service.startLegacy(ctx, input)
+	next, pending, err := f.service.StartFishing(ctx, input)
 	if err != nil || pending != nil || next == nil || next.Outcomes[0].Tier != "legend" || next.Outcomes[0].BlueFatFishLengthCM != nil {
 		t.Fatal("new probability not used", next, pending, err)
 	}

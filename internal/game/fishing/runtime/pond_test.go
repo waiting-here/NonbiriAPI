@@ -78,8 +78,8 @@ func TestPondReturnAuthorityFryAndNaturalReplay(t *testing.T) {
 	if released.ReturnState != "released" || f.scalar(`SELECT item_count FROM game_fishing_pond_queue_state WHERE id=1`) != 1 || f.scalar(`SELECT item_count FROM game_fishing_pond_totals WHERE user_id=? AND board='cleanup'`, owner) != 1 {
 		t.Fatal("fry entered queue/count")
 	}
-	legacy, pending, err := f.service.startLegacy(context.Background(), StartInput{UserID: owner, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(902)})
-	if err != nil || pending != nil || legacy == nil || legacy.Outcomes[0].Pond != nil {
+	legacy, err := f.service.settle(t.Context(), f.oldPaidCast(owner), owner, f.clock.Load(), true)
+	if err != nil || legacy == nil || legacy.RulesVersion != 1 || len(legacy.Outcomes) != 1 || legacy.Outcomes[0].Pond != nil {
 		t.Fatalf("legacy: %#v %v", legacy, err)
 	}
 	if _, err = f.service.ReturnPondOutcome(context.Background(), owner, legacy.BatchID, 0); !errors.Is(err, ErrNotFound) {

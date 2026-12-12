@@ -35,10 +35,7 @@ type replayLocator struct {
 // terminal settlement primitive. The returned value is exactly one of result
 // or pending.
 func (service *Service) StartFishing(ctx context.Context, input StartInput) (*FishingBatchResult, *FishingSettlementPending, error) {
-	return service.startFishing(ctx, input, 2)
-}
-
-func (service *Service) startFishing(ctx context.Context, input StartInput, rulesVersion int) (*FishingBatchResult, *FishingSettlementPending, error) {
+	const rulesVersion = 2
 	if service == nil || service.closed.Load() {
 		return nil, nil, ErrClosed
 	}
@@ -160,17 +157,11 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	if err != nil {
 		return nil, nil, ErrInvariant
 	}
-	gameBalance := ledger.Amount{}
-	if rulesVersion == 2 {
-		gameAccount, err := ledger.UserAssetAccount(ctx, tx, input.UserID, ledger.Game)
-		if err != nil {
-			return nil, nil, ErrInvariant
-		}
-		gameBalance = gameAccount.Balance
-	} else if userAccount.Balance.Big().Cmp(big.NewInt(entryTotal)) < 0 {
-		return nil, nil, ErrInsufficientCredits
+	gameAccount, err := ledger.UserAssetAccount(ctx, tx, input.UserID, ledger.Game)
+	if err != nil {
+		return nil, nil, ErrInvariant
 	}
-	payment, err := ledger.SplitGamePayment(ledger.AmountFromMilli(entryTotal), userAccount.Balance, gameBalance)
+	payment, err := ledger.SplitGamePayment(ledger.AmountFromMilli(entryTotal), userAccount.Balance, gameAccount.Balance)
 	if err != nil {
 		return nil, nil, mapLedger(err)
 	}
@@ -210,15 +201,8 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	payoutTotal := int64(0)
 	rakeBP := snapshot.Fishing.RakeBP
 	var netTotal, platformTotal, welfareTotal, thursdayTotal int64
-	if rulesVersion == 1 {
-		rakeBP = fishing.RakeBasisPoints{}
-	}
 	for index := range draws {
 		draw := &draws[index]
-		if rulesVersion == 1 {
-			draw.Settlement = fishing.PayoutAfterRake(draw.Settlement.PayoutMilli, rakeBP)
-			draw.Settlement.EntryMilli = entry
-		}
 		netTotal += draw.Settlement.NetMilli
 		platformTotal += draw.Settlement.PlatformMilli
 		welfareTotal += draw.Settlement.WelfareMilli
@@ -251,7 +235,7 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 			}
 			// Only newly created catches receive pond eligibility. Old reserved
 			// batches and historical outcomes are deliberately not backfilled.
-			if rulesVersion == 2 && draw.Outcome.Tier == fishing.TierJunk && draw.Settlement.PayoutMilli == 0 {
+			if draw.Outcome.Tier == fishing.TierJunk && draw.Settlement.PayoutMilli == 0 {
 				if _, insertErr = tx.ExecContext(ctx, `INSERT INTO game_fishing_pond_outcomes(batch_id,ordinal) VALUES(?,?)`, batchID, ordinal); insertErr != nil {
 					return classifyDB(insertErr)
 				}

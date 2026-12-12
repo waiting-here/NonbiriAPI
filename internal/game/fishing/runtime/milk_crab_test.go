@@ -22,9 +22,9 @@ func TestMilkCrabFrozenAuthorityReplayAndLifetimeKind(t *testing.T) {
 	enableMilkCrab(t, f)
 	user := f.seedUser("milk-authority", fixtureFunding)
 	ctx := context.Background()
-	input := StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(9900)}
+	input := quotedStart(user, "worm", 1, validTestKey(9900))
 	f.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := f.service.startLegacy(ctx, input)
+	_, pending, err := f.service.StartFishing(ctx, input)
 	if err != nil || pending == nil {
 		t.Fatal(pending, err)
 	}
@@ -43,7 +43,7 @@ func TestMilkCrabFrozenAuthorityReplayAndLifetimeKind(t *testing.T) {
 	if _, err = f.service.settle(ctx, pending.BatchID, user, fixtureNow, false); err != nil {
 		t.Fatal(err)
 	}
-	result, _, err := f.service.startLegacy(ctx, input)
+	result, _, err := f.service.StartFishing(ctx, input)
 	if err != nil || result == nil || !result.IdempotentReplay || f.random.callCount() != calls {
 		t.Fatal(result, err)
 	}
@@ -64,7 +64,7 @@ func TestMilkCrabFrozenAuthorityReplayAndLifetimeKind(t *testing.T) {
 	f.random.values = legendSource(0, 137, 0, 1, 1, 0).values
 	f.clock.Add(1)
 	input.IdempotencyKey = validTestKey(9901)
-	second, _, err := f.service.startLegacy(ctx, input)
+	second, _, err := f.service.StartFishing(ctx, input)
 	if err != nil || second == nil {
 		t.Fatal(second, err)
 	}
@@ -98,7 +98,7 @@ func TestMilkCrabHugeLengthExportAndDeletionOrders(t *testing.T) {
 			user := f.seedUser("milk-delete", fixtureFunding)
 			ctx := context.Background()
 			f.service.beforeSettlement = func(string) error { return errInjected }
-			_, pending, err := f.service.startLegacy(ctx, StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(9910)})
+			_, pending, err := f.service.StartFishing(ctx, quotedStart(user, "worm", 1, validTestKey(9910)))
 			if err != nil || pending == nil {
 				t.Fatal(pending, err)
 			}
@@ -177,7 +177,7 @@ func TestMilkCrabBudgetRollsBackAcceptedWork(t *testing.T) {
 	enableMilkCrab(t, f)
 	user := f.seedUser("milk-budget", fixtureFunding)
 	before := f.scalar(`SELECT COUNT(*) FROM credit_operations`)
-	result, pending, err := f.service.startLegacy(context.Background(), StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(9920)})
+	result, pending, err := f.service.StartFishing(context.Background(), quotedStart(user, "worm", 1, validTestKey(9920)))
 	if err == nil || result != nil || pending != nil {
 		t.Fatal(result, pending, err)
 	}
@@ -198,7 +198,7 @@ func TestMilkCrabBatchTieRetainsFirstOrdinal(t *testing.T) {
 	f := newGameFixture(t, &scriptedSource{values: values})
 	enableMilkCrab(t, f)
 	user := f.seedUser("milk-batch", fixtureFunding)
-	result, _, err := f.service.startLegacy(context.Background(), StartInput{UserID: user, Bait: "worm", Count: 10, IdempotencyKey: validTestKey(9930)})
+	result, _, err := f.service.StartFishing(context.Background(), quotedStart(user, "worm", 10, validTestKey(9930)))
 	if err != nil || result == nil || result.Outcomes[0].MilkCrabLengthCM == nil || result.Outcomes[1].BlueFatFishLengthCM == nil {
 		t.Fatal(result, err)
 	}
