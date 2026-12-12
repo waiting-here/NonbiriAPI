@@ -3,11 +3,12 @@ import {
   blueWhaleRewards,
   type BlueWhaleRewards,
 } from '@shared/games/bluewhale';
-import { lakeDraft, lakeWire } from '../lakenotes/LakeFields';
+import { lakeDraft, lakeWire } from '../lakenotes/settings';
 import type { LakeSettings } from '@shared/lakenotes/api';
 import { isActivityLiterature } from '@shared/utils/activityLiterature';
 import { blackjackConfig, type BlackjackConfig } from '@shared/games/blackjack';
 import { normalizeDuelConfig, type DuelGameConfig } from '../games/config';
+import { historyModesFor } from '../games/copy';
 import { decoded, idempotentOptions, queryPath } from '@shared/operations/api';
 import {
   amount,
@@ -544,19 +545,15 @@ export function normalizeActiveCounts(value: unknown): ActiveCounts {
         count: decimal(row.count, 'active game count'),
       };
     }),
-    queues: array(root.queues, 'game queue counts', 9).map((entry) => {
+    queues: array(root.queues, 'game queue counts', 256).map((entry) => {
       const row = record(entry, ['game', 'mode', 'count'], 'game queue count');
       const game = oneOf(row.game, ['rps', 'bidding', 'likes', 'blackjack', 'gwent'], 'queue game');
       const modes =
-        game === 'gwent'
-          ? ['standard']
+        game === 'rps'
+          ? ['quick', 'standard', 'deathmatch']
           : game === 'blackjack'
             ? ['table']
-            : game === 'bidding'
-              ? ['tier1', 'tier2', 'tier3']
-              : game === 'likes'
-                ? ['quick', 'standard']
-                : ['quick', 'standard', 'deathmatch'];
+            : historyModesFor(game);
       return {
         game,
         mode: oneOf(row.mode, modes, 'queue mode'),

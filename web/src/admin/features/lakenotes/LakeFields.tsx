@@ -1,3 +1,5 @@
+import { formatCount } from '@shared/utils/formatNumber';
+import { Money } from '../games/Review';
 import { Field, Fields, Toggle } from '@shared/components/ui';
 import type { GamesConfig } from '../operations/economy';
 import { ButtonLink } from '../operations/ButtonLink';
@@ -7,58 +9,12 @@ import {
   naturalToUnits,
   unitsToNatural,
   type LakeSettings,
+  type Direction,
 } from '@shared/lakenotes/api';
 import { useGameAdminText } from '../games/copy';
 import { useLakeAdminCopy } from './copy';
 import './periods.css';
 
-export function lakeDraft(value: LakeSettings): LakeSettings {
-  return {
-    ...value,
-    exchanges: Object.fromEntries(
-      directions.map((d) => {
-        const v = value.exchanges[d],
-          pair = directionUnits[d];
-        return [
-          d,
-          {
-            ...v,
-            source_amount: v.source_amount ? unitsToNatural(v.source_amount, pair[0]) : '',
-            target_amount: v.target_amount ? unitsToNatural(v.target_amount, pair[1]) : '',
-            daily_source_limit: v.daily_source_limit
-              ? unitsToNatural(v.daily_source_limit, pair[0])
-              : '',
-          },
-        ];
-      }),
-    ) as LakeSettings['exchanges'],
-  };
-}
-export function lakeWire(value: LakeSettings): LakeSettings {
-  return {
-    ...value,
-    exchanges: Object.fromEntries(
-      directions.map((d) => {
-        const v = value.exchanges[d],
-          pair = directionUnits[d];
-        const daily_source_limit = v.daily_source_limit
-          ? naturalToUnits(v.daily_source_limit, pair[0], true)
-          : '';
-        if (!v.enabled && !v.source_amount && !v.target_amount)
-          return [d, { ...v, daily_source_limit }];
-        return [
-          d,
-          {
-            ...v,
-            source_amount: naturalToUnits(v.source_amount, pair[0]),
-            target_amount: naturalToUnits(v.target_amount, pair[1]),
-            daily_source_limit,
-          },
-        ];
-      }),
-    ) as LakeSettings['exchanges'],
-  };
-}
 export function LakeFields({
   draft,
   edit,
@@ -72,16 +28,10 @@ export function LakeFields({
     { t: lakeText } = useLakeAdminCopy();
   return (
     <fieldset className="lake-period-form" disabled={disabled}>
-      <Toggle
-        disabled={disabled}
-        label={lakeText('enabled')}
-        checked={draft.lakenotes.enabled}
-        onChange={(enabled) => edit((c) => ({ ...c, lakenotes: { ...c.lakenotes, enabled } }))}
-      />
-      <p>
+      <p className="nb-muted nb-small">
         {text(
-          '免费游玩。每个兑换方向可分别开启；先填写每份扣除和获得的数量。',
-          'Free to play. Enable each exchange direction independently and set the amounts paid and received per lot.',
+          '游戏免费。按兑换方向填写每份扣除和获得的数量。每日上限按扣除的币种计算，留空不限，填 0 暂停该方向。',
+          'The game is free. Set what each lot costs and pays. Daily limits use the currency paid. Leave blank for unlimited exchanges or enter 0 to pause a direction.',
         )}
       </p>
       <div className="lake-period-grid">
@@ -103,12 +53,17 @@ export function LakeFields({
               },
             }));
           return (
-            <section className="lake-exchange-setting" key={d}>
+            <section className="lake-exchange-setting" key={d} aria-labelledby={'lake-' + d}>
               <div className="lake-period-heading">
-                <h3>{lakeText(d)}</h3>
+                <h3 id={'lake-' + d}>{lakeText(d)}</h3>
                 <Toggle
                   disabled={disabled}
-                  label={lakeText('enabled')}
+                  label={
+                    <>
+                      {lakeText('enabled')}
+                      <span className="nb-sr"> {lakeText(d)}</span>
+                    </>
+                  }
                   checked={value.enabled}
                   onChange={(enabled) => change('enabled', enabled)}
                 />
@@ -128,6 +83,7 @@ export function LakeFields({
                       <input
                         {...props}
                         inputMode={pair[i] === 'coins' ? 'numeric' : 'decimal'}
+                        name={'lakenotes.' + d + '.' + field}
                         value={value[field]}
                         required={value.enabled}
                         onChange={(e) => change(field, e.target.value)}
@@ -143,19 +99,20 @@ export function LakeFields({
                       {lakeText('dailySourceLimit')} · {lakeText(pair[0])}
                     </>
                   }
-                  help={lakeText('dailySourceLimitHelp')}
                 >
                   {(props) => (
                     <input
                       {...props}
                       inputMode={pair[0] === 'coins' ? 'numeric' : 'decimal'}
                       placeholder={lakeText('unlimited')}
+                      name={'lakenotes.' + d + '.daily_source_limit'}
                       value={value.daily_source_limit ?? ''}
                       onChange={(e) => change('daily_source_limit', e.target.value)}
                     />
                   )}
                 </Field>
               </Fields>
+              <LimitPreview direction={d} value={value} />
             </section>
           );
         })}
@@ -166,5 +123,57 @@ export function LakeFields({
         </ButtonLink>
       </div>
     </fieldset>
+  );
+}
+function LimitPreview({
+  direction,
+  value,
+}: {
+  direction: Direction;
+  value: LakeSettings['exchanges'][Direction];
+}) {
+  const text = useGameAdminText();
+  const { t: lakeText } = useLakeAdminCopy();
+  const [source, target] = directionUnits[direction];
+  if (!value.enabled)
+    return <p>{text('兑换关闭，保留汇率。', 'Closed. The rate will be kept.')}</p>;
+  if (!value.daily_source_limit)
+    return <p>{text('每人每日不限份数。', 'No daily limit per player.')}</p>;
+  if (value.daily_source_limit === '0')
+    return (
+      <p>{text('每日上限为 0，暂停新兑换。', 'The limit is zero. New exchanges are paused.')}</p>
+    );
+  let count: bigint, total: string;
+  try {
+    count =
+      BigInt(naturalToUnits(value.daily_source_limit, source, true)) /
+      BigInt(naturalToUnits(value.source_amount, source));
+    total = unitsToNatural(
+      String(count * BigInt(naturalToUnits(value.target_amount, target))),
+      target,
+    );
+  } catch {
+    return null;
+  }
+  if (count === 0n)
+    return (
+      <p>
+        {text(
+          '上限不足一份，用户无法兑换。',
+          'The limit is below one lot. No exchanges are possible.',
+        )}
+      </p>
+    );
+  return (
+    <p>
+      {text('按此上限，每人每日最多 ', 'At this limit, each player can exchange up to ')}
+      {formatCount(String(count)).display}
+      {text(' 份，合计可得 ', ' lots a day for ')}
+      {target === 'coins' ? (
+        formatCount(total).display + ' ' + lakeText(target)
+      ) : (
+        <Money value={total} unit={lakeText(target)} />
+      )}
+    </p>
   );
 }

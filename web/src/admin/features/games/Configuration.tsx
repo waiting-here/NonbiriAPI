@@ -1,5 +1,5 @@
-import { PercentInput } from './PercentInput';
-import { Affix, Field, Fields, Note, Toggle } from '@shared/components/ui';
+import { FeeFields } from './FeeFields';
+import { Affix, Field, Note, Toggle } from '@shared/components/ui';
 import { modeLabel, modesFor, useGameAdminText, type GameID } from './copy';
 import { type DuelGameConfig } from './config';
 
@@ -19,7 +19,7 @@ export function DuelConfiguration({
     <>
       <Note>
         {text(
-          '已入队和进行中的对局沿用进入时的票价与费用。关闭后，排队费用按原币种退还。',
+          '已入队的玩家和进行中的对局沿用原票价与抽成。关闭后，仍在排队的玩家收到原路退款。',
           'Queued and active matches keep their entry terms. Closing refunds queued entries to their original wallets.',
         )}
       </Note>
@@ -31,7 +31,7 @@ export function DuelConfiguration({
           <fieldset className="nb-fieldset admin-game-mode" key={mode} disabled={disabled}>
             <legend>{modeLabel(mode, text)}</legend>
             <Toggle
-              label={text('开启场次', 'Enable mode')}
+              label={text('开放', 'Enable ') + modeLabel(mode, text)}
               checked={current.enabled}
               disabled={disabled}
               onChange={(enabled) => update({ enabled })}
@@ -44,46 +44,17 @@ export function DuelConfiguration({
                   type="text"
                   inputMode="decimal"
                   maxLength={20}
+                  name={game + '.' + mode + '.ticket'}
                   value={current.ticket}
                   onChange={(event) => update({ ticket: event.target.value })}
                 />
               )}
             </Field>
-            <fieldset className="nb-fieldset">
-              <legend>{text('抽成去向', 'Fee destinations')}</legend>
-              <p className="nb-fieldset__hint">
-                {text('三项合计须小于 100%。', 'The total must be below 100%.')}
-              </p>
-              <Fields>
-                {(['platform', 'welfare', 'thursday'] as const).map((field) => (
-                  <Field
-                    size="short"
-                    key={field}
-                    label={
-                      {
-                        platform: text('平台', 'Platform'),
-                        welfare: text('低保池', 'Welfare pool'),
-                        thursday: text('周四池', 'Thursday pool'),
-                      }[field]
-                    }
-                  >
-                    {(props) => (
-                      <PercentInput
-                        {...props}
-                        unit="%"
-                        max="99.99"
-                        basisPoints={current.rake_bp[field]}
-                        onBasisChange={(points) =>
-                          update({
-                            rake_bp: { ...current.rake_bp, [field]: points },
-                          })
-                        }
-                      />
-                    )}
-                  </Field>
-                ))}
-              </Fields>
-            </fieldset>
+            <FeeFields
+              prefix={game + '.' + mode + '.rake_bp'}
+              rates={current.rake_bp}
+              onChange={(rake_bp) => update({ rake_bp })}
+            />
           </fieldset>
         );
       })}

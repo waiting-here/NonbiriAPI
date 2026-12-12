@@ -49,8 +49,26 @@ it('parses match-history filters in the fixed site offset', async () => {
     String(Date.parse('2030-01-01T00:00:00Z') / 1000),
   );
   expect(withRange.searchParams.get('to')).toBe(String(Date.parse('2030-01-01T01:00:00Z') / 1000));
+  const download = () => screen.queryByRole('link', { name: 'Download ZIP' });
+  expect(download()).toHaveAttribute('href', expect.stringContaining('rules_version=7'));
+  const count = requested.length;
+  fireEvent.change(screen.getByLabelText('Ended through'), {
+    target: { value: '2030-01-01T04:00' },
+  });
+  expect(download()).toBeNull();
+  await view.user.click(screen.getByRole('button', { name: 'Search' }));
+  expect(screen.getByText(/Check the rules version and time range/)).toBeVisible();
+  expect(download()).toBeNull();
+  expect(requested).toHaveLength(count);
   await view.user.click(screen.getByRole('button', { name: 'Reset' }));
   expect(version).toHaveValue('');
   expect(screen.getByLabelText('Outcome')).toHaveValue('');
   await waitFor(() => expect(requested.at(-1)?.search).not.toContain('outcome'));
+  fireEvent.change(screen.getByLabelText('Game'), { target: { value: 'gwent' } });
+  await view.user.selectOptions(screen.getByLabelText('Mode'), 'ai');
+  expect(download()).toHaveAttribute(
+    'href',
+    '/admin/api/games/gwent/history/download?dataset=recent&mode=ai',
+  );
+  await waitFor(() => expect(requested.at(-1)?.searchParams.get('mode')).toBe('ai'));
 });

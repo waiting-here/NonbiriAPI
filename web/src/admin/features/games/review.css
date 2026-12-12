@@ -1,0 +1,51 @@
+.admin-game-review {
+  min-width: 0;
+  display: grid;
+  gap: var(--nb-space-2);
+  container: game-review / inline-size;
+}
+.admin-game-review ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.admin-game-review li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--nb-space-1) var(--nb-space-4);
+  align-items: center;
+  padding-block: var(--nb-space-2);
+  font-size: var(--nb-font-size-sm);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.admin-game-review li + li {
+  border-top: 1px solid var(--nb-color-border);
+}
+.admin-game-review__pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) var(--nb-space-2);
+  align-items: baseline;
+  color: var(--nb-color-text-muted);
+}
+.admin-game-review__pair strong {
+  color: var(--nb-color-text);
+}
+.admin-game-review__conflict {
+  grid-column: 1 / -1;
+  color: var(--nb-color-warning);
+}
+.game-search {
+  min-inline-size: 0;
+  flex: 1 1 15rem;
+}
+.admin-game-money {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+@container game-review (width < 40rem) {
+  .admin-game-review li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

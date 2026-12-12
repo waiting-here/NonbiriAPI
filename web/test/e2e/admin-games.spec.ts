@@ -393,12 +393,24 @@ test('pausing games preserves unrelated edits and remembers the previous modules
     linklink: { enabled: false },
     rps: { enabled: false },
   });
+  for (const mode of Object.values(config.current.rps.modes)) expect(mode.enabled).toBe(false);
+  for (const spec of Object.values(config.current.linklink.specs)) expect(spec.enabled).toBe(false);
+  for (const game of [config.current.bidding, config.current.likes, config.current.gwent])
+    for (const mode of Object.values(game.modes)) expect(mode.enabled).toBe(false);
   await expect(page.getByText(/Enabled before the last pause/)).toContainText('Fishing');
   await fishing.click();
   await expect(page.getByLabel('Worm bait', { exact: true })).toHaveValue('4.25');
   await page.getByRole('button', { name: 'Done, keep draft', exact: true }).click();
   await page.reload();
   await expect(page.getByText(/Enabled before the last pause/)).toContainText('Fishing');
+  await page.getByRole('button', { name: 'Restore switches to draft' }).click();
+  await expect(page.getByLabel('Games master switch')).toBeChecked();
+  expect(config.patches).toHaveLength(1);
+  await page.getByRole('button', { name: 'Save game configuration' }).click();
+  await expect.poll(() => config.patches.length).toBe(2);
+  expect(config.current.rps).toEqual(INITIAL_CONFIG.rps);
+  expect(config.current.linklink).toEqual(INITIAL_CONFIG.linklink);
+  expect(config.current.fishing.bait_prices.worm).toEqual(INITIAL_CONFIG.fishing.bait_prices.worm);
 });
 
 test('admin validates quick amount count, duplicates and limits before saving the complete list', async ({
@@ -492,8 +504,11 @@ for (const scenario of [
       await trigger.click();
       const dialog = page.locator('.nb-expandable-panel:not([hidden])');
       await expect(dialog).toBeVisible();
-      for (const disclosure of await dialog.locator('details:not([open]) > summary').all())
-        await disclosure.click();
+      // The set of closed details shrinks on every click. Index the stable list instead.
+      for (const disclosure of await dialog.locator('details').all()) {
+        if (!(await disclosure.evaluate((node) => (node as HTMLDetailsElement).open)))
+          await disclosure.locator(':scope > summary').click();
+      }
       const unnamed = await dialog
         .locator('input:not([type="checkbox"])')
         .evaluateAll(
@@ -619,7 +634,9 @@ for (const width of [390, 1440]) {
       }
       await expect(
         page.getByText(
-          zh ? 'v1.4.3 暂不支持程序上传。' : 'Program uploads are unavailable in v1.4.3.',
+          zh
+            ? '目前只提供内置 AI 陪玩，不能上传或切换程序。'
+            : 'Only built-in AI companions are available. Uploading and switching programs is disabled.',
         ),
       ).toBeVisible();
       await expect(page.locator('input[type=file]')).toBeDisabled();
@@ -718,3 +735,203 @@ test('save all Blue Whale reward bands independently with the shared entry price
   await expect(entry('endless_first_clear_reward_a17')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('an unreadable save receipt retries the original operation and respects a newer revision', async ({
+  page,
+  context,
+}) => {
+  const config = {
+    current: structuredClone(INITIAL_CONFIG),
+    patches: [] as Record<string, unknown>[],
+  };
+  const guard = await prepare(context, page, config);
+  const attempts: { key: string; body: unknown }[] = [];
+  let receipt: GamesConfig;
+  await page.route('**/admin/api/games/config', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const req = route.request();
+    attempts.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() });
+    if (attempts.length === 1) {
+      receipt = applyPatch(config.current, req.postDataJSON());
+      config.current = structuredClone(receipt);
+      config.current.revision = '9';
+      config.current.fishing.bait_prices.worm = '8.125';
+      return fulfillJSON(route, { revision: receipt.revision });
+    }
+    return fulfillJSON(route, receipt);
+  });
+  await page.goto(ADMIN_ORIGIN + '/games');
+  const open = page.getByRole('button', { name: 'Fishing Game settings', exact: true });
+  await open.click();
+  const worm = page.getByLabel('Worm bait', { exact: true });
+  await worm.fill('4.75');
+  await page.getByRole('button', { name: 'Save all changes' }).click();
+  const retry = page.getByRole('button', { name: 'Retry original request' });
+  await expect(retry).toBeEnabled();
+  await expect(worm).toBeDisabled();
+  await expect(worm).toHaveValue('4.75');
+  await retry.click();
+  await expect(page.locator('.nb-expandable-panel:not([hidden])')).toHaveCount(0);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].key).toBeTruthy();
+  expect(attempts[1]).toEqual(attempts[0]);
+  await open.click();
+  await expect(worm).toHaveValue('8.125');
+  guard.assertNone();
+});
+
+for (const width of [344, 1440]) {
+  test(
+    'finds a Whale Haven setting, validates whole values and saves two groups at ' + width,
+    async ({ context, page }) => {
+      const zh = width === 344;
+      const game = {
+        current: structuredClone(INITIAL_CONFIG),
+        patches: [] as Record<string, unknown>[],
+      };
+      const guard = await prepare(context, page, game, {
+        locale: zh ? 'zh' : 'en',
+        theme: zh ? 'dark' : 'light',
+      });
+      await page.setViewportSize({ width, height: 900 });
+      const values = {
+        lot_pearls: 5,
+        lot_gross_milli: 5000000,
+        platform_cut_bp: 300,
+        welfare_cut_bp: 300,
+        thursday_cut_bp: 300,
+        daily_exchange_pearls: 75,
+        conversion_min_bp: 8000,
+        conversion_base_bp: 9200,
+        conversion_max_bp: 12000,
+        mood_high_bonus_bp: 400,
+        sleep_bonus_bp: 500,
+        feed_silver_fish_base_pearls: 10,
+        feed_silver_fish_price_milli: 10000000,
+        feed_sweet_shrimp_base_pearls: 25,
+        feed_sweet_shrimp_price_milli: 25000000,
+        forage_visit_percent: 75,
+        forage_host_limit: 16,
+        guest_wage_bp: 2000,
+      };
+      const settings = {
+        revision: '17',
+        enabled: true,
+        exchange_enabled: true,
+        values,
+        fields: Object.keys(values).map((key) => {
+          const host = key === 'forage_host_limit',
+            visit = key === 'forage_visit_percent';
+          const wages = key === 'guest_wage_bp';
+          const cut = key.endsWith('_cut_bp');
+          return {
+            key,
+            unit: host
+              ? 'households'
+              : visit
+                ? 'whole_percent'
+                : key.endsWith('_bp')
+                  ? 'percent'
+                  : key.endsWith('_milli')
+                    ? 'credits'
+                    : 'pearls',
+            group:
+              host || visit || wages
+                ? 'social'
+                : key.startsWith('feed_')
+                  ? 'feeding'
+                  : key.startsWith('conversion_')
+                    ? 'conversion'
+                    : 'exchange',
+            min: host ? 1 : 0,
+            max: host ? 128 : visit ? 100 : 1_000_000_000,
+            zh: host
+              ? '每次最多查看几户邻居'
+              : visit
+                ? '自动觅食时先找邻居的概率'
+                : wages
+                  ? '客鲸工资分成'
+                  : cut
+                    ? '兑换抽成 ' + key
+                    : key,
+            en: host
+              ? 'Open homes to check per search'
+              : visit
+                ? 'Chance to try a neighbor first'
+                : wages
+                  ? 'Guest share of production'
+                  : key.replaceAll('_', ' '),
+          };
+        }),
+      };
+      const patches: unknown[] = [];
+      await page.route('**/admin/api/games/whale-haven/config', async (route) => {
+        if (route.request().method() === 'PATCH') {
+          const patch = route.request().postDataJSON();
+          patches.push(patch);
+          settings.revision = '18';
+          Object.assign(values, patch.values);
+        }
+        await fulfillJSON(route, settings);
+      });
+      await page.goto(ADMIN_ORIGIN + '/games');
+      const directory = page.getByRole('searchbox');
+      await directory.fill(zh ? '串门' : 'forage');
+      await expect(page.locator('.admin-game-row')).toHaveCount(0);
+      await page.getByRole('link', { name: zh ? '鲸鱼湾小筑' : 'Whale Haven' }).click();
+      const search = page.getByRole('searchbox', {
+        name: zh ? '查找小筑设置' : 'Find a Whale Haven setting',
+      });
+      await search.fill(zh ? '邻居' : 'forage');
+      const visit = page.locator('[name="forage_visit_percent"]');
+      const homes = page.locator('[name="forage_host_limit"]');
+      await expect(visit).toHaveValue('75');
+      await expect(homes).toHaveValue('16');
+      const save = page.getByRole('button', {
+        name: zh ? '保存设置' : 'Save settings',
+        exact: true,
+      });
+      await visit.fill('100.5');
+      await expect(save).toBeDisabled();
+      await visit.fill('100');
+      await homes.fill('0');
+      await expect(save).toBeDisabled();
+      const filter = page.getByRole('combobox', { name: zh ? '筛选参数' : 'Filter settings' });
+      await filter.selectOption('invalid');
+      await homes.focus();
+      await homes.selectText();
+      await homes.pressSequentially('128');
+      await expect(homes).toHaveValue('128');
+      await filter.selectOption('all');
+      await expect(save).toBeEnabled();
+      const visual = process.env.NONBIRI_VISUAL_DIR;
+      if (visual)
+        await page.screenshot({ path: visual + '/haven-' + width + '.png', fullPage: true });
+      await search.fill('platform_cut_bp');
+      const cut = page.locator('[name="platform_cut_bp"]');
+      await expect(cut).toHaveValue('3');
+      await cut.fill('0.01');
+      await search.fill(zh ? '邻居' : 'forage');
+      await visit.fill('0');
+      await page.getByRole('button', { name: zh ? '查看改动' : 'View changes' }).click();
+      const review = page.locator('#whale-review details[open]');
+      await expect(review.locator('li')).toHaveCount(3);
+      await expect(review).toContainText('0.01%');
+      await expect(review).toContainText('75%');
+      if (visual)
+        await page.screenshot({ path: visual + '/haven-review-' + width + '.png', fullPage: true });
+      await save.click();
+      await expect.poll(() => patches.length).toBe(1);
+      expect(patches[0]).toEqual({
+        expected_revision: '17',
+        values: { platform_cut_bp: 1, forage_host_limit: 128, forage_visit_percent: 0 },
+      });
+      await expect(visit).toHaveValue('0');
+      await expect(save).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      guard.assertNone();
+    },
+  );
+}
