@@ -683,10 +683,14 @@ button .game-money__unit {
 .game-actionbar__cost {
   display: grid;
   gap: 0.1rem;
-  min-width: 0;
-  white-space: nowrap;
+  flex: 0 0 auto;
+  max-width: 48%;
+  overflow-wrap: anywhere;
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
+}
+.game-actionbar__cost .game-money {
+  white-space: normal;
 }
 .game-actionbar__cost strong {
   font-size: var(--nb-font-size-md);

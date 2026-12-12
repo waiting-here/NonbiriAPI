@@ -1,3 +1,4 @@
+import { watchGameMedia } from '../common/media';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { conchRewardCopy, feedDisplayName, unlockPriceText, useWhaleText } from './copy';
@@ -67,8 +68,7 @@ function useSmallViewport() {
     if (typeof window.matchMedia !== 'function') return;
     const media = window.matchMedia('(max-width:860px)');
     const change = () => setSmall(media.matches);
-    media.addEventListener('change', change);
-    return () => media.removeEventListener('change', change);
+    return watchGameMedia(media, change);
   }, []);
   return small;
 }

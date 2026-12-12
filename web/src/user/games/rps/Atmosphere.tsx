@@ -1,10 +1,10 @@
+import { watchGameMedia } from '../common/media';
 import { useSyncExternalStore, type CSSProperties } from 'react';
 
 const query = '(width < 48rem)';
 function subscribeSize(changed: () => void) {
   const media = window.matchMedia?.(query);
-  media?.addEventListener('change', changed);
-  return () => media?.removeEventListener('change', changed);
+  return watchGameMedia(media, changed);
 }
 
 export function Atmosphere({ count }: { readonly count: string | null }) {

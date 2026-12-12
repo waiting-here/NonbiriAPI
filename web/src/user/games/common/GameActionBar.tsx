@@ -1,3 +1,4 @@
+import { watchGameMedia } from './media';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -5,8 +6,7 @@ import { useTranslation } from 'react-i18next';
 const mobileQuery = '(width < 40rem)';
 function subscribeSize(changed: () => void) {
   const media = window.matchMedia?.(mobileQuery);
-  media?.addEventListener('change', changed);
-  return () => media?.removeEventListener('change', changed);
+  return watchGameMedia(media, changed);
 }
 
 export function GameActionBar({ cost, children }: { cost: ReactNode; children: ReactNode }) {
