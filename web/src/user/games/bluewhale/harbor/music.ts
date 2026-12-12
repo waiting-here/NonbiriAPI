@@ -1,6 +1,12 @@
-import { musicUrls } from '../../common/audio/assets';
+const musicUrls = {
+  lobby: new URL('./music/harbor-lobby.mp3', import.meta.url).href,
+  battle: new URL('./music/harbor-battle.mp3', import.meta.url).href,
+  accelerated: new URL('./music/harbor-accelerated.mp3', import.meta.url).href,
+  win: new URL('./music/harbor-win.mp3', import.meta.url).href,
+  draw: new URL('./music/harbor-draw.mp3', import.meta.url).href,
+};
 
-export type HarborTrack = 'lobby' | 'battle' | 'accelerated';
+export type HarborTrack = keyof typeof musicUrls;
 
 type NetworkConnection = {
   readonly saveData?: boolean;
@@ -18,7 +24,7 @@ function isConstrainedNetwork(): boolean {
 }
 
 async function readTrack(track: HarborTrack): Promise<ArrayBuffer> {
-  const response = await fetch(musicUrls.light[track]);
+  const response = await fetch(musicUrls[track]);
   if (!response.ok) throw new Error('Music unavailable: ' + track);
   return response.arrayBuffer();
 }
@@ -30,7 +36,7 @@ type MusicVoice = {
   retiring: boolean;
 };
 
-export class LikesMusic {
+export class HarborMusic {
   private readonly buffers = new Map<HarborTrack, Promise<AudioBuffer>>();
   private readonly failed = new Set<HarborTrack>();
   private readonly voices = new Set<MusicVoice>();
@@ -72,6 +78,9 @@ export class LikesMusic {
         .then((bytes) => this.ctx.decodeAudioData(bytes))
         .then((decoded) => {
           this.failed.delete(track);
+          // The looping source holds the finale while it plays. Don't pin another
+          // two full stereo buffers for the rest of the session.
+          if (track === 'win' || track === 'draw') this.buffers.delete(track);
           return decoded;
         })
         .catch((error) => {
@@ -147,7 +156,7 @@ export class LikesMusic {
     const beatIndex = Math.max(0, Math.ceil((now + 0.025 - this.epoch) / beat));
     const start = this.epoch + beatIndex * beat;
     const end = start + beat;
-    // All three Likes arrangements have the same 192-beat loop. Source offsets
+    // All harbor arrangements share the same 192-beat loop. Source offsets
     // and gain envelopes share the audio clock, including across a loop boundary.
     for (const v of this.voices) {
       if (v.start > now && v.start >= start - 0.00001) {

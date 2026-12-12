@@ -43,6 +43,7 @@ import { techPage } from './tech';
 import { loadArt, paint } from './art';
 import { rememberPose } from './motion';
 import { defaultVolume, HarborAudio, type VolumeLevels } from './audio';
+import type { HarborTrack } from './music';
 
 const $ = (id: string) => document.getElementById(id)!;
 const escapeText = (s: string) =>
@@ -242,11 +243,18 @@ function triggerDash() {
   lastHud = -100;
   updateHud();
 }
+function currentTrack(): HarborTrack {
+  if (screen === 'sailing' && run) return run.hasBoss ? 'accelerated' : 'battle';
+  if (screen === 'finish') {
+    // A dive can end in defeat after the standard voyage has already been won.
+    if (run?.phase === 'won') return 'win';
+    if (run?.phase === 'lost') return 'draw';
+  }
+  return 'lobby';
+}
 function syncSound() {
-  const sailing = screen === 'sailing' ? run : undefined;
-  const track = sailing ? (sailing.hasBoss ? 'accelerated' : 'battle') : 'lobby';
   const audible = prefs.sound && !document.hidden && !viewport.portrait && !suspended;
-  audio.present(track, !!sailing && panel !== 'none', audible, prefs);
+  audio.present(currentTrack(), screen === 'sailing' && panel !== 'none', audible, prefs);
 }
 function syncClock() {
   syncSound();
