@@ -161,6 +161,11 @@ func TestPartialWhaleSettingsConvertAtomically(t *testing.T) {
 	if err != nil || len(history) != 2 || history[0].AtMS != 12 || !history[0].Settings.Enabled || history[0].Settings.Value("visit_grams_per_pearl") != 15 || history[1].AtMS != 13 || history[1].Settings.Enabled || history[1].Settings.Value("visit_grams_per_pearl") != config.Defaults().Value("visit_grams_per_pearl") {
 		t.Fatal("economic epochs changed", err)
 	}
+	for _, epoch := range history {
+		if epoch.Settings.Value("forage_visit_percent") != 75 || epoch.Settings.Value("forage_host_limit") != 16 {
+			t.Fatal("missing foraging defaults", epoch.AtMS)
+		}
+	}
 	var note string
 	if err := tx.QueryRow("SELECT json_extract(document,'$.note') FROM whale_haven_settings WHERE revision=2").Scan(&note); err != nil || note != "preserved" {
 		t.Fatal("unrelated field changed", err)
@@ -629,11 +634,11 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 		t.Fatal(err)
 	}
 
-	// Historical Whale Haven settings lacking the 6 chazuke fields, plus an active visit row.
+	// Historical Whale Haven settings before chazuke and foraging controls, plus an active visit row.
 	legacySettings := config.Defaults()
 	legacySettings.Enabled = true
 	legacySettings.Values["visit_grams_per_pearl"] = 15
-	for _, k := range []string{"feed_chazuke_price_milli", "feed_chazuke_mood", "feed_chazuke_affection", "feed_chazuke_grams", "feed_chazuke_base_pearls", "feed_chazuke_digest_seconds"} {
+	for _, k := range []string{"feed_chazuke_price_milli", "feed_chazuke_mood", "feed_chazuke_affection", "feed_chazuke_grams", "feed_chazuke_base_pearls", "feed_chazuke_digest_seconds", "forage_visit_percent", "forage_host_limit"} {
 		delete(legacySettings.Values, k)
 	}
 	rawSettings, err := json.Marshal(legacySettings)
@@ -765,6 +770,9 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 	gotSettings, gotRev, err := config.Read(t.Context(), verifyTx)
 	if err != nil || gotRev != 2 || !gotSettings.Enabled || gotSettings.Value("visit_grams_per_pearl") != 15 || gotSettings.Value("feed_chazuke_price_milli") != 20000000 || gotSettings.Value("feed_chazuke_base_pearls") != 20 {
 		t.Fatalf("whale haven settings backfill mismatch: rev=%d settings=%+v err=%v", gotRev, gotSettings, err)
+	}
+	if gotSettings.Value("forage_visit_percent") != 75 || gotSettings.Value("forage_host_limit") != 16 {
+		t.Fatal("legacy automatic visit behavior changed")
 	}
 	var chazukeVisited float64
 	if err := verifyTx.QueryRow(`SELECT chazuke_eaten_grams FROM whale_haven_visits WHERE guest_id=?`, activeID).Scan(&chazukeVisited); err != nil || chazukeVisited != 0 {

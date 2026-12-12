@@ -157,6 +157,8 @@ func catalog() []Field {
 	add("guest_sneak_mg_per_second", "客鲸蹭饭速度", "Guest snacking speed", "grams_per_second", 6, 1, 1000000)
 	add("guest_worker_mg_per_second", "客鲸工作速度", "Guest working speed", "grams_per_second", 14, 1, 1000000)
 	add("guest_full_grams", "客鲸吃饱离开用量", "Feed until guest departure", "grams", 28, 1, 10000)
+	add("forage_visit_percent", "自动觅食时先找邻居的概率", "Chance to try a neighbor first", "whole_percent", 75, 0, 100)
+	add("forage_host_limit", "每次最多查看几户邻居", "Open homes to check per search", "households", 16, 1, 128)
 	points("visit_satiety_threshold", "有余粮时串门饱食阈值", "Visit satiety threshold with food at home", 80)
 	add("treat_cost_grams", "招待分粮", "Feed spent on a treat", "grams", 20, 0, 10000)
 	points("hire_mood", "雇佣心情", "Hiring mood", 4)
