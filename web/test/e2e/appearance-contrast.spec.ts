@@ -1,7 +1,7 @@
 import { creditDisplayFixtures } from './credit-display-fixtures';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import { USER_ORIGIN } from './ports';
 import { ALL_APPEARANCES, appearanceFixtures } from './appearance-fixtures';
 import { contrastFailures, pixelContrastSamples } from './appearance-contrast';
@@ -20,6 +20,20 @@ const PAGES = [
   ['/steward?tab=maintenance', 'steward', '.nb-panel--danger'],
   ['/privacy', 'privacy', '.legal-layout__body'],
 ];
+
+// Match each text box with the pixels behind that same box, including
+// portrait space and late-loaded backdrop styles.
+async function settleScene(page: Page, design: string) {
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', design);
+  if (design !== 'default') {
+    const stage = page.locator('.nb-user-shell > .nb-art-stage');
+    await expect(stage).not.toBeEmpty();
+    await stage.locator('img').evaluateAll(async (images) => {
+      await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
+    });
+  }
+  await page.evaluate(() => document.fonts.ready);
+}
 
 const enabled = Boolean(process.env.NONBIRI_APPEARANCE_AUDIT);
 const designs = ALL_APPEARANCES.filter((design) => design !== 'default');
@@ -56,12 +70,8 @@ for (const intensity of ['vivid', 'balanced', 'focus'])
               'data-appearance-intensity',
               intensity,
             );
-            if (path !== '/privacy')
-              await expect(page.locator('html')).toHaveAttribute('data-appearance', design);
-            await page.locator('.nb-art-stage img').evaluateAll(async (images) => {
-              await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
-            });
-            await page.evaluate(() => document.fonts.ready);
+            if (path !== '/privacy') await settleScene(page, design);
+            else await page.evaluate(() => document.fonts.ready);
             const estimate = await contrastFailures(page);
             await page.screenshot({
               path: resolve(images, label + '.jpg'),
@@ -131,8 +141,8 @@ for (const intensity of ['vivid', 'balanced', 'focus'])
             const region = page.locator(selector).first();
             await expect(region).toBeVisible();
             await expect(region.locator('.credit-number__fraction').first()).toBeVisible();
+            await settleScene(page, design);
             await region.evaluate((element) => element.scrollIntoView({ block: 'center' }));
-            await page.evaluate(() => document.fonts.ready);
             if (label === 'credits') {
               const signs = await page.locator('.credit-change').evaluateAll((elements) =>
                 elements.map((element) => ({

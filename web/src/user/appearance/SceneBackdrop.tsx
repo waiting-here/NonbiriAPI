@@ -9,12 +9,10 @@ import {
 } from '../activities/gacha/special-scenes';
 import { artSourceSet, highResolutionArt } from '../activities/gacha/art-resolution';
 import { portraits, wallpaperCrop, type WallpaperTheme } from './wallpaper-animation';
-import { useArtworkPolicy } from '@shared/artwork/context';
 import { useBackgroundPlayback } from './playback-context';
-import { ArtworkStage } from './stage';
 import { startBackground } from './start-background';
 import { useStageSize } from './stage-size';
-import { defaultMoment, momentByKey, momentArtworkKeys, type MomentArtwork } from './moments';
+import { defaultMoment, momentByKey, type MomentArtwork } from './moments';
 
 const LunarBackdrop = lazy(() => import('./LunarBackdrop'));
 
@@ -22,26 +20,14 @@ const colorMode = (): WallpaperTheme =>
   document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 
 export function AppearanceBackdrop({ selected, moment }: { selected: string; moment?: string }) {
-  const policy = useArtworkPolicy();
-  if (selected === 'default' || !policy.allowed('appearance:' + selected)) return null;
-  const choice = momentByKey.get(moment ?? '') ?? defaultMoment;
-  const artwork = policy.allowed(momentArtworkKeys(choice)) ? choice : defaultMoment;
-  const lunar = selected === 'heart-moment' ? lunarMoment(artwork.key) : undefined;
+  if (selected !== 'heart-moment') return <Wallpaper key={selected} selected={selected} />;
+  const artwork = momentByKey.get(moment ?? '') ?? defaultMoment;
+  const lunar = lunarMoment(artwork.key);
+  if (!lunar) return <MomentBackdrop key={artwork.key} moment={artwork.key} />;
   return (
-    <ArtworkStage
-      group={selected === 'heart-moment' && !artwork.card && !lunar}
-      lunar={!!lunar || isLunarTheme(selected)}
-    >
-      {lunar ? (
-        <Suspense fallback={null}>
-          <LunarMoment key={artwork.key} {...lunar} moment={artwork} />
-        </Suspense>
-      ) : selected === 'heart-moment' ? (
-        <MomentBackdrop key={artwork.key} moment={artwork.key} />
-      ) : (
-        <Wallpaper key={selected} selected={selected} />
-      )}
-    </ArtworkStage>
+    <Suspense fallback={null}>
+      <LunarMoment key={artwork.key} {...lunar} moment={artwork} />
+    </Suspense>
   );
 }
 
