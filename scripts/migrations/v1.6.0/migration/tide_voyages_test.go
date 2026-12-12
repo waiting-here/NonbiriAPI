@@ -29,6 +29,9 @@ func TestSchema63ClosesUnfinishedVoyagesAndRefundsOnce(t *testing.T) {
 	defer store.Close()
 	dbtest.RestoreSchema63Fixture(t, store.DB())
 	assertRetainedManifest(t, store.DB(), legacyddl.Schema63ManifestHash)
+	mustExec(t, store.DB(), `UPDATE site_config SET value='0',updated_at=88 WHERE key='game_bluewhale_express_first_reward_a8_milli';
+ UPDATE site_config SET value='4521001',updated_at=95 WHERE key='game_bluewhale_voyage_first_reward_a8_milli';
+ DELETE FROM site_config WHERE key='game_bluewhale_endless_first_reward_a8_milli'`)
 	mustExec(t, store.DB(), `INSERT OR REPLACE INTO worker_checkpoints(worker_key,cursor_text,generation,attempt_count,next_attempt_at,last_error_class,last_success_at,updated_at)
       VALUES('lifecycle_retention_v1','[{"domain":"governance","code":"invariant_violation"},{"domain":"bidding","code":"deadline_exceeded"}]',9,2,180,'invariant_violation',100,120)`)
 	insertVoyageUser(t, store.DB())
@@ -49,6 +52,11 @@ func TestSchema63ClosesUnfinishedVoyagesAndRefundsOnce(t *testing.T) {
  VALUES('bw_BBBBBBBBBBBBBBBBBBBBBQ',91,'escort',0,42,'playing',0,0,0,0,zeroblob(16),100,86500,NULL,NULL,NULL),
  ('bw_CCCCCCCCCCCCCCCCCCCCCg',91,'express',4,42,'sealed',0,0,0,0,zeroblob(16),100,86500,'{}',120,NULL),
  ('bw_DDDDDDDDDDDDDDDDDDDDDw',91,'voyage',9,42,'completed',0,0,0,0,zeroblob(16),100,86500,NULL,NULL,125)`)
+	mustExec(t, store.DB(), `INSERT INTO game_bluewhale_bests(rank_seq,user_id,session_id,mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,build,live,previous,achieved_at)
+ VALUES(991,91,'bw_DDDDDDDDDDDDDDDDDDDDDw','voyage',9,-9,-1,0,0,15000,-55000,'',0,-1,125)`)
+	if _, err = store.DB().Exec(`UPDATE game_bluewhale_sessions SET challenge=11 WHERE id=?`, sealed); err == nil {
+		t.Fatal("released fixture already accepted A11")
+	}
 	if err = store.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +109,31 @@ func TestSchema63ClosesUnfinishedVoyagesAndRefundsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer current.Close()
+	for mode, want := range map[string]struct {
+		amount  string
+		updated int64
+	}{"express": {"0", 88}, "voyage": {"4521001", 95}, "endless": {"1000000", 0}} {
+		for _, level := range []int{8, 11, 14, 17} {
+			key := fmt.Sprintf("game_bluewhale_%s_first_reward_a%d_milli", mode, level)
+			var amount string
+			var at int64
+			err = current.DB().QueryRow(`SELECT value,updated_at FROM site_config WHERE key=?`, key).Scan(&amount, &at)
+			if err != nil || amount != want.amount || at != want.updated {
+				t.Fatal("advanced reward inheritance", key, amount, at, err)
+			}
+		}
+	}
+	// An A20 write exercises the widened checks on an upgraded database.
+	// It must not renumber a historical result or reset the record sequence.
+	mustExec(t, current.DB(), `INSERT INTO game_bluewhale_sessions(id,user_id,mode,challenge,seed,status,price_milli,general_paid_milli,game_paid_milli,first_reward_milli,ledger_rows_remaining,created_at,expires_at,terminal_at)
+ VALUES('bw_EEEEEEEEEEEEEEEEEEEEEA',91,'voyage',20,42,'completed',0,0,0,0,zeroblob(16),200,86600,230)`)
+	mustExec(t, current.DB(), `INSERT INTO game_bluewhale_bests(user_id,session_id,mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,build,live,previous,achieved_at)
+ VALUES(91,'bw_EEEEEEEEEEEEEEEEEEEEEA','voyage',20,-20,-1,0,0,16000,-65000,'',0,-1,230)`)
+	var sequence string
+	err = current.DB().QueryRow(`SELECT group_concat(rank_seq || '/' || lane || '/' || neg_score, ',' ORDER BY rank_seq) FROM game_bluewhale_bests WHERE user_id=91`).Scan(&sequence)
+	if err != nil || sequence != "991/9/-55000,992/20/-65000" {
+		t.Fatal("retained and new voyage ranks", sequence, err)
+	}
 	var held string
 	err = current.DB().QueryRow(`SELECT group_concat(json_extract(value,'$.domain') || '/' || json_extract(value,'$.code'), ',')
  FROM worker_checkpoints, json_each(cursor_text)

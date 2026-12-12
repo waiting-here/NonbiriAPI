@@ -2,9 +2,7 @@ package bluewhale
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -58,14 +56,14 @@ func TestStandardAndDiveIndependentCommitAndRecovery(t *testing.T) {
 	f := newFixture(t)
 	who := Identity{UserID: f.user}
 	for _, mode := range []string{"voyage", "express", "escort", "bossrush", "endless"} {
-		if _, e := f.s.StartChallenge(f.ctx, f.user, mode, 1, "forged-challenge-start-01"); !errors.Is(e, ErrInvalid) {
+		if _, e := f.startChallenge(mode, 1, "forged-challenge-start-01"); !errors.Is(e, ErrInvalid) {
 			t.Fatal(mode, e)
 		}
 	}
-	if _, e := f.s.Start(f.ctx, f.user, "endless", "forged-dive-start-direct"); !errors.Is(e, ErrInvalid) {
+	if _, e := f.start("endless", "forged-dive-start-direct"); !errors.Is(e, ErrInvalid) {
 		t.Fatal(e)
 	}
-	v, e := f.s.Start(f.ctx, f.user, "voyage", "whale-standard-dive-01")
+	v, e := f.start("voyage", "whale-standard-dive-01")
 	if e != nil || v.EndlessReward != "1000" {
 		t.Fatal(v, e)
 	}
@@ -108,7 +106,7 @@ func TestStandardAndDiveIndependentCommitAndRecovery(t *testing.T) {
 	if _, e = f.s.Module().RecoverBeforeListen(f.ctx, f.now.Load()/1000, 10, time.Now().Add(time.Second)); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = f.s.Start(f.ctx, f.user, "voyage", "cannot-restart-standard"); !errors.Is(e, ErrConflict) {
+	if _, e = f.start("voyage", "cannot-restart-standard"); !errors.Is(e, ErrConflict) {
 		t.Fatal(e)
 	}
 	for range 2 {
@@ -152,7 +150,7 @@ func TestFirstKingFromCommandsRepeatedUpgradeAndDiscard(t *testing.T) {
 	f := newFixture(t)
 	f.s.seed = func() (uint32, error) { return 42, nil }
 	who := Identity{UserID: f.user}
-	v, err := f.s.Start(f.ctx, f.user, "bossrush", "real-king-committed-commands")
+	v, err := f.start("bossrush", "real-king-committed-commands")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +195,7 @@ func TestRepeatCheckpointReleasesUnusedCapacityAndZeroRewardUnlocks(t *testing.T
 	f.exec(`UPDATE site_config SET value='0' WHERE key IN ('game_bluewhale_price_milli','game_bluewhale_endless_first_reward_milli')`)
 	f.result(replay.Result{Won: true, Score: 789, Ticks: 126, Snapshot: []byte(`{"phase":"won"}`)})
 	for i, key := range []string{"repeat-checkpoint-start-1", "repeat-checkpoint-start-2"} {
-		v, e := f.s.Start(f.ctx, f.user, "voyage", key)
+		v, e := f.start("voyage", key)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -213,7 +211,7 @@ func TestRepeatCheckpointReleasesUnusedCapacityAndZeroRewardUnlocks(t *testing.T
 		f.now.Add(61000)
 	}
 	f.exec(`UPDATE site_config SET value='0' WHERE key='game_bluewhale_express_first_reward_milli'`)
-	v, e := f.s.Start(f.ctx, f.user, "express", "zero-first-award-keeps-unlock")
+	v, e := f.start("express", "zero-first-award-keeps-unlock")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -221,7 +219,7 @@ func TestRepeatCheckpointReleasesUnusedCapacityAndZeroRewardUnlocks(t *testing.T
 	if e != nil || !c.FirstClear || c.Reward != "0" {
 		t.Fatal(c, e)
 	}
-	if _, e = f.s.StartChallenge(f.ctx, f.user, "express", 1, "zero-award-next-challenge"); e != nil {
+	if _, e = f.startChallenge("express", 1, "zero-award-next-challenge"); e != nil {
 		t.Fatal(e)
 	}
 	if general, game := f.balances(); general != 101000 || game != 3000 {
@@ -232,7 +230,7 @@ func TestRepeatCheckpointReleasesUnusedCapacityAndZeroRewardUnlocks(t *testing.T
 func TestClosedDivePreservesTwoMilestonesAndReturnsLateReceipts(t *testing.T) {
 	f := newFixture(t)
 	who := Identity{UserID: f.user}
-	v, err := f.s.Start(f.ctx, f.user, "voyage", "tide-cancel-voyage-ticket")
+	v, err := f.start("voyage", "tide-cancel-voyage-ticket")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +298,7 @@ func TestRuleClosuresAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
 	who := Identity{UserID: f.user}
 	seal := func(mode string, level int) View {
 		t.Helper()
-		v, err := f.s.Start(f.ctx, f.user, mode, "start-multiple-old-slots-"+mode)
+		v, err := f.start(mode, "start-multiple-old-slots-"+mode)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -330,7 +328,7 @@ func TestRuleClosuresAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	live, err := f.s.Start(f.ctx, f.user, "voyage", "current-unaffected-old-tide-control")
+	live, err := f.start("voyage", "current-unaffected-old-tide-control")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,21 +420,17 @@ func TestRuleClosuresAcrossSealedSlotsAndActiveVoyage(t *testing.T) {
 func TestRulesChangeClosesDiveBeforeFirstVoluntarySeal(t *testing.T) {
 	f := newFixture(t)
 	f.s.seed = func() (uint32, error) { return 42, nil }
-	v, e := f.s.Start(f.ctx, f.user, "voyage", "rules-change-standard-checkpoint")
+	v, e := f.start("voyage", "rules-change-standard-checkpoint")
 	if e != nil {
 		t.Fatal(e)
 	}
-	raw, e := os.ReadFile("replay/testdata/voyage-42.json")
-	if e != nil {
-		t.Fatal(e)
-	}
-	var input struct{ Body json.RawMessage }
-	if e = json.Unmarshal(raw, &input); e != nil {
-		t.Fatal(e)
-	}
+	// Use the released seed 42 checkpoint's settlement fields, independent
+	// of the current engine's resume format and command sequence.
+	f.result(replay.Result{Won: true, Score: 413380, BattleScore: 410260, Ticks: 97301, SegmentTicks: 97301,
+		Snapshot: []byte(`{"version":2,"phase":"won","mode":"voyage","score":410260,"ticks":97301,"voyage":{"seed":42,"challenge":0,"standard":{"progress":4,"score":413380,"ticks":97301,"centis":162168}}}`)})
 	f.now.Add(2000000)
 	who := Identity{UserID: f.user}
-	v, e = f.s.Checkpoint(f.ctx, who, v.ID, input.Body)
+	v, e = f.s.Checkpoint(f.ctx, who, v.ID, pickBody)
 	if e != nil || v.Mode != "endless" || v.Standard == nil || v.Mark != nil || v.Segment != 1 {
 		t.Fatal(v, e)
 	}

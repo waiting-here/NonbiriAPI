@@ -23,9 +23,17 @@ import (
 
 func (s *Service) registerRoutes(r host.Registrars) error {
 	if err := r.User.RegisterUserRoute("POST", "/api/games/bluewhale/sessions", func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
+		if !currentRules(w, request) {
+			return
+		}
 		var body struct {
-			Mode      string                    `json:"mode"`
-			Challenge httpapi.RequestField[int] `json:"challenge"`
+			Mode          string                       `json:"mode"`
+			Challenge     httpapi.RequestField[int]    `json:"challenge"`
+			ExpectedPrice httpapi.RequestField[string] `json:"expected_price"`
+			Replace       httpapi.RequestField[struct {
+				ID      string                    `json:"id"`
+				Segment httpapi.RequestField[int] `json:"segment"`
+			}] `json:"replace"`
 		}
 		if !decode(w, request, &body) {
 			return
@@ -35,7 +43,19 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 			respond(w, nil, ErrInvalid)
 			return
 		}
-		v, err := s.StartChallenge(request.Context(), p.UserID, body.Mode, body.Challenge.Value, keys[0])
+		input := StartRequest{Mode: body.Mode, Challenge: body.Challenge.Value}
+		if body.ExpectedPrice.Set {
+			input.ExpectedPrice = &body.ExpectedPrice.Value
+		}
+		if body.Replace.Set {
+			target := body.Replace.Value
+			if !target.Segment.Set {
+				respond(w, nil, ErrInvalid)
+				return
+			}
+			input.Replace = &Replacement{ID: target.ID, Segment: target.Segment.Value}
+		}
+		v, err := s.Start(request.Context(), p.UserID, input, keys[0])
 		respond(w, v, err)
 	}); err != nil {
 		return err
@@ -74,13 +94,22 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 	}); err != nil {
 		return err
 	}
-	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/abandon", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+	// Check the page's rule version before reading any replay or touching
+	// the save. Reads remain available across an upgrade.
+	write := func(action string, handler func(http.ResponseWriter, *http.Request, Identity)) error {
+		return r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/"+action, func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+			if !currentRules(w, request) {
+				return
+			}
+			identity, ok := segmentIdentity(w, request, p)
+			if ok {
+				handler(w, request, identity)
+			}
+		})
+	}
+	if err := write("abandon", func(w http.ResponseWriter, request *http.Request, identity Identity) {
 		var body struct{}
 		if !decode(w, request, &body) {
-			return
-		}
-		identity, ok := segmentIdentity(w, request, p)
-		if !ok {
 			return
 		}
 		v, err := s.Abandon(request.Context(), identity, request.PathValue("id"))
@@ -88,37 +117,20 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 	}); err != nil {
 		return err
 	}
-	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/checkpoint", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
-		body, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: replay.MaxBodyBytes})
-		if err != nil {
-			respond(w, nil, err)
-			return
+	for _, action := range []string{"checkpoint", "seal", "finish"} {
+		if err := write(action, func(w http.ResponseWriter, request *http.Request, identity Identity) {
+			body, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: replay.MaxBodyBytes})
+			if err != nil {
+				respond(w, nil, err)
+				return
+			}
+			v, err := s.submit(request.Context(), identity, request.PathValue("id"), body, action)
+			respond(w, v, err)
+		}); err != nil {
+			return err
 		}
-		identity, ok := segmentIdentity(w, request, p)
-		if !ok {
-			return
-		}
-		v, err := s.Checkpoint(request.Context(), identity, request.PathValue("id"), body)
-		respond(w, v, err)
-	}); err != nil {
-		return err
 	}
-	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/seal", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
-		body, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: replay.MaxBodyBytes})
-		if err != nil {
-			respond(w, nil, err)
-			return
-		}
-		identity, ok := segmentIdentity(w, request, p)
-		if !ok {
-			return
-		}
-		v, err := s.Seal(request.Context(), identity, request.PathValue("id"), body)
-		respond(w, v, err)
-	}); err != nil {
-		return err
-	}
-	if err := r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/resume", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
+	return write("resume", func(w http.ResponseWriter, request *http.Request, identity Identity) {
 		raw, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: 65536})
 		if err == nil && len(bytes.TrimSpace(raw)) > 0 {
 			var body struct{}
@@ -137,28 +149,18 @@ func (s *Service) registerRoutes(r host.Registrars) error {
 			respond(w, nil, ErrInvalid)
 			return
 		}
-		identity, ok := segmentIdentity(w, request, p)
-		if !ok {
-			return
-		}
 		v, err := s.Resume(request.Context(), identity, request.PathValue("id"), keys[0])
 		respond(w, v, err)
-	}); err != nil {
-		return err
-	}
-	return r.Continuation.RegisterContinuationUserRoute("POST", "/api/games/bluewhale/sessions/{id}/finish", func(w http.ResponseWriter, request *http.Request, p resources.ContinuationUserPrincipal) {
-		body, err := httpapi.ReadBody(w, request, httpapi.BodyOptions{MaxBytes: replay.MaxBodyBytes})
-		if err != nil {
-			respond(w, nil, err)
-			return
-		}
-		identity, ok := segmentIdentity(w, request, p)
-		if !ok {
-			return
-		}
-		v, err := s.Finish(request.Context(), identity, request.PathValue("id"), body)
-		respond(w, v, err)
 	})
+}
+
+func currentRules(w http.ResponseWriter, request *http.Request) bool {
+	versions := request.URL.Query()["rules"]
+	if len(versions) != 1 || versions[0] != strconv.Itoa(replay.SnapshotVersion) {
+		respond(w, nil, ErrRulesChanged)
+		return false
+	}
+	return true
 }
 
 // Missing segment denotes the original recording, including pre-upgrade games.
@@ -201,6 +203,10 @@ func respond(w http.ResponseWriter, value any, err error) {
 			code, message = httperr.CodeMFARequired, "MFA verification is required"
 		case errors.Is(err, ErrInvalid), errors.Is(err, httpapi.ErrInvalid), errors.Is(err, replay.ErrInvalid):
 			code, message = httperr.CodeInvalidRequest, "invalid request"
+		case errors.Is(err, ErrRulesChanged):
+			code, message = httperr.CodeRefreshRequired, "refresh to use current game rules"
+		case errors.Is(err, ErrTicketPriceIncreased):
+			code, message = httperr.CodeTicketPriceIncreased, "ticket price increased"
 		case errors.Is(err, ErrConflict), errors.Is(err, idempotency.ErrConflict), errors.Is(err, idempotency.ErrInProgress):
 			code, message = httperr.CodeConflict, "refresh the current game"
 		case errors.Is(err, ErrNotFound):

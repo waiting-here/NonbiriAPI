@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 
-	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
 	"github.com/waiting-here/NonbiriAPI/internal/game/finance"
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 )
@@ -42,6 +41,17 @@ func CloseVoyageForRulesChangeTx(ctx context.Context, tx *sql.Tx, wallets financ
 	return finishVoyage(ctx, tx, wallets, &r, status, now)
 }
 
+// The offline close reads the last released checkpoint. Its version must
+// remain independent of the format used to resume newly started voyages.
+const releasedSnapshotVersion = 2
+
+type releasedMilestone struct {
+	Progress int `json:"progress"`
+	Score    int `json:"score"`
+	Ticks    int `json:"ticks"`
+	Centis   int `json:"centis"`
+}
+
 // Resume keeps the last verified snapshot and its score and elapsed time.
 // The first such snapshot is the completed standard voyage, even if the
 // client has since dived offline without sealing another segment.
@@ -53,14 +63,14 @@ func hasConfirmedDive(r record) bool {
 		Score   *int   `json:"score"`
 		Ticks   *int   `json:"ticks"`
 		Voyage  struct {
-			Seed      *uint32           `json:"seed"`
-			Challenge *int              `json:"challenge"`
-			Standard  *replay.Milestone `json:"standard"`
-			Milestone *replay.Milestone `json:"milestone"`
+			Seed      *uint32            `json:"seed"`
+			Challenge *int               `json:"challenge"`
+			Standard  *releasedMilestone `json:"standard"`
+			Milestone *releasedMilestone `json:"milestone"`
 		} `json:"voyage"`
 	}
 	if r.Standard == nil || r.Segment < 1 || len(r.CheckpointHash) != sha256.Size ||
-		json.Unmarshal(r.SnapshotRaw, &snapshot) != nil || snapshot.Version != replay.SnapshotVersion ||
+		json.Unmarshal(r.SnapshotRaw, &snapshot) != nil || snapshot.Version != releasedSnapshotVersion ||
 		snapshot.Voyage.Seed == nil || *snapshot.Voyage.Seed != r.Seed || snapshot.Voyage.Challenge == nil || *snapshot.Voyage.Challenge != r.Challenge ||
 		snapshot.Score == nil || *snapshot.Score != r.Score || snapshot.Ticks == nil || *snapshot.Ticks < 0 || (*snapshot.Ticks)/60 != r.ElapsedSeconds || centis(*snapshot.Ticks) != r.ElapsedCentis {
 		return false

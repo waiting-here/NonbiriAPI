@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
+	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/game/ranking"
 )
@@ -56,7 +57,7 @@ func (m RankMark) order() [6]int {
 // publishRank runs once per new milestone in the same transaction as its receipt.
 // The return value concerns the player's all-time best at this challenge level.
 func publishRank(ctx context.Context, tx *sql.Tx, user int64, session string, m RankMark, now int64) (bool, error) {
-	if !config.ValidMode(m.Mode) || m.Progress < 1 || m.Challenge < 0 || m.Challenge > 10 || !ranksByChallenge(m.Mode) && m.Challenge != 0 {
+	if !config.ValidMode(m.Mode) || m.Progress < 1 || m.Challenge < 0 || m.Challenge > replay.MaxChallenge || !ranksByChallenge(m.Mode) && m.Challenge != 0 {
 		return false, ErrInvalid
 	}
 	switch m.Mode {
@@ -90,28 +91,42 @@ func publishRank(ctx context.Context, tx *sql.Tx, user int64, session string, m 
 	return m.insert(ctx, tx, user, session, m.Challenge, now)
 }
 
-// For one player and lane, older records beaten by this mark can never win
-// a future window. Retain equal records in first-confirmed order until expiry.
-// Each surviving mark wins exactly when previous <= cutoff < achieved_at.
+// Earlier, weaker records cannot win any later window. A score dated
+// after this confirmation still matters when this one expires first.
+// For normally ordered scores, previous is the time of the closest better
+// or equal result. A reversed confirmation uses the earliest non-lifetime
+// boundary (0) and is compared with the player's other scores at read time.
 func (m RankMark) insert(ctx context.Context, tx *sql.Tx, user int64, session string, lane int, now int64) (bool, error) {
 	k := m.order()
-	_, err := tx.ExecContext(ctx, `DELETE FROM game_bluewhale_bests WHERE user_id=? AND mode=? AND lane=? AND `+rankTuple+` > `+rankParams,
-		user, m.Mode, lane, k[0], k[1], k[2], k[3], k[4], k[5])
+	const ownLane = `user_id=? AND mode=? AND lane=? AND `
+	args := []any{user, m.Mode, lane, k[0], k[1], k[2], k[3], k[4], k[5]}
+	_, err := tx.ExecContext(ctx, `DELETE FROM game_bluewhale_bests WHERE `+ownLane+rankTuple+` > `+rankParams+` AND achieved_at<=?`,
+		append(args, now)...)
+	if err != nil {
+		return false, err
+	}
+	// Only future, weaker records can remain in that index range. They
+	// cannot win until the newly confirmed, stronger result ages out.
+	_, err = tx.ExecContext(ctx, `UPDATE game_bluewhale_bests SET previous=? WHERE `+ownLane+rankTuple+` > `+rankParams+` AND previous<>0 AND previous<?`,
+		now, user, m.Mode, lane, k[0], k[1], k[2], k[3], k[4], k[5], now)
 	if err != nil {
 		return false, err
 	}
 	var prev int64
-	err = tx.QueryRowContext(ctx, `SELECT achieved_at FROM game_bluewhale_bests WHERE user_id=? AND mode=? AND lane=?
- ORDER BY neg_challenge DESC,neg_progress DESC,overloads DESC,loss_tenths DESC,elapsed_centis DESC,neg_score DESC,rank_seq DESC LIMIT 1`, user, m.Mode, lane).Scan(&prev)
+	err = tx.QueryRowContext(ctx, `SELECT achieved_at FROM game_bluewhale_bests WHERE `+ownLane+rankTuple+` <= `+rankParams+` AND previous<>0
+ ORDER BY neg_challenge DESC,neg_progress DESC,overloads DESC,loss_tenths DESC,elapsed_centis DESC,neg_score DESC,rank_seq DESC LIMIT 1`, args...).Scan(&prev)
 	if errors.Is(err, sql.ErrNoRows) {
 		prev = -1
 	} else if err != nil {
 		return false, err
 	}
-	// An equal or stronger result confirmed this second expires at the exact
-	// same boundary. A backwards wall clock must not reject a valid settlement.
 	if prev >= now {
-		return false, nil
+		// An equal or stronger result confirmed this second expires at
+		// exactly the same time. Only earlier confirmations need a fallback.
+		if prev == now || now == 0 {
+			return false, nil
+		}
+		prev = 0
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO game_bluewhale_bests(user_id,session_id,mode,lane,neg_challenge,neg_progress,overloads,loss_tenths,elapsed_centis,neg_score,build,live,previous,achieved_at)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, user, session, m.Mode, lane, k[0], k[1], k[2], k[3], k[4], k[5], m.Build, m.Live, prev, now)
@@ -132,6 +147,17 @@ const rankSelect = `SELECT b.user_id,-b.neg_challenge,-b.neg_progress,b.overload
 const rankVisible = ` AND b.user_id NOT IN (SELECT id FROM users WHERE is_admin=1)`
 const rankOrder = ` ORDER BY b.neg_challenge,b.neg_progress,b.overloads,b.loss_tenths,b.elapsed_centis,b.neg_score,b.rank_seq LIMIT 20`
 
+// The indexed comparison is only needed for an out-of-order candidate.
+// It also handles a genuine predecessor at the Unix epoch.
+const rollingWinner = ` AND b.recent=1 AND b.previous<=? AND b.achieved_at>? AND b.achieved_at<=?
+ AND (b.previous<>0 OR b.rank_seq=(
+   SELECT other.rank_seq FROM game_bluewhale_bests other INDEXED BY idx_bluewhale_mine
+   WHERE other.user_id=b.user_id AND other.mode=b.mode AND other.lane=b.lane
+     AND other.recent=1 AND other.achieved_at>? AND other.achieved_at<=?
+   ORDER BY other.neg_challenge,other.neg_progress,other.overloads,other.loss_tenths,
+     other.elapsed_centis,other.neg_score,other.rank_seq LIMIT 1
+ ))`
+
 func (s *Service) Leaderboard(ctx context.Context, user int64, mode, challenge, window string) (Board, error) {
 	if window == "" {
 		window = "7d"
@@ -143,13 +169,13 @@ func (s *Service) Leaderboard(ctx context.Context, user int64, mode, challenge, 
 	out := Board{Mode: mode, Window: window, Rows: []RankRow{}}
 	if challenge != "" {
 		a, err := strconv.Atoi(challenge)
-		if err != nil || a < 0 || a > 10 || strconv.Itoa(a) != challenge || !ranksByChallenge(mode) {
+		if err != nil || a < 0 || a > replay.MaxChallenge || strconv.Itoa(a) != challenge || !ranksByChallenge(mode) {
 			return Board{}, ErrInvalid
 		}
 		lane = a
 		out.Challenge = &a
 	}
-	tx, nowMS, err := s.beginRead(ctx)
+	tx, _, err := s.beginRead(ctx)
 	if err != nil {
 		return Board{}, err
 	}
@@ -157,7 +183,9 @@ func (s *Service) Leaderboard(ctx context.Context, user int64, mode, challenge, 
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, user); err != nil {
 		return Board{}, err
 	}
-	out.AsOf = nowMS / 1000
+	// Authorization has established the read snapshot. A result committed
+	// while waiting for a connection already belongs to this board.
+	out.AsOf = s.now().Unix()
 	where := ` WHERE b.mode=? AND b.lane=?`
 	args := []any{out.AsOf, mode, lane}
 	if window == "all" {
@@ -168,8 +196,8 @@ func (s *Service) Leaderboard(ctx context.Context, user int64, mode, challenge, 
 			days = 30
 		}
 		cutoff := max(int64(-1), out.AsOf-days*86400)
-		where += ` AND b.recent=1 AND b.previous<=? AND b.achieved_at>?`
-		args = append(args, cutoff, cutoff)
+		where += rollingWinner
+		args = append(args, max(int64(0), cutoff), cutoff, out.AsOf, cutoff, out.AsOf)
 	}
 	read := func(src interface{ Scan(...any) error }) (RankRow, error) {
 		var r RankRow

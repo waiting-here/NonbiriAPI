@@ -53,6 +53,7 @@ func addPermanentGameCatalogMetadata() {
 	} {
 		for _, band := range []struct{ suffix, label string }{
 			{"", "A0"}, {"_a1", "A1–A3"}, {"_a4", "A4–A7"}, {"_a8", "A8–A10"},
+			{"_a11", "A11–A13"}, {"_a14", "A14–A16"}, {"_a17", "A17–A20"},
 		} {
 			key := "game_bluewhale_" + mode.id + "_first_reward" + band.suffix + "_milli"
 			add(key, "蓝鲸"+mode.zh+" "+band.label+" 首次达标奖励", "Blue Whale "+mode.en+" "+band.label+" reward",

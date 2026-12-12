@@ -273,8 +273,8 @@ func TestGameCatalogUsesAuthoritativeRegistryDefaults(t *testing.T) {
 		byKey[entry.Key] = entry
 	}
 	registryKeys := builtinconfig.SiteConfigKeys()
-	if len(registryKeys) != 113 {
-		t.Fatalf("game registry keys=%d, want 113", len(registryKeys))
+	if len(registryKeys) != 122 {
+		t.Fatalf("game registry keys=%d, want 122", len(registryKeys))
 	}
 	for _, key := range registryKeys {
 		entry, ok := byKey[key]
