@@ -4,6 +4,11 @@ package db
 // conversion that needs the released indexes. Recovery queues exclude terminal
 // history. Retention uses the rowid already present in each time index.
 const MaintenanceIndexes = `
+CREATE UNIQUE INDEX idx_credit_accounts_user ON credit_accounts(user_id,asset_type) WHERE user_id IS NOT NULL;
+CREATE INDEX idx_blackjack_entry_session ON game_blackjack_entries(session_id,seat_no,ordinal) WHERE session_id IS NOT NULL;
+CREATE INDEX idx_blackjack_entry_retention ON game_blackjack_entries(resolved_at,ordinal,id) WHERE state='released' AND session_id IS NULL;
+CREATE INDEX idx_fishing_best_outcome ON game_fishing_best(batch_id,ordinal) WHERE batch_id IS NOT NULL;
+CREATE INDEX idx_charity_dispatch_personal_model ON charity_dispatch_receipts(personal_model_id) WHERE personal_model_id IS NOT NULL;
 CREATE INDEX idx_logical_requests_state ON logical_requests(created_at,id,state) WHERE state IN ('accepted','running');
 CREATE INDEX idx_dispatch_claims_due ON dispatch_claims(claim_now,id,state) WHERE state IN ('claimed','dispatched');
 CREATE INDEX idx_dispatch_claims_secret ON dispatch_claims(secret_ref_id) WHERE secret_ref_id IS NOT NULL;

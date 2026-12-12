@@ -84,7 +84,7 @@ func (service *Service) prepareDeletion(ctx context.Context, tx *sql.Tx, userID,
 	if err := deletePondUserTx(ctx, tx, userID); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+batchColumns+` FROM game_fishing_batches WHERE user_id=? ORDER BY created_at,id`, userID)
+	rows, err := tx.QueryContext(ctx, `SELECT `+batchColumns+` FROM game_fishing_batches WHERE user_id=? AND state='reserved' ORDER BY created_at,id`, userID)
 	if err != nil {
 		return classifyDB(err)
 	}
@@ -103,9 +103,6 @@ func (service *Service) prepareDeletion(ctx context.Context, tx *sql.Tx, userID,
 	}
 	rows.Close()
 	for _, record := range records {
-		if record.State != "reserved" {
-			continue
-		}
 		if err := service.releaseBatch(ctx, tx, record, at); err != nil {
 			return err
 		}
@@ -344,43 +341,11 @@ ORDER BY expires_at,batch_id_text LIMIT ?`, decisionNow, limit)
 
 	cutoff := batchCutoff(decisionNow)
 	if processed < limit {
-		rows, err = tx.QueryContext(workerCtx, `SELECT id FROM game_fishing_batches
-WHERE state IN ('committed','released') AND settled_at<=?
-ORDER BY settled_at,id LIMIT ?`, cutoff, limit-processed)
+		count, err := deleteTerminalBatches(workerCtx, tx, cutoff, limit-processed)
 		if err != nil {
-			return RetentionResult{}, classifyDB(err)
+			return RetentionResult{}, err
 		}
-		ids := make([]string, 0, limit-processed)
-		for rows.Next() {
-			var id string
-			if err = rows.Scan(&id); err != nil {
-				_ = rows.Close()
-				return RetentionResult{}, classifyDB(err)
-			}
-			ids = append(ids, id)
-		}
-		if err = rows.Err(); err != nil {
-			_ = rows.Close()
-			return RetentionResult{}, classifyDB(err)
-		}
-		if err = rows.Close(); err != nil {
-			return RetentionResult{}, classifyDB(err)
-		}
-		for _, id := range ids {
-			result, deleteErr := tx.ExecContext(workerCtx, `DELETE FROM game_fishing_batches
-WHERE id=? AND state IN ('committed','released') AND settled_at<=?`, id, cutoff)
-			if deleteErr != nil {
-				return RetentionResult{}, classifyDB(deleteErr)
-			}
-			changed, rowsErr := result.RowsAffected()
-			if rowsErr != nil {
-				return RetentionResult{}, classifyDB(rowsErr)
-			}
-			if changed != 1 {
-				return RetentionResult{}, ErrConflict
-			}
-		}
-		processed += len(ids)
+		processed += count
 	}
 	if processed < limit {
 		count, err := deletePondCountsTx(workerCtx, tx, decisionNow, limit-processed)
@@ -392,7 +357,7 @@ WHERE id=? AND state IN ('committed','released') AND settled_at<=?`, id, cutoff)
 	var more int
 	if err := tx.QueryRowContext(workerCtx, `SELECT
 EXISTS(SELECT 1 FROM game_fishing_rank_facts WHERE aggregate_applied=1 AND expires_at<=?) OR
-EXISTS(SELECT 1 FROM game_fishing_batches WHERE state IN ('committed','released') AND settled_at<=?) OR
+EXISTS(SELECT 1 FROM game_fishing_batches WHERE settled_at<=?) OR
 EXISTS(SELECT 1 FROM game_fishing_pond_counts WHERE occurred_at<=?) OR
 EXISTS(SELECT 1 FROM game_fishing_pond_daily WHERE day_start<=?)`,
 		decisionNow, cutoff, cutoff, pondDayStart(cutoff)-pondDaySeconds).Scan(&more); err != nil {

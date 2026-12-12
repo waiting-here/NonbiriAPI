@@ -90,28 +90,15 @@ func (s *Service) exportTx(ctx context.Context, tx *sql.Tx, user, now int64, lim
 	return out, nil
 }
 
-const expiredWaiters = `state='released' AND session_id IS NULL AND resolved_at<=?`
+const expiredWaiters = `SELECT id FROM game_blackjack_entries
+WHERE state='released' AND session_id IS NULL AND resolved_at<=? ORDER BY resolved_at,ordinal LIMIT ?`
 
 func (s *Service) Retain(ctx context.Context, now int64, limit int, deadline time.Time) (host.WorkResult, error) {
 	out := host.WorkResult{}
 	if now < 0 || now > maxTime || limit < 1 || limit > 100 || deadline.IsZero() {
 		return out, ErrInvalid
 	}
-	rows, err := s.readDB.QueryContext(ctx, `SELECT id FROM game_blackjack_sessions WHERE terminal_at<=? ORDER BY terminal_at,id LIMIT ?`, now-retentionSeconds, limit+1)
-	if err != nil {
-		return out, err
-	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return out, err
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
+	ids, err := retentionIDs(s.readDB.QueryContext(ctx, `SELECT id FROM game_blackjack_sessions WHERE terminal_at<=? ORDER BY terminal_at,id LIMIT ?`, now-retentionSeconds, limit+1))
 	if err != nil {
 		return out, err
 	}
@@ -185,7 +172,7 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, deadline tim
 	// A full final batch of tables may still leave players who withdrew
 	// before a deal. Probe the expiry index before taking another writer.
 	var pending bool
-	if err := s.readDB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_blackjack_entries INDEXED BY idx_blackjack_entry_retention WHERE `+expiredWaiters+`)`, now-retentionSeconds).Scan(&pending); err != nil || !pending {
+	if err := s.readDB.QueryRowContext(ctx, `SELECT EXISTS(`+expiredWaiters+`)`, now-retentionSeconds, 1).Scan(&pending); err != nil || !pending {
 		return out, err
 	}
 	if out.Processed == limit || !time.Now().Before(deadline) {
@@ -197,22 +184,38 @@ func (s *Service) Retain(ctx context.Context, now int64, limit int, deadline tim
 		return out, err
 	}
 	defer tx.Rollback()
-	list, err := entries(ctx, tx, expiredWaiters+` ORDER BY resolved_at,ordinal LIMIT ?`, now-retentionSeconds, limit-out.Processed+1)
+	ids, err = retentionIDs(tx.QueryContext(ctx, expiredWaiters, now-retentionSeconds, limit-out.Processed+1))
 	if err != nil {
 		return out, err
 	}
-	if len(list) > limit-out.Processed {
+	if len(ids) > limit-out.Processed {
 		out.More = true
-		list = list[:limit-out.Processed]
+		ids = ids[:limit-out.Processed]
 	}
-	for _, e := range list {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM game_blackjack_payments WHERE entry_id=?`, e.ID); err != nil {
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM game_blackjack_payments WHERE entry_id=?`, id); err != nil {
 			return out, err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM game_blackjack_entries WHERE id=?`, e.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM game_blackjack_entries WHERE id=?`, id); err != nil {
 			return out, err
 		}
 		out.Processed++
 	}
 	return out, tx.Commit()
+}
+
+func retentionIDs(rows *sql.Rows, err error) ([]string, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

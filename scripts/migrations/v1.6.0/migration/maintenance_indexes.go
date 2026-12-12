@@ -3,6 +3,9 @@ package migration
 // Release the superseded trees before allocating the new ones. The covering
 // history index is still needed for the ordered wallet backfill.
 const retireIndexes = `
+DROP INDEX idx_credit_accounts_user;
+DROP INDEX idx_blackjack_entry_session;
+DROP INDEX idx_blackjack_entry_retention;
 DROP INDEX idx_checkins_user_day;
 DROP INDEX idx_checkins_operation;
 DROP INDEX idx_models_user_fullname;

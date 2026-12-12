@@ -3924,7 +3924,6 @@ CREATE TABLE game_onboarding_holds (
   (game_key='blackjack' AND fishing_batch_id IS NULL AND linklink_session_id IS NULL AND rps_queue_id IS NULL AND rps_session_id IS NULL AND seat_no IS NULL AND duel_queue_id IS NULL AND duel_session_id IS NULL AND blackjack_entry_id IS NOT NULL)
  )
 );
-CREATE UNIQUE INDEX idx_credit_accounts_user ON credit_accounts(user_id,asset_type) WHERE kind='user';
 CREATE UNIQUE INDEX idx_credit_accounts_code ON credit_accounts(code,asset_type) WHERE code IS NOT NULL;
 CREATE INDEX idx_rps_queue_match ON game_rps_queue(mode,rules_version,deadline,created_at,id);
 CREATE INDEX idx_game_onboarding_hold_user ON game_onboarding_holds(user_id);
@@ -4301,9 +4300,7 @@ CREATE TABLE game_blackjack_entries (
 CREATE UNIQUE INDEX idx_blackjack_entry_user ON game_blackjack_entries(user_id) WHERE state IN ('waiting','seated','playing');
 CREATE UNIQUE INDEX idx_blackjack_entry_seat ON game_blackjack_entries(session_id,seat_no) WHERE state IN ('seated','playing','settled');
 CREATE INDEX idx_blackjack_entry_fifo ON game_blackjack_entries(ordinal) WHERE state='waiting';
-CREATE INDEX idx_blackjack_entry_session ON game_blackjack_entries(session_id,seat_no,ordinal);
 CREATE INDEX idx_blackjack_entry_history ON game_blackjack_entries(user_id,resolved_at DESC,ordinal DESC);
-CREATE INDEX idx_blackjack_entry_retention ON game_blackjack_entries(resolved_at,ordinal) WHERE resolved_at IS NOT NULL;
 CREATE TABLE game_blackjack_payments (
  ordinal INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT NOT NULL UNIQUE CHECK(length(id)=26 AND substr(id,1,4)='bjp_' AND substr(id,5) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(id,-1,1) IN ('A','Q','g','w')),
