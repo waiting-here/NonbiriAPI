@@ -4,6 +4,7 @@ import { echoes, fireworks, glint, petals, riverWater, shimmer } from './festiva
 import type { Layout } from './layout';
 import { beat, clamp, moved, ramp, type Pose } from './performance';
 import { sprites, type Stamp } from './sprites';
+import { windowFireworks } from './window-fireworks';
 import type { LunarRig, Point } from './types';
 
 const warm = 0xffda90;
@@ -211,18 +212,11 @@ export function makeEffects(
         scene('glow', ex, ey + 33, 103, 74, 0, 0xff8442, 0.27 * a);
       }
       if (theme === 'first-spring') fireworks(scene, pose, rig, batch.firework, layout);
+      if (theme === 'after-midnight' || theme === 'star-embrace') {
+        windowFireworks(scene, theme, layout, rig.plate, time, dark);
+      }
       if (theme === 'after-midnight') {
         const a = 0.34 + 0.143 * sin(time * 1.42) + 0.12 * cos(time * 3.71);
-        const u = (time * 0.17) % 1;
-        const r = 62 + 53 * ramp(0.06, 0.73, u);
-        for (let i = 0; i < 24; i++) {
-          const angle = i * 2.3999;
-          const x = 859 + cos(angle) * r;
-          const y = 254 + sin(angle) * r * 0.76 + u * u * 52;
-          const fade = beat(u, 0.02, 0.13, 0.19, 0.64) * (0.5 + 0.46 * cos(i * 2.2 + time * 5));
-          scene('streak', x, y, 14, 9, angle, 0xffaf90, fade);
-          scene('glow', x, y, 13, 13, 0, 0xff9d76, fade * 0.87);
-        }
         scene('glow', ex, ey, 287, 316, 0, 0xff9737, a * (dark ? 0.94 : 0.61));
         for (let i = 0; i < 6; i++) {
           const u = (time * 0.19 + i * 0.313) % 1;

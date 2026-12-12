@@ -44,7 +44,7 @@ uniform vec2 water;
 uniform vec4 stage;
 uniform vec3 sky,key,bounce;
 uniform vec4 beam;
-uniform vec2 reflection;
+uniform float lanternLight;
 
 vec4 ink(vec2 p) { return texture2D(art,(p-rect.xy)/rect.zw); }
 vec4 resting(vec2 p) {return texture2D(closed,clamp((p-patch.xy)/patch.zw,0.,1.));}
@@ -194,26 +194,17 @@ void main() {
       color.rgb+=max(vec3(0.),color.a-color.rgb)*key*edge*(.23+.41*lit);
     } else color.rgb*=mix(vec3(1.),vec3(.92,.923,.994),tint.w);
   }
-  if(look.w>=0. && reflection.x>.001){
+  if(look.w>=0. && lanternLight>.001){
     vec2 q=(source-beam.xy)/beam.zw;
     if(q.x>0. && q.y>0. && q.x<1. && q.y<1.) {
       float edge=1.-smoothstep(.27,.52,length(q-.5));
-      if(reflection.y<0.){
-        // The projection is a defocused sample of the two paper rams on
-        // the actual lantern. It is confined to the lit shoulder.
-        vec3 flame=texture2D(projection,q).rgb;
-        float open=smoothstep(.30,.80,dot(flame,vec3(.23,.68,.09)));
-        float a=edge*reflection.x;
-        color.rgb*=1.-a*.18*(1.-open);
-        color.rgb+=max(vec3(0.),color.a-color.rgb)*a*open*tint.rgb*.33;
-      }else{
-        float t=reflection.y;
-        float f=sin(q.x*12.+q.y*22.+t*2.8);
-        float g=cos(q.x*21.-q.y*10.+t*1.73);
-        float ripple=pow(max(0.,1.-abs(f+.45*g)),5.);
-        color.rgb+=max(vec3(0.),color.a-color.rgb)*vec3(.56,.82,1.)*
-          edge*reflection.x*(.11+.33*ripple);
-      }
+      // The projection is a defocused sample of the two paper rams on
+      // the actual lantern. It is confined to the lit shoulder.
+      vec3 flame=texture2D(projection,q).rgb;
+      float open=smoothstep(.30,.80,dot(flame,vec3(.23,.68,.09)));
+      float a=edge*lanternLight;
+      color.rgb*=1.-a*.18*(1.-open);
+      color.rgb+=max(vec3(0.),color.a-color.rgb)*a*open*tint.rgb*.33;
     }
   }
   vec3 room=max(vec3(0.),vec3(color.a)-color.rgb);

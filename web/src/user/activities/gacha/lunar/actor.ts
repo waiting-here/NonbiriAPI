@@ -227,18 +227,7 @@ export function makeActor(
         218,
         139,
       );
-      gl.uniform2f(at('reflection'), a * (dark ? 0.92 : 0.78), -1);
-    } else if (grounded && pose.theme === 'spring-tide') {
-      const w = rig.actor[0],
-        h = rig.actor[1];
-      gl.uniform4f(
-        at('beam'),
-        w * 0.05,
-        Math.max(rig.shoulders[0][1], rig.neck[1] + 37),
-        w * 0.84,
-        h * 0.43,
-      );
-      gl.uniform2f(at('reflection'), 0.39 + 0.59 * pose.reach, pose.time);
+      gl.uniform1f(at('lanternLight'), a * (dark ? 0.92 : 0.78));
     }
     anchors.clear();
     gl.uniform4f(at('head'), ...pose.head);
