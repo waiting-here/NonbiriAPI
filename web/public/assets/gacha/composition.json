@@ -2769,7 +2769,11 @@
         "motion/z-gemini/hero.webp",
         "motion/z-gemini/closed.webp",
         "motion/z-gemini/boat.webp",
-        "motion/z-gemini/ram.webp"
+        "motion/z-gemini/ram.webp",
+        "motion/z-gemini/star-inner.webp",
+        "motion/z-gemini/star-outer.webp",
+        "motion/z-gemini/bell.webp",
+        "motion/z-gemini/tassel.webp"
       ],
       "eye_states": "motion/z-gemini/closed.webp",
       "motion": "She looks toward the light above the rooftops. The star trails and the boat move at different distances.",
@@ -2830,6 +2834,7 @@
         "motion/aa-glm/closed.webp",
         "motion/aa-glm/tassel.webp",
         "motion/aa-glm/knot.webp",
+        "motion/aa-glm/seal-arm.webp",
         "motion/aa-glm/bracelet.webp"
       ],
       "eye_states": "motion/aa-glm/closed.webp",

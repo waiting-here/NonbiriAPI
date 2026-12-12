@@ -6,8 +6,8 @@ uniform vec4 swimming;
 uniform vec4 shoulder;
 uniform vec2 elbow, otherElbow;
 #ifdef INVITATION
-attribute vec4 follow;
-uniform vec4 projectionSwing;
+attribute vec3 follow;
+uniform vec2 swing;
 uniform vec2 hairDrag;
 #endif
 uniform vec4 chest; // amount, seconds, wind, quiet entry
@@ -21,9 +21,8 @@ void main() {
   vec2 posed = point + delta(local,point);
   posed += delta(head,point)*joints.x + delta(shoulder,point)*joints.y;
 #ifdef INVITATION
-  vec2 swing = projectionSwing.zw;
-  posed += projectionSwing.xy*follow.x + hairDrag*follow.w;
-  posed += mat2(swing.x,swing.y,-swing.y,swing.x)*follow.yz;
+  posed += hairDrag*follow.z;
+  posed += mat2(swing.x,swing.y,-swing.y,swing.x)*follow.xy;
 #endif
   posed += vec2(joints.w*.42,-1.)*joints.z*chest.x;
   posed += elbow*arms.x + delta(grip,point)*arms.y;
@@ -45,10 +44,10 @@ void main() {
 export const actorFragment = `
 precision highp float;
 varying vec2 source;
-uniform sampler2D art, closed, projection;
-uniform vec4 leftBox, rightBox, leftArc, rightArc;
+uniform sampler2D art, closed, projection, eyelids;
+uniform vec4 leftBox, rightBox, extent;
 uniform vec4 leftIris, rightIris; // centre, thickness and amount closed
-uniform vec4 shut, lidOffsets, mouth, look;
+uniform vec4 mouth, look;
 uniform vec4 expression; // depth, closure, filter radius in source pixels, bow
 uniform vec4 rect, patch;
 uniform vec4 light, tint;
@@ -60,94 +59,88 @@ uniform float lanternLight;
 
 vec4 ink(vec2 p) { return texture2D(art,(p-rect.xy)/rect.zw); }
 vec4 resting(vec2 p) {return texture2D(closed,clamp((p-patch.xy)/patch.zw,0.,1.));}
-float arch(vec2 v,vec2 across,vec2 down,float lengthPx) {
-  float u = dot(v,across)/lengthPx;
-  return dot(v,down)/max(.54,pow(max(0.,4.*u*(1.-u)),.69));
-}
-
-// Eyelids move along the painted corner-to-corner axis. Only a lash-width
-// ribbon is translated. The iris is clipped as the two lids approach.
-vec4 eye(vec4 original,vec4 corner,vec4 curve,vec4 iris,vec2 lid,vec2 slope) {
+// Trace both painted contours in a coordinate frame local to THIS eye.
+// A blink covers the iris. It should never scale the pupil or pull on the brow.
+vec4 eye(vec4 original,vec4 corner,vec4 iris,vec2 limits,float row) {
   vec2 axis=corner.zw-corner.xy;
   float span=length(axis);
-  vec2 h=axis/span;
-  vec2 v=vec2(-h.y,h.x);
-  float u=dot(source-corner.xy,h)/span;
-  float y=dot(source-corner.xy,v);
-  if(u<-.19||u>1.19||abs(y)>span*.78)return original;
-  float bow=pow(max(0.,4.*u*(1.-u)),.69);
-  float upper=arch(curve.xy-corner.xy,h,v,span)*bow;
-  float lower=arch(curve.zw-corner.xy,h,v,span)*bow;
-  float target=arch(lid-corner.xy,h,v,span)*bow+(1.-bow)*iris.z+mix(slope.x,slope.y,u);
-  float halfLash=iris.z*.5;
-  float edge=max(.56,halfLash*.36);
-  float thickness=halfLash*(.53+.58*bow);
-  float from=min(upper,target)-halfLash*2.42;
-  float to=max(lower,target)+halfLash*1.93;
-  float coverage=smoothstep(-.115,-.02,u)*(1.-smoothstep(1.015,1.115,u))*
-     smoothstep(from,from+halfLash,y)*(1.-smoothstep(to-halfLash,to,y));
-  if(patch.z>0. && iris.w>.001) {
-    // A tilted eye can extend below the line joining its two corners.
-    // Include the lower iris and the fold above the lash, but feather back
-    // to the portrait before the boundary of the registered eye patch.
-    vec2 border=min(source-patch.xy,patch.xy+patch.zw-source);
-    float margin=smoothstep(.0,span*.075,min(border.x,border.y));
-    float band=smoothstep(-.19,-.052,u)*(1.-smoothstep(1.052,1.19,u))*
-      smoothstep(from-span*.21,from,y)*(1.-smoothstep(to+.055*span,to+.21*span,y));
-    coverage=mix(coverage,band,smoothstep(.01,.24,iris.w))*margin;
-  }
-  if(coverage<=0.) return original;
-  float open=smoothstep(upper+halfLash,upper+3.*halfLash,y)*
-     (1.-smoothstep(lower-halfLash*1.8,lower+edge,y));
-  float inside=(1.-smoothstep(.21,.39,distance(source,iris.xy)/span))*open;
-  vec4 col=ink(source-look.xy*inside*(1.-smoothstep(.05,.7,iris.w)));
-  float spark=1.-smoothstep(.03,.09,distance(source,iris.xy+h*.07*span-v*.07*span)/span);
-  col.rgb+=vec3(.14,.11,.07)*open*spark*look.z;
-  if(iris.w<=.001)return col;
+  vec2 h=axis/span, down=vec2(-h.y,h.x);
+  vec2 p=(source-corner.xy)/span;
+  float u=dot(p,h), y=dot(p,down);
+  vec2 ends=limits*.01;
+  if(u<=ends.x || u>=ends.y || abs(y)>.70) return original;
+  vec3 profile=(texture2D(eyelids,vec2((u+.1)/1.2,row)).rgb*255.-128.)*.005;
+  float upper=profile.x, lower=profile.y, shut=profile.z;
+  float width=clamp(iris.z/span,.074,.165);
+  float ceiling=min(-.508,min(upper,shut)-width-.289);
+  float floorY=max(max(lower,shut)+.21,.188);
+  if(y<ceiling || y>floorY) return original;
 
-  float top=mix(upper,target,iris.w);
-  float bottom=mix(lower,target,iris.w*(1.-.46*(1.-iris.w)));
-  vec2 line=source-y*v;
-  float gap=smoothstep(top,top+edge,y)*(1.-smoothstep(bottom-edge,bottom,y))*
-    smoothstep(-.02,.046,u)*(1.-smoothstep(.951,1.02,u))*(1.-smoothstep(.69,.93,iris.w));
-  float strip=smoothstep(-thickness-edge,-thickness,y-top)*
-       (1.-smoothstep(thickness,thickness+edge,y-top));
-  vec4 skin=mix(ink(line+v*from),ink(line+v*to),smoothstep(upper,lower+.01,y));
-  vec4 lash=ink(source+v*(upper-top));
-  if(patch.z>0.) {
-    // Keep the final lash out of the moving lid while it is still open.
-    // Sample both sides of the resting lash. The new lid moves towards
-    // the arch without borrowing a second lash from the fixed patch.
-    float margin=max(3.23*halfLash,.24*span);
-    vec2 centre=mix(line,(corner.xy+corner.zw)*.5,.19+.18*smoothstep(.28,.47,abs(u-.5)));
-    vec4 above=resting(centre+v*(target-margin));
-    vec4 below=resting(centre+v*(target+margin));
-    vec4 complexion=mix(above,below,smoothstep(target-margin,target+margin,y));
-    complexion=mix(max(above,below),complexion,smoothstep(.15,.44,complexion.g));
-    float centreMask=smoothstep(-.121,-.031,u)*(1.-smoothstep(1.02,1.098,u));
-    float nearLash=1.-smoothstep(.756*margin,margin,abs(y-target));
-    skin=mix(resting(source),complexion,nearLash*centreMask);
-    strip*=centreMask;
-    vec4 shutLash=resting(source+v*(target-top));
-    lash=mix(lash,shutLash,iris.w);
-    float inkLine=1.-smoothstep(thickness*.32,thickness*.95,abs(top-y));
-    lash.rgb=mix(lash.rgb,min(lash.rgb,vec3(.18,.084,.066)),inkLine*bow);
-  } else {
-    // An uncovered closed lid uses the surrounding complexion and the same
-    // upper lash with a tapered end. No duplicate iris or artificial black line.
-    skin.rgb*=1.-.049*(1.-smoothstep(0.,span*.31,abs(y-top)));
-    lash.rgb=mix(lash.rgb,min(lash.rgb,vec3(.20,.096,.083)),iris.w*.75);
+  // Leave the rim, hair, spectacle frames and corners in the original drawing.
+  float edge=smoothstep(ends.x,ends.x+.073,u)*(1.-smoothstep(ends.y-.073,ends.y,u));
+  float motion=smoothstep(.01,.108,y-upper)*smoothstep(.014,.100,lower-y);
+  float inside=motion*edge*(1.-smoothstep(.19,.36,distance(source,iris.xy)/span));
+  vec4 pupil=original;
+  if(inside>0.){
+    pupil=ink(source-look.xy*inside);
+    float glint=distance(source,iris.xy+look.xy+span*.07*(down-h))/span;
+    pupil.rgb+=vec3(.14,.11,.07)*inside*(1.-smoothstep(.024,.079,glint))*look.z;
   }
-  vec4 result=mix(mix(skin,col,gap),lash,strip);
-  if(patch.z>0.) {
-    vec4 still=resting(source);
-    // The two corners stay attached. Keep the existing frame of the glasses,
-    // outer lashes and strands of hair where they meet the lid.
-    float corner=smoothstep(.32,.49,abs(u-.5));
-    result=mix(result,mix(original,still,smoothstep(.01,.877,iris.w)),corner);
-    result=mix(result,still,smoothstep(.76,.994,iris.w));
-  }
-  return mix(col,result,coverage*smoothstep(.0,.13,iris.w));
+  float blink=iris.w;
+  if(blink<=0.)return pupil;
+
+  // Both lid paintings travel to the SAME edge before their ink is blended.
+  // The upper lid leads and the lower rim catches up towards the end.
+  float lead=max(0.,min(shut-upper,lower-shut))*blink*(1.-blink);
+  float top=mix(upper,shut,blink)+.44*lead;
+  float bottom=mix(lower,shut,blink)+.94*lead;
+  float softness=.64/span;
+  float topMask=1.-smoothstep(top-softness,top+softness,y);
+  float baseMask=smoothstep(bottom-softness,bottom+softness,y);
+  if(topMask+baseMask==0. && (blink<.58 || y-top>.14)) return pupil;
+
+  // Distribute the exposed skin over the upper fold, keeping the brush width
+  // of the lash. Compress only the short cheek-side strip below the lower rim.
+  float a=clamp((y-ceiling)/max(.01,top-width-ceiling),0.,1.);
+  float b=clamp((floorY-y)/max(.01,floorY-bottom-.03),0.,1.);
+  vec2 stepY=down*span;
+  float blend=smoothstep(.064,.925,blink);
+  float space=smoothstep(.0,.026,bottom-top);
+  vec4 lash=resting(source+stepY*((shut-top)*a));
+  vec4 up=mix(ink(source+stepY*((upper-top)*a)),lash,blend);
+  // Expose the stationary lid fold and glasses as the upper lash passes.
+  float clear=smoothstep(width+.008,width+.086,top-y);
+  vec4 still=resting(source);
+  up=mix(up,still,clear*smoothstep(.008,.252,blink));
+#ifdef SPECTACLES
+  // The open lashes hide the top rim. Hold it in front as they descend,
+  // using the unobstructed glint in the closed portrait.
+  float offset=u-(row<.5?.54:.48);
+  float wire=row<.5?-.262+.375*offset*offset:-.251+.493*offset*offset;
+  float rim=1.-smoothstep(.026,.078,abs(y-wire));
+  float through=smoothstep(.009,.23,blink);
+  up=mix(up,min(up,still),rim*through);
+  up=mix(up,still,smoothstep(.025,.15,wire-y)*through);
+#endif
+  // A shut-eye painting also contains the downward tips of the lashes.
+  // Do not put a second row of those tips on the moving lower rim.
+  vec4 below=resting(source+stepY*((shut-bottom+.139*space)*b));
+  vec4 low=mix(ink(source+stepY*((lower-bottom+.014*blink)*b)),below,blend);
+  vec4 result=pupil*max(0.,1.-topMask-baseMask)+up*topMask+low*baseMask;
+  // The lower waterline catches a little of the lash shadow while the iris
+  // is being covered. Taper it into the painted corners as the two meet.
+  float line=(1.-smoothstep(.006,.039,abs(y-bottom)))*space*
+    smoothstep(.028,.21,lower-upper)*smoothstep(.16,.6,blink);
+  result.rgb*=1.-vec3(.086,.206,.19)*line;
+  // The fine tips belong to the descending lid, including the few strands
+  // that briefly cross the iris. The cheek does not carry a second fringe.
+  float tip=(1.-smoothstep(.26,.63,dot(lash.rgb,vec3(.27,.59,.14))))*
+    smoothstep(.58,.9,blink)*(1.-smoothstep(.067,.132,y-top));
+  result=mix(result,lash,tip*(1.-topMask));
+  vec2 border=min(source-patch.xy,patch.xy+patch.zw-source);
+  float mask=edge*smoothstep(0.,.075*span,min(border.x,border.y))*
+    smoothstep(ceiling,ceiling+.073,y)*smoothstep(0.,.105,floorY-y);
+  return mix(pupil,result,mask);
 }
 
 vec4 lips(vec4 original) {
@@ -232,8 +225,8 @@ void main() {
   vec4 color;
   if(look.w>=0.){
     color=expression.x>0.?lips(ink(source)):ink(smiling());
-    color=eye(color,leftBox,leftArc,leftIris,shut.xy,lidOffsets.xy);
-    color=eye(color,rightBox,rightArc,rightIris,shut.zw,lidOffsets.zw);
+    color=eye(color,leftBox,leftIris,extent.xy,.25);
+    color=eye(color,rightBox,rightIris,extent.zw,.75);
   } else color=ink(source);
   if(water.x>0.&&source.y>water.x-12.) {
     float wave=sin(source.x*.036-water.y*2.2)+.6*sin(source.x*.11+water.y);

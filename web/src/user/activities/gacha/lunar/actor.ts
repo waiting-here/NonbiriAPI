@@ -1,3 +1,4 @@
+import { lidStrip } from './eyelids';
 import { expressionAt } from './expression';
 import { nightRooms } from './lighting';
 import { bindMesh, fabric } from './mesh';
@@ -119,6 +120,11 @@ export function localTurn(
     // The bell swings ahead of the raised wrist, then falls quiet.
     theta = 0.36 * theta + 0.29 * Math.sin(dt * 6.2) * Math.exp(-dt * 1.44);
   }
+  if (pose.theme === 'first-spring' && layer.parent === 'head' && pose.gesture) {
+    // The chain cancels part of the head tilt under gravity. The short
+    // links settle first and the long red fringe trails the bell.
+    theta = pose.gesture.hang + theta * 0.67;
+  }
   if (layer.name === 'lantern') {
     const dt = Math.max(0, t - 0.68);
     theta += 0.113 * Math.sin(dt * 3.62) * Math.exp(-dt * 0.74);
@@ -169,7 +175,10 @@ export function makeActor(
       ? `#define INVITATION
 ${actorVertex}`
       : actorVertex,
-    actorFragment,
+    theme === 'palm-seal'
+      ? `#define SPECTACLES
+${actorFragment}`
+      : actorFragment,
   );
   const attributes: [string, number][] = [
     ['point', 2],
@@ -177,7 +186,7 @@ ${actorVertex}`
     ['arms', 4],
     ['breeze', 4],
   ];
-  if (invitation) attributes.push(['follow', 4]);
+  if (invitation) attributes.push(['follow', 3]);
   const at = shader.at;
   shader.use();
   const unit = rig.actor[1] / 1536;
@@ -203,12 +212,9 @@ ${actorVertex}`
       texture: gpu.texture(images.get(layer.name)!),
     }));
   const [red, green, blue] = colorOf(rig.tint);
-  const lids = rig.eyes.flatMap(
-    (eye, index) =>
-      rig.lid?.[index] ?? [(eye[1][0] + eye[3][0]) * 0.5, eye[1][1] * 0.29 + eye[3][1] * 0.71],
-  );
-  gl.uniform4fv(at('shut'), lids);
-  gl.uniform4fv(at('lidOffsets'), rig.lidOffsets?.flat() ?? [0, 0, 0, 0]);
+  const profiles = gpu.texture(lidStrip(rig.lids));
+  gl.uniform1i(at('eyelids'), 3);
+  gl.uniform4f(at('extent'), ...rig.lids[0][0], ...rig.lids[1][0]);
   gl.uniform4f(at('mouth'), ...rig.mouth[0], ...rig.mouth[1]);
   gl.uniform4f(at('patch'), ...(rig.closed ?? ([0, 0, 0, 0] as const)));
   gl.uniform1i(at('projection'), lamp ? 2 : 0);
@@ -217,7 +223,6 @@ ${actorVertex}`
   const eyes = rig.eyes.map(([left, top, right, bottom, stroke, iris], i) => {
     const name = i ? 'right' : 'left';
     gl.uniform4f(at(name + 'Box'), ...left, ...right);
-    gl.uniform4f(at(name + 'Arc'), ...top, ...bottom);
     return {
       at: at(name + 'Iris'),
       x: iris?.[0] ?? (top[0] + bottom[0]) / 2,
@@ -230,6 +235,7 @@ ${actorVertex}`
   return (layout: Layout, pose: Pose) => {
     const { width, height } = layout;
     shader.use();
+    profiles(3);
     patch?.(1);
     if (lamp) {
       lamp(2);
@@ -252,10 +258,10 @@ ${actorVertex}`
     gl.uniform2f(at('otherElbow'), ...pose.otherElbow);
     gl.uniform4f(at('shoulder'), ...pose.body);
     if (pose.gesture) {
-      const { face, hang, hair } = pose.gesture;
+      const { hang, hair } = pose.gesture;
       // A pendant adds its own rotation to the head transform.
       const [c, s] = compose(turn([0, 0], hang), pose.head);
-      gl.uniform4f(at('projectionSwing'), ...face, c - pose.head[0], s - pose.head[1]);
+      gl.uniform2f(at('swing'), c - pose.head[0], s - pose.head[1]);
       gl.uniform2f(at('hairDrag'), ...hair);
     }
     gl.uniform4f(
@@ -266,7 +272,7 @@ ${actorVertex}`
       ramp(0, 1.05, pose.time),
     );
     for (const [i, eye] of eyes.entries())
-      gl.uniform4f(eye.at, eye.x, eye.y, eye.stroke, pose.blink[i]);
+      gl.uniform4f(eye.at, eye.x, eye.y, eye.stroke, patch ? pose.blink[i] : 0);
     const lips = expressionAt(pose);
     if (lips) {
       const sourcePixel = (rig.actor[0] * width) / (gl.drawingBufferWidth * layout.actor.width);

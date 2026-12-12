@@ -154,7 +154,30 @@ it('keeps the terrace rockets above the roofs and clear of the lamp', () => {
 
 it('can isolate a character without scenery, shadows or the firework texture', () => {
   const layers = lunarLayers('first-spring', lunarRig('first-spring'), { characterOnly: true });
-  expect(layers.map((x) => x.name)).toEqual(['hero', 'closed']);
+  expect(layers.map((x) => x.name)).toEqual([
+    'hero',
+    'star-inner',
+    'star-outer',
+    'bell',
+    'tassel',
+    'closed',
+  ]);
+});
+
+it('holds each star, bell and tassel at the painted link as the head turns', () => {
+  const theme = 'first-spring';
+  const rig = lunarRig(theme);
+  const pendants = rig.layers!.filter((layer) => layer.parent === 'head');
+  expect(pendants).toHaveLength(4);
+  for (const layer of pendants) {
+    const link = layer.bob!.pivot;
+    for (const time of [1.71, 3.32, 4.86, 6.07]) {
+      const pose = poseAt(theme, rig, time);
+      const [x, y] = moved(link, pose.head);
+      const [px, py] = attachedPoint(link, layer, rig, pose);
+      expect(Math.hypot(px - x, py - y)).toBeLessThan(0.01);
+    }
+  }
 });
 
 it('can inspect individual objects without the portrait, the stage or light effects', () => {
@@ -162,7 +185,10 @@ it('can inspect individual objects without the portrait, the stage or light effe
   const boat = lunarLayers('first-spring', daylight, { only: ['boat'] });
   expect(boat.map((x) => x.name)).toEqual(['boat']);
   const unlit = lunarLayers('first-spring', daylight, { hide: ['scene', 'effects'] });
-  expect(unlit.map((x) => x.name)).toEqual(['boat', 'hero', 'closed']);
+  expect(unlit.map((x) => x.name)).toEqual([
+    'boat',
+    ...lunarLayers('first-spring', daylight, { characterOnly: true }).map((x) => x.name),
+  ]);
   const props = lunarLayers('paper-pair', lunarRig('paper-pair'), { hide: ['scene', 'hero'] });
   expect(props.map((x) => x.name)).toEqual(['paper', 'pinch']);
 });

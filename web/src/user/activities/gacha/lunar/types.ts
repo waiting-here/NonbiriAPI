@@ -13,6 +13,15 @@ export type Eye = readonly [
   iris?: Point,
 ];
 
+/** Samples every tenth of the eye width, including both outer lash tips
+ * (from -10% to 110%). Heights run downwards from the corner axis. */
+type Lid = readonly [
+  extent: Point,
+  upper: readonly number[],
+  lower: readonly number[],
+  shut: readonly number[],
+];
+
 export interface Arm {
   shoulder: Point;
   elbow: Point;
@@ -22,6 +31,8 @@ export interface Arm {
   radius: number;
   /** Clearance for the projected elbow in source pixels when the arm rests by the ribs. */
   elbowTravel?: number;
+  /** Inner crease of a lifted arm cut together with its elbow, from wrist to elbow. */
+  fold?: [Point, Point];
   grip?: Point[];
   /** Supports fixed to the scene, the head or the other hand share that transform. */
   follow?: 'fixed' | 'head' | 'hand';
@@ -113,10 +124,8 @@ export interface LunarRig {
   waterline?: number;
   /** Optional crop of closed eyelids in motion/{card}/closed.webp. */
   closed?: Rect;
-  /** Closed lash arch in actor coordinates, one centre point per eye. */
-  lid?: [Point, Point];
-  /** Signed offsets along the eye normal at each end of the resting lash. */
-  lidOffsets?: [Point, Point];
+  /** Left and right eye, in hundredths of each eye's corner-to-corner span. */
+  lids: [Lid, Lid];
   /** Colour of the brightest light. */
   tint?: string;
   /** Tune the eye and head response, in pixels and degrees. */

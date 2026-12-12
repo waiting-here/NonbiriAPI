@@ -1,5 +1,4 @@
-import { blinkAt } from '@shared/animation/illustration';
-import { lunarCards, type LunarTheme } from '../special-scenes';
+import type { LunarTheme } from '../special-scenes';
 import type { Arm, LunarRig, Point } from './types';
 
 export const tau = 2 * Math.PI;
@@ -16,6 +15,7 @@ const cues: Record<
   LunarTheme,
   {
     period: number;
+    blinks: readonly [glance: number, pause: number, last: number];
     lead: number;
     tilt: number;
     glance: Point;
@@ -25,6 +25,7 @@ const cues: Record<
 > = {
   'ink-spring': {
     period: 13.7,
+    blinks: [3.04, 7.35, 11.76],
     lead: 1.36,
     tilt: 3.8,
     glance: [-1.7, 2.3],
@@ -33,6 +34,7 @@ const cues: Record<
   },
   'paper-pair': {
     period: 11.8,
+    blinks: [2.2, 5.89, 9.92],
     lead: 0.65,
     tilt: -3.4,
     glance: [0.7, 1.9],
@@ -41,6 +43,7 @@ const cues: Record<
   },
   'bell-call': {
     period: 10.9,
+    blinks: [2.03, 5.26, 8.72],
     lead: 0.94,
     tilt: 3.6,
     glance: [2.5, 1.5],
@@ -49,6 +52,7 @@ const cues: Record<
   },
   'star-river': {
     period: 13.3,
+    blinks: [1.46, 6.48, 11.12],
     lead: 1.02,
     tilt: -3.1,
     glance: [-2.0, 1.8],
@@ -57,6 +61,7 @@ const cues: Record<
   },
   'first-spring': {
     period: 14.9,
+    blinks: [2.53, 5.48, 11.39],
     lead: 0.67,
     tilt: 4.3,
     glance: [-2.4, -1.9],
@@ -65,6 +70,7 @@ const cues: Record<
   },
   'palm-seal': {
     period: 11.7,
+    blinks: [3.02, 6.01, 9.97],
     lead: 1.41,
     tilt: 2.2,
     glance: [-1.3, 1.6],
@@ -73,6 +79,7 @@ const cues: Record<
   },
   'after-midnight': {
     period: 14.6,
+    blinks: [2.93, 7.66, 12.14],
     lead: 1.52,
     tilt: -2.5,
     glance: [-1.6, 0.7],
@@ -81,6 +88,7 @@ const cues: Record<
   },
   'hush-bell': {
     period: 12.7,
+    blinks: [2.53, 5.92, 10.97],
     lead: 0.96,
     tilt: 3.1,
     glance: [1.8, 1.2],
@@ -89,6 +97,7 @@ const cues: Record<
   },
   'spring-tide': {
     period: 16.4,
+    blinks: [2.55, 5.77, 12.63],
     lead: 1.64,
     tilt: -3.8,
     glance: [-1.8, 0.5],
@@ -97,6 +106,7 @@ const cues: Record<
   },
   'star-embrace': {
     period: 13.9,
+    blinks: [3.4, 7.9, 11.92],
     lead: 1.3,
     tilt: 2.7,
     glance: [-1.1, -1.3],
@@ -240,9 +250,8 @@ function bendArm(
   return { hand, elbow: elbow(arm, shoulder, moved(arm.wrist, hand)) };
 }
 
-// These two standing portraits have enough exposed neck for a change of
-// direction. The hand, shoulders and face arrive at different points on
-// the arc. All delays are sampled from the clock, including when seeking.
+// Carry the head on the shoulders. Time the smaller turn about the neck
+// separately from the eye movement and from the hand offering the bell.
 const radians = tau / 360;
 function invitation(t: number, time: number, bell: boolean) {
   const start = ramp(0, 0.94, time);
@@ -255,38 +264,49 @@ function invitation(t: number, time: number, bell: boolean) {
     return ramp(0, 0.34, s) * Math.sin(6.92 * s) * Math.exp(-1.55 * s) * (1 - ramp(2, 3, s));
   }
   if (bell) {
-    // Catch the lamb's chime, look down at the matching bell, then
-    // answer it. The wrist rolls the palm up after the elbow rises.
-    const listen = arc(0.27, 1.22, 2.56);
-    const dip = arc(0.49, 1.43, 2.44);
-    const scoop = arc(0.76, 1.48, 2.18);
-    const lean = beat(t, 1.48, 2.65, 3.04, 5.69);
-    const offer = beat(t, 1.5, 2.58, 3.16, 5.94);
-    const lift = arc(1.58, 2.38, 3.61);
-    const turnBack = arc(1.62, 2.74, 5.37);
-    const answer = arc(2.47, 2.97, 3.88);
-    const relax = arc(4.02, 5.54, 7.46);
-    const lag = trail(1.02) - trail(2.08) + 0.52 * trail(4.91);
+    // Watch the lamb first, glance down the open palm, meet the viewer
+    // on the lift. Look and reach have separate time courses. The long
+    // settle keeps the head from swinging back on each wrist accent.
+    const chime = beat(t, -0.19, 0.065, 0.47, 0.79);
+    const notice = beat(t, 0.02, 0.61, 0.75, 1.65);
+    const down = beat(t, 0.43, 0.72, 1.11, 1.49);
+    const incline = beat(t, 0.49, 1.16, 1.22, 2.37);
+    const listen = beat(t, 0.86, 2.06, 2.47, 5.42);
+    const breatheIn = beat(t, 1.04, 1.89, 2.12, 3.93);
+    const gather = arc(0.36, 0.89, 1.47);
+    const offer = beat(t, 1.04, 2.39, 2.73, 5.9);
+    const fingers = beat(t, 1.31, 2.57, 2.95, 5.34);
+    const lift = arc(1.2, 2.06, 2.76);
+    const answer = arc(2.48, 2.95, 3.75);
+    const after = beat(t, 3.13, 3.68, 4.05, 5.17);
+    const settle = beat(t, 3.61, 5.22, 5.94, 8.15);
+    const lateLook = beat(t, 6.84, 7.11, 7.46, 7.84);
+    const lag = trail(0.82) - 0.7 * trail(1.91) + 0.4 * trail(4.91);
     return {
-      shift: [4.7 * listen - 7.7 * lean + 1.2 * idle, 3 * listen - 2.5 * lean] as Point,
-      roll: radians * (1.2 * listen - 1.51 * lean + 0.27 * idle),
-      neck: [2.7 * dip - 2.4 * turnBack, 2.32 * dip - 2.65 * lift + 0.67 * idle] as Point,
-      angle: radians * (3.65 * dip - 2.34 * turnBack + 1.37 * relax + 0.57 * idle),
-      // The nose projects farther than the ears as she dips her chin.
-      face: [2.4 * dip - 1.94 * lift, 4.3 * dip - 2.9 * lift + 1.15 * answer] as Point,
+      shift: [
+        0.95 * notice - 1.96 * listen + 0.54 * idle,
+        1.27 * notice - 1.37 * breatheIn + 0.75 * settle,
+      ] as Point,
+      roll: radians * (0.11 * notice - 0.61 * offer + 0.09 * idle),
+      neck: [
+        0.38 * notice + 0.39 * incline - 0.63 * listen,
+        3.12 * incline - 1.13 * breatheIn + 0.52 * after + 0.28 * idle,
+      ] as Point,
+      angle:
+        radians * (0.51 * notice + 0.42 * incline - 1.14 * listen - 0.25 * after + 0.22 * idle),
       glance: [
-        2.78 * arc(0.12, 0.48, 1.36) + 0.78 * scoop,
-        2.14 * arc(0.18, 0.53, 1.83) + 2.23 * arc(0.55, 1.34, 1.81) - 0.55 * lift,
+        2.19 * chime + 0.33 * down - 0.28 * breatheIn + 1.08 * lateLook,
+        1.32 * chime + 2.41 * down - 0.36 * breatheIn + 0.53 * lateLook,
       ] as Point,
       wrist: [
-        6 * scoop - 9.4 * offer + 3 * answer,
-        4.2 * scoop - 19.7 * offer - 4.2 * lift + 2.8 * answer + 1.45 * idle,
+        4.17 * gather - 10.7 * offer + 2.51 * answer + 0.61 * idle,
+        3.15 * gather - 18.85 * offer - 5.88 * lift + 2.42 * answer + 1.29 * idle,
       ] as Point,
-      palm: radians * (2.6 * scoop - 4.9 * arc(1.89, 2.69, 4.57) + 1.24 * relax),
-      hang: radians * (-3.1 * dip + 2.8 * turnBack + 6.2 * lag + idle),
+      palm: radians * (1.96 * gather - 4.16 * fingers + 1.28 * answer + 0.71 * settle),
+      hang: radians * (-0.91 * incline + 1.42 * listen + 4.11 * lag + 0.48 * idle),
       hair: [
-        -4.1 * listen + 5.43 * turnBack - 2.35 * lag,
-        -5.5 * dip + 4.1 * lift + 3.62 * lag,
+        -1.37 * notice + 3.5 * listen - 1.57 * lag,
+        -2.61 * incline + 2.78 * breatheIn + 2.17 * lag,
       ] as Point,
     };
   }
@@ -299,25 +319,24 @@ function invitation(t: number, time: number, bell: boolean) {
   const arch = arc(1.05, 1.83, 3.07);
   const follow = arc(1.29, 2.64, 4.32);
   const lift = arc(1.86, 3.54, 5.22);
-  const check = arc(3.24, 3.78, 4.89);
+  const spark = beat(t, 2.33, 2.61, 3.46, 4.36);
   const turnBack = arc(3.91, 5.12, 7.43);
   const ease = arc(6.07, 7.34, 9.04);
   const lag = trail(0.62) - trail(2.71) + trail(4.26) - 0.48 * trail(6.06);
   return {
     shift: [
-      -8.95 * invite + 2.38 * follow - 2.4 * turnBack + 1.24 * idle,
-      3.4 * invite - 2.28 * lift,
+      -5.13 * invite + 1.68 * follow - 1.27 * turnBack + 0.93 * idle,
+      2.15 * invite - 1.82 * lift,
     ] as Point,
-    roll: radians * (-1.6 * invite + 1.38 * follow - 0.89 * turnBack - 0.33 * idle),
+    roll: radians * (-1.15 * invite + 0.89 * follow - 0.75 * turnBack - 0.22 * idle),
     neck: [
-      -2.81 * invite - 5.06 * lift + 3.18 * turnBack,
+      -1.62 * invite - 1.3 * lift + 0.55 * turnBack,
       1.5 * invite - 1.8 * lift + 1.53 * turnBack,
     ] as Point,
-    angle: radians * (1.61 * invite - 4.22 * lift + 2.77 * turnBack - 0.98 * ease - 0.55 * idle),
-    face: [-3.4 * lift + 1.5 * turnBack, 2.8 * invite - 4.7 * lift + 2.39 * turnBack] as Point,
+    angle: radians * (1.51 * invite - 2.36 * lift + 1.68 * turnBack - 0.66 * ease - 0.42 * idle),
     glance: [
-      -2.69 * arc(0.8, 1.27, 2.17) + 1.8 * arc(1.6, 2.11, 2.91) - 3.2 * arc(2.4, 3.08, 4.37),
-      -1.63 * arch - 2.87 * lift - 0.61 * check + 0.66 * turnBack,
+      -1.64 * beat(t, 0.8, 1.09, 1.53, 1.94) + 0.91 * arc(1.71, 2.07, 2.56) - 1.79 * spark,
+      -1.23 * arch - 1.08 * lift - 0.75 * spark + 0.31 * turnBack,
     ] as Point,
     wrist: [
       -19.6 * offer + 2.72 * arch - 7.55 * turnBack,
@@ -330,12 +349,29 @@ function invitation(t: number, time: number, bell: boolean) {
       -15.5 * gather - 7.1 * sweep + 1.7 * lift - 4.8 * turnBack - 0.81 * idle,
     ] as Point,
     pinch: radians * (-1.8 * gather + 1.74 * sweep),
-    hang: radians * (-1.71 * invite + 3.65 * lift - 2.68 * turnBack - 9.74 * lag + 0.87 * idle),
+    hang: radians * (-1.71 * invite + 2.39 * lift - 1.75 * turnBack - 6.94 * lag + 0.72 * idle),
     hair: [
       6.71 * invite - 4.7 * follow + 6.4 * turnBack + 3.83 * lag,
       -3.6 * invite + 3.14 * lift - 4.2 * lag,
     ] as Point,
   };
+}
+
+// Close briefly on a change of gaze. The longer pause belongs to the
+// release of each gesture. Let the last blink drift between phrases so
+// it never interrupts the next gesture or lands on the deliberate wink.
+function blinkInPhrase(time: number, cue: (typeof cues)[LunarTheme]) {
+  const [glance, pause, last] = cue.blinks;
+  const t = time % cue.period;
+  const cycle = Math.floor(time / cue.period);
+  const variance = Math.sin(cycle * 2.37 + cue.lead);
+  const late = last + variance * 0.58;
+  const tempo = 1 + 0.13 * variance;
+  return (
+    beat(t, glance, glance + 0.114, glance + 0.16, glance + 0.37) +
+    beat(t, pause, pause + 0.15, pause + 0.24, pause + 0.54 * tempo) +
+    beat(t, late, late + 0.12, late + 0.15, late + 0.35 * tempo)
+  );
 }
 
 export type Pose = ReturnType<typeof poseAt>;
@@ -403,8 +439,7 @@ export function poseAt(theme: LunarTheme, rig: LunarRig, time: number, blink?: n
   );
   const [gx, gy] = rig.glance ?? cue.glance;
   const glance: Point = gesture?.glance ?? [gx * unit * look, gy * unit * look];
-  const close =
-    blink ?? blinkAt(time * (0.98 + cue.lead * 0.059) + cue.lead - 1.15, lunarCards[theme]);
+  const close = blink ?? blinkInPhrase(time, cue);
   const wink = theme === 'star-river' && blink === undefined ? beat(t, 2.22, 2.37, 2.53, 2.82) : 0;
   const hull = rig.waterline
     ? turn(

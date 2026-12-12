@@ -76,12 +76,28 @@ function binding(x: number, y: number, arm: Arm, split: boolean, forearm: boolea
   const highBlend = ramp(-0.05, 0.93, project(x, y, shoulder, elbow));
   const palmWeight = hand + (1 - hand) * lower * lowBlend;
   const elbowWeight = (1 - hand) * (lower * (1 - lowBlend) + (1 - lower) * upper * highBlend);
+  if (arm.fold && forearm) {
+    // Where the forearm doubles back, its wrist and the upper arm can be
+    // neighbours on the canvas. On the shoulder side of the crease, taper
+    // to the skin at the top of the cut instead of following the hand.
+    const [a, b] = arm.fold;
+    const dx = b[0] - a[0],
+      dy = b[1] - a[1];
+    const side = ((x - a[0]) * dy - (y - a[1]) * dx) / Math.hypot(dx, dy);
+    const upperSide = ramp(-radius * 0.5, radius * 0.19, side);
+    const hinge = ramp(0.46, 0.98, project(x, y, shoulder, elbow));
+    return [
+      elbowWeight * (1 - upperSide) + hinge * upperSide,
+      palmWeight * (1 - upperSide),
+    ] as const;
+  }
   return [elbowWeight, palmWeight] as const;
 }
 
 const rest = [0, 0] as const;
 function armField(arm: Arm | undefined, split: boolean, forearm: boolean) {
-  if (!arm) return () => rest;
+  // A full cut reveals a clean plate. The joint must never move the plate as well.
+  if (!arm || (arm.fold && split && !forearm)) return () => rest;
   const box = region(
     [arm.shoulder, arm.elbow, arm.wrist, arm.palm, ...(arm.grip ?? [])],
     2.28 * arm.radius,
@@ -92,7 +108,7 @@ function armField(arm: Arm | undefined, split: boolean, forearm: boolean) {
 
 export const stride = 14;
 export function bindMesh(rig: LunarRig, layer: LunarLayer, invitation?: Invitation) {
-  const width = invitation ? stride + 4 : stride;
+  const width = invitation ? stride + 3 : stride;
   const [x0, y0, w, h] = layer.rect;
   const unit = rig.actor[1] / 1536;
   const body = !layer.parent || layer.parent === 'body';

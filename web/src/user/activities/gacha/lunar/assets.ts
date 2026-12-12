@@ -12,7 +12,6 @@ export interface Layer extends LunarLayer {
 }
 
 const prefix = '/assets/gacha/';
-const fixtures = new Set(['bell', 'star-lamp', 'lamb']);
 
 export function visible(options: LunarOptions, name: string): boolean {
   if (options.only && !options.only.includes(name)) return false;
@@ -68,8 +67,8 @@ export function lunarLayers(theme: LunarTheme, rig: LunarRig, options: LunarOpti
         return false;
       // In an isolated export the cut-out boat is a real, independently
       // inspectable object. Hanging fixtures and sky trails require the plate.
-      if (!options.only && !visible(options, 'scene') && (fixtures.has(layer.name) || layer.effect))
-        return false;
+      const fixture = layer.space === 'scene' && layer.name !== 'boat';
+      if (!options.only && !visible(options, 'scene') && (fixture || layer.effect)) return false;
       if (layer.effect && !options.only && !visible(options, 'effects')) return false;
       return true;
     })

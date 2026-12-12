@@ -6,18 +6,47 @@ import type { Point } from './types';
 
 // A rigid contact needs the same transform on both sides of the seam,
 // including the vertices just outside the visible cut.
-function grip(mesh: ReturnType<typeof bindMesh>, [x, y]: Point, other = false) {
+function nearestVertex(mesh: ReturnType<typeof bindMesh>, [x, y]: Point) {
   const { vertices, stride } = mesh;
   let nearest = Infinity;
-  let weight = 0;
+  let offset = 0;
   for (let i = 0; i < vertices.length; i += stride) {
     const distance = (vertices[i] - x) ** 2 + (vertices[i + 1] - y) ** 2;
     if (distance >= nearest) continue;
     nearest = distance;
-    weight = vertices[i + (other ? 9 : 7)];
+    offset = i;
   }
-  return weight;
+  return vertices.subarray(offset, offset + stride);
 }
+
+function grip(mesh: ReturnType<typeof bindMesh>, point: Point, other = false) {
+  return nearestVertex(mesh, point)[other ? 9 : 7];
+}
+
+it('keeps the chin, eye corners and mouth on the same turn, clear of the collar and swinging jewellery', () => {
+  for (const theme of ['bell-call', 'first-spring'] as const) {
+    const rig = lunarRig(theme);
+    const body = bindMesh(rig, { name: 'hero', rect: [0, 0, ...rig.actor] }, theme);
+    const jaw: Point = theme === 'bell-call' ? [421, 265] : [602, 224];
+    const face = [jaw, ...rig.mouth, ...rig.eyes.flatMap(([left, , right]) => [left, right])];
+    for (const point of face) {
+      const v = nearestVertex(body, point);
+      expect(v[2], theme + ' head at ' + point).toBeGreaterThan(0.996);
+      expect(Math.hypot(v[14], v[15], v[16]), theme + ' ornament at ' + point).toBeLessThan(0.01);
+    }
+  }
+});
+
+it('leaves the other eye open through the river wink, including on later loops', () => {
+  const theme = 'star-river';
+  const rig = lunarRig(theme);
+  const { period } = poseAt(theme, rig, 0);
+  for (let loop = 0; loop < 7; loop++) {
+    const time = loop * period + 3.47;
+    expect(poseAt(theme, rig, time).blink).toEqual([0, 1]);
+    expect(poseAt(theme, rig, time, 0).blink).toEqual([0, 0]);
+  }
+});
 
 it('looks down before offering the bell and keeps both sides of the rolled cuff together', () => {
   const theme = 'bell-call';
