@@ -98,6 +98,9 @@ func validateFilter(f Filter) error {
 	if !validAsset(f.Asset) || f.From < 0 || f.To <= f.From || f.To > maxUnix || f.Bucket != "hour" && f.Bucket != "day" || f.Kind != "" && !validWord(f.Kind, 64) || len(f.Cursor) > 2048 {
 		return ErrInvalid
 	}
+	if f.Related != "" && !db.ValidateOpaqueID(f.Related, "op_") {
+		return ErrInvalid
+	}
 	if f.Channel != "" && (f.Kind == "" || !validWord(f.Channel, 32)) {
 		return ErrInvalid
 	}
@@ -149,18 +152,43 @@ func readStage(ctx context.Context, stage string, err error) error {
 	return &readFailure{stage: stage, err: err}
 }
 
+// A busy site can create more operations between every pair of background
+// passes. Complete one outstanding batch in the same read snapshot as the
+// balances. Longer gaps stay with the worker. No checkpoint is written here.
+func (s *Service) readTotals(ctx context.Context, admin int64, f Filter, fn func(context.Context, *sql.Tx, checkpoint, int64) error) error {
+	return s.read(ctx, admin, f, func(ctx context.Context, tx *sql.Tx, c checkpoint, now int64) error {
+		if gap := c.head - c.last; gap > 0 && gap <= batchSize {
+			tail, err := projectBatch(ctx, tx, &c)
+			if err != nil {
+				return err
+			}
+			c.tail = tail
+		}
+		return fn(ctx, tx, c, now)
+	})
+}
+
 func (s *Service) Summary(ctx context.Context, admin int64, f Filter) (Summary, error) {
 	out := Summary{Flows: zeroMetrics(), Reconciliation: Reconciliation{Status: "catching_up", Scope: "retained_ledger"}}
-	if f.Cursor != "" {
+	if f.Cursor != "" || f.Related != "" {
 		return out, ErrInvalid
 	}
-	err := s.read(ctx, admin, f, func(ctx context.Context, tx *sql.Tx, c checkpoint, now int64) error {
+	err := s.readTotals(ctx, admin, f, func(ctx context.Context, tx *sql.Tx, c checkpoint, now int64) error {
 		f = historicalRange(c, f)
 		out.Metadata = metadata(c, f, now)
 		if c.last != c.head {
 			return nil
 		}
-		values, err := rangeMeasures(ctx, tx, c, f)
+		values := map[dimension]*measures{}
+		var err error
+		if start, step, ok := trendWindow(c, f); ok {
+			out.Trend = &Series{Metadata: out.Metadata, Bucket: f.Bucket}
+			out.Trend.Data, err = seriesMeasures(ctx, tx, c, f, start, step, values)
+		} else {
+			// Programmatic summaries may cover more than a year. Keep
+			// those bounded by the available daily aggregates.
+			values, err = rangeMeasures(ctx, tx, c, f)
+		}
 		if err != nil {
 			return err
 		}
@@ -169,12 +197,18 @@ func (s *Service) Summary(ctx context.Context, admin int64, f Filter) (Summary, 
 			return err
 		}
 		out.Flows = m.wire()
-		stock, err := inventoryTx(ctx, tx, f.Asset)
+		out.Channels = channelsWire(values)
+		out.Previous, err = precedingInterval(ctx, tx, c, f, now)
+		if err != nil {
+			return err
+		}
+		stock, wallets, err := inventoryTx(ctx, tx, f.Asset)
 		if err != nil {
 			return err
 		}
 		out.Inventory = &stock
-		all, err := allTimeMeasures(ctx, tx, f.Asset, c.offset)
+		out.Wallets = &wallets
+		all, err := allTimeMeasures(ctx, tx, f.Asset, c)
 		if err != nil {
 			return err
 		}
@@ -229,6 +263,16 @@ func (s *Service) Summary(ctx context.Context, admin int64, f Filter) (Summary, 
 		out.Reconciliation.IntervalOpeningNet = &as
 		out.Reconciliation.IntervalClosingNet = &bs
 		out.Reconciliation.IntervalNetChange = &ds
+		// The same retained movements also reconstruct net wallet stock,
+		// including negative balances. A fee transferred to the platform
+		// changes that stock without changing the site's total supply.
+		closing := new(big.Int).Sub(&all.income, &all.expense)
+		closing.Sub(closing, &tail.income).Add(closing, &tail.expense)
+		opening := new(big.Int).Sub(closing, &change.income)
+		opening.Add(opening, &change.expense)
+		wa, wb := opening.String(), closing.String()
+		out.Reconciliation.WalletOpeningNet = &wa
+		out.Reconciliation.WalletClosingNet = &wb
 		return nil
 	})
 	return out, err
@@ -236,26 +280,21 @@ func (s *Service) Summary(ctx context.Context, admin int64, f Filter) (Summary, 
 
 func (s *Service) Series(ctx context.Context, admin int64, f Filter) (Series, error) {
 	out := Series{Bucket: f.Bucket, Data: []Point{}}
-	if f.Cursor != "" {
+	if f.Cursor != "" || f.Related != "" {
 		return out, ErrInvalid
 	}
-	err := s.read(ctx, admin, f, func(ctx context.Context, tx *sql.Tx, c checkpoint, now int64) error {
+	err := s.readTotals(ctx, admin, f, func(ctx context.Context, tx *sql.Tx, c checkpoint, now int64) error {
 		f = historicalRange(c, f)
 		out.Metadata = metadata(c, f, now)
-		step, limit := int64(3600), int64(744)
-		if f.Bucket == "day" {
-			step, limit = 86400, 366
-		}
-		start := bucketStart(f.From, c.offset, step)
-		last := bucketStart(f.To-1, c.offset, step)
-		if (last-start)/step+1 > limit {
+		start, step, ok := trendWindow(c, f)
+		if !ok {
 			return ErrInvalid
 		}
 		if c.last != c.head {
 			return nil
 		}
 		var err error
-		out.Data, err = seriesMeasures(ctx, tx, c, f, start, step)
+		out.Data, err = seriesMeasures(ctx, tx, c, f, start, step, nil)
 		return err
 	})
 	return out, err
@@ -263,10 +302,10 @@ func (s *Service) Series(ctx context.Context, admin int64, f Filter) (Series, er
 
 func (s *Service) Channels(ctx context.Context, admin int64, f Filter) (Channels, error) {
 	out := Channels{Data: []Channel{}}
-	if f.Cursor != "" {
+	if f.Cursor != "" || f.Related != "" {
 		return out, ErrInvalid
 	}
-	err := s.read(ctx, admin, f, func(ctx context.Context, tx *sql.Tx, c checkpoint, now int64) error {
+	err := s.readTotals(ctx, admin, f, func(ctx context.Context, tx *sql.Tx, c checkpoint, now int64) error {
 		f = historicalRange(c, f)
 		out.Metadata = metadata(c, f, now)
 		if c.last != c.head {
@@ -336,7 +375,7 @@ func (s *Service) Operations(ctx context.Context, admin int64, f Filter) (Operat
 }
 
 func cursorOwner(admin int64, f Filter) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%s/%d/%d/%s/%s/%s", admin, f.Asset, f.From, f.To, f.Bucket, f.Kind, f.Channel)))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%s/%d/%d/%s/%s/%s/%s", admin, f.Asset, f.From, f.To, f.Bucket, f.Kind, f.Channel, f.Related)))
 	return hex.EncodeToString(sum[:])
 }
 

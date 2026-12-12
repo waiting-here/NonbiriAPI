@@ -230,19 +230,19 @@ func TestProjectionBatchesRollbackAndReplayWithoutDoubleIssuance(t *testing.T) {
 	if last != 0 || rows != 0 {
 		t.Fatal("rollback left a partial projection")
 	}
+	behind, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.General))
+	if err != nil || behind.Metadata.ProjectedSeq != "0" || behind.Metadata.LedgerSeq != "101" || behind.Inventory != nil || behind.Reconciliation.Status != "catching_up" {
+		t.Fatalf("an unbounded backlog must not return mixed results: %+v %v", behind, err)
+	}
 	if ready, err := f.service.Advance(f.ctx); err != nil || ready {
 		t.Fatal(ready, err)
 	}
 	first, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.General))
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || first.Metadata.ProjectedSeq != "101" || first.Metadata.LedgerSeq != "101" || first.Flows.Issued != "101000" || first.Inventory == nil || first.Inventory.Net != "101000" || first.Reconciliation.Status != "matched" {
+		t.Fatalf("live-tail summary: %+v %v", first, err)
 	}
-	if first.Metadata.ProjectedSeq != "100" || first.Metadata.LedgerSeq != "101" || first.Inventory != nil || first.Reconciliation.Status != "catching_up" {
-		t.Fatalf("mixed-watermark summary: %+v", first)
-	}
-	stale, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.General))
-	if err != nil || stale.Metadata.ProjectedSeq != "100" || stale.Inventory != nil {
-		t.Fatal("read advanced the projection", stale, err)
+	if err := f.database.QueryRow(`SELECT last_ledger_seq FROM economy_audit_checkpoint`).Scan(&last); err != nil || last != 100 {
+		t.Fatal("a read persisted the live projection", last, err)
 	}
 	f.project(t)
 	second, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.General))
@@ -337,6 +337,26 @@ VALUES(?,?,?,1,1,?,?,'queued','reserved','none',?,?,?,?,1800)`, id, f.user, mode
 			t.Fatalf("%s: %+v stock=%+v", v.asset, got, got.Inventory)
 		}
 	}
+	// One reservation touches paper and brushes. Both escrow lines must
+	// be distinguishable from revenue without returning any account codes.
+	holds := auditFilter(ledger.SketchPaper)
+	holds.Kind = "image_reserve"
+	operations, err := f.service.Operations(f.ctx, f.admin, holds)
+	if err != nil || len(operations.Data) != 1 {
+		t.Fatal(operations, err)
+	}
+	held := map[ledger.Asset]string{}
+	for _, e := range operations.Data[0].Entries {
+		if e.Reserve != (e.AccountKind == "platform") {
+			t.Fatal(e)
+		}
+		if e.Reserve {
+			held[e.Asset] = e.Delta
+		}
+	}
+	if len(held) != 2 || held[ledger.SketchPaper] != "4000" || held[ledger.SketchBrush] != "1000" {
+		t.Fatal(held)
+	}
 	f.tx(t, func(tx *sql.Tx) {
 		meta := f.meta(t, at+3)
 		meta.ActorUserID = 0
@@ -354,6 +374,27 @@ VALUES(?,?,?,1,1,?,?,'queued','reserved','none',?,?,?,?,1800)`, id, f.user, mode
 		}
 	})
 	f.project(t)
+	// From the refund, find the hold on that exact task, but never the
+	// previous exchange on the same user's account.
+	related := auditFilter(ledger.SketchPaper)
+	related.Related = operations.Data[0].ID
+	history, err := f.service.Operations(f.ctx, f.admin, related)
+	if err != nil || len(history.Data) != 2 || history.Data[0].Kind != "image_refund" || history.Data[1].ID != related.Related {
+		t.Fatal(history, err)
+	}
+	query, args := relatedOperationQuery(related, 100, 0)
+	if plan := auditQueryPlan(t, f.database, query, args...); !strings.Contains(plan, "idx_credit_operations_source") {
+		t.Fatal(plan)
+	}
+	related.Asset = ledger.General
+	if other, err := f.service.Operations(f.ctx, f.admin, related); err != nil || len(other.Data) != 0 {
+		t.Fatal(other, err)
+	}
+	related.Asset = ledger.SketchPaper
+	related.From = at + 3
+	if missing, err := f.service.Operations(f.ctx, f.admin, related); err != nil || len(missing.Data) != 0 {
+		t.Fatal(missing, err)
+	}
 	refunded, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.SketchPaper))
 	if err != nil {
 		t.Fatal(err)
@@ -519,6 +560,11 @@ func TestOperationsCursorAnchorsBindsFiltersAndRejectsTampering(t *testing.T) {
 	if err != nil || len(second.Data) != 2 || second.Data[0].LedgerSeq != "2" || second.AnchorSeq != "102" || second.Metadata.LedgerSeq != "103" || second.NextCursor != nil {
 		t.Fatal("anchored page", second, err)
 	}
+	filter.Related = first.Data[0].ID
+	if _, err := f.service.Operations(f.ctx, f.admin, filter); !errors.Is(err, ErrInvalid) {
+		t.Fatal("cross-source cursor accepted", err)
+	}
+	filter.Related = ""
 	filter.Asset = ledger.Game
 	if _, err := f.service.Operations(f.ctx, f.admin, filter); !errors.Is(err, ErrInvalid) {
 		t.Fatal("cross-asset cursor accepted", err)
@@ -693,7 +739,7 @@ func TestHTTPQueryBoundsAndSafeErrors(t *testing.T) {
 	if err := RegisterRoutes(routes, f.service); err != nil {
 		t.Fatal(err)
 	}
-	for _, suffix := range []string{"?from=01", "?asset=general&asset=game", "?asset=cash", "?unknown=1", "?from=5&to=4", "?bucket=week"} {
+	for _, suffix := range []string{"?from=01", "?asset=general&asset=game", "?asset=cash", "?unknown=1", "?from=5&to=4", "?bucket=week", "?related=" + auditID(t, "op_")} {
 		r := httptest.NewRequest("GET", "/admin/api/economy-audit/summary"+suffix, nil).WithContext(f.ctx)
 		w := httptest.NewRecorder()
 		routes[r.URL.Path](w, r, AdminPrincipal{f.admin})

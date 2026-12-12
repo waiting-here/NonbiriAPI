@@ -12,6 +12,9 @@ import (
 )
 
 type checkpoint struct {
+	// Only set on read snapshots. The last len(tail) movements have been
+	// projected in memory and must not also be read from stored buckets.
+	tail                []movement
 	last, head, unknown int64
 	detailsBefore       int64
 	first, started      sql.NullInt64
@@ -124,6 +127,47 @@ func operationMeasuresBatch(ctx context.Context, tx *sql.Tx, operations []operat
 	return out, nil
 }
 
+type movement struct {
+	seq, at int64
+	dim     dimension
+	amounts map[ledger.Asset]*measures
+}
+
+// The background writer and live reads use exactly the same checked sequence,
+// per-asset conservation rules and operation classification.
+func projectBatch(ctx context.Context, tx *sql.Tx, c *checkpoint) ([]movement, error) {
+	operations, err := operationsAfter(ctx, tx, c.last, c.head)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(operations)) != min(c.head-c.last, batchSize) {
+		return nil, ErrInvariant
+	}
+	batch, err := operationMeasuresBatch(ctx, tx, operations)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]movement, 0, len(operations))
+	for _, o := range operations {
+		if o.seq != c.last+1 || o.at < 0 || o.at > maxUnix {
+			return nil, ErrInvariant
+		}
+		classification := ledger.ClassifyForAudit(ledger.Kind(o.kind), o.sourceID)
+		if !classification.Known {
+			c.unknown++
+		}
+		items = append(items, movement{o.seq, o.at, dimension{o.kind, o.source, classification.Channel}, batch[o.id]})
+		if !c.first.Valid {
+			c.first = sql.NullInt64{Int64: o.seq, Valid: true}
+		}
+		if !c.started.Valid || o.at < c.started.Int64 {
+			c.started = sql.NullInt64{Int64: o.at, Valid: true}
+		}
+		c.last = o.seq
+	}
+	return items, nil
+}
+
 // AdvanceTx projects at most one bounded batch within the caller's transaction.
 // Inventory must only be read with ready=true in this same transaction.
 func AdvanceTx(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
@@ -137,49 +181,27 @@ func AdvanceTx(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
 	if c.last == c.head {
 		return true, nil
 	}
-	operations, err := operationsAfter(ctx, tx, c.last, c.head)
-	if err != nil {
-		return false, err
-	}
-	if len(operations) == 0 {
-		return false, ErrInvariant
-	}
 	if c.last == 0 {
 		if err := db.FreezeSiteTimezoneTx(ctx, tx, now); err != nil {
 			return false, err
 		}
 	}
 	previous := c.last
-	batch, err := operationMeasuresBatch(ctx, tx, operations)
+	batch, err := projectBatch(ctx, tx, &c)
 	if err != nil {
 		return false, err
 	}
-	for _, o := range operations {
-		if o.seq != c.last+1 || o.at < 0 || o.at > maxUnix {
-			return false, ErrInvariant
-		}
-		amounts := batch[o.id]
-		classification := ledger.ClassifyForAudit(ledger.Kind(o.kind), o.sourceID)
-		if !classification.Known {
-			c.unknown++
-		}
-		for asset, m := range amounts {
+	for _, item := range batch {
+		for asset, m := range item.amounts {
 			for _, bucket := range []struct {
 				name    string
 				seconds int64
 			}{{"hour", 3600}, {"day", 86400}} {
-				if err := addBucket(ctx, tx, asset, dimension{o.kind, o.source, classification.Channel}, bucket.name, bucketStart(o.at, c.offset, bucket.seconds), c.offset, o.seq, m); err != nil {
+				if err := addBucket(ctx, tx, asset, item.dim, bucket.name, bucketStart(item.at, c.offset, bucket.seconds), c.offset, item.seq, m); err != nil {
 					return false, err
 				}
 			}
 		}
-		if !c.first.Valid {
-			c.first = sql.NullInt64{Int64: o.seq, Valid: true}
-		}
-		if !c.started.Valid || o.at < c.started.Int64 {
-			c.started = sql.NullInt64{Int64: o.at, Valid: true}
-		}
-		c.last = o.seq
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE economy_audit_checkpoint SET last_ledger_seq=?,first_ledger_seq=?,first_occurred_at=?,offset_minutes=?,unclassified_operations=?,updated_at=? WHERE id=1 AND last_ledger_seq=?`, c.last, c.first.Int64, c.started.Int64, c.offset, c.unknown, now, previous)
 	if err != nil {

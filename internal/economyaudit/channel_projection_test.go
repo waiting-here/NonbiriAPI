@@ -204,8 +204,11 @@ func TestEconomyAuditCatchUpFromReleasedBinary(t *testing.T) {
 	}
 	f.fund(t, 1, auditNow-1)
 	pending, err := f.service.Summary(f.ctx, f.admin, filter)
-	if err != nil || pending.Metadata.ProjectedSeq != before.Metadata.ProjectedSeq || pending.Metadata.ProjectedSeq == pending.Metadata.LedgerSeq || pending.Reconciliation.Status != "catching_up" {
-		t.Fatal("reads must preserve the pending projection watermark", pending, err)
+	if err != nil || pending.Metadata.ProjectedSeq != pending.Metadata.LedgerSeq || pending.Reconciliation.Status != "matched" {
+		t.Fatal("reads must include a bounded pending batch", pending, err)
+	}
+	if err := f.database.QueryRow("SELECT last_ledger_seq FROM economy_audit_checkpoint").Scan(&last); err != nil || strconv.FormatInt(last, 10) != before.Metadata.ProjectedSeq {
+		t.Fatal("reads must preserve the stored checkpoint", last, err)
 	}
 	if ready, err := f.service.Advance(f.ctx); err != nil || !ready {
 		t.Fatal("background projection did not catch up", ready, err)

@@ -138,7 +138,7 @@ func sampleAuditSeries(t *testing.T, f *auditFixture) {
 			err := f.service.read(f.ctx, f.admin, filter, func(ctx context.Context, tx *sql.Tx, c checkpoint, _ int64) error {
 				if mode == "batched" {
 					var err error
-					got, err = seriesMeasures(ctx, tx, c, filter, filter.From, shape.step)
+					got, err = seriesMeasures(ctx, tx, c, filter, filter.From, shape.step, nil)
 					return err
 				}
 				for at := filter.From; at < filter.To; at += shape.step {

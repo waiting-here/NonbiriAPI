@@ -558,13 +558,19 @@ test.describe('administrator policy changes and subsequent steward review', () =
         await expect(
           page.getByRole('table', { name: 'Flows by time bucket', exact: true }),
         ).toBeVisible();
+        const compare = page.getByRole('slider', { name: 'Wallet change and net issuance' });
+        await expect(compare).toBeVisible();
+        await page
+          .getByRole('radiogroup', { name: 'Chart measure' })
+          .getByText('Issuance', { exact: true })
+          .click();
         const chart = page.getByRole('slider', { name: 'Issuance and retirement time bucket' });
         await chart.focus();
         await page.keyboard.press('Home');
         await expect(chart).toHaveAttribute('aria-valuenow', '1');
-        await expect(page.locator('.audit-chart-selection')).toContainText('New issuance');
         await page.keyboard.press('End');
         await expect(chart).not.toHaveAttribute('aria-valuenow', '1');
+        await expect(page.locator('.audit-chart-selection')).toContainText('New issuance');
         if (asset === 'general') {
           for (const width of [1440, 1920, 2560, 3440, 390]) {
             await page.setViewportSize({ width, height: 1000 });
@@ -588,9 +594,8 @@ test.describe('administrator policy changes and subsequent steward review', () =
               .locator('.audit-chart')
               .screenshot({ path: `test-results/audit/chart-${width}.png` });
           }
-          await page.evaluate(() => {
-            document.documentElement.dataset.theme = 'dark';
-          });
+          await page.locator('.theme-select').selectOption('dark');
+          await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
           await page.evaluate(
             () =>
               new Promise<void>((resolve) =>
@@ -618,8 +623,8 @@ test.describe('administrator policy changes and subsequent steward review', () =
       });
       await channels
         .getByRole('row')
-        .filter({ hasText: 'activity_exchange' })
-        .getByRole('button', { name: 'Picture book', exact: true })
+        .filter({ hasText: 'Currency exchange' })
+        .getByRole('button', { name: 'Picture book · Currency exchange', exact: true })
         .click();
       const operation = page.locator('details.audit-operation').first();
       await operation.locator('summary').click();
@@ -905,11 +910,9 @@ test('audit presentation keeps folds, role tabs and mobile content within the vi
     for (const theme of ['light', 'dark']) {
       for (const path of ['/abuse-audit', '/economy-audit', '/alerts']) {
         await page.goto(f.admin_url + path);
-        await page.evaluate((value) => {
-          localStorage.setItem('nb.theme', value);
-          document.documentElement.dataset.theme = value;
-        }, theme);
         await expect(page.locator('main h1')).toBeVisible();
+        await page.locator('.theme-select').selectOption(theme);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         if (path === '/abuse-audit') {
           const tabs = page.getByRole('tablist', { name: 'Abuse audit', exact: true });
           await expect(tabs.getByRole('tab')).toHaveCount(6);

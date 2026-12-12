@@ -48,10 +48,10 @@ type Service struct {
 }
 
 type Filter struct {
-	Asset                         ledger.Asset
-	From, To                      int64
-	Bucket, Kind, Channel, Cursor string
-	rangeAdjusted                 bool
+	Asset                                  ledger.Asset
+	From, To                               int64
+	Bucket, Kind, Channel, Cursor, Related string
+	rangeAdjusted                          bool
 }
 
 type Metrics struct {
@@ -106,13 +106,34 @@ type Reconciliation struct {
 	IntervalOpeningNet *string `json:"interval_opening_net"`
 	IntervalClosingNet *string `json:"interval_closing_net"`
 	IntervalNetChange  *string `json:"interval_net_change"`
+	WalletOpeningNet   *string `json:"wallet_opening_net"`
+	WalletClosingNet   *string `json:"wallet_closing_net"`
+}
+
+type Comparison struct {
+	From     int64     `json:"from"`
+	To       int64     `json:"to"`
+	Flows    Metrics   `json:"flows"`
+	Channels []Channel `json:"channels"`
+}
+
+type WalletDistribution struct {
+	Positive  string `json:"positive"`
+	Negative  string `json:"negative"`
+	P50       string `json:"p50"`
+	TopCount  string `json:"top_count"`
+	TopAmount string `json:"top_amount"`
 }
 
 type Summary struct {
-	Metadata       Metadata       `json:"metadata"`
-	Flows          Metrics        `json:"flows"`
-	Inventory      *Inventory     `json:"inventory"`
-	Reconciliation Reconciliation `json:"reconciliation"`
+	Trend          *Series             `json:"trend"`
+	Channels       []Channel           `json:"channels"`
+	Previous       *Comparison         `json:"previous"`
+	Wallets        *WalletDistribution `json:"wallets"`
+	Metadata       Metadata            `json:"metadata"`
+	Flows          Metrics             `json:"flows"`
+	Inventory      *Inventory          `json:"inventory"`
+	Reconciliation Reconciliation      `json:"reconciliation"`
 }
 
 type Point struct {
@@ -141,6 +162,7 @@ type Channels struct {
 }
 
 type OperationEntry struct {
+	Reserve     bool         `json:"reserve,omitempty"`
 	Asset       ledger.Asset `json:"asset"`
 	AccountKind string       `json:"account_kind"`
 	UserID      *string      `json:"user_id"`
