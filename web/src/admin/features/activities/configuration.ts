@@ -34,8 +34,8 @@ export function validConfig(config: ActivitiesConfig) {
   );
 }
 
-// Compare editable values, never server revisions. If another administrator changed
-// different fields, their changes survive the review, including individual tiers.
+// Compare editable values so changes saved in another tab survive review,
+// including edits to individual tiers.
 export function configValues(config: ActivitiesConfig) {
   const c = normalizedConfig(config);
   return {

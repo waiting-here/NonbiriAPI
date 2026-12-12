@@ -50,7 +50,7 @@
       "batchUsers": "Apply the displayed limits to {{count}} selected accounts?",
       "ceiling": "Your maximum is {{max}}.",
       "inheritAboveCeiling": "The site default exceeds your permission limit. Enter a value within your limit.",
-      "conflict": "Another operator changed a field you edited. Your draft is available for comparison.",
+      "conflict": "A field you edited has changed elsewhere. Compare your draft with the latest version before saving.",
       "fullPrice": "100% charges the original price. Enter 0–100 with up to two decimal places.",
       "move": "Move",
       "myPermissions": "My permissions",
@@ -547,7 +547,7 @@
         "reasonInvalid": "Enter a reason. Shorten it if it is too long.",
         "enableConfirmTitle": "Enable maintenance?",
         "disableConfirmTitle": "Disable maintenance?",
-        "reasonHelp": "Explain why service is being paused or restored so other administrators can follow up."
+        "reasonHelp": "Record why you paused or restored the service for future reference."
       },
       "logs": {
         "search": {
@@ -2850,7 +2850,7 @@
         "writeUncertain": "Your draft is kept. Check the saved configuration before continuing; the previous action will not be repeated.",
         "checkStatus": "Check status",
         "currentRevision": "Current saved revision: {{revision}}. Compare it with your draft before continuing.",
-        "creationCandidates": "New sources with the same name and type were found. They may have been created by another administrator. Open a candidate to inspect and continue editing.",
+        "creationCandidates": "New sources match the name and type. Check which one you just created before continuing.",
         "bindings": "Sources by task",
         "bindingsHelp": "Use the default source, or choose a separate source for a task or steward.",
         "bindingHelp": "The assistant checks the individual steward, then the task, then the default source. If none has a source assigned, it uses the default driver. Failed requests never switch to a paid API automatically.",

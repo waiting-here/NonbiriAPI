@@ -391,7 +391,7 @@ export function SettingsForm({
             }
           >
             {t(
-              '其他管理员已更新设置。可以把改过的字段带到最新版，核对后再保存。',
+              '设置已在别处更新。你改过的内容会保留，核对后再保存。',
               'Settings changed elsewhere. Reapply your edited fields to the latest version, then review before saving.',
             )}
           </Note>

@@ -221,7 +221,7 @@ describe('automatic activity schedules', () => {
     await waitFor(() => expect(writes[1]).toMatchObject({ entry: '1' }));
   });
 
-  it('keeps a welfare edit when another administrator adjusts an unrelated setting', async () => {
+  it('keeps a welfare edit when an unrelated setting changes in another tab', async () => {
     const writes = installActivities(null);
     const view = await renderActivities();
     const threshold = await screen.findByLabelText('Welfare threshold (credits)');

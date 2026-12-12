@@ -68,6 +68,11 @@ The runtime administrator setting `gateway_user_attribution_enabled` is a boolea
 
 ## Startup environment
 
+Each instance has one administrator account. To share operational work, grant
+individual members level 5 or 6 steward access. Check the permissions before
+assigning the role. Platform credit adjustments and reward funding remain
+exclusive to the administrator.
+
 Copy [admin.env.example](../admin.env.example) to a private path outside the checkout and replace every placeholder. The example uses production-style `/etc` and `/var` paths; change them for local builds.
 
 | Variable | Required | Purpose |

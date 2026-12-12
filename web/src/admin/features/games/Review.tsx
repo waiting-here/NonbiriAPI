@@ -46,7 +46,7 @@ export function Review({
         <Note tone="warn">
           {conflicts
             ? t(
-                `其他管理员也改了其中 ${conflicts} 项。核对后选择采用哪一版，其余改动自动合并。合并只更新草稿。`,
+                `你改过的设置中，有 ${conflicts} 项也在别处改过。选好要保留的值，其余改动会自动合并到草稿。`,
                 `${conflicts} settings also changed elsewhere. Choose which values to keep. Other edits are merged into your draft without saving.`,
               )
             : t(

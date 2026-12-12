@@ -81,7 +81,7 @@ export function compareDraft(draft: PermissionDraft, policy: StewardPermissions)
   return { changed, invalid, payload };
 }
 
-// Keep the editor's intent while accepting unrelated edits made by another operator.
+// Keep the editor's intent while accepting unrelated edits saved elsewhere.
 // Two different changes to a boolean necessarily converge. Only the scope and the
 // amounts can require a choice. Compare normalized milli-units, not typed strings.
 export function rebaseDraft(
