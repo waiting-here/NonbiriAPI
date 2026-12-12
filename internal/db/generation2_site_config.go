@@ -15,6 +15,22 @@ const generationTwoMaxConfigRevision = int64(9223372036854775807)
 // a public catalog key, so it is retained in the returned map and removed
 // only by generationTwoConfigSnapshotForValidation.
 func readGenerationTwoSiteConfigSnapshot(ctx context.Context, q generationTwoConfigQueryer) (map[string]string, error) {
+	values, err := readSiteConfigRows(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range values {
+		if key == timezoneLockKey {
+			continue
+		}
+		if err := validateGenerationTwoConfigValue(key, value); err != nil {
+			return nil, fmt.Errorf("site configuration %q: %w", key, err)
+		}
+	}
+	return values, nil
+}
+
+func readSiteConfigRows(ctx context.Context, q generationTwoConfigQueryer) (map[string]string, error) {
 	if ctx == nil {
 		return nil, errors.New("site configuration: nil context")
 	}
@@ -36,8 +52,6 @@ func readGenerationTwoSiteConfigSnapshot(ctx context.Context, q generationTwoCon
 			if value != "1" {
 				return nil, fmt.Errorf("site configuration: invalid timezone lock marker")
 			}
-		} else if err := validateGenerationTwoConfigValue(key, value); err != nil {
-			return nil, fmt.Errorf("site configuration %q: %w", key, err)
 		}
 		values[key] = value
 	}

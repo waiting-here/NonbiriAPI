@@ -328,6 +328,8 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 ## Configure and deploy
 
+[Discord access rules](docs/discord-access.md) can combine server memberships, required roles and exclusions. Sign-in checks work without a bot. Communities that opt in can allow per-user queries or member events. Start in observation mode and review the results before enforcing the rules on existing sessions, API keys and donations.
+
 [First-run setup](docs/first-run-setup.md) covers private paths, the encryption key, Discord OAuth and public origins. Copy [admin.env.example](admin.env.example) outside the checkout, replace placeholders and load it before starting. Preserve the database with its matching key.
 
 New databases start in maintenance with public features closed. For an existing installation, preserve its stopped recovery set and run the v1.6.0 migration. It accepts the released layouts used by v1.3.10 through v1.5.1. Earlier registered sources first use the v1.3.12 bridge. [Migration script and instructions](scripts/migrations/v1.6.0/README.md)

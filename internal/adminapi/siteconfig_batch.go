@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"math"
 	"net/http"
 	"sort"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
 
 const maxSiteConfigBatchKeys = 64
@@ -123,6 +123,7 @@ func (repository *SiteConfigRepository) PatchSiteConfigBatch(ctx context.Context
 		return SiteConfigMutationResult{}, ErrSiteConfigConflict
 	}
 	stored, err := readKnownSiteConfigRows(ctx, tx)
+	previousRule := stored[KeyDiscordAccessRules]
 	if err != nil {
 		return SiteConfigMutationResult{}, err
 	}
@@ -172,6 +173,16 @@ func (repository *SiteConfigRepository) PatchSiteConfigBatch(ctx context.Context
 			}
 			if err != nil {
 				return SiteConfigMutationResult{}, classifySiteConfigDatabase("write configuration batch", err)
+			}
+			if key == KeyDiscordRegisteredUserGateExempt && patch.stored == "0" {
+				if err := recheckInheritedUsers(ctx, tx); err != nil {
+					return SiteConfigMutationResult{}, err
+				}
+			}
+			if key == KeyDiscordAccessRules {
+				if err := resetDiscordChecks(ctx, tx, previousRule, patch.stored); err != nil {
+					return SiteConfigMutationResult{}, err
+				}
 			}
 		}
 		revision++

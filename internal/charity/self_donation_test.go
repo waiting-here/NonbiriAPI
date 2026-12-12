@@ -10,6 +10,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 )
 
 func TestSelfDonationRequiresCurrentStewardAndKeepsReward(t *testing.T) {
@@ -141,4 +142,25 @@ func TestDonorBanEligibilityAtClaimAndFinalDispatch(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestDonorFreezeAfterDispatchPreservesSettlement(t *testing.T) {
+	e := newCharityTestEnv(t)
+	rail := e.billingRail(t)
+	request := e.billingRequest(t, rail, e.requestModel, 2400, 1)
+	handle := e.billingDispatch(t, rail, request.ID, 1)
+	dbfixture.FreezeDiscord(t, e.store.DB(), e.donorID)
+	if err := rail.MarkResponseStarted(t.Context(), handle); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := rail.CompleteAttempt(t.Context(), handle, claim.AttemptOutcome{Kind: claim.ResultResponse, UpstreamStatus: 200, ProtocolSuccess: true, ResponseStarted: true, Usage: contract.Usage{Present: true}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rail.CompleteRequest(t.Context(), claim.CompleteRequestInput{RequestID: request.ID, Caller: claim.CallerResult{Class: claim.ResultSuccess, Status: 200}, Disposition: claim.AccountingCommit, ActualChargeMilli: 2400}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.billingBalance(t, e.callerID, 7600)
+	e.billingBalance(t, e.donorID, 11250)
 }

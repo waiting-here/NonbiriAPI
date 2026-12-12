@@ -612,7 +612,7 @@ export function normalizeUserProfile(value: unknown): UserProfile {
   const record = responseRecord(
     value,
     fields,
-    ['steward_permissions', 'blocked_inherited_limits'],
+    ['steward_permissions', 'blocked_inherited_limits', 'discord_access'],
     'user profile',
   );
   const blocked = record.blocked_inherited_limits;
@@ -650,6 +650,9 @@ export function normalizeUserProfile(value: unknown): UserProfile {
         : scalarString(record.guild_nick, 'guild nickname', { allowEmpty: true }),
     guild_avatar_url: nullableHTTPSURL(record.guild_avatar_url, 'guild avatar URL'),
     lang: lang as AccountLanguage,
+    ...(record.discord_access === 'frozen' || record.discord_access === 'unavailable'
+      ? { discord_access: record.discord_access }
+      : {}),
     is_banned: exactBoolean(record.is_banned, 'ban state'),
     banned_until: nullableTime(record.banned_until, 'ban deadline'),
     charity_suspended_until: nullableTime(

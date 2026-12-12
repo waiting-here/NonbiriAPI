@@ -7,11 +7,15 @@ import { CredentialReportPage } from '../pages/CredentialReportPage';
 import { UserLayout } from './UserLayout';
 
 const bootstrap = vi.hoisted(() => ({
-  session: undefined as { user: { id: string } } | null | undefined,
+  session: undefined as
+    | { user: { id: string; username?: string; discord_access?: 'frozen' | 'unavailable' } }
+    | null
+    | undefined,
+  retry: vi.fn(),
 }));
 vi.mock('../data', async (original) => ({
   ...(await original<typeof import('../data')>()),
-  useUserSession: () => ({ data: bootstrap.session }),
+  useUserSession: () => ({ data: bootstrap.session, refetch: bootstrap.retry }),
 }));
 vi.mock('@shared/query/publicConfig', async (original) => ({
   ...(await original<typeof import('@shared/query/publicConfig')>()),
@@ -53,6 +57,37 @@ describe('public pages during session resolution', () => {
       bootstrap.session = { user: { id: '1' } };
       view.rerender(page(path));
       expect(view.container.querySelector('.nb-state__art svg')).toBe(art);
+    },
+  );
+
+  it.each(['frozen', 'unavailable'] as const)(
+    'keeps account recovery available instead of opening the business page when %s',
+    async (state) => {
+      bootstrap.session = { user: { id: '1', username: 'Sample', discord_access: state } };
+      const view = await renderWithProviders(page('/activities'), {
+        station: 'user',
+        route: '/activities',
+      });
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name:
+            state === 'frozen'
+              ? 'Discord access requirements no longer met'
+              : 'Discord verification unavailable',
+        }),
+      ).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Sign in again with Discord' })).toHaveAttribute(
+        'href',
+        '/api/auth/discord/start',
+      );
+      expect(screen.getByRole('button', { name: 'Export…' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Delete account…' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
+      expect(view.container.querySelector('.nb-user-shell')).not.toBeInTheDocument();
+      bootstrap.retry.mockClear();
+      await view.user.click(screen.getByRole('button', { name: 'Refresh status' }));
+      expect(bootstrap.retry).toHaveBeenCalledTimes(1);
     },
   );
 

@@ -1,4 +1,4 @@
-import { captureMfaRequiredHandlers } from './mfaRequired';
+import { captureSessionChallenge } from './sessionChallenge';
 import { requestLanguage } from '@shared/query/language';
 import { cleanText, optionalText, text } from './normalize';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
@@ -216,7 +216,7 @@ export async function refetchAuthoritativeQueries(
 }
 
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const mfaHandlers = path.startsWith('/api/') ? captureMfaRequiredHandlers() : [];
+  const challenge = captureSessionChallenge(path);
   const { json, headers, readHeaders, ...init } = options;
   const requestHeaders = new Headers(headers);
   requestHeaders.set('Accept', 'application/json');
@@ -244,8 +244,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   if (!response.ok) {
     const detail = await parseErrorBody(response);
-    if (response.status === 403 && detail?.code === 'mfa_required')
-      for (const notify of mfaHandlers) notify();
+    challenge(response.status, detail?.code);
     throw new ApiError(
       detail?.code ?? fallbackCode(response.status),
       detail?.message ?? fallbackMessage(response.status),

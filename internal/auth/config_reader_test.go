@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 )
 
 type releasedReaderResponse struct {
@@ -48,14 +50,14 @@ func TestAuthPureReadsAvoidOccupiedWriter(t *testing.T) {
 	before := f.store.DB().Stats().WaitCount
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if values, err := f.runtime.registrationConfig(ctx); err != nil || values["discord_guild_id"] != "guild-1" || values["discord_role_id"] != "role-1" {
-		t.Fatal(values, err)
+	login := DiscordLogin{Identity: DiscordIdentity{ID: "discord-1"}, GuildMember: func(ctx context.Context, guild string) (GuildMember, error) {
+		return GuildMember{Roles: []string{"role-1"}}, nil
+	}}
+	if proof := f.runtime.loginMembership(ctx, login); proof == nil || proof.raw != discordgate.Single("guild-1", "role-1") {
+		t.Fatal("incorrect login policy")
 	}
 	if open, err := f.runtime.registrationOpen(ctx); err != nil || !open {
 		t.Fatal(open, err)
-	}
-	if guild, err := f.runtime.registrationGuild(ctx); err != nil || guild != "guild-1" {
-		t.Fatal(guild, err)
 	}
 	if id, exists, err := f.runtime.findDiscordUser(ctx, "discord-1"); err != nil || !exists || id != userID {
 		t.Fatal(id, exists, err)
@@ -97,13 +99,13 @@ func TestAuthPureReadsAvoidOccupiedWriter(t *testing.T) {
 	if f.store.DB().Stats().WaitCount != before || f.store.ReadDB().Stats().InUse != 0 {
 		t.Fatal("pure reads waited for writer or retained reader")
 	}
-	if _, err := held.ExecContext(ctx, `UPDATE site_config SET value='0' WHERE key='registration_open'; UPDATE site_config SET value='guild-2' WHERE key='discord_guild_id'`); err != nil {
+	if _, err := held.ExecContext(ctx, `UPDATE site_config SET value='0' WHERE key='registration_open'; UPDATE site_config SET value=? WHERE key='discord_access_rules'`, discordgate.Single("guild-2", "role-1")); err != nil {
 		t.Fatal(err)
 	}
 	if open, err := f.runtime.registrationOpen(ctx); err != nil || open {
 		t.Fatal("stale registration policy", open, err)
 	}
-	if values, err := f.runtime.registrationConfig(ctx); err != nil || values["discord_guild_id"] != "guild-2" {
-		t.Fatal("stale guild configuration", values, err)
+	if proof := f.runtime.loginMembership(ctx, login); proof == nil || proof.raw != discordgate.Single("guild-2", "role-1") {
+		t.Fatal("stale guild configuration")
 	}
 }

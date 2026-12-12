@@ -135,6 +135,8 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 
 ## 配置与部署
 
+管理员可以在“站点参数 → 访问”中组合多个 Discord 服务器和身份组条件。默认只在登录时核验。社区允许机器人加入后，可按服务器选择单人查询或成员事件。建议先观察结果，再决定是否对已有会话、调用密钥和捐赠的密钥执行限制。[查看接入和运维说明](docs/discord-access.md)
+
 [首次配置](docs/first-run-setup.md) 涵盖私有目录、加密密钥、Discord OAuth 和公共域名。将 [admin.env.example](admin.env.example) 复制到检出目录外，替换占位值并在启动前加载。数据库与对应密钥须配套保留。
 
 新库使用 schema 64，初始处于维护状态，公共功能默认关闭。已有实例需停服并备份数据库、SQLite 辅助文件、配套主密钥及部署配置。v1.6.0 的脚本支持从 v1.3.10 至 v1.5.1 正式版升级，并核对来源结构指纹。更早的已登记结构先用 v1.3.12 的工具中转。账号导出格式为 43。[迁移脚本及使用说明](scripts/migrations/v1.6.0/README.md)

@@ -126,8 +126,7 @@ func TestVerifyUserSessionBindingClosedAuthorityStates(t *testing.T) {
 	otherID, otherToken, _, err := fixture.runtime.registerUser(
 		context.Background(),
 		DiscordIdentity{ID: "discord-binding-other", Username: "Other"},
-		GuildMember{Nick: "Other", Roles: []string{"role-1"}},
-		"guild-1", "role-1",
+		singleGuildProof(t, GuildMember{Nick: "Other", Roles: []string{"role-1"}}),
 	)
 	if err != nil {
 		t.Fatalf("register other user: %v", err)
@@ -273,7 +272,7 @@ func TestUserSessionInvalidationObserverCommittedReplacementAndRollback(t *testi
 		go func() {
 			token, _, err := fixture.runtime.refreshExistingUser(
 				context.Background(), userID,
-				DiscordIdentity{ID: "discord-1", Username: "Replacement", Avatar: "replacement-avatar"}, &discordMembership{guild: "guild-1", member: &GuildMember{Roles: []string{"role-1"}}},
+				DiscordIdentity{ID: "discord-1", Username: "Replacement", Avatar: "replacement-avatar"}, singleGuildProof(t, GuildMember{Roles: []string{"role-1"}}),
 			)
 			result <- replacementResult{token: token, err: err}
 		}()
@@ -307,7 +306,7 @@ func TestUserSessionInvalidationObserverCommittedReplacementAndRollback(t *testi
 		}
 		if _, _, err := fixture.runtime.refreshExistingUser(
 			context.Background(), userID,
-			DiscordIdentity{ID: "discord-1", Username: "Rejected", Avatar: "rejected-avatar"}, &discordMembership{guild: "guild-1", member: &GuildMember{Roles: []string{"role-1"}}},
+			DiscordIdentity{ID: "discord-1", Username: "Rejected", Avatar: "rejected-avatar"}, singleGuildProof(t, GuildMember{Roles: []string{"role-1"}}),
 		); err == nil {
 			t.Fatal("replacement unexpectedly succeeded")
 		}

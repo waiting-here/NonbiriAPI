@@ -22,6 +22,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	"github.com/waiting-here/NonbiriAPI/internal/codexauth"
 	"github.com/waiting-here/NonbiriAPI/internal/debug"
+	"github.com/waiting-here/NonbiriAPI/internal/discordaccess"
 	"github.com/waiting-here/NonbiriAPI/internal/donation"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/elevation"
@@ -61,6 +62,8 @@ type application struct {
 	activityRepo      *activities.Repository
 	activityEvents    *accountstream.Hub
 	adminConfig       *adminapi.SiteConfigRuntime
+	discordAccess     *discordaccess.Service
+	discordDone       chan struct{}
 	adminAlerts       *adminalerts.Repository
 	returnAlerts      *returnmarker.Recorder
 	adminUsers        *adminusers.Service

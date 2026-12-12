@@ -41,6 +41,7 @@ export interface UsageSummary {
 }
 
 export interface UserProfile {
+  discord_access?: 'frozen' | 'unavailable';
   blocked_inherited_limits?: import('@shared/operations/userInferenceLimits').ManagedLimitKey[];
   steward_permissions?: import('@shared/operations/stewardPermissions').StewardPermissions;
   id: string;

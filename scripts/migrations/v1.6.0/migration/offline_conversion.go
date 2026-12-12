@@ -247,16 +247,6 @@ func auditSource(ctx context.Context, read *sql.DB, codec *secret.Vault, source 
 	return step("source_controls", "", "source configuration validation", func() error { return validateSourceControls(ctx, read, codec, source) })
 }
 
-func validateSourceControls(ctx context.Context, q queryer, codec *secret.Vault, source int) error {
-	if source < 62 {
-		return db.ValidatePreBlueWhaleStorageControls(ctx, q, codec)
-	}
-	if source == 62 {
-		return db.ValidateBlueWhale62StorageControls(ctx, q, codec)
-	}
-	return db.ValidateStorageControls(ctx, q, codec)
-}
-
 func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, source int) (result error) {
 	// Roll back synchronously before releasing the ownership lease on cancellation.
 	tx, err := database.BeginTx(context.WithoutCancel(ctx), nil)
@@ -357,6 +347,9 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 		if err := migrateThrough63(ctx, tx, database, codec); err != nil {
 			return err
 		}
+	}
+	if err := offlineStep(ctx, "migration", 64, "site_config", "convert Discord eligibility rules", func() error { return upgradeDiscord(ctx, tx) }); err != nil {
+		return err
 	}
 	if err := offlineStep(ctx, "migration", 64, "idempotency_records", "donation receipt conversion", func() error {
 		return processDonationReceipts(ctx, tx, time.Now().Unix(), true)

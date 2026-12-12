@@ -616,7 +616,7 @@ describe('shared account management', () => {
     },
   );
 
-  it('saves each administrator Discord sign-in policy and restores it after reopening', async () => {
+  it('saves each administrator Discord access policy and restores it after reopening', async () => {
     let target = userFixture();
     const calls = install((call) => {
       if (call.path === '/admin/api/session') return { admin: { username: 'fixture-admin' } };
@@ -638,10 +638,14 @@ describe('shared account management', () => {
       route: '/users?user=7',
     });
     await view.user.click(await screen.findByRole('tab', { name: 'Limits and level' }));
-    expect(screen.getByLabelText('Discord sign-in checks')).toHaveValue('inherit');
-    expect(screen.getByText(/Applies at the next sign-in/)).toBeVisible();
+    expect(screen.getByLabelText('Discord access rules')).toHaveValue('inherit');
+    expect(
+      screen.getByText(
+        /next request when ongoing restrictions are enforced, or at the next sign-in/,
+      ),
+    ).toBeVisible();
     for (const [index, policy] of (['require', 'exempt', 'inherit'] as const).entries()) {
-      await view.user.selectOptions(screen.getByLabelText('Discord sign-in checks'), policy);
+      await view.user.selectOptions(screen.getByLabelText('Discord access rules'), policy);
       await view.user.click(screen.getByRole('button', { name: 'Save settings' }));
       await waitFor(() =>
         expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(index + 1),
@@ -659,7 +663,7 @@ describe('shared account management', () => {
       await view.user.click(screen.getByRole('button', { name: 'Back to list' }));
       await view.user.click(await screen.findByRole('button', { name: 'member-7' }));
       await view.user.click(await screen.findByRole('tab', { name: 'Limits and level' }));
-      expect(screen.getByLabelText('Discord sign-in checks')).toHaveValue(policy);
+      expect(screen.getByLabelText('Discord access rules')).toHaveValue(policy);
     }
   });
 
@@ -923,7 +927,7 @@ describe('shared account management', () => {
       });
       expect(write.headers.get('Idempotency-Key')).toBeTruthy();
       if (role === 'steward') {
-        expect(screen.queryByLabelText('Discord sign-in checks')).not.toBeInTheDocument();
+        expect(screen.queryByLabelText('Discord access rules')).not.toBeInTheDocument();
         expect(write.body).not.toHaveProperty('discord_gate_policy');
         expect(
           within(screen.getByLabelText('Set level')).getByRole('option', { name: '5' }),

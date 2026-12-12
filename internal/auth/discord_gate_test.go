@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/host"
 )
 
@@ -80,8 +81,8 @@ func TestDiscordGateSettingsRecheckedAfterMembershipLookup(t *testing.T) {
 		{"user strict", "1", "exempt", `UPDATE users SET discord_gate_policy='require' WHERE discord_id='discord-1'`, http.StatusUnauthorized},
 		{"global exempt", "0", "inherit", `UPDATE site_config SET value='1' WHERE key='discord_registered_user_gate_exempt'`, http.StatusFound},
 		{"user exempt", "0", "require", `UPDATE users SET discord_gate_policy='exempt' WHERE discord_id='discord-1'`, http.StatusFound},
-		{"guild changed", "0", "require", `UPDATE site_config SET value='guild-2' WHERE key='discord_guild_id'`, http.StatusServiceUnavailable},
-		{"role changed", "0", "require", `UPDATE site_config SET value='role-2' WHERE key='discord_role_id'`, http.StatusUnauthorized},
+		{"guild changed", "0", "require", `UPDATE site_config SET value='` + discordgate.Single("guild-2", "role-1") + `' WHERE key='discord_access_rules'`, http.StatusServiceUnavailable},
+		{"role changed", "0", "require", `UPDATE site_config SET value='` + discordgate.Single("guild-1", "role-2") + `' WHERE key='discord_access_rules'`, http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRuntimeFixture(t, nil)

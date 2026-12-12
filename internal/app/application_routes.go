@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
 
 	"github.com/waiting-here/NonbiriAPI/internal/activities"
 	"github.com/waiting-here/NonbiriAPI/internal/adminalerts"
@@ -14,6 +16,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/debug"
 	"github.com/waiting-here/NonbiriAPI/internal/donation"
+	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/issues"
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 	"github.com/waiting-here/NonbiriAPI/internal/logapi"
@@ -24,6 +27,9 @@ import (
 )
 
 func (a *application) registerRoutes(store *db.Store, roleAuthorizer *roleFinalTxAuthorizer, debugMutations *debug.MutationRepository) error {
+	if err := a.authRuntime.RegisterAdminRoute(http.MethodGet, "/admin/api/discord-access", http.HandlerFunc(a.serveDiscordAccess)); err != nil {
+		return err
+	}
 	if err := a.registerCloudflareRoutes(store); err != nil {
 		return fmt.Errorf("register Cloudflare route status: %w", err)
 	}
@@ -137,4 +143,21 @@ func (a *application) registerRoutes(store *db.Store, roleAuthorizer *roleFinalT
 		return fmt.Errorf("register account event route: %w", err)
 	}
 	return nil
+}
+
+// Only a signed-in administrator may resolve IDs. Tokens never enter the
+// settings response, and a failed lookup still returns the local status.
+func (a *application) serveDiscordAccess(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || requestCarriesBody(r) || len(q) > 0 && (len(q) != 1 || len(q["guild_id"]) != 1 || len(q.Get("guild_id")) > 128) {
+		httperr.WriteError(w, httperr.New(httperr.CodeInvalidRequest, "invalid Discord server lookup"))
+		return
+	}
+	status, err := a.discordAccess.Status(r.Context(), q.Get("guild_id"))
+	if err != nil {
+		httperr.WriteError(w, httperr.New(httperr.CodeServiceUnavailable, "Discord status unavailable"))
+		return
+	}
+	httperr.WriteJSON(w, http.StatusOK, status)
 }

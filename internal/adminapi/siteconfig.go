@@ -21,6 +21,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/antiabuse"
 	"github.com/waiting-here/NonbiriAPI/internal/credits"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	"github.com/waiting-here/NonbiriAPI/internal/game/fishing"
@@ -62,8 +63,7 @@ const (
 	KeyModelRequestBodyLimitMiB       = requestbody.ConfigKey
 	KeyDefaultPerEndpointConc         = "default_per_endpoint_concurrency"
 	KeyEgressGlobalConc               = "egress_global_concurrency"
-	KeyDiscordGuildID                 = "discord_guild_id"
-	KeyDiscordRoleID                  = "discord_role_id"
+	KeyDiscordAccessRules             = discordgate.ConfigKey
 	KeyOAuthStartRateLimit            = "oauth_start_rate_limit"
 	KeyOAuthStartRateWindowSecs       = "oauth_start_rate_window_seconds"
 	KeyOAuthStartRatePenaltySecs      = "oauth_start_rate_penalty_seconds"
@@ -185,7 +185,7 @@ const (
 	maxSiteNameBytes      = 256
 	maxSiteLogoURLBytes   = 2048
 	maxLegalOverrideBytes = 65536
-	maxDiscordGateBytes   = 128
+
 	maxAlertPrefsBytes    = 512
 	maxSiteConfigKeyLen   = 128 // mirrors the repository site_config key bound
 	maxResourceLimitValue = 10000
@@ -302,8 +302,7 @@ var knownSiteConfig = func() map[string]keySpec {
 		KeyModelRequestBodyLimitMiB:       {kind: kindInt, min: 1, max: requestbody.MaximumMiB, def: requestbody.DefaultMiB},
 		KeyDefaultPerEndpointConc:         {kind: kindInt, min: 1, max: maxConcurrencyValue, def: egress.DefaultPerEndpointConcurrency},
 		KeyEgressGlobalConc:               {kind: kindInt, min: 1, max: maxConcurrencyValue, def: egress.DefaultGlobalConcurrency},
-		KeyDiscordGuildID:                 {kind: kindText, allowEmpty: true, max: maxDiscordGateBytes},
-		KeyDiscordRoleID:                  {kind: kindText, allowEmpty: true, max: maxDiscordGateBytes},
+		KeyDiscordAccessRules:             {kind: kindText, allowEmpty: true, max: discordgate.MaxBytes},
 		KeyOAuthStartRateLimit:            {kind: kindInt, min: 0, max: maxOAuthStartRateLimit, def: ratelimit.DefaultOAuthStartRateLimit},
 		KeyOAuthStartRateWindowSecs:       {kind: kindInt, min: 1, max: maxOAuthStartRateWindowSecs, def: ratelimit.DefaultOAuthStartRateWindowSeconds},
 		KeyOAuthStartRatePenaltySecs:      {kind: kindInt, min: 0, max: maxOAuthStartRatePenaltySecs, def: ratelimit.DefaultOAuthStartRatePenaltySeconds},
@@ -728,6 +727,24 @@ func typedSiteConfigValue(key, stored string) any {
 // once configured.
 func validateSiteConfigValue(key string, raw json.RawMessage) (string, httperr.Error) {
 	invalid := httperr.New(httperr.CodeInvalidRequest, "invalid configuration value")
+	if key == KeyDiscordAccessRules {
+		var value string
+		if json.Unmarshal(raw, &value) != nil || string(bytes.TrimSpace(raw)) == "null" {
+			return "", invalid
+		}
+		if value == "" {
+			return "", httperr.Error{}
+		}
+		p, err := discordgate.Parse(value)
+		if err != nil {
+			return "", invalid
+		}
+		b, err := json.Marshal(p)
+		if err != nil || len(b) > discordgate.MaxBytes {
+			return "", invalid
+		}
+		return string(b), httperr.Error{}
+	}
 	if spec, ok := knownSiteConfig[key]; ok {
 		switch spec.kind {
 		case kindInt:

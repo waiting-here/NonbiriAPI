@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"math"
 	"net/http"
 	"strconv"
@@ -15,7 +14,9 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	moderncsqlite "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
 )
 
@@ -258,6 +259,8 @@ func (repository *SiteConfigRepository) PatchSiteConfig(ctx context.Context, inp
 	if err != nil {
 		return SiteConfigMutationResult{}, err
 	}
+	previousRule := stored[KeyDiscordAccessRules]
+	wasExempt := stored[KeyDiscordRegisteredUserGateExempt] == "1"
 	if patch.remove {
 		delete(stored, input.Key)
 	} else {
@@ -296,10 +299,23 @@ func (repository *SiteConfigRepository) PatchSiteConfig(ctx context.Context, inp
 		return SiteConfigMutationResult{}, classifySiteConfigDatabase("write configuration", err)
 	}
 
+	if input.Key == KeyDiscordRegisteredUserGateExempt && wasExempt && patch.stored == "0" {
+		if err := recheckInheritedUsers(ctx, tx); err != nil {
+			return SiteConfigMutationResult{}, err
+		}
+	}
+	if input.Key == KeyDiscordAccessRules {
+		if err := resetDiscordChecks(ctx, tx, previousRule, patch.stored); err != nil {
+			return SiteConfigMutationResult{}, err
+		}
+	}
 	managementlog.SetTarget(ctx, "site_config", input.Key, "")
 	managementlog.SetItemsResult(ctx, []managementlog.Item{{Action: "configure", TargetKind: "site_config", TargetID: input.Key, Outcome: managementlog.Succeeded, Changes: []managementlog.Change{{Field: input.Key, Operation: "updated"}}}})
 	response := SiteConfigPatchResponse{Key: input.Key, Value: patch.wire, Revision: strconv.FormatInt(revision+1, 10)}
 	body, err := json.Marshal(response)
+	if err == nil && len(body) > idempotency.MaxResponseBytes && input.Key == KeyDiscordAccessRules {
+		return SiteConfigMutationResult{}, ErrSiteConfigInvalid
+	}
 	if err != nil || len(body) > idempotency.MaxResponseBytes {
 		return SiteConfigMutationResult{}, ErrSiteConfigInvariant
 	}
@@ -496,4 +512,32 @@ func sqliteBusy(err error) bool {
 	}
 	code := sqliteErr.Code() & 0xff
 	return code == 5 || code == 6
+}
+
+// Rule edits and pending requests share the same commit. Removing continuous
+// checks also removes membership facts no longer needed by the instance.
+func recheckInheritedUsers(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "UPDATE discord_access_checks SET next_check=0 WHERE next_check<>0 AND user_id IN (SELECT id FROM users WHERE discord_gate_policy='inherit')")
+	return err
+}
+
+func resetDiscordChecks(ctx context.Context, tx *sql.Tx, previous, raw string) error {
+	query := "DELETE FROM discord_access_checks"
+	if raw != "" {
+		p, err := discordgate.Parse(raw)
+		if err != nil {
+			return err
+		}
+		if old, err := discordgate.Parse(previous); err == nil && p.SameChecks(old) {
+			return nil
+		}
+		for _, g := range p.ReferencedGuilds() {
+			if g.Mode != "login" {
+				query = "UPDATE discord_access_checks SET next_check=0 WHERE next_check<>0"
+				break
+			}
+		}
+	}
+	_, err := tx.ExecContext(ctx, query)
+	return err
 }

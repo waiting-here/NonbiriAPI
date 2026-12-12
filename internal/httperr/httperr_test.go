@@ -60,32 +60,34 @@ func TestEnvelopeShapeAndStableCode(t *testing.T) {
 
 func TestStatusMapping(t *testing.T) {
 	cases := map[string]int{
-		CodeInvalidRequest:          http.StatusBadRequest,
-		CodeContentTooShort:         http.StatusBadRequest,
-		CodeUnauthorized:            http.StatusUnauthorized,
-		CodeForbidden:               http.StatusForbidden,
-		CodeElevationRequired:       http.StatusForbidden,
-		CodeFeatureDisabled:         http.StatusForbidden,
-		CodeInsufficientCredits:     http.StatusForbidden,
-		CodeCharitySuspended:        http.StatusForbidden,
-		CodeCheckinCapReached:       http.StatusForbidden,
-		CodeNotFound:                http.StatusNotFound,
-		CodeConflict:                http.StatusConflict,
-		CodeRefreshRequired:         http.StatusConflict,
-		CodeAlreadyCheckedIn:        http.StatusConflict,
-		CodeDebugLiveCancelled:      http.StatusConflict,
-		CodeMethodNotAllowed:        http.StatusMethodNotAllowed,
-		CodeRateLimited:             http.StatusTooManyRequests,
-		CodePayloadTooLarge:         http.StatusRequestEntityTooLarge,
-		CodeUnboundModel:            http.StatusServiceUnavailable,
-		CodeMaintenance:             http.StatusServiceUnavailable,
-		CodeUpstream:                http.StatusBadGateway,
-		CodeServiceUnavailable:      http.StatusServiceUnavailable,
-		CodeResourceLimitExceeded:   http.StatusUnprocessableEntity,
-		CodeDebugDryRunIntercepted:  http.StatusUnprocessableEntity,
-		CodeDebugLiveResultCaptured: http.StatusUnprocessableEntity,
-		CodeResourceLocked:          http.StatusLocked,
-		CodeInternal:                http.StatusInternalServerError,
+		CodeInvalidRequest:           http.StatusBadRequest,
+		CodeContentTooShort:          http.StatusBadRequest,
+		CodeUnauthorized:             http.StatusUnauthorized,
+		CodeDiscordAccessFrozen:      http.StatusForbidden,
+		CodeDiscordAccessUnavailable: http.StatusServiceUnavailable,
+		CodeForbidden:                http.StatusForbidden,
+		CodeElevationRequired:        http.StatusForbidden,
+		CodeFeatureDisabled:          http.StatusForbidden,
+		CodeInsufficientCredits:      http.StatusForbidden,
+		CodeCharitySuspended:         http.StatusForbidden,
+		CodeCheckinCapReached:        http.StatusForbidden,
+		CodeNotFound:                 http.StatusNotFound,
+		CodeConflict:                 http.StatusConflict,
+		CodeRefreshRequired:          http.StatusConflict,
+		CodeAlreadyCheckedIn:         http.StatusConflict,
+		CodeDebugLiveCancelled:       http.StatusConflict,
+		CodeMethodNotAllowed:         http.StatusMethodNotAllowed,
+		CodeRateLimited:              http.StatusTooManyRequests,
+		CodePayloadTooLarge:          http.StatusRequestEntityTooLarge,
+		CodeUnboundModel:             http.StatusServiceUnavailable,
+		CodeMaintenance:              http.StatusServiceUnavailable,
+		CodeUpstream:                 http.StatusBadGateway,
+		CodeServiceUnavailable:       http.StatusServiceUnavailable,
+		CodeResourceLimitExceeded:    http.StatusUnprocessableEntity,
+		CodeDebugDryRunIntercepted:   http.StatusUnprocessableEntity,
+		CodeDebugLiveResultCaptured:  http.StatusUnprocessableEntity,
+		CodeResourceLocked:           http.StatusLocked,
+		CodeInternal:                 http.StatusInternalServerError,
 	}
 	for code, wantStatus := range cases {
 		rec := httptest.NewRecorder()
@@ -165,7 +167,7 @@ func TestUpstreamErrorStatusOverride(t *testing.T) {
 
 func TestStableCodeClosedSet(t *testing.T) {
 	codes := []string{
-		CodeInvalidRequest, CodeContentTooShort, CodeUnauthorized, CodeForbidden,
+		CodeInvalidRequest, CodeContentTooShort, CodeUnauthorized, CodeForbidden, CodeDiscordAccessFrozen, CodeDiscordAccessUnavailable,
 		CodeElevationRequired, CodeFeatureDisabled, CodeInsufficientCredits,
 		CodeCharitySuspended, CodeCheckinCapReached, CodeNotFound,
 		CodeMethodNotAllowed, CodeConflict, CodeAlreadyCheckedIn,
@@ -383,7 +385,7 @@ func TestUpstreamCodeAndSSEWireConsistency(t *testing.T) {
 func TestSourceAttributionDerivedAtWireSink(t *testing.T) {
 	upstream := []string{CodeUpstream}
 	platform := []string{
-		CodeInternal, CodeInvalidRequest, CodeUnauthorized, CodeForbidden,
+		CodeInternal, CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeDiscordAccessFrozen, CodeDiscordAccessUnavailable,
 		CodeNotFound, CodeConflict, CodeMethodNotAllowed, CodeRateLimited,
 		CodePayloadTooLarge, CodeElevationRequired, CodeUnboundModel,
 		CodeServiceUnavailable, CodeResourceLimitExceeded,

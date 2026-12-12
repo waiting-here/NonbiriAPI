@@ -17,6 +17,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/debug"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 	"github.com/waiting-here/NonbiriAPI/internal/timeapi"
@@ -59,7 +60,7 @@ func TestTimeRoutesThroughProductionStationAndSessionBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	for key, value := range map[string]string{"registration_open": "1", "maintenance_mode": "0", "discord_guild_id": "test-guild", "discord_role_id": "test-role"} {
+	for key, value := range map[string]string{"registration_open": "1", "maintenance_mode": "0", discordgate.ConfigKey: discordgate.Single("test-guild", "test-role")} {
 		if _, err := store.DB().Exec(`UPDATE site_config SET value=? WHERE key=?`, value, key); err != nil {
 			t.Fatal(err)
 		}

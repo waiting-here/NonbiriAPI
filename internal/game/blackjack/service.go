@@ -237,7 +237,8 @@ func maintenanceOn(ctx context.Context, tx *sql.Tx) (bool, error) {
 }
 func eligible(ctx context.Context, tx *sql.Tx, user, now int64) (bool, error) {
 	var n int
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE id=? AND is_admin=0 AND discord_id IS NOT NULL AND discord_id<>'' AND (is_banned=0 OR banned_until<=?)`, user, now).Scan(&n)
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE id=? AND is_admin=0 AND discord_id IS NOT NULL AND discord_id<>'' AND (is_banned=0 OR banned_until<=?)
+AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=users.id)`, user, now).Scan(&n)
 	return n == 1, err
 }
 

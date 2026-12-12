@@ -130,12 +130,12 @@ Setting both is a startup error.
 | --- | --- | --- |
 | `NONBIRI_DISCORD_CLIENT_ID` | yes | 1–512 bytes, from the Discord developer portal. |
 | `NONBIRI_DISCORD_CLIENT_SECRET` | yes | 1–4096 bytes, from the portal. |
+| `NONBIRI_DISCORD_BOT_TOKEN` | no | Optional [membership checks](discord-access.md) after sign-in. Use the raw bot token. |
 | `NONBIRI_DISCORD_OAUTH_SCOPES` | no | Leave unset to use `identify guilds.members.read`. Registration and sign-in without an exemption require both scopes; `identify` alone cannot check guild membership. |
 
 In the Discord application settings, set the OAuth redirect URI to
 `https://<user-host>/api/auth/discord/callback` (the user station, not the admin
-host). Registration is gated by a configured guild and role, which you set
-later in the admin site configuration (see [configuration.md](configuration.md)).
+host). Set the [membership conditions](discord-access.md) in the admin station before opening registration.
 
 ### Public origins
 
@@ -239,8 +239,8 @@ Then through the reverse proxy, confirm:
    maintenance is on.
 4. The admin station (`https://<admin-host>`) shows the admin login, and the
    configured username/password signs in.
-5. After signing in to the admin station, set the Discord guild and role used by
-   the registration gate (see [configuration.md](configuration.md)), review and
+5. After signing in to the admin station, choose the [Discord membership rules](discord-access.md)
+   for registration and sign-in, review and
    apply the instance-specific legal text and donation guidance, configure any
    mainstream channel templates, verify all necessary limits and upstream
    settings, and prepare and restore-test a complete snapshot before inviting

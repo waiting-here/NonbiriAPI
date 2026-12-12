@@ -46,7 +46,10 @@ func buildConnectionFixtureImage(path string) ([]byte, error) {
 	}
 	database.SetMaxOpenConns(1)
 	defer database.Close()
-	schema := string(body) + "\n" + creditretention.Schema()
+	// The full db package imports connectionstore. This isolated schema has
+	// no Discord policy, so every donor remains eligible by default.
+	schema := string(body) + "\n" + creditretention.Schema() +
+		"\nCREATE VIEW discord_frozen_users AS SELECT id AS user_id FROM users WHERE 0;"
 	if _, err := database.Exec(schema); err != nil {
 		return nil, err
 	}

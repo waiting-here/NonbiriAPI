@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/elevation"
 	"github.com/waiting-here/NonbiriAPI/internal/host"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
@@ -349,27 +350,19 @@ func TestExemptExistingIdentityIgnoresRegistrationAndMemberRefreshFailures(t *te
 	assertSnapshot("Alice Invalid Registration", "Invalid Registration Nick", true)
 
 	setConfig("registration_open", "1")
-	setConfig("discord_role_id", "bad\nrole")
-	addExistingLogin("invalid-role", "Alice Invalid Role", func(context.Context, string) (GuildMember, error) {
-		return GuildMember{Nick: "Invalid Role Nick", Avatar: "invalid-role-avatar"}, nil
-	})
-	loginUser(t, f, "invalid-role", "")
-	assertSnapshot("Alice Invalid Role", "Invalid Role Nick", true)
-
-	setConfig("discord_role_id", "role-1")
-	setConfig("discord_guild_id", "bad\nguild")
+	setConfig(discordgate.ConfigKey, discordgate.Single("bad\nguild", "role-1"))
 	addExistingLogin("invalid-guild", "Alice Invalid Guild", func(context.Context, string) (GuildMember, error) {
 		return GuildMember{}, errors.New("member lookup must not run with invalid registration config")
 	})
 	loginUser(t, f, "invalid-guild", "")
-	assertSnapshot("Alice Invalid Guild", "Invalid Role Nick", true)
+	assertSnapshot("Alice Invalid Guild", "Invalid Registration Nick", true)
 
-	setConfig("discord_guild_id", "guild-1")
+	setConfig(discordgate.ConfigKey, discordgate.Single("guild-1", "role-1"))
 	addExistingLogin("member-down", "Alice Member Down", func(context.Context, string) (GuildMember, error) {
 		return GuildMember{}, ErrProviderUnavailable
 	})
 	loginUser(t, f, "member-down", "")
-	assertSnapshot("Alice Member Down", "Invalid Role Nick", true)
+	assertSnapshot("Alice Member Down", "Invalid Registration Nick", true)
 
 	addExistingLogin("definite-nonmember", "Alice Nonmember", func(context.Context, string) (GuildMember, error) {
 		return GuildMember{}, nil
@@ -388,8 +381,8 @@ func TestNewIdentityStillRequiresLiveRegistrationConfigAndMembership(t *testing.
 		wantStatus int
 	}{
 		{name: "invalid registration open", configKey: "registration_open", config: "invalid", member: GuildMember{Roles: []string{"role-1"}}, wantStatus: http.StatusServiceUnavailable},
-		{name: "invalid guild", configKey: "discord_guild_id", config: "bad\nguild", member: GuildMember{Roles: []string{"role-1"}}, wantStatus: http.StatusServiceUnavailable},
-		{name: "invalid role", configKey: "discord_role_id", config: "bad\nrole", member: GuildMember{Roles: []string{"role-1"}}, wantStatus: http.StatusServiceUnavailable},
+		{name: "invalid guild", configKey: discordgate.ConfigKey, config: discordgate.Single("bad\nguild", "role-1"), member: GuildMember{Roles: []string{"role-1"}}, wantStatus: http.StatusServiceUnavailable},
+		{name: "invalid role", configKey: discordgate.ConfigKey, config: discordgate.Single("guild-1", "bad\nrole"), member: GuildMember{Roles: []string{"role-1"}}, wantStatus: http.StatusServiceUnavailable},
 		{name: "membership unavailable", memberErr: ErrProviderUnavailable, wantStatus: http.StatusServiceUnavailable},
 		{name: "missing membership", member: GuildMember{}, wantStatus: http.StatusUnauthorized},
 	}

@@ -74,7 +74,7 @@ func statusForCode(code string) int {
 		return http.StatusBadRequest
 	case httperr.CodeUnauthorized:
 		return http.StatusUnauthorized
-	case httperr.CodeForbidden, httperr.CodeElevationRequired, httperr.CodeInsufficientCredits,
+	case httperr.CodeDiscordAccessFrozen, httperr.CodeForbidden, httperr.CodeElevationRequired, httperr.CodeInsufficientCredits,
 		httperr.CodeFeatureDisabled, httperr.CodeCharitySuspended, httperr.CodeCheckinCapReached:
 		return http.StatusForbidden
 	case httperr.CodeNotFound:
@@ -89,7 +89,7 @@ func statusForCode(code string) int {
 		return http.StatusRequestEntityTooLarge
 	case httperr.CodeUpstream:
 		return http.StatusBadGateway
-	case httperr.CodeUnboundModel, httperr.CodeMaintenance, httperr.CodeServiceUnavailable:
+	case httperr.CodeDiscordAccessUnavailable, httperr.CodeUnboundModel, httperr.CodeMaintenance, httperr.CodeServiceUnavailable:
 		return http.StatusServiceUnavailable
 	case httperr.CodeResourceLimitExceeded, httperr.CodeDebugDryRunIntercepted, httperr.CodeDebugLiveResultCaptured:
 		return http.StatusUnprocessableEntity

@@ -31,6 +31,9 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/debug"
+	"github.com/waiting-here/NonbiriAPI/internal/discordaccess"
+	"github.com/waiting-here/NonbiriAPI/internal/discordbot"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/donation"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/elevation"
@@ -250,6 +253,14 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 	if err != nil {
 		return nil, fmt.Errorf("create local backend: %w", err)
 	}
+	var discordBot discordaccess.Bot
+	if cfg.DiscordBotToken != "" {
+		discordBot = discordbot.New(cfg.DiscordBotToken)
+	}
+	access, err := discordaccess.New(startupContext, store.DB(), store.ReadDB(), discordBot)
+	if err != nil {
+		return nil, fmt.Errorf("load Discord access settings: %w", err)
+	}
 	discordProvider, err := auth.NewHTTPDiscordProvider(auth.HTTPDiscordProviderConfig{
 		ClientID:     cfg.DiscordClientID,
 		ClientSecret: cfg.DiscordClientSecret,
@@ -259,16 +270,19 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 		return nil, fmt.Errorf("create Discord authentication provider: %w", err)
 	}
 	authRuntime, err = auth.NewRuntime(auth.RuntimeConfig{
-		Store:                store,
-		Provider:             discordProvider,
-		DiscordClientID:      cfg.DiscordClientID,
-		UserSiteBaseURL:      cfg.SiteBaseURL,
-		AdminUsername:        cfg.AdminUsername,
-		AdminPassword:        cfg.AdminPassword,
-		CredentialKeyDeriver: vault,
-		Authorizer:           authorizer,
-		Maintenance:          gate,
-		Elevation:            elevationManager,
+		Store:                  store,
+		Provider:               discordProvider,
+		DiscordAccess:          access.Access,
+		DiscordRoleUnavailable: access.RoleUnavailable,
+		OnDiscordVerified:      access.Record,
+		DiscordClientID:        cfg.DiscordClientID,
+		UserSiteBaseURL:        cfg.SiteBaseURL,
+		AdminUsername:          cfg.AdminUsername,
+		AdminPassword:          cfg.AdminPassword,
+		CredentialKeyDeriver:   vault,
+		Authorizer:             authorizer,
+		Maintenance:            gate,
+		Elevation:              elevationManager,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create authentication runtime: %w", err)
@@ -290,6 +304,7 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 	adminConfigRepository, err := adminapi.NewSiteConfigRepository(adminapi.SiteConfigRepositoryOptions{
 		Store: store, FinalAuthorizer: roleAuthorizer,
 		Committed: func(change adminapi.SiteConfigCommit) {
+			access.Configure(change.Values[discordgate.ConfigKey], change.Revision)
 			artworkPolicy.committed(change)
 			jsonKeepalive.committed(change)
 			audits.configurationChanged(change)
@@ -563,6 +578,7 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 	if err := activityEngines.rewards.AttachAbuse(forwardRuntime.abuse); err != nil {
 		return nil, fmt.Errorf("attach redemption abuse protection: %w", err)
 	}
+	forwardRuntime.callerKey.SetDiscordAccess(access.Access)
 	forwardRuntime.callerKey.SetReturnObserver(returnAlerts.Observe)
 	if err := authRuntime.AttachUserLifecycleGate(forwardRuntime.lifecycle); err != nil {
 		return nil, fmt.Errorf("attach shared user lifecycle gate: %w", err)
@@ -694,6 +710,7 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 		logs:              logRepository,
 		accountEvents:     accountConnections,
 		forward:           forwardRuntime,
+		discordAccess:     access,
 		games:             gameRuntimes,
 		authorizer:        authorizer,
 		elevation:         elevationManager,
@@ -730,7 +747,7 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 		return nil, fmt.Errorf("recover management history: %w", err)
 	}
 
-	automationHandler, err := newAutomationHandler(automationService, resourceRepository, forwardRuntime.lifecycle, gate)
+	automationHandler, err := newAutomationHandler(automationService, resourceRepository, forwardRuntime.lifecycle, gate, access.Access)
 	if err != nil {
 		return nil, err
 	}
@@ -783,6 +800,8 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 	app.readiness, app.handler, app.failures = readiness, performance.Wrap(handler), failures
 	app.lifecycleCancel, app.lifecycleDone = lifecycleCancel, lifecycleDone
 	app.rankingCancel, app.rankingDone = rankingCancel, rankingDone
+	app.discordDone = make(chan struct{})
+	go func() { defer close(app.discordDone); access.Run(workerContext) }()
 	return app, nil
 }
 

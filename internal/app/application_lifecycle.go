@@ -181,6 +181,9 @@ func (a *application) CloseContext(ctx context.Context) error {
 			if a.managementDone != nil {
 				<-a.managementDone
 			}
+			if a.discordDone != nil {
+				<-a.discordDone
+			}
 			a.setClosePhase("domains")
 			if a.logs != nil {
 				a.logs.CloseSearches()

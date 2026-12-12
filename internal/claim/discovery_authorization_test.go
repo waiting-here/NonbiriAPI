@@ -6,6 +6,8 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 )
 
 func TestDelegatedDiscoveryReauthorizesBeforeCredentialDispatch(t *testing.T) {
@@ -50,6 +52,25 @@ func TestDelegatedDiscoveryReauthorizesBeforeCredentialDispatch(t *testing.T) {
 		t.Fatalf("denied dispatch changed state %s", state)
 	}
 	if _, err := f.service.ReleaseUndispatched(context.Background(), handle); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscoveryRechecksFrozenCredentialOwnerBeforeOpeningKey(t *testing.T) {
+	f := newClaimFixture(t)
+	owner := f.seedUser("discord-discovery", false)
+	key := f.seedKey(owner, "discord-discovery")
+	key.candidate.UpstreamModelID = ""
+	input := f.discoveryInput(DiscoveryClaimInput{ActorUserID: owner, Candidate: key.candidate})
+	_, handle, err := f.service.ClaimDiscovery(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbfixture.FreezeDiscord(t, f.db, owner)
+	if _, err := f.service.TakeForDispatch(t.Context(), handle); !errors.Is(err, ErrNotFound) || f.codec.openCount() != 0 {
+		t.Fatalf("discovery used a frozen owner's credential: opens=%d err=%v", f.codec.openCount(), err)
+	}
+	if _, err := f.service.ReleaseUndispatched(t.Context(), handle); err != nil {
 		t.Fatal(err)
 	}
 }

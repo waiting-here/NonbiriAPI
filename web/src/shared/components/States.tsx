@@ -134,6 +134,10 @@ function errorMessage(
   if (isForbidden(error)) return translate('common.forbidden');
   if (isApiError(error)) {
     switch (error.code) {
+      case 'discord_access_frozen':
+        return translate('common.discordAccessFrozen');
+      case 'discord_access_unavailable':
+        return translate('common.discordAccessUnavailable');
       case 'mfa_required':
         return translate('mfa.requiredError');
       case 'insufficient_credits':

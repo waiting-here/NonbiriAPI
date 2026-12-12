@@ -26,6 +26,7 @@ type gameWireFixture struct {
 	store                 *db.Store
 	userID, adminID, now  int64
 	cookies, adminCookies []*http.Cookie
+	callerKey             string
 }
 
 func newGameWireFixture(t *testing.T) gameWireFixture {
@@ -72,7 +73,7 @@ func newGameWireFixtureWithClock(t *testing.T, nowFunc func() time.Time) gameWir
 	if patch.Code != 200 {
 		t.Fatalf("patch: %d %s", patch.Code, patch.Body.String())
 	}
-	seedRootCallerIdentity(t, store)
+	callerKey := seedRootCallerIdentity(t, store)
 	var userID, adminID int64
 	if err := store.DB().QueryRow(`SELECT id FROM users WHERE discord_id='root-caller'`).Scan(&userID); err != nil {
 		t.Fatal(err)
@@ -121,7 +122,7 @@ func newGameWireFixtureWithClock(t *testing.T, nowFunc func() time.Time) gameWir
 		t.Fatal(err)
 	}
 	cookies := []*http.Cookie{{Name: auth.UserSessionCookieName, Value: token}}
-	return gameWireFixture{app: app, store: store, userID: userID, adminID: adminID, now: now, cookies: cookies, adminCookies: adminCookies}
+	return gameWireFixture{app: app, store: store, userID: userID, adminID: adminID, now: now, cookies: cookies, adminCookies: adminCookies, callerKey: callerKey}
 }
 
 // Compare the production host and each module's live projection with the

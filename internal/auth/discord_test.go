@@ -45,7 +45,7 @@ func TestHTTPDiscordProviderNarrowExchangeAndMembership(t *testing.T) {
 		t.Fatalf("login=%+v", login)
 	}
 	member, err := login.GuildMember(context.Background(), "guild-1")
-	if err != nil || member.Nick != "Guild Alice" || !hasRole(member.Roles, "role-1") {
+	if err != nil || member.Nick != "Guild Alice" || len(member.Roles) != 1 || member.Roles[0] != "role-1" {
 		t.Fatalf("member=%+v err=%v", member, err)
 	}
 }
@@ -74,7 +74,7 @@ func TestHTTPDiscordProviderClassifiesGuildMembershipOutcomes(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]string{"id": "discord-1", "username": "Alice"})
 		case "/users/@me/guilds/missing/member":
 			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]string{"message": "Unknown Member"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 10007, "message": "Unknown Member"})
 		case "/users/@me/guilds/down/member":
 			w.WriteHeader(http.StatusBadGateway)
 			_ = json.NewEncoder(w).Encode(map[string]string{"message": "upstream unavailable"})
@@ -97,5 +97,38 @@ func TestHTTPDiscordProviderClassifiesGuildMembershipOutcomes(t *testing.T) {
 	}
 	if _, err := login.GuildMember(context.Background(), "down"); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("server failure=%v", err)
+	}
+}
+
+func TestHTTPMembershipDoesNotTurnFailuresIntoExclusions(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/users/@me/guilds/unknown/member":
+			w.WriteHeader(404)
+			_, _ = w.Write([]byte(`{"code":10004}`))
+		case "/users/@me/guilds/forbidden/member":
+			w.WriteHeader(403)
+			_, _ = w.Write([]byte(`{"code":50001}`))
+		case "/users/@me/guilds/invalid/member":
+			w.WriteHeader(401)
+		case "/users/@me/guilds/incomplete/member":
+			_, _ = w.Write([]byte(`{"nick":"Mystery"}`))
+		case "/users/@me/guilds/present/member":
+			_, _ = w.Write([]byte(`{"roles":[],"nick":{"future":1},"avatar":null}`))
+		}
+	}))
+	defer server.Close()
+	provider, err := NewHTTPDiscordProvider(HTTPDiscordProviderConfig{ClientID: "client", ClientSecret: "secret", APIBaseURL: server.URL, HTTPClient: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"unknown", "forbidden", "invalid", "incomplete"} {
+		if _, err := provider.fetchGuildMember(t.Context(), "access", id); !errors.Is(err, ErrProviderUnavailable) {
+			t.Fatalf("treated %s as a verified membership result: %v", id, err)
+		}
+	}
+	member, err := provider.fetchGuildMember(t.Context(), "access", "present")
+	if err != nil || member.Roles == nil || len(member.Roles) != 0 {
+		t.Fatal("member without roles was lost", member, err)
 	}
 }

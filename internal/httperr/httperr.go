@@ -28,30 +28,32 @@ import (
 
 // Stable error codes. Add new codes; never redefine an existing one.
 const (
-	CodeInternal                = "internal"
-	CodeInvalidRequest          = "invalid_request"
-	CodeUnauthorized            = "unauthorized"
-	CodeForbidden               = "forbidden"
-	CodeStewardPermissionDenied = "steward_permission_denied"
-	CodeNotFound                = "not_found"
-	CodeConflict                = "conflict"
-	CodeRefreshRequired         = "refresh_required"
-	CodeMethodNotAllowed        = "method_not_allowed"
-	CodeRateLimited             = "rate_limited"
-	CodePayloadTooLarge         = "payload_too_large"
-	CodeElevationRequired       = "elevated_required"
-	CodeMFARequired             = "mfa_required"
-	CodeMFAInvalidCode          = "mfa_invalid_code"
-	CodeMFASetupExpired         = "mfa_setup_expired"
-	CodeUnboundModel            = "unbound_model"
-	CodeUpstream                = "upstream"
-	CodeMaintenance             = "maintenance"
-	CodeServiceUnavailable      = "service_unavailable"
-	CodeResourceLimitExceeded   = "resource_limit_exceeded"
-	CodeResourceLocked          = "resource_locked"
-	CodeDebugDryRunIntercepted  = "debug_dry_run_intercepted"
-	CodeDebugLiveResultCaptured = "debug_live_result_captured"
-	CodeDebugLiveCancelled      = "debug_live_cancelled"
+	CodeInternal                 = "internal"
+	CodeInvalidRequest           = "invalid_request"
+	CodeUnauthorized             = "unauthorized"
+	CodeDiscordAccessFrozen      = "discord_access_frozen"
+	CodeDiscordAccessUnavailable = "discord_access_unavailable"
+	CodeForbidden                = "forbidden"
+	CodeStewardPermissionDenied  = "steward_permission_denied"
+	CodeNotFound                 = "not_found"
+	CodeConflict                 = "conflict"
+	CodeRefreshRequired          = "refresh_required"
+	CodeMethodNotAllowed         = "method_not_allowed"
+	CodeRateLimited              = "rate_limited"
+	CodePayloadTooLarge          = "payload_too_large"
+	CodeElevationRequired        = "elevated_required"
+	CodeMFARequired              = "mfa_required"
+	CodeMFAInvalidCode           = "mfa_invalid_code"
+	CodeMFASetupExpired          = "mfa_setup_expired"
+	CodeUnboundModel             = "unbound_model"
+	CodeUpstream                 = "upstream"
+	CodeMaintenance              = "maintenance"
+	CodeServiceUnavailable       = "service_unavailable"
+	CodeResourceLimitExceeded    = "resource_limit_exceeded"
+	CodeResourceLocked           = "resource_locked"
+	CodeDebugDryRunIntercepted   = "debug_dry_run_intercepted"
+	CodeDebugLiveResultCaptured  = "debug_live_result_captured"
+	CodeDebugLiveCancelled       = "debug_live_cancelled"
 	// Economy / feature-gate codes are reserved now (403) so later phases can
 	// emit a stable machine identifier without renumbering the wire contract.
 	// No business trigger is wired in this task.
@@ -122,10 +124,10 @@ func (e Error) WithUpstreamCode(code string) Error {
 // closed set. Wire sinks use the same predicate to fail closed to internal.
 func IsStableCode(code string) bool {
 	switch code {
-	case CodeInternal, CodeInvalidRequest, CodeUnauthorized, CodeForbidden, CodeStewardPermissionDenied,
+	case CodeInternal, CodeInvalidRequest, CodeUnauthorized, CodeDiscordAccessFrozen, CodeForbidden, CodeStewardPermissionDenied,
 		CodeNotFound, CodeConflict, CodeRefreshRequired, CodeMethodNotAllowed, CodeRateLimited,
 		CodePayloadTooLarge, CodeElevationRequired, CodeMFARequired, CodeMFAInvalidCode, CodeMFASetupExpired, CodeUnboundModel,
-		CodeUpstream, CodeMaintenance, CodeServiceUnavailable,
+		CodeUpstream, CodeMaintenance, CodeDiscordAccessUnavailable, CodeServiceUnavailable,
 		CodeResourceLimitExceeded, CodeResourceLocked, CodeInsufficientCredits,
 		CodeFeatureDisabled, CodeCharitySuspended, CodeContentTooShort,
 		CodeAlreadyCheckedIn, CodeCheckinCapReached,
@@ -145,7 +147,7 @@ func statusOf(code string) int {
 		return http.StatusBadRequest
 	case CodeUnauthorized:
 		return http.StatusUnauthorized
-	case CodeForbidden, CodeStewardPermissionDenied, CodeMFARequired, CodeMFAInvalidCode, CodeElevationRequired, CodeInsufficientCredits, CodeFeatureDisabled,
+	case CodeDiscordAccessFrozen, CodeForbidden, CodeStewardPermissionDenied, CodeMFARequired, CodeMFAInvalidCode, CodeElevationRequired, CodeInsufficientCredits, CodeFeatureDisabled,
 		CodeCharitySuspended, CodeCheckinCapReached:
 		return http.StatusForbidden
 	case CodeNotFound:
@@ -160,7 +162,7 @@ func statusOf(code string) int {
 		return http.StatusRequestEntityTooLarge
 	case CodeUpstream:
 		return http.StatusBadGateway
-	case CodeUnboundModel, CodeMaintenance, CodeServiceUnavailable:
+	case CodeUnboundModel, CodeMaintenance, CodeDiscordAccessUnavailable, CodeServiceUnavailable:
 		return http.StatusServiceUnavailable
 	case CodeResourceLimitExceeded, CodeDebugDryRunIntercepted, CodeDebugLiveResultCaptured:
 		return http.StatusUnprocessableEntity

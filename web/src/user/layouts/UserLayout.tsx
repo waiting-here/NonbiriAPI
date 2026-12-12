@@ -2,7 +2,7 @@ import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { useDrawerOverlay } from '@shared/components/OverlaySurface';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -50,6 +50,8 @@ import { getMe, patchLanguage } from '../features/core/api';
 import { coreKeys, coreSessionLanguage, updateCoreSessionLanguage } from '../features/core/queries';
 import { useForegroundLanguage } from './useForegroundLanguage';
 import { createOperationIdentity, isOutcomeUnknown } from '../features/core/request';
+
+const DiscordAccessNotice = lazy(() => import('./DiscordAccessNotice'));
 
 function SignedInLanguageControl({
   accountId,
@@ -215,14 +217,19 @@ export function UserLayout() {
   const signedIn = !logoutRequested && Boolean(session.data?.user);
   const profile = signedIn ? session.data?.user : undefined;
   useForegroundLanguage(
-    profile?.id,
+    profile?.discord_access ? undefined : profile?.id,
     i18n.resolvedLanguage,
     session.data?.foregroundClock,
     location.pathname,
   );
-  const accountLanguage = profile ? (
-    <SignedInLanguageControl key={profile.id} accountId={profile.id} savedLanguage={profile.lang} />
-  ) : undefined;
+  const accountLanguage =
+    profile && !profile.discord_access ? (
+      <SignedInLanguageControl
+        key={profile.id}
+        accountId={profile.id}
+        savedLanguage={profile.lang}
+      />
+    ) : undefined;
   const showStewardEntry = profile?.effective_level === 5 || profile?.effective_level === 6;
   const navItems = signedIn ? USER_PRIMARY_NAV : [];
   // Server nickname / avatar win over the global Discord profile; either may
@@ -323,6 +330,25 @@ export function UserLayout() {
             </button>
           </div>
         </div>
+      </PublicShell>
+    );
+  }
+
+  if (profile?.discord_access) {
+    return (
+      <PublicShell siteName={siteName} siteLogoURL={siteLogoURL}>
+        <Suspense fallback={<LoadingState />}>
+          <DiscordAccessNotice
+            key={profile.id}
+            accountId={profile.id}
+            name={displayName}
+            state={profile.discord_access}
+            refreshing={session.isFetching}
+            error={session.error}
+            onRefresh={() => void session.refetch()}
+            onSignOut={() => logout.mutate()}
+          />
+        </Suspense>
       </PublicShell>
     );
   }

@@ -1,3 +1,4 @@
+import { captureSessionChallenge } from '@shared/query/sessionChallenge';
 import { requestLanguage } from '@shared/query/language';
 import { ApiError } from '@shared/query/http';
 import { encodeBase64URL } from './strict';
@@ -101,6 +102,7 @@ export async function gameRequest<T>(
   path: string,
   options: GameRequestOptions = {},
 ): Promise<GameResponse<T>> {
+  const challenge = captureSessionChallenge(path);
   const maximum = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   if (!Number.isSafeInteger(maximum) || maximum < 1 || maximum > 8 * 1024 * 1024)
     throw new ApiError('invalid_request', 'Invalid response budget.', 0);
@@ -125,7 +127,11 @@ export async function gameRequest<T>(
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError('network_error', 'The game request response is unknown.', 0);
   }
-  if (!response.ok) throw errorFrom(response.status, body);
+  if (!response.ok) {
+    const error = errorFrom(response.status, body);
+    challenge(response.status, error.code);
+    throw error;
+  }
   if (options.expectedStatuses && !options.expectedStatuses.includes(response.status)) {
     throw new ApiError(
       'invalid_response',

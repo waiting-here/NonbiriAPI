@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	blueconfig "github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -242,43 +241,38 @@ func ValidateCurrentStorage(ctx context.Context, q queryer, codec secret.Generat
 	return ValidateStorageControls(ctx, q, codec)
 }
 
-// ValidateStorageControls checks the seeds, settings and authenticated root shared
-// by the current schema and the supported offline source.
+// ValidateStorageControls checks the exact settings of the current release.
 func ValidateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
-	return validateStorageControls(ctx, q, codec, nil)
+	return ValidateOfflineStorageControls(ctx, q, codec, nil)
 }
 
-// ValidatePreBlueWhaleStorageControls checks released source databases against their original configuration key set.
-func ValidatePreBlueWhaleStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
-	return validateStorageControls(ctx, q, codec, (blueconfig.Codec{}).Keys())
-}
-
-// ValidateBlueWhale62StorageControls accepts only the four released Blue Whale keys.
-func ValidateBlueWhale62StorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
-	var missing []string
-	for key := range blueconfig.DefaultAmounts() {
-		switch key {
-		case blueconfig.PriceKey, blueconfig.ExpressKey, blueconfig.VoyageKey:
-		default:
-			missing = append(missing, key)
+// FillMissingOfflineDefaults validates fields absent from a release before
+// checking its settings against the current catalog.
+func FillMissingOfflineDefaults(values map[string]string, absentKeys []string) error {
+	for _, key := range absentKeys {
+		spec, known := generationTwoConfigCatalog[key]
+		if _, exists := values[key]; exists || !known || spec.seed == nil {
+			return errors.New("unexpected configuration in migration source")
 		}
+		values[key] = *spec.seed
 	}
-	return validateStorageControls(ctx, q, codec, missing)
+	return nil
 }
 
-func validateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec, absentKeys []string) error {
+// ValidateOfflineStorageControls allows the offline converter to validate
+// and project the source config in memory, without changing the database.
+func ValidateOfflineStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec, project func(map[string]string) error) error {
 	if err := validateStartupSeed(ctx, q); err != nil {
 		return err
 	}
-	values, err := readGenerationTwoSiteConfigSnapshot(ctx, q)
+	values, err := readSiteConfigRows(ctx, q)
 	if err != nil {
 		return err
 	}
-	for _, key := range absentKeys {
-		if _, ok := values[key]; ok {
-			return errors.New("unexpected Blue Whale configuration in migration source")
+	if project != nil {
+		if err := project(values); err != nil {
+			return err
 		}
-		values[key] = *generationTwoConfigCatalog[key].seed
 	}
 	if err := validateGenerationTwoSiteConfigSnapshot(values); err != nil {
 		return err
