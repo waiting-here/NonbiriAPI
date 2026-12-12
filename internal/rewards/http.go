@@ -87,7 +87,7 @@ func RegisterRoutes(users limitedactivities.UserRouteRegistrar, admins limitedac
 			respond(w, nil, err)
 			return
 		}
-		out, e := s.list(r.Context(), p.UserID, query.Get("cursor"), query.Get("kind"))
+		out, e := s.list(r.Context(), p.UserID, query.Get("cursor"), query.Get("kind"), query.Get("reserved") == "1")
 		respond(w, out, e)
 	}); err != nil {
 		return err
@@ -193,7 +193,7 @@ func readCursor(r *http.Request) (string, error) {
 	return query.Get("cursor"), err
 }
 
-func readListQuery(r *http.Request, allowKind bool) (url.Values, error) {
+func readListQuery(r *http.Request, campaigns bool) (url.Values, error) {
 	if r.Body != nil {
 		b, err := io.ReadAll(io.LimitReader(r.Body, 1))
 		if err != nil || len(b) > 0 {
@@ -205,7 +205,13 @@ func readListQuery(r *http.Request, allowKind bool) (url.Values, error) {
 		return nil, ErrInvalid
 	}
 	for key, values := range query {
-		if len(values) != 1 || key != "cursor" && !(allowKind && key == "kind") {
+		if len(values) != 1 {
+			return nil, ErrInvalid
+		}
+		if campaigns && (key == "kind" || key == "reserved" && (values[0] == "1" || values[0] == "0")) {
+			continue
+		}
+		if key != "cursor" {
 			return nil, ErrInvalid
 		}
 	}

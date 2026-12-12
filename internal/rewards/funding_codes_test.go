@@ -22,6 +22,40 @@ func codeEdit(c Campaign) Edit {
 	return Edit{ID: c.ID, Title: c.Title, Enabled: c.Enabled, Quota: c.Quota, Revision: c.Revision, StartsAt: c.StartsAt, EndsAt: c.EndsAt}
 }
 
+func TestReservationListUsesLiveAmountsBeforePagination(t *testing.T) {
+	f := setup(t)
+	f.fund(t, 50625)
+	live := f.create(t, fundedCode(1), "live")
+	short := fundedCode(1)
+	end := f.at.Load() + 60
+	short.EndsAt = &end
+	expiring := f.create(t, short, "expiring")
+	paused := fundedCode(1)
+	paused.Enabled = false
+	f.create(t, paused, "paused")
+	delivery := f.create(t, f.confirm(t, input("broadcast"), "20250"), "delivery")
+	for range 51 {
+		f.create(t, input("code"), f.nextKey())
+	}
+	check := func(kind string, ids ...string) {
+		t.Helper()
+		list, err := f.s.list(t.Context(), f.admin, "", kind, true)
+		if err != nil || len(list.Items) != len(ids) || list.Next != "" {
+			t.Fatalf("unexpected %q page size=%d next=%q error=%v", kind, len(list.Items), list.Next, err)
+		}
+		for i, c := range list.Items {
+			if c.ID != ids[i] || c.ReservedMilli == "" || c.ReservedMilli == "0" {
+				t.Fatalf("reserved %q item %d = %+v", kind, i, c)
+			}
+		}
+	}
+	check("", delivery.ID, expiring.ID, live.ID)
+	f.at.Store(end)
+	check("", delivery.ID, live.ID)
+	check("broadcast", delivery.ID)
+	check("code", live.ID)
+}
+
 func TestFundCodeValidationAndMaxPrecision(t *testing.T) {
 	f := setup(t)
 	for _, change := range []func(*Input){

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/waiting-here/NonbiriAPI/internal/antiabuse"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
@@ -296,10 +297,10 @@ func cursorValue(cursor string) (int64, error) {
 	return v, nil
 }
 func (s *Service) List(ctx context.Context, actor int64, cursor string) (CampaignPage, error) {
-	return s.list(ctx, actor, cursor, "")
+	return s.list(ctx, actor, cursor, "", false)
 }
 
-func (s *Service) list(ctx context.Context, actor int64, cursor, kind string) (CampaignPage, error) {
+func (s *Service) list(ctx context.Context, actor int64, cursor, kind string, reserved bool) (CampaignPage, error) {
 	out := CampaignPage{Items: []Campaign{}}
 	if kind != "" && kind != "broadcast" && kind != "code" {
 		return out, ErrInvalid
@@ -325,6 +326,10 @@ func (s *Service) list(ctx context.Context, actor int64, cursor, kind string) (C
 	if kind != "" {
 		query += " AND kind=?"
 		args = append(args, kind)
+	}
+	if reserved {
+		query += " AND id IN (SELECT campaign_id" + creditfund.ActiveReservations + ")"
+		args = append(args, out.At)
 	}
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY rowid DESC LIMIT 51", args...)
 	if err != nil {

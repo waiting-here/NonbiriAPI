@@ -33,6 +33,7 @@ type Status struct {
 	Cap             string `json:"cap_milli"`
 	Fund            string `json:"fund_milli"`
 	Reserved        string `json:"reserved_milli"`
+	NextReleaseAt   int64  `json:"next_release_at,omitempty"`
 	Available       string `json:"available_milli"`
 	PendingCount    int64  `json:"pending_count"`
 	PendingSince    int64  `json:"pending_since"`
@@ -80,7 +81,7 @@ func readStatus(ctx context.Context, tx *sql.Tx, at int64) (Status, error) {
 FROM credit_fund f LEFT JOIN credit_accounts a ON a.id=f.account_id WHERE f.id=1`).Scan(&st.Revision, &capRaw, &fundRaw); err != nil {
 		return st, err
 	}
-	held, err := committedTx(ctx, tx, at)
+	held, next, err := committedTx(ctx, tx, at)
 	if err != nil {
 		return st, err
 	}
@@ -89,7 +90,7 @@ FROM credit_fund f LEFT JOIN credit_accounts a ON a.id=f.account_id WHERE f.id=1
 	if fund.Cmp(held) < 0 || fund.Cmp(cap) > 0 {
 		return st, ErrInvariant
 	}
-	st.At, st.RetainBP = at, b.rate
+	st.At, st.RetainBP, st.NextReleaseAt = at, b.rate, next
 	st.PlatformGeneral, st.PlatformGame = general.Balance.Decimal(), game.Balance.Decimal()
 	st.Cap, st.Fund, st.Reserved, st.Available = cap.String(), fund.String(), held.String(), new(big.Int).Sub(fund, held).String()
 	st.PendingCount, st.PendingSince = b.count, b.since

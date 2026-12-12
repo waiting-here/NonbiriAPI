@@ -18,16 +18,19 @@ func magnitude(n *big.Int) ([]byte, error) {
 	return db.EncodeU128(v), nil
 }
 
-// Committed credit is still in the fund. Only a successful award debits
-// the account. The partial index excludes old and disabled campaigns.
-func committedTx(ctx context.Context, tx *sql.Tx, at int64) (*big.Int, error) {
+// ActiveReservations is shared by the balance and its drill-down. Bind
+// the same snapshot time to count only unexpired, positive allocations.
+const ActiveReservations = ` FROM credit_fund_allocations
+WHERE remaining_milli>x'00000000000000000000000000000000'
+  AND (ends_at IS NULL OR ends_at>?)`
+
+func committedTx(ctx context.Context, tx *sql.Tx, at int64) (*big.Int, int64, error) {
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT nbi_u128_sum(remaining_milli)
-FROM credit_fund_allocations WHERE remaining_milli>x'00000000000000000000000000000000'
- AND (ends_at IS NULL OR ends_at>?)`, at).Scan(&raw); err != nil {
-		return nil, err
+	var next int64
+	if err := tx.QueryRowContext(ctx, "SELECT nbi_u128_sum(remaining_milli),COALESCE(min(ends_at),0)"+ActiveReservations, at).Scan(&raw, &next); err != nil {
+		return nil, 0, err
 	}
-	return new(big.Int).SetBytes(raw), nil
+	return new(big.Int).SetBytes(raw), next, nil
 }
 
 const due = ` FROM credit_fund_allocations INDEXED BY credit_fund_by_end
@@ -86,7 +89,7 @@ func ReserveTx(ctx context.Context, tx *sql.Tx, id string, target ledger.Amount,
 		return err
 	}
 	if target.Big().Cmp(old) > 0 {
-		held, err := committedTx(ctx, tx, at)
+		held, _, err := committedTx(ctx, tx, at)
 		if err != nil {
 			return err
 		}

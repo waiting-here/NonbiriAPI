@@ -189,11 +189,11 @@ func TestReturnAtCodeExpiryBeforeSweepAndRestart(t *testing.T) {
 		must(t, ReserveTx(ctx, tx, id, ledger.AmountFromMilli(10), testTime))
 	}
 	must(t, tx.Commit())
-	if st := status(t, s, admin); st.Reserved != "1020" || st.Available != "480" {
+	if st := status(t, s, admin); st.Reserved != "1020" || st.Available != "480" || st.NextReleaseAt != testTime+1 {
 		t.Fatal(st)
 	}
 	s.now = func() time.Time { return time.Unix(testTime+1, 0) }
-	if st := status(t, s, admin); st.Reserved != "10" || st.Available != "1490" {
+	if st := status(t, s, admin); st.Reserved != "10" || st.Available != "1490" || st.NextReleaseAt != testTime+2 {
 		t.Fatal(st)
 	}
 	save(t, s, admin, cash("return", ledger.General, "1490"))

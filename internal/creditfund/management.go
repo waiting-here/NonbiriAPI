@@ -256,7 +256,7 @@ FROM credit_fund f LEFT JOIN credit_accounts a ON a.id=f.account_id WHERE f.id=1
 			return 0, err
 		}
 	}
-	locked, err := committedTx(ctx, tx, at)
+	locked, _, err := committedTx(ctx, tx, at)
 	if err != nil {
 		return 0, err
 	}
