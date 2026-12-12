@@ -49,6 +49,37 @@ func TestEveryRegisteredLedgerKindFitsAuditChannelsForEveryAsset(t *testing.T) {
 	}
 }
 
+func TestBlueWhaleHonorAdvancesAuditWithoutIssuingCredits(t *testing.T) {
+	f := newAuditFixture(t)
+	f.fund(t, 1, auditNow-20)
+	f.tx(t, func(tx *sql.Tx) {
+		plan, err := ledger.NewBlueWhaleBadgeReward(f.meta(t, auditNow-15), f.wallets[ledger.General])
+		applyAuditPlan(t, tx, plan, err)
+	})
+	for _, project := range []bool{false, true} {
+		if project {
+			f.project(t)
+		}
+		for _, asset := range []ledger.Asset{ledger.General, ledger.Game} {
+			filter := auditFilter(asset)
+			summary, err := f.service.Summary(f.ctx, f.admin, filter)
+			issued := "0"
+			if asset == ledger.General {
+				issued = "1000"
+			}
+			if err != nil || summary.Flows.Issued != issued || summary.Flows.Reclaimed != "0" || summary.Reconciliation.Status != "matched" || project && summary.Metadata.ProjectedSeq != "2" {
+				t.Fatal(project, asset, summary, err)
+			}
+			filter.Kind = "bluewhale_badge_reward"
+			filter.Channel = "bluewhale"
+			rows, err := f.service.Operations(f.ctx, f.admin, filter)
+			if err != nil || len(rows.Data) != 0 {
+				t.Fatal(project, asset, rows, err)
+			}
+		}
+	}
+}
+
 func TestFatFishAndLakeChannelsProjectRetryAndAllReadAPIs(t *testing.T) {
 	f := newAuditFixture(t)
 	f.fund(t, 1, auditNow-30)

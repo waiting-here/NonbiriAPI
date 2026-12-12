@@ -1,12 +1,17 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/waiting-here/NonbiriAPI/internal/continuity"
+	"github.com/waiting-here/NonbiriAPI/internal/elevation"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale"
+	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 )
 
 func TestBlueWhaleRoutesAndMaintenanceSettlement(t *testing.T) {
@@ -106,5 +111,80 @@ func TestBlueWhaleChecksLaunchTermsBeforeOpeningAVoyage(t *testing.T) {
 	var harbor bluewhale.State
 	if state.Code != http.StatusOK || json.Unmarshal(state.Body.Bytes(), &harbor) != nil || harbor.Current != nil {
 		t.Fatalf("unexpected active game: %d %s", state.Code, state.Body.String())
+	}
+}
+
+func TestBlueWhaleClaimsOnlyVerifiedHonors(t *testing.T) {
+	f := newGameWireFixture(t)
+	admin := map[string]string{"Content-Type": "application/json", "Origin": "http://" + auditAdminHost, "Idempotency-Key": strings.Repeat("C", 22)}
+	configured := testApplicationRequest(t, f.app.handler, "PATCH", auditAdminHost, "/admin/api/games/config", `{"expected_revision":"2","bluewhale":{"enabled":true}}`, f.adminCookies, admin)
+	if configured.Code != 200 {
+		t.Fatalf("configure: %d %s", configured.Code, configured.Body.String())
+	}
+	tx, err := f.store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if ok, err := continuity.ClaimEligibilityTx(t.Context(), tx, f.userID, continuity.GameOnboarding, "bluewhale:badge:bossrush_10", "v1", f.now, nil); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Content-Type": "application/json", "Origin": "http://" + auditUserHost, "Idempotency-Key": strings.Repeat("B", 22)}
+	claim := func(body string, code int, want string) {
+		t.Helper()
+		got := testApplicationRequest(t, f.app.handler, "POST", auditUserHost, "/api/games/bluewhale/badge-claims", body, f.cookies, headers)
+		if got.Code != code {
+			t.Fatalf("claim: %d %s", got.Code, got.Body.String())
+		}
+		if code == 200 {
+			var v bluewhale.BadgeReceipt
+			if json.Unmarshal(got.Body.Bytes(), &v) != nil || v.Badge != "bossrush_10" || v.DonationCredit != want {
+				t.Fatal(v)
+			}
+		}
+	}
+	claim(`{"badge":"voyage_a20"}`, 409, "")
+	claim(`{"badge":"bossrush_10","donation_credit":"99"}`, 400, "")
+	const body = `{"badge":"bossrush_10"}`
+	claim(body, 200, "10")
+	claim(body, 200, "10")
+	headers["Idempotency-Key"] = strings.Repeat("D", 22)
+	claim(body, 200, "0")
+	harbor := testApplicationRequest(t, f.app.handler, "GET", auditUserHost, "/api/games/bluewhale/state", "", f.cookies, nil)
+	var state bluewhale.State
+	if harbor.Code != 200 || json.Unmarshal(harbor.Body.Bytes(), &state) != nil || len(state.Progress.ClaimedBadges) != 1 || state.Progress.ClaimedBadges[0] != "bossrush_10" {
+		t.Fatalf("claim not visible in harbor: %d %s", harbor.Code, harbor.Body.String())
+	}
+
+	account := func(route, payload string) []byte {
+		t.Helper()
+		hash := sha256.Sum256([]byte(f.cookies[0].Value))
+		token, _, err := f.app.authRuntime.ElevationManager().IssueBound(f.userID, elevation.KindUser, hex.EncodeToString(hash[:]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := testApplicationRequest(t, f.app.handler, "POST", auditUserHost, "/api/account/"+route, payload, f.cookies, map[string]string{"Content-Type": "application/json", "Origin": "http://" + auditUserHost, "X-Elevated-Token": token})
+		if r.Code != 200 && r.Code != 204 {
+			t.Fatal(route, r.Code, r.Body.String())
+		}
+		return r.Body.Bytes()
+	}
+	var doc lifecycle.ExportDocument
+	if err := json.Unmarshal(account("export", ""), &doc); err != nil || len(doc.BlueWhale.Progress.ClaimedBadges) != 1 || doc.BlueWhale.Progress.ClaimedBadges[0] != "bossrush_10" {
+		t.Fatal("exported honor", doc.BlueWhale.Progress, err)
+	}
+	account("delete", `{"confirm":"DELETE"}`)
+	claim(body, 401, "")
+	// Returning with the same Discord identity must not mint another reward.
+	identity, err := f.app.authRuntime.IdentityContinuity().KeyForDiscord("root-caller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := f.store.DB().QueryRow(`SELECT count(*) FROM identity_continuity_facts WHERE identity_key=? AND kind=? AND window_key='v1' AND expires_at IS NULL AND scope IN ('bluewhale:badge:bossrush_10','bluewhale:badge_claim:bossrush_10')`, identity[:], continuity.GameOnboarding).Scan(&count); err != nil || count != 2 {
+		t.Fatal("earned and redeemed honors after closure", count, err)
 	}
 }

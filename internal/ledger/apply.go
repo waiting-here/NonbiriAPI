@@ -386,7 +386,7 @@ func validateConservation(kind Kind, entries []entrySpec) error {
 	if len(entries) == 1 || len(entries) > 255 {
 		return ErrInvalidPlan
 	}
-	if len(entries) == 0 && kind != KindAdminUserAdjustment && kind != KindAntiAbusePenalty && kind != KindAccountDeleteZero && kind != KindGachaThemeReward && kind != KindLakeCollectionReward {
+	if len(entries) == 0 && !operationRules[kind].allowNoPostings {
 		return ErrInvalidPlan
 	}
 	totals := assetTotals()
@@ -678,7 +678,7 @@ FROM credit_entries WHERE operation_id IN (?`+strings.Repeat(",?", len(ids)-1)+`
 			total := totals[entry.Asset]
 			total.Add(total, entry.Delta.Big())
 		}
-		if !conserved(totals) || len(result.Entries) == 1 || len(result.Entries) == 0 && result.Kind != KindAdminUserAdjustment && result.Kind != KindAntiAbusePenalty && result.Kind != KindAccountDeleteZero && result.Kind != KindGachaThemeReward && result.Kind != KindLakeCollectionReward {
+		if !conserved(totals) || len(result.Entries) == 1 || len(result.Entries) == 0 && !operationRules[result.Kind].allowNoPostings {
 			return ErrInvariant
 		}
 	}

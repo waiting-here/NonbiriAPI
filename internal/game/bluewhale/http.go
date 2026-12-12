@@ -10,6 +10,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
+	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/game/ranking"
@@ -22,6 +23,21 @@ import (
 )
 
 func (s *Service) registerRoutes(r host.Registrars) error {
+	if err := r.User.RegisterUserRoute("POST", config.BadgeClaimsRoute, func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
+		var body badgeRequest
+		if !decode(w, request, &body) {
+			return
+		}
+		keys := request.Header.Values("Idempotency-Key")
+		if len(keys) != 1 {
+			respond(w, nil, ErrInvalid)
+			return
+		}
+		receipt, err := s.ClaimBadge(request.Context(), p.UserID, body.Badge, keys[0])
+		respond(w, receipt, err)
+	}); err != nil {
+		return err
+	}
 	if err := r.User.RegisterUserRoute("POST", "/api/games/bluewhale/sessions", func(w http.ResponseWriter, request *http.Request, p resources.UserPrincipal) {
 		if !currentRules(w, request) {
 			return

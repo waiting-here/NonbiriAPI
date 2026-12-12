@@ -62,6 +62,7 @@ const (
 	KindBlueWhaleRefund      Kind = "bluewhale_refund"
 	KindCatchReward          Kind = "catch_reward"
 	KindBlueWhaleReward      Kind = "bluewhale_reward"
+	KindBlueWhaleBadgeReward Kind = "bluewhale_badge_reward"
 	KindAITicket             Kind = "ai_ticket"
 	KindAITerminal           Kind = "ai_terminal"
 	KindBlackjackReserve     Kind = "blackjack_reserve"

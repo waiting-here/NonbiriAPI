@@ -50,9 +50,10 @@ func awardScope(mode string, challenge int) string {
 }
 
 const badgePrefix = "bluewhale:badge:"
+const badgeClaimPrefix = "bluewhale:badge_claim:"
 
 func progress(ctx context.Context, tx *sql.Tx, user int64) (config.Progress, error) {
-	p := config.Progress{Clears: map[string][]int{}, Badges: []string{}}
+	p := config.Progress{Clears: map[string][]int{}, Badges: []string{}, ClaimedBadges: []string{}}
 	key, err := continuity.BoundKeyTx(ctx, tx, user)
 	if err != nil {
 		return p, err
@@ -88,6 +89,9 @@ func progress(ctx context.Context, tx *sql.Tx, user int64) (config.Progress, err
 	for _, goal := range badgeGoals {
 		if seen[badgePrefix+goal.id] {
 			p.Badges = append(p.Badges, goal.id)
+			if seen[badgeClaimPrefix+goal.id] {
+				p.ClaimedBadges = append(p.ClaimedBadges, goal.id)
+			}
 		}
 	}
 	return p, nil

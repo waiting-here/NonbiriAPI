@@ -11,12 +11,13 @@ import (
 )
 
 type Capabilities struct {
-	Solo      ports.Solo
-	Fishing   ports.Fishing
-	LinkLink  ports.LinkLink
-	RPS       ports.RPS
-	Duel      ports.Duel
-	Blackjack ports.Blackjack
+	Solo           ports.Solo
+	BlueWhaleBadge ports.BlueWhaleBadge
+	Fishing        ports.Fishing
+	LinkLink       ports.LinkLink
+	RPS            ports.RPS
+	Duel           ports.Duel
+	Blackjack      ports.Blackjack
 }
 
 // ForModule grants only the operations registered for this compiled module.
@@ -26,7 +27,7 @@ func ForModule(id string) (Capabilities, error) {
 	case game.SteadyCatchID:
 		return Capabilities{Solo: steadyCatchPort}, nil
 	case game.BlueWhaleID:
-		return Capabilities{Solo: blueWhalePort}, nil
+		return Capabilities{Solo: blueWhalePort, BlueWhaleBadge: grantBlueWhaleBadge}, nil
 	case game.FishingID:
 		return Capabilities{Fishing: fishingPort{onboarding{fishingconfig.Descriptor()}}}, nil
 	case game.LinkLinkID:

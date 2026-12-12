@@ -45,6 +45,7 @@ type Continuation interface {
 type Options struct {
 	Shared       host.Services
 	Finance      finance.Solo
+	BadgeReward  finance.BlueWhaleBadge
 	Continuation Continuation
 	ReportError  func(error)
 }
@@ -53,6 +54,7 @@ type Service struct {
 	readDatabase *sql.DB
 	authorizer   resources.FinalTxAuthorizer
 	finance      finance.Solo
+	badgeReward  finance.BlueWhaleBadge
 	continuation Continuation
 	limiter      *game.StartLimiter
 	now          func() time.Time
@@ -119,7 +121,7 @@ type record struct {
 }
 
 func New(o Options) (*Service, error) {
-	if o.Shared.Database == nil || o.Shared.UserAuthorizer == nil || o.Shared.Limiter == nil || o.Finance == nil || o.Continuation == nil {
+	if o.Shared.Database == nil || o.Shared.UserAuthorizer == nil || o.Shared.Limiter == nil || o.Finance == nil || o.BadgeReward == nil || o.Continuation == nil {
 		return nil, ErrInvalid
 	}
 	if o.Shared.ReadDatabase == nil {
@@ -128,7 +130,7 @@ func New(o Options) (*Service, error) {
 	if o.Shared.Now == nil {
 		o.Shared.Now = time.Now
 	}
-	return &Service{verifyRun: replay.VerifyRun, verifySlots: make(chan struct{}, 2), seed: randomSeed, database: o.Shared.Database, readDatabase: o.Shared.ReadDatabase, authorizer: o.Shared.UserAuthorizer, limiter: o.Shared.Limiter, finance: o.Finance, continuation: o.Continuation, now: o.Shared.Now, report: o.ReportError}, nil
+	return &Service{verifyRun: replay.VerifyRun, verifySlots: make(chan struct{}, 2), seed: randomSeed, database: o.Shared.Database, readDatabase: o.Shared.ReadDatabase, authorizer: o.Shared.UserAuthorizer, limiter: o.Shared.Limiter, finance: o.Finance, badgeReward: o.BadgeReward, continuation: o.Continuation, now: o.Shared.Now, report: o.ReportError}, nil
 }
 func (s *Service) begin(ctx context.Context) (*sql.Tx, int64, error) {
 	return s.beginWith(ctx, s.database, nil)

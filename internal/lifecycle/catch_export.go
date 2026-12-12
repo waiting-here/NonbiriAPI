@@ -16,8 +16,9 @@ type CatchExporter interface {
 }
 
 type BlueWhaleProgress struct {
-	Clears map[string][]int `json:"clears"`
-	Badges []string         `json:"badges"`
+	Clears        map[string][]int `json:"clears"`
+	Badges        []string         `json:"badges"`
+	ClaimedBadges []string         `json:"claimed_badges"`
 }
 type BlueWhaleExport struct {
 	Progress            BlueWhaleProgress `json:"progress"`

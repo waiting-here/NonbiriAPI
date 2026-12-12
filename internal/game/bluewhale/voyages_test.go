@@ -104,6 +104,7 @@ func TestAllIndependentAwardsBadgesAndChangedAmount(t *testing.T) {
 	if general, game := f.balances(); general != 121_100_000 || game != 3000 {
 		t.Fatal(general, game)
 	}
+	f.redeemHonors(state.Progress.Badges, state.Progress.ClaimedBadges)
 	f.checkRows(0)
 	f.exec(`UPDATE site_config SET value='1234' WHERE key='game_bluewhale_escort_first_reward_milli'`)
 	v, e := f.start("escort", "repeat-escort-after-change")

@@ -218,7 +218,7 @@ func New(options Options) (*Runtime, error) {
 			if err != nil {
 				return nil, err
 			}
-			service, err := bluewhale.New(bluewhale.Options{Shared: shared, Finance: financial.Solo, Continuation: options.Continuation, ReportError: func(err error) {
+			service, err := bluewhale.New(bluewhale.Options{Shared: shared, Finance: financial.Solo, BadgeReward: financial.BlueWhaleBadge, Continuation: options.Continuation, ReportError: func(err error) {
 				if options.PublishErrors != nil {
 					options.PublishErrors.ReportRPSPublishError(err)
 				}

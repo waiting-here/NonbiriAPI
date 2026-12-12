@@ -30,8 +30,9 @@ type Settings struct {
 }
 
 type Progress struct {
-	Clears map[string][]int `json:"clears"`
-	Badges []string         `json:"badges"`
+	Clears        map[string][]int `json:"clears"`
+	Badges        []string         `json:"badges"`
+	ClaimedBadges []string         `json:"claimed_badges"`
 }
 
 // Reward looks up the independently configured amount for an already validated start.
@@ -253,9 +254,13 @@ func (c compiled) UserWire(available func(string, string) bool) json.RawMessage 
 	w.Enabled = w.Enabled && available("express", "")
 	return game.ConfigJSON(w)
 }
+
+const BadgeClaimsRoute = "/api/games/bluewhale/badge-claims"
+
 func Descriptor() game.ModuleDescriptor {
 	return game.ModuleDescriptor{ID: game.BlueWhaleID, Version: 3, StableOrder: 9, Modes: []string{"express", "voyage", "endless", "bossrush", "escort"}, ResourcePrefixes: []string{"bw_"}, HomeRouteID: "game-bluewhale", ContinuationIDs: []string{"bluewhale_session"}, Codec: Codec{}, BoardIDs: []string{"bluewhale_express", "bluewhale_voyage", "bluewhale_endless", "bluewhale_bossrush", "bluewhale_escort"}, Routes: []game.RouteDeclaration{
 		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions"},
+		{Station: "user", Method: "POST", Pattern: BadgeClaimsRoute},
 		{Station: "user", Method: "GET", Pattern: "/api/games/bluewhale/session", Continuation: true},
 		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions/{id}/finish", Continuation: true},
 		{Station: "user", Method: "POST", Pattern: "/api/games/bluewhale/sessions/{id}/seal", Continuation: true},
