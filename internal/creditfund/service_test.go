@@ -18,6 +18,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -53,6 +54,7 @@ func testService(t *testing.T) (*Service, int64, func()) {
 	must(t, err)
 	admin, err := r.LastInsertId()
 	must(t, err)
+	store.SetManagementCapture(managementlog.CaptureEventID)
 	s := New(store.DB(), store.ReadDB(), adminID(admin))
 	s.now = func() time.Time { return time.Unix(testTime, 0) }
 	return s, admin, func() {
@@ -60,6 +62,7 @@ func testService(t *testing.T) (*Service, int64, func()) {
 		var e error
 		store, e = db.Open(path, vault)
 		must(t, e)
+		store.SetManagementCapture(managementlog.CaptureEventID)
 		s.db, s.read = store.DB(), store.ReadDB()
 	}
 }

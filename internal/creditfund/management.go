@@ -102,6 +102,7 @@ func (s *Service) Change(ctx context.Context, admin int64, key string, c Change)
 	}
 	at := s.now().Unix()
 	managementlog.SelectAction(ctx, c.Action)
+	managementlog.SetTarget(ctx, "credit_fund", "", "")
 	d, err := idempotency.Begin(ctx, tx, idempotency.BeginInput{Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: key, RequestHash: hash, DecisionNow: at})
 	if errors.Is(err, idempotency.ErrConflict) || errors.Is(err, idempotency.ErrInProgress) {
 		return Receipt{}, ErrConflict
@@ -153,10 +154,18 @@ func (s *Service) Change(ctx context.Context, admin int64, key string, c Change)
 		return Receipt{}, err
 	}
 	recordChange(ctx, c.Action, before, out)
-	if err = idempotency.Complete(ctx, tx, d, http.StatusOK, answer); err != nil {
+	if err = idempotency.Complete(ctx, tx, d, http.StatusOK, answer); err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		// The request boundary may still log this attempt. Amounts and a
+		// ledger ID belong only to the event committed with the transaction.
+		managementlog.SetResult(ctx, managementlog.Result{Items: []managementlog.Item{
+			{Action: c.Action, TargetKind: "credit_fund"},
+		}})
 		return Receipt{}, err
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 
 func configure(ctx context.Context, tx *sql.Tx, c Change) error {

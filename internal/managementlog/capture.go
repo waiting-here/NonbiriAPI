@@ -22,6 +22,11 @@ func CaptureEventID(ctx context.Context) string {
 	if state.replay || state.metadata.Domain == "" {
 		return ""
 	}
+	// Manual fund changes take a dedicated snapshot after settling earlier
+	// fees. Database-wide samples would attribute those fees to the operator.
+	if state.metadata.Domain == "credit-fund" {
+		return ""
+	}
 	return state.metadata.EventID
 }
 
