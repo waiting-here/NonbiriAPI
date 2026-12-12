@@ -246,6 +246,41 @@ func restoreReleasedChecks(t *testing.T, d *sql.DB, edit string, count int64, af
 // RestoreSchema63Fixture reconstructs the v1.5.1 layout on a synthetic database.
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
+	if _, err := source.ExecContext(t.Context(), `
+DROP INDEX idx_logical_requests_state;
+DROP INDEX idx_dispatch_claims_due;
+DROP INDEX idx_dispatch_claims_secret;
+DROP INDEX idx_credit_operations_source;
+DROP INDEX idx_dispatch_service_health_live;
+DROP INDEX idx_donation_usage_key_state;
+DROP INDEX idx_idempotency_recovery;
+DROP INDEX idx_charity_reservations_retention;
+DROP INDEX idx_donation_usage_retention;
+DROP INDEX idx_dispatch_claims_donation;
+DROP INDEX idx_ai_clears_operation;
+CREATE INDEX idx_checkins_user_day ON checkins(user_id,site_day);
+CREATE INDEX idx_checkins_operation ON checkins(operation_id);
+CREATE INDEX idx_models_user_fullname ON models(user_id,full_name);
+CREATE INDEX idx_welfare_claims_user_day ON welfare_claims(user_id,site_day);
+CREATE INDEX idx_dispatch_claims_request ON dispatch_claims(logical_request_id,attempt_seq);
+CREATE INDEX idx_request_attempts_log_seq ON request_attempts(request_log_id,attempt_seq);
+CREATE INDEX idx_request_attempts_started ON request_attempts(started_at);
+CREATE INDEX idx_request_attempts_retention ON request_attempts(completed_at,request_log_id,attempt_seq) WHERE completed_at IS NOT NULL;
+CREATE INDEX idx_charity_reservations_state ON charity_reservations(state,created_at,id);
+CREATE INDEX idx_credit_operations_created ON credit_operations(created_at,ledger_seq);
+CREATE INDEX idx_credit_operations_history ON credit_operations(id,ledger_seq,created_at,kind);
+CREATE INDEX idx_logical_requests_state ON logical_requests(state,created_at,id);
+CREATE INDEX idx_dispatch_claims_due ON dispatch_claims(state,claim_now,id);
+CREATE INDEX idx_dispatch_claims_secret ON dispatch_claims(secret_ref_id,state);
+CREATE INDEX idx_credit_operations_source ON credit_operations(source_type,source_id,source_seq);
+CREATE INDEX idx_dispatch_service_health_live ON dispatch_service_health(health_id,claim_id);
+CREATE INDEX idx_donation_usage_key_state ON donation_usage_reservations(donation_key_id,state,claim_seq);
+CREATE INDEX idx_idempotency_recovery ON idempotency_records(state,expires_at,scope,actor_scope_hash,key_hash);
+CREATE INDEX idx_charity_reservations_retention ON charity_reservations(finalized_at,logical_request_id) WHERE state IN ('committed','released');
+CREATE INDEX idx_donation_usage_retention ON donation_usage_reservations(finalized_at,claim_id) WHERE state IN ('committed','released');
+`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := source.ExecContext(t.Context(), `DROP TABLE credit_fund_allocations;
 DROP TABLE credit_fund;
 DROP INDEX idx_reward_claims_progress;

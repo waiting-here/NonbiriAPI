@@ -348,6 +348,12 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 			return err
 		}
 	}
+	if err := offlineStep(ctx, "migration", 64, "dispatch_claims", "retire duplicate indexes and limit recovery queues to live records", func() error {
+		_, err := tx.ExecContext(ctx, retireIndexes+db.MaintenanceIndexes)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "lake_notes_casts", "compact lake checkpoints without advancing play", func() error {
 		return processLakeStorage(ctx, tx, true, source < 63)
 	}); err != nil {
@@ -408,7 +414,7 @@ INSERT INTO credit_wallet_history(account_id,ledger_seq,line_no,created_at,kind,
  FROM credit_entries e CROSS JOIN credit_operations o INDEXED BY idx_credit_operations_history ON o.id=e.operation_id
  WHERE e.account_kind_snapshot='user' AND e.account_id IS NOT NULL AND e.delta_sign<>0
  ORDER BY e.operation_id,e.line_no;
-DROP INDEX idx_credit_entries_history;`)
+DROP INDEX idx_credit_operations_history;`)
 		return err
 	}); err != nil {
 		return err

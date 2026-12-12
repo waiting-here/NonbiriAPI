@@ -14,12 +14,12 @@ const maximumMaintenanceBatch = 100
 // with accepted rows first, without reading live completed response bodies.
 const recoveryBatchSelector = `
  SELECT rowid FROM (
-  SELECT rowid,state,expires_at,scope,actor_scope_hash,key_hash
+  SELECT rowid,state,expires_at
   FROM idempotency_records WHERE state='accepted'
   UNION ALL
-  SELECT rowid,state,expires_at,scope,actor_scope_hash,key_hash
+  SELECT rowid,state,expires_at
   FROM idempotency_records WHERE state='completed' AND expires_at<=?
-  ORDER BY state,expires_at,scope,actor_scope_hash,key_hash
+  ORDER BY state,expires_at,rowid
   LIMIT ?
  )`
 
@@ -138,7 +138,7 @@ DELETE FROM idempotency_records
 WHERE rowid IN (
  SELECT rowid FROM idempotency_records
  WHERE expires_at<=?
- ORDER BY expires_at,scope,actor_scope_hash,key_hash
+ ORDER BY expires_at,rowid
  LIMIT ?
 )`, decisionNow, limit)
 	default:

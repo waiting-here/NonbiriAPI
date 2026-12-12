@@ -243,10 +243,10 @@ func formatConsumerMilli(value *big.Int) string {
 
 // Pin the ordered expiry scan: the state index can otherwise scan all retained
 // terminal requests before sorting, even when no record has expired.
-const cleanupUsageReservationsSQL = `DELETE FROM donation_usage_reservations WHERE claim_id IN (
-SELECT claim_id FROM donation_usage_reservations INDEXED BY idx_donation_usage_retention
-WHERE state IN ('committed','released') AND finalized_at<=? ORDER BY finalized_at,claim_id LIMIT ?)`
+const cleanupUsageReservationsSQL = `DELETE FROM donation_usage_reservations WHERE rowid IN (
+SELECT rowid FROM donation_usage_reservations INDEXED BY idx_donation_usage_retention
+WHERE state IN ('committed','released') AND finalized_at<=? ORDER BY finalized_at,rowid LIMIT ?)`
 
-const cleanupRequestReservationsSQL = `DELETE FROM charity_reservations WHERE logical_request_id IN (
-SELECT logical_request_id FROM charity_reservations INDEXED BY idx_charity_reservations_retention
-WHERE state IN ('committed','released') AND finalized_at<=? ORDER BY finalized_at,logical_request_id LIMIT ?)`
+const cleanupRequestReservationsSQL = `DELETE FROM charity_reservations WHERE id IN (
+SELECT id FROM charity_reservations INDEXED BY idx_charity_reservations_retention
+WHERE state IN ('committed','released') AND finalized_at<=? ORDER BY finalized_at,id LIMIT ?)`
