@@ -165,7 +165,8 @@ function createShelf(host: HTMLElement) {
     dialog.setAttribute('aria-labelledby', 'honor-title');
     dialog.innerHTML = `<div class="honor-art">${seal(h, true)}</div>
       <div class="honor-copy"><small></small>
-      <h2 id="honor-title">${h.name}</h2><strong>${h.goal}</strong><p>${h.line}</p>
+      <h2 id="honor-title">${h.name}</h2><strong>${h.goal}</strong>
+      <p>${h.line.replace(/[^，。]+[，。]?/g, '<span>$&</span>')}</p>
       <div class="honor-reward">
         <div role="status" aria-live="polite"></div>
         <button type="button" class="honor-claim"></button>

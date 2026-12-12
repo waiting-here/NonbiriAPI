@@ -238,8 +238,8 @@ function HarborPage({ userID }: { userID: string }) {
         <p>
           Game in Chinese. Entry costs <GameMoney value={snapshot.data.bluewhale.price} /> per
           voyage. Resuming or continuing into Endless is free. Each mode and challenge level has a
-          one-time reward. Open a badge with a red dot to add 10 to your donation credit. Your
-          wallet balances stay the same.
+          one-time reward. Open a badge with a red dot and press <span lang="zh">领取</span> (Claim)
+          for 10 donation credits. Your wallet balances stay the same.
         </p>
       )}
       <iframe

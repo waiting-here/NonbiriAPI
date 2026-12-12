@@ -215,6 +215,14 @@
   margin: 0.15em 0 0.4em;
   letter-spacing: 0.1em;
 }
+.honor-view strong {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.honor-view p > span {
+  display: inline-block;
+  max-width: 100%;
+}
 .honor-view p {
   color: #c3d7e9;
   line-height: 1.6;
