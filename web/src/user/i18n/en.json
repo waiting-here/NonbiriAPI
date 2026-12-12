@@ -442,6 +442,7 @@
           "next": "Next",
           "baseStake": "Base stake",
           "joinQueue": "Join queue",
+          "confirmEmote": "Confirm previous emote",
           "gameClosed": "Game closed",
           "quickStakeSelection": "Quick stake selection",
           "chooseAStakeWithinTheCurrentLimits": "Choose a stake within the current limits and step.",
@@ -528,6 +529,7 @@
           "platformFee": "Platform fee",
           "welfarePool": "Welfare pool",
           "thursdayPool": "Thursday pool",
+          "handDelta": "Hand change after stake",
           "generalCreditsPaid": "General credits paid",
           "allNormalReturnsAreGeneralCreditsIncluding": "All normal returns are general credits, including principal after per-hand fees."
         },

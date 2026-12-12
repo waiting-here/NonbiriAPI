@@ -442,6 +442,7 @@
           "next": "下一页",
           "baseStake": "基础投入",
           "joinQueue": "加入队列",
+          "confirmEmote": "确认上次表情",
           "gameClosed": "游戏未开放",
           "quickStakeSelection": "快捷选择投入",
           "chooseAStakeWithinTheCurrentLimits": "请按当前限额和步长选择投入。",
@@ -528,6 +529,7 @@
           "platformFee": "平台费用",
           "welfarePool": "低保池",
           "thursdayPool": "周四池",
+          "handDelta": "本手净变化（已扣投入）",
           "generalCreditsPaid": "通用积分到账",
           "allNormalReturnsAreGeneralCreditsIncluding": "正常返还全部发为通用积分，已包含本金及逐手费用。"
         },

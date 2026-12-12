@@ -172,6 +172,7 @@ export const duelCopyKeys = {
   'blackjack.next': 'user.games.duel.blackjack.next',
   'blackjack.baseStake': 'user.games.duel.blackjack.baseStake',
   'blackjack.joinQueue': 'user.games.duel.blackjack.joinQueue',
+  'blackjack.confirmEmote': 'user.games.duel.blackjack.confirmEmote',
   'blackjack.gameClosed': 'user.games.duel.blackjack.gameClosed',
   'blackjack.quickStakeSelection': 'user.games.duel.blackjack.quickStakeSelection',
   'blackjack.chooseAStakeWithinTheCurrentLimits':
@@ -270,6 +271,7 @@ export const duelCopyKeys = {
   'blackjack.platformFee': 'user.games.duel.blackjack.platformFee',
   'blackjack.welfarePool': 'user.games.duel.blackjack.welfarePool',
   'blackjack.thursdayPool': 'user.games.duel.blackjack.thursdayPool',
+  'blackjack.handDelta': 'user.games.duel.blackjack.handDelta',
   'blackjack.generalCreditsPaid': 'user.games.duel.blackjack.generalCreditsPaid',
   'blackjack.allNormalReturnsAreGeneralCreditsIncluding':
     'user.games.duel.blackjack.allNormalReturnsAreGeneralCreditsIncluding',
