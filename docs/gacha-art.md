@@ -26,9 +26,9 @@ administrator's R-18 switch controls both rendering and direct asset delivery;
 candidate labels are separate from the artwork, so allowed detail views and
 applied appearances remain unobstructed.
 
-Sweet Hide-and-Seek retains two animated SSR character portraits over static
-backgrounds. Its group illustration and independent pool cover stay static;
-the theme grants no SP site appearance. The character-free backgrounds and
+Sweet Hide-and-Seek has two animated SSR portraits with local lighting
+effects on the lamps and glass. Its group illustration and pool cover stay
+static. The theme grants no SP site appearance. The character-free backgrounds and
 retained foregrounds share the theme's R-18 classification, including standard,
 thumbnail and high-resolution WebP exports. Its adult artwork is included in
 the public source distribution and remains disabled by default in the product.
@@ -40,8 +40,9 @@ character so the hand-to-door and foreground contact points remain supported.
 A Date in the Snow adds five general-rated limited SSR portraits. Its Christmas
 drawing room keeps the snowy night beyond the windows and supports both standing
 poses and Claude's reading chair. Registered character and closed-eye plates
-drive localized motion over a static background; group and pool-cover compositions
-remain separate. The theme does not grant a site appearance.
+keep the face and moving accessories aligned. The light sequence follows
+individual bulbs along the garland. The group portrait and pool cover use
+separate arrangements so the snow globe, presents and shoes stay in view. The theme does not grant a site appearance.
 
 - Use the established character references. Preserve identifying hair, eyes, anatomy, accessories and signature motifs across outfits; create an original scene for each card.
 - Keep a clean, textless, frameless 2:3 portrait master, at least 1024 × 1536 native pixels. Retain a higher-resolution original when its detail is reliable. Upscaling does not count as added source detail.
@@ -129,7 +130,9 @@ N and R continue automatically. SR and higher wait for a click on the presentati
 
 Use continuous, restrained motion: breathing, natural blinking, slight head/shoulder movement and flowing hair or fabric. Motion must be noticeable promptly at actual phone display size. Increase existing motion amplitudes when needed; do not add unrelated gestures merely to signal rarity.
 
-SSR character animation uses a smooth, seamless loop over a static background with a stable face and intact occlusion edges. Match the approved visual quality on each illustration; a single multiplier is not a substitute for reviewing individual artwork.
+Give each SSR character a gesture that fits the scene. Time the gaze, turn and hand movement around that gesture. Let the painted environment respond locally, such as a lamp flickering or a firework fading. Keep the support surface, face shape and contact edges stable.
+
+Check both extremes of each gesture. Keep fingers in contact with the object, attach hanging ornaments to the moving parent and move any reflected light with the glass. Check cut edges on the portrait and the expanded frame separately. A camera change or a resize while paused must repaint the same pose.
 
 SP also animates the scene during both the draw close-up and catalogue appreciation. Choose movement from its imagery: celestial light and star drift, for example, or a gliding creature and moving cloud currents. Coordinate direction, phase and amplitude with the character. Preserve architectural lines, facial geometry and readable silhouettes; avoid whole-image wobble, edge gaps and abrupt resets. Background light should support the portrait.
 
