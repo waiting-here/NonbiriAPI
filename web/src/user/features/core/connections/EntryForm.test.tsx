@@ -162,7 +162,7 @@ describe('mainstream entry suggestions', () => {
       'https://example.com/v1',
     );
     const suggestions = await screen.findByRole('region', {
-      name: 'This address is available as a preset',
+      name: 'A listed provider matches this address',
     });
     expect(within(suggestions).getByText('First channel · Matching entry')).toBeVisible();
     expect(within(suggestions).getByText('OpenAI-compatible')).toBeVisible();
@@ -180,8 +180,8 @@ describe('mainstream entry suggestions', () => {
     expect(screen.getByRole('checkbox', { name: 'Matching entry' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Other entry' })).not.toBeChecked();
     expect(screen.queryByRole('checkbox', { name: 'Chat completions' })).not.toBeInTheDocument();
-    await view.user.click(screen.getByRole('button', { name: 'Save selected entries' }));
-    await screen.findByText('Entry saved. Choose a credential and authorize it next.', {
+    await view.user.click(screen.getByRole('button', { name: 'Save selected endpoints' }));
+    await screen.findByText('Endpoint saved. Choose the keys it can use.', {
       exact: false,
     });
     expect(writes).toHaveLength(1);
@@ -238,7 +238,7 @@ describe('mainstream entry suggestions', () => {
     expect(screen.getByRole('textbox', { name: 'Note Optional' })).toHaveValue('My custom draft');
     expect(screen.getByRole('combobox', { name: 'Protocol' })).toHaveValue('openai-compatible');
     expect(screen.queryByRole('checkbox', { name: 'Responses' })).not.toBeInTheDocument();
-    await view.user.click(screen.getByRole('button', { name: 'Save selected entries' }));
+    await view.user.click(screen.getByRole('button', { name: 'Save selected endpoints' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual({
       source: 'custom',
@@ -268,7 +268,7 @@ describe('mainstream entry suggestions', () => {
       }),
     );
     expect(screen.queryByRole('checkbox', { name: 'Anthropic Messages' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save selected entries' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save selected endpoints' })).toBeEnabled();
   });
 
   it.each(['empty', 'error'] as const)(
@@ -294,10 +294,10 @@ describe('mainstream entry suggestions', () => {
       });
       await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
       expect(
-        screen.queryByRole('region', { name: 'This address is available as a preset' }),
+        screen.queryByRole('region', { name: 'A listed provider matches this address' }),
       ).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      await view.user.click(screen.getByRole('button', { name: 'Save selected entries' }));
+      await view.user.click(screen.getByRole('button', { name: 'Save selected endpoints' }));
       await waitFor(() => expect(writes).toHaveLength(1));
     },
   );
@@ -328,9 +328,9 @@ describe('mainstream entry suggestions', () => {
     await waitFor(() => expect(matchingReads).toHaveLength(2));
     await act(async () => finishFirst(json(options(true))));
     expect(
-      screen.queryByRole('region', { name: 'This address is available as a preset' }),
+      screen.queryByRole('region', { name: 'A listed provider matches this address' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save selected entries' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save selected endpoints' })).toBeEnabled();
   });
 
   it('keeps ignored URL components out of matching requests and cache keys', async () => {
@@ -372,14 +372,14 @@ describe('mainstream entry suggestions', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Endpoint URL' }), {
       target: { value: 'https://example.com/v1' },
     });
-    await screen.findByRole('region', { name: 'This address is available as a preset' });
+    await screen.findByRole('region', { name: 'A listed provider matches this address' });
     view.rerender(<EntryForm accountId="2" connectionId="9" />);
     expect(
-      screen.queryByRole('region', { name: 'This address is available as a preset' }),
+      screen.queryByRole('region', { name: 'A listed provider matches this address' }),
     ).not.toBeInTheDocument();
     await waitFor(() => expect(matchingReads).toBe(2));
     expect(
-      screen.queryByRole('region', { name: 'This address is available as a preset' }),
+      screen.queryByRole('region', { name: 'A listed provider matches this address' }),
     ).not.toBeInTheDocument();
   });
 
@@ -408,12 +408,12 @@ describe('mainstream entry suggestions', () => {
         name: 'Use this preset: First channel · Matching entry',
       }),
     );
-    await view.user.click(screen.getByRole('button', { name: 'Save selected entries' }));
+    await view.user.click(screen.getByRole('button', { name: 'Save selected endpoints' }));
     await screen.findByRole('alert');
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Save selected entries' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: 'Save selected endpoints' })).toBeEnabled(),
     );
-    await view.user.click(screen.getByRole('button', { name: 'Save selected entries' }));
+    await view.user.click(screen.getByRole('button', { name: 'Save selected endpoints' }));
     await waitFor(() => expect(revisions).toEqual(['7', '8']));
   });
 });
@@ -464,12 +464,12 @@ it('keeps every saved entry associated with its own selection during batched ren
   }
   // Hold React's render until all successful callbacks have queued their updates.
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Save selected entries' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save selected endpoints' }));
     await batchFinished;
   });
   expect(writes).toEqual(['1', '2', '3']);
   expect(
-    screen.getAllByText('Entry saved. Choose a credential and authorize it next.', {
+    screen.getAllByText('Endpoint saved. Choose the keys it can use.', {
       exact: false,
     }),
   ).toHaveLength(3);
@@ -477,7 +477,7 @@ it('keeps every saved entry associated with its own selection during batched ren
     expect(screen.getByRole('heading', { name: entry.name })).toBeVisible();
     expect(screen.getByRole('checkbox', { name: entry.name })).toBeDisabled();
   }
-  expect(screen.getByRole('button', { name: 'Save selected entries' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Save selected endpoints' })).toBeDisabled();
 });
 
 it('uses the complete System One protocol without a sub-service choice', async () => {
@@ -511,7 +511,7 @@ it('uses the complete System One protocol without a sub-service choice', async (
     'https://system.example/v1',
   );
   expect(screen.queryByRole('checkbox', { name: 'System One' })).not.toBeInTheDocument();
-  await view.user.click(screen.getByRole('button', { name: 'Save selected entries' }));
+  await view.user.click(screen.getByRole('button', { name: 'Save selected endpoints' }));
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]).toMatchObject({
     connector_type: 'typesafe-systemone',

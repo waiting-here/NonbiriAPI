@@ -566,7 +566,7 @@ describe('numbered role log panel', () => {
     );
     expect(await within(drawer).findAllByText('Usage total mismatch')).toHaveLength(2);
     const explanation =
-      'Usage total mismatch. The upstream-reported total differs from the sum of valid usage components. Billing uses those components.';
+      "Usage total mismatch. The provider's total differs from the sum of usage categories. Billing uses the valid categories.";
     await waitFor(() => expect(screen.getAllByLabelText(explanation)).toHaveLength(2));
   });
 

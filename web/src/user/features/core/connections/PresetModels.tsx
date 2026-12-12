@@ -456,8 +456,6 @@ export function PresetModelRow({
         {model ? (
           <RoutePreview
             sources={sources}
-            existing={direct || existing ? model : undefined}
-            adding={direct || existing}
             name={
               <>
                 <Link
@@ -780,7 +778,11 @@ export function PresetModelRow({
       ) : null}
       {missingSource ? <Note tone="warn">{t('user.services.noMatchingModels')}</Note> : null}
       {operation.outcome === 'conflict' && duplicateSource ? null : (
-        <ConnectionOperationNotice operation={operation} showSaved={false} />
+        <ConnectionOperationNotice
+          operation={operation}
+          showSaved={false}
+          errorTitle={t('user.services.mappingError', { name: mapping.model_id })}
+        />
       )}
       {operation.outcome === 'conflict' && model && catalogEntry && !duplicateSource ? (
         <Note tone="warn">{t('user.services.selectionChanged')}</Note>

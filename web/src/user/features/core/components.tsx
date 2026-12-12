@@ -2,14 +2,13 @@ import { useLongPending } from '@shared/components/QueryFeedback';
 import { useTranslation } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { useState, type ReactNode } from 'react';
-import { AuthRequired } from '@shared/components/States';
+import { AuthRequired, ErrorState, RequestErrorText } from '@shared/components/States';
 import { Icon, type IconName } from '@shared/components/Icon';
 import { Illustration, type IllustrationName } from '@shared/components/Illustration';
 import { copyText } from '@shared/utils/clipboard';
-import { isApiError, isForbidden, isNotFoundError, isUnauthorized } from '@shared/query/http';
+import { isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
 import { CONNECTOR_COPY_KEYS, useCoreCopy } from './copy';
 import { Note, OutcomeNote } from '@shared/components/ui';
-import { callerSafeError } from './request';
 import { useCoreMe, useCoreSession, type CoreSessionBoundary } from './queries';
 import type { ConnectorType, DiscoveryEvidence, DiscoverySafeClass, UserProfile } from './types';
 
@@ -29,37 +28,34 @@ export function CoreLoading({ compact = false }: { compact?: boolean }) {
 }
 
 export function CoreErrorPanel({
+  title,
   error,
   onRetry,
   compact = false,
 }: {
+  title?: string;
   error: unknown;
   onRetry?: () => void;
   compact?: boolean;
 }) {
   const { t } = useCoreCopy();
-  const { t: sharedCopy } = useTranslation();
-  let body = t('common.errorBody');
+  if (isUnauthorized(error)) return <ErrorState error={error} />;
+  let body: ReactNode = t('common.errorBody');
   if (isApiError(error)) {
-    if (error.code === 'mfa_required') body = sharedCopy('mfa.requiredError');
-    else if (error.status === 409 || error.code === 'conflict') body = t('common.conflict');
-    else if (error.code === 'maintenance') body = t('common.maintenance');
-    else if (isUnauthorized(error) || isForbidden(error)) body = t('common.permissionLost');
-    else if (error.code === 'insufficient_credits' || error.code === 'insufficient_balance')
-      body = sharedCopy('common.insufficientBalance');
-    else if (error.code === 'feature_disabled') body = sharedCopy('common.featureDisabled');
-    else if (error.code === 'charity_suspended') body = sharedCopy('common.charitySuspended');
-    else if (error.code === 'checkin_cap_reached') body = sharedCopy('common.checkinCapReached');
-    else body = callerSafeError(error) ?? t('common.errorBody');
+    if (error.code === 'maintenance') body = t('common.maintenance');
+    else if (error.code === 'forbidden') body = t('common.permissionLost');
+    else if (error.code === 'conflict' || error.status === 409) body = t('common.conflict');
+    else body = <RequestErrorText error={error} />;
   }
   return (
     <div
       className={`core-state core-state--error${compact ? ' core-state--compact' : ''}`}
       role="alert"
+      tabIndex={-1}
     >
       <Icon name="error" />
       <div>
-        <strong>{t('common.errorTitle')}</strong>
+        <strong>{title ?? t('common.errorTitle')}</strong>
         <p>{body}</p>
         {onRetry ? (
           <button type="button" className="nb-btn nb-btn--secondary" onClick={onRetry}>
@@ -231,10 +227,10 @@ export function ConnectorLabel({ value }: { value: ConnectorType }) {
 
 export function DiscoveryFailureNotice({
   failure,
-  action,
+  hint,
 }: {
   failure: DiscoverySafeClass;
-  action?: ReactNode;
+  hint?: string;
 }) {
   const { t } = useCoreCopy();
   const reasons = {
@@ -248,13 +244,20 @@ export function DiscoveryFailureNotice({
     unavailable: 'endpoints.discoveryReasonUnavailable',
   } as const;
   return (
-    <Note tone="bad" title={t('endpoints.discoveryFailedTitle')} action={action}>
-      {t(reasons[failure === 'none' ? 'protocol' : failure])}
+    <Note tone={hint ? 'warn' : 'bad'} title={t('endpoints.discoveryFailedTitle')}>
+      <span>{t(reasons[failure === 'none' ? 'protocol' : failure])}</span>
+      {hint ? <div>{hint}</div> : null}
     </Note>
   );
 }
 
-export function DiscoveryStatus({ evidence }: { evidence: DiscoveryEvidence }) {
+export function DiscoveryStatus({
+  evidence,
+  failureHint,
+}: {
+  evidence: DiscoveryEvidence;
+  failureHint?: string;
+}) {
   const { t } = useCoreCopy();
   if (evidence.state === 'unknown') {
     return (
@@ -284,7 +287,7 @@ export function DiscoveryStatus({ evidence }: { evidence: DiscoveryEvidence }) {
       </StatusPill>
     );
   }
-  return <DiscoveryFailureNotice failure={evidence.safe_class} />;
+  return <DiscoveryFailureNotice failure={evidence.safe_class} hint={failureHint} />;
 }
 
 export function MutationNotice({

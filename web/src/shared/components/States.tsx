@@ -122,11 +122,9 @@ export function EmptyState({ title, body, action, illustration = 'empty' }: Empt
   );
 }
 
-function errorMessage(
-  error: unknown,
-  translate: (key: string) => string,
-  language: string,
-): string {
+export function RequestErrorText({ error }: { error: unknown }) {
+  const { t: translate, i18n } = useTranslation();
+  const language = i18n?.resolvedLanguage ?? i18n?.language ?? 'en';
   if (isUnauthorized(error)) return translate('common.authRequired');
   if (isStewardPermissionDenied(error)) return translate('management.permissions.denied');
   if (isApiError(error) && error.code === 'elevated_required')
@@ -205,7 +203,7 @@ export function ErrorState({
   /** Explicitly supplied, already-cleaned detail for an authorized surface. */
   detail?: ErrorDetail;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const unauthorized = isUnauthorized(error);
   return (
     <div className="state-panel error-state nb-state nb-state--error" role="alert">
@@ -214,7 +212,9 @@ export function ErrorState({
       </span>
       <div>
         <h2>{unauthorized ? t('common.authRequiredTitle') : t('common.error')}</h2>
-        <p>{errorMessage(error, t, i18n?.resolvedLanguage ?? i18n?.language ?? 'en')}</p>
+        <p>
+          <RequestErrorText error={error} />
+        </p>
         {unauthorized && (
           <a
             className="nb-btn nb-btn--secondary"

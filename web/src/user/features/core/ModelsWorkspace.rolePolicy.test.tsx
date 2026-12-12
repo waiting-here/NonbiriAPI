@@ -91,7 +91,7 @@ async function renderEditor(create = false) {
     }),
   );
   if (create) {
-    await view.user.click(screen.getByRole('radio', { name: 'Custom / multi-source model' }));
+    await view.user.click(screen.getByRole('radio', { name: 'Custom name and sources' }));
   } else {
     await view.user.click(screen.getByText('Advanced behavior', { selector: 'strong' }));
     await view.user.click(screen.getByText(/Default:.*role rules/));

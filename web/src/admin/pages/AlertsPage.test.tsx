@@ -176,7 +176,7 @@ describe('administrator alerts page', () => {
       route: '/alerts?resolved=false&page=1&page_size=20',
     });
     const row = await screen.findByRole('row', { name: /Request returned/ });
-    expect(screen.getByText(/processing continued without an automatic penalty/)).toBeVisible();
+    expect(screen.getByText(/Processing continued without an automatic penalty/)).toBeVisible();
     expect(
       screen.queryByText('Upstream call did not complete. Open details for failure information.'),
     ).toBeNull();
@@ -422,7 +422,9 @@ describe('administrator alerts page', () => {
     expect(await screen.findByRole('checkbox', { name: 'Select alert 7' })).toBeVisible();
     expect(screen.queryByText('<plain alert>')).not.toBeInTheDocument();
     expect(
-      screen.getByText('Could not fetch the model list. Check the service address and key.'),
+      screen.getByText(
+        'Could not fetch the model list. Check the provider URL, key and permissions to list models.',
+      ),
     ).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Resolution status' })).toHaveValue('true');
     expect(screen.getByRole('combobox', { name: 'Items per page' })).toHaveValue('50');

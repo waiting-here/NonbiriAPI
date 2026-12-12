@@ -673,7 +673,7 @@ test('native Chat services retain storage policy and combined platform support a
       .getByRole('button', { name: 'Create model', exact: true })
       .click();
     await page
-      .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+      .getByRole('radio', { name: userEn.user.core['modelsCreate.customTab'], exact: true })
       .locator('xpath=ancestor::label[1]')
       .click();
     const editor = page.locator('form.model-editor');

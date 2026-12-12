@@ -877,7 +877,7 @@ describe('experimental policy and charity controls', () => {
     await rendered.user.click(within(entryRow).getByRole('button', { name: 'Edit' }));
 
     expect(await within(entryRow).findByRole('alert')).toHaveTextContent(
-      /affected sources could not be checked/i,
+      /couldn't check which sources use this model/i,
     );
     const deleteButton = within(entryRow).getByRole('button', {
       name: 'Delete entry',
@@ -1207,7 +1207,9 @@ describe('experimental policy and charity controls', () => {
       route: '/endpoints/1',
     });
     // A freshly reconciled key is still current when the new focused panel mounts.
-    rendered.queryClient.setQueryDefaults(['user', 'core'], { staleTime: QUERY_DEFAULTS.staleTime });
+    rendered.queryClient.setQueryDefaults(['user', 'core'], {
+      staleTime: QUERY_DEFAULTS.staleTime,
+    });
     await screen.findByText('sk-a…tail');
     await rendered.user.click(screen.getByRole('button', { name: '＋ Add key' }));
     await rendered.user.type(screen.getByLabelText('Key'), marker);
@@ -1279,7 +1281,7 @@ describe('experimental policy and charity controls', () => {
     const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(screen.getByRole('button', { name: 'Create model' }));
-    await rendered.user.click(screen.getByRole('radio', { name: 'Custom / multi-source model' }));
+    await rendered.user.click(screen.getByRole('radio', { name: 'Custom name and sources' }));
     const createForm = within(screen.getByLabelText('Model name').closest('form')!);
     const providerInput = createForm.getByLabelText('Prefix') as HTMLInputElement;
     const nameInput = createForm.getByLabelText('Model name') as HTMLInputElement;
@@ -1444,7 +1446,10 @@ describe('experimental policy and charity controls', () => {
     const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    const row = (await screen.findByText('gpt-a', { selector: 'strong' })).closest('li')!;
+    const sources = (await screen.findByRole('heading', { name: 'Sources and order' })).closest(
+      'section',
+    )!;
+    const row = (await within(sources).findByText('gpt-a')).closest('li')!;
     await rendered.user.click(within(row).getByRole('button', { name: 'Move down' }));
     await rendered.user.click(screen.getByRole('button', { name: 'Save complete order' }));
     await waitFor(() =>
@@ -1655,7 +1660,8 @@ describe('experimental policy and charity controls', () => {
       ) {
         return jsonResponse(catalog);
       }
-      if (method === 'GET' && path === '/api/charity/models?view=donation_intake') return jsonResponse(capability);
+      if (method === 'GET' && path === '/api/charity/models?view=donation_intake')
+        return jsonResponse(capability);
       if (method === 'GET' && path === '/api/endpoint-create-options')
         return jsonResponse({
           base_connector_types: ['openai-compatible'],
@@ -2337,10 +2343,7 @@ describe('experimental policy and charity controls', () => {
         station,
         role,
       });
-      const flattenLabel =
-        frame === 'admin'
-          ? 'Experimental: flatten tool calls (chat only)'
-          : '[Experimental] Turn tool calls into plain text (chat only)';
+      const flattenLabel = 'Convert tool calls to plain text (experimental, chat only)';
       await rendered.user.click(
         await screen.findByRole('tab', {
           name: frame === 'admin' ? 'Charity models and bindings' : 'Charity models and sources',
@@ -2348,7 +2351,9 @@ describe('experimental policy and charity controls', () => {
       );
       await screen.findByText('[公益]provider/charity-model');
       await rendered.user.click(screen.getByRole('button', { name: 'Manage' }));
-      await rendered.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
+      await rendered.user.click(
+        await screen.findByRole('tab', { name: 'Model settings & pricing' }),
+      );
       const editHeading = await screen.findByRole('heading', {
         name: '[公益]provider/charity-model',
       });
@@ -2465,7 +2470,7 @@ describe('experimental policy and charity controls', () => {
     if (!(editForm instanceof HTMLElement)) throw new Error('Missing charity model editor');
     await rendered.user.click(
       within(editForm).getByRole('switch', {
-        name: '[Experimental] Turn tool calls into plain text (chat only)',
+        name: 'Convert tool calls to plain text (experimental, chat only)',
       }),
     );
     await rendered.user.click(within(editForm).getByRole('button', { name: /^Save model / }));
@@ -2474,7 +2479,7 @@ describe('experimental policy and charity controls', () => {
       expect(screen.getByText(/Charity management access is no longer available/i)).toBeVisible();
       expect(
         screen.queryByRole('switch', {
-          name: '[Experimental] Turn tool calls into plain text (chat only)',
+          name: 'Convert tool calls to plain text (experimental, chat only)',
         }),
       ).toBeNull();
       expect(screen.queryByRole('button', { name: 'Add charity model' })).toBeNull();
@@ -2658,7 +2663,9 @@ describe('experimental policy and charity controls', () => {
       route: '/steward?tab=logs',
     });
     const load = async () => {
-      await rendered.user.click(await screen.findByRole('tab', { name: 'Discovery and activity' }, { timeout: 6000 }));
+      await rendered.user.click(
+        await screen.findByRole('tab', { name: 'Discovery and activity' }, { timeout: 6000 }),
+      );
       const diagnostics = await screen.findByRole('region', {
         name: 'Discovery and activity diagnostics',
       });
@@ -2691,7 +2698,7 @@ describe('experimental policy and charity controls', () => {
     await act(async () => {
       await rendered.queryClient.invalidateQueries({ queryKey: userKeys.session });
     });
-    expect(await screen.findByText(/does not have confirmed steward access/i)).toBeVisible();
+    expect(await screen.findByText(/don't have steward access on this account/i)).toBeVisible();
     expect(screen.queryByText('upstream peer [redacted]')).toBeNull();
     expect(
       JSON.stringify(
@@ -2781,7 +2788,7 @@ describe('experimental policy and charity controls', () => {
     revoke = true;
     await rendered.queryClient.invalidateQueries({ queryKey: roleLogKeys.root('steward') });
     await expect(
-      screen.findByText(/does not have confirmed steward access/i),
+      screen.findByText(/don't have steward access on this account/i),
     ).resolves.toBeVisible();
     expect(sessionCalls).toBeGreaterThanOrEqual(2);
     expect(
@@ -2844,7 +2851,7 @@ describe('experimental policy and charity controls', () => {
     await waitFor(() => expect(sessionCalls).toBeGreaterThanOrEqual(2));
     releaseRefresh();
     await waitFor(() =>
-      expect(screen.queryByText(/does not have confirmed steward access/i)).toBeNull(),
+      expect(screen.queryByText(/don't have steward access on this account/i)).toBeNull(),
     );
     await expect(screen.findByText('No logs')).resolves.toBeVisible();
   });
@@ -3021,11 +3028,11 @@ describe('experimental policy and charity controls', () => {
 
     demote = true;
     await rendered.queryClient.invalidateQueries({ queryKey: operationsKeys.session });
-    await screen.findByText(/does not have confirmed steward access/i);
+    await screen.findByText(/don't have steward access on this account/i);
     expect(rendered.queryClient.getQueriesData({ queryKey: modelPageKey })).toEqual([]);
     expect(
       screen.queryByRole('switch', {
-        name: '[Experimental] Turn tool calls into plain text (chat only)',
+        name: 'Convert tool calls to plain text (experimental, chat only)',
       }),
     ).toBeNull();
     expect(

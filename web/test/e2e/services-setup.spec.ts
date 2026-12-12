@@ -757,6 +757,7 @@ for (const locale of ['en', 'zh'] as const) {
     await shot('step-2');
     await expect(entryPanel.getByText(serviceUI.retainedCatalog, { exact: true })).toBeVisible();
     await shot('read-failed');
+    expect(discoveryRefreshes).toBe(1);
     await entryPanel.getByRole('button', { name: serviceUI.fetchModels, exact: true }).click();
     await expect(entryPanel.getByText(serviceUI.retainedCatalog, { exact: true })).toHaveCount(0);
     expect(discoveryRefreshes).toBe(2);
@@ -790,6 +791,7 @@ for (const locale of ['en', 'zh'] as const) {
     await rowA.getByText(modelUI.attachExisting, { exact: true }).click();
     await expect(rowA.getByRole('radio', { name: modelUI.attachExisting })).toBeChecked();
     await shot('name-conflict');
+    if (locale === 'zh') await page.setViewportSize({ width: 390, height: 844 });
     await page
       .getByRole('button', { name: c.saveSelectedModels.replace('{{count}}', '2'), exact: true })
       .click();
@@ -802,11 +804,19 @@ for (const locale of ['en', 'zh'] as const) {
     expect(
       writes.filter(({ path }) => path === '/api/models').map(({ body }) => body.model),
     ).toEqual(['model-b']);
+    const issue = rowFor('model-b').getByRole('alert');
+    await expect(issue).toContainText(serviceUI.mappingError.replace('{{name}}', 'model-b'));
+    await expect(issue).toBeInViewport({ ratio: 0.9 });
+    await expect(rowA.getByText(modelUI.noSource, { exact: true })).toHaveCount(0);
+    await expect(rowA.getByText(modelUI.sourcePath, { exact: true })).toBeVisible();
     await shot('partial');
     await page
       .getByRole('button', { name: c.retryUnfinishedModels.replace('{{count}}', '1'), exact: true })
       .click();
     await expect(page.getByText(c.mappingSaved, { exact: true })).toHaveCount(2);
+    await expect(
+      entryPanel.getByRole('link', { name: serviceUI.viewModels, exact: true }),
+    ).toBeInViewport({ ratio: 0.9 });
     await shot('complete');
     await entryPanel.getByRole('button', { name: c.close, exact: true }).click();
     await page.getByRole('button', { name: workflow.addService, exact: true }).click();

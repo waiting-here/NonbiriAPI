@@ -173,11 +173,11 @@ describe('management history workflows', () => {
     await view.user.click(screen.getByRole('button', { name: 'Clear all retained records' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(
-      within(dialog).getByText('This scope contains 1 operations through record 9007199254740993.'),
+      within(dialog).getByText('Operations selected · 1 (through record 9007199254740993)'),
     ).toBeInTheDocument();
     await view.user.click(within(dialog).getByRole('button', { name: 'Start cleanup' }));
     await within(dialog).findByText(
-      'The result is not yet confirmed. Check the same request to recover its progress without starting another cleanup.',
+      "Cleanup progress is unclear. Check this cleanup's status to resume it without starting another one.",
     );
     await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -254,9 +254,7 @@ describe('management history workflows', () => {
     await screen.findByRole('button', { name: 'Open 123' });
     await view.user.click(screen.getByRole('button', { name: 'Clear all retained records' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(
-      within(dialog).getByText('This scope contains 4 operations through record 77.'),
-    ).toBeVisible();
+    expect(within(dialog).getByText('Operations selected · 4 (through record 77)')).toBeVisible();
     expect(within(dialog).getByText(/approve/)).toBeVisible();
     expect(mocks.list).toHaveBeenCalledWith(
       prepared.filter,

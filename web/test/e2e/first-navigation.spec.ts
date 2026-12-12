@@ -247,7 +247,7 @@ test('a later navigation stays active when the first route loads late, then retr
     await retry.click();
     await expect(page.getByText('No log records', { exact: true })).toBeVisible();
     await expect(
-      page.getByText('No requests from your account match the current filters.'),
+      page.getByText('No requests match. Widen the date range or clear the filters.'),
     ).toBeVisible();
     await expect(page.locator('.log-pending-rows, [data-log-search-state=error]')).toHaveCount(0);
     expect(logReads).toBe(2);

@@ -573,7 +573,7 @@ describe('CallerKeyPanel one-time plaintext boundary', () => {
 
     expect(
       await screen.findByText(
-        'Could not confirm the result. Select "Check again" to check; nothing is automatically resubmitted.',
+        'Could not confirm the result. Select Check again to verify without resubmitting.',
       ),
     ).toBeVisible();
     expect(screen.queryByText(secret)).not.toBeInTheDocument();

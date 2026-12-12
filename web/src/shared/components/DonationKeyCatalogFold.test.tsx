@@ -98,7 +98,7 @@ describe('Pending donation per-key model catalog viewer', () => {
       { station: 'admin', locale: 'zh', role: 'admin' },
     );
     await view.user.click(screen.getByText('查看该密钥涉及模型'));
-    expect(await screen.findByText(/保留上次成功的 1 个模型/)).toBeVisible();
+    expect(await screen.findByText(/已保留上次的 1 个模型/)).toBeVisible();
     const rows = within(screen.getByRole('table')).getAllByRole('row');
     expect(rows[1]).toHaveTextContent(/shared-model.*#501 · v2.*本次待审拉取/);
     expect(rows[2]).toHaveTextContent(/shared-model.*#501 · v1.*已批入口拉取/);
@@ -205,8 +205,8 @@ describe('Pending donation per-key model catalog viewer', () => {
     await waitFor(() =>
       expect(catalogUrls).toEqual(['/admin/api/donations/42/keys/11/catalog?page=1&page_size=20']),
     );
-    expect(await screen.findByText('已拉取 2 个模型')).toBeVisible();
-    expect(screen.getByText('已拉取但列表为空')).toBeVisible();
+    expect(await screen.findByText('已获取 2 个模型')).toBeVisible();
+    expect(screen.getByText('已获取列表，没有可用的模型。')).toBeVisible();
     expect(screen.getByText(/本次待审版本 #501/)).toBeVisible();
     expect(screen.getByText(/既有已批版本 #502/)).toBeVisible();
 

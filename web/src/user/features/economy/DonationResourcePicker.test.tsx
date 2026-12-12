@@ -682,7 +682,7 @@ describe('DonationResourcePicker', () => {
     fireEvent.change(endpointSearch, { target: { value: overLimit } });
     expect(endpointSearch).toHaveValue(overLimit);
     await rendered.user.click(screen.getByRole('button', { name: 'Search' }));
-    expect(screen.getByText(/at most 128 Unicode characters/i)).toBeVisible();
+    expect(screen.getByText(/up to 128 characters and 512 UTF-8 bytes/i)).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

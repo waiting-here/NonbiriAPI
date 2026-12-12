@@ -134,7 +134,10 @@ async function saveAdaptation(page: Page, modelID: string, bindingID?: string) {
       .click();
   }
   const fold = bindingID
-    ? page.getByRole('dialog', { name: common.common.operations.charity.adaptationSettings, exact: true })
+    ? page.getByRole('dialog', {
+        name: common.common.operations.charity.adaptationSettings,
+        exact: true,
+      })
     : await openFold(page, common.requestAdaptation.model.title);
   const defaults = fold.getByRole('group', { name: adaptation.bodyDefaults, exact: true });
   await expect(defaults).toBeVisible();
@@ -155,7 +158,9 @@ async function saveAdaptation(page: Page, modelID: string, bindingID?: string) {
     value: 0.7,
   });
   if (bindingID) {
-    await fold.getByRole('button', { name: common.common.connections.returnToBindings, exact: true }).click();
+    await fold
+      .getByRole('button', { name: common.common.connections.returnToBindings, exact: true })
+      .click();
     await expect(fold).toBeHidden();
   }
 }
@@ -514,7 +519,7 @@ test('personal model sheets preserve dismissed drafts and create two fresh model
     await create.click();
     let dialog = page.getByRole('dialog', { name: 'Create model', exact: true });
     await dialog
-      .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+      .getByRole('radio', { name: userCopy.user.core['modelsCreate.customTab'], exact: true })
       .locator('xpath=ancestor::label[1]')
       .click();
     const tag = 'layout-' + randomUUID().slice(0, 8);
@@ -556,7 +561,7 @@ test('personal model sheets preserve dismissed drafts and create two fresh model
         await create.click();
         dialog = page.getByRole('dialog', { name: 'Create model', exact: true });
         await dialog
-          .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+          .getByRole('radio', { name: userCopy.user.core['modelsCreate.customTab'], exact: true })
           .locator('xpath=ancestor::label[1]')
           .click();
         await expect(dialog.getByLabel('Prefix', { exact: true })).toHaveValue('');

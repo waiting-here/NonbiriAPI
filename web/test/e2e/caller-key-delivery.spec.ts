@@ -415,10 +415,9 @@ test('keeps the one-time value visible when the post-generation metadata refresh
   await page.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(page.getByText(secret, { exact: true })).toBeVisible();
   await expect(
-    page.getByText(
-      'Key details could not be refreshed. The full key remains visible until you close it.',
-      { exact: true },
-    ),
+    page.getByText('Key details could not be refreshed. Copy the full key before closing.', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(page.getByText(secret, { exact: true })).toBeVisible();
   expect(server.posts).toHaveLength(1);
@@ -489,7 +488,7 @@ test('does not resend a lost generation response and asks for confirmation befor
   postGate.resolve(undefined);
   await expect(
     page.getByText(
-      'Could not confirm the result. Select "Check again" to check; nothing is automatically resubmitted.',
+      'Could not confirm the result. Select Check again to verify without resubmitting.',
       { exact: true },
     ),
   ).toBeVisible();
