@@ -70,7 +70,7 @@ describe('administrator mystery-shop card statistics', () => {
     expect(within(table).queryByRole('columnheader', { name: /First/ })).not.toBeInTheDocument();
     const first = within(table).getByRole('row', { name: /Shop star/ });
     expect(within(first).getAllByLabelText('9,007,199,254,740,993')).toHaveLength(2);
-    expect(within(panel).getByText(/Ticket purchases and bundles are excluded/)).toBeVisible();
+    expect(within(panel).getByText(/Tickets and bundles are excluded/)).toBeVisible();
   });
   it('pages, searches and sorts independently of whole-shop charts and full download URLs', async () => {
     const view = await setup();

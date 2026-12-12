@@ -5,51 +5,142 @@ import type { EngineState, Level } from './engine/types';
 import { FatFishPlayer } from './FatFishPlayer';
 import type { FatFishPlayerSnapshot, FatFishSessionController } from './session';
 
-const square = (halfWidth: number, halfHeight: number) => ({ outer: [
-  { x: -halfWidth * 64, y: -halfHeight * 64 }, { x: halfWidth * 64, y: -halfHeight * 64 },
-  { x: halfWidth * 64, y: halfHeight * 64 }, { x: -halfWidth * 64, y: halfHeight * 64 },
-], holes: [] });
+const square = (halfWidth: number, halfHeight: number) => ({
+  outer: [
+    { x: -halfWidth * 64, y: -halfHeight * 64 },
+    { x: halfWidth * 64, y: -halfHeight * 64 },
+    { x: halfWidth * 64, y: halfHeight * 64 },
+    { x: -halfWidth * 64, y: halfHeight * 64 },
+  ],
+  holes: [],
+});
 const level: Level = {
-  format: 'nonbiri-fatfish-level', format_version: 1, engine_version: 1, scoring_version: 1,
-  duration_seconds: 90, speed_pixels_per_second: 72, thresholds: [1, 1, 1],
+  format: 'nonbiri-fatfish-level',
+  format_version: 1,
+  engine_version: 1,
+  scoring_version: 1,
+  duration_seconds: 90,
+  speed_pixels_per_second: 72,
+  thresholds: [1, 1, 1],
   fish: [{ id: 1, x: 80 * 64, y: 400 * 64, heading: 0 }],
   tools: [
-    { id: 100, resource_key: 'memory', polygon: square(5, 55), placed: true, x: 170 * 64, y: 420 * 64 },
+    {
+      id: 100,
+      resource_key: 'memory',
+      polygon: square(5, 55),
+      placed: true,
+      x: 170 * 64,
+      y: 420 * 64,
+    },
     { id: 101, resource_key: 'barrier', polygon: square(36, 9), placed: false, x: 0, y: 0 },
   ],
-  solids: [], hazards: [], bowls: [{ id: 2, polygon: { outer: [
-    { x: 352 * 64, y: 156 * 64 }, { x: 408 * 64, y: 156 * 64 },
-    { x: 408 * 64, y: 204 * 64 }, { x: 352 * 64, y: 204 * 64 },
-  ], holes: [] }, required: 0, capacity: 1 }], switches: [], gates: [], directions: [],
+  solids: [],
+  hazards: [],
+  bowls: [
+    {
+      id: 2,
+      polygon: {
+        outer: [
+          { x: 352 * 64, y: 156 * 64 },
+          { x: 408 * 64, y: 156 * 64 },
+          { x: 408 * 64, y: 204 * 64 },
+          { x: 352 * 64, y: 204 * 64 },
+        ],
+        holes: [],
+      },
+      required: 0,
+      capacity: 1,
+    },
+  ],
+  switches: [],
+  gates: [],
+  directions: [],
 };
 const state: EngineState = {
-  tick: 60, solid_revision: 0, terminal: false, reason: '',
-  fish: [{ id: 1, x: 80 * 64, y: 400 * 64, heading: 0, status: 'walking', bowl_id: 0,
-    turn_dir: 0, turn_distance: 0, flow_id: 0, speed_remainder: 0, x_remainder: 0, y_remainder: 0,
-    rng: [1, 2, 3, 4] }],
-  tools: [{ id: 100, placed: true, x: 170 * 64, y: 420 * 64 }, { id: 101, placed: false, x: 0, y: 0 }],
-  switches: [], gates: [], bowls: [{ id: 2, count: 0 }],
+  tick: 60,
+  solid_revision: 0,
+  terminal: false,
+  reason: '',
+  fish: [
+    {
+      id: 1,
+      x: 80 * 64,
+      y: 400 * 64,
+      heading: 0,
+      status: 'walking',
+      bowl_id: 0,
+      turn_dir: 0,
+      turn_distance: 0,
+      flow_id: 0,
+      speed_remainder: 0,
+      x_remainder: 0,
+      y_remainder: 0,
+      rng: [1, 2, 3, 4],
+    },
+  ],
+  tools: [
+    { id: 100, placed: true, x: 170 * 64, y: 420 * 64 },
+    { id: 101, placed: false, x: 0, y: 0 },
+  ],
+  switches: [],
+  gates: [],
+  bowls: [{ id: 2, count: 0 }],
 };
 function controller(canPlay = true, scene = level, runState = state) {
-  const place = vi.fn(async (...args: number[]) => { void args; });
-  const returnTool = vi.fn(async (...args: number[]) => { void args; });
+  const place = vi.fn(async (...args: number[]) => {
+    void args;
+  });
+  const returnTool = vi.fn(async (...args: number[]) => {
+    void args;
+  });
   const finish = vi.fn(async () => {});
   const abandon = vi.fn(async () => ({ state: 'abandoned' }));
-  const snapshot = { phase: canPlay ? 'running' : 'prepared', challenge: { level: scene, state: 'active' },
-    state: runState, canPlay, provisional: null, error: null } as FatFishPlayerSnapshot;
-  const value = { canPlay, snapshot: () => snapshot, subscribe: () => () => {}, advance: () => {},
-    flush: async () => {}, poll: async () => null, place, returnTool, finish, abandon } as unknown as FatFishSessionController;
+  const snapshot = {
+    phase: canPlay ? 'running' : 'prepared',
+    challenge: { level: scene, state: 'active' },
+    state: runState,
+    canPlay,
+    provisional: null,
+    error: null,
+  } as FatFishPlayerSnapshot;
+  const value = {
+    canPlay,
+    snapshot: () => snapshot,
+    subscribe: () => () => {},
+    advance: () => {},
+    flush: async () => {},
+    poll: async () => null,
+    place,
+    returnTool,
+    finish,
+    abandon,
+  } as unknown as FatFishSessionController;
   return { value, place, returnTool, finish, abandon };
 }
 function pointer(target: Element, type: string, x: number, y: number, pointerID = 7) {
   const event = new Event(type, { bubbles: true }) as PointerEvent;
-  Object.defineProperties(event, { pointerId: { value: pointerID }, isPrimary: { value: true },
-    button: { value: 0 }, pointerType: { value: 'mouse' }, clientX: { value: x }, clientY: { value: y } });
+  Object.defineProperties(event, {
+    pointerId: { value: pointerID },
+    isPrimary: { value: true },
+    button: { value: 0 },
+    pointerType: { value: 'mouse' },
+    clientX: { value: x },
+    clientY: { value: y },
+  });
   fireEvent(target, event);
 }
 function bounds(element: Element, x: number, y: number, width: number, height: number) {
-  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ left: x, top: y,
-    right: x + width, bottom: y + height, width, height, x, y, toJSON: () => ({}) });
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({
+    left: x,
+    top: y,
+    right: x + width,
+    bottom: y + height,
+    width,
+    height,
+    x,
+    y,
+    toJSON: () => ({}),
+  });
 }
 afterEach(() => vi.restoreAllMocks());
 
@@ -61,10 +152,18 @@ describe('Fat Fish illustrated player controls', () => {
     const active = controller(false);
     const advance = vi.spyOn(active.value, 'advance');
     let finish!: (value: Awaited<ReturnType<typeof active.value.poll>>) => void;
-    const read = vi.spyOn(active.value, 'poll').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const read = vi.spyOn(active.value, 'poll').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     const terminal = vi.fn();
     try {
-      const view = await renderWithProviders(<FatFishPlayer controller={active.value} onTerminal={terminal} />, { station: 'user', role: 'user' });
+      const view = await renderWithProviders(
+        <FatFishPlayer controller={active.value} onTerminal={terminal} />,
+        { station: 'user', role: 'user' },
+      );
       await vi.advanceTimersByTimeAsync(6000);
       expect(read).not.toHaveBeenCalled();
       visible.mockReturnValue('visible');
@@ -72,11 +171,17 @@ describe('Fat Fish illustrated player controls', () => {
       await vi.advanceTimersByTimeAsync(6100);
       expect(read).toHaveBeenCalledTimes(1);
       expect(advance).not.toHaveBeenCalled();
-      await act(async () => { finish(null); });
+      await act(async () => {
+        finish(null);
+      });
       await vi.advanceTimersByTimeAsync(2000);
       expect(read).toHaveBeenCalledTimes(2);
       view.unmount();
-      await act(async () => { finish({ state: 'settled_pass' } as NonNullable<Awaited<ReturnType<typeof active.value.poll>>>); });
+      await act(async () => {
+        finish({ state: 'settled_pass' } as NonNullable<
+          Awaited<ReturnType<typeof active.value.poll>>
+        >);
+      });
       await vi.advanceTimersByTimeAsync(4000);
       expect(read).toHaveBeenCalledTimes(2);
       expect(terminal).not.toHaveBeenCalled();
@@ -88,17 +193,29 @@ describe('Fat Fish illustrated player controls', () => {
   it('shows the same credited music control in user play and admin playtest', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const active = controller();
-    const user = await renderWithProviders(<FatFishPlayer controller={active.value} />,
-      { station: 'user', role: 'user' });
-    expect(screen.getByRole('button', { name: 'Play music' })).toHaveAttribute('aria-pressed', 'false');
+    const user = await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
+    expect(screen.getByRole('button', { name: 'Play music' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     expect(screen.getByText(/Monkeys Spinning Monkeys/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute('href',
-      'https://creativecommons.org/licenses/by/4.0/');
+    expect(screen.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute(
+      'href',
+      'https://creativecommons.org/licenses/by/4.0/',
+    );
     user.unmount();
 
-    await renderWithProviders(<FatFishPlayer controller={active.value} mode="playtest" />,
-      { station: 'admin', role: 'admin' });
-    expect(screen.getByRole('button', { name: 'Play music' })).toHaveAttribute('aria-pressed', 'false');
+    await renderWithProviders(<FatFishPlayer controller={active.value} mode="playtest" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    expect(screen.getByRole('button', { name: 'Play music' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
   });
 
   it('exposes the active loop for browser playback inspection and removes it on exit', async () => {
@@ -107,8 +224,10 @@ describe('Fat Fish illustrated player controls', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     const active = controller();
-    const view = await renderWithProviders(<FatFishPlayer controller={active.value} />,
-      { station: 'user', role: 'user' });
+    const view = await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
     expect(document.querySelector('[data-fatfish-music]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Play music' }));
     const audio = document.querySelector<HTMLAudioElement>('[data-fatfish-music]');
@@ -152,7 +271,7 @@ describe('Fat Fish illustrated player controls', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
     const dialog = screen.getByRole('alertdialog');
-    expect(dialog).toHaveTextContent('1 remaining fish will not count');
+    expect(dialog).toHaveTextContent(/The other 1 won.t count/);
     expect(active.finish).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -188,7 +307,10 @@ describe('Fat Fish illustrated player controls', () => {
   it('shares one continuous field and workbench without a detached tool tray', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const active = controller();
-    await renderWithProviders(<FatFishPlayer controller={active.value} />, { station: 'user', role: 'user' });
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
     expect(screen.getByRole('status')).toHaveAttribute('data-fish-tick', '60');
     expect(screen.getByText('1:29')).toBeInTheDocument();
     expect(document.querySelector('[data-fish-board]')).toBeInstanceOf(HTMLCanvasElement);
@@ -200,10 +322,14 @@ describe('Fat Fish illustrated player controls', () => {
   it('preserves a grab offset and sends real positions both inside and on the bench', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const active = controller();
-    await renderWithProviders(<FatFishPlayer controller={active.value} />, { station: 'user', role: 'user' });
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
     const board = document.querySelector('.fatfish-player__board')!;
     const canvas = document.querySelector('[data-fish-board]')!;
-    bounds(board, -128, -128, 736, 816); bounds(canvas, -128, -128, 736, 816);
+    bounds(board, -128, -128, 736, 816);
+    bounds(canvas, -128, -128, 736, 816);
     pointer(canvas, 'pointerdown', 174, 420);
     pointer(canvas, 'pointermove', 194, 420);
     pointer(canvas, 'pointerup', 194, 420);
@@ -222,7 +348,10 @@ describe('Fat Fish illustrated player controls', () => {
   it('does not move pieces during prepared preview or teleport a selection on an empty click', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const waiting = controller(false);
-    const view = await renderWithProviders(<FatFishPlayer controller={waiting.value} />, { station: 'user', role: 'user' });
+    const view = await renderWithProviders(<FatFishPlayer controller={waiting.value} />, {
+      station: 'user',
+      role: 'user',
+    });
     const canvas = document.querySelector('[data-fish-board]')!;
     bounds(canvas, -128, -128, 736, 816);
     pointer(canvas, 'pointerdown', 170, 420);
@@ -231,7 +360,10 @@ describe('Fat Fish illustrated player controls', () => {
     expect(waiting.place).not.toHaveBeenCalled();
     view.unmount();
     const active = controller();
-    await renderWithProviders(<FatFishPlayer controller={active.value} />, { station: 'user', role: 'user' });
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
     const activeCanvas = document.querySelector('[data-fish-board]')!;
     bounds(activeCanvas, -128, -128, 736, 816);
     fireEvent.keyDown(activeCanvas, { key: 'n' });
@@ -243,7 +375,10 @@ describe('Fat Fish illustrated player controls', () => {
   it('lets a keyboard player choose, adjust, return, and select a bench piece', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const active = controller();
-    await renderWithProviders(<FatFishPlayer controller={active.value} />, { station: 'user', role: 'user' });
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
     const canvas = document.querySelector('[data-fish-board]')!;
     fireEvent.keyDown(canvas, { key: 'n' });
     fireEvent.keyDown(canvas, { key: 'ArrowRight' });
@@ -260,10 +395,14 @@ describe('Fat Fish illustrated player controls', () => {
     const hollow = structuredClone(level);
     hollow.tools[0].polygon.holes = [square(2, 2).outer];
     const active = controller(true, hollow);
-    await renderWithProviders(<FatFishPlayer controller={active.value} />, { station: 'user', role: 'user' });
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
     const board = document.querySelector('.fatfish-player__board')!;
     const canvas = document.querySelector('[data-fish-board]')!;
-    bounds(board, -128, -128, 736, 816); bounds(canvas, -128, -128, 736, 816);
+    bounds(board, -128, -128, 736, 816);
+    bounds(canvas, -128, -128, 736, 816);
     pointer(canvas, 'pointerdown', 170, 420);
     pointer(canvas, 'pointermove', 190, 420);
     pointer(canvas, 'pointerup', 190, 420);
@@ -282,12 +421,19 @@ describe('Fat Fish illustrated player controls', () => {
   it('keeps zoomed pointer coordinates accurate and does not place an uncommitted cancelled drag', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const active = controller();
-    await renderWithProviders(<FatFishPlayer controller={active.value} />, { station: 'user', role: 'user' });
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Enlarge field' }));
-    expect(document.querySelector('.fatfish-player__viewport')).toHaveAttribute('data-zoomed', 'true');
+    expect(document.querySelector('.fatfish-player__viewport')).toHaveAttribute(
+      'data-zoomed',
+      'true',
+    );
     const board = document.querySelector('.fatfish-player__board')!;
     const canvas = document.querySelector('[data-fish-board]')!;
-    bounds(board, -256, -256, 1472, 1632); bounds(canvas, -256, -256, 1472, 1632);
+    bounds(board, -256, -256, 1472, 1632);
+    bounds(canvas, -256, -256, 1472, 1632);
     pointer(canvas, 'pointerdown', 348, 840);
     pointer(canvas, 'pointermove', 388, 840);
     pointer(canvas, 'pointerup', 388, 840);

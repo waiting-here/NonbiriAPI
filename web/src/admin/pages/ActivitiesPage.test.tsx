@@ -147,6 +147,10 @@ async function renderActivities() {
   return { ...view, entry };
 }
 
+// Each endpoint can wrap independently on small screens.
+const scheduledWindow = (range: string) => (_text: string, element: Element | null) =>
+  element?.textContent === range;
+
 describe('automatic activity schedules', () => {
   beforeEach(() => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-11T12:00:00Z'));
@@ -176,7 +180,9 @@ describe('automatic activity schedules', () => {
       const view = await renderActivities();
       await waitFor(() => expect(view.entry).toBeEnabled());
       expect(screen.getByRole('heading', { name: 'Create next period' })).toBeVisible();
-      expect(screen.getByText('2026-09-17 00:00 — 2026-09-18 00:00')).toBeVisible();
+      expect(
+        screen.getByText(scheduledWindow('2026-09-17 00:00 — 2026-09-18 00:00')),
+      ).toBeVisible();
       expect(screen.queryByLabelText('Period key')).not.toBeInTheDocument();
       expect(document.querySelector('input[type="datetime-local"]')).toBeNull();
       await view.user.clear(view.entry);
@@ -344,17 +350,17 @@ describe('automatic activity schedules', () => {
     const writes = installActivities(null);
     const view = await renderActivities();
     await waitFor(() => expect(view.entry).toBeEnabled());
-    expect(screen.getByText('2026-12-31 00:00 — 2027-01-01 00:00')).toBeVisible();
+    expect(screen.getByText(scheduledWindow('2026-12-31 00:00 — 2027-01-01 00:00'))).toBeVisible();
     await view.user.type(view.entry, '3');
     await view.user.type(screen.getByLabelText('Literature'), 'Retained draft');
     vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-30T16:00:00Z'));
     fireEvent.focus(window);
-    await screen.findByText('2027-01-07 00:00 — 2027-01-08 00:00');
+    await screen.findByText(scheduledWindow('2027-01-07 00:00 — 2027-01-08 00:00'));
     expect(screen.getByLabelText('Literature')).toHaveValue('Retained draft');
     await view.user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(view.entry).toHaveValue('');
     expect(screen.getByLabelText('Literature')).toHaveValue('');
-    expect(screen.getByText('2027-01-07 00:00 — 2027-01-08 00:00')).toBeVisible();
+    expect(screen.getByText(scheduledWindow('2027-01-07 00:00 — 2027-01-08 00:00'))).toBeVisible();
     expect(writes).toHaveLength(0);
   });
 

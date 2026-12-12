@@ -69,6 +69,8 @@ describe('transaction snapshot details', () => {
     expect(screen.getByText('Ban users')).toBeVisible();
     expect(screen.getByText('Not granted')).toBeVisible();
     expect(screen.getByText('Allowed')).toBeVisible();
-    expect(screen.getByText(/Only a sample/)).toBeVisible();
+    expect(
+      screen.getByText(/Only some fields or linked objects are shown. Counts include all writes/),
+    ).toBeVisible();
   });
 });

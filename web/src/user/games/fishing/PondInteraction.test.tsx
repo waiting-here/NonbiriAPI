@@ -61,16 +61,24 @@ describe('Pond catch interaction', () => {
       </>
     );
     const rendered = await renderWithProviders(content(false), options);
-    expect(screen.queryByText(/The signature stays/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        /Discord name and avatar from when you returned it, even if you go anonymous later/,
+      ),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(
       screen.getByText('Turn off game anonymity before returning or releasing a catch.'),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Return to pond' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Release' })).toBeDisabled();
-    expect(screen.getByText(/does not add a gift or count/)).toBeVisible();
+    expect(screen.getByText(/don.t become gifts or count on either board/)).toBeVisible();
     rendered.rerender(content(true));
-    expect(screen.getAllByText(/The signature stays/)).toHaveLength(1);
+    expect(
+      screen.getAllByText(
+        /Discord name and avatar from when you returned it, even if you go anonymous later/,
+      ),
+    ).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Return to pond' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Release' })).toBeEnabled();
   });
@@ -93,7 +101,7 @@ describe('Pond catch interaction', () => {
     const send = screen.getByRole('button', { name: 'Return to pond' });
     fireEvent.click(send);
     fireEvent.click(send);
-    await screen.findByText(/result is unconfirmed/);
+    await screen.findByText(/Retry to check this catch without returning it twice/);
     expect(sends).toBe(1);
     rendered.rerender(
       <FishingPondReturn
@@ -238,7 +246,11 @@ describe('Pond batch interaction', () => {
       return fixtureFetch(input, init);
     });
     await renderWithProviders(<BatchInteraction />, options);
-    expect(screen.getAllByText(/The signature stays/)).toHaveLength(1);
+    expect(
+      screen.getAllByText(
+        /Discord name and avatar from when you returned it, even if you go anonymous later/,
+      ),
+    ).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Return junk & release fry (3)' })).toBeEnabled();
     fireEvent.click(screen.getAllByRole('button', { name: 'Return to pond' })[0]);
     await screen.findByText('Returned to pond');
@@ -268,7 +280,7 @@ describe('Pond batch interaction', () => {
     });
     const rendered = await renderWithProviders(<BatchInteraction />, options);
     fireEvent.click(screen.getByRole('button', { name: 'Return junk & release fry (3)' }));
-    await screen.findByText(/Retry this batch to recover/);
+    await screen.findByText(/Retry this batch.+won.t be processed twice/);
     expect(screen.getAllByRole('button', { name: 'Return to pond' })).toHaveLength(2);
     rendered.rerender(<BatchInteraction isPublic={false} />);
     const retry = screen.getByRole('button', { name: 'Retry this batch' });
