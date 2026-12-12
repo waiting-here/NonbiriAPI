@@ -81,7 +81,9 @@ export function forGroup(report: Report, group: string): string[] {
 }
 
 export function equalSet(a: string[], b: string[]) {
-  return a.length === b.length && a.every((key) => b.includes(key));
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((key) => right.has(key));
 }
 
 export function actual(report: Report) {
@@ -90,6 +92,24 @@ export function actual(report: Report) {
 
 export function shift(date: string, days: number) {
   return new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+}
+
+// Report dates are inclusive civil days in the site's fixed offset.
+export function siteStart(date: string, minutes: number) {
+  return Date.parse(date) / 1000 - minutes * 60;
+}
+
+export function coverageStart(report: Report) {
+  const { offset_minutes: minutes, started_at: start, earliest } = report;
+  return minutes == null || start == null ? null : Math.max(start, siteStart(earliest, minutes));
+}
+
+// A day with five observed minutes still has participants, but it does not
+// establish a full baseline. Treat today separately as a live (open) date.
+export function partialHistory(report: Report, period: Period) {
+  if (period.observed < period.days) return true;
+  const start = coverageStart(report);
+  return start == null || start > siteStart(period.from, report.offset_minutes!);
 }
 
 export function siteStamp(at: number, minutes: number) {
@@ -111,25 +131,32 @@ export function periodTitle(p: Period) {
   return p.days === 1 ? p.from : p.from + ' – ' + p.through;
 }
 
-export function points(milli: string) {
+export function points(milli: string, language = 'en') {
   const amount = BigInt(milli);
   const rest = String(amount % 1000n)
     .padStart(3, '0')
     .replace(/0+$/, '');
-  return (amount / 1000n).toLocaleString() + (rest ? '.' + rest : '');
+  const integer = (amount / 1000n).toLocaleString(language);
+  if (!rest) return integer;
+  const separator =
+    new Intl.NumberFormat(language).formatToParts(1.1).find((part) => part.type === 'decimal')
+      ?.value ?? '.';
+  return integer + separator + rest;
 }
 
 // Detailed transactions roll off after 30 days even for a one-day query.
 export function auditView(report: Report) {
-  const start = Date.parse(report.period.from) / 1000 - (report.offset_minutes ?? 0) * 60;
-  return report.period.days > 30 || start < report.now - 30 * 86400 ? 'series' : 'operations';
+  const start = siteStart(report.period.from, report.offset_minutes ?? 0);
+  return report.period.days > 30 || start <= report.now - 30 * 86400 ? 'series' : 'operations';
 }
 
 export function auditLink(report: Report, asset: 'general' | 'game') {
   const { period, offset_minutes: minutes } = report;
   if (minutes == null || period.days > 366) return null;
-  const from = Date.parse(period.from) / 1000 - minutes * 60;
-  const to = Math.min(from + period.days * 86400, report.now + 1);
+  const from = siteStart(period.from, minutes);
+  // Keep the dates even if the audit opens after midnight. Its own snapshot
+  // determines how much of today's data is available.
+  const to = siteStart(period.through, minutes) + 86400;
   const params = new URLSearchParams({
     asset,
     view: auditView(report),

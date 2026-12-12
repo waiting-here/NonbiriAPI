@@ -1,6 +1,13 @@
 import { EmptyState } from '@shared/components/States';
 import { useStatsCopy } from './copy';
-import { periodTitle, siteStamp, type Period, type Report } from './report';
+import {
+  coverageStart,
+  partialHistory,
+  periodTitle,
+  siteStamp,
+  type Period,
+  type Report,
+} from './report';
 
 export function Counts({ report }: { report: Report }) {
   const { tr, language } = useStatsCopy();
@@ -13,14 +20,17 @@ export function Counts({ report }: { report: Report }) {
     [tr('month'), month],
   ] as const;
   const count = (w: Period) => (w.observed ? number.format(w.active) : '—');
-  const previousComplete = previous.observed === previous.days;
+  const previousComplete = !partialHistory(report, previous);
+  const ongoing = report.today === period.through;
   const difference = period.active - previous.active;
-  const coverage =
-    report.started_at != null && report.offset_minutes != null
-      ? siteStamp(report.started_at, report.offset_minutes)
-      : null;
+  const start = coverageStart(report);
+  const showCoverage =
+    partialHistory(report, period) ||
+    partialHistory(report, month) ||
+    (previous.observed > 0 && !previousComplete);
   const proportion = registered > 0 ? period.current / registered : 0;
-  if (!coverage) return <EmptyState title={tr('noObservations')} body={tr('waiting')} />;
+  if (start == null || report.offset_minutes == null)
+    return <EmptyState title={tr('noObservations')} body={tr('waiting')} />;
   return (
     <div className="activity-counts" aria-label={tr('matchTitle')} role="group">
       <dl className="activity-topline">
@@ -34,7 +44,11 @@ export function Counts({ report }: { report: Report }) {
               ) : (
                 <>
                   <span>{periodTitle(w)}</span>
-                  {w.observed < w.days && <small>{tr('observed', { days: w.observed })}</small>}
+                  {w.observed < w.days ? (
+                    <small>{tr('observed', { days: w.observed })}</small>
+                  ) : (
+                    partialHistory(report, w) && <small>{tr('partial')}</small>
+                  )}
                 </>
               )}
             </dd>
@@ -67,10 +81,12 @@ export function Counts({ report }: { report: Report }) {
             {previousComplete ? (
               <span title={periodTitle(previous)}>
                 {tr('comparing')} {count(previous)}{' '}
-                <b>
-                  {difference > 0 ? '+' : ''}
-                  {number.format(difference)}
-                </b>
+                {!ongoing && (
+                  <b>
+                    {difference > 0 ? '+' : ''}
+                    {number.format(difference)}
+                  </b>
+                )}
               </span>
             ) : (
               <span>{tr('noCompare')}</span>
@@ -80,10 +96,14 @@ export function Counts({ report }: { report: Report }) {
       )}
       <div className="activity-notes">
         <span>{tr('until', { date: period.through })}</span>
-        {report.today === period.through && <span className="activity-live">{tr('ongoing')}</span>}
+        {ongoing && <span className="activity-live">{tr('ongoing')}</span>}
       </div>
-      {(period.observed < period.days || month.observed < month.days) && (
-        <p className="activity-hint">{tr('coverage', { date: coverage })}</p>
+      {showCoverage && (
+        <p className="activity-hint">
+          {start === report.started_at
+            ? tr('coverage', { date: siteStamp(start, report.offset_minutes) })
+            : tr('retained', { date: report.earliest })}
+        </p>
       )}
     </div>
   );

@@ -613,6 +613,85 @@ it('looks up the hold behind a release on demand without changing the ledger fil
   expect(cleared.has('kind') || cleared.has('channel') || cleared.has('related')).toBe(false);
 });
 
+it('labels a retained summary separately from fresh ledger dates after a timeout', async () => {
+  let fail = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin,
+      );
+      if (url.pathname.endsWith('/session'))
+        return response({ admin: { username: 'audit-admin' } });
+      if (url.pathname.endsWith('/time-context'))
+        return response({ mode: 'site', offset_minutes: 330 });
+      const meta = {
+        ...metadata,
+        from: Number(url.searchParams.get('from')),
+        to: Number(url.searchParams.get('to')),
+      };
+      if (url.pathname.endsWith('/summary')) {
+        if (fail)
+          return response({ error: { code: 'service_unavailable', message: 'Timed out' } }, 503);
+        return response({ ...summary, metadata: meta });
+      }
+      if (url.pathname.endsWith('/operations'))
+        return response({ metadata: meta, anchor_seq: '1', next_cursor: null, data: [] });
+      throw Error(url.pathname);
+    }),
+  );
+  const view = await renderWithProviders(<EconomyAuditPage />, {
+    station: 'admin',
+    locale: 'en',
+    route: '/economy-audit?view=operations&from=1&to=2',
+  });
+  await screen.findByRole('heading', { name: 'Current stock' });
+  fail = true;
+  await view.user.click(screen.getByRole('button', { name: 'Last 7 days' }));
+  await screen.findByRole('heading', { name: 'Accounting audit unavailable' });
+  expect(screen.getByText(/Previous query totals/)).toHaveTextContent('1970-01-01');
+  expect(screen.queryByText('1 entry')).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText(/Ledger range/)).not.toHaveTextContent('1970-01-01'));
+  expect(screen.getByText(/Previous balance snapshot/)).toBeVisible();
+});
+
+it.each([
+  [0, 1, 'No records cover this period'],
+  [1800000001, 1800003600, 'This period has not started'],
+] as const)('does not turn missing data into zero flows for %i–%i', async (from, to, message) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin,
+      );
+      if (url.pathname.endsWith('/session'))
+        return response({ admin: { username: 'audit-admin' } });
+      if (url.pathname.endsWith('/time-context'))
+        return response({ mode: 'site', offset_minutes: 330 });
+      if (url.pathname.endsWith('/summary')) {
+        return response({
+          ...summary,
+          metadata: { ...metadata, from, to },
+          flows: { ...metrics, operations: '0', issued: '0', user_income: '0' },
+        });
+      }
+      throw Error(url.pathname);
+    }),
+  );
+  await renderWithProviders(<EconomyAuditPage />, {
+    station: 'admin',
+    locale: 'en',
+    route: '/economy-audit?from=' + from + '&to=' + to,
+  });
+  expect(await screen.findByText(new RegExp(message))).toBeVisible();
+  expect(screen.queryByText('Net wallet change')).toBeNull();
+  expect(screen.queryByText('0 entries')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Current stock' })).toBeVisible();
+});
+
 it.each(['general', 'game'])(
   'keeps %s inactivity links on the same site days in both directions',
   async (asset) => {
@@ -628,7 +707,13 @@ it.each(['general', 'game'])(
       channel: 'inactivity',
     });
     const queries: URL[] = [];
-    const meta = { ...metadata, asset, from, to };
+    const meta = {
+      ...metadata,
+      asset,
+      from,
+      to,
+      snapshot_at: asset === 'general' ? to - 3600 : to + 30,
+    };
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -657,6 +742,12 @@ it.each(['general', 'game'])(
         '/activity-stats?from=2026-11-01&through=2026-11-30#cleanup',
       ),
     );
+    if (asset === 'general') {
+      expect(screen.getByText(/今天还没结束/)).toBeVisible();
+      expect(screen.queryByText(/包含未来时段/)).toBeNull();
+    } else {
+      expect(screen.queryByText(/今天还没结束/)).toBeNull();
+    }
     expect(screen.getByText('低活跃清理 · 扣减余额')).toBeVisible();
     expect(queries).toHaveLength(1);
     for (const [key, value] of params)

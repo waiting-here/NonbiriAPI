@@ -16,10 +16,12 @@ import { useStatsCopy } from './copy';
 
 export function Filters({
   report,
+  receivedAt,
   select,
   range,
 }: {
   report: Report;
+  receivedAt: number;
   select: (next: Criteria | null) => void;
   range: (start: string, end: string) => void;
 }) {
@@ -43,14 +45,14 @@ export function Filters({
       report.categories.map((row) => row.key),
     );
   const dateOptions = [
-    { label: tr('today'), from: today },
-    { label: tr('last7'), from: shift(today, -6) },
-    { label: tr('last30'), from: shift(today, -29) },
-    { label: tr('last90'), from: shift(today, -89) },
-    { label: tr('thisMonth'), from: today.slice(0, 8) + '01' },
+    { label: tr('today'), from: (day: string) => day },
+    { label: tr('last7'), from: (day: string) => shift(day, -6) },
+    { label: tr('last30'), from: (day: string) => shift(day, -29) },
+    { label: tr('last90'), from: (day: string) => shift(day, -89) },
+    { label: tr('thisMonth'), from: (day: string) => day.slice(0, 8) + '01' },
   ];
   const selected =
-    period.through === today ? dateOptions.findIndex((row) => row.from === period.from) : -1;
+    period.through === today ? dateOptions.findIndex((row) => row.from(today) === period.from) : -1;
   const expanded = () => {
     setStart(period.from);
     setEnd(period.through);
@@ -69,7 +71,14 @@ export function Filters({
               aria-pressed={selected === index}
               onClick={() => {
                 setDates(false);
-                range(from, today);
+                // A tab may have stayed open across midnight. Advance the
+                // server's site day by elapsed time, not the PC's wall clock.
+                const elapsed = receivedAt > 0 ? Math.max(0, Date.now() - receivedAt) : 0;
+                const last = siteStamp(report.now + elapsed / 1000, offset_minutes ?? 0).slice(
+                  0,
+                  10,
+                );
+                range(from(last), last);
               }}
             >
               {label}

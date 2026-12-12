@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Segmented } from '@shared/components/ui';
-import { periodTitle, type Grain, type Report } from './report';
+import { partialHistory, periodTitle, type Grain, type Report } from './report';
 import { useStatsCopy } from './copy';
 
 function scale(max: number) {
@@ -48,7 +48,15 @@ export function Trend({
     Math.round((i * (data.length - 1)) / Math.max(1, tickCount - 1)),
   );
   const caption = metric === 'active' ? tr('people') : tr('execution');
-  const selection = periodTitle(target) + ' · ' + caption + ' ' + format(data[active]);
+  const note = (period: Report['period']) => {
+    if (period.observed > 0 && partialHistory(report, period)) return tr('partial');
+    return period.through === report.today ? tr('ongoing') : '';
+  };
+  const hint =
+    metric === 'active' ? note(target) : target.through === report.today ? tr('ongoing') : '';
+  const selection = [periodTitle(target), caption + ' ' + format(data[active]), hint]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className="activity-trend" data-metric={metric}>
       <div className="activity-heading">
@@ -85,9 +93,7 @@ export function Trend({
         <b>
           {caption} {format(data[active])}
         </b>
-        {metric === 'active' && target.observed > 0 && target.observed < target.days && (
-          <span>{tr('partial')}</span>
-        )}
+        {hint && <span>{hint}</span>}
         {metric === 'cleanup' && (
           <span>
             {tr('entire')} · {tr('totalRuns')}
@@ -220,7 +226,7 @@ export function Trend({
                   <th scope="row">{periodTitle(w)}</th>
                   <td>
                     {format(dataForPeriod(w))}
-                    {w.observed > 0 && w.observed < w.days && <small>{tr('partial')}</small>}
+                    {note(w) && <small>{note(w)}</small>}
                   </td>
                   {cleanup && (
                     <>

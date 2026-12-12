@@ -1,9 +1,9 @@
 import { Link } from 'react-router';
 import { Panel } from '@shared/components/ui';
-import { auditLink, auditView, periodTitle, points, type Report } from './report';
+import { auditLink, auditView, periodTitle, points, siteStamp, type Report } from './report';
 import { useStatsCopy } from './copy';
 
-export function Cleanup({ report }: { report: Report }) {
+export function Cleanup({ report, retained }: { report: Report; retained: boolean }) {
   const { tr, language } = useStatsCopy();
   const { cleanup: r } = report;
   if (!r) return null;
@@ -24,7 +24,17 @@ export function Cleanup({ report }: { report: Report }) {
           </h2>
           <Link to="/inactivity-policy">{tr('policy')}</Link>
         </div>
-        <p className="activity-hint">{tr('cleanupHelp')}</p>
+        <p className="activity-hint">
+          {tr('cleanupHelp')}{' '}
+          {report.period.through === report.today &&
+            report.offset_minutes != null &&
+            tr('latestAudit', { time: siteStamp(report.now, report.offset_minutes) })}
+        </p>
+        {retained && (
+          <p className="activity-hint" role="status">
+            {tr('previousResult')}
+          </p>
+        )}
         <dl>
           <div>
             <dt>{tr('peopleAffected')}</dt>
@@ -54,13 +64,13 @@ export function Cleanup({ report }: { report: Report }) {
             </dd>
           </div>
           {assets.map(([key, value]) => {
-            const link = auditLink(report, key);
+            const link = !retained && auditLink(report, key);
             const action = auditView(report) === 'series' ? tr('openSeries') : tr('openAudit');
             return (
               <div key={key}>
                 <dt>{tr(key)}</dt>
                 <dd>
-                  <strong>{points(value)}</strong>
+                  <strong>{points(value, language)}</strong>
                   {link && (
                     <Link to={link} aria-label={tr(key) + ' · ' + action}>
                       {action}

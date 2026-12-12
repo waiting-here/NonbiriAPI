@@ -145,7 +145,18 @@ export function PeriodPicker({ filter, period, update, refresh, pending }: Props
             <select
               {...props}
               value={filter.asset}
-              onChange={(e) => update({ ...filter, asset: e.target.value as AuditFilter['asset'] })}
+              onChange={(e) => {
+                const asset = e.target.value as AuditFilter['asset'];
+                if (filter.kind === 'inactivity_decay' && asset.startsWith('sketch_')) {
+                  // Inactivity deductions never apply to paper or brushes.
+                  update(
+                    { ...filter, asset, kind: undefined, channel: undefined },
+                    {
+                      focus: { channel: '', basis: 'wallet', sort: 'impact' },
+                    },
+                  );
+                } else update({ ...filter, asset });
+              }}
             >
               {assets.map((asset) => (
                 <option key={asset} value={asset}>

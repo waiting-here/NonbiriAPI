@@ -10,7 +10,7 @@ import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
 import { useAdminSession } from '../../data';
 import { getOperations, type AuditFilter, type Operations } from './api';
 import { assetLabel, channelLabel, accountLabel, reasonLabel, useEconomyText } from './copy';
-import { atSite, entryNets } from './flow';
+import { atSite, entryNets, rangeLabel } from './flow';
 import { AuditErrorState, Figure } from './AuditParts';
 
 type Operation = Operations['data'][number];
@@ -234,6 +234,20 @@ export function Ledger({
           setOpen(Object.fromEntries(data.data.map((o) => [o.id, expanded])));
         return (
           <>
+            <div className="audit-periods">
+              <span>
+                {t('明细查询范围', 'Ledger range')}{' '}
+                <strong>
+                  {rangeLabel(data.metadata.from, data.metadata.to, data.metadata.offset_minutes)}
+                </strong>
+              </span>
+              {data.metadata.to > data.metadata.snapshot_at + 1 && (
+                <span>
+                  {t('统计到', 'As of')}{' '}
+                  {atSite(data.metadata.snapshot_at, data.metadata.offset_minutes)}
+                </span>
+              )}
+            </div>
             {filter.kind && (
               <div className="audit-row audit-filter">
                 <strong>

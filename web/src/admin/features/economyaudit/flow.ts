@@ -159,7 +159,16 @@ export function hasTimeCoverage(point: Series['data'][number], meta: Series['met
   );
 }
 
+export function hasPeriodCoverage({ metadata, flows }: { metadata: Metadata; flows: Metrics }) {
+  return hasTimeCoverage({ start: metadata.from, end: metadata.to, metrics: flows }, metadata);
+}
+
 export const day = 86400;
+
+export function endsToday({ to, snapshot_at, offset_minutes }: Metadata) {
+  const shift = offset_minutes * 60;
+  return to === (Math.floor((snapshot_at + shift) / day) + 1) * day - shift;
+}
 export type Period = 1 | 7 | 30 | 90;
 
 // Keep long presets on complete site days so their preceding intervals

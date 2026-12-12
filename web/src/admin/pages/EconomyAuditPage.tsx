@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { cleanupPath } from '../features/economyaudit/flow';
+import { cleanupPath, hasPeriodCoverage, rangeLabel } from '../features/economyaudit/flow';
 import { useQuery } from '@tanstack/react-query';
 import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
 import { ApiError } from '@shared/query/http';
@@ -79,13 +79,18 @@ export function EconomyAuditPage() {
     filter.kind,
     filter.channel,
   ]);
-  const retained = !!data && !summary.data;
+  const retained = !!data && (!summary.data || !!summary.error);
   const waiting = data?.metadata.coverage.status === 'catching_up';
+  const observed = !!data && hasPeriodCoverage(data);
+  const cleanup =
+    filter.kind === 'inactivity_decay' && !retained && summary.data
+      ? cleanupPath(summary.data.metadata)
+      : null;
   const supplement =
     !!account &&
     !waiting &&
     !retained &&
-    (!!data || (!!summary.error && independentReadAllowed(summary.error)));
+    (observed || (!!summary.error && independentReadAllowed(summary.error)));
 
   // A healthy page uses one report. The independent readers allow investigation
   // if inventory is unavailable or one optional section could not be decoded.
@@ -194,9 +199,12 @@ export function EconomyAuditPage() {
                 <span>
                   {channelLabel(filter.channel ?? filter.kind, t)} · {reasonLabel(filter.kind, t)}
                 </span>
-                {filter.kind === 'inactivity_decay' && (
-                  <Link to={cleanupPath(retained ? undefined : data?.metadata)}>
-                    {t('查看清理人数', 'View cleanup counts')} →
+                {cleanup && (
+                  <Link to={cleanup}>
+                    {cleanup === '/activity-stats#cleanup'
+                      ? t('查看近 30 天清理人数', 'Cleanup counts for the last 30 days')
+                      : t('查看清理人数', 'View cleanup counts')}{' '}
+                    →
                   </Link>
                 )}
                 <Button size="sm" variant="link" onClick={address.clear}>
@@ -204,45 +212,55 @@ export function EconomyAuditPage() {
                 </Button>
               </div>
             )}
-            {data && !waiting && (
+            {data && observed && !retained && !waiting && (
               <span className="audit-entry-count">
                 {formatCount(data.flows.operations).display}{' '}
                 {t('笔流水', data.flows.operations === '1' ? 'entry' : 'entries')}
               </span>
             )}
           </div>
-          <QueryFeedback
-            query={{ ...summary, data, retained: retained || (!!summary.error && !!data) }}
-          />
+          <QueryFeedback query={{ ...summary, data, retained }} />
           {summary.error ? (
             <AuditErrorState error={summary.error} onRetry={() => void summary.refetch()} />
           ) : null}
           {data ? (
-            <Overview summary={data} filtered={!!filter.kind} />
+            retained && view === 'operations' ? (
+              <details>
+                <summary>
+                  {t('上次查询的汇总', 'Previous query totals')} ·{' '}
+                  {rangeLabel(data.metadata.from, data.metadata.to, data.metadata.offset_minutes)}
+                </summary>
+                <Overview summary={data} filtered={!!filter.kind} retained />
+              </details>
+            ) : (
+              <Overview summary={data} filtered={!!filter.kind} retained={retained} />
+            )
           ) : summary.isPending ? (
             <LoadingState />
           ) : null}
         </PanelBody>
       </Panel>
-      <div className="audit-detail-area" ref={tabs}>
-        <Panel>
-          <PanelBody>
-            <Tabs
-              label={t('审计视图', 'Audit view')}
-              value={view}
-              onChange={address.switchView}
-              tabs={[
-                { value: 'series', label: t('收支走势', 'Trends') },
-                { value: 'channels', label: t('按业务查', 'Channels') },
-                { value: 'operations', label: t('逐笔明细', 'Ledger') },
-              ]}
-            >
-              {details()}
-            </Tabs>
-          </PanelBody>
-        </Panel>
-      </div>
-      {data && <Stock summary={data} key={filter.asset} />}
+      {(!data || observed || waiting || retained) && (
+        <div className="audit-detail-area" ref={tabs}>
+          <Panel>
+            <PanelBody>
+              <Tabs
+                label={t('审计视图', 'Audit view')}
+                value={view}
+                onChange={address.switchView}
+                tabs={[
+                  { value: 'series', label: t('收支走势', 'Trends') },
+                  { value: 'channels', label: t('按业务查', 'Channels') },
+                  { value: 'operations', label: t('逐笔明细', 'Ledger') },
+                ]}
+              >
+                {details()}
+              </Tabs>
+            </PanelBody>
+          </Panel>
+        </div>
+      )}
+      {data && <Stock summary={data} retained={retained} key={filter.asset} />}
     </div>
   );
 }

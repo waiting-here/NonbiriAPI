@@ -6,6 +6,8 @@ import { useEconomyText } from './copy';
 import {
   magnitude,
   atSite,
+  hasPeriodCoverage,
+  endsToday,
   net,
   incoming,
   outgoing,
@@ -87,16 +89,48 @@ function NetFigure({
   );
 }
 
-export function Overview({ summary, filtered }: { summary: Summary; filtered: boolean }) {
+export function Overview({
+  summary,
+  filtered,
+  retained,
+}: {
+  summary: Summary;
+  filtered: boolean;
+  retained?: boolean;
+}) {
   const t = useEconomyText();
   const { metadata, inventory: stock, wallets, previous, reconciliation } = summary;
   const { asset, from, to, offset_minutes: offset } = metadata;
   if (!stock || metadata.coverage.status === 'catching_up') return <Coverage meta={metadata} />;
+  if (!hasPeriodCoverage(summary)) {
+    const first = metadata.coverage.first_occurred_at;
+    return (
+      <div className="audit-periods" role="status">
+        <strong>{rangeLabel(from, to, offset)}</strong>
+        <span>
+          {from > metadata.snapshot_at
+            ? t(
+                '这个时段还没开始，请选择更早的日期。',
+                'This period has not started. Choose an earlier date.',
+              )
+            : first === null
+              ? t('本站还没有积分流水。', 'This site has no journal entries yet.')
+              : t(
+                  '这段时间早于本站首笔流水，无法核对收支。首笔流水时间',
+                  'No records cover this period. The first site entry was at',
+                ) +
+                ' ' +
+                atSite(first, offset)}
+        </span>
+      </div>
+    );
+  }
   return (
     <>
       <div className="audit-periods">
         <span>
-          {t('本期', 'Period')} <strong>{rangeLabel(from, to, offset)}</strong>
+          {retained ? t('上次查询', 'Previous query') : t('本期', 'Period')}{' '}
+          <strong>{rangeLabel(from, to, offset)}</strong>
         </span>
         {previous === undefined || wallets === undefined ? (
           <span role="status">
@@ -136,10 +170,12 @@ export function Overview({ summary, filtered }: { summary: Summary; filtered: bo
         )}
       {to > metadata.snapshot_at + 1 && (
         <p className="audit-explainer">
-          {t(
-            '所选范围包含未来时段，实际只统计到',
-            'Part of this period is in the future. Entries are counted through',
-          )}{' '}
+          {endsToday(metadata)
+            ? t('今天还没结束，已统计到', 'Today is in progress. Entries are counted through')
+            : t(
+                '所选范围包含未来时段，实际只统计到',
+                'Part of this period is in the future. Entries are counted through',
+              )}{' '}
           {atSite(metadata.snapshot_at, offset)}
         </p>
       )}
@@ -219,12 +255,13 @@ function StockRows({ rows, asset }: { rows: string[][]; asset: Asset }) {
   );
 }
 
-export function Stock({ summary }: { summary: Summary }) {
+export function Stock({ summary, retained }: { summary: Summary; retained?: boolean }) {
   const { t: copy } = useTranslation();
   const t = useEconomyText();
   const { metadata, inventory: s, reconciliation: r, wallets, flows } = summary;
   if (!s || metadata.coverage.status === 'catching_up') return null;
   const { asset } = metadata;
+  const observed = hasPeriodCoverage(summary);
   const rows = [
     [t('用户正余额', 'Positive balances'), s.user_available],
     [t('冻结与预扣', 'Frozen and reserved'), s.frozen],
@@ -245,6 +282,12 @@ export function Stock({ summary }: { summary: Summary }) {
       <PanelBody>
         <section className="audit-stock">
           <h2>{t('全站当前余额', 'Current stock')}</h2>
+          {retained && (
+            <p className="audit-warning">
+              {t('上次查询时的余额', 'Previous balance snapshot')} ·{' '}
+              {atSite(metadata.snapshot_at, metadata.offset_minutes)}
+            </p>
+          )}
           <p className="audit-explainer">
             {t(
               '这里显示查询时的余额，含已暂停业务的账号。冻结与预扣指交易中暂时占用的余额。净存量已扣除负余额。',
@@ -342,7 +385,7 @@ export function Stock({ summary }: { summary: Summary }) {
                 <Figure value={r.ledger_net} asset={asset} />
               </p>
             )}
-            {r.wallet_opening_net != null && r.wallet_closing_net != null && (
+            {observed && r.wallet_opening_net != null && r.wallet_closing_net != null && (
               <p>
                 {t('全站用户钱包净额（含负余额）', 'Net wallet stock including negative balances')}{' '}
                 <Figure value={r.wallet_opening_net} asset={asset} />
@@ -350,7 +393,8 @@ export function Stock({ summary }: { summary: Summary }) {
                 <Figure value={r.wallet_closing_net} asset={asset} />
               </p>
             )}
-            {r.interval_opening_net !== null &&
+            {observed &&
+              r.interval_opening_net !== null &&
               r.interval_closing_net !== null &&
               r.interval_net_change !== null && (
                 <p>
@@ -364,14 +408,16 @@ export function Stock({ summary }: { summary: Summary }) {
                   <Figure value={r.interval_net_change} asset={asset} signed />
                 </p>
               )}
-            <p>
-              {t('筛选范围内的内部转账', 'Transfers inside this selection')}{' '}
-              <Figure value={flows.internal_transfer} asset={asset} />
-              {t(
-                '，包含冻结和退回，不能再加到发行额里。',
-                '. This includes holds and releases and does not add to issuance.',
-              )}
-            </p>
+            {observed && (
+              <p>
+                {t('筛选范围内的内部转账', 'Transfers inside this selection')}{' '}
+                <Figure value={flows.internal_transfer} asset={asset} />
+                {t(
+                  '，包含冻结和退回，不能再加到发行额里。',
+                  '. This includes holds and releases and does not add to issuance.',
+                )}
+              </p>
+            )}
           </Fold>
           <Coverage meta={metadata} />
         </section>

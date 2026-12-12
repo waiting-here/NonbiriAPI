@@ -31,20 +31,34 @@ export function ActivityStatsPage() {
     placeholderData: (previous, entry) => (entry?.queryKey[1] === user ? previous : undefined),
   });
   const report = useRetainedQueryData(result, ['admin', user, 'activity-stats'], !!user);
+  const retained = !result.data || result.isPlaceholderData || !!result.error;
+  // Once a replacement has failed, future edits apply to the filters that
+  // are actually on screen. Retry still uses the original failed request.
+  const applied =
+    retained && result.error && report
+      ? filtered(
+          new URLSearchParams({
+            from: report.period.from,
+            through: report.period.through,
+            grain: report.grain,
+          }),
+          report.filter,
+        )
+      : query;
   const select = (next: Criteria | null) =>
-    setParams(filtered(query, next), { preventScrollReset: true });
+    setParams(filtered(applied, next), { preventScrollReset: true });
   const update = (fields: Record<string, string>) => {
-    const next = new URLSearchParams(query);
+    const next = new URLSearchParams(applied);
     for (const [key, value] of Object.entries(fields)) next.set(key, value);
     setParams(next, { preventScrollReset: true });
   };
-  const ready = !!report?.cleanup && !result.isPlaceholderData;
+  const ready = !!result.data?.cleanup && !result.isPlaceholderData && !result.error;
   useEffect(() => {
     if (!ready || location.hash !== '#cleanup') return;
     const frame = requestAnimationFrame(() => {
       const panel = document.getElementById('cleanup');
       panel?.focus({ preventScroll: true });
-      panel?.scrollIntoView({ block: 'start' });
+      panel?.scrollIntoView?.({ block: 'start' });
     });
     return () => cancelAnimationFrame(frame);
   }, [ready, location.hash, location.key]);
@@ -60,7 +74,7 @@ export function ActivityStatsPage() {
           </Button>
         }
       />
-      <QueryFeedback query={{ ...result, data: report, retained: !!report && !result.data }} />
+      <QueryFeedback query={{ ...result, data: report, retained: !!report && retained }} />
       {result.error && (
         <div>
           <ErrorState error={result.error} onRetry={() => void result.refetch()} />
@@ -81,6 +95,7 @@ export function ActivityStatsPage() {
             <div id="activity-filters" tabIndex={-1}>
               <Filters
                 report={report}
+                receivedAt={result.dataUpdatedAt}
                 select={select}
                 range={(from, through) => update({ from, through })}
               />
@@ -103,7 +118,7 @@ export function ActivityStatsPage() {
               }}
             />
           )}
-          <Cleanup report={report} />
+          <Cleanup report={report} retained={retained} />
         </>
       )}
     </div>
