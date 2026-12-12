@@ -4,6 +4,33 @@ import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 
+test('Blackjack replaces the selected grouped stake on the first edit', async ({ page }) => {
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await page.route('**/api/games**', async (route) => {
+    const home = blackjackWire('seating', null);
+    const path = new URL(route.request().url()).pathname;
+    await route.fulfill({ json: path === '/api/games' ? gamesSnapshotWire() : home });
+  });
+  await page.goto(`${USER_ORIGIN}/games/blackjack`);
+  const stake = page.getByRole('textbox', { name: 'Base stake' });
+  await expect(stake).toHaveValue('5,000');
+  await stake.fill('10000.00');
+  await expect(stake).toHaveValue('10000.00', { timeout: 1500 });
+  await stake.press('1');
+  await expect(stake).toHaveValue('10000.001');
+  await stake.press('Backspace');
+  await stake.blur();
+  await expect(stake).toHaveValue('10,000');
+  await stake.focus();
+  await expect(stake).toHaveValue('10000');
+  await stake.press('Home');
+  await stake.press('ArrowRight');
+  await stake.press('5');
+  await expect(stake).toHaveValue('150000');
+});
+
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [320, 390, 1440]) {
     test(`Blackjack ${theme} ${width} keeps cards readable and actions below the hand`, async ({

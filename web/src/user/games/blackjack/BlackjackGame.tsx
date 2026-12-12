@@ -4,6 +4,7 @@ import { GameToolbar } from '../common/GameToolbar';
 import { GameMoney } from '../common/GameMoney';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameActionBar } from '../common/GameActionBar';
+import { useAmountSelection } from '@shared/components/useAmountSelection';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -279,6 +280,7 @@ function QueueForm({
   const text = useDuelText();
   const [stake, setStake] = useState(config.default_stake);
   const [editingStake, setEditingStake] = useState(false);
+  const selectOnFocus = useAmountSelection(editingStake);
   const amount = stakeInput(stake);
   let selected: bigint | null = null;
   let valid = false;
@@ -312,7 +314,10 @@ function QueueForm({
             value={
               editingStake || selected === null || amount === null ? stake : formatCredits(amount)
             }
-            onFocus={() => setEditingStake(true)}
+            onFocus={(event) => {
+              selectOnFocus(event.currentTarget, stake);
+              setEditingStake(true);
+            }}
             onBlur={() => {
               setEditingStake(false);
               if (amount !== null && selected !== null) setStake(amount);

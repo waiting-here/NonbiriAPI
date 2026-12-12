@@ -1,3 +1,4 @@
+import { useAmountSelection } from '@shared/components/useAmountSelection';
 import { ruleChanges } from './review';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
@@ -107,13 +108,7 @@ function Price({
 }) {
   const [raw, setRaw] = useState<string | null>(null);
   const valid = validPrice(value);
-  const selectOnFocus = useRef<HTMLInputElement | null>(null);
-  useLayoutEffect(() => {
-    // Swapping 10,000 for 10000 resets the selection to the end. Keep the
-    // amount selected so the next paste replaces it instead of appending.
-    selectOnFocus.current?.select();
-    selectOnFocus.current = null;
-  }, [raw]);
+  const selectOnFocus = useAmountSelection(raw !== null);
   return (
     <Field
       label={label(field, t)}
@@ -143,7 +138,7 @@ function Price({
           inputMode="decimal"
           value={raw !== null && sameShopValue(raw, value) ? raw : valid ? priceText(value) : value}
           onFocus={(e) => {
-            if (e.currentTarget.value !== value) selectOnFocus.current = e.currentTarget;
+            selectOnFocus(e.currentTarget, value);
             setRaw(value);
           }}
           onBlur={() => setRaw(null)}
