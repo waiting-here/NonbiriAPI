@@ -149,12 +149,11 @@ export function RequestErrorText({ error }: { error: unknown }) {
         return translate('common.checkinCapReached');
       case 'network_error':
         return translate('common.networkError');
-      case 'rate_limited':
-        return translate('common.rateLimited');
       case 'invalid_response':
         return translate('common.invalidResponse');
       case 'not_found':
         return translate('common.resourceNotFound');
+      case 'rate_limited':
       case 'invalid_request':
       case 'payload_too_large':
       case 'upstream':
@@ -164,6 +163,7 @@ export function RequestErrorText({ error }: { error: unknown }) {
       case 'resource_locked':
       case 'resource_limit_exceeded': {
         const codes = {
+          rate_limited: 'common.rateLimited',
           invalid_request: 'common.responseErrors.invalid',
           payload_too_large: 'common.responseErrors.large',
           upstream: 'common.responseErrors.provider',
