@@ -371,6 +371,9 @@ test('fishing uses desktop space, fits mobile results, and retains the anonymity
   await page.goto(`${USER_ORIGIN}/games/fishing`);
   await expect(page.getByRole('heading', { name: 'Largest single catch' })).toBeVisible();
   expect((await page.locator('.fishing-page').boundingBox())!.width).toBeGreaterThan(1500);
+  const cost = await page.locator('.game-actionbar__cost .game-money').boundingBox();
+  const start = await page.locator('.fishing-start').boundingBox();
+  expect(start!.x - cost!.x - cost!.width).toBeGreaterThanOrEqual(8);
   for (const table of await page.locator('.fishing-table-wrap').all()) {
     expect(await table.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   }

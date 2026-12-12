@@ -579,6 +579,8 @@ describe('beta.1 game pages', () => {
     });
     expect(await screen.findByRole('button', { name: /Ten-catch batch/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Pond fishing', level: 1 })).toBeInTheDocument();
+    expect(document.querySelector('.fishing-stage__scene image')).toBeInTheDocument();
+    expect(document.querySelector('.fishing-stage__line, .fishing-stage__bobber')).toBeNull();
     act(() => {
       rendered.queryClient.setQueryData(userKeys.session, { user: { effective_level: 5 } });
     });
@@ -953,6 +955,71 @@ describe('beta.1 game pages', () => {
     );
     expect(screen.getByRole('button', { name: 'Start fishing' })).toBeEnabled();
     expect(attempts).toBe(2);
+  });
+
+  it('unlocks a committed Fishing recovery and keeps its catch after both replies are lost', async () => {
+    const batch = fishingResult();
+    const pending = {
+      batch_id: batch.batch_id,
+      bait: batch.bait,
+      count: batch.count,
+      entry_total: batch.entry_total,
+      state: 'recovery_required',
+      next_attempt_at: null,
+      retry_exhausted: true,
+      rules_version: batch.rules_version,
+      payment: batch.payment,
+    };
+    const fetchMock = installJsonFetchFixtures([
+      { method: 'GET', path: '/api/games', body: gamesSnapshotWire() },
+      {
+        method: 'GET',
+        path: '/api/games/fishing/state',
+        body: { settlement_pending: pending, unrevealed: null, has_more_unrevealed: false },
+      },
+    ]);
+    const fixtures = fetchMock.getMockImplementation()!;
+    const writes: string[] = [];
+    let checkedAfterACK = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), window.location.origin).pathname;
+      if (path.startsWith('/api/games/fishing/batches/') && init?.method === 'POST') {
+        writes.push(path);
+        throw new TypeError('reply lost after commit');
+      }
+      if (path === '/api/games/fishing/state' && writes.length > 0) {
+        checkedAfterACK = writes.length === 2;
+        return Response.json({
+          settlement_pending: null,
+          unrevealed: checkedAfterACK ? null : batch,
+          has_more_unrevealed: false,
+        });
+      }
+      return fixtures(input, init);
+    });
+    const view = await renderWithProviders(<FishingGame />, {
+      station: 'user',
+      route: '/games/fishing',
+      role: 'user',
+    });
+    await view.user.click(await screen.findByRole('button', { name: 'Continue fishing' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Check this operation' }));
+    await waitFor(() => expect(checkedAfterACK).toBe(true), { timeout: 2500 });
+    await waitFor(() =>
+      expect(view.queryClient.getQueryData(fishingKeys.state)).toMatchObject({
+        settlementPending: null,
+        unrevealed: null,
+      }),
+    );
+    expect(writes).toEqual([
+      `/api/games/fishing/batches/${batch.batch_id}/recover`,
+      `/api/games/fishing/batches/${batch.batch_id}/ack`,
+    ]);
+    expect(screen.queryByText(/result could not be confirmed/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start fishing' })).toBeEnabled();
+    expect(screen.getByRole('list', { name: /Your catch is ready/ })).toHaveTextContent(
+      'Whitebait',
+    );
   });
 
   it('replays an unknown Fishing recovery with the same batch and idempotency key', async () => {

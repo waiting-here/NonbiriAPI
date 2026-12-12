@@ -1,3 +1,4 @@
+import { watchGameMedia } from '../common/media';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { CreditText } from '@shared/components/CreditText';
@@ -78,8 +79,7 @@ function useReducedMotion(): boolean {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => setReduced(media.matches);
     update();
-    media.addEventListener?.('change', update);
-    return () => media.removeEventListener?.('change', update);
+    return watchGameMedia(media, update);
   }, []);
   return reduced;
 }
@@ -202,10 +202,7 @@ function BaitEmblem({ bait }: { readonly bait: Bait }) {
     return (
       <svg className="fishing-bait-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
         <circle cx="16" cy="16" r="14" className="fishing-bait-icon__plate" />
-        <path
-          className="fishing-bait-icon__body"
-          d="M8 17c4-5 11-6 16-2-4 5-11 6-16 2Z"
-        />
+        <path className="fishing-bait-icon__body" d="M8 17c4-5 11-6 16-2-4 5-11 6-16 2Z" />
         <path
           className="fishing-bait-icon__stroke"
           d="m8 17-3-3v6l3-3Zm16-2c2 0 3 2 2 4-1 1.5-2.8 1.5-3.5 0"
@@ -284,9 +281,9 @@ function FishingStage({
             <polygon points="620,0 710,0 880,480 760,480" />
           </g>
           <g className="fishing-stage__caustics">
-            <path d="M190 346q58-12 116 0t116 0 116 0" />
+            <path d="M500 346q26-6 52 0t52 0" />
             <path d="M410 412q72-14 144 0t144 0" />
-            <path d="M260 442q64-10 128 0t128 0 128 0" />
+            <path d="M420 442q48-10 96 0t96 0 96 0" />
           </g>
           <g className="fishing-stage__shadows">
             <g className="fishing-stage__shadow fishing-stage__shadow--a">
@@ -294,30 +291,38 @@ function FishingStage({
               <polygon points="448,404 436,397 438,411" />
             </g>
             <g className="fishing-stage__shadow fishing-stage__shadow--b">
-              <ellipse cx="690" cy="368" rx="17" ry="5" />
-              <polygon points="708,368 718,362 716,374" />
+              <ellipse cx="678" cy="428" rx="17" ry="5" />
+              <polygon points="696,428 706,422 704,434" />
             </g>
           </g>
           <g className="fishing-stage__ripples">
-            <ellipse className="fishing-stage__ripple fishing-stage__ripple--1" cx="598" cy="388" rx="26" ry="6.5" />
-            <ellipse className="fishing-stage__ripple fishing-stage__ripple--2" cx="598" cy="388" rx="52" ry="12" />
-            <ellipse className="fishing-stage__ripple fishing-stage__ripple--3" cx="598" cy="388" rx="82" ry="18" />
+            <ellipse
+              className="fishing-stage__ripple fishing-stage__ripple--1"
+              cx="598"
+              cy="395"
+              rx="26"
+              ry="6.5"
+            />
+            <ellipse
+              className="fishing-stage__ripple fishing-stage__ripple--2"
+              cx="598"
+              cy="395"
+              rx="52"
+              ry="12"
+            />
+            <ellipse
+              className="fishing-stage__ripple fishing-stage__ripple--3"
+              cx="598"
+              cy="395"
+              rx="82"
+              ry="18"
+            />
           </g>
-          <g className="fishing-stage__tension" transform="translate(598 388) scale(1 0.28)">
+          <g className="fishing-stage__tension" transform="translate(598 395) scale(1 0.28)">
             <circle className="fishing-stage__tension-track" r="44" />
             <circle className="fishing-stage__tension-ring" r="44" />
           </g>
-          <path
-            className="fishing-stage__line"
-            d="M226 94Q432 204 598 375"
-          />
-          <g className="fishing-stage__bobber" transform="translate(598 380)">
-            <line x1="0" y1="-22" x2="0" y2="-8" className="fishing-stage__bobber-stem" />
-            <circle cx="0" cy="-23" r="3" className="fishing-stage__bobber-tip" />
-            <path d="M-7 -2a7 8 0 0 1 14 0Z" className="fishing-stage__bobber-top" />
-            <path d="M-7 -2a7 7 0 0 0 14 0Z" className="fishing-stage__bobber-bottom" />
-          </g>
-          <g className="fishing-stage__splash" transform="translate(598 382)">
+          <g className="fishing-stage__splash" transform="translate(598 395)">
             <path d="M-14 -4q-8-16-18-20" />
             <path d="M14 -4q8-16 18-20" />
             <path d="M-5 -8q-3-20-7-28" />
@@ -415,15 +420,15 @@ function ResultPanel({
   return (
     <Card className="fishing-result">
       <section ref={resultRef} aria-live="polite" data-batch-id={result.batchID}>
-          <div className="fishing-section-heading">
-            <div>
-              <p className="eyebrow">{text('fishing.result.title')}</p>
-              <h2>{text('fishing.result.total')}</h2>
-            </div>
-            <span className="fishing-reveal-counter">
-              {revealed} / {result.outcomes.length}
-            </span>
+        <div className="fishing-section-heading">
+          <div>
+            <p className="eyebrow">{text('fishing.result.title')}</p>
+            <h2>{text('fishing.result.total')}</h2>
           </div>
+          <span className="fishing-reveal-counter">
+            {revealed} / {result.outcomes.length}
+          </span>
+        </div>
         <FishingPondDisclosure outcomes={result.outcomes.slice(0, revealed)} isPublic={isPublic} />
         {revealed === result.outcomes.length ? (
           <FishingPondBatchReturn
@@ -731,10 +736,11 @@ export function FishingGame() {
   const reducedMotion = useReducedMotion();
   const [selectedBait, setSelectedBait] = useState<Bait>('worm');
   const [count, setCount] = useState<1 | 10>(1);
-  const [operation, setOperation] = useState<FishingStartIntent | null>(null);
+  const [operation, setOperation] = useState<
+    FishingStartIntent | { readonly batchID: string; readonly idempotencyKey: string } | null
+  >(null);
   const [actionState, setActionState] = useState<'idle' | 'sending' | 'unknown'>('idle');
   const [actionError, setActionError] = useState<unknown>(null);
-  const [recoverKeys, setRecoverKeys] = useState<Readonly<Record<string, string>>>({});
   const [revealClock, setRevealClock] = useState<{
     readonly batchID: string;
     readonly count: number;
@@ -788,8 +794,19 @@ export function FishingGame() {
     }
   }, [result, pushToast, text]);
   const pending = authoritative?.settlementPending ?? null;
-  const effectiveActionState = actionState;
-  const replayOperation = operation;
+  const recovery = operation && 'batchID' in operation ? operation : null;
+  const replayOperation = operation && 'bait' in operation ? operation : null;
+  // Only the same batch can confirm a lost recovery response. Other batches may be queued.
+  if (
+    actionState === 'unknown' &&
+    recovery &&
+    (result?.batchID === recovery.batchID ||
+      (pending?.batchID === recovery.batchID && pending.state === 'settlement_pending'))
+  ) {
+    setActionState('idle');
+    setOperation(null);
+    setActionError(null);
+  }
   const resultID = result?.batchID ?? null;
   const outcomeCount = result?.outcomes.length ?? 0;
   const revealed = result
@@ -801,7 +818,7 @@ export function FishingGame() {
     : 0;
   const ackState =
     result && ackStatus?.batchID === result.batchID ? ackStatus.state : ('idle' as const);
-  const shownResult = result ?? (!pending && effectiveActionState === 'idle' ? viewedResult : null);
+  const shownResult = result ?? (!pending && actionState === 'idle' ? viewedResult : null);
   const shownRevealed = result ? revealed : (shownResult?.outcomes.length ?? 0);
 
   useEffect(() => {
@@ -849,10 +866,12 @@ export function FishingGame() {
       const displayed = queryClient.getQueryData<FishingState>(fishingKeys.state)?.unrevealed;
       if (displayed?.batchID !== batchID) return;
       ackInFlight.current = batchID;
+      ackAttempted.current = batchID;
+      // Keep exactly what was shown, including subsequent pond receipts, even if the ACK is lost.
+      setViewedResult(displayed);
       setAckStatus({ batchID, state: 'sending' });
       try {
         await acknowledgeFishing(batchID);
-        setViewedResult(displayed);
         await queryClient.cancelQueries({ queryKey: fishingKeys.state });
         queryClient.setQueryData<FishingState>(fishingKeys.state, (current) =>
           current?.unrevealed?.batchID === batchID ? { ...current, unrevealed: null } : current,
@@ -874,16 +893,21 @@ export function FishingGame() {
   );
 
   useEffect(() => {
-    if (!resultID || revealed !== outcomeCount || ackAttempted.current === resultID) return;
+    if (
+      !resultID ||
+      revealed !== outcomeCount ||
+      ackAttempted.current === resultID ||
+      ackStatus?.state === 'sending'
+    )
+      return;
     if (resultRef.current?.querySelectorAll('[data-ordinal]').length !== outcomeCount) return;
     const timer = window.setTimeout(() => {
-      ackAttempted.current = resultID;
       void sendACK(resultID);
     }, 650);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [resultID, outcomeCount, revealed, sendACK]);
+  }, [resultID, outcomeCount, revealed, sendACK, ackStatus?.state]);
 
   const adoptResponse = useCallback(
     async (response: FishingStartResult) => {
@@ -930,7 +954,7 @@ export function FishingGame() {
 
   const start = () => {
     if (requestInFlight.current || locked || !startsOpen || !affordable) return;
-    const intent = operation ?? {
+    const intent = {
       bait: selectedBait,
       count,
       idempotencyKey: createIdempotencyKey(),
@@ -940,24 +964,16 @@ export function FishingGame() {
     void adoptStart(intent);
   };
 
-  const recover = async () => {
-    if (requestInFlight.current || !pending || pending.state !== 'recovery_required') return;
+  const recover = async (batchID: string, idempotencyKey: string) => {
+    if (requestInFlight.current) return;
     requestInFlight.current = true;
-    setOperation(null);
-    const key = recoverKeys[pending.batchID] ?? createIdempotencyKey();
-    if (!recoverKeys[pending.batchID])
-      setRecoverKeys((value) => ({ ...value, [pending.batchID]: key }));
+    setOperation({ batchID, idempotencyKey });
     setActionState('sending');
     setActionError(null);
     try {
-      const response = await recoverFishing(pending.batchID, key);
+      const response = await recoverFishing(batchID, idempotencyKey);
       audibleBatch.current = response.batchID;
       await adoptResponse(response);
-      setRecoverKeys((value) => {
-        const next = { ...value };
-        delete next[pending.batchID];
-        return next;
-      });
       setOperation(null);
       setActionState('idle');
       await refreshAfterMutation();
@@ -965,12 +981,7 @@ export function FishingGame() {
       setActionError(error);
       const unknown = isResponseUnknown(error);
       setActionState(unknown ? 'unknown' : 'idle');
-      if (!unknown)
-        setRecoverKeys((value) => {
-          const next = { ...value };
-          delete next[pending.batchID];
-          return next;
-        });
+      if (!unknown) setOperation(null);
       if (isConflict(error)) await refetchState();
     } finally {
       requestInFlight.current = false;
@@ -988,24 +999,25 @@ export function FishingGame() {
   );
   const locked = Boolean(
     pondBusy ||
+    snapshot.error ||
     state.isPending ||
     state.error ||
     pending ||
-    replayOperation ||
-    effectiveActionState !== 'idle' ||
+    operation ||
+    actionState !== 'idle' ||
     (result && (revealed < outcomeCount || ackState === 'sending')),
   );
   const phase = fishingPresentationPhase({
-    submitting: effectiveActionState === 'sending' && !pending,
+    submitting: actionState === 'sending' && !pending,
     pending: Boolean(pending),
     result,
     revealed,
   });
   const activeCast = Boolean(
     pondBusy ||
-      pending ||
-      effectiveActionState !== 'idle' ||
-      (result && (revealed < outcomeCount || ackState === 'sending')),
+    pending ||
+    actionState !== 'idle' ||
+    (result && (revealed < outcomeCount || ackState === 'sending')),
   );
   if (activeCast !== casting) setCasting(activeCast);
   const acceptPondReceipts = useCallback(
@@ -1065,7 +1077,7 @@ export function FishingGame() {
         {rulesDialog}
       </main>
     );
-  if (snapshot.error && !maintenance)
+  if (snapshot.error && !snapshot.data && !maintenance)
     return (
       <main className="game-page fishing-page">
         {header}
@@ -1087,6 +1099,9 @@ export function FishingGame() {
   return (
     <main className="game-page fishing-page">
       {header}
+      {snapshot.error ? (
+        <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
+      ) : null}
       <div className="fishing-layout">
         <div className="fishing-main">
           <RandomnessProof
@@ -1138,12 +1153,12 @@ export function FishingGame() {
                   })}
                 </p>
               ) : null}
-              {pending.state === 'recovery_required' ? (
+              {pending.state === 'recovery_required' && actionState !== 'unknown' ? (
                 <button
                   type="button"
                   className="nb-btn nb-btn--primary"
                   disabled={actionState !== 'idle'}
-                  onClick={() => void recover()}
+                  onClick={() => void recover(pending.batchID, createIdempotencyKey())}
                 >
                   {text(
                     actionState === 'sending'
@@ -1164,14 +1179,11 @@ export function FishingGame() {
               revealed={shownRevealed}
               hasMore={authoritative?.hasMoreUnrevealed ?? false}
               ackState={result ? ackState : 'viewed'}
-              onRetryACK={() => {
-                ackAttempted.current = shownResult.batchID;
-                void sendACK(shownResult.batchID);
-              }}
+              onRetryACK={() => void sendACK(shownResult.batchID)}
               resultRef={resultRef}
             />
           ) : null}
-          {effectiveActionState === 'unknown' ? (
+          {actionState === 'unknown' ? (
             <div className="game-inline-notice game-inline-notice--warning" role="alert">
               <p>{text('common.responseUnknown')}</p>
               <div className="game-state-actions">
@@ -1191,11 +1203,11 @@ export function FishingGame() {
                     {text('fishing.unknown.replay')}
                   </button>
                 ) : null}
-                {pending?.state === 'recovery_required' ? (
+                {recovery ? (
                   <button
                     type="button"
                     className="nb-btn nb-btn--primary"
-                    onClick={() => void recover()}
+                    onClick={() => void recover(recovery.batchID, recovery.idempotencyKey)}
                   >
                     {text('fishing.recovery.action')}
                   </button>
@@ -1203,7 +1215,7 @@ export function FishingGame() {
               </div>
             </div>
           ) : null}
-          {actionError && effectiveActionState !== 'unknown' ? (
+          {actionError && actionState !== 'unknown' ? (
             <ErrorState error={actionError} onRetry={() => void state.refetch()} />
           ) : null}
         </div>
@@ -1245,7 +1257,15 @@ export function FishingGame() {
                 onClick={() => setCount(1)}
               >
                 <svg className="fishing-count__icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.75" opacity=".45" />
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    opacity=".45"
+                  />
                   <circle cx="12" cy="12" r="3.5" fill="currentColor" />
                 </svg>
                 <span>{text('fishing.batch.one')}</span>
@@ -1257,7 +1277,15 @@ export function FishingGame() {
                 onClick={() => setCount(10)}
               >
                 <svg className="fishing-count__icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeDasharray="3 2.4" />
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeDasharray="3 2.4"
+                  />
                   <path
                     d="M12 5.5 13.7 9.8 18.2 10.2 14.8 13.1 15.8 17.5 12 15.2 8.2 17.5 9.2 13.1 5.8 10.2 10.3 9.8Z"
                     fill="currentColor"
@@ -1292,7 +1320,7 @@ export function FishingGame() {
               disabled={!startsOpen || locked || !affordable}
               onClick={start}
             >
-              {text(effectiveActionState === 'sending' ? 'fishing.starting' : 'fishing.start')}
+              {text(actionState === 'sending' ? 'fishing.starting' : 'fishing.start')}
             </button>
           </GameActionBar>
         </Card>
