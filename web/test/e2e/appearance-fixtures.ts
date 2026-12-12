@@ -1,18 +1,10 @@
 import type { Page } from './test';
 import { mockPublicConfig, mockRoleSession } from './support';
 import { loanActivity } from '../fixtures/loans';
+import appearances from '../../../internal/appearance/catalog.json' with { type: 'json' };
+import { artworkCatalog } from '../../src/shared/artwork/catalog';
 
-export const ALL_APPEARANCES = [
-  'default',
-  'celestial',
-  'wandering',
-  'heart-moment',
-  'mirrorsea',
-  'amber',
-  'elopement',
-  'heart-thief',
-  'tomorrow',
-];
+export const ALL_APPEARANCES = appearances.map(({ id }) => id);
 
 const now = 1_800_000_000;
 const pageOf = (data: unknown[]) => ({
@@ -23,7 +15,9 @@ const pageOf = (data: unknown[]) => ({
 
 export async function appearanceFixtures(page: Page, design: string, moment = 'cover:h') {
   await mockRoleSession(page, 'user', 'level6');
-  await mockPublicConfig(page, 'user');
+  await mockPublicConfig(page, 'user', {
+    artwork_r18_disabled: artworkCatalog.rating('appearance:' + design) !== 'r18',
+  });
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/appearance')

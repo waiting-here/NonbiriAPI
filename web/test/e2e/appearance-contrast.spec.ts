@@ -58,13 +58,9 @@ for (const intensity of ['vivid', 'balanced', 'focus'])
             );
             if (path !== '/privacy')
               await expect(page.locator('html')).toHaveAttribute('data-appearance', design);
-            await page
-              .locator(
-                'img.nb-appearance-still, img.nb-amber-still-character, .nb-moment-backdrop img, .nb-tomorrow-still img',
-              )
-              .evaluateAll(async (images) => {
-                await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
-              });
+            await page.locator('.nb-art-stage img').evaluateAll(async (images) => {
+              await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
+            });
             await page.evaluate(() => document.fonts.ready);
             const estimate = await contrastFailures(page);
             await page.screenshot({

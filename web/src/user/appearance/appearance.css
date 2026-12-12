@@ -1,26 +1,7 @@
-html[data-appearance='celestial'],
-html:is(
-  [data-appearance='wandering'],
-  [data-appearance='heart-moment'],
-  [data-appearance='mirrorsea'],
-  [data-appearance='amber'],
-  [data-appearance='elopement'],
-  [data-appearance='heart-thief'],
-  [data-appearance='tomorrow']
-) {
+html[data-appearance]:where(:not([data-appearance='default'])) {
   background: var(--nb-color-bg);
 }
-html[data-appearance='celestial'] body,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  body {
+html[data-appearance]:where(:not([data-appearance='default'])) body {
   background: transparent;
 }
 .nb-appearance-still {
@@ -33,41 +14,11 @@ html:is(
   pointer-events: none;
   z-index: -1;
 }
-html[data-appearance='celestial'] .nb-user-shell,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-user-shell,
-html[data-appearance='celestial'] .gacha-preview,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .gacha-preview {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-shell,
+html[data-appearance]:where(:not([data-appearance='default'])) .gacha-preview {
   background: transparent;
 }
-html[data-appearance='celestial'] .nb-user-header,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-user-header {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
   background: var(--nb-color-surface);
   backdrop-filter: blur(16px);
 }
@@ -108,7 +59,6 @@ html:is(
 }
 .nb-appearance-option:focus-within {
   outline: 2px solid var(--nb-color-accent);
-  outline-offset: 2px;
   outline-offset: 2px;
 }
 .nb-appearance-option__image {
@@ -170,17 +120,7 @@ html:is(
   }
 }
 
-html[data-appearance='celestial'] .nb-page-header,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-page-header {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-page-header {
   background: var(--nb-color-surface);
   border-radius: var(--nb-radius-sm);
   padding: var(--nb-space-4);
@@ -188,45 +128,16 @@ html:is(
 
 /* Matches the user station drawer breakpoint (--nb-shell-breakpoint). */
 @media (width < 70rem) {
-  html[data-appearance='celestial'] .nb-user-header,
-  html:is(
-      [data-appearance='wandering'],
-      [data-appearance='heart-moment'],
-      [data-appearance='mirrorsea'],
-      [data-appearance='amber'],
-      [data-appearance='elopement'],
-      [data-appearance='heart-thief'],
-      [data-appearance='tomorrow']
-    )
-    .nb-user-header {
+  html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
     backdrop-filter: none;
   }
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-tabs, .nb-user-shell__footer) {
   background: var(--nb-color-surface);
 }
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-tabs {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-tabs {
   padding-inline: var(--nb-space-3);
   border-radius: var(--nb-radius-sm);
 }
@@ -287,16 +198,7 @@ html[data-appearance='default'] body::after {
   mix-blend-mode: plus-lighter;
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(
     .nb-panel,
     .home-reminders,
@@ -323,45 +225,17 @@ html:is(
   backdrop-filter: var(--nb-appearance-blur);
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-list:not(:empty), .nb-table-wrap, .table-wrap) {
   border: 1px solid var(--nb-appearance-glass-line);
   border-radius: var(--nb-radius-lg);
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-list:not(:empty) {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-list:not(:empty) {
   padding-inline: var(--nb-space-4);
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-filter, .nb-pager, .core-resource-filters, form.nb-toolbar) {
   padding: var(--nb-space-3) var(--nb-space-4);
   border-radius: var(--nb-radius-md);
@@ -370,16 +244,7 @@ html:is(
 }
 
 /* Nested surfaces share their parent's frost instead of stacking blur and shadows. */
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(
     .nb-panel,
     .card,
@@ -403,43 +268,15 @@ html:is(
   box-shadow: none;
   backdrop-filter: none;
 }
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-panel__head, .nb-panel__foot, .home-reminder + .home-reminder) {
   border-color: var(--nb-appearance-glass-divider);
 }
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-panel--danger {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-panel--danger {
   border-color: var(--nb-color-danger);
 }
 @supports not (backdrop-filter: blur(1px)) {
-  html:is(
-      [data-appearance='celestial'],
-      [data-appearance='wandering'],
-      [data-appearance='heart-moment'],
-      [data-appearance='mirrorsea'],
-      [data-appearance='amber'],
-      [data-appearance='elopement'],
-      [data-appearance='heart-thief'],
-      [data-appearance='tomorrow']
-    )
+  html[data-appearance]:where(:not([data-appearance='default']))
     :is(
       .nb-panel,
       .nb-page-header,
@@ -460,16 +297,7 @@ html:is(
 }
 
 /* Section headings and notes outside cards sit on the artwork; give them a readable chip. */
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(
     :is(.page, .nb-page)
       > :is(
@@ -498,18 +326,7 @@ html:is(
   backdrop-filter: blur(16px);
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  :is(.page, .nb-page)
-  > .nb-note {
+html[data-appearance]:where(:not([data-appearance='default'])) :is(.page, .nb-page) > .nb-note {
   backdrop-filter: blur(12px);
 }
 
