@@ -1,3 +1,4 @@
+import { modelOriginParams } from './charity/modelNavigation';
 import {
   defaultStewardPermissions,
   stewardDonationScope,
@@ -57,8 +58,7 @@ const workflowSearchParameters = [
   'model_enabled',
   'models_page',
   'models_page_size',
-  'model_from_key',
-  'model_from_donation',
+  ...modelOriginParams,
   'model_workspace',
   'model_tab',
   'binding_donation',

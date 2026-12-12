@@ -13,6 +13,7 @@ import { PagePagination } from '@shared/operations/PagePagination';
 import { managementResourceID } from '@shared/operations/charityModelPages';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { EmptyState, ErrorState, LoadingState } from './States';
+import { openRelatedModel } from './charity/modelNavigation';
 import { useCharityModelScope } from './charityModelScopeContext';
 import { DonationManualCandidates } from './DonationManualCandidates';
 import { BindingHealth } from './ResourceHealth';
@@ -199,39 +200,32 @@ function KeyModelPages({
                   }
                 >
                   {t('common.keyModels.connections')}
-              </button>
-              <button
-                className="nb-btn nb-btn--ghost"
-                type="button"
-                onClick={() =>
-                  setParams(
-                    (previous) => {
-                      const next = new URLSearchParams(previous);
-                      next.set('charity_section', 'models');
-                      next.set('charity_model', model.model_id);
-                      next.set('model_from_key', keyId);
-                      next.set('model_from_donation', donationId);
-                      return next;
-                    },
-                    { state: { ...location.state, donationKeyScroll: window.scrollY } },
-                  )
-                }
-              >
-                {t('common.keyModels.manage')}
-              </button>
-            </div>
-            {expanded === model.model_id && managementResourceID(expanded) ? (
-              <BindingPages
-                role={role}
-                accountId={accountId}
-                donationId={donationId}
-                keyId={keyId}
-                modelId={model.model_id}
-                prefix={`${prefix}_${model.model_id}`}
-                onCapabilityLoss={onCapabilityLoss}
-              />
-            ) : null}
-          </section>
+                </button>
+                <button
+                  className="nb-btn nb-btn--ghost"
+                  type="button"
+                  onClick={() =>
+                    setParams(
+                      (previous) => openRelatedModel(previous, model.model_id, donationId, keyId),
+                      { state: { ...location.state, donationKeyScroll: window.scrollY } },
+                    )
+                  }
+                >
+                  {t('common.keyModels.manage')}
+                </button>
+              </div>
+              {expanded === model.model_id && managementResourceID(expanded) ? (
+                <BindingPages
+                  role={role}
+                  accountId={accountId}
+                  donationId={donationId}
+                  keyId={keyId}
+                  modelId={model.model_id}
+                  prefix={`${prefix}_${model.model_id}`}
+                  onCapabilityLoss={onCapabilityLoss}
+                />
+              ) : null}
+            </section>
           ))}
         </div>
       )}

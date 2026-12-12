@@ -469,7 +469,7 @@ async function installManagementRoutes(
       await fulfillJSON(route, numberedPage(sources, url.searchParams));
       return;
     }
-    if (path === '/api/steward/logs') {
+    if (path === config.root + '/logs') {
       await fulfillJSON(route, numberedPage([], url.searchParams));
       return;
     }
@@ -1806,6 +1806,96 @@ for (const station of ['admin', 'user'] as const) {
       await expect(picker).toBeVisible();
       await expect(picker.getByRole('heading', { name: /已选 1 个服务连接/ })).toBeVisible();
       await expect(manage).toBeFocused();
+      await assertStationClean(page, setup);
+    },
+  );
+}
+
+for (const [station, target, width] of [
+  ['admin', '19', 1280],
+  ['user', '19', 390],
+  ['user', '20', 1440],
+] as const) {
+  test(
+    station + ' opens a bound model from a log key and returns in order at ' + width,
+    async ({ context, page }) => {
+      const setup = await prepareStation(context, page, station, width);
+      await installManagementRoutes(page, station, initialState());
+      const keyURL = setup.origin + setup.root + '/donations/20/keys/1019';
+      if (station === 'user')
+        await page.route(keyURL + '?*', async (route) => {
+          const params = new URL(route.request().url()).searchParams;
+          expect(params.get('charity_model_id')).toBe('20');
+          await fulfillJSON(route, keyFor(19));
+        });
+      const name = '[公益]DetailProvider/detail-model-' + target;
+      await page.route(keyURL + '/models**', async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        if (station === 'user') expect(params.get('charity_model_id')).toBe('20');
+        await fulfillJSON(
+          route,
+          numberedPage(
+            [
+              {
+                model_id: target,
+                full_name: name,
+                enabled: true,
+                binding_count: '1',
+                available_binding_count: '1',
+              },
+            ],
+            params,
+          ),
+        );
+      });
+      const path = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
+      const log = 'page=5&page_size=20&range=24h';
+      await page.goto(
+        setup.origin +
+          path +
+          'charity_section=models&charity_model=20&managed_donation=20&managed_key=1019&log_context=' +
+          encodeURIComponent(log),
+      );
+      const keyHeading = page.getByRole('heading', {
+        name: 'Manage donated key #1019',
+        exact: true,
+      });
+      await expect(keyHeading).toBeVisible();
+      await page.getByRole('button', { name: 'Related charity models', exact: true }).click();
+      const open = page.getByRole('button', { name: 'Manage model', exact: true });
+      await open.click();
+      await expect.poll(() => new URL(page.url()).searchParams.get('charity_model')).toBe(target);
+      const modelHeading = page.getByRole('heading', { name, exact: true });
+      await expect(keyHeading).toHaveCount(0);
+      await expect(modelHeading).toBeVisible();
+      await expect(modelHeading).toBeInViewport();
+      await expect(
+        page.getByRole('button', { name: 'Return to donated key', exact: true }),
+      ).toBeInViewport();
+      const address = new URL(page.url()).searchParams;
+      expect(address.has('managed_key')).toBe(false);
+      expect(address.has('managed_donation')).toBe(false);
+      await saveScreenshot(page, station + '-key-to-model-' + width);
+      await page.goBack();
+      await expect(keyHeading).toBeVisible();
+      await expect(open).toBeVisible();
+      await page.goForward();
+      await expect(modelHeading).toBeVisible();
+      await page.reload();
+      await expect(modelHeading).toBeVisible();
+      await page.getByRole('button', { name: 'Return to donated key', exact: true }).click();
+      await expect(keyHeading).toBeVisible();
+      await expect(open).toBeVisible();
+      const restored = new URL(page.url()).searchParams;
+      expect(restored.get('charity_model')).toBe('20');
+      expect(restored.get('managed_key')).toBe('1019');
+      expect(restored.get('managed_donation')).toBe('20');
+      await page.getByRole('button', { name: 'Return to request logs', exact: true }).click();
+      await expect.poll(() => new URL(page.url()).searchParams.get('page')).toBe('5');
+      const back = new URL(page.url());
+      expect(back.searchParams.get('range')).toBe('24h');
+      expect(back.pathname).toBe(station === 'admin' ? '/logs' : '/steward');
+      if (station === 'user') expect(back.searchParams.get('tab')).toBe('logs');
       await assertStationClean(page, setup);
     },
   );

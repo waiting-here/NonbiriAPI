@@ -111,6 +111,7 @@ import {
   validPublicDescription,
   validText,
 } from './managementFields';
+import { modelOrigin, modelOriginParams, restoreModelOrigin } from './modelNavigation';
 
 interface ModelDraft extends PriceDraft {
   cloudflareProxy: boolean;
@@ -1548,7 +1549,8 @@ export function ModelsPanel({
   const selectedId = selectedID(params, 'charity_model');
   const managedDonation = selectedID(params, 'managed_donation');
   const managedKey = selectedID(params, 'managed_key');
-  const managingKey = Boolean(selectedId && managedDonation && managedKey);
+  const origin = modelOrigin(params);
+  const managingKey = Boolean(selectedId && managedDonation && managedKey && !origin);
   const creating = oneParam(params, 'model_workspace') === 'new' && !selectedId;
   const [createdNotice, setCreatedNotice] = useState('');
   const [draft, setDraft] = useState({ query, text: query });
@@ -1577,8 +1579,7 @@ export function ModelsPanel({
   };
   const setSelected = (id: string) => {
     if (id) remember();
-    const returnKey = !id ? selectedID(params, 'model_from_key') : '';
-    const returnDonation = !id ? selectedID(params, 'model_from_donation') : '';
+    const returnTo = id ? undefined : origin;
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -1598,16 +1599,11 @@ export function ModelsPanel({
           next.delete('charity_model');
           next.delete('binding_donation');
         }
-        if (returnKey && returnDonation) {
-          next.set('charity_section', 'donations');
-          next.set('donation_id', returnDonation);
-          next.set('donation_key', returnKey);
-        }
-        next.delete('model_from_key');
-        next.delete('model_from_donation');
+        if (returnTo) restoreModelOrigin(next, returnTo);
+        for (const name of modelOriginParams) next.delete(name);
         return next;
       },
-      { state: { ...location.state, restoreDonationKey: returnKey || undefined } },
+      { state: { ...location.state, restoreDonationKey: returnTo?.key } },
     );
   };
   useEffect(() => {
@@ -1658,12 +1654,17 @@ export function ModelsPanel({
   const navigationReady = selectedId
     ? !detail.isPending && !detail.isFetching
     : !models.isPending && !models.isFetching;
-  const { listRef, detailRef, remember } = useDetailNavigation(selectedId, navigationReady);
+  const viewID = managingKey
+    ? [selectedId, 'key', managedDonation, managedKey].join(':')
+    : selectedId && origin
+      ? [selectedId, 'from', origin.donation, origin.key].join(':')
+      : selectedId;
+  const { listRef, detailRef, remember } = useDetailNavigation(viewID, navigationReady);
   const capabilityLost = [models.error, detail.error].some(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
   const resourceDenied = Boolean(
-    logReturnTo &&
+    (logReturnTo || origin) &&
     isManagementForbidden(detail.error) &&
     !isUnauthorized(models.error) &&
     !isManagementForbidden(models.error),
@@ -1683,18 +1684,26 @@ export function ModelsPanel({
     );
   }
   return (
-    <div className="nb-stack" ref={listRef} tabIndex={-1}>
+    <div
+      className={selectedId ? 'nb-stack nb-detail-target' : 'nb-stack'}
+      ref={selectedId ? detailRef : listRef}
+      tabIndex={-1}
+    >
       <SectionHead
-        title={t(
+        title={
           creating
-            ? 'common.workflow.newModel'
-            : selectedId
-              ? 'common.workflow.editModel'
-              : 'common.workflow.models',
-        )}
-        description={selected ? `${selected.full_name} · #${selected.id}` : undefined}
+            ? t('common.workflow.newModel')
+            : selectedId && !managingKey
+              ? `${t('common.workflow.editModel')} #${selectedId}`
+              : t('common.workflow.models')
+        }
+        description={
+          managingKey && selected && !detail.error
+            ? `${selected.full_name} · #${selected.id}`
+            : undefined
+        }
         back={
-          logReturnTo && (!managingKey || !selected) ? (
+          logReturnTo && !origin && (!managingKey || !selected || detail.error) ? (
             <Link
               className="nb-btn nb-btn--ghost"
               to={logReturnTo}
@@ -1707,7 +1716,7 @@ export function ModelsPanel({
               {t(
                 selectedID(params, 'binding_donation')
                   ? 'common.workflow.returnDonation'
-                  : selectedID(params, 'model_from_key')
+                  : origin
                     ? 'common.keyModels.returnToKey'
                     : 'common.operations.charity.returnToList',
               )}
@@ -1905,7 +1914,7 @@ export function ModelsPanel({
         </Card>
       ) : null}
       {canRead && selectedId ? (
-        <div className="nb-stack nb-detail-target" ref={detailRef} tabIndex={-1}>
+        <div className="nb-stack">
           {detail.isPending ? (
             <LoadingState />
           ) : detail.error ? (
@@ -1916,7 +1925,9 @@ export function ModelsPanel({
                 modelID: selected.id,
                 donationID: managedDonation,
                 keyID: managedKey,
-                backLabel: logReturnTo ? t('common.operations.logs.returnToLogs') : undefined,
+                backLabel: logReturnTo
+                  ? t('common.operations.logs.returnToLogs')
+                  : t('common.operations.charity.returnToModel'),
                 onBack: () => {
                   if (logReturnTo)
                     navigate(logReturnTo, { state: { logPrivate: location.state?.logPrivate } });
@@ -1932,7 +1943,7 @@ export function ModelsPanel({
             </CharityModelScope>
           ) : selected ? (
             <CharityModelDetailTabs
-              key={`detail-tabs:${selected.id}`}
+              key={`detail-tabs:${viewID}`}
               selected={selected}
               role={role}
               accountId={accountId}
