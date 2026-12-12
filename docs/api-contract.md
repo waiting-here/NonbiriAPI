@@ -1480,7 +1480,7 @@ Announcement bodies use a fixed Markdown subset: paragraphs, headings h2–h4, e
 
 ### 5.2 Shared game payments and newcomer awards
 
-New game entries spend positive game credits first, then positive general credits. A negative wallet does not reduce the other wallet's available funds. `payment:{general,game}` contains canonical credit strings. Releases of an unused entry return each part to its original wallet. Game payouts and the 22 once-only newcomer awards use general credits. LinkLink has no ordinary monetary payout.
+New game entries spend positive game credits first, then positive general credits. A negative wallet does not reduce the other wallet's available funds. `payment:{general,game}` contains canonical credit strings. Releases of an unused entry return each part to its original wallet. The 22 newcomer tasks pay general credits once each. Check the reward currency for each game. Pond Fishing and Blackjack pay general credits. Steady Catch first clears and Lake Notes collections pay game credits. LinkLink has no ordinary monetary payout.
 
 `GET /api/games` returns the registered game configurations and `onboarding`. Fishing, LinkLink and RPS retain their nine once-only tasks and 17,000 general-credit awards. Bidding adds `complete_tier_1:1000`, `complete_tier_2:2000`, `complete_tier_3:5000`, `first_win:2000`. Likes adds `quick_complete:1000`, `quick_win:2000`, `standard_complete:5000`, `standard_win:10000`. Blackjack adds `complete:1000`, `first_win:2000`, `first_bust:3000`, `first_21:4000`, `first_natural_21:5000`. There are 22 tasks totalling 60,000 credits. Completion, financial settlement, all qualifying awards and ranking contributions commit together; simultaneous completion/win or natural-21 qualifications stack. Bidding/Likes surrender disqualifies the surrendering player's completion; the other player can qualify normally. Blackjack completion includes pushes or all busts, and first win is per hand; split 21 is not natural. System cancellation, restart cancellation and local teaching never award credits. No historical finished matches are scanned. All accounts can qualify through normal play after upgrade, and completed tasks survive game-history expiry and cannot be earned again. RPS automatic timeout choices count as normal completion; LinkLink requires a cleared board. Each card disappears once all that game's tasks are complete.
 
@@ -1698,7 +1698,7 @@ Administrator-only `/admin/api/games/blackjack/history` and `.../history/{id}` a
 
 `POST /admin/api/games/blackjack/history/export` accepts `{dataset,cursor?}` and returns `{format:"blackjack-history/v1",dataset,items,next_cursor}` in bounded batches of at most 10 records. Clients may save each successful batch as NDJSON and resume only from its returned cursor. Signed cursors expire after one hour and bind the account/session, dataset, limit, endpoint kind, high-water mark and page position. Exporting or reading history does not pause play.
 
-Restart cancels only the unfinished table and refunds original assets, preserving waiters and committed outcomes. Maintenance/closure releases waiters and undealt seats while dealt games finish. Ban stops a seat's actions and auto-stands it. Deletion detaches identity and continues settlement without cancelling other players; unavailable proceeds use the corresponding external asset account and cannot recreate a wallet. Queue game-credit reserves remain part of welfare assets. Account export schema 22 includes `blackjack:{current,history}` and safe per-game `randomness` proofs while retaining all previous fields and existing 10,000-row/16-MiB bounds.
+Restart cancels an unfinished table and clears the waiting list. Both seated and waiting players receive their original payment currencies back. Committed outcomes stand. Maintenance/closure releases waiters and undealt seats while dealt games finish. Ban stops a seat's actions and auto-stands it. Deletion detaches identity and continues settlement without cancelling other players; unavailable proceeds use the corresponding external asset account and cannot recreate a wallet. Queue game-credit reserves remain part of welfare assets. Account export schema 22 includes `blackjack:{current,history}` and safe per-game `randomness` proofs while retaining all previous fields and existing 10,000-row/16-MiB bounds.
 
 ### 5.9 Loans and leaderboards
 
@@ -2958,7 +2958,7 @@ New Fishing batches, LinkLink sessions and RPS queues always use rules version 2
 
 Ordinary startup keeps database ownership locking, current structure/configuration and constant-cost key checks, followed by unfinished request, ledger, game and account recovery. Historical backfills belong to the independent offline converter; catalog synchronization only fills missing content defaults. Retention proceeds in the background. Full historical and credential audits run separately with `nonbiriapi maintenance verify`, using the normal private environment and a stopped database or trusted consistent copy. Verification never initializes, repairs, migrates, starts workers or opens a listener; SQLite may create coordination files. Success prints `{"status":"verified"}`; failure exits nonzero. `maintenance schema-info --json` only describes the binary's supported schemas and loads neither environment nor database.
 
-Recovery runs before listeners open. Recovery of unfinished API requests drains once per process before accepting traffic; periodic maintenance cannot settle live requests as abandoned after a restart. Accepted requests, donation claims, report indexing/deletion, Thursday settlement, Fishing settlement, LinkLink deadlines, and RPS matching/phases/terminal processing resume from persisted state and exact-once operation identities. Non-terminal records are not removed by age. SQLite WAL/checkpoint restart is supported for a valid Generation 2 database, including after an explicitly supported additive update. Unsupported schemas remain outside the recovery boundary.
+Recovery runs once before the service accepts traffic. It resolves unfinished API requests using their saved state. Periodic maintenance never treats live requests as abandoned. Donation claims, report indexing and deletion, and Thursday settlement resume with their saved operation IDs. At startup, unfinished Pond Fishing batches, LinkLink boards and Rock Paper Scissors queues or games are cancelled. Unsettled payments and holds are refunded or released in the original currencies. Committed results remain available. Age-based cleanup skips unfinished records. WAL recovery requires the current database format. Upgrade older databases explicitly before starting the service.
 
 Bidding Duel and Turn-based Battle Minigame (Test) retain complete participant-accessible terminal records for 30 days, then atomically migrate complete traces into long-term anonymous archives and remove the linked source. Deletion cancels active play and removes or de-identifies participant data in the same writer boundary. Anonymous records contain no original timestamps or cross-match identity mapping. These new-game rules do not extend the retention of the three older games.
 
@@ -3221,6 +3221,62 @@ Economy-audit metadata includes `detail_retained_from` for the 30-day transactio
 
 Only administrators may read `/admin/api/economy-audit/summary`, `/series`, `/channels` and `/operations`. General credits, game credits, draft paper and brushes are separate assets, never summed. Reports distinguish new issuance/permanent retirement from user income/expense/internal transfers, so refunds, releases and pool movements do not create false issuance. Stock separates positive available user balances, frozen balances, pools and platform holdings; negative balances are shown separately. Hour/day series use the site's business time zone. Reconstructable ledger history carries a coverage start and explicit gaps; no opening balance is invented.
 
+For general and game credits, calculate the change in circulation as
+`issued − reclaimed − platform_in + platform_out`. The two platform fields
+measure final postings to platform holdings. An escrow transfer does not
+count as platform income. The fields can be absent together for older
+aggregates. In that case the change is unknown. The current
+`inventory.circulating_net` excludes net platform holdings. Reconstructed
+`circulating_opening_net` and `circulating_closing_net` in
+`reconciliation` depend on historical coverage. `negative_platform`
+is the magnitude of any deficit.
+
+Compare currencies by querying the same interval and channel for each.
+A single operation may touch both currencies. Keep the two results separate.
+Use [the reporting guide](activity-and-credits.md#are-balances-growing-faster-than-people-spend)
+for examples of holds, fees and funded rewards.
+
+### Platform credits and funding
+
+Only an authenticated site administrator can read or change
+`/admin/api/credit-fund`. The reporting endpoints above remain read-only.
+Use the admin origin, session and normal MFA checks. Both methods reject
+query parameters.
+
+`GET` returns a single snapshot at Unix second `at`. All `*_milli`
+values are base-10 integer strings in thousandths of a credit.
+
+| Fields | Meaning |
+| --- | --- |
+| `revision`, `retain_bp` | Administrative revision and the retained share of ordinary paid charity fees in basis points from 0 to 10000. Both the share and fund limit start at zero. |
+| `platform_general_milli`, `platform_game_milli` | Posted holdings, which can be negative. Subtract `next_retirement_milli` from general holdings for the balance after the pending batch. |
+| `cap_milli`, `fund_milli`, `reserved_milli`, `available_milli` | Limit, total, commitments and uncommitted general credits. Reserved plus available equals total. |
+| `next_release_at` | Earliest expiry of a code with a positive reservation. Omitted when none is scheduled. |
+| `pending_count`, `pending_since`, `pending_milli`, `pending_penalty_milli` | Number of pending settlements, first timestamp, ordinary fees and penalties collected. |
+| `settled_at`, `retained_milli`, `retired_milli`, `penalty_milli` | Last batch time and cumulative retained fees, retirements and penalties. Retirements already include those penalties. |
+
+`POST` accepts a JSON object up to 8 KiB with the last observed `revision`,
+one `action` below and its listed fields. Supply an `Idempotency-Key`.
+
+| Action | Fields |
+| --- | --- |
+| `settings` | Supply both `retain_bp` and `cap_milli`. The limit must cover the entire current fund. |
+| `issue`, `retire` | Choose `asset` of `general` or `game`, a positive `amount_milli` and a nonblank `reason` up to 256 characters. |
+| `exchange` | Same fields. `asset` is the source. The other currency receives the same amount. |
+| `deposit`, `return` | Same fields with `asset` set to `general`. Move from platform to fund or return available credits to the platform. |
+
+Success returns the new `status` snapshot and, for a movement,
+`operation_id`. The transaction processes pending fees at the old rate
+before changing the configuration or moving credits. A lost response calls
+for the same key and body. Replaying it returns the original result.
+For `refresh_required`, reload, review the new balances and use a new
+key for a new decision. For `insufficient_credits`, check the fund limit
+and outstanding reservations. Normal changes in user activity can change
+balances without incrementing the administrative revision. The server
+checks the actual available amount inside the write transaction.
+See [funded campaigns](rewards.md#choose-a-funding-source) for reservation
+and release rules.
+
 ### Inactivity safeguards
 
 Only administrators may `GET / PUT /admin/api/inactivity-policy`, `POST /admin/api/inactivity-policy/preview`, or read `/admin/api/inactivity-policy/runs` and `/audits`. Master policy, decay and protective ban start disabled with no inactive-day threshold. When enabled, bounded periodic execution uses current policy, role, activity and balances in one transaction. Administrators and levels 5/6 are exempt; donors are not. Qualifying activity is a successful login/API call, check-in, benefit claim or effective game/activity action. Passive rewards, page/background polling, failed actions and idempotent replays do not refresh activity.
@@ -3285,7 +3341,7 @@ lasts 30 days; accounting follows ledger retention and the current account expor
 
 ### Lake Notes API
 
-Lake Notes is a permanent free minigame with four independently configured exchanges. Completing a location’s collection enables a manual, once-per-account claim of 50 cumulative donation credits, with no spendable credit or coin reward. `POST /api/games/lake-notes/collection-claims` accepts `{location}` with the normal session, CSRF and idempotency controls; permanent `profile.collectionClaims` is exported and deleted with the account. Fresh installations start closed; an open legacy activity stays available after upgrade, with all exchanges initially disabled. See [game settings and API](lake-notes.md).
+Lake Notes is a permanent free minigame with four independently configured exchanges. Completing a location’s collection enables a manual, once-per-account claim of 50 cumulative donation credits and 100,000 game credits. General credits and fishing coins stay unchanged. `POST /api/games/lake-notes/collection-claims` accepts `{location}` with the normal session, CSRF and idempotency controls; permanent `profile.collectionClaims` is exported and deleted with the account. Fresh installations start closed; an open legacy activity stays available after upgrade, with all exchanges initially disabled. See [game settings and API](lake-notes.md).
 
 ### Whale Haven
 
@@ -3356,7 +3412,7 @@ The economic snapshot is captured after pending domain work is settled and befor
 
 Administrators and stewards with `blacklist.read` can list entries and read append-only events; `blacklist.add` authorizes adding an eligible Discord ID through their respective `/admin/api/blacklist` and `/api/steward/blacklist` routes. `GET .../blacklist` accepts `q` (substring search), exact `discord_id`, `actor_kind` and `actor_user_id`, with either cursor/limit or numbered `page,page_size` (20, 50 or 100). `GET .../blacklist/{discordID}/events` returns the chronological reason events. `POST .../blacklist` accepts `{"discord_id":"123456789012345678","reason":"Policy violation"}`; the canonical positive uint64 Discord ID and nonblank reason of at most 2,000 Unicode characters are validated. Re-adding appends an event while preserving the first reason, actor and creation time. The current account, if any, is permanently banned in the same transaction. A steward may add an unregistered ID or an account strictly below the actor's actual level. Adding a current account also requires `users.ban` and `users.ban_permanent`; replacing its active ban requires `users.unban`. Actual actor labels include `steward5` and `steward6`, also accepted by the `actor_kind` filter. Only an administrator can call `POST /admin/api/blacklist/{discordID}/remove`. Writes require the usual session, CSRF and `Idempotency-Key` checks and return 204. Removal does not unban an account or restore sessions or keys.
 
-`GET /admin/api/users` and `GET /api/steward/users` accept `account_state=all|active|deleted` and the documented user filters and pagination. Numbered mode defaults to `all`; an unfiltered cursor/limit request returns active accounts. A deleted row carries a read-only `deleted` projection; `GET .../users/deleted/{recordID}` returns that record. Historical fields include the known former site and Discord IDs, registration/deletion times, effective level, ban and charity-pause state, deletion source and available actor ID, pre-zero wallet amounts, donation credit and blacklist outcome. Unknown older values remain null or `unknown`. Only the administrator projection includes `alert_id`; steward access excludes administrator-only alert material and other administrators' protected records. Only administrators can list minimal self-deletion game abort events via `GET /admin/api/users/deletion-duel-aborts`, filtered by exact `discord_id` and paginated; those events expire after 90 days. A 6-level steward cannot use that route. None of these security records is in a user's self-service export.
+`GET /admin/api/users` and `GET /api/steward/users` accept `account_state=all|active|deleted` and the documented user filters and pagination. Numbered mode defaults to `all`; an unfiltered cursor/limit request returns active accounts. A deleted row carries a read-only `deleted` projection; `GET .../users/deleted/{recordID}` returns that record. Historical fields include the known former site and Discord IDs, registration/deletion times, effective level, ban and charity-pause state, deletion source and available actor ID, pre-zero wallet amounts, donation credit and blacklist outcome. Unknown older values remain null or `unknown`. Only the administrator projection includes `alert_id`; stewards cannot see protected administrator records or alerts. Only administrators can list minimal self-deletion game abort events via `GET /admin/api/users/deletion-duel-aborts`, filtered by exact `discord_id` and paginated; those events expire after 90 days. A 6-level steward cannot use that route. None of these security records is in a user's self-service export.
 
 Automatic self-deletion blacklisting during an effective ban records `试图通过删号逃避处罚`, followed by a new line and `封禁原因：` plus the reason captured at the start of the deletion transaction. A missing or blank reason adds no reason line. An expired ban does not supply a reason, even if a separate active charity suspension still triggers blacklisting. A concurrent negative general/game balance also retains the debt-evasion reason. Valid ban reasons are preserved in full, with line endings normalized to LF; older invalid or oversized note text is sanitized and bounded to the existing 2,000-character limit without changing the captured deletion snapshot. Existing entries keep their first reason, initiator and creation time; the new note is an append-only event. Note insertion, alert resolution, the snapshot, wallet cleanup and account deletion commit or roll back together. Administrator and authorized steward views render notes as text with line breaks; historical events are not rewritten.
 

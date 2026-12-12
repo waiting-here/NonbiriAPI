@@ -20,11 +20,38 @@ before setting up the bundle.
 
 | If you want to… | Choose | Who receives it |
 | --- | --- | --- |
-| Give everyone who qualifies now a gift | [Site-wide reward](#site-wide-delivery) | The accounts that qualify when you confirm. The preview is an estimate. |
+| Give everyone who qualifies now a gift | [Site-wide reward](#site-wide-delivery) | The accounts that qualify when you confirm. A funded delivery requires a fresh preview if the eligible accounts change. |
 | Let people claim a gift over time | [Redemption code](#codes) | Each account that qualifies at redemption, while the code is active and places remain. |
 
 To exclude banned accounts, add a **Ban status** condition and choose **Not banned**.
 With no conditions, a site-wide reward includes them.
+
+## Choose a funding source
+
+**Standard** issues credits directly and is the default. To spend a budget approved in advance,
+first [transfer general credits to the award fund](activity-and-credits.md#manage-platform-credits).
+Choose **Use fund** for a site-wide or targeted delivery, or for a code
+with a fixed number of uses. Include general credits in the bundle. Only
+those credits come from the fund. All other items follow their usual rules.
+
+- For a delivery, preview the recipients and the total cost. Confirmation
+  reserves enough for everyone in the preview. A different recipient list
+  requires a new preview, even if the total cost stays the same. Skipped
+  accounts release their share. Failed deliveries keep theirs for a retry.
+- For a code, the system reserves the amount per use times the remaining
+  uses, including before a future start date. Disabling the code or reaching
+  its end date frees unused credits. Enabling it again or raising its limit
+  requires enough available funds. Changing the limit never reverses a claim.
+- An insufficient budget leaves the original campaign and its reservations
+  intact. A funded campaign always uses its chosen source. Return unused
+  credits to the platform from **Platform credits and funding**.
+
+Select **View reservations** beside the reserved amount to see the campaigns
+that still hold funds. The filter works across all pages. A code drops out
+as soon as it expires, even if the background worker has yet to run.
+If the code changes in another tab, choose **Keep edits and review**.
+The editor keeps what you typed and brings in the latest values for the
+fields you left alone, even when the code has left the filtered list.
 
 ## Bundles and eligibility
 
@@ -42,7 +69,7 @@ Preview the bundle and eligible count, then confirm. Confirmation freezes the ac
 
 Enter a code or leave it blank to generate one. Codes contain 4–64 ASCII letters, digits, hyphens or underscores, ignore case and trim surrounding whitespace. Each account can successfully claim each code once. An optional quota limits the total successful recipients. An optional start is inclusive; an optional end is exclusive. Empty limits are unlimited.
 
-A code's rewards and eligibility are fixed at creation. Administrators can rename it, enable/disable it or change quota and dates. Copy its configuration to create a different bundle. Lowering the quota below the amount already claimed blocks new claims without reclaiming rewards.
+A code's rewards and eligibility are fixed at creation. Administrators can rename it, enable/disable it or change quota and dates. Copy its configuration to create a different bundle. Standard codes can stop further claims by lowering the quota below the number already claimed. Funded codes must retain a finite quota at least as large as the number already claimed.
 
 A failed claim consumes no quota. Retry an uncertain response with the same
 `Idempotency-Key` and body to recover its original outcome without a second grant
@@ -68,7 +95,11 @@ a different body with a retained key conflicts.
 
 ## Records and account lifecycle
 
-Successful receipts and claim eligibility remain for the account lifetime, independently of ordinary credit-detail retention. Account export includes personal receipts under `rewards`, without code text, eligibility configuration, other recipients or internal retry hashes. Deletion removes personal reward records; aggregate campaign counts and consumed quota remain. A newly registered account is a different account for code eligibility.
+Successful receipts and claim eligibility remain for the account lifetime, independently of ordinary credit-detail retention. Account export includes personal receipts under `rewards`, without code text, eligibility configuration, other recipients or internal retry hashes. Deletion removes personal reward records. Aggregate campaign counts and consumed quota remain. A new account has separate code eligibility.
+
+For new delivery history, a `reward_claim` management target uses
+`<campaign ID>/<claim number>`. Claim numbers can repeat after account
+deletion. Keep older numeric targets in their original campaign context.
 
 ## Session HTTP API
 
@@ -79,7 +110,7 @@ Use the appropriate site session and same-origin protections. CallerKeys and ste
 | GET | `/api/rewards/assets` | Asset names; card metadata is limited to owned cards |
 | GET | `/api/rewards/history?cursor=…` | Own successful receipts, 50 per page |
 | POST | `/api/rewards/redeem` | Submit `{"code":"EXAMPLE"}` with a stable retry key |
-| GET | `/admin/api/rewards?kind=code&cursor=…` | Campaigns and delivery counts, up to 50 matching rows per page. Optional `kind` accepts `code` or `broadcast`. Omit it for both types. |
+| GET | `/admin/api/rewards?kind=code&cursor=…` | Campaigns and delivery counts, up to 50 matching rows per page. Optional `kind` accepts `code` or `broadcast`. Omit it for both types. Use `reserved=1` for current reservations. To look up a single campaign regardless of the active list, send `campaign_id` alone. The response keeps the same `items` array and server time `at`. |
 | GET | `/admin/api/rewards/assets` | Full configurable asset catalog |
 | POST | `/admin/api/rewards/preview` | Preview current eligibility |
 | POST | `/admin/api/rewards/create` | Create a code or confirm a broadcast |
@@ -87,7 +118,15 @@ Use the appropriate site session and same-origin protections. CallerKeys and ste
 | POST | `/admin/api/rewards/retry` | Retry a broadcast's failed accounts using `{"id":"…"}` |
 | GET | `/admin/api/rewards/failures?campaign_id=…&cursor=…` | Administrator-only failure details, 50 per page |
 
-The campaign list filters by type across the full result set before paging. Pass the same type with the returned cursor for the next page. Start at the first page when changing type. A code's `enabled` flag controls redemption. Broadcast progress is reported through the campaign's matched, claimed, skipped, pending and failed counts. Retrying a broadcast targets its failed recipients and preserves receipts for completed grants.
+The campaign list filters by type across the full result set before paging. Pass the same type with the returned cursor for the next page. Use `reserved=1` to include only active commitments, optionally with a type filter. Start at the first page when changing either filter. A code's `enabled` flag controls redemption. Broadcast progress is reported through the campaign's matched, claimed, skipped, pending and failed counts. Retrying a broadcast targets its failed recipients and preserves receipts for completed grants.
+
+The list includes the server time in `at` and each campaign's `funding`.
+Omitting `funding` at creation selects `standard`. Set it to `fund` for
+a funded campaign. The preview returns `required_milli` in thousandths of
+one general credit. For a funded broadcast, pass the returned
+`preview_token` unchanged with the same input to `create`. Funded codes
+use their quota and omit the token. A funded campaign's `reserved_milli`
+is the remaining commitment. It reaches zero at expiry.
 
 Creation and redemption require `Idempotency-Key`. Preserve the key and complete body when retrying an uncertain result. Bodies are limited to 32 KiB; unknown fields and duplicate JSON keys are rejected. Bundles accept up to 32 distinct asset entries. Condition trees accept 64 nodes, a maximum depth of eight below the root, and up to sixteen children per group; NOT takes one child. Amounts are decimal strings.
 

@@ -1,7 +1,7 @@
 # How many people use the site, and where do credits go?
 
-Administrators can answer these questions from **Active users** and **Credit
-economy audit**. Both pages are read-only. Use the same site dates when
+On the admin site, open **Active users** and **Credit economy audit**.
+Both pages are read-only. Use the same site dates when
 comparing them. The first page counts accounts. The second measures amounts.
 
 ## How many people played a game?
@@ -68,30 +68,32 @@ before assuming a change in activity caused a change in cleanup.
 
 ## Are balances growing faster than people spend?
 
-Start with one asset over two comparable complete periods. Keep general
-credits, game credits, sketch paper and brushes separate. For each asset,
-compare the change in user wallets with the change in total supply.
+Start in **Credit economy audit**. Choose two complete periods of the same
+length. Check **change in circulation** for general credits and game credits
+separately. A positive number means people and prize pools hold more credits
+than they did at the start. Look at **Channels** to find out why.
+
+Suppose someone spends 100 general credits on an API call. The platform keeps
+20% and retires the rest. The wallet loses 100 and circulation falls by 100.
+When the batch runs, supply falls by 80. Charging the wallet or reducing
+circulation again would count the same spending twice.
 
 | Question | What to look at |
 | --- | --- |
-| How much entered or left user wallets? | Check wallet change. A refund or a released hold can raise a wallet balance without issuing any credits. |
-| Did the site create more than it retired? | Check net issuance. An internal transfer moves value between accounts or pools without changing total supply. |
-| Who holds the credits now? | Check the number of wallets above zero and the amount at or below which half of them sit. With 100 or more positive wallets, look at the share held by the largest 1%. These figures describe the present even when you select a past period. |
-| What changed? | Inspect the trend, then open a contributing activity and its operations. Check related legs of an exchange, fee or refund before drawing conclusions. |
+| How much did users receive and spend? | Wallet flows. A temporary hold lowers a wallet balance. Releasing it raises the balance. Neither changes circulation. |
+| How much can still reach users? | Circulation includes net user balances, outstanding holds and pools that can pay out. Moving 50 general credits from platform holdings to the award fund adds 50 to circulation. Paying those 50 from the fund to a user moves them within circulation. |
+| Did the site create more than it retired? | Net issuance. Issuing 100 to the platform increases supply by 100. Circulation changes only when those credits leave the platform. |
+| Who holds credits now? | Check the number of positive wallets, their median and the share held by the largest 1%. Stock reflects the current balances, including suspended accounts, even when viewing a past period. |
+| Which activity changed? | Select either currency in **Channels**, then choose a reason to see individual entries. Follow related transactions for exchanges, fees and refunds. |
 
-For example, granting 100 new credits increases supply by 100. Moving 60 of
-those credits into a pool reduces the user's wallet by 60 while leaving supply
-unchanged. Retiring 20 from the pool leaves 80 in circulation. The wallet has
-40 and the pool has 40. Using the change in the user's wallet alone would
-miss half the supply.
+A fishing trip might use game credits and pay general credits. One trip can
+appear on both sides. Keep the currencies and their transaction counts
+separate. Sketch paper and brushes have their own reports.
 
-If net issuance stays high for several periods, check which rewards grew and
-whether more people participated. Compare issuance with active account counts
-for the **same dates**. For example, if both double, issuance per active
-account has stayed level. That ratio describes how fast supply grew per active
-account. It cannot tell you how much a typical player received. Current
-balances include suspended accounts, and a credit can also sit in a pool or
-be reserved for a pending operation.
+When circulation rises, check whether more people played or used the
+service over the same dates. If both circulation growth and active users
+double, growth per active account holds steady. Compare the median and
+largest wallets to see whether the growth is concentrated.
 
 A Blue Whale honor is a useful check. Claiming one adds 10 to donation credit.
 It issues no general or game credits, so the two wallets and their income
@@ -100,7 +102,46 @@ totals stay unchanged.
 Operation details cover the last 30 days. Older periods use retained totals
 and may expand to full site hours. Check the displayed dates and coverage
 warnings. A missing opening balance means the available history cannot
-establish it. Neither page adjusts balances or reward settings.
+establish it. The audit page is read-only.
+
+## Manage platform credits
+
+Only the [administrator account](configuration.md) can open **Platform credits and funding**. Existing
+platform balances carry over when you upgrade. Each currency can run a
+deficit. An issue, retirement or 1:1 conversion changes platform balances
+without touching user wallets. Check the balances on the confirmation screen,
+enter a reason and confirm once. Open the linked ledger entry to verify the
+amount and reason. If the response is lost, use **Check original action**
+to confirm what happened with the same request ID.
+
+To review an adjustment, open **Management history**, select **Platform
+credits and funding** under **Area**, and choose **Individual operations**.
+Open **Details** to compare the recorded values. A failed request or a
+repeated check can appear in the history without a second credit entry.
+When another tab saves a setting, compare its new value with your draft
+before submitting it.
+
+| When a payment settles | What happens |
+| --- | --- |
+| Charity API call | The platform keeps the configured percentage of collected regular fees. The default is 0%. The remaining fees and all collected penalty surcharges are retired together. If payment falls short, regular fees count first. Unpaid debt keeps its previous treatment. |
+| Pond fishing or blackjack | The stake is retired in its original currencies even if the player wins nothing. Prizes are issued separately. The platform keeps its share of the prize deductions. Welfare and Thursday allocations keep their own destinations. |
+| Other tickets without a cut | The full payment goes to the platform in the currencies paid. A cancellation refunds the original payment. |
+| Player against player | Players keep their winnings under the game's rules. Only the platform's share goes into its holdings. |
+
+The service checks for pending API fees at startup and normally every five
+minutes. It settles the current batch before applying an administrator's
+change. Fractional millicredits carry forward. A change to the retention
+percentage only affects later settlements.
+
+To fund a campaign, set an **award fund limit** and transfer general credits
+into the fund. Both start at zero. The limit includes reserved amounts.
+The platform can transfer credits even if this creates a deficit. The award
+fund itself must always cover its commitments.
+
+For example, transfer 100 credits and reserve 20 for a code with two uses worth
+10 each. After one redemption the fund has 90, with 10 still reserved. You
+can return up to 80 to the platform. Disabling the code frees the last 10.
+See [reward funding](rewards.md#choose-a-funding-source) for the full rules.
 
 For request parameters and response fields, see the
 [API contract](api-contract.md#12-economy-and-inactivity-administration).

@@ -155,6 +155,7 @@ safe backgrounds and preserve collections, draw results and saved preferences.
 | Delegate work | [Steward permissions](docs/steward-permissions.md), [steward automation](docs/steward-automation.md), [operation history](docs/api-contract.md#79-management-operation-history) |
 | Use the experimental assistant | [Access and approvals](docs/api-contract.md#78-experimental-ai-assistant), [presets](docs/ai-agent-presets.md), [ChatGPT](docs/chatgpt-agent.md), [Codex](docs/codex-agent.md) |
 | Understand site usage | [Active accounts, cleanup and credit circulation](docs/activity-and-credits.md) |
+| Manage platform balances | [Fee retention, retirement and award funding](docs/activity-and-credits.md#manage-platform-credits) |
 | Operate a site | [Configuration](docs/configuration.md), [database access](docs/database-access.md), [performance checks](docs/performance-validation.md), [data lifecycle](docs/data-lifecycle-checklist.md) |
 | Integrate games | [Game modules](docs/game-modules.md), [randomness](docs/game-randomness.md), [duels](docs/duel-games.md), [game companions](docs/ai-players.md) |
 | Check game rules | [Blackjack](docs/blackjack.md), [Steady Catch](docs/steady-catch.md), [AI Gwent](docs/ai-gwent.md), [Lake Notes](docs/lake-notes.md), [Fat Fish editor](docs/fatfish-editor.md) |

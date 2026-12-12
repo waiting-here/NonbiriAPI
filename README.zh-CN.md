@@ -97,6 +97,7 @@ CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 | 委派管理工作 | [协管权限](docs/steward-permissions.md)、[协管自动化](docs/steward-automation.md)、[管理操作记录](docs/api-contract.md#79-management-operation-history) |
 | 启用实验性管理助手 | [访问与审批](docs/api-contract.md#78-experimental-ai-assistant)、[预置](docs/ai-agent-presets.md)、[ChatGPT](docs/chatgpt-agent.md)、[Codex](docs/codex-agent.md) |
 | 看运营数据 | [有多少人在用、低活跃清理执行了多少次、积分流向哪里](docs/activity-and-credits.md) |
+| 管理平台积分 | [公益留存与销毁、两种积分互转和活动专款](docs/activity-and-credits.md#manage-platform-credits) |
 | 维护站点 | [配置参考](docs/configuration.md)、[数据库访问](docs/database-access.md)、[性能验证](docs/performance-validation.md)、[数据留存与删除](docs/data-lifecycle-checklist.md) |
 | 开发游戏 | [游戏模块](docs/game-modules.md)、[随机性](docs/game-randomness.md)、[对战](docs/duel-games.md)、[游戏陪玩](docs/ai-players.md) |
 | 查阅玩法 | [二十一点](docs/blackjack.md)、[稳稳地接住你](docs/steady-catch.md)、[AI 昆特牌](docs/ai-gwent.md)、[垂钓手记](docs/lake-notes.md)、[大肥鱼编辑器](docs/fatfish-editor.md) |
