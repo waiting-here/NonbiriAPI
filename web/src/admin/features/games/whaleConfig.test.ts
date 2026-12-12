@@ -106,7 +106,7 @@ it('keeps whole auto-visit percentages separate from basis points and checks act
       unit: 'households',
       min: 1,
       max: 128,
-      zh: '每次最多查看几户邻居',
+      zh: '邻居查找上限',
       en: 'Open homes to check per search',
     },
   ];

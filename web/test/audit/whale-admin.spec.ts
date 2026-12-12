@@ -46,31 +46,39 @@ test('Whale Haven saves whole visit percentages and host limits without changing
     min: 1,
     max: 128,
   });
-  const values = {
-    forage_visit_percent: previous.forage_visit_percent === 100 ? 0 : 100,
-    forage_host_limit: previous.forage_host_limit === 128 ? 1 : 128,
-  };
+  const settings = [
+    { forage_visit_percent: 0, forage_host_limit: 1 },
+    { forage_visit_percent: 100, forage_host_limit: 128 },
+  ];
+  if (previous.forage_visit_percent === 0) settings.reverse();
   try {
     await page.goto(origin + '/games');
+    await page.getByRole('searchbox', { name: '查找游戏和设置' }).fill('蹭饭');
     await page.getByRole('link', { name: '鲸鱼湾小筑' }).click();
     const filter = page.getByRole('searchbox', { name: '查找小筑设置' });
-    await filter.fill('邻居');
+    await expect(filter).toHaveValue('蹭饭');
     const chance = page.locator('[name="forage_visit_percent"]'),
       limit = page.locator('[name="forage_host_limit"]');
     await expect(chance).toHaveValue(String(previous.forage_visit_percent));
     await expect(limit).toHaveValue(String(previous.forage_host_limit));
-    await chance.fill(String(values.forage_visit_percent));
-    await limit.fill(String(values.forage_host_limit));
-    const receipt = page.waitForResponse(
-      (r) => r.url() === path && r.request().method() === 'PATCH',
-    );
-    await page.getByRole('button', { name: '保存设置', exact: true }).click();
-    expect((await receipt).status()).toBe(200);
-    expect((await read()).values).toEqual({ ...original.values, ...values });
-    await page.reload();
-    await filter.fill('邻居');
-    await expect(chance).toHaveValue(String(values.forage_visit_percent));
-    await expect(limit).toHaveValue(String(values.forage_host_limit));
+    await expect(chance).toBeInViewport();
+    await expect(limit).toHaveAccessibleName(/1–128 户/);
+    if (process.env.NONBIRI_VISUAL_DIR)
+      await page.screenshot({ path: process.env.NONBIRI_VISUAL_DIR + '/haven-search.png' });
+    for (const values of settings) {
+      await chance.fill(String(values.forage_visit_percent));
+      await limit.fill(String(values.forage_host_limit));
+      const receipt = page.waitForResponse(
+        (r) => r.url() === path && r.request().method() === 'PATCH',
+      );
+      await page.getByRole('button', { name: '保存设置', exact: true }).click();
+      expect((await receipt).status()).toBe(200);
+      expect((await read()).values).toEqual({ ...original.values, ...values });
+      await page.reload();
+      await filter.fill('邻居');
+      await expect(chance).toHaveValue(String(values.forage_visit_percent));
+      await expect(limit).toHaveValue(String(values.forage_host_limit));
+    }
   } finally {
     const latest = await read();
     if (latest.revision !== original.revision) {

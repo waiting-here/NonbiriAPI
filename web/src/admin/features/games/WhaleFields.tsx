@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router';
+import { fieldSearch, neighborTerms } from './whaleSearch';
 import { Button, Field, Fold } from '@shared/components/ui';
 import { Money, SettingsSearch } from './Review';
 import { useGameAdminText } from './copy';
@@ -44,7 +46,7 @@ const sections: Record<WhaleField['group'], readonly [RegExp, string, string][]>
     [/second$/, '每秒消耗', 'Per-second use'],
   ],
   social: [
-    [/^forage_/, '自动出门找邻居', 'Automatic visits'],
+    [/^forage_/, '自动蹭饭', 'Automatic visits'],
     [/^(stove_|daily_|visit_)/, '串门条件与每日上限', 'Eligibility and daily limits'],
     [/^guest_/, '客鲸吃饭与打工', 'Guest meals and shifts'],
     [/^(hire_|gentle_|flick_)/, '雇佣与送客', 'Hiring and farewells'],
@@ -66,13 +68,13 @@ export function WhaleValue({ field, value: n }: { field: WhaleField; value: numb
 function helpFor(key: string, text: ReturnType<typeof useGameAdminText>) {
   if (key === 'forage_visit_percent')
     return text(
-      '小鲸饿了决定出门时，只有家门已开、允许自动蹭饭且不用等主人先喂一次，才会按此概率找邻居。填 0 直接下海。即使填 100，找不到能接待的邻居也会下海。',
-      'Applies when a hungry whale goes out with the home open, automatic visits allowed and no owner feeding required first. At 0 it goes straight to sea. Even at 100 it goes to sea if no host is found.',
+      '填 0 直接下海，填 100 一定先找邻居。没人能接待时仍会下海。',
+      'At 0 the whale heads to sea. At 100 it always tries neighbors first but still goes to sea if no one can host.',
     );
   if (key === 'forage_host_limit')
     return text(
-      '同一批出门的小鲸共用一份开门邻居名单，彼此不作接待户。名单越短，查得越快，也更容易错过合适的邻居。',
-      'Whales leaving together share one list of open homes and cannot host each other. Shorter lists are faster to check but can miss a host.',
+      '同批出门的小鲸共用邻居名单，彼此不接待。多找几户更容易碰上空位，也会慢些。',
+      'Whales going out together share a list of open homes and cannot host each other. Checking more homes can help them find a spot, but takes longer.',
     );
   if (key === 'daily_exchange_pearls')
     return text(
@@ -85,6 +87,23 @@ function helpFor(key: string, text: ReturnType<typeof useGameAdminText>) {
       'Checked against the general balance after the exchange.',
     );
   return undefined;
+}
+
+function fieldMatches(f: WhaleField, search: string, t: ReturnType<typeof useGameAdminText>) {
+  const topic = sections[f.group].find(([pattern]) => pattern.test(f.key));
+  return matches(search, [
+    f.group === 'outfits' ? '服装 装扮' : '',
+    f.group === 'decor' ? '装扮' : '',
+    f.group === 'feeding' ? '喂养' : '',
+    f.key,
+    f.zh,
+    f.en,
+    ...groups[f.group],
+    topic?.[1] ?? '',
+    topic?.[2] ?? '',
+    f.key.startsWith('forage_') ? neighborTerms : '',
+    helpFor(f.key, t) ?? '',
+  ]);
 }
 
 export function WhaleFields({
@@ -103,7 +122,21 @@ export function WhaleFields({
   disabled: boolean;
 }) {
   const t = useGameAdminText();
-  const [search, setSearch] = useState('');
+  const location = useLocation();
+  const [initialSearch] = useState(() => {
+    const phrase = fieldSearch(location.state?.settingSearch);
+    return phrase && base.fields.some((f) => fieldMatches(f, phrase, t)) ? phrase : '';
+  });
+  const [search, setSearch] = useState(initialSearch);
+  useEffect(() => {
+    if (!initialSearch) return;
+    const frame = requestAnimationFrame(() => {
+      const tools = document.getElementById('whale-tools');
+      tools?.scrollIntoView({ block: 'start' });
+      tools?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialSearch]);
   const [filter, setFilter] = useState('all');
   // A correction can become valid on its first digit. Keep the current input
   // mounted until the administrator moves on, including in the Invalid view.
@@ -120,23 +153,13 @@ export function WhaleFields({
     setFilter(value);
     setCollapsed({});
   };
-  const visible = base.fields.filter((f) => {
-    const topic = sections[f.group].find(([pattern]) => pattern.test(f.key));
-    return (
+  const visible = base.fields.filter(
+    (f) =>
       (filter === 'all' ||
         editing === f.key ||
         (filter === 'changed' ? changed : invalid).has(f.key)) &&
-      matches(search, [
-        f.key,
-        f.zh,
-        f.en,
-        ...groups[f.group],
-        topic?.[1] ?? '',
-        topic?.[2] ?? '',
-        helpFor(f.key, t) ?? '',
-      ])
-    );
-  });
+      (!search || fieldMatches(f, search, t)),
+  );
   const selectGroup = (name: string) => {
     changeSearch('');
     changeFilter('all');
@@ -159,7 +182,9 @@ export function WhaleFields({
     return (
       <Field
         key={field.key}
-        label={t(field.zh, field.en) + ' (' + unit + ')'}
+        label={
+          t(field.zh, field.en) + ' (' + (field.key.startsWith('forage_') ? range : unit) + ')'
+        }
         help={
           help || pending ? (
             <>
@@ -202,11 +227,11 @@ export function WhaleFields({
   };
   return (
     <>
-      <div className="whale-field-tools" id="whale-tools">
+      <div className="whale-field-tools" id="whale-tools" tabIndex={-1}>
         <div className="whale-field-filters">
           <SettingsSearch
             label={t('查找小筑设置', 'Find a Whale Haven setting')}
-            placeholder={t('搜设置，如串门、工资、茶泡饭', 'Search visits, wages, rice bowls…')}
+            placeholder={t('搜设置，如蹭饭、工资、茶泡饭', 'Search visits, wages, rice bowls…')}
             value={search}
             onChange={changeSearch}
           />
@@ -289,6 +314,14 @@ export function WhaleFields({
                   items.length > 0 && (
                     <fieldset className="whale-admin-section" key={items[0].key}>
                       {heading && <legend>{heading}</legend>}
+                      {items[0].key.startsWith('forage_') && (
+                        <p className="nb-muted nb-small">
+                          {t(
+                            '小鲸饿了决定出门时，自家开着门、已开启自动蹭饭，而且不用等主人先喂一次，才会尝试串门。',
+                            'Hungry whales can visit when their home is open, automatic visits are on and they no longer need a meal from their keeper.',
+                          )}
+                        </p>
+                      )}
                       <div
                         className={
                           'whale-admin-fields' +

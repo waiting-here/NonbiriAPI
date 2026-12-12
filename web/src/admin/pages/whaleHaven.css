@@ -32,7 +32,7 @@
 .whale-field-tools,
 .whale-admin-group {
   min-inline-size: 0;
-  scroll-margin-block: 6rem;
+  scroll-margin-block: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-4)) 6rem;
   container: whale-fields / inline-size;
 }
 .whale-field-tools {

@@ -824,7 +824,11 @@ for (const width of [344, 1440]) {
           const host = key === 'forage_host_limit',
             visit = key === 'forage_visit_percent';
           const wages = key === 'guest_wage_bp';
-          const cut = key.endsWith('_cut_bp');
+          const cuts: Record<string, [string, string]> = {
+            platform_cut_bp: ['平台抽成', 'Platform cut'],
+            welfare_cut_bp: ['低保池抽成', 'Welfare pool cut'],
+            thursday_cut_bp: ['星期四池抽成', 'Thursday pool cut'],
+          };
           return {
             key,
             unit: host
@@ -847,21 +851,19 @@ for (const width of [344, 1440]) {
             min: host ? 1 : 0,
             max: host ? 128 : visit ? 100 : 1_000_000_000,
             zh: host
-              ? '每次最多查看几户邻居'
+              ? '邻居查找上限'
               : visit
                 ? '自动觅食时先找邻居的概率'
                 : wages
                   ? '客鲸工资分成'
-                  : cut
-                    ? '兑换抽成 ' + key
-                    : key,
+                  : (cuts[key]?.[0] ?? key),
             en: host
               ? 'Open homes to check per search'
               : visit
                 ? 'Chance to try a neighbor first'
                 : wages
                   ? 'Guest share of production'
-                  : key.replaceAll('_', ' '),
+                  : (cuts[key]?.[1] ?? key.replaceAll('_', ' ')),
           };
         }),
       };
@@ -877,17 +879,23 @@ for (const width of [344, 1440]) {
       });
       await page.goto(ADMIN_ORIGIN + '/games');
       const directory = page.getByRole('searchbox');
-      await directory.fill(zh ? '串门' : 'forage');
+      await directory.fill(zh ? '小筑 蹭饭' : 'forage');
       await expect(page.locator('.admin-game-row')).toHaveCount(0);
       await page.getByRole('link', { name: zh ? '鲸鱼湾小筑' : 'Whale Haven' }).click();
       const search = page.getByRole('searchbox', {
         name: zh ? '查找小筑设置' : 'Find a Whale Haven setting',
       });
-      await search.fill(zh ? '邻居' : 'forage');
+      await expect(search).toHaveValue(zh ? '蹭饭' : 'forage');
       const visit = page.locator('[name="forage_visit_percent"]');
       const homes = page.locator('[name="forage_host_limit"]');
       await expect(visit).toHaveValue('75');
       await expect(homes).toHaveValue('16');
+      await expect(homes).toHaveAccessibleName(/1–128/);
+      await expect(visit).toBeInViewport();
+      await search.fill(zh ? '串门' : 'automatic visits');
+      await expect(visit).toBeVisible();
+      await expect(homes).toBeVisible();
+      await search.fill(zh ? '邻居' : 'forage');
       const save = page.getByRole('button', {
         name: zh ? '保存设置' : 'Save settings',
         exact: true,

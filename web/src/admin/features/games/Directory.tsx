@@ -15,6 +15,7 @@ import {
   type ConfigGame,
 } from './gameDraft';
 import { matches } from './changes';
+import { havenTerms } from './whaleSearch';
 
 function Summary({ game, draft }: { game: ConfigGame; draft: GamesConfig }) {
   const text = useGameAdminText();
@@ -80,11 +81,7 @@ function Summary({ game, draft }: { game: ConfigGame; draft: GamesConfig }) {
 
 function relatedPages(text: ReturnType<typeof useGameAdminText>) {
   return [
-    [
-      '/games/whale-haven',
-      text('鲸鱼湾小筑', 'Whale Haven'),
-      '鲸鱼湾 小筑 小鲸币 喂养 兑换 串门 自动 邻居 招待 工资 鲸 装扮 家具 服装 收益 金币 whale-haven whale haven pearl visits social forage',
-    ],
+    ['/games/whale-haven', text('鲸鱼湾小筑', 'Whale Haven'), havenTerms],
     [
       '/games/companions',
       text('AI 陪玩', 'AI companions'),
@@ -123,7 +120,13 @@ export function OtherSettings({ search = '' }: { search?: string }) {
       aria-label={text('独立设置与记录', 'Separate settings and records')}
     >
       {targets.map(([path, label]) => (
-        <ButtonLink key={path} size="sm" variant="secondary" to={path}>
+        <ButtonLink
+          key={path}
+          size="sm"
+          variant="secondary"
+          to={path}
+          state={path === '/games/whale-haven' && search ? { settingSearch: search } : undefined}
+        >
           {label}
         </ButtonLink>
       ))}
