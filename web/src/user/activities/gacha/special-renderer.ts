@@ -1,6 +1,6 @@
 import type { ArtworkPlayback } from '@shared/animation/artwork-playback';
 import type { MomentFrame } from './moment-frame';
-import type { SpecialTheme } from './special-scenes';
+import { isLunarTheme, type SpecialTheme } from './special-scenes';
 
 export async function renderSpecial(
   canvas: HTMLCanvasElement,
@@ -25,6 +25,11 @@ export async function renderSpecial(
   } = {},
 ) {
   if (options.signal?.aborted) return () => {};
+  if (isLunarTheme(theme)) {
+    const { renderLunar } = await import('./lunar/renderer');
+    if (options.signal?.aborted) return () => {};
+    return renderLunar(canvas, theme, options);
+  }
   if (theme === 'tomorrow') {
     const { renderTomorrow } = await import('./tomorrow/renderer');
     if (options.signal?.aborted) return () => {};

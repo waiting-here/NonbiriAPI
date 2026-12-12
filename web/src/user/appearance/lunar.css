@@ -1,0 +1,45 @@
+/* This canvas includes the whole scene, including the contact shadow and
+   the space in front of the character. A still uses precisely the same planes. */
+.nb-art-stage > .nb-lunar,
+.nb-lunar > .nb-appearance-backdrop,
+.nb-lunar > .nb-appearance-still,
+.nb-lunar > .nb-lunar__fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: auto;
+  pointer-events: none;
+  overflow: hidden;
+}
+.nb-lunar > .nb-lunar__fallback {
+  object-fit: cover;
+  object-position: 62% center;
+}
+.nb-lunar__actor {
+  position: absolute;
+  overflow: visible;
+}
+.nb-lunar:has(> canvas[data-ready='true']) > :not(canvas) {
+  visibility: hidden;
+}
+
+@media (width >= 80rem), (width < 70rem) {
+  html:not([data-background-view='true'])
+    .nb-user-shell:not([data-cover])
+    > .nb-art-stage[data-lunar] {
+    top: var(--nb-art-header-height, 0px);
+  }
+}
+@media (width >= 80rem) {
+  html:not([data-background-view='true']) .nb-user-shell[data-cover] > .nb-art-stage[data-lunar] {
+    top: var(--nb-art-header-height, 0px);
+  }
+}
+@media (80rem <= width < 88rem) {
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-layout='wide']
+    > .nb-art-stage[data-lunar][data-composition='portrait'] {
+    top: auto;
+  }
+}

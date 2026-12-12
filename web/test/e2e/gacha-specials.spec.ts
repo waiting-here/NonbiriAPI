@@ -12,7 +12,8 @@ import { gachaSnapshot } from '../fixtures/gacha';
 import type { Card } from '../../src/user/activities/gacha/types';
 import { loanActivity } from '../fixtures/loans';
 import type { MomentRegistration } from '../../src/user/activities/gacha/moment-frame';
-import { specialCards } from '../../src/user/activities/gacha/special-scenes';
+import { artworkCatalog } from '../../src/shared/artwork/catalog';
+import { isLunarTheme, specialCards } from '../../src/user/activities/gacha/special-scenes';
 import { heartThiefStance } from '../../src/user/activities/gacha/romance/heart-thief-stance';
 
 const { cards } = JSON.parse(readFileSync(resolve('../internal/gacha/catalog.json'), 'utf8')) as {
@@ -41,9 +42,75 @@ const expandedExamples = new Set([
   't-claude',
   't-deepseek',
 ]);
+// The lunar player draws the whole stage. Its canvas can have the right
+// bounds even if it has lost the actor. Sample a known face region from
+// each selected portrait independently of the player's rig.
+const lunarFaces: Record<string, { x: number; y: number; radius: number }> = {
+  'x-chatgpt': { x: 0.383, y: 0.13, radius: 0.082 },
+  'ab-claude': { x: 0.485, y: 0.213, radius: 0.078 },
+};
+
+async function expectLunarFace(page: Page, id: string) {
+  await expect(page.locator('.nb-lunar__actor')).toBeHidden();
+  await expect(page.locator('.nb-lunar canvas')).toHaveCSS('opacity', '1');
+  const difference = await page.evaluate(({ x, y, radius }) => {
+    // Resize also repaints a paused surface. Sample in that paint before
+    // WebGL releases its drawing buffer to the compositor.
+    window.dispatchEvent(new Event('resize'));
+    const surface = document.querySelector('.nb-lunar canvas') as HTMLCanvasElement;
+    const hero = document.querySelector('.nb-lunar [data-layer="hero"]') as HTMLImageElement;
+    const frame = surface.getBoundingClientRect(),
+      box = hero.getBoundingClientRect();
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 12;
+    const ctx = probe.getContext('2d', { willReadFrequently: true })!;
+    const read = () => ctx.getImageData(0, 0, 12, 12).data;
+    ctx.drawImage(
+      hero,
+      (x - radius) * hero.naturalWidth,
+      (y - (radius * box.width) / box.height) * hero.naturalHeight,
+      2 * radius * hero.naturalWidth,
+      ((2 * radius * box.width) / box.height) * hero.naturalHeight,
+      0,
+      0,
+      12,
+      12,
+    );
+    const reference = read();
+    ctx.clearRect(0, 0, 12, 12);
+    const sx = surface.width / frame.width,
+      sy = surface.height / frame.height;
+    ctx.drawImage(
+      surface,
+      (box.x - frame.x + (x - radius) * box.width) * sx,
+      (box.y - frame.y + y * box.height - radius * box.width) * sy,
+      2 * radius * box.width * sx,
+      2 * radius * box.width * sy,
+      0,
+      0,
+      12,
+      12,
+    );
+    const actual = read();
+    let total = 0,
+      count = 0;
+    for (let i = 0; i < actual.length; i += 4) {
+      if (reference[i + 3] < 240) continue;
+      if (actual[i + 3] < 240) return Infinity;
+      for (let j = i; j < i + 3; j++) total += Math.abs(reference[j] - actual[j]);
+      count += 3;
+    }
+    return count ? total / count : Infinity;
+  }, lunarFaces[id]);
+  // Allow the skin tone to change under the night light and the gaze to move.
+  expect(difference).toBeLessThan(46);
+}
+
 const targets = [
   ...new Set([
-    ...Object.keys(specialCards),
+    ...Object.entries(specialCards).flatMap(([id, theme]) =>
+      theme && (!isLunarTheme(theme) || lunarFaces[id]) ? [id] : [],
+    ),
     ...cards
       .filter((card) => {
         const layers = compositions[card.id]?.moment_layers;
@@ -97,7 +164,9 @@ for (const theme of ['light', 'dark'])
             );
           }, theme);
           await mockRoleSession(page, 'user', 'user');
-          await mockPublicConfig(page, 'user', { artwork_r18_disabled: card.theme !== 's' });
+          await mockPublicConfig(page, 'user', {
+            artwork_r18_disabled: artworkCatalog.rating('card:' + id) !== 'r18',
+          });
           const state = gachaSnapshot();
           state.visible_themes = [
             'g',
@@ -393,15 +462,20 @@ for (const theme of ['light', 'dark'])
                   'moment-static-' + id + '-' + theme + '-' + width + '.png',
                 ),
               });
-            const surface = page.locator('.nb-moment-character canvas');
+            const lunar = isLunarTheme(appearance);
+            const surface = page.locator(
+              lunar ? '.nb-lunar canvas' : '.nb-moment-character canvas',
+            );
             if (animated) {
               await expect(surface).toHaveAttribute('data-ready', 'false');
               await page.emulateMedia({ reducedMotion: 'no-preference' });
               await expect(surface).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
               const animated = await surface.boundingBox();
               expect(animated).not.toBeNull();
+              if (lunar) await expectLunarFace(page, id);
+              const bounds = lunar ? await page.locator('.nb-art-stage').boundingBox() : frame;
               for (const axis of ['x', 'y', 'width', 'height'] as const)
-                expect(Math.abs(animated![axis] - frame![axis])).toBeLessThan(1);
+                expect(Math.abs(animated![axis] - bounds![axis])).toBeLessThan(1);
             } else await expect(surface).toHaveCount(0);
             if (process.env.NONBIRI_VISUAL_DIR)
               await page.screenshot({

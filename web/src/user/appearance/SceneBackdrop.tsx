@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { MomentBackdrop } from './MomentBackdrop';
 import { SpecialBackdrop } from './SpecialBackdrop';
-import { isSpecialTheme } from '../activities/gacha/special-scenes';
+import {
+  isLunarTheme,
+  isSpecialTheme,
+  lunarMoment,
+  type LunarTheme,
+} from '../activities/gacha/special-scenes';
 import { artSourceSet, highResolutionArt } from '../activities/gacha/art-resolution';
 import { portraits, wallpaperCrop, type WallpaperTheme } from './wallpaper-animation';
 import { useArtworkPolicy } from '@shared/artwork/context';
@@ -9,7 +14,9 @@ import { useBackgroundPlayback } from './playback-context';
 import { ArtworkStage } from './stage';
 import { startBackground } from './start-background';
 import { useStageSize } from './stage-size';
-import { defaultMoment, momentByKey, momentArtworkKeys } from './moments';
+import { defaultMoment, momentByKey, momentArtworkKeys, type MomentArtwork } from './moments';
+
+const LunarBackdrop = lazy(() => import('./LunarBackdrop'));
 
 const colorMode = (): WallpaperTheme =>
   document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
@@ -19,9 +26,17 @@ export function AppearanceBackdrop({ selected, moment }: { selected: string; mom
   if (selected === 'default' || !policy.allowed('appearance:' + selected)) return null;
   const choice = momentByKey.get(moment ?? '') ?? defaultMoment;
   const artwork = policy.allowed(momentArtworkKeys(choice)) ? choice : defaultMoment;
+  const lunar = selected === 'heart-moment' ? lunarMoment(artwork.key) : undefined;
   return (
-    <ArtworkStage group={selected === 'heart-moment' && !artwork.card}>
-      {selected === 'heart-moment' ? (
+    <ArtworkStage
+      group={selected === 'heart-moment' && !artwork.card && !lunar}
+      lunar={!!lunar || isLunarTheme(selected)}
+    >
+      {lunar ? (
+        <Suspense fallback={null}>
+          <LunarMoment key={artwork.key} {...lunar} moment={artwork} />
+        </Suspense>
+      ) : selected === 'heart-moment' ? (
         <MomentBackdrop key={artwork.key} moment={artwork.key} />
       ) : (
         <Wallpaper key={selected} selected={selected} />
@@ -30,12 +45,8 @@ export function AppearanceBackdrop({ selected, moment }: { selected: string; mom
   );
 }
 
-function Wallpaper({ selected }: { selected: string }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const { playback, animated } = useBackgroundPlayback();
+function useColorMode() {
   const [theme, setTheme] = useState(colorMode);
-  const size = useStageSize();
-  const high = playback.highest || Math.max(...size) * (window.devicePixelRatio || 1) >= 1920;
   useEffect(() => {
     const observer = new MutationObserver(() => setTheme(colorMode()));
     observer.observe(document.documentElement, {
@@ -44,6 +55,24 @@ function Wallpaper({ selected }: { selected: string }) {
     });
     return () => observer.disconnect();
   }, []);
+  return theme;
+}
+
+function LunarMoment(props: {
+  theme: LunarTheme;
+  variant: 'moment' | 'cover' | 'illustration';
+  moment: MomentArtwork;
+}) {
+  const dark = useColorMode() === 'dark';
+  return <LunarBackdrop {...props} dark={dark} />;
+}
+
+function Wallpaper({ selected }: { selected: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const { playback, animated } = useBackgroundPlayback();
+  const theme = useColorMode();
+  const size = useStageSize();
+  const high = playback.highest || Math.max(...size) * (window.devicePixelRatio || 1) >= 1920;
   useEffect(() => {
     const surface = canvas.current;
     if (!surface || !animated || (selected !== 'celestial' && selected !== 'wandering')) return;
@@ -59,6 +88,12 @@ function Wallpaper({ selected }: { selected: string }) {
       );
     });
   }, [selected, theme, high, playback, animated]);
+  if (isLunarTheme(selected))
+    return (
+      <Suspense fallback={null}>
+        <LunarBackdrop theme={selected} variant="appearance" dark={theme === 'dark'} />
+      </Suspense>
+    );
   if (isSpecialTheme(selected))
     return (
       <SpecialBackdrop theme={selected} dark={theme === 'dark'} high={high} stageSize={size} />
