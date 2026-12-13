@@ -432,8 +432,20 @@ test('administrator forms keep basic fields, discounts, session rules and credit
       const a = await provider.boundingBox(),
         b = await model.boundingBox();
       expect(a && b).toBeTruthy();
-      if (width === 1440) expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
-      else expect(b!.y).toBeGreaterThan(a!.y);
+      if (width === 1440) {
+        expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+        const charity = page.locator('.nb-admin-sidebar__row .nb-admin-sidebar__label');
+        await expect(charity).toBeVisible();
+        await expect(
+          page.locator('.nb-admin-sidebar__row .donation-pending-badge a'),
+        ).toBeVisible();
+        const wrapped = await charity.evaluate(
+          (label) =>
+            label.getBoundingClientRect().height >
+            parseFloat(getComputedStyle(label).lineHeight) + 1,
+        );
+        expect(wrapped).toBe(false);
+      } else expect(b!.y).toBeGreaterThan(a!.y);
     });
     const discount = await openFold(page, common.common.recurringDiscount.fixedTitle);
     const percentage = discount.getByLabel(adminCopy.admin.charity.discountPercent, {

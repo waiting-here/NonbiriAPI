@@ -147,6 +147,10 @@ export function MultiTargetBindingWorkflow({
   const locked =
     add.isPending || add.outcome === 'unknown' || add.outcome === 'refresh-failed' || reading;
   const entries = Object.entries(basket);
+  const addLabel =
+    entries.length === 1
+      ? t('common.workflow.addOne')
+      : t('common.workflow.addCount', { count: entries.length });
   const filteredEntries = entries.filter(([, entry]) =>
     `${entry.full_name}\n${entry.upstream_model_id}`
       .toLowerCase()
@@ -413,8 +417,8 @@ export function MultiTargetBindingWorkflow({
       <ConfirmDialog
         open={preview}
         title={t('common.governance.reviewBindings')}
-        description={t('common.workflow.addCount', { count: entries.length })}
-        confirmLabel={t('common.workflow.addCount', { count: entries.length })}
+        description={addLabel}
+        confirmLabel={addLabel}
         onCancel={() => setPreview(false)}
         confirmDisabled={submitDisabled}
         onConfirm={() => {
@@ -449,7 +453,7 @@ export function MultiTargetBindingWorkflow({
               disabled={submitDisabled}
               onClick={() => setPreview(true)}
             >
-              {t('common.workflow.addCount', { count: entries.length })}
+              {addLabel}
             </Button>
             <Button type="button" disabled={locked} onClick={onCreate}>
               {t('common.workflow.createThenBind')}

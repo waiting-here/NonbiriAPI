@@ -563,10 +563,10 @@ test('create with a carried key returns to its fixed binding target and preserve
       .getByRole('checkbox')
       .first()
       .check();
-    await page.getByRole('button', { name: 'Add 1 connections', exact: true }).click();
+    await page.getByRole('button', { name: 'Add 1 connection', exact: true }).click();
     await page
       .getByRole('alertdialog', { name: common.common.governance.reviewBindings })
-      .getByRole('button', { name: 'Add 1 connections', exact: true })
+      .getByRole('button', { name: 'Add 1 connection', exact: true })
       .click();
     await expect
       .poll(

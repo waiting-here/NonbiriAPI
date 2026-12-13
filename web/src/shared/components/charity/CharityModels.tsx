@@ -368,7 +368,6 @@ function ModelForm({
   const content = (
     <>
       <fieldset className="nb-unframed" disabled={fieldsDisabled}>
-        {model ? <h3 id={`charity-model-settings-${model.id}`}>{model.full_name}</h3> : null}
         <p>{t('common.operations.charity.namingHelp')}</p>
         <div className="charity-model-name-preview">
           <span className="charity-model-name-preview__label">
@@ -386,21 +385,6 @@ function ModelForm({
             ) : null}
           </div>
         </div>
-        {model ? (
-          <p>
-            {t('common.operations.charity.modelSummary', {
-              revision: model.revision,
-              bindings: model.binding_count,
-              success:
-                model.rolling_success.percent === null
-                  ? t('common.operations.charity.noSample')
-                  : t(charityCopyKey(role, 'successRate'), {
-                      rate: model.rolling_success.percent,
-                      count: model.rolling_success.sample_count,
-                    }),
-            })}
-          </p>
-        ) : null}
         <fieldset className="nb-unframed" disabled={!canEditSettings}>
           <Fields legend={copy.basicSettings} columns={2}>
             <Field label={t(charityCopyKey(role, 'provider'))}>
@@ -2038,17 +2022,24 @@ function CharityModelDetailTabs({
     <div className="nb-stack">
       <div className="nb-card nb-between charity-model-summary-bar">
         <div className="nb-inline">
-          {activeTab === 'connections' ? (
-            <h3 className="nb-m0">{selected.full_name}</h3>
-          ) : (
-            <strong>{selected.full_name}</strong>
-          )}
+          <h3 className="nb-m0" id={`charity-model-settings-${selected.id}`}>
+            {selected.full_name}
+          </h3>
           <StatusBadge tone={selected.enabled ? 'ok' : 'neutral'}>
             {t(charityCopyKey(role, selected.enabled ? 'enabled' : 'disabled'))}
           </StatusBadge>
           <PriceConfigBrief config={selected} role={role} />
           <span className="nb-small nb-muted">
-            {t(charityCopyKey(role, 'bindings'))}: {selected.binding_count}
+            {t('common.operations.charity.modelSummary', {
+              bindings: selected.binding_count,
+              success:
+                selected.rolling_success.percent === null
+                  ? t('common.operations.charity.noSample')
+                  : t(charityCopyKey(role, 'successRate'), {
+                      rate: selected.rolling_success.percent,
+                      count: selected.rolling_success.sample_count,
+                    }),
+            })}
           </span>
         </div>
         <ModelTypesSummary value={selected.model_types} />

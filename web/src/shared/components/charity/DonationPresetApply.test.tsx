@@ -113,7 +113,9 @@ describe('donation preset result snapshots', () => {
     await view.user.click(screen.getByRole('button', { name: 'Next' }));
     const last = await screen.findByRole('row', { name: /Other template 20/ });
     await view.user.click(within(last).getByRole('button', { name: 'Select preset' }));
-    expect(await screen.findByText(/Use 2 mappings from Other template 20/)).toBeVisible();
+    expect(
+      await screen.findByText(/Apply the mappings from Other template 20 .*2 per key/),
+    ).toBeVisible();
     await view.user.click(screen.getByRole('button', { name: 'Change preset' }));
     expect(await screen.findByRole('row', { name: /Other template 20/ })).toBeVisible();
     await view.user.type(

@@ -502,6 +502,11 @@ describe('donation review source context', () => {
   );
 });
 
+async function modelSettingsEditor() {
+  expect(await screen.findByRole('heading', { name: '[公益]provider/model' })).toBeVisible();
+  return within(screen.getByRole('tabpanel', { name: /Model settings & pricing|模型设置与定价/ }));
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((next) => {
@@ -658,8 +663,7 @@ describe('CharityManagement corrective controls', () => {
         route: '/charity?charity_section=models&charity_model=1',
       });
       await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-      const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-      const editor = within(heading.closest('.card') as HTMLElement);
+      const editor = await modelSettingsEditor();
       await view.user.click(editor.getByRole('button', { name: 'Choose a template or reference' }));
       await view.user.click(editor.getByText('Price templates', { selector: 'strong' }));
       if (flow === 'template undo') {
@@ -1480,10 +1484,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-    const card = heading.closest('.card');
-    if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
-    const editor = within(card);
+    const editor = await modelSettingsEditor();
     const discountPercent = editor.getByLabelText(/Percentage of full price to charge/);
     const discountDetails = discountPercent.closest('details');
     fireEvent.change(discountPercent, { target: { value: '101' } });
@@ -1666,10 +1667,7 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(
         await screen.findByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }),
       );
-      const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-      const card = heading.closest('.card');
-      if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
-      const editor = within(card);
+      const editor = await modelSettingsEditor();
       if (fixture.frame === 'steward') {
         expect(editor.getByLabelText('关联有效时长（秒）')).toBeInTheDocument();
       }
@@ -1878,10 +1876,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-    const card = heading.closest('.card');
-    if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
-    const editor = within(card);
+    const editor = await modelSettingsEditor();
     const textarea = editor.getByLabelText('Public description (plain text, optional)');
     await view.user.click(editor.getByRole('radio', { name: 'Always wait for the full reply' }));
     fireEvent.change(textarea, { target: { value: 'submitted' } });
@@ -1974,10 +1969,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-    const card = heading.closest('.card');
-    if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
-    const editor = within(card);
+    const editor = await modelSettingsEditor();
     const text = editor.getByLabelText('Public description (plain text, optional)');
     fireEvent.change(text, { target: { value: 'first save' } });
     await view.user.click(editor.getByRole('button', { name: /^Save model / }));
@@ -2046,11 +2038,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and sources' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-    const editorCard = heading.closest('.card');
-    if (!(editorCard instanceof HTMLElement))
-      throw new Error('Expected steward model editor card.');
-    const editor = within(editorCard);
+    const editor = await modelSettingsEditor();
     expect(editor.getByRole('checkbox', { name: 'L1' })).not.toBeChecked();
     expect(editor.getByRole('checkbox', { name: 'L2' })).toBeChecked();
     expect(editor.getByRole('checkbox', { name: 'L5' })).toBeChecked();
@@ -2182,13 +2170,13 @@ describe('CharityManagement candidate key shortcuts', () => {
       await screen.findByRole('heading', { name: 'Manage donated key #11' });
       const save = await screen.findByRole('button', { name: 'Save key limits' });
       expect(save).toBeEnabled();
-      expect(screen.getByRole('button', { name: 'Add 1 connections' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Add 1 connection' })).toBeDisabled();
       await view.user.click(screen.getByRole('button', { name: 'Return to model list' }));
       await waitFor(() =>
         expect(picker.getByRole('checkbox', { name: /shortcut-model/ })).toBeEnabled(),
       );
       expect(picker.getByRole('checkbox', { name: /shortcut-model/ })).toBeChecked();
-      expect(screen.getByRole('button', { name: 'Add 1 connections' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Add 1 connection' })).toBeEnabled();
       if (frame === 'steward') {
         expect(requests).toContain(prefix + '/donations/1/keys/11?charity_model_id=1');
         expect(requests).not.toContain(prefix + '/donations/1');

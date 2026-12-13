@@ -131,7 +131,7 @@
       "newModel": "Add charity model",
       "noModels": "No charity models",
       "noModelsBody": "Create a charity model, then add approved donations as sources.",
-      "successRate": "{{rate}}% success over {{count}} recent calls",
+      "successRate": "Recent calls ({{count}}) · {{rate}}% successful",
       "bindings": "Sources",
       "upstreamModel": "Service model ID",
       "order": "Order",

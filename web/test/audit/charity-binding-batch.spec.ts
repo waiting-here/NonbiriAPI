@@ -422,14 +422,14 @@ test('completed key binding returns to the donation list and reopens a fresh rev
       await page.getByRole('checkbox', { name: /binding-up-4/ }).check();
       await page
         .getByRole('button', {
-          name: common.common.workflow.addCount.replace('{{count}}', '1'),
+          name: common.common.workflow.addOne,
           exact: true,
         })
         .click();
       await page
         .getByRole('alertdialog')
         .getByRole('button', {
-          name: common.common.workflow.addCount.replace('{{count}}', '1'),
+          name: common.common.workflow.addOne,
           exact: true,
         })
         .click();

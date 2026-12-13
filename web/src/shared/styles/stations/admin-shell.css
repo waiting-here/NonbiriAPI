@@ -252,18 +252,21 @@
 
 .nb-admin-sidebar__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-1);
   min-width: 0;
 }
 
 .nb-admin-sidebar__row > .nb-admin-sidebar__link {
-  flex: 1 1 auto;
+  flex: 1 1 max-content;
+  padding-inline-end: var(--nb-space-1);
 }
 
 .nb-admin-sidebar__row > .donation-pending-badge {
-  flex: 0 0 auto;
-  padding-inline-end: var(--nb-space-2);
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  padding-inline-end: var(--nb-space-1);
 }
 
 .nb-admin-sidebar__row > .donation-pending-badge a {
