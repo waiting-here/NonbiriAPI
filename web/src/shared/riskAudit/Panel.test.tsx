@@ -885,6 +885,68 @@ it('restores a saved aggregate scan’s frozen signal, call kind and time across
   expect(api.createTask.mock.lastCall?.[0].model).toBeUndefined();
 });
 
+it('shows the comparison sample and keeps absent dispatch evidence distinct from a refusal', async () => {
+  const detail = await api.user(summary.user_id, { model: 'demo/one' });
+  detail.requests.coverage = 'source_page';
+  detail.requests.items = [
+    {
+      log_id: '9',
+      user_id: summary.user_id,
+      occurred_at: detail.requests.from,
+      request_id: 'req_demo',
+      call_kind: 'self',
+      model: 'demo/one',
+      outcome: 'failed',
+      error_code: 'upstream',
+      rejection_reason: '',
+      dispatched: false,
+      duration_millis: 0,
+      response_started: null,
+      source: { ip_quality: 'direct_peer', quality: {} },
+      matches: [
+        {
+          rule_id: 'rule_1',
+          name: 'Demo rule',
+          revision: 3,
+          status: 'suspected',
+          fields: ['user_agent'],
+          quality: 'self_reported',
+        },
+      ],
+    },
+  ];
+  detail.comparison.coverage = 'first_100_other_logical_calls';
+  Object.assign(detail.comparison.user, { samples: 1, rejected: 1, failed: 1 });
+  Object.assign(detail.comparison.others, {
+    samples: 3,
+    dispatched: 3,
+    cancellations: [
+      { label: '[0,2)', count: 0 },
+      { label: '[120,130)', count: 2 },
+    ],
+  });
+  api.user.mockResolvedValue(detail);
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    locale: 'en',
+    route: `/risk-audit?audit_user=${summary.user_id}`,
+  });
+  expect(await screen.findByText('No dispatch on record')).toBeVisible();
+  expect(screen.getByText('Upstream returned an error')).toBeVisible();
+  expect(screen.getByText('0 ms elapsed')).toBeVisible();
+  expect(screen.getByText(/Client-supplied headers/)).toBeVisible();
+  expect(screen.queryByText(/Rejected before dispatch/)).toBeNull();
+  await view.user.click(screen.getByText('Same-model comparison: demo/one'));
+  expect(screen.getByText(/up to 100 calls/)).toBeVisible();
+  expect(screen.queryByText(/Partial coverage/)).toBeNull();
+  expect(screen.getByText(/No cancellations in this sample/)).toBeVisible();
+  expect(screen.getByText(/120 to under 130 s × 2/)).toBeVisible();
+  expect(screen.queryByText(/Under 2 s/)).toBeNull();
+  await view.user.click(screen.getByText('Source information'));
+  expect(screen.getByText('upstream')).toBeVisible();
+});
+
 it('restores the user model draft with the query on Back and Forward', async () => {
   const view = await renderWithProviders(
     <>
@@ -898,19 +960,19 @@ it('restores the user model draft with the query on Back and Forward', async () 
       route: `/risk-audit?audit_user=${summary.user_id}&audit_user_from=1790000000&audit_user_to=1790003600&audit_user_model=A`,
     },
   );
-  expect(await screen.findByRole('heading', { name: /Same-model comparison: A/ })).toBeVisible();
+  expect(await screen.findByText('Same-model comparison: A')).toBeVisible();
   const model = screen.getByRole('textbox', { name: 'Model' });
   expect(model).toHaveValue('A');
   await view.user.clear(model);
   await view.user.type(model, 'B');
   await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Search' }));
-  expect(await screen.findByRole('heading', { name: /Same-model comparison: B/ })).toBeVisible();
+  expect(await screen.findByText('Same-model comparison: B')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
-  expect(await screen.findByRole('heading', { name: /Same-model comparison: A/ })).toBeVisible();
+  expect(await screen.findByText('Same-model comparison: A')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('A');
   await view.user.click(screen.getByRole('button', { name: 'Browser forward' }));
-  expect(await screen.findByRole('heading', { name: /Same-model comparison: B/ })).toBeVisible();
+  expect(await screen.findByText('Same-model comparison: B')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('A');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('B');

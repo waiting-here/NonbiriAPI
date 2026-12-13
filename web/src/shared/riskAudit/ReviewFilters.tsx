@@ -20,10 +20,28 @@ export function ReviewOptions({
   canManage: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
   const { t } = useTranslation();
   if (kind !== 'users') return children;
+  return (
+    <NarrowFilters
+      label={t(canManage ? 'common.auditReview.options' : 'common.auditReview.filter')}
+    >
+      {children}
+    </NarrowFilters>
+  );
+}
+
+export function NarrowFilters({
+  label,
+  children,
+  defaultOpen = false,
+}: {
+  label: string;
+  children: ReactNode;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const id = useId();
   return (
     <>
       <button
@@ -33,7 +51,7 @@ export function ReviewOptions({
         className="nb-btn nb-btn--secondary review-options-toggle"
         onClick={() => setOpen(!open)}
       >
-        {t(canManage ? 'common.auditReview.options' : 'common.auditReview.filter')}
+        {label}
       </button>
       <div className="review-options" id={id}>
         {children}

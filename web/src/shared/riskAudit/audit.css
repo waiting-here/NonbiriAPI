@@ -86,20 +86,20 @@
   flex-basis: 100%;
   color: var(--nb-color-danger);
 }
-.review-entry > details {
+:is(.review-entry, .review-frozen) > details {
   flex: 0 1 auto;
   padding-inline-end: var(--nb-space-2);
   min-inline-size: 0;
   font-size: var(--nb-font-size-sm);
 }
-.review-entry > details .nb-fold__title > strong {
+:is(.review-entry, .review-frozen) > details .nb-fold__title > strong {
   overflow-wrap: normal;
   text-wrap: balance;
 }
-.review-entry > details:not([open]) .nb-fold__title {
+:is(.review-entry, .review-frozen) > details:not([open]) .nb-fold__title {
   flex-shrink: 0;
 }
-.review-entry > details[open] {
+:is(.review-entry, .review-frozen) > details[open] {
   flex-basis: 100%;
 }
 .review-controls,
@@ -108,7 +108,7 @@
 .review-request,
 .review-ip,
 .review-browser,
-.review-comparison,
+.review-stats,
 .review-association-note {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -151,7 +151,7 @@
 .review-run p,
 .review-association-note p,
 .review-browser p,
-.review-comparison p {
+.review-stats p {
   margin-block: 0;
 }
 .review-controls h2,
@@ -268,6 +268,14 @@
 }
 .review-peer-columns {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.review-comparison summary strong {
+  overflow-wrap: anywhere;
+}
+.review-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) var(--nb-space-3);
 }
 .review-peer-columns h3 {
   margin-block: 0 var(--nb-space-1);
@@ -470,7 +478,7 @@
   .review-controls:has(.review-options-toggle) {
     padding: var(--nb-space-3);
   }
-  .review-controls .nb-btn.review-options-toggle {
+  .audit-page .nb-btn.review-options-toggle {
     display: flex;
     min-inline-size: 0;
     justify-content: space-between;

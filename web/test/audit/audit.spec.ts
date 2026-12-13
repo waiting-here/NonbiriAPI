@@ -419,6 +419,21 @@ async function riskEvidence(page: Page, sustained = true) {
   const listURL = page.url();
   await card.getByRole('button', { name: 'Inspect', exact: true }).click();
   await expect(page.getByText('Minute observations', { exact: true })).toBeVisible();
+  const model = page.getByLabel('Model', { exact: true });
+  if (page.viewportSize()?.width === 390) {
+    const refine = page.getByRole('button', { name: 'Filter time, call type and model' });
+    await expect(refine).toHaveAttribute('aria-expanded', 'false');
+    await expect(model).toBeHidden();
+    await refine.click();
+    await model.fill('draft/model');
+    await refine.click();
+    await expect(model).toBeHidden();
+    await refine.click();
+    await expect(model).toHaveValue('draft/model');
+    await refine.click();
+  } else {
+    await expect(model).toBeVisible();
+  }
   const accountURL = page.url();
   await page.getByRole('link', { name: 'Profile and actions' }).click();
   await expect(page.getByRole('link', { name: 'Back to audit results' })).toBeVisible();

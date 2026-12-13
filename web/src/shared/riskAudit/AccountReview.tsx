@@ -13,7 +13,7 @@ import { riskAPI, type Detail, type Stats } from './api';
 import type { RiskCopy } from './copy';
 import { RequestView } from './RequestView';
 import { SummaryView } from './UsageReview';
-import { ReviewFilters } from './ReviewFilters';
+import { NarrowFilters, ReviewFilters } from './ReviewFilters';
 import { kindLabel, queryOptions, useStamp, type Scope } from './reviewScope';
 import { clearAccount, type ReviewSearch } from './auditWindow';
 
@@ -36,15 +36,29 @@ function Coverage({ value, c }: { value: string; c: RiskCopy }) {
   );
 }
 function Samples({ value, c }: { value: Stats; c: RiskCopy }) {
+  const { t } = useTranslation();
+  if (!value.samples) return <p>{t('common.auditReview.noSamples')}</p>;
+  const ranges = new Map([
+    ['[0,2)', t('common.auditReview.beforeTwo')],
+    ['[2,30)', t('common.auditReview.underThirty')],
+    ['[30,120)', t('common.auditReview.underTwoMinutes')],
+    ['[120,130)', t('common.auditReview.nearTimeout')],
+    ['[130,+∞)', t('common.auditReview.overTimeout')],
+  ]);
+  const buckets = value.cancellations
+    .filter(({ count }) => count > 0)
+    .map(({ label, count }) => `${ranges.get(label) ?? label} × ${count}`);
+  if (value.unknown_duration > 0) buckets.push(`${c.unknown} × ${value.unknown_duration}`);
   return (
     <>
       <p>
-        {c.sampled}: {value.samples}; {c.dispatched}: {value.dispatched}; {c.rejected}:{' '}
+        {c.sampled} {value.samples} · {c.dispatched} {value.dispatched} · {c.rejected}{' '}
         {value.rejected}
       </p>
       <p>
-        {c.cancellations}: {value.cancellations.map((b) => `${b.label}: ${b.count}`).join(' · ')};{' '}
-        {c.unknown}: {value.unknown_duration}
+        {buckets.length
+          ? `${c.cancellations}: ${buckets.join(' · ')}`
+          : t('common.auditReview.noCancellations')}
       </p>
     </>
   );
@@ -54,7 +68,7 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
   const stamp = useStamp();
   return (
     <>
-      <Card>
+      <Card className="review-stats">
         <SummaryView value={detail.summary} c={c} />
         <Coverage value={detail.coverage} c={c} />
 
@@ -111,33 +125,46 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
             ]}
           />
         </Fold>
-      </Card>
-      <Card className="review-comparison">
-        <h2>
-          {c.comparison}: {detail.comparison.model || c.unknown}
-        </h2>
-        <p>{c.comparisonHelp}</p>
-        <div className="review-peer-columns">
-          <div>
-            <h3>{c.thisUser}</h3>
-            <Samples value={detail.comparison.user} c={c} />
-          </div>
-          <div>
-            <h3>{c.others}</h3>
-            <Samples value={detail.comparison.others} c={c} />
-          </div>
-        </div>
-        <Coverage value={detail.comparison.coverage} c={c} />
-        {detail.comparison.has_more ? <p>{c.partial}</p> : null}
-      </Card>
-      <Card>
-        <Fold plain title={c.distribution}>
-          {detail.source_distribution.map((s, i) => (
-            <p key={i} className="nb-wrap-anywhere">
-              {s.user_agent || c.unknown} · {sourceQualityLabel(s.ip_quality, t)} · {s.count}
-            </p>
-          ))}
-        </Fold>
+        {detail.comparison.model && (
+          <Fold
+            title={`${c.comparison}: ${detail.comparison.model}`}
+            plain
+            className="review-comparison"
+            lazy
+          >
+            <p>{c.comparisonHelp}</p>
+            <div className="review-peer-columns">
+              <div>
+                <h3>{c.thisUser}</h3>
+                <Samples value={detail.comparison.user} c={c} />
+              </div>
+              <div>
+                <h3>{c.others}</h3>
+                <Samples value={detail.comparison.others} c={c} />
+              </div>
+            </div>
+            {detail.comparison.coverage === 'first_100_other_logical_calls' ? (
+              <small>
+                {t(
+                  detail.comparison.has_more
+                    ? 'common.auditReview.firstHundred'
+                    : 'common.auditReview.sameWindow',
+                )}
+              </small>
+            ) : (
+              <Coverage value={detail.comparison.coverage} c={c} />
+            )}
+          </Fold>
+        )}
+        {detail.source_distribution.length > 0 && (
+          <Fold plain title={c.distribution} lazy>
+            {detail.source_distribution.map((s, i) => (
+              <p key={i} className="nb-wrap-anywhere">
+                {s.user_agent || c.unknown} · {sourceQualityLabel(s.ip_quality, t)} · {s.count}
+              </p>
+            ))}
+          </Fold>
+        )}
       </Card>
     </>
   );
@@ -364,6 +391,12 @@ export function UserDetail({
           {range && (
             <small>
               {stamp(range.from)} – {stamp(range.to)} · {kindLabel(kind, c)}
+              {selectedModel && (
+                <>
+                  {' '}
+                  · {c.model} <bdi>{selectedModel}</bdi>
+                </>
+              )}
             </small>
           )}
         </div>
@@ -373,15 +406,17 @@ export function UserDetail({
           from={range?.from ?? from}
           to={range?.to ?? to}
         />
-        <ReviewFilters
-          role={role}
-          kind="client_hits"
-          filters={{ from, to, kind, lookback_hours: hours, model: selectedModel }}
-          label={t('common.search')}
-          onSubmit={search}
-          onReset={() => search({ kind: 'total' })}
-        />
-        <small>{t('common.auditReview.modelHelp')}</small>
+        <NarrowFilters label={t('common.auditReview.detailsOptions')}>
+          <ReviewFilters
+            role={role}
+            kind="client_hits"
+            filters={{ from, to, kind, lookback_hours: hours, model: selectedModel }}
+            label={t('common.search')}
+            onSubmit={search}
+            onReset={() => search({ kind: 'total' })}
+          />
+          <small>{t('common.auditReview.modelHelp')}</small>
+        </NarrowFilters>
       </Card>
       {query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />

@@ -23,3 +23,20 @@
   background: var(--nb-color-surface-alt);
   overflow-wrap: anywhere;
 }
+
+.review-shared > .nb-section-head,
+.review-browser .nb-section-head {
+  align-items: center;
+  margin-block-end: 0;
+}
+.review-shared > .nb-section-head .nb-section-head__copy {
+  flex-basis: 12rem;
+}
+.review-shared > .nb-section-head .nb-section-head__actions {
+  width: auto;
+}
+.review-browser-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) var(--nb-space-4);
+}

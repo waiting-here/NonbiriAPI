@@ -6,6 +6,7 @@ import { useLocation } from 'react-router';
 import { useEffect, useRef } from 'react';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { BrowserFilters } from './BrowserFilters';
+import { NarrowFilters } from './ReviewFilters';
 import { AccountIdentity } from './AccountIdentity';
 import type { BrowserFilters as Filters } from './browserAPI';
 import './sharedBrowsers.css';
@@ -98,8 +99,16 @@ export function SharedBrowsers({
       group.focus();
     }
   }, [query.data, location.state]);
+  const controls = (
+    <BrowserFilters
+      key={JSON.stringify([filters.q, filters.min_users])}
+      filters={filters}
+      profiles={query.data?.can_read_users ?? role === 'admin'}
+      update={updateFilters}
+    />
+  );
   return (
-    <div className="nb-stack">
+    <div className="nb-stack review-shared">
       <SectionHead
         title={t('common.audit.browsers.title')}
         actions={
@@ -123,12 +132,6 @@ export function SharedBrowsers({
       />
       <QueryFeedback query={query} />
       <Note>{t('common.audit.browsers.help')}</Note>
-      <BrowserFilters
-        key={JSON.stringify([filters.q, filters.min_users])}
-        filters={filters}
-        profiles={query.data?.can_read_users ?? role === 'admin'}
-        update={updateFilters}
-      />
       {filters.user_id ? (
         <div className="review-section-line review-association-scope">
           <strong>{t('common.audit.browsers.including', { id: filters.user_id })}</strong>
@@ -151,6 +154,18 @@ export function SharedBrowsers({
           </button>
         </div>
       ) : null}
+      {filters.user_id ? (
+        <NarrowFilters
+          label={t('common.auditReview.browserOptions')}
+          defaultOpen={Boolean(
+            filters.q || filters.min_users || filters.sort || filters.lookback_hours,
+          )}
+        >
+          {controls}
+        </NarrowFilters>
+      ) : (
+        controls
+      )}
       {query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : query.data ? (
@@ -176,11 +191,15 @@ export function SharedBrowsers({
                     })}
                   />
                 </div>
-                <p className="nb-small nb-muted">
-                  {t('common.audit.browsers.added')}
-                  {t('common.audit.browsers.time', { time: stamp(group.last_added) })}·
-                  {t('common.audit.browsers.active')}
-                  {t('common.audit.browsers.time', { time: stamp(group.last_seen) })}
+                <p className="nb-small nb-muted review-browser-dates">
+                  <span>
+                    {t('common.audit.browsers.added')}
+                    {t('common.audit.browsers.time', { time: stamp(group.last_added) })}
+                  </span>
+                  <span>
+                    {t('common.audit.browsers.active')}
+                    {t('common.audit.browsers.time', { time: stamp(group.last_seen) })}
+                  </span>
                 </p>
                 <ul className="nb-browser-preview">
                   {group.preview.map((account) => (
