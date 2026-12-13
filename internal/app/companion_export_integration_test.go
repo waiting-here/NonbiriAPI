@@ -41,10 +41,14 @@ func TestAccountExportIncludesRegisteredCompanionGames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec := testApplicationRequest(t, f.app.handler, http.MethodPost, auditUserHost, "/api/account/export", "", f.cookies,
-			map[string]string{"Origin": "http://" + auditUserHost, "X-Elevated-Token": token})
+		headers := map[string]string{"Origin": "http://" + auditUserHost, "X-Elevated-Token": token}
+		rec := testApplicationRequest(t, f.app.handler, http.MethodPost, auditUserHost, "/api/account/export", "", f.cookies, headers)
 		if rec.Code != 200 {
 			t.Fatalf("account export HTTP %d", rec.Code)
+		}
+		replay := testApplicationRequest(t, f.app.handler, http.MethodPost, auditUserHost, "/api/account/export", "", f.cookies, headers)
+		if replay.Code != http.StatusForbidden || !strings.Contains(replay.Body.String(), `"code":"elevated_required"`) {
+			t.Fatalf("export with spent elevation returned HTTP %d", replay.Code)
 		}
 		var doc map[string]json.RawMessage
 		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {

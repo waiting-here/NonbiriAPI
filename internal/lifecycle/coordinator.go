@@ -410,7 +410,7 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 			_ = finalizers[index].Abort()
 		}
 	}()
-	if err := coordinator.userAuth.AuthorizeFreshUser(ctx, tx, userID); err != nil {
+	if err := coordinator.userAuth.RecheckUserSession(ctx, tx, userID); err != nil {
 		return nil, err
 	}
 

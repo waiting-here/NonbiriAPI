@@ -80,8 +80,8 @@ func TestExportUsesOneFinalTransactionFrozenOrderAndEmptyArrays(t *testing.T) {
 	if !reflect.DeepEqual(fixture.exports.calls, wantOrder) {
 		t.Fatalf("export order = %v, want %v", fixture.exports.calls, wantOrder)
 	}
-	if fixture.auth.userCalls != 2 {
-		t.Fatalf("fresh user authorization calls = %d, want 2", fixture.auth.userCalls)
+	if fixture.auth.freshUserCalls != 1 || fixture.auth.sessionChecks != 1 {
+		t.Fatalf("export used %d elevations and %d session rechecks, want one each", fixture.auth.freshUserCalls, fixture.auth.sessionChecks)
 	}
 	var document ExportDocument
 	if err := json.Unmarshal(body, &document); err != nil {
@@ -423,8 +423,12 @@ func TestExportChecksAuthorizationBeforeReadingAndBeforeAnyWrites(t *testing.T) 
 	if _, err := coordinator.Export(t.Context(), 7, 100); !errors.Is(err, authz.ErrUnauthorized) || owner.prepared {
 		t.Fatalf("unauthorized read: prepared=%t err=%v", owner.prepared, err)
 	}
+	if fixture.auth.freshUserCalls != 1 || fixture.auth.sessionChecks != 0 {
+		t.Fatal("the first transaction must consume an elevation before reading any export data")
+	}
 	fixture.auth.userErr = nil
-	if _, err := coordinator.Export(t.Context(), 7, 100); !errors.Is(err, authz.ErrUnauthorized) || !owner.prepared || len(fixture.exports.calls) > 0 {
+	body, err := coordinator.Export(t.Context(), 7, 100)
+	if !errors.Is(err, authz.ErrUnauthorized) || !owner.prepared || len(fixture.exports.calls) > 0 || len(body) > 0 {
 		t.Fatalf("revoked before final transaction: prepared=%t calls=%v err=%v", owner.prepared, fixture.exports.calls, err)
 	}
 }

@@ -16,19 +16,27 @@ import (
 )
 
 type testFinalAuth struct {
-	userErr       error
-	adminErr      error
-	freshAdminErr error
-	mu            sync.Mutex
-	userCalls     int
-	adminCalls    int
-	freshCalls    int
+	userErr        error
+	adminErr       error
+	freshAdminErr  error
+	mu             sync.Mutex
+	freshUserCalls int
+	sessionChecks  int
+	adminCalls     int
+	freshCalls     int
 }
 
 func (auth *testFinalAuth) AuthorizeFreshUser(_ context.Context, _ *sql.Tx, _ int64) error {
 	auth.mu.Lock()
 	defer auth.mu.Unlock()
-	auth.userCalls++
+	auth.freshUserCalls++
+	return auth.userErr
+}
+
+func (auth *testFinalAuth) RecheckUserSession(_ context.Context, _ *sql.Tx, _ int64) error {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	auth.sessionChecks++
 	return auth.userErr
 }
 

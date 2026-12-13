@@ -48,6 +48,10 @@ func (authorizer *roleFinalTxAuthorizer) AuthorizeFreshUser(ctx context.Context,
 	return authorizer.authorizeFresh(ctx, tx, userID, authz.ActorUserSession, authz.RoleUser)
 }
 
+func (authorizer *roleFinalTxAuthorizer) RecheckUserSession(ctx context.Context, tx *sql.Tx, userID int64) error {
+	return authorizer.authorize(ctx, tx, userID, authz.ActorUserSession, authz.RoleUser)
+}
+
 func (authorizer *roleFinalTxAuthorizer) AuthorizeFreshAdmin(ctx context.Context, tx *sql.Tx, userID int64) error {
 	return authorizer.authorizeFresh(ctx, tx, userID, authz.ActorAdminSession, authz.RoleAdministrator)
 }
