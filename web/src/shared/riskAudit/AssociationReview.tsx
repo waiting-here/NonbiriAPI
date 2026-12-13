@@ -82,6 +82,7 @@ export function IPs({ inspect, ...scope }: Scope & { inspect: Inspect }) {
                       <button
                         type="button"
                         data-review-id={row.user_id}
+                        aria-label={`${c.inspect} · ${c.user} ${row.user_id}`}
                         className="nb-btn nb-btn--secondary nb-btn--sm"
                         onClick={() => inspect(row.user_id, { ...period, kind: row.call_kind })}
                       >
@@ -159,7 +160,7 @@ export function UserIPWindows({
           userID={userID}
           renderRows={(items) =>
             items.map((item) => (
-              <Card key={item.ip}>
+              <Card key={item.ip} className="review-ip">
                 <h3 className="mono audit-ip-address">{item.ip}</h3>
                 <dl className="nb-facts nb-facts--inline">
                   <dt>{scope.c.count}</dt>
@@ -178,14 +179,7 @@ export function UserIPWindows({
                       key: 'kind',
                       header: scope.c.kind,
                       cell: 'title',
-                      render: (row) =>
-                        (
-                          ({
-                            self: scope.c.self,
-                            charity: scope.c.charity,
-                            unclassified: scope.c.unclassified,
-                          }) as Record<string, string>
-                        )[row.call_kind] ?? row.call_kind,
+                      render: (row) => kindLabel(row.call_kind, scope.c),
                     },
                     {
                       key: 'count',
@@ -241,7 +235,7 @@ export function UserIPWindows({
         kind="user_ips"
         renderRows={(items, period) =>
           items.map((item) => (
-            <Card key={item.discord_id}>
+            <Card key={item.discord_id} className="review-ip">
               <h2>
                 {t('common.history.discord')}: {item.discord_id}
               </h2>
@@ -263,6 +257,7 @@ export function UserIPWindows({
                         type="button"
                         className="nb-btn nb-btn--secondary nb-btn--sm"
                         data-review-id={account.user_id}
+                        aria-label={`${scope.c.inspect} · ${scope.c.user} ${account.user_id}`}
                         onClick={() =>
                           inspect(account.user_id, { ...period, kind: account.call_kind })
                         }
@@ -276,36 +271,31 @@ export function UserIPWindows({
                     header: scope.c.kind,
                     cell: 'meta',
                     mobileLabel: scope.c.kind,
-                    render: (account) =>
-                      (
-                        ({
-                          total: scope.c.total,
-                          self: scope.c.self,
-                          charity: scope.c.charity,
-                          unclassified: scope.c.unclassified,
-                        }) as Record<string, string>
-                      )[account.call_kind] ?? account.call_kind,
+                    render: (account) => kindLabel(account.call_kind, scope.c),
                   },
                   {
                     key: 'count',
                     header: scope.c.count,
                     cell: 'meta',
                     mobileLabel: scope.c.count,
-                    render: (account) => account.requests,
+                    align: 'num',
+                    render: (account) => formatCount(account.requests).display,
                   },
                   {
                     key: 'dispatched',
                     header: scope.c.dispatched,
                     cell: 'meta',
                     mobileLabel: scope.c.dispatched,
-                    render: (account) => account.dispatched,
+                    align: 'num',
+                    render: (account) => formatCount(account.dispatched).display,
                   },
                   {
                     key: 'rejected',
                     header: scope.c.rejected,
                     cell: 'meta',
                     mobileLabel: scope.c.rejected,
-                    render: (account) => account.rejected,
+                    align: 'num',
+                    render: (account) => formatCount(account.rejected).display,
                   },
                   {
                     key: 'window',
@@ -319,7 +309,7 @@ export function UserIPWindows({
                     ? [
                         {
                           key: 'logs',
-                          header: t('common.audit.openLogs'),
+                          header: t('common.operations.logs.presentation.actions'),
                           cell: 'action' as const,
                           render: (account: UserIPs['accounts'][number]) => (
                             <Link

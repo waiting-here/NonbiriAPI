@@ -390,12 +390,30 @@
 .review-account-id button {
   flex-shrink: 0;
 }
+.review-ip td[data-column='kind'] {
+  white-space: nowrap;
+}
+.review-ip td[data-column='logs'] {
+  width: auto;
+  white-space: normal;
+  overflow-wrap: normal;
+  text-wrap: balance;
+}
+@container audit-results (width < 56rem) {
+  .review-ip .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
+}
 @container audit-results (width < 44rem) {
   .audit-page .nb-table-wrap {
     container: nb-card-table / inline-size;
   }
 }
 @container nb-card-table (width >= 0rem) {
+  .review-ip td[data-column='account']::before {
+    content: attr(data-label);
+    margin-inline-end: var(--nb-space-2);
+  }
   .audit-page .nb-table td[data-cell='meta'] {
     display: grid;
     grid-template-columns: min(10.5rem, 50%) minmax(0, 1fr);
