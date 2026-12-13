@@ -2401,7 +2401,7 @@
         "account_deleted": "Account deleted"
       },
       "donationOverviewTitle": "My donations",
-      "donationOverviewCount": "Showing {{visible}} of {{total}} keys",
+      "donationOverviewCount": "Keys shown ({{visible}} of {{total}})",
       "donationOverviewFilter": "Key status",
       "donationOverviewFilters": {
         "all": "All",
@@ -2462,7 +2462,7 @@
         "descriptionHelp": "This description is public. Keep keys out of it. If the model list is unavailable, you can list the model names here.",
         "selectedCount": "Selected keys ({{count}})",
         "donationCredit": "Donation credits",
-        "keyFacts": "{{total}} keys · {{available}} available",
+        "keyFacts": "Keys ({{total}}) · {{available}} available",
         "sourceDetails": "Sources and key status"
       },
       "ownerHistory": {

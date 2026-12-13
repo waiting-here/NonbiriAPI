@@ -1052,7 +1052,7 @@ for (const station of ['admin', 'user'] as const) {
     ).toBeVisible();
     await page.getByRole('button', { name: 'Start fetching', exact: true }).click();
     await expect(
-      page.getByText('Fetching complete · 1 keys processed', { exact: true }),
+      page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
     ).toBeVisible();
     expect(selections).toEqual([{ donation_id: null, cursor: null }]);
     expect(starts[0]).toContain('/donations/91/keys/9191/');
@@ -1065,17 +1065,17 @@ for (const station of ['admin', 'user'] as const) {
       .click();
     await page.getByRole('button', { name: 'Start fetching', exact: true }).click();
     await expect(
-      page.getByText('Fetching complete · 1 keys processed', { exact: true }),
+      page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
     ).toBeVisible();
     expect(selections.at(-1)).toEqual({ donation_id: '20', cursor: null });
     await page.getByRole('button', { name: 'Fetch model list', exact: true }).click();
     await expect(
-      page.getByText('Fetching complete · 1 keys processed', { exact: true }),
+      page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
     ).toHaveCount(2);
     expect(starts).toHaveLength(3);
     expect(starts[2]).toContain('/donations/20/keys/1019/');
     await page.getByText('Recent results (up to 100)', { exact: true }).last().click();
-    await expect(page.getByText('Fetched 0 models', { exact: false }).last()).toBeVisible();
+    await expect(page.getByText('Models fetched (0)', { exact: false }).last()).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);

@@ -187,7 +187,7 @@ describe('management history workflows', () => {
     expect(mocks.start).toHaveBeenCalledTimes(2);
     expect(mocks.start.mock.calls[1]?.slice(0, 2)).toEqual(mocks.start.mock.calls[0]?.slice(0, 2));
     expect(mocks.start.mock.calls[0]?.[0].cutoff_max_id).toBe('9007199254740993');
-    await screen.findByText('3 active operations retained');
+    await screen.findByText('Active operations kept (3)');
   });
   it('checks the target type before applying and shows the exact scope when collapsed', async () => {
     const { user } = await renderWithProviders(<ManagementHistory account="operator" />, {

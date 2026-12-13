@@ -972,7 +972,7 @@ test.describe('donation expiry in UTC', () => {
     const first = donations
       .locator('.economy-donation-summary')
       .filter({ has: page.getByRole('heading', { name: 'Donation #9', exact: true }) });
-    await expect(first.getByText('2 keys · 1 available', { exact: true })).toBeVisible();
+    await expect(first.getByText('Keys (2) · 1 available', { exact: true })).toBeVisible();
     await first.locator('.nb-fold > summary').filter({ hasText: 'Sources and key status' }).click();
     await expect(first.locator('.economy-status-stack')).toContainText('Available · 1');
     await expect(first.locator('.economy-status-stack')).toContainText(
@@ -981,7 +981,9 @@ test.describe('donation expiry in UTC', () => {
     await first.getByRole('link', { name: 'Manage', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'key-available…tail' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'key-blocked…tail' })).toBeVisible();
-    await page.getByRole('link', { name: userCopy.user.charity.backToDonations, exact: true }).click();
+    await page
+      .getByRole('link', { name: userCopy.user.charity.backToDonations, exact: true })
+      .click();
     await page.getByRole('tab', { name: 'History', exact: true }).click();
     const filter = page.getByRole('combobox', { name: 'Review status', exact: true });
     await filter.selectOption('expired');
@@ -995,7 +997,9 @@ test.describe('donation expiry in UTC', () => {
     await donations.getByRole('link', { name: 'Manage', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'key-ended…tail' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'key-available…tail' })).toHaveCount(0);
-    await page.getByRole('link', { name: userCopy.user.charity.backToDonations, exact: true }).click();
+    await page
+      .getByRole('link', { name: userCopy.user.charity.backToDonations, exact: true })
+      .click();
     await page.getByRole('tab', { name: 'Current donations', exact: true }).click();
     await expect(donations.locator('.economy-donation-summary')).toHaveCount(1);
 

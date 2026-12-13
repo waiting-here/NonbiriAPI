@@ -411,7 +411,7 @@ test('admin pending badge opens the shared queue and processing survives refresh
 
   await page.goto(`${ADMIN_ORIGIN}/charity`);
   const badge = page.getByRole('link', {
-    name: '1 donations awaiting shared follow-up',
+    name: 'Donations awaiting shared follow-up (1)',
     exact: true,
   });
   await expect(badge).toBeVisible();
@@ -459,7 +459,7 @@ test('admin pending badge opens the shared queue and processing survives refresh
   await expect(page.getByText(/Processed by an administrator/)).toBeVisible();
   await expect(
     page.getByRole('link', {
-      name: /donations awaiting shared follow-up/,
+      name: /Donations awaiting shared follow-up/,
     }),
   ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
