@@ -27,14 +27,17 @@ Each version entry describes its source and compatibility boundary; a release ta
 - [Measure active accounts](docs/activity-and-credits.md) by day, week, month or custom period. Combine services, games and activities without counting anyone twice. Include sign-in when needed. Reports show totals only. Removing an account severs its link to the counts, which expire after 400 site days.
 - Review low-activity cleanup separately from participation. Distinguish actual changes, protected accounts and dry runs.
 - Compare net issuance with wallet changes in the read-only credit audit. Follow a spike to the contributing activities and their ledger entries. See the current balance distribution alongside the selected period.
+- [Manage platform balances](docs/activity-and-credits.md) for both currencies. The platform keeps existing balances. New regular charity fees default to 0% retained. Unretained fees and collected penalties are retired in batches. Optionally reserve general credits for deliveries and limited codes from a capped award fund.
 - Search level 5 steward permissions, review presets and undo individual changes to grants, donation scope or limits. From a request log, follow a donated key to its bound model and return through the same views.
 - Search game settings by task, check current and edited values side by side, and review schedules and reward budgets before saving an event. Search draw templates by character or title.
 - Find newly linked accounts in the shared-browser audit. Search within your permissions, sort by additions, activity or group size and return from an account to the same group.
-- Inspect SQLite page use and sidecar sizes with [the lightweight size report](docs/database-upgrades.md#how-much-disk-space-is-available-for-the-upgrade). Background cleanup identifies the activity that failed. Lake Notes uses its indexes to find expired records in batches.
+- Inspect SQLite page use and sidecar sizes with [the lightweight size report](docs/database-upgrades.md#how-much-disk-space-is-available-for-the-upgrade). [Compact a converted database](docs/database-upgrades.md#returning-free-pages-to-the-filesystem) on the upgrade host to return unused space.
+- See which cleanup task failed, when it will retry and whether it has recovered. Expire old settled requests without losing 400-day charity or donation records. Group abuse review observations by account and minute and report gaps when storage fills.
 - Upgrade saved assistant defaults and active donation receipts offline. Batch ledger recovery checks, verify transferred database images in one pass and share immutable artwork between build outputs.
 
 ### Games and artwork
 
+- Reduce the space used by Lake Notes casts and replay receipts. Keep the same save frequency, checkpoint responses and bait refunds.
 - Blue Whale now goes to A20. Each challenge mode adds three reward bands. Earn two new A20 honors and [claim 10 donation credits per honor](docs/api-contract.md#blue-whale-test), including earlier unlocks. Open a badge marked with a red dot and claim it once. These rewards leave both wallets unchanged.
 - Blue Whale adds return cables, steam, shield waves, a chip-stealing courier and six chip tiers. Ink trails join across tiles. At A5–A20 a danger district starts immediately. The district changes every 30 seconds with a five-second warning. The pause menu and upgrade cards explain every level and highlight the current one.
 - A failed replacement purchase preserves the saved voyage. Players see higher fares before being charged. Space dodges during play and leaves the result screen open. Filter leaderboard results through A20.
