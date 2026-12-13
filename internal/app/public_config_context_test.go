@@ -3,9 +3,12 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,25 +17,82 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
-func TestPublicBootstrapCancellationReleasesPoolWait(t *testing.T) {
+func openBootstrapStore(t *testing.T) *db.Store {
+	t.Helper()
 	vault, err := secret.New(make([]byte, secret.MasterKeyBytes))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer vault.Close()
+	t.Cleanup(func() { vault.Close() })
 	path := filepath.Join(t.TempDir(), "bootstrap.db")
 	dbfixture.Materialize(t, path, vault)
 	store, err := db.Open(path, vault)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { store.Close() })
+	return store
+}
 
+func TestFreshSiteConfigView(t *testing.T) {
+	store := openBootstrapStore(t)
+	legal := []string{"legal_terms_override_zh", "legal_terms_override_en", "legal_privacy_override_zh", "legal_privacy_override_en"}
+	for _, key := range legal {
+		if err := store.SetSiteConfigValue(key, strings.Repeat(key+"\n", 1024)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := freshSafeMux(auditConfig(), store)
+	read := func(path string) map[string]any {
+		t.Helper()
+		rec := testHTTPResponse(t, handler, http.MethodGet, auditUserHost, path)
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: status %d, cache %q", path, rec.Code, rec.Header().Get("Cache-Control"))
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &fields); err != nil {
+			t.Fatal(err)
+		}
+		return fields
+	}
+	full := read("/api/config")
+	for _, key := range legal {
+		if full[key] != strings.Repeat(key+"\n", 1024) {
+			t.Fatalf("full response lost %s", key)
+		}
+		delete(full, key)
+	}
+	if site := read("/api/config?view=site"); !maps.Equal(site, full) || len(site) != 9 {
+		t.Fatal("site response must omit only the four legal overrides")
+	}
+	for _, query := range []string{"", "view", "view=", "view=other", "view=site&view=site", "view=site&other=1", "view=site&", "view=site%"} {
+		rec := testHTTPResponse(t, handler, http.MethodGet, auditUserHost, "/api/config?"+query)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("query %q: status %d", query, rec.Code)
+		}
+	}
+	for _, tc := range []struct {
+		method, body string
+		want         int
+	}{
+		{http.MethodGet, "{}", http.StatusBadRequest},
+		{http.MethodPost, "", http.StatusMethodNotAllowed},
+	} {
+		rec := testApplicationRequest(t, handler, tc.method, auditUserHost, "/api/config?view=site", tc.body, nil, nil)
+		if rec.Code != tc.want {
+			t.Errorf("%s with body %q: status %d", tc.method, tc.body, rec.Code)
+		}
+	}
+}
+
+func TestPublicBootstrapCancellationReleasesPoolWait(t *testing.T) {
+	store := openBootstrapStore(t)
 	for _, endpoint := range []struct {
 		path  string
 		serve func(*db.Store, http.ResponseWriter, *http.Request)
 	}{
 		{"/api/config", servePublicConfig},
+		{"/api/config?view=site", servePublicConfig},
 		{"/admin/api/branding", servePublicBranding},
 	} {
 		t.Run(endpoint.path, func(t *testing.T) {

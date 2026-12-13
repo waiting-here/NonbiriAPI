@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Fold } from '@shared/components/ui';
+import type { useLegalConfig } from '@shared/query/publicConfig';
+import { LoadingState, PageHeader } from '@shared/components/States';
+import { Button, Fold, Note } from '@shared/components/ui';
+import { LegalSections } from './LegalSections';
 import './legal-layout.css';
 
 interface Heading {
@@ -14,13 +17,68 @@ export function LegalParagraphs({ children }: { children: string }) {
   return children.split('\n\n').map((text, index) => <p key={index}>{text}</p>);
 }
 
-export function LegalLayout({
-  documentKey,
-  children,
-}: {
+interface DocumentProps {
   documentKey: 'privacy' | 'terms';
   children: ReactNode;
+}
+
+const documentCopy = {
+  privacy: {
+    title: 'user.legal.privacy.title',
+    intro: 'user.legal.privacy.intro',
+    notice: 'user.legal.privacy.notice',
+  },
+  terms: {
+    title: 'user.legal.terms.title',
+    intro: 'user.legal.terms.intro',
+    notice: 'user.legal.terms.notice',
+  },
+};
+
+export function LegalDocument({
+  documentKey,
+  children,
+  config,
+  override,
+  authoritativeName,
+}: DocumentProps & {
+  config: ReturnType<typeof useLegalConfig>;
+  override: string | undefined;
+  authoritativeName: string;
 }) {
+  const { t } = useTranslation();
+  const { data } = config;
+  const copy = documentCopy[documentKey];
+  return (
+    <article className="page legal-copy nb-stack">
+      <PageHeader
+        eyebrow={data?.siteName || t('app.name')}
+        title={t(copy.title)}
+        description={override === '' ? t(copy.intro) : undefined}
+      />
+      {config.isError && !config.isFetching && (
+        <Note
+          tone={data ? 'warn' : 'bad'}
+          action={<Button onClick={() => void config.refetch()}>{t('common.retry')}</Button>}
+        >
+          {t(data ? 'user.legal.refreshFailed' : 'user.legal.loadFailed')}
+        </Note>
+      )}
+      {!data && !config.isError && <LoadingState />}
+      {override === '' && <Note>{t(copy.notice)}</Note>}
+      {authoritativeName && (
+        <Note>{t('user.legal.authoritativeNotice', { locale: authoritativeName })}</Note>
+      )}
+      {override !== undefined && (
+        <LegalLayout documentKey={documentKey}>
+          {override === '' ? children : <LegalSections override={override} />}
+        </LegalLayout>
+      )}
+    </article>
+  );
+}
+
+export function LegalLayout({ documentKey, children }: DocumentProps) {
   const { t, i18n } = useTranslation();
   const body = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);

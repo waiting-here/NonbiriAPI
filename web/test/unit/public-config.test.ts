@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { isPublicLogoURL, normalizePublicConfig } from '../../src/shared/query/publicConfig';
+import {
+  isPublicLogoURL,
+  normalizePublicConfig,
+  normalizeSiteConfig,
+} from '../../src/shared/query/publicConfig';
 
 const VALID_CONFIG = {
   site_name: 'NonbiriAPI',
@@ -18,6 +22,18 @@ const VALID_CONFIG = {
 } as const;
 
 describe('public bootstrap contract', () => {
+  test('allows missing legal documents only in the site view and still requires its fields', () => {
+    const site = Object.fromEntries(
+      Object.entries(VALID_CONFIG).filter(([key]) => !key.includes('_override_')),
+    );
+    expect(normalizeSiteConfig(site)).toEqual(normalizeSiteConfig(VALID_CONFIG));
+    expect(normalizeSiteConfig(site)).not.toHaveProperty('legalTermsOverrideEn');
+    expect(() => normalizePublicConfig(site)).toThrow(/invalid public configuration/i);
+    for (const key of Object.keys(site)) {
+      expect(() => normalizeSiteConfig({ ...site, [key]: undefined })).toThrow();
+    }
+  });
+
   test('normalizes the known fields, including the announcement epoch', () => {
     expect(normalizePublicConfig(VALID_CONFIG)).toEqual({
       siteName: 'NonbiriAPI',

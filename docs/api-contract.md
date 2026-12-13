@@ -540,7 +540,8 @@ Personal requests reserve no general credits and remain available with a negativ
 
 | Method and path | Request / response |
 | --- | --- |
-| `GET /api/config` | Anonymous safe bootstrap: site name/logo, donation notices, four legal overrides, authoritative locale, maintenance/registration state, announcement epoch. |
+| `GET /api/config` | Anonymous. Returns the site name and logo, donation notices, four legal overrides, authoritative locale, maintenance and registration state, artwork policy and announcement epoch. Available during maintenance. |
+| `GET /api/config?view=site` | Same access and fields, except the four `legal_privacy_override_{zh,en}` and `legal_terms_override_{zh,en}` strings are omitted. Both forms return `Cache-Control: no-store`. Only the exact query `view=site` or no query is accepted. Repeated or additional parameters and request bodies return HTTP 400. |
 | `GET /api/auth/discord/start` | Anonymous; optional server-issued return route; 302 to Discord after IP admission. |
 | `GET /api/auth/discord/callback` | OAuth `code,state`; atomically signs in or creates an allowed account, then redirects to the bound route. A forbidden account instead receives a no-store redirect to `/access-denied`, without a new session; ordinary API authorization failures remain JSON 403 responses. |
 | `GET /api/session`, `GET /api/me` | Current `UserEnvelope`; the shapes are identical. |

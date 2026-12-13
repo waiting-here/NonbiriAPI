@@ -177,7 +177,7 @@ The administrator station exposes the following authoritative keys. Unknown keys
 | `game_{game}_{mode}_rake_{platform,welfare,thursday}_bp` | integer `[0,9999]` | each `0`; the three rates must sum below 10000 and apply only to the losing entry |
 | `site_name` | non-empty text, ≤256 bytes | display name; frontend falls back when unset |
 | `site_logo_url` | text, ≤2048 bytes, blank allowed | display image URL; blank uses the default mark |
-| `artwork_r18_disabled` | boolean | `true`; disables R-18 built-in artwork, preserving collections and saved preferences. Administrator-only writes; the same boolean is included in both public configuration projections |
+| `artwork_r18_disabled` | boolean | `true`; disables R-18 built-in artwork, preserving collections and saved preferences. Administrator-only writes; the same boolean is included in both user views and the authenticated admin response |
 | `announcement_epoch` | read-only opaque ID | generated for each fresh database and used to isolate announcement caches |
 | `legal_privacy_override_zh`, `legal_privacy_override_en` | multiline text, ≤65536 bytes each | blank uses the embedded privacy template |
 | `legal_terms_override_zh`, `legal_terms_override_en` | multiline text, ≤65536 bytes each | blank uses the embedded terms template |
@@ -316,7 +316,11 @@ Mainstream channels are managed through `/admin/api/mainstream-channels`, not `s
 
 RPM and concurrency settings update the shared in-process controllers immediately. The operation selects the light or heavy concurrency pool before reading the request body. Bounded model classification then selects personal or charity accounting. Charity calls check their class-specific charity cap first, then both the combined per-user global and site-wide caps; personal calls use the latter two. Changing limits preserves active permits and existing RPM events, including restored identity windows. A concurrency refusal creates no RPM hit or automatic penalty. Resource-count caps are read transactionally on each create. Display, legal, donation guidance, registration, OAuth admission, maintenance, Connector defaults, activities, reports, and game values are read from the database without rebuilding; responses are `no-store`. The site timezone offset carries no runtime singleton: consumers resolve it per transaction and fail closed when it is unset.
 
-`GET /api/config` exposes only the display/legal values, the two donation notices, `maintenance_mode`, `registration_open`, `artwork_r18_disabled`, and `announcement_epoch`. The admin-host bootstrap endpoint exposes the same safe projection after administrator authentication. Neither exposes operational rate limits, Discord gate IDs, alert preferences, or secrets.
+The user site loads `GET /api/config?view=site` for the site name and logo, donation notices, `legal_authoritative_locale`, `maintenance_mode`, `registration_open`, `artwork_r18_disabled` and `announcement_epoch`. This view omits all four legal documents.
+
+Privacy and Terms share a separate request to `GET /api/config`, which also returns the four override strings. An empty string for the selected document and language selects the embedded template. If loading fails, readers can retry. If a refresh fails, the last successfully loaded version stays visible with a warning. Both user endpoints are available anonymously, including during maintenance.
+
+The admin host still serves the full projection at `GET /admin/api/config` after administrator authentication. These responses exclude operational rate limits, Discord gate IDs, alert preferences and secrets.
 
 ## What requires a rebuild or code change
 

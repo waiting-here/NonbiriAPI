@@ -3383,16 +3383,12 @@ describe('experimental policy and charity controls', () => {
       { method: 'GET', path: '/api/session', body: session },
       {
         method: 'GET',
-        path: '/api/config',
+        path: '/api/config?view=site',
         body: {
           site_name: 'NonbiriAPI',
           site_logo_url: '',
           charity_donation_notice_zh: '',
           charity_donation_notice_en: '',
-          legal_privacy_override_zh: '',
-          legal_privacy_override_en: '',
-          legal_terms_override_zh: '',
-          legal_terms_override_en: '',
           legal_authoritative_locale: '',
           maintenance_mode: false,
           registration_open: true,
@@ -3478,16 +3474,12 @@ describe('experimental policy and charity controls', () => {
         window.location.origin,
       );
       if (requestURL.pathname === '/api/session') return jsonResponse(session);
-      if (requestURL.pathname === '/api/config')
+      if (requestURL.pathname === '/api/config' && requestURL.search === '?view=site')
         return jsonResponse({
           site_name: 'NonbiriAPI',
           site_logo_url: '',
           charity_donation_notice_zh: '',
           charity_donation_notice_en: '',
-          legal_privacy_override_zh: '',
-          legal_privacy_override_en: '',
-          legal_terms_override_zh: '',
-          legal_terms_override_en: '',
           legal_authoritative_locale: '',
           maintenance_mode: false,
           registration_open: true,

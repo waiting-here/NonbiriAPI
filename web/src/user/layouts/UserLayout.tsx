@@ -259,9 +259,8 @@ export function UserLayout() {
   const inMaintenance = config.data?.maintenanceMode === true;
   const isStandalonePublicRoute = USER_PUBLIC_SHELL_PATHS.has(location.pathname);
   if (isStandalonePublicRoute) {
-    // Legal and explicit public status routes keep a compact shell even when
-    // the bootstrap is pending/failed. Their pages provide built-in legal or
-    // status copy and never need the signed-in navigation.
+    // Public routes stay usable while the site shell loads. Legal pages
+    // independently confirm whether the instance has published its own text.
     const sessionClosed = logoutRequested || session.data === null;
     return (
       <PublicShell languageControl={accountLanguage} siteName={siteName} siteLogoURL={siteLogoURL}>

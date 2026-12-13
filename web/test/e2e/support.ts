@@ -498,27 +498,39 @@ export async function mockPublicConfig(
       body: { site_name: 'Fixture Site', site_logo_url: '' },
     });
   }
+  const body = {
+    site_name: 'Fixture Site',
+    site_logo_url: '',
+    charity_donation_notice_zh: '',
+    charity_donation_notice_en: '',
+    legal_privacy_override_zh: '',
+    legal_privacy_override_en: '',
+    legal_terms_override_zh: '',
+    legal_terms_override_en: '',
+    legal_authoritative_locale: '',
+    maintenance_mode: false,
+    registration_open: true,
+    artwork_r18_disabled: true,
+    announcement_epoch: 'b1e_AAAAAAAAAAAAAAAAAAAAAA',
+    ...overrides,
+  };
   await mockJson(page, {
     origin: station === 'admin' ? ADMIN_ORIGIN : USER_ORIGIN,
     method: 'GET',
     path: station === 'admin' ? '/admin/api/config' : '/api/config',
-    body: {
-      site_name: 'Fixture Site',
-      site_logo_url: '',
-      charity_donation_notice_zh: '',
-      charity_donation_notice_en: '',
-      legal_privacy_override_zh: '',
-      legal_privacy_override_en: '',
-      legal_terms_override_zh: '',
-      legal_terms_override_en: '',
-      legal_authoritative_locale: '',
-      maintenance_mode: false,
-      registration_open: true,
-      artwork_r18_disabled: true,
-      announcement_epoch: 'b1e_AAAAAAAAAAAAAAAAAAAAAA',
-      ...overrides,
-    },
+    body,
   });
+  if (station === 'user') {
+    const site = Object.fromEntries(
+      Object.entries(body).filter(([key]) => !/^legal_(privacy|terms)_override_/.test(key)),
+    );
+    await mockJson(page, {
+      origin: USER_ORIGIN,
+      method: 'GET',
+      path: '/api/config?view=site',
+      body: site,
+    });
+  }
 }
 
 export async function useNarrowReducedMotion(page: Page): Promise<void> {

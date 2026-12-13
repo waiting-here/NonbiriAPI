@@ -24,7 +24,7 @@ it('preserves a full diagnostic and truncates longer UTF-8 text at a character b
 
 it('refreshes the artwork policy on return only when public configuration is stale', () => {
   const client = createQueryClient();
-  const key = ['public-config', '/api/config'];
+  const key = ['public-config', '/api/config?view=site'];
   const data = { artworkR18Disabled: false };
   client.setQueryData(key, data);
   const observer = new QueryObserver(client, publicConfigOptions());

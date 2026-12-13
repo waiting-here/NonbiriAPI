@@ -2049,6 +2049,8 @@
       "nav": "账号"
     },
     "legal": {
+      "loadFailed": "暂时无法读取本站发布的正文。",
+      "refreshFailed": "暂时无法检查更新，以下是上次成功加载的版本。",
       "authoritativeNotice": "如不同语言版本有冲突，以{{locale}}版本为准。",
       "localeName": {
         "zh": "中文",

@@ -10,10 +10,6 @@ const publicConfig = {
   site_logo_url: '',
   charity_donation_notice_zh: '',
   charity_donation_notice_en: '',
-  legal_privacy_override_zh: '',
-  legal_privacy_override_en: '',
-  legal_terms_override_zh: '',
-  legal_terms_override_en: '',
   legal_authoritative_locale: '',
   maintenance_mode: false,
   registration_open: true,
@@ -35,7 +31,7 @@ beforeEach(() => {
 describe('route error recovery shell', () => {
   test('uses a safe station home link for 403/404', async () => {
     mockedRouteError.mockReturnValue(new ApiError('forbidden', 'raw implementation detail', 403));
-    installJsonFetchFixtures([{ method: 'GET', path: '/api/config', body: publicConfig }]);
+    installJsonFetchFixtures([{ method: 'GET', path: '/api/config?view=site', body: publicConfig }]);
     await renderWithProviders(<RouteErrorPage station="user" />, { station: 'user' });
 
     expect(screen.getByRole('heading', { name: 'Access not allowed' })).toBeInTheDocument();
@@ -47,7 +43,7 @@ describe('route error recovery shell', () => {
 
   test('gives 500/render/network a bounded reload action', async () => {
     mockedRouteError.mockReturnValue(new ApiError('internal', 'raw server detail', 500));
-    installJsonFetchFixtures([{ method: 'GET', path: '/api/config', body: publicConfig }]);
+    installJsonFetchFixtures([{ method: 'GET', path: '/api/config?view=site', body: publicConfig }]);
     await renderWithProviders(<RouteErrorPage station="user" />, { station: 'user' });
 
     expect(screen.getByRole('heading', { name: 'Service error' })).toBeInTheDocument();
@@ -57,7 +53,7 @@ describe('route error recovery shell', () => {
 
   test('renders an explicit maintenance error in the same public shell without a misleading reload', async () => {
     mockedRouteError.mockReturnValue(new ApiError('maintenance', 'raw maintenance detail', 503));
-    installJsonFetchFixtures([{ method: 'GET', path: '/api/config', body: publicConfig }]);
+    installJsonFetchFixtures([{ method: 'GET', path: '/api/config?view=site', body: publicConfig }]);
     await renderWithProviders(<RouteErrorPage station="user" />, { station: 'user' });
 
     expect(screen.getByRole('heading', { name: 'Under maintenance' })).toBeInTheDocument();
@@ -74,7 +70,7 @@ describe('route error recovery shell', () => {
     mockedRouteError.mockReturnValue(
       new ApiError('service_unavailable', 'raw unavailable detail', 503),
     );
-    installJsonFetchFixtures([{ method: 'GET', path: '/api/config', body: publicConfig }]);
+    installJsonFetchFixtures([{ method: 'GET', path: '/api/config?view=site', body: publicConfig }]);
     await renderWithProviders(<RouteErrorPage station="user" />, { station: 'user' });
 
     expect(screen.getByRole('heading', { name: 'Service error' })).toBeInTheDocument();

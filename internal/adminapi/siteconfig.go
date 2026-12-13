@@ -898,24 +898,27 @@ func validateSiteConfigValue(key string, raw json.RawMessage) (string, httperr.E
 	return "", httperr.New(httperr.CodeNotFound, "configuration key not found")
 }
 
-// PublicConfig is the closed, display-safe bootstrap DTO shared by the public
-// and administrator stations. A concrete struct, rather than a generic map,
-// makes adding an operational site-config key to the public wire an explicit
-// contract change.
-type PublicConfig struct {
+// PublicSiteConfig is the display-safe projection needed on every user page.
+type PublicSiteConfig struct {
 	SiteName                 string `json:"site_name"`
 	SiteLogoURL              string `json:"site_logo_url"`
 	CharityDonationNoticeZh  string `json:"charity_donation_notice_zh"`
 	CharityDonationNoticeEn  string `json:"charity_donation_notice_en"`
-	LegalPrivacyOverrideZh   string `json:"legal_privacy_override_zh"`
-	LegalPrivacyOverrideEn   string `json:"legal_privacy_override_en"`
-	LegalTermsOverrideZh     string `json:"legal_terms_override_zh"`
-	LegalTermsOverrideEn     string `json:"legal_terms_override_en"`
 	LegalAuthoritativeLocale string `json:"legal_authoritative_locale"`
 	MaintenanceMode          bool   `json:"maintenance_mode"`
 	RegistrationOpen         bool   `json:"registration_open"`
 	ArtworkR18Disabled       bool   `json:"artwork_r18_disabled"`
 	AnnouncementEpoch        string `json:"announcement_epoch"`
+}
+
+// PublicConfig includes the complete legal text for the document pages and
+// the authenticated administrator bootstrap. Both responses stay flat.
+type PublicConfig struct {
+	PublicSiteConfig
+	LegalPrivacyOverrideZh string `json:"legal_privacy_override_zh"`
+	LegalPrivacyOverrideEn string `json:"legal_privacy_override_en"`
+	LegalTermsOverrideZh   string `json:"legal_terms_override_zh"`
+	LegalTermsOverrideEn   string `json:"legal_terms_override_en"`
 }
 
 func publicConfigString(values map[string]string, key string) string {
@@ -928,24 +931,27 @@ func publicConfigBool(values map[string]string, key string) bool {
 	return value
 }
 
-func buildPublicConfig(values map[string]string) PublicConfig {
-	if values == nil {
-		values = map[string]string{}
-	}
-	return PublicConfig{
+func buildPublicSiteConfig(values map[string]string) PublicSiteConfig {
+	return PublicSiteConfig{
 		SiteName:                 publicConfigString(values, KeySiteName),
 		SiteLogoURL:              publicConfigString(values, KeySiteLogoURL),
 		CharityDonationNoticeZh:  publicConfigString(values, KeyCharityDonationNoticeZh),
 		CharityDonationNoticeEn:  publicConfigString(values, KeyCharityDonationNoticeEn),
-		LegalPrivacyOverrideZh:   publicConfigString(values, KeyLegalPrivacyOverrideZh),
-		LegalPrivacyOverrideEn:   publicConfigString(values, KeyLegalPrivacyOverrideEn),
-		LegalTermsOverrideZh:     publicConfigString(values, KeyLegalTermsOverrideZh),
-		LegalTermsOverrideEn:     publicConfigString(values, KeyLegalTermsOverrideEn),
 		LegalAuthoritativeLocale: publicConfigString(values, KeyLegalAuthoritativeLocale),
 		MaintenanceMode:          publicConfigBool(values, KeyMaintenanceMode),
 		RegistrationOpen:         publicConfigBool(values, KeyRegistrationOpen),
 		ArtworkR18Disabled:       publicConfigBool(values, KeyArtworkR18Disabled),
 		AnnouncementEpoch:        publicConfigString(values, KeyAnnouncementEpoch),
+	}
+}
+
+func buildPublicConfig(values map[string]string) PublicConfig {
+	return PublicConfig{
+		PublicSiteConfig:       buildPublicSiteConfig(values),
+		LegalPrivacyOverrideZh: publicConfigString(values, KeyLegalPrivacyOverrideZh),
+		LegalPrivacyOverrideEn: publicConfigString(values, KeyLegalPrivacyOverrideEn),
+		LegalTermsOverrideZh:   publicConfigString(values, KeyLegalTermsOverrideZh),
+		LegalTermsOverrideEn:   publicConfigString(values, KeyLegalTermsOverrideEn),
 	}
 }
 
@@ -958,12 +964,25 @@ func ReadPublicConfig(store *db.Store) (PublicConfig, error) {
 	return ReadPublicConfigContext(context.Background(), store)
 }
 
+func publicConfigValues(ctx context.Context, store *db.Store) (map[string]string, error) {
+	if store == nil {
+		return nil, nil
+	}
+	return store.GetAllSiteConfigValuesContext(ctx)
+}
+
+// ReadPublicSiteConfigContext skips processing the four legal documents.
+func ReadPublicSiteConfigContext(ctx context.Context, store *db.Store) (PublicSiteConfig, error) {
+	values, err := publicConfigValues(ctx, store)
+	if err != nil {
+		return PublicSiteConfig{}, err
+	}
+	return buildPublicSiteConfig(values), nil
+}
+
 // ReadPublicConfigContext stops waiting for the read pool when the caller leaves.
 func ReadPublicConfigContext(ctx context.Context, store *db.Store) (PublicConfig, error) {
-	if store == nil {
-		return buildPublicConfig(nil), nil
-	}
-	values, err := store.GetAllSiteConfigValuesContext(ctx)
+	values, err := publicConfigValues(ctx, store)
 	if err != nil {
 		return PublicConfig{}, err
 	}

@@ -2,25 +2,19 @@ import { queryOptions, useQuery } from '@tanstack/react-query';
 import { ApiError, apiFetch } from './http';
 import { asRecord, type UnknownRecord } from './normalize';
 
-// Display-only public site configuration. The backend /api/config endpoint
-// projects a strict allowlist (site identity, donation guidance, legal
-// overrides, and station state) and
-// never carries secrets. The browser projects known fields and requires their
+// The site view omits the four legal documents. The full view always
+// includes them, even if empty. Both require the expected fields and
 // types, so missing state cannot silently become maintenance=false. The
 // logo URL is additionally constrained to public HTTPS so a misconfigured or
 // hostile value can never become a javascript:/data: vector when rendered
 // into an <img src>. Credentials in a configured URL are also rejected
 // because the browser must never send them to a branding host.
 
-export interface PublicConfig {
+export interface SiteConfig {
   siteName: string;
   siteLogoURL: string;
   charityDonationNoticeZh: string;
   charityDonationNoticeEn: string;
-  legalPrivacyOverrideZh: string;
-  legalPrivacyOverrideEn: string;
-  legalTermsOverrideZh: string;
-  legalTermsOverrideEn: string;
   legalAuthoritativeLocale: 'zh' | 'en' | '';
   maintenanceMode: boolean;
   registrationOpen: boolean;
@@ -28,19 +22,18 @@ export interface PublicConfig {
   announcementEpoch: string;
 }
 
+export interface PublicConfig extends SiteConfig {
+  legalPrivacyOverrideZh: string;
+  legalPrivacyOverrideEn: string;
+  legalTermsOverrideZh: string;
+  legalTermsOverrideEn: string;
+}
+
 const MAX_LEGAL_OVERRIDE = 65536;
 const MAX_DONATION_NOTICE = 8192;
 const MAX_SITE_NAME = 256;
 const MAX_LOGO_URL = 2048;
-const PUBLIC_CONFIG_KEYS = new Set([
-  'site_name',
-  'site_logo_url',
-  'charity_donation_notice_zh',
-  'charity_donation_notice_en',
-  'legal_privacy_override_zh',
-  'legal_privacy_override_en',
-  'legal_terms_override_zh',
-  'legal_terms_override_en',
+const NON_TEXT_KEYS = new Set([
   'legal_authoritative_locale',
   'maintenance_mode',
   'registration_open',
@@ -73,7 +66,12 @@ function requiredText(
   multiline = false,
 ): string {
   const value = record[key];
-  if (typeof value !== 'string' || byteLength(value) > maxBytes) invalidPublicConfig();
+  if (
+    !Object.prototype.hasOwnProperty.call(record, key) ||
+    typeof value !== 'string' ||
+    byteLength(value) > maxBytes
+  )
+    invalidPublicConfig();
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
     const allowedWhitespace =
@@ -104,14 +102,10 @@ export function isPublicLogoURL(
   }
 }
 
-// Multiline legal override text preserves newlines/tabs (operators author
-// multi-paragraph documents) while dropping other control characters. This
-// mirrors the backend multiline bound; the value is rendered as text nodes
-// only, so it cannot become an HTML injection vector.
-export function normalizePublicConfig(payload: unknown): PublicConfig {
+export function normalizeSiteConfig(payload: unknown): SiteConfig {
   const record = asRecord(payload);
   if (!record) invalidPublicConfig();
-  for (const key of PUBLIC_CONFIG_KEYS) {
+  for (const key of NON_TEXT_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(record, key)) invalidPublicConfig();
   }
   const rawLogo = requiredText(record, 'site_logo_url', MAX_LOGO_URL);
@@ -152,6 +146,19 @@ export function normalizePublicConfig(payload: unknown): PublicConfig {
       MAX_DONATION_NOTICE,
       true,
     ),
+    legalAuthoritativeLocale: legalAuthoritativeLocale as 'zh' | 'en' | '',
+    maintenanceMode: record.maintenance_mode,
+    registrationOpen: record.registration_open,
+    artworkR18Disabled: record.artwork_r18_disabled,
+    announcementEpoch: record.announcement_epoch,
+  };
+}
+
+export function normalizePublicConfig(payload: unknown): PublicConfig {
+  const record = asRecord(payload);
+  if (!record) invalidPublicConfig();
+  return {
+    ...normalizeSiteConfig(record),
     legalPrivacyOverrideZh: requiredText(
       record,
       'legal_privacy_override_zh',
@@ -166,22 +173,17 @@ export function normalizePublicConfig(payload: unknown): PublicConfig {
     ),
     legalTermsOverrideZh: requiredText(record, 'legal_terms_override_zh', MAX_LEGAL_OVERRIDE, true),
     legalTermsOverrideEn: requiredText(record, 'legal_terms_override_en', MAX_LEGAL_OVERRIDE, true),
-    legalAuthoritativeLocale: legalAuthoritativeLocale as 'zh' | 'en' | '',
-    maintenanceMode: record.maintenance_mode,
-    registrationOpen: record.registration_open,
-    artworkR18Disabled: record.artwork_r18_disabled,
-    announcementEpoch: record.announcement_epoch,
   };
 }
 
-export function publicConfigOptions(path = '/api/config') {
+function configOptions<T>(path: string, normalize: (payload: unknown) => T) {
   return queryOptions({
     queryKey: ['public-config', path] as const,
     queryFn: async ({ signal }) => {
       const payload = await apiFetch<unknown>(path, { signal });
       if (payload === undefined)
         throw new ApiError('invalid_response', 'The server returned an invalid response.', 200);
-      return normalizePublicConfig(payload);
+      return normalize(payload);
     },
     // Recheck the artwork policy when returning to a stale tab without polling.
     staleTime: 60_000,
@@ -190,6 +192,18 @@ export function publicConfigOptions(path = '/api/config') {
   });
 }
 
-export function usePublicConfig(enabled = true, path = '/api/config') {
+export function publicConfigOptions(path?: '/admin/api/config') {
+  return configOptions<SiteConfig>(
+    path ?? '/api/config?view=site',
+    path ? normalizePublicConfig : normalizeSiteConfig,
+  );
+}
+
+export function usePublicConfig(enabled = true, path?: '/admin/api/config') {
   return useQuery({ ...publicConfigOptions(path), enabled });
+}
+
+// The two documents share one multilingual snapshot, separate from the site shell.
+export function useLegalConfig() {
+  return useQuery({ ...configOptions('/api/config', normalizePublicConfig), retry: false });
 }

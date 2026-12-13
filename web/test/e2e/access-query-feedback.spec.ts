@@ -166,7 +166,7 @@ test('loads public site configuration while the home page module is still downlo
     await route.continue();
   });
   const config = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === '/api/config',
+    (response) => response.url() === USER_ORIGIN + '/api/config?view=site',
   );
   try {
     await page.goto(USER_ORIGIN + '/', { waitUntil: 'commit' });
@@ -174,5 +174,46 @@ test('loads public site configuration while the home page module is still downlo
     expect((await config).ok()).toBe(true);
   } finally {
     download.release();
+  }
+});
+
+test('the public shell fetches only site data and shares one legal request across footer links', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'anonymous');
+  await mockPublicConfig(page, 'user', {
+    maintenance_mode: true,
+    legal_privacy_override_en: 'Privacy on this site',
+    legal_terms_override_en: 'Terms on this site',
+  });
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.origin === USER_ORIGIN && url.pathname === '/api/config') reads.push(url.search);
+  });
+  const delayed = deferred();
+  const full = page.waitForRequest(USER_ORIGIN + '/api/config');
+  await page.route(USER_ORIGIN + '/api/config', async (route) => {
+    await delayed.promise;
+    await route.fallback();
+  });
+  try {
+    await page.goto(USER_ORIGIN + '/maintenance');
+    const footer = page.getByRole('contentinfo');
+    await expect(footer.getByRole('link', { name: 'Privacy' })).toBeVisible();
+    expect(reads).toEqual(['?view=site']);
+    await footer.getByRole('link', { name: 'Privacy' }).click();
+    await full;
+    await expect(page.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
+    await expect(page.locator('.legal-layout__body')).toHaveCount(0);
+    await expect(page.getByText(/Deployment template/)).toHaveCount(0);
+    delayed.release();
+    await expect(page.getByText('Privacy on this site')).toBeVisible();
+    await footer.getByRole('link', { name: 'Terms' }).click();
+    await expect(page.getByText('Terms on this site')).toBeVisible();
+    expect(reads).toEqual(['?view=site', '']);
+  } finally {
+    delayed.release();
   }
 });
