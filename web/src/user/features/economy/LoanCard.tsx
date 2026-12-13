@@ -249,6 +249,12 @@ export function LoanCard({
               <section id="loan-quote-details" className="loan-details">
                 <p>{text(loanReasons[reason][0], loanReasons[reason][1])}</p>
                 <LoanFacts loan={quote.value} projection="owner" />
+                <p>
+                  {text(
+                    '确认时游戏积分到账，通用积分同时扣给平台。余额为负时，后续收入会抵扣欠款，无需另还。',
+                    'The platform sends game credits and takes general credits when you confirm. Future earnings cover any negative balance automatically.',
+                  )}
+                </p>
               </section>
             ) : null}
             {conflict ? (

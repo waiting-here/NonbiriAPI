@@ -11,7 +11,14 @@ import { SimplePager } from '@shared/operations/SimplePager';
 import { useRetainedQueryData } from '@shared/query/useRetainedQueryData';
 import { useAdminSession } from '../../data';
 import { getOperations, type AuditFilter, type Operations } from './api';
-import { assetLabel, channelLabel, accountLabel, reasonLabel, useEconomyText } from './copy';
+import {
+  assetLabel,
+  channelLabel,
+  accountLabel,
+  reasonLabel,
+  useEconomyText,
+  type Text,
+} from './copy';
 import { atSite, entryNets, rangeDates } from './flow';
 import { AuditErrorState, Figure } from './AuditParts';
 
@@ -68,6 +75,10 @@ function readBatch(note: string) {
   }
 }
 
+function activityPoolName(pool: string | undefined, t: Text) {
+  if (pool === 'welfare') return t('低保池', 'Welfare pool');
+  if (pool === 'thursday') return t('周四池', 'Thursday pool');
+}
 function Entries({ operation }: { operation: Operation }) {
   const t = useEconomyText();
   return (
@@ -94,7 +105,7 @@ function Entries({ operation }: { operation: Operation }) {
               : e.account_kind === 'pool' &&
                   (operation.kind.startsWith('fund_') || operation.kind.startsWith('funded_'))
                 ? t('专款池', 'Award fund')
-                : accountLabel(e.account_kind, t),
+                : (activityPoolName(e.pool_type, t) ?? accountLabel(e.account_kind, t)),
         },
         {
           key: 'user',
@@ -142,6 +153,9 @@ function OperationDetails({
   const stake = row.kind === 'fishing_payout' || row.kind === 'blackjack_payout';
   const selected = row.entries.filter((e) => e.asset === asset);
   const cleared = selected.reduce((sum, e) => (e.reserve ? sum - BigInt(e.delta) : sum), 0n);
+  const pool = row.kind === 'pool_transfer' ? selected.find((e) => e.pool_type) : undefined;
+  const destination = activityPoolName(pool?.pool_type, t);
+  const platformLabel = t('平台', 'Platform');
   const treasury = row.classification.channel === 'treasury' || row.kind === 'charity_retirement';
   const platform = selected.reduce(
     (sum, e) => (e.account_kind === 'platform' && !e.reserve ? sum + BigInt(e.delta) : sum),
@@ -157,7 +171,17 @@ function OperationDetails({
         <span className="audit-operation-row">
           <span className="audit-item">
             <span>
-              {channelLabel(row.classification.channel, t)} · {reasonLabel(row.kind, t)}
+              {destination && pool ? (
+                BigInt(pool.delta) > 0n ? (
+                  platformLabel + ' → ' + destination
+                ) : (
+                  destination + ' → ' + platformLabel
+                )
+              ) : (
+                <>
+                  {channelLabel(row.classification.channel, t)} · {reasonLabel(row.kind, t)}
+                </>
+              )}
             </span>
             <span className="nb-sub">
               {atSite(row.created_at, offset_minutes)} · #{row.ledger_seq}

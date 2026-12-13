@@ -5,7 +5,7 @@
       "funded": "奖励专款",
       "standard": "普通发放",
       "title": "平台积分与专款",
-      "keywords": "拨款 退回 余额 赤字 互转 增发 销毁 公益 留存 分流 兑换码"
+      "keywords": "拨款 退回 余额 赤字 互转 增发 销毁 公益 留存 分流 兑换码 划转 低保池 周四池 疯狂星期四 赛博网贷"
     },
     "activityStats": {
       "title": "活跃统计",
@@ -544,6 +544,8 @@
           "platform_general_milli": "平台持有的通用积分",
           "platform_game_milli": "平台持有的游戏积分",
           "fund_milli": "专款余额",
+          "welfare_milli": "低保池余额",
+          "thursday_milli": "疯狂星期四池余额",
           "cap_milli": "专款上限",
           "retention_percent": "公益留存比例",
           "funding": "发放来源",
@@ -1463,21 +1465,6 @@
     },
     "activities": {
       "nav": "活动",
-      "adjustment": {
-        "amount": "金额（积分）",
-        "apply": "应用调整",
-        "cancel": "取消",
-        "confirmTitle": "确认调整奖池",
-        "confirmIncrease": "向{{pool}}增加 {{amount}} 积分。原因：{{reason}}。",
-        "confirmDecrease": "从{{pool}}扣除 {{amount}} 积分，减少可用余额。原因：{{reason}}。",
-        "decrease": "减少",
-        "decreaseBlocked": "星期四活动开放期间不能从本期奖池扣款。",
-        "direction": "调整方向",
-        "increase": "增加",
-        "reason": "原因",
-        "selected": "增加会向奖池补充积分；减少会从可用余额中扣除积分。",
-        "title": "共享池调整"
-      },
       "config": {
         "masterEnabled": "启用活动总开关",
         "save": "保存活动设置",
@@ -1516,7 +1503,7 @@
         "filterState": "奖池状态",
         "filterType": "奖池类型",
         "period": "周期",
-        "select": "调整余额",
+        "select": "划转积分",
         "singleton": "长期共用",
         "unboundPeriod": "尚未绑定周期",
         "title": "共享池",

@@ -9,6 +9,8 @@ import { useEconomyText, assetLabel } from '../economyaudit/copy';
 import type { Change, Status, Currency } from './api';
 import {
   actionNames,
+  poolRoute,
+  samePool,
   draftFor,
   rateText,
   review,
@@ -32,6 +34,8 @@ function Changes({ rows }: { rows: BalanceRow[] }) {
   const names = {
     general: t('平台通用积分', 'General credits'),
     game: t('平台游戏积分', 'Game credits'),
+    welfare: t('低保池', 'Welfare pool'),
+    thursday: t('周四池', 'Thursday pool'),
     fund: t('专款余额', 'Award funds'),
     cap: t('专款上限', 'Fund limit'),
     rate: t('留存比例', 'Retention'),
@@ -66,6 +70,7 @@ type Props = {
   retrySession: () => void;
   open: boolean;
   action: Action;
+  initial: Status;
   status: Status;
   busy: boolean;
   error: unknown;
@@ -83,6 +88,7 @@ export function ActionSheet({
   retrySession,
   open,
   action,
+  initial,
   status: s,
   busy,
   error,
@@ -104,13 +110,40 @@ export function ActionSheet({
       (action === 'rate' || action === 'cap') && next.quantity === draftFor(action, s).quantity;
     set(untouched ? undefined : { draft: next, revision: edited?.revision ?? s.revision });
   };
-  const { invalid, reasonError, change: input, rows } = review(s, draft, t);
+  const route = poolRoute(action);
+  const target = route && s[route.pool];
+  const original = route && initial[route.pool];
+  const switched = !!target && !samePool(original, target);
+  const blocked = !!route && !(route.into ? target?.canIn : target?.canOut);
+  const { invalid, reasonError, change: input, rows } = review(switched ? initial : s, draft, t);
   const names = actionNames(t);
   const deficit = rows.find((row) => row.after < 0n && row.after < row.before);
   const holding = action === 'issue' || action === 'exchange' || action === 'retire';
   const setting = action === 'rate' || action === 'cap';
-  const max = action === 'deposit' ? s.cap - s.fund : action === 'return' ? s.available : null;
+  const max =
+    action === 'deposit'
+      ? s.cap - s.fund
+      : action === 'return'
+        ? s.available
+        : route && !route.into && !switched && target?.canOut
+          ? target.balance
+          : null;
+  const intoPool = t(
+    '从平台划出通用积分，奖池收到等额积分。',
+    'Transfer general credits from the platform to this pool.',
+  );
+  const fromPool = t(
+    '把奖池里的通用积分转回平台，最多转出当前余额。',
+    'Return up to the current balance in general credits to the platform.',
+  );
+  const period = original?.periodDate
+    ? ' · ' + original.periodDate
+    : ' · ' + t('待排期', 'Unscheduled');
   const description = {
+    toWelfare: intoPool,
+    fromWelfare: fromPool,
+    toThursday: intoPool + period,
+    fromThursday: fromPool + period,
     rate: t(
       '只留存实收的正常调用费。其余部分和实收的处罚加收全部销毁。',
       'The platform keeps this share of collected API fees. The rest and all collected penalties are retired.',
@@ -142,11 +175,15 @@ export function ActionSheet({
   }[action];
   const conflict = isApiError(error) && error.code === 'refresh_required';
   const insufficient = isApiError(error) && error.code === 'insufficient_credits';
-  const locked = busy || !!uncertain;
+  const locked = busy || !!uncertain || switched;
   const save = uncertain ?? input;
   const isRate = action === 'rate';
   const canSubmit =
-    !!save && !changed && !busy && !sessionIssue && (!!uncertain || (!unavailable && !refreshing));
+    !!save &&
+    !changed &&
+    !busy &&
+    !sessionIssue &&
+    (!!uncertain || (!unavailable && !refreshing && !switched && !blocked));
   return (
     <Sheet
       open={open}
@@ -205,12 +242,12 @@ export function ActionSheet({
                 ? t('上限（通用积分）', 'Limit in general credits')
                 : t('积分数量', 'Amount in credits')
           }
-          error={invalid}
+          error={blocked || switched ? undefined : invalid}
           help={
             max !== null ? (
               <div className="fund-fill">
-                {action === 'return'
-                  ? t('可退回 ', 'Available to return ')
+                {action === 'return' || route
+                  ? t('可转回 ', 'Available to return ')
                   : t('可拨入 ', 'Room for ')}
                 {formatAmount(max)}
                 <Button
@@ -219,9 +256,11 @@ export function ActionSheet({
                   disabled={locked || max === 0n}
                   onClick={() => change({ quantity: decimalAmount(String(max), 3) })}
                 >
-                  {action === 'return'
-                    ? t('全部退回', 'Return all')
-                    : t('填满余量', 'Use remaining capacity')}
+                  {route
+                    ? t('填入当前余额', 'Use current balance')
+                    : action === 'return'
+                      ? t('全部退回', 'Return all')
+                      : t('填满余量', 'Use remaining capacity')}
                 </Button>
               </div>
             ) : isRate ? (
@@ -277,6 +316,14 @@ export function ActionSheet({
           </p>
         )}
         {rows.length > 0 && <Changes rows={rows} />}
+        {route && !switched && !blocked && (
+          <p className="nb-muted nb-small">
+            {t(
+              '领取和游戏分成会改变余额，确认时只划转填写的数额。',
+              'Claims and game proceeds can change balances. Only the amount you enter will move.',
+            )}
+          </p>
+        )}
         {deficit && (
           <Note tone="warn">
             {deficit.before < 0n
@@ -313,6 +360,33 @@ export function ActionSheet({
           </Note>
         ) : refreshing && !busy ? (
           <p role="status">{t('正在核对余额…', 'Checking balances…')}</p>
+        ) : switched ? (
+          <Note tone="warn" role="alert">
+            {t(
+              '奖池或活动日期已变。这笔单子不会转到新一期，请关闭后重新选择。',
+              'The pool or date changed. Close this form and select the new period to start a transfer.',
+            )}
+          </Note>
+        ) : blocked ? (
+          <Note
+            tone="warn"
+            role="alert"
+            action={
+              <Button onClick={refresh} disabled={refreshing}>
+                {t('刷新余额', 'Refresh balances')}
+              </Button>
+            }
+          >
+            {target && route?.pool === 'thursday' && !route.into
+              ? t(
+                  '活动已开放，周四池现在只能转入。',
+                  'The Thursday event has opened. Only deposits are allowed.',
+                )
+              : t(
+                  '这个奖池暂不可用。请稍后刷新余额。',
+                  'This pool is unavailable. Refresh the balances to try again.',
+                )}
+          </Note>
         ) : changed ? (
           <Note
             tone="warn"
@@ -342,10 +416,15 @@ export function ActionSheet({
           </Note>
         ) : insufficient ? (
           <Note tone="warn" role="alert">
-            {t(
-              '专款可用额或上限有变。请核对金额。',
-              'The available funds or limit changed. Check the amount.',
-            )}
+            {route
+              ? t(
+                  '奖池余额已变，请核对可转回的金额。',
+                  'The pool balance changed. Check the amount available to return.',
+                )
+              : t(
+                  '专款可用额或上限有变。请核对金额。',
+                  'The available funds or limit changed. Check the amount.',
+                )}
           </Note>
         ) : error ? (
           <ErrorState error={error} />

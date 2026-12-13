@@ -349,7 +349,7 @@ export function decodeOperations(value: unknown) {
         },
         entries: array(o.entries, 'operation entries', 256).map((item) => {
           const fields = ['asset', 'account_kind', 'user_id', 'delta'];
-          const e = record(item, [...fields, 'reserve'], 'ledger entry', fields);
+          const e = record(item, [...fields, 'reserve', 'pool_type'], 'ledger entry', fields);
           return {
             asset: oneOf(e.asset, assets, 'entry asset'),
             account_kind: oneOf(
@@ -360,6 +360,10 @@ export function decodeOperations(value: unknown) {
             user_id: e.user_id === null ? null : sequence(e.user_id),
             delta: money(e.delta, true),
             reserve: e.reserve === true,
+            ...(e.account_kind === 'pool' &&
+            (e.pool_type === 'welfare' || e.pool_type === 'thursday')
+              ? { pool_type: e.pool_type }
+              : {}),
           };
         }),
       };

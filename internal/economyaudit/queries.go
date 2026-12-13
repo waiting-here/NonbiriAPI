@@ -617,8 +617,9 @@ func readOperationEntriesBatch(ctx context.Context, tx *sql.Tx, ids []string) (m
 		placeholders[i] = "?"
 		args = append(args, id)
 	}
-	query := `SELECT e.operation_id,e.asset_type,e.account_kind_snapshot,a.user_id,a.code,e.delta_sign,e.delta_mag
+	query := `SELECT e.operation_id,e.asset_type,e.account_kind_snapshot,a.user_id,a.code,COALESCE(p.pool_type,''),e.delta_sign,e.delta_mag
 FROM credit_entries e LEFT JOIN credit_accounts a ON a.id=e.account_id
+LEFT JOIN shared_pools p ON e.account_kind_snapshot='pool' AND p.account_id=e.account_id
 WHERE e.operation_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY e.operation_id,e.line_no`
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -632,7 +633,7 @@ WHERE e.operation_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY e.ope
 		var code sql.NullString
 		var sign int
 		var raw []byte
-		if err := rows.Scan(&id, &e.Asset, &e.AccountKind, &user, &code, &sign, &raw); err != nil {
+		if err := rows.Scan(&id, &e.Asset, &e.AccountKind, &user, &code, &e.PoolType, &sign, &raw); err != nil {
 			return nil, err
 		}
 		amount, err := db.NewSM128(sign, raw)

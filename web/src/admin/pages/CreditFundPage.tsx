@@ -1,9 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import {
-  adminCreditRequest,
-  closeDeniedSession,
-  expireCreditReports,
-} from '@shared/rewards/adminSession';
+import { closeDeniedSession, expireCreditReports } from '@shared/rewards/adminSession';
 import { rewardKeys } from '@shared/rewards/api';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { conflictOrUnknown } from '@shared/operations/api';
@@ -13,18 +9,27 @@ import { useSiteTimeOffset } from '@shared/components/timeContextValue';
 import { fixedOffsetZone } from '@shared/time';
 import { atSite } from '../features/economyaudit/flow';
 import { Link } from 'react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Button, Note, Panel, PanelHead, PanelBody } from '@shared/components/ui';
 import { formatAmount } from '@shared/components/Amount';
 import { formatCount } from '@shared/utils/formatNumber';
 import { useAdminSession } from '../data';
-import { creditFundKey, nextRewardCheck } from '../features/rewards/funding';
+import { ActivityAccounts } from '../features/creditfund/ActivityAccounts';
+import { useFundStatus } from '../features/creditfund/useFundStatus';
+import { adminPageKeys } from '../features/operations/adminPages';
+import { creditFundKey } from '../features/rewards/funding';
 import { useEconomyText, assetLabel } from '../features/economyaudit/copy';
 import { auditPath } from '../features/creditfund/receipt';
-import { readFund, changeFund, type Change, type Status } from '../features/creditfund/api';
-import { afterBatch, actionNames, rateText, type Action } from '../features/creditfund/plan';
+import { changeFund, type Change, type Status } from '../features/creditfund/api';
+import {
+  afterBatch,
+  actionNames,
+  movementName,
+  rateText,
+  type Action,
+} from '../features/creditfund/plan';
 import { ActionSheet, Balance } from '../features/creditfund/ActionSheet';
 import '../features/creditfund/fund.css';
 
@@ -63,20 +68,20 @@ function Accounts({
   const time = (at: number) => atSite(at, offset) + ' ' + fixedOffsetZone(offset);
   const client = useQueryClient();
   const root = creditFundKey(account);
-  const query = useQuery({
-    queryKey: [...root, 'summary'],
-    queryFn: ({ signal }) => adminCreditRequest(client, () => readFund(signal)),
-    retry: false,
-    staleTime: 0,
-    refetchOnWindowFocus: 'always',
-    refetchInterval: (q) =>
-      q.state.error ? false : nextRewardCheck(q.state.data?.at, [q.state.data?.nextReleaseAt]),
-  });
+  const query = useFundStatus(account);
   const [editing, setEditing] = useState<{ action: Action; initial: Status; open: boolean }>();
   const change = useRetainedOperation(
     changeFund,
     () => {
       expireCreditReports(client, account);
+      void client.invalidateQueries({
+        queryKey: ['admin', 'operations', 'pools', account],
+        refetchType: 'none',
+      });
+      void client.invalidateQueries({
+        queryKey: adminPageKeys.thursday(account),
+        refetchType: 'none',
+      });
       void client.invalidateQueries({
         queryKey: rewardKeys.list(account),
         refetchType: 'none',
@@ -208,7 +213,7 @@ function Accounts({
               {change.variables.action === 'settings'
                 ? t('设置已保存。', 'Settings saved.')
                 : t('已记账。', 'Recorded. ') +
-                  names[change.variables.action] +
+                  movementName(change.variables, t) +
                   ' ' +
                   formatAmount(change.variables.amount_milli) +
                   ' ' +
@@ -254,8 +259,20 @@ function Accounts({
               <p>{t('两种积分可以按 1∶1 互转。', 'You can convert either way at 1:1.')}</p>
             </div>
           </div>
+          <div className="fund-loan-info">
+            <span>
+              {t(
+                '赛博网贷确认借款时，平台付出游戏积分，收到通用积分。平台出现赤字也能照常放款。',
+                'Each Cyber loan pays out game credits from the platform and collects general credits immediately. A platform deficit does not block lending.',
+              )}
+            </span>
+            <Link to="/economy-audit?view=operations&channel=loan">
+              {t('借款流水', 'Loan entries')} →
+            </Link>
+          </div>
         </PanelBody>
       </Panel>
+      <ActivityAccounts status={s} locked={locked} start={start} time={time} />
       <div className="fund-columns">
         <Panel>
           <PanelHead title={t('奖励专款', 'Award funds')} actions={actionButton('cap')} />
@@ -394,6 +411,7 @@ function Accounts({
         <ActionSheet
           open={editing.open}
           action={editing.action}
+          initial={editing.initial}
           status={uncertain || change.isPending ? editing.initial : s}
           busy={change.isPending}
           sessionIssue={sessionIssue}

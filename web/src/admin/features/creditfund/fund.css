@@ -236,3 +236,75 @@
     text-align: start;
   }
 }
+
+.fund-source,
+.fund-loan-info a,
+.fund-pool-heading a {
+  color: var(--nb-color-accent);
+  text-underline-offset: 0.22em;
+  font-size: var(--nb-font-size-sm);
+  font-weight: 600;
+  white-space: normal;
+}
+.fund-pool-heading,
+.fund-pool-actions,
+.fund-loan-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2) var(--nb-space-3);
+}
+.fund-loan-info,
+.fund-pool-heading {
+  justify-content: space-between;
+}
+.fund-loan-info,
+.fund-pools-help {
+  border-block-start: 1px solid var(--nb-color-border);
+  margin-block-start: var(--nb-space-3);
+  padding-block-start: var(--nb-space-3);
+}
+.fund-loan-info {
+  color: var(--nb-color-text-muted);
+  font-size: var(--nb-font-size-sm);
+  line-height: 1.55;
+}
+.fund-loan-info span {
+  flex: 1 1 24rem;
+}
+.fund-pool {
+  display: flex;
+  flex-direction: column;
+  scroll-margin-block: var(--nb-space-6);
+  min-width: 0;
+}
+.fund-assets .fund-pool h3 {
+  font-size: var(--nb-font-size-md);
+  color: var(--nb-color-text);
+  overflow-wrap: anywhere;
+}
+.fund-pool > p {
+  margin-block-end: var(--nb-space-3);
+}
+.fund-pool-actions {
+  margin-block-start: auto;
+}
+@container platform (width < 44rem) {
+  .fund-pools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fund-pools > div + div {
+    padding-inline-start: 0;
+    border-inline-start: none;
+    padding-block-start: var(--nb-space-3);
+    border-block-start: 1px solid var(--nb-color-border);
+  }
+}
+@container platform (width < 25rem) {
+  .fund-pool-actions button {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: auto;
+    white-space: normal;
+  }
+}

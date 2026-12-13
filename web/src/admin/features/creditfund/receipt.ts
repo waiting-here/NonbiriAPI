@@ -2,6 +2,7 @@ import type { Change, Movement } from './api';
 import type { Item } from '../managementHistory/api';
 
 const kinds: Record<Movement, string> = {
+  pool_transfer: 'pool_transfer',
   deposit: 'fund_deposit',
   return: 'fund_return',
   issue: 'platform_issue',

@@ -1,5 +1,6 @@
 {
   "credit-fund/create": {"zh": "调整平台积分与专款", "en": "Manage platform credits and funds"},
+  "credit-fund/pool_transfer": {"zh": "在平台与活动奖池之间划转积分", "en": "Transfer credits between the platform and an activity pool"},
   "credit-fund/settings": {"zh": "调整公益留存比例或专款上限", "en": "Set fee retention or the award fund limit"},
   "credit-fund/issue": {"zh": "为平台增发积分", "en": "Issue platform credits"},
   "credit-fund/exchange": {"zh": "转换平台积分", "en": "Convert platform credits"},

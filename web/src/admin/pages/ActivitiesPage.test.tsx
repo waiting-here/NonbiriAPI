@@ -1,3 +1,4 @@
+import { creditFund } from '../../../test/fixtures/creditFund';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
@@ -39,12 +40,7 @@ const welfarePool: Pool = {
   closed_at: null,
 };
 
-function installActivities(
-  initialPeriod: Period | null,
-  rejectWrite = false,
-  pool?: Pool,
-  adjustmentAttempts?: string[],
-) {
+function installActivities(initialPeriod: Period | null, rejectWrite = false, pool?: Pool) {
   let period = initialPeriod;
   let config: ActivitiesConfig = {
     revision: '4',
@@ -88,21 +84,7 @@ function installActivities(
           next_cursor: null,
           pagination: { page: '1', page_size: 20, total_items: pool ? '1' : '0', total_pages: '1' },
         });
-      if (pool && method === 'POST' && url.pathname === `/admin/api/pools/${pool.id}/adjustments`) {
-        writes.push(JSON.parse(String(init?.body)));
-        if (adjustmentAttempts) {
-          adjustmentAttempts.push(new Headers(init?.headers).get('Idempotency-Key') ?? '');
-          if (adjustmentAttempts.length === 1) throw new TypeError('Response lost');
-        }
-        if (rejectWrite)
-          return new Response(
-            JSON.stringify({
-              error: { code: 'invalid_request', message: 'Pool adjustment rejected.' },
-            }),
-            { status: 400, headers: { 'content-type': 'application/json' } },
-          );
-        return reply(pool);
-      }
+      if (method === 'GET' && url.pathname === '/admin/api/credit-fund') return reply(creditFund);
       if (method === 'PUT' && url.pathname === '/admin/api/activities/thursday/next') {
         const body = JSON.parse(String(init?.body)) as Pick<
           Period,
@@ -407,83 +389,30 @@ describe('automatic activity schedules', () => {
   });
 });
 
-describe('pool adjustment confirmation', () => {
-  it('checks an uncertain adjustment with the exact original operation before allowing another', async () => {
-    const attempts: string[] = [];
-    const writes = installActivities(null, false, welfarePool, attempts);
-    const view = await renderActivities();
-    await view.user.click(await screen.findByRole('button', { name: 'Adjust balance' }));
-    await view.user.type(screen.getByLabelText('Amount (credits)'), '2.000');
-    await view.user.type(screen.getByLabelText('Reason'), 'Credit the event');
-    await view.user.click(screen.getByRole('button', { name: 'Apply adjustment' }));
-    await view.user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Apply adjustment' }),
-    );
-    await waitFor(() => expect(attempts).toHaveLength(1));
-    expect(await screen.findByLabelText('Amount (credits)')).toBeDisabled();
-    const note = await screen.findByRole('alert');
-    await view.user.click(within(note).getByRole('button'));
-    await waitFor(() => expect(attempts).toHaveLength(2));
-    expect(attempts[0]).toBeTruthy();
-    expect(attempts[0]).toBe(attempts[1]);
-    expect(writes[0]).toMatchObject({ amount: '2', reason: 'Credit the event' });
-    expect(writes[0]).toEqual(writes[1]);
-    await screen.findByText('Pool balance adjusted.');
+describe('activity pool navigation', () => {
+  it('sends welfare transfers to the platform without exposing adjustment controls', async () => {
+    const writes = installActivities(null, false, welfarePool);
+    await renderActivities();
+    const link = await screen.findByRole('link', { name: 'Transfer credits' });
+    expect(link).toHaveAttribute('href', '/credit-fund#welfare');
+    expect(screen.queryByRole('button', { name: 'Adjust balance' })).toBeNull();
+    expect(writes).toHaveLength(0);
   });
-  it('keeps a current open Thursday pool protected from decreases', async () => {
-    const writes = installActivities({ ...previousPeriod, state: 'open' }, false, {
+  it('keeps the welfare estimate while browsing Thursday records and skips stale destinations', async () => {
+    const writes = installActivities(null, false, {
       ...welfarePool,
       id: previousPeriod.current_pool_id,
       pool_type: 'thursday',
+      period_date: '2026-09-03',
       period_id: previousPeriod.id,
-      period_date: previousPeriod.period_key,
     });
-    const view = await renderActivities();
-    await view.user.click(await screen.findByRole('button', { name: 'Adjust balance' }));
-    expect(screen.getByRole('option', { name: 'Decrease' })).toBeDisabled();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await renderActivities();
+    expect(await screen.findByRole('link', { name: 'Manage welfare pool' })).toHaveAttribute(
+      'href',
+      '/credit-fund#welfare',
+    );
+    expect(await screen.findByText('2026-09-03')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Transfer credits' })).toBeNull();
     expect(writes).toHaveLength(0);
   });
-
-  it.each(['increase', 'decrease'] as const)(
-    'confirms %s once, sends nothing on cancel, and retains failed input',
-    async (direction) => {
-      const writes = installActivities(null, true, welfarePool);
-      const view = await renderActivities();
-      expect(screen.queryByRole('columnheader', { name: 'Revision' })).not.toBeInTheDocument();
-      await view.user.click(await screen.findByRole('button', { name: 'Adjust balance' }));
-      await view.user.selectOptions(screen.getByLabelText('Direction'), direction);
-      await view.user.type(screen.getByLabelText('Amount (credits)'), '2.5');
-      await view.user.type(screen.getByLabelText('Reason'), 'Correct pool balance');
-      expect(screen.queryByRole('checkbox', { name: /forcibly removes/ })).not.toBeInTheDocument();
-      await view.user.click(screen.getByRole('button', { name: 'Apply adjustment' }));
-      let dialog = screen.getByRole('alertdialog');
-      expect(dialog).toHaveTextContent('2.5');
-      expect(dialog).toHaveTextContent('Correct pool balance');
-      expect(dialog).toHaveTextContent(direction === 'decrease' ? 'Remove' : 'Add');
-      expect(writes).toHaveLength(0);
-      await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      expect(writes).toHaveLength(0);
-      expect(screen.getByLabelText('Amount (credits)')).toHaveValue('2.5');
-      await view.user.click(screen.getByRole('button', { name: 'Apply adjustment' }));
-      dialog = screen.getByRole('alertdialog');
-      await view.user.click(within(dialog).getByRole('button', { name: 'Apply adjustment' }));
-      await screen.findByText('Pool adjustment rejected.');
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      expect(writes).toEqual([
-        {
-          expected_revision: '3',
-          direction,
-          amount: '2.5',
-          reason: 'Correct pool balance',
-          confirmation: direction === 'decrease' ? 'DECREASE' : '',
-        },
-      ]);
-      expect(screen.getByLabelText('Amount (credits)')).toHaveValue('2.5');
-      expect(screen.getByLabelText('Reason')).toHaveValue('Correct pool balance');
-      await view.user.type(screen.getByLabelText('Reason'), ' again');
-      expect(screen.queryByText('Pool adjustment rejected.')).not.toBeInTheDocument();
-    },
-  );
 });

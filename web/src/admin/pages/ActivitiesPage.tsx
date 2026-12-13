@@ -1,4 +1,4 @@
-import { Amount, formatAmount } from '@shared/components/Amount';
+import { useFundStatus } from '../features/creditfund/useFundStatus';
 import { useLocation } from 'react-router';
 import { ActivitySettings, SettingsChanges } from '../features/activities/ActivitySettings';
 import { ActivityFeedback } from '../features/activities/ActivityFeedback';
@@ -24,7 +24,6 @@ import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/compon
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
-import { loanMilli } from '@shared/operations/loans';
 import {
   Affix,
   Button,
@@ -39,7 +38,6 @@ import {
   PanelHead,
   SaveBar,
   StatusBadge,
-  Sheet,
 } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import { formatCredits } from '../../user/games/common/strict';
@@ -47,7 +45,6 @@ import { useLoanText } from '@shared/components/loanCopy';
 import { percentBP } from '../features/games/config';
 import { formatBeijingTime, nextThursdaySchedule } from '../features/operations/thursdaySchedule';
 import {
-  adjustPool,
   patchActivitiesConfig,
   putThursdayNext,
   resumeThursday,
@@ -161,6 +158,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         ? previous
         : undefined,
   });
+  const fund = useFundStatus(account, scopeReady);
   const [configOverride, setConfigOverride] = useState<ActivitiesConfig | null>(null);
   const [configBase, setConfigBase] = useState<ActivitiesConfig | null>(null);
   const [confirmResume, setConfirmResume] = useState<{ id: string; revision: string } | null>(null);
@@ -183,21 +181,10 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [nextSchedule.opens_at]);
-  const [adjustment, setAdjustment] = useState({
-    poolId: '',
-    revision: '',
-    authorityRevision: '',
-    direction: 'increase' as 'increase' | 'decrease',
-    amount: '',
-    reason: '',
-  });
-  const [confirmAdjustment, setConfirmAdjustment] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const period = thursday.data?.period ?? null;
   const scheduledPeriod =
     period && ['configured', 'open', 'settling'].includes(period.state) ? period : null;
   const schedule = scheduledPeriod ?? nextSchedule;
-  const authorityPeriodRevision = thursday.data?.period?.revision ?? (thursday.data ? 'none' : '');
   const onlyRevisionChanged =
     config.data &&
     configBase &&
@@ -241,7 +228,12 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     await config.refetch({ throwOnError: true });
   };
   const refreshPeriod = async () => {
-    await Promise.all([refreshConfig(), thursday.refetch({ throwOnError: true }), pools.refetch()]);
+    await Promise.all([
+      refreshConfig(),
+      thursday.refetch({ throwOnError: true }),
+      pools.refetch(),
+      fund.refetch(),
+    ]);
   };
   const saveConfig = useRetainedOperation(
     (input: ActivitiesConfig, key) =>
@@ -284,23 +276,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     (input: { id: string; revision: string }, key) => resumeThursday(input.id, input.revision, key),
     refreshPeriod,
   );
-  const adjust = useRetainedOperation(
-    (input: typeof adjustment, key) =>
-      adjustPool(
-        input.poolId,
-        {
-          direction: input.direction,
-          amount: input.amount,
-          reason: input.reason,
-          expected_revision: input.revision,
-          confirmation: input.direction === 'decrease' ? 'DECREASE' : '',
-        },
-        key,
-      ),
-    async () => {
-      await Promise.all([pools.refetch({ throwOnError: true }), thursday.refetch()]);
-    },
-  );
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const refresh = () => setNow(Date.now());
@@ -335,38 +310,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     (!periodNeedsConfigRevision || (!config.error && !config.isFetching));
   const configBusy = waitingForResult(saveConfig) || !scopeReady;
   const periodBusy = waitingForResult(savePeriod);
-  const adjustmentBusy = waitingForResult(adjust);
-  const poolAuthorityBlocked = !scopeReady || Boolean(pools.error) || pools.isFetching;
-  const selectedPool = pools.data?.data.find((pool) => pool.id === adjustment.poolId);
-  const previewBalance =
-    selectedPool && validPositiveAmount(adjustment.amount)
-      ? loanMilli(selectedPool.balance) +
-        (adjustment.direction === 'decrease' ? -1n : 1n) * loanMilli(adjustment.amount)
-      : null;
-  const poolStale =
-    !!adjustment.poolId &&
-    (!selectedPool ||
-      selectedPool.state !== 'open' ||
-      selectedPool.revision !== adjustment.revision);
-  const closeRequested = () => {
-    if (adjustment.amount || adjustment.reason || adjust.outcome === 'unknown')
-      setConfirmDiscard(true);
-    else closeAdjustment();
-  };
-  const adjustmentBlocked =
-    poolAuthorityBlocked ||
-    poolStale ||
-    previewBalance === null ||
-    previewBalance < 0n ||
-    adjustmentBusy ||
-    !validPositiveAmount(adjustment.amount) ||
-    !adjustment.reason.trim();
-  const currentPoolProtected =
-    period?.current_pool_id === adjustment.poolId &&
-    (period.state === 'open' ||
-      period.state === 'settling' ||
-      (period.state === 'configured' && naturalWindow));
-  const currentPoolDecreaseBlocked = adjustment.direction === 'decrease' && currentPoolProtected;
   const editPeriod = (patch: Partial<PeriodDraft>) => {
     savePeriod.reset();
     const base = periodOverride ? periodOverride.base : period;
@@ -435,27 +378,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     setConfigBase(changedSettings(config.data, next).length ? config.data : null);
     setConfigOverride(changedSettings(config.data, next).length ? next : null);
   };
-  const editAdjustment = (patch: Partial<typeof adjustment>) => {
-    adjust.reset();
-    setConfirmAdjustment(false);
-    setAdjustment((current) => ({ ...current, ...patch }));
-  };
-  const closeAdjustment = () => {
-    setConfirmDiscard(false);
-    setConfirmAdjustment(false);
-    setAdjustment({
-      poolId: '',
-      revision: '',
-      authorityRevision: '',
-      direction: 'increase',
-      amount: '',
-      reason: '',
-    });
-  };
-  const submitAdjustment = (input: typeof adjustment) => {
-    setConfirmAdjustment(false);
-    adjust.mutate(input, { onSuccess: closeAdjustment });
-  };
   const periodStateLabels: Record<Period['state'], string> = {
     configured: t('admin.activities.states.period.configured'),
     open: t('admin.activities.states.period.open'),
@@ -476,11 +398,12 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     if (
       isUnauthorized(config.error) ||
       isUnauthorized(thursday.error) ||
-      isUnauthorized(pools.error)
+      isUnauthorized(pools.error) ||
+      isUnauthorized(fund.error)
     ) {
       clearStationSession(client, 'admin');
     }
-  }, [client, config.error, pools.error, thursday.error]);
+  }, [client, config.error, pools.error, thursday.error, fund.error]);
   const commitPoolFilters = (nextType: '' | Pool['pool_type'], nextState: '' | Pool['state']) => {
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -495,7 +418,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       return next;
     });
   };
-  const authorityError = [sessionError, config.error, thursday.error, pools.error].find(
+  const authorityError = [sessionError, config.error, thursday.error, pools.error, fund.error].find(
     (error) => isUnauthorized(error) || isForbidden(error),
   );
   if (authorityError) return <ErrorState error={authorityError} />;
@@ -506,12 +429,10 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           configChanges > 0 ||
           (periodOverride !== null &&
             JSON.stringify(periodOverride.values) !==
-              JSON.stringify(draftForPeriod(periodOverride.base))) ||
-          Boolean(adjustment.reason || adjustment.amount)
+              JSON.stringify(draftForPeriod(periodOverride.base)))
         }
         allowNavigation={({ currentLocation, nextLocation }) =>
-          currentLocation.pathname === nextLocation.pathname &&
-          (!adjustment.poolId || currentLocation.search === nextLocation.search)
+          currentLocation.pathname === nextLocation.pathname
         }
       />
       <PageHeader
@@ -561,7 +482,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         </a>
         <a href="#pools">
           <strong>{t('admin.activities.pools.title')}</strong>
-          <span>{text('查看与调整余额', 'View and adjust balances')}</span>
+          <span>{text('看余额与划转入口', 'Balances and transfers')}</span>
         </a>
       </nav>
       <section
@@ -583,9 +504,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
               disabled={configBusy}
               onChange={editConfig}
               needsPeriod={Boolean(configDependency)}
-              welfarePool={pools.data?.data.find(
-                (p) => p.pool_type === 'welfare' && p.state === 'open',
-              )}
+              welfareBalance={fund.error ? undefined : fund.data?.welfare?.balance}
             />
             {configBase && (
               <SettingsChanges
@@ -996,17 +915,22 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       />
       <section id="pools" tabIndex={-1} aria-label={t('admin.activities.pools.title')}>
         <Panel>
-          {!adjustment.poolId && (
-            <ActivityFeedback
-              operation={adjust}
-              retry={() => {
-                if (adjust.variables) submitAdjustment(adjust.variables);
-              }}
-              saved={text('奖池余额已调整。', 'Pool balance adjusted.')}
-            />
-          )}
-          <PanelHead title={t('admin.activities.pools.title')} />
+          <PanelHead
+            title={t('admin.activities.pools.title')}
+            actions={
+              <ButtonLink size="sm" to="/credit-fund#welfare">
+                {text('调配奖池', 'Manage pools')}
+              </ButtonLink>
+            }
+          />
           <PanelBody>
+            <p className="nb-small nb-muted">
+              {text(
+                '奖池用通用积分与平台互转。低保发给用户的是等额游戏积分。周四活动开放时，本期只能转入。',
+                'Both pools trade general credits with the platform. Welfare pays the same amount in game credits. Open Thursday events accept deposits only.',
+              )}
+            </p>
+            {fund.error && <ErrorState error={fund.error} onRetry={() => void fund.refetch()} />}
             <FilterBar
               query={pools}
               activeCount={Number(Boolean(poolType)) + Number(Boolean(poolState))}
@@ -1077,7 +1001,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                   caption={t('admin.activities.pools.title')}
                   rows={pools.data.data}
                   rowKey={(pool) => pool.id}
-                  selectedKey={adjustment.poolId}
                   columns={[
                     {
                       key: 'pool',
@@ -1126,32 +1049,21 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       header: t('admin.activities.pools.adjust'),
                       cell: 'action',
                       align: 'action',
-                      render: (pool) => (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={
-                            !scopeReady ||
-                            pool.state !== 'open' ||
-                            pools.isFetching ||
-                            adjustmentBusy
-                          }
-                          onClick={() => {
-                            adjust.reset();
-                            setConfirmAdjustment(false);
-                            setAdjustment({
-                              poolId: pool.id,
-                              revision: pool.revision,
-                              authorityRevision: authorityPeriodRevision,
-                              direction: 'increase',
-                              amount: '',
-                              reason: '',
-                            });
-                          }}
-                        >
-                          {t('admin.activities.pools.select')}
-                        </Button>
-                      ),
+                      render: (pool) => {
+                        const current = fund.data?.[pool.pool_type];
+                        return !fund.error &&
+                          pool.state === 'open' &&
+                          current &&
+                          current.id === pool.id &&
+                          (pool.pool_type === 'welfare' ||
+                            (current.periodDate ?? null) === pool.period_date) ? (
+                          <ButtonLink size="sm" to={'/credit-fund#' + pool.pool_type}>
+                            {t('admin.activities.pools.select')}
+                          </ButtonLink>
+                        ) : (
+                          <span className="nb-muted">—</span>
+                        );
+                      },
                     },
                   ]}
                 />
@@ -1169,168 +1081,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           </PanelBody>
         </Panel>
       </section>
-      {scopeReady && adjustment.poolId ? (
-        <Sheet
-          open
-          busy={adjust.isPending}
-          closeLabel={t('common.close')}
-          onClose={closeRequested}
-          title={`${t('admin.activities.adjustment.title')}${selectedPool ? ` · ${poolTypeLabels[selectedPool.pool_type]}` : ''}`}
-          description={t('admin.activities.adjustment.selected')}
-        >
-          <div className="nb-stack">
-            {selectedPool ? (
-              <p className="activity-estimate">
-                {selectedPool.period_date ??
-                  t(
-                    selectedPool.pool_type === 'welfare'
-                      ? 'admin.activities.pools.singleton'
-                      : 'admin.activities.pools.unboundPeriod',
-                  )}
-                {' · '}
-                {t('admin.activities.pools.balance')}{' '}
-                <Amount value={loanMilli(selectedPool.balance)} />
-              </p>
-            ) : null}
-            {currentPoolProtected ? (
-              <Note tone="warn">{t('admin.activities.adjustment.decreaseBlocked')}</Note>
-            ) : null}
-            <Fields columns={2}>
-              <Field size="short" label={t('admin.activities.adjustment.direction')}>
-                {(props) => (
-                  <select
-                    {...props}
-                    value={adjustment.direction}
-                    disabled={adjustmentBusy}
-                    onChange={(event) =>
-                      editAdjustment({
-                        direction: event.target.value as typeof adjustment.direction,
-                      })
-                    }
-                  >
-                    <option value="increase">{t('admin.activities.adjustment.increase')}</option>
-                    <option value="decrease" disabled={currentPoolProtected}>
-                      {t('admin.activities.adjustment.decrease')}
-                    </option>
-                  </select>
-                )}
-              </Field>
-              <Field
-                size="short"
-                label={t('admin.activities.adjustment.amount')}
-                error={
-                  previewBalance !== null && previewBalance < 0n
-                    ? text('扣减不能超过奖池余额。', 'The decrease exceeds the pool balance.')
-                    : adjustment.amount && previewBalance === null
-                      ? text(
-                          '请输入大于 0、不超过 9,000,000,000,000 的金额，最多三位小数。',
-                          'Enter a positive amount up to 9,000,000,000,000 with up to three decimal places.',
-                        )
-                      : undefined
-                }
-              >
-                {(props) => (
-                  <Affix
-                    {...props}
-                    unit={t('admin.activities.units.credits')}
-                    value={adjustment.amount}
-                    inputMode="decimal"
-                    disabled={adjustmentBusy}
-                    onChange={(event) => editAdjustment({ amount: event.target.value })}
-                  />
-                )}
-              </Field>
-              <Field span size="long" label={t('admin.activities.adjustment.reason')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    value={adjustment.reason}
-                    maxLength={1024}
-                    disabled={adjustmentBusy}
-                    onChange={(event) => editAdjustment({ reason: event.target.value })}
-                  />
-                )}
-              </Field>
-            </Fields>
-            {pools.error && <ErrorState error={pools.error} onRetry={() => void pools.refetch()} />}
-            {poolStale && !adjustmentBusy && !pools.error && (
-              <Note tone="warn">
-                {selectedPool?.state === 'open'
-                  ? text(
-                      '奖池余额有变化。请核对上方余额和本次金额。',
-                      'The pool changed. Check the new balance and your adjustment.',
-                    )
-                  : text(
-                      '奖池已关闭或已离开当前列表，请重新选择。',
-                      'This pool is closed or no longer on the current page. Select it again.',
-                    )}{' '}
-                {selectedPool?.state === 'open' && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    onClick={() =>
-                      editAdjustment({
-                        revision: selectedPool.revision,
-                        authorityRevision: authorityPeriodRevision,
-                      })
-                    }
-                  >
-                    {text('按最新余额核对', 'Use the latest balance')}
-                  </Button>
-                )}
-              </Note>
-            )}
-            {selectedPool && previewBalance !== null && (
-              <p className="activity-estimate">
-                {text('调整后余额', 'Balance after adjustment')} <Amount value={previewBalance} />
-              </p>
-            )}
-            <ActivityFeedback
-              operation={adjust}
-              retry={() => {
-                if (adjust.variables) submitAdjustment(adjust.variables);
-              }}
-              saved={text('奖池余额已调整。', 'Pool balance adjusted.')}
-            />
-            <FormActions>
-              <Button
-                variant={adjustment.direction === 'decrease' ? 'danger' : 'primary'}
-                disabled={adjustmentBlocked || currentPoolDecreaseBlocked}
-                onClick={() => {
-                  setAdjustment({ ...adjustment, authorityRevision: authorityPeriodRevision });
-                  setConfirmAdjustment(true);
-                }}
-              >
-                {t('admin.activities.adjustment.apply')}
-              </Button>
-              <Button variant="secondary" disabled={adjust.isPending} onClick={closeRequested}>
-                {t('admin.activities.adjustment.cancel')}
-              </Button>
-            </FormActions>
-          </div>
-        </Sheet>
-      ) : null}
-      {confirmDiscard && (
-        <ConfirmDialog
-          open
-          title={text('放弃本次调整？', 'Discard this adjustment?')}
-          description={
-            adjust.outcome === 'unknown'
-              ? text(
-                  '上次提交的结果还不确定。退出不会撤销这笔调整，请先核对，避免重复操作。',
-                  'The last request may have taken effect. Leaving will not reverse it. Check the result before trying again.',
-                )
-              : text('金额和原因将被清空。', 'The amount and reason will be cleared.')
-          }
-          danger
-          confirmLabel={text('放弃调整', 'Discard')}
-          onConfirm={() => {
-            closeAdjustment();
-            adjust.reset();
-          }}
-          onCancel={() => setConfirmDiscard(false)}
-        />
-      )}
 
       {confirmResume && period && (
         <ConfirmDialog
@@ -1356,44 +1106,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           }}
         />
       )}
-      {confirmAdjustment ? (
-        <ConfirmDialog
-          open
-          danger={adjustment.direction === 'decrease'}
-          title={t('admin.activities.adjustment.confirmTitle')}
-          description={t(
-            adjustment.direction === 'decrease'
-              ? 'admin.activities.adjustment.confirmDecrease'
-              : 'admin.activities.adjustment.confirmIncrease',
-            {
-              amount: formatAmount(loanMilli(adjustment.amount)),
-              reason: adjustment.reason,
-              pool: selectedPool
-                ? [poolTypeLabels[selectedPool.pool_type], selectedPool.period_date]
-                    .filter(Boolean)
-                    .join(' · ')
-                : '',
-            },
-          )}
-          confirmLabel={t('admin.activities.adjustment.apply')}
-          confirmDisabled={
-            adjustmentBlocked ||
-            currentPoolDecreaseBlocked ||
-            adjustment.authorityRevision !== authorityPeriodRevision
-          }
-          onCancel={() => setConfirmAdjustment(false)}
-          onConfirm={() =>
-            submitAdjustment({ ...adjustment, amount: activityAmount(adjustment.amount)! })
-          }
-        >
-          {selectedPool && previewBalance !== null && (
-            <p>
-              {t('admin.activities.pools.balance')}{' '}
-              <Amount value={loanMilli(selectedPool.balance)} /> → <Amount value={previewBalance} />
-            </p>
-          )}
-        </ConfirmDialog>
-      ) : null}
     </div>
   );
 }

@@ -5,7 +5,7 @@
       "funded": "Award fund",
       "standard": "Standard issuance",
       "title": "Platform credits and funding",
-      "keywords": "balance deficit convert issue retire allocation charity retention budget redemption codes"
+      "keywords": "balance deficit convert issue retire allocation charity retention budget redemption codes transfer welfare Thursday loans"
     },
     "activityStats": {
       "title": "Active users",
@@ -544,6 +544,8 @@
           "platform_general_milli": "Platform general credits",
           "platform_game_milli": "Platform game credits",
           "fund_milli": "Fund balance",
+          "welfare_milli": "Welfare balance",
+          "thursday_milli": "Thursday balance",
           "cap_milli": "Fund limit",
           "retention_percent": "API fee retention",
           "funding": "Funding source",
@@ -1463,21 +1465,6 @@
     },
     "activities": {
       "nav": "Activities",
-      "adjustment": {
-        "amount": "Amount (credits)",
-        "apply": "Apply adjustment",
-        "cancel": "Cancel",
-        "confirmTitle": "Confirm pool adjustment",
-        "confirmIncrease": "Add {{amount}} credits to {{pool}}. Reason: {{reason}}.",
-        "confirmDecrease": "Remove {{amount}} credits from {{pool}}, reducing its available balance. Reason: {{reason}}.",
-        "decrease": "Decrease",
-        "decreaseBlocked": "The current pool cannot be reduced while the Thursday event is open.",
-        "direction": "Direction",
-        "increase": "Increase",
-        "reason": "Reason",
-        "selected": "Increasing adds credits to the pool; decreasing removes credits from its available balance.",
-        "title": "Pool adjustment"
-      },
       "config": {
         "masterEnabled": "Master enabled",
         "save": "Save activity settings",
@@ -1516,7 +1503,7 @@
         "filterState": "Pool state",
         "filterType": "Pool type",
         "period": "Period",
-        "select": "Adjust balance",
+        "select": "Transfer credits",
         "singleton": "Ongoing shared pool",
         "unboundPeriod": "Not yet bound to a period",
         "title": "Shared pools",

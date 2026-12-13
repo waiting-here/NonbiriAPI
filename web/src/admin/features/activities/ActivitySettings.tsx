@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Amount } from '@shared/components/Amount';
 import { useLoanText } from '@shared/components/loanCopy';
@@ -14,7 +15,7 @@ import {
   Toggle,
 } from '@shared/components/ui';
 import { loanMilli, validLoanConfig } from '@shared/operations/loans';
-import type { ActivitiesConfig, Pool } from '../operations/economy';
+import type { ActivitiesConfig } from '../operations/economy';
 import {
   activityAmount,
   changedSettings,
@@ -103,13 +104,13 @@ export function ActivitySettings({
   config,
   disabled,
   onChange,
-  welfarePool,
+  welfareBalance,
   needsPeriod,
 }: {
   config: ActivitiesConfig;
   disabled: boolean;
   onChange: (value: ActivitiesConfig) => void;
-  welfarePool?: Pool;
+  welfareBalance?: bigint;
   needsPeriod: boolean;
 }) {
   const text = useLoanText();
@@ -118,7 +119,7 @@ export function ActivitySettings({
   const validLoan = validLoanConfig(normalized);
   const gameCredits = text('游戏积分', 'game credits');
   const cap = activityAmount(config.welfare.cap);
-  const share = welfarePool ? loanMilli(welfarePool.balance) / 10n : null;
+  const share = welfareBalance !== undefined ? welfareBalance / 10n : null;
   const zeroThreshold = normalized.welfare.threshold === '0';
   const welfareHint = text(
     '请输入 0 至 9,000,000,000,000 的金额，最多三位小数。',
@@ -211,16 +212,15 @@ export function ActivitySettings({
                     )}
               </Note>
             )}
-            {share !== null && cap !== null && welfarePool && (
+            {share !== null && cap !== null && welfareBalance !== undefined && (
               <p className="activity-estimate">
-                {text('低保池余额', 'Welfare pool')}{' '}
-                <Amount value={loanMilli(welfarePool.balance)} /> ·{' '}
+                {text('低保池余额', 'Welfare pool')} <Amount value={welfareBalance} /> ·{' '}
                 {text('单次金额试算', 'Estimated payout per claim')}{' '}
                 <Amount
                   value={share < loanMilli(cap) ? share : loanMilli(cap)}
                   unit={gameCredits}
                 />{' '}
-                <a href="#pools">{text('调整余额', 'Manage pools')}</a>
+                <Link to="/credit-fund#welfare">{text('调配低保池', 'Manage welfare pool')}</Link>
               </p>
             )}
           </div>
@@ -239,6 +239,8 @@ export function ActivitySettings({
                 'Controls new entries. Save the schedule, entry amount and fee split separately.',
               )}{' '}
               <a href="#thursday">{text('查看排期', 'View schedule')}</a>
+              {' · '}
+              <Link to="/credit-fund#thursday">{text('调配周四池', 'Manage Thursday pool')}</Link>
             </p>
             {needsPeriod && <Note tone="warn">{t('admin.activities.config.periodRequired')}</Note>}
           </div>
@@ -255,8 +257,8 @@ export function ActivitySettings({
               plain
               title={text('赛博网贷 · 额度与比例', 'Cyber loan amounts and ratios')}
               summary={text(
-                '借款时发放游戏积分，同时扣除通用积分，通用积分可能变为负数。',
-                'A loan adds game credits and immediately deducts general credits. The general balance can go below zero.',
+                '确认借款时，平台付出游戏积分，同时收到借款人的通用积分。平台游戏积分和借款人的通用积分都可以为负。',
+                'The platform pays game credits and collects general credits at confirmation. The platform’s game balance and the borrower’s general balance may go below zero.',
               )}
               meta={
                 validLoan

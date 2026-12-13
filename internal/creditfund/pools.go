@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strconv"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/activities"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
@@ -13,16 +13,19 @@ import (
 // A transfer names the exact pool the administrator saw. In particular, an
 // outdated Thursday form cannot send credits to the following week's pool.
 type PoolRef struct {
-	ID       string `json:"id"`
-	Revision string `json:"revision"`
+	ID         string `json:"id"`
+	PeriodDate string `json:"period_date,omitempty"`
 }
 
-func (ref *PoolRef) valid() bool {
+func (ref *PoolRef) valid(kind string) bool {
 	if ref == nil || !db.ValidateOpaqueID(ref.ID, "pol_") {
 		return false
 	}
-	revision, err := strconv.ParseInt(ref.Revision, 10, 64)
-	return err == nil && revision > 0 && strconv.FormatInt(revision, 10) == ref.Revision
+	if ref.PeriodDate == "" {
+		return true
+	}
+	_, err := time.Parse(time.DateOnly, ref.PeriodDate)
+	return kind == activities.PoolTypeThursday && err == nil
 }
 
 // Only one shared pool can participate, always opposite the platform.
@@ -58,11 +61,12 @@ func (st Status) pool(kind string) activities.FundingPool {
 func (c Change) transferPoolAccount(ctx context.Context, tx *sql.Tx, before Status) (int64, error) {
 	kind, ref := c.selectedPool()
 	pool := before.pool(kind)
-	if ref == nil || pool.ID != ref.ID || pool.Revision != ref.Revision || (kind == c.From && !pool.CanOut) || (kind == c.To && !pool.CanIn) {
+	if ref == nil || pool.ID != ref.ID || pool.PeriodDate != ref.PeriodDate || (kind == c.From && !pool.CanOut) || (kind == c.To && !pool.CanIn) {
 		return 0, ErrConflict
 	}
-	// The current destination, opening window, balance and version were
-	// read inside this write transaction, after final authorization.
+	// Claims and game proceeds can change the balance while the form is open.
+	// Use the live revision and ledger balance in this transaction. The fund
+	// revision already protects against concurrent manual edits.
 	var id int64
 	err := tx.QueryRowContext(ctx, `UPDATE shared_pools SET revision=revision+1
  WHERE id=? AND pool_type=? AND state='open' AND revision=? AND revision<9223372036854775807

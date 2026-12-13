@@ -611,12 +611,6 @@ export const resumeThursday = (id: string, revision: string, key: string) =>
     normalizePeriod,
     idempotentOptions(key, { method: 'POST', json: { expected_revision: revision } }),
   );
-export const adjustPool = (id: string, body: unknown, key: string) =>
-  decoded(
-    `/admin/api/pools/${encodeURIComponent(opaqueID(id, 'pol_', 'pool id'))}/adjustments`,
-    normalizePool,
-    idempotentOptions(key, { method: 'POST', json: body }),
-  );
 export const getGamesConfig = () => decoded('/admin/api/games/config', normalizeGamesConfig);
 export const getActiveCounts = () =>
   decoded('/admin/api/games/active-counts', normalizeActiveCounts);

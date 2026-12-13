@@ -1,7 +1,8 @@
+import { creditFund } from '../../../../test/fixtures/creditFund';
 import { describe, it, expect } from 'vitest';
 import type { Text } from '../economyaudit/copy';
 import { decodeStatus } from './api';
-import { draftFor, review, type Action, type Draft } from './plan';
+import { samePool, draftFor, review, type Action, type Draft } from './plan';
 import { auditPath, historyReceipt } from './receipt';
 const t: Text = Object.assign((zh: string) => zh, { lakeTitle: '' });
 const wire = {
@@ -118,4 +119,60 @@ it('follows the original currency across a delayed conversion without sharing th
   expect(
     historyReceipt({ ...item, action: 'settings', target_id: '1' }, timestamp, 'owner'),
   ).toBeUndefined();
+});
+
+describe('activity transfers', () => {
+  const balances = decodeStatus({ ...creditFund, ...wire });
+  const check = (action: Action, quantity: string, base = balances) =>
+    review(base, { ...draftFor(action, base), quantity, reason: '  weekly  ', asset: 'game' }, t);
+  it('pays a pool from the platform, including in deficit, without touching the other pool', () => {
+    const result = check('toWelfare', '3.001');
+    expect(result.rows).toEqual([
+      { key: 'general', before: 850n, after: -2151n },
+      { key: 'welfare', before: 50000n, after: 53001n },
+    ]);
+    expect(result.change).toEqual({
+      revision: 3,
+      action: 'pool_transfer',
+      asset: 'general',
+      amount_milli: '3001',
+      reason: 'weekly',
+      from: 'platform',
+      to: 'welfare',
+      welfare: { id: creditFund.welfare.id },
+    });
+    expect(auditPath(result.change!)).toContain('kind=pool_transfer');
+    expect(check('fromWelfare', '50.001').change).toBeUndefined();
+    const back = check('fromWelfare', '50');
+    expect(back.rows[0]).toMatchObject({ key: 'welfare', after: 0n });
+    expect(back.rows[1]).toMatchObject({ key: 'general', after: 50850n });
+    expect(back.change).toMatchObject({ from: 'welfare', to: 'platform' });
+  });
+  it('binds the current Thursday period, accepts only deposits while open and isolates unavailable pools', () => {
+    expect(check('fromThursday', '0.1').invalid).toContain('开放');
+    expect(check('toThursday', '2').change).toMatchObject({
+      from: 'platform',
+      to: 'thursday',
+      thursday: { id: creditFund.thursday.id, period_date: creditFund.thursday.period_date },
+    });
+    const next = decodeStatus({
+      ...creditFund,
+      thursday: { ...creditFund.thursday, period_date: undefined, can_out: true },
+      welfare: { ...creditFund.welfare, balance_milli: null },
+    });
+    expect(next.welfare).toBeUndefined();
+    expect(check('toWelfare', '1', next).change).toBeUndefined();
+    expect(check('fromThursday', '1', next).change).toEqual({
+      revision: 3,
+      action: 'pool_transfer',
+      asset: 'general',
+      amount_milli: '1000',
+      reason: 'weekly',
+      from: 'thursday',
+      to: 'platform',
+      thursday: { id: creditFund.thursday.id },
+    });
+    expect(samePool(next.thursday, balances.thursday)).toBe(false);
+    expect(samePool(next.thursday, { ...next.thursday!, balance: 3000n })).toBe(true);
+  });
 });

@@ -1,17 +1,69 @@
 import { fundOperation } from './receipt';
 import { apiFetch } from '@shared/query/http';
 import { idempotentOptions } from '@shared/operations/api';
-import { decimal, integer, record, signedDecimal } from '@shared/operations/wire';
+import { decimal, integer, opaqueID, record, signedDecimal } from '@shared/operations/wire';
 import type { OperationContext } from '@shared/operations/useRetainedOperation';
 
 export type Currency = 'general' | 'game';
-export type Movement = 'issue' | 'retire' | 'exchange' | 'deposit' | 'return';
+export type PoolKey = 'welfare' | 'thursday';
+type PoolRef = { id: string; period_date?: string };
+type PoolChange = {
+  action: 'pool_transfer';
+  asset: 'general';
+  amount_milli: string;
+  reason: string;
+} & {
+  [P in PoolKey]: ({ from: 'platform'; to: P } | { from: P; to: 'platform' }) & Record<P, PoolRef>;
+}[PoolKey];
+export type Movement = 'pool_transfer' | 'issue' | 'retire' | 'exchange' | 'deposit' | 'return';
 export type Change = { revision: number } & (
-  | { action: Movement; asset: Currency; amount_milli: string; reason: string }
+  | PoolChange
+  | {
+      action: Exclude<Movement, 'pool_transfer'>;
+      asset: Currency;
+      amount_milli: string;
+      reason: string;
+    }
   | { action: 'settings'; cap_milli: string; retain_bp: number }
 );
 
 const path = '/admin/api/credit-fund';
+
+export type PoolBalance = {
+  id: string;
+  balance: bigint;
+  periodDate?: string;
+  opensAt?: number;
+  closesAt?: number;
+  canIn: boolean;
+  canOut: boolean;
+};
+
+function decodePool(value: unknown): PoolBalance | undefined {
+  if (!value) return;
+  try {
+    const p = record(
+      value,
+      ['id', 'balance_milli', 'period_date', 'can_in', 'can_out', 'opens_at', 'closes_at'],
+      'activity pool',
+      ['can_in', 'can_out'],
+    );
+    if (p.can_in !== true && p.can_out !== true) return;
+    if (p.period_date != null && typeof p.period_date !== 'string') return;
+    return {
+      id: opaqueID(p.id, 'pol_', 'pool ID'),
+      balance: BigInt(decimal(p.balance_milli, 'pool balance')),
+      periodDate: p.period_date ?? undefined,
+      canIn: p.can_in === true,
+      canOut: p.can_out === true,
+      opensAt: p.opens_at == null ? undefined : integer(p.opens_at, 'pool opens_at'),
+      closesAt: p.closes_at == null ? undefined : integer(p.closes_at, 'pool closes_at'),
+    };
+  } catch {
+    // Keep the other accounts usable, without inventing a zero balance or a transfer target.
+    return;
+  }
+}
 
 export type Status = ReturnType<typeof decodeStatus>;
 export function decodeStatus(value: unknown) {
@@ -35,13 +87,20 @@ export function decodeStatus(value: unknown) {
     'retained_milli',
     'settled_at',
   ] as const;
-  const s = record(value, [...required, 'next_release_at'], 'platform credits', required);
+  const s = record(
+    value,
+    [...required, 'next_release_at', 'welfare', 'thursday'],
+    'platform credits',
+    required,
+  );
   const amount = (k: string) => BigInt(decimal(s[k], k));
   return {
     at: integer(s.at, 'at'),
     revision: integer(s.revision, 'revision', 1),
     general: BigInt(signedDecimal(s.platform_general_milli, 'platform general')),
     game: BigInt(signedDecimal(s.platform_game_milli, 'platform game')),
+    welfare: decodePool(s.welfare),
+    thursday: decodePool(s.thursday),
     cap: amount('cap_milli'),
     fund: amount('fund_milli'),
     reserved: amount('reserved_milli'),

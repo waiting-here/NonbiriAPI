@@ -1495,6 +1495,8 @@ dynamicCopyKeys.push(
         'platform_general_milli',
         'platform_game_milli',
         'fund_milli',
+        'welfare_milli',
+        'thursday_milli',
         'cap_milli',
         'retention_percent',
         'funding',

@@ -11,6 +11,8 @@ type Fixture = {
   users: { level: number; cookie: Cookie }[];
 };
 type Status = {
+  welfare: { id: string; balance_milli: string; can_in: boolean; can_out: boolean };
+  thursday: { id: string; balance_milli: string; can_in: boolean; can_out: boolean };
   platform_general_milli: string;
   platform_game_milli: string;
   fund_milli: string;
@@ -535,6 +537,56 @@ test('platform credit changes, response loss and real award reservations agree a
     reserved_milli: '0',
   });
   expect(await read()).toMatchObject({ reserved_milli: '0', available_milli: '10000' });
+
+  // Activity accounts remain independent. Start from the actual Activities
+  // page and follow the receipt to the original transfer in the ledger.
+  await page.goto(origin + '/activities#pools');
+  await page.getByRole('link', { name: '调配低保池', exact: true }).click();
+  await expect(page).toHaveURL(/credit-fund#welfare/);
+  await expect(page.locator('#welfare')).toBeInViewport();
+  const prior = await read();
+  const beforeWelfare = BigInt(prior.welfare.balance_milli);
+  const beforeGeneral = BigInt(prior.platform_general_milli);
+  await phase('拨入低保池', '23.456', '月初补充低保');
+  await expect(sheet.locator('.fund-preview')).toContainText('低保池');
+  await expect(sheet.locator('.fund-preview')).toContainText('平台通用积分');
+  await shot('pool-preview');
+  await submit('拨入低保池');
+  expect(await read()).toMatchObject({
+    platform_general_milli: String(beforeGeneral - 23456n),
+    platform_game_milli: prior.platform_game_milli,
+    welfare: { balance_milli: String(beforeWelfare + 23456n) },
+    thursday: { balance_milli: prior.thursday.balance_milli },
+    fund_milli: prior.fund_milli,
+  });
+  await page.getByRole('link', { name: /查看这笔流水/ }).click();
+  await expect(page).toHaveURL(/kind=pool_transfer/);
+  const transfer = page.locator('.audit-operation[open]');
+  await expect(transfer).toContainText('月初补充低保', { timeout: 25000 });
+  await expect(transfer.locator('summary')).toContainText('平台 → 低保池');
+  await shot('pool-ledger', true);
+  await page.goto(origin + '/credit-fund#welfare');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(button('低保池转回平台')).toBeEnabled();
+  await shot('activity-pools-mobile', true);
+  await phase('低保池转回平台', '23.456', '复原本次试拨');
+  await submit('低保池转回平台');
+  await expect(button('拨入周四池')).toBeEnabled();
+  await phase('拨入周四池', '1', '周四开场');
+  await submit('拨入周四池');
+  const thursday = await read();
+  expect(thursday).toMatchObject({
+    platform_general_milli: String(beforeGeneral - 1000n),
+    welfare: { balance_milli: String(beforeWelfare) },
+    thursday: { balance_milli: String(BigInt(prior.thursday.balance_milli) + 1000n) },
+    fund_milli: prior.fund_milli,
+  });
+  if (thursday.thursday.can_out) {
+    await phase('周四池转回平台', '1', '复原周四开场');
+    await submit('周四池转回平台');
+    expect((await read()).platform_general_milli).toBe(prior.platform_general_milli);
+  } else await expect(button('周四池转回平台')).toBeDisabled();
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   // Revoked access is different from an ordinary refresh failure.
   await page.goto(origin + '/credit-fund');

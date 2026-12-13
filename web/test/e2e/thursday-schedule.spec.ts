@@ -1,3 +1,4 @@
+import { creditFund } from '../fixtures/creditFund';
 import { resolve } from 'node:path';
 import { ADMIN_ORIGIN } from './ports';
 import { collectConsoleViolations, mockJson, mockPublicConfig, mockRoleSession } from './support';
@@ -47,6 +48,12 @@ for (const scenario of [
         next_cursor: null,
         pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
       },
+    });
+    await mockJson(page, {
+      origin: ADMIN_ORIGIN,
+      method: 'GET',
+      path: '/admin/api/credit-fund',
+      body: creditFund,
     });
     let period: Record<string, unknown> | null = null;
     const writes: Record<string, unknown>[] = [];

@@ -20,7 +20,7 @@ func poolMove(st Status, kind string, intoPool bool, milli string) Change {
 		c.From, c.To = c.To, c.From
 	}
 	pool := st.pool(kind)
-	ref := &PoolRef{ID: pool.ID, Revision: pool.Revision}
+	ref := &PoolRef{ID: pool.ID, PeriodDate: pool.PeriodDate}
 	if kind == activities.PoolTypeWelfare {
 		c.Welfare = ref
 	} else {
@@ -91,13 +91,16 @@ func TestPoolTransferVersionsAndAuthorization(t *testing.T) {
 	// A claim or a game allocation can advance a pool without editing treasury settings.
 	_, err := s.db.Exec("UPDATE shared_pools SET revision=revision+1 WHERE pool_type='welfare'")
 	must(t, err)
+	if _, err = s.Change(t.Context(), admin, key, move); err != nil {
+		t.Fatalf("ordinary pool activity invalidated manual transfer: %v", err)
+	}
 	latest := status(t, s, admin)
-	if _, err = s.Change(t.Context(), admin, key, move); !errors.Is(err, ErrConflict) || status(t, s, admin) != latest {
-		t.Fatalf("stale pool version: %v", err)
+	if latest.Welfare.BalanceMilli != "1" || latest.PlatformGeneral != "-1" {
+		t.Fatal(latest)
 	}
 	move = poolMove(latest, "welfare", true, "1")
 	move.Welfare.ID = latest.Thursday.ID
-	if _, err = s.Change(t.Context(), admin, key, move); !errors.Is(err, ErrConflict) || status(t, s, admin) != latest {
+	if _, err = s.Change(t.Context(), admin, key+"-sub", move); !errors.Is(err, ErrConflict) || status(t, s, admin) != latest {
 		t.Fatalf("substituted pool ID: %v", err)
 	}
 }
@@ -111,9 +114,9 @@ func TestPoolTransferRejectsUnrelatedFieldsAndDestinations(t *testing.T) {
 		func(c *Change) { c.To = "extras" },
 		func(c *Change) { c.Asset = ledger.Game },
 		func(c *Change) { c.Welfare = nil },
-		func(c *Change) { c.Welfare.Revision = "01" },
+		func(c *Change) { c.Welfare.PeriodDate = "2027-03-18" },
 		func(c *Change) { c.Welfare.ID = "pol_unknown" },
-		func(c *Change) { c.Thursday = &PoolRef{ID: st.Thursday.ID, Revision: st.Thursday.Revision} },
+		func(c *Change) { c.Thursday = &PoolRef{ID: st.Thursday.ID, PeriodDate: st.Thursday.PeriodDate} },
 		func(c *Change) { c.Amount = "0" },
 		func(c *Change) { c.Amount = "-1" },
 		func(c *Change) { c.Amount = "1.23" },

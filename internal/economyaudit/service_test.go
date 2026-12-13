@@ -782,3 +782,56 @@ func TestHTTPQueryBoundsAndSafeErrors(t *testing.T) {
 		t.Fatal("internal error leaked")
 	}
 }
+
+func TestPoolTransfersNameTheAccountAndStayOutOfIssuance(t *testing.T) {
+	f := newAuditFixture(t)
+	f.tx(t, func(tx *sql.Tx) {
+		platform, err := ledger.CodedAccount(f.ctx, tx, "platform")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, kind := range []string{"welfare", "thursday"} {
+			var poolID int64
+			if err := tx.QueryRow("SELECT account_id FROM shared_pools WHERE pool_type=? AND state='open' AND period_id IS NULL", kind).Scan(&poolID); err != nil {
+				t.Fatal(err)
+			}
+			for j, amount := range []int64{5000, -1000} {
+				p, e := ledger.NewPoolTransfer(f.meta(t, auditNow-10+int64(i*2+j)), platform.ID, poolID, ledger.AmountFromMilli(amount), "manual "+kind)
+				applyAuditPlan(t, tx, p, e)
+			}
+		}
+	})
+	f.project(t)
+	filter := auditFilter(ledger.General)
+	summary, err := f.service.Summary(f.ctx, f.admin, filter)
+	if err != nil || summary.Flows.Issued != "0" || summary.Flows.Reclaimed != "0" || summary.Inventory.Platform != "0" || summary.Inventory.NegativePlatform != "8000" || summary.Inventory.Pools != "8000" || summary.Inventory.CirculatingNet != "8000" || summary.Reconciliation.Status != "matched" {
+		t.Fatal(summary.Flows, summary.Inventory, summary.Reconciliation, err)
+	}
+	filter.Kind = "pool_transfer"
+	filter.Channel = "treasury"
+	ops, err := f.service.Operations(f.ctx, f.admin, filter)
+	if err != nil || len(ops.Data) != 4 {
+		t.Fatal(ops, err)
+	}
+	seen := map[string]int{}
+	for _, op := range ops.Data {
+		if len(op.Entries) != 2 {
+			t.Fatal(op)
+		}
+		for _, e := range op.Entries {
+			if e.AccountKind == "pool" {
+				if e.PoolType == "" || op.Note != "manual "+e.PoolType {
+					t.Fatal(op)
+				}
+				seen[e.PoolType+" "+e.Delta]++
+			} else if e.AccountKind != "platform" || e.PoolType != "" {
+				t.Fatal(e)
+			}
+		}
+	}
+	for _, kind := range []string{"welfare", "thursday"} {
+		if seen[kind+" 5000"] != 1 || seen[kind+" -1000"] != 1 {
+			t.Fatal(seen)
+		}
+	}
+}

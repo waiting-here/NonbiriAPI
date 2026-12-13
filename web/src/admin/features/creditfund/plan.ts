@@ -1,8 +1,31 @@
 import { decimalAmount, scaledAmount } from '@shared/inactivity/amounts';
-import type { Change, Currency, Movement, Status } from './api';
+import type { Change, Currency, Movement, Status, PoolKey, PoolBalance } from './api';
 import type { Text } from '../economyaudit/copy';
 
-export type Action = Movement | 'rate' | 'cap';
+const routes = {
+  toWelfare: { pool: 'welfare', into: true },
+  fromWelfare: { pool: 'welfare', into: false },
+  toThursday: { pool: 'thursday', into: true },
+  fromThursday: { pool: 'thursday', into: false },
+} as const;
+type Route = keyof typeof routes;
+export type Action = Exclude<Movement, 'pool_transfer'> | 'rate' | 'cap' | Route;
+function isRoute(action: Action): action is Route {
+  return Object.hasOwn(routes, action);
+}
+export function poolRoute(action: Action) {
+  return isRoute(action) ? routes[action] : undefined;
+}
+export function samePool(a: PoolBalance | undefined, b: PoolBalance | undefined) {
+  return a?.id === b?.id && a?.periodDate === b?.periodDate;
+}
+export function movementName(change: Exclude<Change, { action: 'settings' }>, t: Text) {
+  const names = actionNames(t);
+  if (change.action !== 'pool_transfer') return names[change.action];
+  if (change.from === 'platform')
+    return change.to === 'welfare' ? names.toWelfare : names.toThursday;
+  return change.from === 'welfare' ? names.fromWelfare : names.fromThursday;
+}
 export type Draft = { action: Action; asset: Currency; quantity: string; reason: string };
 export const rateText = (rate: number) => decimalAmount(String(rate), 2) + '%';
 export const afterBatch = (status: Status) => status.general - status.nextRetirement;
@@ -28,12 +51,20 @@ export function actionNames(t: Text) {
     exchange: t('互转', 'Convert'),
     deposit: t('拨入专款', 'Allocate funds'),
     return: t('退回平台', 'Return funds'),
+    toWelfare: t('拨入低保池', 'Send to welfare'),
+    fromWelfare: t('低保池转回平台', 'Return from welfare'),
+    toThursday: t('拨入周四池', 'Send to Thursday'),
+    fromThursday: t('周四池转回平台', 'Return from Thursday'),
     rate: t('调整公益留存比例', 'Set retention rate'),
     cap: t('设置专款上限', 'Set fund limit'),
   };
 }
 
-export type BalanceRow = { key: Currency | 'fund' | 'rate' | 'cap'; before: bigint; after: bigint };
+export type BalanceRow = {
+  key: Currency | PoolKey | 'fund' | 'rate' | 'cap';
+  before: bigint;
+  after: bigint;
+};
 export type Plan = { change?: Change; rows: BalanceRow[]; invalid?: string; reasonError?: string };
 const max = (1n << 127n) - 1n;
 
@@ -99,7 +130,41 @@ export function review(s: Status, d: Draft, t: Text): Plan {
     const before = key === 'general' ? afterBatch(s) : s.game;
     return { key, before, after: before + delta };
   };
-  const rows = [wallet(source, action === 'issue' || action === 'return' ? value : -value)];
+  const route = poolRoute(action);
+  const rows = [
+    wallet(
+      route ? 'general' : source,
+      action === 'issue' || action === 'return' || (route && !route.into) ? value : -value,
+    ),
+  ];
+  if (route) {
+    const p = s[route.pool];
+    if (!p || !(route.into ? p.canIn : p.canOut))
+      return {
+        ...empty,
+        invalid:
+          p && !route.into && route.pool === 'thursday'
+            ? t(
+                '周四活动开放期间只能转入。',
+                'The Thursday pool accepts deposits only during the event.',
+              )
+            : t(
+                '这个奖池暂时无法划转，请刷新核对。',
+                'Refresh to check whether transfers are available.',
+              ),
+      };
+    if (!route.into && value > p.balance)
+      return {
+        ...empty,
+        invalid: t('转回的积分不能超过奖池余额。', 'The amount exceeds the pool balance.'),
+      };
+    rows.push({
+      key: route.pool,
+      before: p.balance,
+      after: p.balance + (route.into ? value : -value),
+    });
+    if (!route.into) rows.reverse();
+  }
   if (action === 'exchange') rows.push(wallet(source === 'general' ? 'game' : 'general', value));
   if (action === 'deposit' || action === 'return')
     rows.push({
@@ -122,5 +187,27 @@ export function review(s: Status, d: Draft, t: Text): Plan {
       reasonError: t('原因最多 256 个字。', 'Keep the reason within 256 characters.'),
     };
   if (!reason) return { rows };
+  if (isRoute(action)) {
+    const { pool } = routes[action];
+    const p = s[pool]!;
+    const common = {
+      revision,
+      action: 'pool_transfer',
+      asset: 'general',
+      amount_milli: n,
+      reason,
+    } as const;
+    const ref = { id: p.id, ...(p.periodDate ? { period_date: p.periodDate } : {}) };
+    switch (action) {
+      case 'toWelfare':
+        return { rows, change: { ...common, welfare: ref, from: 'platform', to: 'welfare' } };
+      case 'fromWelfare':
+        return { rows, change: { ...common, welfare: ref, from: 'welfare', to: 'platform' } };
+      case 'toThursday':
+        return { rows, change: { ...common, thursday: ref, from: 'platform', to: 'thursday' } };
+      case 'fromThursday':
+        return { rows, change: { ...common, thursday: ref, from: 'thursday', to: 'platform' } };
+    }
+  }
   return { rows, change: { revision, action, asset: source, amount_milli: n, reason } };
 }

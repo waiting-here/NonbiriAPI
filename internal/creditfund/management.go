@@ -64,8 +64,8 @@ func (c Change) validate() error {
 			return ErrInvalid
 		}
 	case "pool_transfer":
-		_, ref := c.selectedPool()
-		if c.Asset != ledger.General || !ref.valid() {
+		kind, ref := c.selectedPool()
+		if c.Asset != ledger.General || !ref.valid(kind) {
 			return ErrInvalid
 		}
 	case "deposit", "return":

@@ -180,6 +180,7 @@ type OperationEntry struct {
 	Reserve     bool         `json:"reserve,omitempty"`
 	Asset       ledger.Asset `json:"asset"`
 	AccountKind string       `json:"account_kind"`
+	PoolType    string       `json:"pool_type,omitempty"`
 	UserID      *string      `json:"user_id"`
 	Delta       string       `json:"delta"`
 }
