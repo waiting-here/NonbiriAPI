@@ -384,17 +384,22 @@ async function riskEvidence(page: Page, sustained = true) {
   const group = page.getByRole('tablist', { name: 'Abuse audit', exact: true });
   await group.getByRole('tab', { name: 'Account review', exact: true }).click();
   const options = page.getByRole('button', { name: 'Filters, history and site-wide scan' });
-  if (await options.isVisible()) {
+  const filter = page.getByLabel('Risk filter');
+  if (page.viewportSize()?.width === 390) {
+    await expect(options).toBeVisible();
     await expect(options).toHaveAttribute('aria-expanded', 'false');
+    await expect(filter).toBeHidden();
     await options.click();
+    await expect(options).toHaveAttribute('aria-expanded', 'true');
   }
-  await page.getByLabel('Risk filter').selectOption('rpm');
+  await expect(filter).toBeVisible();
+  await filter.selectOption('rpm');
   await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   if (!sustained) {
     await expect(page.getByRole('navigation', { name: 'Pagination' })).toHaveCount(0);
     await expect(page.locator('.review-no-results')).toBeVisible();
-    await page.getByLabel('Risk filter').selectOption('');
+    await filter.selectOption('');
     await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
     await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   }
