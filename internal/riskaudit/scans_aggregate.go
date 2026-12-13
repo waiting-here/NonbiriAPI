@@ -165,8 +165,7 @@ func processUserGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpo
 		return false, err
 	}
 	summary := SummarizeMinutes(checkpoint.PendingUser, minutes, gaps, checkpoint.Config, scan.To, scan.Kind)
-	matched := checkpoint.Signal == "" || checkpoint.Signal == "rpm" && summary.RPMRisk || checkpoint.Signal == "concurrency" && summary.ConcurrencyRisk
-	if matched {
+	if summary.matchesSignal(checkpoint.Signal) {
 		body, err := json.Marshal(summary)
 		if err != nil || len(body) > 16384 {
 			return false, ErrUnavailable

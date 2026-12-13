@@ -27,6 +27,25 @@ type UserSummary struct {
 	RiskScope              string `json:"risk_scope"`
 }
 
+func validUserSignal(signal string) bool {
+	return signal == "" || signal == "any" || signal == "rpm" || signal == "concurrency"
+}
+
+func (u UserSummary) matchesSignal(signal string) bool {
+	switch signal {
+	case "":
+		return true
+	case "any":
+		return u.RPMRisk || u.ConcurrencyRisk
+	case "rpm":
+		return u.RPMRisk
+	case "concurrency":
+		return u.ConcurrencyRisk
+	default:
+		return false
+	}
+}
+
 // SummarizeMinutes compares only complete consecutive observations from one
 // process and policy revision. Gaps and multiple epochs never become zeros.
 func SummarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Config, now int64, kind string) UserSummary {

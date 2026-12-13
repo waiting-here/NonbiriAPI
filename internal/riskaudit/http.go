@@ -383,14 +383,13 @@ func serve(repository *Repository, action string, actor Actor, w http.ResponseWr
 		signal := q.Get("signal")
 		if signal == "client" {
 			output, err = repository.ClientMatches(ctx, actor, window)
-		} else if signal == "" || signal == "rpm" || signal == "concurrency" {
+		} else if validUserSignal(signal) {
 			var page Page[UserSummary]
 			page, err = repository.Users(ctx, actor, window)
 			if err == nil && signal != "" {
-				filtered := make([]UserSummary, 0)
-				page.Scanned = len(page.Items)
+				filtered := page.Items[:0]
 				for _, item := range page.Items {
-					if signal == "rpm" && item.RPMRisk || signal == "concurrency" && item.ConcurrencyRisk {
+					if item.matchesSignal(signal) {
 						filtered = append(filtered, item)
 					}
 				}

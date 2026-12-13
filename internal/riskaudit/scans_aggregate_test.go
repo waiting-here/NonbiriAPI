@@ -4,8 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/authz"
 )
 
 func assertNoScanIdentityCheckpoint(t *testing.T, f *auditFixture, id string) {
@@ -283,22 +288,139 @@ func TestAggregatePendingRetentionAccountsForLinkedSources(t *testing.T) {
 	}
 }
 
+func TestUserSignalsInLiveAndBackgroundResults(t *testing.T) {
+	f := newAuditFixture(t)
+	ctx := t.Context()
+	reader := Actor{UserID: f.user(5)}
+	policy := authz.DefaultStewardPermissions(0)
+	policy.Permissions["risk.read"] = true
+	grants, _ := json.Marshal(policy.Permissions)
+	limits, _ := json.Marshal(policy.Limits)
+	f.exec(`INSERT INTO steward_permissions(user_id,revision,permissions,limits,created_at,updated_at) VALUES(?,1,?,?,?,?)`, reader.UserID, string(grants), string(limits), f.now, f.now)
+
+	addUser := func(rpm, concurrency bool) int64 {
+		t.Helper()
+		id := f.user(1)
+		var minutes []Minute
+		for i := range 6 {
+			at := (f.now-600)/60*60 + int64(i)*60
+			m := Minute{Epoch: "epoch", UserID: id, Minute: at, Kind: "total", RPMLimit: 10, ConcurrencyLimit: 10, ConfigRevision: 1, UpdatedAt: at + 60}
+			if rpm {
+				m.RPMCommitted = 9
+			}
+			if concurrency && i > 0 {
+				m.OccupancyMillis, m.Peak = 540000, 9
+			}
+			minutes = append(minutes, m)
+		}
+		if err := f.repository.SaveMinutes(ctx, minutes, nil); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	quiet := addUser(false, false)
+	rpm := addUser(true, false)
+	concurrency := addUser(false, true)
+	both := addUser(true, true)
+
+	live := func(query string) Page[UserSummary] {
+		t.Helper()
+		out := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(authz.WithStewardPermission(ctx, "risk.read"), "GET", "/users?"+query, nil)
+		serve(f.repository, "users", reader, out, req)
+		var page Page[UserSummary]
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &page) != nil {
+			t.Fatal(query, out.Code, out.Body.String())
+		}
+		return page
+	}
+	first := live("signal=any&limit=1")
+	if first.Items == nil || len(first.Items) != 0 || !first.HasMore || first.Next != quiet || first.Scanned != 1 || first.Coverage != "candidate_page" {
+		t.Fatalf("filtered page lost its candidate cursor: %+v", first)
+	}
+	matches := live(fmt.Sprintf("signal=any&after=%d", first.Next))
+	if matches.Scanned != 3 || len(matches.Items) != 3 || matches.Items[0].UserID != rpm || matches.Items[1].UserID != concurrency || matches.Items[2].UserID != both {
+		t.Fatalf("expected each matching account once: %+v", matches)
+	}
+	if last := matches.Items[2]; !last.RPMRisk || !last.ConcurrencyRisk || last.HighRPMMinutes != 6 || last.HighConcurrencyMinutes != 5 {
+		t.Fatalf("missing independent signals: %+v", last)
+	}
+	if len(live("").Items) != 4 || !slices.Equal(live("signal=rpm").Items, []UserSummary{matches.Items[0], matches.Items[2]}) ||
+		!slices.Equal(live("signal=concurrency").Items, matches.Items[1:]) {
+		t.Fatal("unfiltered or single-signal results changed")
+	}
+
+	admin := Actor{Admin: true, UserID: f.admin}
+	out := httptest.NewRecorder()
+	body := `{"request_token":"users_any_signal_scan","kind":"users","signal":"any","lookback_hours":24}`
+	serveScans(f.repository, "scan_create_v2", admin, out, httptest.NewRequest("POST", "/scans", strings.NewReader(body)))
+	var task ClientScan
+	if out.Code != 202 || json.Unmarshal(out.Body.Bytes(), &task) != nil || task.Kind != "users" || task.Signal != "any" {
+		t.Fatal(out.Code, out.Body.String())
+	}
+	finishAggregateScan(t, f.repository)
+	result, err := f.repository.TaskResults(ctx, admin, task.ID, 1, 20)
+	if err != nil || result.Scan.State != "completed" || result.Scan.Signal != "any" || result.Scan.Matched != 3 || !slices.Equal(result.Items.([]UserSummary), matches.Items) {
+		t.Fatal(result, err)
+	}
+}
+
+func TestClientScanRoutesKeepUserTasksSeparate(t *testing.T) {
+	f := newAuditFixture(t)
+	actor := Actor{Admin: true, UserID: f.admin}
+	f.source(f.user(1), "self", "192.0.2.44", "direct_peer", "Example/1", "model", "success", 0)
+	task, err := f.repository.CreateScan(t.Context(), actor, ScanInput{RequestToken: "aggregate_task_001", ScanKind: "users"})
+	if err != nil || task.State != "queued" {
+		t.Fatal(task, err)
+	}
+	for _, tc := range []struct{ action, method, body string }{
+		{"scan_create", "POST", `{"request_token":"aggregate_task_002","scan_kind":"users"}`},
+		{"scan_get", "GET", ""},
+		{"scan_results", "GET", ""},
+		{"scan_cancel", "POST", "{}"},
+	} {
+		req := httptest.NewRequest(tc.method, "/client-scans", strings.NewReader(tc.body))
+		req.SetPathValue("id", task.ID)
+		out := httptest.NewRecorder()
+		serveScans(f.repository, tc.action, actor, out, req)
+		if out.Code != 400 {
+			t.Fatal(tc.action, out.Code, out.Body.String())
+		}
+	}
+	tasks, err := f.repository.RecentTasks(t.Context(), actor)
+	if err != nil || len(tasks) != 1 || tasks[0].ID != task.ID || tasks[0].State != "queued" {
+		t.Fatal("client routes changed aggregate tasks", tasks, err)
+	}
+}
+
 func TestTaskListIncludesAllRetainedTasksWhileLegacyListStaysBounded(t *testing.T) {
 	f := newAuditFixture(t)
 	ctx := context.Background()
 	actor := Actor{Admin: true, UserID: f.admin}
-	for index := range 12 {
-		_, err := f.repository.CreateScan(ctx, actor, ScanInput{RequestToken: fmt.Sprintf("retained_task_%02d", index), LookbackHours: 24, ScanKind: "users"})
-		if err != nil {
-			t.Fatal(err)
+	var clientIDs []string
+	for _, kind := range []string{"client_hits", "users"} {
+		for index := range 12 {
+			f.now++
+			scan, err := f.repository.CreateScan(ctx, actor, ScanInput{RequestToken: fmt.Sprintf("retained_%s_%02d", kind, index), LookbackHours: 24, ScanKind: kind})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == "client_hits" {
+				clientIDs = append(clientIDs, scan.ID)
+			}
 		}
 	}
 	tasks, err := f.repository.RecentTasks(ctx, actor)
-	if err != nil || len(tasks) != 12 {
+	if err != nil || len(tasks) != 24 {
 		t.Fatalf("task list length=%d err=%v", len(tasks), err)
 	}
 	legacy, err := f.repository.RecentScans(ctx, actor)
 	if err != nil || len(legacy) != 10 {
 		t.Fatalf("legacy list length=%d err=%v", len(legacy), err)
+	}
+	for i, scan := range legacy {
+		if scan.ScanKind != "client_hits" || scan.ID != clientIDs[len(clientIDs)-1-i] {
+			t.Fatalf("wrong client scan at position %d: %+v", i, scan)
+		}
 	}
 }
