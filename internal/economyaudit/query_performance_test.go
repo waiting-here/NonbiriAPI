@@ -37,6 +37,11 @@ AND EXISTS(SELECT 1 FROM credit_entries e WHERE e.operation_id=o.id AND e.asset_
 
 func seedAuditQueryHistory(t *testing.T, f *auditFixture, count int) {
 	t.Helper()
+	seedTimedAuditQueryHistory(t, f, count, func(seq int) int64 { return auditNow - int64(count) + int64(seq) - 1 })
+}
+
+func seedTimedAuditQueryHistory(t *testing.T, f *auditFixture, count int, at func(int) int64) {
+	t.Helper()
 	f.tx(t, func(tx *sql.Tx) {
 		ops, err := tx.Prepare(`INSERT INTO credit_operations(id,ledger_seq,kind,source_type,source_id,source_seq,donation_credit_delta_sign,donation_credit_delta_mag,created_at)
 VALUES(?,?,?,'operation',?,zeroblob(16),0,zeroblob(16),?)`)
@@ -70,7 +75,7 @@ VALUES(?,?,?,'user',?,1,?,NULL,NULL),(?,?,?,'external',?,-1,?,-1,?)`)
 				assets = []ledger.Asset{ledger.General, ledger.SketchPaper}
 				kind, source = "activity_exchange", id
 			}
-			if _, err := ops.Exec(id, i, kind, source, auditNow-int64(count)+int64(i)-1); err != nil {
+			if _, err := ops.Exec(id, i, kind, source, at(i)); err != nil {
 				t.Fatal(err)
 			}
 			for line, asset := range assets {
@@ -95,6 +100,60 @@ VALUES(?,?,?,'user',?,1,?,NULL,NULL),(?,?,?,'external',?,-1,?,-1,?)`)
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestOperationsKindPagesResumeAcrossTimeGaps(t *testing.T) {
+	f := newAuditFixture(t)
+	const count = 1600
+	// Every fifth operation is a duel. All matches share the same
+	// timestamp. The middle gap contains both excluded boundaries.
+	seedTimedAuditQueryHistory(t, f, count, func(seq int) int64 {
+		if seq > 590 && seq <= 855 {
+			if seq%2 == 0 {
+				return auditNow - 2
+			}
+			return auditNow
+		}
+		return auditNow - 1
+	})
+	filter := auditFilter(ledger.General)
+	filter.From, filter.To = auditNow-1, auditNow
+	filter.Kind, filter.Channel = "duel_terminal", "bidding"
+	query, args := operationProbeQuery(filter, count)
+	if plan := auditQueryPlan(t, f.database, query, args...); strings.Contains(plan, "TEMP B-TREE") {
+		t.Fatalf("recent operations must stream in sequence order: %s", plan)
+	}
+	f.tx(t, func(tx *sql.Tx) {
+		// The first 256 operations contain only 52 hits. A date sort
+		// across every duel in the interval should not be necessary.
+		page, remaining, err := readOperationProbe(f.ctx, tx, filter, count)
+		if err != nil || len(page) != 101 || remaining != 0 {
+			t.Fatalf("recent page needed a range scan: hits=%d remaining=%d error=%v", len(page), remaining, err)
+		}
+	})
+	var want []string
+	for seq := count; seq > 0; seq -= 5 {
+		if seq == 1000 || (seq > 590 && seq <= 855) { // Game credits or outside the interval.
+			continue
+		}
+		want = append(want, fmt.Sprint(seq))
+	}
+	for len(want) > 0 {
+		page, err := f.service.Operations(f.ctx, f.admin, filter)
+		n := min(len(want), 100)
+		if err != nil || len(page.Data) != n || (page.NextCursor != nil) != (len(want) > n) {
+			t.Fatalf("wanted %d operations, got %d, more=%t, error=%v", n, len(page.Data), page.NextCursor != nil, err)
+		}
+		for i, op := range page.Data {
+			if op.LedgerSeq != want[i] || op.CreatedAt != filter.From || len(op.Entries) != 2 {
+				t.Fatalf("wanted sequence %s, got %+v", want[i], op)
+			}
+		}
+		want = want[n:]
+		if page.NextCursor != nil {
+			filter.Cursor = *page.NextCursor
+		}
+	}
 }
 
 func auditQueryPlan(t *testing.T, database *sql.DB, query string, args ...any) string {
@@ -236,6 +295,10 @@ func TestAuditQueryScaleSample(t *testing.T) {
 			missingKind.Kind = "welfare_claim"
 			channel := base
 			channel.Kind, channel.Channel = "duel_terminal", "gwent"
+			medium := channel
+			medium.Channel = ""
+			mediumChannel := channel
+			mediumChannel.Channel = "bidding"
 			rareChannel := channel
 			rareChannel.Channel = "likes"
 			for _, scenario := range []struct {
@@ -246,6 +309,7 @@ func TestAuditQueryScaleSample(t *testing.T) {
 				{"broad", base, 0}, {"deep-page", base, int64(count / 2)}, {"old-time", old, 0}, {"empty-time", empty, 0},
 				{"rare-asset", auditFilter(ledger.Game), 0}, {"missing-asset", auditFilter(ledger.SketchBrush), 0},
 				{"cross-asset", auditFilter(ledger.SketchPaper), 0}, {"rare-kind", rare, 0}, {"missing-kind", missingKind, 0},
+				{"medium-kind", medium, 0}, {"medium-channel", mediumChannel, 0}, {"medium-deep", medium, int64(count / 2)},
 				{"rare-channel", rareChannel, 0}, {"missing-channel", channel, 0},
 			} {
 				t.Run(scenario.name, func(t *testing.T) {
