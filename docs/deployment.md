@@ -264,8 +264,9 @@ acquisition and holding time.
 During a backlog, cleanup takes turns across domains and checks for due
 recovery work every 30 seconds between batches. All batches in one cleanup
 pass use the same cutoff. A successful pass schedules the next one six hours
-from that cutoff. A temporary error retries after 30 seconds, with the
-delay doubling up to one hour. For a paused domain, inspect **Alerts**, fix
+from that cutoff. Success and recovery times reflect when the pass finishes.
+Temporary errors retry 30 seconds after the pass finishes. Repeated failures
+double the delay up to one hour. For a paused domain, inspect **Alerts**, fix
 the reported consistency problem and resume cleanup there. Marking an alert
 resolved leaves the schedule unchanged. A successful full pass closes the
 open cleanup alert.

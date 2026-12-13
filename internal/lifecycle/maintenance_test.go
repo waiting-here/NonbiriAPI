@@ -413,6 +413,10 @@ func TestActivityRetentionRunsHealthyPeersAndResolvesOnRetry(t *testing.T) {
 	adapter := func(name string) RetentionAdapter {
 		return testRetentionAdapter{run: func(context.Context, int64, int, time.Time) (WorkResult, error) {
 			visited = append(visited, name)
+			if name == "gacha" {
+				// The rest of the pass can outlast the first retry delay.
+				now += 60
+			}
 			if name == "image_activity" && fail {
 				return WorkResult{}, context.DeadlineExceeded
 			}
@@ -435,13 +439,21 @@ func TestActivityRetentionRunsHealthyPeersAndResolvesOnRetry(t *testing.T) {
 	if err := f.store.DB().QueryRow("SELECT context_json FROM admin_alerts WHERE ref=? AND resolved=0", worker.RetentionKey).Scan(&detail); err != nil || !strings.Contains(detail, `"worker_domain","value":"image_activity"`) {
 		t.Fatalf("failure detail: %s %v", detail, err)
 	}
-	now, fail, visited = 130, false, nil
+	assertLifecycleWorkerState(t, f, worker.RetentionKey, 1, 190, "internal_retryable")
+	now, fail, visited = 189, false, nil
+	if err := co.RunDue(t.Context()); err != nil || len(visited) != 0 {
+		t.Fatalf("unexpected early retry %v: %v", visited, err)
+	}
+	now = 190
 	if err := co.RunDue(t.Context()); err != nil || !slices.Equal(visited, want) {
 		t.Fatalf("retry visited %v: %v", visited, err)
 	}
-	var count int
-	if err := f.store.DB().QueryRow("SELECT count(*) FROM admin_alerts WHERE ref=? AND resolved=1 AND resolution_kind='worker_recovered'", worker.RetentionKey).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("successful retry resolved %d alerts: %v", count, err)
+	var alerts int
+	if err := f.store.DB().QueryRow(`SELECT count(*) FROM admin_alerts a
+ JOIN worker_checkpoints w ON w.worker_key=a.ref
+ WHERE a.ref=? AND a.resolved=1 AND a.resolution_kind='worker_recovered'
+ AND a.created_at=160 AND a.resolved_at=250 AND w.last_success_at=a.resolved_at`, worker.RetentionKey).Scan(&alerts); err != nil || alerts != 1 {
+		t.Fatalf("alerts with actual failure and recovery times: %d, error: %v", alerts, err)
 	}
 }
 
