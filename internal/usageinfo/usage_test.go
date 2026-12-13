@@ -103,3 +103,41 @@ func TestPricingAndBounds(t *testing.T) {
 		t.Fatal("legacy pricing", p, err)
 	}
 }
+
+func TestSparseDetailsKeepKnownZerosAndFallbackReasons(t *testing.T) {
+	usage := contract.Usage{Present: true, UncachedInputTokens: 9, OutputTokens: 6}
+	full := `{"modalities":{"input":[[0,0,0,0],[0,0,0,0],[0,0,0,0]],"output":[0,0,0,0],"input_present":false,"output_present":false,"input_reason":"missing_details","output_reason":"missing_details"}}`
+	want := Normalize(usage)
+	for _, s := range []string{full, "{}"} {
+		got, err := Apply(usage, s)
+		if err != nil || got != want || Encode(got) != "{}" {
+			t.Fatalf("missing breakdown: %+v %v", got, err)
+		}
+	}
+	partial := usage
+	partial.Modalities.InputPresent = true
+	partial.Modalities.Input[0][0] = 9
+	partial.Modalities.OutputReason = contract.ModalityReasoningUnknown
+	partial.SearchUnitsPresent = true
+	price := Pricing{Mode: "per_token", InputMode: "modality", OutputMode: "aggregate", OutputFallback: contract.ModalityReasoningUnknown}
+	for _, value := range []contract.Usage{Zero(), partial, usage, {Present: true}, {SearchUnitsPresent: true}, classified()} {
+		aggregate := value
+		aggregate.Modalities = contract.ModalityUsage{}
+		aggregate.SearchUnitsMicros, aggregate.SearchUnitsPresent = 0, false
+		encoded := Encode(value)
+		withPrice, err := WithPricing(encoded, price)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range []string{encoded, withPrice} {
+			got, err := Apply(aggregate, raw)
+			if err != nil || got != Normalize(value) {
+				t.Fatalf("lost information: %+v -> %s -> %+v (%v)", value, raw, got, err)
+			}
+		}
+		got, err := PricingFromUsage(withPrice)
+		if err != nil || got != price {
+			t.Fatalf("pricing: %+v %v", got, err)
+		}
+	}
+}

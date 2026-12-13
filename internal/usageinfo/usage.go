@@ -25,10 +25,10 @@ type Pricing struct {
 }
 
 type modalities struct {
-	Input         [3][4]int64 `json:"input"`
-	Output        [4]int64    `json:"output"`
-	InputPresent  bool        `json:"input_present"`
-	OutputPresent bool        `json:"output_present"`
+	Input         [3][4]int64 `json:"input,omitzero"`
+	Output        [4]int64    `json:"output,omitzero"`
+	InputPresent  bool        `json:"input_present,omitempty"`
+	OutputPresent bool        `json:"output_present,omitempty"`
 	InputReason   string      `json:"input_reason,omitempty"`
 	OutputReason  string      `json:"output_reason,omitempty"`
 }
@@ -54,15 +54,26 @@ func Normalize(u contract.Usage) contract.Usage {
 }
 
 func Encode(u contract.Usage) string {
-	u = Normalize(u)
+	u = contract.NormalizeUsageDetails(u)
 	d := details{}
-	if u.Present {
-		m := modalities(u.Modalities)
+	// Apply already restores the missing-details reason for an absent side.
+	// Keep explicit presence even for a reported partition of all zeros.
+	m := modalities(u.Modalities)
+	if m.InputReason == contract.ModalityMissing {
+		m.InputReason = ""
+	}
+	if m.OutputReason == contract.ModalityMissing {
+		m.OutputReason = ""
+	}
+	if m != (modalities{}) {
 		d.Modalities = &m
 	}
 	if u.SearchUnitsPresent {
 		n := u.SearchUnitsMicros
 		d.SearchUnitsMicros = &n
+	}
+	if d == (details{}) {
+		return "{}"
 	}
 	b, _ := json.Marshal(d)
 	return string(b)
@@ -195,8 +206,8 @@ func decode(encoded string) (details, error) {
 }
 
 func decodeObject(encoded string, limit int, target any) error {
-	if encoded == "" {
-		encoded = "{}"
+	if encoded == "" || encoded == "{}" {
+		return nil
 	}
 	raw := bytes.TrimSpace([]byte(encoded))
 	if len(encoded) > limit || len(raw) == 0 || raw[0] != '{' {
