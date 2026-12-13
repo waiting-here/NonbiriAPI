@@ -129,8 +129,13 @@ def admit(store, args):
             and c["binding"]["job"] == args.job_id
             and c["binding"]["custody_sha256"] == args.custody_sha and csha == a["candidate_sha256"]
             and a["received_sha256"] == digest(store / "received.json")
-            and a["converter_stdout_sha256"] == c["converter_stdout_sha256"]
-            and identity(store / "candidate.db.gz") == r["state"], "authorization or received file differs")
+            and a["converter_stdout_sha256"] == c["converter_stdout_sha256"], "authorization differs")
+    if r.get("storage") == "expanded-only":
+        from expanded_receive import check_staged
+        check_staged(r, c, csha, args.keep_expanded)
+    else:
+        require(args.keep_expanded is None and identity(store / "candidate.db.gz") == r["state"],
+                "received package differs")
     print(csha)
 
 
@@ -160,11 +165,14 @@ def main(argv=None):
             sub.add_argument("--candidate", type=Path, required=True)
             sub.add_argument("--candidate-sha", required=True)
             sub.add_argument("--expand-in", type=Path, help="owner-only staging parent on the database volume")
+            sub.add_argument("--expanded-only", action="store_true",
+                             help="store only the verified raw database for same-volume keep installation")
             sub.add_argument("--reserve-bytes", type=int, default=1 << 30)
         if name == "authorize":
             sub.add_argument("--received", type=Path, required=True)
             sub.add_argument("--received-sha", required=True)
         if name == "admit":
+            sub.add_argument("--keep-expanded", type=Path, help="verified raw path supplied by the keep installer")
             sub.add_argument("--job-id", required=True)
             sub.add_argument("--authorization", type=Path, required=True)
             sub.add_argument("--authorization-sha", required=True)
@@ -174,9 +182,11 @@ def main(argv=None):
         prepare(args)
         return
     if args.action == "receive":
+        require(not args.expanded_only or args.expand_in, "--expanded-only requires --expand-in")
         if args.expand_in:
             from expanded_receive import receive_expanded
-            receive_expanded(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.expand_in, args.reserve_bytes)
+            receive_expanded(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.expand_in,
+                             args.reserve_bytes, expanded_only=args.expanded_only)
         else:
             receive(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.reserve_bytes)
         return

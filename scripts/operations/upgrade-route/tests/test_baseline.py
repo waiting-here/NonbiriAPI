@@ -46,11 +46,19 @@ class Trial:
         core.save(ops/"host.json",dict(dual=str(a.dual),receiver=str(store),stage_parent=str(parent)))
         (snap/"deployment.phase").write_text("backup_ready\n")
         for n in ("apply-stdout.json","authorization.json"):shutil.copyfile(job/n,store/n)
-        expanded=core.load(store/"received.json")["expanded"]
+        receipt = core.load(store / "received.json")
+        expanded = receipt["expanded"]
+        raw_only = receipt.get("storage") == "expanded-only"
+        assert raw_only == (self.previous != "none")
+        assert (store / "candidate.db.gz").exists() != raw_only
         raw=Path(expanded["path"])
         db=vals["DB_PATH"]
         old_inode=db.stat().st_ino
         auth=core.digest(job/"authorization.json")
+        if raw_only:
+            proc([*gate, "register", "--strategy", "release", "--job", b["job"],
+                  "--authorization-sha", auth], success=False)
+            assert db.stat().st_ino == old_inode and raw.exists()
         reg=json.loads(proc([*gate,"register","--strategy","keep","--job",b["job"],"--authorization-sha",auth]).stdout)["registration_sha256"]
         flags=["--registration-sha",reg]
         proc([*after,*flags],success=False)
@@ -119,6 +127,7 @@ runpy.run_path(f,run_name='__main__')"""
         proc([*base,"use","--expected",expected,self.registry,"--","/usr/bin/test","-s","{seed}"],success=True)
         self.result=dict(selection=expected,prior=self.previous,apply=b["target_version"],expanded_bytes=db.stat().st_size,
                          retained_source_inode=True,installed_received_inode=True,gzip_bytes=accepted["gzip_bytes"],
+                         expanded_only=raw_only,
                          raw_bytes=accepted["raw_bytes"],seed_accepted=True,interruption_exit=[rc,79],
                          boot=probes,original_recovery_sha256=core.digest(local/"source.local-custody.json"))
 
@@ -142,12 +151,20 @@ def main(a):
             expanded=r/"receiver-volume";expanded.mkdir()
             def capture(cmd,*args,**kw):
                 if args and args[0]=="receive":
-                    fault=[*cmd,*args,"--expand-in",expanded]
+                    flags = ["--expand-in", expanded]
+                    if n == "replacement":
+                        flags.append("--expanded-only")
+                    fault=[*cmd,*args,*flags]
                     # A failed low-space receive keeps the source and its existing backups for retry.
                     with open(os.devnull,"rb") as empty:
                         p=subprocess.run([*fault,"--reserve-bytes",str(1<<62)],stdin=empty,capture_output=True)
                     assert p.returncode!=0 and b"insufficient space" in p.stderr
-                    return original(cmd,*args,"--expand-in",expanded,**kw)
+                    return original(cmd,*args,*flags,**kw)
+                if n == "replacement" and args and args[0] == "admit":
+                    if kw.get("success", True):
+                        original(cmd, *args, success=False)
+                    receipt = json.loads((args[1] / "received.json").read_text())
+                    return original(cmd, *args, "--keep-expanded", receipt["expanded"]["path"], **kw)
                 return original(cmd,*args,**kw)
             test_kit.run=capture
             test_kit.main(a,r,t)

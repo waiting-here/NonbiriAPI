@@ -90,9 +90,31 @@ op authorize "$job" --received "$job/returned-receipt.json" --received-sha "$rsh
 
 Receive checks the wire stream and rereads the stored package before publishing `received.json`. An interrupted partial transfer restarts from the beginning at the same receiver. A completed receiver can be reverified without uploading the large package again by running its same command with stdin from `/dev/null`. A mismatched job needs its own receiver directory.
 
+### Keep the original on a small database volume
+
+Use the actual lengths from `candidate.json`. Measure free space **after** staging the new executable and while the original is still present. Leave room for the operator's reserve, sidecars and unrelated growth.
+
+| Receiver option | Extra database files at the receiver | Use when |
+| --- | --- | --- |
+| Default | `gzip_bytes` during transfer, plus `raw_bytes` at installation | The host uses the normal compressed installer. Check installation and full restore space separately before deciding whether to release the source. |
+| `--expand-in DIR` | `gzip_bytes` and `raw_bytes` together | The compressed package should be reusable on the receiver. It can be on a different volume. |
+| `--expand-in DIR --expanded-only` | `raw_bytes` plus small receipts | The expanded file fits on the database volume alongside the original. Keep the sealed gzip on the upgrade host. |
+
+Direct adoption of either expanded file requires the [same-volume installer](../upgrade-route/README.md) with `register --strategy keep`. Build it with the reviewed v1.6.0 host kit using `extend_host.py`. Use a fresh owner-only parent on the actual database volume, separate from the live database, receiver, controller stage and recovery directories. For example, run the following on the receiving host with the authenticated candidate stream on stdin. This replaces the default `receive` command.
+
+~~~bash
+python3 -B "$remote_tool" receive "$remote" --candidate "$remote/candidate.json" \
+  --candidate-sha "$csha" --expand-in "$staging_parent" --expanded-only \
+  --reserve-bytes "$reserve_bytes"
+~~~
+
+The receiver verifies both lengths and hashes in transit, syncs the unstarted database and verifies its on-disk digest. The receipt identifies the exact inode. An interrupted stream needs the same upload again. A complete verified rename can finish the receipt without another upload. An interrupted installation after the rename rechecks the staged bytes. The old database stays in the controller's original directory until the normal recovery boundary.
+
+Continue with the same returned receipt, `authorize` and conversion result handoff. The enhanced installer supplies `admit --keep-expanded` with the verified path under its deployment lock. It refuses `release` for an expanded-only job. Keep the upgrade host's package available for another transfer or for the next baseline. Use a new receiver if you switch modes. Neither path replaces either of the two independent complete recovery sets.
+
 ## Gate the installer
 
-Move the resulting authorization over the authenticated channel. When preparation succeeds, register its generated job ID in the current closed-source deployment controller. At installation the controller supplies this active job ID, its accepted custody SHA and its reviewed authorization SHA. A superseded job for the same source must stay blocked. Run `admit` under that controller's deployment lock immediately before releasing the old source or installing. The command checks the authorization, the local received file's device, inode, size and timestamps, the current custody identity and candidate seal. On success it prints the accepted candidate declaration SHA-256 and exits zero.
+Move the resulting authorization over the authenticated channel. When preparation succeeds, register its generated job ID in the current closed-source deployment controller. At installation the controller supplies this active job ID, its accepted custody SHA and its reviewed authorization SHA. A superseded job for the same source must stay blocked. Run `admit` under that controller's deployment lock immediately before releasing the old source or installing. In the default compressed route the command checks the authorization, the local received file's device, inode, size and timestamps, the current custody identity and candidate seal. On success it prints the accepted candidate declaration SHA-256 and exits zero.
 
 ```bash
 asha=$(sha "$job/authorization.json")
@@ -102,7 +124,7 @@ python3 -B "$remote_tool" admit "$remote" --authorization "$remote/authorization
   --authorization-sha "$asha" --job-id "$ACTIVE_UPGRADE_JOB" --custody-sha "$ACCEPTED_CUSTODY_SHA"
 ```
 
-Pass the accepted `candidate.json`, package and actual `apply-stdout.json` to the current release's installer. The installer must keep the service closed, verify both hashes and lengths while expanding into its own private temporary file, restore the source database owner and mode, fsync and atomically publish the target. Retain the original source and complete recovery set until the release controller's approved release point. Activation, reopening, post-open observation and retirement belong to the release controller.
+For the default route pass the accepted `candidate.json`, package and actual `apply-stdout.json` to the current release's installer. The installer must keep the service closed, verify both hashes and lengths while expanding into its own private temporary file, restore the source database owner and mode, fsync and atomically publish the target. Retain the original source and complete recovery set until the release controller's approved release point. Activation, reopening, post-open observation and retirement belong to the release controller.
 
 ## Recovery points
 

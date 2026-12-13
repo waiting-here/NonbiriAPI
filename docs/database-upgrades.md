@@ -70,12 +70,21 @@ estimates peak disk space. Keep the source audit and rehearsal below.
 
 For an upgrade with a large freelist or many sparsely filled pages, rehearse
 the [optional compaction step](../scripts/operations/dual-upgrade/README.md#reclaim-unused-space-on-the-target).
-Use `op seal "$job" --compact` on the upgrade host after both branches pass.
+Use `op seal "$job" --compact` on the upgrade host once conversion succeeds.
+The separate audit may still be running. Its success is required before installation.
 It copies the converted data into a new file and verifies the copy before
 packaging it. Allow room for a third database, the archive and temporary
 files. Include the extra time in the outage estimate. Without this option,
 SQLite keeps the freed pages for future writes. Both paths still require a
 boot test and two independent recovery sets.
+
+### Keeping the stopped database on a small volume
+
+If the new database fits beside the old one but there is no space for an
+additional gzip, the [expanded-only receiver](../scripts/operations/dual-upgrade/README.md#keep-the-original-on-a-small-database-volume)
+can verify and unpack directly onto the database volume. The upgrade host
+retains the sealed package. This mode requires the matching keep installer.
+A lost partial transfer will need a fresh upload.
 
 ## One-time conversion
 
