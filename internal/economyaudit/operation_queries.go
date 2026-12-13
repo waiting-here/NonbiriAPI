@@ -5,27 +5,26 @@ import (
 	"database/sql"
 )
 
-const operationProbeSize = 256
-
-// The common recent-page path reads a fixed number of operations for this
-// asset. Sparse filters then use a time/kind range instead of walking the rest
-// of the ledger in sequence order.
-func operationProbeQuery(f Filter, head int64) (string, []any) {
-	query := `WITH recent AS MATERIALIZED (
- SELECT ledger_seq FROM credit_operation_assets
- WHERE asset_type=? AND ledger_seq<=? ORDER BY ledger_seq DESC LIMIT 256
+const (
+	operationPageRows   = 101 // Include one lookahead row for the next-page cursor.
+	operationProbeStep  = 256
+	operationProbeLimit = 4 * operationProbeStep
 )
-SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at,
+
+// Stream a bounded sequence slice for one asset. The sequence index puts the
+// newest matches first, so a full page can close the cursor immediately.
+func operationProbeQuery(f Filter, head int64) (string, []any) {
+	query := `SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at,
 (o.created_at>=? AND o.created_at<?`
-	args := []any{string(f.Asset), head, f.From, f.To}
+	args := []any{f.From, f.To}
 	if f.Kind != "" {
 		query += ` AND o.kind=?`
 		args = append(args, f.Kind)
 	}
 	query += operationChannelCondition(f, "o.source_id") + `)
-FROM recent p CROSS JOIN credit_operations o ON o.ledger_seq=p.ledger_seq
-ORDER BY p.ledger_seq DESC`
-	return query, args
+FROM credit_operation_assets p CROSS JOIN credit_operations o ON o.ledger_seq=p.ledger_seq
+WHERE p.asset_type=? AND p.ledger_seq<=? ORDER BY p.ledger_seq DESC LIMIT ?`
+	return query, append(args, string(f.Asset), head, operationProbeLimit)
 }
 
 // Resolve the source through a retained operation. Both ends must refer
@@ -63,14 +62,14 @@ func readOperationPage(ctx context.Context, tx *sql.Tx, f Filter, head, before i
 	if head <= 0 || f.From >= f.To {
 		return nil, nil
 	}
-	page, count, last, err := readOperationProbe(ctx, tx, f, head)
+	page, remainingHead, err := readOperationProbe(ctx, tx, f, head)
 	if err != nil {
 		return nil, err
 	}
-	if len(page) == 101 || count < operationProbeSize {
+	if remainingHead == 0 {
 		return page, nil
 	}
-	query, args := operationRangePageQuery(f, last-1, 101-len(page))
+	query, args := operationRangePageQuery(f, remainingHead, operationPageRows-len(page))
 	tail, err := queryOperations(ctx, tx, query, args...)
 	if err != nil {
 		return nil, err
@@ -78,36 +77,42 @@ func readOperationPage(ctx context.Context, tx *sql.Tx, f Filter, head, before i
 	return append(page, tail...), nil
 }
 
-func readOperationProbe(ctx context.Context, tx *sql.Tx, f Filter, head int64) (page []operation, count int, last int64, err error) {
+// A nonzero remainingHead includes every sequence the probe did not visit.
+// Event times can arrive out of order. The range query must keep the full
+// requested date interval even if the last row was outside it.
+func readOperationProbe(ctx context.Context, tx *sql.Tx, f Filter, head int64) ([]operation, int64, error) {
 	query, args := operationProbeQuery(f, head)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, 0, err
 	}
 	defer rows.Close()
-	page = make([]operation, 0, 101)
+	page := make([]operation, 0, operationPageRows)
+	scanned := 0
 	for rows.Next() {
 		if err := ctx.Err(); err != nil {
-			return nil, 0, 0, err
+			return nil, 0, err
 		}
 		var o operation
 		var matches bool
 		if err := rows.Scan(&o.id, &o.seq, &o.kind, &o.source, &o.sourceID, &o.at, &matches); err != nil {
-			return nil, 0, 0, err
+			return nil, 0, err
 		}
-		count++
-		last = o.seq
+		scanned++
 		if matches {
 			page = append(page, o)
-			if len(page) == 101 {
-				return page, count, last, rows.Close()
+			if len(page) == operationPageRows {
+				return page, 0, rows.Close()
 			}
 		}
+		// Continue only when this hit rate can fill a page within the
+		// probe budget. Rare kinds and old dates switch after 256 rows.
+		sparse := scanned%operationProbeStep == 0 && len(page)*operationProbeLimit < scanned*operationPageRows
+		if sparse || scanned == operationProbeLimit {
+			return page, o.seq - 1, rows.Close()
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, 0, err
-	}
-	return page, count, last, rows.Close()
+	return page, 0, rows.Err()
 }
 
 func operationRangePageQuery(f Filter, head int64, limit int) (string, []any) {
