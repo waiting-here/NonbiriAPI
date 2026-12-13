@@ -15,7 +15,7 @@ import tempfile
 
 from boot import server_run
 from common import DB, digest, encoded, load, lock, publish, require
-from source import REC
+from source import REC, custody, extract, pair_record
 
 
 CLI = [sys.executable, "-B", str(Path(__file__).with_name("dual_upgrade.py"))]
@@ -102,9 +102,20 @@ def smoke(root, old, server, converter, resume, compact=False):
     params = ["--custody", backup, "--custody-sha", custody_sha, "--target-commit", TARGET, "--server", server,
               "--server-sha", digest(server), "--converter", converter, "--converter-sha", digest(converter)]
     job, other = root / "job", root / "other"
-    run(["prepare", job, *params])
+    pair = root / "staging"
+    pair.mkdir()
+    context, receipt = custody(backup, custody_sha)
+    extract(pair, backup, context, receipt)
+    publish(pair / "pair.json", pair_record(pair, context, receipt))
+    trusted = digest(pair / "pair.json")
+    run(["prepare", job, *params, "--verified-pair", pair], expect=False)
+    run(["prepare", job, *params, "--verified-pair", pair, "--pair-sha", "0" * 64], expect=False)
+    require(pair.is_dir() and not job.exists(), "invalid receipt consumed the copies")
+    run(["prepare", job, *params, "--verified-pair", pair, "--pair-sha", trusted])
     run(["prepare", other, *params])
-    print("prepared independent private copies including nonempty WAL", flush=True)
+    require(not pair.exists() and load(job / "job.json")["copies"] == load(job / "pair.json")["copies"],
+            "prepared files differ from the receiver's copies")
+    print("verified staged copies and fresh extraction including nonempty WAL", flush=True)
     with lock(other, "convert"):
         run(["apply", other], expect=False)
         require(not (other / "apply-intent.json").exists(), "busy apply created a new intent")

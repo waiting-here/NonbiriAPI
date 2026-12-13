@@ -27,6 +27,34 @@ op prepare "$job" --custody "$CUSTODY" --custody-sha "$CUSTODY_SHA" \
 
 Prepare requires a new job directory. It matches the source to the converter's registered commit, schema and manifest and checks the target descriptors of both release binaries. It streams the complete archive once, checks compressed and per-member hashes, source ownership and modes, exact member inventory and custody metadata. Only database, sidecar and configuration members enter each private work directory. The old release remains in the complete original archive. Successful preparation publishes `job.json` last. It carries a fresh job ID even if another rehearsal used the same snapshot.
 
+### Reuse copies from a streaming receiver
+
+By default, use the complete archive as above. A trusted receiver that checks
+the archive while the stopped service is sending it can write the two working
+copies at the same time. This saves one full decompression during maintenance.
+The receiver must verify the compressed stream, original manifest, permissions,
+exact member list and all member digests. It must write the same verified bytes
+to two separate files for each database, sidecar and configuration member.
+Keep the full recovery set and its independent on-disk verification.
+
+Use a new private sibling of the intended job. Within it, write the copies
+under `audit/` and `convert/`, retaining the `database/` and `config/`
+subdirectories. Flush and sync the files and directories. After verification,
+the receiver can use `source.pair_record(pair, context, receipt)` and
+`common.publish(pair / "pair.json", record)`. The receipt fields needed here
+are `context_sha256`, `archive_sha256` and `archive_bytes`. Retain the SHA-256
+of this record as a separate trusted output of that verification.
+
+Wait for the complete custody acknowledgement. Then add
+`--verified-pair "$PAIR" --pair-sha "$PAIR_SHA"` to the prepare command.
+Use the digest from the receiver. Recreating a record from unverified files
+would lose the evidence that the receiver checked their contents. Prepare
+compares the receipt, manifest and both sets of file identities, then renames
+the staging directory to the new job. Only a completed `job.json` can be used
+in the following steps. If the copies changed or staging was interrupted,
+keep the original recovery set and prepare a new job from it without these
+two options.
+
 ## Run the two branches
 
 Run these commands in separate supervised shells or units using the same job. Each command waits for its own child. Allow both final exits to be collected. For v1.6.0, use resumable source audit mode with the reviewed converter that implements that option. The ordinary `check` runs the converter's complete check without resumable receipts.

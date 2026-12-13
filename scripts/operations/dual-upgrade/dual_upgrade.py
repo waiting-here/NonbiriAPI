@@ -149,6 +149,8 @@ def main(argv=None):
         if name == "prepare":
             for key in ("custody", "custody-sha", "target-commit", "converter", "converter-sha", "server", "server-sha"):
                 sub.add_argument("--" + key, required=True)
+            sub.add_argument("--verified-pair", type=Path, help="private copies staged by the verified archive receiver")
+            sub.add_argument("--pair-sha", help="SHA-256 of pair.json from that receiver")
         if name in ("check", "apply"):
             sub.add_argument("--timeout", default="110m" if name == "check" else "45m")
         if name == "check":

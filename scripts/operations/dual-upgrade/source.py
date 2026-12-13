@@ -2,6 +2,7 @@
 import contextlib
 import gzip
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -70,7 +71,7 @@ def extract(job, folder, c, receipt):
     manifest = small(folder / "context.json")
     special = {"manifest.json": manifest, "deployment.phase": b"backup_ready\n"}
     seen = set()
-    with archive.open("rb") as raw:
+    with archive.open("rb", buffering=8 * BLOCK) as raw:
         wire = Wire(raw)
         with gzip.GzipFile(fileobj=wire) as gz, tarfile.open(fileobj=gz, mode="r|") as tar:
             for entry in tar:
@@ -108,6 +109,52 @@ def extract(job, folder, c, receipt):
     return before
 
 
+def pair_record(pair, context, receipt):
+    """Bind the copies produced by a trusted receiver after verifying the archive.
+
+    The receiver has already checked the stream and every member hash as it
+    wrote both copies. File identities let prepare notice an intervening edit
+    without reading two databases or decompressing the recovery set again.
+    """
+    pair = private_dir(pair)
+    members = context["members"]
+    require(BASE <= set(members) <= BASE | SIDES, "unexpected or missing backup members")
+    selected = {n for n in members if not n.startswith("previous-release/")}
+    copies = {}
+    for role in ("audit", "convert"):
+        root = private_dir(pair / role)
+        require({p.name for p in root.iterdir()} == {"config", "database"}, "unexpected work directory")
+        files = {p.relative_to(root).as_posix() for sub in ("config", "database")
+                 for p in private_dir(root / sub).iterdir()}
+        require(files == selected, "unexpected or missing work file")
+        copies[role] = {n: identity(root / n) for n in selected}
+        require(all(v[2] == members[n]["size"] for n, v in copies[role].items()), "work file length differs")
+    require(all(copies["audit"][n][:2] != v[:2] for n, v in copies["convert"].items()), "working files alias")
+    return dict(kind="verified-direct-source-pair-v1", snapshot=context["snapshot_id"],
+                context_sha256=receipt["context_sha256"], archive_sha256=receipt["archive_sha256"],
+                archive_bytes=receipt["archive_bytes"], members=members, copies=copies)
+
+
+def adopt_pair(job, folder, c, receipt, pair, expected):
+    pair = private_dir(pair)
+    require(pair.parent == job.parent and pair != job, "stage both copies next to the new job")
+    require(pair != folder and pair not in folder.parents and folder not in pair.parents,
+            "work and custody must be separate")
+    require(not os.path.lexists(job), "expected a new job directory")
+    require({p.name for p in pair.iterdir()} == {"pair.json", "audit", "convert"}, "unexpected staging contents")
+    proof = pair / "pair.json"
+    identity(proof)
+    raw = small(proof)
+    require(hashlib.sha256(raw).hexdigest() == expected, "receiver's pair record differs")
+    verified = json.loads(raw)
+    require(verified == pair_record(pair, c, receipt), "work copies differ from verified receipt")
+    archive = identity(folder / "source.tar.gz", private=False)
+    require(archive[2] == receipt["archive_bytes"], "archive length differs")
+    pair.rename(job)
+    sync_dir(job.parent)
+    return archive, verified["copies"]
+
+
 def prepare(args):
     folder = canonical(args.custody)
     job = canonical(args.job)
@@ -120,7 +167,6 @@ def prepare(args):
         require(digest(path) == expected, "release executable differs from trusted checksum")
     target = c["target_schema"]
     def descriptor(argv):
-        import json
         return json.loads(subprocess.check_output(argv, timeout=20))
     migration = descriptor([converter, "--schema-info", "--json"])
     runtime = descriptor([server, "maintenance", "schema-info", "--json"])
@@ -132,17 +178,21 @@ def prepare(args):
                 and s["source_manifest_hash"] == src["manifest_hash"] and s["target_schema_version"] == target["schema_version"]
                 and s["tool"] == runtime["upgrade_tool"] for s in migration["offline_conversions"]),
             "converter does not accept the sealed release")
-    job.mkdir(mode=0o700)
-    source_state = extract(job, folder, c, receipt)
+    pair, expected = getattr(args, "verified_pair", None), getattr(args, "pair_sha", None)
+    require((pair is None) == (expected is None), "supply --verified-pair and --pair-sha together")
+    if pair is None:
+        job.mkdir(mode=0o700)
+        source_state = extract(job, folder, c, receipt)
+        copies = pair_record(job, c, receipt)["copies"]
+    else:
+        source_state, copies = adopt_pair(job, folder, c, receipt, pair, expected)
+        require(copies == pair_record(job, c, receipt)["copies"], "working files changed during handoff")
     publish(job / REC, small(folder / REC))
     binding = dict(job=uuid.uuid4().hex, snapshot=c["snapshot_id"], source=c["source_commit"], target=c["target_commit"],
                    context_sha256=receipt["context_sha256"], custody_sha256=args.custody_sha,
                    archive_sha256=receipt["archive_sha256"], converter_sha256=args.converter_sha,
                    server_sha256=args.server_sha, source_version=src["schema_version"], target_version=target["schema_version"],
                    target_manifest=target["manifest_hash"], target_release=target["database_release"], tool=runtime["upgrade_tool"])
-    copies = {r: {n: identity(job / r / n) for n in c["members"] if not n.startswith("previous-release/")}
-              for r in ("audit", "convert")}
-    require(all(copies["audit"][n][:2] != v[:2] for n, v in copies["convert"].items()), "working files alias")
     publish(job / "job.json", dict(binding=binding, copies=copies, members=c["members"], custody=str(folder),
                                   archive_state=source_state, converter=str(converter), server=str(server)))
     sync_dir(job.parent)
