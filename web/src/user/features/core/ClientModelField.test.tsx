@@ -80,9 +80,7 @@ it('loads the open source only and keeps the chosen model and search across page
   expect(calls).toHaveLength(0);
   const opener = screen.getByRole('button', { name: 'Choose a model' });
   expect(browserChunk.requested).not.toHaveBeenCalled();
-  await act(async () => {
-    await view.user.click(opener);
-  });
+  await view.user.click(opener);
   expect(await screen.findByRole('status')).toHaveTextContent('Loading');
   await view.user.click(screen.getByRole('button', { name: 'Close' }));
   await act(async () => {
@@ -90,9 +88,7 @@ it('loads the open source only and keeps the chosen model and search across page
   });
   await waitFor(() => expect(opener).toHaveFocus());
   expect(calls).toHaveLength(0);
-  await act(async () => {
-    await view.user.click(opener);
-  });
+  await view.user.click(opener);
   const dialog = within(screen.getByRole('dialog'));
   const error = within(await dialog.findByRole('alert'));
   failCharity = false;

@@ -448,6 +448,13 @@ function managedDonationKeyPageSummary(donation: ManagedDonationFixture, key: Ma
   };
 }
 
+async function charityModelSettingsPanel() {
+  expect(
+    await screen.findByRole('heading', { name: '[公益]provider/charity-model' }),
+  ).toBeVisible();
+  return screen.getByRole('tabpanel', { name: 'Model settings & pricing' });
+}
+
 function RealManagement({
   frame,
   keepMounted = false,
@@ -2354,11 +2361,7 @@ describe('experimental policy and charity controls', () => {
       await rendered.user.click(
         await screen.findByRole('tab', { name: 'Model settings & pricing' }),
       );
-      const editHeading = await screen.findByRole('heading', {
-        name: '[公益]provider/charity-model',
-      });
-      const editForm = editHeading.closest('.card');
-      if (!(editForm instanceof HTMLElement)) throw new Error('Missing charity model editor');
+      const editForm = await charityModelSettingsPanel();
       await rendered.user.click(
         within(editForm).getByRole('switch', {
           name: flattenLabel,
@@ -2463,11 +2466,7 @@ describe('experimental policy and charity controls', () => {
     await screen.findByText('[公益]provider/charity-model');
     await rendered.user.click(screen.getByRole('button', { name: 'Manage' }));
     await rendered.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const editHeading = await screen.findByRole('heading', {
-      name: '[公益]provider/charity-model',
-    });
-    const editForm = editHeading.closest('.card');
-    if (!(editForm instanceof HTMLElement)) throw new Error('Missing charity model editor');
+    const editForm = await charityModelSettingsPanel();
     await rendered.user.click(
       within(editForm).getByRole('switch', {
         name: 'Convert tool calls to plain text (experimental, chat only)',
