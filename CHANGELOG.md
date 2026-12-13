@@ -4,7 +4,7 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
-## 1.6.0 (unreleased)
+## 1.6.0
 
 ### Before you upgrade
 
@@ -20,6 +20,8 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Accept equivalent optional fields and Gemini field spellings. Preserve tool-call history and distinguish a catalog error from a successful empty list.
 - Authenticated CallerKeys use the account's explicit error language, then a supported request language, then the account's last authenticated foreground language.
 - Load wallet history faster on large accounts and keep exact totals when filtering or jumping to a page.
+- Look up the selected charity model's sources directly. Filtering available models also spends less time preparing quota checks.
+- Load site settings without downloading all four legal documents on ordinary visits. Privacy and terms pages fetch the site's text when opened and offer a retry if it is unavailable.
 
 ### Site administration
 
@@ -36,6 +38,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Inspect SQLite page use and sidecar sizes with [the lightweight size report](docs/database-upgrades.md#how-much-disk-space-is-available-for-the-upgrade). [Compact a converted database](docs/database-upgrades.md#returning-free-pages-to-the-filesystem) on the upgrade host to return unused space.
 - See which cleanup task failed, when it will retry and whether it has recovered. Expire old settled requests without losing 400-day charity or donation records. Group abuse review observations by account and minute and report gaps when storage fills.
 - Upgrade saved assistant defaults and active donation receipts offline. Batch ledger recovery checks, verify transferred database images in one pass and share immutable artwork between build outputs.
+- During an offline upgrade, [reuse the verified working copies](scripts/operations/dual-upgrade/README.md#reuse-copies-from-a-streaming-receiver) created as the stopped backup arrives. Keep the complete recovery archive and its independent verification.
 
 ### Games and artwork
 
@@ -43,7 +46,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 - Blue Whale now goes to A20. Each challenge mode adds three reward bands. Earn two new A20 honors and [claim 10 donation credits per honor](docs/api-contract.md#blue-whale-test), including earlier unlocks. Open a badge marked with a red dot and claim it once. These rewards leave both wallets unchanged.
 - Blue Whale adds return cables, steam, shield waves, a chip-stealing courier and six chip tiers. Ink trails join across tiles. At A5–A20 a danger district starts immediately. The district changes every 30 seconds with a five-second warning. The pause menu and upgrade cards explain every level and highlight the current one. Five new arrangements follow the voyage from the harbor through battle to the final result.
 - A failed replacement purchase preserves the saved voyage. Players see higher fares before being charged. Space dodges during play and leaves the result screen open. Filter leaderboard results through A20.
-- In Whale Haven, buy food with game credits first and use general credits for the remainder. Check both balances and the split at purchase. Chazuke now has its flavor text in both languages. The upgrade keeps the site's existing game and cash-out settings. Administrators can adjust the chance of trying a neighbor first (75% by default) and the number of open homes to try (up to 16 by default). Automatic visits still require the keeper to opt in. The search defaults remain 75% and 16 homes.
+- In Whale Haven, buy food with game credits first and use general credits for the remainder. Check both balances and the split at purchase. Chazuke now has its flavor text in both languages. The upgrade keeps the site's existing game and cash-out settings. Administrators can adjust the chance of trying a neighbor first (75% by default) and the number of open homes to try (up to 16 by default). Automatic visits still require the keeper to opt in.
 - Add ten independent Year of the Sheep SP collections. Each card unlocks an illustration and a theme with day and night scenes. The five adult collections remain separate from the five general collections. All ten limited pools start as unscheduled templates.
 - Use cards, covers and illustrations as animated backgrounds. On narrow screens, switch between the full scene and a close-up. Rotating or reframing keeps a paused animation on the same frame. Both stations refresh artwork visibility when rating settings change.
 - Refresh the navigation, site mark, colors and admin dashboard. Small screens show a short artwork cover on the home, activities and game center pages. Page layouts appear while data loads. Character backgrounds stay mounted during navigation.
