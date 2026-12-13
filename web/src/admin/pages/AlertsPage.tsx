@@ -52,12 +52,34 @@ import {
   useAdminAlertDetail,
   useAdminTargetDiagnostic,
   validAlertID,
+  validAlertReturnTo,
   type AdminAlertDetail,
   type AlertTriggerAttempt,
   type AlertTarget,
   type DiagnosticTargetKind,
 } from '../features/operations/alertDetail';
 import { alertDetailCopy } from './alertDetailCopy';
+
+const activitySource: Record<string, string> = {
+  thursday: 'thursday',
+  image_activity: 'picture_book',
+  gacha: 'gacha',
+  lake_notes: 'lakenotes',
+  fat_fish: 'fatfish',
+  fishing: 'fishing',
+  linklink: 'linklink',
+  rps: 'rps',
+  bidding: 'bidding',
+  blackjack: 'blackjack',
+  likes: 'likes',
+  gwent: 'gwent',
+  bluewhale: 'bluewhale',
+  steadycatch: 'steadycatch',
+};
+
+function translated(labels: Readonly<Record<string, string>>, key: string) {
+  return Object.prototype.hasOwnProperty.call(labels, key) ? labels[key] : key;
+}
 
 const ALERTS_LIST_TYPE = 'alerts';
 const RESOLVED_PARAM = 'resolved';
@@ -75,33 +97,6 @@ function needsResolvedNormalization(searchParams: URLSearchParams): boolean {
 
 function isAuthorityError(error: unknown): boolean {
   return isUnauthorized(error) || isForbidden(error);
-}
-
-export function validAlertReturnTo(value: string | null): string | null {
-  if (value === null || value.length === 0 || value.length > 2048 || value.startsWith('//'))
-    return null;
-  if (
-    Array.from(value).some(
-      (character) =>
-        character === '\\' || character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-    )
-  )
-    return null;
-  const [path] = value.split('?');
-  if (
-    ![
-      '/users',
-      '/alerts',
-      '/charity',
-      '/reports',
-      '/logs',
-      '/settings',
-      '/abuse-audit',
-      '/games',
-    ].includes(path)
-  )
-    return null;
-  return value;
 }
 
 function targetPath(target: AlertTarget, targets: AlertTarget[]): string | null {
@@ -191,12 +186,48 @@ export function AlertsPage() {
   const timeContext = useDisplayTimeContext();
   const { t, i18n } = useTranslation();
   const copy = i18n.language.startsWith('zh') ? alertDetailCopy.zh : alertDetailCopy.en;
-  const workerLabel = (status: string) =>
-    copy.workerStatus[status as keyof typeof copy.workerStatus] ?? status;
-  const domainLabel = (name: string) =>
-    copy.activityDomains[name as keyof typeof copy.activityDomains] ?? name;
-  const failureLabel = (code: string) => copy.failures[code as keyof typeof copy.failures] ?? code;
-  function workerFact(key: string, value: string) {
+  const workerLabel = (status: string) => translated(copy.workerStatus, status);
+  const domainLabel = (name: string) => {
+    const source = activitySource[name];
+    return typeof source === 'string'
+      ? t(`admin.activityStats.source_${source}`)
+      : translated(copy.activityDomains, name);
+  };
+  const failureLabel = (code: string) => (code ? translated(copy.failures, code) : copy.noError);
+  const workerName = (id: string) =>
+    id === 'lifecycle_recovery_v1' ? copy.recovery : copy.cleanup;
+  function workerHelp(target: AlertTarget) {
+    if (!target.available) return null;
+    switch (target.status) {
+      case 'retrying':
+        return copy.retryHelp;
+      case 'blocked':
+        return target.id === 'lifecycle_recovery_v1' ? copy.blockedRecovery : copy.pausedHelp;
+      case 'partially_blocked':
+        return copy.partialHelp;
+      case 'queued':
+        return copy.queuedHelp;
+      case 'scheduled':
+        return copy.recoveryScheduled;
+      default:
+        return null;
+    }
+  }
+  function responseToFailure(code: string) {
+    return code === 'invariant_violation' ? copy.manualResume : copy.automaticRetry;
+  }
+  function factValue(key: string, value: string) {
+    if (value === 'unknown' && key !== 'reason')
+      return key === 'last_success_at' ? copy.noSuccess : copy.unknown;
+    if (/_at$/.test(key) && /^[0-9]+$/.test(value)) return formatDateTime(Number(value));
+    if (key === 'next_attempt_at') return workerLabel(value);
+    if (key === 'last_error_class' || key === 'safe_error_code') return failureLabel(value);
+    if (key === 'actor_role' && (value === 'admin' || value === 'steward')) return copy[value];
+    if (key === 'maintenance_enabled' && (value === 'true' || value === 'false'))
+      return value === 'true' ? copy.on : copy.off;
+    if (key === 'worker_module' && value === 'account_lifecycle') return copy.accountLifecycle;
+    if (key === 'worker_stage' && (value === 'recovery' || value === 'retention'))
+      return value === 'recovery' ? copy.recovery : copy.cleanup;
     if (key === 'worker_domain') return domainLabel(value);
     if (key === 'worker_failure') {
       const parts = value.split(' / ');
@@ -484,7 +515,14 @@ export function AlertsPage() {
     (trigger !== undefined ||
       (disablement.context_version > 0 && disablement.occurred_facts.length > 0));
   const minuteCapacity = detail.data?.alert.kind === 'risk_minute_capacity';
-  const foldMessage = structuredDisablement || minuteCapacity;
+  const task = detail.data?.targets.find((target) => target.kind === 'worker_checkpoint');
+  const guidance = task && workerHelp(task);
+  const maintenanceNotice =
+    detail.data?.alert.kind === 'maintenance_enabled' &&
+    detail.data.occurred_facts.some((fact) => fact.key === 'reason');
+  const foldMessage =
+    structuredDisablement || minuteCapacity || maintenanceNotice || Boolean(guidance);
+  const showTargets = !guidance || detail.data?.targets.length !== 1;
   const eventFacts =
     detail.data?.occurred_facts.filter(
       (fact) =>
@@ -503,6 +541,29 @@ export function AlertsPage() {
       </dd>
     </div>
   );
+  const cleanupDetail = task?.id === 'lifecycle_retention_v1' && task.available;
+  function currentLabel(key: string, value: string) {
+    if (cleanupDetail) {
+      if (key === 'last_success_at') return copy.lastSuccess;
+      if (key === 'next_attempt_at') return copy.nextRun;
+      if (key === 'worker_failure' && task?.status === 'partially_blocked')
+        return responseToFailure(value.split(' / ')[1]);
+    }
+    return copy.factNames[key as keyof typeof copy.factNames] ?? key;
+  }
+  const currentState = detail.data?.current_state.length ? (
+    <>
+      <h3>{copy.current}</h3>
+      <dl className="nb-facts nb-facts--inline">
+        {detail.data.current_state.map((fact, index) => (
+          <div key={`${fact.key}:${index}`}>
+            <dt>{currentLabel(fact.key, fact.value)}</dt>
+            <dd>{factValue(fact.key, fact.value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  ) : null;
   const pageData = result.data;
   const maintenance = pageData?.maintenance;
   const retention = maintenance?.retention;
@@ -513,6 +574,54 @@ export function AlertsPage() {
   const nextAlert = detailIndex >= 0 ? pageData?.data[detailIndex + 1] : undefined;
   const busy = session.isFetching || result.isFetching;
   const actionDisabled = busy || result.isPlaceholderData || mutation.isPending || bulk.isPending;
+  // The list owns the revision used by the resume operation. Do not resume a
+  // different group if the worker changed between the two reads.
+  const shownFailures =
+    detail.data?.current_state.filter((fact) => fact.key === 'worker_failure') ?? [];
+  const cleanupChanged =
+    cleanupDetail &&
+    retention &&
+    (retention.status !== task.status ||
+      (paused &&
+        (retention.failures.length !== shownFailures.length ||
+          !retention.failures.every(({ domain, code }) =>
+            shownFailures.some((fact) => fact.value === `${domain} / ${code}`),
+          ))));
+  const resumeError =
+    resume.error &&
+    (resume.error instanceof ApiError && resume.error.status === 409 ? (
+      <Note tone="warn">{copy.changed}</Note>
+    ) : (
+      <ErrorState error={resume.error} />
+    ));
+  function cleanupActions(inDetail: boolean) {
+    const refreshing = busy || resume.isPending || (inDetail && detail.isFetching);
+    return (
+      <div className="nb-actions">
+        {paused && revision && (!inDetail || !cleanupChanged) && (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={actionDisabled || refreshing || result.isError}
+            onClick={() => resume.mutate(revision)}
+          >
+            {copy.resume}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={refreshing}
+          onClick={() => {
+            resume.reset();
+            void refreshAlerts();
+          }}
+        >
+          {t('common.refresh')}
+        </Button>
+      </div>
+    );
+  }
   const sessionError = session.error;
   const closedError =
     authorityError ??
@@ -550,14 +659,16 @@ export function AlertsPage() {
         <HeaderCapacitySummary value={maintenance.headers} role="admin" />
       )}
       {maintenance?.unavailable && <Note tone="warn">{copy.statusUnavailable}</Note>}
-      {retention?.status === 'scheduled' && retention.last_success_at != null && (
+      {retention?.status === 'scheduled' && (
         <div className="nb-inline alerts-schedule nb-small nb-muted">
           <span>
             {copy.cleanup} · {workerLabel(retention.status)}
           </span>
-          <span>
-            {copy.lastSuccess} {formatDateTime(retention.last_success_at)}
-          </span>
+          {retention.last_success_at != null && (
+            <span>
+              {copy.lastSuccess} {formatDateTime(retention.last_success_at)}
+            </span>
+          )}
           {retention.next_attempt_at != null && (
             <span>
               {copy.nextRun} {formatDateTime(retention.next_attempt_at)}
@@ -575,12 +686,18 @@ export function AlertsPage() {
               <span>{retention.status === 'blocked' ? copy.pausedHelp : copy.partialHelp}</span>
             )}
             {retention.status === 'queued' && <span>{copy.queuedHelp}</span>}
-            {retention.failures.length > 0 && (
-              <div className="nb-inline">
+            {retention.status === 'retrying' && <span>{copy.retryHelp}</span>}
+            {retention.status !== 'queued' && retention.failures.length > 0 && (
+              <div className="nb-stack nb-stack--sm">
                 {retention.failures.map(({ domain, code }) => (
-                  <span key={domain}>
-                    {domainLabel(domain)} · {failureLabel(code)}
-                  </span>
+                  <div className="nb-inline alert-failure" key={domain}>
+                    {retention.status === 'partially_blocked' && (
+                      <strong>{responseToFailure(code)}</strong>
+                    )}
+                    <span>
+                      {domainLabel(domain)} · {failureLabel(code)}
+                    </span>
+                  </div>
                 ))}
               </div>
             )}
@@ -596,37 +713,11 @@ export function AlertsPage() {
                 </span>
               )}
             </div>
-            <div className="nb-actions">
-              {paused && revision && (
-                <Button
-                  size="sm"
-                  disabled={actionDisabled || resume.isPending || result.isError}
-                  onClick={() => resume.mutate(revision)}
-                >
-                  {copy.resume}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={busy || resume.isPending}
-                onClick={() => {
-                  resume.reset();
-                  void refreshAlerts();
-                }}
-              >
-                {t('common.refresh')}
-              </Button>
-            </div>
+            {cleanupActions(false)}
           </div>
         </Note>
       )}
-      {resume.error &&
-        (resume.error instanceof ApiError && resume.error.status === 409 ? (
-          <Note tone="warn">{copy.changed}</Note>
-        ) : (
-          <ErrorState error={resume.error} />
-        ))}
+      {resumeError}
       {confirmBulk && (
         <ConfirmDialog
           open
@@ -677,8 +768,12 @@ export function AlertsPage() {
             ) : detail.data ? (
               <div className="nb-stack">
                 <div className="nb-actions">
+                  {cleanupDetail &&
+                    (task.status !== 'scheduled' || cleanupChanged) &&
+                    cleanupActions(true)}
                   <Button
                     variant="secondary"
+                    size={cleanupDetail ? 'sm' : undefined}
                     disabled={actionDisabled || detail.isFetching}
                     onClick={() =>
                       detail.data &&
@@ -692,13 +787,27 @@ export function AlertsPage() {
                   </Button>
                 </div>
                 {mutation.error && <ErrorState error={mutation.error} />}
-                <p>
-                  {disablement
-                    ? t(disablementDescriptionKey(disablement))
-                    : detail.data.alert.subtype === 'return_detected'
-                      ? `${t('admin.alerts.kindValue.returnDetected')} · ${t('admin.alerts.kindDescription.returnDetected')}`
-                      : `${kindLabels[detail.data.alert.kind]} · ${kindDescriptions[detail.data.alert.kind]}`}
-                </p>
+                {cleanupDetail && resumeError}
+                {cleanupChanged && !resumeError && !detail.isFetching && !result.isFetching && (
+                  <Note tone="warn">{copy.changed}</Note>
+                )}
+                {!guidance && (
+                  <p>
+                    {disablement
+                      ? t(disablementDescriptionKey(disablement))
+                      : detail.data.alert.subtype === 'return_detected'
+                        ? `${t('admin.alerts.kindValue.returnDetected')} · ${t('admin.alerts.kindDescription.returnDetected')}`
+                        : `${kindLabels[detail.data.alert.kind]} · ${kindDescriptions[detail.data.alert.kind]}`}
+                  </p>
+                )}
+                {guidance && task && !cleanupChanged && (
+                  <Note
+                    tone={task.status.includes('blocked') ? 'warn' : 'info'}
+                    title={`${workerName(task.id)} · ${workerLabel(task.status)}`}
+                  >
+                    {guidance}
+                  </Note>
+                )}
                 {trigger && <TriggerAttempt attempt={trigger} returnTo={alertPath} />}
                 {!foldMessage && originalMessage}
                 <dl className="nb-facts nb-facts--inline">
@@ -708,20 +817,37 @@ export function AlertsPage() {
                   </div>
                   <div>
                     <dt>{copy.resolution}</dt>
-                    <dd>
-                      {detail.data.alert.resolved
-                        ? `${t('admin.alerts.resolvedValue')} ${detail.data.alert.resolved_at !== null ? formatDateTime(detail.data.alert.resolved_at) : ''} ${detail.data.resolution_kind}`
-                        : copy.unresolved}
+                    <dd className="alert-resolution">
+                      {detail.data.alert.resolved ? (
+                        <>
+                          <span>
+                            {t('admin.alerts.resolvedValue')}
+                            {detail.data.alert.resolved_at !== null &&
+                              ' · ' + formatDateTime(detail.data.alert.resolved_at)}
+                          </span>
+                          {detail.data.resolution_kind && (
+                            <span className="nb-muted nb-small">
+                              {translated(copy.resolutionKinds, detail.data.resolution_kind)}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        copy.unresolved
+                      )}
                     </dd>
                   </div>
                   {!foldMessage && technicalReference}
                 </dl>
+                {task && currentState}
                 {eventFacts.length > 0 ? (
                   <>
                     <h3>{copy.facts}</h3>
                     <dl className="nb-facts nb-facts--inline">
                       {eventFacts.map((fact, index) => (
-                        <div key={`${fact.key}:${index}`}>
+                        <div
+                          className={fact.key === 'reason' ? 'alert-reason' : undefined}
+                          key={`${fact.key}:${index}`}
+                        >
                           <dt>
                             {detail.data.alert.subtype === 'return_detected'
                               ? t(`admin.alerts.returnDetectedFacts.${fact.key}`, {
@@ -737,7 +863,7 @@ export function AlertsPage() {
                               : detail.data.alert.subtype === 'return_detected' &&
                                   fact.key === 'marker_issued_at'
                                 ? formatDateTime(Number(fact.value))
-                                : workerFact(fact.key, fact.value)}
+                                : factValue(fact.key, fact.value)}
                           </dd>
                         </div>
                       ))}
@@ -749,8 +875,8 @@ export function AlertsPage() {
                     <p className="nb-muted">{copy.noFacts}</p>
                   </>
                 ) : null}
-                <h3>{copy.targets}</h3>
-                {minuteCapacity ? (
+                {showTargets && <h3>{copy.targets}</h3>}
+                {!showTargets ? null : minuteCapacity ? (
                   <Link to="/abuse-audit">{t('admin.alerts.openRiskAudit')}</Link>
                 ) : detail.data.targets.length === 0 ? (
                   <p className="nb-muted">{copy.noTarget}</p>
@@ -765,12 +891,16 @@ export function AlertsPage() {
                         isDiagnosticTarget('issue_user', target.id);
                       return (
                         <li key={`${target.kind}:${target.id}`}>
-                          {copy.targetNames[target.kind]} #{target.id} ·{' '}
-                          {target.available
-                            ? target.kind === 'worker_checkpoint'
-                              ? workerLabel(target.status)
-                              : target.status
-                            : copy.missing}{' '}
+                          {target.kind === 'worker_checkpoint'
+                            ? workerName(target.id)
+                            : `${copy.targetNames[target.kind]} #${target.id}`}{' '}
+                          ·{' '}
+                          {!target.available
+                            ? copy.missing
+                            : target.kind === 'maintenance_event' &&
+                                (target.status === 'active' || target.status === 'ended')
+                              ? copy[target.status]
+                              : target.status}{' '}
                           {path ? (
                             <Link
                               to={
@@ -865,29 +995,7 @@ export function AlertsPage() {
                     ) : null}
                   </Card>
                 ) : null}
-                {detail.data.current_state.length > 0 ? (
-                  <>
-                    <h3>{copy.current}</h3>
-                    <dl className="nb-facts nb-facts--inline">
-                      {detail.data.current_state.map((fact, index) => (
-                        <div key={`${fact.key}:${index}`}>
-                          <dt>
-                            {copy.factNames[fact.key as keyof typeof copy.factNames] ?? fact.key}
-                          </dt>
-                          <dd>
-                            {fact.value === 'unknown'
-                              ? copy.unknown
-                              : /_at$/.test(fact.key) && /^[0-9]+$/.test(fact.value)
-                                ? formatDateTime(Number(fact.value))
-                                : fact.key === 'next_attempt_at'
-                                  ? workerLabel(fact.value)
-                                  : fact.value}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </>
-                ) : null}
+                {!task && currentState}
                 {detail.data.alert.kind === 'donation_failure_disabled' ? (
                   <>
                     <h3>{copy.logs}</h3>

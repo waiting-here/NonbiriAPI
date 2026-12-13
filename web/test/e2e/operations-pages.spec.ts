@@ -425,6 +425,54 @@ test('cleanup status and dates stay distinct across resolution filters', async (
   };
   const setup = await prepare(context, page, scenario);
   for (const paused of [false, true]) {
+    const alert = {
+      id: '2',
+      kind: 'worker_checkpoint_failed',
+      message: 'Account lifecycle worker failed: internal_retryable',
+      ref: 'lifecycle_retention_v1',
+      subject_user_id: null,
+      created_at: 1799999990,
+      resolved: paused,
+      resolved_at: paused ? 1800000010 : null,
+    };
+    await mockJson(page, {
+      origin: ADMIN_ORIGIN,
+      method: 'GET',
+      path: '/admin/api/alerts/2',
+      body: {
+        alert,
+        context_version: 1,
+        occurred_facts: [
+          { key: 'worker_module', value: 'account_lifecycle' },
+          { key: 'worker_stage', value: 'retention' },
+          { key: 'worker_domain', value: 'lake_notes' },
+          { key: 'safe_error_code', value: 'internal_retryable' },
+          { key: 'worker_failure', value: 'lake_notes / deadline_exceeded' },
+        ],
+        targets: [
+          {
+            kind: 'worker_checkpoint',
+            id: alert.ref,
+            available: true,
+            status: paused ? 'partially_blocked' : 'scheduled',
+          },
+        ],
+        current_state: [
+          { key: 'last_error_class', value: paused ? 'invariant_violation' : '' },
+          ...(paused
+            ? [
+                { key: 'worker_failure', value: 'lake_notes / deadline_exceeded' },
+                { key: 'worker_failure', value: 'audits / invariant_violation' },
+              ]
+            : []),
+          { key: 'attempt_count', value: paused ? '2' : '0' },
+          { key: 'last_success_at', value: '1800000000' },
+          { key: 'next_attempt_at', value: '1800021600' },
+        ],
+        related_logs: null,
+        resolution_kind: paused ? 'manual' : '',
+      },
+    });
     await mockJson(page, {
       origin: ADMIN_ORIGIN,
       method: 'GET',
@@ -441,16 +489,7 @@ test('cleanup status and dates stay distinct across resolution filters', async (
             resolved: paused,
             resolved_at: paused ? 1800000010 : null,
           },
-          {
-            id: '2',
-            kind: 'worker_checkpoint_failed',
-            message: 'Account lifecycle worker failed: internal_retryable',
-            ref: 'lifecycle_retention_v1',
-            subject_user_id: null,
-            created_at: 1799999990,
-            resolved: paused,
-            resolved_at: paused ? 1800000010 : null,
-          },
+          alert,
         ],
         next_cursor: null,
         pagination: { page: '1', page_size: 20, total_items: '2', total_pages: '1' },
@@ -521,6 +560,33 @@ test('cleanup status and dates stay distinct across resolution filters', async (
             process.env.NONBIRI_VISUAL_DIR +
             `/cleanup-${paused ? 'paused' : 'scheduled'}-${width}.png`,
         });
+      await page.getByRole('button', { name: '详情', exact: true }).last().click();
+      const close = page.getByRole('button', { name: '关闭详情', exact: true });
+      await expect(close).toBeVisible();
+      await expect(page.getByText(paused ? /管理员手动处理/ : /这项任务已恢复正常/)).toBeVisible();
+      await expect(page.getByText('垂钓手记 · 执行超时', { exact: true }).last()).toBeVisible();
+      if (paused) {
+        const drawer = page.getByRole('dialog');
+        await expect(drawer.getByRole('button', { name: '恢复清理' })).toBeVisible();
+        await expect(drawer.getByText('需手动恢复', { exact: true }).locator('..')).toContainText(
+          '管理操作记录 · 一致性检查失败',
+        );
+        await expect(drawer.getByText('自动重试', { exact: true }).locator('..')).toContainText(
+          '垂钓手记 · 执行超时',
+        );
+        await expect(drawer.getByText('下次调度', { exact: true })).toBeVisible();
+      }
+      await expect(page.getByText('临时错误', { exact: true })).toBeVisible();
+      await expect(page.getByText('internal_retryable', { exact: true })).toHaveCount(0);
+      await assertRouteClean(page, setup, scenario);
+      if (process.env.NONBIRI_VISUAL_DIR)
+        await page.screenshot({
+          path:
+            process.env.NONBIRI_VISUAL_DIR +
+            `/cleanup-detail-${paused ? 'paused' : 'scheduled'}-${width}.png`,
+        });
+      await close.click();
+      await expect(close).toHaveCount(0);
     }
   }
   await page.getByRole('button', { name: '重置', exact: true }).click();

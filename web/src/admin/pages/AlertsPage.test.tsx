@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useLocation, useNavigate } from 'react-router';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../test/unit/support';
 import { adminKeys } from '../data';
-import { AlertsPage, validAlertReturnTo } from './AlertsPage';
+import { validAlertReturnTo } from '../features/operations/alertDetail';
+import { AlertsPage } from './AlertsPage';
 import deletionSnapshots from '../../../test/fixtures/account-deletion-alerts.json';
 
 afterEach(() => {
@@ -75,6 +76,148 @@ function deferred<T>() {
 }
 
 describe('administrator alerts page', () => {
+  it('distinguishes a stopped recovery worker from routine retention', async () => {
+    const item = alert('29', false, {
+      kind: 'worker_checkpoint_failed',
+      ref: 'lifecycle_recovery_v1',
+    });
+    installJsonFetchFixtures([
+      { method: 'GET', path: '/admin/api/session', body: session() },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts?resolved=false&page=1&page_size=20',
+        body: page([item]),
+      },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts/29',
+        body: {
+          alert: item,
+          context_version: 1,
+          related_logs: null,
+          resolution_kind: '',
+          occurred_facts: [
+            { key: 'worker_domain', value: 'claims' },
+            { key: 'safe_error_code', value: 'invariant_violation' },
+          ],
+          current_state: [{ key: 'next_attempt_at', value: 'blocked' }],
+          targets: [
+            { kind: 'worker_checkpoint', id: item.ref, available: true, status: 'blocked' },
+          ],
+        },
+      },
+    ]);
+    await renderWithProviders(<AlertsPage />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route: '/alerts?resolved=false&page=1&page_size=20&alert_id=29',
+    });
+    expect(await screen.findByText(/restart the service to retry/)).toBeVisible();
+    expect(screen.getByText('In-flight requests')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Resume cleanup' })).not.toBeInTheDocument();
+  });
+
+  it('resumes the modules shown in the drawer only after checking a changed list', async () => {
+    const item = alert('29', true, {
+      kind: 'worker_checkpoint_failed',
+      ref: 'lifecycle_retention_v1',
+    });
+    let current = 'lake_notes';
+    let submitted: string | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = new URL(
+          input instanceof Request ? input.url : String(input),
+          'http://admin.test',
+        ).pathname;
+        const status = submitted ? 'queued' : 'partially_blocked';
+        if (path === '/admin/api/session') return jsonResponse(session());
+        if (path === '/admin/api/alerts/retention/resume') {
+          submitted = JSON.parse(String(init?.body)).revision;
+          return jsonResponse({ status: 'queued' }, 202);
+        }
+        if (path === '/admin/api/alerts')
+          return jsonResponse({
+            ...page([item]),
+            maintenance: {
+              retention: {
+                status,
+                revision: '12',
+                failures: [{ domain: 'audits', code: 'invariant_violation' }],
+              },
+            },
+          });
+        if (path === '/admin/api/alerts/29')
+          return jsonResponse({
+            alert: item,
+            context_version: 1,
+            related_logs: null,
+            resolution_kind: 'manual',
+            occurred_facts: [],
+            current_state: submitted
+              ? []
+              : [{ key: 'worker_failure', value: current + ' / invariant_violation' }],
+            targets: [{ kind: 'worker_checkpoint', id: item.ref, available: true, status }],
+          });
+        throw new Error(path);
+      }),
+    );
+    const view = await renderWithProviders(<AlertsPage />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'zh',
+      route: '/alerts?resolved=true&page=1&page_size=20&alert_id=29',
+    });
+    const panel = within(await screen.findByRole('dialog'));
+    expect(await panel.findByText(/清理状态已变化/)).toBeVisible();
+    expect(panel.queryByRole('button', { name: '恢复清理' })).not.toBeInTheDocument();
+    current = 'audits';
+    await view.user.click(panel.getByRole('button', { name: '刷新' }));
+    await view.user.click(await panel.findByRole('button', { name: '恢复清理' }));
+    expect(await panel.findByText(/后台尚未完成/)).toBeVisible();
+    expect(submitted).toBe('12');
+    expect(panel.queryByRole('button', { name: '恢复清理' })).not.toBeInTheDocument();
+  });
+
+  it('preserves line breaks in the maintenance reason separately from the live switch', async () => {
+    const reason = '更换存储盘\n留意公告里的恢复时间。';
+    const item = alert('31', true, { kind: 'maintenance_enabled' });
+    installJsonFetchFixtures([
+      { method: 'GET', path: '/admin/api/session', body: session() },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts?resolved=true&page=1&page_size=20',
+        body: page([item]),
+      },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts/31',
+        body: {
+          alert: item,
+          context_version: 0,
+          related_logs: null,
+          resolution_kind: 'manual',
+          occurred_facts: [
+            { key: 'actor_role', value: 'steward' },
+            { key: 'reason', value: reason },
+          ],
+          current_state: [{ key: 'maintenance_enabled', value: 'true' }],
+          targets: [],
+        },
+      },
+    ]);
+    await renderWithProviders(<AlertsPage />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'zh',
+      route: '/alerts?resolved=true&page=1&page_size=20&alert_id=31',
+    });
+    expect((await screen.findByText(/更换存储盘/)).textContent).toBe(reason);
+    expect(screen.getByText('已开启', { selector: 'dd' })).toBeVisible();
+    expect(screen.getByText(/管理员手动处理/)).toBeVisible();
+  });
   it.each([202, 409])(
     'distinguishes a queued cleanup from a stale revision even without open alerts (%i)',
     async (status) => {
@@ -142,6 +285,7 @@ describe('administrator alerts page', () => {
       expect(screen.queryByRole('button', { name: '恢复清理' })).not.toBeInTheDocument();
       expect(screen.getByText(status === 202 ? /后台尚未完成/ : /等待自动重试/)).toBeVisible();
       if (status === 202) {
+        expect(screen.queryByText(/执行超时/)).not.toBeInTheDocument();
         state = 'scheduled';
         await view.user.click(screen.getByRole('button', { name: /^刷新$/ }));
         expect(await screen.findByText(/过期数据清理 · 按计划运行/)).toBeVisible();
