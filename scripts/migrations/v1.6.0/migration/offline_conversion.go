@@ -392,6 +392,20 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "charity_reservations", "retain settled charity receipts independently of request history", func() error {
+		// No column, index, row or timestamp changes. Terminal requests
+		// from every source use the same online retention pass.
+		if err := replaceReleasedChecks(ctx, tx, releasedTableChecks{
+			"charity_reservations", "d30e64a9a42c977014899a1963cab63ee3d67cdc23f1a8ac1376f4ee7e3fe9e0",
+			[][2]string{{"logical_request_id TEXT NOT NULL UNIQUE REFERENCES logical_requests(id) ON DELETE CASCADE CHECK(length(logical_request_id)", "logical_request_id TEXT NOT NULL UNIQUE CHECK(length(logical_request_id)"}},
+		}); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, db.RequestReceiptSchema)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "dispatch_claims", "allow account deletion after a donor reward was posted", func() error {
 		if err := replaceReleasedChecks(ctx, tx, releasedTableChecks{
 			"dispatch_claims", "b680d8e2188322809da034a41c58661334cac5b7c25e1e8fe0c8b31fdd4e18f8",

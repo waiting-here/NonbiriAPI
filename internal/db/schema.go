@@ -13,4 +13,4 @@ var generationTwoBaseSchema string
 var generationTwoSchema = generationTwoBaseSchema + "\n" + MaintenanceIndexes + creditretention.Schema() +
 	CreditOperationAssetsTable + CreditOperationAssetsSearch + CreditWalletHistorySchema +
 	DiscordAccessSchema + AudienceSchema + CreditFundSchema +
-	RiskMinuteTable + RiskMinuteRetentionIndex + RiskMinuteCapacitySchema + DispatchRewardSchema
+	RiskMinuteTable + RiskMinuteRetentionIndex + RiskMinuteCapacitySchema + DispatchRewardSchema + RequestReceiptSchema

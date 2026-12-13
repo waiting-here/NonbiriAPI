@@ -9,6 +9,7 @@ CREATE INDEX idx_blackjack_entry_session ON game_blackjack_entries(session_id,se
 CREATE INDEX idx_blackjack_entry_retention ON game_blackjack_entries(resolved_at,ordinal,id) WHERE state='released' AND session_id IS NULL;
 CREATE INDEX idx_fishing_best_outcome ON game_fishing_best(batch_id,ordinal) WHERE batch_id IS NOT NULL;
 CREATE INDEX idx_charity_dispatch_personal_model ON charity_dispatch_receipts(personal_model_id) WHERE personal_model_id IS NOT NULL;
+CREATE INDEX idx_logical_requests_retention ON logical_requests(terminal_at) WHERE state='terminal';
 CREATE INDEX idx_logical_requests_state ON logical_requests(created_at,id,state) WHERE state IN ('accepted','running');
 CREATE INDEX idx_dispatch_claims_due ON dispatch_claims(claim_now,id,state) WHERE state IN ('claimed','dispatched');
 CREATE INDEX idx_dispatch_claims_secret ON dispatch_claims(secret_ref_id) WHERE secret_ref_id IS NOT NULL;

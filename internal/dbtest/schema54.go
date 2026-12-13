@@ -335,6 +335,11 @@ func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
 	restoreReleasedRiskMinutes(t, source)
 	if _, err := source.ExecContext(t.Context(), `
+DROP TRIGGER charity_request_insert;
+DROP TRIGGER charity_request_link;
+DROP TRIGGER charity_request_delete;
+DROP TRIGGER charity_request_rename;
+DROP INDEX idx_logical_requests_retention;
 DROP INDEX idx_logical_requests_state;
 DROP INDEX idx_dispatch_claims_due;
 DROP INDEX idx_dispatch_claims_secret;
@@ -414,6 +419,10 @@ replace(replace(sql,'CHECK(kind IN (''user'',''external'') OR (kind=''platform''
 WHERE type='table' AND name IN ('credit_accounts','credit_entries')`, 2, "")
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,',''risk_minute_capacity''','')
 WHERE type='table' AND name='admin_alerts'`, 1, "")
+	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,
+ 'logical_request_id TEXT NOT NULL UNIQUE CHECK(length(logical_request_id)',
+ 'logical_request_id TEXT NOT NULL UNIQUE REFERENCES logical_requests(id) ON DELETE CASCADE CHECK(length(logical_request_id)')
+WHERE type='table' AND name='charity_reservations'`, 1, "")
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,
  'donor_reward_state=''posted'' AND donor_reward_actual_milli>0)',
  'donor_reward_state=''posted'' AND donor_reward_actual_milli>0 AND receiver_user_id IS NOT NULL)')

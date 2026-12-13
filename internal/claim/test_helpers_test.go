@@ -569,6 +569,13 @@ func (c *testCharity) CompleteRequest(
 VALUES('request',?)`, input.RequestID); err != nil {
 		return err
 	}
+	state := "committed"
+	if input.Disposition == AccountingRelease {
+		state = "released"
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE charity_reservations SET state=?,finalized_at=?,updated_at=? WHERE logical_request_id=?`, state, input.CompletedAt, input.CompletedAt, input.RequestID); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	c.completions = append(c.completions, input)
 	c.mu.Unlock()
