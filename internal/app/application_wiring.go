@@ -505,6 +505,7 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 	if err != nil {
 		return nil, fmt.Errorf("create activities service: %w", err)
 	}
+	audits.fund.SetPoolPublisher(activityService.PublishCommittedFacts)
 	if err := recoverAnnouncementsBeforeListener(startupContext, announcementRepository); err != nil {
 		return nil, err
 	}

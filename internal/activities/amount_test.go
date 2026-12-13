@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
-	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
@@ -70,16 +69,10 @@ func TestActivityPointsWireRoundTripsAcrossAllProjections(t *testing.T) {
 	}
 
 	var welfarePoolID string
-	var welfarePoolRevision int64
-	if err := fixture.store.DB().QueryRow(`SELECT id,revision FROM shared_pools WHERE pool_type='welfare'`).Scan(&welfarePoolID, &welfarePoolRevision); err != nil {
+	if err := fixture.store.DB().QueryRow(`SELECT id FROM shared_pools WHERE pool_type='welfare'`).Scan(&welfarePoolID); err != nil {
 		t.Fatal(err)
 	}
-	adjusted, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, welfarePoolID,
-		fixture.control(http.MethodPost, routeAdminPoolAdjustment, map[string]any{"amount": "1.23"}, welfarePoolID),
-		PoolAdjustment{Direction: DirectionIncrease, Amount: "1.23", Reason: "points projection", ExpectedRevision: welfarePoolRevision})
-	if err != nil || adjusted.Value.Balance != "1.23" {
-		t.Fatalf("adjusted pool=%+v err=%v", adjusted.Value, err)
-	}
+	fixture.fundPool(welfarePoolID, 1230)
 
 	created, _, err := fixture.repository.PutThursdayNext(context.Background(), fixture.adminID,
 		fixture.control(http.MethodPut, routeAdminThursdayNext, map[string]any{"entry": "100"}), ThursdayNextMutation{
@@ -180,50 +173,8 @@ func TestInvalidPointsAmountsLeaveNoWrites(t *testing.T) {
 				t.Fatalf("Thursday entry %q error=%v", wire, err)
 			}
 			assertActivityEconomyUnchanged(t, fixture, baseline)
-
-			var poolID string
-			var revision int64
-			if err := fixture.store.DB().QueryRow(`SELECT id,revision FROM shared_pools WHERE pool_type='welfare'`).Scan(&poolID, &revision); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, poolID,
-				fixture.control(http.MethodPost, routeAdminPoolAdjustment, map[string]any{"amount": wire}, poolID),
-				PoolAdjustment{Direction: DirectionIncrease, Amount: wire, Reason: "invalid amount", ExpectedRevision: revision}); !errors.Is(err, ErrInvalidRequest) {
-				t.Fatalf("pool amount %q error=%v", wire, err)
-			}
-			assertActivityEconomyUnchanged(t, fixture, baseline)
 		})
 	}
-}
-
-func TestAmountIdempotencyDigestBindsOriginalPointsString(t *testing.T) {
-	fixture := newActivityFixture(t, 1_806_000_000)
-	var poolID string
-	var revision int64
-	if err := fixture.store.DB().QueryRow(`SELECT id,revision FROM shared_pools WHERE pool_type='welfare'`).Scan(&poolID, &revision); err != nil {
-		t.Fatal(err)
-	}
-	firstInput := PoolAdjustment{Direction: DirectionIncrease, Amount: "1", Reason: "canonical amount", ExpectedRevision: revision}
-	mutation := fixture.control(http.MethodPost, routeAdminPoolAdjustment, map[string]any{"amount": firstInput.Amount}, poolID)
-	if _, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, poolID, mutation, firstInput); err != nil {
-		t.Fatal(err)
-	}
-	replayed, facts, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, poolID, mutation, firstInput)
-	if err != nil || !replayed.Replayed || replayed.Value.Balance != "1" || !facts.empty() {
-		t.Fatalf("points replay=%+v facts=%+v err=%v", replayed, facts, err)
-	}
-	before := activityEconomyStorageSnapshot(t, fixture)
-	secondInput := firstInput
-	secondInput.Amount = "1.0"
-	secondBody, err := idempotency.CanonicalJSON(map[string]any{"amount": secondInput.Amount})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mutation.CanonicalBody = secondBody
-	if _, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, poolID, mutation, secondInput); !errors.Is(err, ErrConflict) {
-		t.Fatalf("same key with distinct original amount error=%v", err)
-	}
-	assertActivityEconomyUnchanged(t, fixture, before)
 }
 
 func TestPoolProjectionFormatsAggregateBeyondInt64(t *testing.T) {

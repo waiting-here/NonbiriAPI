@@ -353,6 +353,19 @@ WHERE id=? AND state='configured' AND revision=? AND opens_at>?`,
 		if err := mustRowsAffected(result, 1, true); err != nil {
 			return MutationResult[Period]{}, PublishFacts{}, err
 		}
+		if configured.opensAt != input.OpensAt {
+			// Rescheduling keeps the same pool and balance. Invalidate any
+			// transfer form that still names the previous Thursday.
+			result, err = tx.ExecContext(ctx, `UPDATE shared_pools SET revision=revision+1
+WHERE id=? AND period_id=? AND pool_type='thursday' AND state='open' AND revision<9223372036854775807`,
+				configured.currentPoolID, configured.id)
+			if err != nil {
+				return MutationResult[Period]{}, PublishFacts{}, classifyDatabaseError("reschedule Thursday pool", err)
+			}
+			if err := mustRowsAffected(result, 1, true); err != nil {
+				return MutationResult[Period]{}, PublishFacts{}, err
+			}
+		}
 		record, err = readPeriodRecordTx(ctx, tx, configured.id)
 		if err != nil {
 			return MutationResult[Period]{}, PublishFacts{}, err

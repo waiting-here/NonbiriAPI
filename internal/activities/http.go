@@ -23,7 +23,6 @@ const (
 	routeThursday              = "/api/activities/thursday"
 	routeThursdayContributions = "/api/activities/thursday/contributions"
 	routeAdminPools            = "/admin/api/pools"
-	routeAdminPoolAdjustment   = "/admin/api/pools/{poolId}/adjustments"
 	routeAdminActivityConfig   = "/admin/api/activities/config"
 	routeAdminThursday         = "/admin/api/activities/thursday"
 	routeAdminThursdayNext     = "/admin/api/activities/thursday/next"
@@ -59,7 +58,6 @@ func RegisterRoutes(users UserRouteRegistrar, admins AdminRouteRegistrar, servic
 		handler         AuthorizedAdminHandler
 	}{
 		{http.MethodGet, routeAdminPools, api.listPools},
-		{http.MethodPost, routeAdminPoolAdjustment, api.adjustPool},
 		{http.MethodGet, routeAdminActivityConfig, api.getConfig},
 		{http.MethodPatch, routeAdminActivityConfig, api.patchConfig},
 		{http.MethodGet, routeAdminThursday, api.getAdminThursday},
@@ -201,52 +199,6 @@ func (api *httpAPI) listPools(writer http.ResponseWriter, request *http.Request,
 		return
 	}
 	writeActivitiesJSON(writer, http.StatusOK, page)
-}
-
-type adjustmentWire struct {
-	Direction        requestField[string] `json:"direction"`
-	Amount           requestField[string] `json:"amount"`
-	Reason           requestField[string] `json:"reason"`
-	ExpectedRevision requestField[string] `json:"expected_revision"`
-	Confirmation     requestField[string] `json:"confirmation"`
-}
-
-func (api *httpAPI) adjustPool(writer http.ResponseWriter, request *http.Request, principal AdminPrincipal) {
-	poolID := request.PathValue("poolId")
-	if !db.ValidateOpaqueID(poolID, "pol_") {
-		writeActivitiesError(writer, ErrNotFound)
-		return
-	}
-	var body adjustmentWire
-	if !decodeStrictObject(writer, request, &body) {
-		return
-	}
-	if !body.Direction.Set || !body.Amount.Set || !body.Reason.Set || !body.ExpectedRevision.Set || !body.Confirmation.Set {
-		writeActivitiesError(writer, ErrInvalidRequest)
-		return
-	}
-	revision, ok := parseRevision(body.ExpectedRevision.Value)
-	if !ok {
-		writeActivitiesError(writer, ErrInvalidRequest)
-		return
-	}
-	canonical := map[string]any{
-		"direction": body.Direction.Value, "amount": body.Amount.Value, "reason": body.Reason.Value,
-		"expected_revision": body.ExpectedRevision.Value, "confirmation": body.Confirmation.Value,
-	}
-	mutation, ok := bodyControlMutation(writer, request, routeAdminPoolAdjustment, []string{poolID}, canonical)
-	if !ok {
-		return
-	}
-	result, err := api.service.AdjustPool(request.Context(), principal.UserID, poolID, mutation, PoolAdjustment{
-		Direction: body.Direction.Value, Amount: body.Amount.Value, Reason: body.Reason.Value,
-		ExpectedRevision: revision, Confirmation: body.Confirmation.Value,
-	})
-	if err != nil {
-		writeActivitiesError(writer, err)
-		return
-	}
-	writeActivitiesMutation(writer, result.Status, result.Body)
 }
 
 func (api *httpAPI) getConfig(writer http.ResponseWriter, request *http.Request, _ AdminPrincipal) {

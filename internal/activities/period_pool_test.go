@@ -10,13 +10,6 @@ import (
 	"testing"
 )
 
-type advancingAdminAuth struct{ advance func() }
-
-func (authorizer advancingAdminAuth) AuthorizeAdmin(context.Context, *sql.Tx, int64) error {
-	authorizer.advance()
-	return nil
-}
-
 func TestThursdayPeriodCASCapacityAndReplayAfterOpen(t *testing.T) {
 	opensAt := beijingThursday(2027, 2, 25)
 	fixture := newActivityFixture(t, opensAt-60)
@@ -63,6 +56,23 @@ func TestThursdayDestinationUsesExclusiveCloseAndRejectsConflictingDuplicate(t *
 		tx.Rollback()
 		t.Fatal(err)
 	}
+	for _, tc := range []struct {
+		at   int64
+		id   string
+		open bool
+	}{
+		{opensAt - 1, created.Value.CurrentPoolID, false},
+		{opensAt, created.Value.CurrentPoolID, true},
+		{opensAt + 86400 - 1, created.Value.CurrentPoolID, true},
+		{opensAt + 86400, created.Value.NextPoolID, false},
+	} {
+		welfare, thursday := FundingPools(context.Background(), tx, tc.at)
+		if !welfare.CanOut || !welfare.CanIn || welfare.ID == "" || welfare.PeriodDate != "" || thursday.ID != tc.id || !thursday.CanIn || thursday.CanOut == tc.open ||
+			(thursday.Reason == PeriodStateOpen) != tc.open || tc.id == created.Value.CurrentPoolID && (thursday.PeriodDate != "2027-03-18" || thursday.OpensAt != opensAt || thursday.ClosesAt != opensAt+86400) {
+			tx.Rollback()
+			t.Fatalf("at %d: welfare=%+v thursday=%+v", tc.at, welfare, thursday)
+		}
+	}
 	next, err := fixture.repository.ThursdayDestination(context.Background(), tx, opensAt+86400)
 	if err != nil {
 		tx.Rollback()
@@ -88,32 +98,6 @@ func TestThursdayDestinationUsesExclusiveCloseAndRejectsConflictingDuplicate(t *
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestPoolAdjustmentSamplesDeadlineAfterFinalAuthorization(t *testing.T) {
-	opensAt := beijingThursday(2027, 4, 8)
-	fixture := newActivityFixture(t, opensAt-1)
-	created, _, err := fixture.repository.PutThursdayNext(context.Background(), fixture.adminID,
-		fixture.control(http.MethodPut, routeAdminThursdayNext, map[string]any{"deadline": true}), ThursdayNextMutation{
-			ExpectedRevision: fixture.configRevision(), PeriodKey: "2027-04-08", OpensAt: opensAt,
-			Entry: "0.001", PerUserLimit: 1, PumpsBP: PumpsBP{},
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture.clock.Store(opensAt + 86400 - 1)
-	fixture.repository.adminFinalAuth = advancingAdminAuth{advance: func() { fixture.clock.Store(opensAt + 86400) }}
-	var revision int64
-	if err := fixture.store.DB().QueryRow(`SELECT revision FROM shared_pools WHERE id=?`, created.Value.NextPoolID).Scan(&revision); err != nil {
-		t.Fatal(err)
-	}
-	adjusted, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, created.Value.NextPoolID,
-		fixture.control(http.MethodPost, routeAdminPoolAdjustment, map[string]any{"deadline": "next"}, created.Value.NextPoolID),
-		PoolAdjustment{Direction: DirectionIncrease, Amount: "0.001", Reason: "deadline boundary", ExpectedRevision: revision})
-	if err != nil || adjusted.Value.Balance != "0.001" {
-		t.Fatalf("deadline adjustment=%+v err=%v", adjusted.Value, err)
-	}
-	assertPoolBalance(t, fixture.store.DB(), created.Value.CurrentPoolID, "0")
 }
 
 func TestThursdayPeriodCapacityFailureLeavesNoDomainRows(t *testing.T) {
@@ -256,37 +240,4 @@ func TestFirstContributionCapacityRequiresCurrentAndFutureRowsAtomically(t *test
 	}
 	assertUserBalance(t, fixture.store.DB(), userID, "10")
 	assertPoolBalance(t, fixture.store.DB(), created.Value.CurrentPoolID, "0")
-}
-
-func TestTypedPoolAdjustmentCASAndDangerousConfirmation(t *testing.T) {
-	fixture := newActivityFixture(t, 1_800_700_000)
-	var welfarePool string
-	var revision int64
-	if err := fixture.store.DB().QueryRow(`SELECT id,revision FROM shared_pools WHERE pool_type='welfare'`).Scan(&welfarePool, &revision); err != nil {
-		t.Fatal(err)
-	}
-	increase := PoolAdjustment{Direction: DirectionIncrease, Amount: "0.1", Reason: "seed welfare", ExpectedRevision: revision}
-	first, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, welfarePool,
-		fixture.control(http.MethodPost, routeAdminPoolAdjustment, map[string]any{"increase": true}, welfarePool), increase)
-	if err != nil || first.Value.Balance != "0.1" {
-		t.Fatalf("increase=%+v err=%v", first.Value, err)
-	}
-	badDecrease := PoolAdjustment{Direction: DirectionDecrease, Amount: "0.001", Reason: "bad confirmation", ExpectedRevision: revision + 1}
-	if _, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, welfarePool,
-		fixture.control(http.MethodPost, routeAdminPoolAdjustment, map[string]any{"bad": true}, welfarePool), badDecrease); !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("missing confirmation error=%v", err)
-	}
-	decrease := badDecrease
-	decrease.Amount = "0.03"
-	decrease.Reason = "correct decrease"
-	decrease.Confirmation = PoolDecreaseConfirmation
-	last, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, welfarePool,
-		fixture.control(http.MethodPost, routeAdminPoolAdjustment, map[string]any{"decrease": true}, welfarePool), decrease)
-	if err != nil || last.Value.Balance != "0.07" || last.Value.Revision != "3" {
-		t.Fatalf("decrease=%+v err=%v", last.Value, err)
-	}
-	if _, _, err := fixture.repository.AdjustPool(context.Background(), fixture.adminID, welfarePool,
-		fixture.control(http.MethodPost, routeAdminPoolAdjustment, map[string]any{"stale": true}, welfarePool), decrease); !errors.Is(err, ErrConflict) {
-		t.Fatalf("stale revision error=%v", err)
-	}
 }

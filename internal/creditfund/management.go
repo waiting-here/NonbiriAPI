@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/waiting-here/NonbiriAPI/internal/activities"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
@@ -27,6 +28,10 @@ type Change struct {
 	Asset    ledger.Asset `json:"asset,omitempty"`
 	Amount   string       `json:"amount_milli,omitempty"`
 	Reason   string       `json:"reason,omitempty"`
+	From     string       `json:"from,omitempty"`
+	To       string       `json:"to,omitempty"`
+	Welfare  *PoolRef     `json:"welfare,omitempty"`
+	Thursday *PoolRef     `json:"thursday,omitempty"`
 }
 
 type Receipt struct {
@@ -35,6 +40,9 @@ type Receipt struct {
 }
 
 func (c Change) validate() error {
+	if c.Action != "pool_transfer" && (c.From != "" || c.To != "" || c.Welfare != nil || c.Thursday != nil) {
+		return ErrInvalid
+	}
 	if c.Revision <= 0 {
 		return ErrInvalid
 	}
@@ -53,6 +61,11 @@ func (c Change) validate() error {
 	switch c.Action {
 	case "issue", "retire", "exchange":
 		if c.Asset != ledger.General && c.Asset != ledger.Game {
+			return ErrInvalid
+		}
+	case "pool_transfer":
+		_, ref := c.selectedPool()
+		if c.Asset != ledger.General || !ref.valid() {
 			return ErrInvalid
 		}
 	case "deposit", "return":
@@ -140,7 +153,7 @@ func (s *Service) Change(ctx context.Context, admin int64, key string, c Change)
 	if c.Action == "settings" {
 		err = configure(ctx, tx, c)
 	} else {
-		out.OperationID, err = post(ctx, tx, admin, at, c)
+		out.OperationID, err = post(ctx, tx, admin, at, c, before)
 	}
 	if err != nil {
 		return Receipt{}, err
@@ -148,6 +161,12 @@ func (s *Service) Change(ctx context.Context, admin int64, key string, c Change)
 	out.Status, err = readStatus(ctx, tx, at)
 	if err != nil {
 		return Receipt{}, err
+	}
+	if c.Action == "pool_transfer" {
+		kind, ref := c.selectedPool()
+		if out.Status.pool(kind).ID != ref.ID {
+			return Receipt{}, ErrInvariant
+		}
 	}
 	answer, err := json.Marshal(out)
 	if err != nil {
@@ -164,6 +183,9 @@ func (s *Service) Change(ctx context.Context, admin int64, key string, c Change)
 			{Action: c.Action, TargetKind: "credit_fund"},
 		}})
 		return Receipt{}, err
+	}
+	if c.Action == "pool_transfer" && s.publishPools != nil {
+		s.publishPools(ctx, activities.PublishFacts{Global: true})
 	}
 	return out, nil
 }
@@ -185,7 +207,7 @@ AND COALESCE((SELECT balance_mag FROM credit_accounts WHERE id=credit_fund.accou
 	return err
 }
 
-func post(ctx context.Context, tx *sql.Tx, admin, at int64, c Change) (string, error) {
+func post(ctx context.Context, tx *sql.Tx, admin, at int64, c Change, before Status) (string, error) {
 	meta, err := newMeta(admin, at)
 	if err != nil {
 		return "", err
@@ -198,7 +220,8 @@ func post(ctx context.Context, tx *sql.Tx, admin, at int64, c Change) (string, e
 	if err != nil {
 		return "", ErrInvalid
 	}
-	if c.Action == "retire" || c.Action == "return" || c.Action == "exchange" && c.Asset == ledger.General {
+	if c.Action == "retire" || c.Action == "return" || c.Action == "exchange" && c.Asset == ledger.General ||
+		c.Action == "pool_transfer" && c.To == "platform" {
 		amount, err = ledger.AmountFromBig(new(big.Int).Neg(amount.Big()))
 		if err != nil {
 			return "", err
@@ -240,6 +263,12 @@ func post(ctx context.Context, tx *sql.Tx, admin, at int64, c Change) (string, e
 			return "", e
 		}
 		plan, err = ledger.NewFundTransfer(meta, source.ID, pool, amount, c.Reason)
+	case "pool_transfer":
+		pool, e := c.transferPoolAccount(ctx, tx, before)
+		if e != nil {
+			return "", e
+		}
+		plan, err = ledger.NewPoolTransfer(meta, source.ID, pool, amount, c.Reason)
 	default:
 		return "", ErrInvalid
 	}
@@ -247,6 +276,9 @@ func post(ctx context.Context, tx *sql.Tx, admin, at int64, c Change) (string, e
 		return "", err
 	}
 	_, err = ledger.Apply(ctx, tx, plan)
+	if errors.Is(err, ledger.ErrInsufficientBalance) {
+		return "", ErrInsufficient
+	}
 	if errors.Is(err, ledger.ErrInvalidAmount) {
 		return "", ErrInvalid
 	}

@@ -5,13 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"math/big"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
-	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
@@ -67,13 +65,21 @@ FROM shared_pools WHERE id=?`, poolID))
 	return record, nil
 }
 
-func projectPoolTx(ctx context.Context, tx *sql.Tx, record poolRecord) (Pool, error) {
+func readPoolAccountTx(ctx context.Context, tx *sql.Tx, record poolRecord) (ledger.Account, error) {
 	account, err := ledger.ReadAccount(ctx, tx, record.accountID)
 	if err != nil {
-		return Pool{}, classifyLedgerError("read pool account", err)
+		return ledger.Account{}, classifyLedgerError("read pool account", err)
 	}
 	if account.Kind != ledger.AccountPool || account.Code != "pool:"+record.id || account.Balance.Sign() < 0 {
-		return Pool{}, ErrInvariant
+		return ledger.Account{}, ErrInvariant
+	}
+	return account, nil
+}
+
+func projectPoolTx(ctx context.Context, tx *sql.Tx, record poolRecord) (Pool, error) {
+	account, err := readPoolAccountTx(ctx, tx, record)
+	if err != nil {
+		return Pool{}, err
 	}
 	pool := Pool{
 		ID: record.id, PoolType: record.poolType, State: record.state,
@@ -228,113 +234,6 @@ ORDER BY created_at,id`+limitSQL, `ORDER BY created_at,id`), arguments...)
 	return page, nil
 }
 
-func (r *Repository) AdjustPool(ctx context.Context, adminID int64, poolID string, mutation ControlMutation, input PoolAdjustment) (MutationResult[Pool], PublishFacts, error) {
-	if !db.ValidateOpaqueID(poolID, "pol_") || input.ExpectedRevision < 1 ||
-		(input.Direction != DirectionIncrease && input.Direction != DirectionDecrease) || !validReason(input.Reason) {
-		return MutationResult[Pool]{}, PublishFacts{}, ErrInvalidRequest
-	}
-	amountMilli, ok := parsePointsMilli(input.Amount)
-	if !ok || amountMilli <= 0 {
-		return MutationResult[Pool]{}, PublishFacts{}, ErrInvalidRequest
-	}
-	amount := ledger.AmountFromMilli(amountMilli)
-	if input.Direction == DirectionDecrease && input.Confirmation != PoolDecreaseConfirmation ||
-		input.Direction == DirectionIncrease && input.Confirmation != "" {
-		return MutationResult[Pool]{}, PublishFacts{}, ErrInvalidRequest
-	}
-	tx, err := r.beginAdminMutation(ctx, adminID)
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	committed := false
-	defer finishTx(tx, &committed)
-	now, err := r.decisionNow()
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	decision, err := beginControlMutation(ctx, tx, "admin", adminID, mutation, now)
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	if decision.Kind == idempotency.Replay {
-		replayed, replayErr := replayMutation[Pool](decision)
-		if replayErr != nil {
-			return MutationResult[Pool]{}, PublishFacts{}, replayErr
-		}
-		if err := commitTx(tx, &committed); err != nil {
-			return MutationResult[Pool]{}, PublishFacts{}, err
-		}
-		return replayed, PublishFacts{}, nil
-	}
-	record, err := readPoolRecordTx(ctx, tx, poolID)
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	if record.state != PoolStateOpen || record.revision != input.ExpectedRevision {
-		return MutationResult[Pool]{}, PublishFacts{}, ErrConflict
-	}
-	if record.poolType == PoolTypeThursday {
-		target, err := r.thursdayDestinationTx(ctx, tx, now)
-		if err != nil {
-			return MutationResult[Pool]{}, PublishFacts{}, err
-		}
-		if target.PoolID != record.id || target.AccountID != record.accountID {
-			return MutationResult[Pool]{}, PublishFacts{}, ErrConflict
-		}
-		if input.Direction == DirectionDecrease {
-			open, err := naturalOpenPeriodTx(ctx, tx, now)
-			if err != nil {
-				return MutationResult[Pool]{}, PublishFacts{}, err
-			}
-			if open {
-				return MutationResult[Pool]{}, PublishFacts{}, ErrConflict
-			}
-		}
-	}
-	external, err := ledger.CodedAccount(ctx, tx, "external")
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, classifyLedgerError("read external account", err)
-	}
-	delta := amount
-	if input.Direction == DirectionDecrease {
-		delta, _ = ledger.AmountFromBig(newBigNegated(amount.Big()))
-	}
-	operationID, err := generateCanonical(r.operationID, "op_")
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	plan, err := ledger.NewAdminPoolAdjustment(ledger.Meta{OperationID: operationID, ActorUserID: adminID, CreatedAt: now}, record.accountID, external.ID, delta, input.Reason)
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, classifyLedgerError("build pool adjustment", err)
-	}
-	if _, err := ledger.Apply(ctx, tx, plan); err != nil {
-		if input.Direction == DirectionDecrease && errors.Is(err, ledger.ErrInsufficientBalance) {
-			return MutationResult[Pool]{}, PublishFacts{}, ErrConflict
-		}
-		return MutationResult[Pool]{}, PublishFacts{}, classifyLedgerError("apply pool adjustment", err)
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE shared_pools SET revision=revision+1 WHERE id=? AND revision=? AND state='open' AND revision<9223372036854775807`, record.id, record.revision)
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, classifyDatabaseError("advance pool revision", err)
-	}
-	if err := mustRowsAffected(result, 1, true); err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	record.revision++
-	pool, err := projectPoolTx(ctx, tx, record)
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	response, err := finishJSONMutation(ctx, tx, decision, http.StatusOK, pool)
-	if err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	if err := commitTx(tx, &committed); err != nil {
-		return MutationResult[Pool]{}, PublishFacts{}, err
-	}
-	return response, PublishFacts{Global: true}, nil
-}
-
 func (r *Repository) WelfareDestination(ctx context.Context, tx *sql.Tx) (PoolDestination, error) {
 	if r == nil || ctx == nil || tx == nil {
 		return PoolDestination{}, ErrInvalidRequest
@@ -358,7 +257,78 @@ func (r *Repository) ThursdayDestination(ctx context.Context, tx *sql.Tx, decisi
 	return r.thursdayDestinationTx(ctx, tx, decisionNow)
 }
 
+// FundingPool is the current transfer target, not a page of past and future
+// pools. The platform and both shared pools use general milli-credits here.
+type FundingPool struct {
+	ID           string `json:"id,omitempty"`
+	Revision     string `json:"revision,omitempty"`
+	BalanceMilli string `json:"balance_milli,omitempty"`
+	PeriodDate   string `json:"period_date,omitempty"`
+	OpensAt      int64  `json:"opens_at,omitempty"`
+	ClosesAt     int64  `json:"closes_at,omitempty"`
+	CanIn        bool   `json:"can_in"`
+	CanOut       bool   `json:"can_out"`
+	Reason       string `json:"reason,omitempty"`
+}
+
+// FundingPools reads the same destinations that receive game proceeds.
+// An unavailable activity must not disable transfers for the other pool.
+func FundingPools(ctx context.Context, tx *sql.Tx, now int64) (FundingPool, FundingPool) {
+	unavailable := FundingPool{Reason: "unavailable"}
+	read := func(pool poolRecord) FundingPool {
+		if pool.state != PoolStateOpen {
+			return unavailable
+		}
+		account, err := readPoolAccountTx(ctx, tx, pool)
+		if err != nil {
+			return unavailable
+		}
+		return FundingPool{
+			ID: pool.id, Revision: strconv.FormatInt(pool.revision, 10),
+			BalanceMilli: account.Balance.Decimal(), PeriodDate: pool.periodDate.String,
+			CanIn: true, CanOut: true,
+		}
+	}
+	welfare := unavailable
+	if record, err := scanPoolRecord(tx.QueryRowContext(ctx, `
+SELECT id,pool_type,period_id,account_id,state,revision,created_at,closed_at,NULL
+FROM shared_pools WHERE pool_type='welfare'`)); err == nil {
+		welfare = read(record)
+	}
+	target, err := currentThursdayTx(ctx, tx, now)
+	if target.configError {
+		return welfare, FundingPool{Reason: PeriodStateConfigurationErr}
+	}
+	if err != nil {
+		return welfare, unavailable
+	}
+	thursday := read(target.pool)
+	if thursday.CanIn {
+		thursday.OpensAt, thursday.ClosesAt = target.opensAt, target.closesAt
+		if naturalThursdayOpen(now, target.opensAt, target.closesAt) {
+			thursday.CanOut = false
+			thursday.Reason = PeriodStateOpen
+		}
+	}
+	return welfare, thursday
+}
+
+type thursdayTarget struct {
+	pool              poolRecord
+	opensAt, closesAt int64
+	configError       bool
+}
+
 func (r *Repository) thursdayDestinationTx(ctx context.Context, tx *sql.Tx, decisionNow int64) (PoolDestination, error) {
+	target, err := currentThursdayTx(ctx, tx, decisionNow)
+	if err != nil {
+		return PoolDestination{}, err
+	}
+	return PoolDestination{PoolID: target.pool.id, PoolType: target.pool.poolType, AccountID: target.pool.accountID}, nil
+}
+
+func currentThursdayTx(ctx context.Context, tx *sql.Tx, decisionNow int64) (thursdayTarget, error) {
+	var target thursdayTarget
 	var state, currentPoolID, nextPoolID string
 	var opensAt, closesAt int64
 	err := tx.QueryRowContext(ctx, `
@@ -368,37 +338,39 @@ FROM thursday_periods ORDER BY opens_at DESC,id DESC LIMIT 1`).Scan(&state, &ope
 	if errors.Is(err, sql.ErrNoRows) {
 		err = tx.QueryRowContext(ctx, `SELECT id FROM shared_pools WHERE pool_type='thursday' AND period_id IS NULL AND state='open'`).Scan(&poolID)
 		if err != nil {
-			return PoolDestination{}, classifyDatabaseError("resolve initial Thursday pool", err)
+			return thursdayTarget{}, classifyDatabaseError("resolve initial Thursday pool", err)
 		}
 	} else if err != nil {
-		return PoolDestination{}, classifyDatabaseError("resolve Thursday period", err)
+		return thursdayTarget{}, classifyDatabaseError("resolve Thursday period", err)
 	} else {
 		if !db.ValidateOpaqueID(currentPoolID, "pol_") || !db.ValidateOpaqueID(nextPoolID, "pol_") || closesAt != opensAt+86400 {
-			return PoolDestination{}, ErrInvariant
+			return thursdayTarget{}, ErrInvariant
 		}
 		switch state {
 		case PeriodStateConfigured, PeriodStateOpen:
 			if decisionNow < closesAt {
 				poolID = currentPoolID
+				target.opensAt, target.closesAt = opensAt, closesAt
 			} else {
 				poolID = nextPoolID
 			}
 		case PeriodStateSettling, PeriodStateSettled:
 			poolID = nextPoolID
 		case PeriodStateConfigurationErr:
-			return PoolDestination{}, ErrUnavailable
+			return thursdayTarget{configError: true}, ErrUnavailable
 		default:
-			return PoolDestination{}, ErrInvariant
+			return thursdayTarget{}, ErrInvariant
 		}
 	}
 	record, err := readPoolRecordTx(ctx, tx, poolID)
 	if err != nil {
-		return PoolDestination{}, err
+		return thursdayTarget{}, err
 	}
 	if record.poolType != PoolTypeThursday || record.state != PoolStateOpen {
-		return PoolDestination{}, ErrInvariant
+		return thursdayTarget{}, ErrInvariant
 	}
-	return PoolDestination{PoolID: record.id, PoolType: record.poolType, AccountID: record.accountID}, nil
+	target.pool = record
+	return target, nil
 }
 
 func naturalOpenPeriodTx(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
@@ -466,5 +438,3 @@ func (r *Repository) RecordPoolTransfers(ctx context.Context, tx *sql.Tx, decisi
 }
 
 func dbMaxMoneyBig() *big.Int { return big.NewInt(db.MaxMoneyMilli) }
-
-func newBigNegated(value *big.Int) *big.Int { return new(big.Int).Neg(value) }
