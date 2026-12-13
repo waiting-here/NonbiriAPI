@@ -37,6 +37,8 @@ export default defineConfig({
     'charity-binding-batch.spec.ts',
     'connection-experience.spec.ts',
     'closeout-controls.spec.ts',
+    'frontend-layout.spec.ts',
+    'log-search.spec.ts',
   ],
   outputDir: 'test-results/management/browser',
 });

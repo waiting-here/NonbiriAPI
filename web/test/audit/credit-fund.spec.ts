@@ -504,18 +504,24 @@ test('platform credit changes, response loss and real award reservations agree a
     expect(res.status()).toBe(200);
     return (await res.json()).items[0];
   };
-  const latest = await findCode();
-  const off = await context.request.post(rewardURL + '/update', {
-    headers,
-    data: {
-      id: latest.id,
-      title: latest.title,
-      revision: latest.revision,
-      quota: latest.quota,
-      enabled: false,
-    },
-  });
-  expect(off.status()).toBe(200);
+  const second = await context.newPage();
+  try {
+    await second.emulateMedia({ reducedMotion: 'reduce' });
+    await second.goto(origin + '/rewards?reserved=1#reward-history');
+    const reservations = second.locator('#reward-history');
+    const listed = reservations.getByText('新春团圆礼', { exact: true });
+    await expect(listed).toBeVisible();
+    await reservations.getByRole('button', { name: '停用', exact: true }).click();
+    const confirmOff = second.getByRole('alertdialog');
+    await confirmOff.getByRole('button', { name: '停用', exact: true }).click();
+    await expect(confirmOff).toBeHidden();
+    await expect(listed).toHaveCount(0);
+    expect(await findCode()).toMatchObject({ enabled: false, reserved_milli: '0' });
+    expect(await read()).toMatchObject({ reserved_milli: '0', available_milli: '10000' });
+  } finally {
+    await second.close();
+  }
+  await expect(title).toHaveValue('新春团圆礼 · 已核对');
   await saveCode.click();
   await dialog.getByRole('button', { name: '保留改动并核对' }).click();
   await expect(title).toHaveValue('新春团圆礼 · 已核对');

@@ -588,6 +588,25 @@ test('reads a higher CallerKey generation after another page advances the author
 });
 
 test('clears one-time plaintext across logout and a later login', async ({ context, page }) => {
+  // Correlate intermittent navigation errors without retaining request URLs,
+  // response bodies, one-time values or console text.
+  let phase = 'delivery';
+  const failures: string[] = [];
+  page.on('requestfailed', (request) => {
+    const reason = request.failure()?.errorText ?? '';
+    const code = /^net::ERR_[A-Z_]{1,40}$/.test(reason) ? reason : 'unknown';
+    failures.push(`${phase} ${request.resourceType()} ${code}`);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) {
+      failures.push(`${phase} ${response.request().resourceType()} HTTP ${response.status()}`);
+    }
+  });
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const kind = message.text().startsWith('Failed to load resource') ? 'resource' : 'other';
+    failures.push(`${phase} ${kind} error (${message.text().length} characters)`);
+  });
   const secret = `nbk_${'E'.repeat(42)}Q`;
   const server = successServer('0', null, secret, metadata('1', 'IIII'));
   const guard = await prepareUser(context, page, {
@@ -602,16 +621,24 @@ test('clears one-time plaintext across logout and a later login', async ({ conte
   await page.getByRole('button', { name: 'Create key', exact: true }).click();
   await expect(page.getByText(secret, { exact: true })).toBeVisible();
 
+  phase = 'logout';
   await page.locator('.nb-account-trigger').click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(`${USER_ORIGIN}/`);
   await expect(page.getByText(secret, { exact: true })).toHaveCount(0);
 
   // A fresh visit loads the signed-in fixture for the later login directly.
+  phase = 'next visit';
   await page.goto(`${USER_ORIGIN}/keys`);
   await expect(page.getByText('Key', { exact: true })).toBeVisible();
   await expect(page.getByText(secret, { exact: true })).toHaveCount(0);
   await expect(page.locator('.core-secret-value')).toHaveCount(0);
   await assertNoSensitiveBrowserPersistence(page, [secret]);
+  if (failures.length) {
+    await test.info().attach('navigation diagnostics', {
+      body: failures.join('\n'),
+      contentType: 'text/plain',
+    });
+  }
   guard.assertNone();
 });

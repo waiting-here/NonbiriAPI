@@ -315,7 +315,7 @@ test('senior stewards save adaptation, affinity and templates; single level-5 gr
     const trainee = await five.newPage();
     await trainee.goto(destination);
     await expect(
-      trainee.getByRole('heading', { name: workflow.editModel, exact: true }),
+      trainee.getByRole('heading', { name: `${workflow.editModel} #${model.id}`, exact: true }),
     ).toBeVisible();
     await expect(
       trainee.getByLabel(common.common.operations.charity.routeAffinityTTL, { exact: true }),

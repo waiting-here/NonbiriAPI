@@ -166,7 +166,10 @@ test('charity request and attempt shortcuts preserve the log window for administ
         .click();
       await expect(page).toHaveURL(new RegExp(`charity_model=${data.shortcut_model_id}`));
       await expect(
-        page.getByRole('heading', { name: workflow.editModel, exact: true }),
+        page.getByRole('heading', {
+          name: `${workflow.editModel} #${data.shortcut_model_id}`,
+          exact: true,
+        }),
       ).toBeVisible();
       await page
         .getByRole('link', { name: common.common.operations.logs.returnToLogs, exact: true })
@@ -197,12 +200,11 @@ test('charity request and attempt shortcuts preserve the log window for administ
               )
             : undefined;
         await link.click();
-        await expect(
-          page.getByRole('heading', {
-            name: `Manage donated key #${target.donation_key_id}`,
-            exact: true,
-          }),
-        ).toBeVisible();
+        const keyHeading = page.getByRole('heading', {
+          name: `Manage donated key #${target.donation_key_id}`,
+          exact: true,
+        });
+        await expect(keyHeading).toBeVisible();
         await expect(
           page.getByLabel(common.common.keyLimits.concurrency, { exact: true }),
         ).toBeVisible();
@@ -219,6 +221,25 @@ test('charity request and attempt shortcuts preserve the log window for administ
               })
               .scrollIntoViewIfNeeded(),
           );
+        if (index === 1) {
+          const labels = common.common.keyModels;
+          await page.getByRole('button', { name: labels.title, exact: true }).click();
+          const manage = page.getByRole('button', { name: labels.manage, exact: true });
+          await manage.click();
+          const modelHeading = page.getByRole('heading', { name: model.full_name, exact: true });
+          await expect(keyHeading).toHaveCount(0);
+          await expect(modelHeading).toBeInViewport();
+          await expect(page.getByLabel(common.common.keyLimits.concurrency)).toHaveCount(0);
+          const params = new URL(page.url()).searchParams;
+          expect(params.get('charity_model')).toBe(data.shortcut_model_id);
+          expect(params.has('managed_key')).toBe(false);
+          await page.reload();
+          await expect(modelHeading).toBeVisible();
+          await page.getByRole('button', { name: labels.returnToKey, exact: true }).click();
+          await expect(keyHeading).toBeVisible();
+          await expect(manage).toBeVisible();
+          expect(new URL(page.url()).searchParams.get('managed_key')).toBe(target.donation_key_id);
+        }
         await page
           .getByRole('button', { name: common.common.operations.logs.returnToLogs, exact: true })
           .click();
@@ -1202,7 +1223,12 @@ test('level 5 with full donation scope handles four custom-source keys and edits
     await expect(
       sourceKeys.getByRole('button', { name: `Manage donated key #${pendingKeyID}`, exact: true }),
     ).toHaveCount(0);
+    const backToSources = sourceKeys
+      .getByRole('region', { name: operations.sourceBrowser.sourceKeys, exact: true })
+      .getByRole('button', { name: operations.sourceBrowser.backToSources, exact: true });
     const pendingSource = pendingDonation.keys[0].safe_source;
+    await backToSources.click();
+    await expect(browserSource).toBeVisible();
     await sourceState.selectOption('pending');
     const pendingSourceButton = page.locator('.charity-source-browser__source-button').filter({
       has: page.getByText(
@@ -1234,6 +1260,8 @@ test('level 5 with full donation scope handles four custom-source keys and edits
     await expect(
       sourceKeys.getByRole('button', { name: `Manage donated key #${pausedID}`, exact: true }),
     ).toHaveCount(0);
+    await backToSources.click();
+    await expect(pendingSourceButton).toBeVisible();
     await sourceState.selectOption('disabled');
     await browserSource.click();
     await sourceKeys
