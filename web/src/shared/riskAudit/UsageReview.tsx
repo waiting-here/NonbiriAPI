@@ -60,11 +60,13 @@ function Accounts({
   period,
   c,
   inspect,
+  canReadUsers,
 }: {
   rows: Summary[];
   period: ReviewWindow;
   c: RiskCopy;
   inspect: Inspect;
+  canReadUsers: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -80,9 +82,12 @@ function Accounts({
           cell: 'title',
           render: (row) => (
             <div className="review-account-id">
-              <strong>
-                {c.user}: {row.user_id}
-              </strong>
+              <span className="review-account-label">
+                {canReadUsers && row.username && <bdi title={row.username}>{row.username}</bdi>}
+                <strong>
+                  {c.user}: {row.user_id}
+                </strong>
+              </span>
               <button
                 type="button"
                 className="nb-btn nb-btn--secondary nb-btn--sm"
@@ -167,7 +172,13 @@ export function Users({ inspect, ...scope }: Scope & { inspect: Inspect }) {
       {...scope}
       kind="users"
       renderRows={(rows, period) => (
-        <Accounts rows={rows} period={period} inspect={inspect} c={scope.c} />
+        <Accounts
+          rows={rows}
+          period={period}
+          inspect={inspect}
+          c={scope.c}
+          canReadUsers={scope.canReadUsers}
+        />
       )}
     />
   );

@@ -354,8 +354,11 @@ export function UserDetail({
             <button type="button" className="nb-btn nb-btn--secondary nb-btn--sm" onClick={back}>
               {c.back}
             </button>
-            <h2 ref={title} tabIndex={-1}>
-              {c.user}: {userID}
+            <h2 className="review-user-title" ref={title} tabIndex={-1}>
+              {scope.canReadUsers && data?.summary.username && <bdi>{data.summary.username}</bdi>}
+              <span>
+                {c.user}: {userID}
+              </span>
             </h2>
           </div>
           {range && (

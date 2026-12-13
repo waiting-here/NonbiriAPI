@@ -294,6 +294,7 @@ func TestUserSignalsInLiveAndBackgroundResults(t *testing.T) {
 	reader := Actor{UserID: f.user(5)}
 	policy := authz.DefaultStewardPermissions(0)
 	policy.Permissions["risk.read"] = true
+	policy.Permissions["users.read"] = false
 	grants, _ := json.Marshal(policy.Permissions)
 	limits, _ := json.Marshal(policy.Limits)
 	f.exec(`INSERT INTO steward_permissions(user_id,revision,permissions,limits,created_at,updated_at) VALUES(?,1,?,?,?,?)`, reader.UserID, string(grants), string(limits), f.now, f.now)
@@ -322,6 +323,7 @@ func TestUserSignalsInLiveAndBackgroundResults(t *testing.T) {
 	rpm := addUser(true, false)
 	concurrency := addUser(false, true)
 	both := addUser(true, true)
+	f.exec("UPDATE users SET username='Hana' WHERE id=?", both)
 
 	live := func(query string) Page[UserSummary] {
 		t.Helper()
@@ -350,6 +352,22 @@ func TestUserSignalsInLiveAndBackgroundResults(t *testing.T) {
 		t.Fatal("unfiltered or single-signal results changed")
 	}
 
+	if matches.Items[2].Username != "" {
+		t.Fatal("risk-only reader received a profile")
+	}
+	checkProfile := func(allowed bool, want string) []UserSummary {
+		t.Helper()
+		policy.Permissions["users.read"] = allowed
+		grants, _ := json.Marshal(policy.Permissions)
+		f.exec("UPDATE steward_permissions SET permissions=?, revision=revision+1 WHERE user_id=?", string(grants), reader.UserID)
+		page := live("signal=any")
+		view, err := f.repository.User(authz.WithStewardPermission(ctx, "risk.read"), reader, both, Window{})
+		if err != nil || len(page.Items) != 3 || page.Items[2].Username != want || view.Summary.Username != want {
+			t.Fatal(page, view.Summary, err)
+		}
+		return page.Items
+	}
+	visible := checkProfile(true, "Hana")
 	admin := Actor{Admin: true, UserID: f.admin}
 	out := httptest.NewRecorder()
 	body := `{"request_token":"users_any_signal_scan","kind":"users","signal":"any","lookback_hours":24}`
@@ -360,8 +378,18 @@ func TestUserSignalsInLiveAndBackgroundResults(t *testing.T) {
 	}
 	finishAggregateScan(t, f.repository)
 	result, err := f.repository.TaskResults(ctx, admin, task.ID, 1, 20)
-	if err != nil || result.Scan.State != "completed" || result.Scan.Signal != "any" || result.Scan.Matched != 3 || !slices.Equal(result.Items.([]UserSummary), matches.Items) {
+	if err != nil || result.Scan.State != "completed" || result.Scan.Signal != "any" || result.Scan.Matched != 3 || !slices.Equal(result.Items.([]UserSummary), visible) {
 		t.Fatal(result, err)
+	}
+	var stored int
+	if err = f.store.DB().QueryRow("SELECT count(*) FROM risk_scan_results WHERE scan_id=? AND json_type(result_json, '$.username') IS NOT NULL", task.ID).Scan(&stored); err != nil || stored != 0 {
+		t.Fatal("stored profile in scan", stored, err)
+	}
+	f.exec("UPDATE users SET username='Renamed' WHERE id=?", both)
+	checkProfile(false, "")
+	result, err = f.repository.TaskResults(ctx, admin, task.ID, 1, 20)
+	if err != nil || result.Items.([]UserSummary)[2].Username != "Renamed" {
+		t.Fatal("stale name in retained results", result, err)
 	}
 }
 

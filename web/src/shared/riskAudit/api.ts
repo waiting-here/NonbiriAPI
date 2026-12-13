@@ -229,6 +229,7 @@ export interface Config {
 }
 export interface Summary {
   user_id: string;
+  username?: string;
   rpm_committed: number;
   rpm_denied: number;
   concurrency_denied: number;
@@ -460,6 +461,7 @@ function summary(v: unknown): Summary {
   const o = obj(v);
   return {
     user_id: id(o.user_id),
+    username: typeof o.username === 'string' ? o.username : undefined,
     rpm_committed: num(o.rpm_committed),
     rpm_denied: num(o.rpm_denied),
     concurrency_denied: num(o.concurrency_denied),

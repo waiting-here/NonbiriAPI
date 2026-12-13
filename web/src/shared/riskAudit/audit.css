@@ -323,6 +323,32 @@
 .review-account-id {
   overflow-wrap: anywhere;
 }
+.review-account-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 7.5rem;
+  min-inline-size: 0;
+}
+.review-account-label bdi {
+  font-weight: var(--nb-font-weight-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-user-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--nb-space-1) var(--nb-space-2);
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.review-account-label bdi + strong,
+.review-user-title bdi + span {
+  font-size: var(--nb-font-size-sm);
+  color: var(--nb-color-text-muted);
+  font-weight: var(--nb-font-weight-medium);
+}
 .review-account-id strong {
   word-break: keep-all;
 }

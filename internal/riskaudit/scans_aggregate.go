@@ -381,8 +381,11 @@ func (r *Repository) TaskResults(ctx context.Context, actor Actor, id string, pa
 			if json.Unmarshal([]byte(body), &item) != nil {
 				return TaskResults{}, ErrUnavailable
 			}
+			// Authorize profile fields at read time, independently of the saved result.
+			item.Username = ""
 			items = append(items, item)
 		}
+		addReviewNames(ctx, tx, actor, items)
 		out.Items = items
 	case "shared_ips", "user_ips":
 		if scan.ScanKind == "user_ips" && scan.UserID == 0 {

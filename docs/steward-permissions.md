@@ -177,6 +177,9 @@ Start in **Abuse audit → Account review**. The default view looks for sustaine
 high request rates or concurrency. An account that meets both conditions has
 one row. Check the dates and coverage above the results. A saved search
 shows the period it covered. An empty batch can still have a next batch.
+If you can read user profiles, the current username appears next to the
+site ID. Use the ID to distinguish people with the same name. Saved searches
+keep the usage figures and look up names when you open the results.
 
 1. Choose **Inspect**. Compare the longest streak with the account limits and
    the requests in that period. The call type filters request counts. Both

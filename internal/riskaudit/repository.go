@@ -87,6 +87,18 @@ func (r *Repository) authorize(ctx context.Context, tx *sql.Tx, actor Actor, now
 	}
 	return authz.RequireStewardPermission(ctx, tx, actor.UserID, permission)
 }
+
+func profileAccess(ctx context.Context, tx *sql.Tx, actor Actor) (bool, error) {
+	if actor.Admin {
+		return true, nil
+	}
+	policy, err := authz.ReadStewardPermissions(ctx, tx, actor.UserID)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	return policy.AllowsOperation("users.read"), nil
+}
+
 func (r *Repository) begin(ctx context.Context, actor Actor, write bool) (*sql.Tx, error) {
 	if r == nil || ctx == nil {
 		return nil, ErrInvalid

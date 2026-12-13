@@ -35,6 +35,7 @@ const fullReview = {
 };
 const summary = {
   user_id: '9007199254740993',
+  username: 'Cloud 9007',
   rpm_committed: 10,
   rpm_denied: 0,
   concurrency_denied: 0,
@@ -1057,6 +1058,7 @@ it('offers recent account usage first, counts either signal once, and opens the 
   });
   expect(await screen.findByText('17 min')).toBeVisible();
   expect(screen.getByText('13 min')).toBeVisible();
+  expect(within(screen.getByRole('table')).getByText('Cloud 9007')).toBeVisible();
   expect(screen.getAllByRole('button', { name: 'Inspect' }).length).toBeGreaterThan(0);
   expect(api.createTask).not.toHaveBeenCalled();
   expect(within(screen.getByLabelText('Recent scans')).getAllByRole('option')).toHaveLength(2);
@@ -1068,6 +1070,9 @@ it('offers recent account usage first, counts either signal once, and opens the 
       expect.any(AbortSignal),
     ),
   );
+  expect(
+    await screen.findByRole('heading', { name: /Cloud 9007.*9007199254740993/ }),
+  ).toBeVisible();
   expect(screen.getByRole('link', { name: 'Profile and actions' })).toHaveAttribute(
     'href',
     '/users?user=' + summary.user_id,
@@ -1103,6 +1108,7 @@ it('lets a read-only steward continue through an empty batch, with no scan, log 
   expect(api.users.mock.calls[0][0].model).toBeUndefined();
   await view.user.click(screen.getByRole('button', { name: 'Next page' }));
   await screen.findByText(/User ID: 9007199254740993/);
+  expect(screen.queryByText('Cloud 9007')).toBeNull();
   expect(api.users.mock.lastCall?.[0]).toMatchObject({
     after: '42',
     from: first.from,
@@ -1112,6 +1118,8 @@ it('lets a read-only steward continue through an empty batch, with no scan, log 
   expect(screen.queryByRole('button', { name: 'Start new scan' })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Access events' })).toBeNull();
   await view.user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' }));
+  await screen.findByText('Minute observations');
+  expect(screen.queryByText('Cloud 9007')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Profile and actions' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'View original requests in this window' })).toBeNull();
   await view.user.click(screen.getByRole('button', { name: 'Back to results' }));

@@ -67,17 +67,6 @@ func validBrowserPage(number int64, size int) bool {
 	return number >= 1 && number <= 2147483647 && (size == 10 || size == 20 || size == 50 || size == 100)
 }
 
-func browserProfileAccess(ctx context.Context, tx *sql.Tx, actor Actor) (bool, error) {
-	if actor.Admin {
-		return true, nil
-	}
-	policy, err := authz.ReadStewardPermissions(ctx, tx, actor.UserID)
-	if err != nil {
-		return false, ErrUnavailable
-	}
-	return policy.AllowsOperation("users.read"), nil
-}
-
 func (f BrowserGroupFilter) order() string {
 	switch f.Sort {
 	case "", "added":
@@ -161,7 +150,7 @@ func (r *Repository) SharedBrowsers(ctx context.Context, actor Actor, number int
 		return page, err
 	}
 	defer tx.Rollback()
-	if page.CanReadUsers, err = browserProfileAccess(ctx, tx, actor); err != nil {
+	if page.CanReadUsers, err = profileAccess(ctx, tx, actor); err != nil {
 		return page, err
 	}
 	now := r.now().Unix()
@@ -255,7 +244,7 @@ func (r *Repository) SharedBrowserMembers(ctx context.Context, actor Actor, dige
 		return page, err
 	}
 	defer tx.Rollback()
-	if page.CanReadUsers, err = browserProfileAccess(ctx, tx, actor); err != nil {
+	if page.CanReadUsers, err = profileAccess(ctx, tx, actor); err != nil {
 		return page, err
 	}
 	now := r.now().Unix()

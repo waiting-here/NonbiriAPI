@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
@@ -13,6 +14,7 @@ const maxReadMinutes = 200000
 
 type UserSummary struct {
 	UserID                 int64  `json:"user_id,string"`
+	Username               string `json:"username,omitempty"`
 	RPMCommitted           int64  `json:"rpm_committed"`
 	RPMDenied              int64  `json:"rpm_denied"`
 	ConcurrencyDenied      int64  `json:"concurrency_denied"`
@@ -205,8 +207,39 @@ func (r *Repository) Users(ctx context.Context, actor Actor, window Window) (Pag
 		return page, err
 	}
 	page.Items = summarizeUserMinutes(users, minutes, gaps, config, w.To, w.Kind)
+	addReviewNames(ctx, tx, actor, page.Items)
 	page.Scanned = len(users)
 	return page, nil
+}
+
+// Names are optional, current profile information. Read only this page, in
+// the same snapshot as the reviewer's grants. Never copy names into a scan.
+func addReviewNames(ctx context.Context, tx *sql.Tx, actor Actor, items []UserSummary) {
+	if len(items) == 0 {
+		return
+	}
+	allowed, err := profileAccess(ctx, tx, actor)
+	if err != nil || !allowed {
+		return
+	}
+	byID := make(map[int64]*UserSummary, len(items))
+	args := make([]any, len(items))
+	for i := range items {
+		args[i] = items[i].UserID
+		byID[items[i].UserID] = &items[i]
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, username FROM users WHERE id IN (?"+strings.Repeat(",?", len(args)-1)+")", args...)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name string
+		if rows.Scan(&id, &name) == nil {
+			byID[id].Username = name
+		}
+	}
 }
 
 // summarizeUserMinutes consumes readMinutes' user_id order once. Both the
@@ -446,12 +479,13 @@ func (r *Repository) User(ctx context.Context, actor Actor, userID int64, window
 		return UserDetail{}, err
 	}
 	defer tx.Rollback()
-	var exists int
-	if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE id=?`, userID).Scan(&exists) != nil {
-		return UserDetail{}, ErrUnavailable
-	}
-	if exists != 1 {
+	// An unavailable optional grant leaves the ID and usage visible.
+	profiles, _ := profileAccess(ctx, tx, actor)
+	var name string
+	if err := tx.QueryRowContext(ctx, "SELECT CASE WHEN ? THEN username ELSE '' END FROM users WHERE id=?", profiles, userID).Scan(&name); err == sql.ErrNoRows {
 		return UserDetail{}, ErrNotFound
+	} else if err != nil {
+		return UserDetail{}, ErrUnavailable
 	}
 	config, err := readConfig(ctx, tx)
 	if err != nil {
@@ -479,6 +513,7 @@ func (r *Repository) User(ctx context.Context, actor Actor, userID int64, window
 		return UserDetail{}, err
 	}
 	out := UserDetail{UserID: userID, Summary: SummarizeMinutes(userID, minutes, gaps, config, w.To, w.Kind), Requests: requests, Minutes: minutes, Coverage: "observed_minutes", Cancellations: []CancellationBucket{{Label: "[0,2)"}, {Label: "[2,30)"}, {Label: "[30,120)"}, {Label: "[120,130)"}, {Label: "[130,+∞)"}}}
+	out.Summary.Username = name
 	if truncated {
 		out.Coverage = "bounded_scan"
 	}
