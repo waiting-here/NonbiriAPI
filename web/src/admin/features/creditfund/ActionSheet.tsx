@@ -182,6 +182,103 @@ export function ActionSheet({
     !busy &&
     !sessionIssue &&
     (!!uncertain || (!unavailable && !refreshing && !switched && !blocked));
+  const feedback =
+    sessionIssue != null ? (
+      <ErrorState error={sessionIssue} onRetry={retrySession} />
+    ) : uncertain ? (
+      <Note tone="warn" role="alert">
+        {t(
+          '没收到回执。点「核实这笔操作」，已完成就取回回执，未完成就按原单重试。',
+          'No receipt yet. Checking retrieves the receipt or retries the same request if it did not go through.',
+        )}
+      </Note>
+    ) : unavailable ? (
+      <Note
+        role="alert"
+        tone="warn"
+        action={
+          <Button onClick={refresh} disabled={refreshing}>
+            {t('刷新余额', 'Refresh balances')}
+          </Button>
+        }
+      >
+        {t(
+          '没能确认最新余额。输入已保留，刷新后可以继续。',
+          'Could not verify the latest balances. Refresh to continue with your draft.',
+        )}
+      </Note>
+    ) : refreshing && !busy ? (
+      <p role="status">{t('正在核对余额…', 'Checking balances…')}</p>
+    ) : switched ? (
+      <Note tone="warn" role="alert">
+        {t(
+          '奖池或活动日期已变。这笔单子不会转到新一期，请关闭后重新选择。',
+          'The pool or date changed. Close this form and select the new period to start a transfer.',
+        )}
+      </Note>
+    ) : blocked ? (
+      <Note
+        tone="warn"
+        role="alert"
+        action={
+          <Button onClick={refresh} disabled={refreshing}>
+            {t('刷新余额', 'Refresh balances')}
+          </Button>
+        }
+      >
+        {target && route?.pool === 'thursday' && !route.into
+          ? t(
+              '活动已开放，周四池现在只能转入。',
+              'The Thursday event has opened. Only deposits are allowed.',
+            )
+          : t(
+              '这个奖池暂不可用。请稍后刷新余额。',
+              'This pool is unavailable. Refresh the balances to try again.',
+            )}
+      </Note>
+    ) : changed ? (
+      <Note
+        tone="warn"
+        role="alert"
+        action={
+          <Button
+            onClick={() => {
+              onEdit();
+              set({ draft, revision: s.revision });
+            }}
+          >
+            {t('已核对，保留输入', 'Keep draft after review')}
+          </Button>
+        }
+      >
+        {t(
+          '这笔操作还没提交。平台数据已在别处更新，请核对上面的最新数值。',
+          'This change has not been applied. Review the latest figures above before keeping your draft.',
+        )}
+      </Note>
+    ) : conflict ? (
+      <Note tone="warn" role="alert">
+        {t(
+          '平台数据已更新。请核对最新余额和变动，再确认一次。',
+          'Platform data changed. Review the latest balances before confirming again.',
+        )}
+      </Note>
+    ) : insufficient ? (
+      <Note tone="warn" role="alert">
+        {route
+          ? t(
+              '奖池余额已变，请核对可转回的金额。',
+              'The pool balance changed. Check the amount available to return.',
+            )
+          : t(
+              '专款可用额或上限有变。请核对金额。',
+              'The available funds or limit changed. Check the amount.',
+            )}
+      </Note>
+    ) : error ? (
+      <ErrorState error={error} />
+    ) : null;
+
   return (
     <Sheet
       open={open}
@@ -192,6 +289,7 @@ export function ActionSheet({
       closeLabel={t('关闭', 'Close')}
       footer={
         <>
+          {feedback && <div className="fund-feedback">{feedback}</div>}
           <Button disabled={busy} onClick={onClose}>
             {uncertain ? t('稍后核实', 'Check later') : t('取消', 'Cancel')}
           </Button>
@@ -332,101 +430,6 @@ export function ActionSheet({
             )}
           </p>
         )}
-        {sessionIssue != null ? (
-          <ErrorState error={sessionIssue} onRetry={retrySession} />
-        ) : uncertain ? (
-          <Note tone="warn" role="alert">
-            {t(
-              '还没收到结果。点「核实这笔操作」会用原单号核对，不会重复记账。',
-              'Result unknown. Check the original action with the same reference to avoid a duplicate entry.',
-            )}
-          </Note>
-        ) : unavailable ? (
-          <Note
-            role="alert"
-            tone="warn"
-            action={
-              <Button onClick={refresh} disabled={refreshing}>
-                {t('刷新余额', 'Refresh balances')}
-              </Button>
-            }
-          >
-            {t(
-              '没能确认最新余额。输入已保留，刷新后可以继续。',
-              'Could not verify the latest balances. Refresh to continue with your draft.',
-            )}
-          </Note>
-        ) : refreshing && !busy ? (
-          <p role="status">{t('正在核对余额…', 'Checking balances…')}</p>
-        ) : switched ? (
-          <Note tone="warn" role="alert">
-            {t(
-              '奖池或活动日期已变。这笔单子不会转到新一期，请关闭后重新选择。',
-              'The pool or date changed. Close this form and select the new period to start a transfer.',
-            )}
-          </Note>
-        ) : blocked ? (
-          <Note
-            tone="warn"
-            role="alert"
-            action={
-              <Button onClick={refresh} disabled={refreshing}>
-                {t('刷新余额', 'Refresh balances')}
-              </Button>
-            }
-          >
-            {target && route?.pool === 'thursday' && !route.into
-              ? t(
-                  '活动已开放，周四池现在只能转入。',
-                  'The Thursday event has opened. Only deposits are allowed.',
-                )
-              : t(
-                  '这个奖池暂不可用。请稍后刷新余额。',
-                  'This pool is unavailable. Refresh the balances to try again.',
-                )}
-          </Note>
-        ) : changed ? (
-          <Note
-            tone="warn"
-            role="alert"
-            action={
-              <Button
-                onClick={() => {
-                  onEdit();
-                  set({ draft, revision: s.revision });
-                }}
-              >
-                {t('已核对，保留输入', 'Keep draft after review')}
-              </Button>
-            }
-          >
-            {t(
-              '这笔操作还没提交。平台数据已在别处更新，请核对上面的最新数值。',
-              'This change has not been applied. Review the latest figures above before keeping your draft.',
-            )}
-          </Note>
-        ) : conflict ? (
-          <Note tone="warn" role="alert">
-            {t(
-              '平台数据已更新。请核对最新余额和变动，再确认一次。',
-              'Platform data changed. Review the latest balances before confirming again.',
-            )}
-          </Note>
-        ) : insufficient ? (
-          <Note tone="warn" role="alert">
-            {route
-              ? t(
-                  '奖池余额已变，请核对可转回的金额。',
-                  'The pool balance changed. Check the amount available to return.',
-                )
-              : t(
-                  '专款可用额或上限有变。请核对金额。',
-                  'The available funds or limit changed. Check the amount.',
-                )}
-          </Note>
-        ) : error ? (
-          <ErrorState error={error} />
-        ) : null}
       </div>
     </Sheet>
   );

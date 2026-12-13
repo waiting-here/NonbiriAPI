@@ -103,6 +103,7 @@ test('platform credit changes, response loss and real award reservations agree a
   // Another tab saves during this draft. If reloading after the conflict
   // also fails, preserve the draft but do not submit against stale balances.
   const opened = await read();
+  await page.setViewportSize({ width: 390, height: 640 });
   await phase('增发', '42.125', '冬日活动，补充预算');
   const other = await context.request.post(path, {
     headers: { Origin: origin, 'Idempotency-Key': randomUUID() },
@@ -117,13 +118,13 @@ test('platform credit changes, response loss and real award reservations agree a
   await issue.click();
   expect((await stale).status()).toBe(409);
   const refresh = sheet.getByRole('button', { name: '刷新余额' });
-  await expect(refresh).toBeVisible();
+  await expect(refresh).toBeInViewport({ ratio: 1 });
   await expect(issue).toBeDisabled();
   await expect(sheet.getByLabel('操作原因')).toHaveValue('冬日活动，补充预算');
   await page.unroute(path);
   await refresh.click();
   const review = sheet.getByRole('button', { name: '已核对，保留输入' });
-  await expect(review).toBeVisible();
+  await expect(review).toBeInViewport({ ratio: 1 });
   await expect(issue).toBeDisabled();
   await review.click();
   await expect(issue).toBeEnabled();
@@ -149,6 +150,7 @@ test('platform credit changes, response loss and real award reservations agree a
   await sheet.getByRole('radio').nth(1).focus();
   await page.keyboard.press('Space');
   await sheet.getByRole('button', { name: '确认增发', exact: true }).click();
+  await expect(sheet.getByText(/没收到回执/)).toBeInViewport({ ratio: 1 });
   await sheet.getByRole('button', { name: '核实这笔操作' }).click();
   await expect(sheet).toBeHidden();
   expect(keys).toHaveLength(2);
@@ -157,6 +159,7 @@ test('platform credit changes, response loss and real award reservations agree a
   await page.unroute(path);
   const issued = await read();
   expect(BigInt(issued.platform_game_milli)).toBe(BigInt(initial.platform_game_milli) + 42125n);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await phase('互转', '25.005', '统一兑换活动预算');
   await expect(sheet.locator('.fund-before-after')).toHaveCount(2);
   await shot('conversion');
@@ -568,8 +571,20 @@ test('platform credit changes, response loss and real award reservations agree a
   await expect(transfer).toContainText('月初补充低保', { timeout: 25000 });
   await expect(transfer.locator('summary')).toContainText('平台 → 低保池');
   await shot('pool-ledger', true);
-  await page.goto(origin + '/credit-fund#welfare');
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() =>
+      transfer
+        .locator('.audit-source code')
+        .nth(1)
+        .evaluate((id) => {
+          const range = document.createRange();
+          range.selectNodeContents(id);
+          return new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size;
+        }),
+    )
+    .toBe(1);
+  await page.goto(origin + '/credit-fund#welfare');
   await expect(button('低保池转回平台')).toBeEnabled();
   await shot('activity-pools-mobile', true);
   // The same administrator has the entire balance filled in on a second tab.

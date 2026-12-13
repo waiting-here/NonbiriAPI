@@ -9,6 +9,31 @@
 .fund-editor {
   gap: var(--nb-space-3);
 }
+.fund-feedback {
+  flex: 0 0 100%;
+  min-inline-size: 0;
+  max-block-size: min(35dvh, 16rem);
+  overflow: auto;
+}
+.fund-feedback > p {
+  margin: 0;
+  font-size: var(--nb-font-size-sm);
+}
+@media (width < 40rem) {
+  .fund-feedback .nb-note {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--nb-space-2);
+  }
+  .fund-feedback .nb-note > span:empty {
+    display: none;
+  }
+  .fund-feedback .nb-note > button {
+    grid-column: 2;
+    justify-self: start;
+    white-space: normal;
+    height: auto;
+  }
+}
 .credit-fund :is(.nb-panel, .nb-panel__body, .fund-assets > div, .fund-toolbar > *),
 .fund-editor > * {
   min-width: 0;

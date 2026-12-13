@@ -507,7 +507,10 @@
   padding-bottom: var(--nb-space-2);
 }
 .economy-audit .audit-source code {
-  word-break: break-all;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
 .economy-audit .audit-stock-grid {
   display: grid;
