@@ -2103,7 +2103,7 @@
       "refreshSelection": "Refresh and keep selections",
       "bindingsSaved": "Connections saved.",
       "addOne": "Add 1 connection",
-      "addCount": "Add connections ({{count}})",
+      "addCount": "Add {{count}} connections",
       "returnDonation": "Return to donation settings",
       "createThenBind": "Create a model and continue binding",
       "chooseTarget": "Choose this model",

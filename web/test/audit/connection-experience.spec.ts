@@ -870,7 +870,11 @@ for (const configuredCatalog of [false, true]) {
         );
         await fetchButton.click();
         expect((await result).status()).toBe(202);
-        await expect(use).toContainText('Fetching complete');
+        const completed = common.common.donationDiscovery.done.replace('{{processed}}', '1');
+        await expect(use.getByRole('status')).toHaveText(completed);
+        await expect(
+          use.getByText('1 succeeded · 0 failed · 0 skipped', { exact: true }),
+        ).toBeVisible();
         if (status === 'pending')
           for (const width of [1440, 390])
             for (const theme of ['light', 'dark'] as const) {
