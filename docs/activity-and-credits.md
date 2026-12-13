@@ -127,6 +127,7 @@ before submitting it.
 | When a payment settles | What happens |
 | --- | --- |
 | Charity API call | The platform keeps the configured percentage of collected regular fees. The default is 0%. The remaining fees and all collected penalty surcharges are retired together. If payment falls short, regular fees count first. Unpaid debt keeps its previous treatment. |
+| Cyber loan | At confirmation the platform pays game credits and receives general credits in one transaction. The borrower's general balance can go below zero. Later income covers the shortfall. |
 | Pond fishing or blackjack | The stake is retired in its original currencies even if the player wins nothing. Prizes are issued separately. The platform keeps its share of the prize deductions. Welfare and Thursday allocations keep their own destinations. |
 | Other tickets without a cut | The full payment goes to the platform in the currencies paid. A cancellation refunds the original payment. |
 | Player against player | Players keep their winnings under the game's rules. Only the platform's share goes into its holdings. |
@@ -135,6 +136,31 @@ The service checks for pending API fees at startup and normally every five
 minutes. It settles the current batch before applying an administrator's
 change. Fractional millicredits carry forward. A change to the retention
 percentage only affects later settlements.
+
+### Move credits into or out of activity pools
+
+Open **Platform credits and funding** or follow **Transfer credits** from
+the current pool in **Activities**. Each pool keeps its own balance in
+general credits. Only the platform can issue or retire credits.
+
+1. Choose a pool and direction. Check the Thursday date. During the event,
+   the pool accepts deposits only. You can fund an unscheduled event in advance.
+2. Enter the amount and a reason. Review both balances. The platform can
+   run a deficit. Neither pool can. Ordinary claims and game proceeds can
+   change the available balance while you fill out the form.
+3. Confirm once. Open **View this entry** to see the direction, amount
+   and reason. If the event changed dates, reopen the form for the new date.
+
+A transfer from the platform adds to circulation without changing supply.
+For example, moving 100 general credits into welfare reduces platform
+holdings by 100 and increases the welfare pool by 100. A later welfare claim
+uses general credits from that pool to give the player the same number of
+game credits. Check each currency separately in **Credit audit**.
+
+To move funds from one pool to the other, return credits to the platform
+first. Review that receipt before making the second transfer.
+
+### Set aside campaign funds
 
 To fund a campaign, set an **award fund limit** and transfer general credits
 into the fund. Both start at zero. The limit includes reserved amounts.

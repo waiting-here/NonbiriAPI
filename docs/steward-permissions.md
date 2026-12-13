@@ -171,6 +171,30 @@ action grant, target hierarchy, donation scope and numeric limit. Complete
 model-request logs, usage, archives and assistant configuration are
 administrator-only; see the [assistant contract](api-contract.md#78-experimental-ai-assistant).
 
+## Review an account
+
+Start in **Abuse audit → Account review**. The default view looks for sustained
+high request rates or concurrency. An account that meets both conditions has
+one row. Check the dates and coverage above the results. A saved search
+shows the period it covered. An empty batch can still have a next batch.
+
+1. Choose **Inspect**. Compare the longest streak with the account limits and
+   the requests in that period. The call type filters request counts. Both
+   usage signals measure the account as a whole.
+2. Check account links, request logs and client matches as needed. A shared
+   browser, shared address or matching client rule is a lead. Check for
+   ordinary explanations before deciding whether to act.
+3. Open **Profile and actions** if your grants allow it. Use **Back to audit
+   results** to return to the same list. Reviewing an account leaves no
+   shared review mark or comment.
+
+With `risk.read`, you can inspect the available batches. A full search
+requires `risk.manage` and keeps its results for up to 24 hours. Changes to
+thresholds require `risk.configure`. Access events, request logs and account
+actions have their own grants. For rule changes, search by name or exact
+rule ID and check whether the rule has an automatic action. Existing bans
+remain in place when a rule is removed.
+
 ## Limits
 
 All six values are canonical nonnegative decimal integer strings. Level-5

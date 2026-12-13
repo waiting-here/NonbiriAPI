@@ -1719,6 +1719,8 @@ A quote includes `principal,a,b,nominal,disbursed,fee,repayment,interest,general
 
 Quotes are owner-bound and expire after 60 seconds. Expiry or changed configuration returns 409 and requires a fresh quote and confirmation. Balance estimates may change before acceptance; the final transaction checks the current general balance is at least zero, then credits game funds and immediately debits general repayment, which may make that wallet negative. Default borrowing of 10,000 adds 9,000 game credits and subtracts 13,000 general credits, including a 1,000 game fee and 3,000 general interest. A general balance of zero can borrow once. Game funds remain usable when general funds are negative. The same key and body replay the receipt; a different key cannot reuse the quote nonce. Loans do not change donation credit, activity pools or game rankings.
 
+New loans transfer game credits from the platform to the borrower and general credits from the borrower to the platform in the same transaction. The platform can run a deficit. Later income offsets the borrower's negative balance automatically. There is no second collection. Older receipts keep their original ledger entries.
+
 Boards return `as_of,statistics_start,window,rows,me`, plus `pagination` for charity. Rows contain `rank,amount,is_me,identity`; identity is `{kind:"anonymous"}` or `{kind:"public",display_name,avatar_url}`. Charity paginates all positive totals. The game boards return the top 20 and a separate `me` only for an eligible caller below them. Charity visibility uses `charity_profile_public`, default false and independent of game visibility. A currently banned user remains ranked anonymously with no avatar; administrators are excluded.
 
 Game charity sums actual spending minus all net returns across six games, combining both currencies 1:1; losses and wins offset. Bidding counts positive pre-fee profit per match, while Blackjack sums positive pre-fee profit per hand. Principal, loans and newcomer awards are excluded. New statistics begin at the fixed installation/upgrade time without reconstructing prior finished games. Rolling windows are `(as_of-duration,as_of]`; expired contributions are advanced before returning a consistent result. Incomplete bounded catch-up returns retryable 503. Higher positive amounts rank first, then earlier achievement of that current amount; returning from 200 to 100 establishes a new achievement time.
@@ -2051,7 +2053,7 @@ Category is `subscription|api_platform`. At most 100 active channels may be enab
 | Surface | Routes |
 | --- | --- |
 | Announcements | Exact route family in the table below |
-| Pools | `GET /admin/api/pools`; `POST /admin/api/pools/{poolId}/adjustments` |
+| Pools | List and filter with `GET /admin/api/pools`. Transfer general credits through `POST /admin/api/credit-fund` using `pool_transfer`. |
 | Activities | `GET|PATCH /admin/api/activities/config`; `GET /admin/api/activities/thursday`; `PUT /admin/api/activities/thursday/next`; `POST /admin/api/activities/thursday/{periodId}/resume` |
 | Games | `GET /admin/api/games/active-counts`; `GET|PATCH /admin/api/games/config` |
 
@@ -3002,12 +3004,12 @@ Management log and raw-diagnostic browser-session reads require a current admini
 | `GET {prefix}/diagnostics`, `GET {prefix}/diagnostics/{id}` | Model-discovery and image submit/query/discovery failure diagnostics. |
 | `GET {prefix}/logs/pressure` | Anonymous global concurrency/RPM observations; administrator or level-5/6 browser session. |
 | `GET {prefix}/logs/diagnostic-capacity` | Separate raw-error and header capacities for administrators and authorized level-5/6 stewards. |
-| `GET {prefix}/abuse-audit/users`, `GET {prefix}/abuse-audit/users/{id}` | Risk candidates and bounded supporting observations. |
+| `GET {prefix}/abuse-audit/users`, `GET {prefix}/abuse-audit/users/{id}` | Candidates and supporting observations. On the list, `signal=any` returns an account once if either sustained RPM or concurrency qualifies. Use `rpm` or `concurrency` for one signal, or omit `signal` to include accounts below both thresholds. Filtering applies to the current batch. An empty batch can have a continuation. |
 | `GET {prefix}/abuse-audit/shared-ips` | Qualified shared-address observations. |
 | `GET {prefix}/abuse-audit/shared-browsers` | Current shared-browser group summaries, with numbered pagination. |
 | `GET {prefix}/abuse-audit/shared-browsers/{id}` | Complete current members of one shared-browser group, with numbered pagination. |
-| `GET / POST {prefix}/abuse-audit/client-rules`; `PATCH / DELETE {prefix}/abuse-audit/client-rules/{id}` | Manual client-clue rules and evidence. |
-| `POST / GET {prefix}/abuse-audit/client-scans` | Start/replay a frozen background scan; list the actor's ten most recent retained scans. |
+| `GET / POST {prefix}/abuse-audit/client-rules`, `PATCH / DELETE {prefix}/abuse-audit/client-rules/{id}` | On GET, `q` selects a case-insensitive name fragment or one exact `rsk_` ID. `state` accepts `enabled`, `disabled` or `auto_ban` (enabled rules with an active automatic ban). Both filters apply before computing the list revision, count and page. |
+| `POST / GET {prefix}/abuse-audit/client-scans` | Start or replay a client scan, or list the actor's ten most recent retained client scans. Other task kinds do not count toward this ten. |
 | `GET {prefix}/abuse-audit/client-scans/{id}`; `GET .../{id}/results`; `POST .../{id}/cancel` | Read progress, page matching logical requests, or stop while retaining committed results. |
 | `GET / PUT {prefix}/abuse-audit/config` | Read thresholds with `risk.read` or `risk.configure`; change them with `risk.configure`, using the current revision. |
 | `GET {prefix}/abuse-audit/access-events`, `GET {prefix}/abuse-audit/access-summary` | Authenticated auxiliary events and separate anonymous counts. |
@@ -3118,7 +3120,7 @@ Each `scn_` task freezes the resolved window, filters, enabled rule revisions an
 
 Scan metadata is `id,state,reason,from,to,kind,model,candidates,scanned,matched,rule_count,created_at,updated_at,expires_at`. States are `queued|running|completed|cancelled|limited|failed`; candidate/scanned counts are decimal strings, other counts are bounded JSON integers. Candidate counts cover the frozen source window before kind/model filtering. Result reads accept only `page` (1–2147483647, default 1) and `page_size` (10/20/50/100, default 20), returning `{scan,items,page,page_size,total_items,total_pages}` with decimal-string page/count fields. Out-of-range pages clamp to the last page. Totals describe currently retained matching references and remain provisional while scanning. Source deletion/retention may reduce them. Each result uses the existing source projection and frozen rule evidence, capped at 20 match details per request and 100 per page.
 
-Cancellation accepts `{}` and is idempotent. Tasks are private to their creating actor and role, even between administrators; another actor gets 404. Permission loss invalidates all of that actor's scans, including completed ones, and restoration does not revive them. Account/source deletion removes related references; expiry and revocation cleanup use bounded batches. These transient management records are excluded from personal exports, never collect request bodies and do not change existing source retention or create automatic penalties. Clients can also read observations with cursor pagination.
+Cancellation accepts `{}` and is idempotent. Each task belongs to the account and role that started it. A different reviewer gets 404. This also applies to a non-client task requested through a client-only route. Permission loss invalidates all of that actor's scans, including completed ones, and restoration does not revive them. Account/source deletion removes related references; expiry and revocation cleanup use bounded batches. These transient management records are excluded from personal exports, never collect request bodies and do not change existing source retention or create automatic penalties. Clients can also read observations with cursor pagination.
 
 ### Full-range audit navigation
 
@@ -3126,14 +3128,16 @@ For current administrator or appropriately granted steward sessions, the followi
 
 | Method and path | Wire contract |
 | --- | --- |
-| `POST {prefix}/abuse-audit/scans` | Strict `{request_token,kind,from?,to?,lookback_hours?,call_kind?,model?,signal?}`. `kind` is `client_hits`, `users`, `shared_ips` or `user_ips`; `call_kind` is `total`, `self`, `charity` or `unclassified`. `signal` is `rpm` or `concurrency` only for `users`; `model` is only for `client_hits`. Returns HTTP 202 with the task object. Retry an uncertain creation with the same token and identical body. |
+| `POST {prefix}/abuse-audit/scans` | Strict `{request_token,kind,from?,to?,lookback_hours?,call_kind?,model?,signal?}`. `kind` is `client_hits`, `users`, `shared_ips` or `user_ips`; `call_kind` is `total`, `self`, `charity` or `unclassified`. Only `users` accepts `signal`. Choose `any` for the union of RPM and concurrency matches, `rpm` or `concurrency` for one threshold, or omit the field for all candidates. Only `client_hits` accepts `model`. Returns HTTP 202 with the task object. Retry an uncertain creation with the same token and identical body. |
 | `GET {prefix}/abuse-audit/scans` and `GET .../scans/{id}` | Actor-private recent tasks or one task. Each task has `kind,call_kind,status,scanned_candidates,matched,coverage,truncated_reason,changed` plus frozen window/filter/revision and prior compatible metadata. |
-| `GET {prefix}/abuse-audit/scans/{id}/results?page=1&page_size=20` | `{scan,items,page,page_size,total_items,total_pages,coverage}`; page/count values are decimal strings. Items are source requests, user summaries or shared-IP groups according to `kind`. Only fully formed, published group rows count. Results while running are provisional and are not represented as a final total. |
+| `GET {prefix}/abuse-audit/scans/{id}/results?page=1&page_size=20` | `{scan,items,page,page_size,total_items,total_pages,coverage}`; page/count values are decimal strings. Items are source requests, user summaries, shared IP groups or per-identity IP windows according to `kind`. Only fully formed, published group rows count. Results while running are provisional and are not represented as a final total. |
 | `POST {prefix}/abuse-audit/scans/{id}/cancel` | Strict `{}`; returns the resulting task. Already committed result pages remain readable until expiry, subject to source/privacy invalidation. |
 
 Each task freezes a UTC interval, the highest source-log ID and relevant filters/rule or threshold revision. Shared-IP task views also return `shared_ip_users`, the identity threshold captured when that task was created. Changing the configuration affects new scans; reading or refreshing an existing task retains its frozen threshold. Shared-IP groups count distinct original Discord identities, so multiple accounts for one identity count once. The synchronous shared-IP query applies `kind` to both qualification and returned associations. Two scan workers claim different tasks and process bounded batches (at most 500 candidates or two seconds). Limits are one million scanned candidates and 100,000 results per task, two running tasks per actor, 20 globally, 200 unexpired tasks globally, and 24 hours of task/result retention. A reached cap is explicitly partial/limited and includes a reason; it does not imply a complete scan. Cancels, restarts, permission loss, source retirement and account deletion respect committed checkpoints. A removed contributor removes associated result links and marks coverage changed; a pending group never becomes a stale published result. Scans neither create penalties nor prove a client identity.
 
-The audit navigation includes user summaries, account links (shared browsers, shared IPs and one identity using multiple IPs), client matches, rules, thresholds and access events. User request details remain available from the corresponding summaries. They support 20/50/100 page sizes, current/last/direct-page navigation, explicit total or range coverage, URL-preserved filters and a return to the same list state. `GET {prefix}/abuse-audit/users/{id}` and `GET .../access-events` use bounded synchronous pages with a fixed `from,to` and source watermark; changed source counts are reported rather than inventing earlier rows. Rules use a current content revision and reset to page one if it changes. Existing list/cursor forms remain available where documented; page/cursor modes cannot be mixed. All underlying target and return-page reads recheck the current administrator or steward session and the corresponding `risk.read`, `risk.manage` or `access_events.read` grant; CallerKeys gain no audit access.
+The [audit workspace](steward-permissions.md#review-an-account) opens on accounts for reviewers with `risk.read`. It links to browser and address associations, client matches, rules, thresholds, access events and permitted account actions. A return link restores the search, page and selected task. It creates no review notes or persistent review status.
+
+`GET {prefix}/abuse-audit/users/{id}` and `GET .../access-events` support 20/50/100 rows per page, a fixed `from,to` interval and a source watermark. The response flags changes in source counts. Rules use a revision of the filtered list. A changed revision returns the operator to the first page. Use either page or cursor parameters where both are available. Each read checks the current administrator or steward session and the relevant grants, including after returning to the list. CallerKeys have no audit access.
 
 Risk signals include both personal and charity calls. RPM and concurrency are measured at authoritative admission, associated with the logical request rather than retries; pre-parse observations remain unclassified rather than guessed. Defaults flag at least 80% of the effective user limit for five complete consecutive minutes. Concurrency retains actual occupancy time and peak counts. New total-minute observations additionally store nullable `saturation_micros_millis`: the time integral of the larger light/heavy pool utilization, scaled by 1,000,000 and capped at full utilization. Its range is 0–60,000,000,000 per minute; explicit zero is observed idle. Risk thresholds compare this integral with the configured percentage of a full minute, so one saturated pool remains visible. Historical null values use the previous occupancy-time/effective-limit calculation. Personal/charity category rows do not infer separate pool utilization. Missing coverage, quota changes or unlimited quotas break a sustained chain. Shared-IP defaults are at least three distinct Discord identities over rolling 24 hours. `user_ips` flags one Discord identity using at least three distinct trusted API addresses in a rolling 24-hour window, aggregating its old and current accounts. Risk-audit configuration includes `user_ip_window_hours` (1–720, default 24) and `user_ip_min_ips` (2–1000, default 3). Administrators and stewards with `risk.configure` may change the thresholds. The grant is enabled for level 6 and disabled for level 5 by default; `risk.read` alone permits reading. Existing values are unchanged by upgrade. Client rules use bounded equals/contains/prefix comparisons, at most eight AND clauses per rule and OR across rules, with suspected/confirmed status and evidence notes or links. Rules do not execute scripts or regex. A historical scan match is a review lead, not identity proof, and creates no penalty. The separate administrator-bound live model-call action above and existing configured anti-abuse penalties continue independently.
 
@@ -3254,6 +3258,7 @@ values are base-10 integer strings in thousandths of a credit.
 | `next_release_at` | Earliest expiry of a code with a positive reservation. Omitted when none is scheduled. |
 | `pending_count`, `pending_since`, `pending_milli`, `pending_penalty_milli` | Number of pending settlements, first timestamp, ordinary fees and penalties collected. |
 | `settled_at`, `retained_milli`, `retired_milli`, `penalty_milli` | Last batch time and cumulative retained fees, retirements and penalties. Retirements already include those penalties. |
+| `welfare`, `thursday` | Each available pool has `id`, `revision`, `balance_milli`, `can_in` and `can_out`. A scheduled Thursday includes `period_date`, `opens_at` and `closes_at`. An unavailable pool has both flags off and a `reason`. The other accounts remain usable. |
 
 `POST` accepts a JSON object up to 8 KiB with the last observed `revision`,
 one `action` below and its listed fields. Supply an `Idempotency-Key`.
@@ -3264,14 +3269,32 @@ one `action` below and its listed fields. Supply an `Idempotency-Key`.
 | `issue`, `retire` | Choose `asset` of `general` or `game`, a positive `amount_milli` and a nonblank `reason` up to 256 characters. |
 | `exchange` | Same fields. `asset` is the source. The other currency receives the same amount. |
 | `deposit`, `return` | Same fields with `asset` set to `general`. Move from platform to fund or return available credits to the platform. |
+| `pool_transfer` | Use `asset: "general"`, a positive `amount_milli` and a `reason` as above. Set `from` and `to` to `platform` and exactly one of `welfare` or `thursday`, in either order. Include the named pool's `id` and its `period_date` when scheduled, as shown below. |
+
+For example, move 12.345 general credits from platform holdings to the scheduled Thursday pool. Substitute the revision and pool reference from the status response.
+
+```json
+{
+  "action": "pool_transfer",
+  "revision": 7,
+  "asset": "general",
+  "amount_milli": "12345",
+  "from": "platform",
+  "to": "thursday",
+  "thursday": { "id": "pol_AAAAAAAAAAAAAAAAAAAAAA", "period_date": "2027-03-18" },
+  "reason": "Fund the March 18 event"
+}
+```
+
+For welfare, use `"welfare": {"id": "…"}`. An unscheduled Thursday pool also takes only an ID. Use the top-level administrative revision. Normal claims and game proceeds can change the pool balance without invalidating the transfer. The server checks the live balance, ID, event date and direction at commit. A reschedule or rollover requires a fresh decision. While Thursday is open, the pool accepts deposits only. Both pools must stay nonnegative. Direct pool issuance, retirement and pool-to-pool transfers are unavailable. Ledger entries include `pool_type` for these two shared pools.
 
 Success returns the new `status` snapshot and, for a movement,
 `operation_id`. The transaction processes pending fees at the old rate
 before changing the configuration or moving credits. A lost response calls
 for the same key and body. Replaying it returns the original result.
 For `refresh_required`, reload, review the new balances and use a new
-key for a new decision. For `insufficient_credits`, check the fund limit
-and outstanding reservations. Normal changes in user activity can change
+key for a new decision. For `insufficient_credits`, check the source pool balance,
+the fund limit and outstanding reservations. Normal changes in user activity can change
 balances without incrementing the administrative revision. The server
 checks the actual available amount inside the write transaction.
 See [funded campaigns](rewards.md#choose-a-funding-source) for reservation

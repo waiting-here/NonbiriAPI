@@ -168,6 +168,12 @@ eligible old records in batches. The first pass can take longer on sites
 with accumulated history. Check **Alerts** for its last success, next retry
 and any paused domains.
 
+Schema 64 preserves earlier loan and pool entries. The first new loan after
+upgrade debits the platform's game credits and credits its general balance.
+No earlier receipt needs a second charge. Replace any local calls to the
+previous pool adjustment endpoint with [platform transfers](activity-and-credits.md#move-credits-into-or-out-of-activity-pools).
+Update administrator clients before using the new transfers.
+
 Schema 64 raises the Blue Whale level limit to A20. The converter initializes the A11–A13, A14–A16 and A17–A20 amounts from the previous A8–A10 amount for each mode, including zero. A missing source amount uses that mode’s default. These nine amounts can then be edited independently. Existing first clears, personal bests and badges carry forward. Players can
 manually claim the donation credit for honors earned before the upgrade.
 The converter pays no badge rewards.
