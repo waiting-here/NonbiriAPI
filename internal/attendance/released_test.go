@@ -11,6 +11,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
+	haven "github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
 )
 
 // These tests are built with both releases so the target can replay a request
@@ -45,6 +46,17 @@ func TestWriteReleasedAttendanceFixture(t *testing.T) {
 	if err = os.WriteFile(path+".json", raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Let each released binary write its own complete settings document.
+	// An empty table would exercise only the target's fresh-install defaults.
+	settings := haven.Defaults()
+	settings.Enabled, settings.ExchangeEnabled = true, true
+	settings.Values["welfare_cut_bp"] = 0
+	settings.Values["daily_exchange_pearls"] = 150
+	document, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, "INSERT INTO whale_haven_settings(revision,effective_at,document) VALUES(2,100,?)", string(document))
 	f.exec(t, "VACUUM INTO ?", path)
 	if err = os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)

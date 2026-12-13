@@ -236,7 +236,7 @@ func auditSource(ctx context.Context, read *sql.DB, codec *secret.Vault, source 
 				return err
 			}
 			// Whale Haven was introduced in schema 55.
-			if source == SourceSchemaVersion || source >= 63 {
+			if source == SourceSchemaVersion {
 				return nil
 			}
 			return migrateWhaleSettings(ctx, tx, false)
@@ -347,6 +347,13 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 		if err := migrateThrough63(ctx, tx, database, codec); err != nil {
 			return err
 		}
+	}
+	// Apply current defaults once for every source, including a direct
+	// upgrade from schema 63. Keep this outside the older chazuke step.
+	if err := offlineStep(ctx, "migration", 64, "whale_haven_settings", "complete Whale Haven settings and neighbor search defaults", func() error {
+		return migrateWhaleSettings(ctx, tx, true)
+	}); err != nil {
+		return err
 	}
 	if err := offlineStep(ctx, "migration", 64, "dispatch_claims", "retire duplicate indexes and limit recovery queues to live records", func() error {
 		_, err := tx.ExecContext(ctx, retireIndexes)
@@ -522,10 +529,7 @@ func migrateThrough63(ctx context.Context, tx *sql.Tx, database *sql.DB, codec *
 	}); err != nil {
 		return err
 	}
-	if err := offlineStep(ctx, "migration", 63, "whale_haven_settings", "Whale Haven settings history and chazuke visit tracking", func() error {
-		if err := migrateWhaleSettings(ctx, tx, true); err != nil {
-			return err
-		}
+	if err := offlineStep(ctx, "migration", 63, "whale_haven_settings", "Whale Haven chazuke visit tracking", func() error {
 		_, err := tx.ExecContext(ctx, legacyddl.WhaleHavenChazukeVisitSQL)
 		return err
 	}); err != nil {

@@ -110,13 +110,81 @@ func TestBlueWhaleUpgradePreservesRankingHistory(t *testing.T) {
 	}
 }
 
+func TestSchema63WhaleHavenPreservesOperatorSettings(t *testing.T) {
+	ctx := t.Context()
+	path, vault := bootstrapTestPath(t, "haven.sqlite"), bootstrapTestVault(t)
+	source, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	dbtest.RestoreSchema63Fixture(t, source.DB())
+	cfg := config.Defaults()
+	cfg.Enabled, cfg.ExchangeEnabled = true, true
+	cfg.Values["welfare_cut_bp"] = 0
+	cfg.Values["daily_exchange_pearls"] = 150
+	delete(cfg.Values, "forage_visit_percent")
+	delete(cfg.Values, "forage_host_limit")
+	doc, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A previous revision is still used to settle offline visits.
+	mustExec(t, source.DB(), `INSERT INTO whale_haven_settings(revision,effective_at,document)
+	 VALUES(2,100,json_set(?, '$.exchange_enabled', json('false'))),(3,200,?)`, string(doc), string(doc))
+	if err = source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := Run(ctx, path, vault, Options{Apply: true}); err != nil || result.Status != "converted" || result.SourceSchemaVersion != 63 {
+		t.Fatal(result, err)
+	}
+	target, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	tx, err := target.ReadDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	got, rev, err := config.Read(ctx, tx)
+	if err != nil || rev != 3 || !got.Enabled || !got.ExchangeEnabled {
+		t.Fatalf("settings after upgrade: revision=%d, game=%t, exchange=%t, err=%v", rev, got.Enabled, got.ExchangeEnabled, err)
+	}
+	history, err := config.History(ctx, tx, 100, 200)
+	if err != nil || len(history) != 2 || history[0].Settings.ExchangeEnabled || !history[1].Settings.ExchangeEnabled ||
+		history[0].Settings.Value("forage_visit_percent") != 75 || history[0].Settings.Value("forage_host_limit") != 16 {
+		t.Fatalf("previous Whale Haven settings lost: %v", err)
+	}
+	cfg.Values["forage_visit_percent"] = 75
+	cfg.Values["forage_host_limit"] = 16
+	for key, want := range cfg.Values {
+		if value, ok := got.Values[key]; !ok || value != want {
+			t.Errorf("%s = %d (present=%t), want %d", key, value, ok, want)
+		}
+	}
+}
+
 func TestPartialWhaleSettingsConvertAtomically(t *testing.T) {
+	for _, source := range []struct {
+		version int
+		restore func(*testing.T, *sql.DB)
+	}{{59, dbtest.RestoreSchema59Fixture}, {63, dbtest.RestoreSchema63Fixture}} {
+		t.Run(strconv.Itoa(source.version), func(t *testing.T) {
+			checkPartialWhaleSettings(t, source.version, source.restore)
+		})
+	}
+}
+
+func checkPartialWhaleSettings(t *testing.T, sourceVersion int, restore func(*testing.T, *sql.DB)) {
+	t.Helper()
 	path, vault := bootstrapTestPath(t, "settings.sqlite"), bootstrapTestVault(t)
 	store, err := db.Open(path, vault)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbtest.RestoreSchema59Fixture(t, store.DB())
+	restore(t, store.DB())
 	const partial = `{"enabled":true,"values":{"visit_grams_per_pearl":15},"note":"preserved"}`
 	mustExec(t, store.DB(), "INSERT INTO whale_haven_settings VALUES(2,12,?),(3,13,?)", partial, `{"values":{"visit_grams_per_pearl":-4}}`)
 	if err := store.Close(); err != nil {
@@ -133,7 +201,7 @@ func TestPartialWhaleSettingsConvertAtomically(t *testing.T) {
 		var document string
 		var version int
 		err = data.QueryRow("SELECT document,(SELECT version FROM schema_state) FROM whale_haven_settings WHERE revision=2").Scan(&document, &version)
-		if err := errors.Join(err, data.Close()); err != nil || document != partial || version != 59 {
+		if err := errors.Join(err, data.Close()); err != nil || document != partial || version != sourceVersion {
 			t.Fatal("source changed", version, err)
 		}
 	}
@@ -343,6 +411,20 @@ func convertReleasedFixture(t *testing.T, fixtureEnv string, keyByte byte, versi
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
+	tx, err := store.ReadDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	haven, _, err := config.Read(ctx, tx)
+	configured := version >= 55
+	if err != nil || haven.Enabled != configured || haven.ExchangeEnabled != configured ||
+		haven.Value("forage_visit_percent") != 75 || haven.Value("forage_host_limit") != 16 {
+		t.Fatalf("Whale Haven from schema %d: game=%t, exchange=%t, err=%v", version, haven.Enabled, haven.ExchangeEnabled, err)
+	}
+	if configured && (haven.Value("welfare_cut_bp") != 0 || haven.Value("daily_exchange_pearls") != 150) {
+		t.Fatalf("schema %d lost the configured cut or daily limit", version)
+	}
 	return store
 }
 
