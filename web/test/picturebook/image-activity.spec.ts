@@ -381,19 +381,24 @@ test('real queue cancellation and partial success retain exact accounting and br
       )
       .toEqual({ complete: true, width: 8, height: 8 });
     await expect(details(page).getByText(/charged the full submitted price/)).toBeVisible();
-    const download = page.waitForEvent('download');
-    await details(page).getByRole('link', { name: 'Download original' }).first().click();
-    const original = await download;
-    expect(original.suggestedFilename()).toMatch(/\.png$/);
-    const originalPath = await original.path();
-    expect(originalPath).not.toBeNull();
-    const originalBytes = readFileSync(originalPath!);
+    const saveFirstOriginal = async () => {
+      const download = page.waitForEvent('download');
+      await details(page).getByRole('link', { name: 'Download original' }).first().click();
+      const original = await download;
+      expect(original.suggestedFilename()).toMatch(/\.png$/);
+      const originalPath = await original.path();
+      expect(originalPath).not.toBeNull();
+      return readFileSync(originalPath!);
+    };
+    const originalBytes = await saveFirstOriginal();
     expect(originalBytes.length).toBe(finished.images[0].bytes);
     expect([...originalBytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
     await control(user, 'advance', { seconds: 601 });
     await expect.poll(async () => (await task(user, partial.id)).result_available).toBe(false);
-    await expect(details(page).getByText(/remain downloadable until you leave/)).toBeVisible();
-    await expect(details(page).getByRole('img', { name: /Generated image/ })).toHaveCount(2);
+    const results = details(page).getByRole('region', { name: 'Generated images' });
+    await expect(results.getByRole('status')).toContainText(/before leaving/);
+    await expect(results.getByRole('img', { name: /Generated image/ })).toHaveCount(2);
+    expect(await saveFirstOriginal()).toEqual(originalBytes);
     expect((await task(user, partial.id)).billing_state).toBe('charged');
     await preview(page, 'user-results-en.png');
     expect(
@@ -404,6 +409,15 @@ test('real queue cancellation and partial success retain exact accounting and br
         }),
       ),
     ).not.toContain('private-browser-prompt');
+    await page.reload();
+    await page
+      .getByRole('article')
+      .filter({ has: page.getByText(/\b4\s+images$/) })
+      .getByRole('button', { name: 'View task' })
+      .click();
+    await expect(results.getByRole('status')).toContainText(/unavailable/);
+    await expect(results.getByRole('link', { name: 'Download original' })).toHaveCount(0);
+    await expect(results.getByRole('img', { name: /Generated image/ })).toHaveCount(0);
     await checkPrivacy();
   } finally {
     await user.close();
