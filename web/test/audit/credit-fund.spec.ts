@@ -547,11 +547,14 @@ test('platform credit changes, response loss and real award reservations agree a
   const prior = await read();
   const beforeWelfare = BigInt(prior.welfare.balance_milli);
   const beforeGeneral = BigInt(prior.platform_general_milli);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await phase('拨入低保池', '23.456', '月初补充低保');
   await expect(sheet.locator('.fund-preview')).toContainText('低保池');
   await expect(sheet.locator('.fund-preview')).toContainText('平台通用积分');
+  await expect(sheet.getByText(/平台赤字将增加/)).toBeInViewport({ ratio: 1 });
   await shot('pool-preview');
   await submit('拨入低保池');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   expect(await read()).toMatchObject({
     platform_general_milli: String(beforeGeneral - 23456n),
     platform_game_milli: prior.platform_game_milli,

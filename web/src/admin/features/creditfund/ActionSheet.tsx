@@ -136,14 +136,12 @@ export function ActionSheet({
     '把奖池里的通用积分转回平台，最多转出当前余额。',
     'Return up to the current balance in general credits to the platform.',
   );
-  const period = original?.periodDate
-    ? ' · ' + original.periodDate
-    : ' · ' + t('待排期', 'Unscheduled');
+  const period = (original?.periodDate || t('待排期', 'Unscheduled')) + ' · ';
   const description = {
     toWelfare: intoPool,
     fromWelfare: fromPool,
-    toThursday: intoPool + period,
-    fromThursday: fromPool + period,
+    toThursday: period + intoPool,
+    fromThursday: period + fromPool,
     rate: t(
       '只留存实收的正常调用费。其余部分和实收的处罚加收全部销毁。',
       'The platform keeps this share of collected API fees. The rest and all collected penalties are retired.',
@@ -316,14 +314,6 @@ export function ActionSheet({
           </p>
         )}
         {rows.length > 0 && <Changes rows={rows} />}
-        {route && !switched && !blocked && (
-          <p className="nb-muted nb-small">
-            {t(
-              '领取和游戏分成会改变余额，确认时只划转填写的数额。',
-              'Claims and game proceeds can change balances. Only the amount you enter will move.',
-            )}
-          </p>
-        )}
         {deficit && (
           <Note tone="warn">
             {deficit.before < 0n
@@ -333,6 +323,14 @@ export function ActionSheet({
             {assetLabel(deficit.key === 'game' ? 'game' : 'general', t)}
             {t('。用户余额不变。', '. User balances stay the same.')}
           </Note>
+        )}
+        {route && !switched && !blocked && (
+          <p className="nb-muted nb-small">
+            {t(
+              '领取和游戏分成会改变余额，确认时只划转填写的数额。',
+              'Claims and game proceeds can change balances. Only the amount you enter will move.',
+            )}
+          </p>
         )}
         {sessionIssue != null ? (
           <ErrorState error={sessionIssue} onRetry={retrySession} />

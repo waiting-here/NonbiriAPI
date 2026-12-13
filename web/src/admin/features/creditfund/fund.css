@@ -6,6 +6,9 @@
   container: platform / inline-size;
   font-variant-numeric: tabular-nums;
 }
+.fund-editor {
+  gap: var(--nb-space-3);
+}
 .credit-fund :is(.nb-panel, .nb-panel__body, .fund-assets > div, .fund-toolbar > *),
 .fund-editor > * {
   min-width: 0;
@@ -209,6 +212,17 @@
 .fund-before-after > div > small {
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
+}
+@container platform (width >= 29rem) {
+  .fund-preview > div {
+    display: grid;
+    grid-template-columns: minmax(0, 26%) minmax(0, 1fr);
+    gap: var(--nb-space-3);
+    align-items: center;
+  }
+  .fund-before-after {
+    margin-block-start: 0;
+  }
 }
 @container platform (width < 47rem) {
   .fund-columns {
