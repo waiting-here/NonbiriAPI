@@ -10,6 +10,7 @@ import { formatCount } from '@shared/utils/formatNumber';
 import {
   conditionKeys,
   conditionKind,
+  discordStatusKey,
   labelOf,
   makeCondition,
   makeGuild,
@@ -44,7 +45,6 @@ type BotStatus = {
 };
 
 const path = '/admin/api/discord-access';
-const botKey = ['admin', 'discord-access'] as const;
 
 function Remove({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -275,10 +275,6 @@ function BotSettings({
   onChange: (next: DiscordDraft) => void;
 }) {
   const { t } = useTranslation();
-  const time = useDateTimeFormatter();
-  const enabledEvents = draft.guilds.some(
-    (g) => g.mode === 'events' && usesGuild(draft.rule, g.ref),
-  );
   return (
     <div className="dc-monitor">
       <h4>{t('admin.discord.afterLogin')}</h4>
@@ -329,29 +325,6 @@ function BotSettings({
       {status?.configured === false && (
         <p className="inline-notice">{t('admin.discord.noToken')}</p>
       )}
-      {status?.configured && (
-        <div className="dc-stats">
-          <p>
-            {t('admin.discord.currentStats', {
-              allowed: formatCount(status.allowed).exact,
-              denied: formatCount(status.denied).exact,
-              unknown: formatCount(status.unknown).exact,
-            })}
-          </p>
-          <span>
-            {t('admin.discord.checkedAt', {
-              time: status.last_check_at ? time(status.last_check_at) : '—',
-            })}
-          </span>
-          {enabledEvents && (
-            <span>
-              {t('admin.discord.eventAt', {
-                time: status.last_event_at ? time(status.last_event_at) : '—',
-              })}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -373,15 +346,17 @@ export function DiscordEditor({
 }) {
   const { t } = useTranslation();
   const timeContext = useDisplayTimeContext();
+  const time = useDateTimeFormatter();
   const status = useQuery({
-    queryKey: botKey,
-    queryFn: () => apiFetch<BotStatus>(path),
+    queryKey: discordStatusKey,
+    queryFn: ({ signal }) => apiFetch<BotStatus>(path, { signal }),
+    refetchOnMount: 'always',
     staleTime: 30_000,
     retry: false,
   });
   const lookups = useQueries({
     queries: (draft?.guilds ?? []).map((g) => ({
-      queryKey: [...botKey, g.ref, g.id],
+      queryKey: [...discordStatusKey, g.ref, g.id],
       queryFn: () => apiFetch<BotStatus>(path + '?guild_id=' + encodeURIComponent(g.id)),
       enabled: false,
       retry: false,
@@ -446,6 +421,25 @@ export function DiscordEditor({
           {t('admin.discord.refresh')}
         </Button>
       </div>
+      {status.isSuccess &&
+        !status.isFetching &&
+        (status.data.configured || needsBot(draft) || status.data.last_check_at > 0) && (
+          <div className="dc-stats" role="status">
+            <p>
+              {t('admin.discord.currentStats', {
+                allowed: formatCount(status.data.allowed).exact,
+                denied: formatCount(status.data.denied).exact,
+                unknown: formatCount(status.data.unknown).exact,
+              })}
+            </p>
+            {status.data.last_check_at > 0 && (
+              <span>{t('admin.discord.checkedAt', { time: time(status.data.last_check_at) })}</span>
+            )}
+            {status.data.last_event_at > 0 && (
+              <span>{t('admin.discord.eventAt', { time: time(status.data.last_event_at) })}</span>
+            )}
+          </div>
+        )}
       {(retryAt || unavailable.length > 0) && (
         <Note tone="warn">
           {retryAt && <p>{t('admin.discord.retryAt', { time: retryAt })}</p>}

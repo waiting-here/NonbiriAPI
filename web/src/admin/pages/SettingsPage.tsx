@@ -28,8 +28,10 @@ import { MemoryDiff } from '@shared/agent/AgentParts';
 import './settings/settings.css';
 import { DiscordEditor } from './settings/DiscordEditor';
 import {
+  clearsDiscordChecks,
   discordDraftError,
   discordKey,
+  discordStatusKey,
   discordSummary,
   readDiscordDraft,
   serializeDiscord,
@@ -831,6 +833,9 @@ export function SettingsPage() {
       const result = await patchSiteSettings(input, key);
       context.assertCurrent();
       await client.cancelQueries({ queryKey: adminCoreKeys.settings });
+      const refreshDiscord =
+        discordKey in input.values || 'discord_registered_user_gate_exempt' in input.values;
+      if (refreshDiscord) await client.cancelQueries({ queryKey: discordStatusKey });
       const artworkR18Disabled = input.values.artwork_r18_disabled;
       const adminConfig = publicConfigOptions('/admin/api/config').queryKey;
       if (typeof artworkR18Disabled === 'boolean')
@@ -845,6 +850,8 @@ export function SettingsPage() {
               }
             : current,
         );
+        if (refreshDiscord)
+          void client.invalidateQueries({ queryKey: discordStatusKey, exact: true });
         if (typeof artworkR18Disabled === 'boolean') {
           // The pool editor reads this projection even when the settings page has unmounted.
           client.setQueryData(
@@ -1392,6 +1399,9 @@ export function SettingsPage() {
                             <p>{discordSummary(beforeText, t)}</p>
                             <strong>{t('admin.discord.after')}</strong>
                             <p>{discordSummary(afterText, t)}</p>
+                            {clearsDiscordChecks(beforeText, afterText) && (
+                              <p className="inline-notice">{t('admin.discord.clearChecks')}</p>
+                            )}
                           </div>
                         ) : isLong ? (
                           <Fold

@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
 export const discordKey = 'discord_access_rules';
+export const discordStatusKey = ['admin', 'discord-access'] as const;
 
 export type Role = { id: string; name: string };
 export type Guild = {
@@ -136,6 +137,12 @@ export function usesGuild(rule: Rule, ref: string): boolean {
 
 export function needsBot(draft: DiscordDraft): boolean {
   return draft.guilds.some((g) => g.mode !== 'login' && usesGuild(draft.rule, g.ref));
+}
+
+export function clearsDiscordChecks(before: string, after: string): boolean {
+  const saved = readDiscordDraft(before);
+  const proposed = readDiscordDraft(after);
+  return Boolean(saved && proposed && needsBot(saved) && !needsBot(proposed));
 }
 
 function acceptsOutsider(rule: Rule): boolean {

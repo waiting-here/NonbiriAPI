@@ -99,8 +99,8 @@ describe('Discord access rules', () => {
           ...issues,
           configured: withBot,
           connected: withBot,
-          allowed: 2,
-          denied: 3,
+          allowed: bundle.revision === '2' ? 5 : 2,
+          denied: bundle.revision === '2' ? 0 : 3,
           unknown: 0,
           last_event_at: 0,
           last_check_at: 0,
@@ -137,6 +137,27 @@ describe('Discord access rules', () => {
     expect(screen.getByText('Library · 112233445566778899')).toBeVisible();
     expect(screen.getByText('77')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Save all changes' })).toBeEnabled();
+  });
+  it('shows the recomputed decision counts after saving without repeating a name lookup', async () => {
+    const user = await editor(true);
+    await user.selectOptions(screen.getByLabelText('Verification'), 'query');
+    await user.click(await screen.findByRole('button', { name: 'Look up names' }));
+    await user.click(await screen.findByRole('button', { name: 'Use Discord names' }));
+    expect(await screen.findByText(/2 eligible, 3 ineligible/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Save all changes' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Save all changes' }),
+    );
+    expect(await screen.findByText(/5 eligible, 0 ineligible/)).toBeVisible();
+    expect(screen.queryByText(/2 eligible, 3 ineligible/)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Verification'), 'login');
+    await user.click(screen.getByRole('button', { name: 'Save all changes' }));
+    expect(
+      within(screen.getByRole('alertdialog')).getByText(/clears the stored membership results/),
+    ).toBeVisible();
+    expect(
+      vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('guild_id=')),
+    ).toHaveLength(1);
   });
   it('saves hand-entered names and presents the change without JSON', async () => {
     const user = await editor(false);
