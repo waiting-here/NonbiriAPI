@@ -17,7 +17,12 @@ import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import bindingCopy from '../../src/user/features/core/models/binding-copy/en.json' with { type: 'json' };
 import type { NativeService } from '../../src/shared/nativeServices';
 import type { DonationUse } from '../../src/shared/operations/donationUses';
-import { fillService, selectCustomService, submitService } from '../service-onboarding';
+import {
+  expectUpstreamArrow,
+  fillService,
+  selectCustomService,
+  submitService,
+} from '../service-onboarding';
 
 const c = common.common.connections;
 const native = common.common.modelTypes;
@@ -2820,6 +2825,13 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
     expect(
       (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
     ).toHaveLength(1);
+    // The source status below the form also shows the model pair in a narrower card.
+    await page.setViewportSize({ width: 320, height: 844 });
+    const preview = page.locator('.core-routing-list li').filter({
+      has: page.getByRole('link', { name: 'scope/' + modelName(199), exact: true }),
+    });
+    await expect(preview).toBeVisible();
+    await expectUpstreamArrow(preview);
   } finally {
     try {
       if (modelId) {

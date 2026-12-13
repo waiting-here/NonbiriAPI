@@ -15,7 +15,7 @@ import enCommon from '../../src/shared/i18n/common/en.json' with { type: 'json' 
 import zhCommon from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import enUser from '../../src/user/i18n/en.json' with { type: 'json' };
 import zhUser from '../../src/user/i18n/zh.json' with { type: 'json' };
-import { serviceCopy, servicePanel } from '../service-onboarding';
+import { expectUpstreamArrow, serviceCopy, servicePanel } from '../service-onboarding';
 import type { DiscoveryEvidence } from '../../src/user/features/core/types';
 
 const endpoint = {
@@ -812,13 +812,7 @@ for (const locale of ['en', 'zh'] as const) {
     // The route can wrap even on a phone where the rest of the form fits.
     if (locale === 'zh') await page.setViewportSize({ width: 320, height: 844 });
     const firstRoute = rowA.locator('.personal-route__new .personal-route__source').first();
-    const arrow = await firstRoute.locator('.personal-route__arrow').boundingBox();
-    const upstream = await firstRoute.locator('.personal-route__upstream').boundingBox();
-    if (!arrow || !upstream) throw new Error('Expected the new route to be visible');
-    expect(arrow.x + arrow.width).toBeLessThanOrEqual(upstream.x);
-    const middle = arrow.y + arrow.height / 2;
-    expect(middle).toBeGreaterThanOrEqual(upstream.y);
-    expect(middle).toBeLessThanOrEqual(upstream.y + upstream.height);
+    await expectUpstreamArrow(firstRoute);
     if (locale === 'zh') await page.setViewportSize({ width: 390, height: 844 });
     await shot('partial');
     await page

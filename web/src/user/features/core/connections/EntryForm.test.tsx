@@ -169,7 +169,9 @@ describe('mainstream entry suggestions', () => {
     expect(within(suggestions).queryByText('OpenAI Chat Completions')).not.toBeInTheDocument();
     expect(within(suggestions).getByText('Second channel · Another match')).toBeVisible();
     expect(within(suggestions).getByText('https://example.com/models')).toBeVisible();
-    expect(within(suggestions).getByText('chat-small → provider-small')).toBeVisible();
+    const mapping = within(suggestions).getByText('chat-small', { exact: true }).closest('li')!;
+    expect(mapping).toHaveTextContent('chat-small → provider-small');
+    expect(within(mapping).getByText('provider-small', { exact: true })).toBeVisible();
     expect(writes).toHaveLength(0);
     await view.user.click(
       within(suggestions).getByRole('button', {

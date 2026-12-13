@@ -146,3 +146,13 @@ export async function protocolServices(page: Page, protocol: string) {
   expect(configured).toBeTruthy();
   return configured!.native_services;
 }
+
+export async function expectUpstreamArrow(route: Locator) {
+  const arrow = await route.locator('.personal-route__arrow').boundingBox();
+  const upstream = await route.locator('.personal-route__upstream').boundingBox();
+  if (!arrow || !upstream) throw new Error('Expected the model route to be visible');
+  expect(arrow.x + arrow.width).toBeLessThanOrEqual(upstream.x);
+  const middle = arrow.y + arrow.height / 2;
+  expect(middle).toBeGreaterThanOrEqual(upstream.y);
+  expect(middle).toBeLessThanOrEqual(upstream.y + upstream.height);
+}

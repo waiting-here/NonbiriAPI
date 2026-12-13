@@ -13,6 +13,25 @@ export interface SourceLabel {
   upstream: string;
 }
 
+function RouteDestination({ upstream }: { upstream: string }) {
+  return (
+    <span className="personal-route__destination">
+      <span aria-hidden="true" className="personal-route__arrow">
+        →
+      </span>{' '}
+      <bdi className="personal-route__upstream core-mono">{upstream}</bdi>
+    </span>
+  );
+}
+
+export function ModelPair({ name, upstream }: { name: ReactNode; upstream: string }) {
+  return (
+    <span className="personal-route__pair core-mono">
+      <bdi>{name}</bdi> <RouteDestination upstream={upstream} />
+    </span>
+  );
+}
+
 export function SourcePath({ source }: { source: SourceLabel }) {
   return (
     <span className="personal-route__source">
@@ -25,12 +44,7 @@ export function SourcePath({ source }: { source: SourceLabel }) {
           </bdi>
         ) : null}
       </span>
-      <span className="personal-route__destination">
-        <span aria-hidden="true" className="personal-route__arrow">
-          →
-        </span>
-        <bdi className="personal-route__upstream core-mono">{source.upstream}</bdi>
-      </span>
+      <RouteDestination upstream={source.upstream} />
     </span>
   );
 }

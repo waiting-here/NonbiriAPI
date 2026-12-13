@@ -6,6 +6,7 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useKeyBindingsPage } from './browseData';
 import { CoreErrorPanel, CoreLoading, StatusPill } from './components';
 import { useCoreCopy } from './copy';
+import { ModelPair } from './models/RoutePreview';
 import type { Endpoint, EndpointKey, KeyBindingView, Model } from './types';
 
 export function BindingPreviewList({
@@ -21,13 +22,14 @@ export function BindingPreviewList({
       {items.map((item) => (
         <li key={item.target_id ?? item.id}>
           <div>
-            <Link
-              className="core-mono"
-              to={`/models?model_id=${encodeURIComponent(item.model_id)}`}
-            >
-              {item.model_full_name}
-            </Link>
-            <span className="core-mono"> → {item.upstream_model_id}</span>
+            <ModelPair
+              name={
+                <Link to={`/models?model_id=${encodeURIComponent(item.model_id)}`}>
+                  {item.model_full_name}
+                </Link>
+              }
+              upstream={item.upstream_model_id}
+            />
             {showSource ? (
               <>
                 <div className="core-muted">

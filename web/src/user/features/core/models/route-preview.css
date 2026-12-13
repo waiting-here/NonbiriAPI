@@ -148,9 +148,20 @@
 .personal-route__service > :nth-child(2)::before {
   content: '· ';
 }
+.personal-route__pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--nb-space-2);
+}
+.personal-route__pair > bdi {
+  min-width: 0;
+}
+.personal-route__source .personal-route__destination {
+  flex: 1 1 8rem;
+}
 .personal-route__destination {
   display: flex;
-  flex: 1 1 8rem;
   align-items: center;
   gap: var(--nb-space-2);
   min-width: 0;
