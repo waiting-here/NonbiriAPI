@@ -3,20 +3,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
 import { USER_ORIGIN } from './ports';
-import { ALL_APPEARANCES, appearanceFixtures } from './appearance-fixtures';
+import { ALL_APPEARANCES, WORKBENCH_PAGES, appearanceFixtures } from './appearance-fixtures';
 import { contrastFailures, pixelContrastSamples } from './appearance-contrast';
 
 const PAGES = [
-  ['/', 'home', '.core-checkin-card'],
-  ['/charity?tab=donations', 'donations', '.economy-donation-list'],
-  ['/keys', 'keys', '.nb-panel'],
-  ['/endpoints', 'services', '.nb-panel'],
-  ['/models', 'models', '.nb-page-header'],
-  ['/account', 'account', '.core-account-preferences'],
-  ['/activities', 'activities', '.loan-card'],
-  ['/rewards', 'rewards', '.reward-form'],
-  ['/credits', 'credits', '.credit-history__table tbody tr'],
-  ['/logs', 'logs', '.nb-table-wrap'],
+  ...WORKBENCH_PAGES,
   ['/steward?tab=maintenance', 'steward', '.nb-panel--danger'],
   ['/privacy', 'privacy', '.legal-layout__body'],
 ];
