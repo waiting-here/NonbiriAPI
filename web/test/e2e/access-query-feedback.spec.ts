@@ -108,7 +108,7 @@ for (const variant of [
           'audit_tab=access&audit_access_from=1799913600&audit_access_to=1800000000&audit_access_watermark=1&audit_access_total=1',
       );
       const audit = page.locator('.audit-page');
-      const row = audit.getByText('GET · models · 200 · api_json', { exact: true });
+      const row = audit.getByText('GET /v1/models · 200 · api_json', { exact: true });
       await expect(row).toBeVisible();
       await expect(audit.getByText('No capture gaps recorded', { exact: true })).toBeVisible();
       // Reconnecting refreshes the same authorized selection while retaining

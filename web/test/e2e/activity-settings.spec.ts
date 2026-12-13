@@ -1,3 +1,4 @@
+import { creditFund } from '../fixtures/creditFund';
 import { attendancePage, attendanceAssets } from '../unit/attendance';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
@@ -101,6 +102,13 @@ test('mobile sign-in editor extends the event to cover the last milestone', asyn
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   await mockPublicConfig(page, 'admin');
   await mockRoleSession(page, 'admin', 'admin');
+  await mockJson(page, {
+    origin: ADMIN_ORIGIN,
+    method: 'GET',
+    path: '/admin/api/credit-fund',
+    body: creditFund,
+  });
+
   await mockJson(page, {
     origin: ADMIN_ORIGIN,
     method: 'GET',

@@ -212,17 +212,24 @@ export function ActivitySettings({
                     )}
               </Note>
             )}
-            {share !== null && cap !== null && welfareBalance !== undefined && (
-              <p className="activity-estimate">
-                {text('低保池余额', 'Welfare pool')} <Amount value={welfareBalance} /> ·{' '}
-                {text('单次金额试算', 'Estimated payout per claim')}{' '}
-                <Amount
-                  value={share < loanMilli(cap) ? share : loanMilli(cap)}
-                  unit={gameCredits}
-                />{' '}
-                <Link to="/credit-fund#welfare">{text('调配低保池', 'Manage welfare pool')}</Link>
-              </p>
-            )}
+            <p className="activity-estimate">
+              {welfareBalance !== undefined && (
+                <>
+                  {text('低保池余额', 'Welfare pool')} <Amount value={welfareBalance} /> ·{' '}
+                </>
+              )}
+              {share !== null && cap !== null && (
+                <>
+                  {text('单次金额试算', 'Estimated payout per claim')}{' '}
+                  <Amount
+                    value={share < loanMilli(cap) ? share : loanMilli(cap)}
+                    unit={gameCredits}
+                  />{' '}
+                  ·{' '}
+                </>
+              )}
+              <Link to="/credit-fund#welfare">{text('调配低保池', 'Manage welfare pool')}</Link>
+            </p>
           </div>
         </div>
         <div className="activity-setting">

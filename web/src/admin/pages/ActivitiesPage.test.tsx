@@ -412,6 +412,15 @@ describe('activity pool navigation', () => {
       '/credit-fund#welfare',
     );
     expect(await screen.findByText('2026-09-03')).toBeVisible();
+    const estimate = screen.getByRole('link', { name: 'Manage welfare pool' }).closest('p')!;
+    expect(estimate).toHaveTextContent('Estimated payout per claim');
+    fireEvent.change(screen.getByLabelText('Welfare cap (credits)'), { target: { value: '' } });
+    expect(estimate).not.toHaveTextContent('Estimated payout per claim');
+    expect(estimate).toHaveTextContent('Welfare pool');
+    expect(within(estimate).getByRole('link', { name: 'Manage welfare pool' })).toHaveAttribute(
+      'href',
+      '/credit-fund#welfare',
+    );
     expect(screen.queryByRole('link', { name: 'Transfer credits' })).toBeNull();
     expect(writes).toHaveLength(0);
   });

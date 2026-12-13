@@ -3,7 +3,7 @@
   container-type: inline-size;
 }
 .activities-admin-page > section[id] {
-  scroll-margin-block-start: var(--nb-space-6);
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-4));
 }
 .activity-index {
   display: grid;
