@@ -149,7 +149,7 @@ func (api *httpAPI) read(writer http.ResponseWriter, request *http.Request, prin
 		writeHTTPError(writer, err)
 		return
 	}
-	state, err := loadState(request.Context(), tx)
+	state, err := loadState(request.Context(), tx, api.service.now().Unix())
 	if err != nil {
 		_ = tx.Rollback()
 		writeHTTPError(writer, err)
@@ -352,7 +352,7 @@ func (api *httpAPI) mutate(
 }
 
 func (api *httpAPI) observeCurrent(ctx context.Context) error {
-	state, err := LoadState(ctx, api.reader)
+	state, err := loadCommittedState(ctx, api.reader, api.service.now().Unix())
 	if err != nil {
 		return err
 	}

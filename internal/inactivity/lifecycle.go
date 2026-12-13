@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
+	"sync"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 type Export struct {
@@ -74,6 +76,20 @@ type RetentionResult struct {
 	More         bool
 }
 
+type retentionCandidate struct {
+	kind, id string
+	until    int64
+}
+
+// A full page of held facts must not hide later rows or repeat indefinitely.
+// Only callers with a hold checker need a cursor. A fresh cutoff revisits
+// all protected facts, and an interrupted batch never advances the cursor.
+type retentionScan struct {
+	sync.Mutex
+	at    int64
+	after retentionCandidate
+}
+
 // Retain removes identity independently of an explicit hold on execution facts.
 // The caller provides any applicable existing hold authority; no hold is implied.
 func (s *Service) Retain(ctx context.Context, at int64, limit int, deadline time.Time, held HoldChecker) (RetentionResult, error) {
@@ -83,6 +99,16 @@ func (s *Service) Retain(ctx context.Context, at int64, limit int, deadline time
 	}
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	var after, next retentionCandidate
+	if held != nil {
+		if !s.heldScan.TryLock() {
+			return out, ErrConflict
+		}
+		defer s.heldScan.Unlock()
+		if s.heldScan.at == at {
+			after = s.heldScan.after
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
@@ -106,18 +132,23 @@ func (s *Service) Retain(ctx context.Context, at int64, limit int, deadline time
 		out.Processed += int(n)
 		out.Deidentified += int(n)
 	}
-	// Give identity removal a separate pass so the budget counts each fact once.
-	if out.Processed == 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT 'inactivity_run',id,retain_until FROM inactivity_runs WHERE retain_until<=? UNION ALL SELECT 'inactivity_audit',id,retain_until FROM inactivity_audits WHERE retain_until<=? ORDER BY 3,1,2 LIMIT ?`, at, at, limit)
+	// Even a short identity pass can leave expired facts to collect.
+	out.More = out.Deidentified > 0
+	if !out.More {
+		rows, err := tx.QueryContext(ctx, `
+SELECT 'inactivity_run',id,retain_until FROM inactivity_runs
+ WHERE retain_until<=?1 AND (retain_until,id,'inactivity_run')>(?2,?3,?4)
+UNION ALL
+SELECT 'inactivity_audit',id,retain_until FROM inactivity_audits
+ WHERE retain_until<=?1 AND (retain_until,id,'inactivity_audit')>(?2,?3,?4)
+ORDER BY 3,2,1 LIMIT ?5`, at, after.until, after.id, after.kind, limit+1)
 		if err != nil {
 			return out, err
 		}
-		type candidate struct{ kind, id string }
-		items := make([]candidate, 0, limit)
+		items := make([]retentionCandidate, 0, limit+1)
 		for rows.Next() {
-			var item candidate
-			var until int64
-			if err = rows.Scan(&item.kind, &item.id, &until); err != nil {
+			var item retentionCandidate
+			if err = rows.Scan(&item.kind, &item.id, &item.until); err != nil {
 				_ = rows.Close()
 				return out, err
 			}
@@ -129,6 +160,11 @@ func (s *Service) Retain(ctx context.Context, at int64, limit int, deadline time
 		}
 		if err = rows.Close(); err != nil {
 			return out, err
+		}
+		if len(items) > limit {
+			items = items[:limit]
+			next = items[limit-1]
+			out.More = true
 		}
 		for _, item := range items {
 			out.Processed++
@@ -156,11 +192,16 @@ func (s *Service) Retain(ctx context.Context, at int64, limit int, deadline time
 			out.Deleted += int(n)
 		}
 	}
-	out.More = out.Processed == limit
 	if err = ctx.Err(); err != nil {
 		return out, err
 	}
-	return out, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return out, err
+	}
+	if held != nil {
+		s.heldScan.at, s.heldScan.after = at, next
+	}
+	return out, nil
 }
 
 // ExpireParticipation runs independently of policy enablement and audit holds.
