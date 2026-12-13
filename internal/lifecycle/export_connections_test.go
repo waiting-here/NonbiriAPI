@@ -74,6 +74,121 @@ func TestConnectionExportOwnsExactPublicVersionsAndHealth(t *testing.T) {
 	}
 }
 
+func TestConnectionExportHealthFollowsTheApprovedCredential(t *testing.T) {
+	f := newLifecycleTestFixture(t, 100)
+	owner := seedLifecycleUser(t, f.store.DB(), "rotating-owner", false, 1)
+	ctx := t.Context()
+	tx, err := f.store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	seedExportConnection(t, tx, owner)
+	// Rotate the owner's personal grant. The donation still uses version 1
+	// until the pending version is approved.
+	for _, query := range []string{
+		`INSERT INTO endpoint_key_secrets(context_id,encrypted_secret,key_body_review_hmac,created_at)
+ VALUES(randomblob(16),'nbsec:v2:rotated',randomblob(32),4)`,
+		`INSERT INTO credential_versions(credential_id,version,secret_ref_id,display_head,display_tail,created_at)
+ SELECT id,2,(SELECT id FROM endpoint_key_secrets WHERE encrypted_secret='nbsec:v2:rotated'),'head','tail',4 FROM credentials`,
+		`INSERT INTO endpoint_key_grant_revisions(endpoint_key_id,endpoint_id,owner_user_id,credential_id,credential_version_id,
+ grant_revision,native_service_mask,rerank_format,report_fingerprint,origin,created_at)
+ SELECT endpoint_key_id,endpoint_id,owner_user_id,credential_id,(SELECT id FROM credential_versions WHERE version=2),2,native_service_mask,rerank_format,
+ randomblob(32),origin,4 FROM endpoint_key_grant_revisions WHERE grant_revision=1`,
+		`DELETE FROM endpoint_key_discovery_sources`,
+		`UPDATE credentials SET current_version_id=(SELECT id FROM credential_versions WHERE version=2),revision=2,updated_at=4`,
+		`UPDATE endpoint_keys SET current_grant_revision_id=(SELECT id FROM endpoint_key_grant_revisions WHERE grant_revision=2),revision=2,updated_at=4`,
+	} {
+		if _, err := tx.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var use, revision, grant int64
+	if err := tx.QueryRowContext(ctx, `SELECT u.id,u.revision,k.current_grant_revision_id FROM donation_service_health h
+ JOIN donation_uses u ON u.id=h.use_id JOIN endpoint_keys k ON k.id=h.endpoint_key_id`).Scan(&use, &revision, &grant); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := connectionstore.StagePendingUseRevisionTx(ctx, tx, connectionstore.StagePendingUseRevisionInput{
+		UseID: use, ExpectedRevision: revision, GrantRevisionID: grant, Origin: connectionstore.UseOriginRotation, At: 5,
+	})
+	if err != nil {
+		t.Fatalf("stage version 2 for use %d grant %d: %v", use, grant, err)
+	}
+	request := ExportRequest{UserID: owner, DecisionNow: 5, Limit: CollectionLimit}
+	out, err := exportConnections(ctx, tx, request)
+	if err != nil || len(out.DonationUses) != 3 || len(out.DonationUses[0].Health) != 1 || out.DonationUses[0].Health[0].CredentialVersion != "1" {
+		t.Fatalf("pending rotation hid approved health: %+v %v", out.DonationUses, err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE donation_use_revisions SET review_state='approved',reviewed_at=6 WHERE id=?", pending.RevisionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE donation_uses SET current_approved_revision_id=current_pending_revision_id,
+ current_pending_revision_id=NULL,revision=revision+1,updated_at=6 WHERE id=?`, use); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the earlier failure streak in storage beside a fresh, healthy version.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO donation_service_health(use_id,endpoint_key_id,native_service_bit,credential_version_id,
+ streak_generation,failure_streak,next_claim_seq,next_fold_seq,backoff_generation,backoff_episode,backoff_stage,updated_at)
+ SELECT use_id,endpoint_key_id,native_service_bit,(SELECT credential_version_id FROM endpoint_key_grant_revisions WHERE id=?),
+ streak_generation,zeroblob(16),zeroblob(16),zeroblob(16),1,0,0,6 FROM donation_service_health WHERE use_id=?`, grant, use); err != nil {
+		t.Fatal(err)
+	}
+	request.DecisionNow = 6
+	out, err = exportConnections(ctx, tx, request)
+	if err != nil || len(out.DonationUses) != 3 || len(out.DonationUses[0].Revisions) != 2 || len(out.DonationUses[0].Health) != 1 ||
+		out.DonationUses[0].Health[0].CredentialVersion != "2" || out.DonationUses[0].Health[0].FailureStreak != "0" {
+		t.Fatalf("old health must not follow the new approval: %+v %v", out.DonationUses, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConnectionExportDonationWindow(t *testing.T) {
+	f := newLifecycleTestFixture(t, 100)
+	owner := seedLifecycleUser(t, f.store.DB(), "expired-owner", false, 1)
+	ctx := t.Context()
+	tx, err := f.store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	seedExportConnection(t, tx, owner)
+	var key int64
+	if err := tx.QueryRowContext(ctx, "DELETE FROM donation_key_memberships RETURNING donation_key_id").Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE donation_keys SET enabled=0,ended_at=100,ended_reason='expired',
+ report_match_until=100+7776000,updated_at=100 WHERE id=?`, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := connectionstore.EndDonationKeyUsesTx(ctx, tx, key, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE donations SET status='expired',terminal_at=100,updated_at=100 WHERE user_id=?`, owner); err != nil {
+		t.Fatal(err)
+	}
+	const deadline = 100 + 400*24*60*60
+	out, err := exportConnections(ctx, tx, ExportRequest{UserID: owner, DecisionNow: deadline - 1, Limit: CollectionLimit})
+	if err != nil || len(out.DonationUses) != 3 {
+		t.Fatal(out.DonationUses, err)
+	}
+	for _, use := range out.DonationUses {
+		if use.Enabled || use.ApprovedRevision != nil || len(use.Health) != 0 || len(use.Revisions) != 1 {
+			t.Fatalf("ended service must keep history only: %+v", use)
+		}
+	}
+	// The database still contains all three uses and their review history.
+	// Neither may consume the owner's export budget at the exact deadline.
+	out, err = exportConnections(ctx, tx, ExportRequest{UserID: owner, DecisionNow: deadline, Limit: 1})
+	if err != nil || len(out.DonationUses) != 0 {
+		t.Fatalf("expired uses in owner export: %+v %v", out.DonationUses, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func seedExportConnection(t *testing.T, tx *sql.Tx, owner int64, rerankPath ...string) {
 	t.Helper()
 	execute := func(query string, args ...any) sql.Result {
