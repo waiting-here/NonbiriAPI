@@ -11,7 +11,6 @@ import (
 
 func restoreSchema41LayoutForTest(t *testing.T, database *sql.DB) {
 	t.Helper()
-	restoreSchema42LayoutForTest(t, database)
 	rows, err := database.Query(`SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'management_capture_*' ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
@@ -47,9 +46,4 @@ DROP TABLE agent_request_drivers;
 	ddl.WriteString(fixtureddl.AgentDriversSQL[start:end])
 	hostileMustExec(t, database, ddl.String())
 	assertRetainedManifest(t, database, fixtureddl.Schema41ManifestHash)
-}
-
-func TestOperatorDiagnosticsSchema41Layout(t *testing.T) {
-	database := openGenerationTwoDDLForTest(t)
-	restoreSchema41LayoutForTest(t, database)
 }

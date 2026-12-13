@@ -10,11 +10,46 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/riskaudit/minutestore"
 )
 
+// WalkReleasedSchemas visits every supported synthetic source from newest
+// to oldest. The visitor must copy the database before modifying it.
+func WalkReleasedSchemas(t *testing.T, source *sql.DB, visit func(int)) {
+	t.Helper()
+	restoreThrough(t, source, 54, visit)
+}
+
+func restoreThrough(t *testing.T, source *sql.DB, want int, visit func(int)) {
+	t.Helper()
+	for _, step := range []struct {
+		version int
+		restore func(*testing.T, *sql.DB)
+	}{
+		{63, RestoreSchema63Fixture},
+		{62, restoreSchema62},
+		{59, restoreSchema59},
+		{56, restoreSchema56},
+		{55, restoreSchema55},
+		{54, restoreSchema54},
+	} {
+		step.restore(t, source)
+		if visit != nil {
+			visit(step.version)
+		}
+		if step.version == want {
+			return
+		}
+	}
+	t.Fatalf("no synthetic source for schema %d", want)
+}
+
 // RestoreSchema54Fixture reconstructs the released layout around synthetic
 // in-flight work, so upgrade and settlement tests exercise the same source.
 func RestoreSchema54Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	RestoreSchema55Fixture(t, source)
+	restoreThrough(t, source, 54, nil)
+}
+
+func restoreSchema54(t *testing.T, source *sql.DB) {
+	t.Helper()
 	for _, statement := range []string{
 		"DROP TRIGGER whale_master_insert",
 		"DROP TRIGGER whale_master_update",
@@ -59,7 +94,11 @@ func RestoreSchema54Fixture(t *testing.T, source *sql.DB) {
 // RestoreSchema55Fixture removes only the optional attendance presentation.
 func RestoreSchema55Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	RestoreSchema56Fixture(t, source)
+	restoreThrough(t, source, 55, nil)
+}
+
+func restoreSchema55(t *testing.T, source *sql.DB) {
+	t.Helper()
 	if _, err := source.ExecContext(t.Context(), `ALTER TABLE attendance_periods DROP COLUMN cover;
 ALTER TABLE attendance_tiers DROP COLUMN featured;
 UPDATE schema_state SET version=55`); err != nil {
@@ -73,7 +112,11 @@ var schema56CallerErrors string
 // RestoreSchema56Fixture reinstates the v1.4.2 layout before companion games.
 func RestoreSchema56Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	RestoreSchema59Fixture(t, source)
+	restoreThrough(t, source, 56, nil)
+}
+
+func restoreSchema56(t *testing.T, source *sql.DB) {
+	t.Helper()
 	RestoreSchema56GameCancellation(t, source)
 	if _, err := source.ExecContext(t.Context(), schema56CallerErrors+`ALTER TABLE charity_reservations DROP COLUMN discount_basis_points;
 DROP INDEX idx_request_logs_caller_error_started;
@@ -95,7 +138,11 @@ var schema59Games string
 
 func RestoreSchema59Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	RestoreSchema62Fixture(t, source)
+	restoreThrough(t, source, 59, nil)
+}
+
+func restoreSchema59(t *testing.T, source *sql.DB) {
+	t.Helper()
 	if _, err := source.ExecContext(t.Context(), schema59Games+schema59CallerErrors); err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +484,11 @@ WHERE type='table' AND name='dispatch_claims'`, 1, "")
 // RestoreSchema62Fixture reinstates the released v1.5.0 layout around test data.
 func RestoreSchema62Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
-	RestoreSchema63Fixture(t, source)
+	restoreThrough(t, source, 62, nil)
+}
+
+func restoreSchema62(t *testing.T, source *sql.DB) {
+	t.Helper()
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,'''default''','''legacy''')
  WHERE type='table' AND name IN ('endpoints','model_binding_targets','charity_binding_targets') AND instr(sql,'''default''')>0`, 3, ` UPDATE endpoints SET capability_origin='legacy' WHERE capability_origin='default';
  UPDATE model_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';
