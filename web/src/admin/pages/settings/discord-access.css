@@ -47,8 +47,26 @@
 .dc-stats {
   padding-block: var(--nb-space-3);
 }
-.dc-stats p {
-  flex: 1 0 100%;
+.dc-stats > strong,
+.dc-counts {
+  flex-basis: 100%;
+}
+.dc-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  gap: var(--nb-space-2);
+}
+.dc-counts dd {
+  margin: 0;
+  color: var(--nb-color-text);
+  font-size: var(--nb-font-size-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dc-impact {
+  display: block;
+  margin-bottom: var(--nb-space-2);
   color: var(--nb-color-text);
 }
 .dc-server,

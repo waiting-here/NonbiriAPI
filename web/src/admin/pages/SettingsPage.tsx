@@ -1060,6 +1060,11 @@ export function SettingsPage() {
     confirmation &&
     Object.keys(confirmation.values).length === 1 &&
     discordKey in confirmation.values;
+  const discordUpdate = confirmation?.values[discordKey];
+  const clearingRules = discordUpdate === '';
+  const clearingChecks =
+    typeof discordUpdate === 'string' &&
+    clearsDiscordChecks(String(authority.data?.values[discordKey] ?? ''), discordUpdate);
   const dangerousChanges = editedGroups.some((name) => DANGEROUS_GROUPS.has(name));
   const saveDisabled =
     invalidDrafts.length > 0 ||
@@ -1362,7 +1367,16 @@ export function SettingsPage() {
                   })
             }
             description={
-              onlyDiscord ? t('admin.discord.saveHelp') : t('admin.settings.dangerousDescription')
+              <>
+                {clearingRules && (
+                  <strong className="dc-impact">{t('admin.discord.clearRulesHelp')}</strong>
+                )}
+                {clearingChecks && (
+                  <strong className="dc-impact">{t('admin.discord.clearChecks')}</strong>
+                )}
+                {!onlyDiscord && t('admin.settings.dangerousDescription')}
+                {onlyDiscord && !clearingRules && !clearingChecks && t('admin.discord.saveHelp')}
+              </>
             }
             confirmLabel={t('admin.settings.saveAll')}
             confirmDisabled={saveDisabled}
@@ -1399,9 +1413,6 @@ export function SettingsPage() {
                             <p>{discordSummary(beforeText, t)}</p>
                             <strong>{t('admin.discord.after')}</strong>
                             <p>{discordSummary(afterText, t)}</p>
-                            {clearsDiscordChecks(beforeText, afterText) && (
-                              <p className="inline-notice">{t('admin.discord.clearChecks')}</p>
-                            )}
                           </div>
                         ) : isLong ? (
                           <Fold

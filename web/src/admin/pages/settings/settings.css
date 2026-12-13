@@ -133,8 +133,17 @@
   font-size: var(--nb-font-size-sm);
 }
 .settings-content .nb-setting.is-dirty {
-  border-inline-start: 3px solid var(--nb-color-accent);
-  padding-inline-start: var(--nb-space-2);
+  position: relative;
+}
+.settings-content .nb-setting.is-dirty::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--nb-space-2));
+  width: 3px;
+  border-radius: 2px;
+  background: var(--nb-color-accent);
+  pointer-events: none;
 }
 .settings-content .nb-setting > .nb-toggle {
   align-items: flex-start;

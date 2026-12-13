@@ -422,16 +422,29 @@ export function DiscordEditor({
         </Button>
       </div>
       {status.isSuccess &&
-        !status.isFetching &&
-        (status.data.configured || needsBot(draft) || status.data.last_check_at > 0) && (
-          <div className="dc-stats" role="status">
-            <p>
-              {t('admin.discord.currentStats', {
-                allowed: formatCount(status.data.allowed).exact,
-                denied: formatCount(status.data.denied).exact,
-                unknown: formatCount(status.data.unknown).exact,
-              })}
-            </p>
+        (status.data.configured ||
+          status.data.allowed + status.data.denied + status.data.unknown > 0) && (
+          <div
+            className="dc-stats"
+            role="status"
+            aria-label={t('admin.discord.currentStats')}
+            aria-busy={status.isFetching}
+          >
+            <strong>{t('admin.discord.currentStats')}</strong>
+            <dl className="dc-counts">
+              {(
+                [
+                  [t('admin.discord.eligible'), status.data.allowed],
+                  [t('admin.discord.ineligible'), status.data.denied],
+                  [t('admin.discord.pending'), status.data.unknown],
+                ] as const
+              ).map(([label, count]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{status.isFetching ? '…' : formatCount(count).exact}</dd>
+                </div>
+              ))}
+            </dl>
             {status.data.last_check_at > 0 && (
               <span>{t('admin.discord.checkedAt', { time: time(status.data.last_check_at) })}</span>
             )}

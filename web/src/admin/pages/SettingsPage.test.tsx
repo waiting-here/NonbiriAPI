@@ -143,18 +143,25 @@ describe('Discord access rules', () => {
     await user.selectOptions(screen.getByLabelText('Verification'), 'query');
     await user.click(await screen.findByRole('button', { name: 'Look up names' }));
     await user.click(await screen.findByRole('button', { name: 'Use Discord names' }));
-    expect(await screen.findByText(/2 eligible, 3 ineligible/)).toBeVisible();
+    const stats = () => screen.getByRole('status', { name: 'Saved rules' });
+    expect(stats()).toHaveTextContent(/Eligible\s*2\s*Ineligible\s*3\s*Pending\s*0/);
     await user.click(screen.getByRole('button', { name: 'Save all changes' }));
     await user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Save all changes' }),
     );
-    expect(await screen.findByText(/5 eligible, 0 ineligible/)).toBeVisible();
-    expect(screen.queryByText(/2 eligible, 3 ineligible/)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(stats()).toHaveTextContent(/Eligible\s*5\s*Ineligible\s*0\s*Pending\s*0/),
+    );
     await user.selectOptions(screen.getByLabelText('Verification'), 'login');
     await user.click(screen.getByRole('button', { name: 'Save all changes' }));
-    expect(
-      within(screen.getByRole('alertdialog')).getByText(/clears the stored membership results/),
-    ).toBeVisible();
+    const review = screen.getByRole('alertdialog');
+    expect(review).toHaveAccessibleDescription(/clears the stored membership results/);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Clear access rules' }));
+    await user.click(screen.getByRole('button', { name: 'Save all changes' }));
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
+      /unable to sign in.+clears the stored membership results/,
+    );
     expect(
       vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('guild_id=')),
     ).toHaveLength(1);
