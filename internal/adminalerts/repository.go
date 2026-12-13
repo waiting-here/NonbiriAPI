@@ -352,8 +352,13 @@ func (repository *Repository) List(ctx context.Context, adminID int64, query Lis
 		rawRows = rawRows[:limit]
 	}
 	page := Page[AdminAlert]{Data: make([]AdminAlert, 0, len(rawRows)), Pagination: meta}
+	var mainFile string
 	if query.Numbered != nil {
 		page.Maintenance = maintenanceStatus(ctx, tx)
+		page.Maintenance.Storage, mainFile = storagePages(ctx, tx)
+		if page.Maintenance.Storage == nil {
+			page.Maintenance.Unavailable = true
+		}
 	}
 	for _, row := range rawRows {
 		value, err := projectAlert(row)
@@ -377,6 +382,10 @@ func (repository *Repository) List(ctx context.Context, adminID int64, query Lis
 	}
 	if err := commitTransaction(tx, &committed); err != nil {
 		return empty, err
+	}
+	// File system calls must not keep an SQLite reader open.
+	if mainFile != "" {
+		page.Maintenance.Storage.sampleFiles(mainFile)
 	}
 	return page, nil
 }
