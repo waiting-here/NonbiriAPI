@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
+	"github.com/waiting-here/NonbiriAPI/internal/riskaudit/minutestore"
 )
 
 // RestoreSchema54Fixture reconstructs the released layout around synthetic
@@ -245,9 +246,94 @@ func restoreReleasedChecks(t *testing.T, d *sql.DB, edit string, count int64, af
 	}
 }
 
+// Reconstruct the released table around any synthetic observations the
+// fixture seeded before reverting the schema. The service has no such path.
+func restoreReleasedRiskMinutes(t *testing.T, d *sql.DB) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `
+DROP TRIGGER risk_minute_full;
+DROP TRIGGER risk_minute_insert;
+DROP TRIGGER risk_minute_delete;
+DROP TABLE risk_minute_capacity;
+CREATE TEMP TABLE saved_risk_minutes AS SELECT * FROM risk_audit_minutes;
+DROP TABLE risk_audit_minutes;
+CREATE TABLE risk_audit_minutes (
+ epoch TEXT NOT NULL CHECK(length(epoch) BETWEEN 1 AND 64),
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ minute INTEGER NOT NULL CHECK(minute>=0 AND minute%60=0),
+ call_kind TEXT NOT NULL CHECK(call_kind IN ('total','self','charity','unclassified')),
+ rpm_committed INTEGER NOT NULL DEFAULT 0 CHECK(rpm_committed>=0),
+ rpm_released INTEGER NOT NULL DEFAULT 0 CHECK(rpm_released>=0),
+ rpm_pending INTEGER NOT NULL DEFAULT 0 CHECK(rpm_pending>=0),
+ rpm_denied INTEGER NOT NULL DEFAULT 0 CHECK(rpm_denied>=0),
+ concurrency_denied INTEGER NOT NULL DEFAULT 0 CHECK(concurrency_denied>=0),
+ occupancy_millis INTEGER NOT NULL DEFAULT 0 CHECK(occupancy_millis>=0),
+ peak INTEGER NOT NULL DEFAULT 0 CHECK(peak>=0),
+ rpm_limit INTEGER,
+ concurrency_limit INTEGER,
+ coverage INTEGER NOT NULL DEFAULT 0 CHECK(coverage>=0),
+ config_revision INTEGER NOT NULL CHECK(config_revision>=1),
+ updated_at INTEGER NOT NULL CHECK(updated_at>=minute), saturation_micros_millis INTEGER CHECK(saturation_micros_millis IS NULL OR (typeof(saturation_micros_millis)='integer' AND saturation_micros_millis BETWEEN 0 AND 60000000000)),
+ PRIMARY KEY(epoch,user_id,minute,call_kind),
+ CHECK(rpm_limit IS NULL OR rpm_limit>0),
+ CHECK(concurrency_limit IS NULL OR concurrency_limit>0)
+) STRICT;
+CREATE INDEX idx_risk_minutes_user_time ON risk_audit_minutes(user_id,minute,call_kind);
+CREATE INDEX idx_risk_minutes_retention ON risk_audit_minutes(minute,user_id);
+`); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"total", "self", "charity", "unclassified"} {
+		rows, err := tx.QueryContext(ctx, "SELECT epoch,user_id,minute,"+kind+","+kind+"_updated_at FROM saved_risk_minutes WHERE "+kind+" IS NOT NULL")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var epoch string
+			var user, minute, at int64
+			var raw []byte
+			if err := rows.Scan(&epoch, &user, &minute, &raw, &at); err != nil {
+				t.Fatal(err)
+			}
+			values, err := minutestore.Decode(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO risk_audit_minutes(epoch,user_id,minute,call_kind,
+ rpm_committed,rpm_released,rpm_pending,rpm_denied,concurrency_denied,occupancy_millis,peak,
+ rpm_limit,concurrency_limit,coverage,config_revision,updated_at,saturation_micros_millis)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,nullif(?,0),nullif(?,0),?,?,?,?)`, epoch, user, minute, kind,
+				values.RPMCommitted, values.RPMReleased, values.RPMPending, values.RPMDenied, values.ConcurrencyDenied,
+				values.OccupancyMillis, values.Peak, values.RPMLimit, values.ConcurrencyLimit, values.Coverage,
+				values.ConfigRevision, at, values.SaturationMicrosMillis); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "DROP TABLE saved_risk_minutes"); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RestoreSchema63Fixture reconstructs the v1.5.1 layout on a synthetic database.
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
 	t.Helper()
+	restoreReleasedRiskMinutes(t, source)
 	if _, err := source.ExecContext(t.Context(), `
 DROP INDEX idx_logical_requests_state;
 DROP INDEX idx_dispatch_claims_due;
@@ -297,10 +383,6 @@ CREATE INDEX idx_reward_claims_work ON reward_claims(status,id);
 DROP TABLE audience_days;
 DROP TABLE audience_members;
 DROP TABLE audience_clock;
-DROP TRIGGER risk_minute_full;
-DROP TRIGGER risk_minute_insert;
-DROP TRIGGER risk_minute_delete;
-DROP TABLE risk_minute_capacity;
 DROP TRIGGER dispatch_posted_reward_insert;
 DROP TRIGGER dispatch_posted_reward_update;
 DROP VIEW discord_frozen_users;

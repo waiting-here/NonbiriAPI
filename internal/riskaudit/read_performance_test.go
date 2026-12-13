@@ -95,8 +95,12 @@ func BenchmarkRiskUsersSQLite(b *testing.B) {
 				b.Fatal(err)
 			}
 			defer tx.Rollback()
+			packed, err := (Minute{RPMCommitted: 80, RPMLimit: 100, ConcurrencyLimit: 1, ConfigRevision: 1}).values().Encode()
+			if err != nil {
+				b.Fatal(err)
+			}
 			for _, id := range ids {
-				_, err = tx.Exec("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<?) INSERT INTO risk_audit_minutes(epoch,user_id,minute,call_kind,rpm_committed,rpm_limit,concurrency_limit,config_revision,updated_at) SELECT 'bench',?,?-x*60,'total',80,100,1,1,?-(x-1)*60 FROM n", size/users, id, f.now, f.now)
+				_, err = tx.Exec("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<?) INSERT INTO risk_audit_minutes(epoch,user_id,minute,total,total_updated_at) SELECT 'bench',?,?-x*60,?,?-(x-1)*60 FROM n", size/users, id, f.now, packed, f.now)
 				if err != nil {
 					b.Fatal(err)
 				}

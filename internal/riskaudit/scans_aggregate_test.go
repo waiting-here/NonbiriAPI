@@ -54,7 +54,9 @@ func TestAggregateScansFilterAfterCandidatesAndResumeAcrossLargeIPGroup(t *testi
 		if index == 120 {
 			for minute := range 5 {
 				at := (f.now-600)/60*60 + int64(minute)*60
-				f.exec(`INSERT INTO risk_audit_minutes(epoch,user_id,minute,call_kind,rpm_committed,occupancy_millis,rpm_limit,concurrency_limit,config_revision,updated_at) VALUES('epoch',?,?,'total',9,0,10,10,1,?)`, userID, at, at+60)
+				if err := f.repository.SaveMinutes(ctx, []Minute{{Epoch: "epoch", UserID: userID, Minute: at, Kind: "total", RPMCommitted: 9, RPMLimit: 10, ConcurrencyLimit: 10, ConfigRevision: 1, UpdatedAt: at + 60}}, nil); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 	}
@@ -165,7 +167,9 @@ func TestUnpublishedAggregateCursorIsClearedAfterSourceOrUserRetirement(t *testi
 			} else {
 				input.ScanKind, input.Signal = "users", "rpm"
 				minute := (f.now - 120) / 60 * 60
-				f.exec(`INSERT INTO risk_audit_minutes(epoch,user_id,minute,call_kind,rpm_committed,occupancy_millis,rpm_limit,concurrency_limit,config_revision,updated_at) VALUES('epoch',?,?,'total',1,0,10,10,1,?)`, user, minute, minute+60)
+				if err := f.repository.SaveMinutes(ctx, []Minute{{Epoch: "epoch", UserID: user, Minute: minute, Kind: "total", RPMCommitted: 1, RPMLimit: 10, ConcurrencyLimit: 10, ConfigRevision: 1, UpdatedAt: minute + 60}}, nil); err != nil {
+					t.Fatal(err)
+				}
 			}
 			scan, err := f.repository.CreateScan(ctx, actor, input)
 			if err != nil {
