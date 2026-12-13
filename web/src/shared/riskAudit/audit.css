@@ -393,6 +393,18 @@
 .review-ip td[data-column='kind'] {
   white-space: nowrap;
 }
+.review-ip th:lang(zh) {
+  white-space: nowrap;
+}
+.review-ip th[data-column='logs'] {
+  width: 12rem;
+}
+.review-ip th[data-column='logs']:lang(zh) {
+  width: 10rem;
+}
+.review-ip td[data-column='window'] {
+  text-wrap: balance;
+}
 .review-ip td[data-column='logs'] {
   width: auto;
   white-space: normal;
