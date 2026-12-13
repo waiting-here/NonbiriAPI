@@ -89,7 +89,7 @@ func (service *Service) PrepareListener(ctx context.Context, database *sql.DB) (
 	if service == nil || ctx == nil || database == nil {
 		return State{}, ErrInvariant
 	}
-	state, err := LoadState(ctx, database)
+	state, err := loadCommittedState(ctx, database, service.now().Unix())
 	if err != nil {
 		return State{}, err
 	}
@@ -221,11 +221,13 @@ WHERE id=1 AND enabled=0 AND revision=? AND revision<?`,
 		return Transition{}, ErrConflict
 	}
 
-	var unresolved int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_alerts WHERE kind='maintenance_enabled' AND resolved=0`).Scan(&unresolved); err != nil {
+	// An operator can reopen an older notice. Only the current event's
+	// identity determines whether its primary notice already exists.
+	var notified bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM admin_alerts WHERE kind='maintenance_enabled' AND ref=?)`, command.OperationID).Scan(&notified); err != nil {
 		return Transition{}, fmt.Errorf("enable maintenance: inspect primary alert: %w", err)
 	}
-	if unresolved != 0 {
+	if notified {
 		return Transition{}, ErrInvariant
 	}
 
@@ -340,8 +342,8 @@ WHERE id=? AND action='enable' AND resolved_at IS NULL`,
 			return Transition{}, ErrInvariant
 		}
 		result, err = tx.ExecContext(ctx, `
-UPDATE admin_alerts SET resolved=1,resolved_at=?
-WHERE kind='maintenance_enabled' AND ref=? AND resolved=0`, now, currentEvent.String)
+UPDATE admin_alerts SET resolved=1,resolved_at=COALESCE(resolved_at,?)
+WHERE kind='maintenance_enabled' AND ref=?`, now, currentEvent.String)
 		if err != nil {
 			return Transition{}, fmt.Errorf("disable maintenance: resolve primary alert: %w", err)
 		}
@@ -437,7 +439,7 @@ type stateQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func loadState(ctx context.Context, queryer stateQueryer) (State, error) {
+func loadState(ctx context.Context, queryer stateQueryer, now int64) (State, error) {
 	if ctx == nil || queryer == nil {
 		return State{}, ErrInvariant
 	}
@@ -469,6 +471,11 @@ WHERE m.id=1`).Scan(&enabled, &revision, &changedAt, &currentEvent, &configValue
 		var action string
 		var resolved sql.NullInt64
 		if err := queryer.QueryRowContext(ctx, `SELECT action,resolved_at FROM maintenance_events WHERE id=?`, currentEvent.String).Scan(&action, &resolved); err != nil {
+			// Once maintenance ends, the disable event can expire after 400
+			// days. The singleton and config mirror retain the committed state.
+			if errors.Is(err, sql.ErrNoRows) && !state.Enabled && changedAt <= now-eventRetentionDays {
+				return state, nil
+			}
 			return State{}, fmt.Errorf("load maintenance current event: %w", err)
 		}
 		if state.Enabled {
@@ -483,7 +490,7 @@ WHERE m.id=1`).Scan(&enabled, &revision, &changedAt, &currentEvent, &configValue
 				return State{}, ErrInvariant
 			}
 			var alertCount int
-			if err := queryer.QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_alerts WHERE kind='maintenance_enabled' AND ref=? AND resolved=0`, currentEvent.String).Scan(&alertCount); err != nil {
+			if err := queryer.QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_alerts WHERE kind='maintenance_enabled' AND ref=?`, currentEvent.String).Scan(&alertCount); err != nil {
 				return State{}, fmt.Errorf("load maintenance primary alert: %w", err)
 			}
 			if alertCount != 1 {
@@ -492,21 +499,18 @@ WHERE m.id=1`).Scan(&enabled, &revision, &changedAt, &currentEvent, &configValue
 		} else if action != "disable" || !resolved.Valid {
 			return State{}, ErrInvariant
 		}
-	} else if !state.Enabled {
-		return State{}, ErrInvariant
-	}
-
-	var unresolved int
-	if err := queryer.QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_alerts WHERE kind='maintenance_enabled' AND resolved=0`).Scan(&unresolved); err != nil {
-		return State{}, fmt.Errorf("load maintenance alert set: %w", err)
-	}
-	if (state.Enabled && currentEvent.Valid && unresolved != 1) || (!state.Enabled && unresolved != 0) || (state.Enabled && !currentEvent.Valid && unresolved != 0) {
+	} else if !state.Enabled || revision != 1 || changedAt != 0 {
+		// Only the initial maintenance state predates all events.
 		return State{}, ErrInvariant
 	}
 	return state, nil
 }
 
 func LoadState(ctx context.Context, database *sql.DB) (State, error) {
+	return loadCommittedState(ctx, database, time.Now().Unix())
+}
+
+func loadCommittedState(ctx context.Context, database *sql.DB, now int64) (State, error) {
 	if ctx == nil || database == nil {
 		return State{}, ErrInvariant
 	}
@@ -515,7 +519,7 @@ func LoadState(ctx context.Context, database *sql.DB) (State, error) {
 		return State{}, err
 	}
 	defer tx.Rollback()
-	state, err := loadState(ctx, tx)
+	state, err := loadState(ctx, tx, now)
 	if err != nil {
 		return State{}, err
 	}
