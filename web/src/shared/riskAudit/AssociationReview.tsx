@@ -30,6 +30,10 @@ export function Clients({ inspect, ...scope }: Scope & { inspect: Inspect }) {
     />
   );
 }
+function observedRange(first: string, last: string) {
+  return first === last ? first : first + ' – ' + last;
+}
+
 export function IPs({ inspect, ...scope }: Scope & { inspect: Inspect }) {
   const { t } = useTranslation();
   const stamp = useStamp();
@@ -61,8 +65,8 @@ export function IPs({ inspect, ...scope }: Scope & { inspect: Inspect }) {
                 <h3 className="mono audit-ip-address">{ip.ip}</h3>
                 <span>
                   {t('common.audit.distinctDiscord')}: {formatCount(ip.users).display} · {c.count}:{' '}
-                  {formatCount(ip.requests).display} · {stamp(ip.first_seen)} –{' '}
-                  {stamp(ip.last_seen)}
+                  {formatCount(ip.requests).display} ·{' '}
+                  {observedRange(stamp(ip.first_seen), stamp(ip.last_seen))}
                 </span>
               </div>
               <DataTable
@@ -121,7 +125,7 @@ export function IPs({ inspect, ...scope }: Scope & { inspect: Inspect }) {
                     header: c.from + ' / ' + c.to,
                     cell: 'meta',
                     mobileLabel: c.from + ' / ' + c.to,
-                    render: (row) => stamp(row.first_seen) + ' – ' + stamp(row.last_seen),
+                    render: (row) => observedRange(stamp(row.first_seen), stamp(row.last_seen)),
                   },
                 ]}
               />
@@ -309,7 +313,7 @@ export function UserIPWindows({
                     cell: 'meta',
                     mobileLabel: `${scope.c.from} / ${scope.c.to}`,
                     render: (account) =>
-                      `${stamp(account.first_seen)} — ${stamp(account.last_seen)}`,
+                      observedRange(stamp(account.first_seen), stamp(account.last_seen)),
                   },
                   ...(scope.canReadLogs
                     ? [
