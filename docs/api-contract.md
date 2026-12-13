@@ -656,7 +656,7 @@ explicitly. A received 200 still requires successful catalog parsing.
 
 Structured observations retain existing ownership, redaction, retention and
 cleanup rules. They do not grant access to restricted raw bodies/headers in
-§11 or add diagnostics to personal account export 31. That export retains only
+§11 or add diagnostics to the account export. That export retains only
 its existing safe request summaries. Diagnostics do not change retries,
 settlement, penalties or protocol completion.
 
@@ -664,7 +664,7 @@ settlement, penalties or protocol completion.
 
 The [Discord access rules](discord-access.md) control registration, sign-in and optional continued access. `GET /api/session` and `GET /api/me` may include `user.discord_access`. The values `frozen` and `unavailable` identify a restricted user. Business calls return `403 discord_access_frozen` or `503 discord_access_unavailable` respectively. The same restrictions apply to CallerKeys. The account export includes the last recorded membership evidence when present. Account deletion removes it.
 
-The administrator-only `GET /admin/api/discord-access` returns bot configuration and connection flags, last event and check times, and decision counts. Optional `?guild_id=…` asks the bot for that server's name and roles. A failed lookup leaves local status readable and sets `lookup_error`. The bot token is never returned.
+The administrator-only `GET /admin/api/discord-access` returns bot configuration and connection flags, last event and check times, and decision counts for non-exempt accounts with a stored result. Single-key and batch updates of `discord_access_rules` remove out-of-scope evidence and recalculate the saved decisions before commit. Clearing the rule or returning all referenced servers to sign-in only removes the stored checks. Optional `?guild_id=…` asks the bot for that server's name and roles. A failed lookup leaves local status readable and sets `lookup_error`. The bot token is never returned.
 
 After verified Discord OAuth refuses sign-in for an active ban or blacklist, `GET /api/auth/access-denied-reasons` uses a separate HttpOnly read-only cookie valid for five minutes. It creates no session or CallerKey authority. With no body and only an optional opaque `cursor`, it returns `{restricted,items,next_cursor?}` containing current reasons and applicable times, at most 20 items and 128 KiB per page. A lifted or expired restriction no longer appears. It omits operator identity and internal audit IDs; automatic reasons are localized from typed metadata, while manual and historical original text remains unchanged. Another Discord identity cannot use this grant.
 
@@ -1123,7 +1123,7 @@ terminal transitions and preference changes are not silently absorbed. Current
 owner authority is checked on each step. Both routes use browser sessions,
 strict JSON and ordinary mutation idempotency. Retain the original body/key on
 uncertain results; use a fresh key only for the next cursor step. Canceling stops
-future steps and keeps committed preferences. Export 22 includes all owned
+future steps and keeps committed preferences. The account export includes all owned
 donations and their `owner_hidden_at`, including hidden history.
 
 ### 4.1.2 Temporary donated-key cooldown
@@ -2849,7 +2849,7 @@ not proof that deletion has finished; read its cleanup status.
 
 ## 9. Export, privacy, and account deletion
 
-`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v43.json`, with `schema_version:43` and `generated_at`. The user projection includes the latest foreground language and its Unix millisecond observation time, both null before the first observation. All fields below describe that current format. Blue Whale includes retained voyage receipts, challenge levels, elapsed time, seal and resume timestamps, ranked results for five modes, earned qualifications, badges and redeemed badge IDs. Internal run snapshots and raw controls are omitted. Whale Haven includes the auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a new v1.4.3 installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
+`POST /api/account/export` requires elevated user-session authorization and returns `nonbiriapi-account-export-v43.json`, with `schema_version:43` and `generated_at`. The user projection includes the latest foreground language and its Unix millisecond observation time, both null before the first observation. All fields below describe that current format. Blue Whale includes retained voyage receipts, challenge levels, elapsed time, seal and resume timestamps, ranked results for five modes, earned qualifications, badges and redeemed badge IDs. Internal run snapshots and raw controls are omitted. Whale Haven includes the auto-visit preference, current foraging trip, remaining keeper-served feed and post-flick feeding requirement. Format 39 added `companion` to `bidding`, `likes` and `gwent`. It contains the owner's preferences, retained matches and visible seat state, their setup constraints and submitted actions. The reserved program list is empty on a fresh installation. Export versioning is independent of the database schema. Driver/ChatGPT/Codex credentials, assistant conversations, personal/shared memories and histories, model-request records and management-operation records remain administrator assets outside the account export.
 Structured failure/delivery snapshots and restricted raw diagnostics are also
 excluded; the export retains its existing safe request summaries.
 
@@ -2940,7 +2940,7 @@ Deletion keeps a separate minimum security projection for administrator and stew
 
 `appearance` contains `selected,unlocked,moment,updated_at`; eligibility derives from collection ownership and pool history, while the derived `moments` catalogue is omitted. `rewards` contains personal successful receipts. `gacha` contains ticket/shard balances, collection, pity, claims, retained transactions and draw records, without retry-key digests. Model request adaptations include excluded parameter names and partition modes without saved values. `user` contains `discord_gate_policy`; personal models include `model_types` and accept `cache_balanced` as a `route_strategy`. Current personal models also include `role_policy`, `transport_rule` and the saved `cloudflare_proxy_enabled` preference; deployment mode and proxy secrets are excluded; saved Likes preset names are currently omitted from the account export. `lake_notes` contains `rules_id,profile_revision,profile,casts,entries,exchanges`, excluding private encounter/reward randomness and internal checkpoints. Safe cast entries include identity, nullable source period, rules/generation/revision, acknowledged tick, phase/pause and public motion state. Entry/exchange receipts retain exact amounts and financial references.
 
-Export 31 also includes personal models' saved `session_headers` entries (`name,idle_seconds,format`). Generated header values and shared charity-model header configuration are excluded.
+The export also includes personal models' saved `session_headers` entries (`name,idle_seconds,format`). Generated header values and shared charity-model header configuration are excluded.
 
 `steadycatch` contains the owner's first-clear status, retained sessions and accepted replay inputs. `gwent` uses the duel export with owner-only competitive results and the current Elo aggregate. Neither adds access to another player's private state. See [Steady Catch](steady-catch.md), [AI Gwent](ai-gwent.md) and the [lifecycle checklist](data-lifecycle-checklist.md) for routes and retention.
 
@@ -3345,7 +3345,7 @@ Lake Notes is a permanent free minigame with four independently configured excha
 
 ### Whale Haven
 
-The game center opens Whale Haven when both the games master switch and the sanctuary are on. Fresh installations and databases converted from schema 54 start with the sanctuary and cash-out closed. An administrator can independently enable cash-out and edit the prices, yields, daily allowances, storage, items and three destination cuts at `GET|PATCH /admin/api/games/whale-haven/config`. PATCH requires an idempotency key and a string `expected_revision`. Changes apply from their effective time. Closing the sanctuary or all games pauses care, while closing cash-out still permits play.
+The game center opens Whale Haven when both the games master switch and the sanctuary are on. Fresh installations and databases converted from schema 54 start with the sanctuary and cash-out closed. Supported upgrades from schema 55 onward preserve the two saved switches independently. An administrator can independently enable cash-out and edit the prices, yields, daily allowances, storage, items and three destination cuts at `GET|PATCH /admin/api/games/whale-haven/config`. PATCH requires an idempotency key and a string `expected_revision`. Changes apply from their effective time. Closing the sanctuary or all games pauses care, while closing cash-out still permits play.
 
 Authenticated players read `/api/games/whale-haven/availability` (`{enabled,exchange_enabled,home_status?}`, where `home_status` summarizes `unadopted`, `foraging`, `visiting`, `hungry`, `needs_keeper_meal`, `guest_visiting`, or `home_ok` when enabled), `/profile` and `/neighbors/search` under the same prefix. `POST /api/games/whale-haven/actions` takes a typed action, string `expected_profile_revision` and `expected_settings_revision`, and an `Idempotency-Key` header. Specify the name and opening choice on adoption. Only open homes can host or visit other open homes. Guest employment requires the guest owner's consent. With the default settings, the guest owner earns 20% of the guest's production as wages, and wages and social rewards share a five-whale-coin allowance per account per site day. Conch shards have a separate allowance.
 

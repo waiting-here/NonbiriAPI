@@ -73,7 +73,7 @@ administrator-request lifecycle below. Missing historical evidence stays absent.
 
 | Table | Access/export | Deletion and retention |
 | --- | --- | --- |
-| `steward_permissions` | One current policy, including donation scope, per account; administrator/actual L6 management of current L5 targets. Own export 31 includes stored and effective policy. | Stored across level changes, effective only at L5; cascades with target-account deletion. |
+| `steward_permissions` | The administrator or a steward whose actual level is 6 can manage one policy per level-5 account, including donation scope. The account export includes the saved and effective permissions. | The policy survives level changes and applies only at level 5. Deleting the account removes its policy. |
 | `steward_permission_audits` | Previous/next complete policy including donation scope, revisions, timestamp and editor reference. Own export includes retained previous/next policy and time, excluding editor identity. | Bounded cleanup deletes at 90 days; target deletion cascades, editor deletion sets its reference null. |
 
 The 55 live action grants and six numeric limits are independent of actual
@@ -322,7 +322,11 @@ Every user-associated table or column MUST be checked in the same task that intr
 it. This includes direct `users(id)` links, transitive foreign keys, and no-FK user
 references used for late-callback suppression.
 
-`users.discord_gate_policy` stores the administrator's current registered-user sign-in choice (`inherit`, `require`, or `exempt`). Personal account exports include it; account deletion removes it with the user, and re-registration starts with `inherit`. Configuration/profile mutations use the existing control-mutation receipts and retention. The setting creates no extra identity history or Discord token storage. Login checks the current policy and live account inside the session transaction; it cannot recreate a deleted account or issue a session during deletion.
+`users.discord_gate_policy` stores the administrator's choice for registered users at sign-in and during optional follow-up checks (`inherit`, `require` or `exempt`). Account exports include the choice. Deletion removes it with the user. A new account starts with `inherit`. Changes use the control-mutation receipts and retention period. Login checks live policy and account state in the session transaction.
+
+`discord_access_checks` holds one current decision per checked account, the relevant membership and matching role IDs, and timing and verification metadata. The service discards the OAuth token. The owner's `user.discord_access` export contains `status`, `checked_at` and `guilds` with `guild_id`, `present`, `roles` and `observed_at_unix_ns`. Internal scope, unverified role markers, scheduling and retry data stay private. The management counts exclude exempt accounts. A stored decision in observation mode does not suspend service.
+
+Saving revised rules removes obsolete evidence and recalculates affected decisions in the same transaction, including for idle and exempt accounts. It keeps the original observation times. Returning every referenced server to sign-in only or clearing the rule removes all checks. Account deletion cascades to the row. Late updates verify the current rule, account, Discord identity and deletion state before writing. See [changing a rule](discord-access.md#change-or-retire-a-rule).
 
 `dispatch_response_starts` records a claim's consumption checkpoint. For an actual upstream HTTP 200 stream this begins at response acceptance, including empty or subsequently failed streams; it does not assert protocol completion. It stores no content, credentials or independent user identity and is excluded from account export. Existing usage and credit records contain the safe economic result. The checkpoint follows the parent claim's retention and cascades on claim deletion. Deidentified settlement handoff prevents late completion from recreating deleted user data.
 
@@ -402,7 +406,7 @@ Ordinary model-request logs do not actively persist request bodies or successful
 | `request_source_facts`; `request_error_bodies`; `observability_state`; `charity_request_outcomes` | Source fields, raw errors and diagnostic capacity state are excluded. Public success rates expose only model aggregates and coverage. | Request completion/retention retires source/error projections; self/admin/inactivity deletion preserves still-valid request-linked facts until the original deadline or hold. Late observations cannot restore current owner access or identity. Image-source cleanup shares its task deletion transaction. Capacity counters follow actual body deletion. Existing legal holds preserve only their approved object graph. | Sources and failures ordinarily last 30 days. Raw payload bounds apply even under holds. Effective IP/provenance and allowlisted client headers are administrator/L5/L6-only through log routes; normalized source facts remain separate from the full-header capture described below. Success rates count actually dispatched logical outcomes over 24 hours, excluding cancellations from the denominator. |
 | `audit_access_events`; `anonymous_access_minutes` | Excluded from personal export. | Authenticated queued writes revalidate the user and key generation. Revocation/rotation/deletion clears key attribution; deletion removes user-associated facts. Anonymous buckets carry no account/IP/header identity to reconnect. | 30 days; queue 4,096 and at most one million retained authenticated events. Overflow drops new observations and exposes coverage loss. Selected paths only, without query/body/cookie/Authorization content. |
 | `user_foreground_languages` | The owner’s `user.foreground_language` and `user.foreground_language_at_ms`, null until observed. | Cascades with the account. Each foreground write reauthorizes the active session in its transaction. | One latest observation per account. | Displayed Chinese or English and the time of observation in Unix milliseconds. |
-| `browser_associations` | Format 33 includes only the owner's `first_seen,last_seen,expires_at`, at most 32 entries. Cookie tokens, digests and other accounts are excluded. | FK cascade removes the owner's rows; the writer rechecks the exact live session so delayed observations cannot restore deleted accounts. | Signed first-party cookies and associations expire 30 days after issue; no sliding renewal. Expired rows disappear from reads immediately and are physically removed in bounded retention batches. Each pair updates at most hourly. Only authenticated user website login/session entry points collect; administrator/CallerKey requests do not. Current authorized audit readers use these links for manual review without automatic penalties. |
+| `browser_associations` | The account export includes only the owner's `first_seen,last_seen,expires_at`, at most 32 entries. Cookie tokens, digests and other accounts are excluded. | Deleting the account removes its rows. The writer rechecks the original session before saving a delayed observation. | Only sign-in and session checks on the user site record associations. Admin requests and CallerKeys are excluded. Each pair updates at most once an hour. Signed first-party cookies and associations expire 30 days after issue. Use does not extend that period. Expired rows disappear from reads immediately and are removed in batches. Authorized reviewers can inspect associations. No penalty is automatic. |
 | `risk_audit_minutes`; `risk_minute_capacity`; `risk_audit_gaps`; `risk_audit_config`; `risk_client_rules` | Internal review projections and rules are excluded. | User-linked observations follow account deletion; actor links are de-identified. Late samples cannot recreate a user. Rule edits do not change already-authoritative admission facts. | Minute observations ordinarily last 30 days. Up to five million (account, minute, process) groups accept new data. At capacity, existing groups remain writable, coverage shows gaps and the administrator receives one open alert. The capacity counter contains no account data. Rules/configuration remain current administrative state. Administrator or granted steward human review only; no automatic punishment from a new finding, no fingerprint claimed as proof. |
 | `audience_clock`, `audience_members`, `audience_days` | Export 43 includes the owner's site dates and categories under `inactivity.participation`. No slot number, other members or daily bit masks leave the database. | A qualifying action and its daily flag share a transaction. Deletion removes the account-to-slot link. Slots are never reused. Past counts survive deletion, including inactivity deletion, without identifying a returning user as the old account. | Only today and the preceding 399 site days are queryable. The bounded expiry worker removes older rows even with inactivity cleanup disabled. Account links last until deletion. The first observed action fixes the site offset for this history. | Administrator reports expose counts only. No member list, prompts, IPs, model names, individual action times or per-request event stream. Other usage aggregates retain their separate deletion rules. See [examples](activity-and-credits.md). |
 | `inactivity_policy`; `user_activity_state`; `inactivity_runs`; `inactivity_audits` | Safe own activity times and execution outcomes are included; policy audits and other users are excluded. | Activity, role, policy and ledger checks share the winning transaction. Protective ban/release and deletion preserve ledger conservation; late actions cannot re-create wallets. Actor references are removed when required. | Current activity state follows account lifetime. Execution/audit facts last 400 days, with user/actor and ledger-operation links removed after 90 days; ledger entries retain their independent accounting policy. No passive reward or replay refreshes activity. Default policy is off, admins/levels 5/6 are exempt, and donors are not. Only positive available general/game balances may decay. |
@@ -518,12 +522,15 @@ Public image-generation prompts remain in bounded request memory and may appear 
 
 Account deletion validates settled request/claim history in shared scans and detaches the account links in a batch. Naturally expired request logs do not block this step. In-progress requests retain their existing settlement handoff; accounting, safe retained log snapshots and the all-or-nothing deletion transaction are preserved.
 
-The ledger asset lookup is a derived operation index. It stores operation ID,
-asset, sequence, timestamp and kind without additional identities or amounts.
-Removing an account leaves its existing anonymized ledger facts and this lookup;
-removing the last retained entry of an asset removes that operation/asset row.
-Operation deletion cascades to the lookup. It is excluded from account exports,
-which already contain the owner's authoritative ledger entries.
+The ledger uses two derived lookups. The owner's export reads the underlying entries. Neither lookup has a separate export.
+
+- `credit_operation_assets` indexes each retained operation by ledger sequence and asset, with the operation time and kind. It contains no user ID or amount. Account deletion keeps the index for surviving anonymized entries. Removing the last entry for that asset or deleting the operation removes the corresponding index row.
+- `credit_wallet_history` indexes nonzero entries linked to user wallets by account, ledger sequence and line number. It stores the time, kind and direction. Removing the entry during compaction or deleting the wallet removes the corresponding rows.
+
+Two tables track [platform funds](activity-and-credits.md). Neither stores personal award history or appears in a personal export.
+
+- `credit_fund` holds site-wide settings, pending settlement totals, accumulated amounts and a reference to the fund wallet in `credit_accounts`. Account deletion leaves these totals intact.
+- `credit_fund_allocations` tracks the remaining general credits reserved for each funded campaign. The campaign keeps its funding choice even at zero. A disabled or exhausted code releases unused funds. Expired reservations stop counting at expiry and are cleared in batches. Failed broadcast deliveries retain their share for retry. Skipping a recipient or deleting an account with a pending or failed delivery releases the unused share. Deletion never refunds a completed award. Personal receipts follow the reward and ledger rules.
 
 ## Operator snapshot and destructive-fresh boundary
 
@@ -549,12 +556,14 @@ catalog reads do not grant inference access. Current export format is 43.
 Upgrades are one-way;
 there is no old-server startup on an upgraded database or reverse migration.
 Fresh creation requires the main database and sidecars to be absent. Conversion
-preserves accounts, economic facts, credentials, saved games, configuration and
-instance legal text. Full historical audits use offline `maintenance verify`.
+preserves accounts, credentials, compatible saves, configuration and instance
+legal text. The [schema 64 rules](database-upgrades.md#schema-changes) settle
+active and sealed Blue Whale voyages. Full historical audits use offline
+`maintenance verify`.
 The [database upgrade guide](database-upgrades.md) identifies exact sources and
 matching-snapshot recovery requirements.
 
-Starting fresh from an unsupported version uses a separate empty path and resets active application state. A complete old recovery set remains sensitive until its retention purpose ends. Never combine an old binary with a newer database or restore a stale snapshot over newly accepted data automatically.
+Starting fresh from an unsupported version uses a separate empty path and resets active application state. A complete old recovery set remains sensitive until its retention purpose ends. Never pair an old binary with a newer database. Check the [recovery boundary](database-upgrades.md#recovery-after-an-interruption) before restoring any snapshot. Preserve the target after the cutover is committed or reopening is recorded or attempted.
 
 Reactivating an old snapshot requires disclosure of its data cutoff and repeating any needed revocation or configuration changes. Account deletion does not erase historical operator snapshots.
 
@@ -649,7 +658,7 @@ none of these three tables enters personal exports.
 
 ## Managed upstream session headers
 
-`personal_header_sessions`, `personal_header_uses`, `charity_header_sessions` and `charity_header_uses` hold temporary upstream correlation values in separate personal/charity scopes. Values are excluded from account-content exports, public configuration, logs and raw error diagnostics. Personal models' saved `session_headers` configuration (`name,idle_seconds,format`) is included in export 31 and deleted with the model/account. Shared charity-model configuration is excluded; charity consumption remains in its existing aggregate. User/model deletion cascades the cache/use tables; completion updates only surviving matching values and cannot recreate deleted data.
+`personal_header_sessions`, `personal_header_uses`, `charity_header_sessions` and `charity_header_uses` hold temporary upstream correlation values in separate personal/charity scopes. Values are excluded from account-content exports, public configuration, logs and raw error diagnostics. Personal models' saved `session_headers` configuration (`name,idle_seconds,format`) appears in the owner's export and is deleted with the model or account. The export omits shared charity-model configuration and retains the existing aggregate for personal charity use. Deleting a user or model removes its cache and usage records. A late completion can only update matching values that still exist.
 
 Active logical requests retain their value for internal retries. Zero idle lifetime creates a new value for each logical request without a uniqueness guarantee or cross-request reuse. With a positive lifetime, sent completion extends the configured idle period, default 300 seconds; expired inactive values use bounded cleanup. Startup recovery releases unfinished uses. These values are never authentication credentials. Owners configure personal models; administrators and stewards with the applicable `charity.create`/`charity.model_settings` grant configure charity models within their source scope. See [managed headers](charity-session-headers.md).
 
@@ -663,7 +672,7 @@ Attendance uses five schema-49 tables. `attendance_periods` and
 `attendance_tiers` hold shared configuration; deleting the creating administrator
 clears only the creator link. `attendance_progress`, `attendance_sign_ins` and
 `attendance_awards` are private per-account facts retained for the account
-lifetime. Export 34 includes participated periods, progress, dates and reward
+lifetime. The account export includes participated periods, progress, dates and reward
 receipts, with collection and byte limits checked before completing the export.
 Deleting the account removes its progress and cascading daily/award facts and
 its activity retry records in one transaction. No other participants or internal

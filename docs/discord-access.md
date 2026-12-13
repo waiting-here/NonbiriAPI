@@ -1,6 +1,6 @@
 # Discord membership checks
 
-Start in the admin station under **Site settings → Access → Discord access rules**. A new installation needs a rule before non-exempt users can sign in. Normal Discord sign-in uses the OAuth scopes `identify guilds.members.read`. The server discards the user access token after sign-in. Leave the bot token unset to keep checks at sign-in only.
+Start in the admin station under **Site settings → Access → Discord access rules**. A new installation needs a rule before non-exempt users can sign in. Normal Discord sign-in uses the OAuth scopes `identify guilds.members.read`. The server discards the user access token after sign-in. To run without a bot, set every server in the rule to **Sign-in only**. Removing the token alone leaves the saved checks and enforcement setting in effect.
 
 ## Build a rule
 
@@ -11,7 +11,7 @@ For example, to require a library card plus either book club membership or libra
 - Require the Reader role in Library.
 - Add an **any** group. Accept membership in Book Club or the Librarian role in Library.
 
-You can exclude a condition or an entire group. A rule must reject a person outside all listed servers. A lookup failure provides no evidence for an exclusion. In an **any** group, a confirmed match on another server still works. The first available server in the saved order supplies the display profile.
+You can exclude a condition or an entire group. A rule must reject a person outside all listed servers. A lookup failure provides no evidence for an exclusion. If one role is deleted, a confirmed match on another role in the same **any** group still works, even on the same server. The first available server in the saved order supplies the display profile.
 
 Administrators can exempt existing accounts globally or choose **require**, **inherit** or **exempt** on a user's profile. An explicit user choice takes precedence. These settings never override manual bans, blacklists, deletion, registration controls or MFA.
 
@@ -30,7 +30,7 @@ Discord grants Gateway intents to the application. A bot connected for one serve
 ## Try it before enforcement
 
 1. Keep **Observe** selected. Existing access continues while the bot records outcomes. OAuth rules still apply at sign-in. Test with a volunteer account, remove its role and restore it.
-2. Check the last verification, event connection, affected servers, retry time and counts. Counts cover stored observations for non-exempt accounts. Check for unknowns before enforcement, especially accounts that have yet to sign in under a new sign-in-only condition.
+2. Check the last verification, event connection, affected servers, retry time and counts. Counts describe non-exempt accounts with a stored check. An account that has never been checked is absent from all three counts. Review unknown results before enforcement, especially after changing sign-in-only conditions.
 3. Select **Enforce** when ready. To stop enforcement immediately, return to **Observe**. To stop all post-login checks, use sign-in only on all referenced servers. Saving that change clears stored observations.
 
 An active account is normally rechecked every 24 hours (1–720). A previous result can remain usable for 6 more hours during outages (0–720). Rate limits delay retries. An explicit departure or lost required role takes effect immediately upon verification. A disconnected Gateway attempts to resume. When replay is impossible a small set of recent users is queued and others are checked on access. An idle account needs no daily poll.
@@ -38,7 +38,15 @@ An active account is normally rechecked every 24 hours (1–720). A previous res
 With enforcement, the service suspends business access for a confirmed mismatch. It reports temporary unavailability if decisive evidence is missing or too old. A failed request for server metadata, a bot permission failure, rate limiting or a known deleted role does not prove a departure. Sign-in-only conditions in mixed rules use the last OAuth result. When that result is missing, the user may need to sign in once. Switching to enforcement with no working bot can leave users without valid evidence.
 Suspension preserves balances, collectibles and credentials. New calls and other business activity are blocked. Donated keys are excluded from routing and discovery while their owner is suspended. Other donors can still serve requests. Already dispatched work can settle or be refunded. Affected users can still sign out, verify identity, export their data or delete their account. Publish an appeal contact in the instance privacy policy. When qualification returns, the same keys work again unless independently revoked.
 
-Only the latest relevant guild membership facts, matching role IDs, check times and decision are kept per account. Account exports include the evidence and account deletion removes it. Update any instance-specific policy override with the relevant information before enabling these checks.
+## Change or retire a rule
+
+Saving a rule updates the retained evidence and decisions together. The service removes facts for servers and roles no longer referenced, even if an account is idle or exempt or a server remains in the settings catalog. It reuses the original observation times. A new role is unknown until verified. For example, adding a requirement to **exclude** a role cannot admit someone whose membership in that role has never been checked. Another condition can still decide the result.
+
+A rename or a switch between **Observe** and **Enforce** keeps the existing schedule. When switching one server to sign-in only, the service can reuse its latest observation if it came from sign-in. A timed bot response cannot become a permanent sign-in result. If the rule needs that server to decide eligibility, the user may have to sign in once.
+
+To retire the bot, select **Observe**, set every referenced server to **Sign-in only**, then save. Verify that the retained counts clear before removing the token and restarting the service. This keeps the login rule in place.
+
+The account export includes the saved decision, observation times, membership and matching role IDs. Deleting the account clears the record. Review the instance's privacy notice before enabling background checks.
 
 ## Configuration API
 

@@ -65,7 +65,9 @@ For earlier sources, the conversion keeps the source, manual and effective capab
 
 ## Running the tool
 
-The database path defaults to `NONBIRI_DB_PATH`. Failure or cancellation returns a nonzero exit code. Start the new service after a successful conversion. To recover before reopening, restore the complete matching recovery set.
+The database path defaults to `NONBIRI_DB_PATH`. A nonzero exit can also mean the tool could not write its result after committing the conversion. If interrupted, confirm the process has stopped. Keep the service closed and run `--check` on the same file to distinguish a ready source from the current target. Preserve audit and conversion evidence separately.
+
+Check the deployment tool's [recovery boundary](../../../docs/database-upgrades.md#recovery-after-an-interruption) before restoring a complete matching recovery set. A committed cutover, a recorded intent to reopen or an attempted reopening requires preserving the target, even if public access has not been confirmed.
 
 The script builds its helper using the Go toolchain specified by the source tree. For a production host without Go, build the helper for the host's OS and architecture on the build machine. Transfer it alongside `migrate.sh` and invoke the same commands there. This command builds the Linux/amd64 helper.
 

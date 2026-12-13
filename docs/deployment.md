@@ -8,7 +8,7 @@ paths. Adapt the service account, paths and hostnames for your server.
 | --- | --- |
 | First install | [Prepare the host](#prepare-the-host), [build](#build-a-release-binary), [install the unit](#example-systemd-unit), [configure the proxy](#reverse-proxy-requirements) and [test sign-in](first-run-setup.md#7-first-boot-smoke-test). |
 | Upgrade | [Identify the database](#database-compatibility-and-version-changes), then use the [deployment procedure](#manual-deployment-procedure). Prepare the new build before closing access. |
-| Restore | Use the [matching recovery set](#backup-and-restore-test). Keep newer writes safe if the site has already reopened. |
+| Restore | Keep the [matching recovery set](#backup-and-restore-test) and check the [deployment state](database-upgrades.md#recovery-after-an-interruption) before restoring it. |
 | Change a setting | Check whether it takes effect [online or at startup](configuration.md). See [image activity operations](image-activity.md) for that feature. |
 
 ## Recommended layout
@@ -379,7 +379,7 @@ The service requires the v1.6.0 release marker and exact schema 64 and declares 
 lists the supported release fingerprints. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
-The server validates the current schema before starting workers. Startup cancels unfinished games and clears waiting entries, returning charged entries to their original sources or releasing holds. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
+The server validates the current schema before starting workers. Startup resolves unfinished games and waiting entries under each game's rules. Where a game cancels a ticket, it refunds the original wallets or releases the reservation. A normal restart cancels active Blue Whale voyages and keeps sealed saves. The [schema 64 upgrade](database-upgrades.md#schema-changes) also settles sealed voyages. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
 
 The three game companions run inside the main server. In this build the global program-upload switch and each game's upload switch are fixed off. Administrators can enable companion play for each game. [Game companions](ai-players.md)
 
@@ -392,10 +392,10 @@ configuration and matching binary together. Switching binaries cannot reverse a
 schema upgrade; a server expecting an older or different schema cannot open it.
 Fresh creation requires the database and sidecars to be absent and starts with
 maintenance on and public features closed. Fresh installs and schema 54 sources
-start Whale Haven and its separate cash-out setting closed. Converting schema
-55 preserves the configured values. Enabling either uses
-the administrator's game settings. Publishing instance legal text remains a
-separate operator action.
+start Whale Haven and its separate cash-out setting closed. Upgrades from
+schemas 55, 56, 59, 62 and 63 preserve both switches. Check their saved
+values in the administrator's game settings. Publishing instance legal text
+remains a separate operator action.
 
 ## Manual deployment procedure
 
@@ -429,9 +429,10 @@ separate operator action.
    disaster-recovery, legal or unresolved-incident material. Check actual references
    before removing old releases or snapshots.
 
-Before reopening, failed conversion/startup can restore the complete matching
-snapshot. After reopening, do not automatically replace newly accepted data with
-an old snapshot; diagnose the fault while preserving the current state.
+Before restoring a snapshot, check the [recovery boundary](database-upgrades.md#recovery-after-an-interruption).
+Your deployment tool may commit the cutover before the public site opens.
+After that commit, an intent to reopen or any attempt to reopen, keep the
+target data even if a health check fails.
 
 ## Backup and restore test
 

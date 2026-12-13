@@ -198,15 +198,17 @@ material.
 
 ## 6. Prepare a Generation 2 database path
 
-For a fresh start, the configured database and its exact `-wal` and `-shm` paths
+For a fresh start, the configured database and its `-wal`, `-shm` and `-journal` paths
 must all be absent. Fresh storage uses v1.6.0 schema 64. For an existing instance, the
 v1.6.0 [standalone upgrader](database-upgrades.md#one-time-conversion) accepts
 the released database layouts from v1.3.10 through v1.5.1. Older supported
 releases first use the v1.3.12 tool.
-Preserve a complete matching recovery set, stop the old service and deliberately
-invoke the tool before starting the target. The service, startup scripts and
-deployment helpers must not apply upgrades implicitly. Empty placeholder files
-and unsupported earlier structures are rejected. On startup, unfinished games and waiting entries are cancelled. Outstanding game entry payments are returned to their original sources or their reservations are released. Committed results and Whale Haven activity retain their normal lifecycles.
+Stop writes, stop the old service, verify a complete matching recovery set
+and invoke the upgrader explicitly before starting the target. The service,
+startup scripts and deployment helpers must not apply upgrades implicitly.
+Empty placeholder files and unsupported earlier structures are rejected.
+Check the [restart and upgrade behavior](deployment.md#database-compatibility-and-version-changes)
+of unfinished games, including Blue Whale saves.
 
 On a true fresh start the process creates a Generation 2 SQLite database with `application_id=0x4E425249` and `user_version=2`, validates the complete schema, and seeds these safe states:
 
@@ -217,7 +219,7 @@ On a true fresh start the process creates a Generation 2 SQLite database with `a
 - management-assistant chat closed and automatic review off;
 - R-18 artwork disabled and no limited gacha pool published.
 
-If a main file or sidecar already exists, the process first validates file identity, the raw SQLite header, the registered structure and key-check singleton before its writable open. An alpha or Generation 1 database, an empty or corrupt file, an unknown generation, an unexpected schema object, or an anomalous sidecar is rejected without modifying the source files or creating new source-side sidecars. Do not create a placeholder with `touch`, run hand-written DDL, or point the application at an unverified or unsupported earlier database.
+If a main file or sidecar already exists, the process checks file identity, the SQLite header, the registered structure and the key-check record before opening the database for writes. It rejects an unsupported generation, unexpected structure, corrupt file or invalid sidecar before applying repairs or business recovery. SQLite may create shared memory or an empty WAL during a read-only check. Leave the files together. Never use `touch` or manual DDL to prepare the database.
 
 For a cutover, stop the old service and retain a verified complete source snapshot before moving the old database set out of the configured path. The complete snapshot must keep the database/sidecars, matching release, environment/configuration, master key, and systemd unit together. See [deployment.md](deployment.md#database-compatibility-and-version-changes); deleting or replacing an existing database requires a separate explicit destructive operation and is never an ordinary first-boot step.
 

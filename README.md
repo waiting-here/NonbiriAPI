@@ -69,7 +69,7 @@ supports development and build checks.
 | Starting point | Next step |
 | --- | --- |
 | New server | [Prepare the two hosts, Discord app and master key](docs/first-run-setup.md). Keep [the environment file](admin.env.example) outside the checkout. Choose a writable folder and a database file that does not exist yet. |
-| New build | [Build from source](#build-and-develop), then [install the service and TLS proxy](docs/deployment.md). An untagged build serves placeholder pages. |
+| New build | [Build from source](#build-and-develop), then [install the service and TLS proxy](docs/deployment.md). Build with `-tags dist` to embed both stations. A build without that Go build tag serves placeholder pages. |
 | First sign-in | New sites start in maintenance with registration and public features closed. Configure [Discord access rules](docs/discord-access.md), review site policies and test recovery before opening. Sign-in checks work without a bot. |
 | Existing instance | [Check the source version](docs/database-upgrades.md), rehearse on a consistent copy, stop writes and save a complete recovery set. Run the [offline migration](scripts/migrations/v1.6.0/README.md) explicitly before starting the target. |
 
@@ -77,8 +77,10 @@ v1.6.0 creates or opens **schema 64** with its matching release marker.
 The offline tool accepts released layouts from v1.3.10 through v1.5.1.
 Earlier supported releases first use the v1.3.12 tool. Account exports use
 format 43. Keep the database, SQLite sidecars, matching master key,
-configuration and build together. Upgrades are one-way. After reopening,
-preserve all new writes when recovering from a failure.
+configuration and build together. Upgrades are one-way. Check your deployment
+tool's [recovery boundary](docs/database-upgrades.md#recovery-after-an-interruption)
+before switching. Once the deployment is committed or reopening has begun,
+preserve the current database and all subsequent writes.
 
 ## Build and develop
 

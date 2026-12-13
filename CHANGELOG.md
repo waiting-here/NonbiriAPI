@@ -10,7 +10,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 
 - [Run the offline upgrade](docs/database-upgrades.md) before starting an existing site. You can go directly from 1.5.1 to 1.6.0. The server opens schema 64 only. Fresh installations create it on first start.
 - The upgrade closes unfinished Blue Whale test voyages. It refunds ordinary tickets to the wallets that paid for them. Endless voyages settle at the last confirmed checkpoint and keep earned rewards.
-- Account export 43 includes the latest language observation, the account's recorded participation and claimed Blue Whale honors. Activity measurement starts with this version. Update your site's privacy notice if you supply your own.
+- Review any site-specific privacy notice before upgrading. Daily participation records start with this version. Account export 43 includes the last language used on the user site, participation dates and features, stored Discord membership results and claimed Blue Whale honors.
 
 ### Accounts and API access
 
@@ -23,7 +23,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 
 ### Site administration
 
-- Combine Discord server and role conditions in the [access rule editor](docs/discord-access.md). Sign-in checks work without a bot. With a bot, look up names, choose member queries or events per server and observe the results before enforcing changes.
+- Combine Discord server and role conditions in the [access rule editor](docs/discord-access.md). Sign-in checks work without a bot. With a bot, look up names, choose member queries or events per server and observe the results before enforcing changes. Saving a rule removes unneeded membership data and refreshes the counts, including changes affecting accounts that have not signed back in.
 - [Measure active accounts](docs/activity-and-credits.md) by day, week, month or custom period. Combine services, games and activities without counting anyone twice. Include sign-in when needed. Reports show totals only. Removing an account severs its link to the counts, which expire after 400 site days.
 - Review low-activity cleanup separately from participation. Distinguish actual changes, protected accounts and dry runs.
 - Compare net issuance with wallet changes in the read-only credit audit. Follow a spike to the contributing activities and their ledger entries. See the current balance distribution alongside the selected period.
@@ -39,9 +39,9 @@ Each version entry describes its source and compatibility boundary; a release ta
 
 - Reduce the space used by Lake Notes casts and replay receipts. Keep the same save frequency, checkpoint responses and bait refunds.
 - Blue Whale now goes to A20. Each challenge mode adds three reward bands. Earn two new A20 honors and [claim 10 donation credits per honor](docs/api-contract.md#blue-whale-test), including earlier unlocks. Open a badge marked with a red dot and claim it once. These rewards leave both wallets unchanged.
-- Blue Whale adds return cables, steam, shield waves, a chip-stealing courier and six chip tiers. Ink trails join across tiles. At A5–A20 a danger district starts immediately. The district changes every 30 seconds with a five-second warning. The pause menu and upgrade cards explain every level and highlight the current one.
+- Blue Whale adds return cables, steam, shield waves, a chip-stealing courier and six chip tiers. Ink trails join across tiles. At A5–A20 a danger district starts immediately. The district changes every 30 seconds with a five-second warning. The pause menu and upgrade cards explain every level and highlight the current one. Five new arrangements follow the voyage from the harbor through battle to the final result.
 - A failed replacement purchase preserves the saved voyage. Players see higher fares before being charged. Space dodges during play and leaves the result screen open. Filter leaderboard results through A20.
-- In Whale Haven, buy food with game credits first and use general credits for the remainder. Check both balances and the split at purchase. Chazuke now has its flavor text in both languages. Administrators can set how often eligible whales try a neighbor first and how many open homes they check. Automatic visits still require the keeper to opt in. The search defaults remain 75% and 16 homes.
+- In Whale Haven, buy food with game credits first and use general credits for the remainder. Check both balances and the split at purchase. Chazuke now has its flavor text in both languages. The upgrade keeps the site's existing game and cash-out settings. Administrators can adjust the chance of trying a neighbor first (75% by default) and the number of open homes to try (up to 16 by default). Automatic visits still require the keeper to opt in. The search defaults remain 75% and 16 homes.
 - Add ten independent Year of the Sheep SP collections. Each card unlocks an illustration and a theme with day and night scenes. The five adult collections remain separate from the five general collections. All ten limited pools start as unscheduled templates.
 - Use cards, covers and illustrations as animated backgrounds. On narrow screens, switch between the full scene and a close-up. Rotating or reframing keeps a paused animation on the same frame. Both stations refresh artwork visibility when rating settings change.
 - Refresh the navigation, site mark, colors and admin dashboard. Small screens show a short artwork cover on the home, activities and game center pages. Page layouts appear while data loads. Character backgrounds stay mounted during navigation.
