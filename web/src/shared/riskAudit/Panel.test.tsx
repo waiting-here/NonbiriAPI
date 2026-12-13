@@ -1188,6 +1188,51 @@ it('offers recent account usage first, counts either signal once, and opens the 
   );
   await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
   await screen.findByText('17 min');
+  expect(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' })).toHaveFocus();
+});
+
+it('returns to the typed ID instead of an unrelated Inspect button in the results', async () => {
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    route: '/abuse-audit?audit_users_scan=' + scanID,
+  });
+  await screen.findByRole('table');
+  const input = screen.getByRole('textbox', { name: 'User ID' });
+  await view.user.type(input, summary.user_id + '{Enter}');
+  await screen.findByText('Minute observations');
+  await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
+  await screen.findByRole('table');
+  expect(input).toHaveValue(summary.user_id);
+  expect(input).toHaveFocus();
+});
+
+it('leaves the next lookup alone if the previous results arrive late', async () => {
+  let finish!: () => void;
+  const results = new Promise((resolve) => {
+    finish = () =>
+      resolve({
+        items: [summary],
+        has_more: false,
+        from: 1790000000,
+        to: 1790086400,
+        scanned: 1,
+        coverage: 'observed_minutes',
+      });
+  });
+  api.users.mockReturnValueOnce(results);
+  const view = await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="5" canRead />, {
+    station: 'user',
+    role: 'level5',
+    route: '/steward?tab=risk&audit_user=' + summary.user_id,
+  });
+  await view.user.click(await screen.findByRole('button', { name: 'Back to results' }));
+  const input = screen.getByRole('textbox', { name: 'User ID' });
+  await view.user.type(input, '74');
+  await act(async () => finish());
+  await screen.findByRole('table');
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('74');
 });
 
 it('lets a read-only steward continue through an empty batch, with no scan, log or profile controls', async () => {
@@ -1230,6 +1275,7 @@ it('lets a read-only steward continue through an empty batch, with no scan, log 
   await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
   await screen.findByText(/User ID: 9007199254740993/);
   expect(api.users.mock.lastCall?.[0].after).toBe('42');
+  expect(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' })).toHaveFocus();
   await view.user.click(screen.getByRole('tab', { name: 'Client rules' }));
   await waitFor(() => expect(api.numberedRules).toHaveBeenCalled());
   expect(screen.queryByRole('button', { name: 'New rule' })).toBeNull();

@@ -106,6 +106,7 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
           <p className="nb-muted">{t('common.auditReview.streakHelp')}</p>
           <DataTable
             caption={c.minutes}
+            wrapClassName="review-minutes"
             rows={detail.minutes}
             rowKey={(m) => `${m.epoch}/${m.minute}/${m.call_kind}`}
             columns={[

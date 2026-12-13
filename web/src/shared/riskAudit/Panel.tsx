@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigationType } from 'react-router';
 import { queryPath } from '@shared/operations/api';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { ErrorState, LoadingState, PageHeader, SectionHead } from '@shared/components/States';
@@ -13,6 +13,7 @@ import { riskCopy } from './copy';
 import { type Scope } from './reviewScope';
 import {
   type Inspect,
+  type ReviewWindow,
   taskPrefix,
   clearAccount,
   clearSelection,
@@ -111,6 +112,12 @@ type ReviewProps = Omit<Scope, 'c' | 'filters'> & {
   rights: BanRights;
 };
 
+function reviewButtons(root: HTMLElement | null, id: string): HTMLElement[] {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>('[data-review-id]')).filter(
+    (el) => el.dataset.reviewId === id,
+  );
+}
 function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProps) {
   const { role, scopeKey, canRead, canManage, canReadAccess, canReadUsers } = permissions;
   const authorityError = useAuditAuthority(role, scopeKey);
@@ -141,8 +148,17 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
   const associationTab = associationTabs.includes(tab);
   const selectedUser = canRead ? params.get('audit_user') : null;
   const ipUser = tab === 'user_ips' ? (params.get('audit_ip_user') ?? undefined) : undefined;
-  const focus = useRef<{ id: string; offset: number } | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const entry = useRef<HTMLDivElement>(null);
+  const navigation = useNavigationType();
+  const focus = useRef<{
+    id: string;
+    tab: Tab;
+    offset: number | 'lookup';
+    returning?: boolean;
+  } | null>(null);
   function selectTab(value: Tab) {
+    focus.current = null;
     setParams(
       (previous) => {
         const p = new URLSearchParams(previous);
@@ -158,16 +174,17 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
       { state: null },
     );
   }
-  const inspect: Inspect = (id, period) => {
-    const controls = Array.from(document.querySelectorAll<HTMLElement>('[data-review-id]')).filter(
-      (el) => el.dataset.reviewId === id,
-    );
+  const inspect = (id: string, period?: ReviewWindow, lookup = false) => {
+    const controls = reviewButtons(panel.current, id);
     focus.current = {
       id,
-      offset: Math.max(
-        0,
-        controls.findIndex((el) => el === document.activeElement),
-      ),
+      tab,
+      offset: lookup
+        ? 'lookup'
+        : Math.max(
+            0,
+            controls.findIndex((el) => el === document.activeElement),
+          ),
     };
     setParams((previous) => {
       const p = new URLSearchParams(previous);
@@ -188,25 +205,37 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
     });
   };
   function back() {
+    // A link back from a profile or log can remount the panel with only the account URL.
+    if (selectedUser && validAccount(selectedUser)) {
+      const source = focus.current;
+      const offset = source?.id === selectedUser && source.tab === tab ? source.offset : 0;
+      focus.current = { id: selectedUser, tab, offset, returning: true };
+    }
     setParams((previous) => {
       const p = new URLSearchParams(previous);
       clearAccount(p);
       return p;
     });
   }
-  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const root = panel.current,
-      position = focus.current;
+    const root = panel.current;
+    const position = focus.current;
     if (!root || selectedUser !== null || !position) return;
+    focus.current = null;
+    // A related list can contain the same person. Only restore when leaving the detail by Back.
+    if (position.tab !== tab || (!position.returning && navigation !== 'POP')) return;
+    const offset = position.offset;
+    if (offset === 'lookup') {
+      const input = entry.current?.querySelector('input');
+      input?.focus();
+      input?.select();
+      return;
+    }
     const restore = () => {
-      const buttons = Array.from(root.querySelectorAll<HTMLElement>('[data-review-id]')).filter(
-        (el) => el.dataset.reviewId === position.id,
-      );
-      const target = buttons[position.offset] ?? buttons[0];
+      const buttons = reviewButtons(root, position.id);
+      const target = buttons[offset] ?? buttons[0];
       if (!target) return false;
       target.focus();
-      focus.current = null;
       return true;
     };
     if (restore()) return;
@@ -214,16 +243,13 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
       if (restore()) observer.disconnect();
     });
     observer.observe(root, { subtree: true, childList: true });
-    const stop = () => {
-      observer.disconnect();
-      focus.current = null;
-    };
-    root.addEventListener('focusin', stop, { once: true });
+    const stop = () => observer.disconnect();
+    document.addEventListener('focusin', stop, { once: true });
     return () => {
       observer.disconnect();
-      root.removeEventListener('focusin', stop);
+      document.removeEventListener('focusin', stop);
     };
-  }, [selectedUser, tab]);
+  }, [selectedUser, tab, navigation]);
   if (authorityError) return <ErrorState error={authorityError} />;
   if (!tabs.length) return null;
   const profileBack =
@@ -284,9 +310,9 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
           panelId="risk-audit-results"
         />
       )}
-      {tab === 'users' && selectedUser === null && (
-        <div className="review-entry">
-          <Lookup inspect={inspect} c={c} />
+      {tab === 'users' && (
+        <div className="review-entry" ref={entry} hidden={selectedUser !== null}>
+          <Lookup inspect={(id) => inspect(id, undefined, true)} c={c} />
           <Fold plain title={t('common.audit.presentation.basis')}>
             <p>{c.caveat}</p>
             <p>{c.configHelp}</p>

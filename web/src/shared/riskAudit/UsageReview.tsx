@@ -105,7 +105,7 @@ function Accounts({
           cell: 'meta',
           mobileLabel: c.rpm,
           render: (row) => (
-            <>
+            <span className="review-account-value">
               <Signal
                 active={row.rpm_risk}
                 minutes={row.high_rpm_minutes}
@@ -119,7 +119,7 @@ function Accounts({
                   {t('common.auditReview.refused')} {formatCount(row.rpm_denied).display}
                 </span>
               </span>
-            </>
+            </span>
           ),
         },
         {
@@ -128,7 +128,7 @@ function Accounts({
           cell: 'meta',
           mobileLabel: c.concurrency,
           render: (row) => (
-            <>
+            <span className="review-account-value">
               <Signal
                 active={row.concurrency_risk}
                 minutes={row.high_concurrency_minutes}
@@ -142,7 +142,7 @@ function Accounts({
                   {t('common.auditReview.refused')} {formatCount(row.concurrency_denied).display}
                 </span>
               </span>
-            </>
+            </span>
           ),
         },
         {
@@ -151,7 +151,7 @@ function Accounts({
           cell: 'meta',
           mobileLabel: t('common.auditReview.minuteRows'),
           render: (row) => (
-            <>
+            <span className="review-account-value">
               <span>
                 {t('common.auditReview.used', { n: formatCount(row.complete_minutes).display })}
               </span>
@@ -160,7 +160,7 @@ function Accounts({
                   n: formatCount(row.incomplete_minutes).display,
                 })}
               </span>
-            </>
+            </span>
           ),
         },
       ]}

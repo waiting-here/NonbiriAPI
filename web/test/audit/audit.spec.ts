@@ -426,6 +426,14 @@ async function riskEvidence(page: Page, sustained = true) {
   await observations.click();
   const minutes = page.getByRole('table', { name: 'Minute observations', exact: true });
   await expect(minutes).toBeVisible();
+  await expect
+    .poll(() =>
+      minutes.evaluate((table) => {
+        const wrap = table.parentElement!;
+        return wrap.scrollWidth - wrap.clientWidth;
+      }),
+    )
+    .toBeLessThanOrEqual(1);
   await expect(minutes.getByText('Limit 10', { exact: true })).toHaveCount(5);
   await expect(minutes.getByText('Limit 2', { exact: true })).toHaveCount(5);
   await expect(minutes.getByText('Used', { exact: true })).toHaveCount(sustained ? 5 : 0);
@@ -463,6 +471,15 @@ async function riskEvidence(page: Page, sustained = true) {
   await expect(page).toHaveURL(accountURL);
   await page.getByRole('button', { name: 'Back to results' }).click();
   await expect(page).toHaveURL(listURL);
+  const trigger = card.getByRole('button', { name: 'Inspect', exact: true });
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+  await trigger.press('Enter');
+  await page.getByRole('link', { name: 'Shared browsers', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to audit results', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to results' }).click();
+  await expect(page).toHaveURL(listURL);
+  await expect(trigger).toBeFocused();
   await group.getByRole('tab', { name: 'Account links', exact: true }).click();
   await page
     .getByRole('tablist', { name: 'Account links', exact: true })

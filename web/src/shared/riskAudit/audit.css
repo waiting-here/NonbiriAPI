@@ -280,6 +280,10 @@
 .review-peer-columns h3 {
   margin-block: 0 var(--nb-space-1);
 }
+.review-metrics > div {
+  display: grid;
+  grid-template-rows: 1fr auto;
+}
 .review-metrics dt {
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
@@ -332,10 +336,15 @@
 .review-accounts .nb-table {
   font-variant-numeric: tabular-nums;
 }
+.review-minutes th,
 .review-accounts th {
   font-size: var(--nb-font-size-sm);
   white-space: normal;
   text-wrap: balance;
+}
+.review-minutes td[data-cell='title'] {
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
 }
 .review-accounts .review-account-usage {
   margin-block-start: var(--nb-space-1);
@@ -384,6 +393,23 @@
   }
 }
 @container nb-card-table (width >= 0rem) {
+  :is(.review-accounts, .review-minutes) .nb-table td[data-cell='meta'] {
+    display: grid;
+    grid-template-columns: min(10.5rem, 50%) minmax(0, 1fr);
+    align-items: baseline;
+  }
+  :is(.review-accounts, .review-minutes) .nb-table td[data-cell='meta']:lang(zh) {
+    grid-template-columns: min(7.25rem, 50%) minmax(0, 1fr);
+  }
+  :is(.review-accounts, .review-minutes) .nb-table td[data-cell='meta']::before {
+    text-wrap: balance;
+  }
+  .review-account-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--nb-space-1) var(--nb-space-2);
+  }
   .review-accounts .nb-table td[data-cell='title'] {
     grid-column: 1/-1;
   }
