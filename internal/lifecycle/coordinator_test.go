@@ -76,7 +76,7 @@ func TestExportUsesOneTransactionFrozenOrderAndEmptyArrays(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
-	wantOrder := []string{"fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "bluewhale", "gwent", "blackjack", "fat_fish", "randomness", "identity", "resources", "personal_automation", "issues", "ledger", "activities", "donations", "charity", "rankings", "penalties", "governance", "request_adaptation", "continuity"}
+	wantOrder := []string{"fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "bluewhale", "gwent", "blackjack", "fat_fish", "randomness", "identity", "donations", "resources", "personal_automation", "issues", "ledger", "activities", "charity", "rankings", "penalties", "governance", "request_adaptation", "continuity"}
 	if !reflect.DeepEqual(fixture.exports.calls, wantOrder) {
 		t.Fatalf("export order = %v, want %v", fixture.exports.calls, wantOrder)
 	}

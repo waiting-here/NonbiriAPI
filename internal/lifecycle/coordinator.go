@@ -474,6 +474,11 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 	if document.User.DiscordAccess, err = exportDiscordAccess(ctx, tx, userID); err != nil {
 		return nil, err
 	}
+	// Expiring a donation can end its service approvals and retire credential
+	// versions. Export the related resources only after those changes.
+	if document.Donations, err = coordinator.export.Donations.ExportDonations(ctx, tx, request); err != nil {
+		return nil, err
+	}
 	if document.Endpoints, document.CatalogPairs, document.Models, document.CallerKey, err = coordinator.export.Resources.ExportResources(ctx, tx, request); err != nil {
 		return nil, err
 	}
@@ -496,9 +501,6 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 	document.WelfareClaims, document.Thursday = activity.WelfareClaims, activity.Thursday
 	document.Checkins, document.GameOnboarding = activity.Checkins, activity.GameOnboarding
 	document.GameOnboardingHolds, document.Loans = activity.GameOnboardingHolds, activity.Loans
-	if document.Donations, err = coordinator.export.Donations.ExportDonations(ctx, tx, request); err != nil {
-		return nil, err
-	}
 	if document.Charity, err = coordinator.export.Charity.ExportCharity(ctx, tx, request); err != nil {
 		return nil, err
 	}

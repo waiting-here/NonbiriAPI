@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 )
@@ -168,6 +169,13 @@ type DonationUseRevisionExport struct {
 	CreatedAt               int64   `json:"created_at"`
 }
 
+// Match donation.ExportUserTx even when a legal hold or a cleanup backlog
+// keeps a donation in storage beyond its ordinary export window.
+const exportedDonationSQL = `d.user_id=? AND (d.status IN ('pending','approved')
+ OR (d.status IN ('rejected','deleted','expired') AND d.terminal_at>?))`
+
+const donationTerminalSeconds = 400 * 24 * 60 * 60
+
 func exportConnections(ctx context.Context, tx *sql.Tx, request ExportRequest) (ConnectionExportCollections, error) {
 	var out ConnectionExportCollections
 	var err error
@@ -277,7 +285,13 @@ SELECT CAST(c.id AS TEXT),CAST(c.endpoint_key_id AS TEXT),CAST(sr.source_id AS T
 	if err != nil {
 		return out, err
 	}
-	out.DonationUses, err = readConnectionExportRows(ctx, tx, request, `SELECT CAST(u.id AS TEXT),CAST(dk.donation_id AS TEXT),CAST(dk.id AS TEXT),u.native_service_bit,u.enabled,u.discovery_enabled,u.rerank_path_override,CAST(u.revision AS TEXT),CAST(a.use_revision AS TEXT),CAST(p.use_revision AS TEXT),u.created_at,u.updated_at FROM donation_uses u JOIN donation_keys dk ON dk.id=u.donation_key_id JOIN donations d ON d.id=dk.donation_id LEFT JOIN donation_use_revisions a ON a.id=u.current_approved_revision_id LEFT JOIN donation_use_revisions p ON p.id=u.current_pending_revision_id WHERE d.user_id=? ORDER BY dk.donation_id,dk.id,u.native_service_bit LIMIT ?`, func(rows *sql.Rows) (DonationUseExport, error) {
+	out.DonationUses, err = readConnectionExportRows(ctx, tx, request, `SELECT CAST(u.id AS TEXT),CAST(dk.donation_id AS TEXT),CAST(dk.id AS TEXT),
+ u.native_service_bit,u.enabled,u.discovery_enabled,u.rerank_path_override,
+ CAST(u.revision AS TEXT),CAST(a.use_revision AS TEXT),CAST(p.use_revision AS TEXT),u.created_at,u.updated_at
+ FROM donation_uses u JOIN donation_keys dk ON dk.id=u.donation_key_id JOIN donations d ON d.id=dk.donation_id
+ LEFT JOIN donation_use_revisions a ON a.id=u.current_approved_revision_id
+ LEFT JOIN donation_use_revisions p ON p.id=u.current_pending_revision_id
+ WHERE `+exportedDonationSQL+` ORDER BY dk.donation_id,dk.id,u.native_service_bit LIMIT ?`, func(rows *sql.Rows) (DonationUseExport, error) {
 		var item DonationUseExport
 		var mask int64
 		if err := rows.Scan(&item.ID, &item.DonationID, &item.DonationKeyID, &mask, &item.Enabled, &item.DiscoveryEnabled, &item.RerankPathOverride, &item.Revision, &item.ApprovedRevision, &item.PendingRevision, &item.CreatedAt, &item.UpdatedAt); err != nil {
@@ -290,7 +304,7 @@ SELECT CAST(c.id AS TEXT),CAST(c.endpoint_key_id AS TEXT),CAST(sr.source_id AS T
 		item.Revisions = []DonationUseRevisionExport{}
 		item.Health = []DonationUseHealthExport{}
 		return item, nil
-	})
+	}, request.DecisionNow-donationTerminalSeconds)
 	if err != nil {
 		return out, err
 	}
@@ -302,8 +316,10 @@ SELECT CAST(c.id AS TEXT),CAST(c.endpoint_key_id AS TEXT),CAST(sr.source_id AS T
 	}
 	return out, nil
 }
-func readConnectionExportRows[T any](ctx context.Context, tx *sql.Tx, request ExportRequest, query string, scan func(*sql.Rows) (T, error)) ([]T, error) {
-	rows, err := tx.QueryContext(ctx, query, request.UserID, request.Limit+1)
+
+func readConnectionExportRows[T any](ctx context.Context, tx *sql.Tx, request ExportRequest, query string, scan func(*sql.Rows) (T, error), filters ...any) ([]T, error) {
+	args := append([]any{request.UserID}, filters...)
+	rows, err := tx.QueryContext(ctx, query, append(args, request.Limit+1)...)
 	if err != nil {
 		return nil, fmt.Errorf("lifecycle: read connection metadata: %w", err)
 	}
@@ -343,7 +359,7 @@ func exportUseRevisions(ctx context.Context, tx *sql.Tx, request ExportRequest, 
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT CAST(ur.use_id AS TEXT),CAST(ur.use_revision AS TEXT),CAST(ur.credential_id_snapshot AS TEXT),CAST(ur.credential_version AS TEXT),CAST(ur.grant_revision AS TEXT),ur.display_head,ur.display_tail,CAST(sr.source_id AS TEXT),CAST(sr.source_revision AS TEXT),ur.origin,CASE ur.review_state WHEN 'cancelled' THEN 'withdrawn' ELSE ur.review_state END,ur.review_reason,ur.reviewed_at,ur.created_at,ur.rerank_path
  FROM donation_use_revisions ur JOIN donation_uses u ON u.id=ur.use_id JOIN donation_keys dk ON dk.id=u.donation_key_id JOIN donations d ON d.id=dk.donation_id LEFT JOIN discovery_source_revisions sr ON sr.id=ur.discovery_source_revision_id
- WHERE d.user_id=? ORDER BY ur.use_id,ur.use_revision LIMIT ?`, request.UserID, request.Limit+1)
+ WHERE `+exportedDonationSQL+` ORDER BY ur.use_id,ur.use_revision LIMIT ?`, request.UserID, request.DecisionNow-donationTerminalSeconds, request.Limit+1)
 	if err != nil {
 		return err
 	}
@@ -377,10 +393,18 @@ func exportUseHealth(ctx context.Context, tx *sql.Tx, request ExportRequest, out
 		positions[item.ID] = i
 		count += len(item.Revisions)
 	}
+	// A key can rotate before the donation is reapproved. Follow the
+	// approved grant, even while newer and older health records coexist.
 	rows, err := tx.QueryContext(ctx, `SELECT h.id,CAST(h.use_id AS TEXT),CAST(v.credential_id AS TEXT),CAST(v.version AS TEXT),h.failure_streak,h.failure_disabled,h.retry_after_until,h.backoff_retry_at,h.backoff_period,h.backoff_source,h.backoff_stage,h.updated_at,c.upstream_model_id,c.reason,c.retry_at
- FROM donation_service_health h JOIN donation_uses u ON u.id=h.use_id JOIN donation_keys dk ON dk.id=u.donation_key_id JOIN donations d ON d.id=dk.donation_id JOIN credential_versions v ON v.id=h.credential_version_id
- LEFT JOIN donation_service_model_cooldowns c ON c.health_id=h.id AND c.retry_at>?1
- WHERE d.user_id=?2 ORDER BY h.use_id,v.credential_id,v.version,h.id,c.upstream_model_id LIMIT ?3`, request.DecisionNow, request.UserID, request.Limit-count+1)
+ FROM donation_uses u JOIN donation_keys dk ON dk.id=u.donation_key_id JOIN donations d ON d.id=dk.donation_id
+ JOIN donation_use_revisions a ON a.id=u.current_approved_revision_id AND a.use_id=u.id
+ JOIN endpoint_key_grant_revisions g ON g.id=a.grant_revision_id
+ JOIN donation_service_health h ON h.use_id=u.id AND h.endpoint_key_id=dk.endpoint_key_id
+  AND h.native_service_bit=u.native_service_bit AND h.credential_version_id=g.credential_version_id
+ JOIN credential_versions v ON v.id=h.credential_version_id
+ LEFT JOIN donation_service_model_cooldowns c ON c.health_id=h.id AND c.retry_at>?
+ WHERE `+exportedDonationSQL+` ORDER BY h.use_id,v.credential_id,v.version,h.id,c.upstream_model_id LIMIT ?`,
+		request.DecisionNow, request.UserID, request.DecisionNow-donationTerminalSeconds, request.Limit-count+1)
 	if err != nil {
 		return err
 	}
