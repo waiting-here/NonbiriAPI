@@ -11,10 +11,17 @@ export function useStationSessionSnapshot<T = unknown>(
   const client = useQueryClient();
   const subscribe = useCallback(
     (notify: () => void) => {
-      const onChange = batchNotifications ? notifyManager.batchCalls(notify) : notify;
-      return client.getQueryCache().subscribe(({ query }) => {
+      const notifyLater = notifyManager.batchCalls(notify);
+      return client.getQueryCache().subscribe(({ type, query }) => {
         const key = query.queryKey;
-        if (key.length === 2 && key[0] === station && key[1] === 'session') onChange();
+        if (key.length !== 2 || key[0] !== station || key[1] !== 'session') return;
+        // The first reader can create a query during render. Adding an observer
+        // does not change the session. Keep actual edits and removal synchronous.
+        if (type === 'added') notifyLater();
+        else if (type === 'updated' || type === 'removed') {
+          if (batchNotifications) notifyLater();
+          else notify();
+        }
       });
     },
     [batchNotifications, client, station],

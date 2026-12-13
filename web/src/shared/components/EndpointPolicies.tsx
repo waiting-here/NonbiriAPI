@@ -32,6 +32,7 @@ import { PagePagination } from '@shared/operations/PagePagination';
 import { validManagementSearch } from '@shared/operations/charityModelPages';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapshot';
 import { formatCount } from '@shared/utils/formatNumber';
 import { DraftLeaveGuard, DraftLeaveScope } from './charity/DraftLeaveScope';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from './States';
@@ -68,16 +69,13 @@ const periodKeys = {
 
 export function EndpointPolicies(props: Props) {
   const [lost, setLost] = useState(false);
-  const session = useQuery<{
+  const viewer = useStationSessionSnapshot<{
     user?: {
       effective_level: number;
       is_banned?: boolean;
       steward_permissions?: StewardPermissions;
     };
-  }>({
-    queryKey: [props.role === 'admin' ? 'admin' : 'user', 'session'],
-    enabled: false,
-  });
+  }>(props.role === 'admin' ? 'admin' : 'user')?.data?.user;
   const { onCapabilityLoss } = props;
   const reject = useCallback(() => {
     setLost(true);
@@ -86,9 +84,9 @@ export function EndpointPolicies(props: Props) {
   if (
     lost ||
     (props.role === 'steward' &&
-      ((!hasStewardPermission(session.data?.user, 'charity.backoff') &&
-        !hasStewardPermission(session.data?.user, 'egress.read')) ||
-        session.data?.user?.is_banned))
+      ((!hasStewardPermission(viewer, 'charity.backoff') &&
+        !hasStewardPermission(viewer, 'egress.read')) ||
+        viewer?.is_banned))
   )
     return (
       <div className="page nb-stack">
@@ -96,14 +94,12 @@ export function EndpointPolicies(props: Props) {
         <StewardPermissionNotice />
       </div>
     );
-  const rulesAllowed =
-    props.role === 'admin' || hasStewardPermission(session.data?.user, 'charity.backoff');
-  const routesAllowed =
-    props.role === 'admin' || hasStewardPermission(session.data?.user, 'egress.read');
+  const rulesAllowed = props.role === 'admin' || hasStewardPermission(viewer, 'charity.backoff');
+  const routesAllowed = props.role === 'admin' || hasStewardPermission(viewer, 'egress.read');
   const authority =
     props.role === 'admin'
       ? props.accountId
-      : `${props.accountId}:${session.data?.user?.effective_level}:${session.data?.user?.steward_permissions?.revision ?? '0'}`;
+      : `${props.accountId}:${viewer?.effective_level}:${viewer?.steward_permissions?.revision ?? '0'}`;
   return (
     <EndpointPoliciesContent
       {...props}

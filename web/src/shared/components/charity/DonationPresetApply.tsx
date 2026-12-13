@@ -25,6 +25,7 @@ import { usePagePager } from '@shared/operations/usePagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { formatCount } from '@shared/utils/formatNumber';
 import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapshot';
 import { EmptyState, ErrorState, LoadingState } from '../States';
 import { Button, DataTable, Field, FilterBar, Fold, Note, OutcomeNote, StatusBadge } from '../ui';
 import { BindingBatchResults, type BindingResultLabel } from './BindingBatchResults';
@@ -49,19 +50,16 @@ export function DonationPresetApply({
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
-  const session = useQuery<{
+  const viewer = useStationSessionSnapshot<{
     user?: { effective_level: number; steward_permissions?: StewardPermissions };
-  }>({
-    queryKey: ['user', 'session'],
-    enabled: false,
-  });
+  }>(role === 'admin' ? 'admin' : 'user')?.data?.user;
   const source = item.keys.find((key) => key.safe_source.kind === 'mainstream')?.safe_source;
   const custom = item.keys.some((key) => key.safe_source.kind === 'custom');
   if (item.status !== 'approved') return null;
   if (
     role === 'steward' &&
-    (!hasStewardPermission(session.data?.user, 'charity.presets') ||
-      !hasStewardPermission(session.data?.user, 'charity.manage'))
+    (!hasStewardPermission(viewer, 'charity.presets') ||
+      !hasStewardPermission(viewer, 'charity.manage'))
   )
     return null;
   if (custom)
