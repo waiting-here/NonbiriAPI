@@ -46,6 +46,13 @@ func TestRiskMinuteCapacityPreservesUpdatesAndCoverage(t *testing.T) {
 	if err := f.repository.SaveMinutes(ctx, []Minute{other, corrected, other, first}, nil); err != nil {
 		t.Fatal(err)
 	}
+	// An additional category of the same minute still fits at capacity.
+	f.checkMinutes(5000000, 1, 0, 0)
+	overflow := first
+	overflow.Epoch = "missed"
+	if err := f.repository.SaveMinutes(ctx, []Minute{overflow}, nil); err != nil {
+		t.Fatal(err)
+	}
 	f.checkMinutes(5000000, 1, 1, 1)
 	page, err := f.repository.Users(ctx, Actor{Admin: true, UserID: f.admin}, Window{From: first.Minute, To: f.now})
 	if err != nil || len(page.Items) != 1 || page.Items[0].RPMCommitted != 10 ||
@@ -132,6 +139,7 @@ func TestRiskMinuteCapacityRetriesFailedAlertWithoutInflatingGaps(t *testing.T) 
 
 	second := first
 	second.Kind = "self"
+	second.UserID = f.user(1)
 	gaps := []Gap{{Epoch: first.Epoch, Minute: first.Minute, Reason: "capacity", LostCount: 3}}
 	f.exec(`CREATE TRIGGER fail_notice BEFORE INSERT ON admin_alerts
  WHEN NEW.kind='risk_minute_capacity' BEGIN SELECT RAISE(ABORT,'notice unavailable'); END`)

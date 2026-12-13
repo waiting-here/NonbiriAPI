@@ -163,12 +163,6 @@ func (r *Repository) UpdateConfig(ctx context.Context, actor Actor, c Config) (C
 	}
 	return c, nil
 }
-func nullable(value int) any {
-	if value == 0 {
-		return nil
-	}
-	return value
-}
 func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []Gap) error {
 	if r == nil || ctx == nil || len(minutes) > 500 || len(gaps) > 500 {
 		return ErrInvalid
@@ -180,12 +174,15 @@ func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []G
 	defer tx.Rollback()
 	var skipped bool
 	for _, m := range minutes {
-		if m.UserID <= 0 || m.Minute < 0 || m.Minute%60 != 0 || m.Epoch == "" || len(m.Epoch) > 64 || (m.Kind != "total" && !validKind(m.Kind)) || m.RPMCommitted < 0 || m.RPMReleased < 0 || m.RPMPending < 0 || m.RPMDenied < 0 || m.ConcurrencyDenied < 0 || m.OccupancyMillis < 0 || m.Peak < 0 || m.Coverage < 0 || m.ConfigRevision < 1 || m.UpdatedAt < m.Minute || (m.SaturationMicrosMillis != nil && (m.Kind != "total" || *m.SaturationMicrosMillis < 0 || *m.SaturationMicrosMillis > 60000000000)) {
+		query, ok := minuteUpserts[m.Kind]
+		if !ok || m.UserID <= 0 || m.Minute < 0 || m.Minute%60 != 0 || m.Epoch == "" || len(m.Epoch) > 64 || m.UpdatedAt < m.Minute || (m.SaturationMicrosMillis != nil && m.Kind != "total") {
 			return ErrInvalid
 		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO risk_audit_minutes(epoch,user_id,minute,call_kind,rpm_committed,rpm_released,rpm_pending,rpm_denied,concurrency_denied,occupancy_millis,peak,rpm_limit,concurrency_limit,coverage,config_revision,updated_at,saturation_micros_millis)
-SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=?)
-ON CONFLICT(epoch,user_id,minute,call_kind) DO UPDATE SET rpm_committed=excluded.rpm_committed,rpm_released=excluded.rpm_released,rpm_pending=excluded.rpm_pending,rpm_denied=excluded.rpm_denied,concurrency_denied=excluded.concurrency_denied,occupancy_millis=excluded.occupancy_millis,peak=excluded.peak,rpm_limit=excluded.rpm_limit,concurrency_limit=excluded.concurrency_limit,coverage=excluded.coverage,config_revision=excluded.config_revision,updated_at=excluded.updated_at,saturation_micros_millis=excluded.saturation_micros_millis WHERE excluded.updated_at>=risk_audit_minutes.updated_at`, m.Epoch, m.UserID, m.Minute, m.Kind, m.RPMCommitted, m.RPMReleased, m.RPMPending, m.RPMDenied, m.ConcurrencyDenied, m.OccupancyMillis, m.Peak, nullable(m.RPMLimit), nullable(m.ConcurrencyLimit), m.Coverage, m.ConfigRevision, m.UpdatedAt, m.SaturationMicrosMillis, m.UserID)
+		packed, err := m.values().Encode()
+		if err != nil {
+			return ErrInvalid
+		}
+		result, err := tx.ExecContext(ctx, query, m.UserID, m.Minute, m.Epoch, packed, m.UpdatedAt)
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -266,7 +263,8 @@ EXISTS(SELECT 1 FROM risk_client_scans WHERE expires_at<=? OR reason='permission
 	if err != nil {
 		return CleanupResult{}, ErrUnavailable
 	}
-	result, err := tx.ExecContext(ctx, `DELETE FROM risk_audit_minutes WHERE rowid IN (SELECT rowid FROM risk_audit_minutes WHERE minute<? ORDER BY minute LIMIT ?)`, cutoff, limit-scans.Deleted)
+	result, err := tx.ExecContext(ctx, `DELETE FROM risk_audit_minutes WHERE (user_id,minute,epoch) IN (
+ SELECT user_id,minute,epoch FROM risk_audit_minutes WHERE minute<? ORDER BY minute,user_id,epoch LIMIT ?)`, cutoff, limit-scans.Deleted)
 	if err != nil {
 		return CleanupResult{}, ErrUnavailable
 	}
