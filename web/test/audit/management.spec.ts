@@ -117,12 +117,10 @@ test('date filters fit their fields across desktop and narrow containers', async
         }, theme);
         for (const width of [1440, 768, 390]) {
           await page.setViewportSize({ width, height: 900 });
-          const more = page.locator('.nb-filter__more');
-          if (await more.locator('summary').isVisible()) {
-            if (!(await more.evaluate((element) => (element as HTMLDetailsElement).open))) {
-              await more.locator('summary').click();
-            }
-          }
+          const closed = page
+            .locator('.nb-filter details:not([open])')
+            .filter({ has: page.locator('input[type="datetime-local"]') });
+          if (await closed.count()) await closed.locator(':scope > summary').click();
           await dates.first().scrollIntoViewIfNeeded();
           for (const date of await dates.all()) {
             await expect(date).toBeVisible();

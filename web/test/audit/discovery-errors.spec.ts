@@ -102,7 +102,7 @@ test('Google discovery explains server-region failures and recovers in setup and
       expect(sourceId).toBeTruthy();
       await page.goto(state.user_url + '/endpoints?discovery_source_id=' + sourceId);
       const reason = copy.core['endpoints.discoveryReasonRegion'];
-      const notice = page.locator('.nb-note--bad').filter({ hasText: reason });
+      const notice = page.getByRole('alert').filter({ hasText: reason });
       await expect(notice).toBeVisible();
       // Manual planning remains available after the independent directory fails.
       await page.locator('summary').filter({ hasText: c.manualModel }).click();
@@ -131,6 +131,7 @@ test('Google discovery explains server-region failures and recovers in setup and
       await expect(row.locator('.services-key-discovery .nb-num')).toHaveText('2');
       await refresh.click();
       await expect(notice).toBeVisible();
+      await expect(notice).toContainText(copy.services.retainedCatalog);
       await expect(
         row.getByRole('button', {
           name: copy.core['endpoints.discoveryFailedTitle'],
