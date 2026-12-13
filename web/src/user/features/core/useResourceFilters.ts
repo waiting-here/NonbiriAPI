@@ -109,32 +109,28 @@ export function useResourceListScroll(accountId: string, ready: boolean, visible
   const nav = resourceNavigation(client);
   const search = new URLSearchParams(location.search);
   search.sort();
-  const key = `${nav.epoch}:${accountId}:${location.pathname}?${search.toString()}`;
-  const restored = useRef('');
+  const epoch = nav.epoch;
+  const key = `${epoch}:${accountId}:${location.pathname}?${search.toString()}`;
+  // A pending page can still be displaying its neighbour's rows. Only remember
+  // positions after this page has shown its own rows at least once.
+  const position = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (!visible) return;
-    let position = window.scrollY;
     const remember = () => {
-      position = window.scrollY;
+      if (position.current !== null) position.current = window.scrollY;
     };
     window.addEventListener('scroll', remember, { passive: true });
     return () => {
       window.removeEventListener('scroll', remember);
-      nav.scroll.set(key, position);
+      if (position.current !== null && nav.epoch === epoch) nav.scroll.set(key, position.current);
+      position.current = null;
     };
-  }, [key, nav, visible]);
-  useEffect(() => {
-    if (!visible) {
-      restored.current = '';
-      return;
-    }
-    if (!ready || restored.current === key) return;
-    const position = nav.scroll.get(key);
-    if (position === undefined) return;
-    const frame = requestAnimationFrame(() => {
-      window.scrollTo({ top: position, behavior: 'instant' });
-      restored.current = key;
-    });
-    return () => cancelAnimationFrame(frame);
+  }, [epoch, key, nav, visible]);
+  useLayoutEffect(() => {
+    // Restore before paint so a later frame cannot undo the reader's first scroll.
+    if (!visible || !ready || position.current !== null) return;
+    const saved = nav.scroll.get(key);
+    if (saved !== undefined) window.scrollTo({ top: saved, behavior: 'instant' });
+    position.current = window.scrollY;
   }, [key, nav, ready, visible]);
 }

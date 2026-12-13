@@ -72,11 +72,14 @@ export function ConnectionResourceList<T>({
     setPreviousQ(q);
     setDraft(q);
   }
-  const search = () =>
+  const pageParam = listType + '_page';
+  const applySearch = (value: string) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
-      if (draft.trim()) next.set(queryParam, draft.trim());
+      if (value) next.set(queryParam, value);
       else next.delete(queryParam);
+      if ((previous.get(queryParam) ?? '') !== value && next.has(pageParam))
+        next.set(pageParam, '1');
       return next;
     });
   const pager = useUrlPagePager({
@@ -84,7 +87,7 @@ export function ConnectionResourceList<T>({
     listType,
     scopeKey: accountId + '\u0000' + scope,
     resetKey: q + filterKey,
-    pageParam: listType + '_page',
+    pageParam,
     pageSizeParam: listType + '_page_size',
   });
   const query = useQuery({
@@ -106,7 +109,7 @@ export function ConnectionResourceList<T>({
         : undefined,
     refetchInterval,
   });
-  useResourceListScroll(accountId, Boolean(query.data) && !query.isFetching, restoreScroll);
+  useResourceListScroll(accountId, Boolean(query.data) && !query.isPlaceholderData, restoreScroll);
   const isEmptyUnfiltered = query.data?.pagination.total_items === '0' && !q.trim() && !filterKey;
   const content = (
     <>
@@ -135,14 +138,10 @@ export function ConnectionResourceList<T>({
               </>
             }
             secondary={filters}
-            onSubmit={search}
+            onSubmit={() => applySearch(draft.trim())}
             onReset={() => {
               setDraft('');
-              setParams((previous) => {
-                const next = new URLSearchParams(previous);
-                next.delete(queryParam);
-                return next;
-              });
+              applySearch('');
             }}
           />
         ) : null}
@@ -184,6 +183,8 @@ export function ConnectionResourceList<T>({
   return embedded ? (
     <div className="nb-stack">{content}</div>
   ) : (
-    <Panel aria-label={title} aria-busy={query.isPlaceholderData}>{content}</Panel>
+    <Panel aria-label={title} aria-busy={query.isPlaceholderData}>
+      {content}
+    </Panel>
   );
 }

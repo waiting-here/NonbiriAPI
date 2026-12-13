@@ -473,7 +473,11 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
     scopeReady && !selectedModelId,
     filters.filters,
   );
-  useResourceListScroll(user.id, Boolean(models.data) && !models.isFetching, !selectedModelId);
+  useResourceListScroll(
+    user.id,
+    Boolean(models.data) && !models.isPlaceholderData,
+    !selectedModelId,
+  );
   const accessLossError =
     (permissionLost?.scope === user.id ? permissionLost.error : null) ??
     (isAccessLoss(models.error) ? models.error : null);
