@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ApiError } from '@shared/query/http';
 import { publicConfigOptions } from '@shared/query/publicConfig';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -921,8 +921,12 @@ export function SettingsPage() {
       'admin.settings.dependencies.timezoneLocked',
     ),
   };
-  const [search, setSearch] = useState('');
-  const [searchDraft, setSearchDraft] = useState('');
+  // A link from the sidebar must show its group even if a local filter was active.
+  const { key: locationKey } = useLocation();
+  const [lookup, setLookup] = useState({ locationKey, value: '' });
+  const searchDraft = lookup.locationKey === locationKey ? lookup.value : '';
+  const search = searchDraft.trim();
+  const setSearch = (value: string) => setLookup({ locationKey, value });
   const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms'>('privacy');
   const [legalLang, setLegalLang] = useState<'zh' | 'en'>(() =>
     catalogLocale(i18n.resolvedLanguage ?? i18n.language),
@@ -1029,7 +1033,6 @@ export function SettingsPage() {
   const pendingFocus = useRef<{ key: string; group: string } | null>(null);
   const selectGroup = (name: string) => {
     setSearch('');
-    setSearchDraft('');
     setParams((current) => {
       const next = new URLSearchParams(current);
       next.set('group', name);
@@ -1099,10 +1102,7 @@ export function SettingsPage() {
             ariaLabel={t('common.search')}
             activeCount={search ? 1 : 0}
             onSubmit={() => setSearch(searchDraft.trim())}
-            onReset={() => {
-              setSearch('');
-              setSearchDraft('');
-            }}
+            onReset={() => setSearch('')}
             search={
               <Field label={t('common.search')}>
                 {(props) => (
@@ -1114,10 +1114,7 @@ export function SettingsPage() {
                     type="search"
                     value={searchDraft}
                     placeholder={t('admin.settings.searchHelp')}
-                    onChange={(event) => {
-                      setSearchDraft(event.target.value);
-                      setSearch(event.target.value);
-                    }}
+                    onChange={(event) => setSearch(event.target.value)}
                   />
                 )}
               </Field>
@@ -1134,6 +1131,11 @@ export function SettingsPage() {
           {authority.error ? (
             <ErrorState error={authority.error} onRetry={() => void authority.refetch()} />
           ) : null}
+          {requestedGroup && requestedGroup !== activeGroup && !search && (
+            <p className="nb-muted" role="status">
+              {t('admin.settings.missingGroup')}
+            </p>
+          )}
           <div className="nb-settings">
             <nav
               className="nb-settings__nav"

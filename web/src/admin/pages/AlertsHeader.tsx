@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@shared/components/Icon';
 import { PageHeader } from '@shared/components/States';
@@ -20,7 +21,18 @@ function size(bytes: number) {
 export function AlertsHeader({ storage }: { storage?: DatabaseStorage }) {
   const { t, i18n } = useTranslation();
   const copy = (i18n.language.startsWith('zh') ? alertDetailCopy.zh : alertDetailCopy.en).storage;
-  const [open, setOpen] = useState(false);
+  const [params, setParams] = useSearchState();
+  const open = params.get('storage') === '1';
+  const title = t('admin.navigation.databaseSpace');
+  const toggle = () =>
+    setParams(
+      (next) => {
+        if (open) next.delete('storage');
+        else next.set('storage', '1');
+        return next;
+      },
+      { replace: true, preventScrollReset: true },
+    );
   const id = useId();
   const available = storage?.volume_available_bytes;
   return (
@@ -35,9 +47,9 @@ export function AlertsHeader({ storage }: { storage?: DatabaseStorage }) {
               className="alerts-storage-toggle"
               aria-controls={id}
               aria-expanded={open}
-              onClick={() => setOpen((value) => !value)}
+              onClick={toggle}
             >
-              <span>{copy.title}</span>
+              <span>{title}</span>
               {available != null && (
                 <span>
                   {copy.available} {size(available)}
@@ -49,7 +61,7 @@ export function AlertsHeader({ storage }: { storage?: DatabaseStorage }) {
         }
       />
       {storage && (
-        <section id={id} aria-label={copy.title} className="alerts-storage" hidden={!open}>
+        <section id={id} aria-label={title} className="alerts-storage" hidden={!open}>
           <div>
             <div className="alerts-space-totals">
               <strong>{copy.pages}</strong>

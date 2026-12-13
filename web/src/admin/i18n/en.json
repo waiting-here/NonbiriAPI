@@ -1019,7 +1019,7 @@
     },
     "navigation": {
       "findPage": "Find a page",
-      "findHint": "Name or page path",
+      "findHint": "Page, task or path",
       "clearSearch": "Clear page search",
       "matchCount": "Matching pages ({{count}})",
       "noPages": "No matching page. Try a shorter term like “pricing” or “logs”.",
@@ -1036,9 +1036,23 @@
         "priceTemplates": "pricing rates",
         "modelBindings": "model binding",
         "activityLogs": "activity logs discovery logs",
-        "rewards": "send rewards redeem codes",
-        "gachaTemplates": "gacha presets"
-      }
+        "rewards": "send rewards redeem codes distribute credits grants targeted broadcast",
+        "gachaTemplates": "gacha presets",
+        "stewards": "steward moderator level 5 level 6 l5 l6 permissions roles ban unban delete account user ID",
+        "access": "Discord guild server roles sign-in login registration bot access rules eligibility verification authenticator OAuth",
+        "inactivity": "inactive cleanup policy",
+        "storage": "disk database space storage capacity",
+        "circulation": "income spending circulation inflation issuance credits breakdown ledger",
+        "whaleHaven": "visit neighbors free meal",
+        "cleanup": "expired data cleanup retention",
+        "activities": "activity settings configure activities master switch thursday welfare",
+        "games": "game configuration game settings game management master switch",
+        "gameHistory": "game history match history match records",
+        "artwork": "built-in artwork adult R18 cards themes",
+        "codes": "create redemption code redeem codes voucher"
+      },
+      "settingsFor": "{{name}} settings",
+      "databaseSpace": "Database space"
     },
     "dashboard": {
       "nav": "Dashboard",
@@ -1106,7 +1120,7 @@
         "registrationRejected": "Registration rejected",
         "maintenanceEnabled": "Maintenance enabled",
         "donationFailureDisabled": "Disabled after failures",
-        "issueProjectionIncomplete": "Incomplete alert information",
+        "issueProjectionIncomplete": "Incomplete issue summary",
         "reportRetryExhausted": "Report processing failed after retries",
         "fishingRetryExhausted": "Fishing recovery retries exhausted",
         "rpsTerminalRetrying": "RPS terminal recovery retrying",
@@ -1150,7 +1164,7 @@
         "registrationRejected": "A registration request did not meet the site access requirements.",
         "maintenanceEnabled": "The site entered maintenance mode.",
         "donationFailureDisabled": "Consecutive failures triggered automatic disablement.",
-        "issueProjectionIncomplete": "Issue records could not be fully summarized. Open the details.",
+        "issueProjectionIncomplete": "Some entries may be missing from the user’s Issues list. Check the summary progress and retained issue IDs under Related objects.",
         "reportRetryExhausted": "Report processing failed after several attempts. Review the case progress and error before resuming.",
         "fishingRetryExhausted": "Fishing processing did not complete after repeated retries and needs review.",
         "rpsTerminalRetrying": "Completion of a rock-paper-scissors match is being retried.",
@@ -1165,7 +1179,8 @@
         "source_request_id": "Original request record",
         "returned_request_id": "Returned request record"
       },
-      "subjectUser": "User #{{id}}"
+      "subjectUser": "User #{{id}}",
+      "exactCount": "Unresolved alerts · {{count}}"
     },
     "discord": {
       "server": "Server",
@@ -1282,7 +1297,7 @@
       "groups": {
         "abuse": "Abuse controls",
         "access": "Access",
-        "activities": "Activities",
+        "activities": "Built-in R-18 artwork",
         "alerts": "Alerts",
         "announcements": "Announcements",
         "charity": "Charity",
@@ -1349,7 +1364,8 @@
       "markdownPreview": "Formatted preview",
       "restoreDefault": "Restore default",
       "levelThresholds": "Auto-promotion thresholds",
-      "levelThreshold": "Level {{level}} auto-promotion threshold"
+      "levelThreshold": "Level {{level}} auto-promotion threshold",
+      "missingGroup": "This group has no editable settings on this site. Showing the first available group."
     },
     "games": {
       "nav": "Games",

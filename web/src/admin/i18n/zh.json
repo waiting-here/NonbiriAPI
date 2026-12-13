@@ -1019,7 +1019,7 @@
     },
     "navigation": {
       "findPage": "查找管理页面",
-      "findHint": "名称或页面路径",
+      "findHint": "页面、操作或路径",
       "clearSearch": "清除页面搜索",
       "matchCount": "找到 {{count}} 个页面",
       "noPages": "没有匹配的页面。试试“价格”或“日志”等简短关键词。",
@@ -1036,9 +1036,23 @@
         "priceTemplates": "定价 计费 价格模版",
         "modelBindings": "模型绑定",
         "activityLogs": "活动日志 拉取日志",
-        "rewards": "发奖 发放奖励",
-        "gachaTemplates": "抽卡预设 配置预设"
-      }
+        "rewards": "发奖 发放奖励 派发 发积分 定向 全站发放 兑换券",
+        "gachaTemplates": "抽卡预设 配置预设",
+        "stewards": "协管 协管员 5级 五级 6级 六级 权限 提权 角色 封禁 解封 删号 用户编号",
+        "access": "Discord 服务器 身份组 登录 注册 机器人 准入 资格 核验 验证器 OAuth",
+        "inactivity": "低活跃清理 不活跃 清理规则",
+        "storage": "磁盘 数据库 空间 容量 存储",
+        "circulation": "收支 流通 通胀 发行 消耗 双币 明细 流水",
+        "whaleHaven": "蹭饭 邻居 串门 小鲸",
+        "cleanup": "过期数据 清理进度 定期清理 清理失败",
+        "activities": "活动配置 活动设置 总开关 疯狂星期四 每日福利 福利池",
+        "games": "游戏配置 游戏设置 小游戏总开关 游戏管理",
+        "gameHistory": "游戏历史 对局记录 对战记录",
+        "artwork": "内置美术 成人内容 限制级 R18 立绘 卡牌 主题装扮",
+        "codes": "创建兑换码 领码 兑换券"
+      },
+      "settingsFor": "{{name}}设置",
+      "databaseSpace": "数据库空间"
     },
     "dashboard": {
       "nav": "仪表盘",
@@ -1106,7 +1120,7 @@
         "registrationRejected": "注册被拒绝",
         "maintenanceEnabled": "维护模式已开启",
         "donationFailureDisabled": "连续失败触发停用",
-        "issueProjectionIncomplete": "告警信息不全",
+        "issueProjectionIncomplete": "问题汇总不全",
         "reportRetryExhausted": "举报多次处理失败",
         "fishingRetryExhausted": "钓鱼恢复重试已耗尽",
         "rpsTerminalRetrying": "猜拳终局恢复正在重试",
@@ -1150,7 +1164,7 @@
         "registrationRejected": "一次注册请求未通过站点准入条件。",
         "maintenanceEnabled": "站点已进入维护状态。",
         "donationFailureDisabled": "连续失败触发了自动停用。",
-        "issueProjectionIncomplete": "问题记录尚未完整汇总，请查看详情。",
+        "issueProjectionIncomplete": "用户的“问题”列表可能有遗漏。可在关联对象中核对汇总进度和保留的问题编号。",
         "reportRetryExhausted": "举报处理多次失败。请查看对应举报的进度和失败原因，再决定是否恢复处理。",
         "fishingRetryExhausted": "垂钓处理多次重试后仍未完成，需要检查。",
         "rpsTerminalRetrying": "猜拳对局的结束处理正在重试。",
@@ -1165,7 +1179,8 @@
         "source_request_id": "原请求记录",
         "returned_request_id": "回流请求记录"
       },
-      "subjectUser": "用户 #{{id}}"
+      "subjectUser": "用户 #{{id}}",
+      "exactCount": "尚未解决的告警共 {{count}} 条"
     },
     "discord": {
       "server": "服务器",
@@ -1282,7 +1297,7 @@
       "groups": {
         "abuse": "滥用控制",
         "access": "访问",
-        "activities": "活动",
+        "activities": "R-18 内置美术",
         "alerts": "告警",
         "announcements": "公告",
         "charity": "公益",
@@ -1349,7 +1364,8 @@
       "markdownPreview": "排版预览",
       "restoreDefault": "恢复默认",
       "levelThresholds": "自动晋级阈值",
-      "levelThreshold": "等级 {{level}} 自动晋级阈值"
+      "levelThreshold": "等级 {{level}} 自动晋级阈值",
+      "missingGroup": "本站没有这组可改的参数，已显示第一个可用分组。"
     },
     "games": {
       "nav": "游戏",

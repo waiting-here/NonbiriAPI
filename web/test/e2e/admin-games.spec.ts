@@ -667,6 +667,44 @@ for (const width of [390, 1440]) {
   });
 }
 
+test('station search opens the right game and Back restores its draft without saving', async ({
+  context,
+  page,
+}) => {
+  const config = {
+    current: structuredClone(INITIAL_CONFIG),
+    patches: [] as Record<string, unknown>[],
+  };
+  const guard = await prepare(context, page, config);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(ADMIN_ORIGIN + '/games');
+  const search = page.getByRole('textbox', { name: 'Find a page' });
+  const open = async (term: string, result: string) => {
+    await search.fill(term);
+    await expect(page.getByRole('link', { name: result, exact: true })).toBeVisible();
+    await search.press('Enter');
+  };
+  await open('A20', 'Blue Whale settings');
+  const panel = page.locator('.nb-expandable-panel:not([hidden])');
+  await expect(page).toHaveURL(ADMIN_ORIGIN + '/games?game=bluewhale');
+  const fee = panel.locator('input[name="bluewhale.price"]');
+  await expect(fee).toHaveValue(config.current.bluewhale.price);
+  await fee.fill('17');
+  await open('pond fishing', 'Pond fishing settings');
+  await expect(page).toHaveURL(ADMIN_ORIGIN + '/games?game=fishing');
+  await expect(panel.getByRole('heading', { name: 'Fishing', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(fee).toHaveValue('17');
+  await fee.fill('18');
+  await panel.getByRole('button', { name: /Discard edits made/ }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL(ADMIN_ORIGIN + '/games');
+  await open('blue whale', 'Blue Whale settings');
+  await expect(fee).toHaveValue('17');
+  expect(config.patches).toEqual([]);
+  guard.assertNone();
+});
+
 test('save all Blue Whale reward bands independently with the shared entry price', async ({
   context,
   page,

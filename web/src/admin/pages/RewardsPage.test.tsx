@@ -69,6 +69,18 @@ async function openEditor() {
   return view.user;
 }
 describe('reward management', () => {
+  it('opens a direct code link with the code form selected', async () => {
+    fixture();
+    await renderWithProviders(<RewardsPage />, {
+      station: 'admin',
+      route: '/rewards?form=code',
+      role: 'admin',
+    });
+    expect(await screen.findByRole('tab', { name: 'Redemption code' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
   it('keeps separate drafts and retains the full set of rules when switching AND to OR', async () => {
     fixture();
     const user = await openEditor();

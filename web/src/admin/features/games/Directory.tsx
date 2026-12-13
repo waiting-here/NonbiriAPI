@@ -6,7 +6,8 @@ import type { GamesConfig, ActiveCounts } from '../operations/economy';
 import { ButtonLink } from '../operations/ButtonLink';
 import { useGameAdminText } from './copy';
 import { SettingsSearch, Money } from './Review';
-import { configurationName, searchTerms } from './gameLabels';
+import { configurationName } from './gameLabels';
+import { searchTerms } from './directoryIndex';
 import {
   amountMilli,
   childSettings,

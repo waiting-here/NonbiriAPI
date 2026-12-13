@@ -7,7 +7,7 @@ import {
   expireCreditReports,
 } from '@shared/rewards/adminSession';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { Amount } from '@shared/components/Amount';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { isUnauthorized, isForbidden, isMfaRequired } from '@shared/query/http';
@@ -94,7 +94,21 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
   const english = i18n.language.startsWith('en');
   const client = useQueryClient();
   const time = useDateTimeFormatter();
-  const [kind, setKind] = useState<Input['kind']>('broadcast');
+  const [params, setParams] = useSearchParams();
+  const [pending, setPending] = useState<PendingReward>();
+  const { key: locationKey } = useLocation();
+  const [tab, selectTab] = useState<{ locationKey: string; kind: Input['kind'] }>();
+  const linked = params.get('form') === 'code' ? 'code' : 'broadcast';
+  const kind = pending?.input.kind ?? (tab?.locationKey === locationKey ? tab.kind : linked);
+  const setKind = (next: Input['kind']) => {
+    if (next === kind) return;
+    // Switch input ownership on this click. The router may commit later.
+    selectTab({ locationKey, kind: next });
+    const query = new URLSearchParams(params);
+    if (next === 'code') query.set('form', 'code');
+    else query.delete('form');
+    setParams(query, { replace: true, preventScrollReset: true });
+  };
   const [forms, setForms] = useState(() => ({
     broadcast: initial('broadcast'),
     code: initial('code'),
@@ -117,7 +131,6 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
   const [created, setCreated] = useState<Campaign>();
   const [editor, setEditor] = useState<CodeTask>();
   const [kindFilter, setKindFilter] = useState<'all' | 'broadcast' | 'code'>('all');
-  const [params, setParams] = useSearchParams();
   const reserved = params.get('reserved') === '1';
   const historyRef = useRef<HTMLElement>(null);
   const jumpToHistory = useRef(reserved);
@@ -130,7 +143,6 @@ function RewardsContent({ account, offline }: { account: string; offline: ReactN
     setPages([]);
     setCursor('');
   }
-  const [pending, setPending] = useState<PendingReward>();
   const funded = draft.funding === 'fund';
   const openedCode = editor?.code;
   const balance = useRewardFund(account, funded || openedCode?.funding === 'fund', [

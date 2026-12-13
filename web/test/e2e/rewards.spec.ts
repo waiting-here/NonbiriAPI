@@ -84,6 +84,20 @@ for (const theme of ['light', 'dark'] as const)
       });
       await page.goto(ADMIN_ORIGIN + '/rewards');
       await page.getByLabel('奖励名称', { exact: true }).fill('秋日赠礼');
+      if (width === 1440) {
+        const search = page.getByRole('textbox', { name: '查找管理页面' });
+        await search.fill('兑换码');
+        await search.press('Enter');
+        await expect(page.getByRole('tab', { name: '兑换码', exact: true })).toHaveAttribute(
+          'aria-selected',
+          'true',
+        );
+        await expect(page.getByLabel('奖励名称', { exact: true })).toHaveValue('');
+        await page.getByLabel('奖励名称', { exact: true }).fill('保留的草稿');
+        await page.goBack();
+        await expect(page.getByLabel('奖励名称', { exact: true })).toHaveValue('秋日赠礼');
+        expect(campaigns).toHaveLength(0);
+      }
       await page.getByRole('button', { name: '添加奖励', exact: true }).click();
       await page.getByLabel('数量', { exact: true }).nth(0).fill('100.125');
       await page.locator('summary').filter({ hasText: '领取条件' }).click();
@@ -111,6 +125,9 @@ for (const theme of ['light', 'dark'] as const)
       await page.getByRole('tab', { name: '兑换码', exact: true }).click();
       await page.getByLabel('奖励名称', { exact: true }).fill('兑换礼包');
       await page.getByRole('textbox', { name: '兑换码', exact: true }).fill('AUTUMN-GIFT');
+      // Enter text immediately after the tab click, including when an earlier draft exists.
+      await expect(page.getByLabel('奖励名称', { exact: true })).toHaveValue('兑换礼包');
+      await expect(page.getByText(/全站奖励.*未提交的草稿/)).toHaveCount(0);
       await page.getByLabel('可兑总人数', { exact: true }).fill('garbage');
       await expect(page.getByRole('button', { name: '预览奖励', exact: true })).toBeDisabled();
       await page.getByLabel('可兑总人数', { exact: true }).fill('10');
@@ -128,6 +145,7 @@ for (const theme of ['light', 'dark'] as const)
         .click();
       await expect(page.getByRole('alertdialog')).toBeHidden();
       expect(campaigns[0].quota).toBe(12);
+      expect(campaigns[0].title).toBe('兑换礼包');
       await capture(page, `admin-rewards-${theme}-${width}`);
       await mockRoleSession(page, 'user', 'user');
       await mockPublicConfig(page, 'user');

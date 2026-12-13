@@ -526,7 +526,7 @@ test('cleanup status and dates stay distinct across resolution filters', async (
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       if (width === 1280) {
-        const title = page.getByRole('cell', { name: '告警信息不全' });
+        const title = page.getByRole('cell', { name: '问题汇总不全' });
         expect(
           await title.evaluate((cell) => {
             const range = document.createRange();
@@ -955,6 +955,15 @@ for (const locale of ['zh', 'en'] as const) {
       name: locale === 'zh' ? '数据库空间' : 'Database space',
     });
     await expect(toggle).toContainText(locale === 'zh' ? '29.66 GB' : '0 B');
+    await page.setViewportSize({ width: 1440, height: 960 });
+    const lookup = page.getByRole('textbox', {
+      name: locale === 'zh' ? '查找管理页面' : 'Find a page',
+    });
+    await lookup.fill(locale === 'zh' ? '磁盘' : 'disk');
+    await lookup.press('Enter');
+    await expect(panel).toContainText('13.16 GB');
+    await toggle.press('Enter');
+    await expect(panel).toBeHidden();
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');

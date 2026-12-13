@@ -1135,7 +1135,7 @@ it.each([
       },
     );
     const heading = await screen.findByRole('heading', {
-      name: new RegExp(`Exact object diagnostic.*${id}`),
+      name: new RegExp(`Diagnostic details.*${id}`),
     });
     expect(heading).toBeVisible();
     expect(await within(heading.closest('.card')!).findByText(state)).toBeVisible();
@@ -1143,13 +1143,13 @@ it.each([
       `/admin/api/alerts/targets/${targetKind}/${id}`,
     );
     await rendered.user.click(screen.getByRole('button', { name: 'Close diagnostic' }));
-    expect(screen.queryByRole('heading', { name: /Exact object diagnostic/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Diagnostic details|Issue summary/ })).toBeNull();
     expect(screen.getByTestId('location-search')).not.toHaveTextContent('target_id=');
     const target = screen.getByText(new RegExp(`#${id}`)).closest('li');
     expect(target).not.toBeNull();
     await rendered.user.click(within(target!).getByRole('button', { name: 'Inspect here' }));
     expect(
-      await screen.findByRole('heading', { name: new RegExp(`Exact object diagnostic.*${id}`) }),
+      await screen.findByRole('heading', { name: new RegExp(`Diagnostic details.*${id}`) }),
     ).toBeVisible();
   },
 );
@@ -1207,12 +1207,14 @@ it('shows only real retained issue references for an incomplete projection alert
   );
   expect(await screen.findByText(issueID)).toBeVisible();
   expect(screen.getByText('Saved rebuild checkpoint')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Issue summary · User #42' })).toBeVisible();
+  expect(screen.getByText(/User #42 · Not banned/)).toBeVisible();
   expect(fetchMock.mock.calls.map(([input]) => String(input))).toContain(
     '/admin/api/alerts/targets/issue_user/42',
   );
   await rendered.user.click(screen.getByRole('button', { name: 'Close diagnostic' }));
   expect(screen.queryByText(issueID)).toBeNull();
-  await rendered.user.click(screen.getByRole('button', { name: 'Issue projection' }));
+  await rendered.user.click(screen.getByRole('button', { name: 'Check issue records' }));
   expect(await screen.findByText(issueID)).toBeVisible();
 });
 
@@ -1249,8 +1251,8 @@ it('does not reinterpret a normal user target as issue projection from crafted U
     'href',
     '/users?user=42',
   );
-  expect(screen.queryByRole('button', { name: 'Issue projection' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: /Exact object diagnostic/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Check issue records' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: /Diagnostic details|Issue summary/ })).toBeNull();
   expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(
     '/admin/api/alerts/targets/issue_user/42',
   );
@@ -1297,9 +1299,11 @@ it('does not open a stale user target from a crafted projection diagnostic URL',
     locale: 'en',
     route: '/alerts?resolved=false&alert_id=80&target_kind=issue_user&target_id=42',
   });
-  expect(await screen.findByText(/User #42/, { selector: 'li' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Issue projection' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: /Exact object diagnostic/ })).toBeNull();
+  expect(
+    (await screen.findByText(/User #42 · The object is no longer available/)).closest('li'),
+  ).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Check issue records' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: /Diagnostic details|Issue summary/ })).toBeNull();
   expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(
     '/admin/api/alerts/targets/issue_user/42',
   );

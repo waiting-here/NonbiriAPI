@@ -4,6 +4,9 @@ import { directions, directionUnits, naturalToUnits } from '@shared/lakenotes/ap
 import type { GamesConfig } from '../operations/economy';
 import { validateDuelConfigurations } from './config';
 import { fishingChanceValid } from './fishing';
+import { moduleNames, type ConfigGame } from './directoryIndex';
+
+export { moduleNames, type ConfigGame } from './directoryIndex';
 
 type GameName = 'fishing' | 'linklink' | 'rps';
 type RPSMode = 'quick' | 'standard' | 'deathmatch';
@@ -77,28 +80,6 @@ export function amountMilli(value: string): bigint | null {
 
 const validInteger = (value: number, minimum: number, maximum: number) =>
   Number.isSafeInteger(value) && value >= minimum && value <= maximum;
-
-export type ConfigGame =
-  | GameName
-  | 'bidding'
-  | 'likes'
-  | 'blackjack'
-  | 'gwent'
-  | 'steadycatch'
-  | 'bluewhale'
-  | 'lakenotes';
-export const moduleNames: readonly ConfigGame[] = [
-  'fishing',
-  'linklink',
-  'rps',
-  'bidding',
-  'likes',
-  'blackjack',
-  'gwent',
-  'steadycatch',
-  'bluewhale',
-  'lakenotes',
-];
 
 export const previousModulesKey = 'nonbiri.admin.games.previous-modules';
 export type Modes = Partial<Record<ConfigGame, string[]>>;

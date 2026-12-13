@@ -447,7 +447,7 @@ test('an alert opens the exact retained issue context across refresh and mobile 
   try {
     const page = await context.newPage();
     await page.goto(f.admin_url + '/alerts?alert_id=' + f.projection_alert_id);
-    await page.getByRole('button', { name: 'Issue projection', exact: true }).click();
+    await page.getByRole('button', { name: 'Check issue records', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Retained related issue IDs', exact: true }),
     ).toBeVisible();

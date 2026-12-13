@@ -522,7 +522,12 @@ export function AlertsPage() {
     detail.data?.alert.kind === 'maintenance_enabled' &&
     detail.data.occurred_facts.some((fact) => fact.key === 'reason');
   const foldMessage =
-    structuredDisablement || minuteCapacity || maintenanceNotice || Boolean(guidance);
+    structuredDisablement ||
+    minuteCapacity ||
+    maintenanceNotice ||
+    Boolean(guidance) ||
+    detail.data?.alert.kind === 'issue_projection_incomplete' ||
+    detail.data?.alert.subtype === 'return_detected';
   const showTargets = !guidance || detail.data?.targets.length !== 1;
   const eventFacts =
     detail.data?.occurred_facts.filter(
@@ -892,16 +897,22 @@ export function AlertsPage() {
                         isDiagnosticTarget('issue_user', target.id);
                       return (
                         <li key={`${target.kind}:${target.id}`}>
-                          {target.kind === 'worker_checkpoint'
-                            ? workerName(target.id)
-                            : `${copy.targetNames[target.kind]} #${target.id}`}{' '}
-                          ·{' '}
-                          {!target.available
-                            ? copy.missing
-                            : target.kind === 'maintenance_event' &&
-                                (target.status === 'active' || target.status === 'ended')
-                              ? copy[target.status]
-                              : target.status}{' '}
+                          <span>
+                            {target.kind === 'worker_checkpoint'
+                              ? workerName(target.id)
+                              : `${copy.targetNames[target.kind]} #${target.id}`}{' '}
+                            ·{' '}
+                            {!target.available
+                              ? copy.missing
+                              : target.kind === 'maintenance_event' &&
+                                  (target.status === 'active' || target.status === 'ended')
+                                ? copy[target.status]
+                                : target.kind === 'user'
+                                  ? translated(copy.userStatus, target.status)
+                                  : target.kind === 'worker_checkpoint'
+                                    ? workerLabel(target.status)
+                                    : target.status}
+                          </span>
                           {path ? (
                             <Link
                               to={
@@ -913,7 +924,7 @@ export function AlertsPage() {
                             >
                               {copy.openObject}
                             </Link>
-                          ) : null}{' '}
+                          ) : null}
                           {target.available && isDiagnosticTarget(target.kind, target.id) ? (
                             <Button
                               variant="secondary"
@@ -922,7 +933,7 @@ export function AlertsPage() {
                             >
                               {copy.inspectObject}
                             </Button>
-                          ) : null}{' '}
+                          ) : null}
                           {issueUser ? (
                             <Button
                               variant="secondary"
@@ -941,8 +952,9 @@ export function AlertsPage() {
                   <Card className="alerts-diagnostic-card">
                     <div className="alerts-diagnostic-head">
                       <h3>
-                        {copy.diagnostic}: {copy.targetNames[selectedTarget.kind]} #
-                        {selectedTarget.id}
+                        {diagnosticKind === 'issue_user' ? copy.issueSummary : copy.diagnostic}
+                        {' · '}
+                        {copy.targetNames[selectedTarget.kind]} #{selectedTarget.id}
                       </h3>
                       <Button variant="ghost" size="sm" onClick={() => focusTarget(null)}>
                         {copy.closeDiagnostic}

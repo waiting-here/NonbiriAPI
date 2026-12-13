@@ -3,7 +3,8 @@ import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { LakeFields } from '../features/lakenotes/LakeFields';
 import './games.css';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
@@ -86,8 +87,18 @@ function GamesEditor({
   const [base, setBase] = useState(authority);
   const [confirmPause, setConfirmPause] = useState(false);
   const [review, setReview] = useState(false);
-  const [active, setActive] = useState<ConfigGame | null>(null);
-  const opening = useRef<GamesConfig | null>(null);
+  const [params, setParams] = useSearchParams();
+  const active = moduleNames.find((name) => name === params.get('game')) ?? null;
+  // A direct link, Back and the directory should all undo to the draft on entry.
+  const [opening, setOpening] = useState({ game: active, draft });
+  if (opening.game !== active) setOpening({ game: active, draft });
+  const setActive = (game: ConfigGame | null) => {
+    if (active === game) return;
+    const next = new URLSearchParams(params);
+    if (game) next.set('game', game);
+    else next.delete('game');
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
   const [remembered, setRemembered] = useState<Modes>({});
   const label = (name: ConfigGame) => configurationName(name, t, text);
   const save = useRetainedOperation<Write, GamesConfig>(
@@ -202,10 +213,7 @@ function GamesEditor({
     field?.focus();
   };
   const open = (game: ConfigGame) => {
-    if (active !== game) {
-      opening.current = draft;
-      setActive(game);
-    }
+    setActive(game);
     requestAnimationFrame(() => {
       if (problem?.game === game) focusProblem();
       else if (active === game)
@@ -219,9 +227,9 @@ function GamesEditor({
   };
   const discardGame = () => {
     if (locked) return;
-    if (active && opening.current) {
+    if (active) {
       // An untouched panel can receive a refreshed revision while it stays open.
-      const snapshot = opening.current.revision === base.revision ? opening.current : base;
+      const snapshot = opening.draft.revision === base.revision ? opening.draft : base;
       const original = snapshot[active];
       edit((current) => ({ ...current, [active]: original }));
     }
@@ -275,7 +283,12 @@ function GamesEditor({
 
   return (
     <div className="nb-stack admin-game-editor">
-      <DraftLeaveGuard dirty={changed || save.isPending || uncertain} />
+      <DraftLeaveGuard
+        dirty={changed || save.isPending || uncertain}
+        allowNavigation={({ currentLocation, nextLocation }) =>
+          currentLocation.pathname === nextLocation.pathname
+        }
+      />
       <Panel>
         <PanelBody>
           <div className="admin-game-main">

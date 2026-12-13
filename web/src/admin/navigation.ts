@@ -4,6 +4,7 @@ import {
   type RouteDescriptor,
 } from '@shared/routing/routeRegistry';
 import type { IconName } from '@shared/components/Icon';
+import { moduleNames, searchTerms } from './features/games/directoryIndex';
 import type { CopyKey } from '@shared/i18n/useRegisteredCopy';
 
 export interface NavItem {
@@ -78,6 +79,8 @@ interface SearchPage {
   search?: string;
   hash?: string;
   keywordKeys?: readonly CopyKey[];
+  settings?: boolean;
+  terms?: string;
 }
 
 /** Search indexes common workspaces with stable URLs, plus terms for their parent pages. */
@@ -85,6 +88,19 @@ const SEARCH_PAGES: Partial<
   Record<string, { keywordKeys?: readonly CopyKey[]; subpages?: readonly SearchPage[] }>
 > = {
   'admin-activity-stats': { keywordKeys: ['admin.activityStats.keywords'] },
+  'admin-users': { keywordKeys: ['admin.navigation.keywords.stewards'] },
+  'admin-inactivity-policy': { keywordKeys: ['admin.navigation.keywords.inactivity'] },
+  'admin-alerts': {
+    keywordKeys: ['admin.navigation.keywords.cleanup'],
+    subpages: [
+      {
+        labelKey: 'admin.navigation.databaseSpace',
+        search: 'resolved=false&storage=1',
+        keywordKeys: ['admin.navigation.keywords.storage'],
+      },
+    ],
+  },
+  'admin-economy-audit': { keywordKeys: ['admin.navigation.keywords.circulation'] },
   'admin-charity': {
     subpages: [
       {
@@ -123,6 +139,13 @@ const SEARCH_PAGES: Partial<
   },
   'admin-rewards': {
     keywordKeys: ['common.rewards.broadcast', 'admin.navigation.keywords.rewards'],
+    subpages: [
+      {
+        labelKey: 'common.rewards.code',
+        search: 'form=code',
+        keywordKeys: ['admin.navigation.keywords.codes'],
+      },
+    ],
   },
   'admin-credit-fund': {
     keywordKeys: ['admin.creditFund.keywords'],
@@ -139,21 +162,26 @@ const SEARCH_PAGES: Partial<
           'charity',
           'abuse',
           'connector',
-          'games',
-          'announcements',
-          'activities',
           'reports',
-          'alerts',
         ] as const
       ).map((group) => ({
         labelKey: `admin.settings.groups.${group}` as const,
         search: 'group=' + group,
+        settings: true,
+        keywordKeys:
+          group === 'access' ? (['admin.navigation.keywords.access'] as const) : undefined,
       })),
+      {
+        labelKey: 'admin.settings.groups.activities',
+        search: 'group=activities',
+        keywordKeys: ['admin.navigation.keywords.artwork'],
+      },
       { labelKey: 'admin.settings.maintenanceGroup', search: 'group=maintenance' },
       { labelKey: 'admin.settings.legalHoldGroup', search: 'group=legal-hold' },
     ],
   },
   'admin-activities': {
+    keywordKeys: ['admin.navigation.keywords.activities'],
     subpages: [
       { labelKey: 'admin.attendance.title', hash: 'attendance' },
       { labelKey: 'admin.attendance.historyTitle', routeId: 'admin-attendance-history' },
@@ -192,9 +220,24 @@ const SEARCH_PAGES: Partial<
     ],
   },
   'admin-games': {
+    keywordKeys: ['admin.navigation.keywords.games'],
     subpages: [
-      { labelKey: 'admin.audit.gameHistory', routeId: 'admin-game-history' },
-      { labelKey: 'admin.navigation.whaleHaven', routeId: 'admin-whale-haven' },
+      ...moduleNames.map((game) => ({
+        labelKey: `admin.activityStats.source_${game}` as const,
+        search: 'game=' + game,
+        settings: true,
+        terms: searchTerms[game],
+      })),
+      {
+        labelKey: 'admin.audit.gameHistory',
+        routeId: 'admin-game-history',
+        keywordKeys: ['admin.navigation.keywords.gameHistory'],
+      },
+      {
+        labelKey: 'admin.navigation.whaleHaven',
+        routeId: 'admin-whale-haven',
+        keywordKeys: ['admin.navigation.keywords.whaleHaven'],
+      },
       { labelKey: 'common.companion.adminTitle', routeId: 'admin-game-companions' },
       { labelKey: 'admin.lakeNotes.title', routeId: 'admin-lake-notes' },
       { labelKey: 'admin.navigation.blackjackHistory', routeId: 'admin-blackjack-history' },
@@ -205,6 +248,8 @@ const SEARCH_PAGES: Partial<
 export interface SearchNavItem extends NavItem {
   parentLabelKey?: string;
   keywordKeys?: readonly CopyKey[];
+  settings?: boolean;
+  terms?: string;
 }
 
 export const ADMIN_SEARCH_NAV: SearchNavItem[] = ADMIN_PRIMARY_NAV.flatMap((parent) => {
@@ -224,6 +269,8 @@ export const ADMIN_SEARCH_NAV: SearchNavItem[] = ADMIN_PRIMARY_NAV.flatMap((pare
       labelKey: subpage.labelKey,
       parentLabelKey: parent.labelKey,
       keywordKeys: subpage.keywordKeys,
+      settings: subpage.settings,
+      terms: subpage.terms,
     };
   });
   return [{ ...parent, keywordKeys: page?.keywordKeys }, ...subpages];
