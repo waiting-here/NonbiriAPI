@@ -475,8 +475,8 @@ describe('ModelsWorkspace numbered pagination', () => {
         ),
       ).toBe(true),
     );
-    expect(screen.getByText('2 models selected across pages and filters.')).toBeInTheDocument();
-    await rendered.user.click(screen.getByRole('button', { name: 'Add 2 selected sources' }));
+    expect(screen.getByText('Models selected across pages and filters (2)')).toBeInTheDocument();
+    await rendered.user.click(screen.getByRole('button', { name: 'Add selected sources (2)' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({
       expected_binding_revision: '1',
@@ -717,7 +717,7 @@ describe('ModelsWorkspace numbered pagination', () => {
       await screen.findAllByText('This account no longer has permission for that action.'),
     ).not.toHaveLength(0);
     expect(
-      screen.queryByRole('button', { name: 'Add 0 selected sources' }),
+      screen.queryByRole('button', { name: 'Add selected sources (0)' }),
     ).not.toBeInTheDocument();
   });
 
@@ -769,17 +769,17 @@ describe('ModelsWorkspace numbered pagination', () => {
 
     const rendered = await renderWorkspace('/models?model_id=81');
     await rendered.user.click(await screen.findByRole('checkbox', { name: 'write-candidate' }));
-    await rendered.user.click(screen.getByRole('button', { name: 'Add 1 selected sources' }));
+    await rendered.user.click(screen.getByRole('button', { name: 'Add selected sources (1)' }));
 
     expect(writes).toHaveLength(1);
     await waitFor(() =>
       expect(
-        screen.queryByRole('button', { name: 'Add 1 selected sources' }),
+        screen.queryByRole('button', { name: 'Add selected sources (1)' }),
       ).not.toBeInTheDocument(),
     );
     expect(rendered.queryClient.getQueryData(coreKeys.session)).toEqual({ user: account });
     expect(
-      screen.queryByRole('button', { name: 'Add 1 selected sources' }),
+      screen.queryByRole('button', { name: 'Add selected sources (1)' }),
     ).not.toBeInTheDocument();
   });
 
@@ -956,7 +956,7 @@ describe('ModelsWorkspace numbered pagination', () => {
     await screen.findByText('second-only');
     expect(screen.getByRole('searchbox', { name: "Search this key's models" })).toHaveValue('');
     expect(
-      screen.queryByRole('button', { name: 'Add 1 selected sources' }),
+      screen.queryByRole('button', { name: 'Add selected sources (1)' }),
     ).not.toBeInTheDocument();
     expect(oldSignal?.aborted).toBe(true);
     await act(async () =>
@@ -1112,7 +1112,7 @@ describe('ModelsWorkspace numbered pagination', () => {
       expect(responses).not.toBeChecked();
       await view.user.click(responses);
       await view.user.click(screen.getByRole('checkbox', { name: 'Chat completions' }));
-      await view.user.click(screen.getByRole('button', { name: 'Add 1 selected sources' }));
+      await view.user.click(screen.getByRole('button', { name: 'Add selected sources (1)' }));
       await waitFor(() => expect(bindingWrites).toHaveLength(1));
       expect(bindingWrites[0]).toEqual({
         expected_binding_revision: '1',

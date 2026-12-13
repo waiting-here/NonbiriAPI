@@ -1382,7 +1382,7 @@ describe('experimental policy and charity controls', () => {
     await screen.findByRole('heading', { name: 'My models' });
     await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
     await rendered.user.click(await screen.findByRole('checkbox', { name: 'claude-3' }));
-    await rendered.user.click(screen.getByRole('button', { name: 'Add 1 selected sources' }));
+    await rendered.user.click(screen.getByRole('button', { name: 'Add selected sources (1)' }));
     await waitFor(() =>
       expect(lastBody(fetchMock, 'POST', '/api/models/3/bindings/batch-receipt')).toEqual({
         expected_binding_revision: '0',
@@ -1400,7 +1400,7 @@ describe('experimental policy and charity controls', () => {
       }),
     );
     await waitFor(() => expect(bindingReads).toBeGreaterThan(1));
-    expect(screen.getByRole('button', { name: 'Add 1 selected sources' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Add selected sources (1)' })).toBeEnabled();
     expect(
       fetchMock.mock.calls.filter(
         (call) =>

@@ -25,10 +25,12 @@ export function SourcePath({ source }: { source: SourceLabel }) {
           </bdi>
         ) : null}
       </span>
-      <span aria-hidden="true" className="personal-route__arrow">
-        →
+      <span className="personal-route__destination">
+        <span aria-hidden="true" className="personal-route__arrow">
+          →
+        </span>
+        <bdi className="personal-route__upstream core-mono">{source.upstream}</bdi>
       </span>
-      <bdi className="personal-route__upstream core-mono">{source.upstream}</bdi>
     </span>
   );
 }

@@ -809,6 +809,17 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(issue).toBeInViewport({ ratio: 0.9 });
     await expect(rowA.getByText(modelUI.noSource, { exact: true })).toHaveCount(0);
     await expect(rowA.getByText(modelUI.sourcePath, { exact: true })).toBeVisible();
+    // The route can wrap even on a phone where the rest of the form fits.
+    if (locale === 'zh') await page.setViewportSize({ width: 320, height: 844 });
+    const firstRoute = rowA.locator('.personal-route__new .personal-route__source').first();
+    const arrow = await firstRoute.locator('.personal-route__arrow').boundingBox();
+    const upstream = await firstRoute.locator('.personal-route__upstream').boundingBox();
+    if (!arrow || !upstream) throw new Error('Expected the new route to be visible');
+    expect(arrow.x + arrow.width).toBeLessThanOrEqual(upstream.x);
+    const middle = arrow.y + arrow.height / 2;
+    expect(middle).toBeGreaterThanOrEqual(upstream.y);
+    expect(middle).toBeLessThanOrEqual(upstream.y + upstream.height);
+    if (locale === 'zh') await page.setViewportSize({ width: 390, height: 844 });
     await shot('partial');
     await page
       .getByRole('button', { name: c.retryUnfinishedModels.replace('{{count}}', '1'), exact: true })
