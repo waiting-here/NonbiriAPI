@@ -16,7 +16,7 @@
   "automatic": "获取的模型",
   "manual": "手动添加",
   "addManual": "手动添加模型",
-  "emptyEndpoints": "没有匹配的端点。试试调整筛选，或先在「自有服务」添加服务。",
+  "emptyEndpoints": "没有匹配的端点。试试调整筛选，或先在「我的服务」添加服务。",
   "emptyKeys": "此端点暂无匹配的密钥。",
   "emptyModels": "没有匹配的模型。可获取模型列表或手动添加。",
   "managePair": "管理此密钥的模型",

@@ -36,8 +36,8 @@
       "nav": "记录"
     },
     "navigation": {
-      "own": "自有服务",
-      "ownSections": "自有服务",
+      "own": "我的服务",
+      "ownSections": "我的服务",
       "services": "服务",
       "models": "模型"
     },
@@ -1950,8 +1950,8 @@
     },
     "issues": {
       "banner": {
-        "single": "自有服务有 1 个问题待处理。{{summary}}",
-        "multiple": "自有服务有 {{count}} 个问题待处理。",
+        "single": "「我的服务」中有 1 个问题待处理。{{summary}}",
+        "multiple": "「我的服务」中有 {{count}} 个问题待处理。",
         "viewAll": "查看问题"
       },
       "empty": "暂无问题",
@@ -2281,7 +2281,7 @@
         "closed": "关闭"
       },
       "intakeBody": {
-        "open": "从「自有服务」选择已启用的密钥，即可提交捐赠。",
+        "open": "从「我的服务」选择已启用的密钥，即可提交捐赠。",
         "closed": "本站暂停接收新捐赠。你仍可查看和管理已有捐赠。"
       },
       "donationsTitle": "我的捐赠",
@@ -2453,7 +2453,7 @@
         "showAll": "显示全部模型",
         "status": "状态",
         "chooseKeys": "选择要捐赠的密钥",
-        "chooseKeysHelp": "从「自有服务」选择已有密钥。选好后可以逐把设置截止时间。",
+        "chooseKeysHelp": "从「我的服务」选密钥，每把都能单独设置截止时间。",
         "modelSetupHelp": "共享范围包括所选密钥在该协议下支持的全部 API。获批后，管理员或协管可以把它接入公益模型。",
         "openPicker": "选择密钥…",
         "selectionDone": "完成选择",
@@ -2788,7 +2788,7 @@
       "endpoints.deleteKeyBody": "此端点的模型和捐赠不能再用这把密钥。密钥仍保存在服务中，其他端点可以照常使用。",
       "endpoints.wizardTitle": "手动添加服务",
       "endpoints.finishLater": "稍后继续",
-      "endpoints.savedForLater": "服务已保存。以后可以在「自有服务」里添加密钥。",
+      "endpoints.savedForLater": "服务已保存。以后可以在「我的服务」里添加密钥。",
       "endpoints.wizardConnector": "接口格式",
       "endpoints.wizardUrl": "服务地址",
       "endpoints.wizardKey": "密钥",
@@ -2936,7 +2936,7 @@
       "keys.modelName": "模型名",
       "keys.charityModels": "公益模型",
       "keys.ownModels": "我的模型",
-      "keys.savedKey": "在客户端填入创建时保存的完整本站密钥。服务商发的密钥用在「自有服务」里。",
+      "keys.savedKey": "在客户端填入创建时保存的完整本站密钥。服务商发的密钥用在「我的服务」里。",
       "keys.modelHint": "复制完整模型名，保留前缀（如 [公益]）。",
       "keys.showModelNames": "选择模型",
       "keys.changeModel": "更换模型",
@@ -2948,7 +2948,7 @@
       "keys.availableModels": "可用模型",
       "keys.noAvailableModels": "暂无可用模型",
       "keys.emptyCharity": "到「公益」查看各模型的使用条件，或切换到「我的模型」。",
-      "keys.emptyOwn": "先在「自有服务」添加服务并选好模型，或切换到公益模型。",
+      "keys.emptyOwn": "先在「我的服务」添加服务并选好模型，或切换到公益模型。",
       "keys.noMatches": "没有找到匹配的模型",
       "keys.trySearch": "试试更短的名称，或重置搜索。",
       "keys.useModel": "选用",
@@ -3729,7 +3729,7 @@
     },
     "quickstart": {
       "checkResult": "核对结果",
-      "expired": "这次操作已无法查询。先到「自有服务」查找刚才保存的内容，避免重复添加。",
+      "expired": "这次操作已无法查询。先到「我的服务」查找刚才保存的内容，避免重复添加。",
       "secretAgain": "请重新输入刚才那把密钥，继续上次保存。",
       "useExistingRecovery": "从已保存的内容继续"
     },
