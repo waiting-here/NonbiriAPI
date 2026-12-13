@@ -340,6 +340,9 @@
 .review-accounts th {
   font-size: var(--nb-font-size-sm);
   white-space: normal;
+  overflow-wrap: normal;
+  letter-spacing: normal;
+  text-transform: none;
   text-wrap: balance;
 }
 .review-minutes td[data-cell='title'] {
@@ -388,6 +391,7 @@
   flex-shrink: 0;
 }
 @container audit-results (width < 44rem) {
+  .review-minutes,
   .review-accounts {
     container: nb-card-table / inline-size;
   }
