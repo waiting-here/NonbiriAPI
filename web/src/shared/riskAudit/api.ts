@@ -258,6 +258,7 @@ export interface Minute {
   rpm_limit: number;
   concurrency_limit: number;
   coverage: number;
+  streak_use?: string;
   config_revision: number;
   updated_at: number;
 }
@@ -497,6 +498,7 @@ function minute(v: unknown): Minute {
     rpm_limit: num(o.rpm_limit),
     concurrency_limit: num(o.concurrency_limit),
     coverage: num(o.coverage),
+    streak_use: typeof o.streak_use === 'string' ? o.streak_use : undefined,
     config_revision: num(o.config_revision),
     updated_at: num(o.updated_at),
   };

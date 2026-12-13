@@ -202,8 +202,8 @@ test('authenticated browser associations remain review-only across accounts and 
               const scoped = new URL(page.url()).searchParams;
               expect(scoped.get('audit_browser_user')).toBe(first.id);
               expect(scoped.has('audit_browser_q')).toBe(false);
-              await page.getByRole('button', { name: '解除账号限定' }).click();
-              await expect(page.getByRole('button', { name: '解除账号限定' })).toHaveCount(0);
+              await page.getByRole('button', { name: '清除账号筛选' }).click();
+              await expect(page.getByRole('button', { name: '清除账号筛选' })).toHaveCount(0);
             }
           } finally {
             await context.close();

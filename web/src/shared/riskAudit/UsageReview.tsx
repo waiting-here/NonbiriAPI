@@ -147,17 +147,18 @@ function Accounts({
         },
         {
           key: 'coverage',
-          header: c.coverage,
+          header: t('common.auditReview.minuteRows'),
           cell: 'meta',
-          mobileLabel: c.coverage,
+          mobileLabel: t('common.auditReview.minuteRows'),
           render: (row) => (
             <>
               <span>
-                {formatCount(row.complete_minutes).display} /{' '}
-                {formatCount(row.incomplete_minutes).display}
+                {t('common.auditReview.used', { n: formatCount(row.complete_minutes).display })}
               </span>
               <span className="review-account-usage">
-                {c.completed} / {c.incomplete}
+                {t('common.auditReview.excluded', {
+                  n: formatCount(row.incomplete_minutes).display,
+                })}
               </span>
             </>
           ),

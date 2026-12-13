@@ -134,3 +134,61 @@ func TestRiskCandidateUsersRespectSourceWatermark(t *testing.T) {
 	f.exec("UPDATE request_source_facts SET user_id=NULL WHERE user_id=?", source)
 	check(0, at, at+1, nil, 100, both, late)
 }
+
+func TestMinuteEvidenceExplainsExcludedObservations(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Revision = 2
+	valid := Minute{UserID: 5, Epoch: "initial", Kind: "total", RPMLimit: 10, RPMCommitted: 10, ConcurrencyLimit: 1, ConfigRevision: 2}
+	values := make([]Minute, 14)
+	for i := range values {
+		values[i] = valid
+		values[i].Minute = 600 + int64(i)*60
+		values[i].UpdatedAt = values[i].Minute + 60
+	}
+	values[1].ConfigRevision = 1 // Still has coverage=0.
+	values[2].UpdatedAt--
+	values[3].RPMPending = 1
+	values[4].ConcurrencyLimit = 0
+	values[5].Coverage = CoverageDropped
+	values[6].Coverage = CoverageClock
+	values[7].Coverage = CoverageLimitChanged
+	values[8].Epoch = "old"
+	values[9].Minute = values[8].Minute
+	values[10].Kind = "self"
+	values[10].RPMCommitted = 3
+	gaps := map[int64]bool{values[11].Minute: true}
+	summary, criteria := summarizeMinutes(5, values, gaps, cfg, values[13].Minute+30, "self")
+	if summary.CompleteMinutes != 2 || summary.IncompleteMinutes != 11 || summary.RPMCommitted != 3 || summary.HighRPMMinutes != 1 || summary.RPMRisk {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+	evidence, coverage := criteria.evidence(values, false)
+	want := []string{"counted", "earlier_settings", "incomplete", "pending", "missing_limit", "gap", "clock", "limit_changed", "overlap", "overlap", "breakdown", "gap", "counted", "partial_window"}
+	if coverage != "observed_minutes" || len(evidence) != len(want) {
+		t.Fatalf("got %d observations with %q", len(evidence), coverage)
+	}
+	for i, reason := range want {
+		if evidence[i].StreakUse != reason || !reflect.DeepEqual(evidence[i].Minute, values[i]) {
+			t.Errorf("row %d: got %+v, want %s with unchanged evidence", i, evidence[i], reason)
+		}
+	}
+}
+
+func TestMinuteEvidenceKeepsWindowContextWhenClipped(t *testing.T) {
+	values := make([]Minute, 101)
+	for i := range values {
+		at := 600 + int64(i)*60
+		values[i] = Minute{UserID: 5, Epoch: "current", Minute: at, Kind: "total", RPMLimit: 1, ConcurrencyLimit: 1, ConfigRevision: 1, UpdatedAt: at + 60}
+	}
+	// Only one of these two rows survives clipping. Both must stay excluded.
+	values[0].Minute, values[0].Epoch, values[0].UpdatedAt = values[1].Minute, "another", values[1].UpdatedAt
+	summary, criteria := summarizeMinutes(5, values, nil, DefaultConfig(), 7200, "total")
+	if summary.CompleteMinutes != 99 || summary.IncompleteMinutes != 2 {
+		t.Fatal(summary)
+	}
+	for partial, want := range map[bool]string{false: "latest_100_observations", true: "bounded_scan"} {
+		rows, coverage := criteria.evidence(values, partial)
+		if coverage != want || len(rows) != 100 || rows[0].StreakUse != "overlap" || rows[99].StreakUse != "counted" {
+			t.Fatalf("partial=%v coverage=%q rows=%d", partial, coverage, len(rows))
+		}
+	}
+}

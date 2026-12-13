@@ -3146,6 +3146,26 @@ The live account list, saved account results and account detail summaries can in
 
 `GET {prefix}/abuse-audit/users/{id}` and `GET .../access-events` support 20/50/100 rows per page, a fixed `from,to` interval and a source watermark. The response flags changes in source counts. Rules use a revision of the filtered list. A changed revision returns the operator to the first page. Use either page or cursor parameters where both are available. Each read checks the current administrator or steward session and the relevant grants, including after returning to the list. CallerKeys have no audit access.
 
+Each row of `GET {prefix}/abuse-audit/users/{id}` → `minutes` retains its
+recorded `coverage` flags. The read-only `streak_use` field explains how the
+current review treats the row. Only `counted` totals contribute to
+`complete_minutes`. A counted minute may be below the threshold.
+`breakdown` rows describe a single call type and do not enter either total.
+Other rows contribute to `incomplete_minutes` and carry one reason.
+
+| Reason | Why the minute is excluded |
+| --- | --- |
+| `earlier_settings` | The recording and the review use different audit settings revisions. |
+| `partial_window` | The query ends before the minute does. |
+| `overlap`, `gap`, `clock` | Overlapping totals, lost observations or a clock change. |
+| `limit_changed`, `missing_limit` | The applicable limit changed or is unknown. |
+| `pending`, `incomplete` | Calls were unsettled or the record is incomplete. |
+
+The service checks the full set of observations read for the account before
+returning up to 100 detail rows. When the read limit is reached, `bounded_scan`
+takes precedence over `latest_100_observations`. Inspect a narrower interval
+for the remaining records. These labels are calculated at read time.
+
 Risk signals include both personal and charity calls. RPM and concurrency are measured at authoritative admission, associated with the logical request rather than retries; pre-parse observations remain unclassified rather than guessed. Defaults flag at least 80% of the effective user limit for five complete consecutive minutes. Concurrency retains actual occupancy time and peak counts. New total-minute observations additionally store nullable `saturation_micros_millis`: the time integral of the larger light/heavy pool utilization, scaled by 1,000,000 and capped at full utilization. Its range is 0–60,000,000,000 per minute; explicit zero is observed idle. Risk thresholds compare this integral with the configured percentage of a full minute, so one saturated pool remains visible. Historical null values use the previous occupancy-time/effective-limit calculation. Personal/charity category rows do not infer separate pool utilization. Missing coverage, quota changes or unlimited quotas break a sustained chain. Shared-IP defaults are at least three distinct Discord identities over rolling 24 hours. `user_ips` flags one Discord identity using at least three distinct trusted API addresses in a rolling 24-hour window, aggregating its old and current accounts. Risk-audit configuration includes `user_ip_window_hours` (1–720, default 24) and `user_ip_min_ips` (2–1000, default 3). Administrators and stewards with `risk.configure` may change the thresholds. The grant is enabled for level 6 and disabled for level 5 by default; `risk.read` alone permits reading. Existing values are unchanged by upgrade. Client rules use bounded equals/contains/prefix comparisons, at most eight AND clauses per rule and OR across rules, with suspected/confirmed status and evidence notes or links. Rules do not execute scripts or regex. A historical scan match is a review lead, not identity proof, and creates no penalty. The separate administrator-bound live model-call action above and existing configured anti-abuse penalties continue independently.
 
 Auxiliary observation preserves existing responses for exact user-host requests: `GET /v1/models`, `GET /dashboard/billing/subscription`, `GET /dashboard/billing/usage`, their `/v1/dashboard/billing/...` variants, `GET /v1/sub2api/billing`, and `HEAD /v1/chat/completions`. Only a valid CallerKey associates an event with its actual user and generation; rotation/revocation/deletion clears key attribution, and queued writes revalidate it. Unauthenticated, invalid or barred requests contribute only anonymous minute counts, without an IP/header identity record. No query, request body, cookie or Authorization value is captured. These probes do not refresh activity or consume user model-call RPM. The queue is capped at 4,096 and retained authenticated events at one million; dropped coverage is visible. Image background polling and model discovery likewise do not inflate a user's model-call count.

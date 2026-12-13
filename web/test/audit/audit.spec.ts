@@ -411,14 +411,26 @@ async function riskEvidence(page: Page, sustained = true) {
     String(sustained),
   );
   await expect(card.locator('.review-mark').first()).toContainText(sustained ? '5 min' : '0 min');
-  await expect(card.getByText(sustained ? '5 / 0' : '0 / 5', { exact: true })).toBeVisible();
+  await expect(card.getByText(sustained ? 'Used 5' : 'Used 0', { exact: true })).toBeVisible();
+  await expect(
+    card.getByText(sustained ? 'Excluded 0' : 'Excluded 5', { exact: true }),
+  ).toBeVisible();
   const reviewTable = page.locator('.review-accounts');
   await expect
     .poll(() => reviewTable.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
   const listURL = page.url();
   await card.getByRole('button', { name: 'Inspect', exact: true }).click();
-  await expect(page.getByText('Minute observations', { exact: true })).toBeVisible();
+  const observations = page.locator('summary').filter({ hasText: 'Minute observations' });
+  await expect(observations).toBeVisible();
+  await observations.click();
+  const minutes = page.getByRole('table', { name: 'Minute observations', exact: true });
+  await expect(minutes).toBeVisible();
+  await expect(minutes.getByText('Used', { exact: true })).toHaveCount(sustained ? 5 : 0);
+  await expect(minutes.getByText('Earlier settings', { exact: true })).toHaveCount(
+    sustained ? 0 : 5,
+  );
+  await observations.click();
   const model = page.getByLabel('Model', { exact: true });
   if (page.viewportSize()?.width === 390) {
     const refine = page.getByRole('button', { name: 'Filter time, call type and model' });

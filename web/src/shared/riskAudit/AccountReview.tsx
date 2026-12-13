@@ -18,6 +18,7 @@ import { kindLabel, queryOptions, useStamp, type Scope } from './reviewScope';
 import { clearAccount, type ReviewSearch } from './auditWindow';
 
 function Coverage({ value, c }: { value: string; c: RiskCopy }) {
+  const { t } = useTranslation();
   return (
     <p>
       <strong>{c.coverage}: </strong>
@@ -29,7 +30,7 @@ function Coverage({ value, c }: { value: string; c: RiskCopy }) {
           source_page: c.sourcePage,
           candidate_page: c.candidatePage,
           authenticated_logical_calls: c.authenticatedCalls,
-          bounded_scan: c.partial,
+          bounded_scan: t('common.auditReview.bounded'),
         } as Record<string, string>
       )[value] ?? c.partial}
     </p>
@@ -66,6 +67,20 @@ function Samples({ value, c }: { value: Stats; c: RiskCopy }) {
 function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
   const { t } = useTranslation();
   const stamp = useStamp();
+  const streak = new Map([
+    ['counted', t('common.auditReview.streak.counted')],
+    ['breakdown', t('common.auditReview.streak.breakdown')],
+    ['earlier_settings', t('common.auditReview.streak.earlier_settings')],
+    ['partial_window', t('common.auditReview.streak.partial_window')],
+    ['overlap', t('common.auditReview.streak.overlap')],
+    ['gap', t('common.auditReview.streak.gap')],
+    ['clock', t('common.auditReview.streak.clock')],
+    ['limit_changed', t('common.auditReview.streak.limit_changed')],
+    ['pending', t('common.auditReview.streak.pending')],
+    ['missing_limit', t('common.auditReview.streak.missing_limit')],
+    ['incomplete', t('common.auditReview.streak.incomplete')],
+  ]);
+  const streakCheck = t('common.auditReview.streakCheck');
   return (
     <>
       <Card className="review-stats">
@@ -73,6 +88,7 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
         <Coverage value={detail.coverage} c={c} />
 
         <Fold title={c.minutes} plain lazy>
+          <p>{t('common.auditReview.streakHelp')}</p>
           <DataTable
             caption={c.minutes}
             rows={detail.minutes}
@@ -116,11 +132,12 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
                 render: (m) => `${m.rpm_limit || c.unknown} / ${m.concurrency_limit || c.unknown}`,
               },
               {
-                key: 'coverage',
-                header: c.coverage,
+                key: 'streak_use',
+                header: streakCheck,
                 cell: 'meta',
-                mobileLabel: c.coverage,
-                render: (m) => (m.coverage === 0 ? c.completed : `${c.partial} (${m.coverage})`),
+                mobileLabel: streakCheck,
+                render: (m) =>
+                  streak.get(m.streak_use ?? '') ?? t('common.auditReview.streak.unknown'),
               },
             ]}
           />
