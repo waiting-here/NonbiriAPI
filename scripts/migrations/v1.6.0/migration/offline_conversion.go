@@ -229,20 +229,20 @@ func auditSource(ctx context.Context, read *sql.DB, codec *secret.Vault, source 
 		if err := checkpoint.step(ctx, "audit", "gateway_capabilities", "gateway_model_capabilities", "Gateway capability declarations", gatewayChanges, func() error { return auditGatewayModelCapabilities(ctx, read, gatewayChanges) }); err != nil {
 			return err
 		}
-		if err := step("saved_games", "lake_notes_casts", "saved games and settings", func() error {
-			return transaction(func(tx *sql.Tx) error {
-				if err := processLakeStorage(ctx, tx, false); err != nil {
-					return err
-				}
-				// Whale Haven was introduced in schema 55.
-				if source == SourceSchemaVersion {
-					return nil
-				}
-				return migrateWhaleSettings(ctx, tx, false)
-			})
-		}); err != nil {
-			return err
-		}
+	}
+	if err := step("saved_games", "lake_notes_casts", "saved games and settings", func() error {
+		return transaction(func(tx *sql.Tx) error {
+			if err := processLakeStorage(ctx, tx, false, source < 63); err != nil {
+				return err
+			}
+			// Whale Haven was introduced in schema 55.
+			if source == SourceSchemaVersion || source >= 63 {
+				return nil
+			}
+			return migrateWhaleSettings(ctx, tx, false)
+		})
+	}); err != nil {
+		return err
 	}
 	return step("source_controls", "", "source configuration validation", func() error { return validateSourceControls(ctx, read, codec, source) })
 }
@@ -348,6 +348,23 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 			return err
 		}
 	}
+	if err := offlineStep(ctx, "migration", 64, "dispatch_claims", "retire duplicate indexes and limit recovery queues to live records", func() error {
+		_, err := tx.ExecContext(ctx, retireIndexes)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 64, "donation_usage_reservations", "pack donation cursors and build ordered indexes", func() error {
+		_, err := tx.ExecContext(ctx, copyDonationUsage+db.MaintenanceIndexes)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 64, "lake_notes_casts", "compact lake checkpoints without advancing play", func() error {
+		return processLakeStorage(ctx, tx, true, source < 63)
+	}); err != nil {
+		return err
+	}
 	// No historical usage can be inferred from a last-seen timestamp.
 	if err := offlineStep(ctx, "migration", 64, "credit_fund", "start tracking new community receipts", func() error {
 		// Widen the two checks in place. No row format changes and no
@@ -366,6 +383,46 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}
 	if err := offlineStep(ctx, "migration", 64, "audience_days", "create daily participation tables", func() error {
 		_, err := tx.ExecContext(ctx, db.AudienceSchema)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 64, "risk_audit_minutes", "group retained risk observations and enable capacity alerts", func() error {
+		if err := replaceReleasedChecks(ctx, tx, releasedTableChecks{
+			"admin_alerts", "e9c18cf07ee2a71c65ae49907a6559332692bc20916f261fc4798c283392a8b5",
+			[][2]string{{"'account_deleted'", "'account_deleted','risk_minute_capacity'"}},
+		}); err != nil {
+			return err
+		}
+		return migrateRiskMinutes(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 64, "charity_reservations", "retain settled charity receipts independently of request history", func() error {
+		// No column, index, row or timestamp changes. Terminal requests
+		// from every source use the same online retention pass.
+		if err := replaceReleasedChecks(ctx, tx, releasedTableChecks{
+			"charity_reservations", "d30e64a9a42c977014899a1963cab63ee3d67cdc23f1a8ac1376f4ee7e3fe9e0",
+			[][2]string{{"logical_request_id TEXT NOT NULL UNIQUE REFERENCES logical_requests(id) ON DELETE CASCADE CHECK(length(logical_request_id)", "logical_request_id TEXT NOT NULL UNIQUE CHECK(length(logical_request_id)"}},
+		}); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, db.RequestReceiptSchema)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 64, "dispatch_claims", "allow account deletion after a donor reward was posted", func() error {
+		if err := replaceReleasedChecks(ctx, tx, releasedTableChecks{
+			"dispatch_claims", "b680d8e2188322809da034a41c58661334cac5b7c25e1e8fe0c8b31fdd4e18f8",
+			[][2]string{{
+				"donor_reward_state='posted' AND donor_reward_actual_milli>0 AND receiver_user_id IS NOT NULL)",
+				"donor_reward_state='posted' AND donor_reward_actual_milli>0)",
+			}},
+		}); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, db.DispatchRewardSchema)
 		return err
 	}); err != nil {
 		return err
@@ -394,6 +451,11 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "credit_operation_assets", "rekey retained asset lookups by ledger sequence", func() error {
+		return rekeyCreditOperationAssets(ctx, tx)
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "credit_wallet_history", "index retained wallet entries", func() error {
 		// Read entries in their physical primary-key order. Only owned nonzero lines
 		// probe the covering operation index, in the same operation-ID order.
@@ -403,7 +465,7 @@ INSERT INTO credit_wallet_history(account_id,ledger_seq,line_no,created_at,kind,
  FROM credit_entries e CROSS JOIN credit_operations o INDEXED BY idx_credit_operations_history ON o.id=e.operation_id
  WHERE e.account_kind_snapshot='user' AND e.account_id IS NOT NULL AND e.delta_sign<>0
  ORDER BY e.operation_id,e.line_no;
-DROP INDEX idx_credit_entries_history;`)
+DROP INDEX idx_credit_operations_history;`)
 		return err
 	}); err != nil {
 		return err
@@ -443,11 +505,6 @@ DROP INDEX idx_credit_entries_history;`)
 }
 
 func migrateThrough63(ctx context.Context, tx *sql.Tx, database *sql.DB, codec *secret.Vault) error {
-	if err := offlineStep(ctx, "migration", 63, "lake_notes_casts", "saved lake checkpoints and operation receipts", func() error {
-		return MigrateLakeStorage(ctx, tx)
-	}); err != nil {
-		return err
-	}
 	if err := offlineStep(ctx, "migration", 63, "game_duel_sessions", "retired Likes matches and refunds", func() error { return retireLikes(ctx, tx, true) }); err != nil {
 		return err
 	}

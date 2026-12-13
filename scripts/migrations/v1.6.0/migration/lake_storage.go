@@ -1,7 +1,6 @@
 package migration
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -74,7 +73,7 @@ func decodeLakeCheckpoint(identity, phase string, tick uint64, raw []byte) (rule
 				delete(snapshot, "legacyBarbedFollow")
 				object["rules_id"] = rules.RulesID
 			}
-			if c, err := checkpoint.DecodeObject(object); err == nil {
+			if c, err := decodeReleasedCastObject(object); err == nil {
 				if identity != rules.RulesID {
 					c.Snapshot.FollowHooks = sourceFollowHooks(identity, c.Plan.FishKind, c.Snapshot.Effects.BarbedCount, legacy)
 				}
@@ -124,10 +123,10 @@ func decodeLakeCheckpoint(identity, phase string, tick uint64, raw []byte) (rule
 // MigrateLakeStorage runs inside the stopped-database conversion transaction.
 // Keyset pages cap memory even for an installation with a long cast history.
 func MigrateLakeStorage(ctx context.Context, tx *sql.Tx) error {
-	return processLakeStorage(ctx, tx, true)
+	return processLakeStorage(ctx, tx, true, true)
 }
 
-func processLakeStorage(ctx context.Context, tx *sql.Tx, apply bool) error {
+func processLakeStorage(ctx context.Context, tx *sql.Tx, apply, projectReceipts bool) error {
 	type rewrite struct {
 		id       string
 		snapshot []byte
@@ -139,7 +138,7 @@ func processLakeStorage(ctx context.Context, tx *sql.Tx, apply bool) error {
 	defer readPage.Close()
 	var update *sql.Stmt
 	if apply {
-		update, err = tx.PrepareContext(ctx, "UPDATE lake_notes_casts SET storage_version=2,rules_id=?,snapshot=? WHERE id=?")
+		update, err = tx.PrepareContext(ctx, "UPDATE lake_notes_casts SET storage_version=?,rules_id=?,snapshot=? WHERE id=?")
 		if err != nil {
 			return err
 		}
@@ -198,9 +197,7 @@ func processLakeStorage(ctx context.Context, tx *sql.Tx, apply bool) error {
 				if err != nil {
 					break
 				}
-				if version != 2 || identity != rules.RulesID || !bytes.Equal(canonical, raw) {
-					changes = append(changes, rewrite{after, canonical})
-				}
+				changes = append(changes, rewrite{after, canonical})
 			}
 			count++
 		}
@@ -208,7 +205,7 @@ func processLakeStorage(ctx context.Context, tx *sql.Tx, apply bool) error {
 			return err
 		}
 		for _, c := range changes {
-			if _, err := update.ExecContext(ctx, rules.RulesID, c.snapshot, c.id); err != nil {
+			if _, err := update.ExecContext(ctx, checkpoint.Version, rules.RulesID, c.snapshot, c.id); err != nil {
 				return err
 			}
 		}
@@ -239,7 +236,7 @@ func processLakeStorage(ctx context.Context, tx *sql.Tx, apply bool) error {
 	if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
 		return err
 	}
-	if err := processLakeReceipts(ctx, tx, apply); err != nil {
+	if err := processLakeReceipts(ctx, tx, apply, projectReceipts); err != nil {
 		return err
 	}
 	if !apply {

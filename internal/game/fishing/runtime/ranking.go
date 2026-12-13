@@ -141,15 +141,12 @@ func (service *Service) expireRankFactsInTx(ctx context.Context, tx *sql.Tx, que
 	}
 }
 
-// cleanupTerminalBatches enforces the independent 30-day batch/outcome
-// retention window. Reserved batches are never selected; best rows retain
-// their denormalized safe snapshot through the schema's composite SET NULL.
 // The table constraint makes settled_at NULL for every reserved batch. A
 // time-only candidate predicate therefore uses the existing covering index.
 const terminalBatchCandidatesSQL = `SELECT id FROM game_fishing_batches WHERE settled_at<=? ORDER BY settled_at,id LIMIT ?`
 
 func (service *Service) cleanupTerminalBatches(ctx context.Context, now int64) (processed int, resultErr error) {
-	cutoff := now - int64(rankWindow/time.Second)
+	cutoff := batchCutoff(now)
 	// The worker polls every second. An empty expiry queue needs no writer;
 	// candidates are selected again in the write transaction when work is due.
 	var due bool
@@ -164,43 +161,29 @@ func (service *Service) cleanupTerminalBatches(ctx context.Context, now int64) (
 		return 0, classifyDB(err)
 	}
 	defer func() { finish(resultErr) }()
-	rows, err := tx.QueryContext(ctx, terminalBatchCandidatesSQL, cutoff, workerBatchSize)
+	processed, err = deleteTerminalBatches(ctx, tx, cutoff, workerBatchSize)
 	if err != nil {
-		return 0, classifyDB(err)
-	}
-	ids := make([]string, 0, workerBatchSize)
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, classifyDB(err)
-		}
-		ids = append(ids, id)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return 0, classifyDB(err)
-	}
-	if err = rows.Close(); err != nil {
-		return 0, classifyDB(err)
-	}
-	for _, id := range ids {
-		result, deleteErr := tx.ExecContext(ctx, `DELETE FROM game_fishing_batches WHERE id=? AND state IN ('committed','released') AND settled_at<=?`, id, cutoff)
-		if deleteErr != nil {
-			return 0, classifyDB(deleteErr)
-		}
-		changed, rowsErr := result.RowsAffected()
-		if rowsErr != nil {
-			return 0, classifyDB(rowsErr)
-		}
-		if changed != 1 {
-			return 0, ErrConflict
-		}
+		return 0, err
 	}
 	if err = tx.Commit(); err != nil {
 		return 0, classifyDB(err)
 	}
-	return len(ids), nil
+	return processed, nil
+}
+
+// The periodic worker and the lifecycle sweep share the same ordered expiry
+// range. A composite SET NULL keeps the best catch after its batch expires.
+func deleteTerminalBatches(ctx context.Context, tx *sql.Tx, cutoff int64, limit int) (int, error) {
+	result, err := tx.ExecContext(ctx, `DELETE FROM game_fishing_batches
+WHERE id IN (`+terminalBatchCandidatesSQL+`)`, cutoff, limit)
+	if err != nil {
+		return 0, classifyDB(err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, classifyDB(err)
+	}
+	return int(n), nil
 }
 
 func expireOneFact(ctx context.Context, tx *sql.Tx, fact expiringFact) error {

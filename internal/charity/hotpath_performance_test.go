@@ -9,6 +9,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 )
 
 // The stored result backlog is synthetic; the schema, driver and folding code
@@ -30,8 +31,8 @@ func TestFoldPerformanceSample(t *testing.T) {
 			}
 			tx := beginTestTx(t, e.store.DB())
 			for sequence := int64(1); sequence <= count; sequence++ {
-				_, err = tx.Exec(`INSERT INTO donation_usage_reservations(claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,price_actual_milli,reward_actual_milli,calls_reserved,calls_actual,tokens_reserved,tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin)
-VALUES(?,?,?,?,0,0,0,0,0,0,0,0,0,'committed',?,?,'upstream_failure','upstream_protocol')`, mustOpaqueID(t, "clm_"), e.donationKey, one, u128Blob(t, sequence), charityTestNow, charityTestNow+sequence)
+				_, err = tx.Exec(`INSERT INTO donation_usage_reservations(claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,price_actual_milli,reward_actual_milli,calls_reserved,calls_actual,tokens_reserved,tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin)
+VALUES(?,?,?,?,0,0,0,0,0,0,0,0,0,'committed',?,?,'upstream_failure','upstream_protocol')`, mustOpaqueID(t, "clm_"), e.donationKey, donorreceipt.OrderKey(generation), donationSequenceKey(t, sequence), charityTestNow, charityTestNow+sequence)
 				if err != nil {
 					t.Fatal(err)
 				}

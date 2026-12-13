@@ -256,10 +256,21 @@ clock. Background workers use the same observer as requests.
 `operation.lifecycle_retention` cover the complete operation, including waits
 and multiple transactions; they do not measure one continuous connection hold.
 Lifecycle passes also expose `operation.lifecycle_recovery.<domain>` and
-`operation.lifecycle_retention.<domain>` using fixed domain names. These include
-all batches and pool waits for that domain, rather than attributing their whole
-elapsed time to the writer. Worker checkpoints and legal-hold batches separately
-measure actual connection acquisition and holding time.
+`operation.lifecycle_retention.<domain>` using fixed domain names. Domain timing
+adds up the domain's own batches and pool waits. It excludes other domains'
+turns. Worker checkpoints and legal-hold batches separately measure connection
+acquisition and holding time.
+
+During a backlog, cleanup takes turns across domains and checks for due
+recovery work every 30 seconds between batches. All batches in one cleanup
+pass use the same cutoff. A successful pass schedules the next one six hours
+from that cutoff. Success and recovery times reflect when the pass finishes.
+Temporary errors retry 30 seconds after the pass finishes. Repeated failures
+double the delay up to one hour. For a paused domain, inspect **Alerts**, fix
+the reported consistency problem and resume cleanup there. Marking an alert
+resolved leaves the schedule unchanged. A successful full pass closes the
+open cleanup alert.
+
 Lake operations also expose fixed `phase.<phase>.<operation>` rows for
 request preparation, authorization, configuration, profile reads, rules, encoding, writes,
 idempotency, active-action recording, response projection and commit.

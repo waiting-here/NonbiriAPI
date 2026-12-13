@@ -325,8 +325,9 @@ func TestHintHTTPStrictBodyAndLegacyZeroProjection(t *testing.T) {
 		t.Fatal(recorder.Code, recorder.Body.String())
 	}
 	legacy, legacyBinding := f.seedUser("legacy", testFunding)
-	old, err := f.service.startLegacy(context.Background(), StartInput{UserID: legacy, Spec: "6x8", IdempotencyKey: f.key(7510)})
-	if err != nil || old.State.OpportunitiesInitial != 0 || old.State.OpportunitiesRemaining != 0 {
+	oldID := f.oldBoard(legacy)
+	old, err := f.service.Read(t.Context(), ReadInput{UserID: legacy, SessionBinding: legacyBinding})
+	if err != nil || old.State == nil || old.State.SessionID != oldID || old.State.OpportunitiesInitial != 0 || old.State.OpportunitiesRemaining != 0 {
 		t.Fatal(old, err)
 	}
 	if _, err := f.service.RenewLease(context.Background(), LeaseInput{UserID: legacy, SessionBinding: legacyBinding, SessionID: old.State.SessionID, LeaseID: f.mustID("gle_")}); err != nil {

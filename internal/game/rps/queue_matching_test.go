@@ -274,7 +274,8 @@ func TestMatchCapacityFailureKeepsAllQueuesReserved(t *testing.T) {
 		t.Fatal(err)
 	}
 	reserved, err := db.DecodeU128(reservedRaw)
-	if err != nil || reserved.Decimal() != "3" {
+	// Each player still holds a refund slot and a first-task slot.
+	if err != nil || reserved.Decimal() != "6" || fixture.scalar("SELECT COUNT(*) FROM game_onboarding_holds") != 3 {
 		t.Fatalf("reserved future rows=%s err=%v", reserved.Decimal(), err)
 	}
 }

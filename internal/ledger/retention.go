@@ -18,7 +18,7 @@ type RetentionResult struct {
 
 type retentionOperation struct {
 	id, source, sourceID string
-	seq, at              int64
+	seq                  int64
 	compacted            bool
 }
 
@@ -33,19 +33,21 @@ func RetainDetails(ctx context.Context, store *db.Store, now int64, limit int) (
 }
 
 func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit int) (RetentionResult, error) {
-	var eligible, ready bool
+	var ready bool
+	var next sql.NullInt64
 	var through, projected int64
 	err := read.QueryRowContext(ctx, `SELECT c.through_seq,a.last_ledger_seq,
- EXISTS(SELECT 1 FROM (SELECT created_at FROM credit_operations WHERE ledger_seq>c.through_seq AND ledger_seq<=a.last_ledger_seq ORDER BY ledger_seq LIMIT 1) WHERE created_at<=?),
+ (SELECT created_at FROM credit_operations WHERE ledger_seq=c.through_seq+1 AND ledger_seq<=a.last_ledger_seq),
  EXISTS(SELECT 1 FROM credit_retention_work WHERE hold_id IS NULL)
- FROM credit_compaction c JOIN economy_audit_checkpoint a ON a.id=1 WHERE c.id=1`, now-DetailRetentionSeconds).Scan(&through, &projected, &eligible, &ready)
+ FROM credit_compaction c JOIN economy_audit_checkpoint a ON a.id=1 WHERE c.id=1`).Scan(&through, &projected, &next, &ready)
 	if err != nil {
 		return RetentionResult{}, err
 	}
-	if through > projected {
+	if through > projected || through < projected && !next.Valid {
 		return RetentionResult{}, ErrInvariant
 	}
-	if !eligible && !ready {
+	cutoff := now - DetailRetentionSeconds
+	if (!next.Valid || next.Int64 > cutoff) && !ready {
 		return RetentionResult{}, nil
 	}
 	tx, err := write.BeginTx(ctx, nil)
@@ -64,39 +66,30 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 	if through > projected {
 		return RetentionResult{}, ErrInvariant
 	}
-	batch, err := retentionBatch(ctx, tx, `SELECT id,ledger_seq,created_at,source_type,source_id,compacted FROM credit_operations WHERE ledger_seq>? AND ledger_seq<=? ORDER BY ledger_seq LIMIT ?`, through, projected, limit)
+	due, err := dueOperations(ctx, tx, through, projected, cutoff, limit)
 	if err != nil {
 		return RetentionResult{}, err
 	}
-	cutoff := now - DetailRetentionSeconds
-	count := 0
-	for _, operation := range batch {
-		if operation.at > cutoff {
-			break
+	if len(due) > 0 {
+		if err := loadLedgerEntries(ctx, tx, due); err != nil {
+			return RetentionResult{}, err
 		}
-		if operation.seq != through+1 || operation.compacted {
-			return RetentionResult{}, ErrInvariant
+		for _, result := range due {
+			before = max(before, result.CreatedAt+1)
 		}
-		through = operation.seq
-		before = max(before, operation.at+1)
-		count++
-	}
-	if count > 0 {
+		through = due[len(due)-1].LedgerSeq
 		// The compaction triggers check this watermark. It rolls back with
 		// the balances and details if any operation in the batch fails.
 		if _, err = tx.ExecContext(ctx, `UPDATE credit_compaction SET through_seq=?,details_before=? WHERE id=1`, through, before); err != nil {
 			return RetentionResult{}, err
 		}
 		balances := make(map[int64]Amount)
-		for _, operation := range batch[:count] {
-			result, err := loadResult(ctx, tx, operation.id)
-			if err != nil {
-				return RetentionResult{}, err
-			}
+		for _, result := range due {
 			if err = addOpeningBalances(ctx, tx, balances, result); err != nil {
 				return RetentionResult{}, err
 			}
-			if err = compactOperation(ctx, tx, operation); err != nil {
+			op := retentionOperation{id: result.OperationID, seq: result.LedgerSeq, source: result.SourceType, sourceID: result.SourceID}
+			if err = compactOperation(ctx, tx, op); err != nil {
 				return RetentionResult{}, err
 			}
 		}
@@ -108,11 +101,9 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 		if err = tx.Commit(); err != nil {
 			return RetentionResult{}, err
 		}
-		return RetentionResult{Processed: count, More: true}, nil
+		return RetentionResult{Processed: len(due), More: true}, nil
 	}
-	batch, err = retentionBatch(ctx, tx, `SELECT o.id,o.ledger_seq,o.created_at,o.source_type,o.source_id,o.compacted
- FROM credit_retention_work w JOIN credit_operations o ON o.ledger_seq=w.ledger_seq
- WHERE w.hold_id IS NULL ORDER BY w.ledger_seq LIMIT ?`, limit)
+	batch, err := retentionRechecks(ctx, tx, limit)
 	if err != nil {
 		return RetentionResult{}, err
 	}
@@ -133,8 +124,41 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 	return RetentionResult{Processed: len(batch), More: len(batch) == limit}, nil
 }
 
-func retentionBatch(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]retentionOperation, error) {
-	rows, err := tx.QueryContext(ctx, query, args...)
+// Read one contiguous prefix. A later operation may carry an older timestamp,
+// but it cannot enter the opening balance ahead of an unexpired predecessor.
+func dueOperations(ctx context.Context, tx *sql.Tx, through, projected, cutoff int64, limit int) ([]Result, error) {
+	rows, err := tx.QueryContext(ctx, selectLedgerOperation+`
+WHERE ledger_seq>? AND ledger_seq<=? ORDER BY ledger_seq LIMIT ?`, through, projected, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var due []Result
+	for rows.Next() {
+		op, err := scanLedgerOperation(rows)
+		if errors.Is(err, ErrConflict) {
+			// A compacted header must never be ahead of the opening balance.
+			return nil, ErrInvariant
+		}
+		if err != nil {
+			return nil, err
+		}
+		if op.CreatedAt > cutoff {
+			break
+		}
+		if op.LedgerSeq != through+1 {
+			return nil, ErrInvariant
+		}
+		through = op.LedgerSeq
+		due = append(due, op)
+	}
+	return due, rows.Err()
+}
+
+func retentionRechecks(ctx context.Context, tx *sql.Tx, limit int) ([]retentionOperation, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.ledger_seq,o.source_type,o.source_id,o.compacted
+ FROM credit_retention_work w JOIN credit_operations o ON o.ledger_seq=w.ledger_seq
+ WHERE w.hold_id IS NULL ORDER BY w.ledger_seq LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +166,7 @@ func retentionBatch(ctx context.Context, tx *sql.Tx, query string, args ...any) 
 	var batch []retentionOperation
 	for rows.Next() {
 		var o retentionOperation
-		if err := rows.Scan(&o.id, &o.seq, &o.at, &o.source, &o.sourceID, &o.compacted); err != nil {
+		if err := rows.Scan(&o.id, &o.seq, &o.source, &o.sourceID, &o.compacted); err != nil {
 			return nil, err
 		}
 		batch = append(batch, o)

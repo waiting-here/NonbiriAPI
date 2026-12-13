@@ -97,30 +97,7 @@ CREATE TABLE charity_request_outcomes (
 CREATE INDEX idx_charity_outcomes_model_time ON charity_request_outcomes(model_id,completed_at,request_log_id);
 `
 
-const riskAuditSchema = `
-CREATE TABLE risk_audit_minutes (
- epoch TEXT NOT NULL CHECK(length(epoch) BETWEEN 1 AND 64),
- user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
- minute INTEGER NOT NULL CHECK(minute>=0 AND minute%60=0),
- call_kind TEXT NOT NULL CHECK(call_kind IN ('total','self','charity','unclassified')),
- rpm_committed INTEGER NOT NULL DEFAULT 0 CHECK(rpm_committed>=0),
- rpm_released INTEGER NOT NULL DEFAULT 0 CHECK(rpm_released>=0),
- rpm_pending INTEGER NOT NULL DEFAULT 0 CHECK(rpm_pending>=0),
- rpm_denied INTEGER NOT NULL DEFAULT 0 CHECK(rpm_denied>=0),
- concurrency_denied INTEGER NOT NULL DEFAULT 0 CHECK(concurrency_denied>=0),
- occupancy_millis INTEGER NOT NULL DEFAULT 0 CHECK(occupancy_millis>=0),
- peak INTEGER NOT NULL DEFAULT 0 CHECK(peak>=0),
- rpm_limit INTEGER,
- concurrency_limit INTEGER,
- coverage INTEGER NOT NULL DEFAULT 0 CHECK(coverage>=0),
- config_revision INTEGER NOT NULL CHECK(config_revision>=1),
- updated_at INTEGER NOT NULL CHECK(updated_at>=minute),
- PRIMARY KEY(epoch,user_id,minute,call_kind),
- CHECK(rpm_limit IS NULL OR rpm_limit>0),
- CHECK(concurrency_limit IS NULL OR concurrency_limit>0)
-) STRICT;
-CREATE INDEX idx_risk_minutes_user_time ON risk_audit_minutes(user_id,minute,call_kind);
-CREATE INDEX idx_risk_minutes_retention ON risk_audit_minutes(minute,user_id);
+const riskAuditSchema = RiskMinuteTable + RiskMinuteRetentionIndex + `
 CREATE TABLE risk_audit_gaps (
  epoch TEXT NOT NULL CHECK(length(epoch) BETWEEN 1 AND 64),
  minute INTEGER NOT NULL CHECK(minute>=0 AND minute%60=0),

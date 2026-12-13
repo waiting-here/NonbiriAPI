@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/receipt"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 )
 
@@ -119,6 +120,26 @@ func projectLakeReceipt(raw []byte) ([]byte, error) {
 	return projected, err
 }
 
-func processLakeReceipts(ctx context.Context, tx *sql.Tx, apply bool) error {
-	return processStoredReceipts(ctx, tx, "lake_notes", time.Now().Unix(), apply, projectLakeReceipt)
+func processLakeReceipts(ctx context.Context, tx *sql.Tx, apply, projectRules bool) error {
+	// Schema 63 already has the current rules. Keep these replies opaque and
+	// skip even reading them during a dry run.
+	if !apply && !projectRules {
+		return nil
+	}
+	return processStoredReceipts(ctx, tx, "lake_notes", time.Now().Unix(), apply, func(raw []byte) ([]byte, error) {
+		if projectRules {
+			projected, err := projectLakeReceipt(raw)
+			if err != nil || !apply {
+				return projected, err
+			}
+			if projected != nil {
+				return receipt.Pack(projected), nil
+			}
+		}
+		packed := receipt.Pack(raw)
+		if len(packed) == len(raw) {
+			return nil, nil
+		}
+		return packed, nil
+	})
 }

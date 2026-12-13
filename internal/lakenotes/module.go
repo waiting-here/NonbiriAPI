@@ -54,7 +54,7 @@ func (s *Service) Module() *host.Module {
 			return out, err
 		},
 		ExportTx: func(ctx context.Context, tx *sql.Tx, user, now int64, limit int) (any, host.Finalizer, error) {
-			out, err := s.ExportUserTx(ctx, tx, user, limit)
+			out, err := s.ExportUserTx(ctx, tx, user, now, limit)
 			return out, nil, err
 		},
 		PrepareDeleteTx: s.PrepareDeleteTx,

@@ -48,7 +48,7 @@ func testCompatibleActiveCast(t *testing.T, savedRulesID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.database.Exec("UPDATE lake_notes_casts SET rules_id=?,snapshot=? WHERE id=?", savedRulesID, raw, id); err != nil {
+	if _, err = f.database.Exec("UPDATE lake_notes_casts SET storage_version=2,rules_id=?,snapshot=? WHERE id=?", savedRulesID, raw, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.database.Exec("UPDATE lake_notes_profiles SET rules_id=? WHERE user_id=?", savedRulesID, f.user); err != nil {

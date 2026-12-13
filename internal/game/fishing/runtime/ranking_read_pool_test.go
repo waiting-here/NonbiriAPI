@@ -13,7 +13,7 @@ func TestFishingLeaderboardReadSnapshotsDoNotBlockWriter(t *testing.T) {
 	public := fixture.seedUser("snapshot-public", fixtureFunding)
 	banned := fixture.seedUser("snapshot-banned", fixtureFunding)
 	for index, userID := range []int64{public, banned} {
-		if _, _, err := fixture.service.startLegacy(t.Context(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(460 + index)}); err != nil {
+		if _, _, err := fixture.service.StartFishing(t.Context(), quotedStart(userID, "worm", 1, validTestKey(460+index))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -166,7 +166,7 @@ func TestFishingLeaderboardCanceledReadReleasesPool(t *testing.T) {
 func TestFishingRankExpirySkipsWriterUntilFactsAreDue(t *testing.T) {
 	f := newGameFixture(t, &scriptedSource{})
 	user := f.seedUser("expiry-reader", fixtureFunding)
-	result, _, err := f.service.startLegacy(t.Context(), StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(480)})
+	result, _, err := f.service.StartFishing(t.Context(), quotedStart(user, "worm", 1, validTestKey(480)))
 	if err != nil {
 		t.Fatal(err)
 	}

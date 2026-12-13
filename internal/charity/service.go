@@ -24,6 +24,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/credits"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
@@ -379,9 +380,9 @@ WHERE id=? AND endpoint_key_id=? AND ended_at IS NULL
 		return claim.CharityReservation{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO donation_usage_reservations(
-claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at,input_tokens_reserved,output_tokens_reserved,upstream_model_id)
-VALUES(?,?,?,?,?,?,?,'reserved',?,?,?,?)`, input.ClaimID, row.donationKeyID, db.EncodeU128(generation),
-		db.EncodeU128(claimSeq), priceReserve, 1, row.tokenReserve, input.ClaimedAt, tokenBudget.Reservation.Input, tokenBudget.Reservation.Output, input.UpstreamModelID); err != nil {
+claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at,input_tokens_reserved,output_tokens_reserved,upstream_model_id)
+VALUES(?,?,?,?,?,?,?,'reserved',?,?,?,?)`, input.ClaimID, row.donationKeyID, donorreceipt.OrderKey(generation),
+		donorreceipt.OrderKey(claimSeq), priceReserve, 1, row.tokenReserve, input.ClaimedAt, tokenBudget.Reservation.Input, tokenBudget.Reservation.Output, input.UpstreamModelID); err != nil {
 		return claim.CharityReservation{}, fmt.Errorf("charity: persist claim reservation: %w", err)
 	}
 
@@ -1108,8 +1109,8 @@ FROM donation_keys WHERE id=?`, keyID).Scan(&currentGenerationBlob, &nextFoldBlo
 	rows, err := tx.QueryContext(ctx, `SELECT claim_id,claim_seq,state,protocol_success,streak_disposition,failure_origin,
 NOT EXISTS(SELECT 1 FROM dispatch_service_health h WHERE h.claim_id=donation_usage_reservations.claim_id)
 FROM donation_usage_reservations
-WHERE donation_key_id=? AND streak_generation=? AND claim_seq>=? ORDER BY claim_seq`,
-		keyID, db.EncodeU128(generation), db.EncodeU128(next))
+WHERE donation_key_id=? AND generation_key=? AND sequence_key>=? ORDER BY sequence_key`,
+		keyID, donorreceipt.OrderKey(generation), donorreceipt.OrderKey(next))
 	if err != nil {
 		return fmt.Errorf("charity: read streak results: %w", err)
 	}

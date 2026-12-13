@@ -34,8 +34,10 @@ func TestRequestRecoveryUsesStateIndexAndPreservesOrder(t *testing.T) {
 		}
 		rows.Close()
 		plan := strings.Join(details, "\n")
-		if !strings.Contains(plan, "USING COVERING INDEX idx_logical_requests_state (state=?)") ||
-			strings.Contains(plan, "SCAN r") || strings.Contains(plan, "SCAN logical_requests") {
+		if !strings.Contains(plan, "USING COVERING INDEX idx_logical_requests_state") ||
+			strings.Contains(plan, "TEMP B-TREE") ||
+			(query == requestRecoveryCandidateSQL && !strings.Contains(plan, "SEARCH c USING")) ||
+			(query == claimRecoveryPendingSQL && !strings.Contains(plan, "USING COVERING INDEX idx_dispatch_claims_due")) {
 			t.Fatalf("recovery scans terminal history:\n%s", plan)
 		}
 	}

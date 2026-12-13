@@ -10,13 +10,12 @@ import (
 
 func restoreSchema43LayoutForTest(t *testing.T, database *sql.DB) {
 	t.Helper()
-	restoreSchema44LayoutForTest(t, database)
 	old := strings.Replace(fixtureddl.CharityLogCoveringIndexSQL, ",id,started_at)", ",id)", 1)
 	hostileMustExec(t, database, "DROP INDEX idx_request_logs_charity_model;"+old)
 	assertRetainedManifest(t, database, fixtureddl.Schema43ManifestHash)
 }
 
-func TestCharityLogCoveringIndexPreservesSchema43Layout(t *testing.T) {
+func TestCharityLogCoveringIndexMatchesUpgrade(t *testing.T) {
 	database := openGenerationTwoDDLForTest(t)
 	defer database.Close()
 	var index string
@@ -26,5 +25,4 @@ func TestCharityLogCoveringIndexPreservesSchema43Layout(t *testing.T) {
 	if strings.TrimSpace(index)+";" != strings.TrimSpace(fixtureddl.CharityLogCoveringIndexSQL) {
 		t.Fatal("fresh schema and explicit upgrade index differ", index)
 	}
-	restoreSchema43LayoutForTest(t, database)
 }

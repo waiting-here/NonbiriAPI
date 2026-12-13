@@ -33,13 +33,25 @@ func TestAccountRetirementLookupsUseOwnerIndexes(t *testing.T) {
 	// unrelated requests, ledger operations, receipts or completed games.
 	plan := planFor(`DELETE FROM users WHERE id=?`, 1)
 	for _, index := range []string{
-		"idx_accepted_operations_actor", "idx_dispatch_claims_receiver",
+		"idx_credit_accounts_user", "idx_accepted_operations_actor", "idx_dispatch_claims_receiver",
 		"idx_credit_operations_actor", "idx_credit_operations_donation_user",
 		"idx_charity_dispatch_receipts_user", "idx_resource_operation_status_user",
 		"idx_lake_notes_cast_user", "idx_rps_summary_seats_user",
 	} {
 		if !strings.Contains(plan, index) {
 			t.Fatalf("account retirement does not use %s:\n%s", index, plan)
+		}
+	}
+	for _, edge := range []struct {
+		query, index string
+	}{
+		{"DELETE FROM game_fishing_outcomes WHERE batch_id=?1 AND ordinal=0", "idx_fishing_best_outcome"},
+		{"DELETE FROM models WHERE id=?1", "idx_charity_dispatch_personal_model"},
+		{"DELETE FROM donation_keys WHERE id=?1", "idx_dispatch_claims_donation"},
+		{"DELETE FROM credit_operations WHERE id=?1", "idx_ai_clears_operation"},
+	} {
+		if plan := planFor(edge.query, 1); !strings.Contains(plan, edge.index) {
+			t.Errorf("%s does not use %s:\n%s", edge.query, edge.index, plan)
 		}
 	}
 	// Deidentification repeats this update for each historical session. A

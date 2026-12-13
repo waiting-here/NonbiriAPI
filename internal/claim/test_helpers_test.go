@@ -19,6 +19,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/routing"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
@@ -454,7 +455,7 @@ func (c *testCharity) Claim(ctx context.Context, tx *sql.Tx, input CharityClaimI
 	if _, err := tx.ExecContext(ctx, `UPDATE donation_keys SET next_claim_seq=? WHERE id=?`, next, input.DonationKeyID); err != nil {
 		return CharityReservation{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO donation_usage_reservations(claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at) VALUES(?,?,?,?,?,1,32,'reserved',?)`, input.ClaimID, input.DonationKeyID, generation, sequence, config.priceMilli, input.ClaimedAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO donation_usage_reservations(claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at) VALUES(?,?,?,?,?,1,32,'reserved',?)`, input.ClaimID, input.DonationKeyID, donorreceipt.OrderKey([16]byte(generation)), donorreceipt.OrderKey([16]byte(sequence)), config.priceMilli, input.ClaimedAt); err != nil {
 		return CharityReservation{}, err
 	}
 	return CharityReservation{
@@ -567,6 +568,13 @@ func (c *testCharity) CompleteRequest(
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO claim_test_charity_facts(kind,source_id)
 VALUES('request',?)`, input.RequestID); err != nil {
+		return err
+	}
+	state := "committed"
+	if input.Disposition == AccountingRelease {
+		state = "released"
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE charity_reservations SET state=?,finalized_at=?,updated_at=? WHERE logical_request_id=?`, state, input.CompletedAt, input.CompletedAt, input.RequestID); err != nil {
 		return err
 	}
 	c.mu.Lock()

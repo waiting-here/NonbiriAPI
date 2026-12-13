@@ -4,13 +4,14 @@ import argparse
 import json
 import os
 import re
+import sqlite3
 from pathlib import Path
 import subprocess
 import sys
 import time
 
 from boot import boot, verify_boot
-from candidate import checked_candidate, receive, seal
+from candidate import checked_candidate, receive, seal, seal_status
 from common import DB, canonical, digest, identity, load, lock, private_dir, publish, require, safe_env, small, snapshot
 from source import custody, prepare, REC
 
@@ -128,8 +129,13 @@ def admit(store, args):
             and c["binding"]["job"] == args.job_id
             and c["binding"]["custody_sha256"] == args.custody_sha and csha == a["candidate_sha256"]
             and a["received_sha256"] == digest(store / "received.json")
-            and a["converter_stdout_sha256"] == c["converter_stdout_sha256"]
-            and identity(store / "candidate.db.gz") == r["state"], "authorization or received file differs")
+            and a["converter_stdout_sha256"] == c["converter_stdout_sha256"], "authorization differs")
+    if r.get("storage") == "expanded-only":
+        from expanded_receive import check_staged
+        check_staged(r, c, csha, args.keep_expanded)
+    else:
+        require(args.keep_expanded is None and identity(store / "candidate.db.gz") == r["state"],
+                "received package differs")
     print(csha)
 
 
@@ -147,17 +153,26 @@ def main(argv=None):
             sub.add_argument("--timeout", default="110m" if name == "check" else "45m")
         if name == "check":
             sub.add_argument("--resume-audit", action="store_true")
+        if name == "seal":
+            mode = sub.add_mutually_exclusive_group()
+            mode.add_argument("--compact", action="store_true", help="repack a separate copy before sealing")
+            mode.add_argument("--status", action="store_true", help="show progress without modifying this job")
+            sub.add_argument("--timeout-seconds", type=int, help="compaction time budget (default 1800)")
+            sub.add_argument("--reserve-bytes", type=int, help="keep this much free while compacting and packing (default 1 GiB)")
         if name == "boot":
             sub.add_argument("--timeout-seconds", type=int, default=600)
         if name == "receive":
             sub.add_argument("--candidate", type=Path, required=True)
             sub.add_argument("--candidate-sha", required=True)
             sub.add_argument("--expand-in", type=Path, help="owner-only staging parent on the database volume")
+            sub.add_argument("--expanded-only", action="store_true",
+                             help="store only the verified raw database for same-volume keep installation")
             sub.add_argument("--reserve-bytes", type=int, default=1 << 30)
         if name == "authorize":
             sub.add_argument("--received", type=Path, required=True)
             sub.add_argument("--received-sha", required=True)
         if name == "admit":
+            sub.add_argument("--keep-expanded", type=Path, help="verified raw path supplied by the keep installer")
             sub.add_argument("--job-id", required=True)
             sub.add_argument("--authorization", type=Path, required=True)
             sub.add_argument("--authorization-sha", required=True)
@@ -167,9 +182,11 @@ def main(argv=None):
         prepare(args)
         return
     if args.action == "receive":
+        require(not args.expanded_only or args.expand_in, "--expanded-only requires --expand-in")
         if args.expand_in:
             from expanded_receive import receive_expanded
-            receive_expanded(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.expand_in, args.reserve_bytes)
+            receive_expanded(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.expand_in,
+                             args.reserve_bytes, expanded_only=args.expanded_only)
         else:
             receive(args.job, args.candidate, args.candidate_sha, sys.stdin.buffer, args.reserve_bytes)
         return
@@ -179,12 +196,20 @@ def main(argv=None):
     job = private_dir(args.job)
     info = load(job / "job.json")
     bind = info["binding"]
+    if args.action == "seal":
+        require(args.compact or args.timeout_seconds is None and args.reserve_bytes is None,
+                "seal budgets apply only with --compact")
+        if args.status:
+            print(json.dumps(seal_status(job, bind), sort_keys=True))
+            return
     stage = "convert" if args.action in ("apply", "seal") else args.action
     with lock(job, stage) as fd:
         if args.action in ("apply", "check"):
             run_converter(job, info, args, fd)
         elif args.action == "seal":
-            seal(job, bind, proof(job, bind, "apply"))
+            seal(job, bind, proof(job, bind, "apply"), compact=args.compact,
+                 timeout=1800 if args.timeout_seconds is None else args.timeout_seconds,
+                 reserve=(1 << 30) if args.reserve_bytes is None else args.reserve_bytes)
         elif args.action == "boot":
             boot(job, info, fd, args.timeout_seconds)
         elif args.action == "authorize":
@@ -194,5 +219,5 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
         sys.exit(str(error))

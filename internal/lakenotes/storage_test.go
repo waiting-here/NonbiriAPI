@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
 )
@@ -29,10 +30,14 @@ func TestCurrentCastDecoderRequiresMatchingStoredIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	current, err := storedcheckpoint.Encode(cast)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range []struct {
 		identity string
 		raw      []byte
-	}{{rules.RulesID, prior}, {cloningPriorRulesID, raw}, {rules.RulesID, []byte(`{}`)}} {
+	}{{rules.RulesID, raw}, {rules.RulesID, prior}, {cloningPriorRulesID, current}, {rules.RulesID, []byte(`{}`)}} {
 		if _, err := decodeStoredCast(castStorageVersion, row.identity, row.raw); err == nil {
 			t.Fatal("mismatched or incomplete checkpoint accepted")
 		}
@@ -98,7 +103,7 @@ func TestCastStorageRequiresKnownFormatAndExactRules(t *testing.T) {
 	for _, saved := range []struct {
 		version int
 		rulesID string
-	}{{3, rules.RulesID}, {1, "unknown-rules"}} {
+	}{{castStorageVersion + 1, rules.RulesID}, {2, rules.RulesID}, {1, "unknown-rules"}} {
 		if _, err := f.database.Exec("UPDATE lake_notes_casts SET storage_version=?,rules_id=? WHERE id=?", saved.version, saved.rulesID, id); err != nil {
 			t.Fatal(err)
 		}
@@ -110,7 +115,7 @@ func TestCastStorageRequiresKnownFormatAndExactRules(t *testing.T) {
 			t.Fatal("checkpoint replaced or rerolled", err)
 		}
 	}
-	if _, err := f.database.Exec("UPDATE lake_notes_casts SET storage_version=2,rules_id=? WHERE id=?", rules.RulesID, id); err != nil {
+	if _, err := f.database.Exec("UPDATE lake_notes_casts SET storage_version=?,rules_id=? WHERE id=?", castStorageVersion, rules.RulesID, id); err != nil {
 		t.Fatal(err)
 	}
 	current, err := f.service.Cast(f.ctx(f.user), f.user, id)
@@ -151,7 +156,7 @@ func TestPriorBarbedCastGoldenRetainsOriginalPhysics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cast, err := decodeFixtureCast(castStorageVersion, barbedPriorRulesID, saved.Cast)
+	cast, err := decodeFixtureCast(2, barbedPriorRulesID, saved.Cast)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +177,7 @@ func TestPriorBarbedCastGoldenRetainsOriginalPhysics(t *testing.T) {
 	if err != nil || rules.StateHash(newProfile, newCast) == saved.NextHash {
 		t.Fatal("new rule did not change non-common following", err)
 	}
-	encoded, err := rules.EncodeCast(nextCast)
+	encoded, err := storedcheckpoint.Encode(nextCast)
 	if err != nil {
 		t.Fatal(err)
 	}

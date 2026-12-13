@@ -96,7 +96,7 @@ def make_custody(root, old, server, bad_ledger=False):
     return backup
 
 
-def smoke(root, old, server, converter, resume):
+def smoke(root, old, server, converter, resume, compact=False):
     backup = make_custody(root, old, server)
     custody_sha = digest(backup / REC)
     params = ["--custody", backup, "--custody-sha", custody_sha, "--target-commit", TARGET, "--server", server,
@@ -115,8 +115,9 @@ def smoke(root, old, server, converter, resume):
         run(["apply", job])
         require(audit.wait(timeout=80) == 0, "full source audit failed")
     run(["apply", job])  # Return the same receipt without applying again.
+    run(["seal", job, *(["--compact"] if compact else [])])
     run(["seal", job])
-    run(["seal", job])
+    require(("compact_sha256" in load(job / "candidate.json")) == compact, "wrong candidate selection")
     csha = digest(job / "candidate.json")
     store = root / "received"
     store.mkdir()
@@ -192,6 +193,7 @@ if __name__ == "__main__":
     for n in ("old", "server", "converter"):
         parser.add_argument("--" + n, type=Path, required=True)
     parser.add_argument("--resume-audit", action="store_true")
+    parser.add_argument("--compact", action="store_true")
     a = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
-        smoke(Path(work), a.old.resolve(), a.server.resolve(), a.converter.resolve(), a.resume_audit)
+        smoke(Path(work), a.old.resolve(), a.server.resolve(), a.converter.resolve(), a.resume_audit, a.compact)

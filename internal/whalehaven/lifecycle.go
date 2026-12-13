@@ -7,10 +7,39 @@ import (
 	"errors"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/assets"
 )
 
 var ErrExportLimit = errors.New("whale haven export exceeds collection limit")
+
+const receiptBatchSize = 100
+
+func receiptCutoff(nowMS int64) int64 {
+	return nowMS/1000 - idempotency.ReplayWindowSeconds
+}
+
+const deleteExpiredReceipts = `DELETE FROM whale_haven_receipts
+WHERE (user_id,key_hash) IN (
+ SELECT user_id,key_hash FROM whale_haven_receipts
+ WHERE created_at<=? ORDER BY created_at LIMIT ?
+)`
+
+// Probe on the reader. Select the keys again in the DELETE so that a player
+// who just reused an expired key keeps the new receipt and its full lifetime.
+func (s *Service) retainReceipts(ctx context.Context) (bool, error) {
+	cutoff := receiptCutoff(s.now().UnixMilli())
+	var pending bool
+	if err := s.store.ReadDB().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM whale_haven_receipts WHERE created_at<=?)", cutoff).Scan(&pending); err != nil || !pending {
+		return false, err
+	}
+	result, err := s.store.DB().ExecContext(ctx, deleteExpiredReceipts, cutoff, receiptBatchSize)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count == receiptBatchSize, err
+}
 
 type movementExport struct {
 	Time        int64  `json:"at_ms"`

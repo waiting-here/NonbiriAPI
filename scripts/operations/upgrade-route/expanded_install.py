@@ -5,6 +5,25 @@ from pathlib import Path
 import compressed_snapshot as core
 
 
+def admission_args(op):
+    """Bind the raw-only handoff to the closed controller and its keep route."""
+    r = core.load(op.store / "received.json")
+    if r.get("storage") != "expanded-only":
+        return []
+    strategy = op.args.strategy if op.args.action == "register" else core.load(op.active)["strategy"]
+    core.require(strategy == "keep", "expanded-only transfer must keep the original")
+    raw = validate_location(op, r["expanded"])
+    if not os.path.lexists(raw):
+        intent = op.journal / "install-intent.json"
+        core.require(op.args.action == "install" and intent.exists()
+                     and core.load(intent) == dict(active_sha=core.digest(op.active), raw_sha256=op.c["raw_sha256"]),
+                     "missing verified stage outside the registered install")
+        final = op.dbdir / "nonbiriapi.db"
+        core.require(os.path.lexists(op.tmp) != os.path.lexists(final), "missing or ambiguous adopted target")
+        raw = op.tmp if os.path.lexists(op.tmp) else final
+    return ["--keep-expanded", str(raw)]
+
+
 def source(op,a):
     if a["strategy"]!="keep": return None
     r=core.load(op.store/"received.json")
@@ -42,6 +61,11 @@ def adopt(op,a,tag):
     if raw.exists():
         core.require(matches(raw,s["state"]),"received raw database changed before cutover")
         os.rename(raw,op.tmp)
+    else:
+        # A crash between rename and target-ready left no post-rename
+        # identity. Recheck the contents on this recovery path only.
+        core.require(matches(op.tmp, s["state"], True) and core.digest(op.tmp) == op.c["raw_sha256"],
+                     "interrupted adoption changed the target")
     core.sync_dir(raw.parent)
     core.sync_dir(op.stage)
     core.require(matches(op.tmp,s["state"],True),"staged raw inode differs from received file")

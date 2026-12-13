@@ -19,6 +19,7 @@ import (
 var errRetentionChanged = errors.New("retention checkpoint changed")
 
 type MaintenanceStatus struct {
+	Storage     *StorageStatus                `json:"storage,omitempty"`
 	Headers     *observability.HeaderCapacity `json:"headers,omitempty"`
 	Retention   *RetentionStatus              `json:"retention,omitempty"`
 	Unavailable bool                          `json:"unavailable,omitempty"`

@@ -18,6 +18,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	lakeconfig "github.com/waiting-here/NonbiriAPI/internal/lakenotes/config"
+	storedreceipt "github.com/waiting-here/NonbiriAPI/internal/lakenotes/receipt"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
@@ -157,7 +158,18 @@ type mutation struct {
 	passive   bool
 }
 
-func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key, method, route string, input any, fn func(*sql.Tx, time.Time, *mutation) (T, error)) (_ MutationResult[T], resultErr error) {
+// Most operations replay their complete JSON response. Operations that return
+// current state instead can retain just the identifiers needed to read it.
+type replayProjection[T any] struct {
+	stored func(T) any
+	readTx func(*sql.Tx, time.Time, T) (T, error)
+}
+
+func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key, method, route string, input any, fn func(*sql.Tx, time.Time, *mutation) (T, error)) (MutationResult[T], error) {
+	return mutateWithProjection(ctx, s, user, admin, key, method, route, input, nil, fn)
+}
+
+func mutateWithProjection[T any](ctx context.Context, s *Service, user int64, admin bool, key, method, route string, input any, projection *replayProjection[T], fn func(*sql.Tx, time.Time, *mutation) (T, error)) (_ MutationResult[T], resultErr error) {
 	var out MutationResult[T]
 	if _, e := idempotency.KeyHash(key); e != nil {
 		return out, ErrInvalid
@@ -194,8 +206,15 @@ func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key,
 		return out, e
 	}
 	if d.Kind == idempotency.Replay {
-		if e = json.Unmarshal(d.ResponseBody, &out.Value); e != nil {
+		saved, err := storedreceipt.Unpack(d.ResponseBody)
+		if err != nil || json.Unmarshal(saved, &out.Value) != nil {
 			return out, ErrInvariant
+		}
+		if projection != nil {
+			out.Value, e = projection.readTx(tx, now, out.Value)
+			if e != nil {
+				return MutationResult[T]{}, e
+			}
 		}
 		out.Replayed = true
 	} else {
@@ -206,12 +225,16 @@ func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key,
 		}
 		encode := lakePhase(ctx, "encode")
 		raw, e := json.Marshal(out.Value)
+		receipt := raw
+		if e == nil && projection != nil {
+			receipt, e = json.Marshal(projection.stored(out.Value))
+		}
 		encode(e)
-		if e != nil || len(raw) > 65536 {
+		if e != nil || len(raw) > 65536 || len(receipt) > 65536 {
 			return out, ErrCapacity
 		}
 		write := lakePhase(ctx, "write")
-		e = idempotency.Complete(ctx, tx, d, 200, raw)
+		e = idempotency.Complete(ctx, tx, d, 200, storedreceipt.Pack(receipt))
 		write(e)
 		if e != nil {
 			return out, e

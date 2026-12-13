@@ -267,7 +267,11 @@ func newHomeService(t *testing.T, database *sql.DB, authorizer *homeAuthorizer, 
 	factories := map[string]host.Factory{}
 	projections := map[string]func(context.Context, *sql.Tx, int64) (game.HomeSummary, error){
 		game.FishingID: func(ctx context.Context, tx *sql.Tx, userID int64) (game.HomeSummary, error) {
-			return new(fishingruntime.Service).ModuleHomeSummaryTx(ctx, tx, userID)
+			value, err := fishingruntime.HomeSummaryTx(ctx, tx, userID, 1000)
+			if err != nil {
+				return game.HomeSummary{}, err
+			}
+			return fishingruntime.ProjectHomeSummary(value)
 		},
 		game.LinkLinkID: func(ctx context.Context, tx *sql.Tx, userID int64) (game.HomeSummary, error) {
 			value, err := links.HomeSummaryTx(ctx, tx, linklink.HomeSummaryInput{UserID: userID})
@@ -328,7 +332,7 @@ func openHomeDatabase(t *testing.T) *sql.DB {
 	database.SetMaxOpenConns(1)
 	if _, err := database.Exec(`CREATE TABLE game_fishing_batches(
 id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,state TEXT NOT NULL,retry_exhausted INTEGER NOT NULL,
-next_attempt_at INTEGER,created_at INTEGER NOT NULL,revealed_at INTEGER)`); err != nil {
+next_attempt_at INTEGER,created_at INTEGER NOT NULL,settled_at INTEGER,revealed_at INTEGER)`); err != nil {
 		_ = database.Close()
 		t.Fatal(err)
 	}
@@ -338,8 +342,12 @@ next_attempt_at INTEGER,created_at INTEGER NOT NULL,revealed_at INTEGER)`); err 
 
 func seedHomeFishing(t *testing.T, database *sql.DB, id string, userID int64, state string, retry int, next *int64, created int64, revealed *int64) {
 	t.Helper()
-	if _, err := database.Exec(`INSERT INTO game_fishing_batches(id,user_id,state,retry_exhausted,next_attempt_at,created_at,revealed_at) VALUES(?,?,?,?,?,?,?)`,
-		id, userID, state, retry, next, created, revealed); err != nil {
+	var settled *int64
+	if state != "reserved" {
+		settled = &created
+	}
+	if _, err := database.Exec(`INSERT INTO game_fishing_batches(id,user_id,state,retry_exhausted,next_attempt_at,created_at,settled_at,revealed_at) VALUES(?,?,?,?,?,?,?,?)`,
+		id, userID, state, retry, next, created, settled, revealed); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
@@ -116,47 +115,24 @@ func readGaps(ctx context.Context, tx *sql.Tx, from, to int64) (map[int64]bool, 
 	}
 	return result, nil
 }
-func readMinutes(ctx context.Context, tx *sql.Tx, users []int64, w Window) ([]Minute, bool, error) {
-	if len(users) == 0 {
-		return []Minute{}, false, nil
-	}
-	if len(users) > MaxPage {
-		return nil, false, ErrInvalid
-	}
-	args := make([]any, 0, len(users)+4)
-	placeholders := make([]string, len(users))
-	for i, id := range users {
-		placeholders[i] = "?"
-		args = append(args, id)
-	}
-	args = append(args, w.From, w.To)
-	kind := w.Kind
-	if kind == "" {
-		kind = "total"
-	}
-	args = append(args, kind, maxReadMinutes+1)
-	rows, err := tx.QueryContext(ctx, `SELECT epoch,user_id,minute,call_kind,rpm_committed,rpm_released,rpm_pending,rpm_denied,concurrency_denied,occupancy_millis,peak,COALESCE(rpm_limit,0),COALESCE(concurrency_limit,0),coverage,config_revision,updated_at,saturation_micros_millis FROM risk_audit_minutes WHERE user_id IN (`+strings.Join(placeholders, ",")+`) AND minute>=? AND minute<? AND call_kind IN ('total',?) ORDER BY user_id,minute,epoch,call_kind LIMIT ?`, args...)
-	if err != nil {
-		return nil, false, ErrUnavailable
-	}
-	defer rows.Close()
-	result := make([]Minute, 0)
-	for rows.Next() {
-		var m Minute
-		if rows.Scan(&m.Epoch, &m.UserID, &m.Minute, &m.Kind, &m.RPMCommitted, &m.RPMReleased, &m.RPMPending, &m.RPMDenied, &m.ConcurrencyDenied, &m.OccupancyMillis, &m.Peak, &m.RPMLimit, &m.ConcurrencyLimit, &m.Coverage, &m.ConfigRevision, &m.UpdatedAt, &m.SaturationMicrosMillis) != nil {
-			return nil, false, ErrUnavailable
-		}
-		result = append(result, m)
-	}
-	if rows.Err() != nil {
-		return nil, false, ErrUnavailable
-	}
-	more := len(result) > maxReadMinutes
-	if more {
-		result = result[:maxReadMinutes]
-	}
-	return result, more, nil
-}
+
+// A scan resumes one user at a time. Walk accounts after the cursor and
+// probe each user's time range to avoid repeatedly sorting the full window.
+// The live list has no source watermark. The time indexes let an empty
+// window return without walking every inactive account.
+const candidateUsers = `SELECT u.id FROM users u
+WHERE u.id>?1 AND (
+ EXISTS(SELECT 1 FROM risk_audit_minutes m WHERE m.user_id=u.id AND m.minute>=?2 AND m.minute<?3)
+ OR EXISTS(SELECT 1 FROM request_source_facts s INDEXED BY idx_request_sources_user_time
+   WHERE s.user_id=u.id AND s.occurred_at>=?2 AND s.occurred_at<?3
+   AND (?4 IS NULL OR s.source_id<=?4) AND s.kind IN ('self','charity','unclassified'))
+)
+ORDER BY u.id LIMIT CASE WHEN EXISTS(SELECT 1 FROM risk_audit_minutes INDEXED BY idx_risk_minutes_retention
+ WHERE minute>=?2 AND minute<?3)
+ OR EXISTS(SELECT 1 FROM request_source_facts INDEXED BY idx_request_sources_scan
+ WHERE occurred_at>=?2 AND occurred_at<?3 AND kind IN ('self','charity','unclassified'))
+ THEN ?5 ELSE 0 END`
+
 func (r *Repository) Users(ctx context.Context, actor Actor, window Window) (Page[UserSummary], error) {
 	w, err := window.validate(r.now().Unix())
 	if err != nil {
@@ -173,7 +149,7 @@ func (r *Repository) Users(ctx context.Context, actor Actor, window Window) (Pag
 	if err != nil {
 		return Page[UserSummary]{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT user_id FROM (SELECT user_id FROM risk_audit_minutes WHERE minute>=? AND minute<? AND user_id>? UNION SELECT user_id FROM request_source_facts WHERE occurred_at>=? AND occurred_at<? AND user_id>? AND kind IN ('self','charity','unclassified')) ORDER BY user_id LIMIT ?`, w.From, w.To, w.After, w.From, w.To, w.After, w.Limit+1)
+	rows, err := tx.QueryContext(ctx, candidateUsers, w.After, w.From, w.To, nil, w.Limit+1)
 	if err != nil {
 		return Page[UserSummary]{}, ErrUnavailable
 	}

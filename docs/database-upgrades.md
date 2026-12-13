@@ -66,6 +66,26 @@ unused space inside B-tree pages. This reads the database with SQLite's
 `dbstat` module and can take minutes. Neither mode checks integrity or
 estimates peak disk space. Keep the source audit and rehearsal below.
 
+### Returning free pages to the filesystem
+
+For an upgrade with a large freelist or many sparsely filled pages, rehearse
+the [optional compaction step](../scripts/operations/dual-upgrade/README.md#reclaim-unused-space-on-the-target).
+Use `op seal "$job" --compact` on the upgrade host once conversion succeeds.
+The separate audit may still be running. Its success is required before installation.
+It copies the converted data into a new file and verifies the copy before
+packaging it. Allow room for a third database, the archive and temporary
+files. Include the extra time in the outage estimate. Without this option,
+SQLite keeps the freed pages for future writes. Both paths still require a
+boot test and two independent recovery sets.
+
+### Keeping the stopped database on a small volume
+
+If the new database fits beside the old one but there is no space for an
+additional gzip, the [expanded-only receiver](../scripts/operations/dual-upgrade/README.md#keep-the-original-on-a-small-database-volume)
+can verify and unpack directly onto the database volume. The upgrade host
+retains the sealed package. This mode requires the matching keep installer.
+A lost partial transfer will need a fresh upload.
+
 ## One-time conversion
 
 [Rehearse against an isolated, consistent backup](deployment.md#manual-deployment-procedure).
@@ -116,6 +136,20 @@ The upgrader lists the accepted source versions and their source identities.
 ```
 
 ## Schema changes
+
+During the offline upgrade, large unexpired Lake Notes replies are compressed
+when that saves space. This preserves each confirmed result and its original
+expiry. On a busy server, allow time and journal space for up to a day's
+worth of replies. The sealed transfer can still grow even if the database
+shrinks. Check both sizes before you choose how to receive it.
+
+Schema 64 packs Lake Notes casts and groups abuse audit observations by
+account, minute and process. The conversion separates the 400-day charity
+and donation receipts from the 30-day request records. It preserves receipt
+deadlines and account balances. After startup, regular cleanup works through
+eligible old records in batches. The first pass can take longer on sites
+with accumulated history. Check **Alerts** for its last success, next retry
+and any paused domains.
 
 Schema 64 raises the Blue Whale level limit to A20. The converter initializes the A11–A13, A14–A16 and A17–A20 amounts from the previous A8–A10 amount for each mode, including zero. A missing source amount uses that mode’s default. These nine amounts can then be edited independently. Existing first clears, personal bests and badges carry forward. Players can
 manually claim the donation credit for honors earned before the upgrade.

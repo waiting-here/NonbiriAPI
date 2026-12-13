@@ -7,6 +7,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 )
 
 func TestAcceptedResponseClearsStreakWithoutProtocolSuccessOrCharge(t *testing.T) {
@@ -79,7 +80,7 @@ func TestNeutralOutcomeFoldAdvancesInOrderAndRollsBack(t *testing.T) {
 			case 6:
 				disposition, origin = "neutral", "downstream"
 			}
-			_, err := tx.Exec("INSERT INTO donation_usage_reservations(claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,calls_reserved,tokens_reserved,price_actual_milli,reward_actual_milli,calls_actual,tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin) VALUES(?,?,?,?,0,0,0,0,0,0,0,?,0,?,?,?,?,?)", mustOpaqueID(t, "clm_"), e.donationKey, db.EncodeU128(generation), u128Blob(t, seq), success, state, charityTestNow, charityTestNow+seq, disposition, origin)
+			_, err := tx.Exec("INSERT INTO donation_usage_reservations(claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,calls_reserved,tokens_reserved,price_actual_milli,reward_actual_milli,calls_actual,tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin) VALUES(?,?,?,?,0,0,0,0,0,0,0,?,0,?,?,?,?,?)", mustOpaqueID(t, "clm_"), e.donationKey, donorreceipt.OrderKey(generation), donationSequenceKey(t, seq), success, state, charityTestNow, charityTestNow+seq, disposition, origin)
 			if err != nil {
 				t.Fatal(seq, err)
 			}
@@ -131,7 +132,7 @@ func TestNeutralOutcomePreservesExistingStreak(t *testing.T) {
 	defer tx.Rollback()
 	for i, origin := range []string{"client_cancel", "platform", "downstream"} {
 		seq := int64(i + 1)
-		_, err := tx.Exec("INSERT INTO donation_usage_reservations(claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,calls_reserved,tokens_reserved,price_actual_milli,reward_actual_milli,calls_actual,tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin) VALUES(?,?,?,?,0,0,0,0,0,0,0,0,0,'released',?,?,'neutral',?)", mustOpaqueID(t, "clm_"), e.donationKey, db.EncodeU128(generation), u128Blob(t, seq), charityTestNow, charityTestNow+seq, origin)
+		_, err := tx.Exec("INSERT INTO donation_usage_reservations(claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,calls_reserved,tokens_reserved,price_actual_milli,reward_actual_milli,calls_actual,tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin) VALUES(?,?,?,?,0,0,0,0,0,0,0,0,0,'released',?,?,'neutral',?)", mustOpaqueID(t, "clm_"), e.donationKey, donorreceipt.OrderKey(generation), donationSequenceKey(t, seq), charityTestNow, charityTestNow+seq, origin)
 		if err != nil {
 			t.Fatal(err)
 		}

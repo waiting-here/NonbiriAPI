@@ -49,11 +49,14 @@ SOURCE_DRIVER 是经同一部署授权、能调用当前 kit/direct_cli.py 的�
 
 ~~~bash
 python3 -B "$ROUTE/extend_host.py" --base "$REVIEWED_DUAL_HOST_KIT" --out "$NEW_HOST_KIT"
+# Add --expanded-only below to retain the gzip on the upgrade host alone.
 python3 -B "$DUAL/dual_upgrade.py" receive "$STORE" --candidate "$DECL" --candidate-sha "$DECL_SHA" \
   --expand-in "$PRIVATE_TARGET_VOLUME" --reserve-bytes "$RESERVE_BYTES" < "$SEALED_GZIP"
 ~~~
 
-接收时同步校验压缩、展开两种长度与 SHA，落盘后分别复读，将目标原始文件 inode 一并写入实际 received.json。先按两个卷各自余量估算峰值，同卷需同时容纳压缩件和展开件。之后按双副本说明运行 authorize，将该次授权及原始 apply stdout 交到接收端。按主机正常 register --strategy keep、release、install 及原注册摘要操作。install 采用同卷改名，并恢复属主和权限，原库留在原安装器登记的 original。接收中断可用相同声明和卷重传。已写完压缩件时可由该件续展。空间不足且需要采用释放路线时，另走已经验收的普通压缩接收与显式释放。跨卷展开材料不参与原子改名。
+[容量与接收方式](../dual-upgrade/README.md#keep-the-original-on-a-small-database-volume)列出了三种选择。上面的命令默认在接收端保留两份文件。如果只放得下展开件，可在命令末尾重定向前加 `--expanded-only`。原机只留校验过的新库和交接记录，升级机保留封存包。只允许 `keep`，不能在本次作业里切成 `release`。中途断流要从升级机重新传，不能拿半份文件安装。
+
+默认预展开方式在接收时同步校验压缩、展开两种长度与 SHA，落盘后分别复读，将目标原始文件 inode 一并写入实际 received.json。先按两个卷各自余量估算峰值，同卷需同时容纳压缩件和展开件。之后按双副本说明运行 authorize，将该次授权及原始 apply stdout 交到接收端。按主机正常 register --strategy keep、release、install 及原注册摘要操作。install 采用同卷改名，并恢复属主和权限，原库留在原安装器登记的 original。接收中断可用相同声明和卷重传。已写完压缩件时可由该件续展。空间不足且需要采用释放路线时，另走已经验收的普通压缩接收与显式释放。跨卷展开材料不参与原子改名。
 
 ## 已开放目标的下版基线
 

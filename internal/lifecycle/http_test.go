@@ -62,7 +62,7 @@ func TestRegisterRoutesAndAccountLifecycleHTTP(t *testing.T) {
 		invalidExport, httptest.NewRequest(http.MethodPost, accountExportRoute+"?extra=1", nil),
 		UserPrincipal{UserID: 7},
 	)
-	if invalidExport.Code != http.StatusBadRequest || fixture.auth.userCalls != 1 {
+	if invalidExport.Code != http.StatusBadRequest || fixture.auth.userCalls != 2 {
 		t.Fatalf("invalid export status=%d fresh calls=%d", invalidExport.Code, fixture.auth.userCalls)
 	}
 }

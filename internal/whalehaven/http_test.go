@@ -429,7 +429,89 @@ func TestStationExchangeSharedWalletAndReplay(t *testing.T) {
 		t.Fatal(bought)
 	}
 
+	body["quantity"] = "1"
+	f.at = f.at.Add(24*time.Hour - time.Millisecond)
+	if f.call(t, user, "exchange", body, token, 200)["operation_id"] != value["operation_id"] {
+		t.Fatal("exchange receipt expired early")
+	}
+	f.at = f.at.Add(time.Millisecond)
+	f.call(t, user, "exchange", body, token, 409)
+	if _, err := f.service.retainReceipts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.call(t, user, "exchange", body, token, 409)
+	if err := f.store.ReadDB().QueryRow("SELECT count(*) FROM whale_haven_movements WHERE user_id=? AND reason='exchange'", user).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("exchange movements after receipt expiry=%d err=%v", n, err)
+	}
 }
+
+func TestWhaleReceiptsExpireInBatchesWithoutAnotherPlayerAction(t *testing.T) {
+	f := newStationFixture(t)
+	f.enable(t)
+	keeper := f.user(t, "keeper")
+	offline := f.user(t, "offline")
+	first := f.adopt(t, keeper, "Fin")
+	f.adopt(t, offline, "Misty")
+	if _, err := f.store.DB().Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+INSERT INTO whale_haven_receipts(user_id,key_hash,request_hash,operation_id,created_at)
+SELECT ?,randomblob(32),zeroblob(32),'test-'||i,? FROM n`, receiptBatchSize, keeper, f.at.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	count := func(want int) {
+		t.Helper()
+		var n int
+		if err := f.store.ReadDB().QueryRow("SELECT count(*) FROM whale_haven_receipts").Scan(&n); err != nil || n != want {
+			t.Fatalf("receipts=%d want %d err=%v", n, want, err)
+		}
+	}
+	f.at = f.at.Add(24*time.Hour - time.Millisecond)
+	if f.adopt(t, keeper, "Fin")["operation_id"] != first["operation_id"] {
+		t.Fatal("adoption could not replay at the end of the first day")
+	}
+	// No expired receipts should mean no wait for the writer.
+	tx, err := f.store.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	full, err := f.service.retainReceipts(ctx)
+	cancel()
+	tx.Rollback()
+	if err != nil || full {
+		t.Fatalf("idle receipt sweep full=%t err=%v", full, err)
+	}
+	count(receiptBatchSize + 2)
+
+	// Reuse an expired key before maintenance catches up. Other expired
+	// actions, even for the same player, belong to the bounded sweeper.
+	f.at = f.at.Add(time.Millisecond)
+	const token = "adopt-whale-fresh-player-house"
+	closeDoor := map[string]any{"type": "set_open", "open": false, "expected_profile_revision": "2", "expected_settings_revision": "2"}
+	fresh := f.call(t, keeper, "actions", closeDoor, token, 200)
+	if fresh["operation_id"] == first["operation_id"] {
+		t.Fatal("expired key kept the old operation")
+	}
+	count(receiptBatchSize + 2)
+	if _, err := f.store.DB().Exec("UPDATE site_config SET value='0',updated_at=? WHERE key='games_enabled'", f.at.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	sweep := func(wantFull bool, wantCount int) {
+		t.Helper()
+		full, err := f.service.retainReceipts(t.Context())
+		if err != nil || full != wantFull {
+			t.Fatalf("receipt sweep full=%t want %t err=%v", full, wantFull, err)
+		}
+		count(wantCount)
+	}
+	sweep(true, 2)
+	sweep(false, 1)
+	if f.call(t, keeper, "actions", closeDoor, token, 200)["operation_id"] != fresh["operation_id"] {
+		t.Fatal("cleanup removed the replacement receipt")
+	}
+	f.at = f.at.Add(30 * 24 * time.Hour)
+	sweep(false, 0)
+}
+
 func TestStationInteractionAwardsPersistAndRenewAtSiteMidnight(t *testing.T) {
 	f := newStationFixture(t)
 	// The fixture's site day changes at 16:00 UTC.

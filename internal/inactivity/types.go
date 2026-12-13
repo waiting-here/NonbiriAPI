@@ -106,6 +106,7 @@ type Service struct {
 	cancelUser  CancelUserTx
 	invalidator Invalidator
 	now         func() time.Time
+	heldScan    retentionScan
 }
 
 func New(c Config) (*Service, error) {
@@ -118,6 +119,9 @@ func New(c Config) (*Service, error) {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &Service{c.Database, c.ReadDatabase, c.FinalAuth, c.CancelUserTx, c.Invalidator, c.Now}, nil
+	return &Service{
+		db: c.Database, readDB: c.ReadDatabase, auth: c.FinalAuth,
+		cancelUser: c.CancelUserTx, invalidator: c.Invalidator, now: c.Now,
+	}, nil
 }
 func validTime(at int64) bool { return at >= 0 && at <= maxTime-auditLife }

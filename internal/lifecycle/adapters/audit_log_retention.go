@@ -2,6 +2,8 @@ package adapters
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/announcements"
@@ -44,6 +46,11 @@ func (adapter *RequestLogRetention) Retain(
 	}
 	result, err := adapter.owner.RetainLifecycleRequestLogs(ctx, decisionNow, limit, budgetDeadline)
 	if err != nil {
+		// The coordinator distinguishes its own expired transaction from a
+		// storage failure. Preserve that cause through the adapter.
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, sql.ErrTxDone) {
+			return lifecycle.WorkResult{}, err
+		}
 		return lifecycle.WorkResult{}, translateHeldObjectError(err)
 	}
 	if !validRetentionResult(result.Processed, result.More, limit) || result.RequestLogsDeleted != result.Processed {

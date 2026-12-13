@@ -77,6 +77,66 @@ class ReceiveTest(unittest.TestCase):
             self.receive(io.BytesIO())
         self.assertFalse(self.receipt.exists())
 
+    def raw_args(self):
+        parent = self.store.parent / "expanded"
+        parent.mkdir(mode=0o700, exist_ok=True)
+        return "--expand-in", str(parent), "--expanded-only"
+
+    def test_expanded_only_requires_its_own_directory_and_both_hashes(self):
+        with self.assertRaisesRegex(ValueError, "requires"):
+            self.receive(io.BytesIO(self.wire), extra=("--expanded-only",))
+        self.assertFalse(self.receipt.exists())
+        extra = self.raw_args()
+        other = gzip.compress(b"sample database" * 100_000, mtime=1)
+        self.assertEqual(len(other), len(self.wire))
+        with self.assertRaises(ValueError):
+            self.receive(io.BytesIO(other), extra=extra)
+        with self.assertRaises(ValueError):
+            self.receive(io.BytesIO(self.wire[:-1]), extra=extra)
+        self.assertFalse(self.receipt.exists())
+        with self.assertRaises(ValueError):
+            self.receive(io.BytesIO(self.wire), extra=extra[:-1])
+        self.receive(io.BytesIO(self.wire), extra=extra)
+        self.receive(io.BytesIO(), extra=extra)
+        self.assertFalse(self.pack.exists())
+        r = load(self.receipt)
+        self.assertEqual(r["storage"], "expanded-only")
+        raw = Path(r["expanded"]["path"])
+        self.assertEqual(digest(raw), self.candidate["raw_sha256"])
+        raw.chmod(0o600)
+        raw.write_bytes(b"wrong target")
+        with self.assertRaises(ValueError):
+            self.receive(io.BytesIO(), extra=extra)
+
+    def test_expanded_only_preserves_space_and_recovers_a_verified_rename(self):
+        extra = self.raw_args()
+        wire = io.BytesIO(self.wire)
+        space = SimpleNamespace(free=self.candidate["raw_bytes"] + 4095)
+        with patch("expanded_receive.shutil.disk_usage", return_value=space), self.assertRaisesRegex(ValueError, "space"):
+            self.receive(wire, extra=extra)
+        self.assertEqual(wire.tell(), 0)
+        self.assertFalse(self.receipt.exists())
+        space.free += 1
+        with patch("expanded_receive.shutil.disk_usage", return_value=space), \
+                patch("expanded_receive.readback", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+            self.receive(wire, extra=extra)
+        self.assertFalse(self.receipt.exists())
+        self.receive(io.BytesIO(), extra=extra)
+        r = load(self.receipt)
+        from expanded_receive import check_staged
+        raw = Path(r["expanded"]["path"])
+        sha = digest(self.decl)
+        with self.assertRaisesRegex(ValueError, "keep installer"):
+            check_staged(r, self.candidate, sha, None)
+        check_staged(r, self.candidate, sha, raw)
+        tmp = self.store / "candidate.part"
+        raw.rename(tmp)
+        check_staged(r, self.candidate, sha, tmp)
+        tmp.rename(self.store / "original")
+        tmp.write_bytes((self.store / "original").read_bytes())
+        with self.assertRaises(ValueError):
+            check_staged(r, self.candidate, sha, tmp)
+
     def test_expanded_receipt(self):
         parent = self.store.parent / "expanded"
         parent.mkdir(mode=0o700)

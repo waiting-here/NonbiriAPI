@@ -7,7 +7,7 @@ import shutil
 import tempfile
 
 HERE=Path(__file__).resolve().parent
-PIN="8f45a4f6f8a20d641751c67c47f0f88e2a6aaf3333604305877c7d32150f5a15"
+PIN="37fd01755896917101ae9851fc0fd385275b38550166d0e596d90fa5af695c5f"
 
 def extend(base,out):
     src=(base/"host_install.py").read_bytes()
@@ -19,6 +19,8 @@ def extend(base,out):
         for n in ("after_open.py","after_open.sh","expanded_install.py"): shutil.copyfile(HERE/n,kit/n)
         s=src.decode()
         s=s.replace("import release_identity as release","import release_identity as release\nimport expanded_install")
+        s=s.replace('        csha=subprocess.check_output(cmd,text=True,timeout=30).strip()',
+            '        cmd.extend(expanded_install.admission_args(self))\n        csha=subprocess.check_output(cmd,text=True,timeout=30).strip()')
         s=s.replace('            need=self.reserve+self.c["raw_bytes"]',
             '            need=self.reserve+(0 if expanded_install.available(self,a) else self.c["raw_bytes"])')
         s=s.replace('space(self.dbdir)>=self.reserve+self.c["raw_bytes"]',

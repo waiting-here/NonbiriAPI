@@ -323,7 +323,7 @@ func rawEdgeMeasures(ctx context.Context, tx *sql.Tx, c checkpoint, f Filter, fr
 	for {
 		query := `WITH page AS MATERIALIZED (
 SELECT o.id,o.ledger_seq,o.kind,o.source_type,o.source_id,o.created_at
-FROM credit_operation_assets p JOIN credit_operations o ON o.id=p.operation_id
+FROM credit_operation_assets p CROSS JOIN credit_operations o ON o.ledger_seq=p.ledger_seq
 WHERE p.asset_type=? AND (p.created_at,p.ledger_seq)>(?,?) AND p.created_at<? AND p.ledger_seq<=?`
 		args := []any{string(f.Asset), afterAt, after, to, c.last}
 		if f.Kind != "" {

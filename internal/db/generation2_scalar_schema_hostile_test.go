@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 )
 
 func TestGenerationTwoHostileScalarBoundaries(t *testing.T) {
@@ -143,12 +145,17 @@ INSERT INTO credit_operations(
 	claimID := hostileOID("clm_")
 	hostileMustExec(t, db, `
 INSERT INTO donation_usage_reservations(
- claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,
+ claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,
  calls_reserved,tokens_reserved,state,created_at
-	 ) VALUES(?,NULL,?,?,0,0,0,'reserved',0)`, claimID, twoTo63, twoTo63)
-	hostileMustExec(t, db, `UPDATE donation_usage_reservations SET streak_generation=?,claim_seq=? WHERE claim_id=?`, high, max, claimID)
-	hostileMustExec(t, db, `UPDATE donation_usage_reservations SET streak_generation=?,claim_seq=? WHERE claim_id=?`, max, twoTo63, claimID)
-	hostileMustFail(t, db, `UPDATE donation_usage_reservations SET claim_seq=? WHERE claim_id=?`, []byte{1}, claimID)
+) VALUES(?,NULL,?,?,0,0,0,'reserved',0)`, claimID, donorreceipt.OrderKey([16]byte(twoTo63)), donorreceipt.OrderKey([16]byte(twoTo63)))
+	hostileMustExec(t, db, `UPDATE donation_usage_reservations SET generation_key=?,sequence_key=? WHERE claim_id=?`, donorreceipt.OrderKey([16]byte(high)), donorreceipt.OrderKey([16]byte(max)), claimID)
+	hostileMustExec(t, db, `UPDATE donation_usage_reservations SET generation_key=?,sequence_key=? WHERE claim_id=?`, donorreceipt.OrderKey([16]byte(max)), donorreceipt.OrderKey([16]byte(twoTo63)), claimID)
+	// Reject truncated, overlong and zero-padded alternatives. Each
+	// counter has one unique representation in the ordering index.
+	for _, bad := range [][]byte{{}, {1}, {1, 0}, {2, 0, 1}, {0, 1}, append([]byte{17, 1}, make([]byte, 16)...)} {
+		hostileMustFail(t, db, `UPDATE donation_usage_reservations SET sequence_key=? WHERE claim_id=?`, bad, claimID)
+		hostileMustFail(t, db, `UPDATE donation_usage_reservations SET generation_key=? WHERE claim_id=?`, bad, claimID)
+	}
 
 	// SM128 permits sign -1/0/+1, with zero iff the 16-byte magnitude is all
 	// zero.  Its signed magnitude reserves the high bit: both signs accept the

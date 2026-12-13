@@ -17,7 +17,7 @@ class ReceiveSink:
         self.reserve = reserve
 
     def write(self, data):
-        require(shutil.disk_usage(self.output.name).free >= self.reserve + len(data), "receiving reserve reached")
+        require(shutil.disk_usage(self.output.name).free >= self.reserve + len(data), "disk reserve reached")
         require(self.output.write(data) == len(data), "short receive write")
 
 
@@ -63,7 +63,8 @@ def normalize(db, bind):
     sync_dir(db.parent)
 
 
-def seal(job, bind, conversion):
+def seal(job, bind, conversion, *, compact=False, timeout=1800, reserve=1 << 30):
+    require(timeout > 0 and reserve >= 0, "invalid compaction budget")
     db = job / "convert/database" / DB
     normalized = job / "normalized.json"
     if not normalized.exists():
@@ -76,30 +77,51 @@ def seal(job, bind, conversion):
     receipt = job / "candidate.json"
     pack = job / "candidate.db.gz"
     if receipt.exists():
-        checked_candidate(job, bind)
+        c = checked_candidate(job, bind)
+        require(not compact or "compact_sha256" in c, "this job already sealed the ordinary candidate")
+        if "compact_sha256" in c:
+            from compaction import discard_scratch
+            discard_scratch(job, bind)
         return
+    require(not any((job / name).exists() for name in ("packed-state.json", "boot-copy.json", "authorization.json")),
+            "sealed declaration missing; preserve this job for recovery")
     # Partial or unacknowledged packages can be regenerated from the sealed target.
     temp = job / "candidate.db.gz.partial"
-    if temp.exists():
-        identity(temp)
-        temp.unlink()
+    for stale in (temp, pack):
+        if stale.exists():
+            identity(stale)
+            stale.unlink()
+    raw = db
+    if compact:
+        import compaction
+        ready = compaction.compact(job, bind, db, timeout, reserve)
+        raw = job / compaction.SCRATCH
+    elif (job / "compact-intent.json").exists():
+        from compaction import discard_scratch
+        discard_scratch(job, bind)
     raw_hash, packed_hash = hashlib.sha256(), hashlib.sha256()
     compressor = zlib.compressobj(1, zlib.DEFLATED, 31)
-    with temp.open("xb") as out, db.open("rb") as source:
+    with temp.open("xb") as out, raw.open("rb") as source:
+        sink = ReceiveSink(out, reserve) if compact else out
         for block in iter(lambda: source.read(BLOCK), b""):
             raw_hash.update(block)
             data = compressor.compress(block)
             packed_hash.update(data)
-            out.write(data)
+            sink.write(data)
         data = compressor.flush()
         packed_hash.update(data)
-        out.write(data)
+        sink.write(data)
         os.fchmod(out.fileno(), 0o400)
         out.flush()
         os.fsync(out.fileno())
     c = dict(binding=bind, kind="dual-upgrade-candidate-v1", converter_stdout_sha256=conversion["stdout_sha256"],
-             raw_bytes=norm["state"][DB][2], raw_sha256=raw_hash.hexdigest(), gzip_bytes=temp.stat().st_size,
+             raw_bytes=ready["state"][2] if compact else norm["state"][DB][2],
+             raw_sha256=raw_hash.hexdigest(), gzip_bytes=temp.stat().st_size,
              gzip_sha256=packed_hash.hexdigest(), archive_name=pack.name, service_started=False)
+    if compact:
+        c["compact_sha256"] = digest(job / compaction.READY)
+        require(identity(raw) == ready["state"] and compaction.verified(job, bind, c) == ready,
+                "compaction changed during compression")
     with temp.open("rb") as stream:
         scan(stream, c)
     require(norm["state"] == snapshot(db.parent), "target changed during compression")
@@ -107,13 +129,19 @@ def seal(job, bind, conversion):
     sync_dir(job)
     publish(receipt, c)
     publish(job / "packed-state.json", dict(candidate_sha256=digest(receipt), state=identity(pack)))
+    if compact:
+        compaction.discard_scratch(job, bind)
 
 
 def checked_candidate(job, bind):
     c = load(job / "candidate.json")
+    norm = load(job / "normalized.json")
     require(c["kind"] == "dual-upgrade-candidate-v1" and c["binding"] == bind and c["service_started"] is False
-            and load(job / "normalized.json")["state"] == snapshot(job / "convert/database"),
+            and norm["binding"] == bind and norm["state"] == snapshot(job / "convert/database"),
             "sealed candidate no longer matches its source job")
+    if "compact_sha256" in c:
+        from compaction import verified
+        verified(job, bind, c)
     path = job / "candidate.db.gz"
     state = job / "packed-state.json"
     proof = dict(candidate_sha256=digest(job / "candidate.json"), state=identity(path))
@@ -123,6 +151,31 @@ def checked_candidate(job, bind):
         publish(state, proof)
     require(load(state) == proof, "sealed package identity changed")
     return c
+
+
+def seal_status(job, bind):
+    """Report observable files without taking a lock or treating them as receipts."""
+    status = dict(job=bind["job"], free_bytes=shutil.disk_usage(job).free, phase="waiting_for_apply")
+    for name, phase in (("apply-intent.json", "apply_started"), ("apply.json", "applied"),
+                        ("normalized.json", "normalized"), ("compact-intent.json", "compact_started"),
+                        ("compact.json", "compact_ready"), ("candidate.db.gz.partial", "packing"),
+                        ("candidate.db.gz", "packed"), ("candidate.json", "sealed")):
+        if (job / name).exists():
+            status["phase"] = phase
+    for name, field in (("compact.db", "compact_scratch_bytes"), ("candidate.db.gz.partial", "partial_bytes")):
+        try:
+            status[field] = (job / name).stat().st_size
+        except FileNotFoundError:
+            pass
+    if (job / "normalized.json").exists():
+        status["normalized_bytes"] = load(job / "normalized.json")["state"][DB][2]
+    if (job / "compact.json").exists():
+        meta = load(job / "compact.json")
+        status.update(compact_bytes=meta["state"][2], compact_seconds=meta["elapsed_seconds"])
+    if (job / "candidate.json").exists():
+        c = load(job / "candidate.json")
+        status.update(compact="compact_sha256" in c, raw_bytes=c["raw_bytes"], gzip_bytes=c["gzip_bytes"])
+    return status
 
 
 def receive(store, candidate, csha, stream, reserve):

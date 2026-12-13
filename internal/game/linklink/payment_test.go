@@ -53,11 +53,11 @@ func testMixedEntry(t *testing.T, restart bool) {
 		t.Fatal(err)
 	}
 	input := StartInput{UserID: user, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(9901)}
-	started, err := fixture.service.start(ctx, input, 2)
+	started, err := fixture.service.Start(ctx, input)
 	if err != nil || started.State == nil || started.State.Payment != (game.Payment{General: "0.3", Game: "0.7"}) {
 		t.Fatalf("start=%+v err=%v", started, err)
 	}
-	replay, err := fixture.service.start(ctx, input, 2)
+	replay, err := fixture.service.Start(ctx, input)
 	if err != nil || !replay.IdempotentReplay || replay.State.Payment != started.State.Payment {
 		t.Fatalf("replay=%+v err=%v", replay, err)
 	}

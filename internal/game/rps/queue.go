@@ -57,14 +57,11 @@ func replayQueue(decision idempotency.Decision) (QueueMutationResult, error) {
 }
 
 func (service *Service) Enqueue(ctx context.Context, input EnqueueInput) (QueueMutationResult, error) {
-	return service.enqueue(ctx, input, 2)
-}
-
-func (service *Service) enqueue(ctx context.Context, input EnqueueInput, rulesVersion int) (QueueMutationResult, error) {
+	const rulesVersion = 2
 	if service == nil || service.closed.Load() {
 		return QueueMutationResult{}, ErrClosed
 	}
-	if input.UserID <= 0 || rulesVersion < 1 || rulesVersion > 2 || rpsconfig.Descriptor().ResolveMode(input.Mode) != nil ||
+	if input.UserID <= 0 || rpsconfig.Descriptor().ResolveMode(input.Mode) != nil ||
 		(input.Mode == game.RPSModeDeathmatch) != input.DeathmatchConfirmed {
 		return QueueMutationResult{}, ErrInvalidRequest
 	}
@@ -158,13 +155,9 @@ func (service *Service) enqueue(ctx context.Context, input EnqueueInput, rulesVe
 	if err != nil {
 		return QueueMutationResult{}, mapLedger(err)
 	}
-	gameBalance := ledger.Amount{}
-	if rulesVersion == 2 {
-		gameAccount, err := ledger.UserAssetAccount(ctx, tx, input.UserID, ledger.Game)
-		if err != nil {
-			return QueueMutationResult{}, mapLedger(err)
-		}
-		gameBalance = gameAccount.Balance
+	gameAccount, err := ledger.UserAssetAccount(ctx, tx, input.UserID, ledger.Game)
+	if err != nil {
+		return QueueMutationResult{}, mapLedger(err)
 	}
 	reserveBig := big.NewInt(config.BaseMilli)
 	if input.Mode == game.RPSModeStandard {
@@ -174,8 +167,8 @@ func (service *Service) enqueue(ctx context.Context, input EnqueueInput, rulesVe
 		if account.Balance.Sign() > 0 {
 			reserveBig.Add(reserveBig, account.Balance.Big())
 		}
-		if gameBalance.Sign() > 0 {
-			reserveBig.Add(reserveBig, gameBalance.Big())
+		if gameAccount.Balance.Sign() > 0 {
+			reserveBig.Add(reserveBig, gameAccount.Balance.Big())
 		}
 	}
 	if reserveBig.Sign() <= 0 || reserveBig.Cmp(big.NewInt(config.BaseMilli)) < 0 {
@@ -189,7 +182,7 @@ func (service *Service) enqueue(ctx context.Context, input EnqueueInput, rulesVe
 	if err != nil {
 		return QueueMutationResult{}, ErrInvariant
 	}
-	payment, err := ledger.SplitGamePayment(amount, account.Balance, gameBalance)
+	payment, err := ledger.SplitGamePayment(amount, account.Balance, gameAccount.Balance)
 	if err != nil {
 		return QueueMutationResult{}, mapLedger(err)
 	}

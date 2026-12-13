@@ -251,8 +251,9 @@ func (service *Service) returnPondOutcomes(ctx context.Context, userID int64, ba
 	if err = service.userAuthorizer.AuthorizeUserMutation(ctx, tx, userID); err != nil {
 		return PondBatchReturnReceipt{}, mapAuthorization(err)
 	}
+	now := service.now().Unix()
 	var state string
-	err = tx.QueryRowContext(ctx, `SELECT state FROM game_fishing_batches WHERE id=? AND user_id=?`, batchID, userID).Scan(&state)
+	err = tx.QueryRowContext(ctx, `SELECT state FROM game_fishing_batches WHERE id=? AND user_id=? AND (settled_at IS NULL OR settled_at>?)`, batchID, userID, batchCutoff(now)).Scan(&state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PondBatchReturnReceipt{}, ErrNotFound
 	}
@@ -345,7 +346,6 @@ FROM users u LEFT JOIN game_user_preferences p ON p.user_id=u.id WHERE u.id=?`, 
 		return PondBatchReturnReceipt{}, classifyDB(err)
 	}
 	defer update.Close()
-	now := service.now().UTC().Unix()
 	var count int64
 	for _, value := range pending {
 		receipt := &result.Receipts[value.receipt]

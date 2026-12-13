@@ -277,7 +277,7 @@ func (s *Service) Resume(ctx context.Context, identity Identity, id, key string)
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, identity.UserID); err != nil {
 		return View{}, err
 	}
-	r, err := loadSession(ctx, tx, id, identity.UserID)
+	r, err := loadRetainedSession(ctx, tx, id, identity.UserID, now)
 	if err != nil {
 		return View{}, err
 	}

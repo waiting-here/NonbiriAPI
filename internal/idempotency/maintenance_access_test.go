@@ -61,7 +61,7 @@ func TestRecoveryCoveringAccessPathAndPopulatedBatch(t *testing.T) {
 	}
 	want := recoverySelectedRows(t, database, `SELECT rowid FROM idempotency_records
  WHERE state='accepted' OR expires_at<=?
- ORDER BY CASE WHEN state='accepted' THEN 0 ELSE 1 END,expires_at,scope,actor_scope_hash,key_hash LIMIT ?`, decisionNow, 100)
+ ORDER BY CASE WHEN state='accepted' THEN 0 ELSE 1 END,expires_at,rowid LIMIT ?`, decisionNow, 100)
 	got := recoverySelectedRows(t, database, recoveryBatchSelector, decisionNow, 100)
 	if !reflect.DeepEqual(want, got) {
 		t.Fatal("covering selector changed batch membership or order")

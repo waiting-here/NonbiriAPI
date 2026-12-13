@@ -144,6 +144,10 @@ func (s *Service) Enqueue(ctx context.Context, in EnqueueInput) (MutationResult,
 	return result, err
 }
 
+func (e entryRecord) expired(now int64) bool {
+	return e.ResolvedAt.Valid && e.ResolvedAt.Int64 <= now-retentionSeconds
+}
+
 func (s *Service) Leave(ctx context.Context, identity Identity, key, id string) (MutationResult, error) {
 	if !db.ValidateOpaqueID(id, "bjq_") {
 		return MutationResult{}, ErrInvalid
@@ -156,19 +160,21 @@ func (s *Service) Leave(ctx context.Context, identity Identity, key, id string) 
 	if err := s.authorize(ctx, tx, identity); err != nil {
 		return MutationResult{}, err
 	}
-	e, err := readEntry(ctx, tx, id)
-	if err != nil {
-		return MutationResult{}, classify(err)
-	}
-	if !e.User.Valid || e.User.Int64 != identity.UserID {
-		return MutationResult{}, ErrNotFound
-	}
+	// A receipt binds this user, operation and entry. It can outlive the
+	// queue row, so check it after authorization but before reading the row.
 	d, err := s.replay(ctx, tx, identity, key, "DELETE", "/api/games/blackjack/queue/{id}", id, struct{}{}, now)
 	if err != nil {
 		return MutationResult{}, err
 	}
 	if d.Kind == idempotency.Replay {
 		return replayResult(d), nil
+	}
+	e, err := readEntry(ctx, tx, id)
+	if err != nil {
+		return MutationResult{}, classify(err)
+	}
+	if !e.User.Valid || e.User.Int64 != identity.UserID || e.expired(now) {
+		return MutationResult{}, ErrNotFound
 	}
 	facts, err := s.progress(ctx, tx, now, true)
 	if err != nil {
@@ -223,15 +229,19 @@ func (s *Service) Act(ctx context.Context, in ActionInput) (MutationResult, erro
 	if err := s.authorize(ctx, tx, in.Identity); err != nil {
 		return MutationResult{}, err
 	}
-	if _, err := participant(ctx, tx, in.SessionID, in.UserID); err != nil {
-		return MutationResult{}, classify(err)
-	}
 	d, err := s.replay(ctx, tx, in.Identity, in.Key, "POST", "/api/games/blackjack/sessions/{id}/actions", in.SessionID, actionBody{in.Hand, in.Revision, in.Action}, now)
 	if err != nil {
 		return MutationResult{}, err
 	}
 	if d.Kind == idempotency.Replay {
 		return replayResult(d), nil
+	}
+	e, err := participant(ctx, tx, in.SessionID, in.UserID)
+	if err != nil {
+		return MutationResult{}, classify(err)
+	}
+	if e.expired(now) {
+		return MutationResult{}, ErrNotFound
 	}
 	facts, err := s.progress(ctx, tx, now, true)
 	if err != nil {
@@ -241,7 +251,7 @@ func (s *Service) Act(ctx context.Context, in ActionInput) (MutationResult, erro
 	if err != nil {
 		return MutationResult{}, classify(err)
 	}
-	e, err := participant(ctx, tx, in.SessionID, in.UserID)
+	e, err = participant(ctx, tx, in.SessionID, in.UserID)
 	if err != nil {
 		return MutationResult{}, classify(err)
 	}
@@ -298,16 +308,19 @@ func (s *Service) Emote(ctx context.Context, identity Identity, key, id, emote s
 	if err := s.authorize(ctx, tx, identity); err != nil {
 		return MutationResult{}, err
 	}
-	e, err := participant(ctx, tx, id, identity.UserID)
-	if err != nil {
-		return MutationResult{}, classify(err)
-	}
 	d, err := s.replay(ctx, tx, identity, key, "POST", "/api/games/blackjack/sessions/{id}/emotes", id, emoteBody{emote}, now)
 	if err != nil {
 		return MutationResult{}, err
 	}
 	if d.Kind == idempotency.Replay {
 		return replayResult(d), nil
+	}
+	e, err := participant(ctx, tx, id, identity.UserID)
+	if err != nil {
+		return MutationResult{}, classify(err)
+	}
+	if e.expired(now) {
+		return MutationResult{}, ErrNotFound
 	}
 	v, err := readSession(ctx, tx, id)
 	if err != nil {

@@ -227,7 +227,14 @@ func validAlertText(value string, maxRunes int) bool {
 }
 
 func projectAlert(row rawAlert) (AdminAlert, error) {
-	if row.id <= 0 || !validKind(row.kind) || !validAlertText(row.message, maxAlertMessageRunes) ||
+	messageOK := validAlertText(row.message, maxAlertMessageRunes)
+	if !messageOK && Kind(row.kind) == KindMaintenanceEnabled {
+		_, messageOK = readMaintenanceNotice(row.message)
+		// The DEL control is legal in JSON strings. Keep its escaped form
+		// so an affected notice remains readable as text in a browser.
+		row.message = strings.ReplaceAll(row.message, "\x7f", `\u007f`)
+	}
+	if row.id <= 0 || !validKind(row.kind) || !messageOK ||
 		!validAlertText(row.ref, maxAlertRefRunes) || row.createdAt < 0 || row.createdAt > maxUnixSecond ||
 		(row.resolved != 0 && row.resolved != 1) || row.subjectUserID.Valid && row.subjectUserID.Int64 <= 0 ||
 		row.resolvedAt.Valid && (row.resolvedAt.Int64 < 0 || row.resolvedAt.Int64 > maxUnixSecond) ||
@@ -345,8 +352,13 @@ func (repository *Repository) List(ctx context.Context, adminID int64, query Lis
 		rawRows = rawRows[:limit]
 	}
 	page := Page[AdminAlert]{Data: make([]AdminAlert, 0, len(rawRows)), Pagination: meta}
+	var mainFile string
 	if query.Numbered != nil {
 		page.Maintenance = maintenanceStatus(ctx, tx)
+		page.Maintenance.Storage, mainFile = storagePages(ctx, tx)
+		if page.Maintenance.Storage == nil {
+			page.Maintenance.Unavailable = true
+		}
 	}
 	for _, row := range rawRows {
 		value, err := projectAlert(row)
@@ -370,6 +382,10 @@ func (repository *Repository) List(ctx context.Context, adminID int64, query Lis
 	}
 	if err := commitTransaction(tx, &committed); err != nil {
 		return empty, err
+	}
+	// File system calls must not keep an SQLite reader open.
+	if mainFile != "" {
+		page.Maintenance.Storage.sampleFiles(mainFile)
 	}
 	return page, nil
 }

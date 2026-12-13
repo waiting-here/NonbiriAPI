@@ -42,7 +42,22 @@ op seal "$job"
 
 Inspect `check.log` and `apply.log` privately for converter progress. Each successful branch preserves its actual JSON stdout and an exit receipt. A recorded success is idempotent. Only the explicit apply command can invoke conversion. A source failure blocks installation even if conversion has already produced a candidate.
 
-Seal normalizes a closed WAL if needed, refuses a hot rollback journal, checks the standalone target schema, protects the raw database, and checks both the compressed and expanded SHA-256 and length. The sealed raw database remains under `convert/database/`. Never start a service on either prepared database. The package is `candidate.db.gz`; the seal is `candidate.json`.
+Seal normalizes a closed WAL if needed, refuses a hot rollback journal, checks the standalone target schema, protects the raw database, and checks both the compressed and expanded SHA-256 and length. The normalized database stays under `convert/database/`. Never start a service on either prepared database. The package is `candidate.db.gz` and the seal is `candidate.json`.
+
+### Reclaim unused space on the target
+
+If the rehearsal shows enough savings to justify the extra time and disk space, replace the first `op seal` above with the following command. The values shown are the defaults. Use the second command at any time to see file sizes and the last stage observed. Status alone cannot confirm success.
+
+```bash
+op seal "$job" --compact --timeout-seconds 1800 --reserve-bytes 1073741824
+op seal "$job" --status
+```
+
+`--compact` runs SQLite `VACUUM INTO` on the upgrade host. Budget for both prepared databases, a third database in the job directory, the gzip package and temporary sort files. Before copying, the tool requires space for all pages outside the freelist plus the reserve. It samples free space during the copy and checks the reserve while packing. The timeout covers copying, hashing and verification of the database. Allow additional time for gzip and readback.
+
+The tool checks SQLite and application identity, schema, sequences, `quick_check` and the mapping from implicit row numbers to business keys in seven tables. It records both database hashes and the conversion receipts in `compact.json`. The candidate seal binds this evidence to the package. After sealing, the temporary copy is released for the separate boot test. Keep the two most recent independent recovery sets.
+
+After an interruption, stop the previous job process before retrying the same command. A verified copy can be reused. An incomplete copy is rebuilt. If space runs low or a check fails before `candidate.json` is published, inspect the error and use `op seal "$job"` to pack the unchanged normalized database. A sealed job cannot switch candidates. The audit, boot, receive and authorization steps apply to both choices.
 
 ## Boot and receive
 
@@ -75,9 +90,31 @@ op authorize "$job" --received "$job/returned-receipt.json" --received-sha "$rsh
 
 Receive checks the wire stream and rereads the stored package before publishing `received.json`. An interrupted partial transfer restarts from the beginning at the same receiver. A completed receiver can be reverified without uploading the large package again by running its same command with stdin from `/dev/null`. A mismatched job needs its own receiver directory.
 
+### Keep the original on a small database volume
+
+Use the actual lengths from `candidate.json`. Measure free space **after** staging the new executable and while the original is still present. Leave room for the operator's reserve, sidecars and unrelated growth.
+
+| Receiver option | Extra database files at the receiver | Use when |
+| --- | --- | --- |
+| Default | `gzip_bytes` during transfer, plus `raw_bytes` at installation | The host uses the normal compressed installer. Check installation and full restore space separately before deciding whether to release the source. |
+| `--expand-in DIR` | `gzip_bytes` and `raw_bytes` together | The compressed package should be reusable on the receiver. It can be on a different volume. |
+| `--expand-in DIR --expanded-only` | `raw_bytes` plus small receipts | The expanded file fits on the database volume alongside the original. Keep the sealed gzip on the upgrade host. |
+
+Direct adoption of either expanded file requires the [same-volume installer](../upgrade-route/README.md) with `register --strategy keep`. Build it with the reviewed v1.6.0 host kit using `extend_host.py`. Use a fresh owner-only parent on the actual database volume, separate from the live database, receiver, controller stage and recovery directories. For example, run the following on the receiving host with the authenticated candidate stream on stdin. This replaces the default `receive` command.
+
+~~~bash
+python3 -B "$remote_tool" receive "$remote" --candidate "$remote/candidate.json" \
+  --candidate-sha "$csha" --expand-in "$staging_parent" --expanded-only \
+  --reserve-bytes "$reserve_bytes"
+~~~
+
+The receiver verifies both lengths and hashes in transit, syncs the unstarted database and verifies its on-disk digest. The receipt identifies the exact inode. An interrupted stream needs the same upload again. A complete verified rename can finish the receipt without another upload. An interrupted installation after the rename rechecks the staged bytes. The old database stays in the controller's original directory until the normal recovery boundary.
+
+Continue with the same returned receipt, `authorize` and conversion result handoff. The enhanced installer supplies `admit --keep-expanded` with the verified path under its deployment lock. It refuses `release` for an expanded-only job. Keep the upgrade host's package available for another transfer or for the next baseline. Use a new receiver if you switch modes. Neither path replaces either of the two independent complete recovery sets.
+
 ## Gate the installer
 
-Move the resulting authorization over the authenticated channel. When preparation succeeds, register its generated job ID in the current closed-source deployment controller. At installation the controller supplies this active job ID, its accepted custody SHA and its reviewed authorization SHA. A superseded job for the same source must stay blocked. Run `admit` under that controller's deployment lock immediately before releasing the old source or installing. The command checks the authorization, the local received file's device, inode, size and timestamps, the current custody identity and candidate seal. On success it prints the accepted candidate declaration SHA-256 and exits zero.
+Move the resulting authorization over the authenticated channel. When preparation succeeds, register its generated job ID in the current closed-source deployment controller. At installation the controller supplies this active job ID, its accepted custody SHA and its reviewed authorization SHA. A superseded job for the same source must stay blocked. Run `admit` under that controller's deployment lock immediately before releasing the old source or installing. In the default compressed route the command checks the authorization, the local received file's device, inode, size and timestamps, the current custody identity and candidate seal. On success it prints the accepted candidate declaration SHA-256 and exits zero.
 
 ```bash
 asha=$(sha "$job/authorization.json")
@@ -87,7 +124,7 @@ python3 -B "$remote_tool" admit "$remote" --authorization "$remote/authorization
   --authorization-sha "$asha" --job-id "$ACTIVE_UPGRADE_JOB" --custody-sha "$ACCEPTED_CUSTODY_SHA"
 ```
 
-Pass the accepted `candidate.json`, package and actual `apply-stdout.json` to the current release's installer. The installer must keep the service closed, verify both hashes and lengths while expanding into its own private temporary file, restore the source database owner and mode, fsync and atomically publish the target. Retain the original source and complete recovery set until the release controller's approved release point. Activation, reopening, post-open observation and retirement belong to the release controller.
+For the default route pass the accepted `candidate.json`, package and actual `apply-stdout.json` to the current release's installer. The installer must keep the service closed, verify both hashes and lengths while expanding into its own private temporary file, restore the source database owner and mode, fsync and atomically publish the target. Retain the original source and complete recovery set until the release controller's approved release point. Activation, reopening, post-open observation and retirement belong to the release controller.
 
 ## Recovery points
 
@@ -102,6 +139,8 @@ Pass the accepted `candidate.json`, package and actual `apply-stdout.json` to th
 | Target has been used or reopening has begun | Retain subsequent writes and recover under the live release controller's state. |
 
 ## Small end-to-end rehearsal
+
+Run `python3 -B -m unittest -v test_compaction test_receive` in this directory for synthetic file and restart tests. Add `--compact` to the following rehearsal to run the full handoff with a compacted candidate.
 
 `smoke.py` creates an isolated synthetic v1.5.1 source with its real service and a nonempty WAL, invokes the real converter and target server, and restores the old service from the original archive. It tests interrupted conversion, lock exclusion, source audit failure after a successful conversion, mixed job receipts, partial transport, delayed boot and receiver-side mutation. Use compact Linux builds of the v1.5.1 server, v1.6.0 server and v1.6.0 converter; application stub frontend assets are sufficient for these readiness probes. Run in a supervised private network and temp namespace with Python linked to a compatible SQLite. For example:
 

@@ -97,10 +97,7 @@ func (r *Repository) processAggregateScanBatch(ctx context.Context, tx *sql.Tx, 
 
 func startUserGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpoint *scanCheckpoint) error {
 	var userID int64
-	err := tx.QueryRowContext(ctx, `SELECT user_id FROM (
- SELECT user_id FROM risk_audit_minutes WHERE minute>=? AND minute<? AND user_id>?
- UNION SELECT user_id FROM request_source_facts WHERE occurred_at>=? AND occurred_at<? AND source_id<=? AND user_id>? AND kind IN ('self','charity','unclassified')
- ) ORDER BY user_id LIMIT 1`, scan.From, scan.To, checkpoint.AfterUser, scan.From, scan.To, scan.upperSource, checkpoint.AfterUser).Scan(&userID)
+	err := tx.QueryRowContext(ctx, candidateUsers, checkpoint.AfterUser, scan.From, scan.To, scan.upperSource, 1).Scan(&userID)
 	if err != nil {
 		return err
 	}

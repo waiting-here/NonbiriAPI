@@ -413,6 +413,10 @@ func TestActivityRetentionRunsHealthyPeersAndResolvesOnRetry(t *testing.T) {
 	adapter := func(name string) RetentionAdapter {
 		return testRetentionAdapter{run: func(context.Context, int64, int, time.Time) (WorkResult, error) {
 			visited = append(visited, name)
+			if name == "gacha" {
+				// The rest of the pass can outlast the first retry delay.
+				now += 60
+			}
 			if name == "image_activity" && fail {
 				return WorkResult{}, context.DeadlineExceeded
 			}
@@ -435,14 +439,103 @@ func TestActivityRetentionRunsHealthyPeersAndResolvesOnRetry(t *testing.T) {
 	if err := f.store.DB().QueryRow("SELECT context_json FROM admin_alerts WHERE ref=? AND resolved=0", worker.RetentionKey).Scan(&detail); err != nil || !strings.Contains(detail, `"worker_domain","value":"image_activity"`) {
 		t.Fatalf("failure detail: %s %v", detail, err)
 	}
-	now, fail, visited = 130, false, nil
+	assertLifecycleWorkerState(t, f, worker.RetentionKey, 1, 190, "internal_retryable")
+	now, fail, visited = 189, false, nil
+	if err := co.RunDue(t.Context()); err != nil || len(visited) != 0 {
+		t.Fatalf("unexpected early retry %v: %v", visited, err)
+	}
+	now = 190
 	if err := co.RunDue(t.Context()); err != nil || !slices.Equal(visited, want) {
 		t.Fatalf("retry visited %v: %v", visited, err)
 	}
-	var count int
-	if err := f.store.DB().QueryRow("SELECT count(*) FROM admin_alerts WHERE ref=? AND resolved=1 AND resolution_kind='worker_recovered'", worker.RetentionKey).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("successful retry resolved %d alerts: %v", count, err)
+	var alerts int
+	if err := f.store.DB().QueryRow(`SELECT count(*) FROM admin_alerts a
+ JOIN worker_checkpoints w ON w.worker_key=a.ref
+ WHERE a.ref=? AND a.resolved=1 AND a.resolution_kind='worker_recovered'
+ AND a.created_at=160 AND a.resolved_at=250 AND w.last_success_at=a.resolved_at`, worker.RetentionKey).Scan(&alerts); err != nil || alerts != 1 {
+		t.Fatalf("alerts with actual failure and recovery times: %d, error: %v", alerts, err)
 	}
+}
+
+func TestLedgerRetentionAdaptsWithinOnePass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var limits []int
+		committed := 0
+		// A limit above three always rolls the entire prefix back.
+		err := drainMaintenanceBatches(t.Context(), 123, "ledger", func(ctx context.Context, now int64, limit int, deadline time.Time) (WorkResult, error) {
+			limits = append(limits, limit)
+			if now != 123 || limit < 1 || len(limits) > 10 {
+				t.Fatalf("now=%d, limits=%v", now, limits)
+			}
+			if limit > 3 {
+				<-ctx.Done()
+				return WorkResult{}, ctx.Err()
+			}
+			committed += limit
+			return WorkResult{Processed: limit, More: committed < 8}, nil
+		})
+		if err != nil || !slices.Equal(limits, []int{100, 1, 2, 4, 1, 2, 2}) || committed != 8 {
+			t.Fatal(limits, committed, err)
+		}
+
+		// The next pass starts at full size. If even one operation cannot
+		// fit, preserve the normal timeout and worker backoff.
+		limits = nil
+		err = drainMaintenanceBatches(t.Context(), 124, "ledger", func(ctx context.Context, _ int64, limit int, _ time.Time) (WorkResult, error) {
+			limits = append(limits, limit)
+			<-ctx.Done()
+			return WorkResult{}, sql.ErrTxDone
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(limits, []int{100, 1}) {
+			t.Fatal(limits, err)
+		}
+	})
+}
+
+func TestRetentionSharesWriterAndRegrowsOnQuietBatches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pool, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		pool.SetMaxOpenConns(1)
+
+		var limits []int
+		run := func(ctx context.Context, now int64, limit int, _ time.Time) (WorkResult, error) {
+			limits = append(limits, limit)
+			if len(limits) == 1 {
+				// Another operation asks for the only writer while we have it.
+				conn, err := pool.Conn(ctx)
+				if err != nil {
+					return WorkResult{}, err
+				}
+				waiter := make(chan error, 1)
+				go func() { waiter <- pool.PingContext(ctx) }()
+				synctest.Wait()
+				if err = conn.Close(); err != nil {
+					return WorkResult{}, err
+				}
+				if err = <-waiter; err != nil {
+					return WorkResult{}, err
+				}
+			}
+			return WorkResult{Processed: limit, More: len(limits) < 4}, nil
+		}
+		batch := newMaintenanceBatch("ledger", run, true)
+		for {
+			more, err := batch.nextRetention(t.Context(), 123, pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !more {
+				break
+			}
+		}
+		if !slices.Equal(limits, []int{100, 25, 50, 100}) {
+			t.Fatal(limits)
+		}
+	})
 }
 
 func TestMaintenanceBatchDeadline(t *testing.T) {
@@ -474,7 +567,7 @@ func TestMaintenanceBatchDeadline(t *testing.T) {
 				defer cancel()
 				calls := 0
 				var prior time.Time
-				err := drainMaintenanceBatches(ctx, 123, func(batch context.Context, now int64, limit int, deadline time.Time) (WorkResult, error) {
+				err := drainMaintenanceBatches(ctx, 123, "sessions", func(batch context.Context, now int64, limit int, deadline time.Time) (WorkResult, error) {
 					calls++
 					if d, ok := batch.Deadline(); !ok || !d.Equal(deadline) || !deadline.After(prior) || now != 123 || limit != WorkerBatchLimit {
 						t.Fatalf("batch %d: now=%d limit=%d deadline=%v previous=%v", calls, now, limit, deadline, prior)

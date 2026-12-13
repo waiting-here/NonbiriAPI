@@ -22,7 +22,7 @@ const schema63Commit = "ec7af69af9f9c4ab428fbb65b4adccd403c21bb6"
 const toolName = "scripts/migrations/v1.6.0/migrate.sh"
 const targetSchema = 64
 const targetRelease = "v1.6.0"
-const targetManifest = "c9e62ba57e1c6fe9f7270f2a455945702330a555971d6170938c21b4c87f364a"
+const targetManifest = "3053283a37566cb797f9eb2b55e316c5f156474261a77d662c4f48dbdae16f23"
 
 // ValidateBuild prevents this release-specific converter from stamping a newer checkout.
 func ValidateBuild() error {

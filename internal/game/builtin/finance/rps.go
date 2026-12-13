@@ -60,44 +60,30 @@ func (port rpsPort) QueueReserve(ctx context.Context, tx *sql.Tx, input ports.En
 		if err != nil {
 			return err
 		}
-		if funding.account != account.ID || funding.operation != input.Meta.OperationID {
+		if funding.version != 2 || funding.account != account.ID || funding.operation != input.Meta.OperationID {
 			return ledger.ErrInvalidPlan
 		}
 		return nil
 	}); err != nil {
 		return 0, err
 	}
-	var plan ledger.Plan
-	if funding.version == 2 {
-		wallets, err := walletAccounts(ctx, tx, input.UserID)
-		if err != nil {
-			return 0, err
-		}
-		gameReserve, err := ledger.CreateRPSQueueAssetAccount(ctx, tx, input.ResourceID, ledger.Game, input.Meta.CreatedAt)
-		if err != nil {
-			return 0, err
-		}
-		plan, err = ledger.NewRPSQueueReserveWithPayment(input.Meta, input.ResourceID, wallets, ledger.AccountPair{General: account.ID, Game: gameReserve.ID}, funding.payment)
-		if err != nil {
-			return 0, err
-		}
-	} else {
-		user, err := ledger.UserAccount(ctx, tx, input.UserID)
-		if err != nil {
-			return 0, err
-		}
-		plan, err = ledger.NewRPSQueueReserve(input.Meta, input.ResourceID, user.ID, account.ID, input.Amount)
-		if err != nil {
-			return 0, err
-		}
+	wallets, err := walletAccounts(ctx, tx, input.UserID)
+	if err != nil {
+		return 0, err
+	}
+	gameReserve, err := ledger.CreateRPSQueueAssetAccount(ctx, tx, input.ResourceID, ledger.Game, input.Meta.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	plan, err := ledger.NewRPSQueueReserveWithPayment(input.Meta, input.ResourceID, wallets, ledger.AccountPair{General: account.ID, Game: gameReserve.ID}, funding.payment)
+	if err != nil {
+		return 0, err
 	}
 	if _, err = ledger.Apply(ctx, tx, plan); err != nil {
 		return 0, err
 	}
-	if funding.version == 2 {
-		if err := port.reserve(ctx, tx, input.UserID, funding.task, onboardingParent{column: "rps_queue_id", id: input.ResourceID}, input.Meta.CreatedAt); err != nil {
-			return 0, err
-		}
+	if err := port.reserve(ctx, tx, input.UserID, funding.task, onboardingParent{column: "rps_queue_id", id: input.ResourceID}, input.Meta.CreatedAt); err != nil {
+		return 0, err
 	}
 	return account.ID, nil
 }

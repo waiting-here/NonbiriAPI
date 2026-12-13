@@ -1,6 +1,7 @@
 package lakenotes
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 )
@@ -86,6 +89,100 @@ BEGIN SELECT RAISE(ABORT, 'redundant cast phase write'); END`); err != nil {
 		t.Fatal("cross-user cast", e)
 	}
 }
+func TestControllerReceiptsKeepOnlyReplayIdentity(t *testing.T) {
+	f := newFixture(t)
+	f.enable(t)
+	ctx := f.ctx(f.user)
+	begin := StartInput{f.profile(t).Revision}
+	start := func(key string) (MutationResult[CastResult], error) {
+		return f.service.Start(ctx, f.user, key, begin)
+	}
+	first, err := start(testKey(270))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := first.Value.Cast.ID
+	before := control(first.Value.Cast)
+	pause := func(key string) (MutationResult[CastResult], error) {
+		return f.service.Pause(ctx, f.user, id, key, before)
+	}
+	paused, err := pause(testKey(271))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := control(paused.Value.Cast)
+	resume := func(key string) (MutationResult[CastResult], error) {
+		return f.service.Resume(ctx, f.user, id, key, after)
+	}
+	resumed, err := resume(testKey(272))
+	if err != nil {
+		t.Fatal(err)
+	}
+	controllers := []struct {
+		path  string
+		input any
+		fresh MutationResult[CastResult]
+		want  string
+		run   func(string) (MutationResult[CastResult], error)
+	}{
+		{"", begin, first, `{"cast":{"id":"` + id + `"}}`, start},
+		{"/" + id + "/pause", before, paused, "{}", pause},
+		{"/" + id + "/resume", after, resumed, "{}", resume},
+	}
+	for i, op := range controllers {
+		body, err := json.Marshal(op.fresh.Value)
+		if err != nil || op.fresh.Replayed || !bytes.Equal(op.fresh.freshJSON, body) || op.fresh.Value.Profile.Cast == nil {
+			t.Fatalf("incomplete fresh response for %q: %v", op.path, err)
+		}
+		f.tx(t, func(tx *sql.Tx) {
+			prepare := func(key string) idempotency.Decision {
+				input, _, err := f.service.prepare(f.user, false, key, "POST", baseRoute+"/casts"+op.path, op.input, testNow)
+				if err != nil {
+					t.Fatal(err)
+				}
+				d, err := idempotency.Begin(ctx, tx, input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return d
+			}
+			stored := prepare(testKey(270 + i))
+			if stored.Kind != idempotency.Replay || string(stored.ResponseBody) != op.want {
+				t.Fatalf("unexpected stored receipt for %q (%d bytes)", op.path, len(stored.ResponseBody))
+			}
+			// A second key models the full JSON issued by the previous server.
+			legacy := prepare(testKey(280 + i))
+			if err := idempotency.Complete(ctx, tx, legacy, 200, body); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	// Both shapes must read the latest controller, including a lease that
+	// expires before replay. Neither may re-roll, resume or advance the cast.
+	draws := f.random.draws.Load()
+	f.now.Add(int64(LeaseDuration))
+	for i, op := range controllers {
+		for _, key := range []string{testKey(270 + i), testKey(280 + i)} {
+			got, err := op.run(key)
+			if err != nil || !got.Replayed || got.freshJSON != nil || !got.Value.Cast.Paused || got.Value.Cast.Generation != resumed.Value.Cast.Generation {
+				t.Fatalf("stale controller replay for %q: %v", op.path, err)
+			}
+			current, err := f.service.Cast(ctx, f.user, id)
+			if err != nil || !reflect.DeepEqual(got.Value, current) || f.random.draws.Load() != draws {
+				t.Fatalf("replay differs from fresh read for %q: %v", op.path, err)
+			}
+		}
+	}
+	if _, err := f.database.Exec("DELETE FROM sessions WHERE user_id=?", f.user); err != nil {
+		t.Fatal(err)
+	}
+	for i, op := range controllers {
+		if _, err := op.run(testKey(270 + i)); !errors.Is(err, authz.ErrUnauthorized) {
+			t.Fatalf("revoked session replayed %q: %v", op.path, err)
+		}
+	}
+}
+
 func TestLeasePauseRestartAndClosingTime(t *testing.T) {
 	f := newFixture(t)
 	f.enable(t)
@@ -179,7 +276,7 @@ func TestTerminalExactlyOnceAndExportDeletion(t *testing.T) {
 		t.Fatal(replay, e)
 	}
 	f.tx(t, func(tx *sql.Tx) {
-		export, e := f.service.ExportUserTx(f.ctx(f.user), tx, f.user, 100)
+		export, e := f.service.ExportUserTx(f.ctx(f.user), tx, f.user, f.now.Load()/int64(time.Second), 100)
 		if e != nil || len(export.Casts) != 1 || len(export.Entries) != 0 {
 			t.Fatal(export, e)
 		}

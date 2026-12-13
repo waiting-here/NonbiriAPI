@@ -127,9 +127,9 @@ func TestMaintenanceRecoveryAcceptedFirstAndStableTieOrder(t *testing.T) {
 		}
 		insertMaintenanceRecordWithActor(t, store.DB(), row.scope, row.state, row.expiry, row.seed, actorSeed)
 	}
-	// Two accepted rows share their scope, expiration and actor; key is the
-	// final tie-breaker. Another row sorts earlier by actor instead.
-	for index, position := range []int{4, 2, 1, 0, 3, 5, 6} {
+	// For equal deadlines the covering index breaks ties by rowid. Keys
+	// and actors sort in the opposite order to these inserts.
+	for index, position := range []int{4, 0, 1, 2, 3, 5, 6} {
 		result, err := maintenance.Recover(context.Background(), maintenanceDecisionNow, 1, maintenanceDeadline())
 		if err != nil || result != (idempotency.MaintenanceResult{Processed: 1, More: index < len(rows)-1}) {
 			t.Fatalf("batch %d = (%+v,%v)", index, result, err)

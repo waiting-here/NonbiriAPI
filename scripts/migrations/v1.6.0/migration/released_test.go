@@ -739,12 +739,12 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 
 	var raw []byte
 	var identity, phase string
-	var tick, generation, revision int
-	if err := target.ReadDB().QueryRow("SELECT rules_id,snapshot,phase,last_tick,generation,revision FROM lake_notes_casts WHERE id=?", castID).Scan(&identity, &raw, &phase, &tick, &generation, &revision); err != nil {
+	var version, tick, generation, revision int
+	if err := target.ReadDB().QueryRow("SELECT storage_version,rules_id,snapshot,phase,last_tick,generation,revision FROM lake_notes_casts WHERE id=?", castID).Scan(&version, &identity, &raw, &phase, &tick, &generation, &revision); err != nil {
 		t.Fatal(err)
 	}
 	restored, err := checkpoint.Decode(raw)
-	if err != nil || identity != rules.RulesID || phase != "cancelled" || tick != 83 || generation != 1 || revision != 1 || restored.Snapshot.FollowHooks != 2 || restored.Snapshot.Effects.BarbedCount != 2 {
+	if err != nil || version != checkpoint.Version || identity != rules.RulesID || phase != "cancelled" || tick != 83 || generation != 1 || revision != 1 || restored.Snapshot.FollowHooks != 2 || restored.Snapshot.Effects.BarbedCount != 2 {
 		t.Fatal("release checkpoint changed", identity, phase, tick, generation, revision, err)
 	}
 	var gatewayObjects, bestCount int

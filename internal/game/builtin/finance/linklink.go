@@ -22,45 +22,29 @@ func (port linkLinkPort) Entry(ctx context.Context, tx *sql.Tx, input ports.Entr
 	if err := tx.QueryRowContext(ctx, `SELECT user_id,price_milli,operation_id,state,rules_version,game_paid_milli,spec FROM game_linklink_sessions WHERE id=?`, input.ResourceID).Scan(&userID, &price, &operation, &state, &version, &gamePaid, &spec); err != nil {
 		return err
 	}
-	if userID != input.UserID || operation != input.Meta.OperationID || state != "active" || input.Amount.Big().Cmp(big.NewInt(price)) != 0 || input.GamePaid.Big().Cmp(big.NewInt(gamePaid)) != 0 {
+	if version != 2 || userID != input.UserID || operation != input.Meta.OperationID || state != "active" || input.Amount.Big().Cmp(big.NewInt(price)) != 0 || input.GamePaid.Big().Cmp(big.NewInt(gamePaid)) != 0 {
 		return ledger.ErrInvalidPlan
 	}
-	if version == 2 {
-		wallets, err := walletAccounts(ctx, tx, input.UserID)
-		if err != nil {
-			return err
-		}
-		platforms, err := codedAccounts(ctx, tx, "platform")
-		if err != nil {
-			return err
-		}
-		payment, err := entryPayment(input)
-		if err != nil {
-			return err
-		}
-		plan, err := ledger.NewLinkLinkEntryWithPayment(input.Meta, input.ResourceID, wallets, platforms, payment)
-		if err != nil {
-			return err
-		}
-		if _, err = ledger.Apply(ctx, tx, plan); err != nil {
-			return err
-		}
-		return port.reserve(ctx, tx, input.UserID, spec, onboardingParent{column: "linklink_session_id", id: input.ResourceID}, input.Meta.CreatedAt)
-	}
-	user, err := ledger.UserAccount(ctx, tx, input.UserID)
+	wallets, err := walletAccounts(ctx, tx, input.UserID)
 	if err != nil {
 		return err
 	}
-	platform, err := ledger.CodedAccount(ctx, tx, "platform")
+	platforms, err := codedAccounts(ctx, tx, "platform")
 	if err != nil {
 		return err
 	}
-	plan, err := ledger.NewLinkLinkEntry(input.Meta, input.ResourceID, user.ID, platform.ID, input.Amount)
+	payment, err := entryPayment(input)
 	if err != nil {
 		return err
 	}
-	_, err = ledger.Apply(ctx, tx, plan)
-	return err
+	plan, err := ledger.NewLinkLinkEntryWithPayment(input.Meta, input.ResourceID, wallets, platforms, payment)
+	if err != nil {
+		return err
+	}
+	if _, err = ledger.Apply(ctx, tx, plan); err != nil {
+		return err
+	}
+	return port.reserve(ctx, tx, input.UserID, spec, onboardingParent{column: "linklink_session_id", id: input.ResourceID}, input.Meta.CreatedAt)
 }
 
 func (port linkLinkPort) Terminal(ctx context.Context, tx *sql.Tx, sessionID string, userID, now int64) error {

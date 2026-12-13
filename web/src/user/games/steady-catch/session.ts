@@ -30,6 +30,26 @@ export interface Controls {
 }
 type Send = (id: string, value: Controls) => Promise<Session>;
 
+// Keep the first sample of each checkpoint so a held direction is visible
+// after a pause or a day change. Movement persists between samples, but each
+// shield press applies only on its own tick.
+function checkpointInputs(inputs: readonly Input[], afterTick: number): Input[] {
+  const changes: Input[] = [];
+  for (const input of inputs) {
+    if (input.tick <= afterTick) continue;
+    const previous = changes[changes.length - 1];
+    if (
+      !previous ||
+      input.direction !== previous.direction ||
+      input.target !== previous.target ||
+      input.shield
+    ) {
+      changes.push(input);
+    }
+  }
+  return changes;
+}
+
 // One ordered writer owns the local prediction and retains an exact request
 // until its outcome is known. Rendering never waits for a checkpoint response.
 export class CatchSession {
@@ -246,7 +266,7 @@ export class CatchSession {
       revision: this.authority.revision,
       action: this.pauseWanted ? 'pause' : 'advance',
       until_tick: this.state.tick,
-      inputs: this.inputs.filter((input) => input.tick > this.authority.state.tick),
+      inputs: checkpointInputs(this.inputs, this.authority.state.tick),
     });
   }
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 )
@@ -20,21 +21,38 @@ func processStoredReceipts(ctx context.Context, tx *sql.Tx, scope string, asOf i
 		}
 	}()
 
+	// Lake Notes rewrites most rows on busy sites. Visit adjacent pages
+	// together instead of seeking in hash order for each large response.
+	// Rare donation and control receipts keep their scoped index scan.
+	byRow := scope == string(idempotency.ScopeLakeNotes)
+	nextID := int64(math.MinInt64)
 	afterActor, afterKey := []byte{}, []byte{}
-	type change struct{ actor, key, body []byte }
+	type change struct {
+		id   int64
+		body []byte
+	}
 	for {
-		rows, err := tx.QueryContext(ctx, `SELECT actor_scope_hash,key_hash,response_body,expires_at FROM idempotency_records
+		var rows *sql.Rows
+		var err error
+		if byRow {
+			rows, err = tx.QueryContext(ctx, `SELECT rowid,actor_scope_hash,key_hash,response_body,expires_at FROM idempotency_records NOT INDEXED
+   WHERE rowid>=? AND scope=? AND state='completed' AND expires_at>?
+   ORDER BY rowid LIMIT 64`, nextID, scope, asOf)
+		} else {
+			rows, err = tx.QueryContext(ctx, `SELECT rowid,actor_scope_hash,key_hash,response_body,expires_at FROM idempotency_records
    WHERE scope=? AND state='completed' AND expires_at>? AND (actor_scope_hash,key_hash)>(?,?)
    ORDER BY actor_scope_hash,key_hash LIMIT 64`, scope, asOf, afterActor, afterKey)
+		}
 		if err != nil {
 			return err
 		}
 		var changes []change
+		var rowID int64
 		count := 0
 		for rows.Next() {
 			var raw sql.RawBytes
 			var expiresAt int64
-			if err = rows.Scan(&afterActor, &afterKey, &raw, &expiresAt); err != nil {
+			if err = rows.Scan(&rowID, &afterActor, &afterKey, &raw, &expiresAt); err != nil {
 				break
 			}
 			var projected []byte
@@ -46,7 +64,7 @@ func processStoredReceipts(ctx context.Context, tx *sql.Tx, scope string, asOf i
 				break
 			}
 			if apply && projected != nil {
-				changes = append(changes, change{afterActor, afterKey, projected})
+				changes = append(changes, change{rowID, projected})
 			}
 			count++
 		}
@@ -66,12 +84,15 @@ func processStoredReceipts(ctx context.Context, tx *sql.Tx, scope string, asOf i
 			guard = definition
 		}
 		for _, c := range changes {
-			if _, err := tx.ExecContext(ctx, `UPDATE idempotency_records SET response_body=? WHERE scope=? AND actor_scope_hash=? AND key_hash=?`, c.body, scope, c.actor, c.key); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE idempotency_records SET response_body=? WHERE rowid=? AND scope=?`, c.body, c.id, scope); err != nil {
 				return err
 			}
 		}
-		if count < 64 {
+		if count < 64 || byRow && rowID == math.MaxInt64 {
 			return nil
+		}
+		if byRow {
+			nextID = rowID + 1
 		}
 	}
 }
