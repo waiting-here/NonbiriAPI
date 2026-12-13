@@ -78,6 +78,7 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
   line-height: 1.55;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
 .fund-columns > .nb-panel {
@@ -282,6 +283,11 @@
   font-size: var(--nb-font-size-md);
   color: var(--nb-color-text);
   overflow-wrap: anywhere;
+}
+.fund-pool:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--nb-color-accent);
+  outline-offset: var(--nb-space-2);
 }
 .fund-pool > p {
   margin-block-end: var(--nb-space-3);

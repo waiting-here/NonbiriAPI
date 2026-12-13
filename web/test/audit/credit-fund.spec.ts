@@ -569,8 +569,39 @@ test('platform credit changes, response loss and real award reservations agree a
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(button('低保池转回平台')).toBeEnabled();
   await shot('activity-pools-mobile', true);
-  await phase('低保池转回平台', '23.456', '复原本次试拨');
-  await submit('低保池转回平台');
+  // The same administrator has the entire balance filled in on a second tab.
+  const pendingReturn = await context.newPage();
+  try {
+    await pendingReturn.emulateMedia({ reducedMotion: 'reduce' });
+    await pendingReturn.goto(origin + '/credit-fund#welfare');
+    await pendingReturn.getByRole('button', { name: '低保池转回平台' }).click();
+    const openForm = pendingReturn.getByRole('dialog');
+    await openForm.getByRole('button', { name: '填入当前余额' }).click();
+    await openForm.getByLabel('操作原因').fill('本期低保结余');
+    const drafted = openForm.locator('input[inputmode=decimal]');
+    const oldAmount = await drafted.inputValue();
+    const confirmReturn = openForm.getByRole('button', { name: '确认低保池转回平台' });
+    await expect(confirmReturn).toBeEnabled();
+    await phase('低保池转回平台', '23.456', '复原本次试拨');
+    await submit('低保池转回平台');
+    const fresh = pendingReturn.waitForResponse(
+      (r) => r.url() === path && r.request().method() === 'GET',
+    );
+    await pendingReturn.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true })),
+    );
+    expect((await fresh).ok()).toBe(true);
+    await expect(openForm.getByText('转回的积分不能超过奖池余额。')).toBeVisible();
+    await expect(drafted).toHaveValue(oldAmount);
+    await expect(confirmReturn).toBeDisabled();
+    await expect(openForm.getByLabel('操作原因')).toHaveValue('本期低保结余');
+    expect(await read()).toMatchObject({
+      platform_general_milli: prior.platform_general_milli,
+      welfare: { balance_milli: prior.welfare.balance_milli },
+    });
+  } finally {
+    await pendingReturn.close();
+  }
   await expect(button('拨入周四池')).toBeEnabled();
   await phase('拨入周四池', '1', '周四开场');
   await submit('拨入周四池');

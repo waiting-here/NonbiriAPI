@@ -38,8 +38,8 @@ export function ActivityAccounts({
         : t('请检查周四排期和结算状态。', 'Check Thursday scheduling and settlement.')
       : welfare
         ? t(
-            '领取低保时，池里扣通用积分，用户收到等额游戏积分。',
-            'Welfare converts general credits in this pool into the same amount of game credits for users.',
+            '每发 1 游戏积分，池里扣 1 通用积分。',
+            'Each game credit paid out costs the pool one general credit.',
           )
         : !p.canOut
           ? t('活动开放中，只能转入', 'Event open · deposits only') +
@@ -96,8 +96,8 @@ export function ActivityAccounts({
         <div className="fund-assets fund-pools">{pools.map(account)}</div>
         <p className="fund-caption fund-pools-help">
           {t(
-            '两池各自记账，只和平台互转。划转不会改变积分总量。',
-            'Each pool settles separately with the platform. Transfers leave total supply unchanged.',
+            '两池分开记账，只与平台互转，积分总量不变。',
+            'Each pool can transfer credits only to or from the platform. Total supply stays the same.',
           )}
         </p>
       </PanelBody>
