@@ -17,18 +17,18 @@ func TestLoanAllowsDebtOnceAndReplaysWithoutDoublePosting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ext, err := CodedAccount(ctx, tx, "external")
+	platform, err := CodedAccount(ctx, tx, "platform")
 	if err != nil {
 		t.Fatal(err)
 	}
-	gameExt, err := CodedAssetAccount(ctx, tx, "external", Game)
+	gamePlatform, err := CodedAssetAccount(ctx, tx, "platform", Game)
 	if err != nil {
 		t.Fatal(err)
 	}
 	meta := func() Meta {
 		return Meta{OperationID: mustLedgerID(t, "op_"), ActorUserID: user, CreatedAt: ledgerTestNow}
 	}
-	plan, err := NewActivityLoan(meta(), AccountPair{general.ID, game.ID}, AccountPair{ext.ID, gameExt.ID}, AmountFromMilli(9000000), AmountFromMilli(13000000))
+	plan, err := NewActivityLoan(meta(), AccountPair{general.ID, game.ID}, AccountPair{platform.ID, gamePlatform.ID}, AmountFromMilli(9000000), AmountFromMilli(13000000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,8 @@ func TestLoanAllowsDebtOnceAndReplaysWithoutDoublePosting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first.Entries) != 4 || first.Kind != KindActivityLoan {
+	if len(first.Entries) != 4 || first.Kind != KindActivityLoan ||
+		first.Entries[1].AccountKind != AccountPlatform || first.Entries[3].AccountKind != AccountPlatform {
 		t.Fatal(first)
 	}
 	replay, err := Apply(ctx, tx, plan)
@@ -51,7 +52,15 @@ func TestLoanAllowsDebtOnceAndReplaysWithoutDoublePosting(t *testing.T) {
 	if err != nil || game.Balance.Decimal() != "9000000" {
 		t.Fatal(game, err)
 	}
-	next, err := NewActivityLoan(meta(), AccountPair{general.ID, game.ID}, AccountPair{ext.ID, gameExt.ID}, AmountFromMilli(9000000), AmountFromMilli(13000000))
+	platform, err = CodedAccount(ctx, tx, "platform")
+	if err != nil || platform.Balance.Decimal() != "13000000" {
+		t.Fatal("general credits must go to the platform exactly once", platform, err)
+	}
+	gamePlatform, err = CodedAssetAccount(ctx, tx, "platform", Game)
+	if err != nil || gamePlatform.Balance.Decimal() != "-9000000" {
+		t.Fatal("the platform can disburse into a deficit", gamePlatform, err)
+	}
+	next, err := NewActivityLoan(meta(), AccountPair{general.ID, game.ID}, AccountPair{platform.ID, gamePlatform.ID}, AmountFromMilli(9000000), AmountFromMilli(13000000))
 	if err != nil {
 		t.Fatal(err)
 	}

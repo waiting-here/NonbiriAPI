@@ -496,7 +496,11 @@ func TestPoolAndPlatformTransfersAreNotReissuedAndLoansKeepSeparateAssets(t *tes
 		applyAuditPlan(t, tx, p, e)
 		p, e = ledger.NewLinkLinkEntry(f.meta(t, auditNow-7), auditID(t, "ll_"), f.wallets[ledger.General], platform.ID, ledger.AmountFromMilli(1000))
 		applyAuditPlan(t, tx, p, e)
-		p, e = ledger.NewActivityLoan(f.meta(t, auditNow-6), ledger.AccountPair{General: f.wallets[ledger.General], Game: f.wallets[ledger.Game]}, ledger.AccountPair{General: f.external[ledger.General], Game: f.external[ledger.Game]}, ledger.AmountFromMilli(4000), ledger.AmountFromMilli(5000))
+		gamePlatform, err := ledger.CodedAssetAccount(f.ctx, tx, "platform", ledger.Game)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, e = ledger.NewActivityLoan(f.meta(t, auditNow-6), ledger.AccountPair{General: f.wallets[ledger.General], Game: f.wallets[ledger.Game]}, ledger.AccountPair{General: platform.ID, Game: gamePlatform.ID}, ledger.AmountFromMilli(4000), ledger.AmountFromMilli(5000))
 		applyAuditPlan(t, tx, p, e)
 	})
 	f.project(t)
@@ -504,11 +508,15 @@ func TestPoolAndPlatformTransfersAreNotReissuedAndLoansKeepSeparateAssets(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Flows.Issued != "10000" || g.Flows.Reclaimed != "5000" || g.Flows.InternalTransfer != "4000" || g.Inventory.Pools != "7000" || g.Inventory.Platform != "1000" || g.Inventory.NegativeUsers != "3000" || g.Inventory.Net != "5000" || g.Reconciliation.Status != "matched" {
+	if g.Flows.Issued != "10000" || g.Flows.Reclaimed != "0" || g.Flows.InternalTransfer != "9000" ||
+		g.Flows.PlatformIn != "6000" || g.Inventory.Pools != "7000" || g.Inventory.Platform != "6000" ||
+		g.Inventory.NegativeUsers != "3000" || g.Inventory.Net != "10000" || g.Inventory.CirculatingNet != "4000" || g.Reconciliation.Status != "matched" {
 		t.Fatalf("general metrics %+v stock %+v", g, g.Inventory)
 	}
 	g, err = f.service.Summary(f.ctx, f.admin, auditFilter(ledger.Game))
-	if err != nil || g.Flows.Issued != "4000" || g.Inventory.Net != "4000" || g.Reconciliation.Status != "matched" {
+	if err != nil || g.Flows.Issued != "0" || g.Flows.Reclaimed != "0" || g.Flows.InternalTransfer != "4000" ||
+		g.Flows.PlatformOut != "4000" || g.Inventory.NegativePlatform != "4000" ||
+		g.Inventory.Net != "0" || g.Inventory.CirculatingNet != "4000" || g.Reconciliation.Status != "matched" {
 		t.Fatal("loan mixed currencies", g, err)
 	}
 	channels, err := f.service.Channels(f.ctx, f.admin, auditFilter(ledger.General))

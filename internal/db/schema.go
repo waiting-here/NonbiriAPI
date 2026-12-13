@@ -14,5 +14,5 @@ var generationTwoBaseSchema string
 var generationTwoSchema = generationTwoBaseSchema + "\n" + donorreceipt.Table + donorreceipt.Indexes +
 	donorreceipt.Guards + MaintenanceIndexes + creditretention.Schema() +
 	CreditOperationAssetsTable + CreditOperationAssetsSearch + CreditWalletHistorySchema +
-	DiscordAccessSchema + AudienceSchema + CreditFundSchema +
+	DiscordAccessSchema + AudienceSchema + CreditFundSchema + ActivityLoanInsertGuard +
 	RiskMinuteTable + RiskMinuteRetentionIndex + RiskMinuteCapacitySchema + DispatchRewardSchema + RequestReceiptSchema
