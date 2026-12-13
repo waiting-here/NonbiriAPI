@@ -169,28 +169,39 @@ func TestResumeAuditInterruptedCLIAndChangedInputs(t *testing.T) {
 	if json.Unmarshal([]byte(out), &result) != nil || result.Status != "ready" || result.SourceSchemaVersion != 63 || len(result.AuditIdentity) != 64 {
 		t.Fatal(out)
 	}
-	var reused, completed []string
-	decoder := json.NewDecoder(strings.NewReader(progress))
-	for {
-		var p migration.Progress
-		err := decoder.Decode(&p)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if p.State == "reused" {
-			reused = append(reused, p.Step)
-		}
-		if p.Step != "" && p.State == "completed" {
-			completed = append(completed, p.Step)
+	steps := func(events string) (reused, completed []string) {
+		t.Helper()
+		decoder := json.NewDecoder(strings.NewReader(events))
+		for {
+			var p migration.Progress
+			err := decoder.Decode(&p)
+			if errors.Is(err, io.EOF) {
+				return reused, completed
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.State == "reused" {
+				reused = append(reused, p.Step)
+			}
+			if p.Step != "" && p.State == "completed" {
+				completed = append(completed, p.Step)
+			}
 		}
 	}
-	if !slices.Equal(reused, []string{"stored_credentials", "sqlite_quick_check"}) || !slices.Equal(completed, []string{"foreign_keys", "ledger_reservations", "donation_receipts", "source_controls"}) {
+	reused, completed := steps(progress)
+	if !slices.Equal(reused, []string{"stored_credentials", "sqlite_quick_check"}) || !slices.Equal(completed, []string{
+		"foreign_keys", "ledger_reservations", "donation_receipts", "saved_games", "source_controls",
+	}) {
 		t.Fatal(reused, completed)
 	}
 	full := read(receipt)
+	// A restart after the last step must not scan the cast history a second time.
+	_, replay := child("check", 0)
+	replayed, repeated := steps(replay)
+	if !slices.Equal(replayed, slices.Concat(reused, completed)) || len(repeated) != 0 || !bytes.Equal(read(receipt), full) {
+		t.Fatal("completed audit was not fully reused", replayed, repeated)
+	}
 	if bytes.Contains(full, []byte("synthetic-config")) || bytes.Contains(full, []byte(os.Getenv("NONBIRI_MASTER_KEY"))) {
 		t.Fatal("secret-bearing input recorded")
 	}
