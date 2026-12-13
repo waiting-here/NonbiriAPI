@@ -303,15 +303,27 @@
   color: var(--nb-color-text);
 }
 
-.nb-admin-sidebar__link[aria-current='page'] {
+.nb-admin-sidebar__nav:not([data-searching]) .nb-admin-sidebar__link[aria-current='page'],
+.nb-nav-lookup:focus-within ~ .nb-admin-sidebar__group [data-first-match],
+.nb-admin-sidebar__nav[data-searching] .nb-admin-sidebar__link:focus-visible {
   background: var(--nb-color-nav-active);
   color: var(--nb-color-accent);
   font-weight: var(--nb-font-weight-semibold);
   box-shadow: inset 3px 0 var(--nb-color-accent);
 }
 
-.nb-admin-sidebar__link[aria-current='page'] > svg {
-  color: var(--nb-color-accent);
+.nb-admin-sidebar__link:is([aria-current='page'], [data-first-match], :focus-visible) > svg {
+  color: inherit;
+}
+
+.nb-nav-return {
+  margin-inline-start: auto;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.nb-nav-lookup:not(:focus-within) ~ .nb-admin-sidebar__group .nb-nav-return {
+  visibility: hidden;
 }
 
 .nb-admin-sidebar__label {

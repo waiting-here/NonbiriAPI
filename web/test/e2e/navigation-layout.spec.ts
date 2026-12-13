@@ -136,7 +136,9 @@ test('user management separates identifiers and copies Discord IDs exactly at de
   errors.assertNone();
 });
 
-test('admin mobile page search opens the price templates workspace', async ({ page }) => {
+test('admin search reveals the first result and opens the price templates workspace on mobile', async ({
+  page,
+}) => {
   const guard = collectConsoleViolations(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
@@ -148,12 +150,28 @@ test('admin mobile page search opens the price templates workspace', async ({ pa
   await page.route(`${ADMIN_ORIGIN}/admin/api/charity-price-templates?*`, (route) =>
     route.fulfill({ json: numberedResponse([], '1', 20) }),
   );
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 560 });
   await page.goto(`${ADMIN_ORIGIN}/charity`);
   await expect(page.getByRole('tab', { name: '捐赠审核队列' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
+  const nav = page.getByRole('navigation', { name: '管理导航' });
+  const input = nav.getByRole('textbox', { name: '查找管理页面' });
+  await nav.getByRole('link', { name: 'AI 助手' }).scrollIntoViewIfNeeded();
+  await page.keyboard.press('Control+k');
+  await expect(input).toBeFocused();
+  await input.fill('游戏');
+  const first = nav.getByRole('link').first();
+  await expect(first).toHaveAccessibleName('游戏');
+  await expect(nav.getByRole('status')).toContainText('按回车打开「游戏」');
+  const bounds = (await input.boundingBox())!;
+  expect((await first.boundingBox())!.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await input.press('Escape');
+  await page.setViewportSize({ width: 390, height: 900 });
   const toggle = page.locator('.nb-menu-button');
   const drawer = page.getByRole('dialog', { name: '管理导航' });
   const search = drawer.getByRole('textbox', { name: '查找管理页面' });

@@ -1021,7 +1021,7 @@
       "findPage": "Find a page",
       "findHint": "Page, task or path",
       "clearSearch": "Clear page search",
-      "matchCount": "Matching pages ({{count}})",
+      "matchCount": "Matching pages ({{count}}). Press Enter to open {{page}}.",
       "noPages": "No matching page. Try a shorter term like “pricing” or “logs”.",
       "overview": "Overview",
       "users": "Users",

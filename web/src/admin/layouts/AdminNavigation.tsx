@@ -29,6 +29,12 @@ function searchable(value: string) {
   return value.normalize('NFKC').toLowerCase();
 }
 
+function revealResults(input: HTMLInputElement) {
+  // The search box stays visible even when the first result is off-screen.
+  const sidebar = input.closest('aside');
+  if (sidebar) sidebar.scrollTop = 0;
+}
+
 function labelFor(item: SearchNavItem, t: TFunction) {
   if (!item.labelKey) return t(`admin.${item.key}.nav`);
   const label = t(item.labelKey, {
@@ -89,6 +95,7 @@ export function AdminNavigation({
       event.preventDefault();
       input.current.focus();
       input.current.select();
+      revealResults(input.current);
     };
     document.addEventListener('keydown', focusSearch);
     return () => document.removeEventListener('keydown', focusSearch);
@@ -163,6 +170,7 @@ export function AdminNavigation({
         anchors[next].focus();
       }}
       className="nb-admin-sidebar__nav"
+      data-searching={searching || undefined}
       aria-label={t('admin.shell.navLabel')}
     >
       <div className="nb-nav-lookup" role="search" aria-label={t('admin.navigation.findPage')}>
@@ -180,6 +188,7 @@ export function AdminNavigation({
             aria-keyshortcuts="Control+k Meta+k"
             type="text"
             inputMode="search"
+            enterKeyHint="go"
             autoComplete="off"
             maxLength={120}
             value={query}
@@ -187,7 +196,10 @@ export function AdminNavigation({
             onFocus={() => {
               if (!hasOtherCatalog) void i18n.loadLanguages(otherLanguage);
             }}
-            onChange={(event) => setQuery(event.currentTarget.value)}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value);
+              revealResults(event.currentTarget);
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || !query) return;
               if (event.key === 'Escape') {
@@ -213,7 +225,10 @@ export function AdminNavigation({
         >
           {searching &&
             (matches.length
-              ? t('admin.navigation.matchCount', { count: matches.length })
+              ? t('admin.navigation.matchCount', {
+                  count: matches.length,
+                  page: labelFor(matches[0], t),
+                })
               : t('admin.navigation.noPages'))}
         </span>
       </div>
@@ -263,10 +278,12 @@ export function AdminNavigation({
                       )
                     : null;
                 const label = labelFor(item, t);
+                const firstMatch = searching && item === matches[0];
                 const link = (
                   <NavLink
                     key={item.key}
                     className="nb-admin-sidebar__link"
+                    data-first-match={firstMatch || undefined}
                     to={item.to}
                     end={item.end}
                     onClick={follow}
@@ -277,6 +294,11 @@ export function AdminNavigation({
                   >
                     {item.icon && <Icon name={item.icon} />}
                     <span className="nb-admin-sidebar__label">{label}</span>
+                    {firstMatch && (
+                      <span aria-hidden="true" className="nb-nav-return">
+                        ↵
+                      </span>
+                    )}
                     {badge && count && (
                       <span className="nb-badge" aria-hidden="true" title={badge}>
                         {BigInt(count) > 99n ? '99+' : count}

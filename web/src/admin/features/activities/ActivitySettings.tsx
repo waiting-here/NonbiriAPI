@@ -90,8 +90,8 @@ export function SettingsChanges({
           }
         >
           {text(
-            '其他人改过设置。上面左侧是最新值，核对后只保留你改过的项，还需再点保存。',
-            'Someone else edited these settings. The left side shows the latest values. Review keeps only your edits. Save separately to apply them.',
+            '设置已经更新。箭头前是当前值。核对后只保留你改过的项，确认无误再保存。',
+            'The settings changed. Each arrow starts with the current value. Review keeps only your edits. Save when ready.',
           )}
         </Note>
       )}

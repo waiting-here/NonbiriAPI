@@ -1021,7 +1021,7 @@
       "findPage": "查找管理页面",
       "findHint": "页面、操作或路径",
       "clearSearch": "清除页面搜索",
-      "matchCount": "找到 {{count}} 个页面",
+      "matchCount": "找到 {{count}} 个页面，按回车打开「{{page}}」。",
       "noPages": "没有匹配的页面。试试“价格”或“日志”等简短关键词。",
       "overview": "概览",
       "users": "用户",

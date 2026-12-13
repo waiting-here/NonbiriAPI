@@ -352,7 +352,7 @@
       "hidden": "Tucked away by owner",
       "back": "Back to donation history",
       "detail": "Donation details",
-      "maintenanceScope": "Review pending uses above. To manage keys, open a charity model and select its donation key."
+      "maintenanceScope": "Review pending uses here. To manage keys, open a charity model and select its donation key."
     },
     "donationHandling": {
       "title": "Donation follow-up",
@@ -379,7 +379,7 @@
       "help": {
         "legacy": "Existing donations do not enter donation follow-up.",
         "pending": "Administrators and stewards share this queue. Reviews, edits and bindings leave the item here. Mark it as processed when you're done.",
-        "processed": "All administrators and stewards see this donation as processed.",
+        "processed": "The administrator and stewards with access to this donation will see it marked as processed.",
         "closed": "This donation ended and was removed from the pending queue."
       },
       "roles": {
@@ -1953,7 +1953,7 @@
       "management": "Created rewards",
       "refresh": "Refresh",
       "noCampaigns": "No rewards yet",
-      "noCampaignsHelp": "Configure a reward above, then preview it to send or create a code.",
+      "noCampaignsHelp": "Preview a reward, then send it or generate a code.",
       "claimedCount": "{{amount}} recipients",
       "deliveryFailed": "Some deliveries failed",
       "delivering": "Sending",
@@ -4425,7 +4425,7 @@
       "usersEntry": "To open User management in the web app, also enable",
       "promoteAgain": "Level 5 restores any grants previously saved for this account. First-time stewards start with the level 5 defaults. Review their permissions after saving.",
       "unsavedOnDemotion": "Leaving level 5 discards unsaved permission changes. Return to permissions to save or discard them first.",
-      "rebase": "Someone else edited this policy. Your changes are intact. Other settings are up to date.",
+      "rebase": "This policy changed. Your edits are intact and the other settings are up to date.",
       "levelChanged": "You can no longer edit this policy because the account level or your access changed.",
       "missing": "For registered accounts, also enable",
       "conditional": "No ban permission is needed to prevent registration. Replacing an existing ban also requires unban permission.",
