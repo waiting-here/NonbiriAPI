@@ -166,6 +166,21 @@ test('authenticated browser associations remain review-only across accounts and 
             await expect(
               page.getByRole('link', { name: '用户 ' + first.id, exact: true }),
             ).toBeVisible();
+            if (theme === 'dark') {
+              await page.locator(`button[data-review-id="${first.id}"]`).click();
+              await page.getByRole('link', { name: '同浏览器多账号', exact: true }).click();
+              await expect(
+                page.getByText('只看包含站内用户 #' + first.id + ' 的组', { exact: true }),
+              ).toBeVisible();
+              await expect(
+                page.getByRole('link', { name: '用户 ' + second.id, exact: true }),
+              ).toBeVisible();
+              const scoped = new URL(page.url()).searchParams;
+              expect(scoped.get('audit_browser_user')).toBe(first.id);
+              expect(scoped.has('audit_browser_q')).toBe(false);
+              await page.getByRole('button', { name: '解除账号限定' }).click();
+              await expect(page.getByRole('button', { name: '解除账号限定' })).toHaveCount(0);
+            }
           } finally {
             await context.close();
           }

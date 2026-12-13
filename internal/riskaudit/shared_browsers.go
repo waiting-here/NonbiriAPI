@@ -56,6 +56,7 @@ const currentBrowserMembers = ` FROM browser_associations b JOIN users u ON u.id
 const browserMembersSQL = currentBrowserMembers + ` AND b.browser_digest=?`
 
 type BrowserGroupFilter struct {
+	UserID        int64
 	Search        string
 	Sort          string
 	LookbackHours int64
@@ -90,8 +91,16 @@ func (f BrowserGroupFilter) order() string {
 }
 
 func (f BrowserGroupFilter) groups(now int64, profiles bool) (string, []any) {
-	query := currentBrowserMembers + ` GROUP BY b.browser_digest HAVING COUNT(*)>=?`
-	args := []any{now, now, max(int64(2), f.MinUsers)}
+	query := currentBrowserMembers
+	args := []any{now, now}
+	if f.UserID != 0 {
+		// Follow an account by its exact site ID. Restrict the digest set first
+		// so every eligible peer remains available to counts, search and preview.
+		query += ` AND b.browser_digest IN (SELECT b.browser_digest` + currentBrowserMembers + ` AND b.user_id=?)`
+		args = append(args, now, now, f.UserID)
+	}
+	query += ` GROUP BY b.browser_digest HAVING COUNT(*)>=?`
+	args = append(args, max(int64(2), f.MinUsers))
 	if f.LookbackHours != 0 {
 		query += ` AND MAX(b.first_seen)>=?`
 		args = append(args, now-f.LookbackHours*3600)
@@ -141,7 +150,7 @@ func readBrowserAccounts(rows *sql.Rows) ([]BrowserAssociation, error) {
 func (r *Repository) SharedBrowsers(ctx context.Context, actor Actor, number int64, size int, filter BrowserGroupFilter) (SharedBrowserPage, error) {
 	page := SharedBrowserPage{browserPage: browserPage{Items: []SharedBrowser{}, Coverage: "authenticated_browser_sessions"}}
 	order := filter.order()
-	if !validBrowserPage(number, size) || order == "" || filter.MinUsers < 0 ||
+	if !validBrowserPage(number, size) || order == "" || filter.UserID < 0 || filter.MinUsers < 0 ||
 		(filter.LookbackHours != 0 && filter.LookbackHours != 24 && filter.LookbackHours != 168) {
 		return page, ErrInvalid
 	}
@@ -288,7 +297,7 @@ func serveBrowserPage(repository *Repository, actor Actor, w http.ResponseWriter
 		return
 	}
 	for key, values := range q {
-		listFilter := !detail && (key == "q" || key == "sort" || key == "lookback_hours" || key == "min_users")
+		listFilter := !detail && (key == "user_id" || key == "q" || key == "sort" || key == "lookback_hours" || key == "min_users")
 		if (key != "page" && key != "page_size" && !listFilter) || len(values) != 1 {
 			auditError(w, ErrInvalid)
 			return
@@ -310,12 +319,13 @@ func serveBrowserPage(repository *Repository, actor Actor, w http.ResponseWriter
 	} else {
 		minUsers, minErr := intQuery(q, "min_users", 2)
 		hours, hoursErr := intQuery(q, "lookback_hours", 0)
-		if minErr != nil || hoursErr != nil {
+		userID, userErr := intQuery(q, "user_id", 0)
+		if minErr != nil || hoursErr != nil || userErr != nil || (q.Has("user_id") && userID == 0) {
 			auditError(w, ErrInvalid)
 			return
 		}
 		result, err = repository.SharedBrowsers(r.Context(), actor, number, int(size), BrowserGroupFilter{
-			MinUsers: minUsers, LookbackHours: hours, Search: strings.TrimSpace(q.Get("q")), Sort: q.Get("sort"),
+			UserID: userID, MinUsers: minUsers, LookbackHours: hours, Search: strings.TrimSpace(q.Get("q")), Sort: q.Get("sort"),
 		})
 	}
 	if err != nil {

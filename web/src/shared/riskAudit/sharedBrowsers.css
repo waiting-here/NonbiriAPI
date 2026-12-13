@@ -16,3 +16,10 @@
 .nb-browser-preview small {
   color: var(--nb-color-text-muted);
 }
+
+.review-association-scope {
+  padding: var(--nb-space-2) var(--nb-space-3);
+  border-inline-start: 0.1875rem solid var(--nb-color-accent);
+  background: var(--nb-color-surface-alt);
+  overflow-wrap: anywhere;
+}

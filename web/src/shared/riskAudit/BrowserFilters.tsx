@@ -19,13 +19,16 @@ export function BrowserFilters({
     <FilterBar
       role="search"
       activeCount={
-        Number(!!filters.q) + Number(!!filters.lookback_hours) + Number(!!filters.min_users)
+        Number(!!filters.user_id) +
+        Number(!!filters.q) +
+        Number(!!filters.lookback_hours) +
+        Number(!!filters.min_users)
       }
       onSubmit={() => update({ q: search.trim(), min_users: minimum === '2' ? '' : minimum })}
       onReset={() => {
         setSearch('');
         setMinimum('2');
-        update({ q: '', min_users: '', sort: 'added', lookback_hours: '' });
+        update({ user_id: '', q: '', min_users: '', sort: 'added', lookback_hours: '' });
       }}
       search={
         <Field label={t('common.audit.browsers.search')} size="long">

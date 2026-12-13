@@ -106,6 +106,34 @@ it('shows an evidence caveat, preserves account IDs and navigates pages without 
   );
 });
 
+it('separates an account link from name searches, including IDs above 2^53', async () => {
+  const user = '9007199254740993';
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    route: '/abuse-audit?audit_tab=browsers&audit_browser_user=' + user,
+  });
+  const applied = () => fetchBrowsers.mock.lastCall?.[4];
+  expect(await screen.findByText('Only groups with site user #' + user)).toBeVisible();
+  await waitFor(() => expect(applied()?.user_id).toBe(user));
+  expect(applied()?.q).toBeUndefined();
+  const input = screen.getByRole('searchbox');
+  await view.user.type(input, 'Harbor{Enter}');
+  await waitFor(() => expect(applied()).toMatchObject({ user_id: user, q: 'Harbor' }));
+  await view.user.click(screen.getByRole('button', { name: 'Remove account filter' }));
+  await waitFor(() => expect(applied()?.user_id).toBeUndefined());
+  expect(applied()?.q).toBe('Harbor');
+  const next = screen.getByRole('searchbox');
+  await view.user.clear(next);
+  await view.user.type(next, user + '{Enter}');
+  await view.user.click(
+    await screen.findByRole('button', { name: 'Limit to groups with site user #' + user }),
+  );
+  await waitFor(() => expect(applied()?.user_id).toBe(user));
+  expect(applied()?.q).toBeUndefined();
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+});
+
 it.each(['forbidden', 'steward_permission_denied'])(
   'removes browser associations after %s',
   async (code) => {

@@ -17,7 +17,7 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCount } from '@shared/utils/formatNumber';
 import type { RiskRole } from './api';
 import { getSharedBrowsers } from './browserAPI';
-import type { Inspect } from './auditWindow';
+import { validAccount, type Inspect } from './auditWindow';
 import { BrowserAccounts } from './BrowserAccounts';
 
 export function SharedBrowsers({
@@ -39,13 +39,17 @@ export function SharedBrowsers({
     sort: params.get('audit_browser_sort') || undefined,
     lookback_hours: params.get('audit_browser_hours') || undefined,
     min_users: params.get('audit_browser_min') || undefined,
+    user_id: params.get('audit_browser_user') || undefined,
     q: params.get('audit_browser_q') || undefined,
   };
-  const filtered = Boolean(filters.q || filters.min_users || filters.lookback_hours);
+  const filtered = Boolean(
+    filters.user_id || filters.q || filters.min_users || filters.lookback_hours,
+  );
   const updateFilters = (values: Filters) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
       for (const [key, value] of Object.entries({
+        audit_browser_user: values.user_id,
         audit_browser_q: values.q,
         audit_browser_sort: values.sort === 'added' ? '' : values.sort,
         audit_browser_hours: values.lookback_hours,
@@ -70,6 +74,7 @@ export function SharedBrowsers({
     role,
     scopeKey,
     'shared-browsers',
+    filters.user_id,
     filters.q,
     filters.sort,
     filters.lookback_hours,
@@ -124,6 +129,28 @@ export function SharedBrowsers({
         profiles={query.data?.can_read_users ?? role === 'admin'}
         update={updateFilters}
       />
+      {filters.user_id ? (
+        <div className="review-section-line review-association-scope">
+          <strong>{t('common.audit.browsers.including', { id: filters.user_id })}</strong>
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary nb-btn--sm"
+            onClick={() => updateFilters({ user_id: '' })}
+          >
+            {t('common.audit.browsers.unpin')}
+          </button>
+        </div>
+      ) : filters.q && validAccount(filters.q) && query.data?.can_read_users ? (
+        <div className="nb-actions">
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary nb-btn--sm"
+            onClick={() => updateFilters({ user_id: filters.q, q: '' })}
+          >
+            {t('common.audit.browsers.pin', { id: filters.q })}
+          </button>
+        </div>
+      ) : null}
       {query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : query.data ? (

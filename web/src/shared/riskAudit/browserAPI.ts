@@ -99,6 +99,7 @@ export async function getBrowserAccounts(
 }
 
 export interface BrowserFilters {
+  user_id?: string;
   q?: string;
   sort?: string;
   lookback_hours?: string;

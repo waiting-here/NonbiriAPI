@@ -167,7 +167,7 @@ function LinkedEvidence({
     });
   return (
     <nav className="nb-actions review-links" aria-label={t('common.auditReview.related')}>
-      <Link state={state} to={evidence('browsers', { audit_browser_q: userID })}>
+      <Link state={state} to={evidence('browsers', { audit_browser_user: userID })}>
         {t('common.audit.browsers.tab')}
       </Link>
       {canManage && (

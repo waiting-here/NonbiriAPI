@@ -1072,6 +1072,10 @@ it('offers recent account usage first, counts either signal once, and opens the 
     'href',
     '/users?user=' + summary.user_id,
   );
+  expect(screen.getByRole('link', { name: 'Shared browsers' })).toHaveAttribute(
+    'href',
+    '/abuse-audit?audit_tab=browsers&audit_browser_user=' + summary.user_id,
+  );
   await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
   await screen.findByText('17 min');
 });

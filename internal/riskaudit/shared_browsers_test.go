@@ -83,7 +83,7 @@ func TestSharedBrowsersPermissionsAndHTTPParameters(t *testing.T) {
 			}
 		}
 	}
-	for _, query := range []string{"sort=unknown", "lookback_hours=7", "min_users=-1", "q=a&q=b", "page=0", "page_size=11", "page=1&page=2", "from=1", "page=%zz", "page=1;page_size=20"} {
+	for _, query := range []string{"user_id=0", "user_id=1&user_id=2", "user_id=bad", "sort=unknown", "lookback_hours=7", "min_users=-1", "q=a&q=b", "page=0", "page_size=11", "page=1&page=2", "from=1", "page=%zz", "page=1;page_size=20"} {
 		rec := httptest.NewRecorder()
 		serveSharedBrowsers(f.repository, Actor{Admin: true, UserID: f.admin}, rec, httptest.NewRequest("GET", "/shared-browsers?"+query, nil))
 		if rec.Code != 400 {
@@ -401,5 +401,47 @@ func TestSharedBrowsersSortFilterAndProfileVisibility(t *testing.T) {
 	}
 	if page := get(admin, BrowserGroupFilter{Search: fmt.Sprint(b1)}); page.TotalItems != "1" || page.Items[0].BrowserID != b || len(page.Items[0].Preview) != 3 {
 		t.Fatal("search applied after pagination", page)
+	}
+}
+
+func TestSharedBrowserAccountLinkDoesNotMatchDigitsInOtherNames(t *testing.T) {
+	f := newAuditFixture(t)
+	chosen, neighbor, other, another := f.user(1), f.user(1), f.user(1), f.user(1)
+	id := fmt.Sprint(chosen)
+	const label = "unrelated"
+	f.exec("UPDATE users SET username=? WHERE id=?", label+id, other)
+	f.exec("UPDATE users SET username=? WHERE id=?", "Harbor-neighbor", neighbor)
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	f.browser(chosen, a, f.now-100, f.now-20)
+	f.browser(neighbor, a, f.now-100, f.now-10)
+	f.browser(f.user(1), a, f.now-100, f.now-8)
+	f.browser(other, b, f.now-100, f.now-10)
+	f.browser(another, b, f.now-100, f.now)
+	query := func(filter string) SharedBrowserPage {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		serveSharedBrowsers(f.repository, Actor{Admin: true, UserID: f.admin}, rec, httptest.NewRequest("GET", "/shared-browsers?"+filter, nil))
+		var page SharedBrowserPage
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &page) != nil {
+			t.Fatal(filter, rec.Code, rec.Body.String())
+		}
+		return page
+	}
+	// A manual name search and a link from account details are different questions.
+	if all := query("q=" + id); all.TotalItems != "2" {
+		t.Fatalf("manual search %+v", all)
+	}
+	for _, filter := range []string{"user_id=" + id, "user_id=" + id + "&q=Harbor", "user_id=" + id + "&sort=active&lookback_hours=24&min_users=2"} {
+		page := query(filter)
+		if page.TotalItems != "1" || len(page.Items) != 1 || page.Items[0].BrowserID != a || len(page.Items[0].Preview) != 3 {
+			t.Fatal(filter, page)
+		}
+	}
+	if got := query("user_id=" + id + "&q=" + label); got.TotalItems != "0" {
+		t.Fatal("unrelated group matched", got)
+	}
+	f.exec("DELETE FROM browser_associations WHERE user_id=?", chosen)
+	if got := query("user_id=" + id); got.TotalItems != "0" {
+		t.Fatal("removed account matched", got)
 	}
 }

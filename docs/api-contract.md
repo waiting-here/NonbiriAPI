@@ -593,6 +593,7 @@ The list additionally accepts these optional parameters.
 | `sort` | `added` (default), `active`, or `users`. Sort descending by latest member addition, latest activity, or member count. Ties use the opaque browser ID in ascending order. |
 | `lookback_hours` | 24 or 168. Keep groups whose most recent member joined within this period. Omission or 0 selects the full 30-day retention period. |
 | `min_users` | Minimum current group size. Values below two retain the shared-group minimum of two. |
+| `user_id` | Keep only groups containing this exact current site account, without matching digits in other names. When combined with `q`, the search may match another member of the same group. |
 | `q` | Match an exact site user ID. Administrators and stewards with `users.read` can also match a literal part of the account name (ASCII case-insensitive) or an exact Discord ID. A match selects the whole group before pagination. |
 
 The list returns `items,page,page_size,total_items,total_pages,has_more,from,to,coverage,can_read_users`.
