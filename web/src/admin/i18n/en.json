@@ -253,7 +253,7 @@
         "search": "Find records"
       },
       "sources": {
-        "web": "Management console",
+        "web": "Web console",
         "caller_key": "CallerKey automation",
         "mainstream_rule": "Mainstream channel auto-approval",
         "ai_auto": "AI Agent auto-approval",

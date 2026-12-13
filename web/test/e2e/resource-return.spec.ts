@@ -256,7 +256,7 @@ test('entry detail keeps connection list return state through nested paging, ref
   await page.locator('input[type="password"]').fill(EPHEMERAL_MARKER);
   await assertNoSensitiveBrowserPersistence(page, [EPHEMERAL_MARKER]);
 
-  const showAll = page.getByRole('button', { name: /11 associated model/ });
+  const showAll = page.getByRole('button', { name: 'Linked models (11)', exact: true });
   await showAll.click();
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page')).toBe('1');
   await expect(page.getByText('Vendor/Model-1', { exact: true })).toBeVisible();

@@ -68,6 +68,8 @@ export function EndpointBrowseSummary({ endpoint }: { endpoint: Endpoint }) {
 export function ModelBrowseSummary({ model }: { model: Model }) {
   const { t } = useCoreCopy();
   const summary = model.browse;
+  if (model.binding_count === '0')
+    return <p className="core-inline-warning">{t('browse.noConnections')}</p>;
   return (
     <div>
       <p
@@ -83,7 +85,6 @@ export function ModelBrowseSummary({ model }: { model: Model }) {
               total: model.binding_count,
             })
           : t('endpoints.routingUnknown')}
-        {model.binding_count === '0' ? ` · ${t('browse.noConnections')}` : null}
       </p>
       {summary && summary.preview.length > 0 ? (
         <BindingPreviewList items={summary.preview} showSource />
@@ -161,17 +162,17 @@ export function KeyBrowseSummary({
       <div className="core-card__header">
         <h3>{t('endpoints.routing')}</h3>
       </div>
-      <p>
-        {t('browse.modelCount', { count: summary.model_count })} ·{' '}
-        {t('browse.availableConnections', {
-          available: summary.available_binding_count,
-          total: summary.binding_count,
-        })}
-      </p>
       {summary.binding_count === '0' ? (
         <p className="core-muted">{t('endpoints.routingNone')}</p>
       ) : (
         <>
+          <p>
+            {t('browse.modelCount', { count: summary.model_count })} ·{' '}
+            {t('browse.availableConnections', {
+              available: summary.available_binding_count,
+              total: summary.binding_count,
+            })}
+          </p>
           {!open ? <BindingPreviewList items={summary.preview} /> : null}
           <button
             type="button"
