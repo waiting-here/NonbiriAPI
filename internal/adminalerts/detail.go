@@ -527,5 +527,17 @@ func appendWorkerDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail, ta
 		AlertFact{Key: "checkpoint_updated_at", Value: strconv.FormatInt(c.UpdatedAt, 10)},
 		AlertFact{Key: "last_success_at", Value: lastSuccessText},
 	)
+	// The original alert can refer to a different failure. Read the live
+	// domains from this exact checkpoint, even for a manually closed alert.
+	// A malformed optional cursor must not hide the event or its schedule.
+	if status == "partially_blocked" || status == "retrying" || status == "blocked" {
+		if failures, err := c.RetentionFailures(); err == nil {
+			for _, failure := range failures {
+				detail.CurrentState = append(detail.CurrentState, AlertFact{
+					Key: "worker_failure", Value: failure.Domain + " / " + failure.Code,
+				})
+			}
+		}
+	}
 	return nil
 }

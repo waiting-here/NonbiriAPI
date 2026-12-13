@@ -3400,7 +3400,7 @@ Historical alerts and threshold edits have no inferred trigger.
 | `report_retry_exhausted`, `issue_projection_incomplete` | Exact report case or issue and its recorded failure stage. |
 | `maintenance_enabled` | Recorded operator, time and reason (up to 4 KiB, including line breaks) and the current maintenance switch. Acknowledging the notice leaves the switch unchanged. |
 | `fishing_retry_exhausted`, `rps_terminal_retrying` | Exact fishing batch or RPS session and settlement phase when still available. |
-| `worker_checkpoint_failed` | Lifecycle recovery/retention checkpoint, domain, stage, safe error class, last success and current retry state. The checkpoint tracks the worker's progress. |
+| `worker_checkpoint_failed` | Lifecycle recovery/retention checkpoint, domain, stage, safe error class, last success and current retry state. While a task is retrying or paused, `current_state` can repeat `worker_failure` for each affected module (up to 64). The original `occurred_facts` keep the first failure. |
 | `risk_minute_capacity` | The review history reached five million account, minute and process groups. The audit still updates existing groups. It marks missed observations as gaps and resumes new groups when space is available. Requests and billing continue. |
 | `invariant_violation` | Fixed safe invariant category and an exact domain/operation only when captured. |
 | `fetch_failed`, `forward_error`, `registration_rejected` | Historical discovery/request/rejection context only where a validated target still exists; an unknown legacy ref has no guessed link. |
