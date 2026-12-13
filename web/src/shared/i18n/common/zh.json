@@ -2528,7 +2528,7 @@
       "model": "模型名称",
       "modelMapping": "模型映射 {{number}}",
       "modelMappings": "模型映射建议",
-      "modelSaved": "模型已创建。添加来源失败时，可以在这个模型上重试。",
+      "modelSaved": "已建好调用名 {{name}}，来源还没保存。重试会沿用这个调用名。",
       "modelSearch": "搜索模型名或提供方",
       "modelsURL": "模型列表请求地址",
       "moveConnection": "移动到其他连接",

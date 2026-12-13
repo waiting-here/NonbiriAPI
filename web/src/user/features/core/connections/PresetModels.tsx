@@ -371,7 +371,10 @@ export function PresetModelRow({
         const row =
           candidates.find((item) => item.id === catalogProof.catalog_entry_id) ?? candidates[0];
         if (!row) {
+          // The fresh directory read explains the conflict. Keep the draft so
+          // the user can supply a different name or check this one again.
           setMissingSource(true);
+          operation.reset();
           return;
         }
         setCatalogProof({
@@ -416,14 +419,15 @@ export function PresetModelRow({
       );
     }),
   );
+  const unavailable =
+    missingSource &&
+    targets.some(
+      (target) =>
+        (names[target.entry.entry_id] ?? target.entry.upstream_model_id) === mapping.model_id,
+    );
   const missing = [
     duplicateSource && t('user.models.sourceAlreadyAdded'),
-    missingSource &&
-      targets.some(
-        (target) =>
-          (names[target.entry.entry_id] ?? target.entry.upstream_model_id) === mapping.model_id,
-      ) &&
-      t('common.connections.upstreamModel'),
+    unavailable && t('common.connections.upstreamModel'),
     !targets.length && t('common.nativeServices.title'),
     targets.some(
       (target) => !(names[target.entry.entry_id] ?? target.entry.upstream_model_id).trim(),
@@ -673,9 +677,7 @@ export function PresetModelRow({
           {t('common.connections.selectedPersonalModel', { name: model.full_name })}
         </Note>
       ) : (
-        <Note tone="ok">
-          {t('common.connections.modelSaved')} · {model.full_name}
-        </Note>
+        <Note>{t('common.connections.modelSaved', { name: model.full_name })}</Note>
       )}
     </div>
   );
@@ -776,7 +778,7 @@ export function PresetModelRow({
       {readError ? (
         <CoreErrorPanel compact error={readError} onRetry={() => void reviewCurrent()} />
       ) : null}
-      {missingSource ? <Note tone="warn">{t('user.services.noMatchingModels')}</Note> : null}
+      {unavailable ? <Note tone="warn">{t('user.services.catalogModelMissing')}</Note> : null}
       {operation.outcome === 'conflict' && duplicateSource ? null : (
         <ConnectionOperationNotice
           operation={operation}
@@ -787,14 +789,17 @@ export function PresetModelRow({
       {operation.outcome === 'conflict' && model && catalogEntry && !duplicateSource ? (
         <Note tone="warn">{t('user.services.selectionChanged')}</Note>
       ) : null}
-      {operation.outcome === 'conflict' && model ? (
+      {(operation.outcome === 'conflict' || unavailable) && model ? (
         <button
           type="button"
           className="nb-btn nb-btn--secondary"
           disabled={locked}
+          aria-busy={reviewing}
           onClick={() => void reviewCurrent()}
         >
-          {t('common.connections.useCurrentRevision')}
+          {catalogEntry
+            ? t('user.services.checkSourceAgain')
+            : t('common.connections.useCurrentRevision')}
         </button>
       ) : null}
       {!compact || (optionsOpen && compact.individual) ? (

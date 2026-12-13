@@ -2785,10 +2785,36 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
     expect(
       (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
     ).toHaveLength(0);
-    await mapping.getByRole('button', { name: c.useCurrentRevision }).click();
+    const checkSource = mapping.getByRole('button', {
+      name: services.checkSourceAgain,
+      exact: true,
+    });
+    const missing = mapping.getByText(services.catalogModelMissing, { exact: true });
+    await expect(
+      mapping.getByText(c.modelSaved.replace('{{name}}', 'scope/' + modelName(199)), {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await checkSource.click();
+    // The retry button is disabled both during the check and when the source is gone.
+    // Wait for the result before the other tab restores the directory entry.
+    await expect(missing).toBeVisible();
+    await expect(mapping.getByText(services.selectionChanged, { exact: true })).toHaveCount(0);
+    await expect(retry).toBeDisabled();
+    const upstream = mapping.getByRole('textbox', { name: c.upstreamModel });
+    await upstream.fill('manual-alternative');
+    await expect(missing).toHaveCount(0);
+    await expect(retry).toBeEnabled();
+    await upstream.fill(modelName(199));
+    await expect(missing).toBeVisible();
     await expect(retry).toBeDisabled();
     await replace();
-    await mapping.getByRole('button', { name: c.useCurrentRevision }).click();
+    await checkSource.click();
+    await expect(missing).toHaveCount(0);
+    await expect(retry).toBeEnabled();
+    expect(
+      (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
+    ).toHaveLength(0);
     await retry.click();
     await expect(mapping.getByText(c.mappingSaved, { exact: true })).toBeVisible();
     expect(

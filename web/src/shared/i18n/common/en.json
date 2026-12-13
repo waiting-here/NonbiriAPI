@@ -2528,7 +2528,7 @@
       "model": "Model name",
       "modelMapping": "Model mapping {{number}}",
       "modelMappings": "Model mapping suggestions",
-      "modelSaved": "Model created. If adding a source fails, retry with this same model.",
+      "modelSaved": "Created {{name}}. Its source hasn’t been saved yet. Retrying will use this same model.",
       "modelSearch": "Search model names or providers",
       "modelsURL": "Model list request URL",
       "moveConnection": "Move to another connection",
