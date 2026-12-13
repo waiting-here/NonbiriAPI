@@ -93,7 +93,7 @@
   height: 1.5rem;
   min-height: var(--nb-space-10);
   padding: 0;
-  margin-inline: -0.45rem;
+  margin-inline: -0.1875rem;
   border: 0;
   border-radius: 0.2rem;
   background: transparent;
@@ -105,8 +105,11 @@
   color: var(--nb-color-accent);
 }
 .loan-asterisk:focus-visible {
+  /* The tap area extends into the adjacent text. Keep its ring inside the gap. */
   outline: 2px solid var(--nb-color-accent);
-  outline-offset: 2px;
+  outline-offset: -0.3125rem;
+  box-shadow: none;
+  color: var(--nb-color-accent);
 }
 .loan-details {
   padding: 0.8rem;
