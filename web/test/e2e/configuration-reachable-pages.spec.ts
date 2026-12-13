@@ -16,6 +16,7 @@ import {
   mockRoleSession,
   tabTo,
 } from './support';
+import { expectCharityModelSettings } from './charity-model-settings';
 import { expect, test } from './test';
 
 const backendCatalogCore = JSON.parse(
@@ -914,9 +915,7 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
   await expect(modelRow).toBeVisible();
   await modelRow.getByRole('button', { name: 'Manage' }).click();
   await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
-  const editor = page.locator('.card').filter({
-    has: page.getByRole('heading', { name: '[公益]provider/charity-model' }),
-  });
+  const editor = await expectCharityModelSettings(page, currentCharityModel.full_name);
   await editor.getByText('Advanced request settings', { exact: true }).click();
   const flatten = editor.getByRole('switch', {
     name: 'Convert tool calls to plain text (experimental, chat only)',
