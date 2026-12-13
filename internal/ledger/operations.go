@@ -23,6 +23,7 @@ var operationRules = map[Kind]operationRule{
 	KindPlatformExchange:     {source: sourceOperation, channel: "treasury", behavior: "exchange", reason: true},
 	KindFundDeposit:          {source: sourceOperation, channel: "treasury", behavior: "transfer", reason: true},
 	KindFundReturn:           {source: sourceOperation, channel: "treasury", behavior: "transfer", reason: true},
+	KindPoolTransfer:         {source: sourceOperation, channel: "treasury", behavior: "transfer", reason: true},
 	KindSiteReward:           {source: sourceOperation, channel: "site_reward", behavior: "reward", reason: true},
 	KindRedemptionCode:       {source: sourceOperation, channel: "redemption_code", behavior: "reward", reason: true},
 	KindAttendanceTier:       {source: sourceOperation, channel: "attendance", behavior: "reward", reason: true},

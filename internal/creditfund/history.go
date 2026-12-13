@@ -31,6 +31,10 @@ func recordChange(ctx context.Context, action string, before Status, out Receipt
 		change("platform_general_milli", "milli_credits", before.PlatformGeneral, after.PlatformGeneral)
 		change("platform_game_milli", "milli_credits", before.PlatformGame, after.PlatformGame)
 		change("fund_milli", "milli_credits", before.Fund, after.Fund)
+		if action == "pool_transfer" {
+			change("welfare_milli", "milli_credits", before.Welfare.BalanceMilli, after.Welfare.BalanceMilli)
+			change("thursday_milli", "milli_credits", before.Thursday.BalanceMilli, after.Thursday.BalanceMilli)
+		}
 	}
 	// These are values read back from the transaction, not form field names.
 	item.Details = managementlog.Details{Version: 1, State: "updated"}

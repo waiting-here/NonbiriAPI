@@ -7,24 +7,12 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 )
 
-func validReason(value string) bool {
-	return validBoundedText(value, 1, 1024, 4096, false)
-}
-
 func validLiterature(value string) bool {
-	return validBoundedText(value, 0, 1024, 4096, true)
-}
-
-func validBoundedText(value string, minimumRunes, maximumRunes, maximumBytes int, multiline bool) bool {
-	if !utf8.ValidString(value) || len(value) > maximumBytes {
-		return false
-	}
-	runes := utf8.RuneCountInString(value)
-	if runes < minimumRunes || runes > maximumRunes {
+	if len(value) > 4096 || !utf8.ValidString(value) || utf8.RuneCountInString(value) > 1024 {
 		return false
 	}
 	for _, character := range value {
-		if multiline && (character == '\n' || character == '\t') {
+		if character == '\n' || character == '\t' {
 			continue
 		}
 		if character <= 0x1f || character >= 0x7f && character <= 0x9f {

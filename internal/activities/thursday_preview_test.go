@@ -59,8 +59,8 @@ func TestThursdayLiteratureHTTPNormalizationAndBounds(t *testing.T) {
 			t.Fatalf("invalid text %d: %d %s", index, response.Code, response.Body.String())
 		}
 	}
-	if validReason("two\nlines") || validLiterature(string([]byte{0xff})) {
-		t.Fatal("unrelated control or malformed UTF-8 accepted")
+	if validLiterature(string([]byte{0xff})) {
+		t.Fatal("malformed UTF-8 accepted")
 	}
 	for index, value := range []string{"", strings.Repeat("🙂", 1024)} {
 		response := put(value, period.Revision, "thursday-valid-bound-"+strconv.Itoa(index))

@@ -38,12 +38,22 @@ func NewPlatformExchange(meta Meta, platform, external AccountPair, generalDelta
 // NewFundTransfer moves existing general credits, with no external posting.
 // A positive delta funds awards. A negative delta returns unreserved funds.
 func NewFundTransfer(meta Meta, platformID, poolID int64, poolDelta Amount, reason string) (Plan, error) {
-	if meta.ActorUserID <= 0 || platformID <= 0 || poolID <= 0 || poolDelta.IsZero() || !validReason(reason) {
-		return Plan{}, ErrInvalidPlan
-	}
 	kind := KindFundDeposit
 	if poolDelta.Sign() < 0 {
 		kind = KindFundReturn
+	}
+	return transferGeneral(meta, kind, platformID, poolID, poolDelta, reason)
+}
+
+// NewPoolTransfer moves general credits between platform holdings and one
+// shared pool. A positive delta credits that pool. No credits are issued.
+func NewPoolTransfer(meta Meta, platformID, poolID int64, poolDelta Amount, reason string) (Plan, error) {
+	return transferGeneral(meta, KindPoolTransfer, platformID, poolID, poolDelta, reason)
+}
+
+func transferGeneral(meta Meta, kind Kind, platformID, poolID int64, poolDelta Amount, reason string) (Plan, error) {
+	if meta.ActorUserID <= 0 || platformID <= 0 || poolID <= 0 || platformID == poolID || poolDelta.IsZero() || !validReason(reason) {
+		return Plan{}, ErrInvalidPlan
 	}
 	p, err := operationPlan(meta, kind)
 	if err != nil {

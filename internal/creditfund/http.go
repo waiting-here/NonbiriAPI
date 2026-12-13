@@ -58,7 +58,7 @@ func respond(w http.ResponseWriter, value any, err error) {
 	case errors.Is(err, ErrConflict):
 		code, message = httperr.CodeRefreshRequired, "Review the latest platform settings and balances."
 	case errors.Is(err, ErrInsufficient):
-		code, message = httperr.CodeInsufficientCredits, "The fund limit or a reserved award prevents this transfer."
+		code, message = httperr.CodeInsufficientCredits, "Check the available pool balance, fund limit and reserved awards."
 	case errors.Is(err, authz.ErrMFARequired):
 		code, message = httperr.CodeMFARequired, "MFA verification is required."
 	case errors.Is(err, authz.ErrUnauthorized):

@@ -41,6 +41,12 @@ func must(t testing.TB, e error) {
 }
 func testService(t *testing.T) (*Service, int64, func()) {
 	t.Helper()
+	s, admin, reopen, _, _ := testServiceWithStore(t)
+	return s, admin, reopen
+}
+
+func testServiceWithStore(t *testing.T) (*Service, int64, func(), *db.Store, *secret.Vault) {
+	t.Helper()
 	vault, err := secret.New(make([]byte, secret.MasterKeyBytes))
 	must(t, err)
 	t.Cleanup(func() { vault.Close() })
@@ -64,7 +70,7 @@ func testService(t *testing.T) (*Service, int64, func()) {
 		must(t, e)
 		store.SetManagementCapture(managementlog.CaptureEventID)
 		s.db, s.read = store.DB(), store.ReadDB()
-	}
+	}, store, vault
 }
 
 func status(t testing.TB, s *Service, admin int64) Status {

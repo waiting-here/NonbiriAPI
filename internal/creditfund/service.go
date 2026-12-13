@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/activities"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
@@ -13,37 +14,45 @@ type AdminAuthorizer interface {
 	AuthorizeAdmin(context.Context, *sql.Tx, int64) error
 }
 type Service struct {
-	db, read *sql.DB
-	auth     AdminAuthorizer
-	now      func() time.Time
+	db, read     *sql.DB
+	auth         AdminAuthorizer
+	now          func() time.Time
+	publishPools func(context.Context, activities.PublishFacts)
 }
 
 func New(writer, reader *sql.DB, auth AdminAuthorizer) *Service {
 	return &Service{db: writer, read: reader, auth: auth, now: time.Now}
 }
 
+// SetPoolPublisher connects the activity stream at startup.
+func (s *Service) SetPoolPublisher(publish func(context.Context, activities.PublishFacts)) {
+	s.publishPools = publish
+}
+
 // Status keeps the two assets separate. PlatformGeneral is the posted
 // balance. Subtract NextRetirement to see the balance after the next batch.
 type Status struct {
-	At              int64  `json:"at"`
-	Revision        int64  `json:"revision"`
-	RetainBP        int64  `json:"retain_bp"`
-	PlatformGeneral string `json:"platform_general_milli"`
-	PlatformGame    string `json:"platform_game_milli"`
-	Cap             string `json:"cap_milli"`
-	Fund            string `json:"fund_milli"`
-	Reserved        string `json:"reserved_milli"`
-	NextReleaseAt   int64  `json:"next_release_at,omitempty"`
-	Available       string `json:"available_milli"`
-	PendingCount    int64  `json:"pending_count"`
-	PendingSince    int64  `json:"pending_since"`
-	PendingFees     string `json:"pending_milli"`
-	PendingPenalty  string `json:"pending_penalty_milli"`
-	NextRetirement  string `json:"next_retirement_milli"`
-	Retired         string `json:"retired_milli"`
-	Retained        string `json:"retained_milli"`
-	Penalties       string `json:"penalty_milli"`
-	LastSettledAt   int64  `json:"settled_at"`
+	At              int64                  `json:"at"`
+	Revision        int64                  `json:"revision"`
+	RetainBP        int64                  `json:"retain_bp"`
+	PlatformGeneral string                 `json:"platform_general_milli"`
+	PlatformGame    string                 `json:"platform_game_milli"`
+	Cap             string                 `json:"cap_milli"`
+	Fund            string                 `json:"fund_milli"`
+	Reserved        string                 `json:"reserved_milli"`
+	NextReleaseAt   int64                  `json:"next_release_at,omitempty"`
+	Available       string                 `json:"available_milli"`
+	PendingCount    int64                  `json:"pending_count"`
+	PendingSince    int64                  `json:"pending_since"`
+	PendingFees     string                 `json:"pending_milli"`
+	PendingPenalty  string                 `json:"pending_penalty_milli"`
+	NextRetirement  string                 `json:"next_retirement_milli"`
+	Retired         string                 `json:"retired_milli"`
+	Retained        string                 `json:"retained_milli"`
+	Penalties       string                 `json:"penalty_milli"`
+	LastSettledAt   int64                  `json:"settled_at"`
+	Welfare         activities.FundingPool `json:"welfare"`
+	Thursday        activities.FundingPool `json:"thursday"`
 }
 
 func (s *Service) Status(ctx context.Context, admin int64) (Status, error) {
@@ -97,5 +106,6 @@ FROM credit_fund f LEFT JOIN credit_accounts a ON a.id=f.account_id WHERE f.id=1
 	st.PendingFees, st.PendingPenalty, st.NextRetirement = b.fees.String(), b.penalty.String(), b.retire.String()
 	st.Retired, st.Retained, st.Penalties = b.retired.String(), b.retained.String(), b.penalties.String()
 	st.LastSettledAt = b.last
-	return st, nil
+	st.Welfare, st.Thursday = activities.FundingPools(ctx, tx, at)
+	return st, ctx.Err()
 }

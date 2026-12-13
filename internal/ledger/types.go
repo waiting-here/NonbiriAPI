@@ -34,6 +34,7 @@ const (
 	KindPlatformExchange     Kind = "platform_exchange"
 	KindFundDeposit          Kind = "fund_deposit"
 	KindFundReturn           Kind = "fund_return"
+	KindPoolTransfer         Kind = "pool_transfer"
 	KindRewardGrant          Kind = "reward_grant" // Historical awards with no reliable campaign type.
 	KindSiteReward           Kind = "site_reward"
 	KindRedemptionCode       Kind = "redemption_code"

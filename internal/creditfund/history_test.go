@@ -23,6 +23,7 @@ func TestHistoryOnlyAttributesCommittedManualChange(t *testing.T) {
 	queue(t, s, 80000, 0)
 	before := status(t, s, admin)
 	body := fmt.Sprintf(`{"revision":%d,"action":"issue","asset":"general","amount_milli":"10000","reason":"test"}`, before.Revision)
+	action := "issue"
 	post := func(key string, code int) managementlog.Item {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -39,7 +40,7 @@ func TestHistoryOnlyAttributesCommittedManualChange(t *testing.T) {
 			Scan(&row.Action, &row.TargetKind, &row.TargetID, &row.Outcome, &changes, &details))
 		must(t, json.Unmarshal([]byte(changes), &row.Changes))
 		must(t, json.Unmarshal([]byte(details), &row.Details))
-		if row.Action != "issue" || row.TargetKind != "credit_fund" || len(row.Details.Impacts) != 0 || len(row.Details.Related) != 0 {
+		if row.Action != action || row.TargetKind != "credit_fund" || len(row.Details.Impacts) != 0 || len(row.Details.Related) != 0 {
 			t.Fatalf("unexpected history for %s: %+v", key, row)
 		}
 		return row
@@ -62,6 +63,20 @@ func TestHistoryOnlyAttributesCommittedManualChange(t *testing.T) {
 	stale := post("conflict", http.StatusConflict)
 	if stale.Outcome != managementlog.Rejected || stale.TargetID != "" || len(stale.Changes) != 0 {
 		t.Fatalf("rejected adjustment: %+v", stale)
+	}
+	action = "pool_transfer"
+	for _, kind := range []string{"welfare", "thursday"} {
+		move := poolMove(status(t, s, admin), kind, true, "11")
+		encoded, err := json.Marshal(move)
+		must(t, err)
+		body = string(encoded)
+		item := post(kind, http.StatusOK)
+		if item.Outcome != managementlog.Succeeded || item.TargetID == "" || len(item.Changes) != 2 ||
+			item.Changes[0].Field != "platform_general_milli" || item.Changes[1].Field != kind+"_milli" ||
+			item.Changes[1].Unit != "milli_credits" || item.Changes[1].Before == nil || *item.Changes[1].Before != "0" ||
+			item.Changes[1].After == nil || *item.Changes[1].After != "11" {
+			t.Fatalf("pool history: %+v", item)
+		}
 	}
 	reconcile(t, s)
 }
