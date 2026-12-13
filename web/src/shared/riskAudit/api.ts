@@ -366,7 +366,11 @@ export interface AccessSummary {
   coverage: { capture_started_at: number; dropped: number; last_gap_at: number | null };
   paths: { path_kind: string; response_kind: string; authenticated: number; anonymous: number }[];
 }
-export type Filters = Record<string, string | number | undefined>;
+export type Filters = {
+  kind?: string;
+  model?: string;
+  [field: string]: string | number | undefined;
+};
 
 function invalid(): never {
   throw new ApiError('invalid_response', 'The audit response could not be read.', 0);

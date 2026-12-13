@@ -387,9 +387,6 @@
 .review-browser .nb-browser-preview {
   margin-block: 0;
 }
-.review-browser li .nb-btn {
-  justify-self: start;
-}
 .review-show-site {
   margin-block-end: var(--nb-space-3);
 }
@@ -469,7 +466,12 @@
     flex-basis: 40%;
   }
 }
-@container review-panel (width < 20rem) {
+@container review-panel (18rem <= width < 21rem) {
+  .review-tabs.nb-tabs [role='tab']:lang(zh) {
+    padding-inline: var(--nb-space-1);
+  }
+}
+@container review-panel (width < 18rem) {
   .review-tabs.nb-tabs [role='tab'] {
     flex-basis: 40%;
   }

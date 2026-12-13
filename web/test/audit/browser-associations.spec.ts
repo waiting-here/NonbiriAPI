@@ -135,6 +135,12 @@ test('authenticated browser associations remain review-only across accounts and 
                 fullPage: true,
               });
             }
+            await expect(page.getByText('用户 ' + first.id, { exact: true })).toHaveCount(1);
+            if (width === 390) {
+              const options = page.getByRole('button', { name: '查找账号、筛选和排序' });
+              await expect(options).toHaveAttribute('aria-expanded', 'false');
+              await options.click();
+            }
             await page.getByRole('searchbox', { name: '查找账号' }).fill(first.id);
             await page.getByRole('searchbox', { name: '查找账号' }).press('Enter');
             await page.getByLabel('排序方式').selectOption('active');
@@ -175,6 +181,10 @@ test('authenticated browser associations remain review-only across accounts and 
               await expect(
                 page.getByRole('link', { name: '用户 ' + second.id, exact: true }),
               ).toBeVisible();
+              const selected = page.locator('.review-person[data-selected]');
+              await expect(selected).toHaveCount(1);
+              await expect(selected).toContainText('用户 ' + first.id);
+              await expect(selected).toContainText('所查账号');
               const scoped = new URL(page.url()).searchParams;
               expect(scoped.get('audit_browser_user')).toBe(first.id);
               expect(scoped.has('audit_browser_q')).toBe(false);

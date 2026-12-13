@@ -66,8 +66,8 @@ function draftFor(filters: Filters, signal: UsageSignal) {
     range: filters.from !== undefined ? 'custom' : String(filters.lookback_hours ?? 'default'),
     from: createTimeDraft(Number(filters.from ?? now - 86400)),
     to: createTimeDraft(Number(filters.to ?? now)),
-    kind: String(filters.kind ?? 'total'),
-    model: String(filters.model ?? ''),
+    kind: filters.kind ?? 'total',
+    model: filters.model ?? '',
     signal,
   };
 }

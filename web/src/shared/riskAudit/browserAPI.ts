@@ -27,6 +27,7 @@ export interface BrowserAssociation {
 export interface SharedBrowser {
   browser_id: string;
   users: number;
+  member_position?: number;
   preview: BrowserAssociation[];
   last_added: number;
   last_seen: number;
@@ -40,6 +41,7 @@ export interface SharedBrowserPage extends PageMetadata {
 export interface BrowserAccountsPage extends PageMetadata {
   associations: BrowserAssociation[];
   can_read_users: boolean;
+  last_added?: number;
 }
 
 function browserAccounts(value: unknown): BrowserAssociation[] {
@@ -61,14 +63,20 @@ function browserAccounts(value: unknown): BrowserAssociation[] {
 }
 
 function sharedBrowser(value: unknown): SharedBrowser {
-  const row = record(
-    value,
-    ['browser_id', 'users', 'last_added', 'last_seen', 'preview'],
-    'shared browser',
-  );
+  const required = ['browser_id', 'users', 'last_added', 'last_seen', 'preview'];
+  const row = record(value, [...required, 'member_position'], 'shared browser', required);
+  const users = integer(row.users, 'account count');
+  const position = row.member_position;
   return {
     browser_id: string(row.browser_id, 'browser group'),
-    users: integer(row.users, 'account count'),
+    users,
+    member_position:
+      typeof position === 'number' &&
+      Number.isSafeInteger(position) &&
+      position > 0 &&
+      position <= users
+        ? position
+        : undefined,
     preview: browserAccounts(row.preview),
     last_added: unixSecond(row.last_added, 'latest member'),
     last_seen: unixSecond(row.last_seen, 'latest observation'),
@@ -90,10 +98,14 @@ export async function getBrowserAccounts(
     }),
     { signal },
   );
-  const root = record(value, ['associations', 'can_read_users'], 'browser accounts');
+  const root = record(value, ['associations', 'can_read_users', 'last_added'], 'browser accounts', [
+    'associations',
+    'can_read_users',
+  ]);
   return {
     ...normalizePageMetadata(value),
     associations: browserAccounts(root.associations),
+    last_added: typeof root.last_added === 'number' ? root.last_added : undefined,
     can_read_users: boolean(root.can_read_users, 'profile access'),
   };
 }

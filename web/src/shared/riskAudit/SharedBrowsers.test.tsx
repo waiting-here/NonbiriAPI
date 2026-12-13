@@ -26,6 +26,7 @@ beforeEach(() => {
   fetchAccounts.mockImplementation((_role: string, _id: string, page: string, size: number) =>
     Promise.resolve({
       can_read_users: true,
+      last_added: 1800000300,
       associations:
         page === '6'
           ? [{ user_id: '101', first_seen: 1800000000, last_seen: 1800003600 }]
@@ -104,6 +105,54 @@ it('shows an evidence caveat, preserves account IDs and navigates pages without 
       expect.any(Object),
     ),
   );
+});
+
+it('opens the selected member page directly and checks the actual ID on every page', async () => {
+  fetchBrowsers.mockResolvedValue({
+    can_read_users: true,
+    items: [{ ...group, member_position: 103 }],
+    page: '1',
+    page_size: 20,
+    total_items: '1',
+    total_pages: '1',
+  });
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    route: '/abuse-audit?audit_tab=browsers&audit_browser_user=101',
+  });
+  expect(await screen.findByText('Harbor')).toBeVisible();
+  await view.user.click(screen.getByText('View linked accounts'));
+  const selected = await screen.findByText('Selected account');
+  expect(selected.parentElement).toHaveTextContent('User 101');
+  expect(screen.queryByText('Harbor')).toBeNull();
+  expect(fetchAccounts).toHaveBeenCalledTimes(1);
+  expect(fetchAccounts).toHaveBeenCalledWith(
+    'admin',
+    group.browser_id,
+    '6',
+    20,
+    expect.any(AbortSignal),
+  );
+  await view.user.click(
+    within(screen.getByRole('group', { name: 'Account pages' })).getByRole('button', { name: '1' }),
+  );
+  await screen.findByText('User 7');
+  expect(screen.getByText('Latest member').parentElement).toHaveTextContent('User 7');
+  expect(screen.queryByText('Selected account')).toBeNull();
+  fetchAccounts.mockResolvedValueOnce({
+    can_read_users: true,
+    last_added: 1800003600,
+    associations: [{ user_id: '333', first_seen: 1800000300, last_seen: 1800003600 }],
+    page: '6',
+    page_size: 20,
+    total_items: '103',
+    total_pages: '6',
+  });
+  await view.user.click(screen.getByRole('button', { name: 'Find account #101' }));
+  expect(await screen.findByText(/Account #101 is no longer on this page/)).toBeVisible();
+  expect(screen.queryByText('Selected account')).toBeNull();
+  expect(screen.queryByText('Latest member')).toBeNull();
 });
 
 it('separates an account link from name searches, including IDs above 2^53', async () => {

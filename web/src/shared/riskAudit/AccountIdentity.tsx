@@ -9,14 +9,16 @@ export function AccountIdentity({
   account,
   role,
   profiles,
-  linked = true,
+  selected,
+  newest,
   browserID,
   inspect,
 }: {
   account: BrowserAssociation;
   role: RiskRole;
   profiles: boolean;
-  linked?: boolean;
+  selected?: boolean;
+  newest?: boolean;
   browserID: string;
   inspect?: Inspect;
 }) {
@@ -24,25 +26,29 @@ export function AccountIdentity({
   const location = useLocation();
   const id = t('common.audit.selectedAccount', { user: account.user_id });
   return (
-    <span className="nb-stack nb-stack--sm">
-      {profiles && linked ? (
-        <Link
-          to={queryPath(role === 'admin' ? '/users' : '/steward', {
-            tab: role === 'steward' ? 'users' : undefined,
-            user: account.user_id,
-          })}
-          state={{ returnTo: location.pathname + location.search, auditBrowser: browserID }}
-        >
-          {id}
-        </Link>
-      ) : (
-        <span>{id}</span>
-      )}
-      {profiles && account.username && <span>{account.username}</span>}
+    <span className="review-person" data-selected={selected || undefined}>
+      <span className="review-person-label">
+        {profiles ? (
+          <Link
+            to={queryPath(role === 'admin' ? '/users' : '/steward', {
+              tab: role === 'steward' ? 'users' : undefined,
+              user: account.user_id,
+            })}
+            state={{ returnTo: location.pathname + location.search, auditBrowser: browserID }}
+          >
+            {id}
+          </Link>
+        ) : (
+          <span>{id}</span>
+        )}
+        {profiles && account.username && <bdi>{account.username}</bdi>}
+        {selected && <small>{t('common.audit.browsers.selected')}</small>}
+        {newest && <small>{t('common.audit.browsers.newest')}</small>}
+      </span>
       {profiles && account.discord_id && (
         <small>{t('common.audit.browsers.discord', { id: account.discord_id })}</small>
       )}
-      {linked && inspect && (
+      {inspect && (
         <button
           type="button"
           className="nb-btn nb-btn--secondary nb-btn--sm"

@@ -21,6 +21,7 @@ it('accepts additional audit metadata and reads only the projected profile field
       {
         browser_id: 'opaque-group',
         users: 2,
+        member_position: 2,
         first_seen: 1800000000,
         last_seen: 1800003600,
         last_added: 1800000000,
@@ -39,6 +40,7 @@ it('accepts additional audit metadata and reads only the projected profile field
   const signal = new AbortController().signal;
   const result = await getSharedBrowsers('steward', '1', 20, signal);
   expect(result.items[0].users).toBe(2);
+  expect(result.items[0].member_position).toBe(2);
   expect(result.items[0].preview[0]).toMatchObject({
     username: 'Seabird',
     discord_id: '123456789',
@@ -57,11 +59,13 @@ it('keeps large account IDs exact in a paginated group', async () => {
     total_items: '103',
     total_pages: '6',
     browser_id: 'opaque-group',
+    last_added: 1800000300,
     associations: [
       { user_id: '9007199254740993', first_seen: 1800000000, last_seen: 1800003600, future: true },
     ],
   });
   const result = await getBrowserAccounts('admin', 'opaque-group', '6', 20);
+  expect(result.last_added).toBe(1800000300);
   expect(result.associations[0].user_id).toBe('9007199254740993');
   expect(fetcher).toHaveBeenCalledWith(
     '/admin/api/abuse-audit/shared-browsers/opaque-group?page=6&page_size=20',

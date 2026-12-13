@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { retainQueryScope } from '@shared/query/retain';
 import { useQuery } from '@tanstack/react-query';
@@ -18,21 +19,27 @@ export function BrowserAccounts({
   scopeKey,
   profiles,
   browserID,
+  selectedID,
+  position,
   inspect,
 }: {
   role: RiskRole;
   scopeKey: string;
   profiles: boolean;
   browserID: string;
+  selectedID?: string;
+  position?: number;
   inspect?: Inspect;
 }) {
   const { t } = useTranslation();
   const stamp = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
   const rawPage = params.get('audit_browser_account_page');
-  const page = isPageNumber(rawPage) ? rawPage : '1';
+  const table = useRef<HTMLDivElement>(null);
   const rawSize = Number(params.get('audit_browser_account_size'));
   const size = isPageSize(rawSize) ? rawSize : 20;
+  const selectedPage = selectedID && position ? String(Math.ceil(position / size)) : undefined;
+  const page = isPageNumber(rawPage) ? rawPage : (selectedPage ?? '1');
   const query = useQuery({
     queryKey: ['risk', role, scopeKey, 'browser-accounts', browserID, page, size],
     placeholderData: retainQueryScope(['risk', role, scopeKey, 'browser-accounts', browserID]),
@@ -42,11 +49,43 @@ export function BrowserAccounts({
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
+  const selectedHere =
+    !!selectedID &&
+    !query.isPlaceholderData &&
+    query.data?.associations.some((row) => row.user_id === selectedID);
+  useEffect(() => {
+    if (selectedHere)
+      table.current
+        ?.querySelector('.review-person[data-selected="true"]')
+        ?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedHere, selectedID]);
   if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   if (!query.data) return <LoadingState />;
   return (
-    <div className="nb-stack">
+    <div className="nb-stack" ref={table}>
       <QueryFeedback query={query} />
+      {selectedPage &&
+        !selectedHere &&
+        !query.isFetching &&
+        (page !== selectedPage ? (
+          <div>
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary nb-btn--sm"
+              onClick={() =>
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.delete('audit_browser_account_page');
+                  return next;
+                })
+              }
+            >
+              {t('common.audit.browsers.locate', { id: selectedID })}
+            </button>
+          </div>
+        ) : (
+          <p role="status">{t('common.audit.browsers.changed', { id: selectedID })}</p>
+        ))}
       <DataTable
         caption={t('common.audit.browsers.viewAccounts')}
         rows={query.data.associations}
@@ -60,6 +99,8 @@ export function BrowserAccounts({
               <AccountIdentity
                 inspect={inspect}
                 account={row}
+                newest={row.first_seen === query.data.last_added}
+                selected={row.user_id === selectedID}
                 role={role}
                 profiles={profiles && query.data.can_read_users}
                 browserID={browserID}
@@ -99,7 +140,7 @@ export function BrowserAccounts({
             setParams((previous) => {
               const next = new URLSearchParams(previous);
               next.set('audit_browser_account_size', String(value));
-              next.set('audit_browser_account_page', '1');
+              next.delete('audit_browser_account_page');
               return next;
             })
           }

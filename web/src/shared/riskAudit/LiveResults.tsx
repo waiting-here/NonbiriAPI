@@ -170,8 +170,8 @@ export function LiveResults<T>({
             renderRows(data.items, {
               from: data.from,
               to: data.to,
-              kind: String(filters.kind ?? 'total'),
-              model: kind === 'client_hits' ? String(filters.model ?? '') : undefined,
+              kind: filters.kind ?? 'total',
+              model: kind === 'client_hits' ? (filters.model ?? '') : undefined,
             })
           ) : (
             <p role="status" className="review-no-results">
