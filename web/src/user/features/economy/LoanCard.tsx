@@ -19,7 +19,7 @@ import { ApiError } from '@shared/query/http';
 import { economyKeys, economySessionRequest } from './queries';
 import { creditHistoryKeys } from '../credits/queries';
 import './loanPromo.css';
-import { formatCredits } from '../../games/common/strict';
+import { formatCredits } from '@shared/utils/formatNumber';
 
 export function LoanCard({
   loan,
@@ -241,7 +241,7 @@ export function LoanCard({
           <>
             <p className="loan-nominal">
               <strong>
-                {quote.value.nominal}{' '}
+                {formatCredits(quote.value.nominal)}{' '}
                 <span className="loan-nominal__unit">{text('悠哉积分', 'Nonbiri credits')}</span>
               </strong>
             </p>
@@ -251,8 +251,8 @@ export function LoanCard({
                 <LoanFacts loan={quote.value} projection="owner" />
                 <p>
                   {text(
-                    '确认时游戏积分到账，通用积分同时扣给平台。余额为负时，后续收入会抵扣欠款，无需另还。',
-                    'The platform sends game credits and takes general credits when you confirm. Future earnings cover any negative balance automatically.',
+                    '确认后，平台发游戏积分、扣通用积分。若通用余额为负，后续收入自动抵扣。',
+                    'You get game credits and pay general credits now. Future earnings cover any negative balance.',
                   )}
                 </p>
               </section>

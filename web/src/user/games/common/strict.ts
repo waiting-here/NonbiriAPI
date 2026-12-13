@@ -159,21 +159,7 @@ export function sumCredits(values: readonly string[], signed = false): string {
   return creditsFromMilli(values.reduce((sum, value) => sum + creditsToMilli(value, signed), 0n));
 }
 
-function groupedInteger(value: string): string {
-  let result = '';
-  for (let index = 0; index < value.length; index += 1) {
-    if (index > 0 && (value.length - index) % 3 === 0) result += ',';
-    result += value[index];
-  }
-  return result;
-}
-
-export function formatCredits(value: string): string {
-  const negative = value.startsWith('-');
-  const unsigned = negative ? value.slice(1) : value;
-  const [whole, fraction] = unsigned.split('.');
-  return `${negative ? '-' : ''}${groupedInteger(whole)}${fraction ? `.${fraction}` : ''}`;
-}
+export { formatCredits } from '@shared/utils/formatNumber';
 
 export function textValue(value: unknown, maximumRunes: number, field: string): string {
   if (

@@ -67,15 +67,25 @@ function toBigInt(value: number | string | bigint): bigint | null {
   return Number.isSafeInteger(value) ? BigInt(value) : null;
 }
 
-function group(value: bigint): string {
-  const negative = value < 0n;
-  let digits = (negative ? -value : value).toString();
-  let grouped = '';
-  while (digits.length > 3) {
-    grouped = `,${digits.slice(-3)}${grouped}`;
-    digits = digits.slice(0, -3);
+function groupedInteger(value: string): string {
+  let result = '';
+  for (let index = 0; index < value.length; index += 1) {
+    if (index > 0 && (value.length - index) % 3 === 0) result += ',';
+    result += value[index];
   }
-  return negative ? `-${digits}${grouped}` : `${digits}${grouped}`;
+  return result;
+}
+
+// Group a validated credit amount without rounding, abbreviating or converting to Number.
+export function formatCredits(value: string): string {
+  const negative = value.startsWith('-');
+  const unsigned = negative ? value.slice(1) : value;
+  const [whole, fraction] = unsigned.split('.');
+  return `${negative ? '-' : ''}${groupedInteger(whole)}${fraction ? `.${fraction}` : ''}`;
+}
+
+function group(value: bigint): string {
+  return value < 0n ? '-' + groupedInteger((-value).toString()) : groupedInteger(value.toString());
 }
 
 // Divides numer/denom rounding half away from zero (e.g. 500/1000 -> 1,
@@ -127,7 +137,10 @@ function formatCompactValue(parsed: bigint, exact: string): FormattedNumber {
     if (rounded >= 100n) {
       // Rounding carried into the next magnitude (999,999 -> "1M"); restart
       // from that exact boundary so the suffix stays correct.
-      return formatCompactValue((negative ? -1n : 1n) * 10n ** BigInt(digitCount) * unit.size, exact);
+      return formatCompactValue(
+        (negative ? -1n : 1n) * 10n ** BigInt(digitCount) * unit.size,
+        exact,
+      );
     }
     mantissa = group(rounded * factor);
   }
