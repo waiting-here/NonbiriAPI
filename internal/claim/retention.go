@@ -31,8 +31,10 @@ const terminalPage = `SELECT terminal_at,rowid FROM logical_requests INDEXED BY 
 // Never use the absence of a log alone as evidence of settlement. A request
 // may have several upstream attempts, a donor on hold, or a later ledger
 // sequence waiting for projection. Keep the whole group until all can go.
-// Both failure counters need the ordered events, even after a service retry
-// has finished. The request and attempt receipts have their own 400-day TTL.
+// The physical key still folds late results after a member ends. The
+// service streaks and both trial gates stop advancing at ended_at. A disabled
+// member or use can resume, so only a permanent end releases those blockers.
+// The request and attempt receipts have their own 400-day TTL.
 const deleteTerminalPage = `DELETE FROM logical_requests WHERE rowid IN (
  SELECT r.rowid FROM logical_requests r INDEXED BY idx_logical_requests_retention
  WHERE r.state='terminal' AND (r.terminal_at,r.rowid)>(?1,?2) AND (r.terminal_at,r.rowid)<=(?3,?4)
@@ -46,15 +48,20 @@ const deleteTerminalPage = `DELETE FROM logical_requests WHERE rowid IN (
    c.state IN ('claimed','dispatched') OR c.donor_reward_state='pending' OR c.terminal_at>?5
    OR EXISTS(SELECT 1 FROM credit_operations WHERE source_type='dispatch_claim' AND source_id=c.id AND compacted=0)
    OR EXISTS(SELECT 1 FROM donation_quota_receipts WHERE claim_id=c.id AND state<>'settled')
-   OR EXISTS(SELECT 1 FROM donation_key_backoffs WHERE trial_claim_id=c.id)
-   OR EXISTS(SELECT 1 FROM donation_service_health WHERE trial_claim_id=c.id)
+   OR EXISTS(SELECT 1 FROM donation_key_backoffs b JOIN donation_keys k ON k.id=b.donation_key_id
+     WHERE b.trial_claim_id=c.id AND k.ended_at IS NULL)
+   OR EXISTS(SELECT 1 FROM donation_service_health h JOIN donation_uses u ON u.id=h.use_id
+     JOIN donation_keys k ON k.id=u.donation_key_id
+     WHERE h.trial_claim_id=c.id AND k.ended_at IS NULL)
    OR EXISTS(SELECT 1 FROM donation_keys k JOIN legal_holds h ON h.object_kind='donation'
      AND h.object_ref=CAST(k.donation_id AS TEXT) AND h.state='active' WHERE k.id=c.donation_key_id)
    OR EXISTS(SELECT 1 FROM donation_usage_reservations u LEFT JOIN donation_keys k ON k.id=u.donation_key_id
      WHERE u.claim_id=c.id AND (u.state='reserved' OR u.finalized_at IS NULL OR u.finalized_at>?5
        OR (u.streak_generation=k.streak_generation AND u.claim_seq>=k.next_fold_seq)))
    OR EXISTS(SELECT 1 FROM dispatch_service_health m JOIN donation_service_health h ON h.id=m.health_id
-     WHERE m.claim_id=c.id AND m.streak_generation=h.streak_generation AND m.claim_seq>=h.next_fold_seq)
+     JOIN donation_uses u ON u.id=h.use_id JOIN donation_keys k ON k.id=u.donation_key_id
+     WHERE m.claim_id=c.id AND k.ended_at IS NULL
+       AND m.streak_generation=h.streak_generation AND m.claim_seq>=h.next_fold_seq)
   )
  )
 )`
