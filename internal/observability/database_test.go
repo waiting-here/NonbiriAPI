@@ -41,6 +41,8 @@ func TestDatabasePhasesRejectUnregisteredLabels(t *testing.T) {
 	DatabaseOperation(ctx, "private-user")(nil)
 	LifecycleStage(ctx, "private-phase", "claims")(nil)
 	LifecycleStage(ctx, "recovery", "private-user")(nil)
+	var timer RetentionTimer
+	timer.Begin(ctx, "private-user")(false, nil)
 	CompletionStage(ctx, "private-user")(nil)
 	LogReadPhase(ctx, "private-user", "count")(nil)
 	LogReadPhase(ctx, "admin", "private-model")(nil)
@@ -61,6 +63,41 @@ func TestDatabasePhasesRejectUnregisteredLabels(t *testing.T) {
 	if rows := p.Drain(); len(rows) != 1 || rows[0].Route != "operation.lifecycle_retention.sessions" || rows[0].Canceled != 1 {
 		t.Fatalf("lifecycle result = %+v", rows)
 	}
+}
+
+func TestRetentionTimerExcludesOtherTurnsAcrossWindows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPerformance()
+		ctx := p.Context(t.Context())
+		var lake, other RetentionTimer
+		first := lake.Begin(ctx, "lake_notes")
+		time.Sleep(25 * time.Millisecond)
+		first(true, nil)
+		first(false, nil)
+		next := other.Begin(ctx, "fishing")
+		time.Sleep(time.Second)
+		rows := p.Drain()
+		if len(rows) != 2 || rows[0].Active != 1 || rows[0].ActiveMS != 1000 ||
+			rows[1].Active != 0 || rows[1].ActiveMS != 25 || rows[1].Completed != 0 {
+			t.Fatalf("first window: %+v", rows)
+		}
+		time.Sleep(2 * time.Second)
+		next(false, context.DeadlineExceeded)
+		recovered := LifecycleStage(ctx, "recovery", "idempotency")
+		time.Sleep(3 * time.Second)
+		recovered(nil)
+		last := lake.Begin(ctx, "lake_notes")
+		time.Sleep(15 * time.Millisecond)
+		last(false, errors.New("write failed"))
+		last(false, nil)
+		rows = p.Drain()
+		if len(rows) != 3 || rows[0].MaxMS != 3000 ||
+			rows[1].Completed != 1 || rows[1].Canceled != 1 || rows[1].Failures != 0 || rows[1].MaxMS != 3000 ||
+			rows[2].Route != "operation.lifecycle_retention.lake_notes" || rows[2].Active != 0 || rows[2].ActiveMS != 15 ||
+			rows[2].Completed != 1 || rows[2].MaxMS != 40 || rows[2].Failures != 1 || rows[2].Canceled != 0 {
+			t.Fatalf("final window: %+v", rows)
+		}
+	})
 }
 
 func TestCompletionQueueTimingAndFixedBatchCounts(t *testing.T) {

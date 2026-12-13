@@ -2,7 +2,9 @@ package adapters
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -75,6 +77,13 @@ func TestRequestLogRetentionAdapterPreservesFrozenBudgetAndZeroesErrors(t *testi
 	result, err = NewRequestLogRetention(probe).Retain(context.Background(), 1_000, 4, deadline)
 	if !errors.Is(err, lifecycle.ErrInvariant) || result != (lifecycle.WorkResult{}) {
 		t.Fatalf("request-log adapter error = result:%+v err:%v", result, err)
+	}
+	for _, cause := range []error{context.DeadlineExceeded, sql.ErrTxDone} {
+		probe.err = fmt.Errorf("delete request-log aggregate: %w", cause)
+		result, err = NewRequestLogRetention(probe).Retain(context.Background(), 1_000, 4, deadline)
+		if !errors.Is(err, cause) || result != (lifecycle.WorkResult{}) {
+			t.Fatalf("lost request-log rollback cause: %+v, %v", result, err)
+		}
 	}
 	probe.err = nil
 	probe.result = logapi.LifecycleRetentionResult{More: true}
