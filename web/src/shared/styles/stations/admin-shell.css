@@ -31,6 +31,7 @@
 }
 
 .nb-admin-header__brand {
+  container: admin-brand / inline-size;
   display: inline-flex;
   align-items: center;
   gap: var(--nb-space-3);
@@ -48,6 +49,40 @@
   font-size: var(--nb-font-size-xs);
   font-weight: var(--nb-font-weight-semibold);
   white-space: nowrap;
+}
+
+.nb-admin-header__short {
+  display: none;
+  text-decoration: none;
+}
+
+/* The menu appears only after sign-in. The login controls need two columns. */
+.auth-shell .nb-admin-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.nb-admin-header .lang-switcher button {
+  white-space: nowrap;
+}
+
+@container admin-brand (width < 8.5rem) {
+  .nb-admin-header__full {
+    display: none;
+  }
+
+  .nb-admin-header__short {
+    display: inline;
+  }
+
+  .nb-admin-header__suffix {
+    padding-inline: 0.375rem;
+  }
+}
+
+@container admin-brand (width < 4.75rem) {
+  .nb-admin-header__brand .nb-brand__mark {
+    display: none;
+  }
 }
 
 .nb-admin-header__actions {
@@ -378,6 +413,9 @@
   .nb-admin-header {
     gap: var(--nb-space-2);
     padding-inline: var(--nb-space-2);
+  }
+  .nb-admin-header__brand {
+    gap: var(--nb-space-1);
   }
   .nb-admin-header .nb-brand__name {
     display: none;

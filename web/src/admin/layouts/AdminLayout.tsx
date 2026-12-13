@@ -24,6 +24,33 @@ import { useStationTitle } from '@shared/routing/useStationTitle';
 import { clearManagementSession } from '@shared/charityManagement';
 import { AdminNavigation } from './AdminNavigation';
 
+function AdminBrand({ siteName, siteLogoURL }: { siteName: string; siteLogoURL?: string }) {
+  const { t } = useTranslation();
+  const label = t('admin.shell.brandSuffix');
+  const compact = t('admin.shell.shortBrandSuffix');
+  return (
+    <Brand
+      siteName={siteName}
+      siteLogoURL={siteLogoURL}
+      className="brand nb-admin-header__brand"
+      suffix={
+        <span className="brand-suffix nb-admin-header__suffix">
+          {compact === label ? (
+            label
+          ) : (
+            <>
+              <span className="nb-admin-header__full">{label}</span>
+              <abbr className="nb-admin-header__short" title={label}>
+                {compact}
+              </abbr>
+            </>
+          )}
+        </span>
+      }
+    />
+  );
+}
+
 function AdminLogin({
   onSignedIn,
   notice,
@@ -69,16 +96,7 @@ function AdminLogin({
   return (
     <div className="auth-shell">
       <header className="site-header nb-admin-header">
-        <Brand
-          siteName={siteName}
-          siteLogoURL={siteLogoURL}
-          className="brand nb-admin-header__brand"
-          suffix={
-            <span className="brand-suffix nb-admin-header__suffix">
-              {t('admin.shell.brandSuffix')}
-            </span>
-          }
-        />
+        <AdminBrand siteName={siteName} siteLogoURL={siteLogoURL} />
         <div className="site-actions">
           <LanguageSwitcher />
           <ThemeToggle />
@@ -306,16 +324,7 @@ export function AdminLayout() {
         {t('shell.skipToContent')}
       </a>
       <header className="site-header nb-admin-header" ref={headerRef}>
-        <Brand
-          siteName={siteName}
-          siteLogoURL={siteLogoURL}
-          className="brand nb-admin-header__brand"
-          suffix={
-            <span className="brand-suffix nb-admin-header__suffix">
-              {t('admin.shell.brandSuffix')}
-            </span>
-          }
-        />
+        <AdminBrand siteName={siteName} siteLogoURL={siteLogoURL} />
         <button
           type="button"
           ref={menuButtonRef}

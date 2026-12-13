@@ -6,6 +6,9 @@
   font-size: var(--nb-font-size-xs);
   min-width: 0;
 }
+.donation-pending-badge__icon {
+  display: none;
+}
 .donation-pending-badge a {
   display: inline-flex;
   align-items: center;

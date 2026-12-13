@@ -1,3 +1,4 @@
+import { Icon } from '@shared/components/Icon';
 import { Button } from '@shared/components/ui/Button';
 import {
   hasStewardPermission,
@@ -164,7 +165,8 @@ export function DonationPendingBadge({
         aria-label={label}
         onClick={onNavigate}
       >
-        <span>
+        <Icon name="alerts" className="donation-pending-badge__icon" />
+        <span className="donation-pending-badge__label">
           {t(reviewOnly ? 'common.governance.reviewOnly' : 'common.donationHandling.badgeLabel')}
         </span>
         <span className="donation-pending-badge__count" aria-live="polite">

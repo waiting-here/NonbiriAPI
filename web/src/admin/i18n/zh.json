@@ -1010,6 +1010,7 @@
       "title": "管理后台",
       "navLabel": "管理导航",
       "brandSuffix": "运营",
+      "shortBrandSuffix": "运营",
       "loginTitle": "管理员登录",
       "loginBody": "管理员账号由服务运营方配置。",
       "username": "用户名",

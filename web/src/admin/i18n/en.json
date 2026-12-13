@@ -1010,6 +1010,7 @@
       "title": "Admin console",
       "navLabel": "Administration navigation",
       "brandSuffix": "Operations",
+      "shortBrandSuffix": "Ops",
       "loginTitle": "Administrator sign in",
       "loginBody": "The administrator account is configured by the service operator.",
       "username": "Username",

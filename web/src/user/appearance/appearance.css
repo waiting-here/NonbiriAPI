@@ -542,16 +542,6 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
   .nb-user-header__actions > .nb-background-view-trigger {
     display: none;
   }
-  .nb-user-header__actions .nb-appearance-control > button {
-    min-width: 2.5rem;
-  }
-  .nb-user-header__actions .nb-appearance-control__label {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
 }
 
 .nb-background-view__actions {
