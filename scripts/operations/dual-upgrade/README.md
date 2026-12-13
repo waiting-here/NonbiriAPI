@@ -42,7 +42,22 @@ op seal "$job"
 
 Inspect `check.log` and `apply.log` privately for converter progress. Each successful branch preserves its actual JSON stdout and an exit receipt. A recorded success is idempotent. Only the explicit apply command can invoke conversion. A source failure blocks installation even if conversion has already produced a candidate.
 
-Seal normalizes a closed WAL if needed, refuses a hot rollback journal, checks the standalone target schema, protects the raw database, and checks both the compressed and expanded SHA-256 and length. The sealed raw database remains under `convert/database/`. Never start a service on either prepared database. The package is `candidate.db.gz`; the seal is `candidate.json`.
+Seal normalizes a closed WAL if needed, refuses a hot rollback journal, checks the standalone target schema, protects the raw database, and checks both the compressed and expanded SHA-256 and length. The normalized database stays under `convert/database/`. Never start a service on either prepared database. The package is `candidate.db.gz` and the seal is `candidate.json`.
+
+### Reclaim unused space on the target
+
+If the rehearsal shows enough savings to justify the extra time and disk space, replace the first `op seal` above with the following command. The values shown are the defaults. Use the second command at any time to see file sizes and the last stage observed. Status alone cannot confirm success.
+
+```bash
+op seal "$job" --compact --timeout-seconds 1800 --reserve-bytes 1073741824
+op seal "$job" --status
+```
+
+`--compact` runs SQLite `VACUUM INTO` on the upgrade host. Budget for both prepared databases, a third database in the job directory, the gzip package and temporary sort files. Before copying, the tool requires space for all pages outside the freelist plus the reserve. It samples free space during the copy and checks the reserve while packing. The timeout covers copying, hashing and verification of the database. Allow additional time for gzip and readback.
+
+The tool checks SQLite and application identity, schema, sequences, `quick_check` and the mapping from implicit row numbers to business keys in seven tables. It records both database hashes and the conversion receipts in `compact.json`. The candidate seal binds this evidence to the package. After sealing, the temporary copy is released for the separate boot test. Keep the two most recent independent recovery sets.
+
+After an interruption, stop the previous job process before retrying the same command. A verified copy can be reused. An incomplete copy is rebuilt. If space runs low or a check fails before `candidate.json` is published, inspect the error and use `op seal "$job"` to pack the unchanged normalized database. A sealed job cannot switch candidates. The audit, boot, receive and authorization steps apply to both choices.
 
 ## Boot and receive
 
@@ -102,6 +117,8 @@ Pass the accepted `candidate.json`, package and actual `apply-stdout.json` to th
 | Target has been used or reopening has begun | Retain subsequent writes and recover under the live release controller's state. |
 
 ## Small end-to-end rehearsal
+
+Run `python3 -B -m unittest -v test_compaction test_receive` in this directory for synthetic file and restart tests. Add `--compact` to the following rehearsal to run the full handoff with a compacted candidate.
 
 `smoke.py` creates an isolated synthetic v1.5.1 source with its real service and a nonempty WAL, invokes the real converter and target server, and restores the old service from the original archive. It tests interrupted conversion, lock exclusion, source audit failure after a successful conversion, mixed job receipts, partial transport, delayed boot and receiver-side mutation. Use compact Linux builds of the v1.5.1 server, v1.6.0 server and v1.6.0 converter; application stub frontend assets are sufficient for these readiness probes. Run in a supervised private network and temp namespace with Python linked to a compatible SQLite. For example:
 
