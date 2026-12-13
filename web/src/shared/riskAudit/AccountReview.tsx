@@ -275,6 +275,7 @@ export function UserDetail({
       ),
     ...queryOptions,
     staleTime: 3000,
+    refetchOnReconnect: 'always',
   });
   const data = query.data;
   const range = data?.requests;

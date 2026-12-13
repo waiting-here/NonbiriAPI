@@ -76,8 +76,11 @@
   flex: 0 1 24rem;
 }
 .review-lookup > .nb-field {
-  flex: 1 1 10rem;
+  flex: 1 1 12rem;
   min-inline-size: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--nb-space-2);
+  align-items: center;
 }
 .review-lookup > [role='alert'] {
   flex-basis: 100%;
@@ -85,7 +88,16 @@
 }
 .review-entry > details {
   flex: 0 1 auto;
+  padding-inline-end: var(--nb-space-2);
+  min-inline-size: 0;
   font-size: var(--nb-font-size-sm);
+}
+.review-entry > details .nb-fold__title > strong {
+  overflow-wrap: normal;
+  text-wrap: balance;
+}
+.review-entry > details:not([open]) .nb-fold__title {
+  flex-shrink: 0;
 }
 .review-entry > details[open] {
   flex-basis: 100%;
@@ -166,6 +178,36 @@
 }
 .review-run.review-section-line {
   display: flex;
+}
+.review-batch,
+.review-rule-state,
+.review-rule-info,
+.review-account-id,
+.review-account-usage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) var(--nb-space-3);
+  align-items: center;
+}
+.review-batch {
+  gap: var(--nb-space-1) var(--nb-space-5);
+}
+.review-batch > .nb-muted {
+  flex-basis: 100%;
+}
+.review-rule-info {
+  justify-content: space-between;
+  border-top: 1px solid var(--nb-color-border);
+  padding-block-start: var(--nb-space-2);
+}
+.review-rule-info code {
+  user-select: all;
+}
+.review-rule-state {
+  font-size: var(--nb-font-size-sm);
+}
+.review-rule-state small {
+  font-size: inherit;
 }
 .review-scan-status strong {
   color: var(--nb-color-accent);
@@ -269,6 +311,40 @@
 }
 .review-accounts th {
   font-size: var(--nb-font-size-sm);
+  white-space: normal;
+  text-wrap: balance;
+}
+.review-accounts .review-account-usage {
+  margin-block-start: var(--nb-space-1);
+  font-size: var(--nb-font-size-xs);
+  color: var(--nb-color-text-muted);
+  column-gap: var(--nb-space-2);
+}
+.review-account-id {
+  overflow-wrap: anywhere;
+}
+.review-account-id strong {
+  word-break: keep-all;
+}
+.review-account-id button {
+  flex-shrink: 0;
+}
+@container audit-results (width < 44rem) {
+  .review-accounts {
+    container: nb-card-table / inline-size;
+  }
+}
+@container nb-card-table (width >= 0rem) {
+  .review-accounts .nb-table td[data-cell='title'] {
+    grid-column: 1/-1;
+  }
+  .review-account-id {
+    justify-content: space-between;
+  }
+  .review-accounts .review-account-usage {
+    margin: 0;
+    font-size: inherit;
+  }
 }
 .review-accounts [data-review-id],
 .review-browser [data-review-id] {

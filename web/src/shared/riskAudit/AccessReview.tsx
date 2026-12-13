@@ -74,6 +74,7 @@ export function Access({
       ),
     ...queryOptions,
     staleTime: 3000,
+    refetchOnReconnect: 'always',
   });
   useEffect(() => {
     if (!events.data || (fixedFrom && fixedTo && watermark !== null)) return;

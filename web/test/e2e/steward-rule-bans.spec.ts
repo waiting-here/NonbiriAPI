@@ -90,6 +90,10 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
       expect(saved?.auto_ban).toBeNull();
       await page.getByRole('button', { name: 'Delete', exact: true }).click();
+      const removal = page.getByRole('alertdialog');
+      await expect(removal).toContainText('Tavo');
+      expect(saved?.name).toBe('Tavo');
+      await removal.getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Tavo', exact: true })).toHaveCount(0);
       errors.assertNone();
     });

@@ -12,6 +12,7 @@ import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
 import { formatCount } from '@shared/utils/formatNumber';
+import { humanReadableSeconds } from '@shared/utils/humanReadableSeconds';
 import {
   riskAPI,
   sourceFields,
@@ -529,7 +530,17 @@ function RuleSearch({
   );
 }
 export function Rules({ role, scopeKey, c, canManage, rights }: Scope & { rights: BanRights }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  function author(rule: Rule) {
+    const role = rule.updated_by_role;
+    return role === 'admin'
+      ? t('common.blacklist.actorAdmin')
+      : role === 'level5'
+        ? t('common.blacklist.actorSteward5')
+        : role === 'level6'
+          ? t('common.blacklist.actorSteward')
+          : role;
+  }
   const stamp = useStamp();
   const [params, setParams] = useSearchState();
   const client = useQueryClient();
@@ -662,21 +673,12 @@ export function Rules({ role, scopeKey, c, canManage, rights }: Scope & { rights
               ) : (
                 <>
                   <p className="nb-small nb-muted">
-                    {c.count}: {formatCount(query.data.total_items).display}
+                    {c.rules} · {formatCount(query.data.total_items).display}
                   </p>
                   {query.data.items.map((rule) => (
                     <Card key={rule.id} className="review-rule">
                       <div className="review-section-line">
-                        <div className="nb-actions">
-                          <h3>{rule.name}</h3>
-                          <span className="review-mark" data-active={rule.enabled}>
-                            {rule.enabled ? c.enabled : t('common.auditReview.disabled')}
-                          </span>
-                          <span>{rule.status === 'confirmed' ? c.confirmed : c.suspected}</span>
-                          <small>
-                            {c.revision} {rule.revision}
-                          </small>
-                        </div>
+                        <h3>{rule.name}</h3>
                         {canManage && (
                           <div className="nb-actions">
                             <button
@@ -699,6 +701,15 @@ export function Rules({ role, scopeKey, c, canManage, rights }: Scope & { rights
                           </div>
                         )}
                       </div>
+                      <div className="review-rule-state">
+                        <span className="review-mark" data-active={rule.enabled}>
+                          {rule.enabled ? c.enabled : t('common.auditReview.disabled')}
+                        </span>
+                        <span>{rule.status === 'confirmed' ? c.confirmed : c.suspected}</span>
+                        <small>
+                          {c.revision} {rule.revision}
+                        </small>
+                      </div>
                       <ul className="review-conditions">
                         {rule.conditions.map((v, i) => (
                           <li key={i}>
@@ -716,16 +727,21 @@ export function Rules({ role, scopeKey, c, canManage, rights }: Scope & { rights
                           {rule.auto_ban.enabled ? c.autoBanEnabled : c.autoBanDisabled} ·{' '}
                           {rule.auto_ban.duration_seconds === null
                             ? c.autoBanPermanent
-                            : `${rule.auto_ban.duration_seconds} ${c.autoBanSeconds}`}
+                            : humanReadableSeconds(rule.auto_ban.duration_seconds, i18n.language)}
                         </p>
                       )}
                       {rule.evidence_note ? <p>{rule.evidence_note}</p> : null}
                       {rule.evidence_url ? (
                         <p className="nb-wrap-anywhere">{rule.evidence_url}</p>
                       ) : null}
-                      <p className="nb-small nb-muted">
-                        {stamp(rule.updated_at)} · {rule.updated_by_role}{' '}
-                        {rule.updated_by_user_id ?? ''}
+                      <p className="nb-small nb-muted review-rule-info">
+                        <span>
+                          {t('common.auditReview.ruleID')} <code>{rule.id}</code>
+                        </span>
+                        <span>
+                          {stamp(rule.updated_at)} · {author(rule)}
+                          {rule.updated_by_user_id ? ' #' + rule.updated_by_user_id : ''}
+                        </span>
                       </p>
                     </Card>
                   ))}

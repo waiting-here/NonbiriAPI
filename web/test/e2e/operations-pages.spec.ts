@@ -1,3 +1,4 @@
+import { creditFund } from '../fixtures/creditFund';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertResponsiveOperationTables,
@@ -724,6 +725,16 @@ test('administrator activities route reads the singleton and unbound Thursday po
   await mockJson(page, {
     origin: ADMIN_ORIGIN,
     method: 'GET',
+    path: '/admin/api/credit-fund',
+    body: {
+      ...creditFund,
+      thursday: { id: `pol_${'P'.repeat(21)}A`, balance_milli: '0', can_in: true, can_out: true },
+    },
+  });
+
+  await mockJson(page, {
+    origin: ADMIN_ORIGIN,
+    method: 'GET',
     path: '/admin/api/activities/config',
     body: {
       revision: '5',
@@ -769,6 +780,14 @@ test('administrator activities route reads the singleton and unbound Thursday po
   await expect(page.locator('input[value="12345678901234567890"]')).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: '星期四活动池' })).toContainText('已开放');
   await expect(page.getByText('尚未绑定周期')).toBeVisible();
+  await expect(page.getByRole('link', { name: '划转积分', exact: true })).toHaveAttribute(
+    'href',
+    '/credit-fund#thursday',
+  );
+  await expect(page.getByRole('link', { name: '调配低保池', exact: true })).toHaveAttribute(
+    'href',
+    '/credit-fund#welfare',
+  );
   await expect(
     page.getByRole('status').filter({ hasText: '暂时没有待开或待恢复的活动' }),
   ).toBeVisible();

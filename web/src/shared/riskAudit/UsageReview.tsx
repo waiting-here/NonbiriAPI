@@ -79,9 +79,19 @@ function Accounts({
           header: c.user,
           cell: 'title',
           render: (row) => (
-            <strong>
-              {c.user}: {row.user_id}
-            </strong>
+            <div className="review-account-id">
+              <strong>
+                {c.user}: {row.user_id}
+              </strong>
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary nb-btn--sm"
+                data-review-id={row.user_id}
+                onClick={() => inspect(row.user_id, period)}
+              >
+                {c.inspect}
+              </button>
+            </div>
           ),
         },
         {
@@ -90,11 +100,21 @@ function Accounts({
           cell: 'meta',
           mobileLabel: c.rpm,
           render: (row) => (
-            <Signal
-              active={row.rpm_risk}
-              minutes={row.high_rpm_minutes}
-              label={t('common.auditReview.triggered')}
-            />
+            <>
+              <Signal
+                active={row.rpm_risk}
+                minutes={row.high_rpm_minutes}
+                label={t('common.auditReview.triggered')}
+              />
+              <span className="review-account-usage">
+                <span>
+                  {t('common.auditReview.counted')} {formatCount(row.rpm_committed).display}
+                </span>
+                <span>
+                  {t('common.auditReview.refused')} {formatCount(row.rpm_denied).display}
+                </span>
+              </span>
+            </>
           ),
         },
         {
@@ -103,71 +123,38 @@ function Accounts({
           cell: 'meta',
           mobileLabel: c.concurrency,
           render: (row) => (
-            <Signal
-              active={row.concurrency_risk}
-              minutes={row.high_concurrency_minutes}
-              label={t('common.auditReview.triggered')}
-            />
-          ),
-        },
-        {
-          key: 'used',
-          header: c.rpmUsed,
-          cell: 'meta',
-          align: 'num',
-          mobileLabel: c.rpmUsed,
-          render: (row) => formatCount(row.rpm_committed).display,
-        },
-        {
-          key: 'peak',
-          header: c.peak,
-          cell: 'meta',
-          align: 'num',
-          mobileLabel: c.peak,
-          render: (row) => formatCount(row.peak).display,
-        },
-        {
-          key: 'rejected',
-          header: t('common.auditReview.refused'),
-          cell: 'meta',
-          align: 'num',
-          mobileLabel: t('common.auditReview.refused'),
-          render: (row) => (
-            <span>
-              {formatCount(row.rpm_denied).display} / {formatCount(row.concurrency_denied).display}
-            </span>
+            <>
+              <Signal
+                active={row.concurrency_risk}
+                minutes={row.high_concurrency_minutes}
+                label={t('common.auditReview.triggered')}
+              />
+              <span className="review-account-usage">
+                <span>
+                  {t('common.auditReview.peak')} {formatCount(row.peak).display}
+                </span>
+                <span>
+                  {t('common.auditReview.refused')} {formatCount(row.concurrency_denied).display}
+                </span>
+              </span>
+            </>
           ),
         },
         {
           key: 'coverage',
-          header: (
-            <>
-              {c.completed} / {c.incomplete}
-            </>
-          ),
+          header: c.coverage,
           cell: 'meta',
-          align: 'num',
-          mobileLabel: c.completed + ' / ' + c.incomplete,
+          mobileLabel: c.coverage,
           render: (row) => (
-            <span>
-              {formatCount(row.complete_minutes).display} /{' '}
-              {formatCount(row.incomplete_minutes).display}
-            </span>
-          ),
-        },
-        {
-          key: 'open',
-          header: c.inspect,
-          cell: 'action',
-          render: (row) => (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary nb-btn--sm"
-              data-review-id={row.user_id}
-              onClick={() => inspect(row.user_id, period)}
-            >
-              {c.inspect}
-            </button>
+            <>
+              <span>
+                {formatCount(row.complete_minutes).display} /{' '}
+                {formatCount(row.incomplete_minutes).display}
+              </span>
+              <span className="review-account-usage">
+                {c.completed} / {c.incomplete}
+              </span>
+            </>
           ),
         },
       ]}

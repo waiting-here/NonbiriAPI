@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useQuery } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
+import { formatCount } from '@shared/utils/formatNumber';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { riskAPI, type Page, type Filters } from './api';
 import { ReviewFilters } from './ReviewFilters';
@@ -100,33 +101,31 @@ export function LiveResults<T>({
       ) : (
         <>
           <div className="review-run review-section-line">
-            <div>
+            <div className="review-batch">
               <strong>
                 {t('common.auditReview.pageMatches', {
                   page: pages.length + 1,
                   count: data.items.length,
                 })}
               </strong>
-              <div>
+              <span>
                 {stamp(data.from)} – {stamp(data.to)}
-              </div>
+              </span>
               {data.scanned > 0 && (
                 <span>
-                  {t('common.auditScans.examinedCandidates')} {data.scanned} ·{' '}
+                  {t('common.auditScans.examinedCandidates')} {formatCount(data.scanned).display}
                 </span>
               )}
-              <span>
+              <span className="nb-muted">
                 {data.coverage === 'bounded_scan'
                   ? c.partial
                   : data.has_more || pages.length
                     ? t('common.auditReview.part')
-                    : c.coverage +
-                      ' · ' +
-                      (kind === 'users'
-                        ? c.observations
-                        : kind === 'shared_ips'
-                          ? c.authenticatedCalls
-                          : c.sourcePage)}
+                    : kind === 'users'
+                      ? c.observations
+                      : kind === 'shared_ips'
+                        ? c.authenticatedCalls
+                        : c.sourcePage}
               </span>
             </div>
             {(pages.length > 0 || data.has_more) && (
