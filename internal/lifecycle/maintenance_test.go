@@ -492,6 +492,52 @@ func TestLedgerRetentionAdaptsWithinOnePass(t *testing.T) {
 	})
 }
 
+func TestRetentionSharesWriterAndRegrowsOnQuietBatches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pool, err := sql.Open("sqlite", ":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		pool.SetMaxOpenConns(1)
+
+		var limits []int
+		run := func(ctx context.Context, now int64, limit int, _ time.Time) (WorkResult, error) {
+			limits = append(limits, limit)
+			if len(limits) == 1 {
+				// Another operation asks for the only writer while we have it.
+				conn, err := pool.Conn(ctx)
+				if err != nil {
+					return WorkResult{}, err
+				}
+				waiter := make(chan error, 1)
+				go func() { waiter <- pool.PingContext(ctx) }()
+				synctest.Wait()
+				if err = conn.Close(); err != nil {
+					return WorkResult{}, err
+				}
+				if err = <-waiter; err != nil {
+					return WorkResult{}, err
+				}
+			}
+			return WorkResult{Processed: limit, More: len(limits) < 4}, nil
+		}
+		batch := newMaintenanceBatch("ledger", run, true)
+		for {
+			more, err := batch.nextRetention(t.Context(), 123, pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !more {
+				break
+			}
+		}
+		if !slices.Equal(limits, []int{100, 25, 50, 100}) {
+			t.Fatal(limits)
+		}
+	})
+}
+
 func TestMaintenanceBatchDeadline(t *testing.T) {
 	hard := errors.New("storage failure")
 	tests := []struct {

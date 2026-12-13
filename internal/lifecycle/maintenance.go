@@ -248,7 +248,7 @@ func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow in
 			for _, t := range queue {
 				pollRecovery()
 				finishBatch := t.timer.Begin(ctx, t.stage.domain)
-				more, err := t.batch.next(ctx, decisionNow)
+				more, err := t.batch.nextRetention(ctx, decisionNow, coordinator.database)
 				finishBatch(more, err)
 				if more {
 					pending = append(pending, t)
@@ -314,6 +314,21 @@ func drainMaintenanceBatches(ctx context.Context, decisionNow int64, domain stri
 			return err
 		}
 	}
+}
+
+func (batch *maintenanceBatch) nextRetention(ctx context.Context, decisionNow int64, writer *sql.DB) (bool, error) {
+	if !batch.adapt {
+		return batch.next(ctx, decisionNow)
+	}
+	// A new waiter on the single writer means cleanup is competing
+	// with other work. Shorten the next transaction without sleeping.
+	// Two uncontended turns restore a full batch (25 -> 50 -> 100).
+	before := writer.Stats().WaitCount
+	more, err := batch.next(ctx, decisionNow)
+	if more && writer.Stats().WaitCount > before {
+		batch.limit = min(batch.limit, WorkerBatchLimit/4)
+	}
+	return more, err
 }
 
 // next releases the transaction before another domain takes its turn. The
