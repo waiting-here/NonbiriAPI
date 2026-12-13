@@ -485,6 +485,9 @@ UPDATE schema_state SET version=63,release='v1.5.1'`); err != nil {
 replace(replace(sql,'CHECK(kind IN (''user'',''external'') OR (kind=''platform'' AND code=''platform'') OR balance_sign IN (0,1))','CHECK(kind IN (''user'',''external'') OR balance_sign IN (0,1))'),
 'CHECK(account_kind_snapshot<>''pool'' OR balance_after_sign IN (0,1))','CHECK(account_kind_snapshot NOT IN (''pool'',''platform'') OR balance_after_sign IN (0,1))')
 WHERE type='table' AND name IN ('credit_accounts','credit_entries')`, 2, "")
+	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,
+ 'a.kind=''platform'' AND a.code=''platform''','a.kind=''external'' AND a.code=''external''')
+WHERE type='trigger' AND name='activity_loan_operation_insert'`, 1, "")
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,',''risk_minute_capacity''','')
 WHERE type='table' AND name='admin_alerts'`, 1, "")
 	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,

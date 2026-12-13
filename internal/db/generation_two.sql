@@ -4435,14 +4435,6 @@ CREATE TABLE activity_loans (
 ) STRICT;
 CREATE INDEX idx_activity_loans_user ON activity_loans(user_id,created_at DESC,ledger_seq DESC);
 CREATE TRIGGER activity_loan_immutable BEFORE UPDATE ON activity_loans BEGIN SELECT RAISE(ABORT,'loan receipt is immutable'); END;
-CREATE TRIGGER activity_loan_operation_insert BEFORE INSERT ON activity_loans
-WHEN NOT EXISTS(SELECT 1 FROM credit_operations o WHERE o.id=NEW.operation_id AND o.kind='activity_loan' AND o.ledger_seq=NEW.ledger_seq AND o.created_at=NEW.created_at)
- OR (SELECT count(*) FROM credit_entries WHERE operation_id=NEW.operation_id)<>4
- OR NOT EXISTS(SELECT 1 FROM credit_entries e JOIN credit_accounts a ON a.id=e.account_id WHERE e.operation_id=NEW.operation_id AND a.kind='user' AND a.user_id=NEW.user_id AND e.asset_type='general' AND e.delta_sign=-1 AND hex(e.delta_mag)=printf('%032X',NEW.repayment_milli))
- OR NOT EXISTS(SELECT 1 FROM credit_entries e JOIN credit_accounts a ON a.id=e.account_id WHERE e.operation_id=NEW.operation_id AND a.kind='external' AND a.code='external' AND e.asset_type='general' AND e.delta_sign=1 AND hex(e.delta_mag)=printf('%032X',NEW.repayment_milli))
- OR NOT EXISTS(SELECT 1 FROM credit_entries e JOIN credit_accounts a ON a.id=e.account_id WHERE e.operation_id=NEW.operation_id AND a.kind='user' AND a.user_id=NEW.user_id AND e.asset_type='game' AND e.delta_sign=1 AND hex(e.delta_mag)=printf('%032X',NEW.disbursed_milli))
- OR NOT EXISTS(SELECT 1 FROM credit_entries e JOIN credit_accounts a ON a.id=e.account_id WHERE e.operation_id=NEW.operation_id AND a.kind='external' AND a.code='external' AND e.asset_type='game' AND e.delta_sign=-1 AND hex(e.delta_mag)=printf('%032X',NEW.disbursed_milli))
-BEGIN SELECT RAISE(ABORT,'loan operation mismatch'); END;
 CREATE TABLE abuse_windows (
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  violation_kind TEXT NOT NULL CHECK(violation_kind IN ('rpm','short_content','redemption_code')),

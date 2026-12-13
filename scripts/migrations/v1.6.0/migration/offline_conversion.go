@@ -388,6 +388,12 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 	}); err != nil {
 		return err
 	}
+	if err := offlineStep(ctx, "migration", 64, "activity_loans", "settle new loans with platform holdings", func() error {
+		_, err := tx.ExecContext(ctx, "DROP TRIGGER activity_loan_operation_insert;"+db.ActivityLoanInsertGuard)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := offlineStep(ctx, "migration", 64, "audience_days", "create daily participation tables", func() error {
 		_, err := tx.ExecContext(ctx, db.AudienceSchema)
 		return err
