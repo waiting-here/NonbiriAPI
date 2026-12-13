@@ -426,7 +426,17 @@ async function riskEvidence(page: Page, sustained = true) {
   await observations.click();
   const minutes = page.getByRole('table', { name: 'Minute observations', exact: true });
   await expect(minutes).toBeVisible();
+  await expect(minutes.getByText('Limit 10', { exact: true })).toHaveCount(5);
+  await expect(minutes.getByText('Limit 2', { exact: true })).toHaveCount(5);
   await expect(minutes.getByText('Used', { exact: true })).toHaveCount(sustained ? 5 : 0);
+  await expect(minutes.getByText('Both high', { exact: true })).toHaveCount(sustained ? 5 : 0);
+  await expect(
+    page.getByText(
+      sustained
+        ? /reach 80% of the account limit for 5 min/
+        : /reach 75% of the account limit for 5 min/,
+    ),
+  ).toBeVisible();
   await expect(minutes.getByText('Earlier settings', { exact: true })).toHaveCount(
     sustained ? 0 : 5,
   );

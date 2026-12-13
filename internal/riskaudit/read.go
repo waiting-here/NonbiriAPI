@@ -60,7 +60,7 @@ func SummarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Co
 type minuteWindow struct {
 	totals   map[int64]int
 	gaps     map[int64]bool
-	revision int64
+	settings Config
 	end      int64
 }
 
@@ -70,7 +70,7 @@ func (w minuteWindow) streakUse(m Minute) string {
 	switch {
 	case m.Kind != "total":
 		return "breakdown"
-	case m.ConfigRevision != w.revision:
+	case m.ConfigRevision != w.settings.Revision:
 		return "earlier_settings"
 	case m.Minute+60 > w.end:
 		return "partial_window"
@@ -93,12 +93,29 @@ func (w minuteWindow) streakUse(m Minute) string {
 	}
 }
 
+// MinuteSignals describes just this minute. A sustained signal still needs
+// consecutive records, checked by the summary over the entire window.
+type MinuteSignals struct {
+	RPM         bool `json:"rpm"`
+	Concurrency bool `json:"concurrency"`
+}
+
+func (w minuteWindow) signals(m Minute) MinuteSignals {
+	threshold := w.settings.ThresholdPercent
+	highRPM := float64(m.RPMCommitted)*100 >= float64(m.RPMLimit)*float64(threshold)
+	highConcurrency := float64(m.OccupancyMillis)*100 >= 60000*float64(m.ConcurrencyLimit)*float64(threshold)
+	if m.SaturationMicrosMillis != nil {
+		highConcurrency = *m.SaturationMicrosMillis >= int64(threshold)*600000000
+	}
+	return MinuteSignals{RPM: highRPM, Concurrency: highConcurrency}
+}
+
 func summarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Config, now int64, kind string) (UserSummary, minuteWindow) {
 	out := UserSummary{UserID: userID, RiskScope: "total"}
 	if kind == "" {
 		kind = "total"
 	}
-	window := minuteWindow{totals: make(map[int64]int), gaps: gaps, revision: cfg.Revision, end: now}
+	window := minuteWindow{totals: make(map[int64]int), gaps: gaps, settings: cfg, end: now}
 	totals := make([]Minute, 0)
 	for _, m := range values {
 		if m.UserID != userID {
@@ -137,16 +154,13 @@ func summarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Co
 			rpmRun = 0
 			concurrencyRun = 0
 		}
-		if float64(m.RPMCommitted)*100 >= float64(m.RPMLimit)*float64(cfg.ThresholdPercent) {
+		signals := window.signals(m)
+		if signals.RPM {
 			rpmRun++
 		} else {
 			rpmRun = 0
 		}
-		highConcurrency := float64(m.OccupancyMillis)*100 >= 60000*float64(m.ConcurrencyLimit)*float64(cfg.ThresholdPercent)
-		if m.SaturationMicrosMillis != nil {
-			highConcurrency = *m.SaturationMicrosMillis >= int64(cfg.ThresholdPercent)*600000000
-		}
-		if highConcurrency {
+		if signals.Concurrency {
 			concurrencyRun++
 		} else {
 			concurrencyRun = 0
@@ -436,7 +450,8 @@ type CancellationBucket struct {
 // a stored scan, or the account's minute history.
 type MinuteEvidence struct {
 	Minute
-	StreakUse string `json:"streak_use"`
+	StreakUse string         `json:"streak_use"`
+	Signals   *MinuteSignals `json:"signals,omitempty"`
 }
 
 func (w minuteWindow) evidence(minutes []Minute, truncated bool) ([]MinuteEvidence, string) {
@@ -451,6 +466,10 @@ func (w minuteWindow) evidence(minutes []Minute, truncated bool) ([]MinuteEviden
 	rows := make([]MinuteEvidence, len(minutes))
 	for i, m := range minutes {
 		rows[i] = MinuteEvidence{Minute: m, StreakUse: w.streakUse(m)}
+		if rows[i].StreakUse == minuteCounted {
+			signals := w.signals(m)
+			rows[i].Signals = &signals
+		}
 	}
 	return rows, coverage
 }
@@ -458,6 +477,8 @@ func (w minuteWindow) evidence(minutes []Minute, truncated bool) ([]MinuteEviden
 type UserDetail struct {
 	UserID                      int64                `json:"user_id,string"`
 	Summary                     UserSummary          `json:"summary"`
+	ThresholdPercent            int                  `json:"threshold_percent"`
+	ConsecutiveMinutes          int                  `json:"consecutive_minutes"`
 	Minutes                     []MinuteEvidence     `json:"minutes"`
 	Requests                    Page[SourceRequest]  `json:"requests"`
 	Cancellations               []CancellationBucket `json:"cancellations"`
@@ -584,6 +605,7 @@ func (r *Repository) User(ctx context.Context, actor Actor, userID int64, window
 	observations, coverage := windowEvidence.evidence(minutes, truncated)
 	out := UserDetail{
 		UserID: userID, Summary: summary, Requests: requests, Minutes: observations, Coverage: coverage,
+		ThresholdPercent: config.ThresholdPercent, ConsecutiveMinutes: config.ConsecutiveMinutes,
 		Cancellations: []CancellationBucket{{Label: "[0,2)"}, {Label: "[2,30)"}, {Label: "[30,120)"}, {Label: "[120,130)"}, {Label: "[130,+∞)"}},
 	}
 	matchBudget := 100

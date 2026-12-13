@@ -886,6 +886,48 @@ it('restores a saved aggregate scan’s frozen signal, call kind and time across
   expect(api.createTask.mock.lastCall?.[0].model).toBeUndefined();
 });
 
+it('uses recorded per-minute signals even when the raw mean points the other way', async () => {
+  const detail = await api.user(summary.user_id, {});
+  const base = {
+    epoch: 'a',
+    call_kind: 'total',
+    minute: 1790000040,
+    rpm_committed: 7,
+    rpm_limit: 10,
+    rpm_pending: 0,
+    occupancy_millis: 30000,
+    peak: 5,
+    concurrency_limit: 5,
+    coverage: 0,
+    streak_use: 'counted',
+  };
+  detail.minutes = [
+    { ...base, signals: { rpm: false, concurrency: true } },
+    {
+      ...base,
+      minute: base.minute + 60,
+      rpm_committed: 10,
+      occupancy_millis: 270000,
+      signals: { rpm: true, concurrency: false },
+    },
+    { ...base, minute: base.minute + 120, rpm_pending: 1, streak_use: 'pending' },
+    { ...base, minute: base.minute + 180, streak_use: 'new_status' },
+  ];
+  api.user.mockResolvedValue(detail);
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    locale: 'en',
+    route: `/risk-audit?audit_user=${summary.user_id}`,
+  });
+  await view.user.click(await screen.findByText('Minute observations'));
+  const table = within(screen.getByRole('table', { name: 'Minute observations' }));
+  expect(table.getByText('High concurrency').closest('tr')).toHaveTextContent('0.500');
+  expect(table.getByText('4.500').closest('tr')).toHaveTextContent('High RPM');
+  expect(table.getByText('Pending 1').closest('tr')).toHaveTextContent('Unsettled calls');
+  expect(table.getByText('Status unavailable')).toBeVisible();
+});
+
 it('shows the comparison sample and keeps absent dispatch evidence distinct from a refusal', async () => {
   const detail = await api.user(summary.user_id, { model: 'demo/one' });
   detail.requests.coverage = 'source_page';

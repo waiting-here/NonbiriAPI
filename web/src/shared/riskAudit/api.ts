@@ -259,6 +259,7 @@ export interface Minute {
   concurrency_limit: number;
   coverage: number;
   streak_use?: string;
+  signals?: { rpm: boolean; concurrency: boolean };
   config_revision: number;
   updated_at: number;
 }
@@ -305,6 +306,8 @@ export interface Stats {
 }
 export interface Detail {
   user_id: string;
+  threshold_percent?: number;
+  consecutive_minutes?: number;
   summary: Summary;
   minutes: Minute[];
   requests: Page<Request>;
@@ -483,6 +486,10 @@ function summary(v: unknown): Summary {
 }
 function minute(v: unknown): Minute {
   const o = obj(v);
+  const signals =
+    o.signals && typeof o.signals === 'object' && !Array.isArray(o.signals)
+      ? obj(o.signals)
+      : undefined;
   return {
     epoch: text(o.epoch, 64),
     user_id: id(o.user_id),
@@ -499,6 +506,12 @@ function minute(v: unknown): Minute {
     concurrency_limit: num(o.concurrency_limit),
     coverage: num(o.coverage),
     streak_use: typeof o.streak_use === 'string' ? o.streak_use : undefined,
+    signals:
+      o.streak_use === 'counted' &&
+      typeof signals?.rpm === 'boolean' &&
+      typeof signals.concurrency === 'boolean'
+        ? { rpm: signals.rpm, concurrency: signals.concurrency }
+        : undefined,
     config_revision: num(o.config_revision),
     updated_at: num(o.updated_at),
   };
@@ -543,6 +556,9 @@ function detail(v: unknown): Detail {
   return {
     user_id: id(o.user_id),
     summary: summary(o.summary),
+    threshold_percent: typeof o.threshold_percent === 'number' ? o.threshold_percent : undefined,
+    consecutive_minutes:
+      typeof o.consecutive_minutes === 'number' ? o.consecutive_minutes : undefined,
     minutes: list(o.minutes, minute),
     requests: page(o.requests, request),
     coverage: text(o.coverage, 80),

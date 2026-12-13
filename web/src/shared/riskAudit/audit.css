@@ -299,6 +299,21 @@
   align-items: center;
   min-height: 2.25rem;
 }
+.review-minute-reading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0 var(--nb-space-2);
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.review-minute-reading small {
+  font-size: var(--nb-font-size-xs);
+  color: var(--nb-color-text-muted);
+}
+.review-minute-reading [data-high='true'] {
+  color: var(--nb-color-warning);
+  font-weight: var(--nb-font-weight-semibold);
+}
 .review-mark {
   display: inline-flex;
   flex-wrap: wrap;

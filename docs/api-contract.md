@@ -3150,6 +3150,13 @@ Each row of `GET {prefix}/abuse-audit/users/{id}` → `minutes` retains its
 recorded `coverage` flags. The read-only `streak_use` field explains how the
 current review treats the row. Only `counted` totals contribute to
 `complete_minutes`. A counted minute may be below the threshold.
+For each counted minute, `signals.rpm` and `signals.concurrency` tell which
+measures reached the threshold in that minute. Excluded records omit
+`signals`. The detail response includes the `threshold_percent` and
+`consecutive_minutes` used in this read. A single high minute need not
+be part of a long enough streak. When separate concurrency pools apply,
+use the server's result. The peak and mean alone cannot show how busy each
+pool was.
 `breakdown` rows describe a single call type and do not enter either total.
 Other rows contribute to `incomplete_minutes` and carry one reason.
 

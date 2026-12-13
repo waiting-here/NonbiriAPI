@@ -6,6 +6,7 @@ import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { DataTable, Fold } from '@shared/components/ui';
 import { queryPath } from '@shared/operations/api';
 import { useSearchState } from '@shared/operations/useSearchState';
+import { formatCount } from '@shared/utils/formatNumber';
 import { sourceQualityLabel } from '@shared/observability/sourceLabels';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
@@ -81,6 +82,12 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
     ['incomplete', t('common.auditReview.streak.incomplete')],
   ]);
   const streakCheck = t('common.auditReview.streakCheck');
+  const signalLabel = (rpm: boolean, concurrent: boolean) => {
+    if (rpm && concurrent) return t('common.auditReview.highBoth');
+    if (rpm) return t('common.auditReview.highRate');
+    if (concurrent) return t('common.auditReview.highConcurrent');
+    return t('common.auditReview.belowBoth');
+  };
   return (
     <>
       <Card className="review-stats">
@@ -88,7 +95,15 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
         <Coverage value={detail.coverage} c={c} />
 
         <Fold title={c.minutes} plain lazy>
-          <p>{t('common.auditReview.streakHelp')}</p>
+          {detail.threshold_percent && detail.consecutive_minutes ? (
+            <p>
+              {t('common.auditReview.streakPolicy', {
+                percent: detail.threshold_percent,
+                minutes: detail.consecutive_minutes,
+              })}
+            </p>
+          ) : null}
+          <p className="nb-muted">{t('common.auditReview.streakHelp')}</p>
           <DataTable
             caption={c.minutes}
             rows={detail.minutes}
@@ -107,37 +122,61 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
                 header: c.rpmUsed,
                 cell: 'meta',
                 mobileLabel: c.rpmUsed,
-                render: (m) =>
-                  `${m.rpm_committed} (${m.rpm_pending} ${t('common.operations.logs.resultValue.pending')})`,
+                render: (m) => (
+                  <span className="review-minute-reading">
+                    <span>{formatCount(m.rpm_committed).display}</span>
+                    <small>
+                      {c.cap} {m.rpm_limit ? formatCount(m.rpm_limit).display : c.unknown}
+                    </small>
+                    {m.rpm_pending > 0 && (
+                      <small>
+                        {t('common.auditReview.pendingCalls', {
+                          n: formatCount(m.rpm_pending).display,
+                        })}
+                      </small>
+                    )}
+                  </span>
+                ),
               },
               {
                 key: 'average',
                 header: c.average,
                 cell: 'meta',
                 mobileLabel: c.average,
-                render: (m) => (m.occupancy_millis / 60000).toFixed(3),
+                render: (m) => (
+                  <span className="review-minute-reading">
+                    <span>{(m.occupancy_millis / 60000).toFixed(3)}</span>
+                    <small>
+                      {c.cap}{' '}
+                      {m.concurrency_limit ? formatCount(m.concurrency_limit).display : c.unknown}
+                    </small>
+                  </span>
+                ),
               },
               {
                 key: 'peak',
                 header: c.peak,
                 cell: 'meta',
                 mobileLabel: c.peak,
-                render: (m) => m.peak,
-              },
-              {
-                key: 'cap',
-                header: c.cap,
-                cell: 'meta',
-                mobileLabel: c.cap,
-                render: (m) => `${m.rpm_limit || c.unknown} / ${m.concurrency_limit || c.unknown}`,
+                render: (m) => formatCount(m.peak).display,
               },
               {
                 key: 'streak_use',
                 header: streakCheck,
                 cell: 'meta',
                 mobileLabel: streakCheck,
-                render: (m) =>
-                  streak.get(m.streak_use ?? '') ?? t('common.auditReview.streak.unknown'),
+                render: (m) => (
+                  <span className="review-minute-reading">
+                    <span>
+                      {streak.get(m.streak_use ?? '') ?? t('common.auditReview.streak.unknown')}
+                    </span>
+                    {m.streak_use === 'counted' && m.signals && (
+                      <small data-high={m.signals.rpm || m.signals.concurrency}>
+                        {signalLabel(m.signals.rpm, m.signals.concurrency)}
+                      </small>
+                    )}
+                  </span>
+                ),
               },
             ]}
           />

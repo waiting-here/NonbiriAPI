@@ -167,6 +167,9 @@ func TestMinuteEvidenceExplainsExcludedObservations(t *testing.T) {
 		t.Fatalf("got %d observations with %q", len(evidence), coverage)
 	}
 	for i, reason := range want {
+		if (reason == "counted") != (evidence[i].Signals != nil) {
+			t.Fatalf("unexpected signal interpretation on row %d (%s)", i, reason)
+		}
 		if evidence[i].StreakUse != reason || !reflect.DeepEqual(evidence[i].Minute, values[i]) {
 			t.Errorf("row %d: got %+v, want %s with unchanged evidence", i, evidence[i], reason)
 		}
@@ -190,5 +193,31 @@ func TestMinuteEvidenceKeepsWindowContextWhenClipped(t *testing.T) {
 		if coverage != want || len(rows) != 100 || rows[0].StreakUse != "overlap" || rows[99].StreakUse != "counted" {
 			t.Fatalf("partial=%v coverage=%q rows=%d", partial, coverage, len(rows))
 		}
+	}
+}
+
+func TestMinuteSignalsUseTheSameThresholdAsTheStreak(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ConsecutiveMinutes = 1
+	zero, full := int64(0), int64(48000000000)
+	for _, test := range []struct {
+		name       string
+		calls      int64
+		saturation *int64
+		want       MinuteSignals
+	}{
+		{"historical occupancy", 8, nil, MinuteSignals{RPM: true, Concurrency: true}},
+		{"observed idle", 8, &zero, MinuteSignals{RPM: true}},
+		{"one pool at the threshold", 7, &full, MinuteSignals{Concurrency: true}},
+		{"neither reaches threshold", 7, &zero, MinuteSignals{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rows := []Minute{{UserID: 1, Epoch: "one", Kind: "total", ConfigRevision: cfg.Revision, Minute: 600, UpdatedAt: 660, RPMLimit: 10, RPMCommitted: test.calls, ConcurrencyLimit: 5, OccupancyMillis: 240000, Peak: 5, SaturationMicrosMillis: test.saturation}}
+			sum, criteria := summarizeMinutes(1, rows, nil, cfg, 660, "total")
+			evidence, _ := criteria.evidence(rows, false)
+			if len(evidence) != 1 || evidence[0].Signals == nil || *evidence[0].Signals != test.want || sum.RPMRisk != test.want.RPM || sum.ConcurrencyRisk != test.want.Concurrency {
+				t.Fatalf("summary=%+v evidence=%+v want=%+v", sum, evidence, test.want)
+			}
+		})
 	}
 }
