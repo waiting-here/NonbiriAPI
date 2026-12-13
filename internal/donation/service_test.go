@@ -17,6 +17,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore/testseed"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
@@ -1144,9 +1145,9 @@ func TestExpiryAccountDeletionAndRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	one := db.EncodeU128(db.U128{15: 1})
+	one := donorreceipt.OrderKey(db.U128{15: 1})
 	if _, err := environment.store.DB().Exec(`INSERT INTO donation_usage_reservations(
-claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at)
+claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at)
 VALUES(?,?,?,?,0,0,0,'reserved',?)`, claimID, donationKeyID, one, one, expires); err != nil {
 		t.Fatal(err)
 	}

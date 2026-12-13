@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 	fixtureddl "github.com/waiting-here/NonbiriAPI/internal/dbtest/ddl"
 	"github.com/waiting-here/NonbiriAPI/internal/riskaudit/minutestore"
 )
@@ -403,6 +404,26 @@ DROP INDEX idx_blackjack_entry_session;
 DROP INDEX idx_blackjack_entry_retention;
 DROP INDEX idx_fishing_best_outcome;
 DROP INDEX idx_charity_dispatch_personal_model;
+DROP TRIGGER dispatch_service_health_origin_guard;
+DROP TRIGGER dispatch_service_health_fold_guard;
+ALTER TABLE donation_usage_reservations RENAME TO compact_donation_usage;
+`+fixtureddl.ReleasedDonationUsage+`
+INSERT INTO donation_usage_reservations (
+    rowid,claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,
+    price_actual_milli,reward_actual_milli,calls_reserved,calls_actual,tokens_reserved,
+    tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,
+    input_tokens_reserved,output_tokens_reserved,input_tokens_actual,output_tokens_actual,
+    streak_disposition,failure_origin,pricing_details,upstream_model_id
+)
+SELECT receipt_row,
+    claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,
+    price_actual_milli,reward_actual_milli,calls_reserved,calls_actual,tokens_reserved,
+    tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,
+    input_tokens_reserved,output_tokens_reserved,input_tokens_actual,output_tokens_actual,
+    streak_disposition,failure_origin,pricing_details,upstream_model_id
+FROM compact_donation_usage;
+DROP TABLE compact_donation_usage;
+`+donorreceipt.Guards+`
 CREATE UNIQUE INDEX idx_credit_accounts_user ON credit_accounts(user_id,asset_type) WHERE kind='user';
 CREATE INDEX idx_blackjack_entry_session ON game_blackjack_entries(session_id,seat_no,ordinal);
 CREATE INDEX idx_blackjack_entry_retention ON game_blackjack_entries(resolved_at,ordinal) WHERE resolved_at IS NOT NULL;

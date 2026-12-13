@@ -708,7 +708,6 @@ CREATE INDEX idx_donation_reviews_donation ON donation_reviews(donation_id,id);
 CREATE TABLE charity_reservations (id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id>0), logical_request_id TEXT NOT NULL UNIQUE CHECK(length(logical_request_id)=26 AND substr(logical_request_id,1,4)='req_' AND substr(logical_request_id,5) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(logical_request_id,-1,1) IN ('A','Q','g','w')), user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, charity_model_id INTEGER REFERENCES charity_models(id) ON DELETE SET NULL, model_snapshot TEXT NOT NULL DEFAULT '', state TEXT NOT NULL CHECK(state IN ('reserved','dispatched','committed','released')), pricing_mode TEXT NOT NULL CHECK(pricing_mode IN ('per_request','per_token','per_search_unit')), discount_percent INTEGER NOT NULL CHECK(discount_percent BETWEEN 0 AND 100), request_user_price_milli INTEGER NOT NULL CHECK(request_user_price_milli BETWEEN 0 AND 9000000000000000), request_donor_reward_milli INTEGER NOT NULL CHECK(request_donor_reward_milli BETWEEN 0 AND 9000000000000000), uncached_user_price_milli INTEGER NOT NULL CHECK(uncached_user_price_milli BETWEEN 0 AND 9000000000000000), cache_write_user_price_milli INTEGER NOT NULL CHECK(cache_write_user_price_milli BETWEEN 0 AND 9000000000000000), cache_read_user_price_milli INTEGER NOT NULL CHECK(cache_read_user_price_milli BETWEEN 0 AND 9000000000000000), output_user_price_milli INTEGER NOT NULL CHECK(output_user_price_milli BETWEEN 0 AND 9000000000000000), uncached_donor_reward_milli INTEGER NOT NULL CHECK(uncached_donor_reward_milli BETWEEN 0 AND 9000000000000000), cache_write_donor_reward_milli INTEGER NOT NULL CHECK(cache_write_donor_reward_milli BETWEEN 0 AND 9000000000000000), cache_read_donor_reward_milli INTEGER NOT NULL CHECK(cache_read_donor_reward_milli BETWEEN 0 AND 9000000000000000), output_donor_reward_milli INTEGER NOT NULL CHECK(output_donor_reward_milli BETWEEN 0 AND 9000000000000000), token_reserve_milli INTEGER NOT NULL CHECK(token_reserve_milli>=0), user_reserved_milli INTEGER NOT NULL CHECK(user_reserved_milli>=0), original_charge_milli INTEGER NOT NULL CHECK(original_charge_milli>=0), user_charge_milli INTEGER NOT NULL CHECK(user_charge_milli>=0), donor_reward_total_mag BLOB NOT NULL CHECK(typeof(donor_reward_total_mag)='blob' AND length(donor_reward_total_mag)=16), usage_uncached_input_tokens INTEGER NOT NULL DEFAULT 0 CHECK(usage_uncached_input_tokens>=0), cache_write_input_tokens INTEGER NOT NULL DEFAULT 0 CHECK(cache_write_input_tokens>=0), cache_read_input_tokens INTEGER NOT NULL DEFAULT 0 CHECK(cache_read_input_tokens>=0), usage_output_tokens INTEGER NOT NULL DEFAULT 0 CHECK(usage_output_tokens>=0), usage_unknown INTEGER NOT NULL DEFAULT 0 CHECK(usage_unknown IN (0,1)), created_at INTEGER NOT NULL, dispatched_at INTEGER, finalized_at INTEGER, updated_at INTEGER NOT NULL, context_pricing TEXT NOT NULL DEFAULT '{}' CHECK(length(context_pricing)<=8192 AND json_valid(context_pricing) AND json_type(context_pricing)='object'), usage_details TEXT NOT NULL DEFAULT '{}' CHECK(typeof(usage_details)='text' AND length(CAST(usage_details AS BLOB))<=4096 AND json_valid(usage_details) AND json_type(usage_details)='object'), discount_basis_points INTEGER
  CHECK(discount_basis_points IS NULL OR (typeof(discount_basis_points)='integer' AND discount_basis_points BETWEEN 0 AND 10000)));
 CREATE INDEX idx_charity_reservations_user ON charity_reservations(user_id,created_at,id);
-CREATE TABLE donation_usage_reservations (claim_id TEXT NOT NULL PRIMARY KEY CHECK(length(claim_id)=26 AND substr(claim_id,1,4)='clm_' AND substr(claim_id,5) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(claim_id,-1,1) IN ('A','Q','g','w')), donation_key_id INTEGER REFERENCES donation_keys(id) ON DELETE SET NULL, streak_generation BLOB NOT NULL CHECK(typeof(streak_generation)='blob' AND length(streak_generation)=16), claim_seq BLOB NOT NULL CHECK(typeof(claim_seq)='blob' AND length(claim_seq)=16), price_reserved_milli INTEGER NOT NULL CHECK(price_reserved_milli BETWEEN 0 AND 9000000000000000), price_actual_milli INTEGER CHECK(price_actual_milli IS NULL OR price_actual_milli BETWEEN 0 AND 9000000000000000), reward_actual_milli INTEGER CHECK(reward_actual_milli IS NULL OR reward_actual_milli BETWEEN 0 AND 9000000000000000), calls_reserved INTEGER NOT NULL CHECK(calls_reserved IN (0,1)), calls_actual INTEGER CHECK(calls_actual IS NULL OR calls_actual IN (0,1)), tokens_reserved INTEGER NOT NULL CHECK(tokens_reserved BETWEEN 0 AND 9223372036854775807), tokens_actual INTEGER CHECK(tokens_actual IS NULL OR tokens_actual BETWEEN 0 AND 9223372036854775807), protocol_success INTEGER CHECK(protocol_success IS NULL OR protocol_success IN (0,1)), usage_unknown INTEGER CHECK(usage_unknown IS NULL OR usage_unknown IN (0,1)), state TEXT NOT NULL CHECK(state IN ('reserved','committed','released')), created_at INTEGER NOT NULL CHECK(created_at BETWEEN 0 AND 253402300799), finalized_at INTEGER CHECK(finalized_at IS NULL OR finalized_at BETWEEN 0 AND 253402300799), input_tokens_reserved INTEGER CHECK(input_tokens_reserved IS NULL OR (typeof(input_tokens_reserved)='integer' AND input_tokens_reserved>=0)), output_tokens_reserved INTEGER CHECK(output_tokens_reserved IS NULL OR (typeof(output_tokens_reserved)='integer' AND output_tokens_reserved>=0)), input_tokens_actual INTEGER CHECK(input_tokens_actual IS NULL OR (typeof(input_tokens_actual)='integer' AND input_tokens_actual>=0)), output_tokens_actual INTEGER CHECK(output_tokens_actual IS NULL OR (typeof(output_tokens_actual)='integer' AND output_tokens_actual>=0)), streak_disposition TEXT CHECK(streak_disposition IS NULL OR streak_disposition IN ('success','upstream_failure','neutral')), failure_origin TEXT CHECK(failure_origin IS NULL OR failure_origin IN ('none','upstream_response','upstream_protocol','network','timeout','client_cancel','downstream','platform','legacy_unknown','recovery_unknown')), pricing_details TEXT NOT NULL DEFAULT '{}' CHECK(typeof(pricing_details)='text' AND length(CAST(pricing_details AS BLOB))<=2048 AND json_valid(pricing_details) AND json_type(pricing_details)='object'), upstream_model_id TEXT NOT NULL DEFAULT '' CHECK(typeof(upstream_model_id)='text' AND length(upstream_model_id)<=512 AND instr(upstream_model_id,char(0))=0), UNIQUE(donation_key_id,streak_generation,claim_seq), CHECK((state='reserved' AND price_actual_milli IS NULL AND reward_actual_milli IS NULL AND calls_actual IS NULL AND tokens_actual IS NULL AND protocol_success IS NULL AND usage_unknown IS NULL AND finalized_at IS NULL) OR (state='committed' AND price_actual_milli IS NOT NULL AND reward_actual_milli IS NOT NULL AND calls_actual IS NOT NULL AND tokens_actual IS NOT NULL AND protocol_success IS NOT NULL AND usage_unknown IS NOT NULL AND finalized_at IS NOT NULL) OR (state='released' AND finalized_at IS NOT NULL AND ((price_actual_milli IS NULL AND reward_actual_milli IS NULL AND calls_actual IS NULL AND tokens_actual IS NULL AND protocol_success IS NULL AND usage_unknown IS NULL) OR (price_actual_milli IS NOT NULL AND reward_actual_milli IS NOT NULL AND calls_actual IS NOT NULL AND tokens_actual IS NOT NULL AND protocol_success IS NOT NULL AND usage_unknown IS NOT NULL)))));
 CREATE TABLE report_cases (id TEXT NOT NULL PRIMARY KEY CHECK(length(id)=26 AND substr(id,1,4)='rpc_' AND substr(id,5) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(id,-1,1) IN ('A','Q','g','w')), fingerprint BLOB NOT NULL CHECK(typeof(fingerprint)='blob' AND length(fingerprint)=32), connector_type TEXT NOT NULL CHECK(connector_type IN ('openai-compatible','anthropic-compatible','ai-sdk-gateway-v3','ai-sdk-gateway-v4','google-gemini','openai-responses','openai-decisions','cohere-rerank','jina-rerank','siliconflow-rerank','voyage-rerank','openai-chat-completions','typesafe-systemone')), canonical_base_url TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending_indexing','pending_review','approved_processing','approved','rejected','expired')), progress_state TEXT NOT NULL CHECK(progress_state IN ('in_progress','complete')), material_version INTEGER NOT NULL CHECK(material_version BETWEEN 1 AND 9223372036854775807), target_version INTEGER NOT NULL CHECK(target_version BETWEEN 1 AND 9223372036854775807), deadline INTEGER NOT NULL, cursor_source TEXT CHECK(cursor_source IS NULL OR cursor_source IN ('endpoint','donation')), cursor_id INTEGER CHECK(cursor_id IS NULL OR (typeof(cursor_id)='integer' AND cursor_id BETWEEN 0 AND 9223372036854775807)), material_count INTEGER NOT NULL CHECK(material_count>=0), target_count INTEGER NOT NULL CHECK(target_count>=0), distinct_owner_count INTEGER NOT NULL CHECK(distinct_owner_count>=0), processed_target_count INTEGER NOT NULL DEFAULT 0 CHECK(processed_target_count>=0), deleted_target_count INTEGER NOT NULL DEFAULT 0 CHECK(deleted_target_count>=0), released_target_count INTEGER NOT NULL DEFAULT 0 CHECK(released_target_count>=0), decision_reason TEXT, decision_actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, decision_at INTEGER, retry_attempt_count INTEGER NOT NULL DEFAULT 0 CHECK(retry_attempt_count>=0), next_retry_at INTEGER, last_error_class TEXT CHECK(last_error_class IS NULL OR last_error_class IN ('db_busy','internal_retryable','invariant_violation')), created_at INTEGER NOT NULL, terminal_at INTEGER, legal_hold_consumed INTEGER NOT NULL DEFAULT 0 CHECK(legal_hold_consumed IN (0,1)), CHECK(processed_target_count<=target_count AND deleted_target_count<=target_count AND released_target_count<=target_count), CHECK((cursor_source IS NULL AND cursor_id IS NULL) OR (cursor_source IS NOT NULL AND cursor_id IS NOT NULL)), CHECK(cursor_id IS NULL OR cursor_id>0 OR cursor_source='donation'), CHECK(progress_state='in_progress' OR (cursor_source IS NULL AND cursor_id IS NULL)), CHECK((progress_state='in_progress' AND status IN ('pending_indexing','approved_processing')) OR (progress_state='complete' AND status IN ('pending_review','approved','rejected')) OR status='expired'));
 CREATE UNIQUE INDEX idx_report_cases_active_fingerprint ON report_cases(fingerprint) WHERE status IN ('pending_indexing','pending_review','approved_processing');
 CREATE INDEX idx_report_cases_status_deadline ON report_cases(status,deadline,id);
@@ -2059,14 +2058,6 @@ BEGIN SELECT RAISE(ABORT,'charity reservation U128 value is invalid'); END;
 CREATE TRIGGER generation_two_charity_reservation_u128_update_guard BEFORE UPDATE ON charity_reservations
 WHEN typeof(NEW.donor_reward_total_mag)<>'blob' OR length(NEW.donor_reward_total_mag)<>16 OR substr(hex(NEW.donor_reward_total_mag),1,1) NOT IN ('0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F')
 BEGIN SELECT RAISE(ABORT,'charity reservation U128 value is invalid'); END;
-CREATE TRIGGER generation_two_donation_usage_u128_guard BEFORE INSERT ON donation_usage_reservations
-WHEN typeof(NEW.streak_generation)<>'blob' OR length(NEW.streak_generation)<>16 OR substr(hex(NEW.streak_generation),1,1) NOT IN ('0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F')
- OR typeof(NEW.claim_seq)<>'blob' OR length(NEW.claim_seq)<>16 OR substr(hex(NEW.claim_seq),1,1) NOT IN ('0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F')
-BEGIN SELECT RAISE(ABORT,'donation usage U128 value is invalid'); END;
-CREATE TRIGGER generation_two_donation_usage_u128_update_guard BEFORE UPDATE ON donation_usage_reservations
-WHEN typeof(NEW.streak_generation)<>'blob' OR length(NEW.streak_generation)<>16 OR substr(hex(NEW.streak_generation),1,1) NOT IN ('0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F')
- OR typeof(NEW.claim_seq)<>'blob' OR length(NEW.claim_seq)<>16 OR substr(hex(NEW.claim_seq),1,1) NOT IN ('0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F')
-BEGIN SELECT RAISE(ABORT,'donation usage U128 value is invalid'); END;
 CREATE TRIGGER generation_two_donation_keys_u128_guard BEFORE INSERT ON donation_keys
 WHEN (NEW.price_limit_mag IS NOT NULL AND (typeof(NEW.price_limit_mag)<>'blob' OR length(NEW.price_limit_mag)<>16 OR substr(hex(NEW.price_limit_mag),1,1) NOT IN ('0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F')))
  OR (NEW.call_limit_mag IS NOT NULL AND (typeof(NEW.call_limit_mag)<>'blob' OR length(NEW.call_limit_mag)<>16 OR substr(hex(NEW.call_limit_mag),1,1) NOT IN ('0','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F')))
@@ -2658,34 +2649,6 @@ WHEN (NEW.id IS NOT NULL AND typeof(NEW.id)<>'integer')
  OR (NEW.submission_revision IS NOT NULL AND typeof(NEW.submission_revision)<>'integer')
  OR (NEW.reviewer_user_id IS NOT NULL AND typeof(NEW.reviewer_user_id)<>'integer')
  OR (NEW.created_at IS NOT NULL AND typeof(NEW.created_at)<>'integer')
-BEGIN SELECT RAISE(ABORT,'INTEGER column has non-integer storage'); END;
-CREATE TRIGGER generation_two_integer_type_donation_usage_reservations_insert_guard BEFORE INSERT ON donation_usage_reservations
-WHEN (NEW.donation_key_id IS NOT NULL AND typeof(NEW.donation_key_id)<>'integer')
- OR (NEW.price_reserved_milli IS NOT NULL AND typeof(NEW.price_reserved_milli)<>'integer')
- OR (NEW.price_actual_milli IS NOT NULL AND typeof(NEW.price_actual_milli)<>'integer')
- OR (NEW.reward_actual_milli IS NOT NULL AND typeof(NEW.reward_actual_milli)<>'integer')
- OR (NEW.calls_reserved IS NOT NULL AND typeof(NEW.calls_reserved)<>'integer')
- OR (NEW.calls_actual IS NOT NULL AND typeof(NEW.calls_actual)<>'integer')
- OR (NEW.tokens_reserved IS NOT NULL AND typeof(NEW.tokens_reserved)<>'integer')
- OR (NEW.tokens_actual IS NOT NULL AND typeof(NEW.tokens_actual)<>'integer')
- OR (NEW.protocol_success IS NOT NULL AND typeof(NEW.protocol_success)<>'integer')
- OR (NEW.usage_unknown IS NOT NULL AND typeof(NEW.usage_unknown)<>'integer')
- OR (NEW.created_at IS NOT NULL AND typeof(NEW.created_at)<>'integer')
- OR (NEW.finalized_at IS NOT NULL AND typeof(NEW.finalized_at)<>'integer')
-BEGIN SELECT RAISE(ABORT,'INTEGER column has non-integer storage'); END;
-CREATE TRIGGER generation_two_integer_type_donation_usage_reservations_update_guard BEFORE UPDATE ON donation_usage_reservations
-WHEN (NEW.donation_key_id IS NOT NULL AND typeof(NEW.donation_key_id)<>'integer')
- OR (NEW.price_reserved_milli IS NOT NULL AND typeof(NEW.price_reserved_milli)<>'integer')
- OR (NEW.price_actual_milli IS NOT NULL AND typeof(NEW.price_actual_milli)<>'integer')
- OR (NEW.reward_actual_milli IS NOT NULL AND typeof(NEW.reward_actual_milli)<>'integer')
- OR (NEW.calls_reserved IS NOT NULL AND typeof(NEW.calls_reserved)<>'integer')
- OR (NEW.calls_actual IS NOT NULL AND typeof(NEW.calls_actual)<>'integer')
- OR (NEW.tokens_reserved IS NOT NULL AND typeof(NEW.tokens_reserved)<>'integer')
- OR (NEW.tokens_actual IS NOT NULL AND typeof(NEW.tokens_actual)<>'integer')
- OR (NEW.protocol_success IS NOT NULL AND typeof(NEW.protocol_success)<>'integer')
- OR (NEW.usage_unknown IS NOT NULL AND typeof(NEW.usage_unknown)<>'integer')
- OR (NEW.created_at IS NOT NULL AND typeof(NEW.created_at)<>'integer')
- OR (NEW.finalized_at IS NOT NULL AND typeof(NEW.finalized_at)<>'integer')
 BEGIN SELECT RAISE(ABORT,'INTEGER column has non-integer storage'); END;
 CREATE TRIGGER generation_two_integer_type_donations_insert_guard BEFORE INSERT ON donations
 WHEN (NEW.id IS NOT NULL AND typeof(NEW.id)<>'integer')
@@ -5196,14 +5159,6 @@ CREATE TRIGGER dispatch_claims_token_vector_insert BEFORE INSERT ON dispatch_cla
 WHEN (NEW.reserved_input_tokens IS NULL)<>(NEW.reserved_output_tokens IS NULL)
  OR (NEW.reserved_input_tokens IS NOT NULL AND (NEW.reserved_input_tokens>9223372036854775807-NEW.reserved_output_tokens OR NEW.reserved_input_tokens+NEW.reserved_output_tokens<>NEW.reserved_tokens))
 BEGIN SELECT RAISE(ABORT,'invalid token reservation vector'); END;
-CREATE TRIGGER donation_usage_reservations_token_vector_insert BEFORE INSERT ON donation_usage_reservations
-WHEN (NEW.input_tokens_reserved IS NULL)<>(NEW.output_tokens_reserved IS NULL)
- OR (NEW.input_tokens_reserved IS NOT NULL AND (NEW.input_tokens_reserved>9223372036854775807-NEW.output_tokens_reserved OR NEW.input_tokens_reserved+NEW.output_tokens_reserved<>NEW.tokens_reserved))
-BEGIN SELECT RAISE(ABORT,'invalid token reservation vector'); END;
-CREATE TRIGGER donation_token_actual_insert BEFORE INSERT ON donation_usage_reservations
-WHEN (NEW.input_tokens_actual IS NULL)<>(NEW.output_tokens_actual IS NULL)
- OR (NEW.input_tokens_actual IS NOT NULL AND (NEW.tokens_actual IS NULL OR NEW.input_tokens_actual>9223372036854775807-NEW.output_tokens_actual OR NEW.input_tokens_actual+NEW.output_tokens_actual<>NEW.tokens_actual))
-BEGIN SELECT RAISE(ABORT,'invalid actual token vector'); END;
 CREATE TRIGGER donation_token_configuration_update BEFORE UPDATE ON donation_keys
 WHEN (NEW.input_token_reserve IS NULL)<>(NEW.output_token_reserve IS NULL)
  OR (NEW.input_token_reserve IS NOT NULL AND (NEW.input_token_reserve>9223372036854775807-NEW.output_token_reserve OR (NEW.input_token_reserve=0 AND NEW.output_token_reserve=0)))
@@ -5214,14 +5169,6 @@ CREATE TRIGGER dispatch_claims_token_vector_update BEFORE UPDATE ON dispatch_cla
 WHEN (NEW.reserved_input_tokens IS NULL)<>(NEW.reserved_output_tokens IS NULL)
  OR (NEW.reserved_input_tokens IS NOT NULL AND (NEW.reserved_input_tokens>9223372036854775807-NEW.reserved_output_tokens OR NEW.reserved_input_tokens+NEW.reserved_output_tokens<>NEW.reserved_tokens))
 BEGIN SELECT RAISE(ABORT,'invalid token reservation vector'); END;
-CREATE TRIGGER donation_usage_reservations_token_vector_update BEFORE UPDATE ON donation_usage_reservations
-WHEN (NEW.input_tokens_reserved IS NULL)<>(NEW.output_tokens_reserved IS NULL)
- OR (NEW.input_tokens_reserved IS NOT NULL AND (NEW.input_tokens_reserved>9223372036854775807-NEW.output_tokens_reserved OR NEW.input_tokens_reserved+NEW.output_tokens_reserved<>NEW.tokens_reserved))
-BEGIN SELECT RAISE(ABORT,'invalid token reservation vector'); END;
-CREATE TRIGGER donation_token_actual_update BEFORE UPDATE ON donation_usage_reservations
-WHEN (NEW.input_tokens_actual IS NULL)<>(NEW.output_tokens_actual IS NULL)
- OR (NEW.input_tokens_actual IS NOT NULL AND (NEW.tokens_actual IS NULL OR NEW.input_tokens_actual>9223372036854775807-NEW.output_tokens_actual OR NEW.input_tokens_actual+NEW.output_tokens_actual<>NEW.tokens_actual))
-BEGIN SELECT RAISE(ABORT,'invalid actual token vector'); END;
 CREATE TABLE discord_blacklist (
  discord_id TEXT NOT NULL PRIMARY KEY CHECK(length(discord_id) BETWEEN 1 AND 20 AND discord_id NOT GLOB '*[^0-9]*' AND substr(discord_id,1,1)<>'0' AND (length(discord_id)<20 OR discord_id<='18446744073709551615')),
  reason TEXT NOT NULL CHECK(length(reason) BETWEEN 1 AND 2000),
@@ -6249,20 +6196,6 @@ BEGIN SELECT RAISE(ABORT,'invalid policy audit values'); END;
 CREATE UNIQUE INDEX idx_fatfish_version_number ON fatfish_level_versions(level_id,version_number);
 CREATE TRIGGER fatfish_content_immutable BEFORE UPDATE ON fatfish_level_versions
 BEGIN SELECT RAISE(ABORT,'published game content is immutable'); END;
-CREATE TRIGGER donation_usage_reservations_outcome_insert_guard BEFORE INSERT ON donation_usage_reservations
-WHEN NOT COALESCE((NEW.state IN ('reserved') AND NEW.streak_disposition IS NULL AND NEW.failure_origin IS NULL)
- OR (NEW.state IN ('committed','released') AND (
-  (NEW.state='committed' AND NEW.streak_disposition='success' AND ((NEW.failure_origin='none' AND NEW.protocol_success=1) OR (NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout','client_cancel','downstream','platform','recovery_unknown') AND NEW.protocol_success=0)))
-  OR (NEW.streak_disposition='upstream_failure' AND NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout') AND COALESCE(NEW.protocol_success,0)=0)
-  OR (NEW.streak_disposition='neutral' AND (NEW.failure_origin IN ('client_cancel','downstream','platform','legacy_unknown','recovery_unknown') OR (NEW.failure_origin='upstream_response' AND EXISTS(SELECT 1 FROM dispatch_caller_parameter_errors ce WHERE ce.claim_id=NEW.claim_id)) OR (NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout') AND (EXISTS(SELECT 1 FROM dispatch_retry_after_observations r WHERE r.claim_id=NEW.claim_id AND r.http_status<>200) OR EXISTS(SELECT 1 FROM dispatch_smart_backoff_facts sb WHERE sb.claim_id=NEW.claim_id AND sb.period IS NOT NULL AND sb.accepted_at IS NULL)))) AND COALESCE(NEW.protocol_success,0)=0))),0)
-BEGIN SELECT RAISE(ABORT,'invalid terminal outcome'); END;
-CREATE TRIGGER donation_usage_reservations_outcome_update_guard BEFORE UPDATE ON donation_usage_reservations
-WHEN NOT COALESCE((NEW.state IN ('reserved') AND NEW.streak_disposition IS NULL AND NEW.failure_origin IS NULL)
- OR (NEW.state IN ('committed','released') AND (
-  (NEW.state='committed' AND NEW.streak_disposition='success' AND ((NEW.failure_origin='none' AND NEW.protocol_success=1) OR (NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout','client_cancel','downstream','platform','recovery_unknown') AND NEW.protocol_success=0)))
-  OR (NEW.streak_disposition='upstream_failure' AND NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout') AND COALESCE(NEW.protocol_success,0)=0)
-  OR (NEW.streak_disposition='neutral' AND (NEW.failure_origin IN ('client_cancel','downstream','platform','legacy_unknown','recovery_unknown') OR (NEW.failure_origin='upstream_response' AND EXISTS(SELECT 1 FROM dispatch_caller_parameter_errors ce WHERE ce.claim_id=NEW.claim_id)) OR (NEW.failure_origin IN ('upstream_response','upstream_protocol','network','timeout') AND ((EXISTS(SELECT 1 FROM dispatch_retry_after_observations r WHERE r.claim_id=NEW.claim_id AND r.http_status<>200) OR EXISTS(SELECT 1 FROM dispatch_smart_backoff_facts sb WHERE sb.claim_id=NEW.claim_id AND sb.period IS NOT NULL AND sb.accepted_at IS NULL)) OR (OLD.streak_disposition='neutral' AND OLD.failure_origin=NEW.failure_origin)))) AND COALESCE(NEW.protocol_success,0)=0))),0)
-BEGIN SELECT RAISE(ABORT,'invalid terminal outcome'); END;
 CREATE TRIGGER request_log_origin_capture AFTER INSERT ON request_logs
 WHEN NEW.user_id IS NOT NULL AND NEW.origin_user_id IS NULL
 BEGIN
@@ -7404,15 +7337,9 @@ BEGIN SELECT RAISE(ABORT,'service health scope mismatch'); END;
 CREATE TRIGGER service_health_identity_guard BEFORE UPDATE ON donation_service_health
 WHEN NEW.id<>OLD.id OR NEW.use_id<>OLD.use_id OR NEW.endpoint_key_id<>OLD.endpoint_key_id OR NEW.native_service_bit<>OLD.native_service_bit OR NEW.credential_version_id<>OLD.credential_version_id
 BEGIN SELECT RAISE(ABORT,'service health identity is immutable'); END;
-CREATE TRIGGER dispatch_service_health_origin_guard BEFORE INSERT ON dispatch_service_health
-WHEN NEW.health_id IS NULL OR NEW.health_id<>NEW.health_id_snapshot OR NOT EXISTS(SELECT 1 FROM dispatch_claims c JOIN dispatch_claim_targets t ON t.claim_id=c.id JOIN donation_service_health h ON h.id=NEW.health_id JOIN donation_uses u ON u.id=h.use_id JOIN donation_usage_reservations r ON r.claim_id=c.id WHERE c.id=NEW.claim_id AND c.purpose='charity' AND c.state='claimed' AND t.authorization_kind='charity' AND t.use_id_snapshot=h.use_id AND t.endpoint_key_id_snapshot=h.endpoint_key_id AND t.credential_version_id=h.credential_version_id AND t.native_service_bit=h.native_service_bit AND u.donation_key_id=c.donation_key_id AND r.donation_key_id=c.donation_key_id AND NEW.streak_generation=h.streak_generation AND hex(NEW.claim_seq)<hex(h.next_claim_seq))
-BEGIN SELECT RAISE(ABORT,'service health claim origin mismatch'); END;
 CREATE TRIGGER dispatch_service_health_identity_guard BEFORE UPDATE ON dispatch_service_health
 WHEN NEW.claim_id<>OLD.claim_id OR NEW.health_id_snapshot<>OLD.health_id_snapshot OR NEW.streak_generation<>OLD.streak_generation OR NEW.claim_seq<>OLD.claim_seq OR NEW.created_at<>OLD.created_at OR (NEW.health_id IS NOT OLD.health_id AND NOT (NEW.health_id IS NULL AND NOT EXISTS(SELECT 1 FROM donation_service_health WHERE id=OLD.health_id)))
 BEGIN SELECT RAISE(ABORT,'service health claim origin is immutable'); END;
-CREATE TRIGGER dispatch_service_health_fold_guard BEFORE DELETE ON dispatch_service_health
-WHEN EXISTS(SELECT 1 FROM donation_usage_reservations r JOIN donation_keys dk ON dk.id=r.donation_key_id WHERE r.claim_id=OLD.claim_id AND r.streak_generation=dk.streak_generation AND hex(r.claim_seq)>=hex(dk.next_fold_seq))
-BEGIN SELECT RAISE(ABORT,'legacy cursor has not passed service health origin'); END;
 CREATE TRIGGER dispatch_claim_target_identity_guard BEFORE UPDATE ON dispatch_claim_targets
 BEGIN SELECT RAISE(ABORT,'claim authorization snapshot is immutable'); END;
 CREATE TRIGGER dispatch_claim_target_secret_guard BEFORE INSERT ON dispatch_claim_targets
@@ -11516,7 +11443,6 @@ CREATE INDEX idx_attendance_awards_day ON attendance_awards(period_id,user_id,si
 CREATE INDEX idx_attendance_awards_user ON attendance_awards(user_id,period_id,days);
 CREATE UNIQUE INDEX idx_donation_quota_rules_key_order ON donation_quota_rules(donation_key_id,upstream_model_id,display_order) WHERE current_epoch IS NOT NULL;
 CREATE INDEX idx_donation_quota_rules_scope ON donation_quota_rules(donation_key_id,upstream_model_id);
-CREATE INDEX idx_donation_usage_model_reserved ON donation_usage_reservations(donation_key_id,upstream_model_id,claim_id) WHERE state='reserved';
 CREATE TABLE donation_model_quotas (
  donation_key_id INTEGER NOT NULL REFERENCES donation_keys(id) ON DELETE CASCADE CHECK(typeof(donation_key_id)='integer' AND donation_key_id>0),
  upstream_model_id TEXT NOT NULL CHECK(typeof(upstream_model_id)='text' AND length(upstream_model_id) BETWEEN 1 AND 512 AND instr(upstream_model_id,char(0))=0),

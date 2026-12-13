@@ -349,7 +349,13 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 		}
 	}
 	if err := offlineStep(ctx, "migration", 64, "dispatch_claims", "retire duplicate indexes and limit recovery queues to live records", func() error {
-		_, err := tx.ExecContext(ctx, retireIndexes+db.MaintenanceIndexes)
+		_, err := tx.ExecContext(ctx, retireIndexes)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := offlineStep(ctx, "migration", 64, "donation_usage_reservations", "pack donation cursors and build ordered indexes", func() error {
+		_, err := tx.ExecContext(ctx, copyDonationUsage+db.MaintenanceIndexes)
 		return err
 	}); err != nil {
 		return err
