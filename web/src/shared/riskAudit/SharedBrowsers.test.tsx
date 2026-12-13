@@ -52,7 +52,7 @@ beforeEach(() => {
 });
 
 it('shows an evidence caveat, preserves account IDs and navigates pages without request-log filters', async () => {
-  const view = await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="6" />, {
+  const view = await renderWithProviders(<RiskAuditPanel role="steward" canRead scopeKey="6" />, {
     station: 'user',
     role: 'level6',
     route: '/steward?tab=risk&audit_tab=browsers&audit_lookback_hours=1&audit_kind=charity',
@@ -214,7 +214,7 @@ it('keeps audit-only identifiers visible and never links them to user profiles',
     total_items: '1',
     total_pages: '1',
   });
-  const view = await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="5" />, {
+  const view = await renderWithProviders(<RiskAuditPanel role="steward" canRead scopeKey="5" />, {
     station: 'user',
     role: 'level5',
     route: '/steward?tab=risk&audit_tab=browsers',

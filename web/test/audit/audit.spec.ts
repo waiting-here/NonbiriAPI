@@ -359,7 +359,7 @@ async function clientRule(page: Page, name: string, editing = false) {
   if (editing) {
     const card = page
       .getByRole('heading', { name: 'Synthetic client signal', exact: true })
-      .locator('..');
+      .locator('xpath=ancestor::*[contains(@class,"review-rule")][1]');
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
   } else await page.getByRole('button', { name: 'New rule', exact: true }).click();
   await page.getByLabel('Rule name', { exact: true }).fill(name);
@@ -382,28 +382,36 @@ async function clientRule(page: Page, name: string, editing = false) {
 async function riskEvidence(page: Page, sustained = true) {
   const f = fixture();
   const group = page.getByRole('tablist', { name: 'Abuse audit', exact: true });
-  await group.getByRole('tab', { name: 'Users', exact: true }).click();
+  await group.getByRole('tab', { name: 'Account review', exact: true }).click();
   await page.getByLabel('Risk filter').selectOption('rpm');
   await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   if (!sustained) {
     await expect(page.getByRole('navigation', { name: 'Pagination' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'No results yet', exact: true })).toBeVisible();
+    await expect(page.locator('.review-no-results')).toBeVisible();
     await page.getByLabel('Risk filter').selectOption('');
     await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
     await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   }
-  const card = page.locator('.card').filter({
+  const card = page.getByRole('row').filter({
     has: page.getByText('User ID: ' + f.users[0].id, { exact: true }),
   });
-  await expect(
-    card.getByText(sustained ? '5 · Yes' : '0 · No', { exact: true }).first(),
-  ).toBeVisible();
-  await expect(
-    card.locator('dt').filter({ hasText: 'Complete minutes / Incomplete minutes' }).locator('+ dd'),
-  ).toHaveText(sustained ? '5 / 0' : '0 / 5');
+  await expect(card.locator('.review-mark').first()).toHaveAttribute(
+    'data-active',
+    String(sustained),
+  );
+  await expect(card.locator('.review-mark').first()).toContainText(sustained ? '5 min' : '0 min');
+  await expect(card.getByText(sustained ? '5 / 0' : '0 / 5', { exact: true })).toBeVisible();
+  const listURL = page.url();
   await card.getByRole('button', { name: 'Inspect', exact: true }).click();
   await expect(page.getByText('Minute observations', { exact: true })).toBeVisible();
+  const accountURL = page.url();
+  await page.getByRole('link', { name: 'Profile and actions' }).click();
+  await expect(page.getByRole('link', { name: 'Back to audit results' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to audit results' }).click();
+  await expect(page).toHaveURL(accountURL);
+  await page.getByRole('button', { name: 'Back to results' }).click();
+  await expect(page).toHaveURL(listURL);
   await group.getByRole('tab', { name: 'Account links', exact: true }).click();
   await page
     .getByRole('tablist', { name: 'Account links', exact: true })
@@ -427,6 +435,13 @@ async function riskEvidence(page: Page, sustained = true) {
   await expect(pagination).toHaveText(resultCount);
   for (const id of f.request_ids) await expect(page.getByText(id, { exact: true })).toBeVisible();
   expect(page.url()).toBe(savedURL);
+  await expect(page.getByLabel('Recent scans').locator('option')).toHaveCount(2);
+  const currentRule = page.locator('.review-rule-match a').first();
+  await currentRule.click();
+  await expect(page.getByLabel('Rule name or ID')).toHaveValue(/^rsk_/);
+  await expect(page.locator('.review-rule')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Back to audit results' }).click();
+  await expect(page).toHaveURL(savedURL);
   const sources = page.locator('summary').filter({ hasText: 'Source information' });
   await sources.first().click();
   await expect(page.getByText(f.source_client, { exact: true }).first()).toBeVisible();

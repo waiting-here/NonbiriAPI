@@ -1,4 +1,4 @@
-import { browserAuditReturnPath } from '@shared/riskAudit/browserNavigation';
+import { browserAuditReturnPath, reviewReturnPath } from '@shared/riskAudit/browserNavigation';
 import { Link, useLocation } from 'react-router';
 import { decimalAmount } from '@shared/inactivity/amounts';
 import { logManagementReturnPath } from '@shared/components/log/managementNavigation';
@@ -95,7 +95,7 @@ export function StewardPage() {
   const has = (permission: StewardPermission) => hasStewardPermission(authority.data, permission);
   const access: Record<Section, boolean> = {
     logs: has('logs.read') || has('diagnostics.read'),
-    risk: has('risk.read') || has('risk.configure'),
+    risk: has('risk.read') || has('risk.configure') || has('access_events.read'),
     charity: canAccessStewardCharityManagement(authority.data),
     users: has('users.read'),
     blacklist: has('blacklist.read'),
@@ -106,6 +106,7 @@ export function StewardPage() {
     sections.find((value) => value === requestedTab) ??
     sections.find((value) => access[value]) ??
     'logs';
+  const reviewReturnTo = reviewReturnPath(location.state, 'steward');
   const browserReturnTo = browserAuditReturnPath(location.state, 'steward');
   const logReturnTo = logManagementReturnPath(location.state, 'steward', location.search);
   const announcement = searchParams.get('announcement') ?? '';
@@ -229,10 +230,7 @@ export function StewardPage() {
     <TimeContextProvider key={authorityScope} station="steward">
       <div className="page nb-stack nb-page-stack">
         <div className="steward-context">
-          <PageHeader
-            icon="steward"
-            title={t('user.steward.title')}
-          />
+          <PageHeader icon="steward" title={t('user.steward.title')} />
           <StewardWorkspaceNav user={authority.data} />
           <button
             type="button"
@@ -276,13 +274,21 @@ export function StewardPage() {
             </dl>
           </div>
         </div>
-      {section === 'users' && access.risk && browserReturnTo && (
-        <Link to={browserReturnTo} state={{ focusBrowser: location.state?.auditBrowser }}>
-          {t('common.audit.browsers.back')}
-        </Link>
-      )}
+        {(section === 'users' || section === 'logs') &&
+          access.risk &&
+          reviewReturnTo &&
+          !browserReturnTo && (
+            <Link to={reviewReturnTo}>{t('common.auditReview.backEvidence')}</Link>
+          )}
+        {section === 'users' && access.risk && browserReturnTo && (
+          <Link to={browserReturnTo} state={{ focusBrowser: location.state?.auditBrowser }}>
+            {t('common.audit.browsers.back')}
+          </Link>
+        )}
         {section === 'users' && logReturnTo && (
-          <Link to={logReturnTo} state={{logPrivate:location.state?.logPrivate}}>{t('common.operations.logs.returnToLogs')}</Link>
+          <Link to={logReturnTo} state={{ logPrivate: location.state?.logPrivate }}>
+            {t('common.operations.logs.returnToLogs')}
+          </Link>
         )}
         <Tabs
           label={t('user.steward.sectionsLabel')}
@@ -312,10 +318,19 @@ export function StewardPage() {
               {section === 'risk' ? (
                 <RiskAuditPanel
                   role="steward"
-                  scopeKey={authority.data.id}
+                  scopeKey={authorityScope}
                   enabled={allowed}
                   canRead={has('risk.read')}
                   canConfigure={has('risk.configure')}
+                  canManage={has('risk.manage')}
+                  canReadUsers={has('users.read')}
+                  canReadLogs={has('logs.read')}
+                  canReadAccess={has('access_events.read')}
+                  rights={{
+                    allowed: has('users.ban'),
+                    permanent: has('users.ban_permanent'),
+                    maxSeconds: Number(policy.limits['users.ban_duration_max_seconds']),
+                  }}
                   embedded
                 />
               ) : null}

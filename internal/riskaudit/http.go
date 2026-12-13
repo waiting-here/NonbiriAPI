@@ -250,6 +250,10 @@ func serve(repository *Repository, action string, actor Actor, w http.ResponseWr
 		return
 	}
 	allowed := map[string]bool{"from": true, "to": true, "lookback_hours": true, "limit": true, "after": true, "kind": true, "signal": true, "revision": true, "model": true, "page": true, "page_size": true, "watermark": true, "expected_total": true}
+	if action == "rules" {
+		allowed["q"] = true
+		allowed["state"] = true
+	}
 	for key, values := range q {
 		if !allowed[key] || len(values) != 1 {
 			auditError(w, ErrInvalid)
@@ -270,11 +274,17 @@ func serve(repository *Repository, action string, actor Actor, w http.ResponseWr
 			output, err = repository.UpdateConfig(ctx, actor, value)
 		}
 	case "rules":
+		mode := q.Get("state")
+		if mode != "" && mode != "enabled" && mode != "disabled" && mode != "auto_ban" {
+			err = ErrInvalid
+			break
+		}
 		var rules []Rule
 		rules, err = repository.Rules(ctx, actor)
 		if err != nil {
 			break
 		}
+		rules = filterRules(rules, q.Get("q"), mode)
 		if q.Has("page") {
 			page, e := intQuery(q, "page", 1)
 			if e != nil || page < 1 || page > 2147483647 || q.Has("after") {
@@ -463,4 +473,37 @@ func serve(repository *Repository, action string, actor Actor, w http.ResponseWr
 		return
 	}
 	auditJSON(w, status, output)
+}
+
+// Match the displayed name or an exact rule ID, before calculating the
+// revision, total and page. Historical matches can refer to a deleted rule.
+func filterRules(rules []Rule, search, mode string) []Rule {
+	search = strings.TrimSpace(search)
+	if search == "" && mode == "" {
+		return rules
+	}
+	name := strings.ToLower(search)
+	matchID := len(search) == 26 && strings.HasPrefix(search, "rsk_")
+	selected := rules[:0]
+	for _, rule := range rules {
+		if matchID && search != rule.ID || !matchID && !strings.Contains(strings.ToLower(rule.Name), name) {
+			continue
+		}
+		switch mode {
+		case "disabled":
+			if rule.Enabled {
+				continue
+			}
+		case "enabled":
+			if !rule.Enabled {
+				continue
+			}
+		case "auto_ban":
+			if !rule.Enabled || rule.AutoBan == nil || !rule.AutoBan.Enabled {
+				continue
+			}
+		}
+		selected = append(selected, rule)
+	}
+	return selected
 }

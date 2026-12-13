@@ -1,4 +1,4 @@
-import { browserAuditReturnPath } from '@shared/riskAudit/browserNavigation';
+import { browserAuditReturnPath, reviewReturnPath } from '@shared/riskAudit/browserNavigation';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { logManagementReturnPath } from '@shared/components/log/managementNavigation';
@@ -14,6 +14,7 @@ export function UsersPage() {
   const session = useAdminSession();
   const { t } = useTranslation();
   const location = useLocation();
+  const reviewReturnTo = reviewReturnPath(location.state, 'admin');
   const browserReturnTo = browserAuditReturnPath(location.state, 'admin');
   const logReturnTo = logManagementReturnPath(location.state, 'admin', location.search);
   const account = session.data?.admin.username;
@@ -35,6 +36,9 @@ export function UsersPage() {
   }, [account, setSearchParams]);
   return (
     <>
+      {reviewReturnTo && !browserReturnTo && (
+        <Link to={reviewReturnTo}>{t('common.auditReview.backEvidence')}</Link>
+      )}
       {browserReturnTo && (
         <Link to={browserReturnTo} state={{ focusBrowser: location.state?.auditBrowser }}>
           {t('common.audit.browsers.back')}

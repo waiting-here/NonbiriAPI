@@ -17,9 +17,18 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCount } from '@shared/utils/formatNumber';
 import type { RiskRole } from './api';
 import { getSharedBrowsers } from './browserAPI';
+import type { Inspect } from './auditWindow';
 import { BrowserAccounts } from './BrowserAccounts';
 
-export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: string }) {
+export function SharedBrowsers({
+  role,
+  scopeKey,
+  inspect,
+}: {
+  role: RiskRole;
+  scopeKey: string;
+  inspect?: Inspect;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const stamp = useDateTimeFormatter();
@@ -129,7 +138,7 @@ export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: s
             />
           ) : (
             query.data.items.map((group) => (
-              <Card key={group.browser_id}>
+              <Card key={group.browser_id} className="review-browser">
                 <div id={'browser-group-' + group.browser_id} tabIndex={-1}>
                   <SectionHead
                     title={t('common.audit.browsers.group', {
@@ -142,8 +151,7 @@ export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: s
                 </div>
                 <p className="nb-small nb-muted">
                   {t('common.audit.browsers.added')}
-                  {t('common.audit.browsers.time', { time: stamp(group.last_added) })}
-                  <br />
+                  {t('common.audit.browsers.time', { time: stamp(group.last_added) })}·
                   {t('common.audit.browsers.active')}
                   {t('common.audit.browsers.time', { time: stamp(group.last_seen) })}
                 </p>
@@ -151,6 +159,7 @@ export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: s
                   {group.preview.map((account) => (
                     <li key={account.user_id}>
                       <AccountIdentity
+                        inspect={inspect}
                         account={account}
                         role={role}
                         profiles={query.data.can_read_users}
@@ -182,6 +191,7 @@ export function SharedBrowsers({ role, scopeKey }: { role: RiskRole; scopeKey: s
                 >
                   {params.get('audit_browser') === group.browser_id ? (
                     <BrowserAccounts
+                      inspect={inspect}
                       profiles={query.data.can_read_users}
                       role={role}
                       scopeKey={scopeKey}

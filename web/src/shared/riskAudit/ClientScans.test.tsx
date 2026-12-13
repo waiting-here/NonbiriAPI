@@ -3,26 +3,34 @@ import { ApiError } from '@shared/query/http';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useLocation, useNavigate } from 'react-router';
 import { renderWithProviders } from '../../../test/unit/support';
-import { ClientScans } from './ClientScans';
-import { type ClientScan, type ScanResults, type Request } from './api';
+import { TaskScans } from './TaskScans';
+import { type TaskScan, type TaskResults, type Request } from './api';
 
 const api = vi.hoisted(() => ({
-  recentScans: vi.fn(),
-  scanResults: vi.fn(),
-  createScan: vi.fn(),
-  cancelScan: vi.fn(),
+  recentTasks: vi.fn(),
+  taskResults: vi.fn(),
+  createTask: vi.fn(),
+  cancelTask: vi.fn(),
 }));
 vi.mock('./api', async (load) => ({
   ...(await load<typeof import('./api')>()),
   riskAPI: () => api,
 }));
-const scan: ClientScan = {
+const scan: TaskScan = {
   id: 'scn_AAAAAAAAAAAAAAAAAAAAAA',
   state: 'completed',
   reason: '',
   from: 1800000000,
   to: 1800086400,
-  kind: 'total',
+  kind: 'client_hits',
+  call_kind: 'total',
+  status: 'completed',
+  signal: '',
+  filter_revision: 1,
+  coverage: 'complete',
+  changed: false,
+  truncated_reason: '',
+  scanned_candidates: '257',
   model: '',
   candidates: '257',
   scanned: '257',
@@ -32,11 +40,12 @@ const scan: ClientScan = {
   updated_at: 1800086410,
   expires_at: 1800172800,
 };
-function pageResult(page: string, size: 10 | 20 | 50 | 100): ScanResults {
+function pageResult(page: string, size: 10 | 20 | 50 | 100): TaskResults<Request> {
   const actual = Math.min(Number(page), Math.ceil(119 / size));
   const count = Math.min(size, 119 - (actual - 1) * size);
   return {
     scan,
+    coverage: 'complete',
     page: String(actual),
     page_size: size,
     total_items: '119',
@@ -54,23 +63,28 @@ function View() {
     <>
       <output data-testid="location">{location.search}</output>
       <button onClick={() => navigate(-1)}>Browser back</button>
-      <ClientScans
+      <TaskScans<Request>
+        kind="client_hits"
+        canManage
         role="admin"
         scopeKey="synthetic-operator"
         filters={{ lookback_hours: 24, kind: 'total' }}
-        renderItem={(item) => <div key={item.log_id}>Result {item.log_id}</div>}
+        renderRows={(items) =>
+          items.map((item) => <div key={item.log_id}>Result {item.log_id}</div>)
+        }
       />
     </>
   );
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  api.recentScans.mockResolvedValue([scan]);
-  api.scanResults.mockImplementation((_id: string, page: string, size: 10 | 20 | 50 | 100) =>
-    Promise.resolve(pageResult(page, size)),
+  api.recentTasks.mockResolvedValue([scan]);
+  api.taskResults.mockImplementation(
+    (_id: string, _kind: string, page: string, size: 10 | 20 | 50 | 100) =>
+      Promise.resolve(pageResult(page, size)),
   );
-  api.createScan.mockResolvedValue(scan);
-  api.cancelScan.mockResolvedValue({ ...scan, state: 'cancelled' });
+  api.createTask.mockResolvedValue(scan);
+  api.cancelTask.mockResolvedValue({ ...scan, state: 'cancelled' });
 });
 it('restores the selected scan and supports previous, next, sizes, numbered pages and browser back', async () => {
   const view = await renderWithProviders(<View />, {
@@ -109,13 +123,17 @@ it('restores the selected scan and supports previous, next, sizes, numbered page
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '6' })).toHaveAttribute('aria-current', 'page'),
   );
-  expect(api.createScan).not.toHaveBeenCalled();
+  expect(api.createTask).not.toHaveBeenCalled();
 });
 it('retains committed results while stopping a provisional scan', async () => {
   const active = { ...scan, state: 'running' as const };
-  api.recentScans.mockResolvedValue([active]);
-  api.scanResults.mockImplementation((_id: string, page: string, size: 10 | 20 | 50 | 100) =>
-    Promise.resolve({ ...pageResult(page, size), scan: active }),
+  api.recentTasks.mockResolvedValue([
+    active,
+    { ...active, id: 'scn_BBBBBBBBBBBBBBBBBBBBBQ', kind: 'users' },
+  ]);
+  api.taskResults.mockImplementation(
+    (_id: string, _kind: string, page: string, size: 10 | 20 | 50 | 100) =>
+      Promise.resolve({ ...pageResult(page, size), scan: active }),
   );
   const view = await renderWithProviders(<View />, {
     station: 'admin',
@@ -126,18 +144,18 @@ it('retains committed results while stopping a provisional scan', async () => {
       admin: { username: 'synthetic-operator' },
     });
   });
-  expect(await screen.findByText(/provisional until the scan completes/)).toBeVisible();
+  expect(await screen.findByText(/The search is running/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Start new scan' })).toBeDisabled();
   await view.user.click(screen.getByRole('button', { name: 'Stop scan' }));
   await waitFor(() =>
-    expect(api.cancelScan).toHaveBeenCalledWith(scan.id, expect.any(AbortSignal)),
+    expect(api.cancelTask).toHaveBeenCalledWith(scan.id, expect.any(AbortSignal)),
   );
-  expect(api.cancelScan.mock.calls[0][1].aborted).toBe(false);
+  expect(api.cancelTask.mock.calls[0][1].aborted).toBe(false);
   expect(screen.getByText('Result 1')).toBeVisible();
 });
 it('retries the same creation token after an uncertain failure', async () => {
-  api.recentScans.mockResolvedValue([]);
-  api.createScan.mockRejectedValueOnce(new ApiError('network_error', 'Connection interrupted', 0));
+  api.recentTasks.mockResolvedValue([]);
+  api.createTask.mockRejectedValueOnce(new ApiError('network_error', 'Connection interrupted', 0));
   const view = await renderWithProviders(<View />, { station: 'admin' });
   await act(async () => {
     view.queryClient.setQueryData(['admin', 'session'], {
@@ -149,18 +167,18 @@ it('retries the same creation token after an uncertain failure', async () => {
   const retry = await screen.findByRole('button', { name: 'Retry' });
   expect(screen.getByRole('button', { name: 'Start new scan' })).toBeDisabled();
   await view.user.click(retry);
-  await waitFor(() => expect(api.createScan).toHaveBeenCalledTimes(2));
-  expect(api.createScan.mock.calls[0][0]).toEqual(api.createScan.mock.calls[1][0]);
+  await waitFor(() => expect(api.createTask).toHaveBeenCalledTimes(2));
+  expect(api.createTask.mock.calls[0][0]).toEqual(api.createTask.mock.calls[1][0]);
   expect(await screen.findByText('Result 1')).toBeVisible();
   expect(screen.getByTestId('location')).toHaveTextContent('audit_scan=' + scan.id);
 });
 
 it('does not select a late scan response after the administrator session is lost', async () => {
-  api.recentScans.mockResolvedValue([]);
-  let complete!: (value: ClientScan) => void;
-  api.createScan.mockImplementationOnce(
+  api.recentTasks.mockResolvedValue([]);
+  let complete!: (value: TaskScan) => void;
+  api.createTask.mockImplementationOnce(
     () =>
-      new Promise<ClientScan>((resolve) => {
+      new Promise<TaskScan>((resolve) => {
         complete = resolve;
       }),
   );
@@ -171,8 +189,8 @@ it('does not select a late scan response after the administrator session is lost
     });
   });
   await view.user.click(await screen.findByRole('button', { name: 'Start new scan' }));
-  await waitFor(() => expect(api.createScan).toHaveBeenCalledTimes(1));
-  const signal = api.createScan.mock.calls[0][1] as AbortSignal;
+  await waitFor(() => expect(api.createTask).toHaveBeenCalledTimes(1));
+  const signal = api.createTask.mock.calls[0][1] as AbortSignal;
   await act(async () => {
     view.queryClient.setQueryData(['admin', 'session'], null);
   });
@@ -182,5 +200,5 @@ it('does not select a late scan response after the administrator session is lost
   });
   expect(screen.getByTestId('location')).not.toHaveTextContent('audit_scan');
   expect(screen.queryByText('Result 1')).not.toBeInTheDocument();
-  expect(api.scanResults).not.toHaveBeenCalled();
+  expect(api.taskResults).not.toHaveBeenCalled();
 });

@@ -9,6 +9,7 @@ import { DataTable } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
+import type { Inspect } from './auditWindow';
 import type { RiskRole } from './api';
 import { getBrowserAccounts } from './browserAPI';
 
@@ -17,11 +18,13 @@ export function BrowserAccounts({
   scopeKey,
   profiles,
   browserID,
+  inspect,
 }: {
   role: RiskRole;
   scopeKey: string;
   profiles: boolean;
   browserID: string;
+  inspect?: Inspect;
 }) {
   const { t } = useTranslation();
   const stamp = useDateTimeFormatter();
@@ -55,6 +58,7 @@ export function BrowserAccounts({
             cell: 'title',
             render: (row) => (
               <AccountIdentity
+                inspect={inspect}
                 account={row}
                 role={role}
                 profiles={profiles && query.data.can_read_users}

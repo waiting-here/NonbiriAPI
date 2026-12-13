@@ -8,7 +8,7 @@ import {
 } from '@shared/operations/pageNumbers';
 
 export type RiskRole = 'admin' | 'steward';
-export interface ClientScan {
+interface ClientScan {
   id: string;
   state: 'queued' | 'running' | 'completed' | 'cancelled' | 'limited' | 'failed';
   reason: string;
@@ -24,11 +24,7 @@ export interface ClientScan {
   expires_at: number;
   rule_count: number;
 }
-export interface ScanResults extends PageMetadata {
-  scan: ClientScan;
-  items: Request[];
-}
-export interface ScanInput {
+interface ScanInput {
   request_token: string;
   from?: number;
   to?: number;
@@ -57,7 +53,7 @@ export interface TaskInput extends Omit<ScanInput, 'kind'> {
   kind: TaskKind;
   user_id?: string;
   call_kind?: string;
-  signal?: '' | 'rpm' | 'concurrency';
+  signal?: '' | 'any' | 'rpm' | 'concurrency';
 }
 export interface TaskResults<T> extends PageMetadata {
   scan: TaskScan;
@@ -105,20 +101,6 @@ function clientScan(value: unknown): ClientScan {
   return result;
 }
 
-function scanResults(value: unknown, id: string, page: string, size: PageSize): ScanResults {
-  const o = obj(value);
-  const metadata = normalizePageMetadata({
-    page: o.page,
-    page_size: o.page_size,
-    total_items: o.total_items,
-    total_pages: o.total_pages,
-  });
-  const items = list(o.items, request, 100);
-  const scan = clientScan(o.scan);
-  validatePageResponse(metadata, page, size);
-  if (scan.id !== id || BigInt(metadata.total_items) > 100000n) return invalid();
-  return { ...metadata, scan, items };
-}
 function taskScan(value: unknown): TaskScan {
   const o = obj(value);
   const base = clientScan(value);
@@ -773,33 +755,6 @@ export function riskAPI(role: RiskRole) {
           signal,
         }),
       ),
-    createScan: async (input: ScanInput, signal?: AbortSignal) =>
-      clientScan(
-        await apiFetch<unknown>(base + '/client-scans', { method: 'POST', json: input, signal }),
-      ),
-    recentScans: async (signal?: AbortSignal) =>
-      list(obj(await apiFetch<unknown>(base + '/client-scans', { signal })).items, clientScan, 10),
-    scanResults: async (scanID: string, page: string, size: PageSize, signal?: AbortSignal) =>
-      scanResults(
-        await apiFetch<unknown>(
-          queryPath(base + '/client-scans/' + encodeURIComponent(scanID) + '/results', {
-            page,
-            page_size: size,
-          }),
-          { signal },
-        ),
-        scanID,
-        page,
-        size,
-      ),
-    cancelScan: async (scanID: string, signal?: AbortSignal) =>
-      clientScan(
-        await apiFetch<unknown>(base + '/client-scans/' + encodeURIComponent(scanID) + '/cancel', {
-          method: 'POST',
-          json: {},
-          signal,
-        }),
-      ),
     users: (f: Filters, s?: AbortSignal) => get('/users', (v) => page(v, summary), f, s),
     clients: (f: Filters, s?: AbortSignal) =>
       get('/users', (v) => page(v, request), { ...f, signal: 'client' }, s),
@@ -824,7 +779,13 @@ export function riskAPI(role: RiskRole) {
         { after, limit: 100 },
         s,
       ),
-    numberedRules: (page: string, size: PageSize, revision?: string, s?: AbortSignal) =>
+    numberedRules: (
+      page: string,
+      size: PageSize,
+      revision?: string,
+      s?: AbortSignal,
+      filters?: { q: string; state: string },
+    ) =>
       get(
         '/client-rules',
         (v) => {
@@ -835,7 +796,7 @@ export function riskAPI(role: RiskRole) {
           validatePageResponse(metadata, changed ? '1' : page, size);
           return { ...metadata, items, revision: text(o.revision, 64), changed };
         },
-        { page, page_size: size, revision },
+        { page, page_size: size, revision, ...filters },
         s,
       ),
     saveRule: async (value: RuleInput, ruleID?: string, signal?: AbortSignal) =>
