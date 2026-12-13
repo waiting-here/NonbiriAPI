@@ -203,7 +203,7 @@ func testRequestRetention(t *testing.T, deleteDonor bool) {
 		t.Helper()
 		tx := beginTestTx(t, write)
 		defer tx.Rollback()
-		c, err := e.service.ExportConsumerTx(ctx, tx, e.callerID, now, 10)
+		c, err := e.service.testConsumerExport(ctx, tx, e.callerID, now)
 		if err != nil {
 			t.Fatal(err)
 		}

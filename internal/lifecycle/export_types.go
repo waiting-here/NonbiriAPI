@@ -712,8 +712,12 @@ type DonationExporter interface {
 	ExportDonations(context.Context, *sql.Tx, ExportRequest) ([]DonationExport, error)
 }
 
+// FinishCharityExport verifies the read-side work and includes late changes
+// under the same final authorization as every other part of the document.
+type FinishCharityExport func(context.Context, *sql.Tx) (CharityExport, error)
+
 type CharityExporter interface {
-	ExportCharity(context.Context, *sql.Tx, ExportRequest) (CharityExport, error)
+	PrepareCharity(context.Context, *sql.Tx, ExportRequest) (FinishCharityExport, error)
 }
 
 type FishingExporter interface {

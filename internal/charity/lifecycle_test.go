@@ -2,6 +2,7 @@ package charity
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -23,14 +24,14 @@ func TestConsumerUsageDetailsAggregateAndRetainUnknowns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := e.service.ExportConsumerTx(t.Context(), tx, e.callerID, charityTestNow+1, 10)
+	got, err := e.service.testConsumerExport(t.Context(), tx, e.callerID, charityTestNow+1)
 	if err != nil || !got.UsageDetailsPresent || got.UsageDetails.SearchUnitsMicros != 2500000 || got.UsageDetails.Modalities.Input[0][1] != 2 {
 		t.Fatalf("aggregate details: %+v %v", got, err)
 	}
 	if _, err := tx.Exec(`UPDATE charity_reservations SET usage_details='{}' WHERE logical_request_id=?`, second); err != nil {
 		t.Fatal(err)
 	}
-	got, err = e.service.ExportConsumerTx(t.Context(), tx, e.callerID, charityTestNow+1, 10)
+	got, err = e.service.testConsumerExport(t.Context(), tx, e.callerID, charityTestNow+1)
 	if err != nil || !got.UsageDetailsPresent || got.UsageDetails.SearchUnitsPresent || got.UsageDetails.Modalities.InputPresent || got.UncachedInput != "4" {
 		t.Fatalf("legacy contribution: %+v %v", got, err)
 	}
@@ -39,7 +40,7 @@ func TestConsumerUsageDetailsAggregateAndRetainUnknowns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err = e.service.ExportConsumerTx(t.Context(), tx, e.callerID, charityTestNow+1, 10)
+	got, err = e.service.testConsumerExport(t.Context(), tx, e.callerID, charityTestNow+1)
 	if err != nil || got.UsageDetails.Present || !got.UsageDetails.SearchUnitsPresent || got.UsageDetails.SearchUnitsMicros != 2 {
 		t.Fatalf("independent units: %+v %v", got, err)
 	}
@@ -59,7 +60,7 @@ usage_output_tokens=14,usage_unknown=1,finalized_at=?,updated_at=?
 WHERE logical_request_id=?`, reward, terminalAt, terminalAt, requestID); err != nil {
 		t.Fatal(err)
 	}
-	inside, err := environment.service.ExportConsumerTx(context.Background(), tx, environment.callerID, terminalAt+1, 10)
+	inside, err := environment.service.testConsumerExport(context.Background(), tx, environment.callerID, terminalAt+1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ WHERE logical_request_id=?`, reward, terminalAt, terminalAt, requestID); err != 
 	}
 
 	tx = beginTestTx(t, environment.store.DB())
-	afterRollback, err := environment.service.ExportConsumerTx(context.Background(), tx, environment.callerID, terminalAt+1, 10)
+	afterRollback, err := environment.service.testConsumerExport(context.Background(), tx, environment.callerID, terminalAt+1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ WHERE logical_request_id=?`, reward, terminalAt, terminalAt, requestID); err != 
 
 	decisionNow := terminalAt + terminalRetention
 	tx = beginTestTx(t, environment.store.DB())
-	cutoff, err := environment.service.ExportConsumerTx(context.Background(), tx, environment.callerID, decisionNow, 10)
+	cutoff, err := environment.service.testConsumerExport(context.Background(), tx, environment.callerID, decisionNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,4 +187,12 @@ func TestCleanupOnlyWaitsForWriterWhenDue(t *testing.T) {
 	if n, err := e.service.Cleanup(t.Context(), due, 100); err != nil || n != 1 {
 		t.Fatal("unable to resume", n, err)
 	}
+}
+
+func (s *Service) testConsumerExport(ctx context.Context, tx *sql.Tx, userID, now int64) (ConsumerExport, error) {
+	finish, err := s.PrepareConsumerTx(ctx, tx, userID, now)
+	if err != nil {
+		return ConsumerExport{}, err
+	}
+	return finish(ctx, tx)
 }

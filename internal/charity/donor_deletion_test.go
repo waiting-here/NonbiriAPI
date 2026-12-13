@@ -64,7 +64,7 @@ func TestDonorDeletionDistinguishesPostedAndInFlightRewards(t *testing.T) {
  (SELECT count(*) FROM credit_operations WHERE kind='donor_reward' AND donation_credit_user_id IS NULL)`).Scan(&linked, &postings); err != nil || linked != 0 || postings != 1 {
 		t.Fatalf("receiver links=%d, deidentified postings=%d, err=%v", linked, postings, err)
 	}
-	export, err := e.service.ExportConsumerTx(ctx, tx, e.callerID, charityTestNow+31, 10)
+	export, err := e.service.testConsumerExport(ctx, tx, e.callerID, charityTestNow+31)
 	if err != nil || export.RequestCount != "2" || export.Charged != "4.8" || export.DonorReward != "1.25" {
 		t.Fatalf("consumer settlement after donor deletion: %+v, %v", export, err)
 	}

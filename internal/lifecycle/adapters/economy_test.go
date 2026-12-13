@@ -119,11 +119,11 @@ func (owner *fakeDonationOwner) Cleanup(ctx context.Context, decisionNow int64, 
 }
 
 type fakeCharityOwner struct {
-	export           charity.ConsumerExport
-	exportErr        error
-	exportUserID     int64
-	exportNow        int64
-	exportLimit      int
+	export       charity.ConsumerExport
+	exportErr    error
+	exportUserID int64
+	exportNow    int64
+
 	cleanupNow       int64
 	cleanupLimit     int
 	cleanupProcessed int
@@ -131,16 +131,14 @@ type fakeCharityOwner struct {
 	cleanupDeadline  time.Time
 }
 
-func (owner *fakeCharityOwner) ExportConsumerTx(
+func (owner *fakeCharityOwner) PrepareConsumerTx(
 	_ context.Context,
 	_ *sql.Tx,
 	userID, decisionNow int64,
-	limit int,
-) (charity.ConsumerExport, error) {
+) (charity.FinishConsumerExport, error) {
 	owner.exportUserID = userID
 	owner.exportNow = decisionNow
-	owner.exportLimit = limit
-	return owner.export, owner.exportErr
+	return func(context.Context, *sql.Tx) (charity.ConsumerExport, error) { return owner.export, owner.exportErr }, nil
 }
 
 func (owner *fakeCharityOwner) Cleanup(ctx context.Context, decisionNow int64, limit int) (int, error) {
@@ -270,13 +268,16 @@ func TestEconomyAdaptersMapClosedExportDTOs(t *testing.T) {
 		RequestCount: "1", OriginalCharge: "2.5", Charged: "2", Saved: "0.5", DonorReward: "1.25",
 		UncachedInput: "11", CacheWriteInput: "12", CacheReadInput: "13", Output: "14", UsageUnknownCount: "1",
 	}}
-	charityExport, err := NewCharity(charityOwner).ExportCharity(ctx, nil, request)
+	finish, err := NewCharity(charityOwner).PrepareCharity(ctx, nil, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if charityOwner.exportUserID != request.UserID || charityOwner.exportNow != request.DecisionNow ||
-		charityOwner.exportLimit != request.Limit {
-		t.Fatalf("charity export request = (%d,%d,%d)", charityOwner.exportUserID, charityOwner.exportNow, charityOwner.exportLimit)
+	charityExport, err := finish(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if charityOwner.exportUserID != request.UserID || charityOwner.exportNow != request.DecisionNow {
+		t.Fatalf("charity export request = (%d,%d)", charityOwner.exportUserID, charityOwner.exportNow)
 	}
 	wantCharity := lifecycle.CharityExport{
 		RequestCount: "1", OriginalCharge: "2.5", Charged: "2", Saved: "0.5", DonorReward: "1.25",
@@ -343,9 +344,5 @@ func TestEconomyAdaptersTranslateResourceLimits(t *testing.T) {
 	_, err = NewDonation(&fakeDonationOwner{exportErr: donation.ErrResourceLimit}).ExportDonations(ctx, nil, request)
 	if !errors.Is(err, lifecycle.ErrTooLarge) {
 		t.Fatalf("donation error = %v", err)
-	}
-	_, err = NewCharity(&fakeCharityOwner{exportErr: charity.ErrResourceLimit}).ExportCharity(ctx, nil, request)
-	if !errors.Is(err, lifecycle.ErrTooLarge) {
-		t.Fatalf("charity error = %v", err)
 	}
 }

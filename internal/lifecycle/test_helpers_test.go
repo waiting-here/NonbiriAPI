@@ -162,8 +162,10 @@ func (adapter *testExportAdapter) ExportDonations(_ context.Context, tx *sql.Tx,
 	return adapter.donations, adapter.record("donations", tx)
 }
 
-func (adapter *testExportAdapter) ExportCharity(_ context.Context, tx *sql.Tx, _ ExportRequest) (CharityExport, error) {
-	return adapter.charity, adapter.record("charity", tx)
+func (adapter *testExportAdapter) PrepareCharity(_ context.Context, _ *sql.Tx, _ ExportRequest) (FinishCharityExport, error) {
+	return func(_ context.Context, tx *sql.Tx) (CharityExport, error) {
+		return adapter.charity, adapter.record("charity", tx)
+	}, nil
 }
 
 func (adapter *testExportAdapter) ExportFishing(_ context.Context, tx *sql.Tx, _ ExportRequest) (FishingExport, ExportFinalizer, error) {

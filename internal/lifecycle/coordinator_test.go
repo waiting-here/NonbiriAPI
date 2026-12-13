@@ -65,7 +65,7 @@ func TestNewRequiresEveryClosedAdapterFamily(t *testing.T) {
 	}
 }
 
-func TestExportUsesOneTransactionFrozenOrderAndEmptyArrays(t *testing.T) {
+func TestExportUsesOneFinalTransactionFrozenOrderAndEmptyArrays(t *testing.T) {
 	fixture := newLifecycleTestFixture(t, 100)
 	finalizers := []*testFinalizer{{}, {}, {}}
 	fixture.exports.fishingFinalizer = finalizers[0]
@@ -80,8 +80,8 @@ func TestExportUsesOneTransactionFrozenOrderAndEmptyArrays(t *testing.T) {
 	if !reflect.DeepEqual(fixture.exports.calls, wantOrder) {
 		t.Fatalf("export order = %v, want %v", fixture.exports.calls, wantOrder)
 	}
-	if fixture.auth.userCalls != 1 {
-		t.Fatalf("fresh user authorization calls = %d, want 1", fixture.auth.userCalls)
+	if fixture.auth.userCalls != 2 {
+		t.Fatalf("fresh user authorization calls = %d, want 2", fixture.auth.userCalls)
 	}
 	var document ExportDocument
 	if err := json.Unmarshal(body, &document); err != nil {
@@ -399,5 +399,32 @@ func TestExportKeepsStoredDonationScopeWhenEffectiveLevelChanges(t *testing.T) {
 		if err != nil || got.Effective.DonationScope != entry.scope || got.Stored == nil || got.Stored.DonationScope != authz.DonationScopeEnhanced || len(got.History) != 1 || got.History[0].Previous.DonationScope != authz.DonationScopeStandard || got.History[0].Next.DonationScope != authz.DonationScopeEnhanced {
 			t.Fatalf("scope export %+v %v", got, err)
 		}
+	}
+}
+
+type expireOnPreparation struct {
+	auth     *testFinalAuth
+	prepared bool
+}
+
+func (c *expireOnPreparation) PrepareCharity(_ context.Context, _ *sql.Tx, _ ExportRequest) (FinishCharityExport, error) {
+	c.prepared = true
+	c.auth.userErr = authz.ErrUnauthorized
+	return func(context.Context, *sql.Tx) (CharityExport, error) {
+		return CharityExport{}, errors.New("ran after loss of authorization")
+	}, nil
+}
+func TestExportChecksAuthorizationBeforeReadingAndBeforeAnyWrites(t *testing.T) {
+	fixture := newLifecycleTestFixture(t, 100)
+	owner := &expireOnPreparation{auth: fixture.auth}
+	fixture.config.Export.Charity = owner
+	coordinator := mustNewLifecycleCoordinator(t, fixture.config)
+	fixture.auth.userErr = authz.ErrUnauthorized
+	if _, err := coordinator.Export(t.Context(), 7, 100); !errors.Is(err, authz.ErrUnauthorized) || owner.prepared {
+		t.Fatalf("unauthorized read: prepared=%t err=%v", owner.prepared, err)
+	}
+	fixture.auth.userErr = nil
+	if _, err := coordinator.Export(t.Context(), 7, 100); !errors.Is(err, authz.ErrUnauthorized) || !owner.prepared || len(fixture.exports.calls) > 0 {
+		t.Fatalf("revoked before final transaction: prepared=%t calls=%v err=%v", owner.prepared, fixture.exports.calls, err)
 	}
 }
