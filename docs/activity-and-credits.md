@@ -106,13 +106,19 @@ establish it. The audit page is read-only.
 
 ## Manage platform credits
 
-Only the [administrator account](configuration.md) can open **Platform credits and funding**. Existing
-platform balances carry over when you upgrade. Each currency can run a
-deficit. An issue, retirement or 1:1 conversion changes platform balances
-without touching user wallets. Check the balances on the confirmation screen,
-enter a reason and confirm once. Open the linked ledger entry to verify the
-amount and reason. If the response is lost, use **Check original action**
-to confirm what happened with the same request ID.
+Only the [administrator account](configuration.md) can open **Platform
+credits and funding**. Both platform balances carry over on upgrade. Either
+can run a deficit. Issuing, retiring or converting credits at 1:1 changes
+platform balances without touching user wallets. Check the balances on
+the confirmation screen, enter a reason and confirm once. Open the linked
+ledger entry to verify the amount and reason.
+
+If no receipt arrives, stay on the page. **Check original action** sends the
+same request with the same ID. If the change went through, you get the
+original receipt. If the first request never reached the site, checking can
+complete the change. **Check later** closes the form. Use **Review action**
+on the same page to reopen it. Starting a new adjustment could move the
+credits twice.
 
 To review an adjustment, open **Management history**, select **Platform
 credits and funding** under **Area**, and choose **Individual operations**.
@@ -159,6 +165,12 @@ game credits. Check each currency separately in **Credit audit**.
 
 To move funds from one pool to the other, return credits to the platform
 first. Review that receipt before making the second transfer.
+
+A receipt describes one transaction. The balances on the page show what
+is available now. If you return the entire amount in a second tab while
+the first tab is waiting for a receipt, check the original deposit in the
+first tab. **View this entry** still takes you to the deposit. The pool
+balance already reflects the return.
 
 ### Set aside campaign funds
 

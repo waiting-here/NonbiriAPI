@@ -184,10 +184,19 @@ keep the usage figures and look up names when you open the results.
 1. Choose **Inspect**. Compare the longest streak with the account limits and
    the requests in that period. The call type filters request counts. Both
    usage signals measure the account as a whole.
-2. Check account links, request logs and client matches as needed. A shared
-   browser, shared address or matching client rule is a lead. Check for
-   ordinary explanations before deciding whether to act.
-3. Open **Profile and actions** if your grants allow it. Use **Back to audit
+2. Expand **Minute observations**. **Used** means the minute counted toward
+   the review, even if usage was low. **Earlier settings** means the minute
+   cannot extend a streak under the current settings. Look for **High RPM**,
+   **High concurrency** or **Both high**. When light and heavy requests have
+   separate limits, the site measures the higher usage percentage at each
+   instant and averages it over the minute. A brief peak may be too short
+   to qualify. The table shows up to 100 records. Narrow the time range
+   to inspect an earlier part of the day.
+3. Open **Shared browsers** from the account. Expand a group to go straight
+   to the page containing **Selected account**, even in a large group. Use
+   the request logs and client matches to check what happened. A shared
+   device or address can have an ordinary explanation.
+4. Open **Profile and actions** if your grants allow it. Use **Back to audit
    results** to return to the same list. Reviewing an account leaves no
    shared review mark or comment.
 
