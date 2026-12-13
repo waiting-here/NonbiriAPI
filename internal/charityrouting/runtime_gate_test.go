@@ -14,6 +14,43 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
+func TestRoutingSnapshotLooksUpOnlyTheRequestedModel(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	rows, err := env.store.ReadDB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+runtimeCandidatesSQL,
+		1, env.caller, env.caller, env.caller, routingTestNow, maxBindingBatch+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var outer []string
+	model, targets, key := -1, -1, -1
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if parent != 0 {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(detail, "SEARCH b ") && strings.Contains(detail, "charity_model_id=?"):
+			model = len(outer)
+		case strings.HasPrefix(detail, "SEARCH t ") && strings.Contains(detail, "binding_id=?"):
+			targets = len(outer)
+		case strings.HasPrefix(detail, "SEARCH dk "):
+			key = len(outer)
+		}
+		outer = append(outer, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if model < 0 || targets <= model || key <= targets {
+		t.Fatalf("expected model, then targets, then their donation keys:\n%s", strings.Join(outer, "\n"))
+	}
+}
+
 func TestExpiryProbeUsesDueIndexOnFreshDatabase(t *testing.T) {
 	env := newRoutingTestEnv(t)
 	rows, err := env.store.ReadDB().QueryContext(t.Context(), `EXPLAIN QUERY PLAN SELECT EXISTS(SELECT 1 `+donationstate.DueExpiryFrom+`)`, routingTestNow)

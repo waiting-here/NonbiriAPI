@@ -109,14 +109,15 @@ THEN (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') ELS
 			return Catalog{}, fmt.Errorf("charity routing: count catalog: %w", err)
 		}
 	} else {
-		// Supply checks are shared by the exact count and the clamped page. Only
-		// IDs and sort keys are materialized, and at most one page leaves SQLite.
-		query := `WITH matched AS MATERIALIZED (SELECT cm.id,cm.full_name` + from + ` AND ` + catalogAvailabilitySQL + `=?),
-totals AS (SELECT COUNT(*) AS total FROM matched),
-page_ids AS (SELECT id FROM matched ORDER BY full_name,id LIMIT ? OFFSET
- (SELECT MIN(?,MAX(total-1,0)/?)*? FROM totals))
-SELECT total,(SELECT json_group_array(id) FROM page_ids) FROM totals`
-		params := append(args, *filter.CurrentlyAvailable, page.Size, page.Page-1, page.Size, page.Size)
+		// Reference the supply predicate just once. Even a materialized CTE
+		// referenced for both totals and page IDs made SQLite compile the
+		// quota checks several times. Only the clamped page leaves SQLite.
+		query := `WITH ranked AS (
+ SELECT cm.id,ROW_NUMBER() OVER (ORDER BY cm.full_name,cm.id) AS pos,COUNT(*) OVER () AS total` + from + `
+ AND ` + catalogAvailabilitySQL + `=?)
+SELECT COALESCE(MAX(total),0),json_group_array(id) FROM ranked
+WHERE (pos-1)/?=MIN(?,(total-1)/?)`
+		params := append(args, *filter.CurrentlyAvailable, page.Size, page.Page-1, page.Size)
 		if err := tx.QueryRowContext(ctx, query, params...).Scan(&total, &pageIDs); err != nil {
 			return Catalog{}, fmt.Errorf("charity routing: select available catalog page: %w", err)
 		}
