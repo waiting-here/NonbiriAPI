@@ -28,9 +28,32 @@ const recoveryRemainingQuery = `SELECT EXISTS(
 ) OR EXISTS(SELECT 1 FROM idempotency_records WHERE expires_at<=?)
  OR EXISTS(SELECT 1 FROM resource_operation_status WHERE expires_at<=?)`
 
-const retentionRemainingQuery = `SELECT EXISTS(
- SELECT 1 FROM idempotency_records WHERE expires_at<=?
-) OR EXISTS(SELECT 1 FROM resource_operation_status WHERE expires_at<=?)`
+// Model refresh starts its replay window at admission and gets a full window
+// after completion for the technical header. Results live in discovery_runs.
+// Leave every other kind to its domain owner and never cascade to diagnostics
+// or image data. ?1 is decisionNow, ?2 is the completion cutoff.
+const expiredDiscoveryHeaders = `
+ SELECT o.id FROM accepted_operations o
+ WHERE o.kind='model_discovery' AND o.state='completed' AND o.checkpoint=''
+ AND o.created_at<=?2 AND o.terminal_at<=?2
+ AND NOT EXISTS(SELECT 1 FROM request_error_bodies WHERE operation_id=o.id)
+ AND NOT EXISTS(SELECT 1 FROM image_model_refreshes WHERE operation_id=o.id)
+ AND NOT EXISTS(SELECT 1 FROM image_upstream_resume_audits WHERE operation_id=o.id)
+ AND NOT EXISTS(SELECT 1 FROM discovery_runs
+  WHERE operation_id=o.id AND (state='checking' OR completed_at>?2))
+ AND NOT EXISTS(SELECT 1 FROM resource_operation_status r
+  WHERE r.user_id=o.actor_user_id AND r.expires_at>?1 AND r.stage IN ('catalog_refresh','source_refresh')
+  AND json_extract(r.result_json,'$.operation_id')=o.id)
+ AND o.id NOT IN (
+  SELECT t.operation_id FROM dispatch_claims c INDEXED BY idx_dispatch_claims_due
+  CROSS JOIN dispatch_claim_targets t ON t.claim_id=c.id
+  WHERE c.state IN ('claimed','dispatched') AND t.operation_id IS NOT NULL
+ )`
+
+const retentionRemainingQuery = `SELECT CASE WHEN EXISTS(
+ SELECT 1 FROM idempotency_records WHERE expires_at<=?1
+) OR EXISTS(SELECT 1 FROM resource_operation_status WHERE expires_at<=?1)
+ THEN 1 ELSE EXISTS(` + expiredDiscoveryHeaders + `) END`
 
 // MaintenanceResult is the closed, bounded outcome consumed by lifecycle.
 // More reports whether another row matching the same frozen decision time
@@ -102,18 +125,20 @@ func (maintenance *Maintenance) deleteBatch(
 	workerCtx, cancel := context.WithDeadline(ctx, budgetDeadline)
 	defer cancel()
 	var remainingQuery string
+	cutoff := decisionNow
 	switch operation {
 	case maintenanceRecovery:
 		remainingQuery = recoveryRemainingQuery
 	case maintenanceRetention:
 		remainingQuery = retentionRemainingQuery
+		cutoff -= ReplayWindowSeconds
 	default:
 		return MaintenanceResult{}, errors.New("idempotency maintenance operation is invalid")
 	}
 	// Empty sweeps must not wait for or occupy the shared writer. A row
 	// committed after this probe is picked up by the next bounded sweep.
 	var pending bool
-	if err := maintenance.readDB.QueryRowContext(workerCtx, remainingQuery, decisionNow, decisionNow).Scan(&pending); err != nil {
+	if err := maintenance.readDB.QueryRowContext(workerCtx, remainingQuery, decisionNow, cutoff).Scan(&pending); err != nil {
 		return MaintenanceResult{}, fmt.Errorf("check idempotency maintenance work: %w", err)
 	}
 	if !pending {
@@ -177,8 +202,27 @@ WHERE (actor_scope_hash,key_hash) IN (
 	}
 	processed += projectionCount
 
+	// Use only the scheduled retention pass and its remaining batch budget.
+	if operation == maintenanceRetention && processed < int64(limit) {
+		result, err := tx.ExecContext(workerCtx, `
+DELETE FROM accepted_operations WHERE kind='model_discovery' AND id IN (`+expiredDiscoveryHeaders+`
+ ORDER BY o.created_at,o.id LIMIT ?3
+)`, decisionNow, cutoff, int64(limit)-processed)
+		if err != nil {
+			return MaintenanceResult{}, fmt.Errorf("delete expired discovery headers: %w", err)
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return MaintenanceResult{}, fmt.Errorf("observe discovery header retention: %w", err)
+		}
+		if count < 0 || count > int64(limit)-processed {
+			return MaintenanceResult{}, ErrState
+		}
+		processed += count
+	}
+
 	var more int
-	err = tx.QueryRowContext(workerCtx, remainingQuery, decisionNow, decisionNow).Scan(&more)
+	err = tx.QueryRowContext(workerCtx, remainingQuery, decisionNow, cutoff).Scan(&more)
 	if err != nil {
 		return MaintenanceResult{}, fmt.Errorf("check remaining idempotency maintenance work: %w", err)
 	}
