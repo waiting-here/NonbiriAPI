@@ -109,7 +109,7 @@ FROM credit_accounts a `+join+` ORDER BY a.id`)
 	// operation lookup supplies the cutoff and the replay order. Sources from
 	// before compaction have no cutoff and must replay all surviving entries.
 	entries, err := tx.QueryContext(ctx, `
-SELECT a.id,e.delta_sign,e.delta_mag,e.balance_after_sign,e.balance_after_mag
+SELECT a.id,e.asset_type,e.delta_sign,e.delta_mag,e.balance_after_sign,e.balance_after_mag
 FROM credit_accounts a CROSS JOIN credit_entries e ON e.account_id=a.id
 LEFT JOIN credit_operations o ON o.id=e.operation_id
 WHERE ?1 IS NULL OR o.ledger_seq>?1
@@ -119,6 +119,7 @@ ORDER BY a.id,o.ledger_seq,e.line_no`, sql.NullInt64{Int64: through, Valid: comp
 	}
 	defer entries.Close()
 	var entryAccount int64
+	var entryAsset string
 	var deltaSign int
 	var afterSign sql.NullInt64
 	var deltaRaw, afterRaw []byte
@@ -128,7 +129,7 @@ ORDER BY a.id,o.ledger_seq,e.line_no`, sql.NullInt64{Int64: through, Valid: comp
 		if !hasEntry {
 			return entries.Err()
 		}
-		return entries.Scan(&entryAccount, &deltaSign, &deltaRaw, &afterSign, &afterRaw)
+		return entries.Scan(&entryAccount, &entryAsset, &deltaSign, &deltaRaw, &afterSign, &afterRaw)
 	}
 	if err := advance(); err != nil {
 		return err
@@ -160,6 +161,9 @@ ORDER BY a.id,o.ledger_seq,e.line_no`, sql.NullInt64{Int64: through, Valid: comp
 			return errors.New("negative opening reserve during ledger replay")
 		}
 		for hasEntry && entryAccount == id {
+			if entryAsset != asset {
+				return errors.New("ledger account asset mismatch")
+			}
 			delta, err := NewSM128(deltaSign, deltaRaw)
 			if err != nil {
 				return err

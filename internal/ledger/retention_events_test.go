@@ -54,6 +54,21 @@ func TestRetentionStopsAtFirstUnexpiredOperation(t *testing.T) {
 		if err := ValidateRecovery(ctx, verify); err != nil {
 			t.Fatal(err)
 		}
+		// Force the per-account SQL walk on the same posting order and cutoff.
+		if err := validateRetainedLedger(ctx, verify, through, 3, 1); err != nil {
+			t.Fatal(err)
+		}
+		if remaining == 0 {
+			// Even accounts without any remaining lines must match the opening.
+			if _, err := verify.Exec("UPDATE credit_accounts SET balance_sign=0,balance_mag=zeroblob(16) WHERE id=?", wallet.ID); err != nil {
+				t.Fatal(err)
+			}
+			for _, limit := range []int{1, maxReplayAccounts} {
+				if err := validateRetainedLedger(ctx, verify, through, 3, limit); err != ErrInvariant {
+					t.Fatalf("account limit %d accepted a broken opening balance: %v", limit, err)
+				}
+			}
+		}
 	}
 	check(0, 1, 1)
 	check(0, 0, 1)
@@ -245,4 +260,29 @@ func TestRetentionRevisitsOnlyChangedReceipts(t *testing.T) {
 		t.Fatal("operation outlived its last protection")
 	}
 
+}
+
+func TestRecoveryReplaysOnlyLinesAfterTheOpening(t *testing.T) {
+	one := AmountFromMilli(1)
+	debt := AmountFromMilli(-1)
+	balances := replayBalances{
+		1: {asset: General, running: one, restricted: true},
+		2: {asset: Game},
+	}
+	ops := []Result{
+		{LedgerSeq: 8, Entries: []Entry{{AccountID: 1, Asset: General, Delta: one}}},
+		{LedgerSeq: 9, Entries: []Entry{{AccountID: 0, Asset: Game, Delta: one}, {AccountID: 2, Asset: Game, Delta: debt, BalanceAfter: &debt}}},
+	}
+	if err := balances.advance(ops, 8); err != nil || balances[1].running != one || balances[2].running != debt {
+		t.Fatalf("protected, deleted and signed balances: %v", err)
+	}
+	for _, line := range []Entry{
+		{AccountID: 1, Asset: General, Delta: AmountFromMilli(-2)},
+		{AccountID: 2, Asset: Game, Delta: one, BalanceAfter: &debt},
+		{AccountID: 1, Asset: Game, Delta: one},
+	} {
+		if err := balances.advance([]Result{{LedgerSeq: 10, Entries: []Entry{line}}}, 8); err != ErrInvariant {
+			t.Fatalf("accepted invalid posting %+v: %v", line, err)
+		}
+	}
 }

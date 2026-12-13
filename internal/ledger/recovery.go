@@ -108,9 +108,53 @@ func validateLedgerState(ctx context.Context, tx *sql.Tx, domainTotal *big.Int) 
 		return nil
 	}
 
+	return validateRetainedLedger(ctx, tx, through, capacity.LastLedgerSeq, maxReplayAccounts)
+}
+
+// Retain two fixed-width amounts per account, never the posting history.
+// Large installations still use the account-ordered streaming audit.
+const maxReplayAccounts = 1 << 19
+
+type replayBalance struct {
+	running, want Amount
+	asset         Asset
+	restricted    bool
+}
+
+type replayBalances map[int64]replayBalance
+
+func (balances replayBalances) advance(operations []Result, through int64) error {
+	for _, op := range operations {
+		// Protected lines at or below the watermark are already in the opening balance.
+		if op.LedgerSeq <= through {
+			continue
+		}
+		for _, line := range op.Entries {
+			if line.AccountID == 0 {
+				continue // Account removed. The line still participates in conservation.
+			}
+			account, ok := balances[line.AccountID]
+			if !ok || account.asset != line.Asset {
+				return ErrInvariant
+			}
+			next, err := addAmounts(account.running, line.Delta)
+			if err != nil || account.restricted && next.Sign() < 0 || line.BalanceAfter != nil && next != *line.BalanceAfter {
+				return ErrInvariant
+			}
+			account.running = next
+			balances[line.AccountID] = account
+		}
+	}
+	return nil
+}
+
+// Replay the entries already fetched for conservation, in posting order.
+func validateRetainedLedger(ctx context.Context, tx *sql.Tx, through, last int64, accountLimit int) error {
+	balances := make(replayBalances)
 	rows, err := tx.QueryContext(ctx, `
-SELECT id,kind,user_id,code,asset_type,balance_sign,balance_mag,created_at,updated_at
-FROM credit_accounts ORDER BY id`)
+SELECT a.id,a.kind,a.user_id,a.code,a.asset_type,a.balance_sign,a.balance_mag,a.created_at,a.updated_at,
+       COALESCE(b.balance_sign,0),COALESCE(b.balance_mag,zeroblob(16))
+FROM credit_accounts a LEFT JOIN credit_opening_balances b ON b.account_id=a.id ORDER BY a.id`)
 	if err != nil {
 		return classifySQLError("scan recovery accounts", err)
 	}
@@ -124,8 +168,10 @@ FROM credit_accounts ORDER BY id`)
 			sign                 int
 			mag                  []byte
 			createdAt, updatedAt int64
+			openingSign          int
+			openingMag           []byte
 		)
-		if err := rows.Scan(&id, &kind, &user, &code, &asset, &sign, &mag, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&id, &kind, &user, &code, &asset, &sign, &mag, &createdAt, &updatedAt, &openingSign, &openingMag); err != nil {
 			rows.Close()
 			return classifySQLError("scan recovery account", err)
 		}
@@ -136,6 +182,18 @@ FROM credit_accounts ORDER BY id`)
 			accountKind == AccountUser && (!user.Valid || code.Valid) || accountKind != AccountUser && (user.Valid || !code.Valid) {
 			rows.Close()
 			return ErrInvariant
+		}
+		if len(balances) >= accountLimit {
+			balances = nil
+		}
+		if balances != nil {
+			opening, err := amountFromParts(openingSign, openingMag)
+			restricted := requiresBalance(accountKind, code.String)
+			if err != nil || restricted && opening.Sign() < 0 {
+				rows.Close()
+				return ErrInvariant
+			}
+			balances[id] = replayBalance{running: opening, want: balance, asset: asset, restricted: restricted}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -181,15 +239,28 @@ WHERE ledger_seq>? AND compacted=0 ORDER BY ledger_seq LIMIT ?`, afterSequence, 
 		if err := loadLedgerEntries(ctx, tx, operations); err != nil {
 			return err
 		}
+		if balances != nil {
+			if err := balances.advance(operations, through); err != nil {
+				return err
+			}
+		}
 		if len(operations) < recoveryBatchSize {
 			break
 		}
 	}
-	if lastSequence != capacity.LastLedgerSeq {
+	if lastSequence != last {
 		return ErrInvariant
 	}
-	if err := db.ValidateAssetBalances(ctx, tx); err != nil {
-		return ErrInvariant
+	if balances == nil {
+		if err := db.ValidateAssetBalances(ctx, tx); err != nil {
+			return ErrInvariant
+		}
+		return nil
+	}
+	for _, account := range balances {
+		if account.running != account.want {
+			return ErrInvariant
+		}
 	}
 	return nil
 }
