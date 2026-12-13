@@ -86,6 +86,9 @@
 .steward-context > button[aria-expanded='true'] {
   background: var(--nb-color-surface-muted);
 }
+.nb-btn.steward-tools-toggle {
+  display: none;
+}
 #steward-permissions:not([hidden]) {
   grid-column: 1 / -1;
   display: grid;
@@ -111,6 +114,28 @@
   }
 }
 @media (width < 40rem) {
+  .steward-context:has(> .steward-tools-toggle) {
+    grid-template-columns: minmax(0, 1fr) auto fit-content(36%);
+    column-gap: var(--nb-space-2);
+  }
+  .steward-context > .steward-tools-toggle {
+    display: inline-flex;
+    grid-area: 1 / 2;
+    gap: var(--nb-space-1);
+  }
+  .steward-context > .steward-tools-toggle[aria-expanded='false'] + .nb-section-tabs {
+    display: none;
+  }
+  .steward-context > button {
+    grid-row: 1;
+    min-height: 2.5rem;
+    padding-inline: var(--nb-space-2);
+    white-space: normal;
+  }
+  .nb-page-stack:has(> .steward-context),
+  .steward-context ~ .nb-tab-content:has(> .nb-tabs-root) {
+    gap: var(--nb-space-2);
+  }
   .nb-section-tabs:has(> a:nth-child(4):last-child),
   .steward-context .nb-section-tabs {
     display: grid;

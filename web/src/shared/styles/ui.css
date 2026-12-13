@@ -1367,9 +1367,12 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--nb-space-1);
   }
-  .nb-table td:is([data-cell='meta'], [data-cell='status']) :is(.status-badge, .nb-badge) {
+  .nb-table
+    td:is([data-cell='title'], [data-cell='meta'], [data-cell='status'])
+    :is(.status-badge, .nb-badge) {
     max-width: 100%;
     white-space: normal;
+    overflow-wrap: anywhere;
   }
   .nb-table td[data-cell='meta'] > * {
     min-width: 0;

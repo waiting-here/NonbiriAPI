@@ -1,4 +1,6 @@
+import { useId, useState } from 'react';
 import { Link, useLocation } from 'react-router';
+import { Icon } from '@shared/components/Icon';
 import { routePath } from '@shared/routing/routeRegistry';
 import { useTranslation } from 'react-i18next';
 import {
@@ -24,6 +26,8 @@ export interface StewardNavUser {
 export function StewardWorkspaceNav({ user }: { user: StewardNavUser | null | undefined }) {
   const { t } = useTranslation();
   const location = useLocation();
+  const navId = useId();
+  const [toolsOpen, setToolsOpen] = useState(false);
   if (!user || ![5, 6].includes(user.effective_level) || user.is_banned) return null;
 
   const { pathname, search } = location;
@@ -71,8 +75,8 @@ export function StewardWorkspaceNav({ user }: { user: StewardNavUser | null | un
 
   if (links.length <= 1) return null;
 
-  return (
-    <nav className="nb-section-tabs" aria-label={t('user.steward.workspaceNav.label')}>
+  const navigation = (
+    <nav id={navId} className="nb-section-tabs" aria-label={t('user.steward.workspaceNav.label')}>
       {links.map((item) => {
         const current = pathname === item.to;
         return (
@@ -87,5 +91,21 @@ export function StewardWorkspaceNav({ user }: { user: StewardNavUser | null | un
         );
       })}
     </nav>
+  );
+  if (pathname !== routes.center) return navigation;
+  return (
+    <>
+      <button
+        type="button"
+        className="nb-btn nb-btn--secondary nb-btn--sm steward-tools-toggle"
+        aria-controls={navId}
+        aria-expanded={toolsOpen}
+        onClick={() => setToolsOpen((open) => !open)}
+      >
+        {t('user.steward.workspaceNav.tools')}
+        <Icon name={toolsOpen ? 'chevron-down' : 'chevron-right'} />
+      </button>
+      {navigation}
+    </>
   );
 }

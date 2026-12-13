@@ -1250,6 +1250,7 @@
       "discord": "Discord ID",
       "unknown": "Unknown",
       "deleted": "Original account deleted",
+      "deletedBadge": "Deleted",
       "identityPartial": "Some original identity facts are unavailable",
       "openHistory": "View deletion history",
       "openAccount": "View current account"

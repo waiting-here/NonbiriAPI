@@ -73,8 +73,15 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.log-origin-compact .nb-badge {
-  margin-left: var(--nb-space-2);
+.log-origin-compact > :first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-1) var(--nb-space-2);
+}
+.log-origin-compact .nb-sub a {
+  display: inline-block;
+  max-width: 100%;
 }
 .log-filters {
   display: grid;
@@ -442,6 +449,21 @@
   .log-table .nb-table td[data-cell='action'] button {
     width: 100%;
     min-height: 2.5rem;
+  }
+  .log-table .nb-table td.is-action > .nb-actions:has(> a.nb-btn) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: var(--nb-space-2);
+    align-items: stretch;
+  }
+  .log-table .nb-table td.is-action > .nb-actions > .nb-btn {
+    width: 100%;
+    max-width: none;
+    min-height: 2.5rem;
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
+    padding-inline: var(--nb-space-2);
   }
   .log-table .nb-table tbody tr {
     grid-template-columns: repeat(2, minmax(0, 1fr));

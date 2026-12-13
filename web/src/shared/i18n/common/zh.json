@@ -1250,6 +1250,7 @@
       "discord": "Discord ID",
       "unknown": "未知",
       "deleted": "原账号已删除",
+      "deletedBadge": "已删号",
       "identityPartial": "部分原身份资料缺失",
       "openHistory": "查看删除历史",
       "openAccount": "查看当前账号"

@@ -734,6 +734,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
             origin_deleted: index === 3,
             history_record_id: index === 3 ? '9' : null,
             charity_model: role === 'steward' ? 'shared-model' : null,
+            charity_model_id: role === 'steward' ? '356' : null,
           }),
       ...(index === 2
         ? { caller_result_class: 'failed', caller_status: 503, caller_error_code: 'upstream' }
@@ -772,7 +773,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
       await expect(
         page.locator('.log-table .nb-badge').filter({ hasText: 'Provider error 503' }),
       ).toHaveCount(1);
-      for (const width of [1440, 768, 390]) {
+      for (const width of [1440, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await expectPageToFit(page);
         await expect(page.locator('.log-filters .nb-filter__more > summary')).toBeVisible();
@@ -790,6 +791,44 @@ for (const role of ['admin', 'steward', 'user'] as const)
           await expect(siteUser).toBeHidden();
           await expect(charity).toBeVisible();
           await expect(upstream).toBeHidden();
+          if (width < 640) {
+            const deleted = page.locator('.log-origin-compact .nb-badge');
+            await expect(deleted).toBeVisible();
+            expect(
+              await deleted.evaluate((badge) => {
+                const cell = badge.closest('td')!.getBoundingClientRect();
+                const box = badge.getBoundingClientRect();
+                return box.left >= cell.left - 1 && box.right <= cell.right + 1;
+              }),
+            ).toBe(true);
+          }
+          if (role === 'steward') {
+            const tools = page.getByRole('button', { name: 'Tools', exact: true });
+            const nav = page.getByRole('navigation', { name: 'Steward modules' });
+            if (width < 640) {
+              await expect(nav).toBeHidden();
+              await discord.fill('111111111111111111');
+              await tools.press('Enter');
+              await expect(tools).toHaveAttribute('aria-expanded', 'true');
+              await expect(nav.getByRole('link', { name: 'Binding presets' })).toBeVisible();
+              await expect(nav.getByRole('link', { name: 'AI assistant' })).toBeVisible();
+              await expectPageToFit(page);
+              if (process.env.NONBIRI_VISUAL_DIR)
+                await page.locator('.steward-context').screenshot({
+                  path: resolve(
+                    process.env.NONBIRI_VISUAL_DIR,
+                    `steward-tools-${theme}-${width}.png`,
+                  ),
+                });
+              await tools.press('Space');
+              await expect(nav).toBeHidden();
+              await expect(discord).toHaveValue('111111111111111111');
+              await discord.clear();
+            } else {
+              await expect(nav).toBeVisible();
+              await expect(tools).toBeHidden();
+            }
+          }
           if (width === 1440 || width === 390) {
             if (process.env.NONBIRI_VISUAL_DIR)
               await filters.screenshot({
@@ -843,11 +882,13 @@ for (const role of ['admin', 'steward', 'user'] as const)
               .evaluate((node) => getComputedStyle(node).display),
           ).toBe('grid');
         }
-        if (process.env.NONBIRI_VISUAL_DIR)
+        if (process.env.NONBIRI_VISUAL_DIR) {
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
           await page.screenshot({
             path: resolve(process.env.NONBIRI_VISUAL_DIR, `logs-${role}-${theme}-${width}.png`),
             fullPage: true,
           });
+        }
       }
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });

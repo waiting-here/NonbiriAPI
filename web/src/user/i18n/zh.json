@@ -158,6 +158,7 @@
       "announcementsTab": "公告管理",
       "workspaceNav": {
         "label": "协管模块导航",
+        "tools": "工具",
         "bindingPresets": "绑定预设",
         "endpoints": "上游端点",
         "endpointPolicies": "端点退避策略",

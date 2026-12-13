@@ -36,7 +36,9 @@ export function LogOriginIdentity({
           {nickname ||
             (value.origin_user_id ? `#${value.origin_user_id}` : t('common.history.unknown'))}
           {value.origin_deleted ? (
-            <span className="nb-badge nb-badge--plain">{t('common.history.deleted')}</span>
+            <span className="nb-badge nb-badge--plain" title={t('common.history.deleted')}>
+              {t('common.history.deletedBadge')}
+            </span>
           ) : null}
         </span>
         <span className="nb-sub">
@@ -53,7 +55,6 @@ export function LogOriginIdentity({
           {available ? (
             <>
               {' '}
-              ·{' '}
               <Link
                 state={linkState}
                 to={withLogContext(

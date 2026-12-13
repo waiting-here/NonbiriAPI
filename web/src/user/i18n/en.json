@@ -158,6 +158,7 @@
       "announcementsTab": "Announcements",
       "workspaceNav": {
         "label": "Steward modules",
+        "tools": "Tools",
         "bindingPresets": "Binding presets",
         "endpoints": "Upstream endpoints",
         "endpointPolicies": "Endpoint policies",
