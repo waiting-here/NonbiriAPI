@@ -383,6 +383,11 @@ async function riskEvidence(page: Page, sustained = true) {
   const f = fixture();
   const group = page.getByRole('tablist', { name: 'Abuse audit', exact: true });
   await group.getByRole('tab', { name: 'Account review', exact: true }).click();
+  const options = page.getByRole('button', { name: 'Filters, history and site-wide scan' });
+  if (await options.isVisible()) {
+    await expect(options).toHaveAttribute('aria-expanded', 'false');
+    await options.click();
+  }
   await page.getByLabel('Risk filter').selectOption('rpm');
   await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();
@@ -402,6 +407,10 @@ async function riskEvidence(page: Page, sustained = true) {
   );
   await expect(card.locator('.review-mark').first()).toContainText(sustained ? '5 min' : '0 min');
   await expect(card.getByText(sustained ? '5 / 0' : '0 / 5', { exact: true })).toBeVisible();
+  const reviewTable = page.locator('.review-accounts');
+  await expect
+    .poll(() => reviewTable.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
   const listURL = page.url();
   await card.getByRole('button', { name: 'Inspect', exact: true }).click();
   await expect(page.getByText('Minute observations', { exact: true })).toBeVisible();
@@ -996,6 +1005,22 @@ test('audit presentation keeps folds, role tabs and mobile content within the vi
         for (const width of [1440, 768, 390]) {
           await page.setViewportSize({ width, height: 900 });
           await noOverflow(page);
+          if (path === '/abuse-audit') {
+            const tabs = page.getByRole('tablist', { name: 'Abuse audit', exact: true });
+            await expect
+              .poll(() => tabs.evaluate((el) => el.scrollWidth - el.clientWidth))
+              .toBeLessThanOrEqual(1);
+            if (width === 390) {
+              const button = page.getByRole('button', {
+                name: 'Filters, history and site-wide scan',
+              });
+              await expect(button).toBeVisible();
+              await expect(page.getByLabel('Risk filter')).toBeHidden();
+              await button.click();
+              await expect(page.getByLabel('Risk filter')).toBeVisible();
+              await button.click();
+            }
+          }
           if (width < 1024)
             await expect
               .poll(() =>

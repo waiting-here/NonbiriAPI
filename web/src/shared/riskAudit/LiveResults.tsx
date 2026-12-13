@@ -6,7 +6,8 @@ import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { formatCount } from '@shared/utils/formatNumber';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { riskAPI, type Page, type Filters } from './api';
-import { ReviewFilters } from './ReviewFilters';
+import { ReviewFilters, ReviewOptions } from './ReviewFilters';
+import { kindLabel } from './reviewScope';
 import { clearSelection, setWindow, usageSignal, type ReviewSearch } from './auditWindow';
 import { riskCopy } from './copy';
 import type { TaskProps } from './TaskScans';
@@ -81,17 +82,21 @@ export function LiveResults<T>({
     <div className="nb-stack">
       {!canManage && (
         <Card className="review-controls">
-          <ReviewFilters
-            role={role}
-            kind={kind}
-            filters={filters}
-            signal={signal}
-            label={t('common.search')}
-            onSubmit={search}
-            onReset={() => search({ kind: 'total', signal: kind === 'users' ? 'any' : undefined })}
-          />
-          {kind === 'users' && <small>{t('common.auditReview.usageHint')}</small>}
-          <small>{t('common.auditReview.direct')}</small>
+          <ReviewOptions kind={kind} canManage={false}>
+            <ReviewFilters
+              role={role}
+              kind={kind}
+              filters={filters}
+              signal={signal}
+              label={t('common.search')}
+              onSubmit={search}
+              onReset={() =>
+                search({ kind: 'total', signal: kind === 'users' ? 'any' : undefined })
+              }
+            />
+            {kind === 'users' && <small>{t('common.auditReview.usageHint')}</small>}
+            <small>{t('common.auditReview.direct')}</small>
+          </ReviewOptions>
         </Card>
       )}
       {results.error ? (
@@ -108,12 +113,24 @@ export function LiveResults<T>({
                   count: data.items.length,
                 })}
               </strong>
-              <span>
-                {stamp(data.from)} – {stamp(data.to)}
+              <span className="review-time-range">
+                <span>{stamp(data.from)}</span> – <span>{stamp(data.to)}</span>
               </span>
               {data.scanned > 0 && (
                 <span>
                   {t('common.auditScans.examinedCandidates')} {formatCount(data.scanned).display}
+                </span>
+              )}
+              {kind === 'users' && (
+                <span className="review-live-scope">
+                  {kindLabel(filters.kind ?? 'total', c)} ·{' '}
+                  {signal === 'any'
+                    ? t('common.auditReview.any')
+                    : signal === 'rpm'
+                      ? c.rpm
+                      : signal === 'concurrency'
+                        ? c.concurrency
+                        : t('common.auditScans.allUsers')}
                 </span>
               )}
               <span className="nb-muted">

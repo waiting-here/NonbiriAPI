@@ -1339,7 +1339,7 @@
     },
     "riskAudit": {
       "title": "Abuse audit",
-      "description": "Review recent usage, related accounts and the requests behind each match. These are leads for manual review.",
+      "description": "Check usage and related accounts against the original requests. These are leads for manual review.",
       "caveat": "Clients can change their name and headers, and proxies can rewrite them. A match alone cannot establish identity or prove misuse.",
       "comparisonHelp": "Compare samples from the same time range and model. A cluster near 125 seconds may reflect a CDN timeout. Generic SDK names, shared limits, mixed clients, and a 200 SPA response do not establish misuse.",
       "users": "Account review",
@@ -1493,6 +1493,8 @@
       "confirmAutoBan": "Enable automatic bans for this rule"
     },
     "auditReview": {
+      "options": "Filters, history and site-wide scan",
+      "filter": "Filter accounts",
       "any": "Either usage signal",
       "latest": "Last search",
       "usageHint": "Durations show the longest streak. Call type filters the counts. Both signals always use total account usage.",

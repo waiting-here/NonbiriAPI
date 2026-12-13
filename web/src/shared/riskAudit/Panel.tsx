@@ -254,6 +254,7 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
         <PageHeader title={c.title} description={c.description} back={previous ?? undefined} />
       )}
       <Tabs<PrimaryTab>
+        className="nb-tabs review-tabs"
         label={c.title}
         value={associationTab ? 'associations' : (tab as PrimaryTab)}
         tabs={tabs.map((value) => ({
@@ -266,6 +267,7 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
       />
       {associationTab && !selectedUser && (
         <Tabs<Tab>
+          className="nb-tabs review-tabs"
           label={t('common.audit.associations')}
           value={tab}
           tabs={associationTabs.map((value) => ({

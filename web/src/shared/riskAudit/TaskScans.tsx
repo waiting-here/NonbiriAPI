@@ -11,7 +11,7 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { riskAPI, type Filters, type RiskRole, type TaskKind, type TaskScan } from './api';
 import { scanReasonKey } from './scanReason';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { ReviewFilters } from './ReviewFilters';
+import { ReviewFilters, ReviewOptions } from './ReviewFilters';
 import {
   clearSelection,
   selectTask,
@@ -180,53 +180,57 @@ function SavedResults<T>(props: TaskProps<T>) {
   return (
     <div className="nb-stack review-workspace">
       <Card className="review-controls">
-        <div className="review-section-line">
-          <h2>{titles[kind]}</h2>
-          {visible.length > 0 && (
-            <Field label={t('common.auditScans.recentScans')} size="medium">
-              {(field) => (
-                <select
-                  {...field}
-                  value={id}
-                  disabled={busy}
-                  onChange={(event) => {
-                    const item = visible.find((v) => v.id === event.target.value);
-                    if (item) select(item);
-                  }}
-                >
-                  <option value="" disabled>
-                    {t('common.auditScans.chooseAScan')}
-                  </option>
-                  {visible.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {statuses[item.state]} · {frozenLabel(item)} · {item.matched}
+        <ReviewOptions kind={kind} canManage>
+          <div className="review-section-line">
+            <h2>{titles[kind]}</h2>
+            {visible.length > 0 && (
+              <Field label={t('common.auditScans.recentScans')} size="medium">
+                {(field) => (
+                  <select
+                    {...field}
+                    value={id}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const item = visible.find((v) => v.id === event.target.value);
+                      if (item) select(item);
+                    }}
+                  >
+                    <option value="" disabled>
+                      {t('common.auditScans.chooseAScan')}
                     </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-          )}
-        </div>
-        <ReviewFilters
-          kind={kind}
-          role={role}
-          filters={filters}
-          signal={signal}
-          label={
-            start.isPending ? t('common.auditScans.starting') : t('common.auditScans.startNewScan')
-          }
-          disabled={busy || blocked}
-          onSubmit={(search) => start.mutate(search)}
-          onReset={() =>
-            setParams((previous) => {
-              const p = new URLSearchParams(previous);
-              clearSelection(p, kind);
-              setWindow(p, { kind: 'total', signal: kind === 'users' ? 'any' : undefined });
-              return p;
-            })
-          }
-        />
-        {kind === 'users' && <small>{t('common.auditReview.usageHint')}</small>}
+                    {visible.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {statuses[item.state]} · {frozenLabel(item)} · {item.matched}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+          </div>
+          <ReviewFilters
+            kind={kind}
+            role={role}
+            filters={filters}
+            signal={signal}
+            label={
+              start.isPending
+                ? t('common.auditScans.starting')
+                : t('common.auditScans.startNewScan')
+            }
+            disabled={busy || blocked}
+            onSubmit={(search) => start.mutate(search)}
+            onReset={() =>
+              setParams((previous) => {
+                const p = new URLSearchParams(previous);
+                clearSelection(p, kind);
+                setWindow(p, { kind: 'total', signal: kind === 'users' ? 'any' : undefined });
+                return p;
+              })
+            }
+          />
+          {kind === 'users' && <small>{t('common.auditReview.usageHint')}</small>}
+        </ReviewOptions>
         {kind === 'client_hits' && (
           <small>{t('common.auditScans.scanRequestsUsingTheCurrentFiltersAnd')}</small>
         )}

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
@@ -8,6 +8,39 @@ import { createTimeDraft, timeDraftValue } from '@shared/time';
 import { riskCopy } from './copy';
 import type { Filters, RiskRole, TaskKind } from './api';
 import { usageSignal, type ReviewSearch, type UsageSignal } from './auditWindow';
+
+// On a phone let reviewers see the current results before the search form.
+// Keep controls mounted, including unsent changes, when the width changes.
+export function ReviewOptions({
+  kind,
+  canManage,
+  children,
+}: {
+  kind: TaskKind;
+  canManage: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const { t } = useTranslation();
+  if (kind !== 'users') return children;
+  return (
+    <>
+      <button
+        type="button"
+        aria-controls={id}
+        aria-expanded={open}
+        className="nb-btn nb-btn--secondary review-options-toggle"
+        onClick={() => setOpen(!open)}
+      >
+        {t(canManage ? 'common.auditReview.options' : 'common.auditReview.filter')}
+      </button>
+      <div className="review-options" id={id}>
+        {children}
+      </div>
+    </>
+  );
+}
 
 function draftFor(filters: Filters, signal: UsageSignal) {
   const now = Math.floor(Date.now() / 1000);
