@@ -212,6 +212,18 @@ func TestSharedBrowserMembersPaginationAndCurrentMembership(t *testing.T) {
 		t.Fatal("search truncated to preview", matched, err)
 	}
 
+	if matched.Items[0].MemberPosition != 0 {
+		t.Fatal("a name search must not claim to identify the member")
+	}
+	exact, err := f.repository.SharedBrowsers(t.Context(), actor, 1, 10, BrowserGroupFilter{UserID: hiddenID})
+	if err != nil || len(exact.Items) != 1 || exact.Items[0].MemberPosition != 103 {
+		t.Fatal("member outside preview and first page", exact, err)
+	}
+	pageNumber := int64((exact.Items[0].MemberPosition-1)/20 + 1)
+	placed, err := f.repository.SharedBrowserMembers(t.Context(), actor, digest, pageNumber, 20)
+	if err != nil || placed.Page != "6" || len(placed.Associations) != 3 || placed.Associations[2].UserID != hiddenID {
+		t.Fatal("did not land on the selected member", placed, err)
+	}
 	for i := 1; i < len(last.Associations); i++ {
 		if last.Associations[i-1].UserID >= last.Associations[i].UserID {
 			t.Fatal("unstable member ordering")
@@ -433,7 +445,7 @@ func TestSharedBrowserAccountLinkDoesNotMatchDigitsInOtherNames(t *testing.T) {
 	}
 	for _, filter := range []string{"user_id=" + id, "user_id=" + id + "&q=Harbor", "user_id=" + id + "&sort=active&lookback_hours=24&min_users=2"} {
 		page := query(filter)
-		if page.TotalItems != "1" || len(page.Items) != 1 || page.Items[0].BrowserID != a || len(page.Items[0].Preview) != 3 {
+		if page.TotalItems != "1" || len(page.Items) != 1 || page.Items[0].BrowserID != a || len(page.Items[0].Preview) != 3 || page.Items[0].MemberPosition != 1 {
 			t.Fatal(filter, page)
 		}
 	}

@@ -22,12 +22,13 @@ type BrowserAssociation struct {
 }
 
 type SharedBrowser struct {
-	BrowserID string               `json:"browser_id"`
-	Users     int                  `json:"users"`
-	FirstSeen int64                `json:"first_seen"`
-	LastAdded int64                `json:"last_added"`
-	LastSeen  int64                `json:"last_seen"`
-	Preview   []BrowserAssociation `json:"preview"`
+	BrowserID      string               `json:"browser_id"`
+	Users          int                  `json:"users"`
+	FirstSeen      int64                `json:"first_seen"`
+	LastAdded      int64                `json:"last_added"`
+	LastSeen       int64                `json:"last_seen"`
+	Preview        []BrowserAssociation `json:"preview"`
+	MemberPosition int                  `json:"member_position,omitempty"`
 }
 
 type browserPage = Page[SharedBrowser]
@@ -171,13 +172,21 @@ func (r *Repository) SharedBrowsers(ctx context.Context, actor Actor, number int
 	if total == 0 {
 		return page, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT b.browser_digest,COUNT(*),MIN(b.first_seen),MAX(b.first_seen),MAX(b.last_seen)`+groups+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, size, (number-1)*int64(size))...)
+	// Members are paged in ascending site ID order. The exact filter below
+	// guarantees membership. Count through the selected ID with the other
+	// aggregates, without ranking or loading the rest of a large group.
+	position := "0"
+	if filter.UserID != 0 {
+		position = "COUNT(*) FILTER (WHERE b.user_id<=?)"
+		args = append([]any{filter.UserID}, args...)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT b.browser_digest,COUNT(*),MIN(b.first_seen),MAX(b.first_seen),MAX(b.last_seen),`+position+groups+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, size, (number-1)*int64(size))...)
 	if err != nil {
 		return page, ErrUnavailable
 	}
 	for rows.Next() {
 		var item SharedBrowser
-		if err = rows.Scan(&item.BrowserID, &item.Users, &item.FirstSeen, &item.LastAdded, &item.LastSeen); err != nil {
+		if err = rows.Scan(&item.BrowserID, &item.Users, &item.FirstSeen, &item.LastAdded, &item.LastSeen, &item.MemberPosition); err != nil {
 			rows.Close()
 			return page, ErrUnavailable
 		}

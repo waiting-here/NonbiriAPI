@@ -602,7 +602,11 @@ opaque `browser_id`, integer `users`, Unix-second `first_seen,last_added,last_se
 and a `preview` of up to three accounts. The preview orders members by their own
 first observation descending, then site user ID ascending. `last_added` is the
 latest first observation among current members. The join-time window and search
-keep earlier peers in both the summary and detail.
+keep earlier peers in both the summary and detail. With an exact `user_id`
+filter, each group includes `member_position`, the one-based integer position
+of that account in the detail list at the time of this query. Use it to open
+the correct page, then match the actual ID. Membership may have changed
+between these two reads.
 
 The detail route accepts only pagination parameters and returns
 `browser_id,users,first_seen,last_added,last_seen,associations,page,page_size,total_items,total_pages,can_read_users`.
