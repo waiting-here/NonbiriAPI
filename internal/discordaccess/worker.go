@@ -42,7 +42,7 @@ func (s *Service) Run(ctx context.Context) {
 			go func() {
 				defer close(finished)
 				s.gap(session)
-				if err := s.bot.Run(session, func(e discordbot.Event) { s.handle(session, e) }); err != nil && !errors.Is(err, context.Canceled) {
+				if err := s.bot.Run(session, func(e discordbot.Event) { s.handle(session, cfg, e) }); err != nil && !errors.Is(err, context.Canceled) {
 					slog.Warn("Discord member events unavailable; check the bot token and Server Members Intent")
 				}
 				s.connected.Store(false)
@@ -81,7 +81,11 @@ func (s *Service) gap(ctx context.Context) {
 	logFailure(rows.Err())
 }
 
-func (s *Service) handle(ctx context.Context, e discordbot.Event) {
+func (s *Service) handle(ctx context.Context, p *settings, e discordbot.Event) {
+	// A retiring Gateway must not interpret a late event under a new rule.
+	if s.policy.Load().checksVersion != p.checksVersion {
+		return
+	}
 	switch e.Kind {
 	case "connected":
 		s.connected.Store(true)
@@ -95,7 +99,6 @@ func (s *Service) handle(ctx context.Context, e discordbot.Event) {
 	}
 	// Discord sends member events for the entire bot, not a selected server.
 	// Drop unrelated events before looking up or retaining any member data.
-	p := s.policy.Load()
 	i := slices.IndexFunc(p.servers, func(g discordgate.Guild) bool { return g.ID == e.GuildID && g.Mode == "events" })
 	if i < 0 {
 		return
@@ -111,7 +114,7 @@ func (s *Service) handle(ctx context.Context, e discordbot.Event) {
 			return
 		}
 		if e.Kind == "role_deleted" {
-			s.cacheGuild(p, e.GuildID, nil, nil)
+			s.roleDeleted(p, e.GuildID, e.RoleID)
 		} else {
 			s.cacheGuild(p, e.GuildID, nil, discordbot.ErrUnavailable)
 		}
@@ -152,7 +155,7 @@ func (s *Service) Status(ctx context.Context, guildID string) (Status, error) {
 	}
 	s.mu.Lock()
 	for _, g := range s.policy.Load().servers {
-		if s.failedGuild[g.ID] {
+		if s.failedGuild[g.ID] || len(s.catalog[g.ID].missing) > 0 {
 			r.UnavailableGuilds = append(r.UnavailableGuilds, g.ID)
 		}
 	}

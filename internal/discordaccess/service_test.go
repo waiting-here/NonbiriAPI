@@ -136,13 +136,13 @@ func TestEventsAndDelayedResponses(t *testing.T) {
 	expect(t, s, "")
 	drop := discordbot.Event{Kind: "member", GuildID: "1", UserID: "100"}
 	*now = now.Add(time.Second)
-	s.handle(ctx, drop)
+	s.handle(ctx, s.policy.Load(), drop)
 	expect(t, s, "frozen")
 	s.Record(ctx, 10, "100", raw, m, older)
 	expect(t, s, "frozen")
 	*now = now.Add(time.Second)
 	drop.Member = discordbot.Member{Present: true, Roles: []string{"9", "37"}}
-	s.handle(ctx, drop)
+	s.handle(ctx, s.policy.Load(), drop)
 	expect(t, s, "")
 	current, err := load(ctx, s.read, 10)
 	if err != nil || strings.Contains(current.facts, "\"37\"") {
@@ -246,12 +246,12 @@ func TestGapRechecksBeforeNormalIntervalAndDoesNotTreatDeletedRoleAsLoss(t *test
 		t.Fatal(b.calls.Load())
 	}
 	*now = now.Add(time.Second)
-	s.handle(ctx, discordbot.Event{Kind: "role_deleted", GuildID: "1", RoleID: "9"})
+	s.handle(ctx, s.policy.Load(), discordbot.Event{Kind: "role_deleted", GuildID: "1", RoleID: "9"})
 	s.Record(ctx, 10, "100", raw, map[string]discordgate.Member{"1": {Present: true}}, *now)
 	expect(t, s, "")
-	s.handle(ctx, discordbot.Event{Kind: "member", GuildID: "1", UserID: "100", Member: discordbot.Member{Present: true}})
+	s.handle(ctx, s.policy.Load(), discordbot.Event{Kind: "member", GuildID: "1", UserID: "100", Member: discordbot.Member{Present: true}})
 	expect(t, s, "")
-	s.handle(ctx, discordbot.Event{Kind: "member", GuildID: "1", UserID: "100"})
+	s.handle(ctx, s.policy.Load(), discordbot.Event{Kind: "member", GuildID: "1", UserID: "100"})
 	expect(t, s, "frozen")
 }
 

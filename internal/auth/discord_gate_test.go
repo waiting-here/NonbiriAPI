@@ -154,6 +154,28 @@ func TestDiscordGateExemptionNeverAppliesToNewRegistration(t *testing.T) {
 	}
 }
 
+func TestDiscordGateLoginUsesOnlyVerifiableRoles(t *testing.T) {
+	f := newRuntimeFixture(t, func(cfg *RuntimeConfig) {
+		cfg.DiscordUnavailableRoles = func(string) []string { return []string{"7"} }
+	})
+	const raw = `{"guilds":[{"id":"1","mode":"query","roles":[{"id":"7"},{"id":"9"}]}],"enforcement":"enforce",
+		"rule":{"op":"any","children":[{"op":"role","guild_id":"1","role_id":"7"},{"op":"role","guild_id":"1","role_id":"9"}]}}`
+	if _, err := f.store.DB().Exec("UPDATE site_config SET value=? WHERE key=?", raw, discordgate.ConfigKey); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		role string
+		want discordgate.Result
+	}{{"9", discordgate.Allow}, {"7", discordgate.Unknown}, {"42", discordgate.Unknown}} {
+		proof := f.runtime.loginMembership(t.Context(), DiscordLogin{Identity: DiscordIdentity{ID: "100"}, GuildMember: func(context.Context, string) (GuildMember, error) {
+			return GuildMember{Roles: []string{tc.role}}, nil
+		}})
+		if proof == nil || proof.policy.Evaluate(proof.members) != tc.want || proof.policy.Evaluate(proof.policy.FilterMembers(proof.members)) != tc.want {
+			t.Fatalf("unexpected membership result for role %s", tc.role)
+		}
+	}
+}
+
 func TestDiscordGateStrictUnavailableAndExemptInvalidIdentity(t *testing.T) {
 	f := newRuntimeFixture(t, nil)
 	loginUser(t, f, "initial", "")

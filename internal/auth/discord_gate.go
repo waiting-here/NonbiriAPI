@@ -46,12 +46,13 @@ func (r *Runtime) loginMembership(ctx context.Context, login DiscordLogin) *disc
 			return
 		}
 		present := member.Roles != nil || member.Nick != "" || member.Avatar != ""
-		if present && proof.policy.Enforcement == "enforce" && r.discordRoleUnavailable != nil && r.discordRoleUnavailable(id) {
-			return
+		var unknown []string
+		if present && proof.policy.Enforcement == "enforce" && r.discordUnavailableRoles != nil {
+			unknown = r.discordUnavailableRoles(id)
 		}
 		member.Avatar = dereference(discordGuildAvatarURL(id, login.Identity.ID, member.Avatar))
 		mu.Lock()
-		proof.members[id] = discordgate.Member{Present: present, Roles: member.Roles}
+		proof.members[id] = discordgate.Member{Present: present, Roles: member.Roles, UnknownRoles: unknown}
 		if present {
 			proof.profiles[id] = member
 		}

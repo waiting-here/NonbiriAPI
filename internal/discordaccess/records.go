@@ -15,6 +15,7 @@ type fact struct {
 	At    int64  `json:"at"`
 	Scope string `json:"scope"`
 	Retry bool   `json:"retry,omitempty"`
+	Login bool   `json:"login,omitempty"`
 }
 
 type observations map[string]fact
@@ -78,8 +79,8 @@ func (s *Service) merge(ctx context.Context, p *settings, id int64, discordID st
 		return err
 	}
 	defer tx.Rollback()
-	var matches bool
-	if err = tx.QueryRowContext(ctx, "SELECT value=? FROM site_config WHERE key=?", p.raw, discordgate.ConfigKey).Scan(&matches); err != nil || !matches {
+	var rawRule string
+	if err = tx.QueryRowContext(ctx, "SELECT value FROM site_config WHERE key=?", discordgate.ConfigKey).Scan(&rawRule); err != nil || s.policy.Load().checksVersion != p.checksVersion || !p.accepts(rawRule) {
 		return err
 	}
 	c, err := load(ctx, tx, id)
@@ -102,9 +103,18 @@ func (s *Service) merge(ctx context.Context, p *settings, id int64, discordID st
 	}
 	members := make(map[string]discordgate.Member, len(updates))
 	for gid, v := range updates {
-		if v.At > saved[gid].At {
-			members[gid] = v.Member
+		if v.At <= saved[gid].At {
+			continue
 		}
+		if v.Present {
+			missing := s.UnavailableRoles(gid)
+			if !p.usable(gid, missing) {
+				// No new evidence. Keep the last check and its original expiry.
+				continue
+			}
+			v.UnknownRoles = append(missing, v.UnknownRoles...)
+		}
+		members[gid] = v.Member
 	}
 	for gid, m := range p.FilterMembers(members) {
 		v := updates[gid]
@@ -129,15 +139,12 @@ func (s *Service) merge(ctx context.Context, p *settings, id int64, discordID st
 
 func (s *Service) Record(ctx context.Context, id int64, discordID, raw string, members map[string]discordgate.Member, started time.Time) {
 	p := s.policy.Load()
-	if !p.active || p.raw != raw {
+	if !p.active || !p.accepts(raw) {
 		return
 	}
 	updates := observations{}
 	for gid, m := range members {
-		if m.Present && s.RoleUnavailable(gid) {
-			continue
-		}
-		updates[gid] = fact{Member: m, At: started.UnixNano(), Scope: p.scope[gid]}
+		updates[gid] = fact{Member: m, At: started.UnixNano(), Scope: p.scope[gid], Login: true}
 	}
 	logFailure(s.merge(ctx, p, id, discordID, updates, time.Minute))
 }

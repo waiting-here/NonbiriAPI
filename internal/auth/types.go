@@ -99,8 +99,8 @@ type MaintenanceGate interface {
 type DiscordVerified func(ctx context.Context, userID int64, discordID, policy string, members map[string]discordgate.Member, started time.Time)
 
 type RuntimeConfig struct {
-	DiscordRoleUnavailable func(string) bool
-	OnDiscordVerified      DiscordVerified
+	DiscordUnavailableRoles func(string) []string
+	OnDiscordVerified       DiscordVerified
 	// DiscordAccess returns an empty string for normal access, "frozen" for
 	// a confirmed restriction, or "unavailable" when a check cannot finish.
 	DiscordAccess        func(context.Context, int64) string

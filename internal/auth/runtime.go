@@ -32,7 +32,7 @@ var adminCredentialPurpose = []byte("NonbiriAPI/admin-session-credential-generat
 
 type Runtime struct {
 	discordAccess                     func(context.Context, int64) string
-	discordRoleUnavailable            func(string) bool
+	discordUnavailableRoles           func(string) []string
 	onDiscordVerified                 DiscordVerified
 	db                                *sql.DB
 	managementLog                     *managementlog.Service
@@ -164,7 +164,7 @@ func NewRuntime(c RuntimeConfig) (*Runtime, error) {
 	if now == nil {
 		now = time.Now
 	}
-	r := &Runtime{discordAccess: c.DiscordAccess, onDiscordVerified: c.OnDiscordVerified, discordRoleUnavailable: c.DiscordRoleUnavailable, db: c.Store.DB(), readDB: c.Store.ReadDB(), provider: c.Provider, clientID: c.DiscordClientID, redirectURI: redirect, siteOrigin: origin, adminUsername: c.AdminUsername, adminPassword: newAdminPasswordVerifier(c.AdminPassword), adminCredentialGeneration: generation, authorizer: c.Authorizer, maintenance: c.Maintenance, states: states, elevation: elev, oauthThrottle: oauthThrottle, adminThrottle: adminThrottle, now: now, idleTTL: idle, absoluteTTL: absolute, userMux: http.NewServeMux(), adminMux: http.NewServeMux(), routes: make(map[string]struct{})}
+	r := &Runtime{discordAccess: c.DiscordAccess, onDiscordVerified: c.OnDiscordVerified, discordUnavailableRoles: c.DiscordUnavailableRoles, db: c.Store.DB(), readDB: c.Store.ReadDB(), provider: c.Provider, clientID: c.DiscordClientID, redirectURI: redirect, siteOrigin: origin, adminUsername: c.AdminUsername, adminPassword: newAdminPasswordVerifier(c.AdminPassword), adminCredentialGeneration: generation, authorizer: c.Authorizer, maintenance: c.Maintenance, states: states, elevation: elev, oauthThrottle: oauthThrottle, adminThrottle: adminThrottle, now: now, idleTTL: idle, absoluteTTL: absolute, userMux: http.NewServeMux(), adminMux: http.NewServeMux(), routes: make(map[string]struct{})}
 	var codecOK bool
 	r.mfaCodec, codecOK = c.CredentialKeyDeriver.(secret.AccountMFACodec)
 	if !codecOK {

@@ -270,19 +270,19 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 		return nil, fmt.Errorf("create Discord authentication provider: %w", err)
 	}
 	authRuntime, err = auth.NewRuntime(auth.RuntimeConfig{
-		Store:                  store,
-		Provider:               discordProvider,
-		DiscordAccess:          access.Access,
-		DiscordRoleUnavailable: access.RoleUnavailable,
-		OnDiscordVerified:      access.Record,
-		DiscordClientID:        cfg.DiscordClientID,
-		UserSiteBaseURL:        cfg.SiteBaseURL,
-		AdminUsername:          cfg.AdminUsername,
-		AdminPassword:          cfg.AdminPassword,
-		CredentialKeyDeriver:   vault,
-		Authorizer:             authorizer,
-		Maintenance:            gate,
-		Elevation:              elevationManager,
+		Store:                   store,
+		Provider:                discordProvider,
+		DiscordAccess:           access.Access,
+		DiscordUnavailableRoles: access.UnavailableRoles,
+		OnDiscordVerified:       access.Record,
+		DiscordClientID:         cfg.DiscordClientID,
+		UserSiteBaseURL:         cfg.SiteBaseURL,
+		AdminUsername:           cfg.AdminUsername,
+		AdminPassword:           cfg.AdminPassword,
+		CredentialKeyDeriver:    vault,
+		Authorizer:              authorizer,
+		Maintenance:             gate,
+		Elevation:               elevationManager,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create authentication runtime: %w", err)

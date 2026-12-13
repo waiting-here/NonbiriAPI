@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/discordaccess"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
@@ -123,10 +125,10 @@ func (repository *SiteConfigRepository) PatchSiteConfigBatch(ctx context.Context
 		return SiteConfigMutationResult{}, ErrSiteConfigConflict
 	}
 	stored, err := readKnownSiteConfigRows(ctx, tx)
-	previousRule := stored[KeyDiscordAccessRules]
 	if err != nil {
 		return SiteConfigMutationResult{}, err
 	}
+	previousRule := stored[KeyDiscordAccessRules]
 	changed := make([]string, 0, len(keys))
 	for _, key := range keys {
 		patch := patches[key]
@@ -180,7 +182,7 @@ func (repository *SiteConfigRepository) PatchSiteConfigBatch(ctx context.Context
 				}
 			}
 			if key == KeyDiscordAccessRules {
-				if err := resetDiscordChecks(ctx, tx, previousRule, patch.stored); err != nil {
+				if err := discordaccess.ReconcileRules(ctx, tx, previousRule, patch.stored, time.Unix(now, 0)); err != nil {
 					return SiteConfigMutationResult{}, err
 				}
 			}

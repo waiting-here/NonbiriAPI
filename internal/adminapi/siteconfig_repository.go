@@ -14,7 +14,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
-	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
+	"github.com/waiting-here/NonbiriAPI/internal/discordaccess"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	moderncsqlite "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
@@ -305,7 +305,7 @@ func (repository *SiteConfigRepository) PatchSiteConfig(ctx context.Context, inp
 		}
 	}
 	if input.Key == KeyDiscordAccessRules {
-		if err := resetDiscordChecks(ctx, tx, previousRule, patch.stored); err != nil {
+		if err := discordaccess.ReconcileRules(ctx, tx, previousRule, patch.stored, time.Unix(decisionNow, 0)); err != nil {
 			return SiteConfigMutationResult{}, err
 		}
 	}
@@ -514,30 +514,8 @@ func sqliteBusy(err error) bool {
 	return code == 5 || code == 6
 }
 
-// Rule edits and pending requests share the same commit. Removing continuous
-// checks also removes membership facts no longer needed by the instance.
+// Accounts that just lost a global exemption need a fresh check on use.
 func recheckInheritedUsers(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, "UPDATE discord_access_checks SET next_check=0 WHERE next_check<>0 AND user_id IN (SELECT id FROM users WHERE discord_gate_policy='inherit')")
-	return err
-}
-
-func resetDiscordChecks(ctx context.Context, tx *sql.Tx, previous, raw string) error {
-	query := "DELETE FROM discord_access_checks"
-	if raw != "" {
-		p, err := discordgate.Parse(raw)
-		if err != nil {
-			return err
-		}
-		if old, err := discordgate.Parse(previous); err == nil && p.SameChecks(old) {
-			return nil
-		}
-		for _, g := range p.ReferencedGuilds() {
-			if g.Mode != "login" {
-				query = "UPDATE discord_access_checks SET next_check=0 WHERE next_check<>0"
-				break
-			}
-		}
-	}
-	_, err := tx.ExecContext(ctx, query)
 	return err
 }

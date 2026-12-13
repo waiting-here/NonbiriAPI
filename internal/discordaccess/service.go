@@ -28,17 +28,22 @@ type Bot interface {
 
 type settings struct {
 	discordgate.Policy
-	revision int64
-	raw      string
-	active   bool
-	events   bool
-	servers  []discordgate.Guild
-	scope    map[string]string
-	roles    map[string][]string
+	revision      int64
+	checksVersion int64
+	raw           string
+	active        bool
+	events        bool
+	servers       []discordgate.Guild
+	scope         map[string]string
+	roles         map[string][]string
+	member        map[string]bool
 }
 
 func parse(raw string, revision int64) (*settings, error) {
-	p := &settings{raw: raw, revision: revision, scope: make(map[string]string), roles: make(map[string][]string)}
+	p := &settings{
+		raw: raw, revision: revision, checksVersion: revision,
+		scope: make(map[string]string), roles: make(map[string][]string), member: make(map[string]bool),
+	}
 	if raw == "" {
 		return p, nil
 	}
@@ -56,8 +61,12 @@ func parse(raw string, revision int64) (*settings, error) {
 		var ids []string
 		var visit func(discordgate.Node)
 		visit = func(n discordgate.Node) {
-			if n.Op == "role" && n.GuildID == g.ID && n.RoleID != g.ID {
-				ids = append(ids, n.RoleID)
+			if n.GuildID == g.ID {
+				if n.Op == "member" || n.RoleID == g.ID {
+					p.member[g.ID] = true
+				} else if n.Op == "role" {
+					ids = append(ids, n.RoleID)
+				}
 			}
 			for _, child := range n.Children {
 				visit(child)
@@ -70,6 +79,16 @@ func parse(raw string, revision int64) (*settings, error) {
 		p.scope[g.ID] = hex.EncodeToString(h[:])
 	}
 	return p, nil
+}
+
+// A label edit or a switch between observation and enforcement does not
+// change what an in-flight response proves.
+func (p *settings) accepts(raw string) bool {
+	if p.raw == raw {
+		return true
+	}
+	other, err := discordgate.Parse(raw)
+	return err == nil && p.SameChecks(other)
 }
 
 type flight struct {
@@ -120,25 +139,24 @@ func (s *Service) Configure(raw string, revision int64) {
 	if err != nil {
 		return
 	}
-	for {
-		prev := s.policy.Load()
-		if prev.revision >= revision {
-			return
-		}
-		if s.policy.CompareAndSwap(prev, next) {
-			if prev.raw != raw && !prev.SameChecks(next.Policy) {
-				s.mu.Lock()
-				clear(s.catalog)
-				clear(s.failedGuild)
-				s.retryAt.Store(0)
-				s.mu.Unlock()
-				select {
-				case s.changed <- struct{}{}:
-				default:
-				}
-			}
-			return
-		}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev := s.policy.Load()
+	if prev.revision >= revision {
+		return
+	}
+	if prev.raw == raw || prev.SameChecks(next.Policy) {
+		next.checksVersion = prev.checksVersion
+		s.policy.Store(next)
+		return
+	}
+	s.policy.Store(next)
+	clear(s.catalog)
+	clear(s.failedGuild)
+	s.retryAt.Store(0)
+	select {
+	case s.changed <- struct{}{}:
+	default:
 	}
 }
 
@@ -234,7 +252,7 @@ func (s *Service) Access(ctx context.Context, id int64) string {
 	if !current.active {
 		return ""
 	}
-	if current.raw != p.raw {
+	if current.checksVersion != p.checksVersion {
 		return restriction(current, "unavailable")
 	}
 	return restriction(current, c.status)
@@ -287,7 +305,8 @@ func (s *Service) refresh(ctx context.Context, id int64) (result error) {
 			continue
 		}
 		old, ok := facts[g.ID]
-		if ok && !old.Retry && old.Scope == p.scope[g.ID] && c.next != 0 && old.At > started.Add(-time.Duration(p.IntervalHours)*time.Hour).UnixNano() {
+		if ok && !old.Retry && old.Scope == p.scope[g.ID] && c.next != 0 &&
+			old.At > started.Add(-time.Duration(p.IntervalHours)*time.Hour).UnixNano() {
 			continue
 		}
 		if !s.guildUsable(lookup, p, g.ID) {
@@ -310,28 +329,34 @@ func (s *Service) refresh(ctx context.Context, id int64) (result error) {
 	return s.merge(ctx, p, c.id, c.discordID, updates, wait)
 }
 
-// Cache only the presence of the roles used by the rule, never the server's
-// full role catalog. Lack of access is different from losing a role.
-// RoleUnavailable only covers a confirmed invalid role. A failure
-// talking to the bot must not invalidate successful OAuth evidence.
-func (s *Service) RoleUnavailable(gid string) bool {
+// UnavailableRoles reports only role IDs known to be missing. A temporary
+// bot error must not invalidate independent OAuth evidence.
+func (s *Service) UnavailableRoles(gid string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.catalog[gid].missingRole
+	return slices.Clone(s.catalog[gid].missing)
 }
 
 type guildCatalog struct {
-	missingRole bool
-	valid       bool
-	until       time.Time
+	missing []string
+	valid   bool
+	until   time.Time
+}
+
+// A member lookup can still settle a different condition in this server.
+func (p *settings) usable(gid string, missing []string) bool {
+	return p.member[gid] || len(missing) < len(p.roles[gid])
 }
 
 func (s *Service) noteResult(p *settings, gid string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.policy.Load().raw != p.raw {
-		return
+	if s.policy.Load().checksVersion == p.checksVersion {
+		s.noteResultLocked(gid, err)
 	}
+}
+
+func (s *Service) noteResultLocked(gid string, err error) {
 	if err == nil {
 		delete(s.failedGuild, gid)
 		return
@@ -343,29 +368,46 @@ func (s *Service) noteResult(p *settings, gid string, err error) {
 	}
 }
 
+func (s *Service) roleDeleted(p *settings, gid, role string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.policy.Load().checksVersion != p.checksVersion {
+		return
+	}
+	c, known := s.catalog[gid]
+	if !slices.Contains(c.missing, role) {
+		c.missing = append(c.missing, role)
+	}
+	c.valid = (!known || c.valid) && p.usable(gid, c.missing)
+	c.until = s.now().Add(time.Minute)
+	s.catalog[gid] = c
+}
+
 func (s *Service) cacheGuild(p *settings, gid string, roles []discordbot.Role, err error) bool {
-	missingRole := false
+	var missing []string
 	if err == nil {
 		for _, id := range p.roles[gid] {
 			if !slices.ContainsFunc(roles, func(role discordbot.Role) bool { return id == role.ID }) {
-				missingRole = true
-				err = discordbot.ErrUnavailable
-				break
+				missing = append(missing, id)
 			}
 		}
 	}
-	ttl := 10 * time.Minute
-	if err != nil {
-		ttl = time.Minute
-	}
-	s.noteResult(p, gid, err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.policy.Load().raw != p.raw {
+	if s.policy.Load().checksVersion != p.checksVersion {
 		return false
 	}
-	s.catalog[gid] = guildCatalog{missingRole: missingRole, valid: err == nil, until: s.now().Add(ttl)}
-	return err == nil
+	s.noteResultLocked(gid, err)
+	ttl := 10 * time.Minute
+	if err != nil {
+		missing = s.catalog[gid].missing
+	}
+	if err != nil || len(missing) > 0 {
+		ttl = time.Minute
+	}
+	valid := err == nil && p.usable(gid, missing)
+	s.catalog[gid] = guildCatalog{missing: missing, valid: valid, until: s.now().Add(ttl)}
+	return valid
 }
 
 func (s *Service) guildUsable(ctx context.Context, p *settings, gid string) bool {

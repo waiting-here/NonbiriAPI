@@ -201,6 +201,8 @@ func (n Node) visit(fn func(Node)) {
 type Member struct {
 	Present bool     `json:"present"`
 	Roles   []string `json:"roles,omitempty"`
+	// A newly referenced or deleted role has no reliable membership result.
+	UnknownRoles []string `json:"unknown_roles,omitempty"`
 }
 
 // FilterMembers returns only facts referenced by this rule. A user may
@@ -214,8 +216,15 @@ func (p Policy) FilterMembers(members map[string]Member) map[string]Member {
 		}
 		kept := result[n.GuildID]
 		kept.Present = m.Present
-		if m.Present && n.Op == "role" && slices.Contains(m.Roles, n.RoleID) && !slices.Contains(kept.Roles, n.RoleID) {
-			kept.Roles = append(kept.Roles, n.RoleID)
+		if m.Present && n.Op == "role" && n.RoleID != n.GuildID {
+			switch {
+			case slices.Contains(m.UnknownRoles, n.RoleID):
+				if !slices.Contains(kept.UnknownRoles, n.RoleID) {
+					kept.UnknownRoles = append(kept.UnknownRoles, n.RoleID)
+				}
+			case slices.Contains(m.Roles, n.RoleID) && !slices.Contains(kept.Roles, n.RoleID):
+				kept.Roles = append(kept.Roles, n.RoleID)
+			}
 		}
 		result[n.GuildID] = kept
 	})
@@ -261,6 +270,9 @@ func (n Node) evaluate(members map[string]Member) Result {
 	case "member", "role":
 		m, known := members[n.GuildID]
 		if known {
+			if m.Present && n.Op == "role" && n.RoleID != n.GuildID && slices.Contains(m.UnknownRoles, n.RoleID) {
+				return Unknown
+			}
 			result = Deny
 			if m.Present && (n.Op == "member" || n.RoleID == n.GuildID || slices.Contains(m.Roles, n.RoleID)) {
 				result = Allow
