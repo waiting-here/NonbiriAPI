@@ -17,12 +17,14 @@ const (
 	lifecycleRetentionWorkerKey = worker.RetentionKey
 )
 
-func (coordinator *Coordinator) workerDue(ctx context.Context, workerKey string, decisionNow int64) (bool, error) {
-	checkpoint, err := coordinator.loadOrInitializeWorker(ctx, workerKey, decisionNow)
+func (coordinator *Coordinator) recoveryDue(ctx context.Context, decisionNow int64, beforeRetention bool) (bool, error) {
+	checkpoint, err := coordinator.loadOrInitializeWorker(ctx, lifecycleRecoveryWorkerKey, decisionNow)
 	if err != nil {
 		return false, err
 	}
-	return checkpoint.NextAttemptAt <= decisionNow, nil
+	// A regular retention pass can bring a healthy sweep forward. It must
+	// not override a failed worker's backoff or invariant stop.
+	return checkpoint.NextAttemptAt <= decisionNow || beforeRetention && checkpoint.LastError == worker.ErrorNone, nil
 }
 
 func (coordinator *Coordinator) loadOrInitializeWorker(
