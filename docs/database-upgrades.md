@@ -137,6 +137,12 @@ The upgrader lists the accepted source versions and their source identities.
 
 ## Schema changes
 
+During the offline upgrade, large unexpired Lake Notes replies are compressed
+when that saves space. This preserves each confirmed result and its original
+expiry. On a busy server, allow time and journal space for up to a day's
+worth of replies. The sealed transfer can still grow even if the database
+shrinks. Check both sizes before you choose how to receive it.
+
 Schema 64 packs Lake Notes casts and groups abuse audit observations by
 account, minute and process. The conversion separates the 400-day charity
 and donation receipts from the 30-day request records. It preserves receipt

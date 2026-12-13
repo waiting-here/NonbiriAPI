@@ -236,10 +236,8 @@ func processLakeStorage(ctx context.Context, tx *sql.Tx, apply, projectReceipts 
 	if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
 		return err
 	}
-	if projectReceipts {
-		if err := processLakeReceipts(ctx, tx, apply); err != nil {
-			return err
-		}
+	if err := processLakeReceipts(ctx, tx, apply, projectReceipts); err != nil {
+		return err
 	}
 	if !apply {
 		return nil

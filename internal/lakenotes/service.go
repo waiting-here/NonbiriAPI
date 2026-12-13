@@ -18,6 +18,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	lakeconfig "github.com/waiting-here/NonbiriAPI/internal/lakenotes/config"
+	storedreceipt "github.com/waiting-here/NonbiriAPI/internal/lakenotes/receipt"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
@@ -205,7 +206,7 @@ func mutateWithProjection[T any](ctx context.Context, s *Service, user int64, ad
 		return out, e
 	}
 	if d.Kind == idempotency.Replay {
-		saved, err := unpackReceipt(d.ResponseBody)
+		saved, err := storedreceipt.Unpack(d.ResponseBody)
 		if err != nil || json.Unmarshal(saved, &out.Value) != nil {
 			return out, ErrInvariant
 		}
@@ -233,7 +234,7 @@ func mutateWithProjection[T any](ctx context.Context, s *Service, user int64, ad
 			return out, ErrCapacity
 		}
 		write := lakePhase(ctx, "write")
-		e = idempotency.Complete(ctx, tx, d, 200, packReceipt(receipt))
+		e = idempotency.Complete(ctx, tx, d, 200, storedreceipt.Pack(receipt))
 		write(e)
 		if e != nil {
 			return out, e

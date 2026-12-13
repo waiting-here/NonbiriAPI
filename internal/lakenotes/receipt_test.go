@@ -2,39 +2,12 @@ package lakenotes
 
 import (
 	"bytes"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
+	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/receipt"
 )
-
-func TestLakeReceiptBytesAndLimits(t *testing.T) {
-	small := []byte(`{"cast":{"id":"lnc_example"}}`)
-	if got := packReceipt(small); !bytes.Equal(small, got) {
-		t.Fatal("small identity changed")
-	}
-	long := []byte(`{"lines":"`)
-	long = append(long, bytes.Repeat([]byte("v"), idempotency.MaxResponseBytes-len(long)-2)...)
-	long = append(long, '"', '}')
-	packed := packReceipt(long)
-	if len(packed) >= len(long) || packed[0] != compressedReceipt {
-		t.Fatal("large repeated body not compressed")
-	}
-	for _, input := range [][]byte{long, packed} {
-		got, err := unpackReceipt(input)
-		if err != nil || !bytes.Equal(got, long) {
-			t.Fatal("lost exact JSON bytes", err)
-		}
-	}
-	corrupt := bytes.Clone(packed)
-	corrupt[len(corrupt)-1] ^= 1
-	for _, input := range [][]byte{nil, packed[:1], packed[:len(packed)-1], corrupt, append(bytes.Clone(packed), 1), packReceipt(append(long, ' '))} {
-		if _, err := unpackReceipt(input); !errors.Is(err, ErrInvariant) {
-			t.Fatal("invalid receipt accepted", len(input), err)
-		}
-	}
-}
 
 func TestCheckpointRetryReadsFrozenReceipt(t *testing.T) {
 	f := newFixture(t)
@@ -61,7 +34,7 @@ func TestCheckpointRetryReadsFrozenReceipt(t *testing.T) {
 	if err = f.database.QueryRow("SELECT response_body,created_at,expires_at FROM idempotency_records WHERE scope='lake_notes' AND key_hash=?", hash[:]).Scan(&raw, &created, &expires); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := unpackReceipt(raw)
+	saved, err := receipt.Unpack(raw)
 	if err != nil || !bytes.Equal(saved, first.freshJSON) || len(raw) >= len(saved) || expires-created != idempotency.ReplayWindowSeconds {
 		t.Fatal("checkpoint storage", err, len(raw), len(saved))
 	}
