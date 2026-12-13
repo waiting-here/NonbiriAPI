@@ -227,7 +227,14 @@ func validAlertText(value string, maxRunes int) bool {
 }
 
 func projectAlert(row rawAlert) (AdminAlert, error) {
-	if row.id <= 0 || !validKind(row.kind) || !validAlertText(row.message, maxAlertMessageRunes) ||
+	messageOK := validAlertText(row.message, maxAlertMessageRunes)
+	if !messageOK && Kind(row.kind) == KindMaintenanceEnabled {
+		_, messageOK = readMaintenanceNotice(row.message)
+		// The DEL control is legal in JSON strings. Keep its escaped form
+		// so an affected notice remains readable as text in a browser.
+		row.message = strings.ReplaceAll(row.message, "\x7f", `\u007f`)
+	}
+	if row.id <= 0 || !validKind(row.kind) || !messageOK ||
 		!validAlertText(row.ref, maxAlertRefRunes) || row.createdAt < 0 || row.createdAt > maxUnixSecond ||
 		(row.resolved != 0 && row.resolved != 1) || row.subjectUserID.Valid && row.subjectUserID.Int64 <= 0 ||
 		row.resolvedAt.Valid && (row.resolvedAt.Int64 < 0 || row.resolvedAt.Int64 > maxUnixSecond) ||
