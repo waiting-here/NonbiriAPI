@@ -892,15 +892,33 @@
 }
 .services-key-table .core-key-panels > td {
   display: table-cell;
+  grid-column: 1 / -1;
+  min-width: 0;
   text-align: left;
   white-space: normal;
 }
 .services-key-table .core-key-panels > td::before {
   display: none;
 }
+@container nb-card-table (width < 32rem) {
+  .services-key-table .nb-table tbody tr.core-key-panels:not(.core-key-feedback) {
+    padding-inline: 0;
+  }
+  .core-key-panels .nb-expandable-panel__head,
+  .core-key-panels .nb-expandable-panel__body {
+    padding: var(--nb-space-3);
+  }
+  .core-key-panels .key-source-status {
+    padding: var(--nb-space-3) 0 0;
+    border: 0;
+    border-top: 1px solid var(--nb-color-border);
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    backdrop-filter: none;
+  }
+}
 .services-key-table .core-key-feedback > td {
-  grid-column: 1 / -1;
-  min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1176,6 +1194,12 @@
 .service-create-result > .service-key-models {
   padding-top: var(--nb-space-4);
   border-top: 1px solid var(--nb-color-border);
+}
+:is(.service-key-models, .model-directory, .core-key-panels) .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 .service-key-models__head {
   display: flex;

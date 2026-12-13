@@ -2680,6 +2680,24 @@ test('a key without a catalog can recover, show a readable failure and load mode
   }
 });
 
+async function expectLabelToFit(control: Locator) {
+  await expect(control).toBeVisible();
+  const { left, right, width, scroll } = await control.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return {
+      left: text.left - box.left,
+      right: box.right - text.right,
+      width: element.clientWidth,
+      scroll: element.scrollWidth,
+    };
+  });
+  expect(scroll).toBeLessThanOrEqual(width + 1);
+  expect(Math.min(left, right)).toBeGreaterThanOrEqual(6);
+}
+
 test('the authorized directory keeps cross-page choices and rejects a changed 200-model scope', async ({
   browser,
 }) => {
@@ -2707,12 +2725,19 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
       rows.push(...result.entries);
     }
     const page = await owner.newPage();
+    await page.setViewportSize({ width: 320, height: 844 });
     await page.goto(
       fixture().user_url + '/endpoints/' + target.endpoint.id + '?focus_key_id=' + target.key.id,
     );
     const directory = page.locator('.service-key-models');
     await directory.getByRole('tab', { name: services.manualModels, exact: true }).click();
-    await directory.getByRole('button', { name: services.chooseManualModels, exact: true }).click();
+    const choose = directory.getByRole('button', {
+      name: services.chooseManualModels,
+      exact: true,
+    });
+    await expectLabelToFit(choose);
+    await choose.click();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await directory
       .getByRole('button', { name: services.selectPage.replace('{{count}}', '20') })
       .click();
@@ -2776,6 +2801,8 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
     await expect(mapping.getByLabel(userEn.user.models.callName, { exact: true })).toHaveValue(
       'scope/' + modelName(199),
     );
+    await page.setViewportSize({ width: 320, height: 844 });
+    await expectLabelToFit(saveSelected);
     await remove(replacement);
     const create = responseFor(page, 'POST', '/api/models');
     const stale = page.waitForResponse(
@@ -2806,6 +2833,13 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
     await expect(missing).toBeVisible();
     await expect(mapping.getByText(services.selectionChanged, { exact: true })).toHaveCount(0);
     await expect(retry).toBeDisabled();
+    await expectLabelToFit(retry);
+    await expectLabelToFit(
+      directory.getByRole('button', {
+        name: services.reviewIncompleteModels.replace('{{count}}', '1'),
+        exact: true,
+      }),
+    );
     const upstream = mapping.getByRole('textbox', { name: c.upstreamModel });
     await upstream.fill('manual-alternative');
     await expect(missing).toHaveCount(0);
@@ -2825,8 +2859,8 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
     expect(
       (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
     ).toHaveLength(1);
+    await expectLabelToFit(directory.getByRole('link', { name: services.apiKeyLink, exact: true }));
     // The source status below the form also shows the model pair in a narrower card.
-    await page.setViewportSize({ width: 320, height: 844 });
     const preview = page.locator('.core-routing-list li').filter({
       has: page.getByRole('link', { name: 'scope/' + modelName(199), exact: true }),
     });

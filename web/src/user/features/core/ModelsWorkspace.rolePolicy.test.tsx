@@ -253,7 +253,7 @@ describe('personal model role editor', () => {
       screen.getByRole('switch', { name: 'Turn tool calls into plain text (chat only)' }),
     );
     await view.user.click(screen.getByRole('radio', { name: 'Always fetch as a stream' }));
-    const bar = screen.getByRole('region', { name: '5 changes' });
+    const bar = screen.getByRole('region', { name: 'Unsaved changes (5)' });
     await view.user.click(within(bar).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(f.writes).toHaveLength(1));
     expect(f.writes[0]).toMatchObject({

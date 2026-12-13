@@ -160,7 +160,7 @@ export function KeyBrowseSummary({
       </div>
     );
   return (
-    <section className="core-card">
+    <section className="core-card key-source-status">
       <div className="core-card__header">
         <h3>{t('endpoints.routing')}</h3>
       </div>
