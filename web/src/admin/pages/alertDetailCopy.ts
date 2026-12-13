@@ -1,5 +1,19 @@
 export const alertDetailCopy = {
   en: {
+    storage: {
+      title: 'Database space',
+      pages: 'Allocated pages',
+      used: 'In use',
+      reusable: 'Reusable',
+      available: 'Free on disk',
+      main: 'Main file',
+      wal: 'Write-ahead log (WAL)',
+      unknown: 'Unavailable',
+      reuseHelp:
+        'New records can reuse these pages. They stay inside the main file and do not count as free disk space.',
+      fileHelp:
+        'Recent writes can stay in the log until they reach the main file. Check actual file sizes before upgrading.',
+    },
     details: 'Alert details',
     open: 'Details',
     openObject: 'Open related page',
@@ -175,6 +189,18 @@ export const alertDetailCopy = {
     },
   },
   zh: {
+    storage: {
+      title: '数据库空间',
+      pages: '库内空间',
+      used: '已占用',
+      reusable: '可复用',
+      available: '磁盘可用',
+      main: '主文件',
+      wal: '写入日志（WAL）',
+      unknown: '暂时读不到',
+      reuseHelp: '清理腾出的空页能存新记录。它们还在主文件里，不计入磁盘可用量。',
+      fileHelp: '新记录可能还在写入日志里，主文件大小会与库内空间不同。换库前请核对实际文件大小。',
+    },
     details: '告警详情',
     open: '详情',
     openObject: '前往关联页面',

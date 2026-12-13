@@ -912,3 +912,63 @@ test('administrator announcement list opens the strict published authority detai
   expect(page.url()).not.toContain(privateFilter);
   await assertRouteClean(page, setup, scenario);
 });
+
+for (const locale of ['zh', 'en'] as const) {
+  test(`database and disk readings stay distinct (${locale})`, async ({ context, page }) => {
+    const scenario: Scenario = {
+      station: 'admin',
+      role: 'admin',
+      locale,
+      theme: locale === 'zh' ? 'dark' : 'light',
+      viewport: 'desktop',
+    };
+    const setup = await prepare(context, page, scenario);
+    await mockJson(page, {
+      origin: ADMIN_ORIGIN,
+      method: 'GET',
+      path: '/admin/api/alerts?resolved=false&page=1&page_size=20',
+      body: {
+        data: [],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+        maintenance: {
+          storage: {
+            page_bytes: 18149818368,
+            reusable_bytes: 4993601536,
+            main_file_bytes: 18149744640,
+            wal_file_bytes: locale === 'zh' ? 2401088 : 0,
+            volume_available_bytes: locale === 'zh' ? 29658595328 : 0,
+          },
+          retention: {
+            status: 'scheduled',
+            last_success_at: 1800000000,
+            next_attempt_at: 1800021600,
+          },
+        },
+      },
+    });
+    await page.goto(`${ADMIN_ORIGIN}/alerts`);
+    const toggle = page.getByRole('button', {
+      name: locale === 'zh' ? /数据库空间/ : /Database space/,
+    });
+    const panel = page.getByRole('region', {
+      name: locale === 'zh' ? '数据库空间' : 'Database space',
+    });
+    await expect(toggle).toContainText(locale === 'zh' ? '29.66 GB' : '0 B');
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await toggle.press('Enter');
+      await expect(panel).toContainText('13.16 GB');
+      await expect(panel).toContainText('4.99 GB');
+      await expect(panel).toContainText(locale === 'zh' ? '2.4 MB' : '0 B');
+      await assertRouteClean(page, setup, scenario);
+      if (process.env.NONBIRI_VISUAL_DIR)
+        await page.screenshot({
+          path: process.env.NONBIRI_VISUAL_DIR + `/alert-space-${locale}-${width}.png`,
+        });
+      await toggle.press('Space');
+      await expect(panel).toBeHidden();
+    }
+  });
+}

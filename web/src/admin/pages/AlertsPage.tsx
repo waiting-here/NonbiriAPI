@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { clearStationSession } from '@shared/charityManagement';
-import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import {
   Button,
   DataTable,
@@ -58,6 +58,7 @@ import {
   type AlertTarget,
   type DiagnosticTargetKind,
 } from '../features/operations/alertDetail';
+import { AlertsHeader } from './AlertsHeader';
 import { alertDetailCopy } from './alertDetailCopy';
 
 const activitySource: Record<string, string> = {
@@ -654,7 +655,7 @@ export function AlertsPage() {
 
   return (
     <div className="page alerts-page">
-      <PageHeader title={t('admin.alerts.title')} description={t('admin.alerts.description')} />
+      <AlertsHeader storage={maintenance?.storage} />
       {maintenance?.headers?.near_limit && (
         <HeaderCapacitySummary value={maintenance.headers} role="admin" />
       )}
@@ -1030,65 +1031,62 @@ export function AlertsPage() {
         }
       >
         <Card>
-          <FilterBar
-            query={result}
-            activeCount={Number(resolved !== 'false') + Number(kind !== 'all')}
-            onReset={resolved !== 'false' || kind !== 'all' ? resetFilters : undefined}
-            search={
-              <>
-                <Field size="short" label={t('admin.alerts.filterResolved')}>
-                  {(props) => (
-                    <select
-                      {...props}
-                      value={resolved}
-                      onChange={(event) =>
-                        selectResolved(event.target.value as AdminAlertResolvedFilter)
-                      }
-                    >
-                      <option value="false">{t('admin.alerts.open')}</option>
-                      <option value="true">{t('admin.alerts.resolvedValue')}</option>
-                      <option value="all">{t('common.all')}</option>
-                    </select>
-                  )}
-                </Field>
-                <Field label={t('admin.alerts.filterKind')}>
-                  {(props) => (
-                    <select
-                      {...props}
-                      value={kind}
-                      onChange={(event) => selectKind(event.target.value)}
-                    >
-                      <option value="all">{t('common.all')}</option>
-                      {kindGroups.map((group) => (
-                        <optgroup key={group.label} label={group.label}>
-                          {group.kinds.map((value) => (
-                            <option key={value} value={value}>
-                              {value === 'forward_error'
-                                ? t('admin.alerts.filterForwardErrorsAndReturns')
-                                : kindLabels[value]}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-              </>
-            }
-          />
           <div className="alerts-bulk-bar">
-            <div className="nb-actions">
-              {selected.length > 0 ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={actionDisabled}
-                  onClick={() => setConfirmBulk([...selected])}
-                >
-                  {t('admin.alerts.resolveSelected', { count: selected.length })}
-                </Button>
-              ) : null}
-            </div>
+            <FilterBar
+              query={result}
+              activeCount={Number(resolved !== 'false') + Number(kind !== 'all')}
+              onReset={resolved !== 'false' || kind !== 'all' ? resetFilters : undefined}
+              search={
+                <>
+                  <Field size="short" label={t('admin.alerts.filterResolved')}>
+                    {(props) => (
+                      <select
+                        {...props}
+                        value={resolved}
+                        onChange={(event) =>
+                          selectResolved(event.target.value as AdminAlertResolvedFilter)
+                        }
+                      >
+                        <option value="false">{t('admin.alerts.open')}</option>
+                        <option value="true">{t('admin.alerts.resolvedValue')}</option>
+                        <option value="all">{t('common.all')}</option>
+                      </select>
+                    )}
+                  </Field>
+                  <Field label={t('admin.alerts.filterKind')}>
+                    {(props) => (
+                      <select
+                        {...props}
+                        value={kind}
+                        onChange={(event) => selectKind(event.target.value)}
+                      >
+                        <option value="all">{t('common.all')}</option>
+                        {kindGroups.map((group) => (
+                          <optgroup key={group.label} label={group.label}>
+                            {group.kinds.map((value) => (
+                              <option key={value} value={value}>
+                                {value === 'forward_error'
+                                  ? t('admin.alerts.filterForwardErrorsAndReturns')
+                                  : kindLabels[value]}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                </>
+              }
+            />
+            {selected.length > 0 ? (
+              <Button
+                variant="secondary"
+                disabled={actionDisabled}
+                onClick={() => setConfirmBulk([...selected])}
+              >
+                {t('admin.alerts.resolveSelected', { count: selected.length })}
+              </Button>
+            ) : null}
             <p className="field-help time-context-notice" role="status">
               {timeContext.mode === 'site' && timeContext.offset_minutes !== null
                 ? t('common.time.zone', { zone: fixedOffsetZone(timeContext.offset_minutes) })

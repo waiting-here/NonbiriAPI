@@ -76,6 +76,48 @@ function deferred<T>() {
 }
 
 describe('administrator alerts page', () => {
+  it('keeps reclaimed pages separate from disk space and degrades one missing reading at a time', async () => {
+    installJsonFetchFixtures([
+      { method: 'GET', path: '/admin/api/session', body: session() },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts?resolved=false&page=1&page_size=20',
+        body: {
+          ...page([]),
+          maintenance: {
+            storage: {
+              page_bytes: 18_150_000_000,
+              reusable_bytes: 4_990_000_000,
+              main_file_bytes: 18_120_000_000,
+              wal_file_bytes: 0,
+              volume_available_bytes: null,
+            },
+            retention: { status: 'scheduled', last_success_at: 1800000000 },
+          },
+        },
+      },
+    ]);
+    const view = await renderWithProviders(<AlertsPage />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route: '/alerts?resolved=false&page=1&page_size=20',
+    });
+    const button = await screen.findByRole('button', { name: 'Database space' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await view.user.click(button);
+    const panel = screen.getByRole('region', { name: 'Database space' });
+    expect(panel.id).toBe(button.getAttribute('aria-controls'));
+    expect(within(panel).getByText('13.16 GB')).toBeVisible();
+    expect(within(panel).getByText('4.99 GB')).toBeVisible();
+    expect(within(panel).getByText('18.12 GB')).toBeVisible();
+    expect(within(panel).getByText('0 B')).toBeVisible();
+    expect(within(panel).getByText('Unavailable')).toBeVisible();
+    expect(screen.getByText(/Last full pass/)).toBeVisible();
+    await view.user.click(button);
+    expect(panel).not.toBeVisible();
+  });
+
   it('distinguishes a stopped recovery worker from routine retention', async () => {
     const item = alert('29', false, {
       kind: 'worker_checkpoint_failed',

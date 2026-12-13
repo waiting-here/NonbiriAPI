@@ -1085,7 +1085,7 @@
     "alerts": {
       "nav": "Alerts",
       "title": "Alert center",
-      "description": "Review alert details and mark each one resolved after you address it.",
+      "description": "Choose Resolve once the issue is fixed.",
       "kind": "Kind",
       "message": "Message",
       "subject": "Subject user",

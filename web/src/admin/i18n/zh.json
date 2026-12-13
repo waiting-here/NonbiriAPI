@@ -1085,7 +1085,7 @@
     "alerts": {
       "nav": "告警",
       "title": "告警中心",
-      "description": "先查看告警详情，处理完再标记为已解决。",
+      "description": "确认问题已处理，再点「解决」。",
       "kind": "类型",
       "message": "消息",
       "subject": "关联用户",
