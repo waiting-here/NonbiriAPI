@@ -59,10 +59,16 @@ SELECT id,'openai-compatible',`+base+`,'private note',1,1,?,'default',?,? FROM u
 			t.Fatal(err)
 		}
 	}
+	// A large cleanup backlog must not inflate daily history pagination.
+	if _, err = tx.Exec(`INSERT INTO site_config(key,value,updated_at) VALUES('site_timezone_offset_minutes','330',?)`, adminUsersTestNow); err != nil {
+		t.Fatal(err)
+	}
+	first := db.SiteDayKey(adminUsersTestNow, 330) - int64(count-1)*86400
 	_, err = tx.Exec(`WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<?-1)
 INSERT INTO site_activity_daily(day,product_active,api_requests,uncached_input_tokens,cache_write_input_tokens,
 cache_read_input_tokens,output_tokens,checkins,console_writes,game_active,game_rounds,distinct_product_users,updated_at)
-SELECT i*86400,1,?,?,?,?,?,?,?,1,?,CASE WHEN i=0 THEN X'00000000000000000000000000000004' ELSE X'00000000000000000000000000000005' END,? FROM n`, count, zero, zero, zero, zero, zero, zero, zero, zero, adminUsersTestNow)
+SELECT ?+i*86400,1,?,?,?,?,?,?,?,1,?,CASE WHEN i=? THEN X'00000000000000000000000000000004' ELSE X'00000000000000000000000000000005' END,? FROM n`,
+		count, first, zero, zero, zero, zero, zero, zero, zero, zero, max(0, count-400), adminUsersTestNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +110,9 @@ func TestAdminNumberedPagesFullCollectionsAndNestedScale(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireAdminPage(t, activity.Pagination, requested.Page, size, total)
-		if len(activity.Data) != wantCount || activity.NextCursor != nil || activity.Data[len(activity.Data)-1].Day != 0 || activity.Data[len(activity.Data)-1].DistinctProductUsers != nil || activity.Data[0].DistinctProductUsers == nil {
+		requireAdminPage(t, activity.Pagination, requested.Page, size, 400)
+		oldest := db.SiteDayKey(adminUsersTestNow, 330) - 399*86400
+		if len(activity.Data) != size || activity.NextCursor != nil || activity.Data[len(activity.Data)-1].Day != oldest || activity.Data[len(activity.Data)-1].DistinctProductUsers != nil || activity.Data[0].DistinctProductUsers == nil {
 			t.Fatalf("activity privacy/order window=%+v", activity.Pagination)
 		}
 		overview, err := f.service.EndpointOverview(context.Background(), f.adminID, EndpointOverviewQuery{Q: "scale.example", Page: &requested})

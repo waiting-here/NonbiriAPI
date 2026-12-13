@@ -21,6 +21,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 const (
@@ -660,10 +661,16 @@ func (service *Service) Activity(ctx context.Context, adminID int64, query PageQ
 		}
 		upper = int64(after)
 	}
+	first, err := useractivity.DailyCutoffTx(ctx, tx, now)
+	if errors.Is(err, db.ErrTimezoneUnavailable) {
+		first = upper
+	} else if err != nil {
+		return ActivityPage{}, classifyDatabaseError("read activity time zone", err)
+	}
 	selection, args, metadata, err := listPageQuery(ctx, tx, `
 SELECT day,product_active,api_requests,uncached_input_tokens,cache_write_input_tokens,
  cache_read_input_tokens,output_tokens,checkins,console_writes,game_active,game_rounds,distinct_product_users,game_checkins
-FROM site_activity_daily WHERE day<?`, ` ORDER BY day DESC`, ` ORDER BY day DESC`, []any{upper}, query.Page, limit)
+FROM site_activity_daily WHERE day>=? AND day<?`, ` ORDER BY day DESC`, ` ORDER BY day DESC`, []any{first, upper}, query.Page, limit)
 	if err != nil {
 		return ActivityPage{}, err
 	}

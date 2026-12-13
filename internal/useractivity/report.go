@@ -296,13 +296,7 @@ func ReportTx(ctx context.Context, tx *sql.Tx, now int64, query Query) (Report, 
 		}
 		c.groups[index] = append(c.groups[index], Source(i+1))
 	}
-	var offset int64
-	err = tx.QueryRowContext(ctx, `SELECT offset_minutes,started_at FROM audience_clock WHERE id=1`).Scan(&offset, &r.StartedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		var configured int
-		configured, err = db.ResolveSiteTimezoneTx(ctx, tx)
-		offset = int64(configured)
-	}
+	offset, started, err := activityClockTx(ctx, tx)
 	if errors.Is(err, db.ErrTimezoneUnavailable) {
 		return r, nil
 	}
@@ -310,6 +304,7 @@ func ReportTx(ctx context.Context, tx *sql.Tx, now int64, query Query) (Report, 
 		return r, err
 	}
 	r.Offset = &offset
+	r.StartedAt = started
 	if err = r.ranges(query); err != nil {
 		return r, err
 	}
