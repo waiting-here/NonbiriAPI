@@ -9,8 +9,6 @@
 .nb-browser-preview > li {
   min-width: 0;
   overflow-wrap: anywhere;
-  border-inline-start: 2px solid var(--nb-color-border);
-  padding-inline-start: var(--nb-space-3);
 }
 
 .nb-browser-preview small {
@@ -47,7 +45,9 @@
   align-items: center;
   gap: var(--nb-space-1) var(--nb-space-2);
   min-inline-size: 0;
-  scroll-margin-block: var(--nb-space-8);
+  padding: var(--nb-space-1) var(--nb-space-2);
+  border-inline-start: 3px solid transparent;
+  scroll-margin-block: 5rem 1rem;
   overflow-wrap: anywhere;
 }
 .review-person > .nb-btn {
@@ -76,10 +76,12 @@
   border-radius: var(--nb-radius-sm);
   font-size: var(--nb-font-size-xs);
 }
+.nb-browser-preview .review-person {
+  border-inline-start-color: var(--nb-color-border);
+}
 .review-person[data-selected] {
-  padding: var(--nb-space-2);
   background: var(--nb-color-accent-soft);
-  border-inline-start: 3px solid var(--nb-color-accent);
+  border-inline-start-color: var(--nb-color-accent);
 }
 .review-person[data-selected] .review-person-label small:first-of-type {
   color: var(--nb-color-accent);
@@ -88,8 +90,4 @@
 .review-person > small {
   grid-column: 1 / -1;
   font-weight: var(--nb-font-weight-regular);
-}
-.nb-browser-preview > li:has([data-selected]) {
-  border: 0;
-  padding-inline-start: 0;
 }

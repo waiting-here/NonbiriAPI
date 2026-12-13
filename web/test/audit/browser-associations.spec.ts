@@ -185,6 +185,20 @@ test('authenticated browser associations remain review-only across accounts and 
               await expect(selected).toHaveCount(1);
               await expect(selected).toContainText('用户 ' + first.id);
               await expect(selected).toContainText('所查账号');
+              await page.getByText('查看关联账号', { exact: true }).first().click();
+              const members = page.locator('.review-browser').filter({ has: selected }).first();
+              await expect(members.getByRole('group', { name: '关联账号分页' })).toBeVisible();
+              await expect(members.getByText('最近加入', { exact: true }).first()).toBeVisible();
+              await expect(
+                members.getByRole('link', { name: '用户 ' + first.id, exact: true }),
+              ).toHaveCount(1);
+              const edges = await members
+                .locator('.review-person > button')
+                .evaluateAll((buttons) =>
+                  buttons.map((button) => button.getBoundingClientRect().right),
+                );
+              expect(edges.length).toBeGreaterThanOrEqual(2);
+              expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1);
               const scoped = new URL(page.url()).searchParams;
               expect(scoped.get('audit_browser_user')).toBe(first.id);
               expect(scoped.has('audit_browser_q')).toBe(false);

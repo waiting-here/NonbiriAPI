@@ -197,7 +197,7 @@
         "active": "最近活动",
         "mostUsers": "关联人数最多",
         "addedWithin": "成员加入时间",
-        "retention": "完整留存期（30 天）",
+        "retention": "不限加入时间",
         "day": "最近 24 小时",
         "week": "最近 7 天",
         "minimum": "最低账号数",
