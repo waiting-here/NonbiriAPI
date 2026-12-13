@@ -28,6 +28,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+	"github.com/waiting-here/NonbiriAPI/internal/secret"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
 	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
 )
@@ -218,18 +219,14 @@ VALUES(?,'charity_responses','failed',400,400,'invalid_request','invalid_request
 }
 
 func TestSchema56VisitRewardRateChangesProspectively(t *testing.T) {
+	vault := bootstrapTestVault(t)
+	newSource := releasedCopies(t, vault, dbtest.RestoreSchema56Fixture)
 	for _, tc := range []struct {
 		name                    string
 		full, rate, newRevision int64
 	}{{"old defaults", 28, 35, 4}, {"custom meal", 40, 35, 3}, {"custom reward", 28, 15, 3}} {
 		t.Run(tc.name, func(t *testing.T) {
-			path, vault := bootstrapTestPath(t, "whales.sqlite"), bootstrapTestVault(t)
-			store, err := db.Open(path, vault)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
-			dbtest.RestoreSchema56Fixture(t, store.DB())
+			path, source := newSource(t)
 			cfg := config.Defaults()
 			cfg.Enabled = true
 			cfg.Values["visit_grams_per_pearl"] = 35
@@ -243,9 +240,9 @@ func TestSchema56VisitRewardRateChangesProspectively(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				mustExec(t, store.DB(), "INSERT INTO whale_haven_settings VALUES(?,?,?)", revision, revision, string(raw))
+				mustExec(t, source, "INSERT INTO whale_haven_settings VALUES(?,?,?)", revision, revision, string(raw))
 			}
-			if err := store.Close(); err != nil {
+			if err := source.Close(); err != nil {
 				t.Fatal(err)
 			}
 			for _, want := range []string{"converted", "current"} {
@@ -349,7 +346,44 @@ func convertReleasedFixture(t *testing.T, fixtureEnv string, keyByte byte, versi
 	return store
 }
 
+// Build the historical layout once per table-driven test. Each case gets a
+// private copy before inserting any of its facts or opening the converter.
+func releasedCopies(t *testing.T, vault *secret.Vault, restore func(*testing.T, *sql.DB)) func(*testing.T) (string, *sql.DB) {
+	t.Helper()
+	path := bootstrapTestPath(t, "original.sqlite")
+	store, err := db.Open(path, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	restore(t, store.DB())
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	image := closedDatabaseBytes(t, path)
+	return func(t *testing.T) (string, *sql.DB) {
+		t.Helper()
+		path := bootstrapTestPath(t, "case.sqlite")
+		if err := os.WriteFile(path, image, 0600); err != nil {
+			t.Fatal(err)
+		}
+		d, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = d.Close() })
+		d.SetMaxOpenConns(1)
+		mustExec(t, d, "PRAGMA foreign_keys=ON")
+		return path, d
+	}
+}
+
 func databaseChecksum(t *testing.T, path string) [sha256.Size]byte {
+	t.Helper()
+	return sha256.Sum256(closedDatabaseBytes(t, path))
+}
+
+func closedDatabaseBytes(t *testing.T, path string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -359,7 +393,7 @@ func databaseChecksum(t *testing.T, path string) [sha256.Size]byte {
 	if sidecar, err := os.Stat(path + "-wal"); err == nil && sidecar.Size() > 0 || err != nil && !os.IsNotExist(err) {
 		t.Fatal("unexpected WAL", err)
 	}
-	return sha256.Sum256(data)
+	return data
 }
 
 func assertServiceRejectsReleasedFixture(t *testing.T, path string, version int) {
@@ -802,6 +836,8 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 }
 
 func TestSchema62GatewayCapabilitiesRejectsNonEquivalentDeclarationsWithoutModifyingSource(t *testing.T) {
+	vault := bootstrapTestVault(t)
+	newSource := releasedCopies(t, vault, dbtest.RestoreSchema62Fixture)
 	cases := []struct {
 		name    string
 		baseURL string
@@ -855,14 +891,9 @@ func TestSchema62GatewayCapabilitiesRejectsNonEquivalentDeclarationsWithoutModif
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path, vault := bootstrapTestPath(t, "reject.sqlite"), bootstrapTestVault(t)
-			store, err := db.Open(path, vault)
-			if err != nil {
-				t.Fatal(err)
-			}
-			dbtest.RestoreSchema62Fixture(t, store.DB())
-			mustExec(t, store.DB(), `INSERT INTO gateway_model_capabilities(base_url,model,policy_json,revision,updated_at) VALUES(?,?,?,1,10)`, tc.baseURL, tc.model, tc.policy)
-			if err := store.Close(); err != nil {
+			path, source := newSource(t)
+			mustExec(t, source, `INSERT INTO gateway_model_capabilities(base_url,model,policy_json,revision,updated_at) VALUES(?,?,?,1,10)`, tc.baseURL, tc.model, tc.policy)
+			if err := source.Close(); err != nil {
 				t.Fatal(err)
 			}
 			before := databaseChecksum(t, path)
