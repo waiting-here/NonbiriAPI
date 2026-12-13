@@ -74,6 +74,63 @@ describe('catch preparation countdown', () => {
   });
 });
 describe('catch checkpoint coordination', () => {
+  it('keeps key releases, pointer changes and each shield press when pausing', async () => {
+    let time = 0,
+      authority = initial();
+    authority.state.charge = 10;
+    const writes: Controls[] = [];
+    const session = new CatchSession(
+      authority,
+      phrases,
+      async (_, request) => {
+        writes.push(request);
+        authority = {
+          ...authority,
+          revision: authority.revision + 1,
+          state: advance(authority.state, request.inputs, request.until_tick, phrases),
+          status: request.action === 'pause' ? 'paused' : 'playing',
+        };
+        return structuredClone(authority);
+      },
+      () => time,
+    );
+    const frameAt = (ms: number) => {
+      time = ms;
+      session.frame();
+    };
+    await session.resume();
+    session.move(1);
+    frameAt(50);
+    session.shield();
+    frameAt(67);
+    session.shield();
+    frameAt(100);
+    session.move(-1);
+    frameAt(200);
+    session.move(0);
+    frameAt(250);
+    session.aim(410000);
+    frameAt(300);
+    session.aim(420000);
+    frameAt(400);
+    const predicted = session.state;
+    await session.pause();
+    expect(writes[1]).toEqual({
+      revision: 2,
+      action: 'pause',
+      until_tick: 24,
+      inputs: [
+        { tick: 1, target: 300000, direction: 1 },
+        { tick: 4, target: 300000, direction: 1, shield: true },
+        { tick: 5, target: 300000, direction: 1, shield: true },
+        { tick: 7, target: 300000, direction: -1 },
+        { tick: 13, target: 300000, direction: 0 },
+        { tick: 16, target: 410000, direction: 0 },
+        { tick: 19, target: 420000, direction: 0 },
+      ],
+    });
+    expect(authority.state).toEqual(predicted);
+  });
   it('sends a local terminal tail after a delayed earlier checkpoint', async () => {
     let time = 0,
       authority = initial();
@@ -192,7 +249,7 @@ describe('catch checkpoint coordination', () => {
       () => time,
     );
     await session.resume();
-    session.aim(500000);
+    session.move(1);
     time = 1000;
     session.frame();
     await settle();
@@ -207,7 +264,8 @@ describe('catch checkpoint coordination', () => {
     await paused;
     await settle();
     expect(writes.map((r) => r.action)).toEqual(['resume', 'advance', 'pause']);
-    expect(writes[2].inputs[0].tick).toBe(61);
+    expect(writes[1].inputs).toEqual([{ tick: 1, target: 300000, direction: 1 }]);
+    expect(writes[2].inputs).toEqual([{ tick: 61, target: 300000, direction: 1 }]);
     expect(authority.state.tick).toBe(120);
     expect(authority.status).toBe('paused');
     expect(session.active).toBe(false);
@@ -254,7 +312,9 @@ describe('catch checkpoint coordination', () => {
     session.frame();
     expect(session.state.tick).toBe(tick);
     await session.retry();
+    expect(writes[1].inputs).toEqual([{ tick: 1, target: 300000, direction: 0 }]);
     expect(writes[1]).toEqual(writes[2]);
+    expect(writes[3].inputs).toEqual([]);
     expect(writes.map((r) => r.action)).toEqual(['resume', 'advance', 'advance', 'pause']);
     expect(session.error).toBeNull();
     expect(session.state).toEqual(authority.state);
