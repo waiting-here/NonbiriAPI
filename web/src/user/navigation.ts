@@ -41,8 +41,8 @@ const toNavItem = (route: RouteDescriptor): NavItem => ({
 export const STEWARD_NAV_ITEM: NavItem = toNavItem(requiredRouteById('user', 'steward'));
 
 /**
- * Top bar order: everyday tasks first, then records and the optional extras. "Own services"
- * covers services and models; "Records" covers calls, credits, issues and debugging.
+ * The top bar puts everyday tasks first. "My services" covers services and models.
+ * "Records" covers calls, credits, issues and debugging.
  */
 export const USER_PRIMARY_NAV: NavItem[] = [
   toNavItem(requiredRouteById('user', 'home')),
