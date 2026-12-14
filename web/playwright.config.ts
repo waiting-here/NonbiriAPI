@@ -5,7 +5,9 @@ export default defineConfig({
   testDir: './test/e2e',
   testMatch: '**/*.spec.ts',
   fullyParallel: false,
-  workers: 1,
+  // Smoke specs isolate browser state in fresh contexts. Suites using a
+  // shared live backend have separate configs and stay single-worker.
+  workers: process.env.CI === 'true' ? 2 : 1,
   retries: 0,
   maxFailures: process.env.CI ? 0 : 1,
   timeout: 30_000,
