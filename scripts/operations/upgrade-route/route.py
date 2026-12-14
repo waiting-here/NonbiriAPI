@@ -45,7 +45,7 @@ def inspect(repo, facts, exe, scope):
     if scope == "release":
         tag = facts["tag"]
         require(re.fullmatch(r"v\d+\.\d+\.\d+", tag) and
-                git(repo, "cat-file", "-t", "refs/tags/"+tag).strip() == b"tag" and
+                git(repo, "tag", "--list", tag, "--format=%(objecttype)").strip() == b"tag" and
                 git(repo, "rev-parse", "refs/tags/"+tag+"^{commit}").decode().strip() == commit,
                 "annotated release tag differs")
         require(any(x.split("\t")[1:4] == ["mod", MODULE, tag] for x in info) and
@@ -66,8 +66,12 @@ def inspect(repo, facts, exe, scope):
 
 
 def evaluate(repo, review, expected, source, target, scope):
-    require(digest(review) == expected, "review differs from authenticated handoff")
-    v = json.loads(review.read_bytes())
+    return evaluate_bytes(repo, review.read_bytes(), expected, source, target, scope)
+
+
+def evaluate_bytes(repo, document, expected, source, target, scope):
+    require(hashlib.sha256(document).hexdigest() == expected, "review differs from authenticated handoff")
+    v = json.loads(document)
     require(v["kind"] == "reviewed-patch-route-v1" and v["scope"] == scope and scope in ("rehearsal", "release"),
             "review or requested scope differs")
     a, b = v["source"]["commit"], v["target"]["commit"]
