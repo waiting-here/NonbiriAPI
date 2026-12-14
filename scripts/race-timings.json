@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "shards": 16,
+  "shards": 14,
   "default_package_seconds": 60,
   "split_packages": [
     "github.com/waiting-here/NonbiriAPI/internal/db",
@@ -72,7 +72,8 @@
   },
   "split_group_caps": {
     "github.com/waiting-here/NonbiriAPI/internal/db": 1,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration": 2
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration": 2,
+    "github.com/waiting-here/NonbiriAPI/internal/charity": 2
   },
   "test_seconds": {
     "github.com/waiting-here/NonbiriAPI/internal/db": {
