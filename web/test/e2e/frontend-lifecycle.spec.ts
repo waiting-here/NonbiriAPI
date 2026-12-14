@@ -211,25 +211,38 @@ test('a missing deployed page chunk has loading feedback and one explicit reload
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  let failures = 0;
-  await page.route('**/assets/ModelsPage-*.js', async (route) => {
-    if (failures++ === 0) {
-      await held;
-      await route.fulfill({ status: 404, body: 'Not found' });
-    } else await route.continue();
+  // Both modulepreload and import() must see the missing file until the user reloads.
+  const chunkURL = '**/assets/ModelsPage-*.js';
+  await page.route(chunkURL, async (route) => {
+    await held;
+    await route.fulfill({ status: 404, body: 'Not found' });
   });
   let documents = 0;
   page.on('request', (request) => {
     if (request.isNavigationRequest()) documents++;
   });
-  await modelsLink.click();
-  await expect(page.getByRole('progressbar')).toBeVisible();
-  release();
-  await expect(page.getByRole('heading', { name: 'This page needs to be reloaded' })).toBeVisible();
+  const requested = page.waitForRequest(chunkURL);
+  const response = page.waitForResponse(chunkURL);
+  try {
+    await modelsLink.click();
+    await requested;
+    await expect(page.getByRole('progressbar')).toBeVisible();
+  } finally {
+    release();
+  }
+  expect((await response).status()).toBe(404);
+  const error = page.locator('[data-error-kind="resource"]');
+  await expect(
+    error.getByRole('heading', { name: 'This page needs to be reloaded' }),
+  ).toBeVisible();
   expect(documents).toBe(0);
-  await page.getByRole('button', { name: 'Reload page', exact: true }).click();
-  await expect(page.locator('[data-error-kind="resource"]')).toHaveCount(0);
-  await expect.poll(() => documents).toBe(1);
+  await page.unroute(chunkURL);
+  await error.getByRole('button', { name: 'Reload page', exact: true }).click();
+  await expect(
+    page.locator('.models-workspace').getByText('No models', { exact: true }),
+  ).toBeVisible();
+  await expect(error).toHaveCount(0);
+  expect(documents).toBe(1);
 });
 
 test('activity stream interruptions stay quiet until authority is unavailable for 15 seconds', async ({
