@@ -66,6 +66,8 @@ vec4 chandelier(vec2 p,vec4 source,vec4 target,float phase,float index){
   float halo=exp(-dot((q-vec2(.5,.66))/vec2(.7,.55),(q-vec2(.5,.66))/vec2(.7,.55)))*.11*night*flicker;
   color.rgb=mix(color.rgb,vec3(1.,.46,.09),halo);
   color.a=max(color.a,halo*.35);
+  // The lamp halo extends outside the plate. Its four small flames do not.
+  if(q.x<0.||q.x>1.||q.y<0.||q.y>1.)return color;
   for(int i=0;i<4;i++){
     float n=float(i);
     vec2 flame=(q-vec2(.19+n*.205,.61+abs(n-1.5)*.045))/vec2(.014,.032*flicker);

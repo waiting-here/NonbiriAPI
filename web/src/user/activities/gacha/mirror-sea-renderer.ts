@@ -1,15 +1,15 @@
 import {
   artworkActivity,
-  displayDensity,
   graphicsLimit,
   layerDensity,
   type ArtworkPlayback,
 } from '@shared/animation/artwork-playback';
+import { createSurfaceSizer } from './special-surface';
 import { expandMomentView, momentReferenceSize, type MomentFrame } from './moment-frame';
 import { blinkAt, PaintCadence, eyelidProfileWidth } from '@shared/animation/illustration';
 import { highResolutionArt } from './art-resolution';
 import { mirrorSeaEyelids } from './mirror-sea-eyelids';
-import { mirrorSeaShader } from './mirror-sea-shader';
+import { mirrorSeaMomentShader, mirrorSeaShader } from './mirror-sea-shader';
 import { mirrorSeaLayout } from './mirror-sea-layout';
 import { createMaterialPlates, uploadMaterialPlate } from './romance/material-plates';
 
@@ -68,13 +68,18 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
     const url = base + name + '.webp';
     return image(options.highResolution ? highResolutionArt(url) : url, options.signal);
   };
+  const moment =
+    options.characterOnly &&
+    !options.appearanceLayer &&
+    !options.backgroundOnly &&
+    !options.characterPlate;
   const [background, hero, closed, shadow] = await Promise.all([
     options.characterOnly || options.characterPlate || options.appearanceLayer
       ? null
       : source(options.dark ? 'background-dark' : 'background-light'),
     source('portrait'),
     source('closed'),
-    source('shadow'),
+    moment ? null : source('shadow'),
   ]);
   if (options.signal?.aborted) return () => {};
   const materials = options.backgroundOnly
@@ -132,7 +137,7 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
         gl.VERTEX_SHADER,
         'attribute vec2 a;varying vec2 uv;void main(){uv=a;gl_Position=vec4(a.x*2.-1.,1.-a.y*2.,0.,1.);}',
       ],
-      [gl.FRAGMENT_SHADER, mirrorSeaShader],
+      [gl.FRAGMENT_SHADER, moment ? mirrorSeaMomentShader : mirrorSeaShader],
     ] as const) {
       const shader = gl.createShader(type);
       if (!shader) throw new Error('renderer-unavailable');
@@ -155,9 +160,11 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
     gl.enableVertexAttribArray(attr);
     gl.vertexAttribPointer(attr, 2, gl.FLOAT, false, 0, 0);
     for (const [i, img] of [background ?? hero, hero, closed, null, shadow].entries()) {
+      // The portrait program has no scenery or contact shadow samplers.
+      if (moment && (i === 0 || i === 4)) continue;
       const texture = gl.createTexture();
       if (!texture) throw new Error('renderer-unavailable');
-      textures.push(texture);
+      textures[i] = texture;
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -212,6 +219,7 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const timeUniform = uniform('time'),
     blinkUniform = uniform('blink');
+  const sizeSurface = createSurfaceSizer(canvas, layer, options, limits);
   const resize = () => {
     const rect = canvas.getBoundingClientRect();
     const width = Math.max(1, rect.width || canvas.width),
@@ -243,36 +251,15 @@ export async function renderMirrorSea(canvas: HTMLCanvasElement, options: Option
         (height * layout.heroBox[3]) / view[3],
       ),
     );
-    const density = options.playback?.highest
-      ? displayDensity(width, height, native, limits)
-      : options.exportSize
-        ? 1
-        : Math.min(
-            window.devicePixelRatio || 1,
-            (options.landscape
-              ? 3840
-              : momentFrame
-                ? (2560 * momentFrame.canvas[0]) / momentFrame.originalRegion.width
-                : 2560) / width,
-          );
-    canvas.width = Math.round(width * density);
-    canvas.height = Math.round(height * density);
-    const sampleCap =
-      2048 * (momentFrame ? momentFrame.canvas[0] / momentFrame.originalRegion.width : 1);
-    const sampling = options.playback?.highest
-      ? displayDensity(canvas.width, canvas.height, native / density, limits, 2)
-      : options.polished && !options.exportSize
-        ? Math.min(2, sampleCap / canvas.width)
-        : 1;
-    layer.width = Math.round(canvas.width * sampling);
-    layer.height = Math.round(canvas.height * sampling);
+    const size = sizeSurface(width, height, native);
+    if (!size) return;
     gl.viewport(0, 0, layer.width, layer.height);
 
     gl.uniform4fv(uniform('view'), view);
     gl.uniform4fv(uniform('heroBox'), layout.heroBox);
     materials?.setResolution(
-      (layer.width * layout.heroBox[2]) / view[2],
-      (layer.height * layout.heroBox[3]) / view[3],
+      (size.materialWidth * layout.heroBox[2]) / view[2],
+      (size.materialHeight * layout.heroBox[3]) / view[3],
     );
     cadence.reset();
     if (frozenTime !== undefined || activity.hidden || options.paused?.()) {

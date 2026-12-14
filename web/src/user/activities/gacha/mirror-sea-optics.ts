@@ -10,6 +10,7 @@ vec2 glassCurrent(vec2 p,vec4 box,float lag){
   vec2 q=(p-box.xy)/box.zw;
   float phase=TAU*time/17.6-lag;
   float mask=glassMask(p,box);
+  if(mask<=0.)return vec2(0.);
   return vec2(sin(q.y*9.-phase)+.35*sin(q.y*17.+phase*2.),
               .42*sin(q.x*6.+q.y*4.-phase))*box.zw*.018*mask;
 }
@@ -26,6 +27,8 @@ vec2 mirrorCurrent(vec2 p){
 vec3 glassLight(vec2 p,vec4 box,float lag,float strength){
   vec2 q=(p-box.xy)/box.zw;
   float radius=length(q);
+  // Even the broadest halo is below 1e-26 at twice the glass radius.
+  if(radius>2.)return vec3(0.);
   float phase=TAU*time/17.6-lag;
   float angle=atan(q.y,q.x);
   // Two soft arcs follow the mirror contour. The frame itself never deforms.
