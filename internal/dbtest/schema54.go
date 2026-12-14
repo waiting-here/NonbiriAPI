@@ -259,8 +259,14 @@ CREATE TABLE game_bluewhale_bests (
 CREATE INDEX idx_bluewhale_rank ON game_bluewhale_bests(mode,score DESC,achieved_at,user_id);
 UPDATE schema_state SET version=62, release='v1.5.0';`
 
-// Restore the released CHECK vocabulary around populated business fixtures.
-func restoreReleasedChecks(t *testing.T, d *sql.DB, edit string, count int64, after string) {
+type fixtureEdit struct {
+	sql  string
+	rows int64
+}
+
+// Edit the definitions for one historical layout together. Reset SQLite's
+// schema cache once, before any data writes that need the restored checks.
+func restoreReleasedChecks(t *testing.T, d *sql.DB, edits []fixtureEdit, after string) {
 	t.Helper()
 	ctx := t.Context()
 	tx, err := d.BeginTx(ctx, nil)
@@ -276,12 +282,14 @@ func restoreReleasedChecks(t *testing.T, d *sql.DB, edit string, count int64, af
 		t.Fatal(err)
 	}
 	defer tx.Exec("PRAGMA writable_schema=RESET")
-	result, err := tx.ExecContext(ctx, edit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, err := result.RowsAffected(); err != nil || n != count {
-		t.Fatal("released fixture definitions", n, err)
+	for _, edit := range edits {
+		result, err := tx.ExecContext(ctx, edit.sql)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := result.RowsAffected(); err != nil || n != edit.rows {
+			t.Fatalf("restoring fixture definitions: expected %d rows, got %d (%v): %s", edit.rows, n, err, edit.sql)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA schema_version=%d", cookie+1)); err != nil {
 		t.Fatal(err)
@@ -481,28 +489,30 @@ ALTER TABLE economy_audit_buckets DROP COLUMN platform_in;
 UPDATE schema_state SET version=63,release='v1.5.1'`); err != nil {
 		t.Fatal(err)
 	}
-	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=
+	restoreReleasedChecks(t, source, []fixtureEdit{
+		{`UPDATE sqlite_schema SET sql=
 replace(replace(sql,'CHECK(kind IN (''user'',''external'') OR (kind=''platform'' AND code=''platform'') OR balance_sign IN (0,1))','CHECK(kind IN (''user'',''external'') OR balance_sign IN (0,1))'),
 'CHECK(account_kind_snapshot<>''pool'' OR balance_after_sign IN (0,1))','CHECK(account_kind_snapshot NOT IN (''pool'',''platform'') OR balance_after_sign IN (0,1))')
-WHERE type='table' AND name IN ('credit_accounts','credit_entries')`, 2, "")
-	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,
+WHERE type='table' AND name IN ('credit_accounts','credit_entries')`, 2},
+		{`UPDATE sqlite_schema SET sql=replace(sql,
  'a.kind=''platform'' AND a.code=''platform''','a.kind=''external'' AND a.code=''external''')
-WHERE type='trigger' AND name='activity_loan_operation_insert'`, 1, "")
-	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,',''risk_minute_capacity''','')
-WHERE type='table' AND name='admin_alerts'`, 1, "")
-	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,
+WHERE type='trigger' AND name='activity_loan_operation_insert'`, 1},
+		{`UPDATE sqlite_schema SET sql=replace(sql,',''risk_minute_capacity''','')
+WHERE type='table' AND name='admin_alerts'`, 1},
+		{`UPDATE sqlite_schema SET sql=replace(sql,
  'logical_request_id TEXT NOT NULL UNIQUE CHECK(length(logical_request_id)',
  'logical_request_id TEXT NOT NULL UNIQUE REFERENCES logical_requests(id) ON DELETE CASCADE CHECK(length(logical_request_id)')
-WHERE type='table' AND name='charity_reservations'`, 1, "")
-	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,
+WHERE type='table' AND name='charity_reservations'`, 1},
+		{`UPDATE sqlite_schema SET sql=replace(sql,
  'donor_reward_state=''posted'' AND donor_reward_actual_milli>0)',
  'donor_reward_state=''posted'' AND donor_reward_actual_milli>0 AND receiver_user_id IS NOT NULL)')
-WHERE type='table' AND name='dispatch_claims'`, 1, "")
-	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=
+WHERE type='table' AND name='dispatch_claims'`, 1},
+		{`UPDATE sqlite_schema SET sql=
  replace(replace(replace(sql,'challenge BETWEEN 0 AND 20','challenge BETWEEN 0 AND 10'),
  'lane BETWEEN -1 AND 20','lane BETWEEN -1 AND 10'),
  'neg_challenge BETWEEN -20 AND 0','neg_challenge BETWEEN -10 AND 0')
- WHERE type='table' AND name IN ('game_bluewhale_sessions','game_bluewhale_bests')`, 2, "")
+ WHERE type='table' AND name IN ('game_bluewhale_sessions','game_bluewhale_bests')`, 2},
+	}, "")
 }
 
 // RestoreSchema62Fixture reinstates the released v1.5.0 layout around test data.
@@ -513,8 +523,8 @@ func RestoreSchema62Fixture(t *testing.T, source *sql.DB) {
 
 func restoreSchema62(t *testing.T, source *sql.DB) {
 	t.Helper()
-	restoreReleasedChecks(t, source, `UPDATE sqlite_schema SET sql=replace(sql,'''default''','''legacy''')
- WHERE type='table' AND name IN ('endpoints','model_binding_targets','charity_binding_targets') AND instr(sql,'''default''')>0`, 3, ` UPDATE endpoints SET capability_origin='legacy' WHERE capability_origin='default';
+	restoreReleasedChecks(t, source, []fixtureEdit{{`UPDATE sqlite_schema SET sql=replace(sql,'''default''','''legacy''')
+ WHERE type='table' AND name IN ('endpoints','model_binding_targets','charity_binding_targets') AND instr(sql,'''default''')>0`, 3}}, ` UPDATE endpoints SET capability_origin='legacy' WHERE capability_origin='default';
  UPDATE model_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';
  UPDATE charity_binding_targets SET selection_origin='legacy' WHERE selection_origin='default';`)
 	var catalog, objects string

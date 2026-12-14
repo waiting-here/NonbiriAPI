@@ -61,20 +61,28 @@ func TestDonationReceiptShapes(t *testing.T) {
 }
 
 func TestDonationReceiptMigration(t *testing.T) {
-	for _, tc := range []struct {
-		version int
-		restore func(*testing.T, *sql.DB)
-	}{
-		{54, dbtest.RestoreSchema54Fixture}, {59, dbtest.RestoreSchema59Fixture}, {63, dbtest.RestoreSchema63Fixture},
-	} {
-		t.Run(strconv.Itoa(tc.version), func(t *testing.T) {
+	vault := bootstrapTestVault(t)
+	store, err := db.Open(bootstrapTestPath(t, "layouts.sqlite"), vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	// Reconstruct the oldest layout once. Copy each intermediate source we
+	// need before adding receipts so no case can affect the next conversion.
+	dbtest.WalkReleasedSchemas(t, store.DB(), func(version int) {
+		if version != 54 && version != 59 && version != 63 {
+			return
+		}
+		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			ctx := t.Context()
-			path, vault := bootstrapTestPath(t, "receipts.sqlite"), bootstrapTestVault(t)
-			store, err := db.Open(path, vault)
+			path := dbtest.SnapshotForOfflineUpgrade(t, store.DB())
+			source, err := sql.Open("sqlite", path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			tc.restore(t, store.DB())
+			defer source.Close()
+			source.SetMaxOpenConns(1)
+			mustExec(t, source, "PRAGMA foreign_keys=ON")
 			now := time.Now().Unix()
 			const insert = `INSERT INTO idempotency_records(scope,actor_scope_hash,key_hash,request_hash,state,http_status,response_body,created_at,expires_at)
 				VALUES(?,zeroblob(32),?,zeroblob(32),'completed',200,?,?,?)`
@@ -91,14 +99,14 @@ func TestDonationReceiptMigration(t *testing.T) {
 				{"control_mutation", []byte(`{"settings":{"smart_backoff_rules":[]},"seq":9007199254740993}`), now - 100},
 			}
 			for i, rec := range fixtures {
-				mustExec(t, store.DB(), insert, rec.scope, bytes.Repeat([]byte{byte(i + 1)}, 32), rec.body, rec.created, rec.created+86400)
+				mustExec(t, source, insert, rec.scope, bytes.Repeat([]byte{byte(i + 1)}, 32), rec.body, rec.created, rec.created+86400)
 			}
-			if err = store.Close(); err != nil {
+			if err = source.Close(); err != nil {
 				t.Fatal(err)
 			}
 			for _, apply := range []bool{false, true} {
 				status, err := Run(ctx, path, vault, Options{Apply: apply})
-				if err != nil || status.SourceSchemaVersion != tc.version {
+				if err != nil || status.SourceSchemaVersion != version {
 					t.Fatal(status, err)
 				}
 				err = db.InspectContext(ctx, path, vault, func(ctx context.Context, read *sql.DB) error {
@@ -127,7 +135,7 @@ func TestDonationReceiptMigration(t *testing.T) {
 				}
 			}
 		})
-	}
+	})
 }
 
 func TestDonationReceiptSizeGuard(t *testing.T) {
