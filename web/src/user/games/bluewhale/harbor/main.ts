@@ -1883,7 +1883,9 @@ $('sheet').addEventListener('input', changeVolume);
 $('sheet').addEventListener('change', changeVolume);
 $('sheet').addEventListener('change', (e) => {
   if (e.target instanceof HTMLSelectElement && e.target.id === 'foe-select') {
-    $('foe-guide').innerHTML = enemyDetails(e.target.value as EnemyId, run);
+    const selected = e.target.value;
+    const kind = (Object.keys(enemies) as EnemyId[]).find((id) => id === selected);
+    if (kind) $('foe-guide').innerHTML = enemyDetails(kind, run);
     return;
   }
   if (!(e.target instanceof HTMLInputElement) || !e.target.hasAttribute('data-rule-detail')) return;
