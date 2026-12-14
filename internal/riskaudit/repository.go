@@ -186,7 +186,7 @@ func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []G
 	defer tx.Rollback()
 	var skipped bool
 	for _, m := range minutes {
-		query, ok := minuteUpserts[m.Kind]
+		query, ok := minuteQueries[m.Kind]
 		if !ok || m.UserID <= 0 || m.Minute < 0 || m.Minute%60 != 0 || m.Epoch == "" || len(m.Epoch) > 64 || m.UpdatedAt < m.Minute || (m.SaturationMicrosMillis != nil && m.Kind != "total") {
 			return ErrInvalid
 		}
@@ -194,7 +194,7 @@ func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []G
 		if err != nil {
 			return ErrInvalid
 		}
-		result, err := tx.ExecContext(ctx, query, m.UserID, m.Minute, m.Epoch, packed, m.UpdatedAt)
+		result, err := tx.ExecContext(ctx, query.upsert, m.UserID, m.Minute, m.Epoch, packed, m.UpdatedAt)
 		if err != nil {
 			return ErrUnavailable
 		}

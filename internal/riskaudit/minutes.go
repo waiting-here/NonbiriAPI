@@ -13,19 +13,29 @@ import (
 // Only these four constants are SQL identifiers. Each upsert touches one
 // category and its clock, even when the collector split a minute across
 // flushes. Equal timestamps are corrections, just as for the old rows.
-var minuteUpserts = map[string]string{
-	"total":        minuteUpsert("total"),
-	"self":         minuteUpsert("self"),
-	"charity":      minuteUpsert("charity"),
-	"unclassified": minuteUpsert("unclassified"),
+var minuteQueries = map[string]minuteSQL{
+	"total":        minuteStatements("total"),
+	"self":         minuteStatements("self"),
+	"charity":      minuteStatements("charity"),
+	"unclassified": minuteStatements("unclassified"),
 }
 
-func minuteUpsert(column string) string {
-	return fmt.Sprintf(`INSERT INTO risk_audit_minutes(user_id,minute,epoch,%[1]s,%[1]s_updated_at)
+type minuteSQL struct {
+	fields, present, upsert string
+}
+
+func minuteStatements(column string) minuteSQL {
+	q := minuteSQL{fields: "total,total_updated_at,NULL,NULL", present: "total IS NOT NULL"}
+	if column != "total" {
+		q.fields = "total,total_updated_at," + column + "," + column + "_updated_at"
+		q.present = "(total IS NOT NULL OR " + column + " IS NOT NULL)"
+	}
+	q.upsert = fmt.Sprintf(`INSERT INTO risk_audit_minutes(user_id,minute,epoch,%[1]s,%[1]s_updated_at)
 SELECT ?1,?2,?3,?4,?5 WHERE EXISTS(SELECT 1 FROM users WHERE id=?1)
 ON CONFLICT(user_id,minute,epoch) DO UPDATE SET
  %[1]s=excluded.%[1]s,%[1]s_updated_at=excluded.%[1]s_updated_at
 WHERE %[1]s_updated_at IS NULL OR excluded.%[1]s_updated_at>=%[1]s_updated_at`, column)
+	return q
 }
 
 func (m Minute) values() minutestore.Values {
@@ -54,21 +64,17 @@ func readMinutePage(ctx context.Context, tx *sql.Tx, users []int64, w Window, li
 	if kind == "" {
 		kind = "total"
 	}
-	fields, present := "total,total_updated_at,NULL,NULL", "total IS NOT NULL"
-	if kind != "total" {
-		if !validKind(kind) {
-			return nil, false, ErrInvalid
-		}
-		fields = "total,total_updated_at," + kind + "," + kind + "_updated_at"
-		present = "(total IS NOT NULL OR " + kind + " IS NOT NULL)"
+	q, ok := minuteQueries[kind]
+	if !ok {
+		return nil, false, ErrInvalid
 	}
 	args := make([]any, 0, len(users)+3)
 	for _, user := range users {
 		args = append(args, user)
 	}
 	args = append(args, w.From, w.To, limit+1)
-	rows, err := tx.QueryContext(ctx, `SELECT user_id,minute,epoch,`+fields+` FROM risk_audit_minutes
- WHERE user_id IN (?`+strings.Repeat(",?", len(users)-1)+`) AND minute>=? AND minute<? AND `+present+`
+	rows, err := tx.QueryContext(ctx, `SELECT user_id,minute,epoch,`+q.fields+` FROM risk_audit_minutes
+ WHERE user_id IN (?`+strings.Repeat(",?", len(users)-1)+`) AND minute>=? AND minute<? AND `+q.present+`
  ORDER BY user_id,minute,epoch LIMIT ?`, args...)
 	if err != nil {
 		return nil, false, ErrUnavailable
