@@ -21,6 +21,9 @@
   min-width: 0;
   max-width: 46rem;
 }
+.legal-layout__body:only-child {
+  grid-column: 1 / -1;
+}
 .legal-layout__body h2,
 .legal-layout__body h3 {
   scroll-margin-top: 6rem;

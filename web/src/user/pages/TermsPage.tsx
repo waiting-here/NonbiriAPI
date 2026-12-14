@@ -1,27 +1,19 @@
 import { useTranslation } from 'react-i18next';
-import { FeatureCopy } from '@shared/i18n/FeatureCopy';
 import { useLegalConfig } from '@shared/query/publicConfig';
 import { LegalDocument, LegalParagraphs } from '../components/LegalLayout';
-import { termsCopy } from '../i18n/legalCopy';
 
 export function TermsPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const config = useLegalConfig();
   const authoritative = config.data?.legalAuthoritativeLocale;
-  const override = i18n.language.startsWith('en')
-    ? config.data?.legalTermsOverrideEn
-    : config.data?.legalTermsOverrideZh;
   return (
-    <FeatureCopy catalog={termsCopy}>
-      <LegalDocument
-        documentKey="terms"
-        config={config}
-        override={override}
-        authoritativeName={authoritative ? t(`user.legal.localeName.${authoritative}`) : ''}
-      >
-        <TermsTemplate />
-      </LegalDocument>
-    </FeatureCopy>
+    <LegalDocument
+      documentKey="terms"
+      config={config}
+      authoritativeName={authoritative ? t(`user.legal.localeName.${authoritative}`) : ''}
+    >
+      <TermsTemplate />
+    </LegalDocument>
   );
 }
 

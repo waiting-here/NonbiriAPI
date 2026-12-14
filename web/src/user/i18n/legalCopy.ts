@@ -6,11 +6,11 @@ import type { FeatureCatalog } from '@shared/i18n/featureCatalog';
 
 export const privacyCopy: FeatureCatalog = {
   path: 'user.legal.privacy',
-  requiredKey: 'title',
+  requiredKey: 'operatorTitle',
   urls: { en: privacyEn, zh: privacyZh },
 };
 export const termsCopy: FeatureCatalog = {
   path: 'user.legal.terms',
-  requiredKey: 'title',
+  requiredKey: 'operatorTitle',
   urls: { en: termsEn, zh: termsZh },
 };

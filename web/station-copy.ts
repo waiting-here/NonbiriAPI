@@ -27,7 +27,11 @@ function core(station: string, language: Language) {
     ...catalog,
     user: {
       ...catalog.user,
-      legal: { ...legal, privacy: { nav: privacy.nav }, terms: { nav: terms.nav } },
+      legal: {
+        ...legal,
+        privacy: { nav: privacy.nav, title: privacy.title },
+        terms: { nav: terms.nav, title: terms.title },
+      },
     },
   };
 }

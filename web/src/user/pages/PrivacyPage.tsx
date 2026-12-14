@@ -1,27 +1,19 @@
 import { useTranslation } from 'react-i18next';
-import { FeatureCopy } from '@shared/i18n/FeatureCopy';
 import { useLegalConfig } from '@shared/query/publicConfig';
 import { LegalDocument, LegalParagraphs } from '../components/LegalLayout';
-import { privacyCopy } from '../i18n/legalCopy';
 
 export function PrivacyPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const config = useLegalConfig();
   const authoritative = config.data?.legalAuthoritativeLocale;
-  const override = i18n.language.startsWith('en')
-    ? config.data?.legalPrivacyOverrideEn
-    : config.data?.legalPrivacyOverrideZh;
   return (
-    <FeatureCopy catalog={privacyCopy}>
-      <LegalDocument
-        documentKey="privacy"
-        config={config}
-        override={override}
-        authoritativeName={authoritative ? t(`user.legal.localeName.${authoritative}`) : ''}
-      >
-        <PrivacyTemplate />
-      </LegalDocument>
-    </FeatureCopy>
+    <LegalDocument
+      documentKey="privacy"
+      config={config}
+      authoritativeName={authoritative ? t(`user.legal.localeName.${authoritative}`) : ''}
+    >
+      <PrivacyTemplate />
+    </LegalDocument>
   );
 }
 
