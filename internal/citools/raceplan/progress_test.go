@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -64,7 +65,7 @@ func TestProgressOutputRetainsChunksAndOnlyReportsTopLevelEvents(t *testing.T) {
 	}
 }
 
-func TestCatalogProgressNamesEachPackageAndRetainsFailure(t *testing.T) {
+func TestCatalogListsSplitPackagesTogetherAndRetainsFailure(t *testing.T) {
 	t.Parallel()
 	listed := []listedPackage{
 		{ImportPath: "example/first", TestGoFiles: []string{"test.go"}, Dir: t.TempDir()},
@@ -78,23 +79,47 @@ func TestCatalogProgressNamesEachPackageAndRetainsFailure(t *testing.T) {
 	hints := timingHints{SplitPackages: []string{"example/first", "example/second"}}
 	var output bytes.Buffer
 	sentinel := errors.New("listing failed")
-	var calls []string
-	_, err := discoverCatalog(listed, hints, &output, func(packagePath string) ([]string, error) {
-		calls = append(calls, packagePath)
-		if !strings.Contains(output.String(), "raceplan: catalog listing "+packagePath+"\n") {
-			t.Errorf("missing start before listing %s: %q", packagePath, output.String())
+	_, err := discoverCatalog(listed, hints, &output, func(paths []string) (map[string][]string, error) {
+		if !reflect.DeepEqual(paths, hints.SplitPackages) || !strings.Contains(output.String(), "catalog listing example/first example/second") {
+			t.Fatalf("packages=%v progress=%q", paths, output.String())
 		}
-		if packagePath == "example/second" {
-			return nil, sentinel
-		}
-		return []string{"TestOne"}, nil
+		return nil, sentinel
 	})
-	if !errors.Is(err, sentinel) || len(calls) != 2 {
-		t.Fatalf("catalog calls=%v err=%v", calls, err)
+	if !errors.Is(err, sentinel) || !strings.Contains(output.String(), "catalog finished 2 packages in ") {
+		t.Fatalf("progress=%q err=%v", output.String(), err)
 	}
-	for _, packagePath := range calls {
-		if !strings.Contains(output.String(), "raceplan: catalog finished "+packagePath+" in ") {
-			t.Errorf("missing elapsed time for %s: %q", packagePath, output.String())
+	_, err = discoverCatalog(listed, hints, io.Discard, func([]string) (map[string][]string, error) {
+		return map[string][]string{"example/first": {"TestOne"}}, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "example/second") {
+		t.Fatalf("missing second package: %v", err)
+	}
+	_, err = discoverCatalog(listed, timingHints{}, io.Discard, func([]string) (map[string][]string, error) {
+		t.Fatal("no split packages should require listing")
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCatalogSeparatesInterleavedTestLists(t *testing.T) {
+	t.Parallel()
+	const first = `{"Action":"output","Package":"one","Output":"TestSame\n"}`
+	const events = first + `
+{"Action":"output","Package":"two","Output":"TestSame\r\n"}
+{"Action":"build-output","Package":"one","Output":"TestDiagnostic\n"}
+{"Action":"output","Package":"one","Output":"ExampleEntry\nTestSecond\n"}
+{"Action":"output","Package":"two","Output":"FuzzExample\n"}
+{"Action":"output","Package":"one","Output":"ok one 1.0s\n"}`
+	got, err := decodeTestLists(strings.NewReader(events))
+	want := map[string][]string{"one": {"ExampleEntry", "TestSame", "TestSecond"}, "two": {"FuzzExample", "TestSame"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	for _, bad := range []string{events + first, events + "{"} {
+		if _, err := decodeTestLists(strings.NewReader(bad)); err == nil {
+			t.Fatal("accepted a duplicate test or truncated event")
 		}
 	}
 }

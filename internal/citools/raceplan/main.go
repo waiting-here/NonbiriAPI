@@ -360,12 +360,12 @@ func listPackages(goTool string) ([]listedPackage, error) {
 }
 
 func buildCatalog(goTool string, listed []listedPackage, hints timingHints, skipVet bool, output io.Writer) ([]catalogPackage, error) {
-	return discoverCatalog(listed, hints, output, func(packagePath string) ([]string, error) {
-		return listTopLevelTests(goTool, packagePath, skipVet)
+	return discoverCatalog(listed, hints, output, func(packages []string) (map[string][]string, error) {
+		return listTopLevelTests(goTool, packages, skipVet)
 	})
 }
 
-func discoverCatalog(listed []listedPackage, hints timingHints, output io.Writer, listTests func(string) ([]string, error)) ([]catalogPackage, error) {
+func discoverCatalog(listed []listedPackage, hints timingHints, output io.Writer, listTests func([]string) (map[string][]string, error)) ([]catalogPackage, error) {
 	split := map[string]bool{}
 	for _, pkg := range hints.SplitPackages {
 		split[pkg] = true
@@ -377,6 +377,7 @@ func discoverCatalog(listed []listedPackage, hints timingHints, output io.Writer
 	for _, group := range exclusions {
 		split[group.Package] = true
 	}
+	var paths []string
 	catalog := make([]catalogPackage, 0, len(listed))
 	seen := map[string]bool{}
 	for _, item := range listed {
@@ -396,15 +397,30 @@ func discoverCatalog(listed []listedPackage, hints timingHints, output io.Writer
 			if hasMain {
 				return nil, fmt.Errorf("split/excluded package %s declares TestMain", item.ImportPath)
 			}
-			fmt.Fprintf(output, "raceplan: catalog listing %s\n", item.ImportPath)
-			started := time.Now()
-			entry.Tests, err = listTests(item.ImportPath)
-			fmt.Fprintf(output, "raceplan: catalog finished %s in %s tests=%d\n", item.ImportPath, time.Since(started).Round(time.Millisecond), len(entry.Tests))
-			if err != nil {
-				return nil, err
-			}
+			paths = append(paths, item.ImportPath)
 		}
 		catalog = append(catalog, entry)
+	}
+	if len(paths) == 0 {
+		return catalog, nil
+	}
+	// Run one build graph so Go can share dependencies and schedule the
+	// independent links and test listings within its usual parallelism limit.
+	fmt.Fprintf(output, "raceplan: catalog listing %s\n", strings.Join(paths, " "))
+	started := time.Now()
+	byPackage, err := listTests(paths)
+	fmt.Fprintf(output, "raceplan: catalog finished %d packages in %s\n", len(paths), time.Since(started).Round(time.Millisecond))
+	if err != nil {
+		return nil, err
+	}
+	for i := range catalog {
+		path := catalog[i].ImportPath
+		if split[path] {
+			catalog[i].Tests = byPackage[path]
+			if len(catalog[i].Tests) == 0 {
+				return nil, fmt.Errorf("configured split package %s has no listed tests", path)
+			}
+		}
 	}
 	return catalog, nil
 }
@@ -427,35 +443,50 @@ func packageHasTestMain(item listedPackage) (bool, error) {
 	return false, nil
 }
 
-func listTopLevelTests(goTool, packagePath string, skipVet bool) ([]string, error) {
-	args := []string{"test", "-race", "-list", testListPattern}
+func listTopLevelTests(goTool string, packages []string, skipVet bool) (map[string][]string, error) {
+	args := []string{"test", "-race", "-json", "-list", testListPattern}
 	if skipVet {
 		args = append(args, "-vet=off")
 	}
-	command := exec.Command(goTool, append(args, packagePath)...)
-	output, err := command.CombinedOutput()
+	command := exec.Command(goTool, append(args, packages...)...)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
 	if err != nil {
-		return nil, fmt.Errorf("list tests for %s: %w: %s", packagePath, err, strings.TrimSpace(string(output)))
+		return nil, fmt.Errorf("list race tests: %w: %s\n%s", err, stderr.String(), output)
 	}
-	seen := make(map[string]struct{})
-	for _, line := range strings.Split(string(output), "\n") {
-		name := strings.TrimSpace(line)
-		if !validTopLevelTestName(name) {
+	return decodeTestLists(bytes.NewReader(output))
+}
+
+func decodeTestLists(input io.Reader) (map[string][]string, error) {
+	// Events from different packages can arrive interleaved. Only use
+	// test-binary output, never build diagnostics, to discover names.
+	tests := make(map[string][]string)
+	decoder := json.NewDecoder(input)
+	for {
+		var event struct{ Action, Package, Output string }
+		if err := decoder.Decode(&event); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("decode go test -list: %w", err)
+		}
+		if event.Action != "output" {
 			continue
 		}
-		if _, duplicate := seen[name]; duplicate {
-			return nil, fmt.Errorf("go test -list repeated %s/%s", packagePath, name)
+		for line := range strings.SplitSeq(event.Output, "\n") {
+			if name := strings.TrimSpace(line); validTopLevelTestName(name) {
+				tests[event.Package] = append(tests[event.Package], name)
+			}
 		}
-		seen[name] = struct{}{}
 	}
-	if len(seen) == 0 {
-		return nil, fmt.Errorf("configured split package %s has no listed tests", packagePath)
+	for path, names := range tests {
+		sort.Strings(names)
+		for i := 1; i < len(names); i++ {
+			if names[i] == names[i-1] {
+				return nil, fmt.Errorf("go test -list repeated %s/%s", path, names[i])
+			}
+		}
 	}
-	tests := make([]string, 0, len(seen))
-	for name := range seen {
-		tests = append(tests, name)
-	}
-	sort.Strings(tests)
 	return tests, nil
 }
 
