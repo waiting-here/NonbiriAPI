@@ -1,6 +1,6 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { Button, Field, FilterBar } from '@shared/components/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
@@ -22,10 +22,10 @@ export interface LogFilterField {
 }
 
 const QUICK_RANGES = [
-  { key: 'common.logRange15m', value: '15m' },
-  { key: 'logs.range1h', value: '1h' },
-  { key: 'logs.range24h', value: '24h' },
-  { key: 'logs.range7d', value: '7d' },
+  { key: 'common.logRange15m', compact: 'logs.shortRange15m', value: '15m' },
+  { key: 'logs.range1h', compact: 'logs.shortRange1h', value: '1h' },
+  { key: 'logs.range24h', compact: 'logs.shortRange24h', value: '24h' },
+  { key: 'logs.range7d', compact: 'logs.shortRange7d', value: '7d' },
 ] as const;
 
 type FilterState = Pick<LogUrlState, 'filters' | 'fromUnix' | 'toUnix' | 'range'>;
@@ -35,8 +35,7 @@ interface LogFiltersProps {
   state: FilterState;
   onApply: (next: FilterState, keepFilters?: readonly string[]) => void;
   linkErrors?: Record<string, string>;
-  onResetLookup?: () => void;
-  toolbarActions?: ReactNode;
+  onOpenRequest?: (id: string) => void;
 }
 
 export function LogFilters({
@@ -45,12 +44,12 @@ export function LogFilters({
   state,
   onApply,
   linkErrors,
-  onResetLookup,
-  toolbarActions,
+  onOpenRequest,
 }: LogFiltersProps) {
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const form = useRef<HTMLFormElement>(null);
+  const [lookupReset, setLookupReset] = useState(0);
   const keyLinkError = Boolean(linkErrors?.endpoint_key_id);
   useEffect(() => {
     if (!keyLinkError) return;
@@ -147,7 +146,7 @@ export function LogFilters({
     });
   };
   const reset = () => {
-    onResetLookup?.();
+    setLookupReset((value) => value + 1);
     setDrafts({});
     setDraftFrom(createTimeDraft(null));
     setDraftTo(createTimeDraft(null));
@@ -155,6 +154,7 @@ export function LogFilters({
     apply({ filters: {}, fromUnix: undefined, toUnix: undefined, range: undefined });
   };
   const primaryNames = ['outcome', 'operation', 'discord_id', 'model', 'charity_model'];
+  const appliedRange = QUICK_RANGES.find((option) => option.value === state.range);
   const errors: Record<string, string> = submitted ? readDraft().errors : {};
   for (const [name, error] of Object.entries(linkErrors ?? {})) {
     if (!drafts[name]?.trim()) errors[name] = error;
@@ -254,24 +254,20 @@ export function LogFilters({
       </Field>
     ));
   return (
-    <form
-      ref={form}
-      noValidate
-      className="log-filters"
-      data-testid="log-filters"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
+    <div className="log-filters">
       <div className="log-filters__toolbar">
+        {onOpenRequest && <LogSearch key={lookupReset} onOpenRequest={onOpenRequest} />}
         <div className="quick-ranges" role="group" aria-label={t('logs.quickRanges')}>
+          <span className="nb-field__label log-range-title" aria-hidden="true">
+            {t('logs.quickRanges')}
+          </span>
           {QUICK_RANGES.map((range) => (
             <Button
               key={range.key}
               type="button"
               variant="secondary"
               size="sm"
+              aria-label={t(range.key)}
               aria-pressed={state.range === range.value}
               onClick={() => {
                 setDraftFrom(createTimeDraft(null));
@@ -287,149 +283,151 @@ export function LogFilters({
                 );
               }}
             >
-              {t(range.key)}
+              <span className="log-range-full">{t(range.key)}</span>
+              <span className="log-range-short">{t(range.compact)}</span>
             </Button>
           ))}
         </div>
-        {toolbarActions ? (
-          <div className="log-filters__toolbar-actions">{toolbarActions}</div>
-        ) : null}
       </div>
-      {state.range && <p className="nb-small">{t('common.logRolling')}</p>}
-      <FilterBar
-        onReset={reset}
-        as="div"
-        ariaLabel={t('common.filter')}
-        activeCount={
-          fields.filter((field) => !primaryNames.includes(field.name) && state.filters[field.name])
-            .length + (state.fromUnix !== undefined || state.toUnix !== undefined ? 1 : 0)
-        }
-        onSubmit={submit}
-        search={renderFields(fields.filter((field) => primaryNames.includes(field.name)))}
-        secondary={
-          <>
-            {renderFields(fields.filter((field) => !primaryNames.includes(field.name)))}
-            {timeBounds.map((bound) => (
-              <Field key={bound.name} label={bound.label} error={errors[bound.name]}>
-                {(props) => (
-                  <TimeInput
-                    {...props}
-                    name={bound.name}
-                    station={station}
-                    showZoneHint={false}
-                    draft={bound.draft}
-                    onChange={bound.setDraft}
-                    aria-label={bound.ariaLabel}
-                  />
-                )}
-              </Field>
-            ))}
-          </>
-        }
-        footer={
-          <div className="log-filters__actions">
-            <span className="log-filters__pending" role="status">
-              {pendingFields.length > 0 &&
-                t('logs.applyEdits', { fields: pendingFields.join(' · ') })}
-            </span>
-          </div>
-        }
-        chipsLabel={t('logs.appliedFilters')}
-        chips={[
-          ...fields
-            .filter((field) => state.filters[field.name])
-            .map((field) => ({
-              key: field.name,
-              label: `${field.label}: ${field.options?.find((option) => option.value === state.filters[field.name])?.label ?? state.filters[field.name]}`,
-              removeLabel: t('logs.removeFilter', { field: field.label }),
-              onRemove: () => {
-                const filters = { ...state.filters };
-                delete filters[field.name];
-                setDrafts((old) => ({ ...old, [field.name]: '' }));
-                apply({ ...state, filters }, true);
-              },
-            })),
-          ...timeBounds.flatMap((bound) =>
-            bound.epoch === undefined
-              ? []
-              : [
+      <form
+        ref={form}
+        noValidate
+        data-testid="log-filters"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <FilterBar
+          onReset={reset}
+          as="div"
+          ariaLabel={t('common.filter')}
+          activeCount={
+            fields.filter(
+              (field) => !primaryNames.includes(field.name) && state.filters[field.name],
+            ).length + (state.fromUnix !== undefined || state.toUnix !== undefined ? 1 : 0)
+          }
+          onSubmit={submit}
+          search={renderFields(fields.filter((field) => primaryNames.includes(field.name)))}
+          secondary={
+            <>
+              {renderFields(fields.filter((field) => !primaryNames.includes(field.name)))}
+              <div className="log-filter-dates">
+                {timeBounds.map((bound) => (
+                  <Field key={bound.name} label={bound.label} error={errors[bound.name]}>
+                    {(props) => (
+                      <TimeInput
+                        {...props}
+                        name={bound.name}
+                        station={station}
+                        showZoneHint={false}
+                        draft={bound.draft}
+                        onChange={bound.setDraft}
+                        aria-label={bound.ariaLabel}
+                      />
+                    )}
+                  </Field>
+                ))}
+              </div>
+            </>
+          }
+          footer={
+            pendingFields.length > 0 && (
+              <span className="log-filters__pending" role="status">
+                {t('logs.applyEdits', { fields: pendingFields.join(' · ') })}
+              </span>
+            )
+          }
+          chipsLabel={t('logs.appliedFilters')}
+          chips={[
+            ...(appliedRange
+              ? [
                   {
-                    key: bound.name,
-                    label: `${bound.label}: ${formatDateTime(bound.epoch)}`,
-                    removeLabel: t('logs.removeFilter', { field: bound.label }),
-                    onRemove: () => {
-                      bound.setDraft(createTimeDraft(null));
-                      apply({ ...state, [bound.key]: undefined }, true);
-                    },
+                    key: 'range',
+                    label: t('common.logRolling', { range: t(appliedRange.key) }),
+                    removeLabel: t('logs.removeFilter', { field: t(appliedRange.key) }),
+                    onRemove: () => apply({ ...state, range: undefined }, true),
                   },
-                ],
-          ),
-        ]}
-      />
+                ]
+              : []),
+            ...fields
+              .filter((field) => state.filters[field.name])
+              .map((field) => ({
+                key: field.name,
+                label: `${field.label}: ${field.options?.find((option) => option.value === state.filters[field.name])?.label ?? state.filters[field.name]}`,
+                removeLabel: t('logs.removeFilter', { field: field.label }),
+                onRemove: () => {
+                  const filters = { ...state.filters };
+                  delete filters[field.name];
+                  setDrafts((old) => ({ ...old, [field.name]: '' }));
+                  apply({ ...state, filters }, true);
+                },
+              })),
+            ...timeBounds.flatMap((bound) =>
+              bound.epoch === undefined
+                ? []
+                : [
+                    {
+                      key: bound.name,
+                      label: `${bound.label}: ${formatDateTime(bound.epoch)}`,
+                      removeLabel: t('logs.removeFilter', { field: bound.label }),
+                      onRemove: () => {
+                        bound.setDraft(createTimeDraft(null));
+                        apply({ ...state, [bound.key]: undefined }, true);
+                      },
+                    },
+                  ],
+            ),
+          ]}
+        />
+      </form>
       <TimeContextNotice station={station} />
-    </form>
+    </div>
   );
 }
 
-export function LogSearch({
-  onOpenRequest,
-  children,
-  resetKey = 0,
-}: {
-  onOpenRequest: (id: string) => void;
-  children: ReactNode;
-  resetKey?: number;
-}) {
+function LogSearch({ onOpenRequest }: { onOpenRequest: (id: string) => void }) {
   const { t } = useTranslation();
   const [lookup, setLookup] = useState('');
   const [lookupInvalid, setLookupInvalid] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const [previous, setPrevious] = useState(resetKey);
-  if (previous !== resetKey) {
-    setPrevious(resetKey);
-    setLookup('');
-    setLookupInvalid(false);
-  }
   return (
-    <>
-      <form
-        className="log-lookup"
-        data-inspect-trigger=""
-        onSubmit={(event) => {
-          event.preventDefault();
-          const id = logRequestID(lookup.trim());
-          setLookupInvalid(!id);
-          if (id) onOpenRequest(id);
-          else input.current?.focus();
-        }}
+    <form
+      className="log-lookup"
+      data-inspect-trigger=""
+      onSubmit={(event) => {
+        event.preventDefault();
+        const id = logRequestID(lookup.trim());
+        setLookupInvalid(!id);
+        if (id) onOpenRequest(id);
+        else input.current?.focus();
+      }}
+    >
+      <Field
+        label={t('logs.lookupLabel')}
+        error={lookupInvalid ? t('logs.invalidLookup') : undefined}
       >
-        <Field
-          label={t('logs.lookupLabel')}
-          error={lookupInvalid ? t('logs.invalidLookup') : undefined}
-        >
-          {(props) => (
-            <input
-              {...props}
-              ref={input}
-              className="mono"
-              autoCapitalize="none"
-              autoComplete="off"
-              enterKeyHint="go"
-              value={lookup}
-              placeholder="req_…"
-              spellCheck={false}
-              onChange={(event) => {
-                setLookup(event.target.value);
-                setLookupInvalid(false);
-              }}
-            />
-          )}
-        </Field>
-        <Button type="submit" variant="primary">
-          {t('logs.openRequest')}
-        </Button>
-      </form>
-      {children}
-    </>
+        {(props) => (
+          <input
+            {...props}
+            ref={input}
+            className="mono"
+            autoCapitalize="none"
+            autoComplete="off"
+            enterKeyHint="go"
+            value={lookup}
+            placeholder="req_…"
+            spellCheck={false}
+            onChange={(event) => {
+              setLookup(event.target.value);
+              setLookupInvalid(false);
+            }}
+          />
+        )}
+      </Field>
+      <Button type="submit" variant="primary">
+        {t('logs.openRequest')}
+      </Button>
+    </form>
   );
 }

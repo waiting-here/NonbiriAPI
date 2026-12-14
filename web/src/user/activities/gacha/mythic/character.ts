@@ -1,7 +1,8 @@
-import { eyelidProfileWidth, eyelidShader } from '@shared/animation/illustration';
+import { portraitEyeShader } from '../portrait-glance';
+import { eyelidProfileWidth } from '@shared/animation/illustration';
 import type { EyelidProfile } from '@shared/animation/illustration';
 import { characterRigs, registeredParts, partWeight, partMotion, smooth } from './layers';
-import type { MythicID, Point, RegisteredPart } from './layers';
+import type { MythicID, Part, Point, RegisteredPart } from './layers';
 export async function loadMythicImage(src: string, signal?: AbortSignal) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
@@ -35,13 +36,17 @@ const vertex = `
 attribute vec2 point;
 attribute float weight,pose;
 varying vec2 uv,localUV;
-uniform vec2 size,shift,pelvis;
+uniform vec2 size,shift,pelvis,shoulder;
 uniform vec4 rect;
-uniform float breath,floatY,turn;
+uniform float breath,floatY,turn,incline;
 void main(){
  uv=point/size;localUV=(point-rect.xy)/rect.zw;
  vec2 p=point+shift*weight;
- // The upper body follows a single pelvis constraint; there is no limb wave.
+ // All plates turn around the same neck pivot. Keep the face rigid and
+ // taper to zero at the shoulder seam before applying the torso pose.
+ vec2 neck=p-shoulder;
+ float tilt=incline*(1.-smoothstep(-size.y*.105,0.,point.y-shoulder.y));
+ p=shoulder+vec2(neck.x*cos(tilt)-neck.y*sin(tilt),neck.x*sin(tilt)+neck.y*cos(tilt));
  vec2 q=p-pelvis;float a=turn*pose;
  p=pelvis+vec2(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a));
  p.y+=breath*pose+floatY;
@@ -52,11 +57,12 @@ varying vec2 uv,localUV;
 uniform sampler2D art,closed,lids;
 uniform vec4 leftEye,rightEye;
 uniform float blink,time,metal;
-${eyelidShader}
+uniform vec2 gaze;
+${portraitEyeShader}
 void main(){
  if(localUV.x<0.||localUV.y<0.||localUV.x>1.||localUV.y>1.)discard;
- vec4 color=texture2D(art,localUV);
- color=eyelid(uv,leftEye,.125,color);color=eyelid(uv,rightEye,.625,color);
+ vec4 color=dot(gaze,gaze)>0.||blink>0.
+    ?lookingAt(uv,gaze*leftEye.zw):texture2D(art,localUV);
  float sweep=pow(max(0.,sin(uv.x*27.+uv.y*9.-time*.65)),48.);
  color.rgb+=vec3(.035,.027,.012)*metal*sweep*color.a;
  gl_FragColor=color;
@@ -116,9 +122,12 @@ export async function createMythicCharacter(
     buffers: WebGLBuffer[] = [],
     shaders: WebGLShader[] = [],
     program = gl.createProgram();
+  const curious = id === 'm-deepseek' || id.startsWith('wandering');
   let disposed = false;
   const drawParts: {
     definition: RegisteredPart;
+    parent?: Part;
+    attachment: number;
     buffer: WebGLBuffer;
     texture: WebGLTexture;
     count: number;
@@ -189,6 +198,8 @@ export async function createMythicCharacter(
     gl.uniform1i(uniform('art'), 0);
     gl.uniform2f(uniform('size'), ...rig.size);
     gl.uniform2f(uniform('pelvis'), ...rig.pelvis);
+    gl.uniform2f(uniform('shoulder'), ...rig.shoulder);
+    const parts = new Map([...rig.parts, ...rig.gauze].map((part) => [part.name, part]));
     for (let i = 0; i < definitions.length; i++) {
       const definition = definitions[i],
         [x, y, w, h] = definition.rect,
@@ -225,8 +236,11 @@ export async function createMythicCharacter(
       buffers.push(buffer);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+      const parent = p?.parent ? parts.get(p.parent) : undefined;
       drawParts.push({
         definition,
+        parent,
+        attachment: parent && p ? partWeight(parent, p.root) : 0,
         buffer,
         count: vertices.length / 4,
         texture: texture(0, images[i + 1]),
@@ -234,7 +248,18 @@ export async function createMythicCharacter(
     }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    for (const name of ['rect', 'shift', 'breath', 'floatY', 'turn', 'blink', 'time', 'metal'])
+    for (const name of [
+      'rect',
+      'shift',
+      'breath',
+      'floatY',
+      'turn',
+      'incline',
+      'gaze',
+      'blink',
+      'time',
+      'metal',
+    ])
       uniforms.set(name, uniform(name));
   } catch (error) {
     dispose();
@@ -270,17 +295,23 @@ export async function createMythicCharacter(
       gl.uniform1f(uniforms.get('breath')!, motion ? -1.15 * Math.sin(time * 1.17) : 0);
       gl.uniform1f(uniforms.get('floatY')!, motion ? rig.floating * Math.sin(time * 0.51) : 0);
       gl.uniform1f(uniforms.get('turn')!, motion ? 0.0012 * Math.sin(time * 0.43) : 0);
+      const t = time % 17.6;
+      const beat = t - (curious ? 5.88 : 6.42);
+      // Notice the companion before turning. The gaze returns first.
+      const glance = motion ? smooth((beat + 1.02) / 0.44) - smooth((beat - 1) / 0.62) : 0;
+      const greeting = smooth((t - 1.3) / 1.13) - smooth((t - 2.52) / 1.45);
+      const tilt = smooth((beat + 0.64) / 1.14) - smooth((beat - 1.32) / 2.32);
+      gl.uniform1f(
+        uniforms.get('incline')!,
+        motion ? (curious ? 0.036 : -0.028) * (tilt - 0.62 * greeting) : 0,
+      );
       for (const entry of drawParts) {
         const { definition } = entry,
           p = definition.part;
         let shift: Point = motion && p ? partMotion(p, time) : [0, 0];
-        if (motion && p?.parent) {
-          const parent = [...rig.parts, ...rig.gauze].find((x) => x.name === p.parent);
-          if (parent) {
-            const d = partMotion(parent, time),
-              weight = partWeight(parent, p.root);
-            shift = [shift[0] + d[0] * weight, shift[1] + d[1] * weight];
-          }
+        if (motion && entry.parent) {
+          const d = partMotion(entry.parent, time);
+          shift = [shift[0] + d[0] * entry.attachment, shift[1] + d[1] * entry.attachment];
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, entry.buffer);
         for (const a of locations) {
@@ -291,6 +322,8 @@ export async function createMythicCharacter(
         gl.bindTexture(gl.TEXTURE_2D, entry.texture);
         gl.uniform4f(uniforms.get('rect')!, ...definition.rect);
         gl.uniform2f(uniforms.get('shift')!, ...shift);
+        const look = definition.eyes ? glance : 0;
+        gl.uniform2f(uniforms.get('gaze')!, -0.045 * look, (curious ? -0.05 : 0.035) * look);
         gl.uniform1f(uniforms.get('blink')!, definition.eyes ? blink : 0);
         gl.uniform1f(uniforms.get('metal')!, motion && p?.material === 'jewel' ? 1 : 0);
         gl.drawArrays(gl.TRIANGLES, 0, entry.count);

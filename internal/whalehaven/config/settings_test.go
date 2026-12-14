@@ -79,9 +79,15 @@ func TestAdminEditsReplayAndBoundedEpochs(t *testing.T) {
 	call(nextKey, `{"expected_revision":"2","enabled":null}`, 400)
 	call(nextKey, `{"expected_revision":"2","values":{"platform_cut_bp":null}}`, 400)
 	call(nextKey, `{"expected_revision":"2","values":{"platform_cut_bp":0,"platform_cut_bp":4}}`, 400)
-	call(nextKey, `{"expected_revision":"2","exchange_enabled":true}`, 200)
+	for _, values := range []string{
+		`"forage_visit_percent":-1`, `"forage_visit_percent":101`, `"forage_visit_percent":25.5`,
+		`"forage_host_limit":0`, `"forage_host_limit":129`,
+	} {
+		call(nextKey, `{"expected_revision":"2","values":{`+values+`}}`, 400)
+	}
+	call(nextKey, `{"expected_revision":"2","exchange_enabled":true,"values":{"forage_visit_percent":0,"forage_host_limit":128}}`, 200)
 	at = 4000
-	call(thirdKey, `{"expected_revision":"3","values":{"platform_cut_bp":0,"thursday_cut_bp":0}}`, 200)
+	call(thirdKey, `{"expected_revision":"3","values":{"platform_cut_bp":0,"thursday_cut_bp":0,"forage_visit_percent":100,"forage_host_limit":1}}`, 200)
 	if again := call(firstKey, first, 200); again != applied {
 		t.Fatal("replay changed")
 	}
@@ -101,6 +107,10 @@ func TestAdminEditsReplayAndBoundedEpochs(t *testing.T) {
 	}
 	if len(timeline) != 4 || timeline[0].Master || timeline[0].Settings.Enabled || !timeline[1].Master || !timeline[1].Settings.ExchangeEnabled || timeline[1].AtMS != 2000 || timeline[2].Settings.Value("platform_cut_bp") != 0 || timeline[3].Master {
 		t.Fatalf("unexpected timeline %v", timeline)
+	}
+	if timeline[1].Settings.Value("forage_visit_percent") != 0 || timeline[1].Settings.Value("forage_host_limit") != 128 ||
+		timeline[2].Settings.Value("forage_visit_percent") != 100 || timeline[2].Settings.Value("forage_host_limit") != 1 {
+		t.Fatal("foraging choices did not survive edits and replay")
 	}
 	tail, err := History(t.Context(), tx, 3000, 3999)
 	if err != nil || len(tail) != 1 || tail[0].AtMS != 3000 || !tail[0].Master || tail[0].Settings.Value("platform_cut_bp") != 300 {
@@ -132,7 +142,13 @@ func TestDefaultEconomy(t *testing.T) {
 		}
 		units[f.Key] = f.Unit
 	}
-	if units["feed_chazuke_price_milli"] != "general_credits" || units["feed_silver_fish_price_milli"] != "game_credits" || units["feed_sweet_shrimp_price_milli"] != "game_credits" || units["feed_berry_teacake_price_milli"] != "game_credits" {
-		t.Fatalf("unexpected feed price units: %v", units)
+	if s.Value("forage_visit_percent") != 75 || s.Value("forage_host_limit") != 16 ||
+		units["forage_visit_percent"] != "whole_percent" || units["forage_host_limit"] != "households" {
+		t.Fatal("foraging defaults or units")
+	}
+	for _, id := range []string{"chazuke", "silver_fish", "sweet_shrimp", "berry_teacake"} {
+		if unit := units["feed_"+id+"_price_milli"]; unit != "credits" {
+			t.Fatalf("feed %s price unit: %s", id, unit)
+		}
 	}
 }

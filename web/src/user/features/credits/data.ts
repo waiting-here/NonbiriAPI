@@ -11,6 +11,7 @@ import {
   oneOf,
   opaqueID,
   record,
+  string,
   unixSecond,
 } from '@shared/operations/wire';
 
@@ -18,11 +19,17 @@ export const HISTORY_ASSETS = ['general', 'game', 'sketch_paper', 'sketch_brush'
 export const HISTORY_ASSET_FILTERS = [...HISTORY_ASSETS, 'all'] as const;
 export const HISTORY_CATEGORIES = [
   'checkin',
+  'attendance',
+  'site_reward',
+  'redemption_code',
   'onboarding',
   'loan',
   'welfare',
   'thursday',
   'fishing',
+  'blackjack',
+  'duel',
+  'ai_match',
   'linklink',
   'steadycatch',
   'bluewhale',
@@ -44,6 +51,11 @@ export const HISTORY_KINDS = [
   'admin_pool_adjustment',
   'account_delete_zero',
   'checkin_award',
+  'attendance_tier',
+  'site_reward',
+  'funded_site_reward',
+  'redemption_code',
+  'funded_redemption_code',
   'game_onboarding_reward',
   'activity_loan',
   'anti_abuse_penalty',
@@ -60,8 +72,10 @@ export const HISTORY_KINDS = [
   'thursday_finalize',
   'fishing_reserve',
   'fishing_settle',
+  'fishing_payout',
   'fishing_release',
   'linklink_entry',
+  'linklink_refund',
   'catch_ticket',
   'catch_refund',
   'bluewhale_ticket',
@@ -73,6 +87,7 @@ export const HISTORY_KINDS = [
   'rps_session_start',
   'rps_round_cut',
   'rps_terminal',
+  'rps_refund',
   'duel_queue_reserve',
   'duel_queue_release',
   'duel_session_start',
@@ -81,6 +96,7 @@ export const HISTORY_KINDS = [
   'ai_terminal',
   'blackjack_reserve',
   'blackjack_settle',
+  'blackjack_payout',
   'blackjack_release',
   'activity_exchange',
   'image_reserve',
@@ -104,11 +120,15 @@ export const HISTORY_KINDS = [
 export const MAX_HISTORY_PAGE = 9_223_372_036_854_775_807n;
 export const MAX_HISTORY_UNIX_SECOND = 253_402_300_799;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
+const knownKinds = new Set<string>(HISTORY_KINDS);
+export function isKnownHistoryKind(value: string): value is HistoryKind {
+  return knownKinds.has(value);
+}
 export interface HistoryEntry {
   asset_type: (typeof HISTORY_ASSETS)[number];
   operation_id: string;
   line: number;
-  kind: HistoryKind;
+  kind: string;
   delta: string;
   created_at: number;
   request_id: string | null;
@@ -159,8 +179,13 @@ export function normalizeHistory(value: unknown): HistoryPage {
       ['asset_type', 'operation_id', 'line', 'kind', 'delta', 'created_at', 'request_id'],
       'credit history entry',
     );
-    const kind = oneOf(entry.kind, HISTORY_KINDS, 'credit history reason');
-    const requestID = nullableOpaqueID(entry.request_id, 'req_', 'credit history request');
+    // New wallet operations can reach an already open tab. Keep the money
+    // and timestamp, but never infer a log link for an unfamiliar reason.
+    const kind = string(entry.kind, 'credit history reason', { min: 1 });
+    if (!kind.trim()) invalidResponse('credit history reason');
+    const requestID = isKnownHistoryKind(kind)
+      ? nullableOpaqueID(entry.request_id, 'req_', 'credit history request')
+      : null;
     if (
       requestID !== null &&
       ![

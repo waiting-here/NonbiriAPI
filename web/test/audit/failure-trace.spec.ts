@@ -58,10 +58,7 @@ for (const [language, width, theme] of [
       page.screenshot({ path: resolve(visual, `failure-trace-${name}-${width}-${theme}.png`) });
 
     const resultBanner = (page: Page) =>
-      page
-        .locator('.inspection-dock, .nb-sheet:has(.log-detail-content)')
-        .getByRole('alert')
-        .first();
+      page.locator('.nb-sheet:has(.log-detail-content)').getByRole('alert').first();
 
     const expectSummary = async (page: Page) => {
       const summary = page.getByRole('region', { name: labels.failureSummary });
@@ -174,9 +171,7 @@ for (const [language, width, theme] of [
           expect(detail).not.toHaveProperty('failure_summary');
           expect(detail).not.toHaveProperty('attempts');
           expect(JSON.stringify(detail)).not.toContain('health_impact');
-          await expect(
-            page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)'),
-          ).toBeVisible();
+          await expect(page.locator('.nb-sheet:has(.log-detail-content)')).toBeVisible();
           await expect(page.getByRole('region', { name: labels.failureSummary })).toHaveCount(0);
           await expect(resultBanner(page)).toContainText(labels.presentation.charityUpstreamHint);
           await expect(page.getByRole('link', { name: alert.view })).toHaveCount(0);

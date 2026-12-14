@@ -46,7 +46,7 @@ func (a *Authorizer) AuthorizeStewardCaller(ctx context.Context, tx *sql.Tx, use
 	var bannedUntil, manualLevel sql.NullInt64
 	err := tx.QueryRowContext(ctx, `SELECT u.discord_id,u.is_admin,u.is_banned,u.banned_until,u.level,u.auto_level
 FROM users u JOIN caller_keys c ON c.user_id=u.id
-WHERE u.id=? AND c.generation=? AND c.key_hash IS NOT NULL`, userID, identity.Generation).
+WHERE u.id=? AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=u.id) AND c.generation=? AND c.key_hash IS NOT NULL`, userID, identity.Generation).
 		Scan(&discordID, &isAdmin, &isBanned, &bannedUntil, &manualLevel, &autoLevel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Principal{}, ErrUnauthorized

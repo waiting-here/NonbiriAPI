@@ -21,8 +21,9 @@ it('covers every card with bounded, nonempty bilingual paragraphs', () => {
   expect(voiceLines('l-chatgpt', false)).toHaveLength(2);
   expect(voiceLines('l-chatgpt', true, true)).toHaveLength(1);
 });
-it('gives each Christmas card two encounter lines and a distinct reunion in both languages', () => {
-  for (const card of cards.filter((card) => card.theme === 't')) {
+it('gives each SP and Christmas card a distinct bilingual first encounter and reunion', () => {
+  for (const card of cards.filter((card) => card.rarity === 'SP' || card.theme === 't')) {
+    if (card.rarity === 'SP') expect(PRELUDE[card.id], card.id).toHaveLength(2);
     for (const english of [false, true]) {
       const first = voiceLines(card.id, english);
       const reunion = voiceLines(card.id, english, true);

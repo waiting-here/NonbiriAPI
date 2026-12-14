@@ -3,6 +3,8 @@ import { screen, waitFor } from '@testing-library/react';
 import { useLocation, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
+import { gachaSnapshot } from '../../../../test/fixtures/gacha';
+import { getGachaConfiguration } from '../../../user/activities/gacha/api';
 import { GachaSettingsPage } from '../../pages/GachaSettingsPage';
 
 vi.mock('@shared/artwork/policy', () => ({
@@ -13,7 +15,7 @@ vi.mock('../../data', () => ({
   useAdminSession: () => ({ data: { admin: { username: 'admin' } } }),
 }));
 vi.mock('../../../user/activities/gacha/api', () => ({
-  getGachaConfiguration: async () => ({ pools: [], presets: [], revision: 1 }),
+  getGachaConfiguration: vi.fn(async () => ({ pools: [], presets: [], revision: 1 })),
   saveGachaConfiguration: vi.fn(),
 }));
 vi.mock('./GachaPoolStatistics', () => ({
@@ -72,6 +74,68 @@ describe('gacha administrator view navigation', () => {
       'true',
     );
   });
+  it('opens both reports without configuration and keeps them usable after a settings error', async () => {
+    const view = await renderWithProviders(<Navigation />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/activities/gacha?gacha_view=statistics',
+    });
+    await screen.findByRole('heading', { name: 'Pool statistics view' });
+    expect(getGachaConfiguration).not.toHaveBeenCalled();
+    vi.mocked(getGachaConfiguration).mockRejectedValueOnce(new Error('configuration unavailable'));
+    await view.user.click(screen.getByRole('tab', { name: 'Limited pools' }));
+    await screen.findByRole('button', { name: 'Retry' });
+    await view.user.click(screen.getByRole('tab', { name: 'Shop card statistics' }));
+    await screen.findByRole('heading', { name: 'Shop statistics view' });
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(getGachaConfiguration).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the selected pool report with a fresh card search and keeps the directory on return', async () => {
+    const snapshot = gachaSnapshot();
+    const pool = {
+      ...snapshot.pools[0],
+      kind: 'limited' as const,
+      name: 'A hidden summer',
+      id: 'gp_summer',
+      featured: ['i-claude'],
+      starts_at: snapshot.server_time - 60,
+      ends_at: snapshot.server_time + 3600,
+    };
+    vi.mocked(getGachaConfiguration).mockResolvedValueOnce({
+      ...snapshot,
+      entry_enabled: true,
+      rules: pool.rules,
+      pools: [pool],
+      presets: [],
+      revision: 1,
+    });
+    const view = await renderWithProviders(<Navigation />, {
+      station: 'admin',
+      locale: 'en',
+      role: 'admin',
+      route:
+        '/activities/gacha?stats_pool=old&stats_card_q=wrong&stats_cards_page=7&stats_pools_page=3&stats_shop_q=kept',
+    });
+    const search = await screen.findByRole('searchbox', {
+      name: 'Search pools, cards or characters',
+    });
+    await view.user.type(search, 'summer Claude');
+    await view.user.click(screen.getByRole('button', { name: 'View statistics' }));
+    await screen.findByRole('heading', { name: 'Pool statistics view' });
+    const route = screen.getByTestId('location').textContent!;
+    const params = new URL(route, 'https://local.invalid').searchParams;
+    expect(params.get('stats_pool')).toBe(pool.id);
+    expect(params.get('stats_pool_q')).toBe(pool.id);
+    expect(params.get('stats_shop_q')).toBe('kept');
+    for (const key of ['stats_card_q', 'stats_cards_page', 'stats_pools_page'])
+      expect(params.has(key)).toBe(false);
+    await view.user.click(screen.getByRole('button', { name: 'History back' }));
+    expect(
+      await screen.findByRole('searchbox', { name: 'Search pools, cards or characters' }),
+    ).toHaveValue('summer Claude');
+  });
+
   it('uses the default pools view for an unknown URL view without losing other state', async () => {
     await renderWithProviders(<Navigation />, {
       station: 'admin',

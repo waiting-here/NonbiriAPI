@@ -256,7 +256,15 @@ const completedScan = {
   reason: '',
   from: 1800000000,
   to: 1800086400,
-  kind: 'total',
+  kind: 'client_hits',
+  call_kind: 'total',
+  status: 'completed',
+  signal: '',
+  filter_revision: 1,
+  coverage: 'complete',
+  changed: false,
+  truncated_reason: '',
+  scanned_candidates: '257',
   model: '',
   candidates: '257',
   scanned: '257',
@@ -271,6 +279,7 @@ it.each(['admin', 'steward'] as const)(
   async (role) => {
     const result = {
       scan: completedScan,
+      coverage: 'complete',
       items: [],
       page: '1',
       page_size: 20,
@@ -278,16 +287,22 @@ it.each(['admin', 'steward'] as const)(
       total_pages: '1',
     };
     fetcher.mockResolvedValue(result);
-    await expect(riskAPI(role).scanResults(completedScan.id, '1', 20)).resolves.toEqual(result);
+    await expect(
+      riskAPI(role).taskResults(completedScan.id, 'client_hits', '1', 20),
+    ).resolves.toEqual(result);
     fetcher.mockResolvedValue({ ...result, total_items: '1' });
-    await expect(riskAPI(role).scanResults(completedScan.id, '1', 20)).resolves.toMatchObject({
+    await expect(
+      riskAPI(role).taskResults(completedScan.id, 'client_hits', '1', 20),
+    ).resolves.toMatchObject({
       total_items: '1',
     });
     fetcher.mockResolvedValue({
       ...result,
       scan: { ...completedScan, id: 'scn_BBBBBBBBBBBBBBBBBBBBBQ' },
     });
-    await expect(riskAPI(role).scanResults(completedScan.id, '1', 20)).rejects.toMatchObject({
+    await expect(
+      riskAPI(role).taskResults(completedScan.id, 'client_hits', '1', 20),
+    ).rejects.toMatchObject({
       code: 'invalid_response',
     });
   },

@@ -101,9 +101,7 @@ func TestTerminalHandlingCompatibilityAcrossManagementReads(t *testing.T) {
 	if _, err := e.service.AgentPreview(ctx, tx, actor, op, allowAgent); !errors.Is(err, ErrConflict) {
 		t.Fatalf("terminal preview=%v", err)
 	}
-	historical := admin
-	historical.Handling = DonationHandling{State: "pending", Revision: "1"}
-	body, err := json.Marshal(historical)
+	body, err := json.Marshal(admin)
 	if err != nil {
 		t.Fatal(err)
 	}

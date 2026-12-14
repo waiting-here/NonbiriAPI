@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/worker"
@@ -141,6 +143,36 @@ func decodeEventContext(version int, body string) (alertEventContext, error) {
 	return event, nil
 }
 
+type maintenanceNotice struct {
+	Role   string `json:"role"`
+	Reason string `json:"reason"`
+	Result string `json:"result"`
+}
+
+// A valid 4 KiB maintenance reason can expand sixfold when the writer
+// escapes characters such as '&' in JSON. The ordinary text limit applies
+// to other kinds, not to this envelope.
+func readMaintenanceNotice(message string) (maintenanceNotice, bool) {
+	const reasonBytes = 4096
+	var m maintenanceNotice
+	if len(message) > 6*reasonBytes+256 || !utf8.ValidString(message) ||
+		json.Unmarshal([]byte(message), &m) != nil || m.Result != "enabled" ||
+		len(m.Reason) > reasonBytes || !validAlertText(m.Role, 64) {
+		return maintenanceNotice{}, false
+	}
+	return m, true
+}
+
+// The original escaped reason remains available in the technical message.
+func reasonForDisplay(reason string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\r' && r != '\t' && unicode.IsControl(r) {
+			return utf8.RuneError
+		}
+		return r
+	}, reason)
+}
+
 // Alerts without a recorded event context still use their typed references.
 func eventFromAlert(alert AdminAlert, ref string) alertEventContext {
 	event := alertEventContext{Targets: []alertEventTarget{}, OccurredFacts: []AlertFact{}}
@@ -174,14 +206,10 @@ func eventFromAlert(alert AdminAlert, ref string) alertEventContext {
 		}
 	case KindMaintenanceEnabled:
 		add("maintenance_event", ref)
-		var value struct {
-			Role       string `json:"role"`
-			Reason     string `json:"reason"`
-			OccurredAt int64  `json:"occurred_at"`
-			Result     string `json:"result"`
-		}
-		if json.Unmarshal([]byte(alert.Message), &value) == nil && value.Result == "enabled" {
-			event.OccurredFacts = append(event.OccurredFacts, AlertFact{Key: "actor_role", Value: value.Role}, AlertFact{Key: "reason", Value: value.Reason})
+		if notice, ok := readMaintenanceNotice(alert.Message); ok {
+			event.OccurredFacts = append(event.OccurredFacts,
+				AlertFact{Key: "actor_role", Value: notice.Role},
+				AlertFact{Key: "reason", Value: reasonForDisplay(notice.Reason)})
 		}
 	case KindFishingRetryExhausted:
 		add("fishing_batch", ref)
@@ -499,5 +527,17 @@ func appendWorkerDetail(ctx context.Context, tx *sql.Tx, detail *AlertDetail, ta
 		AlertFact{Key: "checkpoint_updated_at", Value: strconv.FormatInt(c.UpdatedAt, 10)},
 		AlertFact{Key: "last_success_at", Value: lastSuccessText},
 	)
+	// The original alert can refer to a different failure. Read the live
+	// domains from this exact checkpoint, even for a manually closed alert.
+	// A malformed optional cursor must not hide the event or its schedule.
+	if status == "partially_blocked" || status == "retrying" || status == "blocked" {
+		if failures, err := c.RetentionFailures(); err == nil {
+			for _, failure := range failures {
+				detail.CurrentState = append(detail.CurrentState, AlertFact{
+					Key: "worker_failure", Value: failure.Domain + " / " + failure.Code,
+				})
+			}
+		}
+	}
 	return nil
 }

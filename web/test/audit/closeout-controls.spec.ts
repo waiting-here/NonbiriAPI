@@ -663,8 +663,11 @@ test('matching presets remain suggestions until an entry is explicitly selected'
     const page = await owner.newPage();
     const writes: string[] = [];
     page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      // Loading the page also saves the foreground language, independently of the draft.
+      if (request.method() === 'PUT' && path === '/api/me/foreground-language') return;
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method()))
-        writes.push(request.method() + ' ' + new URL(request.url()).pathname);
+        writes.push(request.method() + ' ' + path);
     });
     const url =
       state.user_url + '/endpoints?connection_id=' + connection.id + '&connection_view=entries';
@@ -674,10 +677,6 @@ test('matching presets remain suggestions until an entry is explicitly selected'
       const panel = page.getByRole('dialog', { name: c.addEntry, exact: true });
       await selectCustomService(panel);
       await panel.getByLabel(user.user.services.serviceAddress, { exact: true }).fill(address);
-      await panel
-        .locator('summary')
-        .filter({ has: page.getByText(user.user.services.advancedSetup, { exact: true }) })
-        .click();
       await panel
         .getByLabel(c.protocol, { exact: true })
         .selectOption({ label: user.user.core['connector.openai'] });

@@ -53,12 +53,16 @@ export function BindingEditor({
   const name =
     config.profiles.find((profile) => profile.id === effective.driver_id)?.name ??
     effective.driver_id;
-  const source =
+  const effectiveSource =
     effective.scope === 'legacy'
-      ? t('common.agent.drivers.legacy')
-      : effective.actor_id !== '0'
-        ? t('common.agent.drivers.individual')
-        : t(`common.agent.drivers.scopes.${effective.scope}`);
+      ? t('common.agent.drivers.unassigned')
+      : t('common.agent.drivers.effective', {
+          name: effective.driver_id === '0' ? t('common.agent.drivers.defaultDriver') : name,
+          source:
+            effective.actor_id !== '0'
+              ? t('common.agent.drivers.individual')
+              : t(`common.agent.drivers.scopes.${effective.scope}`),
+        });
   const operation = useOperation<BindingUpdate, never, DriverBinding>({
     authorityRoot: agentRoot('admin', account),
     execute: async (input, _secret, _key, context) => {
@@ -99,13 +103,7 @@ export function BindingEditor({
       }}
     >
       <Fields>
-        <Field
-          label={label}
-          help={t('common.agent.drivers.effective', {
-            name: effective.driver_id === '0' ? t('common.agent.drivers.legacy') : name,
-            source,
-          })}
-        >
+        <Field label={label} help={effectiveSource}>
           {(props) => (
             <select
               {...props}
@@ -116,7 +114,7 @@ export function BindingEditor({
               <option value="">
                 {t(
                   scope === 'default'
-                    ? 'common.agent.drivers.useLegacy'
+                    ? 'common.agent.drivers.useDefaultDriver'
                     : 'common.agent.drivers.inherit',
                 )}
               </option>
@@ -129,7 +127,7 @@ export function BindingEditor({
                 )
                 .map((profile) => (
                   <option key={profile.id} value={profile.id}>
-                    {profile.id === '0' ? t('common.agent.drivers.legacy') : profile.name}
+                    {profile.id === '0' ? t('common.agent.drivers.defaultDriver') : profile.name}
                   </option>
                 ))}
             </select>

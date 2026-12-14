@@ -103,7 +103,7 @@ for (const role of ['admin', 'level6', 'level5'] as const) {
       (role === 'admin' ? '/logs?' : '/steward?tab=logs&') +
       `charity_model=historical&page=2&page_size=20&from=&to=&request_id=${detail.request.id}&attempt_page=1&attempt_page_size=20`;
     await page.goto(start);
-    const panel = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+    const panel = page.locator('.nb-sheet:has(.log-detail-content)');
     await expect(
       panel.getByRole('link', { name: 'Manage charity model', exact: true }),
     ).toBeVisible();
@@ -129,9 +129,7 @@ for (const role of ['admin', 'level6', 'level5'] as const) {
         }, theme);
         for (const width of [1440, 390]) {
           await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-          await expect(
-            page.locator(width === 1440 ? '.inspection-dock' : '.nb-sheet .log-detail-content'),
-          ).toBeVisible();
+          await expect(page.locator('.nb-sheet .log-detail-content')).toBeVisible();
           await expect(attemptsHeading.locator('..')).toHaveAttribute('open', '');
           await expect(links.first()).toBeVisible();
           await links.first().scrollIntoViewIfNeeded();

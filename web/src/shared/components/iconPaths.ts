@@ -63,6 +63,7 @@ export const ICON_NAMES = [
   'policies',
   'blacklist',
   'inactivity',
+  'audience',
   'audit-trail',
   'risk',
   'economy',

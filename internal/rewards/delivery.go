@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
@@ -76,6 +77,9 @@ func (s *Service) ProcessBatch(ctx context.Context, limit int) (int, error) {
 	if limit < 1 || limit > 100 {
 		return 0, ErrInvalid
 	}
+	if err := s.expireAllocations(ctx, limit); err != nil {
+		return 0, err
+	}
 	// An idle delivery worker must not queue behind foreground writes. The
 	// recipient and current campaign are still rechecked by processOne.
 	var pending bool
@@ -136,6 +140,9 @@ func (s *Service) processOne(ctx context.Context) (_ bool, resultErr error) {
 		}
 	}
 	if !alive {
+		if err := releaseSkipped(ctx, tx, c, at); err != nil {
+			return false, err
+		}
 		if _, err = tx.ExecContext(ctx, "UPDATE reward_claims SET user_id=NULL,status='skipped',completed_at=? WHERE id=?", at, id); err != nil {
 			return false, err
 		}
@@ -149,7 +156,7 @@ func (s *Service) processOne(ctx context.Context) (_ bool, resultErr error) {
 		results, deliveryErr := grant(ctx, tx, user.Int64, actor.Int64, at, c.Title, c.Rewards, "site_reward", c.ID)
 		if deliveryErr != nil {
 			// Transient storage failures keep the recipient pending for automatic retry.
-			if !errors.Is(deliveryErr, ErrCapacity) {
+			if !errors.Is(deliveryErr, ErrCapacity) && !errors.Is(deliveryErr, creditfund.ErrInsufficient) {
 				return false, deliveryErr
 			}
 			if _, err = tx.ExecContext(ctx, "ROLLBACK TO reward_delivery"); err != nil {
@@ -241,18 +248,21 @@ func (s *Service) DeleteUserTx(ctx context.Context, tx *sql.Tx, user int64) erro
 	if _, err := tx.ExecContext(ctx, "DELETE FROM idempotency_records WHERE scope=? AND actor_scope_hash=?", idempotency.ScopeRewardRedemption, actor[:]); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id,campaign_id FROM reward_claims WHERE user_id=? AND status='pending'", user)
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.campaign_id,r.status,EXISTS(SELECT 1 FROM credit_fund_allocations a WHERE a.campaign_id=r.campaign_id)
+FROM reward_claims r JOIN reward_campaigns c ON r.campaign_id=c.id
+WHERE r.user_id=? AND r.status IN ('pending','failed') AND c.kind='broadcast'`, user)
 	if err != nil {
 		return err
 	}
-	type pendingClaim struct {
-		id       int64
-		campaign string
+	type undeliveredClaim struct {
+		id               int64
+		campaign, status string
+		funded           bool
 	}
-	claims := []pendingClaim{}
+	var claims []undeliveredClaim
 	for rows.Next() {
-		var claim pendingClaim
-		if err = rows.Scan(&claim.id, &claim.campaign); err != nil {
+		var claim undeliveredClaim
+		if err = rows.Scan(&claim.id, &claim.campaign, &claim.status, &claim.funded); err != nil {
 			rows.Close()
 			return err
 		}
@@ -263,15 +273,32 @@ func (s *Service) DeleteUserTx(ctx context.Context, tx *sql.Tx, user int64) erro
 	if err != nil {
 		return err
 	}
-	// Aggregate counts retain economic facts without a former account identity.
-	if _, err := tx.ExecContext(ctx, "UPDATE reward_campaigns SET skipped=skipped+(SELECT count(*) FROM reward_claims WHERE campaign_id=reward_campaigns.id AND user_id=? AND status IN ('pending','failed')) WHERE kind='broadcast'", user); err != nil {
-		return err
-	}
+	// Successful claims stay spent on deletion. Undelivered and failed
+	// recipients both own a reservation until retry, skip or deletion.
 	_, err = tx.ExecContext(ctx, "DELETE FROM reward_claims WHERE user_id=?", user)
 	if err != nil {
 		return err
 	}
 	for _, claim := range claims {
+		if claim.funded {
+			c, err := readConfiguration(ctx, tx, claim.campaign)
+			if err != nil {
+				return err
+			}
+			at, err := s.now()
+			if err != nil {
+				return err
+			}
+			if err = releaseSkipped(ctx, tx, c, at); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE reward_campaigns SET skipped=skipped+1 WHERE id=?", claim.campaign); err != nil {
+			return err
+		}
+		if claim.status != "pending" {
+			continue
+		}
 		var pending bool
 		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM reward_claims WHERE campaign_id=? AND status='pending')", claim.campaign).Scan(&pending); err != nil {
 			return err

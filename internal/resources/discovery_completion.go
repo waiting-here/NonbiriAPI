@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
@@ -54,12 +55,15 @@ func (r *Repository) completeDiscoveryGuarded(ctx context.Context, _ int64, oper
 	if run.generation != revision || run.state != "checking" || !equalDiscoveryHash(run.hash, hash) {
 		return ErrConflict
 	}
-	var active bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM accepted_operations WHERE id=? AND kind='model_discovery' AND state IN ('accepted','running'))`, operationID).Scan(&active); err != nil {
-		return err
-	}
-	if !active {
+	var actor sql.NullInt64
+	var role string
+	err = tx.QueryRowContext(ctx, `SELECT actor_user_id,actor_role FROM accepted_operations
+ WHERE id=? AND kind='model_discovery' AND state IN ('accepted','running')`, operationID).Scan(&actor, &role)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrConflict
+	}
+	if err != nil {
+		return err
 	}
 	valid := run.currentRunID.Valid && run.currentRunID.Int64 == run.id && run.sourceRevisionID.Valid && run.sourceID.Valid && run.ownerID.Valid && run.versionID.Valid
 	if valid {
@@ -82,6 +86,16 @@ func (r *Repository) completeDiscoveryGuarded(ctx context.Context, _ int64, oper
 	}
 	if count, err := result.RowsAffected(); err != nil || count != 1 {
 		return ErrConflict
+	}
+	// A staff refresh must not count as a visit by the source owner.
+	if outcome.Succeeded && role == "user" && actor.Valid && actor.Int64 == run.ownerID.Int64 {
+		source := useractivity.PersonalSetup
+		if connectionstore.SourcePurpose(run.purpose) == connectionstore.SourceCharity {
+			source = useractivity.Donation
+		}
+		if err = useractivity.ObserveTx(ctx, tx, actor.Int64, now, source); err != nil {
+			return err
+		}
 	}
 	return commitTx(tx, &committed)
 }

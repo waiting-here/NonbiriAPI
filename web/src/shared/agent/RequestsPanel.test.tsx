@@ -1,5 +1,5 @@
 import { normalizeFailure } from '@shared/observability/failure';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import type { AgentRequest } from './api';
@@ -158,4 +158,31 @@ it('clears selection when changing pages and shows model, HTTP status and report
   await view.user.click(screen.getByRole('button', { name: 'Next' }));
   expect(await screen.findByRole('checkbox', { name: 'Select request 2' })).not.toBeChecked();
   expect(screen.getByRole('button', { name: 'Clear selected (0)' })).toBeDisabled();
+});
+
+it('composes a submitted actor and independent filter edits before navigation renders', async () => {
+  mocks.get.mockResolvedValue({ items: [], total: '0', page: '1', page_size: 20 });
+  const view = await renderWithProviders(<RequestsPanel account="synthetic" active />, {
+    station: 'admin',
+    role: 'admin',
+    route: '/ai?ai_provider=retained-provider',
+  });
+  const actor = screen.getByRole('textbox');
+  await view.user.type(actor, '7');
+  await view.user.click(screen.getByText(/^More filters/));
+  const source = screen.getByRole('combobox', { name: 'Source' });
+  const state = screen.getByRole('combobox', { name: 'Status' });
+  act(() => {
+    fireEvent.submit(actor.closest('form')!);
+    fireEvent.change(source, { target: { value: 'steward_chat' } });
+    fireEvent.change(state, { target: { value: 'failed' } });
+  });
+  await waitFor(() =>
+    expect(mocks.get.mock.lastCall?.[0]).toMatchObject({
+      actor_id: '7',
+      source: 'steward_chat',
+      state: 'failed',
+      provider: 'retained-provider',
+    }),
+  );
 });

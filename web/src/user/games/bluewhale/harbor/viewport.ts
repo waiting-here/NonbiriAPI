@@ -2,14 +2,15 @@
 const outer = window.parent;
 const surface = (window.frameElement as HTMLElement | null) ?? document.documentElement;
 const owner = surface.ownerDocument;
-const coarse = outer.matchMedia('(any-pointer: coarse)');
+// A touch-capable desktop can report ten touch points while using a mouse.
+const coarse = outer.matchMedia('(pointer: coarse)');
 const direction = outer.matchMedia('(orientation: portrait)');
 const attribute = 'data-harbor-immersive';
 let request = 0;
 
 export const viewport = {
   get mobile() {
-    return coarse.matches || outer.navigator.maxTouchPoints > 0;
+    return coarse.matches;
   },
   get portrait() {
     return this.mobile && direction.matches;
@@ -22,6 +23,18 @@ export const viewport = {
   },
   get canFullscreen() {
     return !!surface.requestFullscreen && owner.fullscreenEnabled;
+  },
+  reveal() {
+    if (
+      !window.frameElement ||
+      surface.hasAttribute(attribute) ||
+      owner.fullscreenElement === surface
+    )
+      return;
+    const bounds = surface.getBoundingClientRect();
+    const top = owner.querySelector('.nb-user-header')?.getBoundingClientRect().bottom ?? 0;
+    if (bounds.top < top || bounds.bottom > outer.innerHeight)
+      surface.scrollIntoView({ block: 'center', behavior: 'instant' });
   },
   enter() {
     surface.setAttribute(attribute, '');
@@ -68,11 +81,12 @@ export const viewport = {
     );
     window.addEventListener(
       'pagehide',
-      () => {
+      (event) => {
+        if (event.persisted) return;
         events.abort();
         this.leave();
       },
-      { once: true },
+      options,
     );
   },
 };

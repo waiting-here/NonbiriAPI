@@ -3,6 +3,7 @@ import type { MainstreamEntry } from '@shared/connections';
 import { NATIVE_SERVICE_LABEL_KEYS } from '@shared/nativeServices';
 import { Fold, Note } from '@shared/components/ui';
 import { ConnectorLabel } from '../components';
+import { ModelPair } from '../models/RoutePreview';
 import type { ConnectorType, EndpointCreateOptions, MainstreamChannelOption } from '../types';
 import { useMainstreamMatchingCopy } from './mainstreamMatchingCopy';
 
@@ -82,10 +83,7 @@ export function MainstreamMatches({
                     <ul>
                       {mappings.map((mapping) => (
                         <li key={mapping.model}>
-                          <span className="mono">
-                            {mapping.model} → {mapping.upstream_model_id}
-                          </span>
-                          <br />
+                          <ModelPair name={mapping.model} upstream={mapping.upstream_model_id} />
                           {mapping.native_services
                             .map((service) => t(NATIVE_SERVICE_LABEL_KEYS[service]))
                             .join(' · ')}

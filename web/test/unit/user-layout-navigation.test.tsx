@@ -57,10 +57,6 @@ const publicConfig = {
   site_logo_url: '',
   charity_donation_notice_zh: '',
   charity_donation_notice_en: '',
-  legal_privacy_override_zh: '',
-  legal_privacy_override_en: '',
-  legal_terms_override_zh: '',
-  legal_terms_override_en: '',
   legal_authoritative_locale: '',
   maintenance_mode: false,
   registration_open: true,
@@ -72,7 +68,7 @@ describe('level-five user shell navigation', () => {
   test('groups destinations in the drawer and exposes stewardship under the account', async () => {
     installJsonFetchFixtures([
       { method: 'GET', path: '/api/session', body: levelFiveSession },
-      { method: 'GET', path: '/api/config', body: publicConfig },
+      { method: 'GET', path: '/api/config?view=site', body: publicConfig },
     ]);
     const rendered = await renderWithProviders(
       <Routes>
@@ -110,7 +106,7 @@ test.each(['/logs', '/credits', '/debug', '/issues'])(
   async (route) => {
     installJsonFetchFixtures([
       { method: 'GET', path: '/api/session', body: levelFiveSession },
-      { method: 'GET', path: '/api/config', body: publicConfig },
+      { method: 'GET', path: '/api/config?view=site', body: publicConfig },
     ]);
     const rendered = await renderWithProviders(
       <Routes>
@@ -136,7 +132,7 @@ test.each(['/endpoints', '/endpoints/42', '/models'])(
   async (route) => {
     installJsonFetchFixtures([
       { method: 'GET', path: '/api/session', body: levelFiveSession },
-      { method: 'GET', path: '/api/config', body: publicConfig },
+      { method: 'GET', path: '/api/config?view=site', body: publicConfig },
     ]);
     const rendered = await renderWithProviders(
       <Routes>

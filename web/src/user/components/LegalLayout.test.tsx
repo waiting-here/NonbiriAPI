@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { act, screen, within, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
-import { LegalLayout } from './LegalLayout';
+import { LegalLayout, LegalParagraphs } from './LegalLayout';
 import { LegalSections } from './LegalSections';
 
 describe('legal navigation', () => {
@@ -24,7 +24,9 @@ describe('legal navigation', () => {
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'Data' })).toHaveLength(3));
     expect(screen.getByText('Safe <script> text')).toBeVisible();
     expect(view.container.querySelector('script')).toBeNull();
-    expect(view.container.querySelector('.legal-markdown strong')).toHaveTextContent('Bounded retention');
+    expect(view.container.querySelector('.legal-markdown strong')).toHaveTextContent(
+      'Bounded retention',
+    );
     expect(screen.getByRole('cell', { name: '30 days' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Contact' })).toHaveAttribute(
       'href',
@@ -74,4 +76,28 @@ it('updates the directory when translated body headings change without duplicati
     'id',
     'privacy-section-1',
   );
+});
+
+it('preserves shared heading links when a named section is added between paragraphs', async () => {
+  const view = await renderWithProviders(
+    <LegalLayout documentKey="privacy">
+      <h2>Account data</h2>
+      <h2 data-legal-anchor="privacy-participation">Active accounts</h2>
+      <LegalParagraphs>{'Your own dates.\n\nThe site counts.'}</LegalParagraphs>
+      <h2>Other settings</h2>
+    </LegalLayout>,
+    { station: 'user', role: 'user', locale: 'en' },
+  );
+  const body = view.container.querySelector('.legal-layout__body')!;
+  await waitFor(() =>
+    expect(Array.from(body.querySelectorAll('h2'), (node) => node.id)).toEqual([
+      'privacy-section-1',
+      'privacy-participation',
+      'privacy-section-2',
+    ]),
+  );
+  expect(Array.from(body.querySelectorAll('p'), (node) => node.textContent)).toEqual([
+    'Your own dates.',
+    'The site counts.',
+  ]);
 });

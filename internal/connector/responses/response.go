@@ -179,7 +179,7 @@ func projectItemsMode(items []json.RawMessage, allowTruncatedTools bool) (map[st
 				return nil, chatwire.ErrProtocol
 			}
 			nonReasoning = true
-			if raw, ok := item["phase"]; ok && !chatwire.Null(raw) && string(raw) != `"final_answer"` {
+			if !chatAnswerPhase(item["phase"]) {
 				return nil, chatwire.ErrProtocol
 			}
 			var parts []json.RawMessage
@@ -203,7 +203,7 @@ func projectItemsMode(items []json.RawMessage, allowTruncatedTools bool) (map[st
 				}
 			}
 		case "function_call":
-			if !chatwire.Keys(item, "type", "id", "call_id", "name", "arguments", "status") || !validItemStatus(item) || len(calls) >= 128 {
+			if !chatwire.Keys(item, "type", "id", "call_id", "name", "arguments", "status", "caller", "async", "namespace") || !openai.DirectResponseCall(item) || !validItemStatus(item) || len(calls) >= 128 {
 				return nil, chatwire.ErrProtocol
 			}
 			nonReasoning = true
@@ -249,6 +249,9 @@ func projectItemsMode(items []json.RawMessage, allowTruncatedTools bool) (map[st
 		message["extra_content"] = map[string]any{"openai": map[string]any{"reasoning": reasoning}}
 	}
 	return message, nil
+}
+func chatAnswerPhase(raw json.RawMessage) bool {
+	return chatwire.Null(raw) || string(raw) == `"final_answer"`
 }
 func validItemStatus(item map[string]json.RawMessage) bool {
 	raw, ok := item["status"]
@@ -470,7 +473,7 @@ func (d *decoder) Event(name string, raw []byte) ([][]byte, error) {
 				return nil, chatwire.ErrProtocol
 			}
 		case "message":
-			if d.toolSeen || string(item["role"]) != `"assistant"` {
+			if d.toolSeen || string(item["role"]) != `"assistant"` || !chatAnswerPhase(item["phase"]) {
 				return nil, chatwire.ErrProtocol
 			}
 			var content []json.RawMessage
@@ -479,7 +482,7 @@ func (d *decoder) Event(name string, raw []byte) ([][]byte, error) {
 			}
 			d.nonReasoning = true
 		case "function_call":
-			if d.toolCount >= 128 {
+			if d.toolCount >= 128 || !openai.DirectResponseCall(item) {
 				return nil, chatwire.ErrProtocol
 			}
 			d.nonReasoning = true

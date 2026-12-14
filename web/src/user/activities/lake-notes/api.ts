@@ -1,3 +1,4 @@
+import { withSignal } from '@shared/query/cancellation';
 import { decoded, idempotentOptions } from '@shared/operations/api';
 import { invalidResponse } from '@shared/operations/wire';
 import { ApiError, apiFetch, type ApiRequestOptions } from '@shared/query/http';
@@ -97,22 +98,20 @@ export const decodeCastResult = (value: unknown): CastResult => {
   return { cast: decodeCast(result.cast), profile: decodeProfile(result.profile) };
 };
 async function castRequest(path: string, options?: ApiRequestOptions): Promise<CastResult> {
-  const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), 15_000);
-  const signal = options?.signal
-    ? AbortSignal.any([options.signal, deadline.signal])
-    : deadline.signal;
-  try {
-    return await decoded(path, decodeCastResult, { ...options, signal });
-  } catch (error) {
-    // A timed-out save can already be committed. Keep the same request intent
-    // so recovery reads its receipt instead of starting another cast.
-    if (deadline.signal.aborted && !options?.signal?.aborted)
-      throw new ApiError('network_error', 'The saved result could not be confirmed in time.', 0);
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
+  return withSignal(
+    options?.signal ? [options.signal] : [],
+    async (signal) => {
+      try {
+        return await decoded(path, decodeCastResult, { ...options, signal });
+      } catch (error) {
+        // A timed-out save may already be committed. Recover with the same request identity.
+        if (signal.aborted && !options?.signal?.aborted)
+          throw new ApiError('network_error', 'The saved result could not be confirmed in time.', 0);
+        throw error;
+      }
+    },
+    15_000,
+  );
 }
 export const getProfile = (options?: ApiRequestOptions) =>
   decoded(base + '/profile', decodeProfile, options);

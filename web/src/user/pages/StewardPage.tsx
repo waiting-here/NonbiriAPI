@@ -1,3 +1,4 @@
+import { browserAuditReturnPath, reviewReturnPath } from '@shared/riskAudit/browserNavigation';
 import { Link, useLocation } from 'react-router';
 import { decimalAmount } from '@shared/inactivity/amounts';
 import { logManagementReturnPath } from '@shared/components/log/managementNavigation';
@@ -17,7 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Fold, Tabs } from '@shared/components/ui';
+import { Tabs } from '@shared/components/ui';
 import { TimeContextProvider } from '@shared/components/TimeContext';
 import { StewardWorkspaceNav } from '../components/StewardWorkspaceNav';
 import { useUserAuthority } from '../features/operations/data';
@@ -94,7 +95,7 @@ export function StewardPage() {
   const has = (permission: StewardPermission) => hasStewardPermission(authority.data, permission);
   const access: Record<Section, boolean> = {
     logs: has('logs.read') || has('diagnostics.read'),
-    risk: has('risk.read') || has('risk.configure'),
+    risk: has('risk.read') || has('risk.configure') || has('access_events.read'),
     charity: canAccessStewardCharityManagement(authority.data),
     users: has('users.read'),
     blacklist: has('blacklist.read'),
@@ -105,6 +106,8 @@ export function StewardPage() {
     sections.find((value) => value === requestedTab) ??
     sections.find((value) => access[value]) ??
     'logs';
+  const reviewReturnTo = reviewReturnPath(location.state, 'steward');
+  const browserReturnTo = browserAuditReturnPath(location.state, 'steward');
   const logReturnTo = logManagementReturnPath(location.state, 'steward', location.search);
   const announcement = searchParams.get('announcement') ?? '';
   const tabQueries = useRef<Partial<Record<Section, string>>>({});
@@ -114,6 +117,7 @@ export function StewardPage() {
     next.set('tab', value);
     setSearchParams(next, { state: null });
   }
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [authorityRefreshing, setAuthorityRefreshing] = useState(false);
   const clearSensitiveQueries = useCallback(() => {
     const predicate = (query: { queryKey: readonly unknown[] }) =>
@@ -225,45 +229,66 @@ export function StewardPage() {
   return (
     <TimeContextProvider key={authorityScope} station="steward">
       <div className="page nb-stack nb-page-stack">
-        <PageHeader
-          icon="steward"
-          title={t('user.steward.title')}
-          description={t('user.steward.presentation.description')}
-        />
-        <StewardWorkspaceNav user={authority.data} />
-        <Fold title={t('common.governance.myPermissions')}>
-          <p>
-            {t('management.permissions.scope.title')} ·{' '}
-            {t(`management.permissions.scope.${policy.donation_scope}.label`)}
-          </p>
-          {permissionGroups.map((group) => {
-            const granted = group.keys.filter((key) => key !== 'ai.memory.edit' && has(key));
-            return (
-              granted.length > 0 && (
-                <p key={group.id}>
-                  <strong>{permissionCopy.groups[group.id].title}</strong> ·{' '}
-                  {granted
-                    .map((key) => t(`management.permissions.labels.${key.replaceAll('.', '_')}`))
-                    .join(' · ')}
-                </p>
-              )
-            );
-          })}
-          <dl>
-            {stewardLimitKeys.map((key) => (
-              <div key={key}>
-                <dt>{t(`management.permissions.limits.${key.replaceAll('.', '_')}`)}</dt>
-                <dd>
-                  {key.endsWith('_milli')
-                    ? decimalAmount(policy.limits[key], 3)
-                    : policy.limits[key]}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </Fold>
+        <div className="steward-context">
+          <PageHeader icon="steward" title={t('user.steward.title')} />
+          <StewardWorkspaceNav user={authority.data} />
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary nb-btn--sm"
+            aria-expanded={permissionsOpen}
+            aria-controls="steward-permissions"
+            onClick={() => setPermissionsOpen(!permissionsOpen)}
+          >
+            {t('common.governance.myPermissions')}
+          </button>
+          <div id="steward-permissions" hidden={!permissionsOpen}>
+            <p>{t('user.steward.presentation.description')}</p>
+            <p>
+              {t('management.permissions.scope.title')} ·{' '}
+              {t(`management.permissions.scope.${policy.donation_scope}.label`)}
+            </p>
+            {permissionGroups.map((group) => {
+              const granted = group.keys.filter((key) => key !== 'ai.memory.edit' && has(key));
+              return (
+                granted.length > 0 && (
+                  <p key={group.id}>
+                    <strong>{permissionCopy.groups[group.id].title}</strong> ·{' '}
+                    {granted
+                      .map((key) => t(`management.permissions.labels.${key.replaceAll('.', '_')}`))
+                      .join(' · ')}
+                  </p>
+                )
+              );
+            })}
+            <dl>
+              {stewardLimitKeys.map((key) => (
+                <div key={key}>
+                  <dt>{t(`management.permissions.limits.${key.replaceAll('.', '_')}`)}</dt>
+                  <dd>
+                    {key.endsWith('_milli')
+                      ? decimalAmount(policy.limits[key], 3)
+                      : policy.limits[key]}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+        {(section === 'users' || section === 'logs') &&
+          access.risk &&
+          reviewReturnTo &&
+          !browserReturnTo && (
+            <Link to={reviewReturnTo}>{t('common.auditReview.backEvidence')}</Link>
+          )}
+        {section === 'users' && access.risk && browserReturnTo && (
+          <Link to={browserReturnTo} state={{ focusBrowser: location.state?.auditBrowser }}>
+            {t('common.audit.browsers.back')}
+          </Link>
+        )}
         {section === 'users' && logReturnTo && (
-          <Link to={logReturnTo} state={{logPrivate:location.state?.logPrivate}}>{t('common.operations.logs.returnToLogs')}</Link>
+          <Link to={logReturnTo} state={{ logPrivate: location.state?.logPrivate }}>
+            {t('common.operations.logs.returnToLogs')}
+          </Link>
         )}
         <Tabs
           label={t('user.steward.sectionsLabel')}
@@ -293,10 +318,19 @@ export function StewardPage() {
               {section === 'risk' ? (
                 <RiskAuditPanel
                   role="steward"
-                  scopeKey={authority.data.id}
+                  scopeKey={authorityScope}
                   enabled={allowed}
                   canRead={has('risk.read')}
                   canConfigure={has('risk.configure')}
+                  canManage={has('risk.manage')}
+                  canReadUsers={has('users.read')}
+                  canReadLogs={has('logs.read')}
+                  canReadAccess={has('access_events.read')}
+                  rights={{
+                    allowed: has('users.ban'),
+                    permanent: has('users.ban_permanent'),
+                    maxSeconds: Number(policy.limits['users.ban_duration_max_seconds']),
+                  }}
                   embedded
                 />
               ) : null}

@@ -71,7 +71,7 @@ export function Shop({
   return (
     <div className="gacha-shop">
       <SectionHead
-        title={t('让重逢，也有新的惊喜', 'Turn familiar faces into new surprises')}
+        title={t('重复卡变成的碎片，在这儿用', 'Spend the shards from duplicate cards')}
         description={t(
           '用碎片兑换抽奖券，或收藏喜欢的卡牌。',
           'Exchange shards for tickets or collect a favorite card.',
@@ -119,8 +119,8 @@ export function Shop({
           <PanelHead
             title={t('再一次相遇', 'One more encounter')}
             description={t(
-              '月限量更划算，同券种共享额度；不限量价格为两倍，不占月额度。',
-              'Monthly offers of the same ticket type share an allowance. Unlimited offers cost twice as much and use no monthly allowance.',
+              '先看月限量。同一种券不管用哪种碎片换，都共用这个月的额度。不限量要花双倍碎片，不占月额度。',
+              'Monthly offers cost fewer shards. All shard types share one monthly limit per ticket type. Unlimited offers cost twice as many shards and don’t use that limit.',
             )}
           />
           <PanelBody>
@@ -298,7 +298,7 @@ export function Shop({
           {
             source: 'shop',
             title: t('口袋应援团', 'Pocket cheer squad'),
-            sub: t('常驻专属，无法从奖池抽取。', 'Always available, exclusively in the shop.'),
+            sub: t('只在商店常驻，奖池里抽不到。', 'Always available, exclusively in the shop.'),
           },
           {
             source: 'limited',
@@ -382,8 +382,8 @@ export function Shop({
             {section.source === 'limited' && !limited.size && (
               <p>
                 {t(
-                  '暂无开放的限定奖池。下一次相遇，值得期待。',
-                  'No limited pools are open. There is more to look forward to.',
+                  '目前没有开放的限定池。等下期开放，再来挑限定卡吧。',
+                  'No limited pools are open. Check back when the next one starts.',
                 )}
               </p>
             )}

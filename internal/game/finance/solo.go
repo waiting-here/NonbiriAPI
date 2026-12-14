@@ -31,3 +31,6 @@ type Solo interface {
 	Start(context.Context, *sql.Tx, SoloStart, SoloStartMutation) error
 	Finish(context.Context, *sql.Tx, SoloFinish, SoloTerminalMutation) error
 }
+
+// BlueWhaleBadge awards a fixed amount of donation credit to an eligible player.
+type BlueWhaleBadge func(ctx context.Context, tx *sql.Tx, user, at int64) error

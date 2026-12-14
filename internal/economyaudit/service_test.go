@@ -230,19 +230,19 @@ func TestProjectionBatchesRollbackAndReplayWithoutDoubleIssuance(t *testing.T) {
 	if last != 0 || rows != 0 {
 		t.Fatal("rollback left a partial projection")
 	}
+	behind, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.General))
+	if err != nil || behind.Metadata.ProjectedSeq != "0" || behind.Metadata.LedgerSeq != "101" || behind.Inventory != nil || behind.Reconciliation.Status != "catching_up" {
+		t.Fatalf("an unbounded backlog must not return mixed results: %+v %v", behind, err)
+	}
 	if ready, err := f.service.Advance(f.ctx); err != nil || ready {
 		t.Fatal(ready, err)
 	}
 	first, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.General))
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || first.Metadata.ProjectedSeq != "101" || first.Metadata.LedgerSeq != "101" || first.Flows.Issued != "101000" || first.Inventory == nil || first.Inventory.Net != "101000" || first.Reconciliation.Status != "matched" {
+		t.Fatalf("live-tail summary: %+v %v", first, err)
 	}
-	if first.Metadata.ProjectedSeq != "100" || first.Metadata.LedgerSeq != "101" || first.Inventory != nil || first.Reconciliation.Status != "catching_up" {
-		t.Fatalf("mixed-watermark summary: %+v", first)
-	}
-	stale, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.General))
-	if err != nil || stale.Metadata.ProjectedSeq != "100" || stale.Inventory != nil {
-		t.Fatal("read advanced the projection", stale, err)
+	if err := f.database.QueryRow(`SELECT last_ledger_seq FROM economy_audit_checkpoint`).Scan(&last); err != nil || last != 100 {
+		t.Fatal("a read persisted the live projection", last, err)
 	}
 	f.project(t)
 	second, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.General))
@@ -337,6 +337,26 @@ VALUES(?,?,?,1,1,?,?,'queued','reserved','none',?,?,?,?,1800)`, id, f.user, mode
 			t.Fatalf("%s: %+v stock=%+v", v.asset, got, got.Inventory)
 		}
 	}
+	// One reservation touches paper and brushes. Both escrow lines must
+	// be distinguishable from revenue without returning any account codes.
+	holds := auditFilter(ledger.SketchPaper)
+	holds.Kind = "image_reserve"
+	operations, err := f.service.Operations(f.ctx, f.admin, holds)
+	if err != nil || len(operations.Data) != 1 {
+		t.Fatal(operations, err)
+	}
+	held := map[ledger.Asset]string{}
+	for _, e := range operations.Data[0].Entries {
+		if e.Reserve != (e.AccountKind == "platform") {
+			t.Fatal(e)
+		}
+		if e.Reserve {
+			held[e.Asset] = e.Delta
+		}
+	}
+	if len(held) != 2 || held[ledger.SketchPaper] != "4000" || held[ledger.SketchBrush] != "1000" {
+		t.Fatal(held)
+	}
 	f.tx(t, func(tx *sql.Tx) {
 		meta := f.meta(t, at+3)
 		meta.ActorUserID = 0
@@ -354,6 +374,27 @@ VALUES(?,?,?,1,1,?,?,'queued','reserved','none',?,?,?,?,1800)`, id, f.user, mode
 		}
 	})
 	f.project(t)
+	// From the refund, find the hold on that exact task, but never the
+	// previous exchange on the same user's account.
+	related := auditFilter(ledger.SketchPaper)
+	related.Related = operations.Data[0].ID
+	history, err := f.service.Operations(f.ctx, f.admin, related)
+	if err != nil || len(history.Data) != 2 || history.Data[0].Kind != "image_refund" || history.Data[1].ID != related.Related {
+		t.Fatal(history, err)
+	}
+	query, args := relatedOperationQuery(related, 100, 0)
+	if plan := auditQueryPlan(t, f.database, query, args...); !strings.Contains(plan, "idx_credit_operations_source") {
+		t.Fatal(plan)
+	}
+	related.Asset = ledger.General
+	if other, err := f.service.Operations(f.ctx, f.admin, related); err != nil || len(other.Data) != 0 {
+		t.Fatal(other, err)
+	}
+	related.Asset = ledger.SketchPaper
+	related.From = at + 3
+	if missing, err := f.service.Operations(f.ctx, f.admin, related); err != nil || len(missing.Data) != 0 {
+		t.Fatal(missing, err)
+	}
 	refunded, err := f.service.Summary(f.ctx, f.admin, auditFilter(ledger.SketchPaper))
 	if err != nil {
 		t.Fatal(err)
@@ -455,7 +496,11 @@ func TestPoolAndPlatformTransfersAreNotReissuedAndLoansKeepSeparateAssets(t *tes
 		applyAuditPlan(t, tx, p, e)
 		p, e = ledger.NewLinkLinkEntry(f.meta(t, auditNow-7), auditID(t, "ll_"), f.wallets[ledger.General], platform.ID, ledger.AmountFromMilli(1000))
 		applyAuditPlan(t, tx, p, e)
-		p, e = ledger.NewActivityLoan(f.meta(t, auditNow-6), ledger.AccountPair{General: f.wallets[ledger.General], Game: f.wallets[ledger.Game]}, ledger.AccountPair{General: f.external[ledger.General], Game: f.external[ledger.Game]}, ledger.AmountFromMilli(4000), ledger.AmountFromMilli(5000))
+		gamePlatform, err := ledger.CodedAssetAccount(f.ctx, tx, "platform", ledger.Game)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, e = ledger.NewActivityLoan(f.meta(t, auditNow-6), ledger.AccountPair{General: f.wallets[ledger.General], Game: f.wallets[ledger.Game]}, ledger.AccountPair{General: platform.ID, Game: gamePlatform.ID}, ledger.AmountFromMilli(4000), ledger.AmountFromMilli(5000))
 		applyAuditPlan(t, tx, p, e)
 	})
 	f.project(t)
@@ -463,11 +508,15 @@ func TestPoolAndPlatformTransfersAreNotReissuedAndLoansKeepSeparateAssets(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Flows.Issued != "10000" || g.Flows.Reclaimed != "5000" || g.Flows.InternalTransfer != "4000" || g.Inventory.Pools != "7000" || g.Inventory.Platform != "1000" || g.Inventory.NegativeUsers != "3000" || g.Inventory.Net != "5000" || g.Reconciliation.Status != "matched" {
+	if g.Flows.Issued != "10000" || g.Flows.Reclaimed != "0" || g.Flows.InternalTransfer != "9000" ||
+		g.Flows.PlatformIn != "6000" || g.Inventory.Pools != "7000" || g.Inventory.Platform != "6000" ||
+		g.Inventory.NegativeUsers != "3000" || g.Inventory.Net != "10000" || g.Inventory.CirculatingNet != "4000" || g.Reconciliation.Status != "matched" {
 		t.Fatalf("general metrics %+v stock %+v", g, g.Inventory)
 	}
 	g, err = f.service.Summary(f.ctx, f.admin, auditFilter(ledger.Game))
-	if err != nil || g.Flows.Issued != "4000" || g.Inventory.Net != "4000" || g.Reconciliation.Status != "matched" {
+	if err != nil || g.Flows.Issued != "0" || g.Flows.Reclaimed != "0" || g.Flows.InternalTransfer != "4000" ||
+		g.Flows.PlatformOut != "4000" || g.Inventory.NegativePlatform != "4000" ||
+		g.Inventory.Net != "0" || g.Inventory.CirculatingNet != "4000" || g.Reconciliation.Status != "matched" {
 		t.Fatal("loan mixed currencies", g, err)
 	}
 	channels, err := f.service.Channels(f.ctx, f.admin, auditFilter(ledger.General))
@@ -519,6 +568,11 @@ func TestOperationsCursorAnchorsBindsFiltersAndRejectsTampering(t *testing.T) {
 	if err != nil || len(second.Data) != 2 || second.Data[0].LedgerSeq != "2" || second.AnchorSeq != "102" || second.Metadata.LedgerSeq != "103" || second.NextCursor != nil {
 		t.Fatal("anchored page", second, err)
 	}
+	filter.Related = first.Data[0].ID
+	if _, err := f.service.Operations(f.ctx, f.admin, filter); !errors.Is(err, ErrInvalid) {
+		t.Fatal("cross-source cursor accepted", err)
+	}
+	filter.Related = ""
 	filter.Asset = ledger.Game
 	if _, err := f.service.Operations(f.ctx, f.admin, filter); !errors.Is(err, ErrInvalid) {
 		t.Fatal("cross-asset cursor accepted", err)
@@ -567,6 +621,15 @@ func TestOperationsSparseFiltersAndRangePlans(t *testing.T) {
 	f := newAuditFixture(t)
 	f.fund(t, 300, auditNow-1000)
 	filter := auditFilter(ledger.General)
+	query, args := operationProbeQuery(filter, 300)
+	if plan := auditQueryPlan(t, f.database, query, args...); !strings.Contains(plan, "COVERING INDEX idx_credit_operation_assets_seq") || strings.Contains(plan, "SCAN o") {
+		t.Fatalf("recent operations lost their asset sequence lookup: %s", plan)
+	}
+	// Compaction deletes headers one at a time. Even when their details
+	// are already gone, the foreign-key lookup must stay bounded.
+	if plan := auditQueryPlan(t, f.database, "DELETE FROM credit_operations WHERE ledger_seq=?", 1); !strings.Contains(plan, "SEARCH credit_operation_assets USING PRIMARY KEY (ledger_seq=?)") {
+		t.Fatalf("header deletion lost the asset sequence lookup: %s", plan)
+	}
 	filter.From = auditNow - 400
 	filter.To = auditNow - 300
 	noTimeMatch, err := f.service.Operations(f.ctx, f.admin, filter)
@@ -615,7 +678,7 @@ func TestOperationsSparseFiltersAndRangePlans(t *testing.T) {
 			t.Fatal(err)
 		}
 		plan := strings.Join(details, "\n")
-		if !strings.Contains(plan, "MATERIALIZE candidates") || !strings.Contains(plan, "MATERIALIZE page") || !strings.Contains(plan, scenario.index) || !strings.Contains(plan, "created_at>?") || strings.Contains(plan, "CORRELATED") {
+		if !strings.Contains(plan, "MATERIALIZE candidates") || !strings.Contains(plan, "MATERIALIZE page") || !strings.Contains(plan, "COVERING INDEX "+scenario.index) || !strings.Contains(plan, "created_at>?") || strings.Contains(plan, "CORRELATED") {
 			t.Fatalf("sparse operation page lost asset/time range: %s", plan)
 		}
 	}
@@ -693,7 +756,7 @@ func TestHTTPQueryBoundsAndSafeErrors(t *testing.T) {
 	if err := RegisterRoutes(routes, f.service); err != nil {
 		t.Fatal(err)
 	}
-	for _, suffix := range []string{"?from=01", "?asset=general&asset=game", "?asset=cash", "?unknown=1", "?from=5&to=4", "?bucket=week"} {
+	for _, suffix := range []string{"?from=01", "?asset=general&asset=game", "?asset=cash", "?unknown=1", "?from=5&to=4", "?bucket=week", "?related=" + auditID(t, "op_")} {
 		r := httptest.NewRequest("GET", "/admin/api/economy-audit/summary"+suffix, nil).WithContext(f.ctx)
 		w := httptest.NewRecorder()
 		routes[r.URL.Path](w, r, AdminPrincipal{f.admin})
@@ -717,5 +780,58 @@ func TestHTTPQueryBoundsAndSafeErrors(t *testing.T) {
 	writeError(w, fmt.Errorf("secret database detail"))
 	if strings.Contains(w.Body.String(), "secret") || w.Code != 503 || strings.Contains(logs.String(), "secret") || !strings.Contains(logs.String(), "category=internal") {
 		t.Fatal("internal error leaked")
+	}
+}
+
+func TestPoolTransfersNameTheAccountAndStayOutOfIssuance(t *testing.T) {
+	f := newAuditFixture(t)
+	f.tx(t, func(tx *sql.Tx) {
+		platform, err := ledger.CodedAccount(f.ctx, tx, "platform")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, kind := range []string{"welfare", "thursday"} {
+			var poolID int64
+			if err := tx.QueryRow("SELECT account_id FROM shared_pools WHERE pool_type=? AND state='open' AND period_id IS NULL", kind).Scan(&poolID); err != nil {
+				t.Fatal(err)
+			}
+			for j, amount := range []int64{5000, -1000} {
+				p, e := ledger.NewPoolTransfer(f.meta(t, auditNow-10+int64(i*2+j)), platform.ID, poolID, ledger.AmountFromMilli(amount), "manual "+kind)
+				applyAuditPlan(t, tx, p, e)
+			}
+		}
+	})
+	f.project(t)
+	filter := auditFilter(ledger.General)
+	summary, err := f.service.Summary(f.ctx, f.admin, filter)
+	if err != nil || summary.Flows.Issued != "0" || summary.Flows.Reclaimed != "0" || summary.Inventory.Platform != "0" || summary.Inventory.NegativePlatform != "8000" || summary.Inventory.Pools != "8000" || summary.Inventory.CirculatingNet != "8000" || summary.Reconciliation.Status != "matched" {
+		t.Fatal(summary.Flows, summary.Inventory, summary.Reconciliation, err)
+	}
+	filter.Kind = "pool_transfer"
+	filter.Channel = "treasury"
+	ops, err := f.service.Operations(f.ctx, f.admin, filter)
+	if err != nil || len(ops.Data) != 4 {
+		t.Fatal(ops, err)
+	}
+	seen := map[string]int{}
+	for _, op := range ops.Data {
+		if len(op.Entries) != 2 {
+			t.Fatal(op)
+		}
+		for _, e := range op.Entries {
+			if e.AccountKind == "pool" {
+				if e.PoolType == "" || op.Note != "manual "+e.PoolType {
+					t.Fatal(op)
+				}
+				seen[e.PoolType+" "+e.Delta]++
+			} else if e.AccountKind != "platform" || e.PoolType != "" {
+				t.Fatal(e)
+			}
+		}
+	}
+	for _, kind := range []string{"welfare", "thursday"} {
+		if seen[kind+" 5000"] != 1 || seen[kind+" -1000"] != 1 {
+			t.Fatal(seen)
+		}
 	}
 }

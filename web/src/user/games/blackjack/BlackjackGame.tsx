@@ -4,6 +4,7 @@ import { GameToolbar } from '../common/GameToolbar';
 import { GameMoney } from '../common/GameMoney';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameActionBar } from '../common/GameActionBar';
+import { useAmountSelection } from '@shared/components/useAmountSelection';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -25,7 +26,13 @@ import { useDuelText } from '../common/duel/copy';
 import { DuelDialog } from '../common/duel/Dialog';
 import { creditsToMilli, formatCredits } from '../common/strict';
 import { useGamesSnapshot, gameKeys } from '../common/snapshot';
-import { blackjackKeys, readBlackjackDetail, readBlackjackHistory, useBlackjack } from './api';
+import {
+  blackjackKeys,
+  readBlackjackDetail,
+  readBlackjackHistory,
+  useBlackjack,
+  useBlackjackWrite,
+} from './api';
 import { BlackjackBoard, BlackjackSettlement, emoteText } from './Table';
 import { blackjackAudioFacts } from './audioFacts';
 import { useArcadeAudio } from '../common/audio/useArcadeAudio';
@@ -217,6 +224,47 @@ function History({ close }: { readonly close: () => void }) {
     </DuelDialog>
   );
 }
+function TableEmotes({ id, disabled }: { readonly id: string; readonly disabled: boolean }) {
+  const text = useDuelText();
+  const write = useBlackjackWrite();
+  return (
+    <div className="bj-emotes" role="group" aria-label={text('blackjack.presetEmotes')}>
+      {BLACKJACK_EMOTES.map((emote) => (
+        <button
+          className="nb-btn nb-btn--secondary"
+          key={emote}
+          disabled={disabled || write.blocked}
+          onClick={() => {
+            write.run({ kind: 'emote', id, emote });
+          }}
+        >
+          {emoteText(emote, text)}
+        </button>
+      ))}
+      {!!write.error && <ErrorState error={write.error} />}
+      {write.uncertain && (
+        <button
+          type="button"
+          className="nb-btn nb-btn--secondary"
+          disabled={disabled || write.pending}
+          onClick={write.retry}
+        >
+          {text('blackjack.confirmEmote')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Accept the displayed grouping and decimal padding at the input boundary only.
+function stakeInput(value: string) {
+  const input = value.trim();
+  if (!/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,3})?$/.test(input)) return null;
+  const [whole, fraction = ''] = input.split('.');
+  const decimals = fraction.replace(/0+$/, '');
+  return whole.replaceAll(',', '') + (decimals ? '.' + decimals : '');
+}
+
 function QueueForm({
   config,
   blocked,
@@ -225,20 +273,23 @@ function QueueForm({
 }: {
   readonly config: BlackjackState['config'];
   readonly blocked: boolean;
-  readonly accepting: boolean;
+  readonly accepting: boolean | null;
   readonly onQueue: (stake: string) => void;
 }) {
   const formID = useId();
   const text = useDuelText();
   const [stake, setStake] = useState(config.default_stake);
   const [editingStake, setEditingStake] = useState(false);
+  const selectOnFocus = useAmountSelection(editingStake);
+  const amount = stakeInput(stake);
   let selected: bigint | null = null;
   let valid = false;
   try {
-    selected = creditsToMilli(stake);
+    if (amount !== null) selected = creditsToMilli(amount);
     const min = creditsToMilli(config.min_stake),
       step = creditsToMilli(config.stake_step);
     valid =
+      selected !== null &&
       step > 0n &&
       selected >= min &&
       selected <= creditsToMilli(config.max_stake) &&
@@ -251,7 +302,7 @@ function QueueForm({
       id={formID}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!blocked && valid && accepting) onQueue(stake);
+        if (!blocked && valid && accepting && amount !== null) onQueue(amount);
       }}
     >
       <Field label={text('blackjack.baseStake')}>
@@ -260,9 +311,17 @@ function QueueForm({
             {...props}
             type="text"
             inputMode="decimal"
-            value={editingStake || selected === null ? stake : formatCredits(stake)}
-            onFocus={() => setEditingStake(true)}
-            onBlur={() => setEditingStake(false)}
+            value={
+              editingStake || selected === null || amount === null ? stake : formatCredits(amount)
+            }
+            onFocus={(event) => {
+              selectOnFocus(event.currentTarget, stake);
+              setEditingStake(true);
+            }}
+            onBlur={() => {
+              setEditingStake(false);
+              if (amount !== null && selected !== null) setStake(amount);
+            }}
             onChange={(e) => setStake(e.target.value)}
             disabled={blocked}
             aria-invalid={!valid}
@@ -308,14 +367,16 @@ function QueueForm({
           ))}
         </div>
       )}
-      <GameActionBar cost={selected === null ? '—' : <GameMoney value={stake} />}>
+      <GameActionBar
+        cost={selected === null || amount === null ? '—' : <GameMoney value={amount} />}
+      >
         <button
           className="nb-btn nb-btn--primary"
           type="submit"
           form={formID}
           disabled={blocked || !accepting || !valid}
         >
-          {accepting ? text('blackjack.joinQueue') : text('blackjack.gameClosed')}
+          {accepting === false ? text('blackjack.gameClosed') : text('blackjack.joinQueue')}
         </button>
       </GameActionBar>
       {!valid && <p role="status">{text('blackjack.chooseAStakeWithinTheCurrentLimits')}</p>}
@@ -329,10 +390,10 @@ export function BlackjackGame() {
   const home = game.query.data;
   const activeHand = Boolean(
     home?.you &&
-      (home.you.state === 'playing' || home.you.state === 'seated') &&
-      home.table &&
-      home.table.phase !== 'result' &&
-      home.table.phase !== 'cancelled',
+    (home.you.state === 'playing' || home.you.state === 'seated') &&
+    home.table &&
+    home.table.phase !== 'result' &&
+    home.table.phase !== 'cancelled',
   );
   const snapshot = useGamesSnapshot({ paused: activeHand });
   const audioFacts = useSnapshotAudioFacts(home, blackjackAudioFacts);
@@ -351,7 +412,11 @@ export function BlackjackGame() {
     home?.server_now ?? 0,
     game.refresh,
   );
-  const accepting = !!home?.config.enabled && !!snapshot.data?.gamesEnabled && !snapshot.error;
+  const accepting = !home?.config.enabled
+    ? false
+    : snapshot.error || !snapshot.data
+      ? null
+      : snapshot.data.gamesEnabled;
   const own = home?.you;
   const actions =
     own?.state === 'playing' && own.session_id === home?.table?.id ? own.legal_actions : {};
@@ -574,6 +639,11 @@ export function BlackjackGame() {
               ) : (
                 <>
                   <h2>{text('blackjack.yourNextHandIsYourChoice')}</h2>
+                  {snapshot.error ? (
+                    <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
+                  ) : snapshot.isPending ? (
+                    <LoadingState />
+                  ) : null}
                   <QueueForm
                     config={home.config}
                     blocked={game.blocked}
@@ -601,20 +671,7 @@ export function BlackjackGame() {
               )}
             </section>
             {home.your_seat !== null && home.table && home.phase !== 'cancelled' && (
-              <div className="bj-emotes" role="group" aria-label={text('blackjack.presetEmotes')}>
-                {BLACKJACK_EMOTES.map((emote) => (
-                  <button
-                    className="nb-btn nb-btn--secondary"
-                    key={emote}
-                    disabled={game.blocked}
-                    onClick={() => {
-                      if (home.table) game.run({ kind: 'emote', id: home.table.id, emote });
-                    }}
-                  >
-                    {emoteText(emote, text)}
-                  </button>
-                ))}
-              </div>
+              <TableEmotes key={home.table.id} id={home.table.id} disabled={game.query.isError} />
             )}
           </>
         )}

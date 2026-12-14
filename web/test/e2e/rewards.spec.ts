@@ -84,6 +84,20 @@ for (const theme of ['light', 'dark'] as const)
       });
       await page.goto(ADMIN_ORIGIN + '/rewards');
       await page.getByLabel('奖励名称', { exact: true }).fill('秋日赠礼');
+      if (width === 1440) {
+        const search = page.getByRole('textbox', { name: '查找管理页面' });
+        await search.fill('兑换码');
+        await search.press('Enter');
+        await expect(page.getByRole('tab', { name: '兑换码', exact: true })).toHaveAttribute(
+          'aria-selected',
+          'true',
+        );
+        await expect(page.getByLabel('奖励名称', { exact: true })).toHaveValue('');
+        await page.getByLabel('奖励名称', { exact: true }).fill('保留的草稿');
+        await page.goBack();
+        await expect(page.getByLabel('奖励名称', { exact: true })).toHaveValue('秋日赠礼');
+        expect(campaigns).toHaveLength(0);
+      }
       await page.getByRole('button', { name: '添加奖励', exact: true }).click();
       await page.getByLabel('数量', { exact: true }).nth(0).fill('100.125');
       await page.locator('summary').filter({ hasText: '领取条件' }).click();
@@ -91,10 +105,12 @@ for (const theme of ['light', 'dark'] as const)
       await page.getByRole('button', { name: '添加条件', exact: true }).click();
       await page.getByLabel('组合方式', { exact: true }).nth(2).selectOption('not');
       await page.getByLabel('判断内容', { exact: true }).nth(1).selectOption('banned');
+      await page.getByLabel('门槛', { exact: true }).nth(1).selectOption('true');
       await capture(page, `admin-reward-conditions-${theme}-${width}`);
       await page.getByRole('button', { name: '预览奖励', exact: true }).click();
       const dialog = page.getByRole('alertdialog', { name: '确认奖励' });
       await expect(dialog).toContainText('当前符合条件 2 人');
+      await expect(dialog).toContainText('账号等级 ≥ 1 且 未封禁');
       await expect(dialog).toContainText('100.125');
       if (process.env.NONBIRI_VISUAL_DIR)
         await page.screenshot({
@@ -109,6 +125,9 @@ for (const theme of ['light', 'dark'] as const)
       await page.getByRole('tab', { name: '兑换码', exact: true }).click();
       await page.getByLabel('奖励名称', { exact: true }).fill('兑换礼包');
       await page.getByRole('textbox', { name: '兑换码', exact: true }).fill('AUTUMN-GIFT');
+      // Enter text immediately after the tab click, including when an earlier draft exists.
+      await expect(page.getByLabel('奖励名称', { exact: true })).toHaveValue('兑换礼包');
+      await expect(page.getByText(/全站奖励.*未提交的草稿/)).toHaveCount(0);
       await page.getByLabel('可兑总人数', { exact: true }).fill('garbage');
       await expect(page.getByRole('button', { name: '预览奖励', exact: true })).toBeDisabled();
       await page.getByLabel('可兑总人数', { exact: true }).fill('10');
@@ -126,6 +145,7 @@ for (const theme of ['light', 'dark'] as const)
         .click();
       await expect(page.getByRole('alertdialog')).toBeHidden();
       expect(campaigns[0].quota).toBe(12);
+      expect(campaigns[0].title).toBe('兑换礼包');
       await capture(page, `admin-rewards-${theme}-${width}`);
       await mockRoleSession(page, 'user', 'user');
       await mockPublicConfig(page, 'user');
@@ -157,7 +177,7 @@ for (const theme of ['light', 'dark'] as const)
       await capture(page, `user-rewards-empty-${theme}-${width}`);
       await page.getByRole('textbox', { name: '兑换码', exact: true }).fill('INVALID');
       await page.getByRole('button', { name: '领取奖励', exact: true }).click();
-      await expect(page.locator('.nb-note')).toContainText('兑换码不可用');
+      await expect(page.getByRole('alert')).toContainText('请核对兑换码和领取时间');
       await capture(page, `user-rewards-error-${theme}-${width}`);
       await page.getByRole('textbox', { name: '兑换码', exact: true }).fill('AUTUMN-GIFT');
       await page.getByRole('button', { name: '领取奖励', exact: true }).click();
@@ -170,7 +190,7 @@ for (const theme of ['light', 'dark'] as const)
       await expect(page.getByText('你已领取过此兑换码', { exact: true })).toBeVisible();
       await expect(page.getByText('奖励已到账', { exact: true })).toHaveCount(0);
       await expect(page.locator('.reward-list > article')).toHaveCount(1);
-      await expect(page.locator('.reward-form').locator('..')).toContainText('奖励不会重复发放');
+      await expect(page.locator('.reward-form').locator('..')).toContainText('下方是当时的奖励');
       await capture(page, `user-rewards-already-claimed-${theme}-${width}`);
       guard.assertNone();
     });
@@ -236,5 +256,124 @@ for (const locale of ['en', 'zh'] as const) {
     );
     release();
     await refreshed;
+  });
+}
+
+for (const [width, lang, theme] of [
+  [390, 'zh', 'dark'],
+  [1440, 'en', 'light'],
+] as const) {
+  test('funded rewards and code limits ' + lang + ' ' + width, async ({ page }) => {
+    const guard = collectConsoleViolations(page);
+    const text = (zh: string, en: string) => (lang === 'zh' ? zh : en);
+    await page.setViewportSize({ width, height: 844 });
+    await page.addInitScript(
+      ({ lang, theme }) => {
+        localStorage.setItem('nb.lang', lang);
+        localStorage.setItem('nb.theme', theme);
+      },
+      { lang, theme },
+    );
+    await mockRoleSession(page, 'admin', 'admin');
+    await mockPublicConfig(page, 'admin');
+    const at = 1800000000;
+    let available = '200249';
+    let submitted = false;
+    const code: Campaign = {
+      title: text('初雪兑换码', 'First snow'),
+      id: 'rw_1234567890123456789012',
+      kind: 'code',
+      code: 'SNOW',
+      enabled: true,
+      funding: 'fund',
+      rewards: [{ asset: 'general', quantity: '100.125' }],
+      conditions: { op: 'all' },
+      quota: 4,
+      claimed: 1,
+      revision: 1,
+      matched: 0,
+      failed: 0,
+      pending: 0,
+      skipped: 0,
+      reserved_milli: '300375',
+      created_at: at,
+    };
+    await page.route('**/admin/api/credit-fund', (route) =>
+      route.fulfill({ json: { at, available_milli: available } }),
+    );
+    await page.route('**/admin/api/rewards**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/assets')) return route.fulfill({ json: assets });
+      if (path.endsWith('/preview'))
+        return route.fulfill({
+          json: { at, matched: 2, banned: 1, required_milli: '200250', preview_token: 'fresh' },
+        });
+      if (path.endsWith('/create')) {
+        const body = route.request().postDataJSON();
+        expect(body).toMatchObject({
+          funding: 'fund',
+          preview_token: 'fresh',
+          rewards: [
+            { asset: 'general', quantity: '100.125' },
+            { asset: 'gacha:limited', quantity: '1' },
+          ],
+        });
+        submitted = true;
+        available = '0';
+        return route.fulfill({
+          json: {
+            ...code,
+            ...body,
+            id: 'rw_abcdefghijklmnopqrstuv',
+            reserved_milli: '200250',
+            matched: 2,
+            claimed: 0,
+          },
+        });
+      }
+      return route.fulfill({ json: { items: [code], next_cursor: '' } });
+    });
+    await page.goto(ADMIN_ORIGIN + '/rewards');
+    await page
+      .getByLabel(text('奖励名称', 'Reward name'), { exact: true })
+      .fill(text('围炉夜话', 'Winter gathering'));
+    await page.getByLabel(text('数量', 'Quantity'), { exact: true }).fill('100.125');
+    await page.getByRole('button', { name: text('添加奖励', 'Add reward'), exact: true }).click();
+    await page.getByRole('radio', { name: text('普通发放', 'Standard') }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('radio', { name: text('使用专款', 'Use fund') })).toBeChecked();
+    const preview = page.getByRole('button', {
+      name: text('预览奖励', 'Preview reward'),
+      exact: true,
+    });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await capture(page, 'reward-fund-composer-' + width);
+    await preview.click();
+    const prompt = page.getByRole('alertdialog');
+    const send = prompt.getByRole('button', { name: text('确认发放', 'Send reward') });
+    await expect(send).toBeDisabled();
+    await expect(prompt).toContainText('0.001');
+    await expect(prompt.getByRole('link')).toHaveAttribute('href', '/credit-fund');
+    await capture(page, 'reward-fund-short-' + width);
+    available = '340282366920938463463374607431768211455';
+    await prompt.getByRole('button', { name: text('刷新余额', 'Refresh balance') }).click();
+    await expect(send).toBeEnabled();
+    await expect(prompt).toContainText('340,282,366,920,938,463,463,374,607,431,768,211.455');
+    expect(
+      await prompt.locator('.nb-dialog__scroll').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await capture(page, 'reward-fund-restored-' + width);
+    await send.click();
+    await expect(prompt).toBeHidden();
+    expect(submitted).toBe(true);
+    await page.getByRole('button', { name: text('调整设置', 'Adjust settings') }).click();
+    await prompt.getByLabel(text('可兑总人数', 'Total recipients')).fill('3');
+    await expect(prompt).toContainText(text('退回专款', 'Return to fund'));
+    await expect(prompt.getByRole('button', { name: text('保存', 'Save') })).toBeEnabled();
+    await prompt.getByText(text('退回专款', 'Return to fund')).scrollIntoViewIfNeeded();
+    await capture(page, 'reward-fund-edit-' + width);
+    await page.keyboard.press('Escape');
+    await expect(prompt).toBeHidden();
+    guard.assertNone();
   });
 }

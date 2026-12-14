@@ -762,7 +762,7 @@ test('administrator applies log filters, exports them and downloads retained dia
     await filters.getByRole('button', { name: commonEn.common.resetFilter, exact: true }).click();
     await expect(filters.getByLabel(commonEn.logs.httpStatus, { exact: true })).toHaveValue('');
     await page.goto(state.admin_url + '/logs?request_id=' + state.request_ids[0]);
-    const detail = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+    const detail = page.locator('.nb-sheet:has(.log-detail-content)');
     const failure = detail
       .getByRole('list', { name: commonEn.logs.attemptSummary })
       .getByRole('button')

@@ -29,7 +29,7 @@ const (
 var (
 	adminFS      = embeddedAdmin()
 	userFS       = embeddedUser()
-	hashedBundle = regexp.MustCompile(`^assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css)$`)
+	hashedBundle = regexp.MustCompile(`^assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|mp3)$`)
 )
 
 func siteFS(site Site) fs.FS {
@@ -87,9 +87,10 @@ func spaHandler(fsys fs.FS) http.Handler {
 	return spaHandlerWithArtworkPolicy(fsys, artwork.Default(), nil)
 }
 
-// Stable image URLs must revalidate across releases. The build already hashes
-// the embedded bytes, so serving a conditional request never reads the image.
-func imageETags(fsys fs.FS) map[string]string {
+// Stable asset URLs must revalidate across releases. In particular the game
+// document and rules module must agree on the binary layout of each frame.
+// Reuse the hashes computed at build time without reading the assets again.
+func stableAssetETags(fsys fs.FS) map[string]string {
 	raw, err := fs.ReadFile(fsys, "build-manifest.json")
 	var manifest struct {
 		Files map[string]string `json:"files"`
@@ -99,7 +100,7 @@ func imageETags(fsys fs.FS) map[string]string {
 	}
 	tags := make(map[string]string)
 	for name, digest := range manifest.Files {
-		if strings.HasPrefix(name, "assets/") && strings.HasSuffix(name, ".webp") {
+		if strings.HasPrefix(name, "assets/") && !hashedBundle.MatchString(name) {
 			tags[name] = `"` + digest + `"`
 		}
 	}
@@ -108,7 +109,7 @@ func imageETags(fsys fs.FS) map[string]string {
 
 func spaHandlerWithArtworkPolicy(fsys fs.FS, catalog *artwork.Catalog, disabled func() bool) http.Handler {
 	fileServer := http.FileServer(http.FS(fsys))
-	tags := imageETags(fsys)
+	tags := stableAssetETags(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if clean == "" || clean == "." {

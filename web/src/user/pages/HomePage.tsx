@@ -1,3 +1,4 @@
+import { HomeCoast } from '../features/core/HomeCoast';
 import {
   CancelledError,
   useMutation,
@@ -72,6 +73,8 @@ const pageCopyKeys = {
   'user.home.balanceLimitReached': 'user.home.balanceLimitReached',
   'user.home.checkinReward': 'user.home.checkinReward',
   'user.home.apiAccess': 'user.home.apiAccess',
+  'user.models.nav': 'user.models.nav',
+  'user.records.calls': 'user.records.calls',
   'user.home.calls': 'user.home.calls',
   'user.home.charity': 'user.home.charity',
   'user.home.claimedToday': 'user.home.claimedToday',
@@ -899,8 +902,8 @@ export function HomeDashboard({
   return (
     <div className="page core-page core-stack home-page">
       <div className="home-welcome">
+        <HomeCoast />
         <PageHeader
-          icon="home"
           title={t('home.title', { name: user.guild_nick || user.username })}
           actions={
             onboarding.hidden ? (
@@ -917,6 +920,16 @@ export function HomeDashboard({
             ) : null
           }
         />
+        <div className="home-shortcuts">
+          <Link to="/models">
+            <Icon name="models" />
+            {text('user.models.nav')}
+          </Link>
+          <Link to="/logs">
+            <Icon name="logs" />
+            {text('user.records.calls')}
+          </Link>
+        </div>
         <HomeReminders
           accountId={user.id}
           sessionReady={sessionReady}

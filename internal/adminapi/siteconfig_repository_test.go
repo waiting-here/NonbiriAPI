@@ -323,11 +323,12 @@ func TestSiteConfigPatchScalarBoundariesAndOptionalNull(t *testing.T) {
 		{"optional integer above", KeyAnthropicDefaultMaxTokens, `2147483648`},
 		{"dynamic alert above", "alert_prefs_delivery", `"` + strings.Repeat("a", 513) + `"`},
 	}
+	// These cases run serially and must leave the same pristine store untouched.
+	store := openGenerationTwoPublicConfigStore(t)
+	initialRevision := siteConfigRevision(t, store)
 	for index, test := range invalid {
 		t.Run("invalid "+test.name, func(t *testing.T) {
-			store := openGenerationTwoPublicConfigStore(t)
 			repository := newSiteConfigTestRepository(t, store, &siteConfigTestFinalAuthorizer{})
-			initialRevision := siteConfigRevision(t, store)
 			before, existed := siteConfigRawValue(t, store, test.key)
 			if _, err := siteConfigPatch(t, repository, test.key, test.raw, fmt.Sprintf("site-config-invalid-%04d", index)); !errors.Is(err, ErrSiteConfigInvalid) {
 				t.Fatalf("invalid patch error=%v, want invalid", err)

@@ -232,10 +232,15 @@ for (const { role, width } of logExportScenarios) {
         path: join(process.env.NONBIRI_VISUAL_DIR, `log-export-${role}-${width}.png`),
       });
     }
+    const trigger = page.locator('.log-export > summary');
+    await exportLink.press('Escape');
+    await expect(exportLink).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(exportLink).toBeVisible();
     await page.getByRole('button', { name: 'Details', exact: true }).click();
-    const detail = page
-      .locator('.inspection-dock, .nb-sheet:has(.log-detail-content)')
-      .filter({ hasText: base.id });
+    await expect(page.locator('.log-export[open]')).toHaveCount(0);
+    const detail = page.locator('.nb-sheet:has(.log-detail-content)').filter({ hasText: base.id });
     await expect(detail.getByText('Rejected before a call', { exact: true })).toBeVisible();
     await expect(detail.getByText('POST /v1/chat/completions', { exact: true })).toBeVisible();
     guard.assertNone();

@@ -59,9 +59,7 @@ it('shows the fixed cleanup count and filters before approving a management clea
     { station: 'admin', role: 'admin' },
   );
   expect(screen.getByText('Clear management history')).toBeVisible();
-  expect(
-    screen.getByText('This scope contains 1,200 operations through record 321.'),
-  ).toBeVisible();
+  expect(screen.getByText('Operations selected · 1,200 (through record 321)')).toBeVisible();
   expect(screen.getByText('Authorized AI Agent operation')).toBeVisible();
 });
 

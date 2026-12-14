@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useLocation, useNavigate } from 'react-router';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../test/unit/support';
 import { adminKeys } from '../data';
-import { AlertsPage, validAlertReturnTo } from './AlertsPage';
+import { validAlertReturnTo } from '../features/operations/alertDetail';
+import { AlertsPage } from './AlertsPage';
 import deletionSnapshots from '../../../test/fixtures/account-deletion-alerts.json';
 
 afterEach(() => {
@@ -75,6 +76,190 @@ function deferred<T>() {
 }
 
 describe('administrator alerts page', () => {
+  it('keeps reclaimed pages separate from disk space and degrades one missing reading at a time', async () => {
+    installJsonFetchFixtures([
+      { method: 'GET', path: '/admin/api/session', body: session() },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts?resolved=false&page=1&page_size=20',
+        body: {
+          ...page([]),
+          maintenance: {
+            storage: {
+              page_bytes: 18_150_000_000,
+              reusable_bytes: 4_990_000_000,
+              main_file_bytes: 18_120_000_000,
+              wal_file_bytes: 0,
+              volume_available_bytes: null,
+            },
+            retention: { status: 'scheduled', last_success_at: 1800000000 },
+          },
+        },
+      },
+    ]);
+    const view = await renderWithProviders(<AlertsPage />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route: '/alerts?resolved=false&page=1&page_size=20',
+    });
+    const button = await screen.findByRole('button', { name: 'Database space' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await view.user.click(button);
+    const panel = screen.getByRole('region', { name: 'Database space' });
+    expect(panel.id).toBe(button.getAttribute('aria-controls'));
+    expect(within(panel).getByText('13.16 GB')).toBeVisible();
+    expect(within(panel).getByText('4.99 GB')).toBeVisible();
+    expect(within(panel).getByText('18.12 GB')).toBeVisible();
+    expect(within(panel).getByText('0 B')).toBeVisible();
+    expect(within(panel).getByText('Unavailable')).toBeVisible();
+    expect(screen.getByText(/Last full pass/)).toBeVisible();
+    await view.user.click(button);
+    expect(panel).not.toBeVisible();
+  });
+
+  it('distinguishes a stopped recovery worker from routine retention', async () => {
+    const item = alert('29', false, {
+      kind: 'worker_checkpoint_failed',
+      ref: 'lifecycle_recovery_v1',
+    });
+    installJsonFetchFixtures([
+      { method: 'GET', path: '/admin/api/session', body: session() },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts?resolved=false&page=1&page_size=20',
+        body: page([item]),
+      },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts/29',
+        body: {
+          alert: item,
+          context_version: 1,
+          related_logs: null,
+          resolution_kind: '',
+          occurred_facts: [
+            { key: 'worker_domain', value: 'claims' },
+            { key: 'safe_error_code', value: 'invariant_violation' },
+          ],
+          current_state: [{ key: 'next_attempt_at', value: 'blocked' }],
+          targets: [
+            { kind: 'worker_checkpoint', id: item.ref, available: true, status: 'blocked' },
+          ],
+        },
+      },
+    ]);
+    await renderWithProviders(<AlertsPage />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route: '/alerts?resolved=false&page=1&page_size=20&alert_id=29',
+    });
+    expect(await screen.findByText(/restart the service to retry/)).toBeVisible();
+    expect(screen.getByText('In-flight requests')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Resume cleanup' })).not.toBeInTheDocument();
+  });
+
+  it('resumes the modules shown in the drawer only after checking a changed list', async () => {
+    const item = alert('29', true, {
+      kind: 'worker_checkpoint_failed',
+      ref: 'lifecycle_retention_v1',
+    });
+    let current = 'lake_notes';
+    let submitted: string | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = new URL(
+          input instanceof Request ? input.url : String(input),
+          'http://admin.test',
+        ).pathname;
+        const status = submitted ? 'queued' : 'partially_blocked';
+        if (path === '/admin/api/session') return jsonResponse(session());
+        if (path === '/admin/api/alerts/retention/resume') {
+          submitted = JSON.parse(String(init?.body)).revision;
+          return jsonResponse({ status: 'queued' }, 202);
+        }
+        if (path === '/admin/api/alerts')
+          return jsonResponse({
+            ...page([item]),
+            maintenance: {
+              retention: {
+                status,
+                revision: '12',
+                failures: [{ domain: 'audits', code: 'invariant_violation' }],
+              },
+            },
+          });
+        if (path === '/admin/api/alerts/29')
+          return jsonResponse({
+            alert: item,
+            context_version: 1,
+            related_logs: null,
+            resolution_kind: 'manual',
+            occurred_facts: [],
+            current_state: submitted
+              ? []
+              : [{ key: 'worker_failure', value: current + ' / invariant_violation' }],
+            targets: [{ kind: 'worker_checkpoint', id: item.ref, available: true, status }],
+          });
+        throw new Error(path);
+      }),
+    );
+    const view = await renderWithProviders(<AlertsPage />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'zh',
+      route: '/alerts?resolved=true&page=1&page_size=20&alert_id=29',
+    });
+    const panel = within(await screen.findByRole('dialog'));
+    expect(await panel.findByText(/清理状态已变化/)).toBeVisible();
+    expect(panel.queryByRole('button', { name: '恢复清理' })).not.toBeInTheDocument();
+    current = 'audits';
+    await view.user.click(panel.getByRole('button', { name: '刷新' }));
+    await view.user.click(await panel.findByRole('button', { name: '恢复清理' }));
+    expect(await panel.findByText(/后台尚未完成/)).toBeVisible();
+    expect(submitted).toBe('12');
+    expect(panel.queryByRole('button', { name: '恢复清理' })).not.toBeInTheDocument();
+  });
+
+  it('preserves line breaks in the maintenance reason separately from the live switch', async () => {
+    const reason = '更换存储盘\n留意公告里的恢复时间。';
+    const item = alert('31', true, { kind: 'maintenance_enabled' });
+    installJsonFetchFixtures([
+      { method: 'GET', path: '/admin/api/session', body: session() },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts?resolved=true&page=1&page_size=20',
+        body: page([item]),
+      },
+      {
+        method: 'GET',
+        path: '/admin/api/alerts/31',
+        body: {
+          alert: item,
+          context_version: 0,
+          related_logs: null,
+          resolution_kind: 'manual',
+          occurred_facts: [
+            { key: 'actor_role', value: 'steward' },
+            { key: 'reason', value: reason },
+          ],
+          current_state: [{ key: 'maintenance_enabled', value: 'true' }],
+          targets: [],
+        },
+      },
+    ]);
+    await renderWithProviders(<AlertsPage />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'zh',
+      route: '/alerts?resolved=true&page=1&page_size=20&alert_id=31',
+    });
+    expect((await screen.findByText(/更换存储盘/)).textContent).toBe(reason);
+    expect(screen.getByText('已开启', { selector: 'dd' })).toBeVisible();
+    expect(screen.getByText(/管理员手动处理/)).toBeVisible();
+  });
   it.each([202, 409])(
     'distinguishes a queued cleanup from a stale revision even without open alerts (%i)',
     async (status) => {
@@ -114,7 +299,7 @@ describe('administrator alerts page', () => {
                     state === 'scheduled'
                       ? []
                       : [
-                          { domain: 'charity', code: 'deadline_exceeded' },
+                          { domain: 'image_activity', code: 'deadline_exceeded' },
                           { domain: 'audits', code: 'invariant_violation' },
                         ],
                 },
@@ -131,7 +316,7 @@ describe('administrator alerts page', () => {
       });
       const button = await screen.findByRole('button', { name: '恢复清理' });
       expect(screen.getByText(/部分模块已暂停/)).toBeVisible();
-      expect(screen.getByText(/执行超时/)).toHaveTextContent('charity');
+      expect(screen.getByText(/执行超时/)).toHaveTextContent('喵帕斯的绘本');
       expect(screen.getByRole('link', { name: '查看容量设置' })).toHaveAttribute(
         'href',
         '/settings?group=limits',
@@ -142,6 +327,7 @@ describe('administrator alerts page', () => {
       expect(screen.queryByRole('button', { name: '恢复清理' })).not.toBeInTheDocument();
       expect(screen.getByText(status === 202 ? /后台尚未完成/ : /等待自动重试/)).toBeVisible();
       if (status === 202) {
+        expect(screen.queryByText(/执行超时/)).not.toBeInTheDocument();
         state = 'scheduled';
         await view.user.click(screen.getByRole('button', { name: /^刷新$/ }));
         expect(await screen.findByText(/过期数据清理 · 按计划运行/)).toBeVisible();
@@ -176,7 +362,7 @@ describe('administrator alerts page', () => {
       route: '/alerts?resolved=false&page=1&page_size=20',
     });
     const row = await screen.findByRole('row', { name: /Request returned/ });
-    expect(screen.getByText(/processing continued without an automatic penalty/)).toBeVisible();
+    expect(screen.getByText(/Processing continued without an automatic penalty/)).toBeVisible();
     expect(
       screen.queryByText('Upstream call did not complete. Open details for failure information.'),
     ).toBeNull();
@@ -191,6 +377,57 @@ describe('administrator alerts page', () => {
       expect(screen.getByRole('row', { name: /Request returned/ })).toBeVisible();
     });
   });
+
+  it.each([
+    ['zh', '风险审计的分钟统计已满', '请求和计费不受影响', '详情', '查看风险审计'],
+    [
+      'en',
+      'Abuse audit at capacity',
+      'Requests and billing are unaffected',
+      'Details',
+      'Open abuse audit',
+    ],
+  ] as const)(
+    'shows a gap in minute summaries as its own alert type (%s)',
+    async (locale, title, note, open, link) => {
+      const capacity = alert('12', false, { kind: 'risk_minute_capacity' });
+      installJsonFetchFixtures([
+        { method: 'GET', path: '/admin/api/session', body: session() },
+        {
+          method: 'GET',
+          path: '/admin/api/alerts?resolved=false&page=1&page_size=20&kind=risk_minute_capacity',
+          body: page([capacity]),
+        },
+        {
+          method: 'GET',
+          path: '/admin/api/alerts/12',
+          body: {
+            alert: capacity,
+            context_version: 0,
+            occurred_facts: [],
+            targets: [],
+            current_state: [],
+            related_logs: null,
+            resolution_kind: '',
+          },
+        },
+      ]);
+      const view = await renderWithProviders(<AlertsPage />, {
+        station: 'admin',
+        role: 'admin',
+        locale,
+        route: '/alerts?resolved=false&page=1&page_size=20&kind=risk_minute_capacity',
+      });
+      const row = await screen.findByRole('row', { name: new RegExp(title) });
+      expect(screen.getByRole('option', { name: title, selected: true })).toBeInTheDocument();
+      expect(row).toHaveTextContent(note);
+      await view.user.click(within(row).getByRole('button', { name: open }));
+      expect(await screen.findByRole('link', { name: link })).toHaveAttribute(
+        'href',
+        '/abuse-audit',
+      );
+    },
+  );
 
   it('rejects off-site and ambiguous return destinations', () => {
     expect(validAlertReturnTo('https://evil.invalid')).toBeNull();
@@ -422,7 +659,9 @@ describe('administrator alerts page', () => {
     expect(await screen.findByRole('checkbox', { name: 'Select alert 7' })).toBeVisible();
     expect(screen.queryByText('<plain alert>')).not.toBeInTheDocument();
     expect(
-      screen.getByText('Could not fetch the model list. Check the service address and key.'),
+      screen.getByText(
+        'Could not fetch the model list. Check the provider URL, key and permissions to list models.',
+      ),
     ).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Resolution status' })).toHaveValue('true');
     expect(screen.getByRole('combobox', { name: 'Items per page' })).toHaveValue('50');
@@ -896,7 +1135,7 @@ it.each([
       },
     );
     const heading = await screen.findByRole('heading', {
-      name: new RegExp(`Exact object diagnostic.*${id}`),
+      name: new RegExp(`Diagnostic details.*${id}`),
     });
     expect(heading).toBeVisible();
     expect(await within(heading.closest('.card')!).findByText(state)).toBeVisible();
@@ -904,13 +1143,13 @@ it.each([
       `/admin/api/alerts/targets/${targetKind}/${id}`,
     );
     await rendered.user.click(screen.getByRole('button', { name: 'Close diagnostic' }));
-    expect(screen.queryByRole('heading', { name: /Exact object diagnostic/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Diagnostic details|Issue summary/ })).toBeNull();
     expect(screen.getByTestId('location-search')).not.toHaveTextContent('target_id=');
     const target = screen.getByText(new RegExp(`#${id}`)).closest('li');
     expect(target).not.toBeNull();
     await rendered.user.click(within(target!).getByRole('button', { name: 'Inspect here' }));
     expect(
-      await screen.findByRole('heading', { name: new RegExp(`Exact object diagnostic.*${id}`) }),
+      await screen.findByRole('heading', { name: new RegExp(`Diagnostic details.*${id}`) }),
     ).toBeVisible();
   },
 );
@@ -968,12 +1207,14 @@ it('shows only real retained issue references for an incomplete projection alert
   );
   expect(await screen.findByText(issueID)).toBeVisible();
   expect(screen.getByText('Saved rebuild checkpoint')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Issue summary · User #42' })).toBeVisible();
+  expect(screen.getByText(/User #42 · Not banned/)).toBeVisible();
   expect(fetchMock.mock.calls.map(([input]) => String(input))).toContain(
     '/admin/api/alerts/targets/issue_user/42',
   );
   await rendered.user.click(screen.getByRole('button', { name: 'Close diagnostic' }));
   expect(screen.queryByText(issueID)).toBeNull();
-  await rendered.user.click(screen.getByRole('button', { name: 'Issue projection' }));
+  await rendered.user.click(screen.getByRole('button', { name: 'Check issue records' }));
   expect(await screen.findByText(issueID)).toBeVisible();
 });
 
@@ -1010,8 +1251,8 @@ it('does not reinterpret a normal user target as issue projection from crafted U
     'href',
     '/users?user=42',
   );
-  expect(screen.queryByRole('button', { name: 'Issue projection' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: /Exact object diagnostic/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Check issue records' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: /Diagnostic details|Issue summary/ })).toBeNull();
   expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(
     '/admin/api/alerts/targets/issue_user/42',
   );
@@ -1058,9 +1299,11 @@ it('does not open a stale user target from a crafted projection diagnostic URL',
     locale: 'en',
     route: '/alerts?resolved=false&alert_id=80&target_kind=issue_user&target_id=42',
   });
-  expect(await screen.findByText(/User #42/, { selector: 'li' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Issue projection' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: /Exact object diagnostic/ })).toBeNull();
+  expect(
+    (await screen.findByText(/User #42 · The object is no longer available/)).closest('li'),
+  ).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Check issue records' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: /Diagnostic details|Issue summary/ })).toBeNull();
   expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(
     '/admin/api/alerts/targets/issue_user/42',
   );

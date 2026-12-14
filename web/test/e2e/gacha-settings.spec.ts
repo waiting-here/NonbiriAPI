@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { ADMIN_ORIGIN } from './ports';
+import { artworkCatalog } from '../../src/shared/artwork/catalog';
 import type { AdminInput, Configuration, Pool } from '../../src/user/activities/gacha/types';
 
 const srCards = ['h-chatgpt', 'h-claude', 'h-glm', 'h-deepseek', 'h-gemini'];
@@ -16,19 +17,28 @@ const rules: Configuration['rules'] = {
   ssr_guarantee: true,
 };
 
-async function setup(page: Page, theme = 'light') {
-  await page.addInitScript((theme) => {
-    localStorage.setItem('nb.lang', 'zh');
-    localStorage.setItem('nb.theme', theme);
-    document.addEventListener(
-      'submit',
-      () => {
-        const root = document.documentElement;
-        root.dataset.gachaSubmits = String(Number(root.dataset.gachaSubmits ?? 0) + 1);
-      },
-      true,
-    );
-  }, theme);
+async function setup(
+  page: Page,
+  theme = 'light',
+  includeRated = false,
+  prepare?: (config: Configuration, pool: Pool) => void,
+  language = 'zh',
+) {
+  await page.addInitScript(
+    ({ theme, language }) => {
+      localStorage.setItem('nb.lang', language);
+      localStorage.setItem('nb.theme', theme);
+      document.addEventListener(
+        'submit',
+        () => {
+          const root = document.documentElement;
+          root.dataset.gachaSubmits = String(Number(root.dataset.gachaSubmits ?? 0) + 1);
+        },
+        true,
+      );
+    },
+    { theme, language },
+  );
   await mockRoleSession(page, 'admin', 'admin');
   await mockPublicConfig(page, 'admin');
   const pool: Pool = {
@@ -71,6 +81,22 @@ async function setup(page: Page, theme = 'light') {
     server_time: 1_800_000_000,
     time_zone: 'UTC',
   };
+  if (includeRated)
+    configuration.presets.push({
+      id: 'after-midnight',
+      revision: 1,
+      name: '守岁以后',
+      pool: {
+        ...pool,
+        id: '',
+        name: '守岁以后',
+        name_en: 'After Midnight',
+        cover: 'ab',
+        featured: ['ab-claude'],
+        rules: { ...rules, ssr_featured: 1500, ssr_guarantee_misses: 2 },
+      },
+    });
+  prepare?.(configuration, pool);
   const writes: AdminInput[] = [];
   await page.route('**/admin/api/gacha', async (route) => {
     if (route.request().method() === 'POST') {
@@ -79,16 +105,24 @@ async function setup(page: Page, theme = 'light') {
       if (write.kind === 'settings') {
         Object.assign(configuration, {
           rules: write.rules,
-          shop: write.shop,
+          shop: { ...write.shop, revision: configuration.revision + 1 },
           entry_enabled: write.entry_enabled,
           revision: configuration.revision + 1,
         });
+      } else if (write.kind === 'pool') {
+        const saved = { ...write.pool, revision: write.expected_revision + 1 };
+        configuration.pools = [
+          ...configuration.pools.filter((item) => item.id !== saved.id),
+          saved,
+        ];
       }
     }
     await route.fulfill({ json: configuration });
   });
   await page.goto(ADMIN_ORIGIN + '/activities/gacha');
-  await page.getByRole('tab', { name: '配置模板', exact: true }).click();
+  await page
+    .getByRole('tab', { name: language === 'zh' ? '配置模板' : 'Templates', exact: true })
+    .click();
   return writes;
 }
 
@@ -98,9 +132,91 @@ async function expectNoSubmit(page: Page) {
 
 async function capture(page: Page, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  if (process.env.NONBIRI_VISUAL_DIR)
-    await page.screenshot({ path: resolve(process.env.NONBIRI_VISUAL_DIR, name + '.png') });
+  if (process.env.NONBIRI_VISUAL_DIR) {
+    await page.screenshot({
+      path: resolve(process.env.NONBIRI_VISUAL_DIR, name + '.png'),
+      animations: 'disabled',
+    });
+  }
 }
+
+test('template search keeps a rated roster while its cover is switched off', async ({ page }) => {
+  const requested = new Set<string>();
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (artworkCatalog.assetRating(path) === 'r18') requested.add(path);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const writes = await setup(page, 'dark', true);
+  const search = page.getByRole('searchbox', { name: '搜索模板、卡牌或角色' });
+  const rows = page.locator('.gacha-admin-presets article');
+  await search.fill('CLAUDE');
+  await expect(rows).toHaveCount(2);
+  await search.fill('Claude 不存在');
+  await expect(page.getByText('没有匹配的模板。')).toBeVisible();
+  await search.fill('羊年 Claude R-18');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByRole('heading', { name: '守岁以后' })).toBeVisible();
+  await search.fill('2027 general');
+  await expect(rows).toHaveCount(0);
+  await search.fill('Claude Midnight');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByRole('heading', { name: '守岁以后' })).toBeVisible();
+  await expect(rows.getByText('SP · Claude')).toBeVisible();
+  await expect(rows.locator('img')).toHaveCount(0);
+  await capture(page, 'gacha-template-rated-dark-390');
+  await rows.getByRole('button', { name: '读取并微调' }).click();
+  const dialog = page.getByRole('dialog', { name: '限定奖池', exact: true });
+  await expect(dialog.getByText(/此封面暂不可用/)).toBeVisible();
+  const save = dialog.getByRole('button', { name: '保存草稿', exact: true });
+  await expect(save).toBeDisabled();
+  const saveAs = dialog.getByRole('button', { name: '另存为配置模板', exact: true });
+  await expect(saveAs).toBeDisabled();
+  const name = dialog.getByLabel('奖池名称', { exact: true });
+  await name.fill('守岁以后第二期');
+  const cards = dialog.getByRole('searchbox', { name: '搜索卡牌或主题' });
+  await cards.fill('羊年 全年龄 Claude');
+  await expect(dialog.locator('.gacha-admin-singles label')).toHaveCount(1);
+  await expect(dialog.locator('.gacha-admin-singles label')).toContainText('窗花成双');
+  await cards.press('Enter');
+  await expect(dialog.locator('.gacha-admin-roster input:checked')).toHaveCount(0);
+  await cards.fill('2027 R18 Claude');
+  const single = dialog.locator('.gacha-admin-singles label');
+  await single.scrollIntoViewIfNeeded();
+  const preview = await single.getByRole('img').boundingBox();
+  expect(preview!.width).toBeLessThan((await single.boundingBox())!.width / 3);
+  await capture(page, 'gacha-single-390');
+  await expect(dialog.locator('.gacha-admin-roster input:checked')).toHaveCount(1);
+  await expect(name).toHaveValue('守岁以后第二期');
+  await expectNoSubmit(page);
+  await dialog.getByRole('button', { name: '去选封面' }).click();
+  await expect(dialog.getByRole('heading', { name: '内置封面' })).toBeFocused();
+  await dialog.getByRole('button', { name: '真·抽卡模拟器', exact: true }).click();
+  await expect(saveAs).toBeEnabled();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    kind: 'pool',
+    pool: {
+      name: '守岁以后第二期',
+      cover: 'entry',
+      featured: ['ab-claude'],
+      rules: { ssr_featured: 1500, ssr_guarantee_misses: 2 },
+    },
+  });
+  await expect(search).toHaveValue('Claude Midnight');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await search.clear();
+  await expect(rows).toHaveCount(2);
+  await capture(page, 'gacha-template-search-dark-1440');
+  expect([...requested]).toEqual([]);
+  await mockPublicConfig(page, 'admin', { artwork_r18_disabled: false });
+  await page.reload();
+  await search.fill('守岁以后');
+  await expect(rows.locator('img')).toHaveAttribute('src', '/assets/gacha/covers/ab.webp');
+  await expect.poll(() => requested.has('/assets/gacha/covers/ab.webp')).toBe(true);
+});
 
 for (const theme of ['light', 'dark'] as const)
   for (const width of [1440, 390]) {
@@ -131,6 +247,19 @@ for (const theme of ['light', 'dark'] as const)
       await expectNoSubmit(page);
       expect(writes).toEqual([]);
       await sr.scrollIntoViewIfNeeded();
+      if (process.env.NONBIRI_VISUAL_DIR)
+        await expect
+          .poll(() =>
+            sr
+              .locator('img')
+              .evaluateAll(
+                (images) =>
+                  images.filter(
+                    (image) => image instanceof HTMLImageElement && image.naturalWidth > 0,
+                  ).length,
+              ),
+          )
+          .toBe(5);
       await capture(page, `gacha-selection-${theme}-${width}`);
       const save = dialog.getByRole('button', { name: '保存草稿', exact: true });
       await save.scrollIntoViewIfNeeded();
@@ -173,6 +302,26 @@ test('gacha settings submit exact percentage digits and retain empty numeric dra
   const writes = await setup(page);
   const settings = page.getByRole('tab', { name: '规则与商店', exact: true });
   await settings.click();
+  const price = page.getByLabel('常驻券单价', { exact: true });
+  await price.fill('10000.00');
+  await expect(price).toHaveValue('10000.00');
+  await expect(page.getByRole('button', { name: '保存规则与商店设置', exact: true })).toHaveCount(
+    0,
+  );
+  await price.pressSequentially('1');
+  await expect(price).toHaveValue('10000.001');
+  // The save bar appears after the first real edit. It must not cover the input.
+  await expect
+    .poll(() =>
+      price.evaluate((input) => {
+        const rect = input.getBoundingClientRect();
+        return document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 2) === input;
+      }),
+    )
+    .toBe(true);
+  await price.blur();
+  await expect(price).toHaveValue('10,000.001');
+  await capture(page, 'gacha-ticket-price');
   const nRate = page.getByLabel('N 基础概率（%）', { exact: true });
   await nRate.fill('');
   await nRate.pressSequentially('0.05');
@@ -182,6 +331,8 @@ test('gacha settings submit exact percentage digits and retain empty numeric dra
   await cap.fill('');
   await expect(cap).toHaveValue('');
   await expect(save).toBeDisabled();
+  await cap.fill('9007199254740992');
+  await expect(page.getByText('最多 9,007,199,254,740,991。')).toBeVisible();
   await cap.fill('0');
   await save.click();
   await expect.poll(() => writes).toHaveLength(1);
@@ -189,7 +340,7 @@ test('gacha settings submit exact percentage digits and retain empty numeric dra
     kind: 'settings',
     expected_revision: 1,
     rules: { weights: [5, 8995, 900, 100] },
-    shop: { permanent_cap: 0 },
+    shop: { permanent_cap: 0, permanent_price: '10000.001' },
   });
   await page.getByRole('tab', { name: '配置模板', exact: true }).click();
   await settings.click();
@@ -213,5 +364,304 @@ test('saving a gacha template does not also submit a pool', async ({ page }) => 
     expected_revision: 0,
     preset: { name: '新模板', pool: { name: '新模板', featured: [...srCards, ...ssrCards] } },
   });
+  await expect(dialog.getByText('模板已保存，奖池未改动。')).toBeVisible();
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('放弃本次编辑？')).toHaveCount(0);
   guard.assertNone();
+});
+
+test('review a future period at site midnight and find it again without losing template filters', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const writes = await setup(page);
+  const search = page.getByRole('searchbox', { name: '搜索模板、卡牌或角色' });
+  await search.fill('Claude');
+  await page.getByRole('button', { name: '读取并微调' }).click();
+  const editor = page.getByRole('dialog', { name: '限定奖池' });
+  await editor.getByLabel('奖池名称', { exact: true }).fill('明日夏花');
+  await editor.getByRole('button', { name: '明天零点开始' }).click();
+  await editor.getByRole('button', { name: '7 天', exact: true }).click();
+  await editor.getByText('发布奖池，按配置时间开放', { exact: true }).click();
+  await capture(page, 'gacha-start-tomorrow-mobile');
+  await editor.getByRole('button', { name: '核对后保存' }).click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText('明日夏花');
+  expect(writes).toHaveLength(0);
+  await capture(page, 'gacha-confirm-mobile');
+  await confirm.getByRole('button', { name: '保存并按计划开放' }).click();
+  await expect(editor).toBeHidden();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    kind: 'pool',
+    pool: {
+      name: '明日夏花',
+      published: true,
+      paused: false,
+      starts_at: Date.parse('2027-01-16T00:00:00+08:00') / 1000,
+      ends_at: Date.parse('2027-01-23T00:00:00+08:00') / 1000,
+    },
+  });
+  await expect(search).toHaveValue('Claude');
+  await page.getByRole('button', { name: '查看该奖池' }).click();
+  const row = page.locator('.gacha-admin-pools article');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('明日夏花');
+  await expect(row).toContainText('即将开放');
+  await expect(row).toBeFocused();
+  await capture(page, 'gacha-scheduled-mobile');
+  await page.getByRole('button', { name: /已结束/ }).click();
+  await expect(page.getByText('没有匹配的奖池。')).toBeVisible();
+  await page.getByRole('button', { name: '清空筛选' }).click();
+  await expect(row).toHaveCount(1);
+});
+
+test('retry an uncertain draft save with the same identity and payload from the editor', async ({
+  page,
+}) => {
+  const writes = await setup(page, 'dark');
+  const attempts: { key: string; body: unknown }[] = [];
+  await page.route('**/admin/api/gacha', async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      attempts.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+      if (attempts.length === 1) {
+        await route.fulfill({
+          status: 504,
+          json: { error: { code: 'gateway_timeout', message: 'Operation result unknown' } },
+        });
+        return;
+      }
+    }
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: '读取并微调' }).click();
+  const editor = page.getByRole('dialog', { name: '限定奖池' });
+  await editor.getByRole('button', { name: '保存草稿' }).click();
+  const retry = editor.getByRole('button', { name: '重试保存' });
+  await expect(retry).toBeEnabled();
+  await expect(editor.getByLabel('奖池名称', { exact: true })).toBeDisabled();
+  await capture(page, 'gacha-retry-dark');
+  await retry.click();
+  await expect(editor).toBeHidden();
+  expect(writes).toHaveLength(1);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].key).toHaveLength(22);
+  expect(attempts[0]).toEqual(attempts[1]);
+});
+
+test('an opened pool locks the roster and allows a pause with an extension, but no backdating', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const writes = await setup(
+    page,
+    'dark',
+    false,
+    (config, pool) => {
+      config.pools = [
+        {
+          ...pool,
+          name: 'Firework nights',
+          published: true,
+          starts_at: config.server_time - 60,
+          ends_at: config.server_time + 3617,
+          revision: 3,
+        },
+      ];
+    },
+    'en',
+  );
+  await page.getByRole('tab', { name: 'Limited pools', exact: true }).click();
+  const row = page.locator('.gacha-admin-pools article');
+  await expect(row).toContainText('Firework nights');
+  await row.getByText('Cards and pity').click();
+  await expect(row.locator('details li')).toHaveCount(10);
+  await capture(page, 'gacha-list-en-dark');
+  await row.getByRole('button', { name: 'Edit', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Limited pool' });
+  await expect(dialog.getByLabel('Starts at', { exact: true })).toBeDisabled();
+  await expect(dialog.locator('.gacha-admin-roster input').first()).toBeDisabled();
+  await expect(dialog.getByLabel('N base rate (%)', { exact: true })).toBeDisabled();
+  await dialog.getByLabel('Ends at', { exact: true }).fill('2027-01-15T16:50:00');
+  await expect(dialog.getByText('An opened pool can only be extended.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Review and save' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Restore schedule' }).click();
+  await dialog.getByRole('button', { name: '7 days', exact: true }).click();
+  await dialog.getByText('Pause drawing and limited exchanges', { exact: true }).click();
+  await capture(page, 'gacha-locked-dark');
+  await dialog.getByRole('button', { name: 'Review and save' }).click();
+  const confirmation = page.getByRole('alertdialog');
+  await confirmation.getByRole('button', { name: 'Save and pause' }).click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    kind: 'pool',
+    expected_revision: 3,
+    pool: {
+      published: true,
+      paused: true,
+      starts_at: 1799999940,
+      ends_at: 1800003617 + 604800,
+      featured: [...srCards, ...ssrCards],
+      rules,
+    },
+  });
+  await expect(row).toContainText('Paused');
+});
+
+test('server revision changes retain only edited shop values and a confirmed save clears dirty state', async ({
+  page,
+}) => {
+  let latest: Configuration;
+  const writes = await setup(
+    page,
+    'light',
+    false,
+    (config) => {
+      latest = config;
+    },
+    'en',
+  );
+  await page.getByRole('tab', { name: 'Rules and shop', exact: true }).click();
+  const limit = page.getByLabel('Monthly standard ticket limit', { exact: true });
+  const save = page.getByRole('button', { name: 'Save rules and shop settings', exact: true });
+  let conflict = true;
+  await page.route('**/admin/api/gacha', async (route) => {
+    if (route.request().method() === 'POST' && conflict) {
+      conflict = false;
+      latest.revision++;
+      latest.shop = { ...latest.shop, revision: latest.revision, chibi_r: 21 };
+      await route.fulfill({
+        status: 409,
+        json: { error: { code: 'conflict', message: 'Configuration has changed' } },
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await limit.fill('0');
+  await save.click();
+  await page.getByRole('button', { name: 'Keep edits and review' }).click();
+  await expect(limit).toHaveValue('0');
+  await expect(page.getByLabel('R shards per chibi card')).toHaveValue('21');
+  await capture(page, 'gacha-settings-conflict-merged');
+  await save.click();
+  await expect(page.getByText('Settings saved.')).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await expect(page.getByText('Keep edits and review')).toHaveCount(0);
+  expect(writes).toEqual([
+    expect.objectContaining({
+      kind: 'settings',
+      expected_revision: 2,
+      shop: expect.objectContaining({ revision: 2, chibi_r: 21, permanent_cap: 0 }),
+    }),
+  ]);
+});
+
+test('narrow English editor keeps filtered selections and corrects a rate total before saving', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const writes = await setup(page, 'light', false, undefined, 'en');
+  await page.getByRole('button', { name: 'Load and adjust', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Limited pool', exact: true });
+  const navigation = dialog.getByRole('navigation', { name: 'Jump to a section' });
+  await navigation.getByRole('button', { name: 'Cover', exact: true }).click();
+  await expect(navigation).toBeInViewport({ ratio: 1 });
+  await capture(page, 'gacha-covers-en-mobile');
+  await navigation.getByRole('button', { name: 'Cards 10', exact: true }).click();
+  const search = dialog.getByRole('searchbox', { name: 'Search cards or themes' });
+  await search.fill('Claude');
+  await dialog.getByRole('button', { name: 'SR', exact: true }).click();
+  const group = dialog
+    .locator('.gacha-admin-roster')
+    .filter({ has: page.locator('input:checked') })
+    .first();
+  await expect(group.getByRole('checkbox')).toHaveCount(1);
+  await group.getByRole('button', { name: 'Toggle matching cards' }).click();
+  await expect(navigation.getByRole('button', { name: 'Cards 9', exact: true })).toBeVisible();
+  await navigation.getByRole('button', { name: 'Rates', exact: true }).click();
+  const n = dialog.getByLabel('N base rate (%)', { exact: true });
+  await n.fill('54.99');
+  await expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+  await capture(page, 'gacha-rates-en-mobile');
+  await dialog.getByRole('button', { name: 'Set N to 55%' }).click();
+  await expect(n).toHaveValue('55');
+  await navigation.getByRole('button', { name: 'Review', exact: true }).click();
+  await expect(navigation).toBeInViewport({ ratio: 1 });
+  await expect(navigation.getByRole('button', { name: 'Review', exact: true })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+  await capture(page, 'gacha-changes-en-mobile');
+  for (const area of ['.gacha-admin-nav', '.gacha-admin-scroll', '.gacha-admin-footer']) {
+    expect(
+      await dialog.locator(area).evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+  }
+  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    kind: 'pool',
+    pool: { featured: [...srCards.filter((id) => id !== 'h-claude'), ...ssrCards] },
+  });
+  await page.getByRole('tab', { name: 'Rules and shop', exact: true }).click();
+  const nShard = page.getByLabel('N shards per chibi card');
+  const rShard = page.getByLabel('R shards per chibi card');
+  await nShard.scrollIntoViewIfNeeded();
+  expect((await rShard.boundingBox())!.y).toBeGreaterThan((await nShard.boundingBox())!.y);
+  await capture(page, 'gacha-shards-en-mobile');
+});
+
+test('an editor crossing the start time restores only locked fields and keeps the proposed name', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const writes = await setup(page, 'light', false, (config, pool) => {
+    config.pools = [
+      {
+        ...pool,
+        published: true,
+        starts_at: config.server_time + 60,
+        ends_at: config.server_time + 3600,
+        revision: 4,
+      },
+    ];
+  });
+  await page.getByRole('tab', { name: '限定奖池', exact: true }).click();
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '限定奖池', exact: true });
+  const title = dialog.getByLabel('奖池名称', { exact: true });
+  await title.fill('夏夜花火 · 加场');
+  const sr = dialog
+    .locator('.gacha-admin-roster')
+    .filter({ has: page.getByRole('heading', { name: '万象化身 · SR', exact: true }) });
+  await sr.getByRole('button', { name: '全选／取消本组' }).click();
+  await expect(sr.locator('input:checked')).toHaveCount(0);
+  await page.clock.fastForward(120000);
+  await expect(dialog.getByRole('button', { name: '核对后保存' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '处理已锁定的改动' }).click();
+  await capture(page, 'gacha-started-during-edit');
+  await dialog.getByRole('button', { name: '恢复锁定项' }).click();
+  await expect(sr.locator('input:checked')).toHaveCount(5);
+  await expect(title).toHaveValue('夏夜花火 · 加场');
+  await dialog.getByRole('button', { name: '核对后保存' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '更新开放中的奖池' }).click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    kind: 'pool',
+    expected_revision: 4,
+    pool: {
+      name: '夏夜花火 · 加场',
+      published: true,
+      starts_at: 1800000060,
+      ends_at: 1800003600,
+      featured: [...srCards, ...ssrCards],
+    },
+  });
 });

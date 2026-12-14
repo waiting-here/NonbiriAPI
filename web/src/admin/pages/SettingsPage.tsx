@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ApiError } from '@shared/query/http';
+import { publicConfigOptions } from '@shared/query/publicConfig';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
@@ -25,6 +26,17 @@ import { Icon } from '@shared/components/Icon';
 import { MarkdownText } from '@shared/components/MarkdownText';
 import { MemoryDiff } from '@shared/agent/AgentParts';
 import './settings/settings.css';
+import { DiscordEditor } from './settings/DiscordEditor';
+import {
+  clearsDiscordChecks,
+  discordDraftError,
+  discordKey,
+  discordStatusKey,
+  discordSummary,
+  readDiscordDraft,
+  serializeDiscord,
+  type DiscordDraft,
+} from './settings/discordRules';
 import { MaintenancePanel } from '@shared/operations/MaintenancePanel';
 import {
   adminCoreKeys,
@@ -35,7 +47,7 @@ import {
 } from '../features/operations/core';
 import { LegalHoldPanel } from '../features/operations/LegalHoldPanel';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
-import { humanReadableSeconds } from '../utils/catalogDisplay';
+import { humanReadableSeconds } from '@shared/utils/humanReadableSeconds';
 
 const DANGEROUS_GROUPS = new Set(['access', 'abuse', 'legal']);
 const LEGAL_OVERRIDE_KEYS = [
@@ -234,7 +246,12 @@ const timezonePreview = (minutes: number) => {
   const absolute = Math.abs(minutes);
   return `UTC${minutes < 0 ? '-' : '+'}${String(Math.floor(absolute / 60)).padStart(2, '0')}:${String(absolute % 60).padStart(2, '0')}`;
 };
-type SettingDraft = { text: string; isNull: boolean; original: CatalogValue };
+type SettingDraft = {
+  discord?: DiscordDraft;
+  text: string;
+  isNull: boolean;
+  original: CatalogValue;
+};
 type EditorProps = {
   values: Record<string, CatalogValue>;
   drafts: Record<string, SettingDraft>;
@@ -246,6 +263,12 @@ type EditorProps = {
 };
 
 function parsedDraft(entry: SiteConfigCatalogEntry, draft: SettingDraft, t: TFunction) {
+  if (entry.key === discordKey && draft.discord) {
+    const error = discordDraftError(draft.discord, t);
+    if (error !== null) return { value: undefined, error };
+    const raw = serializeDiscord(draft.discord);
+    return parseSetting(entry, raw, false, t);
+  }
   const text =
     entry.type === 'text'
       ? draft.text.replace(/\r\n|\r/g, '\n')
@@ -351,13 +374,16 @@ function SettingField({
       <input {...props} {...inputProps} />
     );
   const size =
-    entry.type === 'text' || /url|origin|override|notice/.test(entry.key)
+    entry.key === discordKey ||
+    entry.type === 'text' ||
+    /url|origin|override|notice/.test(entry.key)
       ? 'long'
       : entry.type === 'integer' || entry.type === 'amount'
         ? 'short'
         : 'medium';
   const isMultiline = MULTILINE_KEYS.has(entry.key);
   const longOriginal =
+    entry.key === discordKey ||
     isMultiline ||
     (typeof draft.original === 'string' &&
       (draft.original.includes('\n') || draft.original.length > 80));
@@ -366,7 +392,16 @@ function SettingField({
       id={`site-setting-${entry.key}`}
       className={`nb-setting${size === 'long' ? ' nb-field--span' : ''}${dirty ? ' is-dirty' : ''}`}
     >
-      {entry.type === 'boolean' ? (
+      {entry.key === discordKey ? (
+        <DiscordEditor
+          draft={draft.discord ?? readDiscordDraft(draft.text)}
+          title={title}
+          help={entry.description[locale]}
+          disabled={busy}
+          error={dirty ? parsed.error : null}
+          onChange={(discord) => onEdit(entry.key, { ...draft, discord })}
+        />
+      ) : entry.type === 'boolean' ? (
         <Toggle
           label={title}
           description={entry.description[locale]}
@@ -404,7 +439,7 @@ function SettingField({
                     : scalar(entry.raw_default)}
           </p>
           {preview ? <p className="muted">{preview}</p> : null}
-          {entry.type === 'text' ? (
+          {entry.type === 'text' && entry.key !== discordKey ? (
             <p className="muted">
               {t('admin.settings.legalBytes', {
                 count: utf8Bytes(draft.text),
@@ -457,7 +492,7 @@ function SettingField({
 
             {draft.text === '0' ? <p className="muted">{entry.zero_semantics[locale]}</p> : null}
             {draft.isNull ? <p className="muted">{entry.null_semantics[locale]}</p> : null}
-            {!draft.isNull && draft.text === '' ? (
+            {!draft.discord && !draft.isNull && draft.text === '' ? (
               <p className="muted">{entry.empty_semantics[locale]}</p>
             ) : null}
           </Fold>
@@ -470,12 +505,15 @@ function SettingField({
             onClick={() =>
               onEdit(entry.key, {
                 ...draft,
+                discord: undefined,
                 text: entry.raw_default === null ? '' : String(entry.raw_default),
                 isNull: entry.raw_default === null,
               })
             }
           >
-            {t('admin.settings.restoreDefault')}
+            {entry.key === discordKey
+              ? t('admin.discord.clear')
+              : t('admin.settings.restoreDefault')}
           </Button>
         ) : null}
 
@@ -502,7 +540,12 @@ function SettingField({
         ) : null}
       </div>
       {isMultiline && !draft.isNull && draft.text.trim() ? (
-        <Fold plain lazy className="settings-markdown-preview" title={t('admin.settings.markdownPreview')}>
+        <Fold
+          plain
+          lazy
+          className="settings-markdown-preview"
+          title={t('admin.settings.markdownPreview')}
+        >
           <MarkdownText>{draft.text}</MarkdownText>
         </Fold>
       ) : null}
@@ -602,7 +645,11 @@ function Group({
         <Fields columns={2}>
           {entries.map((entry) => {
             if (used.has(entry.key)) return null;
-            if (!multiline.searching && legalEntries.length >= 2 && LEGAL_OVERRIDE_KEYS.includes(entry.key as never)) {
+            if (
+              !multiline.searching &&
+              legalEntries.length >= 2 &&
+              LEGAL_OVERRIDE_KEYS.includes(entry.key as never)
+            ) {
               legalEntries.forEach((item) => used.add(item.key));
               const hasPrivacy =
                 byKey.has('legal_privacy_override_zh') || byKey.has('legal_privacy_override_en');
@@ -612,8 +659,7 @@ function Group({
                 (multiline.legalDoc === 'privacy' && hasPrivacy) || !hasTerms ? 'privacy' : 'terms';
               const zhEntry = byKey.get(`legal_${doc}_override_zh`);
               const enEntry = byKey.get(`legal_${doc}_override_en`);
-              const lang =
-                (multiline.legalLang === 'zh' && zhEntry) || !enEntry ? 'zh' : 'en';
+              const lang = (multiline.legalLang === 'zh' && zhEntry) || !enEntry ? 'zh' : 'en';
               const activeEntry = (lang === 'zh' ? zhEntry : enEntry)!;
               const privacyDirty =
                 isEntryDirty('legal_privacy_override_zh') ||
@@ -662,7 +708,11 @@ function Group({
                 </div>
               );
             }
-            if (!multiline.searching && noticeEntries.length === 2 && DONATION_NOTICE_KEYS.includes(entry.key as never)) {
+            if (
+              !multiline.searching &&
+              noticeEntries.length === 2 &&
+              DONATION_NOTICE_KEYS.includes(entry.key as never)
+            ) {
               noticeEntries.forEach((item) => used.add(item.key));
               const zhEntry = byKey.get('charity_donation_notice_zh')!;
               const enEntry = byKey.get('charity_donation_notice_en')!;
@@ -783,6 +833,13 @@ export function SettingsPage() {
       const result = await patchSiteSettings(input, key);
       context.assertCurrent();
       await client.cancelQueries({ queryKey: adminCoreKeys.settings });
+      const refreshDiscord =
+        discordKey in input.values || 'discord_registered_user_gate_exempt' in input.values;
+      if (refreshDiscord) await client.cancelQueries({ queryKey: discordStatusKey });
+      const artworkR18Disabled = input.values.artwork_r18_disabled;
+      const adminConfig = publicConfigOptions('/admin/api/config').queryKey;
+      if (typeof artworkR18Disabled === 'boolean')
+        await client.cancelQueries({ queryKey: adminConfig });
       context.commit(() => {
         client.setQueryData<SiteConfigBundle>(adminCoreKeys.settings, (current) =>
           current
@@ -793,6 +850,16 @@ export function SettingsPage() {
               }
             : current,
         );
+        if (refreshDiscord)
+          void client.invalidateQueries({ queryKey: discordStatusKey, exact: true });
+        if (typeof artworkR18Disabled === 'boolean') {
+          // The pool editor reads this projection even when the settings page has unmounted.
+          client.setQueryData(
+            adminConfig,
+            (current) => current && { ...current, artworkR18Disabled },
+          );
+          void client.invalidateQueries({ queryKey: adminConfig });
+        }
         setDrafts({});
       });
       return result;
@@ -861,8 +928,12 @@ export function SettingsPage() {
       'admin.settings.dependencies.timezoneLocked',
     ),
   };
-  const [search, setSearch] = useState('');
-  const [searchDraft, setSearchDraft] = useState('');
+  // A link from the sidebar must show its group even if a local filter was active.
+  const { key: locationKey } = useLocation();
+  const [lookup, setLookup] = useState({ locationKey, value: '' });
+  const searchDraft = lookup.locationKey === locationKey ? lookup.value : '';
+  const search = searchDraft.trim();
+  const setSearch = (value: string) => setLookup({ locationKey, value });
   const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms'>('privacy');
   const [legalLang, setLegalLang] = useState<'zh' | 'en'>(() =>
     catalogLocale(i18n.resolvedLanguage ?? i18n.language),
@@ -969,7 +1040,6 @@ export function SettingsPage() {
   const pendingFocus = useRef<{ key: string; group: string } | null>(null);
   const selectGroup = (name: string) => {
     setSearch('');
-    setSearchDraft('');
     setParams((current) => {
       const next = new URLSearchParams(current);
       next.set('group', name);
@@ -986,6 +1056,15 @@ export function SettingsPage() {
     control.focus();
     field?.scrollIntoView?.({ block: 'center' });
   }, [activeGroup, legalDoc, legalLang, noticeLang, search]);
+  const onlyDiscord =
+    confirmation &&
+    Object.keys(confirmation.values).length === 1 &&
+    discordKey in confirmation.values;
+  const discordUpdate = confirmation?.values[discordKey];
+  const clearingRules = discordUpdate === '';
+  const clearingChecks =
+    typeof discordUpdate === 'string' &&
+    clearsDiscordChecks(String(authority.data?.values[discordKey] ?? ''), discordUpdate);
   const dangerousChanges = editedGroups.some((name) => DANGEROUS_GROUPS.has(name));
   const saveDisabled =
     invalidDrafts.length > 0 ||
@@ -1035,10 +1114,7 @@ export function SettingsPage() {
             ariaLabel={t('common.search')}
             activeCount={search ? 1 : 0}
             onSubmit={() => setSearch(searchDraft.trim())}
-            onReset={() => {
-              setSearch('');
-              setSearchDraft('');
-            }}
+            onReset={() => setSearch('')}
             search={
               <Field label={t('common.search')}>
                 {(props) => (
@@ -1050,10 +1126,7 @@ export function SettingsPage() {
                     type="search"
                     value={searchDraft}
                     placeholder={t('admin.settings.searchHelp')}
-                    onChange={(event) => {
-                      setSearchDraft(event.target.value);
-                      setSearch(event.target.value);
-                    }}
+                    onChange={(event) => setSearch(event.target.value)}
                   />
                 )}
               </Field>
@@ -1070,6 +1143,11 @@ export function SettingsPage() {
           {authority.error ? (
             <ErrorState error={authority.error} onRetry={() => void authority.refetch()} />
           ) : null}
+          {requestedGroup && requestedGroup !== activeGroup && !search && (
+            <p className="nb-muted" role="status">
+              {t('admin.settings.missingGroup')}
+            </p>
+          )}
           <div className="nb-settings">
             <nav
               className="nb-settings__nav"
@@ -1281,10 +1359,25 @@ export function SettingsPage() {
           <ConfirmDialog
             open={confirmation !== null}
             danger
-            title={t('admin.settings.confirmTitle', {
-              defaultValue: 'Save settings requiring care?',
-            })}
-            description={t('admin.settings.dangerousDescription')}
+            title={
+              onlyDiscord
+                ? t('admin.discord.saveTitle')
+                : t('admin.settings.confirmTitle', {
+                    defaultValue: 'Save settings requiring care?',
+                  })
+            }
+            description={
+              <>
+                {clearingRules && (
+                  <strong className="dc-impact">{t('admin.discord.clearRulesHelp')}</strong>
+                )}
+                {clearingChecks && (
+                  <strong className="dc-impact">{t('admin.discord.clearChecks')}</strong>
+                )}
+                {!onlyDiscord && t('admin.settings.dangerousDescription')}
+                {onlyDiscord && !clearingRules && !clearingChecks && t('admin.discord.saveHelp')}
+              </>
+            }
             confirmLabel={t('admin.settings.saveAll')}
             confirmDisabled={saveDisabled}
             busy={save.isPending}
@@ -1302,6 +1395,7 @@ export function SettingsPage() {
                   const beforeText = previous === null ? '' : String(previous);
                   const afterText = value === null ? '' : String(value);
                   const isLong =
+                    key === discordKey ||
                     MULTILINE_KEYS.has(key) ||
                     (typeof value === 'string' && (value.includes('\n') || value.length > 160)) ||
                     (typeof previous === 'string' &&
@@ -1313,7 +1407,14 @@ export function SettingsPage() {
                     >
                       <dt>{catalogLabels[key] ?? key}</dt>
                       <dd>
-                        {isLong ? (
+                        {key === discordKey ? (
+                          <div className="dc-review">
+                            <strong>{t('admin.discord.before')}</strong>
+                            <p>{discordSummary(beforeText, t)}</p>
+                            <strong>{t('admin.discord.after')}</strong>
+                            <p>{discordSummary(afterText, t)}</p>
+                          </div>
+                        ) : isLong ? (
                           <Fold
                             plain
                             defaultOpen={Object.keys(confirmation.values).length === 1}

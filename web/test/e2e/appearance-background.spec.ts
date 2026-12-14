@@ -139,19 +139,26 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
           await page.getByRole('button', { name: '关闭', exact: true }).click();
           await expect(page.locator('.nb-appearance-option').first()).toBeHidden();
           await page.evaluate(() => window.scrollTo(0, 0));
-          await expect(artwork).toHaveCSS('position', 'fixed');
+          await expect(artwork).toHaveCSS('position', 'relative');
           const frame = (await artwork.boundingBox())!;
           const header = (await page.locator('.nb-user-header').boundingBox())!;
           expect(frame.x).toBe(0);
           expect(frame.width).toBe(width);
           expect(frame.y).toBeCloseTo(header.height, 0);
-          expect(frame.y + frame.height).toBe(844);
+          expect(frame.height).toBeGreaterThan(180);
+          expect(frame.height).toBeLessThan(300);
           const main = (await page.locator('main').boundingBox())!;
-          expect(main.y).toBeLessThan(header.height + 48);
+          expect(main.y).toBeCloseTo(frame.y + frame.height, 0);
           await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
           await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
-          expect(await artwork.boundingBox()).toEqual(frame);
+          expect((await artwork.boundingBox())!.y).toBeLessThan(frame.y);
           await page.evaluate(() => window.scrollTo(0, 0));
+          const cover = page.getByRole('button', { name: '放大封面', exact: true });
+          await cover.click();
+          await expect(view).toBeVisible();
+          await back.click();
+          await expect(cover).toBeFocused();
+          await expect(amount).toHaveValue('2');
         }
         if (process.env.NONBIRI_VISUAL_DIR)
           await page.screenshot({
@@ -180,7 +187,7 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
       });
 
 for (const moment of ['cover:permanent', 'illustration:a']) {
-  test('keeps a single fixed workspace painting for ' + moment, async ({ page }) => {
+  test('shows the painting as a scrolling cover and expands ' + moment, async ({ page }) => {
     await appearanceFixtures(page, 'heart-moment', moment);
     await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
     await page.goto(USER_ORIGIN + '/');
@@ -193,15 +200,16 @@ for (const moment of ['cover:permanent', 'illustration:a']) {
       await page.setViewportSize({ width, height: 800 });
       await page.evaluate(() => window.scrollTo(0, 0));
       await expect(painting).toHaveCSS('object-fit', 'cover');
-      await expect(page.locator('.nb-art-stage')).toHaveCSS('position', 'fixed');
+      await expect(page.locator('.nb-art-stage')).toHaveCSS('position', 'relative');
       const box = (await painting.boundingBox())!;
       const header = (await page.locator('.nb-user-header').boundingBox())!;
       expect(box.y).toBeCloseTo(header.y + header.height, 0);
       expect(box.width).toBe(width);
-      expect(box.y + box.height).toBe(800);
+      expect(box.height).toBeLessThanOrEqual(800 * 0.36 + 1);
+      if (width === 390) expect(box.height).toBeCloseTo((width * 9) / 16, 0);
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
-      expect(await painting.boundingBox()).toEqual(box);
+      expect((await painting.boundingBox())!.y).toBeLessThan(box.y);
       if (process.env.NONBIRI_VISUAL_DIR)
         await page.screenshot({
           path: resolve(
@@ -247,10 +255,10 @@ for (const mode of ['light', 'dark']) {
       await page.setViewportSize({ width, height });
       if (width < 1120) {
         const stage = page.locator('.nb-art-stage');
-        await expect(stage).toHaveCSS('position', 'fixed');
+        await expect(stage).toHaveCSS('position', 'relative');
         const box = (await stage.boundingBox())!;
         expect(box.width).toBe(width);
-        expect(box.y + box.height).toBe(height);
+        expect(box.height).toBeLessThanOrEqual(height * 0.36 + 1);
       } else if (width <= 1280) {
         const shell = (await page.locator('.nb-user-shell').boundingBox())!;
         const band = (await page.locator('.nb-art-stage').boundingBox())!;

@@ -4,6 +4,53 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
+## 1.6.0
+
+### Before you upgrade
+
+- [Run the offline upgrade](docs/database-upgrades.md) before starting an existing site. You can go directly from 1.5.1 to 1.6.0. The server opens schema 64 only. Fresh installations create it on first start.
+- The upgrade closes unfinished Blue Whale test voyages. It refunds ordinary tickets to the wallets that paid for them. Endless voyages settle at the last confirmed checkpoint and keep earned rewards.
+- Review any site-specific privacy notice before upgrading. Daily participation records start with this version. Account export 43 includes the last language used on the user site, participation dates and features, stored Discord membership results and claimed Blue Whale honors.
+
+### Accounts and API access
+
+- Set up a service with one address and key in a single save. Review the client name, service, masked key and upstream model together. When names collide, the suggested name keeps the models separate. You can also attach a source to an existing model.
+- Keep donation choices when returning from a detail view. Search logs by request ID alongside time filters. Open a request or alert without resizing the table, then return to the same row.
+- Restore cancellation and timeouts in browsers that lack newer AbortSignal methods. This covers request logs, discovery and games.
+- Accept equivalent optional fields and Gemini field spellings. Preserve tool-call history and distinguish a catalog error from a successful empty list.
+- Authenticated CallerKeys use the account's explicit error language, then a supported request language, then the account's last authenticated foreground language.
+- Load wallet history faster on large accounts and keep exact totals when filtering or jumping to a page.
+- Look up the selected charity model's sources directly. Filtering available models also spends less time preparing quota checks.
+- Load site settings without downloading all four legal documents on ordinary visits. Privacy and terms pages fetch the site's text when opened and offer a retry if it is unavailable.
+
+### Site administration
+
+- Combine Discord server and role conditions in the [access rule editor](docs/discord-access.md). Sign-in checks work without a bot. With a bot, look up names, choose member queries or events per server and observe the results before enforcing changes. Saving a rule removes unneeded membership data and refreshes the counts, including changes affecting accounts that have not signed back in.
+- [Measure active accounts](docs/activity-and-credits.md) by day, week, month or custom period. Combine services, games and activities without counting anyone twice. Include sign-in when needed. Reports show totals only. Removing an account severs its link to the counts, which expire after 400 site days.
+- Review low-activity cleanup separately from participation. Distinguish actual changes, protected accounts and dry runs.
+- Compare net issuance with wallet changes in the read-only credit audit. Follow a spike to the contributing activities and their ledger entries. See the current balance distribution alongside the selected period.
+- [Manage platform balances](docs/activity-and-credits.md) for both currencies. The platform keeps existing balances. New regular charity fees default to 0% retained. Unretained fees and collected penalties are retired in batches. Optionally reserve general credits for deliveries and limited codes from a capped award fund.
+- [Transfer general credits](docs/activity-and-credits.md#move-credits-into-or-out-of-activity-pools) between platform holdings and either the welfare or Thursday pool. Check the direction in the ledger. Issue or retire credits only on the platform. New Cyber loans debit its game credits and collect general credits when the borrower confirms.
+- Search level 5 steward permissions, review presets and undo individual changes to grants, donation scope or limits. From a request log, follow a donated key to its bound model and return through the same views.
+- Search game settings by task, check current and edited values side by side, and review schedules and reward budgets before saving an event. Search draw templates by character or title.
+- [Start an abuse review with accounts](docs/steward-permissions.md#review-an-account) that meet either usage threshold. Inspect linked accounts, calls and client matches, then return to the same result. Filter client rules by name, ID or state. Reviewers retain their existing permissions.
+- Find newly linked accounts in the shared-browser audit. Search within your permissions, sort by additions, activity or group size and return from an account to the same group.
+- Inspect SQLite page use and sidecar sizes with [the lightweight size report](docs/database-upgrades.md#how-much-disk-space-is-available-for-the-upgrade). [Compact a converted database](docs/database-upgrades.md#returning-free-pages-to-the-filesystem) on the upgrade host to return unused space.
+- See which cleanup task failed, when it will retry and whether it has recovered. Expire old settled requests without losing 400-day charity or donation records. Group abuse review observations by account and minute and report gaps when storage fills.
+- Upgrade saved assistant defaults and active donation receipts offline. Batch ledger recovery checks, verify transferred database images in one pass and share immutable artwork between build outputs.
+- During an offline upgrade, [reuse the verified working copies](scripts/operations/dual-upgrade/README.md#reuse-copies-from-a-streaming-receiver) created as the stopped backup arrives. Keep the complete recovery archive and its independent verification.
+
+### Games and artwork
+
+- Reduce the space used by Lake Notes casts and replay receipts. Keep the same save frequency, checkpoint responses and bait refunds.
+- Blue Whale now goes to A20. Each challenge mode adds three reward bands. Earn two new A20 honors and [claim 10 donation credits per honor](docs/api-contract.md#blue-whale-test), including earlier unlocks. Open a badge marked with a red dot and claim it once. These rewards leave both wallets unchanged.
+- Blue Whale adds return cables, steam, shield waves, a chip-stealing courier and six chip tiers. Ink trails join across tiles. At A5–A20 a danger district starts immediately. The district changes every 30 seconds with a five-second warning. The pause menu and upgrade cards explain every level and highlight the current one. Five new arrangements follow the voyage from the harbor through battle to the final result.
+- A failed replacement purchase preserves the saved voyage. Players see higher fares before being charged. Space dodges during play and leaves the result screen open. Filter leaderboard results through A20.
+- In Whale Haven, buy food with game credits first and use general credits for the remainder. Check both balances and the split at purchase. Chazuke now has its flavor text in both languages. The upgrade keeps the site's existing game and cash-out settings. Administrators can adjust the chance of trying a neighbor first (75% by default) and the number of open homes to try (up to 16 by default). Automatic visits still require the keeper to opt in.
+- Add ten independent Year of the Sheep SP collections. Each card unlocks an illustration and a theme with day and night scenes. The five adult collections remain separate from the five general collections. All ten limited pools start as unscheduled templates.
+- Use cards, covers and illustrations as animated backgrounds. On narrow screens, switch between the full scene and a close-up. Rotating or reframing keeps a paused animation on the same frame. Both stations refresh artwork visibility when rating settings change.
+- Refresh the navigation, site mark, colors and admin dashboard. Small screens show a short artwork cover on the home, activities and game center pages. Page layouts appear while data loads. Character backgrounds stay mounted during navigation.
+
 ## 1.5.1
 
 - Expand Blue Whale (Test) to five modes with upgrade checkpoints and ten unlockable challenge levels. A standard clear can continue into Endless on the same ticket. Earn up to 35 first-time rewards and four permanent honors. Administrators can set five base rewards and three level bands for each of the three challenge modes.
@@ -940,7 +987,7 @@ here. Installations already running that build retain schema 50 and their data.
   opens only the exact current schema or initializes an absent database. Older,
   newer, unknown and incomplete storage is rejected before migration, repair or
   recovery writes. Preserve a complete matching recovery set, then deliberately
-  run the matching [standalone upgrader](cmd/nonbiri-upgrade-v1/README.md) for exact
+  run the matching [standalone upgrader](https://github.com/waiting-here/NonbiriAPI/blob/v1.2.0/cmd/nonbiri-upgrade-v1/README.md) for exact
   registered schema 16–26 or 33–37 sources. Startup and deployment helpers must
   not apply upgrades implicitly. Upgrades are one-way, with no schema downgrade.
 

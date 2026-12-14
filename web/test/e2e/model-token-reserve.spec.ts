@@ -14,6 +14,7 @@ import {
 } from './support';
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import { defaultStewardPermissions } from '../../src/shared/operations/stewardPermissions';
+import { expectCharityModelSettings } from './charity-model-settings';
 import { expect, test, type Page } from './test';
 
 const EVIDENCE_DIR = process.env.NONBIRI_VISUAL_DIR
@@ -330,10 +331,7 @@ async function exerciseScenario(
   await expect(row).toBeVisible();
   await row.getByRole('button', { name: /Manage|管理/ }).click();
   await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
-  const editor = page.locator('.card').filter({
-    has: page.getByRole('heading', { name: MODEL_NAME, exact: true }),
-  });
-  await expect(editor).toBeVisible();
+  const editor = await expectCharityModelSettings(page, MODEL_NAME);
   const pricing = editor.getByRole('combobox', { name: scenario.pricingLabel });
   const save = editor.getByRole('button', { name: /Save model|保存模型/ });
   let reserve = editor.getByRole('textbox', { name: scenario.reserveLabel });
@@ -428,10 +426,7 @@ async function exerciseScenario(
 
   await page.reload();
   await expect(page.getByRole('tab', { name: scenario.modelsTab })).toBeVisible();
-  const reloadedEditor = page.locator('.card').filter({
-    has: page.getByRole('heading', { name: MODEL_NAME, exact: true }),
-  });
-  await expect(reloadedEditor).toBeVisible();
+  const reloadedEditor = await expectCharityModelSettings(page, MODEL_NAME);
   const reloadedPricing = reloadedEditor.getByRole('combobox', { name: scenario.pricingLabel });
   await expect(reloadedPricing).toHaveValue('per_request');
   await expect(reloadedEditor.getByRole('textbox', { name: scenario.reserveLabel })).toHaveCount(0);
@@ -460,10 +455,7 @@ async function exerciseScenario(
   await expect(reloadedReserve).toHaveValue('');
   await page.reload();
   await expect(page.getByRole('tab', { name: scenario.modelsTab })).toBeVisible();
-  const clearedEditor = page.locator('.card').filter({
-    has: page.getByRole('heading', { name: MODEL_NAME, exact: true }),
-  });
-  await expect(clearedEditor).toBeVisible();
+  const clearedEditor = await expectCharityModelSettings(page, MODEL_NAME);
   await expect(clearedEditor.getByRole('combobox', { name: scenario.pricingLabel })).toHaveValue(
     'per_token',
   );
@@ -540,9 +532,7 @@ for (const scenario of scenarios) {
     const row = page.getByRole('row').filter({ hasText: MODEL_NAME });
     await row.getByRole('button', { name: /Manage|管理/ }).click();
     await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
-    const editor = page.locator('.card').filter({
-      has: page.getByRole('heading', { name: MODEL_NAME, exact: true }),
-    });
+    const editor = await expectCharityModelSettings(page, MODEL_NAME);
     await editor
       .getByText(chinese ? '高级请求设置' : 'Advanced request settings', { exact: true })
       .click();
@@ -584,12 +574,7 @@ for (const scenario of scenarios) {
     const charity = filters.getByRole('textbox', {
       name: chinese ? '调用的公益模型' : 'Called charity model',
     });
-    await expect(charity).toHaveAttribute(
-      'placeholder',
-      chinese
-        ? '按名称片段搜索；英文大小写无关'
-        : 'Search by part of the name; English letter case ignored',
-    );
+    await expect(charity).toHaveAttribute('placeholder', chinese ? '名称片段' : 'Part of a name');
     await expect.poll(() => logReads.length).toBeGreaterThan(0);
     const readsBeforeTyping = logReads.length;
     const nameFragment = 'MiXeD%_公益';
@@ -669,10 +654,7 @@ for (const width of [390, 1440] as const) {
         .getByRole('button', { name: /Manage|管理/ })
         .click();
       await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
-      const editor = page.locator('.card').filter({
-        has: page.getByRole('heading', { name: MODEL_NAME, exact: true }),
-      });
-      await expect(editor).toBeVisible();
+      const editor = await expectCharityModelSettings(page, MODEL_NAME);
       await saveScreenshot(page, 'charity-model-' + width + '-' + theme);
       const types = editor.getByRole('group', { name: 'Model types' });
       await types.scrollIntoViewIfNeeded();
@@ -696,9 +678,7 @@ for (const scenario of scenarios) {
         .getByRole('button', { name: /Manage|管理/ })
         .click();
       await page.getByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }).click();
-      const editor = page
-        .locator('.card')
-        .filter({ has: page.getByRole('heading', { name: MODEL_NAME, exact: true }) });
+      const editor = await expectCharityModelSettings(page, MODEL_NAME);
       const types = editor.getByRole('group', { name: /Model types|模型类型/ });
       const chat = types.getByRole('checkbox', { name: /Chat completions|聊天补全/, exact: true });
       const responses = types.getByRole('checkbox', { name: 'Responses', exact: true });
@@ -783,9 +763,7 @@ test('level-five model editor retains its draft after denied permission and save
     .getByRole('button', { name: /Manage|管理/ })
     .click();
   await page.getByRole('tab', { name: '模型设置与定价', exact: true }).click();
-  const editor = page
-    .locator('.card')
-    .filter({ has: page.getByRole('heading', { name: MODEL_NAME, exact: true }) });
+  const editor = await expectCharityModelSettings(page, MODEL_NAME);
   const types = editor.getByRole('group', { name: '模型类型', exact: true });
   const images = types.getByRole('checkbox', { name: '图像生成', exact: true });
   const embeddings = types.getByRole('checkbox', { name: '向量化', exact: true });

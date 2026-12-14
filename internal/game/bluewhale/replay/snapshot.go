@@ -10,12 +10,10 @@ import (
 )
 
 const MaxSnapshotBytes = 524288
-const SnapshotVersion = 2
+const SnapshotVersion = 3
 
 type snapshotTuning struct {
 	Tier     int     `json:"tier"`
-	EliteHP  float64 `json:"elite_hp"`
-	BossHP   float64 `json:"boss_hp"`
 	Speed    float64 `json:"speed"`
 	Reach    float64 `json:"reach"`
 	Cadence  float64 `json:"cadence"`
@@ -66,6 +64,9 @@ type snapshotShot struct {
 }
 
 type snapshotPickup struct {
+	Tier      int     `json:"tier,omitempty"`
+	FromCrew  bool    `json:"from_crew,omitempty"`
+	ExpiresAt float64 `json:"expires_at,omitempty"`
 	Point
 	ID      int     `json:"id"`
 	Kind    string  `json:"kind,omitempty"`
@@ -149,10 +150,6 @@ type runSnapshot struct {
 	Banner        string  `json:"banner,omitempty"`
 
 	Choices []string `json:"choices,omitempty"`
-
-	// The v2 snapshot format keeps these fields empty. Encounters use VoyageState.
-	Orders    []struct{} `json:"orders"`
-	NextOrder int        `json:"next_order"`
 
 	Footsteps      []Point `json:"footsteps,omitempty"`
 	SampleIn       float64 `json:"sample_in"`
@@ -243,7 +240,7 @@ func (r *Run) MarshalSnapshot() ([]byte, error) {
 			Seed:      f.Seed,
 			Flash:     f.Flash,
 			Next:      f.Next,
-			Tuning:    snapshotTuning{Tier: f.Tuning.Tier, EliteHP: f.Tuning.eliteHp, BossHP: f.Tuning.bossHp, Speed: f.Tuning.speed, Reach: f.Tuning.reach, Cadence: f.Tuning.cadence, Tell: f.Tuning.tell, Impact: f.Tuning.impact, Recovery: f.Tuning.recovery},
+			Tuning:    snapshotTuning{Tier: f.Tuning.Tier, Speed: f.Tuning.speed, Reach: f.Tuning.reach, Cadence: f.Tuning.cadence, Tell: f.Tuning.tell, Impact: f.Tuning.impact, Recovery: f.Tuning.recovery},
 			Arrived:   f.arrived,
 			RingHit:   f.ringHit,
 			PagedHit:  f.pagedHit,
@@ -274,11 +271,11 @@ func (r *Run) MarshalSnapshot() ([]byte, error) {
 	}
 	drops := make([]snapshotPickup, len(r.Drops))
 	for i, d := range r.Drops {
-		drops[i] = snapshotPickup{Point: d.Point, ID: d.ID, Kind: d.Kind, Value: d.Value, Pulling: d.pulling, NetWait: d.netWait}
+		drops[i] = snapshotPickup{Tier: d.Tier, FromCrew: d.fromCrew, Point: d.Point, ID: d.ID, Kind: d.Kind, Value: d.Value, Pulling: d.pulling, NetWait: d.netWait}
 	}
 	cargo := make([]snapshotPickup, len(r.Cargo))
 	for i, d := range r.Cargo {
-		cargo[i] = snapshotPickup{Point: d.Point, ID: d.ID, Kind: d.Kind, Value: d.Value, Pulling: d.pulling, NetWait: d.netWait}
+		cargo[i] = snapshotPickup{ExpiresAt: d.expiresAt, Point: d.Point, ID: d.ID, Kind: d.Kind, Value: d.Value, Pulling: d.pulling, NetWait: d.netWait}
 	}
 	hazards := make([]snapshotHazard, len(r.Hazards))
 	for i, h := range r.Hazards {
@@ -362,8 +359,6 @@ func (r *Run) MarshalSnapshot() ([]byte, error) {
 		LootNotice:     r.LootNotice,
 		Banner:         r.Banner,
 		Choices:        slices.Clone(r.Choices),
-		Orders:         []struct{}{},
-		NextOrder:      0,
 		Footsteps:      slices.Clone(r.footsteps),
 		SampleIn:       r.sampleIn,
 		StrideFraction: r.strideFraction,
@@ -423,7 +418,8 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 	}
 	// These are the state containers and indexes needed by the next step.
 	// No client-supplied state is accepted as proof of a result.
-	if v.InkCells == nil || v.Bags == nil || v.LastDraw == nil || snap.BossesDown < 0 || v.Challenge < 0 || v.Challenge > 10 {
+	if v.InkCells == nil || v.Bags == nil || v.LastDraw == nil || snap.BossesDown < 0 || v.Challenge < 0 || v.Challenge > MaxChallenge || v.SteamBarkCount < 0 || slices.Contains(v.ShieldWaves, nil) ||
+		(v.CablePull != nil && v.CablePull.Duration <= 0) {
 		return nil, ErrInvalid
 	}
 	if snap.Mode == "bossrush" && (len(v.BossOrder) != len(voyageBosses) || snap.BossesDown >= len(v.BossOrder)) {
@@ -439,7 +435,7 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 	}
 	if snap.Ticks < 0 || snap.Level < 1 || snap.Score < 0 || snap.HP <= 0 || snap.MaxHP <= 0 ||
 		snap.Viewport.Width <= 0 || snap.Viewport.Height <= 0 || math.IsNaN(snap.Time) || math.IsInf(snap.Time, 0) ||
-		len(snap.Orders) != 0 || snap.NextOrder != 0 || snap.DrillTurn < 0 || snap.ContractTurn < 0 || snap.HurtBarks < 0 || snap.Milestone < 0 {
+		snap.DrillTurn < 0 || snap.ContractTurn < 0 || snap.HurtBarks < 0 || snap.Milestone < 0 {
 		return nil, ErrInvalid
 	}
 	if snap.Phase == "pick" && (len(snap.Choices) == 0 || len(snap.Choices) > 3) {
@@ -461,7 +457,7 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 	foeByID := make(map[int]*Foe, len(snap.Foes))
 	for i, sf := range snap.Foes {
 		et, known := bestiary[sf.Kind]
-		if !known {
+		if !known || !validTier(sf.Tuning.Tier) || sf.Mail != nil && slices.ContainsFunc(sf.Mail.Piles, func(p mailPile) bool { return !validTier(p.Tier) }) {
 			return nil, ErrInvalid
 		}
 		var lg *lunge
@@ -482,7 +478,7 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 			Seed:      sf.Seed,
 			Flash:     sf.Flash,
 			Next:      sf.Next,
-			Tuning:    tuning{Tier: sf.Tuning.Tier, eliteHp: sf.Tuning.EliteHP, bossHp: sf.Tuning.BossHP, speed: sf.Tuning.Speed, reach: sf.Tuning.Reach, cadence: sf.Tuning.Cadence, tell: sf.Tuning.Tell, impact: sf.Tuning.Impact, recovery: sf.Tuning.Recovery},
+			Tuning:    tuning{Tier: sf.Tuning.Tier, speed: sf.Tuning.Speed, reach: sf.Tuning.Reach, cadence: sf.Tuning.Cadence, tell: sf.Tuning.Tell, impact: sf.Tuning.Impact, recovery: sf.Tuning.Recovery},
 			arrived:   sf.Arrived,
 			ringHit:   sf.RingHit,
 			pagedHit:  sf.PagedHit,
@@ -520,14 +516,17 @@ func RestoreSnapshot(data []byte) (*Run, error) {
 	}
 	drops := make([]*Pickup, len(snap.Drops))
 	for i, sd := range snap.Drops {
-		drops[i] = &Pickup{Point: sd.Point, ID: sd.ID, Kind: sd.Kind, Value: sd.Value, pulling: sd.Pulling, netWait: sd.NetWait}
+		if !validTier(sd.Tier) {
+			return nil, ErrInvalid
+		}
+		drops[i] = &Pickup{Tier: sd.Tier, fromCrew: sd.FromCrew, Point: sd.Point, ID: sd.ID, Kind: sd.Kind, Value: sd.Value, pulling: sd.Pulling, netWait: sd.NetWait}
 	}
 	cargo := make([]*Pickup, len(snap.Cargo))
 	for i, sc := range snap.Cargo {
 		if !slices.Contains(cargoKinds, sc.Kind) {
 			return nil, ErrInvalid
 		}
-		cargo[i] = &Pickup{Point: sc.Point, ID: sc.ID, Kind: sc.Kind, Value: sc.Value, pulling: sc.Pulling, netWait: sc.NetWait}
+		cargo[i] = &Pickup{expiresAt: sc.ExpiresAt, Point: sc.Point, ID: sc.ID, Kind: sc.Kind, Value: sc.Value, pulling: sc.Pulling, netWait: sc.NetWait}
 	}
 	hazards := make([]*Hazard, len(snap.Hazards))
 	for i, sh := range snap.Hazards {

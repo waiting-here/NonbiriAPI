@@ -45,7 +45,7 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRetainedOperation } from '../../../admin/features/operations/useRetainedOperation';
 import {
@@ -900,6 +900,46 @@ function validDonorFilters(userID: string, discordID: string): boolean {
   );
 }
 
+function NextPendingReview({
+  findNext,
+  onSelect,
+}: {
+  findNext: (signal: AbortSignal) => Promise<string | undefined>;
+  onSelect: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const request = useRef<AbortController | null>(null);
+  const [error, setError] = useState<unknown>();
+  const [status, setStatus] = useState<'idle' | 'pending' | 'empty'>('idle');
+  useLayoutEffect(() => () => request.current?.abort(), []);
+  const openNext = async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setStatus('pending');
+    setError(undefined);
+    try {
+      const id = await findNext(controller.signal);
+      if (controller.signal.aborted) return;
+      setStatus(id ? 'idle' : 'empty');
+      if (id) onSelect(id);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setError(error);
+      setStatus('idle');
+    }
+  };
+  return (
+    <>
+      <Button disabled={status === 'pending'} onClick={() => void openNext()}>
+        {t('common.governance.nextPending')}
+      </Button>
+      {error ? <ErrorState error={error} onRetry={() => void openNext()} /> : null}
+      {status === 'empty' && <Note>{t('common.noResultsBody')}</Note>}
+    </>
+  );
+}
+
 export function DonationsPanel({
   role,
   accountId,
@@ -1089,46 +1129,6 @@ export function DonationsPanel({
     const timer = window.setInterval(() => setNow(Date.now() / 1000), 60_000);
     return () => window.clearInterval(timer);
   }, [hasWaitingRows]);
-  const [nextReviewError, setNextReviewError] = useState<unknown>(null);
-  const [findingNext, setFindingNext] = useState(false);
-  const nextRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => nextRequest.current?.abort(), []);
-  const [noNext, setNoNext] = useState(false);
-  const nextReview = async () => {
-    nextRequest.current?.abort();
-    const request = new AbortController();
-    nextRequest.current = request;
-    setFindingNext(true);
-    setNextReviewError(null);
-    try {
-      const page = await getManagedDonationsPage(
-        role,
-        {
-          review_status: 'any_pending',
-          handling: handling as ManagedDonationPageFilters['handling'],
-          sort,
-          q: query,
-          user_id: userID,
-          discord_id: discordID,
-        },
-        '1',
-        10,
-        request.signal,
-      );
-      if (request.signal.aborted) return;
-      const next = page.data.find((row) => row.id !== selected);
-      if (next) {
-        setSelected(next.id);
-        setReceipt(null);
-        setUseReceipt(null);
-        setNoNext(false);
-      } else setNoNext(true);
-    } catch (error) {
-      if (!request.signal.aborted) setNextReviewError(error);
-    } finally {
-      if (!request.signal.aborted) setFindingNext(false);
-    }
-  };
   const reviewedTargetUnavailable =
     useReceipt?.donationId === selected &&
     (isManagementForbidden(detail.error) ||
@@ -1186,15 +1186,31 @@ export function DonationsPanel({
         />
       ) : null}
       {(receipt || useReceipt) && (
-        <>
-          <Button disabled={findingNext} onClick={() => void nextReview()}>
-            {t('common.governance.nextPending')}
-          </Button>
-          {nextReviewError ? (
-            <ErrorState error={nextReviewError} onRetry={() => void nextReview()} />
-          ) : null}
-          {noNext && <Note>{t('common.noResultsBody')}</Note>}
-        </>
+        <NextPendingReview
+          key={searchParams.toString()}
+          findNext={async (signal) => {
+            const page = await getManagedDonationsPage(
+              role,
+              {
+                review_status: 'any_pending',
+                handling: handling as ManagedDonationPageFilters['handling'],
+                sort,
+                q: query,
+                user_id: userID,
+                discord_id: discordID,
+              },
+              '1',
+              10,
+              signal,
+            );
+            return page.data.find((row) => row.id !== selected)?.id;
+          }}
+          onSelect={(id) => {
+            setSelected(id);
+            setReceipt(null);
+            setUseReceipt(null);
+          }}
+        />
       )}
     </>
   );
@@ -1694,7 +1710,6 @@ export function DonationsPanel({
                   onReviewed={(value) => {
                     setReceipt(value);
                     setUseReceipt(null);
-                    setNoNext(false);
                   }}
                   onUsesReviewed={(results, labels) => {
                     setReceipt(null);

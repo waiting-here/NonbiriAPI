@@ -108,9 +108,53 @@ func validateLedgerState(ctx context.Context, tx *sql.Tx, domainTotal *big.Int) 
 		return nil
 	}
 
+	return validateRetainedLedger(ctx, tx, through, capacity.LastLedgerSeq, maxReplayAccounts)
+}
+
+// Retain two fixed-width amounts per account, never the posting history.
+// Large installations still use the account-ordered streaming audit.
+const maxReplayAccounts = 1 << 19
+
+type replayBalance struct {
+	running, want Amount
+	asset         Asset
+	restricted    bool
+}
+
+type replayBalances map[int64]replayBalance
+
+func (balances replayBalances) advance(operations []Result, through int64) error {
+	for _, op := range operations {
+		// Protected lines at or below the watermark are already in the opening balance.
+		if op.LedgerSeq <= through {
+			continue
+		}
+		for _, line := range op.Entries {
+			if line.AccountID == 0 {
+				continue // Account removed. The line still participates in conservation.
+			}
+			account, ok := balances[line.AccountID]
+			if !ok || account.asset != line.Asset {
+				return ErrInvariant
+			}
+			next, err := addAmounts(account.running, line.Delta)
+			if err != nil || account.restricted && next.Sign() < 0 || line.BalanceAfter != nil && next != *line.BalanceAfter {
+				return ErrInvariant
+			}
+			account.running = next
+			balances[line.AccountID] = account
+		}
+	}
+	return nil
+}
+
+// Replay the entries already fetched for conservation, in posting order.
+func validateRetainedLedger(ctx context.Context, tx *sql.Tx, through, last int64, accountLimit int) error {
+	balances := make(replayBalances)
 	rows, err := tx.QueryContext(ctx, `
-SELECT id,kind,user_id,code,asset_type,balance_sign,balance_mag,created_at,updated_at
-FROM credit_accounts ORDER BY id`)
+SELECT a.id,a.kind,a.user_id,a.code,a.asset_type,a.balance_sign,a.balance_mag,a.created_at,a.updated_at,
+       COALESCE(b.balance_sign,0),COALESCE(b.balance_mag,zeroblob(16))
+FROM credit_accounts a LEFT JOIN credit_opening_balances b ON b.account_id=a.id ORDER BY a.id`)
 	if err != nil {
 		return classifySQLError("scan recovery accounts", err)
 	}
@@ -124,18 +168,32 @@ FROM credit_accounts ORDER BY id`)
 			sign                 int
 			mag                  []byte
 			createdAt, updatedAt int64
+			openingSign          int
+			openingMag           []byte
 		)
-		if err := rows.Scan(&id, &kind, &user, &code, &asset, &sign, &mag, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&id, &kind, &user, &code, &asset, &sign, &mag, &createdAt, &updatedAt, &openingSign, &openingMag); err != nil {
 			rows.Close()
 			return classifySQLError("scan recovery account", err)
 		}
 		accountKind, ok := parseAccountKind(kind)
 		balance, decodeErr := amountFromParts(sign, mag)
 		if !ok || !asset.valid() || decodeErr != nil || !validAssetAmount(asset, balance) || id <= 0 || !validUnix(createdAt) || !validUnix(updatedAt) ||
-			(accountKind == AccountPool || accountKind == AccountPlatform) && balance.Sign() < 0 ||
+			requiresBalance(accountKind, code.String) && balance.Sign() < 0 ||
 			accountKind == AccountUser && (!user.Valid || code.Valid) || accountKind != AccountUser && (user.Valid || !code.Valid) {
 			rows.Close()
 			return ErrInvariant
+		}
+		if len(balances) >= accountLimit {
+			balances = nil
+		}
+		if balances != nil {
+			opening, err := amountFromParts(openingSign, openingMag)
+			restricted := requiresBalance(accountKind, code.String)
+			if err != nil || restricted && opening.Sign() < 0 {
+				rows.Close()
+				return ErrInvariant
+			}
+			balances[id] = replayBalance{running: opening, want: balance, asset: asset, restricted: restricted}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -146,33 +204,29 @@ FROM credit_accounts ORDER BY id`)
 		return classifySQLError("close recovery accounts", err)
 	}
 
-	type persistedOperation struct {
-		id       string
-		sequence int64
-	}
+	const recoveryBatchSize = 100
 	lastSequence := through
 	afterSequence := int64(0)
 	for {
-		opRows, err := tx.QueryContext(ctx, `
-SELECT id,ledger_seq FROM credit_operations
-WHERE ledger_seq>? AND compacted=0 ORDER BY ledger_seq LIMIT 100`, afterSequence)
+		opRows, err := tx.QueryContext(ctx, selectLedgerOperation+`
+WHERE ledger_seq>? AND compacted=0 ORDER BY ledger_seq LIMIT ?`, afterSequence, recoveryBatchSize)
 		if err != nil {
 			return classifySQLError("scan recovery operations", err)
 		}
-		operations := make([]persistedOperation, 0, 100)
+		operations := make([]Result, 0, recoveryBatchSize)
 		for opRows.Next() {
-			var operation persistedOperation
-			if err := opRows.Scan(&operation.id, &operation.sequence); err != nil {
+			operation, err := scanLedgerOperation(opRows)
+			if err != nil {
 				opRows.Close()
-				return classifySQLError("scan recovery operation", err)
+				return err
 			}
-			if operation.sequence > through && (lastSequence == math.MaxInt64 || operation.sequence != lastSequence+1) {
+			if operation.LedgerSeq > through && (lastSequence == math.MaxInt64 || operation.LedgerSeq != lastSequence+1) {
 				opRows.Close()
 				return ErrInvariant
 			}
 			operations = append(operations, operation)
-			afterSequence = operation.sequence
-			lastSequence = max(lastSequence, operation.sequence)
+			afterSequence = operation.LedgerSeq
+			lastSequence = max(lastSequence, operation.LedgerSeq)
 		}
 		if err := opRows.Err(); err != nil {
 			opRows.Close()
@@ -181,23 +235,32 @@ WHERE ledger_seq>? AND compacted=0 ORDER BY ledger_seq LIMIT 100`, afterSequence
 		if err := opRows.Close(); err != nil {
 			return classifySQLError("close recovery operations", err)
 		}
-		// The sequence cursor is closed before each entry-set read, keeping
-		// recovery independent of nested-query support and memory bounded to
-		// the frozen worker batch size.
-		for _, operation := range operations {
-			if _, err := loadResult(ctx, tx, operation.id); err != nil {
+		// Close the sequence cursor before reading this page's ledger lines.
+		if err := loadLedgerEntries(ctx, tx, operations); err != nil {
+			return err
+		}
+		if balances != nil {
+			if err := balances.advance(operations, through); err != nil {
 				return err
 			}
 		}
-		if len(operations) < 100 {
+		if len(operations) < recoveryBatchSize {
 			break
 		}
 	}
-	if lastSequence != capacity.LastLedgerSeq {
+	if lastSequence != last {
 		return ErrInvariant
 	}
-	if err := db.ValidateAssetBalances(ctx, tx); err != nil {
-		return ErrInvariant
+	if balances == nil {
+		if err := db.ValidateAssetBalances(ctx, tx); err != nil {
+			return ErrInvariant
+		}
+		return nil
+	}
+	for _, account := range balances {
+		if account.running != account.want {
+			return ErrInvariant
+		}
 	}
 	return nil
 }

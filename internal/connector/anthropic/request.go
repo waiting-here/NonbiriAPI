@@ -814,7 +814,7 @@ func parseMessagesForModel(raw []byte, upstreamModel string) ([]outboundMessage,
 
 func parseTextContent(raw []byte) ([]string, error) {
 	var text string
-	if json.Unmarshal(raw, &text) == nil {
+	if !isNull(raw) && json.Unmarshal(raw, &text) == nil {
 		return []string{text}, nil
 	}
 	var entries []json.RawMessage
@@ -828,7 +828,7 @@ func parseTextContent(raw []byte) ([]string, error) {
 			return nil, ErrInvalidRequest
 		}
 		var kind, value string
-		if json.Unmarshal(object["type"], &kind) != nil || kind != "text" || json.Unmarshal(object["text"], &value) != nil {
+		if json.Unmarshal(object["type"], &kind) != nil || kind != "text" || isNull(object["text"]) || json.Unmarshal(object["text"], &value) != nil {
 			return nil, ErrInvalidRequest
 		}
 		out = append(out, value)
@@ -838,7 +838,7 @@ func parseTextContent(raw []byte) ([]string, error) {
 
 func parseUserContent(raw []byte) ([]outboundBlock, error) {
 	var text string
-	if json.Unmarshal(raw, &text) == nil {
+	if !isNull(raw) && json.Unmarshal(raw, &text) == nil {
 		return []outboundBlock{newTextBlock(text)}, nil
 	}
 	var entries []json.RawMessage
@@ -861,7 +861,7 @@ func parseUserContent(raw []byte) ([]outboundBlock, error) {
 				return nil, ErrInvalidRequest
 			}
 			var value string
-			if json.Unmarshal(object["text"], &value) != nil {
+			if isNull(object["text"]) || json.Unmarshal(object["text"], &value) != nil {
 				return nil, ErrInvalidRequest
 			}
 			out = append(out, newTextBlock(value))
@@ -942,7 +942,7 @@ func parseAssistantToolCalls(raw []byte, pending map[string]string, used map[str
 
 func parseToolResultContent(raw []byte) (any, error) {
 	var text string
-	if json.Unmarshal(raw, &text) == nil {
+	if !isNull(raw) && json.Unmarshal(raw, &text) == nil {
 		return text, nil
 	}
 	parts, err := parseTextContent(raw)

@@ -28,6 +28,7 @@ export interface Condition {
 export interface Input {
   kind: 'broadcast' | 'code';
   title: string;
+  funding?: 'standard' | 'fund';
   rewards: Item[];
   conditions: Condition;
   code?: string;
@@ -38,6 +39,7 @@ export interface Input {
 }
 export interface Campaign extends Input {
   id: string;
+  reserved_milli?: string;
   revision: number;
   claimed: number;
   matched: number;
@@ -47,6 +49,8 @@ export interface Campaign extends Input {
   created_at: number;
 }
 export interface Preview {
+  required_milli?: string;
+  preview_token?: string;
   matched: number;
   banned: number;
   at: number;
@@ -73,6 +77,7 @@ export interface Page<T> {
 }
 export const rewardKeys = {
   admin: ['admin', 'rewards'] as const,
+  list: (account: string) => ['admin', 'rewards', account, 'list'] as const,
   user: (id: string) => ['user', id, 'rewards'] as const,
 };
 export const getAssets = (admin = false, signal?: AbortSignal) =>
@@ -81,14 +86,23 @@ export const listCampaigns = (
   cursor: string,
   signal?: AbortSignal,
   kind: Campaign['kind'] | 'all' = 'all',
+  reserved = false,
 ) =>
-  apiFetch<Page<Campaign>>(
-    queryPath('/admin/api/rewards', { cursor, kind: kind === 'all' ? '' : kind }),
+  apiFetch<Page<Campaign> & { at: number }>(
+    queryPath('/admin/api/rewards', {
+      cursor,
+      kind: kind === 'all' ? '' : kind,
+      reserved: reserved ? 1 : undefined,
+    }),
     { signal },
   );
+export const campaignByID = (id: string, signal: AbortSignal) =>
+  apiFetch<Page<Campaign> & { at: number }>(queryPath('/admin/api/rewards', { campaign_id: id }), {
+    signal,
+  });
 export const previewReward = (input: Input) =>
   apiFetch<Preview>('/admin/api/rewards/preview', { method: 'POST', json: input });
-export const createReward = (input: Input, key: string) =>
+export const createReward = (input: Input & { preview_token?: string }, key: string) =>
   apiFetch<Campaign>(
     '/admin/api/rewards/create',
     idempotentOptions(key, { method: 'POST', json: input }),

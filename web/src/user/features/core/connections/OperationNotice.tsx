@@ -58,9 +58,11 @@ function RetryOriginal({ operation }: { operation: ConnectionOperation }) {
 export function ConnectionOperationNotice({
   operation,
   showSaved = true,
+  errorTitle,
 }: {
   operation: ConnectionOperation;
   showSaved?: boolean;
+  errorTitle?: string;
 }) {
   const { t } = useTranslation();
   return (
@@ -68,6 +70,7 @@ export function ConnectionOperationNotice({
       {operation.error || operation.refreshError ? (
         <CoreErrorPanel
           error={operation.error ?? operation.refreshError}
+          title={operation.error ? errorTitle : undefined}
           onRetry={
             operation.outcome === 'refresh-failed' && operation.refresh
               ? () => void operation.refresh?.().catch(() => undefined)

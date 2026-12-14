@@ -52,10 +52,24 @@ func TestResumeRetentionIsAuthorizedVersionedAndIndependentOfResolution(t *testi
 	e.authorizer.forced = authz.ErrForbidden
 	invoke(body, 403, httperr.CodeForbidden)
 	e.authorizer.forced = nil
+	if _, err := db.Exec(`UPDATE worker_checkpoints SET cursor_text=?, next_attempt_at=? WHERE worker_key=?`,
+		`[{"domain":"audits","code":"invariant_violation"},{"domain":"gacha","code":"deadline_exceeded"}]`, alertTestNow+30, worker.RetentionKey); err != nil {
+		t.Fatal(err)
+	}
+	d, err = e.repository.GetDetail(t.Context(), e.adminID, id)
+	if err != nil || d.Targets[0].Status != "partially_blocked" || len(d.CurrentState) != 7 ||
+		d.CurrentState[5] != (AlertFact{Key: "worker_failure", Value: "audits / invariant_violation"}) ||
+		d.CurrentState[6].Value != "gacha / deadline_exceeded" {
+		t.Fatalf("missing current failures on past event: %+v, %v", d, err)
+	}
 	invoke(body, 202, "")
 	invoke(body, 409, httperr.CodeConflict)
 	if v := read(); v.Status != "queued" || v.Revision != "" {
 		t.Fatal(v)
+	}
+	d, err = e.repository.GetDetail(t.Context(), e.adminID, id)
+	if err != nil || d.Targets[0].Status != "queued" || len(d.CurrentState) != 5 {
+		t.Fatalf("previous failure repeated on queued pass: %+v, %v", d, err)
 	}
 	c, err := worker.Load(t.Context(), db, worker.RetentionKey)
 	if err != nil || c.AttemptCount != 3 || c.Generation != 10 || c.LastError != worker.ErrorInvariant || c.NextAttemptAt != 0 || c.LastSuccessAt == nil || *c.LastSuccessAt != alertTestNow-100 {

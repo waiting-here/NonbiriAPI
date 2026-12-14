@@ -368,10 +368,10 @@ describe('multi-target donation binding recovery', () => {
         name: 'Add 2 connections',
       }),
     );
-    await view.user.click(await screen.findByRole('button', { name: 'Add 1 connections' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Add 1 connection' }));
     await view.user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', {
-        name: 'Add 1 connections',
+        name: 'Add 1 connection',
       }),
     );
     await screen.findByText('Upstream model not found');
@@ -421,7 +421,7 @@ describe('multi-target donation binding recovery', () => {
         },
       ],
     });
-    expect(screen.getByRole('button', { name: 'Add 1 connections' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Add 1 connection' })).toBeEnabled();
     expect(
       within(screen.getByRole('region', { name: 'Selected connections' })).queryByText('Target A'),
     ).not.toBeInTheDocument();
@@ -443,10 +443,10 @@ describe('multi-target donation binding recovery', () => {
       });
     });
     await choose(view, 'Target A', '31');
-    await view.user.click(screen.getByRole('button', { name: 'Add 1 connections' }));
+    await view.user.click(screen.getByRole('button', { name: 'Add 1 connection' }));
     await view.user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', {
-        name: 'Add 1 connections',
+        name: 'Add 1 connection',
       }),
     );
     const refresh = await screen.findByRole('button', { name: 'Check again' });

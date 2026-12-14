@@ -1,0 +1,77 @@
+.reward-picker-trigger {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
+  gap: var(--nb-space-2);
+  text-align: start;
+  white-space: normal;
+}
+.reward-picker-trigger span:first-child {
+  overflow-wrap: anywhere;
+}
+.reward-picker-trigger span:last-child {
+  font-size: var(--nb-font-size-sm);
+  color: var(--nb-color-accent);
+}
+.reward-picker .nb-field {
+  position: sticky;
+  top: 0;
+  background: var(--nb-color-surface);
+  padding-bottom: var(--nb-space-2);
+}
+.reward-picker ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.reward-picker li + li {
+  border-block-start: 1px solid var(--nb-color-border);
+}
+.reward-picker li button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2);
+  padding: var(--nb-space-3) var(--nb-space-2);
+  min-height: 2.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--nb-color-text);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.reward-picker li button:is(:hover, [aria-pressed='true'], :focus-visible) {
+  background: var(--nb-color-accent-soft);
+}
+.reward-picker li button strong {
+  color: var(--nb-color-accent);
+  font-size: var(--nb-font-size-sm);
+  flex-shrink: 0;
+}
+.reward-item > * {
+  min-width: 0;
+}
+.reward-item .nb-input,
+.reward-item input,
+.reward-item select {
+  min-width: 0;
+  max-width: 100%;
+}
+.reward-condition .reward-condition-fields {
+  min-width: 0;
+}
+.reward-condition .reward-condition-child {
+  margin-block-start: var(--nb-space-1);
+}
+.reward-condition > .nb-btn {
+  justify-self: start;
+}
+.reward-condition .reward-condition {
+  border-inline-start-color: var(--nb-color-accent);
+}
+.reward-condition {
+  overflow-wrap: anywhere;
+}

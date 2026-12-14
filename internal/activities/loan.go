@@ -297,11 +297,11 @@ func (r *Repository) Borrow(ctx context.Context, user int64, mutation ControlMut
 	if general.Balance.Sign() < 0 {
 		return empty, PublishFacts{}, ErrInsufficientCredits
 	}
-	externalGeneral, err := ledger.CodedAssetAccount(ctx, tx, "external", ledger.General)
+	platformGeneral, err := ledger.CodedAssetAccount(ctx, tx, "platform", ledger.General)
 	if err != nil {
 		return empty, PublishFacts{}, err
 	}
-	externalGame, err := ledger.CodedAssetAccount(ctx, tx, "external", ledger.Game)
+	platformGame, err := ledger.CodedAssetAccount(ctx, tx, "platform", ledger.Game)
 	if err != nil {
 		return empty, PublishFacts{}, err
 	}
@@ -309,7 +309,12 @@ func (r *Repository) Borrow(ctx context.Context, user int64, mutation ControlMut
 	if err != nil {
 		return empty, PublishFacts{}, err
 	}
-	plan, err := ledger.NewActivityLoan(ledger.Meta{OperationID: op, ActorUserID: user, CreatedAt: now}, ledger.AccountPair{General: general.ID, Game: game.ID}, ledger.AccountPair{General: externalGeneral.ID, Game: externalGame.ID}, ledger.AmountFromMilli(terms.Disbursed), ledger.AmountFromMilli(terms.Repayment))
+	plan, err := ledger.NewActivityLoan(
+		ledger.Meta{OperationID: op, ActorUserID: user, CreatedAt: now},
+		ledger.AccountPair{General: general.ID, Game: game.ID},
+		ledger.AccountPair{General: platformGeneral.ID, Game: platformGame.ID},
+		ledger.AmountFromMilli(terms.Disbursed), ledger.AmountFromMilli(terms.Repayment),
+	)
 	if err != nil {
 		return empty, PublishFacts{}, classifyLedgerError("build loan", err)
 	}
@@ -341,7 +346,7 @@ func (r *Repository) Borrow(ctx context.Context, user int64, mutation ControlMut
 	if err != nil {
 		return empty, PublishFacts{}, classifyDatabaseError("record loan", err)
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: user, At: now, Kind: "activity", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: user, At: now, Kind: useractivity.Loan, Fresh: true}); err != nil {
 		return empty, PublishFacts{}, err
 	}
 	value := LoanReceipt{LoanTerms: projectLoanTerms(terms), LoanBalances: projectLoanBalances(general.Balance, game.Balance, generalAfter.Balance, gameAfter.Balance), ID: id, OperationID: op, Sequence: strconv.FormatInt(posted.LedgerSeq, 10), CreatedAt: now, ConfigRevision: p.Revision}

@@ -10,17 +10,32 @@ type operationRule struct {
 	behavior         string
 	reason           bool
 	donation         bool
+	allowNoPostings  bool
 	positiveSequence bool
 	duel             bool
 }
 
 var operationRules = map[Kind]operationRule{
+	KindFishingPayout:        {source: sourceFishingBatch, channel: "fishing", behavior: "settlement"},
+	KindBlackjackPayout:      {source: sourceBlackjackPayment, channel: "blackjack", behavior: "settlement"},
+	KindPlatformIssue:        {source: sourceOperation, channel: "treasury", behavior: "issue", reason: true},
+	KindPlatformRetire:       {source: sourceOperation, channel: "treasury", behavior: "retirement", reason: true},
+	KindPlatformExchange:     {source: sourceOperation, channel: "treasury", behavior: "exchange", reason: true},
+	KindFundDeposit:          {source: sourceOperation, channel: "treasury", behavior: "transfer", reason: true},
+	KindFundReturn:           {source: sourceOperation, channel: "treasury", behavior: "transfer", reason: true},
+	KindPoolTransfer:         {source: sourceOperation, channel: "treasury", behavior: "transfer", reason: true},
+	KindSiteReward:           {source: sourceOperation, channel: "site_reward", behavior: "reward", reason: true},
+	KindRedemptionCode:       {source: sourceOperation, channel: "redemption_code", behavior: "reward", reason: true},
+	KindAttendanceTier:       {source: sourceOperation, channel: "attendance", behavior: "reward", reason: true},
+	KindFundedSiteReward:     {source: sourceOperation, channel: "site_reward", behavior: "fund_payout", reason: true},
+	KindFundedRedemptionCode: {source: sourceOperation, channel: "redemption_code", behavior: "fund_payout", reason: true},
+	KindCharityRetirement:    {source: sourceOperation, channel: "charity", behavior: "retirement", reason: true},
 	KindRewardGrant:          {source: sourceOperation, channel: "admin", behavior: "adjustment", reason: true},
-	KindAdminUserAdjustment:  {source: sourceOperation, channel: "admin", behavior: "adjustment", reason: true, donation: true},
+	KindAdminUserAdjustment:  {source: sourceOperation, channel: "admin", behavior: "adjustment", reason: true, donation: true, allowNoPostings: true},
 	KindAdminPoolAdjustment:  {source: sourceOperation, channel: "admin", behavior: "adjustment", reason: true},
-	KindAccountDeleteZero:    {source: sourceOperation, channel: "account", behavior: "deletion"},
+	KindAccountDeleteZero:    {source: sourceOperation, channel: "account", behavior: "deletion", allowNoPostings: true},
 	KindCheckinAward:         {source: sourceOperation, channel: "checkin", behavior: "award"},
-	KindAntiAbusePenalty:     {source: sourceOperation, channel: "penalty", behavior: "penalty", reason: true},
+	KindAntiAbusePenalty:     {source: sourceOperation, channel: "penalty", behavior: "penalty", reason: true, allowNoPostings: true},
 	KindWelfareClaim:         {source: sourceOperation, channel: "welfare", behavior: "payout"},
 	KindThursdayContribution: {source: sourceOperation, channel: "thursday", behavior: "contribution"},
 	KindThursdayPayout:       {source: sourceOperation, channel: "thursday", behavior: "payout"},
@@ -57,6 +72,7 @@ var operationRules = map[Kind]operationRule{
 	KindCatchRefund:          {source: sourceCatchSession, channel: "steadycatch", behavior: "refund"},
 	KindBlueWhaleRefund:      {source: sourceBlueWhaleSession, channel: "bluewhale", behavior: "refund"},
 	KindCatchReward:          {source: sourceCatchSession, channel: "steadycatch", behavior: "reward"},
+	KindBlueWhaleBadgeReward: {source: sourceOperation, channel: "bluewhale", behavior: "reward", donation: true, allowNoPostings: true},
 	KindBlueWhaleReward:      {source: sourceBlueWhaleSession, channel: "bluewhale", behavior: "reward"},
 	KindGameOnboardingReward: {source: sourceOperation, channel: "onboarding", behavior: "reward"},
 	KindActivityLoan:         {source: sourceOperation, channel: "loan", behavior: "exchange"},
@@ -74,9 +90,9 @@ var operationRules = map[Kind]operationRule{
 	KindWhaleExchange:        {source: sourceOperation, channel: "whale_haven", behavior: "exchange"},
 	KindLakeEntry:            {source: sourceOperation, channel: "lake_notes", behavior: "fee"},
 	KindLakeExchange:         {source: sourceOperation, channel: "lake_notes", behavior: "exchange"},
-	KindLakeCollectionReward: {source: sourceOperation, channel: "lake_notes", behavior: "reward", donation: true},
+	KindLakeCollectionReward: {source: sourceOperation, channel: "lake_notes", behavior: "reward", donation: true, allowNoPostings: true},
 	KindGachaTicketPurchase:  {source: sourceOperation, channel: "gacha", behavior: "exchange"},
-	KindGachaThemeReward:     {source: sourceOperation, channel: "gacha", behavior: "reward", donation: true},
+	KindGachaThemeReward:     {source: sourceOperation, channel: "gacha", behavior: "reward", donation: true, allowNoPostings: true},
 }
 
 func sourceTypeForKind(kind Kind) (sourceType, bool) {

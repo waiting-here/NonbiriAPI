@@ -327,6 +327,29 @@ func TestModelDiscoveryMapsContextAndTransportFailures(t *testing.T) {
 	}
 }
 
+func TestDiscoveryErrorCannotReplaceCatalog(t *testing.T) {
+	for _, tc := range []struct {
+		name, field string
+		parse       func([]byte, *sensitiveGuard) ([]connectorcontract.DiscoveredModel, error)
+	}{
+		{"OpenAI", "data", parseModels},
+		{"System One", "models", parseSystemOneModels},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"` + tc.field + `":[],"error":{"message":"unavailable"}}`
+			if models, err := tc.parse([]byte(body), nil); err == nil || len(models) > 0 {
+				t.Fatal("trusted empty list from error envelope")
+			}
+			for _, empty := range []string{"null", "false", "0", `""`} {
+				body = `{"` + tc.field + `":[],"error":` + empty + `}`
+				if _, err := tc.parse([]byte(body), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestModelDiscoveryMapsNilMalformedAndOversizeResponses(t *testing.T) {
 	tests := []struct {
 		name         string

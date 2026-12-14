@@ -18,6 +18,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	lakeconfig "github.com/waiting-here/NonbiriAPI/internal/lakenotes/config"
+	storedreceipt "github.com/waiting-here/NonbiriAPI/internal/lakenotes/receipt"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
@@ -32,7 +33,7 @@ type Service struct {
 	admins       host.AdminAuthorizer
 	gate         AdmissionGate
 	keys         KeyDeriver
-	activity     func(context.Context, *sql.Tx, int64, int64) error
+	activity     func(context.Context, *sql.Tx, int64, int64, bool) error
 	reward       func(context.Context, *sql.Tx, int64, string, int64) error
 	now          func() time.Time
 	random       rules.Random53
@@ -149,7 +150,26 @@ func (s *Service) prepare(user int64, admin bool, key, method, route string, bod
 	copy(digest[:], h.Sum(nil))
 	return idempotency.BeginInput{Scope: idempotency.ScopeLakeNotes, ActorHash: ah, Key: key, RequestHash: digest, DecisionNow: now}, raw, nil
 }
-func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key, method, route string, input any, fn func(*sql.Tx, time.Time, []byte) (T, error)) (_ MutationResult[T], resultErr error) {
+
+// The original inactivity policy still sees each fresh mutation. The
+// participation report also needs to distinguish automatic saves from play.
+type mutation struct {
+	canonical []byte
+	passive   bool
+}
+
+// Most operations replay their complete JSON response. Operations that return
+// current state instead can retain just the identifiers needed to read it.
+type replayProjection[T any] struct {
+	stored func(T) any
+	readTx func(*sql.Tx, time.Time, T) (T, error)
+}
+
+func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key, method, route string, input any, fn func(*sql.Tx, time.Time, *mutation) (T, error)) (MutationResult[T], error) {
+	return mutateWithProjection(ctx, s, user, admin, key, method, route, input, nil, fn)
+}
+
+func mutateWithProjection[T any](ctx context.Context, s *Service, user int64, admin bool, key, method, route string, input any, projection *replayProjection[T], fn func(*sql.Tx, time.Time, *mutation) (T, error)) (_ MutationResult[T], resultErr error) {
 	var out MutationResult[T]
 	if _, e := idempotency.KeyHash(key); e != nil {
 		return out, ErrInvalid
@@ -186,23 +206,35 @@ func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key,
 		return out, e
 	}
 	if d.Kind == idempotency.Replay {
-		if e = json.Unmarshal(d.ResponseBody, &out.Value); e != nil {
+		saved, err := storedreceipt.Unpack(d.ResponseBody)
+		if err != nil || json.Unmarshal(saved, &out.Value) != nil {
 			return out, ErrInvariant
+		}
+		if projection != nil {
+			out.Value, e = projection.readTx(tx, now, out.Value)
+			if e != nil {
+				return MutationResult[T]{}, e
+			}
 		}
 		out.Replayed = true
 	} else {
-		out.Value, e = fn(tx, now, inputJSON)
+		event := mutation{canonical: inputJSON}
+		out.Value, e = fn(tx, now, &event)
 		if e != nil {
 			return out, e
 		}
 		encode := lakePhase(ctx, "encode")
 		raw, e := json.Marshal(out.Value)
+		receipt := raw
+		if e == nil && projection != nil {
+			receipt, e = json.Marshal(projection.stored(out.Value))
+		}
 		encode(e)
-		if e != nil || len(raw) > 65536 {
+		if e != nil || len(raw) > 65536 || len(receipt) > 65536 {
 			return out, ErrCapacity
 		}
 		write := lakePhase(ctx, "write")
-		e = idempotency.Complete(ctx, tx, d, 200, raw)
+		e = idempotency.Complete(ctx, tx, d, 200, storedreceipt.Pack(receipt))
 		write(e)
 		if e != nil {
 			return out, e
@@ -210,7 +242,7 @@ func mutate[T any](ctx context.Context, s *Service, user int64, admin bool, key,
 		out.freshJSON = raw
 		if !admin && s.activity != nil {
 			activity := lakePhase(ctx, "activity")
-			e = s.activity(ctx, tx, user, now.Unix())
+			e = s.activity(ctx, tx, user, now.Unix(), !event.passive)
 			activity(e)
 			if e != nil {
 				return out, e
@@ -393,7 +425,7 @@ func (s *Service) Action(ctx context.Context, user int64, key string, input Acti
 	if e != nil {
 		return MutationResult[ActionResult]{}, e
 	}
-	return mutate(ctx, s, user, false, key, "POST", baseRoute+"/actions", input, func(tx *sql.Tx, now time.Time, _ []byte) (ActionResult, error) {
+	return mutate(ctx, s, user, false, key, "POST", baseRoute+"/actions", input, func(tx *sql.Tx, now time.Time, _ *mutation) (ActionResult, error) {
 		settings, e := s.qualifiedTx(ctx, tx, user, now.Unix())
 		if e != nil {
 			return ActionResult{}, e

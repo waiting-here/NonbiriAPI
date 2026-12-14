@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
 import { USER_ORIGIN } from './ports';
-import { appearanceFixtures } from './appearance-fixtures';
+import { WORKBENCH_PAGES, appearanceFixtures } from './appearance-fixtures';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 
 const enabled = process.env.NONBIRI_GEOMETRY_AUDIT === '1';
@@ -16,20 +16,11 @@ const VIEWPORTS = [
 ] as const;
 
 const WORKBENCH_ROUTES = [
-  ['/', 'home'],
-  ['/keys', 'keys'],
-  ['/charity', 'charity-models'],
-  ['/charity?tab=donate', 'charity-donate'],
-  ['/charity?tab=donations', 'charity-donations'],
-  ['/endpoints', 'services'],
-  ['/models', 'models'],
-  ['/logs', 'logs'],
-  ['/credits', 'credits'],
-  ['/activities', 'activities'],
-  ['/games', 'games'],
-  ['/rewards', 'rewards'],
-  ['/account', 'account'],
-  ['/steward', 'steward'],
+  ...WORKBENCH_PAGES,
+  ['/charity', 'charity-models', '.economy-catalog-results[aria-busy="false"] .empty-state'],
+  ['/charity?tab=donate', 'charity-donate', '.economy-donation-composer .economy-donation-form'],
+  ['/games', 'games', '.game-center-grid[aria-busy="false"] .game-center-card'],
+  ['/steward', 'steward', '.log-panel [data-inspect-id]'],
 ] as const;
 
 for (const mode of ['light', 'dark'] as const) {
@@ -69,13 +60,26 @@ for (const mode of ['light', 'dark'] as const) {
     const issues: string[] = [];
     const outDir = process.env.NONBIRI_GEOMETRY_OUT;
     if (outDir) mkdirSync(outDir, { recursive: true });
-    const screenshotLabels = new Set(['home', 'services', 'charity-donate', 'steward', 'games']);
+    const screenshotLabels = new Set([
+      'home',
+      'services',
+      'charity-donate',
+      'steward',
+      'logs',
+      'games',
+    ]);
 
-    for (const [path, label] of WORKBENCH_ROUTES) {
+    for (const [path, label, ready] of WORKBENCH_ROUTES) {
       for (const vp of VIEWPORTS) {
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await page.goto(USER_ORIGIN + path);
         await expect(page.locator('main h1').first()).toBeVisible();
+        await expect(page.locator(ready).first()).toBeVisible();
+        if (label === 'steward') {
+          await expect(page.locator('.log-model').first()).toContainText('海风/deepseek-flash');
+          if (vp.name === '390x844')
+            await expect(page.locator('.log-origin-compact').first()).toBeInViewport();
+        }
         await page.evaluate(() => document.fonts.ready);
 
         if (
@@ -85,6 +89,7 @@ for (const mode of ['light', 'dark'] as const) {
         ) {
           await page.screenshot({
             path: resolve(outDir, `${mode}-${label}-${vp.name}.png`),
+            fullPage: label === 'steward' || label === 'logs',
           });
         }
 
@@ -110,7 +115,9 @@ for (const mode of ['light', 'dark'] as const) {
 
         report[`${label}@${vp.name}`] = metrics;
         if (metrics.docOverflow > 1) {
-          issues.push(`${mode} ${label} @ ${vp.name}: horizontal overflow +${metrics.docOverflow}px`);
+          issues.push(
+            `${mode} ${label} @ ${vp.name}: horizontal overflow +${metrics.docOverflow}px`,
+          );
         }
         if (metrics.squishedCells.length > 0) {
           issues.push(

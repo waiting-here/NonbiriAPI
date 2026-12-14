@@ -21,9 +21,11 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
+// Omitting the quote preserves the exact digest of pre-upgrade receipts.
 type startBody struct {
-	Bait  string `json:"bait"`
-	Count int    `json:"count"`
+	Bait          string  `json:"bait"`
+	Count         int     `json:"count"`
+	ExpectedPrice *string `json:"expected_price,omitempty"`
 }
 type replayLocator struct {
 	BatchID string `json:"batch_id"`
@@ -33,10 +35,7 @@ type replayLocator struct {
 // terminal settlement primitive. The returned value is exactly one of result
 // or pending.
 func (service *Service) StartFishing(ctx context.Context, input StartInput) (*FishingBatchResult, *FishingSettlementPending, error) {
-	return service.startFishing(ctx, input, 2)
-}
-
-func (service *Service) startFishing(ctx context.Context, input StartInput, rulesVersion int) (*FishingBatchResult, *FishingSettlementPending, error) {
+	const rulesVersion = 2
 	if service == nil || service.closed.Load() {
 		return nil, nil, ErrClosed
 	}
@@ -50,9 +49,17 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	if bait != fishing.BaitWorm && bait != fishing.BaitLure && bait != fishing.BaitPremium {
 		return nil, nil, ErrInvalidRequest
 	}
+	var expected int64
+	if input.ExpectedPrice != nil {
+		price, err := game.ParseAmount(*input.ExpectedPrice)
+		if err != nil {
+			return nil, nil, ErrInvalidRequest
+		}
+		expected = price
+	}
 	now := service.now().UTC()
 	decisionNow := now.Unix()
-	body := startBody{Bait: input.Bait, Count: input.Count}
+	body := startBody{Bait: input.Bait, Count: input.Count, ExpectedPrice: input.ExpectedPrice}
 	canonical, err := idempotency.CanonicalJSON(body)
 	if err != nil {
 		return nil, nil, ErrInvalidRequest
@@ -94,6 +101,10 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 		rollback = false
 		return service.loadAuthority(ctx, input.UserID, locator.BatchID, true)
 	}
+	// An unquoted request may retrieve an old batch, never buy a new one.
+	if input.ExpectedPrice == nil {
+		return nil, nil, ErrPriceRefresh
+	}
 	maintenance, err := maintenanceEnabled(ctx, tx)
 	if err != nil {
 		return nil, nil, err
@@ -110,6 +121,19 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	}
 	if !service.available() {
 		return nil, nil, ErrServiceUnavailable
+	}
+	entry, err := snapshot.Rules.EntryMilli(bait)
+	if err != nil {
+		return nil, nil, ErrInvariant
+	}
+	entryTotal, err := credits.Mul(entry, int64(input.Count))
+	if err != nil || entryTotal > game.MaxMoneyMilli {
+		return nil, nil, ErrInvariant
+	}
+	// Compare the entire batch before reserving a start or drawing a catch.
+	// Price cuts are passed on to the player.
+	if entryTotal > expected {
+		return nil, nil, ErrPriceRefresh
 	}
 	reservation, _, err := service.limiter.ReserveTx(ctx, tx, input.UserID)
 	if err != nil {
@@ -129,29 +153,15 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	if existing != 0 {
 		return nil, nil, ErrConflict
 	}
-	entry, err := snapshot.Rules.EntryMilli(bait)
-	if err != nil {
-		return nil, nil, ErrInvariant
-	}
-	entryTotal, err := credits.Mul(entry, int64(input.Count))
-	if err != nil || entryTotal > game.MaxMoneyMilli {
-		return nil, nil, ErrInvariant
-	}
 	userAccount, err := ledger.UserAccount(ctx, tx, input.UserID)
 	if err != nil {
 		return nil, nil, ErrInvariant
 	}
-	gameBalance := ledger.Amount{}
-	if rulesVersion == 2 {
-		gameAccount, err := ledger.UserAssetAccount(ctx, tx, input.UserID, ledger.Game)
-		if err != nil {
-			return nil, nil, ErrInvariant
-		}
-		gameBalance = gameAccount.Balance
-	} else if userAccount.Balance.Big().Cmp(big.NewInt(entryTotal)) < 0 {
-		return nil, nil, ErrInsufficientCredits
+	gameAccount, err := ledger.UserAssetAccount(ctx, tx, input.UserID, ledger.Game)
+	if err != nil {
+		return nil, nil, ErrInvariant
 	}
-	payment, err := ledger.SplitGamePayment(ledger.AmountFromMilli(entryTotal), userAccount.Balance, gameBalance)
+	payment, err := ledger.SplitGamePayment(ledger.AmountFromMilli(entryTotal), userAccount.Balance, gameAccount.Balance)
 	if err != nil {
 		return nil, nil, mapLedger(err)
 	}
@@ -191,15 +201,8 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 	payoutTotal := int64(0)
 	rakeBP := snapshot.Fishing.RakeBP
 	var netTotal, platformTotal, welfareTotal, thursdayTotal int64
-	if rulesVersion == 1 {
-		rakeBP = fishing.RakeBasisPoints{}
-	}
 	for index := range draws {
 		draw := &draws[index]
-		if rulesVersion == 1 {
-			draw.Settlement = fishing.PayoutAfterRake(draw.Settlement.PayoutMilli, rakeBP)
-			draw.Settlement.EntryMilli = entry
-		}
 		netTotal += draw.Settlement.NetMilli
 		platformTotal += draw.Settlement.PlatformMilli
 		welfareTotal += draw.Settlement.WelfareMilli
@@ -232,7 +235,7 @@ func (service *Service) startFishing(ctx context.Context, input StartInput, rule
 			}
 			// Only newly created catches receive pond eligibility. Old reserved
 			// batches and historical outcomes are deliberately not backfilled.
-			if rulesVersion == 2 && draw.Outcome.Tier == fishing.TierJunk && draw.Settlement.PayoutMilli == 0 {
+			if draw.Outcome.Tier == fishing.TierJunk && draw.Settlement.PayoutMilli == 0 {
 				if _, insertErr = tx.ExecContext(ctx, `INSERT INTO game_fishing_pond_outcomes(batch_id,ordinal) VALUES(?,?)`, batchID, ordinal); insertErr != nil {
 					return classifyDB(insertErr)
 				}
@@ -334,7 +337,7 @@ func (service *Service) RecoverFishing(ctx context.Context, input RecoverInput) 
 	}
 	var state string
 	var exhausted int
-	if err = tx.QueryRowContext(ctx, `SELECT state,retry_exhausted FROM game_fishing_batches WHERE id=? AND user_id=?`, input.BatchID, input.UserID).Scan(&state, &exhausted); errors.Is(err, sql.ErrNoRows) {
+	if err = tx.QueryRowContext(ctx, `SELECT state,retry_exhausted FROM game_fishing_batches WHERE id=? AND user_id=? AND (settled_at IS NULL OR settled_at>?)`, input.BatchID, input.UserID, batchCutoff(now)).Scan(&state, &exhausted); errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	} else if err != nil {
 		return nil, nil, classifyDB(err)
@@ -424,7 +427,7 @@ func mapLedger(err error) error {
 }
 
 func (service *Service) recordGameActivity(ctx context.Context, tx *sql.Tx, userID, now int64) error {
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.Fishing, Fresh: true}); err != nil {
 		return err
 	}
 

@@ -182,7 +182,7 @@ describe('DonationHandlingControl', () => {
     expect(screen.queryByText('Processed', { exact: true })).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        'Reload the current status before trying again if another manager has changed it.',
+        'Someone else may have handled this donation. Refresh and check its status before trying again.',
       ),
     ).toBeVisible();
     await view.user.click(screen.getByRole('button', { name: 'Refresh' }));

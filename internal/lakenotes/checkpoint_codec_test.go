@@ -10,7 +10,7 @@ import (
 
 	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
 )
 
 func storedPlayingCast(t testing.TB) rules.Cast {
@@ -23,14 +23,14 @@ func storedPlayingCast(t testing.TB) rules.Cast {
 	if err = json.Unmarshal(raw, &saved); err != nil {
 		t.Fatal(err)
 	}
-	c, err := decodeFixtureCast(castStorageVersion, barbedPriorRulesID, saved.Cast)
+	c, err := decodeFixtureCast(2, barbedPriorRulesID, saved.Cast)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
 }
 
-func TestCheckpointEncodePreservesReleasedBytes(t *testing.T) {
+func TestCompactCheckpointsPreserveReleasedState(t *testing.T) {
 	c := storedPlayingCast(t)
 	c.Snapshot.Fourth = "quote\" and backslash\\ <>& 湖\u2028\u2029\x00"
 	c.CurrentMissTime = math.Copysign(0, -1)
@@ -51,8 +51,8 @@ func TestCheckpointEncodePreservesReleasedBytes(t *testing.T) {
 			t.Fatal(phase, err)
 		}
 		got, err := storedcheckpoint.Encode(item)
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("%s: encoding differs from released format: %v", phase, err)
+		if err != nil || len(got)*2 >= len(want) {
+			t.Fatalf("%s: stored %d of %d bytes: %v", phase, len(got), len(want), err)
 		}
 		back, err := decodeStoredCast(castStorageVersion, rules.RulesID, got)
 		if err != nil || !reflect.DeepEqual(back, item) || !math.Signbit(back.CurrentMissTime) {
@@ -65,7 +65,7 @@ func TestCheckpointEncodePreservesReleasedBytes(t *testing.T) {
 	}
 }
 
-func TestCheckpointUnusedLargeIntegerPreservesReleasedRounding(t *testing.T) {
+func TestCheckpointPreservesExactMachineIntegers(t *testing.T) {
 	c := storedPlayingCast(t)
 	c.Phase, c.Tick, c.WaitRemaining = "waiting", 0, c.Plan.WaitSeconds
 	c.Fish, c.Treasure, c.Plan.TreasureY = nil, nil, nil
@@ -73,20 +73,20 @@ func TestCheckpointUnusedLargeIntegerPreservesReleasedRounding(t *testing.T) {
 	c.Plan.FishKind, c.Plan.Debris = "", "driftwood"
 	for _, length := range []int{math.MaxInt, math.MinInt} {
 		c.Plan.Length = length // Unused for debris encounters.
-		want, err := rules.EncodeCast(c)
+		got, err := storedcheckpoint.Encode(c)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := storedcheckpoint.Encode(c)
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatal("large integer differs from the released bytes", err)
+		back, err := storedcheckpoint.Decode(got)
+		if err != nil || back.Plan.Length != length {
+			t.Fatal("lost exact integer", length, back.Plan.Length, err)
 		}
 	}
 }
 
 func BenchmarkPlayingCheckpoint(b *testing.B) {
 	c := storedPlayingCast(b)
-	raw, err := rules.EncodeCast(c)
+	raw, err := storedcheckpoint.Encode(c)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -194,14 +194,14 @@ func TestOfflineConversionNormalizesAcceptedCheckpointVariants(t *testing.T) {
 		{"too large", append(bytes.Repeat([]byte{' '}, 65536), raw...), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			want, sourceErr := decodeFixtureCast(castStorageVersion, rules.RulesID, tc.input)
+			want, sourceErr := decodeFixtureCast(2, rules.RulesID, tc.input)
 			if (sourceErr == nil) != tc.valid {
 				t.Fatalf("unexpected migration result: %v", sourceErr)
 			}
 			if sourceErr != nil {
 				return
 			}
-			raw, err := rules.EncodeCast(want)
+			raw, err := storedcheckpoint.Encode(want)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -210,5 +210,25 @@ func TestOfflineConversionNormalizesAcceptedCheckpointVariants(t *testing.T) {
 				t.Fatalf("converted checkpoint did not round trip: %v", err)
 			}
 		})
+	}
+}
+
+func TestCheckpointRejectsDamageAndTrailingData(t *testing.T) {
+	raw, err := storedcheckpoint.Encode(storedPlayingCast(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range raw {
+		if _, err := storedcheckpoint.Decode(raw[:i]); err == nil {
+			t.Fatal("truncated at", i)
+		}
+		raw[i] ^= 1
+		if _, err := storedcheckpoint.Decode(raw); err == nil {
+			t.Fatal("corrupt byte", i)
+		}
+		raw[i] ^= 1
+	}
+	if _, err := storedcheckpoint.Decode(append(raw, 0)); err == nil {
+		t.Fatal("trailing data")
 	}
 }

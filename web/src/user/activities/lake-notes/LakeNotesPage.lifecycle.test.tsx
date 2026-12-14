@@ -132,7 +132,7 @@ function fixture(): CastResult {
     revision: '2',
     rules_id: RULES_ID,
     profile: prediction.profile,
-    wallet: { general_milli: '0', game_milli: '0' },
+    wallet: { general_milli: '699741392', game_milli: '5000000' },
     settings: {
       enabled: true,
       revision: '1',
@@ -171,6 +171,8 @@ test('returning to a cached cast adopts the latest saved revision before resumin
   );
   await waitFor(() => expect(screen.getByTestId('controller-revision')).toHaveTextContent('2'));
   expect(screen.getByTestId('controller-status')).toHaveTextContent('paused');
+  expect(document.querySelector('.game-wallets')).toHaveTextContent('699,741.392');
+  expect(document.querySelector('.game-wallets')).toHaveTextContent('5,000');
 });
 test('a profile from a different rules release asks for a document reload after one read', async () => {
   server = fixture();

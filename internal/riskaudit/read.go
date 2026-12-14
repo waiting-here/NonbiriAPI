@@ -14,6 +14,7 @@ const maxReadMinutes = 200000
 
 type UserSummary struct {
 	UserID                 int64  `json:"user_id,string"`
+	Username               string `json:"username,omitempty"`
 	RPMCommitted           int64  `json:"rpm_committed"`
 	RPMDenied              int64  `json:"rpm_denied"`
 	ConcurrencyDenied      int64  `json:"concurrency_denied"`
@@ -28,14 +29,93 @@ type UserSummary struct {
 	RiskScope              string `json:"risk_scope"`
 }
 
+func validUserSignal(signal string) bool {
+	return signal == "" || signal == "any" || signal == "rpm" || signal == "concurrency"
+}
+
+func (u UserSummary) matchesSignal(signal string) bool {
+	switch signal {
+	case "":
+		return true
+	case "any":
+		return u.RPMRisk || u.ConcurrencyRisk
+	case "rpm":
+		return u.RPMRisk
+	case "concurrency":
+		return u.ConcurrencyRisk
+	default:
+		return false
+	}
+}
+
 // SummarizeMinutes compares only complete consecutive observations from one
 // process and policy revision. Gaps and multiple epochs never become zeros.
 func SummarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Config, now int64, kind string) UserSummary {
+	summary, _ := summarizeMinutes(userID, values, gaps, cfg, now, kind)
+	return summary
+}
+
+// The reader and the scan must agree even when coverage is zero. Resolve
+// this against the whole window before clipping the detail to its last page.
+type minuteWindow struct {
+	totals   map[int64]int
+	gaps     map[int64]bool
+	settings Config
+	end      int64
+}
+
+const minuteCounted = "counted"
+
+func (w minuteWindow) streakUse(m Minute) string {
+	switch {
+	case m.Kind != "total":
+		return "breakdown"
+	case m.ConfigRevision != w.settings.Revision:
+		return "earlier_settings"
+	case m.Minute+60 > w.end:
+		return "partial_window"
+	case w.totals[m.Minute] != 1:
+		return "overlap"
+	case w.gaps[m.Minute] || m.Coverage&CoverageDropped != 0:
+		return "gap"
+	case m.Coverage&CoverageClock != 0:
+		return "clock"
+	case m.Coverage&CoverageLimitChanged != 0:
+		return "limit_changed"
+	case m.RPMPending != 0 || m.Coverage&CoverageUnresolved != 0:
+		return "pending"
+	case m.RPMLimit <= 0 || m.ConcurrencyLimit <= 0:
+		return "missing_limit"
+	case m.UpdatedAt < m.Minute+60 || m.Coverage != 0:
+		return "incomplete"
+	default:
+		return minuteCounted
+	}
+}
+
+// MinuteSignals describes just this minute. A sustained signal still needs
+// consecutive records, checked by the summary over the entire window.
+type MinuteSignals struct {
+	RPM         bool `json:"rpm"`
+	Concurrency bool `json:"concurrency"`
+}
+
+func (w minuteWindow) signals(m Minute) MinuteSignals {
+	threshold := w.settings.ThresholdPercent
+	highRPM := float64(m.RPMCommitted)*100 >= float64(m.RPMLimit)*float64(threshold)
+	highConcurrency := float64(m.OccupancyMillis)*100 >= 60000*float64(m.ConcurrencyLimit)*float64(threshold)
+	if m.SaturationMicrosMillis != nil {
+		highConcurrency = *m.SaturationMicrosMillis >= int64(threshold)*600000000
+	}
+	return MinuteSignals{RPM: highRPM, Concurrency: highConcurrency}
+}
+
+func summarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Config, now int64, kind string) (UserSummary, minuteWindow) {
 	out := UserSummary{UserID: userID, RiskScope: "total"}
 	if kind == "" {
 		kind = "total"
 	}
-	counts := make(map[int64]int)
+	window := minuteWindow{totals: make(map[int64]int), gaps: gaps, settings: cfg, end: now}
 	totals := make([]Minute, 0)
 	for _, m := range values {
 		if m.UserID != userID {
@@ -49,7 +129,7 @@ func SummarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Co
 			out.Peak = max(out.Peak, m.Peak)
 		}
 		if m.Kind == "total" {
-			counts[m.Minute]++
+			window.totals[m.Minute]++
 			totals = append(totals, m)
 		}
 	}
@@ -62,8 +142,7 @@ func SummarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Co
 	var previous Minute
 	rpmRun, concurrencyRun := 0, 0
 	for _, m := range totals {
-		complete := m.Minute+60 <= now && m.UpdatedAt >= m.Minute+60 && m.Coverage == 0 && m.RPMPending == 0 && m.RPMLimit > 0 && m.ConcurrencyLimit > 0 && m.ConfigRevision == cfg.Revision && counts[m.Minute] == 1 && !gaps[m.Minute]
-		if !complete {
+		if window.streakUse(m) != minuteCounted {
 			out.IncompleteMinutes++
 			rpmRun = 0
 			concurrencyRun = 0
@@ -75,16 +154,13 @@ func SummarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Co
 			rpmRun = 0
 			concurrencyRun = 0
 		}
-		if float64(m.RPMCommitted)*100 >= float64(m.RPMLimit)*float64(cfg.ThresholdPercent) {
+		signals := window.signals(m)
+		if signals.RPM {
 			rpmRun++
 		} else {
 			rpmRun = 0
 		}
-		highConcurrency := float64(m.OccupancyMillis)*100 >= 60000*float64(m.ConcurrencyLimit)*float64(cfg.ThresholdPercent)
-		if m.SaturationMicrosMillis != nil {
-			highConcurrency = *m.SaturationMicrosMillis >= int64(cfg.ThresholdPercent)*600000000
-		}
-		if highConcurrency {
+		if signals.Concurrency {
 			concurrencyRun++
 		} else {
 			concurrencyRun = 0
@@ -95,8 +171,9 @@ func SummarizeMinutes(userID int64, values []Minute, gaps map[int64]bool, cfg Co
 	}
 	out.RPMRisk = out.HighRPMMinutes >= cfg.ConsecutiveMinutes
 	out.ConcurrencyRisk = out.HighConcurrencyMinutes >= cfg.ConsecutiveMinutes
-	return out
+	return out, window
 }
+
 func readGaps(ctx context.Context, tx *sql.Tx, from, to int64) (map[int64]bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT minute FROM risk_audit_gaps WHERE minute>=? AND minute<? ORDER BY minute LIMIT 43201`, from/60*60, to)
 	if err != nil {
@@ -116,47 +193,24 @@ func readGaps(ctx context.Context, tx *sql.Tx, from, to int64) (map[int64]bool, 
 	}
 	return result, nil
 }
-func readMinutes(ctx context.Context, tx *sql.Tx, users []int64, w Window) ([]Minute, bool, error) {
-	if len(users) == 0 {
-		return []Minute{}, false, nil
-	}
-	if len(users) > MaxPage {
-		return nil, false, ErrInvalid
-	}
-	args := make([]any, 0, len(users)+4)
-	placeholders := make([]string, len(users))
-	for i, id := range users {
-		placeholders[i] = "?"
-		args = append(args, id)
-	}
-	args = append(args, w.From, w.To)
-	kind := w.Kind
-	if kind == "" {
-		kind = "total"
-	}
-	args = append(args, kind, maxReadMinutes+1)
-	rows, err := tx.QueryContext(ctx, `SELECT epoch,user_id,minute,call_kind,rpm_committed,rpm_released,rpm_pending,rpm_denied,concurrency_denied,occupancy_millis,peak,COALESCE(rpm_limit,0),COALESCE(concurrency_limit,0),coverage,config_revision,updated_at,saturation_micros_millis FROM risk_audit_minutes WHERE user_id IN (`+strings.Join(placeholders, ",")+`) AND minute>=? AND minute<? AND call_kind IN ('total',?) ORDER BY user_id,minute,epoch,call_kind LIMIT ?`, args...)
-	if err != nil {
-		return nil, false, ErrUnavailable
-	}
-	defer rows.Close()
-	result := make([]Minute, 0)
-	for rows.Next() {
-		var m Minute
-		if rows.Scan(&m.Epoch, &m.UserID, &m.Minute, &m.Kind, &m.RPMCommitted, &m.RPMReleased, &m.RPMPending, &m.RPMDenied, &m.ConcurrencyDenied, &m.OccupancyMillis, &m.Peak, &m.RPMLimit, &m.ConcurrencyLimit, &m.Coverage, &m.ConfigRevision, &m.UpdatedAt, &m.SaturationMicrosMillis) != nil {
-			return nil, false, ErrUnavailable
-		}
-		result = append(result, m)
-	}
-	if rows.Err() != nil {
-		return nil, false, ErrUnavailable
-	}
-	more := len(result) > maxReadMinutes
-	if more {
-		result = result[:maxReadMinutes]
-	}
-	return result, more, nil
-}
+
+// A scan resumes one user at a time. Walk accounts after the cursor and
+// probe each user's time range to avoid repeatedly sorting the full window.
+// The live list has no source watermark. The time indexes let an empty
+// window return without walking every inactive account.
+const candidateUsers = `SELECT u.id FROM users u
+WHERE u.id>?1 AND (
+ EXISTS(SELECT 1 FROM risk_audit_minutes m WHERE m.user_id=u.id AND m.minute>=?2 AND m.minute<?3)
+ OR EXISTS(SELECT 1 FROM request_source_facts s INDEXED BY idx_request_sources_user_time
+   WHERE s.user_id=u.id AND s.occurred_at>=?2 AND s.occurred_at<?3
+   AND (?4 IS NULL OR s.source_id<=?4) AND s.kind IN ('self','charity','unclassified'))
+)
+ORDER BY u.id LIMIT CASE WHEN EXISTS(SELECT 1 FROM risk_audit_minutes INDEXED BY idx_risk_minutes_retention
+ WHERE minute>=?2 AND minute<?3)
+ OR EXISTS(SELECT 1 FROM request_source_facts INDEXED BY idx_request_sources_scan
+ WHERE occurred_at>=?2 AND occurred_at<?3 AND kind IN ('self','charity','unclassified'))
+ THEN ?5 ELSE 0 END`
+
 func (r *Repository) Users(ctx context.Context, actor Actor, window Window) (Page[UserSummary], error) {
 	w, err := window.validate(r.now().Unix())
 	if err != nil {
@@ -173,7 +227,7 @@ func (r *Repository) Users(ctx context.Context, actor Actor, window Window) (Pag
 	if err != nil {
 		return Page[UserSummary]{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT user_id FROM (SELECT user_id FROM risk_audit_minutes WHERE minute>=? AND minute<? AND user_id>? UNION SELECT user_id FROM request_source_facts WHERE occurred_at>=? AND occurred_at<? AND user_id>? AND kind IN ('self','charity','unclassified')) ORDER BY user_id LIMIT ?`, w.From, w.To, w.After, w.From, w.To, w.After, w.Limit+1)
+	rows, err := tx.QueryContext(ctx, candidateUsers, w.After, w.From, w.To, nil, w.Limit+1)
 	if err != nil {
 		return Page[UserSummary]{}, ErrUnavailable
 	}
@@ -210,8 +264,39 @@ func (r *Repository) Users(ctx context.Context, actor Actor, window Window) (Pag
 		return page, err
 	}
 	page.Items = summarizeUserMinutes(users, minutes, gaps, config, w.To, w.Kind)
+	addReviewNames(ctx, tx, actor, page.Items)
 	page.Scanned = len(users)
 	return page, nil
+}
+
+// Names are optional, current profile information. Read only this page, in
+// the same snapshot as the reviewer's grants. Never copy names into a scan.
+func addReviewNames(ctx context.Context, tx *sql.Tx, actor Actor, items []UserSummary) {
+	if len(items) == 0 {
+		return
+	}
+	allowed, err := profileAccess(ctx, tx, actor)
+	if err != nil || !allowed {
+		return
+	}
+	byID := make(map[int64]*UserSummary, len(items))
+	args := make([]any, len(items))
+	for i := range items {
+		args[i] = items[i].UserID
+		byID[items[i].UserID] = &items[i]
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, username FROM users WHERE id IN (?"+strings.Repeat(",?", len(args)-1)+")", args...)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var name string
+		if rows.Scan(&id, &name) == nil {
+			byID[id].Username = name
+		}
+	}
 }
 
 // summarizeUserMinutes consumes readMinutes' user_id order once. Both the
@@ -360,10 +445,41 @@ type CancellationBucket struct {
 	Label string `json:"label"`
 	Count int    `json:"count"`
 }
+
+// MinuteEvidence is a read-time interpretation. It never enters a collector,
+// a stored scan, or the account's minute history.
+type MinuteEvidence struct {
+	Minute
+	StreakUse string         `json:"streak_use"`
+	Signals   *MinuteSignals `json:"signals,omitempty"`
+}
+
+func (w minuteWindow) evidence(minutes []Minute, truncated bool) ([]MinuteEvidence, string) {
+	coverage := "observed_minutes"
+	if len(minutes) > 100 {
+		minutes = minutes[len(minutes)-100:]
+		coverage = "latest_100_observations"
+	}
+	if truncated {
+		coverage = "bounded_scan"
+	}
+	rows := make([]MinuteEvidence, len(minutes))
+	for i, m := range minutes {
+		rows[i] = MinuteEvidence{Minute: m, StreakUse: w.streakUse(m)}
+		if rows[i].StreakUse == minuteCounted {
+			signals := w.signals(m)
+			rows[i].Signals = &signals
+		}
+	}
+	return rows, coverage
+}
+
 type UserDetail struct {
 	UserID                      int64                `json:"user_id,string"`
 	Summary                     UserSummary          `json:"summary"`
-	Minutes                     []Minute             `json:"minutes"`
+	ThresholdPercent            int                  `json:"threshold_percent"`
+	ConsecutiveMinutes          int                  `json:"consecutive_minutes"`
+	Minutes                     []MinuteEvidence     `json:"minutes"`
 	Requests                    Page[SourceRequest]  `json:"requests"`
 	Cancellations               []CancellationBucket `json:"cancellations"`
 	UnknownCancellationDuration int                  `json:"unknown_cancellation_duration"`
@@ -451,12 +567,13 @@ func (r *Repository) User(ctx context.Context, actor Actor, userID int64, window
 		return UserDetail{}, err
 	}
 	defer tx.Rollback()
-	var exists int
-	if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE id=?`, userID).Scan(&exists) != nil {
-		return UserDetail{}, ErrUnavailable
-	}
-	if exists != 1 {
+	// An unavailable optional grant leaves the ID and usage visible.
+	profiles, _ := profileAccess(ctx, tx, actor)
+	var name string
+	if err := tx.QueryRowContext(ctx, "SELECT CASE WHEN ? THEN username ELSE '' END FROM users WHERE id=?", profiles, userID).Scan(&name); err == sql.ErrNoRows {
 		return UserDetail{}, ErrNotFound
+	} else if err != nil {
+		return UserDetail{}, ErrUnavailable
 	}
 	config, err := readConfig(ctx, tx)
 	if err != nil {
@@ -483,13 +600,13 @@ func (r *Repository) User(ctx context.Context, actor Actor, userID int64, window
 	if err != nil {
 		return UserDetail{}, err
 	}
-	out := UserDetail{UserID: userID, Summary: SummarizeMinutes(userID, minutes, gaps, config, w.To, w.Kind), Requests: requests, Minutes: minutes, Coverage: "observed_minutes", Cancellations: []CancellationBucket{{Label: "[0,2)"}, {Label: "[2,30)"}, {Label: "[30,120)"}, {Label: "[120,130)"}, {Label: "[130,+∞)"}}}
-	if truncated {
-		out.Coverage = "bounded_scan"
-	}
-	if len(out.Minutes) > 100 {
-		out.Minutes = out.Minutes[len(out.Minutes)-100:]
-		out.Coverage = "latest_100_observations"
+	summary, windowEvidence := summarizeMinutes(userID, minutes, gaps, config, w.To, w.Kind)
+	summary.Username = name
+	observations, coverage := windowEvidence.evidence(minutes, truncated)
+	out := UserDetail{
+		UserID: userID, Summary: summary, Requests: requests, Minutes: observations, Coverage: coverage,
+		ThresholdPercent: config.ThresholdPercent, ConsecutiveMinutes: config.ConsecutiveMinutes,
+		Cancellations: []CancellationBucket{{Label: "[0,2)"}, {Label: "[2,30)"}, {Label: "[30,120)"}, {Label: "[120,130)"}, {Label: "[130,+∞)"}},
 	}
 	matchBudget := 100
 	for i := range out.Requests.Items {

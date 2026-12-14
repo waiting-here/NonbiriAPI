@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
@@ -159,6 +160,51 @@ describe('connection entry list', () => {
     const form = screen.getByRole('dialog', { name: 'Add service' });
     expect(await within(form).findByRole('textbox', { name: 'Service address' })).toBeVisible();
     expect(await within(form).findByRole('textbox', { name: 'Service name' })).toBeVisible();
+  });
+  it('commits each service filter and its first page in one navigation', async () => {
+    const visits: Array<[string | null, string | null]> = [];
+    function ObserveLocation() {
+      const { search } = useLocation();
+      useLayoutEffect(() => {
+        const params = new URLSearchParams(search);
+        visits.push([params.get('connections_q'), params.get('connections_page')]);
+      }, [search]);
+      return <EndpointsPage />;
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request) => {
+        const url = new URL(String(input), window.location.origin);
+        if (url.pathname === '/api/session') return Promise.resolve(response(session));
+        if (url.pathname !== '/api/connections') throw Error(url.pathname);
+        const number = url.searchParams.get('page') ?? '1';
+        return Promise.resolve(
+          response(page([connection(number === '2' ? 21 : 1)], number, 20, 21)),
+        );
+      }),
+    );
+
+    const { user } = await renderWithProviders(<ObserveLocation />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?connections_page=2&connections_page_size=20',
+    });
+    await screen.findByRole('link', { name: 'connection-21' });
+    await user.type(screen.getByRole('searchbox'), ' connection ');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByRole('link', { name: 'connection-1' });
+    expect(visits).not.toContainEqual(['connection', '2']);
+    expect(visits.at(-1)).toEqual(['connection', '1']);
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('link', { name: 'connection-21' });
+    expect(visits.at(-1)).toEqual(['connection', '2']);
+    visits.length = 0;
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await screen.findByRole('link', { name: 'connection-1' });
+    expect(visits).not.toContainEqual([null, '2']);
+    expect(visits.at(-1)).toEqual([null, '1']);
   });
   it('returns to the same connection search and page from a real detail route', async () => {
     vi.stubGlobal(

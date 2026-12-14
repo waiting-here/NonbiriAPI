@@ -24,11 +24,17 @@ type callerIdentityContextKey struct{}
 // repeats the same key verification inside a lifecycle lease, and installs
 // only the safe user/generation identity in context. It must wrap flowcontrol.
 type CallerKeyMiddleware struct {
-	resolver   CallerKeyResolver
-	lifecycle  *lifecyclegate.Gate
-	rejections requestattempt.Recorder
-	returned   func(*http.Request, int64, string)
-	delivery   func(context.Context, string, diagnostic.Delivery) error
+	discordAccess func(context.Context, int64) string
+	resolver      CallerKeyResolver
+	lifecycle     *lifecyclegate.Gate
+	rejections    requestattempt.Recorder
+	returned      func(*http.Request, int64, string)
+	delivery      func(context.Context, string, diagnostic.Delivery) error
+}
+
+// SetDiscordAccess installs the optional account eligibility check at startup.
+func (middleware *CallerKeyMiddleware) SetDiscordAccess(check func(context.Context, int64) string) {
+	middleware.discordAccess = check
 }
 
 func (middleware *CallerKeyMiddleware) SetDeliveryRecorder(record func(context.Context, string, diagnostic.Delivery) error) {
@@ -144,8 +150,17 @@ func (middleware *CallerKeyMiddleware) wrap(next http.Handler, checkRoute func(s
 			return
 		}
 
-		if identity.Language != "" {
-			writer = httperr.WithLanguage(writer, identity.Language)
+		writer = httperr.WithAccountLanguage(writer, identity.Language, strings.Join(request.Header.Values("Accept-Language"), ","), identity.ForegroundLanguage)
+		if middleware.discordAccess != nil {
+			switch middleware.discordAccess(request.Context(), identity.UserID) {
+			case "":
+			case "frozen":
+				deny(platformFailure(httperr.CodeDiscordAccessFrozen, "Discord membership requirements are not met."))
+				return
+			default:
+				deny(platformFailure(httperr.CodeDiscordAccessUnavailable, "Discord membership verification is temporarily unavailable."))
+				return
+			}
 		}
 		observability.MarkAccessIdentity(request.Context(), identity.UserID, identity.Generation)
 		recordPath := request.URL.Path

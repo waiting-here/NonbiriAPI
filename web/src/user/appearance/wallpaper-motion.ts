@@ -90,24 +90,26 @@ export async function renderWallpaper(
   let character: Awaited<ReturnType<typeof createMythicCharacter>> | undefined;
   let gl: WebGLRenderingContext;
   try {
-    await Promise.all(
+    const landscape = Promise.all(
       names.map(async (name, index) => {
         if (!name) return;
-        const revision = name.endsWith('-hero') || name.endsWith('-closed') ? '?v=4' : '';
         const directory =
           name.endsWith('-foreground') || name.endsWith('-clouds')
             ? '/assets/gacha/appearances/layers/'
             : prefix;
-        images[index] = await loadMythicImage(
-          directory + name + '.webp' + revision,
-          controller.signal,
-        );
+        images[index] = await loadMythicImage(directory + name + '.webp', controller.signal);
       }),
     );
-    character = await createMythicCharacter(id, eyelidProfiles[id], {
+    const figure = createMythicCharacter(id, eyelidProfiles[id], {
       highResolution: quality === 'high',
       signal: controller.signal,
+    }).then((loaded) => {
+      if (controller.signal.aborted) loaded.dispose();
+      else character = loaded;
+      return loaded;
     });
+    const [, loaded] = await Promise.all([landscape, figure]);
+    character = loaded;
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     const context = canvas.getContext('webgl', {
       alpha: false,
@@ -236,10 +238,7 @@ export async function renderWallpaper(
     );
     portrait.resize(portraitWidth, Math.round((portraitWidth * 941) / 1672));
     cadence.reset();
-    if (preference?.matches && !stopped && !activity.hidden) {
-      cancelAnimationFrame(frameID);
-      frameID = requestAnimationFrame(frame);
-    }
+    if (!stopped && (preference?.matches || activity.hidden)) paint(previous, stillTime);
   }
   function draw(
     index: number,
@@ -280,85 +279,82 @@ export async function renderWallpaper(
       draw(extraOffset + index, 12, [x / 1672, y / 941, w / 1672, h / 941]);
     });
   }
+  let stillTime = 0;
   function frame(now: number) {
     frameID = 0;
     if (stopped || activity.hidden) return;
     // This is an absolute scene clock. Visibility and pause changes reset the baseline.
     elapsed += Math.max(0, now - previous);
     previous = now;
+    if (cadence.due(now)) paint(now, preference?.matches ? 0 : elapsed / 1000);
+    if (!stopped && !preference?.matches && !activity.hidden)
+      frameID = requestAnimationFrame(frame);
+  }
+  function paint(now: number, t: number) {
     try {
-      if (cadence.due(now)) {
-        const t = preference?.matches ? 0 : elapsed / 1000,
-          night = theme === 'dark';
-        gl!.uniform1f(uniform('time'), t);
-        gl!.uniform1f(uniform('blink'), blinkAt(t));
-        gl!.disable(gl!.BLEND);
-        draw(0, 0, [0, 0, 1, 1]);
-        gl!.enable(gl!.BLEND);
-        if (night) draw(0, 5, [0, 0, 1, 1], 0.7);
-        if (scene === 'celestial') {
-          const meteor = night ? meteorAccent(t) : undefined;
-          if (meteor) draw(0, 8, meteor.rect, meteor.opacity);
-          const [moon, earth] = celestialRects(t);
-          draw(4, 4, moon);
-          draw(5, 4, earth);
-          if (!night) draw(0, 11, [0, 0, 1, 1]);
-        }
-        const cloudTint: [number, number, number] = night ? [0.24, 0.38, 0.58] : [1, 1, 0.98];
-        // Clouds translate at different depths; their painted contours do not ripple.
-        const far = ((t * 0.0028 + 0.08) % 1.15) - 1.15;
-        for (const x of [far, far + 1.15]) draw(3, 2, [x, 0.35, 1.2, 0.44], 0.27, cloudTint);
-        if (scene === 'wandering') {
-          const rect = whaleRect(t, layoutWidth, layoutHeight);
-          draw(4, 3, rect, 1, night ? [0.55, 0.76, 1] : [1, 1, 1], true);
-          canvas.dataset.whaleX = rect[0].toFixed(3);
-        }
-        const near = ((t * 0.006 + 0.39) % 1.35) - 1.35;
-        for (const x of [near, near + 1.35]) draw(3, 2, [x, 0.56, 1.4, 0.42], 0.2, cloudTint);
-        if (scene === 'celestial') {
-          draw(0, 7, [0, 0, 1, 1]);
-          for (const accent of decorationGlints(t, theme)) draw(0, 9, accent.rect, accent.opacity);
-        }
-        paintGarden(false, t, !preference?.matches);
-        portrait.paint(t, preference?.matches ? 0 : blinkAt(t), !preference?.matches);
-        gl!.activeTexture(gl!.TEXTURE0);
-        gl!.bindTexture(gl!.TEXTURE_2D, textures[1]);
-        if (
-          portraitTextureWidth !== portrait.surface.width ||
-          portraitTextureHeight !== portrait.surface.height
-        ) {
-          portraitTextureWidth = portrait.surface.width;
-          portraitTextureHeight = portrait.surface.height;
-          gl!.texImage2D(
-            gl!.TEXTURE_2D,
-            0,
-            gl!.RGBA,
-            gl!.RGBA,
-            gl!.UNSIGNED_BYTE,
-            portrait.surface,
-          );
-        } else {
-          gl!.texSubImage2D(gl!.TEXTURE_2D, 0, 0, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, portrait.surface);
-        }
-        gl!.uniform1f(uniform('blink'), 0);
-        draw(1, 1, portraits[scene][theme].rect);
-        paintGarden(true, t, !preference?.matches);
-        canvas.dataset.scene = id;
-        canvas.dataset.motionTime = t.toFixed(3);
-        canvas.dataset.ready = 'true';
-        paints++;
-        if (now - reportAt >= 2000) {
-          canvas.dataset.frameRate = ((paints * 1000) / (now - reportAt)).toFixed(1);
-          reportAt = now;
-          paints = 0;
-        }
+      stillTime = t;
+      const blink = blinkAt(t, scene),
+        night = theme === 'dark';
+      gl!.uniform1f(uniform('time'), t);
+      gl!.uniform1f(uniform('blink'), blink);
+      gl!.disable(gl!.BLEND);
+      draw(0, 0, [0, 0, 1, 1]);
+      gl!.enable(gl!.BLEND);
+      if (night) draw(0, 5, [0, 0, 1, 1], 0.7);
+      if (scene === 'celestial') {
+        const meteor = night ? meteorAccent(t) : undefined;
+        if (meteor) draw(0, 8, meteor.rect, meteor.opacity);
+        const [moon, earth] = celestialRects(t);
+        draw(4, 4, moon);
+        draw(5, 4, earth);
+        if (!night) draw(0, 11, [0, 0, 1, 1]);
+      }
+      const cloudTint: [number, number, number] = night ? [0.24, 0.38, 0.58] : [1, 1, 0.98];
+      // Clouds translate at different depths; their painted contours do not ripple.
+      const far = ((t * 0.0028 + 0.08) % 1.15) - 1.15;
+      for (const x of [far, far + 1.15]) draw(3, 2, [x, 0.35, 1.2, 0.44], 0.27, cloudTint);
+      if (scene === 'wandering') {
+        const rect = whaleRect(t, layoutWidth, layoutHeight);
+        draw(4, 3, rect, 1, night ? [0.55, 0.76, 1] : [1, 1, 1], true);
+        canvas.dataset.whaleX = rect[0].toFixed(3);
+      }
+      const near = ((t * 0.006 + 0.39) % 1.35) - 1.35;
+      for (const x of [near, near + 1.35]) draw(3, 2, [x, 0.56, 1.4, 0.42], 0.2, cloudTint);
+      if (scene === 'celestial') {
+        draw(0, 7, [0, 0, 1, 1]);
+        for (const accent of decorationGlints(t, theme)) draw(0, 9, accent.rect, accent.opacity);
+      }
+      paintGarden(false, t, !preference?.matches);
+      portrait.paint(t, blink, !preference?.matches);
+      gl!.activeTexture(gl!.TEXTURE0);
+      gl!.bindTexture(gl!.TEXTURE_2D, textures[1]);
+      if (
+        portraitTextureWidth !== portrait.surface.width ||
+        portraitTextureHeight !== portrait.surface.height
+      ) {
+        portraitTextureWidth = portrait.surface.width;
+        portraitTextureHeight = portrait.surface.height;
+        gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, portrait.surface);
+      } else {
+        gl!.texSubImage2D(gl!.TEXTURE_2D, 0, 0, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, portrait.surface);
+      }
+      gl!.uniform1f(uniform('blink'), 0);
+      draw(1, 1, portraits[scene][theme].rect);
+      paintGarden(true, t, !preference?.matches);
+      canvas.dataset.scene = id;
+      canvas.dataset.motionTime = t.toFixed(3);
+      canvas.dataset.ready = 'true';
+      paints++;
+      if (now - reportAt >= 2000) {
+        canvas.dataset.frameRate = ((paints * 1000) / (now - reportAt)).toFixed(1);
+        reportAt = now;
+        paints = 0;
       }
     } catch {
+      playback?.setFailed(true);
       stop();
       canvas.style.visibility = 'hidden';
-      return;
     }
-    if (!preference?.matches) frameID = requestAnimationFrame(frame);
   }
   try {
     canvas.style.removeProperty('visibility');
@@ -459,6 +455,7 @@ export async function renderWallpaper(
       new Float32Array([...water.flat(), ...Array((4 - water.length) * 4).fill(0)]),
     );
     resize();
+    if (stopped) return stop;
     observer?.observe(canvas);
     window.addEventListener('resize', resize);
     activity.listen(visibility);

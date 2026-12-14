@@ -142,7 +142,93 @@ export const environments: Record<ClassicCard, Environment> = {
   'j-gemini': theater,
 };
 
-export function createScenery(definition: Environment, images: readonly HTMLImageElement[]) {
+// Shoe soles are stationary in both sets. Bake the soft cast and the small
+// contact shadows once, in the same frame as the bridge and the stage.
+const contacts: Partial<Record<ClassicCard, Rect[]>> = {
+  'i-chatgpt': [
+    [581, 1502, 34, 6],
+    [474, 1461, 7, 4],
+    [425, 1406, 23, 5],
+    [383, 1350, 7, 4],
+  ],
+  'i-claude': [
+    [537, 1500, 32, 7],
+    [590, 1412, 24, 7],
+  ],
+  'i-glm': [
+    [447, 1495, 33, 8],
+    [531, 1412, 21, 5],
+  ],
+  'i-deepseek': [
+    [490, 1503, 34, 7],
+    [549, 1425, 25, 7],
+  ],
+  'i-gemini': [
+    [544, 1512, 34, 7],
+    [491, 1394, 23, 6],
+  ],
+  'j-chatgpt': [
+    [571, 1501, 33, 7],
+    [534, 1444, 7, 4],
+    [650, 1415, 26, 6],
+  ],
+  'j-claude': [
+    [483, 1507, 33, 6],
+    [535, 1447, 9, 4],
+    [578, 1454, 23, 6],
+    [626, 1389, 6, 5],
+  ],
+  'j-glm': [
+    [423, 1494, 42, 7],
+    [502, 1454, 9, 4],
+    [569, 1508, 31, 7],
+    [575, 1450, 7, 4],
+  ],
+  'j-deepseek': [
+    [520, 1516, 30, 6],
+    [579, 1381, 23, 5],
+  ],
+  'j-gemini': [
+    [536, 1499, 30, 6],
+    [494, 1328, 24, 5],
+  ],
+};
+
+function groundShadows(id: ClassicCard) {
+  const feet = contacts[id];
+  if (!feet) return;
+  const plate = document.createElement('canvas');
+  plate.width = 512;
+  plate.height = 240;
+  const ctx = plate.getContext('2d');
+  if (!ctx) return;
+  ctx.translate(-256, -1296);
+  const shadow = (x: number, y: number, rx: number, ry: number, opacity: number) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(rx, ry);
+    const soft = ctx.createRadialGradient(0, 0, 0.09, 0, 0, 1);
+    soft.addColorStop(0, `rgba(15,8,24,${opacity})`);
+    soft.addColorStop(0.45, `rgba(23,14,26,${opacity * 0.6})`);
+    soft.addColorStop(1, 'rgba(24,18,40,0)');
+    ctx.fillStyle = soft;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  };
+  shadow(519, 1458, 233, 48, 0.27);
+  for (const [x, y, rx, ry] of feet) {
+    shadow(x + 11, y - 2, rx * 2 + 16, ry * 2.3 + 6, 0.34);
+    shadow(x, y - 1, rx + 8, ry + 2, 0.84);
+  }
+  return plate;
+}
+
+export function createScenery(
+  id: ClassicCard,
+  definition: Environment,
+  images: readonly HTMLImageElement[],
+) {
+  const shadows = groundShadows(id);
   const [background, ...sprites] = images;
   const scratch = document.createElement('canvas');
   const overlay = scratch.getContext('2d');
@@ -214,6 +300,7 @@ export function createScenery(definition: Environment, images: readonly HTMLImag
           ctx.restore();
         }
       }
+      if (!front && shadows) ctx.drawImage(shadows, 256, 1296);
       ctx.restore();
     },
     dispose() {

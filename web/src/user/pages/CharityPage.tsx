@@ -107,11 +107,21 @@ function CharityContent() {
         ? 'donate'
         : 'models';
   const selectTab = (value: string) => {
-    setSearchParams({ tab: value });
+    setSearchParams((previous) => {
+      const next = new URLSearchParams({ tab: value });
+      // The composer consumes both IDs when the requested key has loaded.
+      for (const name of ['preselect_endpoint_id', 'preselect_key_id']) {
+        const id = previous.get(name);
+        if (id) next.set(name, id);
+      }
+      return next;
+    });
   };
   const session = useUserSession();
   const publicConfig = usePublicConfig();
   const donationIntake = useDonationIntake(tab === 'donate' && Boolean(session.data));
+  const steward =
+    session.data?.user.effective_level === 5 || session.data?.user.effective_level === 6;
   const accountID = session.data?.user.id;
   const intake = donationIntake.data;
   const configuredDonationNotice = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh')
@@ -122,20 +132,23 @@ function CharityContent() {
     <div className="page economy-page economy-charity-page page--wide">
       <PageHeader
         title={t('user.charity.title')}
-        description={t('user.charity.description')}
+        description={tab === 'models' ? t('user.charity.description') : undefined}
         icon="charity"
         actions={
-          <>
-            <Link className="nb-btn nb-btn--secondary" to="/keys#client">
-              {t('user.charity.apiAccess')}
-            </Link>
-            {session.data?.user.effective_level === 5 ||
-            session.data?.user.effective_level === 6 ? (
-              <Link className="nb-btn nb-btn--secondary" to="/steward?tab=charity">
-                {t('user.charity.manageCharity')}
-              </Link>
-            ) : null}
-          </>
+          (tab === 'models' || steward) && (
+            <>
+              {tab === 'models' && (
+                <Link className="nb-btn nb-btn--secondary" to="/keys#client">
+                  {t('user.charity.apiAccess')}
+                </Link>
+              )}
+              {steward ? (
+                <Link className="nb-btn nb-btn--secondary" to="/steward?tab=charity">
+                  {t('user.charity.manageCharity')}
+                </Link>
+              ) : null}
+            </>
+          )
         }
       />
       <Tabs

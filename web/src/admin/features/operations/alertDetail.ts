@@ -161,6 +161,33 @@ export function useAdminTargetDiagnostic(
   });
 }
 
+export function validAlertReturnTo(value: string | null): string | null {
+  if (value === null || value.length === 0 || value.length > 2048 || value.startsWith('//'))
+    return null;
+  if (
+    Array.from(value).some(
+      (character) =>
+        character === '\\' || character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+    )
+  )
+    return null;
+  const [path] = value.split('?');
+  if (
+    ![
+      '/users',
+      '/alerts',
+      '/charity',
+      '/reports',
+      '/logs',
+      '/settings',
+      '/abuse-audit',
+      '/games',
+    ].includes(path)
+  )
+    return null;
+  return value;
+}
+
 export function validAlertID(value: string | null): value is string {
   return (
     value !== null &&
@@ -173,7 +200,7 @@ function fact(value: unknown): AlertFact {
   const fields = record(value, ['key', 'value'], 'alert fact');
   const key = string(fields.key, 'fact key', { min: 1, ascii: true });
   if (!/^[a-z0-9_]+$/.test(key)) invalidResponse('fact key');
-  return { key, value: string(fields.value, 'fact value') };
+  return { key, value: string(fields.value, 'fact value', { multiline: key === 'reason' }) };
 }
 
 function target(value: unknown): AlertTarget {
@@ -249,7 +276,8 @@ export function normalizeAdminAlertDetail(value: unknown): AdminAlertDetail {
     context_version: integer(fields.context_version, 'alert context version', 0, 1),
     occurred_facts: array(fields.occurred_facts, 'occurred facts', 32).map(fact),
     targets: array(fields.targets, 'alert targets', 8).map(target),
-    current_state: array(fields.current_state, 'current state', 32).map(fact),
+    // A checkpoint can report 64 current failures alongside its scheduling facts.
+    current_state: array(fields.current_state, 'current state', 32 + 64).map(fact),
     related_logs: related,
     trigger_attempt:
       alert.kind === 'donation_failure_disabled'

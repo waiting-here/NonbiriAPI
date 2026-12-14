@@ -21,8 +21,27 @@ var (
 // Kind identifies an operation registered by this application version.
 type Kind string
 
+// Payout operations retire the stake and issue the proceeds separately.
+// Historical settle operations credited stakes to the platform.
 const (
-	KindRewardGrant          Kind = "reward_grant"
+	KindFishingPayout   Kind = "fishing_payout"
+	KindBlackjackPayout Kind = "blackjack_payout"
+)
+
+const (
+	KindPlatformIssue        Kind = "platform_issue"
+	KindPlatformRetire       Kind = "platform_retire"
+	KindPlatformExchange     Kind = "platform_exchange"
+	KindFundDeposit          Kind = "fund_deposit"
+	KindFundReturn           Kind = "fund_return"
+	KindPoolTransfer         Kind = "pool_transfer"
+	KindRewardGrant          Kind = "reward_grant" // Historical awards with no reliable campaign type.
+	KindSiteReward           Kind = "site_reward"
+	KindRedemptionCode       Kind = "redemption_code"
+	KindAttendanceTier       Kind = "attendance_tier"
+	KindFundedSiteReward     Kind = "funded_site_reward"
+	KindFundedRedemptionCode Kind = "funded_redemption_code"
+	KindCharityRetirement    Kind = "charity_retirement"
 	KindAdminUserAdjustment  Kind = "admin_user_adjustment"
 	KindAdminPoolAdjustment  Kind = "admin_pool_adjustment"
 	KindAccountDeleteZero    Kind = "account_delete_zero"
@@ -62,6 +81,7 @@ const (
 	KindBlueWhaleRefund      Kind = "bluewhale_refund"
 	KindCatchReward          Kind = "catch_reward"
 	KindBlueWhaleReward      Kind = "bluewhale_reward"
+	KindBlueWhaleBadgeReward Kind = "bluewhale_badge_reward"
 	KindAITicket             Kind = "ai_ticket"
 	KindAITerminal           Kind = "ai_terminal"
 	KindBlackjackReserve     Kind = "blackjack_reserve"

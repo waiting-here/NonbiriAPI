@@ -141,7 +141,7 @@ requests and prevents queued work from using the old connection. It does not
 erase retained conversations, memories, usage or request history.
 
 The connection is an administrator asset included in complete protected backups
-and excluded from personal account export 31. Pending device codes are not
+and excluded from personal account exports. Pending device codes are not
 persisted. Connection-management records retain safe outcomes, not codes, tokens
 or authentication response bodies. See the [API contract](api-contract.md#codex-device-code-connection)
 and [lifecycle rules](data-lifecycle-checklist.md#management-assistant-assets).

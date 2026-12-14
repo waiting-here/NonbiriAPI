@@ -3,13 +3,13 @@ package lakenotes
 import (
 	"database/sql"
 	"errors"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 )
 
@@ -257,8 +257,11 @@ func TestRetentionCandidatesUseActiveAndExpiryIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := strings.Join(steps, " | ")
-	if !strings.Contains(plan, "idx_lake_notes_active_cast_user") || !strings.Contains(plan, "idx_lake_notes_cast_retention (terminal_at<?)") {
+	if !strings.Contains(plan, "idx_lake_notes_live_lease (lease_until_ns<?)") || !strings.Contains(plan, "idx_lake_notes_cast_retention (terminal_at<?)") {
 		t.Fatalf("retention must exclude retained terminal history: %s", plan)
+	}
+	if strings.Contains(plan, "USE TEMP B-TREE") {
+		t.Fatalf("retention must stop at the batch limit without sorting the eligible backlog: %s", plan)
 	}
 }
 
@@ -281,8 +284,8 @@ func TestRecoveryCandidatesExcludeTerminalHistory(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if plan := strings.Join(steps, " | "); !strings.Contains(plan, "idx_lake_notes_active_cast_user") {
-		t.Fatalf("recovery must exclude retained terminal history: %s", plan)
+	if plan := strings.Join(steps, " | "); !strings.Contains(plan, "idx_lake_notes_active_cast_user") || strings.Contains(plan, "USE TEMP B-TREE") {
+		t.Fatalf("recovery must read a bounded page of active casts in index order: %s", plan)
 	}
 }
 
@@ -290,20 +293,27 @@ func TestRecoveryBatchesCancelEachCastOnceWithoutAdvancingProgress(t *testing.T)
 	f := newFixture(t)
 	f.enable(t)
 	type progress struct {
-		snapshot string
+		phase    string
+		paused   bool
+		tick     int64
 		revision int64
 		elapsed  int64
 	}
 	read := func(id string) progress {
 		t.Helper()
 		var saved progress
-		if err := f.database.QueryRow("SELECT json_extract(snapshot,'$.tick'),revision,active_elapsed_ns FROM lake_notes_casts WHERE id=?", id).Scan(&saved.snapshot, &saved.revision, &saved.elapsed); err != nil {
+		var raw []byte
+		if err := f.database.QueryRow("SELECT phase,paused,snapshot,revision,active_elapsed_ns FROM lake_notes_casts WHERE id=?", id).Scan(&saved.phase, &saved.paused, &raw, &saved.revision, &saved.elapsed); err != nil {
 			t.Fatal(err)
 		}
+		state, err := storedcheckpoint.Decode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved.tick = int64(state.Tick)
 		return saved
 	}
 	before := map[string]progress{}
-	var ids []string
 	for i, user := range []int64{f.user, f.other} {
 		profile, err := f.service.Profile(f.ctx(user), user)
 		if err != nil {
@@ -314,32 +324,30 @@ func TestRecoveryBatchesCancelEachCastOnceWithoutAdvancingProgress(t *testing.T)
 			t.Fatal(err)
 		}
 		id := started.Value.Cast.ID
-		ids = append(ids, id)
 		before[id] = read(id)
 	}
-	sort.Strings(ids)
-	for batch := 0; batch < 3; batch++ {
+	wantCancelled := 0
+	for batch, wantProcessed := range []int{1, 1, 0} {
 		work, err := f.service.RecoverBeforeListener(f.ctx(f.admin), testNow+3600, 1, time.Second)
-		wantProcessed := 1
-		if batch == 2 {
-			wantProcessed = 0
-		}
 		if err != nil || work.Processed != wantProcessed || work.More != (batch == 0) {
 			t.Fatal(batch, work, err)
 		}
-		for i, id := range ids {
-			want := before[id]
-			paused := i <= batch
-			if paused {
+		wantCancelled += wantProcessed
+		cancelled := 0
+		for id, want := range before {
+			actual := read(id)
+			if actual.phase == "cancelled" {
+				cancelled++
+				want.phase = "cancelled"
+				want.paused = true
 				want.revision++
 			}
-			if actual := read(id); actual != want {
+			if actual != want {
 				t.Fatalf("batch %d changed progress or repeated recovery: %+v != %+v", batch, actual, want)
 			}
-			var actualPaused bool
-			if err := f.database.QueryRow("SELECT paused FROM lake_notes_casts WHERE id=?", id).Scan(&actualPaused); err != nil || actualPaused != paused {
-				t.Fatal(batch, i, actualPaused, err)
-			}
+		}
+		if cancelled != wantCancelled {
+			t.Fatalf("batch %d has %d cancelled casts, want %d", batch, cancelled, wantCancelled)
 		}
 	}
 }
@@ -381,10 +389,11 @@ func TestRestartRefundsActualBaitFromPausedCastAndLeavesNewCastAlone(t *testing.
 	}
 	// The offline converter restores the playable phase inside older cancellation snapshots.
 	for _, phase := range []string{"waiting", "cancelled"} {
-		if _, err := f.database.Exec(`UPDATE lake_notes_casts SET snapshot=CAST(json_set(snapshot,'$.phase',?) AS BLOB) WHERE id=?`, phase, c.Value.Cast.ID); err != nil {
-			t.Fatal(err)
-		}
 		if phase == "cancelled" {
+			old := releaseCheckpoint(t, f, c.Value.Cast.ID)
+			if _, err := f.database.Exec(`UPDATE lake_notes_casts SET storage_version=2,snapshot=CAST(json_set(CAST(? AS TEXT),'$.phase',?) AS BLOB) WHERE id=?`, old, phase, c.Value.Cast.ID); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := f.service.Cast(ctx, f.user, c.Value.Cast.ID); !errors.Is(err, ErrInvariant) {
 				t.Fatal("runtime accepted the old cancellation encoding", err)
 			}

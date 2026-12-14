@@ -29,13 +29,12 @@ type Action struct {
 }
 
 type Result struct {
-	GameCostMilli    int64   `json:"game_cost_milli,omitempty"`
-	GeneralCostMilli int64   `json:"general_cost_milli,omitempty"`
-	CostPearls       int64   `json:"cost_pearls,omitempty"`
-	Harvested        int64   `json:"harvested,omitempty"`
-	AddedGrams       float64 `json:"added_grams,omitempty"`
-	UsedCoupon       bool    `json:"used_coupon,omitempty"`
-	Reward           string  `json:"reward,omitempty"`
+	FeedCostMilli int64   `json:"feed_cost_milli,omitempty"`
+	CostPearls    int64   `json:"cost_pearls,omitempty"`
+	Harvested     int64   `json:"harvested,omitempty"`
+	AddedGrams    float64 `json:"added_grams,omitempty"`
+	UsedCoupon    bool    `json:"used_coupon,omitempty"`
+	Reward        string  `json:"reward,omitempty"`
 }
 
 var (
@@ -50,7 +49,7 @@ var (
 var ErrFeedSpill = errors.New("饭碗余量已变，口粮会溢出更多。请重新添饭以查看当前用量。")
 
 // Apply runs on a state loaded inside the host's write transaction. The host
-// charges the selected wallet and commits both the purchase and
+// splits food costs across the credit wallets and commits the purchase and
 // debit together. It supplies the time and advances the state before dispatch.
 func (s *State) Apply(a Action, now int64, p Parameters) (Result, error) {
 	switch a.Type {
@@ -63,10 +62,7 @@ func (s *State) Apply(a Action, now int64, p Parameters) (Result, error) {
 			return Result{}, errAction
 		}
 		s.Inventory[a.FeedID] += a.Quantity
-		if a.FeedID == "chazuke" {
-			return Result{GeneralCostMilli: price * a.Quantity}, nil
-		}
-		return Result{GameCostMilli: price * a.Quantity}, nil
+		return Result{FeedCostMilli: price * a.Quantity}, nil
 	case "use_feed":
 		return s.feed(a, now, p)
 	case "harvest_pearls":

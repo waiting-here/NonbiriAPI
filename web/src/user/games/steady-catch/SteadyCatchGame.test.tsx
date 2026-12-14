@@ -156,7 +156,7 @@ it('uses the original touch hints and catalog heading on coarse pointers', async
   expect(screen.getByText('按住场内左右滑动 · 或长按方向按钮')).toBeVisible();
   expect(screen.getByText('按住场内，左右滑动')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: /梗图鉴/ }));
-  expect(screen.getByText('接物机的语料仓库')).toBeVisible();
+  expect(screen.getByText('那些年，模型回过的话')).toBeVisible();
   expect(
     screen.getByRole('heading', { name: '八股梗图鉴 1' }).querySelector('span'),
   ).toHaveTextContent('1');
@@ -247,7 +247,7 @@ it('shows the record gain, misses and the golden catch from this round', () => {
     />,
   );
   expect(screen.getByRole('button', { name: /再接一局.*12/ })).toBeVisible();
-  expect(screen.getByText('新纪录！比之前高 +220')).toBeVisible();
+  expect(screen.getByText('近 30 天新纪录！+220')).toBeVisible();
   expect(screen.getByText('漏接')).toHaveTextContent('7');
   expect(screen.getByText('坚持了 90 秒')).toBeVisible();
   expect(screen.getByText('“金色名场面”')).toBeVisible();

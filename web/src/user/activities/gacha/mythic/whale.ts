@@ -29,7 +29,11 @@ export function createWhalePlane(image: HTMLImageElement) {
     uv=point/vec2(1024.,1536.);vec2 p=point;
     float tail=(1.-smoothstep(65.,200.,p.y))*smoothstep(100.,160.,p.x)*(1.-smoothstep(290.,360.,p.x));
     float fin=(1.-smoothstep(0.,430.,p.x))*smoothstep(265.,365.,p.y)*(1.-smoothstep(530.,660.,p.y));
-    p+=motion*vec2(8.*sin(time*.17)+tail*5.*sin(time*.86-.5),3.*sin(time*.23)+tail*9.*sin(time*.86)+fin*7.*sin(time*.86-.9));
+    // The tail leaves through the top of the painting and the fins through
+    // the left. Keep the cut edges on the frame while they slide along it.
+    vec2 travel=vec2(8.*sin(time*.17)+tail*5.*sin(time*.86-.5),
+                     3.*sin(time*.23)+tail*9.*sin(time*.86)+fin*7.*sin(time*.86-.9));
+    p+=motion*travel*smoothstep(vec2(0.),vec2(96.),point);
     gl_Position=vec4(p.x/512.-1.,1.-p.y/768.,0.,1.);}`,
       ],
       [

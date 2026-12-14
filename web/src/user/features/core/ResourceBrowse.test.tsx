@@ -68,6 +68,26 @@ afterEach(() => {
 });
 
 describe('resource connection browsing', () => {
+  it('shows one explanation when no model uses the key', async () => {
+    const empty: EndpointKey = {
+      ...key,
+      browse: {
+        ...key.browse!,
+        model_count: '0',
+        binding_count: '0',
+        available_binding_count: '0',
+        preview: [],
+      },
+    };
+    await renderWithProviders(
+      <KeyBrowseSummary accountId="1" endpointId="11" keyData={empty} onRefresh={() => {}} />,
+      { station: 'user' },
+    );
+    expect(screen.getByText('No model currently uses this key.')).toBeVisible();
+    expect(screen.queryByText(/Available sources/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Browse sources/ })).not.toBeInTheDocument();
+  });
+
   it('opens lazily, reads every connection page and restores close/back/forward without losing outer pages', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = new URL(String(input), 'http://user.test');
@@ -89,7 +109,7 @@ describe('resource connection browsing', () => {
     });
     expect(screen.getAllByRole('link')).toHaveLength(3);
     expect(fetchMock).not.toHaveBeenCalled();
-    await rendered.user.click(screen.getByRole('button', { name: 'Browse all 21 sources' }));
+    await rendered.user.click(screen.getByRole('button', { name: 'Browse sources (21)' }));
     expect(await screen.findByText('Page 1 of 2')).toBeVisible();
     expect(screen.getAllByRole('link')).toHaveLength(20);
     await rendered.user.click(screen.getByRole('button', { name: 'Next' }));
@@ -106,7 +126,7 @@ describe('resource connection browsing', () => {
     expect(await screen.findByText('Page 2 of 2')).toBeVisible();
     await rendered.user.click(screen.getByRole('button', { name: 'Browser forward' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Browse all 21 sources' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Browse sources (21)' })).toHaveAttribute(
         'aria-expanded',
         'false',
       ),
@@ -130,7 +150,7 @@ describe('resource connection browsing', () => {
       route: '/endpoints/11?routes_21_page=2&routes_21_page_size=20',
     });
     expect(
-      await screen.findByText('Your current session no longer permits this operation.'),
+      await screen.findByText('This account no longer has permission for that action.'),
     ).toBeVisible();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toHaveAttribute('aria-expanded', 'true');

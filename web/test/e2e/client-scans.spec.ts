@@ -14,7 +14,15 @@ test('completed scans paginate matches, restore history and refresh without resc
     reason: '',
     from: 1800000000,
     to: 1800086400,
-    kind: 'total',
+    kind: 'client_hits',
+    call_kind: 'total',
+    status: 'completed',
+    signal: '',
+    filter_revision: 1,
+    coverage: 'complete',
+    changed: false,
+    truncated_reason: '',
+    scanned_candidates: '257',
     model: '',
     candidates: '257',
     scanned: '257',
@@ -25,11 +33,15 @@ test('completed scans paginate matches, restore history and refresh without resc
     expires_at: 1800172800,
   };
   let creates = 0;
-  await page.route('**/admin/api/abuse-audit/client-scans**', async (route) => {
+  await page.route('**/admin/api/abuse-audit/scans**', async (route) => {
     const url = new URL(route.request().url());
     if (route.request().method() === 'POST') {
       creates++;
-      expect(route.request().postDataJSON().request_token).toMatch(/^[a-f0-9-]{36}$/);
+      expect(route.request().postDataJSON()).toMatchObject({
+        kind: 'client_hits',
+        call_kind: 'total',
+        request_token: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+      });
       await route.fulfill({ json: scan });
       return;
     }
@@ -40,6 +52,7 @@ test('completed scans paginate matches, restore history and refresh without resc
       await route.fulfill({
         json: {
           scan,
+          coverage: 'complete',
           page: String(current),
           page_size: size,
           total_items: '119',

@@ -1,4 +1,3 @@
-.whale-admin-fields,
 .whale-admin-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
@@ -19,6 +18,109 @@
 .whale-admin-fields input {
   width: 100%;
 }
-.whale-admin-page .nb-toggle {
-  width: 100%;
+
+.whale-switches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--nb-space-3);
+}
+.whale-switches .nb-toggle {
+  padding: 0;
+  border: 0;
+  min-height: 2.75rem;
+}
+.whale-field-tools,
+.whale-admin-group {
+  min-inline-size: 0;
+  scroll-margin-block: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-4)) 6rem;
+  container: whale-fields / inline-size;
+}
+.whale-field-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-2);
+}
+.whale-field-filters,
+.whale-shortcuts,
+.whale-admin-page .nb-savebar__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-2);
+}
+.whale-field-filters > select {
+  width: auto;
+}
+.whale-shortcuts {
+  gap: var(--nb-space-1) var(--nb-space-3);
+}
+.whale-shortcuts .nb-btn {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-block-size: 2.5rem;
+  padding-inline: var(--nb-space-1);
+}
+.whale-admin-fields {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--nb-space-4);
+}
+.whale-admin-fields > .nb-field {
+  min-inline-size: 0;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.whale-admin-fields input {
+  font-variant-numeric: tabular-nums;
+  scroll-margin-block: 9rem;
+}
+.whale-admin-section {
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+  border: none;
+}
+.whale-admin-section + .whale-admin-section {
+  margin-top: var(--nb-space-4);
+}
+.whale-admin-section legend {
+  margin-bottom: var(--nb-space-3);
+  padding: 0;
+  font-weight: var(--nb-font-weight-semibold);
+}
+.whale-current {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  color: var(--nb-color-text);
+}
+.whale-admin-page .nb-savebar .nb-btn {
+  white-space: normal;
+}
+@supports (grid-template-rows: subgrid) {
+  .whale-admin-fields > .nb-field {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 4;
+    row-gap: var(--nb-space-1);
+  }
+  .whale-admin-fields .nb-field__label {
+    align-self: end;
+  }
+}
+@container whale-fields (min-width:36rem) {
+  .whale-admin-pairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container whale-fields (width < 36rem) {
+  .whale-admin-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .whale-field-filters .game-search {
+    flex-basis: 100%;
+  }
+  .whale-field-filters > select {
+    flex: 1;
+  }
 }

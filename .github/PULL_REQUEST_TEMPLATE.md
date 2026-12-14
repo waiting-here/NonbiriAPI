@@ -1,23 +1,21 @@
-## Summary
+## What changed
 
-<!-- What changed and why? -->
+<!-- Who uses this? What did they have to do before, and what can they do now? -->
 
-## Security and data impact
+## Security and data
 
-- [ ] No authentication, ownership, egress, secret, stream, or station-boundary change.
-- [ ] I documented any security impact and added/updated regression coverage.
-- [ ] I documented export, deletion, retention, and privacy impact for new user data.
-- [ ] No real credentials, databases, exports, cookies, or private deployment files are included.
+- [ ] I checked the effect on authentication, ownership, credentials, outbound requests, streaming and site separation. I described any changes and their regression coverage below.
+- [ ] For new or changed account data, I checked export, deletion, retention and privacy text.
+- [ ] The patch and its attachments contain no live credentials, databases, account exports, cookies or private deployment files.
+
+<!-- Note important permission or data changes here. Mark inapplicable items as such. -->
 
 ## Verification
 
-- [ ] `bash scripts/check-go.sh`
-- [ ] `bash scripts/race-check.sh`
-- [ ] `npm --prefix web run typecheck`
-- [ ] `npm --prefix web run lint`
-- [ ] `npm --prefix web run build`
-- [ ] Browser or integration verification, if applicable.
+<!-- Include the commands, outcomes and any untested cases. Use CONTRIBUTING.md
+     to select checks. For a user-facing change, describe the path you exercised. -->
 
-## Documentation / operations
+## Documentation and operations
 
-<!-- Mention API, README, privacy, deployment, migration, rollback, or changelog updates. -->
+<!-- Link changed instructions. Mention API compatibility, release notes, settings,
+     migration steps or recovery limits when they apply. -->

@@ -12,6 +12,10 @@ function ChangeValue({ value, change }: { value?: string; change: Change }) {
   const formatDateTime = useDateTimeFormatter();
   if (value === undefined)
     return <span className="nb-muted">{t('admin.managementHistory.snapshot.notSet')}</span>;
+  if (change.field === 'funding') {
+    if (value === 'fund') return <span>{t('admin.creditFund.funded')}</span>;
+    if (value === 'standard') return <span>{t('admin.creditFund.standard')}</span>;
+  }
   if (change.field === 'reset_skip_reason')
     return (
       <span>{FAILURE_RESET_REASON_KEYS[value] ? t(FAILURE_RESET_REASON_KEYS[value]) : value}</span>

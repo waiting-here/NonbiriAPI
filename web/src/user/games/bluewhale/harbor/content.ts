@@ -7,6 +7,7 @@ export const strongWait = 75;
 export const scoreStep = 20_000,
   scoreHealth = 3;
 export const hatchRadius = 148;
+export const positionEpsilon = 1e-8;
 export const modes = {
   voyage: { title: '标准航次' },
   express: { title: '急速航次' },
@@ -284,5 +285,13 @@ export const trawlTiming = { duration: 0.76, open: 0.23, reel: 0.29 } as const;
 export const cargoIds = Object.keys(cargoItems) as CargoId[];
 export const world = { width: 3000, height: 1960 };
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-export const clockText = (s: number) =>
-  String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+// Keep the HUD aligned with events after accumulating fractional simulation ticks.
+export const secondsLeft = (s: number) => Math.max(0, Math.ceil(s - 1e-7));
+export const tenthsLeft = (s: number) => (Math.max(0, Math.ceil((s - 1e-7) * 10)) / 10).toFixed(1);
+export const elapsedSeconds = (s: number) => Math.floor(s + 1e-7);
+export function clockText(s: number) {
+  const elapsed = elapsedSeconds(s);
+  return (
+    String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0')
+  );
+}

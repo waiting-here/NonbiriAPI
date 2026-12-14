@@ -31,7 +31,7 @@ export async function renderSweetHideAndSeek(
     disposed = false;
   const paint = () => {
     const motion = !preference?.matches;
-    const blink = motion ? blinkAt(elapsed) : 0;
+    const blink = motion ? blinkAt(elapsed, id) : 0;
     scene.paint(elapsed, blink, motion);
   };
   const measure = () => {

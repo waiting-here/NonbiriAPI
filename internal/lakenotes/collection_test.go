@@ -110,7 +110,7 @@ func TestCollectionClaimPermanentAtomicAndAccountScoped(t *testing.T) {
 		t.Fatal("reward duplicated")
 	}
 	f.tx(t, func(tx *sql.Tx) {
-		exported, e := f.service.ExportUserTx(f.ctx(f.user), tx, f.user, 100)
+		exported, e := f.service.ExportUserTx(f.ctx(f.user), tx, f.user, f.now.Load()/int64(time.Second), 100)
 		if e != nil || exported.Profile.CollectionClaims["lake"] != testNow {
 			t.Fatalf("export: %v", e)
 		}
@@ -141,7 +141,7 @@ func TestCollectionRollbackAndQualification(t *testing.T) {
 	completeCollection(t, f, "lake")
 	before := f.profile(t)
 	failed := errors.New("activity failed")
-	f.service.activity = func(context.Context, *sql.Tx, int64, int64) error { return failed }
+	f.service.activity = func(context.Context, *sql.Tx, int64, int64, bool) error { return failed }
 	if _, err := f.service.ClaimCollection(f.ctx(f.user), f.user, testKey(911), in); !errors.Is(err, failed) {
 		t.Fatalf("rollback: %v", err)
 	}

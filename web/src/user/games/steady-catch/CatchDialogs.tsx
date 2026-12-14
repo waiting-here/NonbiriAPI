@@ -98,7 +98,7 @@ export function CatchCatalog({
       onClose={onClose}
       open={open}
       title={t('八股梗图鉴', 'Phrase catalog')}
-      eyebrow={t('接物机的语料仓库', 'The catcher’s phrase library')}
+      eyebrow={t('那些年，模型回过的话', 'Things a model might say')}
       count={phrases.length}
       className="catalog-dialog"
     >
@@ -107,7 +107,7 @@ export function CatchCatalog({
         {t(' 个有出处的短语／句式，', ' sourced phrases, ')}
         {phrases.length - observed}
         {t(
-          ' 个游戏改写。模型标签只表示社区联想，不代表独占、起源或统计频率。',
+          ' 个为游戏改写。标签只表示大家想起了哪个模型，不能据此判断出处、独占性或出现频率。',
           ' game adaptations. Model labels describe community associations, not exclusive origins or measured frequency.',
         )}
       </p>
@@ -130,7 +130,7 @@ export function CatchCatalog({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('找一个熟悉的梗…', 'Find a familiar phrase…')}
+            placeholder={t('搜搜那句耳熟的八股…', 'Look up that familiar line…')}
             aria-label={t('搜索八股梗', 'Search phrases')}
           />
         </label>

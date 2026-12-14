@@ -329,7 +329,8 @@ func (events *testPoolEvents) Publish(_ context.Context, facts activities.Publis
 	return nil
 }
 
-// startLegacy constructs a pre-upgrade batch for compatibility regressions.
-func (service *Service) startLegacy(ctx context.Context, input StartInput) (*FishingBatchResult, *FishingSettlementPending, error) {
-	return service.startFishing(ctx, input, 1)
+func quotedStart(userID int64, bait string, count int, key string) StartInput {
+	unit := map[string]int{"worm": 2500, "lure": 5000, "premium": 7500}[bait]
+	total := strconv.Itoa(unit * count)
+	return StartInput{UserID: userID, Bait: bait, Count: count, ExpectedPrice: &total, IdempotencyKey: key}
 }

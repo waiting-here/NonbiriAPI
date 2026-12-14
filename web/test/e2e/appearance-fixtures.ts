@@ -1,18 +1,25 @@
 import type { Page } from './test';
 import { mockPublicConfig, mockRoleSession } from './support';
 import { loanActivity } from '../fixtures/loans';
+import appearances from '../../../internal/appearance/catalog.json' with { type: 'json' };
+import { artworkCatalog } from '../../src/shared/artwork/catalog';
 
-export const ALL_APPEARANCES = [
-  'default',
-  'celestial',
-  'wandering',
-  'heart-moment',
-  'mirrorsea',
-  'amber',
-  'elopement',
-  'heart-thief',
-  'tomorrow',
-];
+export const ALL_APPEARANCES = appearances.map(({ id }) => id);
+
+// Check the body that the fixture actually returns. The heading and panel
+// frames can be visible while their content is still loading.
+export const WORKBENCH_PAGES = [
+  ['/', 'home', '.home-checkin-status'],
+  ['/charity?tab=donations', 'donations', '.economy-donation-list[aria-busy="false"]'],
+  ['/keys', 'keys', '.api-key-summary .nb-stack strong'],
+  ['/endpoints', 'services', '.core-state--empty'],
+  ['/models', 'models', '.core-state--empty'],
+  ['/account', 'account', '.core-account-preferences'],
+  ['/activities', 'activities', '.loan-card .loan-promo'],
+  ['/rewards', 'rewards', '.reward-form input'],
+  ['/credits', 'credits', '.credit-history__table tbody tr'],
+  ['/logs', 'logs', '.log-panel [data-inspect-id]'],
+] as const;
 
 const now = 1_800_000_000;
 const pageOf = (data: unknown[]) => ({
@@ -23,7 +30,9 @@ const pageOf = (data: unknown[]) => ({
 
 export async function appearanceFixtures(page: Page, design: string, moment = 'cover:h') {
   await mockRoleSession(page, 'user', 'level6');
-  await mockPublicConfig(page, 'user');
+  await mockPublicConfig(page, 'user', {
+    artwork_r18_disabled: artworkCatalog.rating('appearance:' + design) !== 'r18',
+  });
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/appearance')
@@ -144,12 +153,13 @@ export async function appearanceFixtures(page: Page, design: string, moment = 'c
       return route.fulfill({ json: { enabled: false, revision: '1' } });
     if (path === '/api/issues')
       return route.fulfill({ json: { ...pageOf([]), projection_incomplete: false } });
-    if (path === '/api/logs')
+    if (path === '/api/logs' || path === '/api/steward/logs') {
+      const steward = path === '/api/steward/logs';
       return route.fulfill({
         json: pageOf([
           {
             id: 'req_' + 'A'.repeat(22),
-            route_kind: 'openai_chat_completions',
+            route_kind: steward ? 'charity_chat_completions' : 'openai_chat_completions',
             phase: 'handler',
             rejection_stage: null,
             rejection_reason: null,
@@ -160,20 +170,38 @@ export async function appearanceFixtures(page: Page, design: string, moment = 'c
             caller_error_code: null,
             started_at: now,
             completed_at: now + 1,
-            model: 'Saved model',
+            ...(steward
+              ? {
+                  charity_model: '[公益]海风/deepseek-flash',
+                  charity_model_id: '356',
+                  requested_streaming: true,
+                  automatic_actions: [],
+                  user_id: '7',
+                  origin_user_id: '7',
+                  origin_discord_id: '111111111111111111',
+                  origin_deleted: false,
+                  origin_unknown: false,
+                  caller_identity: {
+                    discord_nickname: 'Shared caller',
+                    discord_id: '111111111111111111',
+                  },
+                  usage_total_mismatch: false,
+                }
+              : { model: 'Saved model' }),
             attempt_count: '1',
             usage: {
-              uncached_input_tokens: '0',
+              uncached_input_tokens: '232',
               cache_write_input_tokens: '0',
-              cache_read_input_tokens: '0',
-              output_tokens: '1',
-              total_tokens: '1',
+              cache_read_input_tokens: '31744',
+              output_tokens: '4245',
+              total_tokens: '36221',
               usage_unknown: false,
-              charge: '0',
+              charge: steward ? '26.771' : '0',
             },
           },
         ]),
       });
+    }
     return route.fallback();
   });
 }

@@ -1,3 +1,4 @@
+import { createTextureUpload } from '../art-texture';
 import type { MomentExpansion } from '../moment-frame';
 import { highResolutionArt } from '../art-resolution';
 import { eyeTextures, faceCrops, profileWidth } from './eyelid';
@@ -7,6 +8,7 @@ import type { SweetCard } from './motion';
 import { sweetLayers, layerRect } from './layers';
 import type { SweetLayer, LayerRect } from './layers';
 import { createSweetEnvironment } from './environment';
+import { headRigs, headTransform, performanceAt } from './performance';
 
 export type SceneOptions = {
   highResolution?: boolean;
@@ -144,6 +146,7 @@ export async function createSweetScene(
     });
     throw new Error('renderer-unavailable');
   }
+  const uploadImage = createTextureUpload(gl);
   const textures: WebGLTexture[] = [],
     shaders: WebGLShader[] = [];
   const program = gl.createProgram(),
@@ -205,6 +208,9 @@ export async function createSweetScene(
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('shader-unavailable');
     gl.useProgram(program);
+    gl.uniform4f(gl.getUniformLocation(program, 'neck'), ...headRigs[id].neck);
+    gl.uniform4f(gl.getUniformLocation(program, 'sides'), ...headRigs[id].sides);
+    gl.uniform1f(gl.getUniformLocation(program, 'hatEdge'), id === 's-chatgpt' && !frame ? 1 : 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     const texture = (name: string, unit: number) => {
       const texture = gl.createTexture();
@@ -220,7 +226,7 @@ export async function createSweetScene(
       return texture;
     };
     texture('hero', 0);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hero);
+    uploadImage(hero);
     const face = faceCrops[id],
       scale = hero.naturalWidth / (frame?.canvas[0] ?? 1024);
     atlas.width = Math.round(face[2] * scale);
@@ -326,7 +332,7 @@ export async function createSweetScene(
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
       const image = images[i + 4]!;
       const partTexture = texture('piece', 4);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      uploadImage(image);
       image.src = '';
       drawLayers.push({
         definition,
@@ -347,6 +353,7 @@ export async function createSweetScene(
     // The half/closed bitmaps are needed only for upload, not for animation.
     half.src = closed.src = '';
   }
+  const headUniform = gl.getUniformLocation(program!, 'headPose');
   const flowUniform = gl.getUniformLocation(program!, 'flow');
   const breathUniform = gl.getUniformLocation(program!, 'breath');
   const settleUniform = gl.getUniformLocation(program!, 'settle');
@@ -383,7 +390,9 @@ export async function createSweetScene(
       if (background) output.drawImage(background, 0, 0, canvas.width, canvas.height);
       if (motion) {
         environment?.paint(output, time, canvas.width, canvas.height);
-        motionDrivers(time, drivers);
+        const pose = performanceAt(id, time);
+        gl.uniform4f(headUniform, ...headTransform(pose));
+        motionDrivers(time, drivers, headRigs[id].tempo);
         gl.uniform4f(flowUniform, drivers[0], drivers[1], drivers[2], drivers[3]);
         gl.uniform1f(breathUniform, drivers[4]);
         gl.uniform1f(settleUniform, drivers[5]);
@@ -405,7 +414,7 @@ export async function createSweetScene(
           gl.activeTexture(gl.TEXTURE4);
           gl.bindTexture(gl.TEXTURE_2D, part.texture);
           gl.uniform4f(artRectUniform, ...part.rect);
-          gl.uniform1f(blinkUniform, part.definition.rest ? blink : 0);
+          gl.uniform1f(blinkUniform, part.definition.rest ? blink + pose.lids * (1 - blink) : 0);
           gl.uniform2f(pivotUniform, ...(part.definition.rigid?.pivot ?? [0, 0]));
           const rigid = part.definition.rigid;
           gl.uniform1f(

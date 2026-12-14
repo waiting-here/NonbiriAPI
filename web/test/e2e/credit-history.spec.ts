@@ -8,10 +8,14 @@ import {
 } from './support';
 import { USER_ORIGIN } from './ports';
 
+test.use({ timezoneId: 'America/New_York' });
+
 test('credit history filters, jumps between stable pages and fits a mobile viewport', async ({
   page,
 }) => {
   await installLoopbackNetworkBoundary(page.context());
+  const now = new Date('2027-03-14T14:00:00Z');
+  await page.clock.setFixedTime(now);
   const consoleErrors = collectConsoleViolations(page);
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
@@ -31,7 +35,7 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
       asset_type: 'general',
       kind: params.has('category') ? 'charity_settle' : i === 1 ? 'donor_reward' : 'checkin_award',
       delta: params.has('category') ? '-0.007' : i === 1 ? '-2000.125' : '2.5',
-      created_at: 1_800_000_000 - offset - i,
+      created_at: now.getTime() / 1000 - offset - i - 1,
       request_id: params.has('category') ? requestID : null,
     }));
     await route.fulfill({
@@ -44,7 +48,7 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
         anchor,
         current_balance: '9000000000000.007',
         game_balance: '0',
-        server_now: 1_800_000_001,
+        server_now: now.getTime() / 1000,
       },
     });
   });
@@ -63,6 +67,25 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
   expect(queries.at(-1)?.get('anchor')).toBe(anchor);
   await page.getByRole('button', { name: '3', exact: true }).click();
   await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(15);
+
+  // Today is only 23 hours in New York. The shortcut must query immediately and drop page 3's anchor.
+  const from = String(Date.parse('2027-03-14T05:00:00Z') / 1000);
+  const to = String(Date.parse('2027-03-15T04:00:00Z') / 1000);
+  const start = page.locator('.credit-history input[type="datetime-local"]').first();
+  const today = page.getByRole('button', { name: 'Today', exact: true });
+  await today.click();
+  await expect.poll(() => queries.at(-1)?.get('from')).toBe(from);
+  expect(queries.at(-1)?.get('to')).toBe(to);
+  expect(queries.at(-1)?.get('page')).toBe('1');
+  expect(queries.at(-1)?.has('anchor')).toBe(false);
+  await expect(start).toHaveValue('2027-03-14T00:00');
+  const filtered = page.url();
+  await page.goBack();
+  await expect(start).toHaveValue('');
+  await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(15);
+  await page.goForward();
+  await expect(page).toHaveURL(filtered);
+  await expect(start).toHaveValue('2027-03-14T00:00');
   await page.getByRole('combobox', { name: 'Items per page', exact: true }).selectOption('50');
   await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(50);
   await page.getByRole('combobox', { name: 'Reason', exact: true }).selectOption('charity');
@@ -70,6 +93,21 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
   await expect.poll(() => queries.at(-1)?.get('direction')).toBe('expense');
   await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(1);
   expect(queries.at(-1)?.has('anchor')).toBe(false);
+  const combined = { from, to, category: 'charity', direction: 'expense', page_size: '50' };
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject(combined);
+  expect(Object.fromEntries(queries.at(-1)!)).toMatchObject(combined);
+  await page.reload();
+  await expect(start).toHaveValue('2027-03-14T00:00');
+  await start.clear();
+  await expect(page.getByText(/to use the edited dates/)).toBeVisible();
+  await today.click();
+  await expect(start).toHaveValue('2027-03-14T00:00');
+  await page.getByRole('button', { name: 'Clear time range' }).click();
+  await expect.poll(() => queries.at(-1)?.has('from')).toBe(false);
+  expect(queries.at(-1)?.has('to')).toBe(false);
+  expect(queries.at(-1)?.get('category')).toBe('charity');
+  expect(queries.at(-1)?.get('direction')).toBe('expense');
+  await expect(start).toHaveValue('');
   await expect(page.getByRole('link', { name: 'View request' })).toHaveAttribute(
     'href',
     `/logs?request_id=${requestID}`,
@@ -87,6 +125,10 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
     }
     const end = (await dates.last().boundingBox())!;
     const submit = (await page.getByRole('button', { name: 'Apply filters' }).boundingBox())!;
+    if (width === 390) {
+      const reason = page.getByRole('combobox', { name: 'Reason', exact: true });
+      expect((await reason.boundingBox())!.width).toBeGreaterThanOrEqual(end.width - 1);
+    }
     if (width >= 1440) {
       expect(Math.abs(submit.y - end.y)).toBeLessThanOrEqual(3);
       expect(submit.x).toBeGreaterThan(end.x + end.width);
@@ -164,6 +206,7 @@ test.describe('Shanghai steward', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1680, height: 970 });
+    await page.clock.setFixedTime(new Date('2027-01-15T17:03:00Z'));
     await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
     await mockRoleSession(page, 'user', 'level5');
     await mockPublicConfig(page, 'user');
@@ -177,7 +220,7 @@ test.describe('Shanghai steward', () => {
     const timeout = '积分记录查询超时，请稍后重试。';
     await page.route('**/api/credits/history**', async (route) => {
       requests.push(route.request().url());
-      if (requests.length === 1) {
+      if (requests.length === 2) {
         await route.fulfill({
           status: 503,
           json: { error: { code: 'service_unavailable', message: timeout } },
@@ -209,7 +252,7 @@ test.describe('Shanghai steward', () => {
       });
     });
     await page.goto(`${USER_ORIGIN}/credits`);
-    await expect(page.getByText(timeout, { exact: false })).toBeVisible();
+    await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(1);
     await expect(page.locator('.credit-history')).toContainText('Asia/Shanghai');
     const balances = page.locator('.credit-history__overview .nb-stat');
     await expect(balances).toHaveCount(3);
@@ -221,8 +264,11 @@ test.describe('Shanghai steward', () => {
     expect(new Set(tops).size).toBe(1);
     const from = page.locator('.credit-history input[type="datetime-local"]').first();
     await page.getByRole('button', { name: '近 7 天' }).click();
-    const draft = await from.inputValue();
-    expect(draft).not.toBe('');
+    await expect(page.getByText(timeout, { exact: false })).toBeVisible();
+    await expect(from).toHaveValue('2027-01-10T00:00');
+    const range = new URL(requests[1]).searchParams;
+    expect(range.get('from')).toBe(String(Date.parse('2027-01-09T16:00:00Z') / 1000));
+    expect(range.get('to')).toBe(String(Date.parse('2027-01-16T16:00:00Z') / 1000));
     if (process.env.NONBIRI_VISUAL_DIR) {
       await page.screenshot({
         path: process.env.NONBIRI_VISUAL_DIR + '/credit-history-steward-zh.png',
@@ -231,10 +277,116 @@ test.describe('Shanghai steward', () => {
     }
     await page.getByRole('button', { name: '重试', exact: true }).click();
     await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(1);
-    expect(requests).toEqual([requests[0], requests[0]]);
-    await expect(from).toHaveValue(draft);
+    await expect.poll(() => requests.length).toBe(3);
+    expect(requests[2]).toBe(requests[1]);
+    await expect(from).toHaveValue('2027-01-10T00:00');
     await expect(balances.first().locator('strong')).toHaveText('13');
     await expect(balances.last().locator('strong')).toHaveText('8');
     await expect(page.getByText(timeout, { exact: false })).toHaveCount(0);
   });
+});
+
+test('credit history keeps new rewards and unfamiliar operations while filtering related reasons', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const session = userSession('user');
+  session.user.lang = 'zh';
+  await page.route('**/api/session', (route) => route.fulfill({ json: session }));
+  await page.route('**/api/limited-activities/picture-book/wallet', (route) =>
+    route.fulfill({ json: { general: '0', sketch_paper: '2', sketch_brush: '4' } }),
+  );
+  const groups = [
+    ['site_reward', ['site_reward', 'funded_site_reward'], '站内奖励（专款）'],
+    ['redemption_code', ['redemption_code', 'funded_redemption_code'], '兑换码奖励（专款）'],
+    ['attendance', ['attendance_tier'], '签到活动达标奖励'],
+    ['fishing', ['fishing_settle', 'fishing_payout'], '垂钓：收获奖励'],
+    [
+      'blackjack',
+      ['blackjack_reserve', 'blackjack_settle', 'blackjack_release', 'blackjack_payout'],
+      '二十一点：派彩',
+    ],
+    [
+      'duel',
+      ['duel_queue_reserve', 'duel_queue_release', 'duel_session_start', 'duel_terminal'],
+      '对决：对局结算',
+    ],
+    ['ai_match', ['ai_ticket', 'ai_terminal'], 'AI 对局：结算'],
+    ['linklink', ['linklink_refund'], '连连看：退还入场费'],
+    ['rps', ['rps_refund'], '猜拳：对局退款'],
+  ] as const;
+  const queries: string[] = [];
+  await page.route('**/api/credits/history**', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const category = params.get('category') || '';
+    queries.push(category);
+    const kinds = groups.find(([key]) => key === category)?.[1] ?? [
+      'future_credit',
+      ...groups.flatMap(([, kinds]) => kinds),
+    ];
+    const data = kinds.map((kind, i) => ({
+      operation_id: 'op_' + String(i).padStart(21, '0') + 'A',
+      asset_type: 'general',
+      kind,
+      line: 1,
+      created_at: 1800000000 - i,
+      delta:
+        kind === 'future_credit'
+          ? '170141183460469231731687303715884105.727'
+          : kind.endsWith('_reserve') || kind === 'ai_ticket'
+            ? '-5'
+            : '1.001',
+      request_id: kind === 'future_credit' ? 'req_' + 'B'.repeat(21) + 'A' : null,
+    }));
+    return route.fulfill({
+      json: {
+        data,
+        page: '1',
+        page_size: 20,
+        total: String(data.length),
+        total_pages: '1',
+        anchor: data[0].operation_id,
+        current_balance: '125.125',
+        game_balance: '8',
+        server_now: 1800000001,
+      },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/credits');
+  const rows = page.locator('.credit-history__table tbody tr');
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toContainText('其他积分变动');
+  await expect(rows.first()).toContainText('+170,141,183,460,469,231,731,687,303,715,884,105.727');
+  await expect(rows.getByRole('link')).toHaveCount(0);
+  expect(
+    await page.locator('.credit-history__table').evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  if (process.env.NONBIRI_VISUAL_DIR)
+    await page.screenshot({
+      path: process.env.NONBIRI_VISUAL_DIR + '/credit-history-mixed.png',
+      fullPage: true,
+    });
+  const reason = page.getByRole('combobox', { name: '变化原因', exact: true });
+  for (const [category, kinds, label] of groups) {
+    await reason.selectOption(category);
+    await expect.poll(() => queries.at(-1)).toBe(category);
+    await expect(rows).toHaveCount(kinds.length);
+    await expect(rows.last()).toContainText(label);
+    await expect(page).toHaveURL(new RegExp('category=' + category + '(&|$)'));
+    if (category === 'site_reward') {
+      await page.reload();
+      await expect(reason).toHaveValue('site_reward');
+      await expect(rows).toHaveCount(2);
+      if (process.env.NONBIRI_VISUAL_DIR)
+        await page.screenshot({
+          path: process.env.NONBIRI_VISUAL_DIR + '/credit-history-funded.png',
+          fullPage: true,
+        });
+    }
+  }
+  guard.assertNone();
 });

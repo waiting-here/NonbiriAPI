@@ -61,7 +61,14 @@ Past periods are read-only at `GET /admin/api/games/lake-notes/periods?page=1&pa
 
 ## Recovery and data
 
-Replay lasts 24 hours and rechecks account authorization. Retry the original request after a lost response; reload state after a conflict. A server restart cancels each unfinished cast, including paused casts, and returns the bait consumed on that cast. A full stack converts the returned unit to its shop value in coins. The saved profile, collections and other inventory persist. Terminal summaries last 30 days; minimal identities needed by live replay receipts remain until those expire.
+After a lost response, retry the original request with the same key within
+24 hours. The server checks authorization again. Start, pause and resume
+return the current view of the original cast, even if another action has
+advanced it. A checkpoint retry returns the original confirmed result.
+Large receipts can be compressed without changing their contents or
+extending their lifetime. Reload state after a conflict.
+
+A server restart cancels each unfinished cast, including paused casts, and returns the bait consumed on that cast. A full stack converts the returned unit to its shop value in coins. The saved profile, collections and other inventory persist. Terminal summaries last 30 days; minimal identities needed by live replay receipts remain until those expire.
 
 Permanent `profile.collectionClaims` maps claimed location IDs to Unix timestamps. It survives temporary receipt expiry, is included in account export and is removed with the account. Adding fish later does not reset a claimed reward.
 

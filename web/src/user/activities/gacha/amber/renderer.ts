@@ -1,10 +1,10 @@
 import {
   artworkActivity,
-  displayDensity,
   graphicsLimit,
   layerDensity,
   type ArtworkPlayback,
 } from '@shared/animation/artwork-playback';
+import { createSurfaceSizer } from '../special-surface';
 import { expandMomentView, momentReferenceSize, type MomentFrame } from '../moment-frame';
 import { blinkAt, PaintCadence, eyelidProfileWidth } from '@shared/animation/illustration';
 import { highResolutionArt } from '../art-resolution';
@@ -108,7 +108,7 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
     stopped = false,
     time = 0,
     last = performance.now(),
-    painted = false;
+    paintedTime = 0;
   function lost(event: Event) {
     event.preventDefault();
     options.playback?.setFailed(true);
@@ -180,16 +180,7 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
     const mesh = createRigMesh();
     heroBuffer = makeBuffer(mesh);
     vertexCount = mesh.length / 10;
-    for (const [i, img] of [
-      background ?? hero,
-      hero,
-      closed,
-      null,
-      books,
-      boots,
-      flags,
-      lamps,
-    ].entries()) {
+    for (const [i, img] of [background, hero, closed, null, books, boots, flags, lamps].entries()) {
       const texture = gl.createTexture();
       if (!texture) throw new Error('renderer-unavailable');
       textures.push(texture);
@@ -257,6 +248,7 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
     throw error;
   }
   const timeUniform = gl.getUniformLocation(sceneProgram, 'time'),
+    heroTime = gl.getUniformLocation(heroProgram, 'time'),
     blinkUniform = gl.getUniformLocation(heroProgram, 'blink'),
     bonesUniform = gl.getUniformLocation(heroProgram, 'bones');
   const sceneAttribute = gl.getAttribLocation(sceneProgram, 'a');
@@ -265,6 +257,7 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
   const heroAttributes = ['position', 'joints', 'weights'].map((name) =>
     gl.getAttribLocation(heroProgram, name),
   );
+  const sizeSurface = createSurfaceSizer(canvas, layer, options, limits);
   const resize = () => {
     const rect = canvas.getBoundingClientRect();
     const width = Math.max(1, rect.width || canvas.width),
@@ -294,34 +287,13 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
         (height * heroBox[3]) / projectedView[3],
       ),
     );
-    const density = options.playback?.highest
-      ? displayDensity(width, height, native, limits)
-      : options.exportSize
-        ? 1
-        : Math.min(
-            window.devicePixelRatio || 1,
-            (options.landscape
-              ? 3840
-              : momentFrame
-                ? (2560 * momentFrame.canvas[0]) / momentFrame.originalRegion.width
-                : 2560) / width,
-          );
-    canvas.width = Math.round(width * density);
-    canvas.height = Math.round(height * density);
-    const sampleCap =
-      2048 * (momentFrame ? momentFrame.canvas[0] / momentFrame.originalRegion.width : 1);
-    const sampling = options.playback?.highest
-      ? displayDensity(canvas.width, canvas.height, native / density, limits, 2)
-      : options.polished && !options.exportSize
-        ? Math.min(2, sampleCap / canvas.width)
-        : 1;
-    layer.width = Math.round(canvas.width * sampling);
-    layer.height = Math.round(canvas.height * sampling);
+    const size = sizeSurface(width, height, native);
+    if (!size) return;
     gl.viewport(0, 0, layer.width, layer.height);
 
     materials?.setResolution(
-      (layer.width * heroBox[2]) / projectedView[2],
-      (layer.height * heroBox[3]) / projectedView[3],
+      (size.materialWidth * heroBox[2]) / projectedView[2],
+      (size.materialHeight * heroBox[3]) / projectedView[3],
     );
     for (const program of programs) {
       gl.useProgram(program);
@@ -329,65 +301,64 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
       gl.uniform4fv(gl.getUniformLocation(program, 'heroBox'), heroBox);
       gl.uniform1f(gl.getUniformLocation(program, 'aspect'), width / height);
     }
-    painted = false;
     cadence.reset();
-    if (options.frozenTime !== undefined) frame(performance.now());
+    if (options.frozenTime !== undefined || activity.hidden || options.paused?.()) {
+      paint(options.frozenTime ?? paintedTime);
+    }
   };
   function frame(at: number) {
-    if (stopped || options.signal?.aborted) return;
-    const paused = options.paused?.() ?? false;
-    if (!paused) time += Math.min(at - last, 100) / 1000;
-    last = at;
-    if ((!painted || !paused) && (options.frozenTime !== undefined || cadence.due(at))) {
-      const t = options.frozenTime ?? time;
-      if (materials) {
-        gl!.activeTexture(gl!.TEXTURE1);
-        uploadMaterialPlate(gl!, textures[1], materials.draw(t));
-      }
-      heroAttributes.forEach((attribute) => gl!.disableVertexAttribArray(attribute));
-      gl!.useProgram(sceneProgram);
-      gl!.bindBuffer(gl!.ARRAY_BUFFER, sceneBuffer);
-      gl!.enableVertexAttribArray(sceneAttribute);
-      gl!.vertexAttribPointer(sceneAttribute, 2, gl!.FLOAT, false, 0, 0);
-      gl!.disable(gl!.BLEND);
-      gl!.uniform1f(timeUniform, t);
-      gl!.drawArrays(gl!.TRIANGLES, 0, 6);
-      gl!.disableVertexAttribArray(sceneAttribute);
-      gl!.useProgram(heroProgram);
-      gl!.bindBuffer(gl!.ARRAY_BUFFER, heroBuffer);
-      for (const [i, attribute] of heroAttributes.entries()) {
-        gl!.enableVertexAttribArray(attribute);
-        gl!.vertexAttribPointer(attribute, i === 0 ? 2 : 4, gl!.FLOAT, false, 40, [0, 8, 24][i]);
-      }
-      gl!.uniform1f(blinkUniform, options.blink ?? blinkAt(t));
-      gl!.uniformMatrix3fv(bonesUniform, false, poseAt(t, !!materials));
-      gl!.enable(gl!.BLEND);
-      gl!.blendFuncSeparate(
-        gl!.SRC_ALPHA,
-        gl!.ONE_MINUS_SRC_ALPHA,
-        gl!.ONE,
-        gl!.ONE_MINUS_SRC_ALPHA,
-      );
-      if (!options.backgroundOnly) gl!.drawArrays(gl!.TRIANGLES, 0, vertexCount);
-      if (!options.characterOnly) {
-        heroAttributes.forEach((attribute) => gl!.disableVertexAttribArray(attribute));
-        gl!.useProgram(foregroundProgram);
-        gl!.bindBuffer(gl!.ARRAY_BUFFER, sceneBuffer);
-        gl!.enableVertexAttribArray(foregroundAttribute);
-        gl!.vertexAttribPointer(foregroundAttribute, 2, gl!.FLOAT, false, 0, 0);
-        gl!.uniform1f(foregroundTime, t);
-        gl!.drawArrays(gl!.TRIANGLES, 0, 6);
-        gl!.disableVertexAttribArray(foregroundAttribute);
-      }
-      painted = true;
-      context!.clearRect(0, 0, canvas.width, canvas.height);
-      context!.imageSmoothingQuality = 'high';
-      context!.drawImage(layer, 0, 0, canvas.width, canvas.height);
-      canvas.dataset.ready = 'true';
-      canvas.dataset.time = t.toFixed(3);
-      canvas.dataset.blink = (options.blink ?? blinkAt(t)).toFixed(3);
+    if (stopped || options.signal?.aborted || activity.hidden) return;
+    if (!options.paused?.()) {
+      time += Math.min(Math.max(0, at - last), 100) / 1000;
+      if (cadence.due(at)) paint(time);
     }
-    if (options.frozenTime === undefined && !activity.hidden) raf = requestAnimationFrame(frame);
+    last = at;
+    if (!activity.hidden) raf = requestAnimationFrame(frame);
+  }
+  // A resize clears the canvas even when playback has no scheduled frame.
+  function paint(t: number) {
+    if (materials) {
+      gl!.activeTexture(gl!.TEXTURE1);
+      uploadMaterialPlate(gl!, textures[1], materials.draw(t));
+    }
+    heroAttributes.forEach((attribute) => gl!.disableVertexAttribArray(attribute));
+    gl!.useProgram(sceneProgram);
+    gl!.bindBuffer(gl!.ARRAY_BUFFER, sceneBuffer);
+    gl!.enableVertexAttribArray(sceneAttribute);
+    gl!.vertexAttribPointer(sceneAttribute, 2, gl!.FLOAT, false, 0, 0);
+    gl!.disable(gl!.BLEND);
+    gl!.uniform1f(timeUniform, t);
+    gl!.drawArrays(gl!.TRIANGLES, 0, 6);
+    gl!.disableVertexAttribArray(sceneAttribute);
+    gl!.useProgram(heroProgram);
+    gl!.bindBuffer(gl!.ARRAY_BUFFER, heroBuffer);
+    for (const [i, attribute] of heroAttributes.entries()) {
+      gl!.enableVertexAttribArray(attribute);
+      gl!.vertexAttribPointer(attribute, i === 0 ? 2 : 4, gl!.FLOAT, false, 40, [0, 8, 24][i]);
+    }
+    gl!.uniform1f(heroTime, t);
+    gl!.uniform1f(blinkUniform, options.blink ?? blinkAt(t, 'amber'));
+    gl!.uniformMatrix3fv(bonesUniform, false, poseAt(t, !!materials));
+    gl!.enable(gl!.BLEND);
+    gl!.blendFuncSeparate(gl!.SRC_ALPHA, gl!.ONE_MINUS_SRC_ALPHA, gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
+    if (!options.backgroundOnly) gl!.drawArrays(gl!.TRIANGLES, 0, vertexCount);
+    if (!options.characterOnly) {
+      heroAttributes.forEach((attribute) => gl!.disableVertexAttribArray(attribute));
+      gl!.useProgram(foregroundProgram);
+      gl!.bindBuffer(gl!.ARRAY_BUFFER, sceneBuffer);
+      gl!.enableVertexAttribArray(foregroundAttribute);
+      gl!.vertexAttribPointer(foregroundAttribute, 2, gl!.FLOAT, false, 0, 0);
+      gl!.uniform1f(foregroundTime, t);
+      gl!.drawArrays(gl!.TRIANGLES, 0, 6);
+      gl!.disableVertexAttribArray(foregroundAttribute);
+    }
+    paintedTime = t;
+    context!.clearRect(0, 0, canvas.width, canvas.height);
+    context!.imageSmoothingQuality = 'high';
+    context!.drawImage(layer, 0, 0, canvas.width, canvas.height);
+    canvas.dataset.ready = 'true';
+    canvas.dataset.time = t.toFixed(3);
+    canvas.dataset.blink = (options.blink ?? blinkAt(t, 'amber')).toFixed(3);
   }
   function visibility() {
     cancelAnimationFrame(raf);
@@ -402,6 +373,6 @@ export async function renderAmber(canvas: HTMLCanvasElement, options: Options = 
   layer.addEventListener('webglcontextlost', lost);
   options.signal?.addEventListener('abort', dispose, { once: true });
   resize();
-  if (options.frozenTime === undefined) frame(last);
+  if (options.frozenTime === undefined && !activity.hidden) frame(last);
   return dispose;
 }

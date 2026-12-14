@@ -23,6 +23,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
+	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
@@ -428,7 +429,89 @@ func TestStationExchangeSharedWalletAndReplay(t *testing.T) {
 		t.Fatal(bought)
 	}
 
+	body["quantity"] = "1"
+	f.at = f.at.Add(24*time.Hour - time.Millisecond)
+	if f.call(t, user, "exchange", body, token, 200)["operation_id"] != value["operation_id"] {
+		t.Fatal("exchange receipt expired early")
+	}
+	f.at = f.at.Add(time.Millisecond)
+	f.call(t, user, "exchange", body, token, 409)
+	if _, err := f.service.retainReceipts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.call(t, user, "exchange", body, token, 409)
+	if err := f.store.ReadDB().QueryRow("SELECT count(*) FROM whale_haven_movements WHERE user_id=? AND reason='exchange'", user).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("exchange movements after receipt expiry=%d err=%v", n, err)
+	}
 }
+
+func TestWhaleReceiptsExpireInBatchesWithoutAnotherPlayerAction(t *testing.T) {
+	f := newStationFixture(t)
+	f.enable(t)
+	keeper := f.user(t, "keeper")
+	offline := f.user(t, "offline")
+	first := f.adopt(t, keeper, "Fin")
+	f.adopt(t, offline, "Misty")
+	if _, err := f.store.DB().Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+INSERT INTO whale_haven_receipts(user_id,key_hash,request_hash,operation_id,created_at)
+SELECT ?,randomblob(32),zeroblob(32),'test-'||i,? FROM n`, receiptBatchSize, keeper, f.at.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	count := func(want int) {
+		t.Helper()
+		var n int
+		if err := f.store.ReadDB().QueryRow("SELECT count(*) FROM whale_haven_receipts").Scan(&n); err != nil || n != want {
+			t.Fatalf("receipts=%d want %d err=%v", n, want, err)
+		}
+	}
+	f.at = f.at.Add(24*time.Hour - time.Millisecond)
+	if f.adopt(t, keeper, "Fin")["operation_id"] != first["operation_id"] {
+		t.Fatal("adoption could not replay at the end of the first day")
+	}
+	// No expired receipts should mean no wait for the writer.
+	tx, err := f.store.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	full, err := f.service.retainReceipts(ctx)
+	cancel()
+	tx.Rollback()
+	if err != nil || full {
+		t.Fatalf("idle receipt sweep full=%t err=%v", full, err)
+	}
+	count(receiptBatchSize + 2)
+
+	// Reuse an expired key before maintenance catches up. Other expired
+	// actions, even for the same player, belong to the bounded sweeper.
+	f.at = f.at.Add(time.Millisecond)
+	const token = "adopt-whale-fresh-player-house"
+	closeDoor := map[string]any{"type": "set_open", "open": false, "expected_profile_revision": "2", "expected_settings_revision": "2"}
+	fresh := f.call(t, keeper, "actions", closeDoor, token, 200)
+	if fresh["operation_id"] == first["operation_id"] {
+		t.Fatal("expired key kept the old operation")
+	}
+	count(receiptBatchSize + 2)
+	if _, err := f.store.DB().Exec("UPDATE site_config SET value='0',updated_at=? WHERE key='games_enabled'", f.at.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	sweep := func(wantFull bool, wantCount int) {
+		t.Helper()
+		full, err := f.service.retainReceipts(t.Context())
+		if err != nil || full != wantFull {
+			t.Fatalf("receipt sweep full=%t want %t err=%v", full, wantFull, err)
+		}
+		count(wantCount)
+	}
+	sweep(true, 2)
+	sweep(false, 1)
+	if f.call(t, keeper, "actions", closeDoor, token, 200)["operation_id"] != fresh["operation_id"] {
+		t.Fatal("cleanup removed the replacement receipt")
+	}
+	f.at = f.at.Add(30 * 24 * time.Hour)
+	sweep(false, 0)
+}
+
 func TestStationInteractionAwardsPersistAndRenewAtSiteMidnight(t *testing.T) {
 	f := newStationFixture(t)
 	// The fixture's site day changes at 16:00 UTC.
@@ -601,7 +684,41 @@ func TestAvailabilityHomeStatusReflectsKeeperStates(t *testing.T) {
 	}
 }
 
-func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
+func (f *stationFixture) fundWallet(t *testing.T, uid int64, asset ledger.Asset, milli int64) {
+	t.Helper()
+	tx, err := f.store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	wallet, err := ledger.UserAssetAccount(t.Context(), tx, uid, asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, err := ledger.CodedAssetAccount(t.Context(), tx, "external", asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, _ := db.GenerateOpaqueID("op_")
+	meta := ledger.Meta{OperationID: op, ActorUserID: uid, CreatedAt: f.at.Unix()}
+	var plan ledger.Plan
+	if asset == ledger.Game {
+		plan, err = ledger.NewAdminGameAdjustment(meta, wallet.ID, ext.ID, ledger.AmountFromMilli(milli), "test game fund")
+	} else {
+		plan, err = ledger.NewAdminUserAdjustment(meta, wallet.ID, ext.ID, ledger.AmountFromMilli(milli), 0, ledger.Amount{}, "test general fund")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ledger.Apply(t.Context(), tx, plan); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChazukeMixedPurchaseAndGuestFlickRecovery(t *testing.T) {
 	f := newStationFixture(t)
 	f.enable(t)
 	host := f.user(t, "host-keeper")
@@ -612,40 +729,6 @@ func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
 	guestAdopted := f.adopt(t, guest, "客鲸")
 	guestDoor := guestAdopted["social"].(map[string]any)["door"].(string)
 
-	fundWallet := func(uid int64, asset ledger.Asset, milli int64) {
-		t.Helper()
-		tx, err := f.store.DB().BeginTx(t.Context(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tx.Rollback()
-		wallet, err := ledger.UserAssetAccount(t.Context(), tx, uid, asset)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ext, err := ledger.CodedAssetAccount(t.Context(), tx, "external", asset)
-		if err != nil {
-			t.Fatal(err)
-		}
-		op, _ := db.GenerateOpaqueID("op_")
-		meta := ledger.Meta{OperationID: op, ActorUserID: uid, CreatedAt: f.at.Unix()}
-		var plan ledger.Plan
-		if asset == ledger.Game {
-			plan, err = ledger.NewAdminGameAdjustment(meta, wallet.ID, ext.ID, ledger.AmountFromMilli(milli), "test game fund")
-		} else {
-			plan, err = ledger.NewAdminUserAdjustment(meta, wallet.ID, ext.ID, ledger.AmountFromMilli(milli), 0, ledger.Amount{}, "test general fund")
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = ledger.Apply(t.Context(), tx, plan); err != nil {
-			t.Fatal(err)
-		}
-		if err = tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	// Profiles created before the new staple was introduced have no such key.
 	if _, err := f.store.DB().Exec(`UPDATE whale_haven_profiles SET snapshot=json_remove(snapshot,'$.inventory.chazuke') WHERE user_id=?`, guest); err != nil {
 		t.Fatal(err)
@@ -654,35 +737,10 @@ func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
 		t.Fatal(initial)
 	}
 
-	// Fund ONLY game wallet (50,000 game credits = 50,000,000 milli) for host: buying chazuke MUST fail with general-credit message!
-	fundWallet(host, ledger.Game, 50_000_000)
 	revHost := strconv.Itoa(int(hostAdopted["snapshot"].(map[string]any)["revision"].(float64)))
-	errResp := f.call(t, host, "actions", map[string]any{
-		"type":                       "buy_feed",
-		"feedId":                     "chazuke",
-		"quantity":                   1,
-		"expected_profile_revision":  revHost,
-		"expected_settings_revision": "2",
-	}, "chazuke-from-game-only-rejected", http.StatusConflict)
-	errMsg := errResp["error"].(map[string]any)["message"].(string)
-	if !strings.Contains(errMsg, "通用悠哉积分不足") {
-		t.Fatalf("expected general credit insufficient message, got: %v", errResp)
-	}
-
-	// Fund exact 20,000 general credits (20,000,000 milli) for guest and buy 1 chazuke + idempotent replay; buying silver_fish with 0 game credits fails with game-credit message!
-	fundWallet(guest, ledger.General, 20_000_000)
 	revGuest := strconv.Itoa(int(guestAdopted["snapshot"].(map[string]any)["revision"].(float64)))
-	errGameResp := f.call(t, guest, "actions", map[string]any{
-		"type":                       "buy_feed",
-		"feedId":                     "silver_fish",
-		"quantity":                   1,
-		"expected_profile_revision":  revGuest,
-		"expected_settings_revision": "2",
-	}, "silver-fish-from-general-only-rejected", http.StatusConflict)
-	if !strings.Contains(errGameResp["error"].(map[string]any)["message"].(string), "游戏积分不足") {
-		t.Fatalf("expected game credit insufficient message, got: %v", errGameResp)
-	}
-
+	f.fundWallet(t, guest, ledger.Game, 625_000)
+	f.fundWallet(t, guest, ledger.General, 19_374_999)
 	buyOne := map[string]any{
 		"type":                       "buy_feed",
 		"feedId":                     "chazuke",
@@ -690,13 +748,22 @@ func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
 		"expected_profile_revision":  revGuest,
 		"expected_settings_revision": "2",
 	}
+	rejected := f.call(t, guest, "actions", buyOne, "guest-buy-exact-one-chazuke", http.StatusConflict)
+	if rejected["error"].(map[string]any)["code"] != "insufficient_balance" {
+		t.Fatal(rejected)
+	}
+	before := f.call(t, guest, "profile", nil, "", 200)["snapshot"].(map[string]any)
+	if before["inventory"].(map[string]any)["chazuke"] != 0.0 || before["wallet"].(map[string]any)["generalMilli"] != "19374999" || before["wallet"].(map[string]any)["gameMilli"] != "625000" {
+		t.Fatal(before)
+	}
+	f.fundWallet(t, guest, ledger.General, 1)
 	boughtOne := f.call(t, guest, "actions", buyOne, "guest-buy-exact-one-chazuke", http.StatusOK)
 	replayOne := f.call(t, guest, "actions", buyOne, "guest-buy-exact-one-chazuke", http.StatusOK)
 	if replayOne["operation_id"] != boughtOne["operation_id"] {
 		t.Fatalf("idempotent chazuke purchase changed operation_id")
 	}
 	guestSnap := replayOne["snapshot"].(map[string]any)
-	if guestSnap["inventory"].(map[string]any)["chazuke"] != 1.0 || guestSnap["wallet"].(map[string]any)["generalMilli"] != "0" {
+	if guestSnap["inventory"].(map[string]any)["chazuke"] != 1.0 || guestSnap["wallet"].(map[string]any)["generalMilli"] != "0" || guestSnap["wallet"].(map[string]any)["gameMilli"] != "0" {
 		t.Fatalf("unexpected guest chazuke purchase state: %v", guestSnap)
 	}
 
@@ -709,12 +776,22 @@ func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
 	}
 	history, err := ledger.UserHistory(t.Context(), tx, guest, f.at.Unix(), ledger.HistoryFilter{Asset: "all", Category: "whale_haven", Page: 1, PageSize: 10})
 	tx.Rollback()
-	if err != nil || len(history.Data) != 1 || history.Data[0].Kind != ledger.KindWhaleFeedPurchase || history.Data[0].OperationID != boughtOne["operation_id"] || history.Data[0].Asset != ledger.General || history.Data[0].Delta != "-20000" {
+	if err != nil || len(history.Data) != 2 {
 		t.Fatal(history, err)
 	}
+	deltas := map[ledger.Asset]string{}
+	for _, row := range history.Data {
+		if row.Kind != ledger.KindWhaleFeedPurchase || row.OperationID != boughtOne["operation_id"] {
+			t.Fatal(row)
+		}
+		deltas[row.Asset] = row.Delta
+	}
+	if deltas[ledger.Game] != "-625" || deltas[ledger.General] != "-19375" {
+		t.Fatal(deltas)
+	}
 
-	// Fund 40,000 general credits for host, buy 2 portions of chazuke, and serve 1 portion (180g) into host's bowl.
-	fundWallet(host, ledger.General, 40_000_000)
+	f.fundWallet(t, host, ledger.General, -1234)
+	f.fundWallet(t, host, ledger.Game, 50_000_000)
 	boughtTwo := f.call(t, host, "actions", map[string]any{
 		"type":                       "buy_feed",
 		"feedId":                     "chazuke",
@@ -722,7 +799,7 @@ func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
 		"expected_profile_revision":  revHost,
 		"expected_settings_revision": "2",
 	}, "host-buy-two-chazuke-portions", http.StatusOK)["snapshot"].(map[string]any)
-	if boughtTwo["inventory"].(map[string]any)["chazuke"] != 2.0 || boughtTwo["wallet"].(map[string]any)["generalMilli"] != "0" || boughtTwo["wallet"].(map[string]any)["gameMilli"] != "50000000" {
+	if boughtTwo["inventory"].(map[string]any)["chazuke"] != 2.0 || boughtTwo["wallet"].(map[string]any)["generalMilli"] != "-1234" || boughtTwo["wallet"].(map[string]any)["gameMilli"] != "10000000" {
 		t.Fatalf("unexpected host two-portion chazuke state: %v", boughtTwo)
 	}
 
@@ -778,5 +855,82 @@ func TestChazukeGeneralWalletPurchaseAndGuestFlickRecovery(t *testing.T) {
 	if gotTrough < troughBeforeFlick+wantRecover-1e-6 || gotTrough > troughBeforeFlick+wantRecover+1e-6 {
 		t.Fatalf("chazuke flick recovery mismatch: got trough=%.6f, want %.6f (before=%.6f, eaten=%.6f, recover=%.6f)",
 			gotTrough, troughBeforeFlick+wantRecover, troughBeforeFlick, eatenByGuest, wantRecover)
+	}
+}
+
+func TestAllHavenFoodUsesAvailableWallets(t *testing.T) {
+	f := newStationFixture(t)
+	f.enable(t)
+	for _, tc := range []struct {
+		name, food            string
+		game, general         int64
+		wantGame, wantGeneral string
+	}{
+		{"rice", "silver_fish", 1, 9_999_999, "0", "0"},
+		{"token", "sweet_shrimp", 100, 25_000_000, "0", "100"},
+		{"snack", "berry_teacake", 2_990_000, 10_000, "0", "0"},
+		{"game_debt", "berry_teacake", -1, 3_000_000, "-1", "0"},
+		{"general_only", "silver_fish", 0, 10_000_000, "0", "0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			player := f.user(t, tc.name)
+			snap := f.adopt(t, player, "小鲸")["snapshot"].(map[string]any)
+			if tc.game != 0 {
+				f.fundWallet(t, player, ledger.Game, tc.game)
+			}
+			f.fundWallet(t, player, ledger.General, tc.general)
+			before := snap["inventory"].(map[string]any)[tc.food].(float64)
+			snap = f.call(t, player, "actions", map[string]any{
+				"type": "buy_feed", "feedId": tc.food, "quantity": 1,
+				"expected_profile_revision": fmt.Sprint(snap["revision"]), "expected_settings_revision": "2",
+			}, "buy-one-food-with-all-available-credits", 200)["snapshot"].(map[string]any)
+			if snap["inventory"].(map[string]any)[tc.food] != before+1 || snap["wallet"].(map[string]any)["gameMilli"] != tc.wantGame || snap["wallet"].(map[string]any)["generalMilli"] != tc.wantGeneral {
+				t.Fatal(snap)
+			}
+		})
+	}
+}
+
+func TestConcurrentHavenFoodPurchases(t *testing.T) {
+	f := newStationFixture(t)
+	f.enable(t)
+	player := f.user(t, "parallel")
+	snap := f.adopt(t, player, "小鲸")["snapshot"].(map[string]any)
+	f.fundWallet(t, player, ledger.Game, 625_000)
+	f.fundWallet(t, player, ledger.General, 39_375_000)
+	body, _ := json.Marshal(map[string]any{"type": "buy_feed", "feedId": "chazuke", "quantity": 2, "expected_profile_revision": fmt.Sprint(snap["revision"]), "expected_settings_revision": "2"})
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	for _, key := range []string{"first-two-portions-purchase", "second-two-portions-purchase"} {
+		go func() {
+			<-start
+			req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/games/whale-haven/actions", bytes.NewReader(body))
+			req.Header.Set("Idempotency-Key", key)
+			rec := httptest.NewRecorder()
+			f.routes["POST "+req.URL.Path](rec, req, resources.UserPrincipal{UserID: player})
+			results <- rec.Code
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if !(first == 200 && second == 409 || first == 409 && second == 200) {
+		t.Fatal(first, second)
+	}
+	snap = f.call(t, player, "profile", nil, "", 200)["snapshot"].(map[string]any)
+	if snap["inventory"].(map[string]any)["chazuke"] != 2.0 || snap["wallet"].(map[string]any)["gameMilli"] != "0" || snap["wallet"].(map[string]any)["generalMilli"] != "0" {
+		t.Fatal(snap)
+	}
+}
+
+func TestHavenInsufficientBalanceLanguages(t *testing.T) {
+	for _, tc := range []struct{ header, lang, message string }{
+		{"en-US", "en", "available game and general credits"},
+		{"zh-CN", "zh", "游戏积分和通用积分合计不足"},
+	} {
+		rec := httptest.NewRecorder()
+		writeFailure(httperr.WithLanguage(rec, tc.header), ledger.ErrInsufficientBalance)
+		if rec.Code != 409 || rec.Header().Get("Content-Language") != tc.lang || !strings.Contains(rec.Body.String(), tc.message) || !strings.Contains(rec.Body.String(), "insufficient_balance") {
+			t.Fatal(rec)
+		}
 	}
 }

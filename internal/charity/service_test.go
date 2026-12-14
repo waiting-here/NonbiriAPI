@@ -15,6 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/donation"
 	"github.com/waiting-here/NonbiriAPI/internal/routing"
@@ -852,11 +853,11 @@ failure_streak=?,failure_disabled=0 WHERE id=?`, eleven, one, u128Blob(t, 0), en
 	for sequence := int64(10); sequence >= 1; sequence-- {
 		claimID := mustOpaqueID(t, "clm_")
 		if _, err := tx.Exec(`INSERT INTO donation_usage_reservations(
-claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,price_actual_milli,
+claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,price_actual_milli,
 reward_actual_milli,calls_reserved,calls_actual,tokens_reserved,tokens_actual,protocol_success,
 usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin)
-VALUES(?,?,?,?,0,0,0,0,0,0,0,0,0,'committed',?,?,'upstream_failure','upstream_protocol')`, claimID, environment.donationKey, one,
-			u128Blob(t, sequence), charityTestNow, charityTestNow+sequence); err != nil {
+VALUES(?,?,?,?,0,0,0,0,0,0,0,0,0,'committed',?,?,'upstream_failure','upstream_protocol')`, claimID, environment.donationKey, donorreceipt.OrderKey(generation),
+			donationSequenceKey(t, sequence), charityTestNow, charityTestNow+sequence); err != nil {
 			t.Fatalf("seed result %d: %v", sequence, err)
 		}
 		if err := foldStreak(context.Background(), tx, environment.donationKey, generation, charityTestNow+sequence); err != nil {
@@ -1004,6 +1005,11 @@ func mustOpaqueID(t *testing.T, prefix string) string {
 		t.Fatalf("generate %s id: %v", prefix, err)
 	}
 	return id
+}
+
+func donationSequenceKey(t *testing.T, value int64) []byte {
+	t.Helper()
+	return donorreceipt.OrderKey([16]byte(u128Blob(t, value)))
 }
 
 func u128Blob(t *testing.T, value int64) []byte {

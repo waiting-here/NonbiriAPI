@@ -311,7 +311,7 @@ test('administrator saves selected image-model availability and reads the author
   }
 });
 
-test('administrator filters open welfare pools and selects the returned pool for adjustment', async ({
+test('administrator filters open welfare pools and opens the same pool for platform transfers', async ({
   browser,
 }, info) => {
   const context = await administrator(browser, true);
@@ -347,14 +347,11 @@ test('administrator filters open welfare pools and selects the returned pool for
       .getByRole('row')
       .filter({ hasText: copy.states.poolType.welfare })
       .filter({ hasText: copy.states.pool.open });
-    await row.getByRole('button', { name: copy.pools.select, exact: true }).click();
-    await expect(
-      page.getByRole('heading', {
-        name: copy.adjustment.title + ' · ' + copy.states.poolType.welfare,
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(page.getByLabel(copy.adjustment.amount, { exact: true })).toHaveValue('');
+    await row.getByRole('link', { name: copy.pools.select, exact: true }).click();
+    await expect(page).toHaveURL(/credit-fund#welfare/);
+    await expect(page.locator('#welfare')).toBeInViewport();
+    await page.getByRole('button', { name: '拨入低保池', exact: true }).click();
+    await expect(page.getByRole('dialog').locator('input[inputmode=decimal]')).toHaveValue('');
     await page.screenshot({
       path: info.outputPath('pool-filter-selection-zh-narrow.png'),
       fullPage: true,
@@ -414,13 +411,19 @@ test('administrator confirms one automatic client-rule consequence and removes t
       name,
       auto_ban: rule.auto_ban,
     });
-    const card = page.getByRole('heading', { name, exact: true }).locator('..');
+    const card = page
+      .locator('.review-rule')
+      .filter({ has: page.getByRole('heading', { name, exact: true }) });
     const deleted = page.waitForResponse(
       (value) =>
         new URL(value.url()).pathname.endsWith('/client-rules/' + rule.id) &&
         value.request().method() === 'DELETE',
     );
     await card.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click();
     expect((await deleted).ok()).toBe(true);
     await expect(page.getByRole('heading', { name, exact: true })).toHaveCount(0);
     const remaining = await read(

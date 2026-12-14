@@ -159,6 +159,7 @@ func TestLoanAtomicFailureConcurrentReplayAndDeletion(t *testing.T) {
 		t.Fatal("partial loan committed")
 	}
 	assertUserBalance(t, f.store.DB(), user, "0")
+	assertCodedBalance(t, f.store.DB(), "platform", "0")
 	var count int
 	if err := f.store.DB().QueryRow(`SELECT count(*) FROM credit_operations WHERE kind='activity_loan'`).Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)
@@ -194,6 +195,7 @@ func TestLoanAtomicFailureConcurrentReplayAndDeletion(t *testing.T) {
 		}
 	}
 	assertUserBalance(t, f.store.DB(), user, "-13000000")
+	assertCodedBalance(t, f.store.DB(), "platform", "13000000")
 	validateLedgerRecovery(t, f.store.DB())
 	tx, err := f.store.DB().Begin()
 	if err != nil {

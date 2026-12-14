@@ -2,24 +2,13 @@
 
 .nb-md {
   display: grid;
-  grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   align-items: start;
 }
 .nb-md__detail {
-  position: sticky;
-  top: 5rem;
-  max-height: calc(100dvh - 6rem);
-  overflow: auto;
-}
-@media (width < 64rem) {
-  .nb-md {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .nb-md__detail {
-    position: static;
-    max-height: none;
-  }
+  min-width: 0;
+  scroll-margin-block-start: 6rem;
 }
 
 .nb-panel {
@@ -27,7 +16,6 @@
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
   box-shadow: var(--nb-elevation-1);
-  backdrop-filter: blur(16px) saturate(1.08);
   min-width: 0;
 }
 :is(.nb-panel, .card, .core-card) :is(.nb-panel, .card, .core-card, .nb-fold:not(.nb-fold--plain)) {
@@ -159,7 +147,7 @@
 .nb-fold--plain > summary {
   padding: var(--nb-space-2) 0;
 }
-.nb-fold--plain:not(:has(.nb-fold__meta)) > summary {
+.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) {
   width: fit-content;
   max-width: 100%;
   gap: var(--nb-space-2);
@@ -167,20 +155,20 @@
   margin-inline-start: calc(-1 * var(--nb-space-2));
   border-radius: var(--nb-radius-sm);
 }
-.nb-fold--plain:not(:has(.nb-fold__meta)) .nb-fold__title {
+.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) > .nb-fold__title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--nb-space-2);
 }
-.nb-fold--plain:not(:has(.nb-fold__meta)) > summary::after {
+.nb-fold--plain > summary:not(:has(> .nb-fold__meta))::after {
   margin-left: var(--nb-space-1);
 }
 .nb-fold--plain[open] > summary {
   border-bottom: 0;
   margin-bottom: 0;
 }
-.nb-fold--plain .nb-fold__body {
+.nb-fold--plain > .nb-fold__body {
   padding: var(--nb-space-2) 0 0;
 }
 
@@ -229,17 +217,13 @@
   background-color: var(--nb-color-accent);
   background-image: var(--nb-btn-primary-bg);
   color: var(--nb-color-accent-contrast);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--nb-color-accent-contrast) 22%, transparent),
-    0 3px 12px color-mix(in srgb, var(--nb-color-accent) 28%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--nb-color-accent) 15%, transparent);
 }
 .nb-btn--primary:hover:not(:disabled) {
   background-color: var(--nb-color-accent-hover);
   background-image: var(--nb-btn-primary-hover-bg);
   color: var(--nb-color-accent-contrast);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--nb-color-accent-contrast) 28%, transparent),
-    0 5px 16px color-mix(in srgb, var(--nb-color-accent) 34%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--nb-color-accent) 15%, transparent);
 }
 .nb-btn--secondary {
   background: var(--nb-color-surface-raised);
@@ -679,8 +663,8 @@
 .nb-toggle {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--nb-space-4);
+  justify-content: flex-start;
+  gap: var(--nb-space-3);
   padding: var(--nb-space-3) 0;
   cursor: pointer;
 }
@@ -701,6 +685,7 @@
   color: var(--nb-color-text-muted);
 }
 .nb-toggle__indicator {
+  order: -1;
   appearance: none;
   flex: 0 0 auto;
   width: 2.6rem;
@@ -1382,9 +1367,12 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--nb-space-1);
   }
-  .nb-table td:is([data-cell='meta'], [data-cell='status']) :is(.status-badge, .nb-badge) {
+  .nb-table
+    td:is([data-cell='title'], [data-cell='meta'], [data-cell='status'])
+    :is(.status-badge, .nb-badge) {
     max-width: 100%;
     white-space: normal;
+    overflow-wrap: anywhere;
   }
   .nb-table td[data-cell='meta'] > * {
     min-width: 0;

@@ -20,7 +20,7 @@ func TestPurchaseAndFeedInventory(t *testing.T) {
 		t.Fatal("oversized order")
 	}
 	got := mustApply(t, s, p, Action{Type: "buy_feed", FeedID: "silver_fish", Quantity: 2})
-	if got.GameCostMilli != 20_000_000 || s.Inventory["silver_fish"] != 2 {
+	if got.FeedCostMilli != 20_000_000 || s.Inventory["silver_fish"] != 2 {
 		t.Fatal(got, s.Inventory)
 	}
 	mustApply(t, s, p, Action{Type: "use_feed", FeedID: "silver_fish"})

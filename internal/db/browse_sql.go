@@ -28,6 +28,15 @@ func init() {
 		value, err := U128FromBig(big.NewInt(n))
 		return EncodeU128(value), err
 	})
+	sqlite.MustRegisterDeterministicScalarFunction("nbi_u128_add_milli", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		total, err := sqlWideValue(args[0])
+		n, ok := args[1].(int64)
+		if err != nil || !ok || n < 0 {
+			return nil, errBrowseSQLValue
+		}
+		value, err := U128FromBig(total.Add(total, big.NewInt(n)))
+		return EncodeU128(value), err
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("nbi_u128_remaining", 4, sqlWideRemaining)
 	sqlite.MustRegisterFunction("nbi_u128_sum", &sqlite.FunctionImpl{
 		NArgs: 1, Deterministic: true,

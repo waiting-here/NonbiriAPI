@@ -120,7 +120,7 @@ for (const [language, width, theme] of [
             'operation=model_discovery&request_id=' +
             requestID,
         );
-        const panel = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+        const panel = page.getByRole('dialog').filter({ has: page.locator('.log-detail-content') });
         const accepted = panel.getByRole('status').filter({ hasText: copy.discoveryAccepted });
         await expect(accepted).toBeVisible();
         await expect(accepted).toContainText(copy.discoveryAcceptedHint);
@@ -159,13 +159,8 @@ for (const [language, width, theme] of [
             ? join(visualDir, name + '-attempt.png')
             : info.outputPath(name + '-attempt.png'),
         });
-        if (width === 390) {
-          const sheet = page
-            .getByRole('dialog')
-            .filter({ has: page.locator('.log-detail-content') });
-          await sheet.getByRole('button', { name: messages.common.close, exact: true }).click();
-          await expect(sheet).not.toBeVisible();
-        }
+        await panel.getByRole('button', { name: messages.common.close, exact: true }).click();
+        await expect(panel).not.toBeVisible();
         const operation = page.getByRole('combobox', {
           name: messages.logs.operation,
           exact: true,
@@ -230,7 +225,7 @@ for (const [language, width, theme] of [
       await expect(page.locator('.log-attempt-diagnostic')).toBeVisible();
       await expect(
         page
-          .locator('.inspection-dock, .nb-sheet:has(.log-detail-content)')
+          .locator('.nb-sheet:has(.log-detail-content)')
           .getByRole('status')
           .filter({ hasText: copy.discoveryAccepted }),
       ).toBeVisible();

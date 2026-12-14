@@ -303,7 +303,11 @@ export function shouldApplyLinkLinkReplacement(
   if (!next) return current.kind === 'summary';
   if (current.kind === 'active') {
     if (current.sessionID !== next.sessionID) return false;
-    return next.kind === 'summary' || BigInt(next.revision) > BigInt(current.revision);
+    return (
+      next.kind === 'summary' ||
+      BigInt(next.revision) > BigInt(current.revision) ||
+      (next.revision === current.revision && next.serverNow > current.serverNow)
+    );
   }
   if (next.kind === 'summary') return next.sessionID === current.sessionID;
   return next.sessionID !== current.sessionID;

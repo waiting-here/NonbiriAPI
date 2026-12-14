@@ -29,7 +29,7 @@ func TestPondBatchReturnMixedAuthorityAndCrossReplay(t *testing.T) {
 	f.random.values = []uint64{0, 0, 0, 7, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 0}
 	f.random.max = true
 	f.random.mu.Unlock()
-	batch, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: owner, Bait: "worm", Count: 10, IdempotencyKey: validTestKey(981)})
+	batch, pending, err := f.service.StartFishing(context.Background(), quotedStart(owner, "worm", 10, validTestKey(981)))
 	if err != nil || pending != nil || batch == nil {
 		t.Fatalf("mixed catch=%#v pending=%#v err=%v", batch, pending, err)
 	}
@@ -112,16 +112,16 @@ func TestPondBatchReturnFryLegacyAndPending(t *testing.T) {
 		f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_totals WHERE user_id=?`, user) != 0 {
 		t.Fatal("fry changed pond queue or either count")
 	}
-	legacy, pending, err := f.service.startLegacy(context.Background(), StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(983)})
-	if err != nil || pending != nil || legacy == nil {
-		t.Fatalf("legacy=%#v pending=%#v err=%v", legacy, pending, err)
+	legacy, err := f.service.settle(t.Context(), f.oldPaidCast(user), user, f.clock.Load(), true)
+	if err != nil || legacy == nil || legacy.RulesVersion != 1 {
+		t.Fatal(legacy, err)
 	}
-	result, err = f.service.ReturnPondBatch(context.Background(), user, legacy.BatchID)
+	result, err = f.service.ReturnPondBatch(t.Context(), user, legacy.BatchID)
 	if err != nil || len(result.Receipts) != 0 || result.Receipts == nil {
 		t.Fatalf("legacy gained eligibility: %#v %v", result, err)
 	}
 	f.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err = f.service.StartFishing(context.Background(), StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(984)})
+	_, pending, err := f.service.StartFishing(context.Background(), quotedStart(user, "worm", 1, validTestKey(984)))
 	if err != nil || pending == nil {
 		t.Fatalf("pending=%#v err=%v", pending, err)
 	}

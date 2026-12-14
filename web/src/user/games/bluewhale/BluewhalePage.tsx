@@ -2,18 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { blueWhaleRules } from '@shared/games/bluewhale';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameToolbar } from '../common/GameToolbar';
 import { GameWallets } from '../common/GameWallets';
 import { gameKeys, useGamesSnapshot } from '../common/snapshot';
-import { useUserSession } from '../../data';
+import { userKeys, useUserSession } from '../../data';
 import { GameMoney } from '../common/GameMoney';
 import { formatCentis, getBoard } from './boardModel';
+import { forgetSavedVoyage } from './savedVoyage';
+import { ClosureDetails, RuleClosureHistory } from './RuleClosureHistory';
 import { HarborLeaderboard } from './Leaderboard';
 import {
   boardKey,
   formatElapsedSeconds,
   harborState,
+  markBadgeClaimed,
+  type HarborState,
   type BoardTarget,
   sessionKey,
   VoyageRequests,
@@ -35,19 +40,27 @@ function HarborPage({ userID }: { userID: string }) {
   const { t, i18n } = useTranslation();
   const zh = i18n.resolvedLanguage?.startsWith('zh');
   const client = useQueryClient();
-  const [requests] = useState(() => new VoyageRequests(userID));
+  const [requests] = useState(
+    () =>
+      new VoyageRequests(userID, () => client.invalidateQueries({ queryKey: gameKeys.snapshot })),
+  );
   const [phase, setPhase] = useState<HarborPhase>('home');
   const hasPendingSettlement = requests.pending !== null && requests.pending.action !== 'start';
-  const paused = phase !== 'home' || hasPendingSettlement;
+  const paused = phase === 'sailing' || phase === 'settling' || hasPendingSettlement;
   const snapshot = useGamesSnapshot({ paused });
-  const queryKey = [...sessionKey, userID];
+  const [recoveryID] = useState(() => requests.recoveryID());
+  const queryKey = [...sessionKey, userID, recoveryID ?? ''];
   const latest = useQuery({
     queryKey,
-    queryFn: ({ signal }) => harborState(signal),
+    queryFn: ({ signal }) => harborState(signal, recoveryID),
     retry: false,
     refetchOnWindowFocus: !paused,
     refetchOnReconnect: !paused,
   });
+  const closedID = latest.data?.pending_closure?.id;
+  useEffect(() => {
+    if (closedID) forgetSavedVoyage(closedID);
+  }, [closedID]);
   const [target, setTarget] = useState<BoardTarget>();
   const openBoard = useCallback((selection: BoardTarget) => {
     setTarget(selection);
@@ -78,7 +91,7 @@ function HarborPage({ userID }: { userID: string }) {
   );
   const refresh = useCallback(
     (result: Voyage) => {
-      const key = [...sessionKey, userID];
+      const key = [...sessionKey, userID, recoveryID ?? ''];
       void client.cancelQueries({ queryKey: key });
       client.setQueryData(key, requests.state);
       void client.invalidateQueries({ queryKey: gameKeys.snapshot }, { cancelRefetch: false });
@@ -86,7 +99,7 @@ function HarborPage({ userID }: { userID: string }) {
         void client.invalidateQueries({ queryKey: boardKey }, { cancelRefetch: false });
       }
     },
-    [client, userID, requests],
+    [client, userID, requests, recoveryID],
   );
   useEffect(() => {
     if (latest.data !== undefined) requests.reconcile(latest.data);
@@ -99,6 +112,18 @@ function HarborPage({ userID }: { userID: string }) {
       config,
       open: snapshot.data.gamesEnabled && config.enabled && config.available,
       refresh,
+      claimBadge: async (id) => {
+        const result = await requests.claimBadge(id);
+        // A delayed badge receipt must not replace a newer ticket, or recreate
+        // a harbor cleared on sign-out. All recovery views share this honor.
+        client.setQueriesData<HarborState>(
+          { queryKey: [...sessionKey, userID] },
+          (current) => current && markBadgeClaimed(current, id),
+        );
+        void client.invalidateQueries({ queryKey: userKeys.session });
+        void client.invalidateQueries({ queryKey: ['user', 'games', 'rankings'] });
+        return result;
+      },
       openBoard,
       standing,
       notifySound: setSound,
@@ -106,7 +131,18 @@ function HarborPage({ userID }: { userID: string }) {
     };
     frame.current.harborHost = host;
     controls()?.update();
-  }, [requests, snapshot.data, latest.data, refresh, openBoard, standing, notifyPhase]);
+  }, [
+    requests,
+    snapshot.data,
+    latest.data,
+    refresh,
+    openBoard,
+    standing,
+    notifyPhase,
+    client,
+    recoveryID,
+    userID,
+  ]);
   const title = t('user.games.copy.center.bluewhale.title');
   const error = snapshot.error ?? latest.error;
   if ((!snapshot.data || latest.data === undefined) && error)
@@ -158,15 +194,19 @@ function HarborPage({ userID }: { userID: string }) {
             <GameToolbar
               sound={{ enabled: sound, toggle: () => controls()?.sound() }}
               items={[
-                {
-                  id: 'rules',
-                  icon: 'help',
-                  label: zh ? '航行手册' : 'Voyage manual (Chinese)',
-                  onClick: () => {
-                    frame.current?.scrollIntoView({ block: 'center' });
-                    controls()?.rules();
-                  },
-                },
+                ...(phase === 'home'
+                  ? [
+                      {
+                        id: 'rules',
+                        icon: 'help' as const,
+                        label: zh ? '航行手册' : 'Voyage manual (Chinese)',
+                        onClick: () => {
+                          const opener = document.activeElement;
+                          controls()?.rules(opener instanceof HTMLElement ? opener : null);
+                        },
+                      },
+                    ]
+                  : []),
                 ...(previous
                   ? [
                       {
@@ -196,14 +236,15 @@ function HarborPage({ userID }: { userID: string }) {
       />
       {!zh && (
         <p>
-          Game content in Chinese. Entry <GameMoney value={snapshot.data.bluewhale.price} /> per
-          voyage. First-time rewards are separate for each mode and challenge level. Continuing into
-          Endless or resuming a save is free. No recurring rewards.
+          Game in Chinese. Entry costs <GameMoney value={snapshot.data.bluewhale.price} /> per
+          voyage. Resuming or continuing into Endless is free. Each mode and challenge level has a
+          one-time reward. Open a badge with a red dot and press <span lang="zh">领取</span> (Claim)
+          for 10 donation credits. Your wallet balances stay the same.
         </p>
       )}
       <iframe
         ref={frame}
-        src="/assets/bluewhale/harbor.html"
+        src={'/assets/bluewhale/harbor.html?rules=' + blueWhaleRules}
         title={zh ? '溢出港战场' : 'Overflow Harbor · Chinese game'}
         allowFullScreen
         className="harbor-frame"
@@ -246,6 +287,11 @@ function HarborPage({ userID }: { userID: string }) {
               </>
             )}
           </p>
+          {previous.closure_reason === 'rules_changed' && (
+            <p>
+              <ClosureDetails voyage={previous} details={false} />
+            </p>
+          )}
           {previous.standard && (
             <p>
               {zh ? '标准四班通关' : 'Standard cleared'} ·{' '}
@@ -256,6 +302,13 @@ function HarborPage({ userID }: { userID: string }) {
           )}
         </section>
       )}
+      <RuleClosureHistory
+        userID={userID}
+        titles={titles}
+        recovered={
+          latest.data.pending_closure?.id !== previous?.id ? latest.data.pending_closure : undefined
+        }
+      />
       <HarborLeaderboard paused={paused} target={target} />
     </main>
   );

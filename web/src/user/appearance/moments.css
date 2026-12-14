@@ -203,7 +203,26 @@
   }
 }
 
-/* At narrow widths the artwork fills the viewport behind the sticky header. */
+/* The portrait is a separate layer. Keep the near bank and stage floor
+   under the shoes even when a wide cover crops off the bottom of the painting. */
+.nb-moment-backdrop[data-moment^='card:i-'] .nb-moment-backdrop__scene {
+  object-position: center 67%;
+}
+.nb-moment-backdrop[data-moment^='card:j-'] .nb-moment-backdrop__scene {
+  object-position: center 82%;
+}
+.nb-moment-backdrop:is([data-moment^='card:i-'], [data-moment^='card:j-']) .nb-moment-character {
+  --nb-moment-foot-room: 3%;
+}
+.nb-moment-backdrop:is([data-moment^='card:i-'], [data-moment^='card:j-'])
+  .nb-moment-character::before {
+  content: '';
+  position: absolute;
+  inset: 94% 20% -1%;
+  background: radial-gradient(ellipse closest-side, rgb(30 14 35 / 48%), transparent);
+}
+
+/* Outside a scrolling cover the artwork still needs room for the sticky header. */
 @media (width < 70rem) {
   html:not([data-background-view='true'])
     .nb-user-shell

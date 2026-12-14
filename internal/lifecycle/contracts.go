@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	SchemaVersion         = 42
+	SchemaVersion         = 43
 	CollectionLimit       = 10_000
 	MaxExportBytes        = 16 << 20
 	WorkerBatchLimit      = 100
@@ -37,10 +37,12 @@ var (
 	ErrClosed       = errors.New("lifecycle: closed")
 )
 
-// UserFinalAuthorizer consumes a fresh user elevation in the caller-owned
-// transaction after the outer session wrapper has established the actor.
+// UserFinalAuthorizer consumes the single-use elevation before any protected
+// work. If an export spans two transactions, the second must revalidate the
+// same session without spending the elevation again.
 type UserFinalAuthorizer interface {
 	AuthorizeFreshUser(context.Context, *sql.Tx, int64) error
+	RecheckUserSession(context.Context, *sql.Tx, int64) error
 }
 
 // AdminFinalAuthorizer revalidates the environment administrator in the

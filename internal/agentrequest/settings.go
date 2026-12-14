@@ -33,12 +33,12 @@ type settingsReader interface {
 }
 
 func loadSettings(ctx context.Context, q settingsReader) (Settings, string, error) {
-	s := defaultSettings()
+	var s Settings
 	var body, key string
 	var revision int64
 	err := q.QueryRowContext(ctx, "SELECT revision,settings_json,encrypted_key FROM agent_request_settings WHERE id=1").Scan(&revision, &body, &key)
 	if errors.Is(err, sql.ErrNoRows) {
-		return s, "", nil
+		return defaultSettings(), "", nil
 	}
 	if err != nil {
 		return s, "", err
@@ -48,8 +48,6 @@ func loadSettings(ctx context.Context, q settingsReader) (Settings, string, erro
 	}
 	s.Revision = revision
 	s.HasKey = key != ""
-	s.OutputReserveTokens = s.MaxOutputTokens
-	normalizeProvider(&s)
 	return s, key, nil
 }
 func (r *Runtime) PutSettings(ctx context.Context, in SettingsUpdate) (Settings, error) {

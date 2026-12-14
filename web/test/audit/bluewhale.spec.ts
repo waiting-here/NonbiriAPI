@@ -18,7 +18,7 @@ type Wallets = { balance: string; game_balance: string };
 test.skip(process.env.NONBIRI_MANAGEMENT_BROWSER !== '1', 'Requires the management fixture.');
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-test('a paid retired voyage records its score without qualifying for a clear', async ({
+test('a returning player claims an old honor and a paid retired voyage records no new clear', async ({
   browser,
   request,
 }) => {
@@ -85,6 +85,8 @@ test('a paid retired voyage records its score without qualifying for a clear', a
       express_first_clear_reward_a4: '0.001',
       voyage_first_clear_reward_a8: '4111',
       endless_first_clear_reward_a8: '0',
+      voyage_first_clear_reward_a17: '5117',
+      endless_first_clear_reward_a17: '0.001',
       bossrush_first_clear_reward: '550',
       escort_first_clear_reward: '1501',
     };
@@ -98,18 +100,55 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     const before = await read<Wallets>('/api/games');
     await page.reload();
     await expect(frame.locator('#terms')).toContainText(ticket);
-    await expect(frame.locator('#honors .honor')).toHaveCount(4);
+    await expect(frame.locator('#honors .honor')).toHaveCount(6);
     const visual = process.env.NONBIRI_VISUAL_DIR;
     if (visual) await page.screenshot({ path: `${visual}/whale-harbor.png` });
     await frame.locator('#honors .honor').first().click();
     await expect(frame.locator('.honor-view')).toContainText('急速航次 · 通关 A10');
-    await frame.locator('.honor-view button').click();
+    const dialog = frame.getByRole('dialog');
+    const claim = dialog.getByRole('button', { name: '领取 10 捐赠回馈', exact: true });
+    const close = dialog.getByRole('button', { name: '回到港口' });
+    await expect(claim).toHaveCount(0);
+    await close.click();
+
+    const donationCredit = async () =>
+      creditsToMilli(
+        (await read<{ user: { donation_credit: string } }>('/api/me')).user.donation_credit,
+      );
+    const creditBefore = await donationCredit();
+    const honor = frame.getByRole('button', { name: /^十王尽黯，/ });
+    await expect(honor).toHaveClass(/is-unclaimed/);
+    await honor.click();
+    await expect(claim).toBeEnabled();
+    expect(await donationCredit()).toBe(creditBefore);
+    await claim.click();
+    await expect(dialog.getByRole('status')).toContainText('+10 捐赠回馈');
+    await expect(claim).toHaveCount(0);
+    expect(await donationCredit()).toBe(creditBefore + 10_000n);
+    await expect(honor).not.toHaveClass(/is-unclaimed/);
+    expect(await read<Wallets>('/api/games')).toMatchObject({
+      balance: before.balance,
+      game_balance: before.game_balance,
+    });
+    if (visual) await page.screenshot({ path: `${visual}/whale-claim-receipt.png` });
+    await page.reload();
+    await expect(honor).toHaveAccessibleName(/已领取/);
+    await honor.click();
+    await expect(claim).toHaveCount(0);
+    await expect(dialog.getByRole('status')).toHaveText('已领取 10 捐赠回馈');
+    await close.click();
     await frame.locator('[data-mode="voyage"]').click();
     await frame.locator('#challenge').click();
+    await frame.locator('[data-challenge-page="1"]').click();
     await expect(frame.locator('[data-level="8"]')).toContainText('4111');
     if (visual) await page.screenshot({ path: `${visual}/whale-challenges.png` });
-    await frame.locator('[data-level="0"]').press('End');
-    await expect(frame.locator('[data-level="10"]')).toBeInViewport();
+    await frame.locator('[data-challenge-page="3"]').click();
+    const a20 = frame.locator('[data-level="20"]');
+    await expect(a20).toBeDisabled();
+    await expect(a20).toContainText('首通 5117 通用积分');
+    await expect(a20).toContainText('深潜 0.001 通用积分');
+    await frame.locator('[data-challenge-page="3"]').press('End');
+    await expect(a20).toBeInViewport();
     await frame.locator('[data-action="close"]').click();
     await frame.locator('[data-mode="express"]').click();
     const sailing = page.waitForResponse(
@@ -119,6 +158,12 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await frame.locator('#start').click();
     const started = await sailing;
     expect(started.status()).toBe(200);
+    expect(new URL(started.url()).search).toBe('?rules=3');
+    expect(started.request().postDataJSON()).toEqual({
+      mode: 'express',
+      challenge: 0,
+      expected_price: ticket,
+    });
     const session = await read<Voyage>(base + '/session');
     expect(session).toMatchObject({ mode: 'express', status: 'playing' });
     const after = await read<Wallets>('/api/games');
@@ -142,10 +187,15 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     const local = await page.evaluate(() =>
       JSON.parse(sessionStorage.getItem('nb.bluewhale.voyage') ?? 'null'),
     );
-    expect(local).toMatchObject({ id: session.id, body: { commands: expect.stringMatching(/.+/) } });
+    expect(local).toMatchObject({
+      id: session.id,
+      body: { commands: expect.stringMatching(/.+/) },
+    });
     const savedCommands = Buffer.from(local.body.commands, 'base64');
 
-    const stateRead = page.waitForResponse((res) => new URL(res.url()).pathname === base + '/state');
+    const stateRead = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === base + '/state',
+    );
     await page.reload();
     expect(await (await stateRead).json()).toMatchObject({
       current: { id: session.id, mode: session.mode, seed: session.seed, status: 'playing' },
@@ -154,6 +204,11 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await frame.locator('#start').click();
     await expect(frame.locator('#hud')).toBeVisible();
     await frame.locator('#pause').click();
+    await frame.getByRole('button', { name: '进阶词条', exact: true }).click();
+    await expect(frame.locator('.voyage-rules [aria-current] b')).toHaveText('A0');
+    await frame.locator('[data-challenge-page="3"]').click();
+    await expect(frame.locator('.voyage-rules li').last()).toContainText('生命上限');
+    await frame.getByRole('button', { name: '回到暂停菜单' }).click();
     await frame.locator('[data-action="leave"]').click();
     const returning = page.waitForResponse(
       (res) =>
@@ -163,6 +218,7 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await frame.locator('[data-action="retire"]').click();
     const settled = await returning;
     expect(settled.status()).toBe(200);
+    expect(new URL(settled.url()).search).toBe('?segment=0&rules=3');
     expect(settled.request().postDataJSON()).toMatchObject({
       retired: true,
       commands: expect.stringMatching(/.+/),
@@ -181,6 +237,9 @@ test('a paid retired voyage records its score without qualifying for a clear', a
     await expect(page.locator('#harbor-last')).toContainText(
       'Express A0 · Returned to harbor · ' + receipt.score + ' points',
     );
+    const history = page.getByRole('region', { name: 'Voyage receipts' });
+    await history.getByText('Rule change history', { exact: true }).click();
+    await expect(history).toContainText('No voyages ended because of a rule change');
     const boards = page.locator('#game-rankings');
     await expect(boards).toContainText('No qualifying runs match these filters.');
     await expect(boards.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio')).toHaveCount(
@@ -209,7 +268,13 @@ test('a paid retired voyage records its score without qualifying for a clear', a
           const active = await read<Voyage | null>(base + '/session');
           if (active?.status === 'playing') {
             const res = await context.request.post(
-              fixture.user_url + base + '/sessions/' + active.id + '/abandon',
+              fixture.user_url +
+                base +
+                '/sessions/' +
+                active.id +
+                '/abandon?segment=' +
+                (active.segment ?? 0) +
+                '&rules=3',
               { headers: { Origin: fixture.user_url, 'Idempotency-Key': randomUUID() }, data: {} },
             );
             expect(res.status(), await res.text()).toBe(200);

@@ -155,18 +155,22 @@ describe('independent donation and model grants', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('offers model creation without first requiring model list access', async () => {
-    const policy = defaultStewardPermissions(1);
-    policy.permissions['charity.create'] = true;
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-    await renderWithProviders(
-      <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
-      { station: 'user', role: 'level5', route: '/steward?charity_section=models' },
-    );
-    expect(screen.getByRole('button', { name: 'Create charity model' })).toBeEnabled();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
+  it.each(['/steward?tab=charity', '/steward?charity_section=models'])(
+    'opens the model editor for a steward with only creation access at %s',
+    async (route) => {
+      const policy = defaultStewardPermissions(1);
+      policy.permissions['charity.create'] = true;
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      await renderWithProviders(
+        <CharityManagement frame="steward" accountId="1" actorLevel={5} permissions={policy} />,
+        { station: 'user', role: 'level5', route },
+      );
+      expect(screen.getByRole('button', { name: 'Create charity model' })).toBeEnabled();
+      expect(screen.queryByText(/You do not have this permission yet/)).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });
 
 const managedKey = (overrides: Partial<ManagedDonationKey> = {}): ManagedDonationKey => ({
@@ -401,31 +405,28 @@ describe('donation review result copy', () => {
     ['steward', 'zh', 'approve', '批准'],
     ['steward', 'zh', 'reject', '驳回'],
     ['steward', 'zh', 'force_reject', '强制驳回'],
-  ] as const)(
-    'shows %s %s %s with the reason',
-    async (frame, locale, decision, expected) => {
-      installDonationFetch({
-        ...approvedDonation(
-          managedKey({
-            charity_state: decision === 'approve' ? 'available' : 'ended',
-            ended_reason: decision === 'approve' ? null : 'terminated',
-          }),
-        ),
-        status: decision === 'approve' ? 'approved' : 'rejected',
-        review_result: { decision, reason: 'Review finding', reviewed_at: 10 },
-      });
-      await renderWithProviders(<SessionBackedManagement frame={frame} />, {
-        station: frame === 'admin' ? 'admin' : 'user',
-        role: frame === 'admin' ? 'admin' : 'level6',
-        locale,
-        route: '/?charity_section=donations&donation_id=1',
-      });
-      const label = await screen.findByText(locale === 'zh' ? '审核结果' : 'Review', {
-        selector: 'dt',
-      });
-      expect(label.nextElementSibling).toHaveTextContent(`${expected} · Review finding ·`);
-    },
-  );
+  ] as const)('shows %s %s %s with the reason', async (frame, locale, decision, expected) => {
+    installDonationFetch({
+      ...approvedDonation(
+        managedKey({
+          charity_state: decision === 'approve' ? 'available' : 'ended',
+          ended_reason: decision === 'approve' ? null : 'terminated',
+        }),
+      ),
+      status: decision === 'approve' ? 'approved' : 'rejected',
+      review_result: { decision, reason: 'Review finding', reviewed_at: 10 },
+    });
+    await renderWithProviders(<SessionBackedManagement frame={frame} />, {
+      station: frame === 'admin' ? 'admin' : 'user',
+      role: frame === 'admin' ? 'admin' : 'level6',
+      locale,
+      route: '/?charity_section=donations&donation_id=1',
+    });
+    const label = await screen.findByText(locale === 'zh' ? '审核结果' : 'Review', {
+      selector: 'dt',
+    });
+    expect(label.nextElementSibling).toHaveTextContent(`${expected} · Review finding ·`);
+  });
 });
 
 describe('donation review source context', () => {
@@ -500,6 +501,11 @@ describe('donation review source context', () => {
     },
   );
 });
+
+async function modelSettingsEditor() {
+  expect(await screen.findByRole('heading', { name: '[公益]provider/model' })).toBeVisible();
+  return within(screen.getByRole('tabpanel', { name: /Model settings & pricing|模型设置与定价/ }));
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -657,8 +663,7 @@ describe('CharityManagement corrective controls', () => {
         route: '/charity?charity_section=models&charity_model=1',
       });
       await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-      const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-      const editor = within(heading.closest('.card') as HTMLElement);
+      const editor = await modelSettingsEditor();
       await view.user.click(editor.getByRole('button', { name: 'Choose a template or reference' }));
       await view.user.click(editor.getByText('Price templates', { selector: 'strong' }));
       if (flow === 'template undo') {
@@ -1479,11 +1484,8 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-    const card = heading.closest('.card');
-    if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
-    const editor = within(card);
-    const discountPercent = editor.getByLabelText(/Discount percentage/);
+    const editor = await modelSettingsEditor();
+    const discountPercent = editor.getByLabelText(/Percentage of full price to charge/);
     const discountDetails = discountPercent.closest('details');
     fireEvent.change(discountPercent, { target: { value: '101' } });
     expect(discountDetails).toHaveAttribute('open');
@@ -1665,10 +1667,7 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(
         await screen.findByRole('tab', { name: /Model settings & pricing|模型设置与定价/ }),
       );
-      const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-      const card = heading.closest('.card');
-      if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
-      const editor = within(card);
+      const editor = await modelSettingsEditor();
       if (fixture.frame === 'steward') {
         expect(editor.getByLabelText('关联有效时长（秒）')).toBeInTheDocument();
       }
@@ -1772,7 +1771,7 @@ describe('CharityManagement corrective controls', () => {
     expect(screen.getByRole('checkbox', { name: 'L5' })).toBeChecked();
     await view.user.click(screen.getByRole('button', { name: 'Clear all levels' }));
     expect(
-      screen.getByText('No ordinary user can call this model (including level 6 users).'),
+      screen.getByText('No user level has access at the moment, including level 6.'),
     ).toBeVisible();
     await view.user.click(screen.getByRole('checkbox', { name: 'L2' }));
     await view.user.click(screen.getByRole('checkbox', { name: 'L5' }));
@@ -1877,10 +1876,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-    const card = heading.closest('.card');
-    if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
-    const editor = within(card);
+    const editor = await modelSettingsEditor();
     const textarea = editor.getByLabelText('Public description (plain text, optional)');
     await view.user.click(editor.getByRole('radio', { name: 'Always wait for the full reply' }));
     fireEvent.change(textarea, { target: { value: 'submitted' } });
@@ -1973,10 +1969,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and bindings' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-    const card = heading.closest('.card');
-    if (!(card instanceof HTMLElement)) throw new Error('Expected model editor card.');
-    const editor = within(card);
+    const editor = await modelSettingsEditor();
     const text = editor.getByLabelText('Public description (plain text, optional)');
     fireEvent.change(text, { target: { value: 'first save' } });
     await view.user.click(editor.getByRole('button', { name: /^Save model / }));
@@ -2045,11 +2038,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(await screen.findByRole('tab', { name: 'Charity models and sources' }));
     await view.user.click(await screen.findByRole('button', { name: 'Manage' }));
     await view.user.click(await screen.findByRole('tab', { name: 'Model settings & pricing' }));
-    const heading = await screen.findByRole('heading', { name: '[公益]provider/model' });
-    const editorCard = heading.closest('.card');
-    if (!(editorCard instanceof HTMLElement))
-      throw new Error('Expected steward model editor card.');
-    const editor = within(editorCard);
+    const editor = await modelSettingsEditor();
     expect(editor.getByRole('checkbox', { name: 'L1' })).not.toBeChecked();
     expect(editor.getByRole('checkbox', { name: 'L2' })).toBeChecked();
     expect(editor.getByRole('checkbox', { name: 'L5' })).toBeChecked();
@@ -2181,13 +2170,13 @@ describe('CharityManagement candidate key shortcuts', () => {
       await screen.findByRole('heading', { name: 'Manage donated key #11' });
       const save = await screen.findByRole('button', { name: 'Save key limits' });
       expect(save).toBeEnabled();
-      expect(screen.getByRole('button', { name: 'Add 1 connections' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Add 1 connection' })).toBeDisabled();
       await view.user.click(screen.getByRole('button', { name: 'Return to model list' }));
       await waitFor(() =>
         expect(picker.getByRole('checkbox', { name: /shortcut-model/ })).toBeEnabled(),
       );
       expect(picker.getByRole('checkbox', { name: /shortcut-model/ })).toBeChecked();
-      expect(screen.getByRole('button', { name: 'Add 1 connections' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Add 1 connection' })).toBeEnabled();
       if (frame === 'steward') {
         expect(requests).toContain(prefix + '/donations/1/keys/11?charity_model_id=1');
         expect(requests).not.toContain(prefix + '/donations/1');
@@ -2353,6 +2342,7 @@ it.each(['approve', 'reject'] as const)(
     const capabilityLost = vi.fn();
     let completed = false;
     let failQueue = true;
+    let nextSignal: AbortSignal | null | undefined;
     let writes = 0;
     let finishWrite!: () => void;
     const writeGate = new Promise<void>((resolve) => {
@@ -2374,6 +2364,13 @@ it.each(['approve', 'reject'] as const)(
         const url = new URL(String(input), 'https://example.test');
         if (url.pathname.endsWith('/time-context')) return jsonResponse(siteTimeContext);
         if (url.pathname === '/api/steward/donations') {
+          if (url.searchParams.get('review_status') === 'any_pending') {
+            nextSignal = init?.signal;
+            await new Promise<void>((resolve) =>
+              nextSignal?.addEventListener('abort', () => resolve()),
+            );
+            return jsonResponse(numberedPage([], url));
+          }
           return completed && failQueue
             ? error(503, 'unavailable')
             : jsonResponse(numberedPage(completed ? [] : [donationSummary(current)], url));
@@ -2461,8 +2458,12 @@ it.each(['approve', 'reject'] as const)(
       'This donation has already been reviewed. Return to the pending queue.',
     );
     expect(screen.getByText('Review saved.')).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Open next pending donation' }));
+    await waitFor(() => expect(nextSignal?.aborted).toBe(false));
     await view.user.click(screen.getByRole('button', { name: 'Return to list' }));
     await screen.findByRole('heading', { name: 'No donations' });
+    expect(nextSignal?.aborted).toBe(true);
+    expect(screen.getByRole('button', { name: 'Open next pending donation' })).toBeEnabled();
     expect(screen.getByText('Review saved.')).toBeVisible();
     expect(screen.getByText('Review saved.').closest('.nb-md')).toBeNull();
     expect(view.container.querySelector('.charity-donations__panes.nb-md')).toBeNull();

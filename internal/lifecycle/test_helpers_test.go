@@ -16,19 +16,27 @@ import (
 )
 
 type testFinalAuth struct {
-	userErr       error
-	adminErr      error
-	freshAdminErr error
-	mu            sync.Mutex
-	userCalls     int
-	adminCalls    int
-	freshCalls    int
+	userErr        error
+	adminErr       error
+	freshAdminErr  error
+	mu             sync.Mutex
+	freshUserCalls int
+	sessionChecks  int
+	adminCalls     int
+	freshCalls     int
 }
 
 func (auth *testFinalAuth) AuthorizeFreshUser(_ context.Context, _ *sql.Tx, _ int64) error {
 	auth.mu.Lock()
 	defer auth.mu.Unlock()
-	auth.userCalls++
+	auth.freshUserCalls++
+	return auth.userErr
+}
+
+func (auth *testFinalAuth) RecheckUserSession(_ context.Context, _ *sql.Tx, _ int64) error {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	auth.sessionChecks++
 	return auth.userErr
 }
 
@@ -162,8 +170,10 @@ func (adapter *testExportAdapter) ExportDonations(_ context.Context, tx *sql.Tx,
 	return adapter.donations, adapter.record("donations", tx)
 }
 
-func (adapter *testExportAdapter) ExportCharity(_ context.Context, tx *sql.Tx, _ ExportRequest) (CharityExport, error) {
-	return adapter.charity, adapter.record("charity", tx)
+func (adapter *testExportAdapter) PrepareCharity(_ context.Context, _ *sql.Tx, _ ExportRequest) (FinishCharityExport, error) {
+	return func(_ context.Context, tx *sql.Tx) (CharityExport, error) {
+		return adapter.charity, adapter.record("charity", tx)
+	}, nil
 }
 
 func (adapter *testExportAdapter) ExportFishing(_ context.Context, tx *sql.Tx, _ ExportRequest) (FishingExport, ExportFinalizer, error) {
@@ -424,7 +434,10 @@ func newLifecycleTestFixture(t *testing.T, now int64) *lifecycleTestFixture {
 			RequestAdaptation:  noopRetention("request_adaptation"),
 			Continuity:         noopRetention("continuity"),
 			CharityRouting:     noopRetention("charity_routing"),
-			Governance:         noopRetention("governance"),
+			Inactivity:         noopRetention("inactivity"),
+			ImageActivity:      noopRetention("image_activity"),
+			LakeNotes:          noopRetention("lake_notes"),
+			Gacha:              noopRetention("gacha"),
 			Sessions:           noopRetention("sessions"), RequestLogs: noopRetention("request_logs"), Audits: noopRetention("audits"),
 			Observability: noopRetention("observability"), RiskAudit: noopRetention("risk_audit"),
 			Issues: noopRetention("issues"), Fishing: noopRetention("fishing"), LinkLink: noopRetention("linklink"),

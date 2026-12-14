@@ -1,18 +1,22 @@
 # Direct inference
 
-This contract describes the current source. Check the instance's deployed build
-before using newly added configuration behavior. All routes use the existing
-CallerKey, ownership, model selection, outbound protection, cancellation,
-accounting and log rules in the [HTTP contract](api-contract.md).
+Call the user site with a [site API key](../README.md#connect-a-client).
+Read `GET /v1/models` for the names currently available to that account,
+then choose the [HTTP operation](#http-operations) your client sends.
+For example, a model that supports embeddings alone cannot answer a chat request.
 
-New or edited service and donation submissions authorize the selected protocol's
-complete service set. Existing grants and approved donations keep their saved
-scope until explicitly edited. On endpoint creation, omitting `native_services` selects the defaults for that connector type.
-At model binding, choose the upstream native services to use. New bindings start
-with all currently authorized services selected, while edits preserve the saved
-subset. At least one retained service must serve the target model through the
-existing routing matrix; extra authorized services may remain selected.
-See [service connections](service-connections.md) for setup and atomic review.
+When configuring a model, check three separate choices.
+
+| Choice | Effect |
+| --- | --- |
+| [Endpoint protocol](#connector-selection) | Determines how the gateway talks to the provider. An API request that creates an endpoint without `native_services` uses the connector defaults in the table below. |
+| Key or donation authorization | New and edited submissions in the web interface grant the chosen protocol's full service set. Existing grants and approved donations keep their saved scope until explicitly changed. |
+| Model binding | Select the authorized services this source should use. For a new OpenAI-family binding, the web form preselects Chat Completions where applicable. Choose Responses, embeddings or other services as needed. Edits start from the saved selection. |
+
+At least one selected service must support the model through the routing matrix.
+Other authorized services can stay selected. See [connection examples](service-connections.md)
+and the [wire contract](api-contract.md) for ownership, model selection,
+outbound protection, cancellation, accounting and log rules.
 
 ## Connector selection
 

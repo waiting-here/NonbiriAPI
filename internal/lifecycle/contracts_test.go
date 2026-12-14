@@ -8,7 +8,7 @@ import (
 )
 
 func TestFrozenBoundsAndHeldObjectKinds(t *testing.T) {
-	if SchemaVersion != 42 || CollectionLimit != 10_000 || MaxExportBytes != 16<<20 || WorkerBatchLimit != 100 {
+	if SchemaVersion != 43 || CollectionLimit != 10_000 || MaxExportBytes != 16<<20 || WorkerBatchLimit != 100 {
 		t.Fatalf("frozen bounds changed: schema=%d collection=%d bytes=%d batch=%d",
 			SchemaVersion, CollectionLimit, MaxExportBytes, WorkerBatchLimit)
 	}
@@ -69,7 +69,8 @@ func TestExportEndpointAndDonationSchemasAreClosed(t *testing.T) {
 	assertClosedJSONKeys(t, testLakeNotesExport(), "rules_id", "profile_revision", "profile", "casts", "entries", "exchanges")
 	assertClosedJSONKeys(t, ImageTaskExport{}, "id", "status", "n", "created_at", "dispatched_at", "completed_at", "billing_state", "charge", "refund", "actual_images")
 	assertClosedJSONKeys(t, LimitedActivityExport{}, "wallet", "exchanges")
-	assertClosedJSONKeys(t, InactivityExport{}, "activity", "runs")
+	assertClosedJSONKeys(t, InactivityExport{}, "activity", "runs", "participation")
+	assertClosedJSONKeys(t, ParticipationDayExport{}, "date", "sources")
 	assertClosedJSONKeys(t, LoanExport{}, "loan_id", "operation_id", "created_at", "principal", "a", "b", "nominal", "disbursed", "fee", "repayment", "interest", "general_before", "general_after", "game_before", "game_after")
 	assertClosedJSONKeys(t, OnboardingExport{}, "game_key", "task_key", "award", "completed_at", "operation_id")
 	assertClosedJSONKeys(t, OnboardingHoldExport{}, "id", "game_key", "task_key", "created_at")

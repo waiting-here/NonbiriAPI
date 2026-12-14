@@ -16,10 +16,10 @@ export function ArtworkPolicyProvider({
   return <ArtworkPolicyContext value={value}>{children}</ArtworkPolicyContext>;
 }
 export function ConfiguredArtworkPolicy({
-  path = '/api/config',
+  path,
   children,
 }: {
-  path?: string;
+  path?: '/admin/api/config';
   children: ReactNode;
 }) {
   const config = usePublicConfig(true, path);

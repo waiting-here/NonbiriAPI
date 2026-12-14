@@ -2,7 +2,6 @@ package db
 
 import (
 	"database/sql"
-	"errors"
 	"strings"
 	"testing"
 
@@ -68,27 +67,12 @@ func TestEndpointKeyDeletionUsesHistoryIndexes(t *testing.T) {
 	assertEndpointKeyDeletionIndexes(t, database)
 }
 
-func schema33Fixture(t *testing.T) (string, *secret.Vault, *Store) {
+func restoreSchema33LayoutForTest(t *testing.T, database *sql.DB) {
 	t.Helper()
-	path, vault := bootstrapTestPath(t, "schema33.sqlite"), bootstrapTestVault(t)
-	store, err := Open(path, vault)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	restoreSchema35ForTest(t, store)
 	for _, index := range endpointKeyHistoryIndexes {
-		hostileMustExec(t, store.DB(), "DROP INDEX "+index)
+		hostileMustExec(t, database, "DROP INDEX "+index)
 	}
-	hostileMustExec(t, store.DB(), "DROP TRIGGER discovery_run_version_guard")
-	hostileMustExec(t, store.DB(), previousDiscoveryRunGuardSQL)
-	hostileMustExec(t, store.DB(), "DROP VIEW charity_model_catalog")
-	hostileMustExec(t, store.DB(), previousCharityCatalogSQL)
-	hostileMustExec(t, store.DB(), "UPDATE schema_state SET version=33 WHERE id=1")
-	if hash, err := SchemaManifestHash(t.Context(), store.DB()); err != nil || hash != fixtureddl.Schema33ManifestHash {
-		t.Fatalf("fixture does not match the published schema33: %s, %v", hash, err)
-	}
-	return path, vault, store
+	assertRetainedManifest(t, database, fixtureddl.Schema33ManifestHash)
 }
 
 func seedEndpointKeyHistory(t *testing.T, database *sql.DB, vault *secret.Vault, marker byte) int64 {
@@ -144,32 +128,6 @@ func endpointKeyHistoryDigests(t *testing.T, database *sql.DB) map[string]intera
 		}
 	}
 	return interactionTableDigests(t, database, selected)
-}
-
-func TestExactStartupRejectsUnknownOrModifiedHistoricalSources(t *testing.T) {
-	for _, change := range []string{
-		"UPDATE schema_state SET version=36", "UPDATE schema_state SET version=32",
-		"DROP INDEX idx_users_created", "CREATE INDEX unexpected_index ON users(username)",
-	} {
-		t.Run(change, func(t *testing.T) {
-			path, vault, source := schema33Fixture(t)
-			hostileMustExec(t, source.DB(), change)
-			if err := source.Close(); err != nil {
-				t.Fatal(err)
-			}
-			before := snapshotBootstrapSources(t, path)
-			store, err := Open(path, vault)
-			if store != nil {
-				store.Close()
-				t.Fatal("unrecognized source accepted")
-			}
-			var startup *StartupError
-			if !errors.As(err, &startup) || startup.Kind != StartupSchemaMismatch {
-				t.Fatalf("unexpected source rejection: %v", err)
-			}
-			assertBootstrapSourcesUnchanged(t, path, before)
-		})
-	}
 }
 
 func TestRetentionDeletionUsesReverseIndexes(t *testing.T) {

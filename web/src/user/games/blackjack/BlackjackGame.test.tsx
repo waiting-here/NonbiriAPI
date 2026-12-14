@@ -6,7 +6,7 @@ import { renderWithProviders } from '../../../../test/unit/support';
 import { gamesSnapshotWire } from '../common/testFixtures';
 import { BlackjackGame } from './BlackjackGame';
 import { blackjackKeys } from './api';
-import { blackjackWire, tableID } from './testFixtures';
+import { blackjackWire, tableID, entryID } from './testFixtures';
 
 const json = (body: unknown, status = 200) =>
   new Response(status === 204 ? null : JSON.stringify(body), {
@@ -14,14 +14,29 @@ const json = (body: unknown, status = 200) =>
     headers: { 'content-type': 'application/json' },
   });
 function install(home = blackjackWire()) {
-  const state = { home, requests: [] as { url: string; init?: RequestInit }[], failAction: false };
+  const state = {
+    home,
+    requests: [] as { url: string; init?: RequestInit }[],
+    failAction: false,
+    failEmote: false,
+    failSnapshot: false,
+  };
   const snapshot = gamesSnapshotWire();
   snapshot.blackjack.enabled = true;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       state.requests.push({ url, init });
-      if (url === '/api/games') return json(snapshot);
+      if (url === '/api/games') {
+        if (state.failSnapshot) throw new TypeError('wallet unavailable');
+        return json(snapshot);
+      }
+      if (url.endsWith('/queue'))
+        return json({ id: entryID, position: '1', state: 'waiting' }, 201);
+      if (url.endsWith('/emotes') && state.failEmote) {
+        state.failEmote = false;
+        throw new TypeError('emote response lost');
+      }
       if (url === '/api/games/blackjack/state') return json(state.home);
       if (url.endsWith('/actions')) {
         if (state.failAction) {
@@ -137,6 +152,50 @@ describe('blackjack public state and simultaneous controls', () => {
     );
   });
 
+  it('does not block a hand on a lost emote and keeps the original emote identity', async () => {
+    const server = install();
+    server.failEmote = true;
+    const view = await renderWithProviders(<BlackjackGame />, {
+      station: 'user',
+      route: '/games/blackjack',
+      role: 'user',
+    });
+    const group = await screen.findByRole('group', { name: 'Preset emotes' });
+    await view.user.click(within(group).getAllByRole('button')[0]);
+    const retry = await screen.findByRole('button', { name: 'Confirm previous emote' });
+    await view.user.click(screen.getByRole('button', { name: 'Stand' }));
+    await waitFor(() => expect(server.requests.some((r) => r.url.endsWith('/actions'))).toBe(true));
+    await view.user.click(retry);
+    const keys = server.requests
+      .filter((r) => r.url.endsWith('/emotes'))
+      .map((r) => new Headers(r.init?.headers).get('Idempotency-Key'));
+    expect(keys).toEqual([expect.any(String), keys[0]]);
+  });
+  it('retries a missing snapshot without losing the stake or claiming closure', async () => {
+    const server = install(blackjackWire('seating', null));
+    server.failSnapshot = true;
+    const view = await renderWithProviders(<BlackjackGame />, {
+      station: 'user',
+      route: '/games/blackjack',
+      role: 'user',
+    });
+    const stake = await screen.findByRole('textbox', { name: 'Base stake' });
+    const join = screen.getByRole('button', { name: 'Join queue' });
+    expect(join).toBeDisabled();
+    fireEvent.change(stake, { target: { value: '2,000.00' } });
+    server.failSnapshot = false;
+    await view.user.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(join).toBeEnabled());
+    for (const value of ['2,00', '2,000.0000', '2.000,00', '2 000']) {
+      fireEvent.change(stake, { target: { value } });
+      expect(join).toBeDisabled();
+    }
+    fireEvent.change(stake, { target: { value: '2,000.000' } });
+    await view.user.click(join);
+    const request = server.requests.find((r) => r.url.endsWith('/queue'));
+    expect(JSON.parse(String(request?.init?.body)).stake).toBe('2000');
+  });
+
   it('blocks a second intent after a lost response and retries with the same key and body', async () => {
     const server = install();
     server.failAction = true;
@@ -200,6 +259,7 @@ describe('blackjack public state and simultaneous controls', () => {
     });
     const results = await screen.findByRole('region', { name: 'Settlement details' });
     expect(results).toHaveTextContent('9,700');
+    expect(results).toHaveTextContent('Hand change after stake4,700');
     expect(results).toHaveTextContent('Platform fee');
     expect(screen.queryByRole('img', { name: 'Dealer hole card' })).not.toBeInTheDocument();
     await view.user.click(screen.getByRole('button', { name: 'History' }));
@@ -314,7 +374,9 @@ describe('blackjack public state and simultaneous controls', () => {
     const old: Partial<typeof home.config> = { ...home.config };
     delete old.quick_stakes;
     expect(() => blackjackState({ ...home, config: old })).toThrow();
-    expect(blackjackState({ ...home, config: { ...old, quick_stakes: [] } }).config.quick_stakes).toEqual([]);
+    expect(
+      blackjackState({ ...home, config: { ...old, quick_stakes: [] } }).config.quick_stakes,
+    ).toEqual([]);
     for (const quick_stakes of [null, '1000', ['1000', '1000'], ['10000', '1000'], ['1001']]) {
       expect(() => blackjackState({ ...home, config: { ...home.config, quick_stakes } })).toThrow();
     }

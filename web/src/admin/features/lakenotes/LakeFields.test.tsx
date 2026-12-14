@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { lakeDraft, lakeWire } from './LakeFields';
+import { lakeDraft, lakeWire } from './settings';
 import { directions, type LakeSettings } from '@shared/lakenotes/api';
 
 it('keeps daily caps in their source units, including fractional credits, zero, and unlimited', () => {

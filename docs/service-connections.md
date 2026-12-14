@@ -1,13 +1,20 @@
 # Services, endpoints and keys
 
-A service groups upstream endpoints and saved keys. Each endpoint names a
-complete base URL and protocol. New or edited submissions
-explicitly authorize that protocol's complete native-service set. Grouping entries
-does not authorize a credential at another destination.
-The same key can be used by several endpoints within its own service without
-re-entering its secret. Users select each destination explicitly. Other services
-cannot read, select or reference that key. API routes retain their existing
-connection and credential names.
+## What goes where
+
+| If you have… | Put it here |
+| --- | --- |
+| A provider address and key | Add them in **My services → Services**. The endpoint stores the protocol and address. The service owns the key. |
+| The same key for two protocols | Keep both endpoints in one service and explicitly authorize that key at each destination. A different service cannot reuse it. |
+| A second provider for an existing model | Choose **Add to existing model** if one client name should route to both providers. Otherwise save a separate name. |
+| A site API key | Enter it in the [client](../README.md#connect-a-client). It authenticates you to the site. |
+
+The HTTP API uses `connection` for a service and `credential` for its saved
+provider key. The web form grants the selected protocol's full service set on
+new or edited submissions. The [model binding](#configure-entries-and-models)
+chooses which of those operations a particular model can use.
+See [key changes and donations](#key-changes-and-donations) before rotating a
+shared key.
 
 Connection lists show the primary entry's address and note. Search includes the
 name and note of the connection and the addresses and notes of all its entries.
@@ -21,10 +28,11 @@ name, and selects OpenAI-compatible. More keys can be added before saving.
 Protocol selection, mainstream presets and special list formats remain available
 under advanced setup. The form submits the full service set for each protocol;
 finer service choices are made when configuring model bindings.
-Choose **Add and fetch models** once to run the required steps. These remain separate authorized API
-operations: if a later step fails, already-created resources stay available.
-Resolve an unknown response with the retained request before resuming the next
-step; do not create a second service to retry.
+Choose **Add and fetch models**. A new service with one entry and one key
+is saved in a single transaction. Fetching the model list happens after the
+commit. Retry discovery on the same service if the upstream is unavailable.
+Multiple entries or keys and reused credentials keep their individual steps.
+Recover a missing response with the retained operation before continuing.
 
 After saving, the service opens its model lists. A single endpoint and key are
 selected automatically. Multiple endpoints and keys have explicit selectors;
@@ -32,6 +40,12 @@ each endpoint/key pair has its own fetched and manual model lists. A preset can
 supply model mappings. Donation starts with the selected
 entry, and the donor chooses the keys and authorized lifetime to share. Existing
 entry IDs and credentials remain editable through the same connection workspace.
+
+The model preview shows the client name, service, masked key and original
+upstream model. If `my/chat` exists, a second selection suggests a new
+editable name such as `my/chat-2`. Choose the existing model only when
+those sources should serve the same call. Review the current and proposed
+sources together. Renaming the client model keeps the upstream name intact.
 
 ## Configure entries and models
 
@@ -293,6 +307,23 @@ allow purging the credential across its service. Adding
 a key via `POST /api/connections/{id}/keys` creates the credential and attaches
 up to 128 selected protocol entries (creating default pair-scoped discovery sources unless
 disabled) in a single atomic operation.
+
+## Single-entry setup
+
+`POST /api/connections/setup` accepts an `Idempotency-Key` and the following
+JSON fields on the authenticated user station.
+
+| Field | Meaning |
+|---|---|
+| `name` | The service name. |
+| `endpoint` | Normal entry creation body without `connection_id`. |
+| `key` | New `secret`, `ownership_confirmed: true` and optional enablement, limits and queue settings. The grant uses the entry's native services. Omit credential, source and service references. |
+| `discovery_source` | Omit for the connector default, use `null` to turn off discovery, or specify `base_url` and `list_format`. |
+
+A successful write returns 201 and `{endpoint, key}` with the normal safe
+entry and grant projections. Its operation receipt uses the `connection` stage
+and includes the connection, entry, credential and grant IDs. A failed
+transaction leaves none of them behind.
 
 ## API families
 

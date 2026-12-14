@@ -8,6 +8,7 @@ import {
   type SiteConfigCatalogEntry,
 } from '../../src/admin/features/operations/core';
 import {
+  adminEconomyKeys,
   normalizeActiveCounts,
   normalizeGamesConfig,
   type ActiveCounts,
@@ -705,7 +706,7 @@ describe('authoritative site-config frontend', () => {
     expect(
       within(amountDetails).getByText('credits', { selector: '.nb-affix__unit' }),
     ).toBeVisible();
-    expect(screen.getByText('Human-readable duration: 1h 1m 1s')).toBeVisible();
+    expect(screen.getByText('Equivalent to 1h 1m 1s')).toBeVisible();
 
     const amountInput = screen.getByLabelText('Check-in credit threshold');
     expect(amountInput).toHaveAttribute('min', '0');
@@ -1007,14 +1008,23 @@ const initialGameConfig: GamesConfig = {
     express_first_clear_reward_a1: '200',
     express_first_clear_reward_a4: '600',
     express_first_clear_reward_a8: '1000',
+    express_first_clear_reward_a11: '1000',
+    express_first_clear_reward_a14: '1000',
+    express_first_clear_reward_a17: '1000',
     voyage_first_clear_reward: '5000',
     voyage_first_clear_reward_a1: '1000',
     voyage_first_clear_reward_a4: '3000',
     voyage_first_clear_reward_a8: '5000',
+    voyage_first_clear_reward_a11: '5000',
+    voyage_first_clear_reward_a14: '5000',
+    voyage_first_clear_reward_a17: '5000',
     endless_first_clear_reward: '1000',
     endless_first_clear_reward_a1: '200',
     endless_first_clear_reward_a4: '600',
     endless_first_clear_reward_a8: '1000',
+    endless_first_clear_reward_a11: '1000',
+    endless_first_clear_reward_a14: '1000',
+    endless_first_clear_reward_a17: '1000',
     bossrush_first_clear_reward: '500',
     escort_first_clear_reward: '1500',
   },
@@ -1179,6 +1189,53 @@ function installGameServer(options: { rejectPatch?: boolean } = {}) {
 }
 
 describe('standalone Admin Games feature', () => {
+  test('discards against a newer clean revision and merges later conflicting edits without saving', async () => {
+    const server = installGameServer();
+    const { user, queryClient } = await renderWithProviders(
+      <AdminSessionFixture>
+        <GamesPage />
+      </AdminSessionFixture>,
+      { station: 'admin', locale: 'en', role: 'admin' },
+    );
+    const showFishing = () => screen.findByRole('button', { name: 'Fishing Game settings' });
+    const search = await screen.findByRole('searchbox', { name: 'Find a game or setting' });
+    fireEvent.change(search, { target: { value: 'rewards' } });
+    expect(screen.getByRole('switch', { name: /Enable Blue Whale/ })).toBeVisible();
+    fireEvent.change(search, { target: { value: 'fees' } });
+    await user.click(await showFishing());
+    const update = async (revision: string, amount: string) => {
+      server.state.revision = revision;
+      server.state.fishing.bait_prices.worm = amount;
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: adminEconomyKeys.games });
+      });
+    };
+    await update('8', '3.125');
+    const worm = screen.getByLabelText('Worm bait');
+    await waitFor(() => expect(worm).toHaveValue(3.125));
+    fireEvent.change(worm, { target: { value: '4' } });
+    await user.click(screen.getByRole('button', { name: /Discard edits made to/ }));
+    await user.click(await showFishing());
+    expect(screen.getByLabelText('Worm bait')).toHaveValue(3.125);
+
+    await user.click(screen.getByRole('switch', { name: 'Enable Blackjack' }));
+    fireEvent.change(screen.getByLabelText('Worm bait'), { target: { value: '5' } });
+    await update('9', '4.001');
+    const merge = await screen.findByRole('button', {
+      name: 'Merge, use live values for conflicts',
+    });
+    expect(screen.getByRole('button', { name: 'Save all changes' })).toBeDisabled();
+    await user.click(merge);
+    expect(server.patches).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Save game configuration' }));
+    await waitFor(() => expect(server.patches).toHaveLength(1));
+    expect(server.patches[0]).toMatchObject({
+      expected_revision: '9',
+      fishing: { bait_prices: { worm: '4.001' } },
+      blackjack: { enabled: true },
+    });
+  });
+
   test('keeps game switches visible and preserves draft settings while reporting drawer errors', async () => {
     const server = installGameServer();
     const rendered = await renderWithProviders(
@@ -1444,6 +1501,17 @@ describe('standalone Admin Games feature', () => {
     await rendered.user.click(screen.getByRole('button', { name: 'Fishing Game settings' }));
     expect(screen.getByLabelText('Worm bait')).toBeEnabled();
     expect(screen.getByLabelText('Worm bait')).toHaveValue(3);
+  });
+
+  test('lists all occupied queues including both AI challenge modes', () => {
+    const queues = [
+      ['rps', 'quick', 'standard', 'deathmatch'],
+      ['bidding', 'tier1', 'tier2', 'tier3', 'ai'],
+      ['likes', 'quick', 'standard'],
+      ['blackjack', 'table'],
+      ['gwent', 'standard', 'ai'],
+    ].flatMap(([game, ...modes]) => modes.map((mode) => ({ game, mode, count: '1' })));
+    expect(normalizeActiveCounts({ games: [], queues }).queues).toEqual(queues);
   });
 
   test('strictly rejects stale or malformed config and active-count DTOs', () => {

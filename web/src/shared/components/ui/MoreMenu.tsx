@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button, Menu, MenuItem, MenuSection, MenuTrigger, Separator } from 'react-aria-components';
 import { AnchoredSurface } from '../OverlaySurface';
 
@@ -141,9 +141,64 @@ export function DisclosureMenu({
   className?: string;
   children: ReactNode;
 }) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const node = disclosure.current;
+    if (!open || !node) return;
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && !node.contains(event.target)) node.open = false;
+    };
+    const closeWithEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !node.open || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      node.open = false;
+      node.querySelector('summary')?.focus({ preventScroll: true });
+    };
+    document.addEventListener('pointerdown', closeOutside, true);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', closeWithEscape, true);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true);
+      document.removeEventListener('focusin', closeOutside);
+      document.removeEventListener('keydown', closeWithEscape, true);
+    };
+  }, [open]);
   return (
-    <details className={`nb-more${className ? ` ${className}` : ''}`}>
-      <summary className="nb-btn nb-btn--secondary nb-btn--sm">{label}</summary>
+    <details
+      ref={disclosure}
+      className={`nb-more${className ? ` ${className}` : ''}`}
+      onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest('a[download]')) {
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
+        }
+      }}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary
+        className="nb-btn nb-btn--secondary nb-btn--sm"
+        onClick={(event) => {
+          const node = disclosure.current;
+          const menu = node?.querySelector<HTMLElement>('.nb-more__menu');
+          if (!node || !menu || node.open) return;
+          // The native toggle event runs after painting. Place the open menu
+          // in the same frame so the first choice never jumps under a tap.
+          event.preventDefault();
+          node.open = true;
+          const { top, bottom } = node.getBoundingClientRect();
+          const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+          const above = top - header;
+          const below = window.innerHeight - bottom;
+          const required = menu.offsetHeight + 12;
+          node.toggleAttribute('data-above', above >= required || above > below);
+          if (Math.max(above, below) < required)
+            menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }}
+      >
+        {label}
+      </summary>
       <div className="nb-more__menu">{children}</div>
     </details>
   );

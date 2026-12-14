@@ -146,8 +146,10 @@ for (const you of [0, 1]) {
       page.getByRole('button', { name: `Your thirteen cards ${suit} K (13)`, exact: true }),
     ).toContainText(symbol);
     await page.getByRole('button', { name: 'Rules', exact: true }).click();
-    await expect(page.getByRole('dialog')).toContainText('red side bids with hearts');
-    await expect(page.getByRole('dialog')).toContainText('black side bids with spades');
+    await expect(page.getByRole('dialog')).toContainText(
+      'Red bids hearts ♥ for diamond ♦ rewards.',
+    );
+    await expect(page.getByRole('dialog')).toContainText('Black bids spades ♠ for club ♣ rewards.');
     errors.assertNone();
   });
 }

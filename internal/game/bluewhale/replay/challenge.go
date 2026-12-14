@@ -26,83 +26,14 @@ func (r *Run) loseHealth(damage float64) {
 	lost := min(hp, math.Round(damage*10))
 	r.HP = (hp - lost) / 10
 	if r.Challenge >= 10 {
-		r.MaxHp = (math.Round(r.MaxHp*10) - math.Round(lost/10)) / 10
+		// Carry hundredths between hits so splitting a hit cannot change wear.
+		wear := r.WearRemainder + int(lost)*choose(r.Challenge >= 20, 2, 1)
+		tenths := (wear + 5) / 10
+		r.WearRemainder = wear - 10*tenths
+		r.MaxHp = (math.Round(r.MaxHp*10) - float64(tenths)) / 10
 	}
 	if r.HP <= 0 {
 		r.Phase = "lost"
-	}
-}
-func (r *Run) absorb(f *Foe, amount float64) (float64, bool) {
-	if f.Exposed > 0 {
-		amount *= 1.25
-	}
-	before := f.HP
-	blocked := min(amount, f.Shield)
-	if blocked > 0 {
-		f.Shield -= blocked
-		if f.Shield <= 0 {
-			f.Frenzy = 12
-			r.effect("callout", f.Point, 1, "#ff9874", "破盾 · 狂暴！", f.Point)
-		}
-	}
-	f.HP -= amount - blocked
-	half := !f.HalfReached && (f.data.boss || f.data.elite) && before > f.MaxHp*.5 && f.HP > 0 && f.HP <= f.MaxHp*.5
-	if half {
-		f.HalfReached = true
-		if r.Challenge >= 8 {
-			f.Shield = f.MaxHp - f.HP
-			r.effect("callout", f.Point, 1, "#74f1ff", "半血护盾！", f.Point)
-		}
-	}
-	return amount, half
-}
-func drawDistrict(seed uint32, minute, current int) int {
-	x := seed + uint32(minute)*0x9e3779b9
-	x = (x ^ (x >> 16)) * 0x21f0aaad
-	x = (x ^ (x >> 15)) * 0x735a2d97
-	roll := float64(x^(x>>15)) / 4294967296
-	if current < 0 {
-		return int(roll * 4)
-	}
-	return (current + 1 + int(roll*3)) % 4
-}
-func district(p Point) int {
-	x, y := p.X-worldW/2, p.Y-worldH/2
-	if x*x+y*y <= 148*148 {
-		return -1
-	}
-	return choose(x >= 0, 1, 0) + choose(y >= 0, 2, 0)
-}
-func (r *Run) tickDanger() {
-	if r.Challenge < 5 {
-		return
-	}
-	zone := r.DangerZone
-	if minute := r.ticks / 3600; minute > r.TideMinute {
-		r.TideMinute = minute
-		r.DangerZone = r.NextZone
-		r.NextZone = drawDistrict(r.Seed, minute+1, r.DangerZone)
-	}
-	if zone < 0 {
-		return
-	}
-	if !r.crossed && district(r.Player) == zone {
-		r.TideDamage += 2 * dt
-		if damage := math.Floor(r.TideDamage + 1e-8); damage > 0 {
-			r.TideDamage -= damage
-			r.loseHealth(damage)
-		}
-	}
-	for _, f := range r.Foes {
-		if f.HP <= 0 || district(f.Point) != zone {
-			continue
-		}
-		heal := f.MaxHp * .0025 * dt
-		if f.data.boss && f.Shield > 0 {
-			f.Shield = min(f.MaxHp-f.HP, f.Shield+heal)
-		} else {
-			f.HP = min(f.MaxHp-f.Shield, f.HP+heal)
-		}
 	}
 }
 
@@ -116,7 +47,8 @@ type inkPool struct {
 
 const stride = (worldW + 13) / 14
 
-func cell(p Point) int { return int(p.Y/14)*stride + int(p.X/14) }
+func cellIndex(n float64) int { return int(math.Floor((n + positionEpsilon) / 14)) }
+func cell(p Point) int        { return cellIndex(p.Y)*stride + cellIndex(p.X) }
 func (r *Run) traceInk(a, b Point) {
 	n := int(math.Ceil(distance(a, b) / 7))
 	if n == 0 {
@@ -124,7 +56,7 @@ func (r *Run) traceInk(a, b Point) {
 	}
 	for i := 0; i <= n; i++ {
 		x, y := a.X+(b.X-a.X)*float64(i)/float64(n), a.Y+(b.Y-a.Y)*float64(i)/float64(n)
-		col, row := int(x/14), int(y/14)
+		col, row := cellIndex(x), cellIndex(y)
 		for j := max(0, row-1); j <= row+1 && j*14 < worldH; j++ {
 			for k := max(0, col-1); k <= col+1 && k < stride; k++ {
 				dx, dy := float64(k*14+7)-x, float64(j*14+7)-y
@@ -166,7 +98,7 @@ func (r *Run) addInk(n float64) {
 		r.loseHealth(damage)
 	}
 }
-func (r *Run) tickInk() {
+func (r *Run) tickInk(dt float64) {
 	if len(r.InkCells) == 0 && len(r.InkPools) == 0 && r.InkLoad == 0 {
 		return
 	}

@@ -1,4 +1,4 @@
-import { eyelidShader } from '@shared/animation/illustration';
+import { portraitGlance } from '../portrait-glance';
 
 export const walkingShader = `
 precision highp float;
@@ -6,7 +6,7 @@ varying vec2 uv;
 uniform sampler2D scenery, art, closed, lids, companion, rig, environment, pendant;
 uniform vec4 view, heroBox, cloudBox, leftEye, rightEye;
 uniform float time, blink, night, characterOnly, backgroundOnly, characterPlate, cloudFront, pendantAngle;
-${eyelidShader}
+${portraitGlance}
 vec4 over(vec4 base,vec4 top){
  float a=top.a+base.a*(1.-top.a);
  return vec4((top.rgb*top.a+base.rgb*base.a*(1.-top.a))/max(.00001,a),a);
@@ -25,12 +25,24 @@ vec2 displacement(vec2 q){
 }
 vec4 heroColor(vec2 q){
  if(q.x<0.||q.x>1.||q.y<0.||q.y>1.)return vec4(0.);
- vec2 source=q;
- // Relax the inverse lookup to keep curled free edges stable at gust extremes.
- for(int i=0;i<8;i++)source=mix(source,q-displacement(source),.75);
- vec4 color=texture2D(art,source);
- color=eyelid(source,leftEye,.125,color);
- color=eyelid(source,rightEye,.625,color);
+ vec4 color;
+ if(q.y*portraitSize.y<271.){
+   // Spot the little cloud before the double blink. The head follows,
+   // with the collar, strap and hand held at their painted contacts.
+   float t=mod(time,17.6);
+   float glance=gesture(t,vec4(5.62,6.03,7.14,7.63));
+   float turn=gesture(t,vec4(5.92,6.88,7.38,8.61));
+   vec2 source=headSource(q,vec2(453.,261.),vec4(230.,352.,574.,763.),vec2(239.,271.),
+                          turn,-.036,vec2(-2.4,1.2));
+   color=portraitEyes(source,vec2(-1.6,1.1)*glance);
+ }else{
+   vec2 source=q;
+   // The rig's only remaining displacement is the bounded ribcage.
+   if(q.x>.30&&q.x<.53&&q.y>.19&&q.y<.40){
+     for(int i=0;i<8;i++)source=mix(source,q-displacement(source),.75);
+   }
+   color=texture2D(art,source);
+ }
  vec2 pivot=vec2(655.,547.);
  vec2 local=q*vec2(1024.,1536.)-pivot;
  float a=pendantAngle;

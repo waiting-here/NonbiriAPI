@@ -112,6 +112,9 @@ func serveScans(repository *Repository, action string, actor Actor, w http.Respo
 	case "scan_create":
 		var input ScanInput
 		err = decodeBody(w, r, &input)
+		if err == nil && input.ScanKind != "" && input.ScanKind != "client_hits" {
+			err = ErrInvalid
+		}
 		if err == nil {
 			output, err = repository.CreateScan(ctx, actor, input)
 		}
@@ -123,12 +126,17 @@ func serveScans(repository *Repository, action string, actor Actor, w http.Respo
 			Items []ClientScan `json:"items"`
 		}{items}
 	case "scan_get":
-		output, err = repository.GetScan(ctx, actor, r.PathValue("id"))
+		var scan ClientScan
+		scan, err = repository.GetScan(ctx, actor, r.PathValue("id"))
+		if err == nil && scan.ScanKind != "client_hits" {
+			err = ErrInvalid
+		}
+		output = scan
 	case "scan_cancel":
 		var input struct{}
 		err = decodeBody(w, r, &input)
 		if err == nil {
-			output, err = repository.CancelScan(ctx, actor, r.PathValue("id"))
+			output, err = repository.cancelScan(ctx, actor, r.PathValue("id"), true)
 		}
 	case "scan_results":
 		page, e := intQuery(q, "page", 1)

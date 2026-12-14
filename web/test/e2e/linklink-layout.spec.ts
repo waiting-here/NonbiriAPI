@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test, type Page } from './test';
-import { mockPublicConfig, mockRoleSession } from './support';
+import { mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 
@@ -79,6 +79,15 @@ const VIEWPORTS: readonly ViewportFixture[] = [
     theme: 'light',
     density: 'compact',
     fontSize: 'large',
+  },
+  {
+    name: 'desktop-1265-short',
+    width: 1265,
+    height: 712,
+    language: 'zh',
+    theme: 'dark',
+    density: 'comfortable',
+    fontSize: 'default',
   },
   {
     name: 'desktop-1440-light-default',
@@ -240,6 +249,18 @@ async function signedIn(
     if (!localStorage.getItem('nb.font-size')) localStorage.setItem('nb.font-size', fontSize);
   }, initial);
   await mockRoleSession(page, 'user', role);
+  if (role === 'user') {
+    const profile = userSession('user');
+    profile.user.lang = initial.language;
+    await page.route(USER_ORIGIN + '/api/session', (route) => route.fulfill({ json: profile }));
+    await page.route(USER_ORIGIN + '/api/me', (route) => {
+      if (route.request().method() === 'PATCH') {
+        expect(route.request().headers()['x-expected-user-id']).toBe(profile.user.id);
+        profile.user.lang = route.request().postDataJSON().lang;
+      }
+      return route.fulfill({ json: profile });
+    });
+  }
   await mockPublicConfig(page, 'user');
 }
 
@@ -291,7 +312,7 @@ async function applyViewport(
     document.documentElement.dataset.density = density;
     document.documentElement.dataset.fontSize = fontSize;
   }, fixture);
-  const expectedBackground = fixture.theme === 'dark' ? 'rgb(9, 14, 30)' : 'rgb(238, 244, 255)';
+  const expectedBackground = fixture.theme === 'dark' ? 'rgb(12, 28, 34)' : 'rgb(242, 246, 245)';
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
     .toBe(expectedBackground);
@@ -753,6 +774,14 @@ for (const spec of ['6x8', '8x8', '10x10'] as const) {
       await applyViewport(page, viewport);
       const metrics = await readBoardMetrics(page, rows, cols);
       assertBoardMetrics(metrics, cols);
+      if (viewport.name === 'desktop-1265-short') {
+        await page
+          .locator('.linklink-active')
+          .evaluate((node) => node.scrollIntoView({ block: 'start' }));
+        await expect(page.locator('.linklink-status')).toBeInViewport({ ratio: 1 });
+        await expect(page.locator('.linklink-board')).toBeInViewport({ ratio: 1 });
+        await expect(page.locator('.linklink-abandon')).toBeInViewport({ ratio: 1 });
+      }
       writeGeometryEvidence(`${spec}:${viewport.name}`, metrics);
       if (viewport.width === 390) await screenshot(page, spec, viewport.name);
     }

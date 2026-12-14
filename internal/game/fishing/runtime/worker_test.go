@@ -13,9 +13,7 @@ func TestFishingWorkerExhaustionRecoverAndACK(t *testing.T) {
 	fixture := newGameFixture(t, &scriptedSource{})
 	userID := fixture.seedUser("worker", fixtureFunding)
 	fixture.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := fixture.service.startLegacy(context.Background(), StartInput{
-		UserID: userID, Bait: string(fishing.BaitWorm), Count: 1, IdempotencyKey: validTestKey(200),
-	})
+	_, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, string(fishing.BaitWorm), 1, validTestKey(200)))
 	if err != nil || pending == nil || pending.NextAttemptAt == nil || pending.RetryExhausted {
 		t.Fatalf("initial pending = (%#v,%v)", pending, err)
 	}
@@ -72,7 +70,7 @@ func TestFishingWorkerExhaustionRecoverAndACK(t *testing.T) {
 		t.Fatalf("successful manual recovery = (%#v,%#v,%v)", result, stillPending, err)
 	}
 	var terminalOperation string
-	if err = fixture.database.QueryRow(`SELECT id FROM credit_operations WHERE kind='fishing_settle' AND source_id=?`, pending.BatchID).Scan(&terminalOperation); err != nil {
+	if err = fixture.database.QueryRow(`SELECT id FROM credit_operations WHERE kind='fishing_payout' AND source_id=?`, pending.BatchID).Scan(&terminalOperation); err != nil {
 		t.Fatal(err)
 	}
 	if terminalOperation != operationID {
@@ -96,7 +94,7 @@ func TestFishingWorkerExhaustionRecoverAndACK(t *testing.T) {
 	if err != nil || state.Unrevealed != nil || state.SettlementPending != nil || state.HasMoreUnrevealed {
 		t.Fatalf("state after ACK = (%#v,%v)", state, err)
 	}
-	second, secondPending, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: string(fishing.BaitLure), Count: 1, IdempotencyKey: validTestKey(203)})
+	second, secondPending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, string(fishing.BaitLure), 1, validTestKey(203)))
 	if err != nil || secondPending != nil || second == nil {
 		t.Fatalf("new start after ACK = (%#v,%#v,%v)", second, secondPending, err)
 	}
@@ -106,7 +104,7 @@ func TestSettlementWorkerAndAuthorityRaceConverges(t *testing.T) {
 	fixture := newGameFixture(t, &scriptedSource{})
 	userID := fixture.seedUser("race", fixtureFunding)
 	fixture.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 10, IdempotencyKey: validTestKey(210)})
+	_, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 10, validTestKey(210)))
 	if err != nil || pending == nil {
 		t.Fatalf("pending = (%#v,%v)", pending, err)
 	}
@@ -157,7 +155,7 @@ func TestSettlementWorkerAndAuthorityRaceConverges(t *testing.T) {
 	if err != nil || result == nil || authorityPending != nil {
 		t.Fatalf("race authority = (%#v,%#v,%v)", result, authorityPending, err)
 	}
-	if fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_settle' AND source_id=?`, pending.BatchID) != 1 {
+	if fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='fishing_payout' AND source_id=?`, pending.BatchID) != 1 {
 		t.Fatal("race wrote more than one settlement")
 	}
 }
@@ -166,7 +164,7 @@ func TestRecoverBeforeListenFailsClosedWhenRetryCheckpointCannotPersist(t *testi
 	fixture := newGameFixture(t, &scriptedSource{})
 	userID := fixture.seedUser("recovery-checkpoint", fixtureFunding)
 	fixture.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(220)})
+	_, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(220)))
 	if err != nil || pending == nil || pending.NextAttemptAt == nil {
 		t.Fatalf("pending = (%#v,%v)", pending, err)
 	}
@@ -198,7 +196,7 @@ func TestRecoverBeforeListenFailsClosedWhenCheckpointCASMakesNoProgress(t *testi
 	fixture := newGameFixture(t, &scriptedSource{})
 	userID := fixture.seedUser("recovery-checkpoint-cas", fixtureFunding)
 	fixture.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(221)})
+	_, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(221)))
 	if err != nil || pending == nil || pending.NextAttemptAt == nil {
 		t.Fatalf("pending = (%#v,%v)", pending, err)
 	}

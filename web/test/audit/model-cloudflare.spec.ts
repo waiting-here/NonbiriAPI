@@ -226,7 +226,7 @@ test('personal models default on and retain a changed setting after a real revis
       .getByRole('button', { name: 'Create model', exact: true })
       .click();
     await page
-      .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+      .getByRole('radio', { name: 'Custom name and sources', exact: true })
       .locator('xpath=ancestor::label[1]')
       .click();
     await openAdvancedSettings(page, true);

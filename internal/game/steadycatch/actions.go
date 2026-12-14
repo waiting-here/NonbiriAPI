@@ -128,7 +128,7 @@ func (s *Service) Start(ctx context.Context, user int64, key string) (View, erro
 	if err != nil {
 		return View{}, err
 	}
-	if err = useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: user, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err = useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: user, At: now, Kind: useractivity.SteadyCatch, Fresh: true}); err != nil {
 		return View{}, err
 	}
 	receipt, _ := json.Marshal(struct {
@@ -212,6 +212,11 @@ func (s *Service) Control(ctx context.Context, identity Identity, id string, c C
 	if err != nil {
 		return View{}, err
 	}
+	// A duplicate control returns the whole result. It must expire along
+	// with the result even when the retention worker has not run yet.
+	if r.TerminalAt != nil && *r.TerminalAt <= now-retentionSeconds {
+		return View{}, ErrNotFound
+	}
 	if err = s.authorizeExisting(ctx, tx, r, identity, "controls"); err != nil {
 		return View{}, err
 	}
@@ -225,6 +230,9 @@ func (s *Service) Control(ctx context.Context, identity Identity, id string, c C
 	previous := r.Revision
 	r.Revision++
 	r.LastHash = digest[:]
+	// Idle clients also send every tick. Only an actual input or a manual
+	// resume is evidence of play on a later site day.
+	played := c.Action == "resume" && now < r.ExpiresAt
 	if now >= r.ExpiresAt {
 		err = s.finish(ctx, tx, &r, "abandoned", previous, now)
 	} else if c.Action == "abandon" {
@@ -250,6 +258,12 @@ func (s *Service) Control(ctx context.Context, identity Identity, id string, c C
 			return View{}, ErrInvalid
 		}
 		if c.Until > r.State.Tick {
+			for _, input := range c.Inputs {
+				if input.Target != r.State.Target || input.Direction != 0 || input.Shield {
+					played = true
+					break
+				}
+			}
 			r.State, err = engine.Advance(r.State, c.Inputs, c.Until)
 			if err != nil {
 				return View{}, ErrInvalid
@@ -279,6 +293,11 @@ func (s *Service) Control(ctx context.Context, identity Identity, id string, c C
 	}
 	if err != nil {
 		return View{}, err
+	}
+	if played {
+		if err = useractivity.ObserveTx(ctx, tx, identity.UserID, now, useractivity.SteadyCatch); err != nil {
+			return View{}, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return View{}, err

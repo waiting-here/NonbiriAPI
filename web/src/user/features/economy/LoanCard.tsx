@@ -19,7 +19,7 @@ import { ApiError } from '@shared/query/http';
 import { economyKeys, economySessionRequest } from './queries';
 import { creditHistoryKeys } from '../credits/queries';
 import './loanPromo.css';
-import { formatCredits } from '../../games/common/strict';
+import { formatCredits } from '@shared/utils/formatNumber';
 
 export function LoanCard({
   loan,
@@ -125,14 +125,14 @@ export function LoanCard({
           <div className="loan-promo__rules">
             <p className="loan-promo__pitch">
               {text(
-                '大额游戏积分，随借随玩。即刻加入牌局，早日暴富不是梦！',
-                'A bigger game wallet, a bigger adventure. Take your seat and dream of your next big win!',
+                'AI 算了整整一夜，终于找到了暴富的第一步。它说，先得有张门票。',
+                'Our AI spent all night on a plan to get rich. Step one? Get a ticket.',
               )}
             </p>
             <ul className="loan-promo__perks">
               <li>{text('游戏积分即刻到账', 'Game credits in an instant')}</li>
-              <li>{text('多款游戏随心畅玩', 'More games to explore')}</li>
-              <li>{text('高光时刻等你登场', 'Your next big moment awaits')}</li>
+              <li>{text('上桌出牌，去池塘甩竿', 'Play a hand or cast a line')}</li>
+              <li>{text('第二步还在思考中……', 'Still thinking about step two…')}</li>
             </ul>
           </div>
         </div>
@@ -145,8 +145,8 @@ export function LoanCard({
             <p>
               {loan.reason === 'negative_balance'
                 ? text(
-                    '通用积分为负，暂时无法再次借款。',
-                    'Your general balance is negative. Another loan is unavailable.',
+                    '通用积分还欠着。等余额回到 0 或以上，就能再借。',
+                    'You can borrow again once your general balance reaches zero.',
                   )
                 : text('当前无法借款。', 'Borrowing is currently unavailable.')}
             </p>
@@ -241,7 +241,7 @@ export function LoanCard({
           <>
             <p className="loan-nominal">
               <strong>
-                {quote.value.nominal}{' '}
+                {formatCredits(quote.value.nominal)}{' '}
                 <span className="loan-nominal__unit">{text('悠哉积分', 'Nonbiri credits')}</span>
               </strong>
             </p>
@@ -249,6 +249,12 @@ export function LoanCard({
               <section id="loan-quote-details" className="loan-details">
                 <p>{text(loanReasons[reason][0], loanReasons[reason][1])}</p>
                 <LoanFacts loan={quote.value} projection="owner" />
+                <p>
+                  {text(
+                    '确认后，平台发游戏积分、扣通用积分。若通用余额为负，后续收入自动抵扣。',
+                    'You get game credits and pay general credits now. Future earnings cover any negative balance.',
+                  )}
+                </p>
               </section>
             ) : null}
             {conflict ? (
@@ -270,8 +276,8 @@ export function LoanCard({
             {uncertain ? (
               <p role="alert">
                 {text(
-                  '尚未确认这笔借款的结果。请核对原请求，避免重复借款。',
-                  'This loan’s outcome is not yet confirmed. Check the original request before borrowing again.',
+                  '还没收到结果。点「核对这笔借款」查原来的申请，不会再借一次。',
+                  'No result yet. Choose “Check this loan” to look up the original request without borrowing again.',
                 )}
               </p>
             ) : null}

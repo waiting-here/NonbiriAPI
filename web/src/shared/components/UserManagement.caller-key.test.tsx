@@ -144,7 +144,7 @@ it.each([
 it('shows an empty key state without offering revocation', async () => {
   install([managedUserFixture()], () => metadata('7', '0', false));
   await renderManagement();
-  await screen.findByText('No active site key. The user can create one from their account.');
+  await screen.findByText('No active key. The user can create one in API access.');
   expect(screen.queryByRole('button', { name: 'Revoke site key' })).toBeNull();
 });
 
@@ -165,7 +165,7 @@ it('cancels confirmation and then revokes only the selected key', async () => {
   expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   await confirmRevocation(view);
   await screen.findByText('The selected site key was revoked.');
-  await screen.findByText('No active site key. The user can create one from their account.');
+  await screen.findByText('No active key. The user can create one in API access.');
   const writes = calls.filter((call) => call.method === 'POST');
   expect(writes).toHaveLength(1);
   expect(writes[0].path).toBe('/admin/api/users/7/caller-key/revoke');
@@ -184,9 +184,7 @@ it('requires an explicit reread and another confirmation after a key conflict', 
   });
   const view = await renderManagement();
   await confirmRevocation(view);
-  await screen.findByText(
-    'The key has changed. Reload its status and check it before deciding whether to revoke it.',
-  );
+  await screen.findByText('The key status changed. Review its current state before revoking.');
   expect(screen.getByRole('button', { name: 'Revoke site key' })).toBeDisabled();
   expect(calls.filter((call) => call.path.endsWith('/caller-key'))).toHaveLength(1);
   await view.user.click(screen.getByRole('button', { name: 'Load latest' }));
@@ -217,7 +215,7 @@ it('keeps a confirmed receipt when refreshing metadata fails and retries only th
   await screen.findByText('Saved, but the latest version could not be loaded.');
   expect(screen.queryByRole('button', { name: 'Revoke site key' })).toBeNull();
   await view.user.click(screen.getByRole('button', { name: 'Check again' }));
-  await screen.findByText('No active site key. The user can create one from their account.');
+  await screen.findByText('No active key. The user can create one in API access.');
   expect(screen.getByText('The selected site key was revoked.')).toBeVisible();
   expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
 });
@@ -279,7 +277,7 @@ it.each(['read', 'confirm', 'write'] as const)(
     // External navigation can replace the target while a modal correctly isolates the page.
     view.rerender(<Harness externalTarget="8" />);
     await screen.findByRole('heading', { name: 'member-8' });
-    await screen.findByText('No active site key. The user can create one from their account.');
+    await screen.findByText('No active key. The user can create one in API access.');
     await act(async () =>
       release(phase === 'read' ? metadata() : { generation: '2', revoked: true }),
     );

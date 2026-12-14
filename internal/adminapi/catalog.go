@@ -90,9 +90,8 @@ var catalogMetadataByKey = map[string]catalogMetadata{
 	KeyDefaultPerEndpointConc:         {"limits", catalogText("默认端点并发", "Default endpoint concurrency"), catalogText("同一个上游地址同时处理的请求数；全站并发上限也同时生效。", "Requests that one upstream URL may handle at the same time. The site-wide concurrency limit also applies."), unitCount, []string{KeyEgressGlobalConc}},
 	KeyEgressGlobalConc:               {"limits", catalogText("全站出站并发", "Global egress concurrency"), catalogText("所有上游服务同时处理的请求总数。", "Total requests that all upstream services may handle at the same time."), unitCount, []string{KeyDefaultPerEndpointConc}},
 
-	KeyDiscordGuildID:                  {"access", catalogText("Discord 服务器 ID", "Discord guild ID"), catalogText("注册和未豁免用户登录时须加入此服务器，并持有下方身份组。", "Registration and sign-in without an exemption require membership in this server and the role below."), unitNone, nil},
-	KeyDiscordRoleID:                   {"access", catalogText("Discord 身份组 ID", "Discord role ID"), catalogText("注册和未豁免用户登录时须持有此身份组。服务器或身份组留空时，无法完成核验。", "Registration and sign-in without an exemption require this role. Both server and role must be configured."), unitNone, nil},
-	KeyDiscordRegisteredUserGateExempt: {"access", catalogText("已注册用户免核验", "Exempt registered users"), catalogText("开启后，已注册且未封禁的用户可免于服务器和身份组核验。单独为用户设置的选项优先，下次登录时生效。", "Lets registered, unbanned users sign in without server or role checks. Individual user settings take priority. Applies at the next sign-in."), unitNone, nil},
+	KeyDiscordAccessRules:              {"access", catalogText("Discord 准入条件", "Discord access rules"), catalogText("设置加入哪些服务器、持有哪些身份组可以访问本站。", "Choose which server memberships and roles grant access."), unitNone, nil},
+	KeyDiscordRegisteredUserGateExempt: {"access", catalogText("已注册用户免核验", "Exempt registered users"), catalogText("开启后，已注册且未封禁的用户可免于服务器和身份组核验。个人设置优先。启用持续核验时，下一次访问生效。", "Lets registered, unbanned users sign in without server or role checks. Individual settings take priority. Continuous checks apply on the next access."), unitNone, nil},
 	KeyOAuthStartRateLimit:             {"access", catalogText("OAuth 启动次数", "OAuth start limit"), catalogText("一个客户端 IP 在窗口内可启动的 OAuth 流程次数。", "OAuth flows one client IP may start within the window."), unitCount, nil},
 	KeyOAuthStartRateWindowSecs:        {"access", catalogText("OAuth 启动窗口", "OAuth start window"), catalogText("OAuth 启动次数的统计窗口。", "Counting window for OAuth starts."), unitSecond, nil},
 	KeyOAuthStartRatePenaltySecs:       {"access", catalogText("OAuth 启动处罚时长", "OAuth start penalty"), catalogText("超过登录启动次数上限后，该客户端 IP 暂时不能再次发起登录的时长。", "How long a client IP must wait before starting another sign-in after exceeding the limit."), unitSecond, nil},
@@ -422,10 +421,8 @@ func catalogSemantics(key string, spec keySpec) (zero *localizedCatalogText, nul
 		empty = catalogTextPtr("未设置时显示默认名称；自定义名称不能保存为空。", "The default name is shown until configured. A custom name cannot be saved empty.")
 	case KeySiteLogoURL:
 		empty = catalogTextPtr("不显示远程站点标志。", "Shows no remote site logo.")
-	case KeyDiscordGuildID:
-		empty = catalogTextPtr("暂停注册和未豁免用户登录；须同时填写服务器和身份组。", "Blocks registration and sign-in without an exemption. Configure both the server and role.")
-	case KeyDiscordRoleID:
-		empty = catalogTextPtr("暂停注册和未豁免用户登录；须同时填写服务器和身份组。", "Blocks registration and sign-in without an exemption. Configure both the server and role.")
+	case KeyDiscordAccessRules:
+		empty = catalogTextPtr("未配置时，注册和未豁免用户的登录暂停。", "An empty rule prevents registration and sign-in without an exemption.")
 	case KeyLegalPrivacyOverrideZh, KeyLegalPrivacyOverrideEn, KeyLegalTermsOverrideZh, KeyLegalTermsOverrideEn:
 		empty = catalogTextPtr("恢复使用对应语言的内置法律模板。", "Restores the corresponding built-in legal template.")
 	case KeyCharityDonationNoticeZh, KeyCharityDonationNoticeEn:

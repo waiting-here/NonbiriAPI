@@ -98,7 +98,7 @@ func TestProtectedPityAcrossRepeatedConfigurationChanges(t *testing.T) {
 	}
 }
 func TestCatalogCardAndThemeIntegrity(t *testing.T) {
-	if len(catalog.Cards) != 72 || len(catalog.Themes) != 21 {
+	if len(catalog.Cards) != 82 || len(catalog.Themes) != 31 {
 		t.Fatal("unexpected card catalog")
 	}
 	for _, theme := range catalog.Themes {

@@ -46,6 +46,8 @@ func TestResponsesChatTypedTextWithinConversionSubset(t *testing.T) {
 
 func TestResponsesChatRejectsUnreplayableReasoning(t *testing.T) {
 	for _, fields := range []string{
+		`"content":"answer","audio":{"id":"audio-1"}`,
+		`"content":"answer","function_call":{"name":"lookup","arguments":"{}"}`,
 		`"content":"answer","reasoning_content":{"text":"thought"}`,
 		`"content":"answer","reasoning_content":"thought","reasoning_details":[{"type":"reasoning.text","text":"thought","signature":"signed"}]`,
 		`"content":"answer","thinking_blocks":[{"type":"redacted_thinking","data":"opaque"}]`,
@@ -326,6 +328,8 @@ func TestResponsesChatRejectsUnrepresentableRequests(t *testing.T) {
 		`[{"type":"reasoning","summary":[],"encrypted_content":"opaque","content":[{"type":"reasoning_text","text":"thought"}]}]`,
 		`[{"type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"thought","signature":"signed"}]}]`,
 		`[{"type":"reasoning","status":"in_progress","content":[{"type":"reasoning_text","text":"thought"}]}]`,
+		`[{"type":"message","role":"assistant","phase":"commentary","content":"progress"}]`,
+		`[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"x","logprobs":[{"token":"x"}]}]}]`,
 		`[{"type":"message","role":"assistant","status":"in_progress","content":"partial"}]`,
 		`[{"type":"message","role":"user","status":"incomplete","content":"partial"}]`,
 		`[{"type":"function_call","status":"incomplete","call_id":"c","name":"f","arguments":"{"},{"type":"function_call_output","call_id":"c","output":"done"}]`,
@@ -517,6 +521,97 @@ func TestResponsesChatToolArgumentsRequireAValidObjectOrLengthPrefix(t *testing.
 		state.clear()
 		if (err == nil) != tc.valid {
 			t.Errorf("finish=%s arguments=%q error=%v", tc.finish, tc.arguments, err)
+		}
+	}
+}
+
+func TestResponsesChatEmptyOptionsAndHistory(t *testing.T) {
+	for _, extra := range []string{
+		`"include":[ ],"metadata":{}`,
+		`"previous_response_id":null,"conversation":null`,
+		`"reasoning":{}`,
+	} {
+		request := inferenceRequestForTest(t, contract.OperationResponses, `{"model":"public","input":"hi",`+extra+`}`)
+		defer request.Clear()
+		if _, err := request.compileChatResponse("private", contract.AttemptPolicy{}); err != nil {
+			t.Errorf("%s rejected: %v", extra, err)
+		}
+	}
+	for _, logprobs := range []string{`[ ]`, `null`} {
+		input := `[{"type":"message","role":"assistant","phase":null,"status":"completed","content":[{"type":"output_text","text":"ok","annotations":[],"logprobs":` + logprobs + `}]}]`
+		if _, err := responseChatMessages([]byte(input), nil); err != nil {
+			t.Errorf("failed SDK history %s: %v", input, err)
+		}
+	}
+}
+
+func TestResponsesChatEmptyDeltasAndToolTurn(t *testing.T) {
+	const call = `"id":"a","type":"function","function":{"name":"lookup","arguments":"{}"}`
+	for _, mode := range []string{"plain", "null options", "stream"} {
+		t.Run(mode, func(t *testing.T) {
+			s := responseChatState{model: "public"}
+			defer s.clear()
+			if mode == "stream" {
+				for i, delta := range []string{
+					`{"role":"assistant","content":"searching","tool_calls":[{"index":0,"id":"a","type":"function","function":null}]}`,
+					`{"tool_calls":[{"index":0,"function":{"name":"lookup","arguments":"{"}}]}`,
+					`{"role":null,"tool_calls":[{"index":0,"id":null,"type":null,"function":{"name":null,"arguments":"}"}}]}`,
+				} {
+					finish := []string{"null", "null", `"tool_calls"`}[i]
+					event := strings.TrimSpace(strings.TrimPrefix(chatResponseChunk(delta, finish, `null`), "data: "))
+					if err := s.consume([]byte(event), true); err != nil {
+						t.Fatal(err, event)
+					}
+				}
+			} else {
+				empty := ""
+				if mode == "null options" {
+					empty = `"audio":null,"function_call":null,`
+				}
+				body := `{"id":"c","object":"chat.completion","created":1,"choices":[{"index":0,"message":{"role":"assistant",` + empty + `"content":"searching","tool_calls":[{` + call + `}]},"finish_reason":"tool_calls"}]}`
+				if err := s.consume([]byte(body), false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			items := s.response(true)["output"].([]any)
+			history, _ := json.Marshal(append(items, map[string]string{"type": "function_call_output", "call_id": "a", "output": "found"}))
+			messages, err := responseChatMessages(history, nil)
+			if err != nil || len(messages) != 2 {
+				t.Fatalf("expected one assistant and one tool, got %#v (%v)", messages, err)
+			}
+			assistant := messages[0].(map[string]any)
+			if assistant["content"] != "searching" || assistant["tool_calls"] == nil {
+				t.Fatal(assistant)
+			}
+		})
+	}
+}
+
+func TestResponsesChatKeepsUnrelatedMessageSeparate(t *testing.T) {
+	history := `[{"type":"message","id":"msg_first","role":"assistant","content":"hello"},{"type":"function_call","id":"fc_next_0","call_id":"a","name":"lookup","arguments":"{}"},{"type":"function_call_output","call_id":"a","output":"found"}]`
+	for _, gateway := range []bool{false, true} {
+		messages, err := responseChatMessagesMode([]byte(history), nil, gateway)
+		if err != nil || len(messages) != 3 || messages[0].(map[string]any)["tool_calls"] != nil {
+			t.Fatalf("gateway=%t: %v %v", gateway, messages, err)
+		}
+	}
+}
+
+func TestResponsesChatDirectFunctionReplay(t *testing.T) {
+	for _, tc := range []struct {
+		meta   string
+		direct bool
+	}{
+		{`"caller":null,"async":null,"namespace":null`, true},
+		{`"caller":{"type":"direct"},"async":false`, true},
+		{`"caller":{"type":"program","caller_id":"p"}`, false},
+		{`"namespace":"calendar"`, false},
+		{`"async":true`, false},
+	} {
+		history := `[{"type":"function_call","name":"lookup","arguments":"{}","call_id":"a",` + tc.meta + `},{"type":"function_call_output","call_id":"a","output":"ok"}]`
+		messages, err := responseChatMessages([]byte(history), nil)
+		if (err == nil) != tc.direct || tc.direct && len(messages) != 2 {
+			t.Errorf("%s: %v %v", tc.meta, err, messages)
 		}
 	}
 }

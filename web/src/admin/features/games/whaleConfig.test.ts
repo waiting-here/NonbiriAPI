@@ -4,6 +4,7 @@ import {
   economyProblem,
   exchangePreview,
   readField,
+  normalizeWhaleConfig,
   type WhaleField,
 } from './whaleConfig';
 
@@ -38,6 +39,7 @@ export const sampleValues = {
 describe('Whale Haven economics', () => {
   it('round-trips exact display amounts up to the wallet ceiling', () => {
     expect(readField('8999999999999.999', field)).toBe(8_999_999_999_999_999);
+    expect(readField('20000.001', { ...field, unit: 'credits' })).toBe(20_000_001);
     expect(displayValue(8_999_999_999_999_999, field.unit)).toBe('8999999999999.999');
     expect(readField('3.0001', field)).toBeNull();
     expect(readField('1e5', field)).toBeNull();
@@ -86,4 +88,52 @@ describe('Whale Haven economics', () => {
     ).toBeNull();
     expect(economyProblem({ ...sampleValues, platform_cut_bp: 9400 })).not.toBeNull();
   });
+});
+it('keeps whole auto-visit percentages separate from basis points and checks actual host counts', () => {
+  const fields: WhaleField[] = [
+    {
+      key: 'forage_visit_percent',
+      group: 'social',
+      unit: 'whole_percent',
+      min: 0,
+      max: 100,
+      zh: '自动觅食时先找邻居的概率',
+      en: 'Chance to try a neighbor first',
+    },
+    {
+      key: 'forage_host_limit',
+      group: 'social',
+      unit: 'households',
+      min: 1,
+      max: 128,
+      zh: '邻居查找上限',
+      en: 'Open homes to check per search',
+    },
+  ];
+  const base = {
+    revision: '9',
+    enabled: true,
+    exchange_enabled: false,
+    fields,
+    values: { forage_visit_percent: 75, forage_host_limit: 16 },
+  };
+  expect(normalizeWhaleConfig(base)).toEqual(base);
+  expect(displayValue(75, fields[0].unit)).toBe('75');
+  expect(displayValue(75, 'percent')).toBe('0.75');
+  expect(['0', '75', '100', '75.1', '101', ''].map((s) => readField(s, fields[0]))).toEqual([
+    0,
+    75,
+    100,
+    null,
+    null,
+    null,
+  ]);
+  expect(['0', '1', '16', '128', '129', '1.0'].map((s) => readField(s, fields[1]))).toEqual([
+    null,
+    1,
+    16,
+    128,
+    null,
+    null,
+  ]);
 });

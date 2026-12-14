@@ -31,6 +31,9 @@ import (
 var adminCredentialPurpose = []byte("NonbiriAPI/admin-session-credential-generation/v1")
 
 type Runtime struct {
+	discordAccess                     func(context.Context, int64) string
+	discordUnavailableRoles           func(string) []string
+	onDiscordVerified                 DiscordVerified
 	db                                *sql.DB
 	managementLog                     *managementlog.Service
 	readDB                            *sql.DB
@@ -161,7 +164,7 @@ func NewRuntime(c RuntimeConfig) (*Runtime, error) {
 	if now == nil {
 		now = time.Now
 	}
-	r := &Runtime{db: c.Store.DB(), readDB: c.Store.ReadDB(), provider: c.Provider, clientID: c.DiscordClientID, redirectURI: redirect, siteOrigin: origin, adminUsername: c.AdminUsername, adminPassword: newAdminPasswordVerifier(c.AdminPassword), adminCredentialGeneration: generation, authorizer: c.Authorizer, maintenance: c.Maintenance, states: states, elevation: elev, oauthThrottle: oauthThrottle, adminThrottle: adminThrottle, now: now, idleTTL: idle, absoluteTTL: absolute, userMux: http.NewServeMux(), adminMux: http.NewServeMux(), routes: make(map[string]struct{})}
+	r := &Runtime{discordAccess: c.DiscordAccess, onDiscordVerified: c.OnDiscordVerified, discordUnavailableRoles: c.DiscordUnavailableRoles, db: c.Store.DB(), readDB: c.Store.ReadDB(), provider: c.Provider, clientID: c.DiscordClientID, redirectURI: redirect, siteOrigin: origin, adminUsername: c.AdminUsername, adminPassword: newAdminPasswordVerifier(c.AdminPassword), adminCredentialGeneration: generation, authorizer: c.Authorizer, maintenance: c.Maintenance, states: states, elevation: elev, oauthThrottle: oauthThrottle, adminThrottle: adminThrottle, now: now, idleTTL: idle, absoluteTTL: absolute, userMux: http.NewServeMux(), adminMux: http.NewServeMux(), routes: make(map[string]struct{})}
 	var codecOK bool
 	r.mfaCodec, codecOK = c.CredentialKeyDeriver.(secret.AccountMFACodec)
 	if !codecOK {
@@ -206,6 +209,7 @@ func (r *Runtime) registerBuiltins() error {
 		{http.MethodGet, "/api/auth/discord/start", r.oauthStart}, {http.MethodGet, "/api/auth/discord/callback", r.oauthCallback},
 		{http.MethodGet, "/api/auth/access-denied-reasons", r.accessDeniedReasons},
 		{http.MethodGet, "/api/session", r.userSession}, {http.MethodPost, "/api/auth/elevate", r.userElevate}, {http.MethodPost, "/api/auth/logout", r.userLogout},
+		{http.MethodHead, "/api/me/foreground-language", r.foregroundLanguageClock}, {http.MethodPut, "/api/me/foreground-language", r.observeForegroundLanguage},
 		{http.MethodGet, "/api/me", r.userMe}, {http.MethodPatch, "/api/me", r.patchMe}, {http.MethodGet, "/api/me/usage", r.userUsage},
 		{http.MethodPost, "/admin/api/login", r.adminLogin}, {http.MethodPost, "/admin/api/logout", r.adminLogout}, {http.MethodGet, "/admin/api/session", r.adminSession}, {http.MethodPost, "/admin/api/auth/elevate", r.adminElevate},
 	} {
@@ -248,7 +252,9 @@ func validServeMuxPattern(pattern string) (valid bool) {
 }
 
 func (r *Runtime) registerUserInternal(method, pattern string, handler http.Handler, anonymous, maintenanceExempt bool) error {
-	wrapped := r.wrapUser(handler, anonymous, maintenanceExempt, !maintenanceExempt)
+	// A delayed display acknowledgement must not reinstall its old session cookie.
+	renewCookie := !maintenanceExempt && pattern != "/api/me/foreground-language"
+	wrapped := r.wrapUser(handler, anonymous, maintenanceExempt, renewCookie)
 	return r.mountRoute(r.userMux, method, pattern, r.managementBoundary(method, pattern, wrapped))
 }
 func (r *Runtime) registerAdminInternal(method, pattern string, handler http.Handler, anonymous, logout bool) error {
@@ -439,6 +445,11 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			r.writeSessionFailure(w, err)
 			return
 		}
+		w = httperr.WithAccountLanguage(w, p.language, strings.Join(req.Header.Values("Accept-Language"), ","), p.foregroundLanguage)
+		req = r.applyDiscordAccess(w, req, p.actor.UserID)
+		if req == nil {
+			return
+		}
 		if err := managementlog.SetIdentity(req.Context(), r.readDatabase(), p.actor.UserID, managementlog.SourceWeb); err != nil {
 			writeStableError(w, httperr.CodeInternal, "authentication failed")
 			return
@@ -449,7 +460,9 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			return
 		}
 		defer release()
-		if renewSession {
+		// A profile form bound to the previous account may finish after a switch.
+		boundProfile := req.Method == http.MethodPatch && req.URL.Path == "/api/me" && req.Header.Get("X-Expected-User-ID") != ""
+		if renewSession && !boundProfile {
 			setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 		}
 		next.ServeHTTP(w, req.WithContext(requestContext))
@@ -485,6 +498,11 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 		p, err := r.authenticate(req.Context(), raw, authz.ActorUserSession, elevated)
 		if err != nil {
 			r.writeSessionFailure(w, err)
+			return
+		}
+		w = httperr.WithAccountLanguage(w, p.language, strings.Join(req.Header.Values("Accept-Language"), ","), p.foregroundLanguage)
+		req = r.applyDiscordAccess(w, req, p.actor.UserID)
+		if req == nil {
 			return
 		}
 		requestContext, release, err := r.admitUserLifecycle(req.Context(), p.actor, false)

@@ -256,10 +256,14 @@ test('entry detail keeps connection list return state through nested paging, ref
   await page.locator('input[type="password"]').fill(EPHEMERAL_MARKER);
   await assertNoSensitiveBrowserPersistence(page, [EPHEMERAL_MARKER]);
 
-  const showAll = page.getByRole('button', { name: /11 associated model/ });
+  // Both ends have the same name. Check the link to the actual model, not the upstream label.
+  const linkedModel = (index: number) =>
+    page.getByRole('link', { name: `Vendor/Model-${index}`, exact: true });
+  const showAll = page.getByRole('button', { name: 'Linked models (11)', exact: true });
   await showAll.click();
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page')).toBe('1');
-  await expect(page.getByText('Vendor/Model-1', { exact: true })).toBeVisible();
+  await expect(linkedModel(1)).toBeVisible();
+  await expect(linkedModel(1)).toHaveAttribute('href', '/models?model_id=201');
 
   const routingCard = page
     .locator('section.core-card')
@@ -273,23 +277,23 @@ test('entry detail keeps connection list return state through nested paging, ref
   await nestedSize.selectOption('10');
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page_size')).toBe('10');
   expect(new URL(page.url()).searchParams.get('routes_2_page')).toBe('1');
-  await expect(page.getByText('Vendor/Model-10', { exact: true })).toBeVisible();
+  await expect(linkedModel(10)).toBeVisible();
   await nestedPagination.getByRole('button', { name: 'Next', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page')).toBe('2');
-  await expect(page.getByText('Vendor/Model-11', { exact: true })).toBeVisible();
+  await expect(linkedModel(11)).toBeVisible();
   expect(new URL(page.url()).searchParams.get('endpoint_id')).toBe('11');
   expect(new URL(page.url()).searchParams.get('service-endpoint-switch_page')).toBe('2');
   expect(new URL(page.url()).searchParams.get('connections_q')).toBe('Return');
 
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page')).toBe('1');
-  await expect(page.getByText('Vendor/Model-10', { exact: true })).toBeVisible();
+  await expect(linkedModel(10)).toBeVisible();
   await page.goForward();
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page')).toBe('2');
-  await expect(page.getByText('Vendor/Model-11', { exact: true })).toBeVisible();
+  await expect(linkedModel(11)).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: endpoint.note, exact: true })).toBeVisible();
-  await expect(page.getByText('Vendor/Model-11', { exact: true })).toBeVisible();
+  await expect(linkedModel(11)).toBeVisible();
   await expect(chosen).toHaveAttribute('data-entry-id', '11');
   expect(new URL(page.url()).searchParams.get('service-endpoint-switch_page')).toBe('2');
   expect(new URL(page.url()).searchParams.get('routes_2_page_size')).toBe('10');

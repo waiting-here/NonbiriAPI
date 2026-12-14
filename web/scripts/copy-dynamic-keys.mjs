@@ -19,12 +19,7 @@ const charityModels = 'src/shared/components/charity/CharityModels.tsx';
 const charityPriceFields = 'src/shared/components/charity/PriceConfigFields.tsx';
 
 function charityRoleSource(key) {
-  const donationFields = [
-    'allStatuses',
-    'noDonations',
-    'noDonationsBody',
-    'statusFilter',
-  ];
+  const donationFields = ['allStatuses', 'noDonations', 'noDonationsBody', 'statusFilter'];
   const field = key.split('.').at(-1);
   const priceFields = [
     'discountEnabled',
@@ -694,6 +689,7 @@ dynamicCopyKeys.push(
         'egress',
         'endpoint-backoff-policy',
         'donation-key-failure-policy',
+        'credit-fund',
         'management-operations',
         'management_operations',
       ],
@@ -970,6 +966,7 @@ dynamicCopyKeys.push(
         'gacha_presets',
         'reward_campaigns',
         'reward_claims',
+        'credit_fund',
         'admin_endpoint_tags',
         'endpoint_tag_rules',
         'endpoint_tag_rule_tags',
@@ -1433,8 +1430,7 @@ dynamicCopyKeys.push(
         'model_request_body_limit_mib',
         'default_per_endpoint_concurrency',
         'egress_global_concurrency',
-        'discord_guild_id',
-        'discord_role_id',
+        'discord_access_rules',
         'discord_registered_user_gate_exempt',
         'oauth_start_rate_limit',
         'oauth_start_rate_window_seconds',
@@ -1496,6 +1492,14 @@ dynamicCopyKeys.push(
         'game_fishing_treasure_bottle_mult',
         'game_fishing_treasure_clover_mult',
         'game_fishing_treasure_shell_mult',
+        'platform_general_milli',
+        'platform_game_milli',
+        'fund_milli',
+        'welfare_milli',
+        'thursday_milli',
+        'cap_milli',
+        'retention_percent',
+        'funding',
       ],
       "`admin.managementHistory.snapshot.fields.${field.replaceAll('.', '_')}`",
     ],

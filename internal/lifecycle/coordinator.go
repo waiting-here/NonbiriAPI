@@ -184,7 +184,10 @@ type RetentionAdapters struct {
 	Charity            RetentionAdapter
 	Idempotency        RetentionAdapter
 	Secrets            RetentionAdapter
-	Governance         RetentionAdapter
+	Inactivity         RetentionAdapter
+	ImageActivity      RetentionAdapter
+	LakeNotes          RetentionAdapter
+	Gacha              RetentionAdapter
 	CharityRouting     RetentionAdapter
 }
 
@@ -217,7 +220,10 @@ func (adapters RetentionAdapters) ordered() []namedRetentionAdapter {
 		{"charity", adapters.Charity},
 		{"idempotency", adapters.Idempotency},
 		{"secrets", adapters.Secrets},
-		{"governance", adapters.Governance},
+		{"inactivity", adapters.Inactivity},
+		{"image_activity", adapters.ImageActivity},
+		{"lake_notes", adapters.LakeNotes},
+		{"gacha", adapters.Gacha},
 		{"charity_routing", adapters.CharityRouting},
 		{"request_adaptation", adapters.RequestAdaptation},
 		{"ledger", adapters.Ledger},
@@ -360,6 +366,20 @@ func validDecision(userID, decisionNow int64) bool {
 	return userID > 0 && decisionNow >= 0 && decisionNow <= maximumUnixSecond
 }
 
+// Release the read transaction before asking for the single writer. The
+// actual export checks the session again, including any intervening revocation.
+func (coordinator *Coordinator) prepareCharity(ctx context.Context, request ExportRequest) (FinishCharityExport, error) {
+	tx, err := coordinator.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("lifecycle: begin preparing export: %w", err)
+	}
+	defer tx.Rollback()
+	if err := coordinator.userAuth.AuthorizeFreshUser(ctx, tx, request.UserID); err != nil {
+		return nil, err
+	}
+	return coordinator.export.Charity.PrepareCharity(ctx, tx, request)
+}
+
 // Export builds and commits one authoritative snapshot. The encoded
 // bytes are finalized before commit so an oversized document never commits a
 // lazy-expiry write performed by a domain exporter.
@@ -369,6 +389,11 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 	}
 	if coordinator.closed.Load() {
 		return nil, ErrClosed
+	}
+	request := ExportRequest{UserID: userID, DecisionNow: decisionNow, Limit: CollectionLimit}
+	finishCharity, err := coordinator.prepareCharity(ctx, request)
+	if err != nil {
+		return nil, err
 	}
 	tx, err := coordinator.database.BeginTx(ctx, nil)
 	if err != nil {
@@ -385,10 +410,10 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 			_ = finalizers[index].Abort()
 		}
 	}()
-	if err := coordinator.userAuth.AuthorizeFreshUser(ctx, tx, userID); err != nil {
+	if err := coordinator.userAuth.RecheckUserSession(ctx, tx, userID); err != nil {
 		return nil, err
 	}
-	request := ExportRequest{UserID: userID, DecisionNow: decisionNow, Limit: CollectionLimit}
+
 	document := ExportDocument{SchemaVersion: SchemaVersion, GeneratedAt: decisionNow}
 	if document.BrowserAssociations, err = exportBrowserAssociations(ctx, tx, userID, decisionNow); err != nil {
 		return nil, err
@@ -465,6 +490,14 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 	if document.User, document.Usage, document.LogSummary, err = coordinator.export.Identity.ExportIdentity(ctx, tx, request); err != nil {
 		return nil, err
 	}
+	if document.User.DiscordAccess, err = exportDiscordAccess(ctx, tx, userID); err != nil {
+		return nil, err
+	}
+	// Expiring a donation can end its service approvals and retire credential
+	// versions. Export the related resources only after those changes.
+	if document.Donations, err = coordinator.export.Donations.ExportDonations(ctx, tx, request); err != nil {
+		return nil, err
+	}
 	if document.Endpoints, document.CatalogPairs, document.Models, document.CallerKey, err = coordinator.export.Resources.ExportResources(ctx, tx, request); err != nil {
 		return nil, err
 	}
@@ -487,10 +520,7 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 	document.WelfareClaims, document.Thursday = activity.WelfareClaims, activity.Thursday
 	document.Checkins, document.GameOnboarding = activity.Checkins, activity.GameOnboarding
 	document.GameOnboardingHolds, document.Loans = activity.GameOnboardingHolds, activity.Loans
-	if document.Donations, err = coordinator.export.Donations.ExportDonations(ctx, tx, request); err != nil {
-		return nil, err
-	}
-	if document.Charity, err = coordinator.export.Charity.ExportCharity(ctx, tx, request); err != nil {
+	if document.Charity, err = finishCharity(ctx, tx); err != nil {
 		return nil, err
 	}
 	if document.GameRankings, err = coordinator.export.Rankings.ExportRankings(ctx, tx, request); err != nil {
@@ -508,7 +538,7 @@ func (coordinator *Coordinator) Export(ctx context.Context, userID, decisionNow 
 	if document.Continuity, err = coordinator.export.Continuity.ExportContinuity(ctx, tx, request); err != nil {
 		return nil, err
 	}
-	if len(document.LimitedActivities.Exchanges) > CollectionLimit || len(document.ImageTasks) > CollectionLimit || len(document.Inactivity.Runs) > CollectionLimit {
+	if len(document.LimitedActivities.Exchanges) > CollectionLimit || len(document.ImageTasks) > CollectionLimit || len(document.Inactivity.Runs) > CollectionLimit || len(document.Inactivity.Participation) > CollectionLimit {
 		return nil, ErrTooLarge
 	}
 	normalizeExportDocument(&document)
@@ -588,6 +618,9 @@ func normalizeExportDocument(document *ExportDocument) {
 	}
 	if document.ImageTasks == nil {
 		document.ImageTasks = []ImageTaskExport{}
+	}
+	if document.Inactivity.Participation == nil {
+		document.Inactivity.Participation = []ParticipationDayExport{}
 	}
 	if document.Inactivity.Runs == nil {
 		document.Inactivity.Runs = []InactivityRunExport{}

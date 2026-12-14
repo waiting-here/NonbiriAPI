@@ -83,7 +83,7 @@ export function tomorrowLayout(
       cloud[2] = 0.2;
       cloud[3] = (0.2 * aspect) / (512 / 402);
     } else {
-      cloud[0] = hero[0] + heroWidth * 0.055;
+      cloud[0] = Math.max(0.012, hero[0] + heroWidth * 0.01);
       cloud[1] = top + heroHeight * 0.225;
     }
   }

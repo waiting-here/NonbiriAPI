@@ -1,267 +1,68 @@
-import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
-import { useTranslation } from 'react-i18next';
-import './limited-activities.css';
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import {
-  Affix,
-  Button,
-  Field,
-  FormActions,
-  Note,
-  Panel,
-  PanelBody,
-  PanelHead,
-  StatusBadge,
-  Tabs,
-  Toggle,
-} from '@shared/components/ui';
-import { formatCount } from '@shared/utils/formatNumber';
+import { Panel, PanelBody, PanelHead, Tabs } from '@shared/components/ui';
 import { usePictureBookText } from '@shared/picturebook/copy';
-import { decoded } from '@shared/operations/api';
-import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { responseOutcomeUnknown } from '@shared/operations/api';
-import {
-  getAdminConfig,
-  decodeDetail,
-  updateConfig,
-  type ActivityDetail,
-  type ActivityConfigInput,
-} from '@shared/limitedactivities/api';
-import { statusLabel, useActivityText } from '@shared/limitedactivities/copy';
-import { ApiError } from '@shared/query/http';
-import { TimeInput } from '@shared/components/TimeInput';
-import { TimeContextNotice } from '@shared/components/TimeContext';
-import { createTimeDraft, timeDraftValue } from '@shared/time';
+import { useActivityText } from '@shared/limitedactivities/copy';
+import { formatCount } from '@shared/utils/formatNumber';
 import { useAdminSession } from '../data';
 import { ButtonLink } from '../features/operations/ButtonLink';
-import '@shared/limitedactivities/limited.css';
-const configKey = ['admin', 'limited-activities', 'picture-book'] as const;
+import { AvailabilityPanel } from '../features/activities/AvailabilityPanel';
+import { AvailabilityBadges, ActivitySchedule } from '../features/activities/ActivitySchedule';
+import { availabilityKey, getAvailability } from '../features/activities/availability';
+import './limited-activities.css';
+
 export type PictureBookSection = 'exchange' | 'service' | 'models' | 'recovery';
-function ConfigForm({ detail }: { readonly detail: ActivityDetail }) {
-  const copy = usePictureBookText();
-  const text = useActivityText(),
-    client = useQueryClient();
-  const { t } = useTranslation();
-  const [base, setBase] = useState(detail);
-  const [visible, setVisible] = useState(detail.visible),
-    [paused, setPaused] = useState(detail.paused),
-    [start, setStart] = useState(() => createTimeDraft(detail.starts_at, 'second')),
-    [end, setEnd] = useState(() => createTimeDraft(detail.ends_at, 'second'));
-  const [paper, setPaper] = useState(detail.module_config.paper_price),
-    [brush, setBrush] = useState(detail.module_config.brush_price),
-    [cap, setCap] = useState(detail.module_config.brush_cap),
-    [formError, setFormError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
-  const save = useRetainedOperation(updateConfig, () => undefined, ['admin', 'limited-activities']);
-  const uncertain = save.isError && responseOutcomeUnknown(save.error),
-    locked = save.isPending || uncertain;
-  const dirty =
-    visible !== base.visible ||
-    paused !== base.paused ||
-    timeDraftValue(start) !== base.starts_at ||
-    timeDraftValue(end) !== base.ends_at ||
-    paper !== base.module_config.paper_price ||
-    brush !== base.module_config.brush_price ||
-    cap !== base.module_config.brush_cap;
-  const stale = base.revision !== detail.revision;
-  const loadDetail = (next: ActivityDetail) => {
-    setBase(next);
-    setVisible(next.visible);
-    setPaused(next.paused);
-    setStart(createTimeDraft(next.starts_at, 'second'));
-    setEnd(createTimeDraft(next.ends_at, 'second'));
-    setPaper(next.module_config.paper_price);
-    setBrush(next.module_config.brush_price);
-    setCap(next.module_config.brush_cap);
-  };
-  if (!dirty && stale) loadDetail(detail);
-  const submit = () => {
-    if (save.isPending || (stale && !uncertain)) return;
-    setSaved(false);
-    setFormError(null);
-    try {
-      let input: ActivityConfigInput;
-      if (uncertain && save.variables) input = save.variables;
-      else {
-        const starts_at = timeDraftValue(start),
-          ends_at = timeDraftValue(end);
-        if (
-          starts_at === undefined ||
-          ends_at === undefined ||
-          (starts_at === null) !== (ends_at === null) ||
-          (starts_at !== null && ends_at !== null && starts_at >= ends_at)
-        )
-          throw new ApiError('invalid_request', t('admin.audit.invalidActivityTimes'), 400);
-        input = {
-          expected_revision: base.revision,
-          visible,
-          paused,
-          starts_at,
-          ends_at,
-          module_config: { paper_price: paper, brush_price: brush, brush_cap: cap },
-        };
-      }
-      save.mutate(input, {
-        onSuccess: (value) => {
-          loadDetail(value);
-          client.setQueryData(configKey, value);
-          setSaved(true);
-        },
-      });
-    } catch (error) {
-      setFormError(error);
-    }
-  };
+type Props = {
+  children?:
+    | ReactNode
+    | ((
+        section: PictureBookSection,
+        pending: 'dirty' | 'locked' | undefined,
+        review: () => void,
+      ) => ReactNode);
+};
+export function LimitedActivitiesPage({ children }: Props) {
+  const [params] = useSearchParams();
+  const initial = params.get('section');
+  const pictureBook = params.get('activity') === 'picture-book';
   return (
-    <Panel>
-      <DraftLeaveGuard dirty={dirty} />
-      <PanelHead title={text('common.availabilityAndExchangeSettings')} />
-      <PanelBody>
-        <Note>{text('common.hidingRemovesTheDirectoryEntryDirectLinks')}</Note>
-        <form
-          className="limited-form"
-          onChange={() => {
-            setSaved(false);
-            setFormError(null);
-          }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
-        >
-          <fieldset disabled={locked}>
-            <div className="nb-grid nb-grid--2">
-              <Toggle
-                label={text('common.showInActivityDirectory')}
-                checked={visible}
-                disabled={locked}
-                onChange={setVisible}
-              />
-              <Toggle
-                label={text('common.pauseActivity')}
-                checked={paused}
-                disabled={locked}
-                onChange={setPaused}
-              />
-            </div>
-            <TimeContextNotice station="admin" />
-            <div className="nb-grid nb-grid--2">
-              <TimeInput
-                label={text('common.openingTime')}
-                station="admin"
-                draft={start}
-                showZoneHint={false}
-                onChange={setStart}
-              />
-              <TimeInput
-                label={text('common.closingTimeExclusive')}
-                station="admin"
-                draft={end}
-                showZoneHint={false}
-                onChange={setEnd}
-              />
-            </div>
-            <p>{text('common.leaveBothTimesEmptyToKeepThe')}</p>
-            <div className="nb-grid nb-grid--3">
-              <Field label={text('common.generalCreditsPerSheet')}>
-                {(props) => (
-                  <Affix
-                    {...props}
-                    unit={copy('积分', 'credits')}
-                    inputMode="decimal"
-                    value={paper}
-                    onChange={(event) => setPaper(event.target.value)}
-                    required
-                    maxLength={20}
-                  />
-                )}
-              </Field>
-              <Field label={text('common.generalCreditsPerBrush')}>
-                {(props) => (
-                  <Affix
-                    {...props}
-                    unit={copy('积分', 'credits')}
-                    inputMode="decimal"
-                    value={brush}
-                    onChange={(event) => setBrush(event.target.value)}
-                    required
-                    maxLength={20}
-                  />
-                )}
-              </Field>
-              <Field label={text('common.totalCumulativeBrushExchangeCap')}>
-                {(props) => (
-                  <Affix
-                    {...props}
-                    unit={copy('支', 'brushes')}
-                    inputMode="numeric"
-                    value={cap}
-                    onChange={(event) => setCap(event.target.value)}
-                    required
-                    maxLength={39}
-                  />
-                )}
-              </Field>
-            </div>
-          </fieldset>
-          <p className="nb-small nb-muted">
-            {text('common.brushesAlreadyExchanged')}:{' '}
-            {formatCount(detail.module_config.brush_exchanged).display} · {text('common.remaining')}
-            : {formatCount(detail.module_config.brush_remaining).display}
-          </p>
-          <p className="nb-small nb-muted">{text('common.aCapBelowTheExchangedTotalStops')}</p>
-          {uncertain ? (
-            <Note tone="warn">{text('common.theSaveResultIsUnconfirmedRetryThe')}</Note>
-          ) : null}
-          {stale && (
-            <Note tone="warn">
-              {t('admin.games.validation.changedElsewhere')}{' '}
-              <button type="button" onClick={() => loadDetail(detail)}>
-                {t('admin.games.restoreAuthorityValues')}
-              </button>
-            </Note>
-          )}
-          {formError || save.error ? <ErrorState error={formError ?? save.error} /> : null}
-          {saved ? <Note tone="ok">{text('common.settingsSaved')}</Note> : null}
-          <FormActions>
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={save.isPending || (stale && !uncertain)}
-            >
-              {uncertain ? text('common.retrySave') : text('common.saveSettings')}
-            </Button>
-          </FormActions>
-        </form>
-      </PanelBody>
-    </Panel>
+    <ActivityView
+      key={pictureBook ? (initial ?? 'exchange') : 'overview'}
+      pictureBook={pictureBook}
+      initial={
+        initial === 'models' || initial === 'service' || initial === 'recovery'
+          ? initial
+          : 'exchange'
+      }
+    >
+      {children}
+    </ActivityView>
   );
 }
-export function LimitedActivitiesPage({
+function ActivityView({
   children,
-}: {
-  readonly children?: ReactNode | ((section: PictureBookSection) => ReactNode);
-}) {
-  const [params] = useSearchParams();
-  const pictureBook = params.get('activity') === 'picture-book';
-  const [section, setSection] = useState<PictureBookSection>('exchange');
-  const copy = usePictureBookText();
-  const text = useActivityText(),
+  pictureBook,
+  initial,
+}: Props & { pictureBook: boolean; initial: PictureBookSection }) {
+  const [section, setSection] = useState(initial);
+  const [pending, setPending] = useState<'dirty' | 'locked'>();
+  const copy = usePictureBookText(),
+    text = useActivityText(),
     session = useAdminSession();
+  const account = session.data?.admin.username ?? '';
+  const enabled = !!account && !session.error && !session.isFetching;
   const query = useQuery({
-    queryKey: configKey,
-    queryFn: getAdminConfig,
-    enabled: !!session.data?.admin && !session.error && !session.isFetching,
+    queryKey: availabilityKey('picture-book', account),
+    queryFn: () => getAvailability('picture-book'),
+    enabled,
     refetchOnWindowFocus: false,
   });
-  const enabled = !!session.data?.admin && !session.error && !session.isFetching && !pictureBook;
   const fish = useQuery({
-    queryKey: ['admin', 'limited-activities', 'fat-fish'],
-    queryFn: () => decoded('/admin/api/limited-activities/fat-fish', decodeDetail),
-    enabled,
+    queryKey: availabilityKey('fat-fish', account),
+    queryFn: () => getAvailability('fat-fish'),
+    enabled: enabled && !pictureBook,
     refetchOnWindowFocus: false,
   });
   const tabs = [
@@ -274,22 +75,8 @@ export function LimitedActivitiesPage({
     id: `picture-book-tab-${tab.value}`,
     panelId: `picture-book-panel-${tab.value}`,
   }));
-  const badgeFor = (value: typeof query | typeof fish) =>
-    value.data ? (
-      <StatusBadge
-        tone={
-          value.data.status === 'open'
-            ? 'ok'
-            : value.data.status === 'paused'
-              ? 'warn'
-              : value.data.status === 'scheduled'
-                ? 'info'
-                : 'neutral'
-        }
-      >
-        {statusLabel(value.data.status, text)}
-      </StatusBadge>
-    ) : undefined;
+  const bookPath = '/limited-activities?activity=picture-book',
+    fishPath = '/limited-activities/fat-fish';
   return (
     <div className="page">
       <PageHeader
@@ -300,8 +87,14 @@ export function LimitedActivitiesPage({
         }
         description={
           pictureBook
-            ? text('common.configureThePictureBookScheduleAndCurrency')
-            : copy('管理活动的开放时间与玩法。', 'Manage activity schedules and settings.')
+            ? copy(
+                '排期和兑换价格在这里生效。接入绘图服务后，在模型目录选择开放的模型。',
+                'Set the schedule and exchange prices. Connect an image service, then choose which models to offer.',
+              )
+            : copy(
+                '先看全站开放时间，再调整绘图服务或安排游戏期次。',
+                'Check activity schedules, configure the image service or publish a game period.',
+              )
         }
         back={
           pictureBook ? (
@@ -310,59 +103,90 @@ export function LimitedActivitiesPage({
             </Link>
           ) : undefined
         }
+        actions={
+          !pictureBook ? (
+            <div className="nb-actions">
+              <ButtonLink size="sm" to="/activities">
+                {copy('常驻活动', 'Regular activities')}
+              </ButtonLink>
+              <ButtonLink size="sm" to="/rewards">
+                {copy('奖励与兑换码', 'Rewards and redemption codes')}
+              </ButtonLink>
+            </div>
+          ) : undefined
+        }
       />
-      {session.data?.admin && !session.error && !pictureBook ? (
+      {session.isPending ? (
+        <LoadingState />
+      ) : session.error || !account ? (
+        <ErrorState error={session.error} />
+      ) : !pictureBook ? (
         <div className="limited-activities-grid">
           {[
             {
               title: copy('喵帕斯的绘本', 'Nyanpasu’s picture book'),
-              description: copy(
-                '生成图片，收集你的绘本。',
-                'Generate images and build a picture book.',
-              ),
-              to: '/limited-activities?activity=picture-book',
               query,
+              links: tabs.map((tab) => ({
+                label: tab.label,
+                to: tab.value === 'exchange' ? bookPath : bookPath + '&section=' + tab.value,
+              })),
             },
             {
               title: text('common.fatFish'),
-              description: copy('编辑关卡并安排开放期次。', 'Edit levels and schedule periods.'),
-              to: '/limited-activities/fat-fish',
               query: fish,
+              links: [
+                {
+                  label: copy('全站开放时间', 'Activity availability'),
+                  to: fishPath + '?tab=availability',
+                },
+                { label: text('common.periodsAndNodes'), to: fishPath + '?tab=periods' },
+                { label: text('common.levelsAndVersions'), to: fishPath },
+              ],
             },
-          ].map((entry) => (
-            <Panel key={entry.to}>
-              <PanelHead title={entry.title} actions={badgeFor(entry.query)} />
+          ].map(({ title, query, links }) => (
+            <Panel key={title}>
+              <PanelHead
+                title={title}
+                actions={query.data && <AvailabilityBadges detail={query.data} />}
+              />
               <PanelBody>
-                <div className="nb-stack">
-                  {entry.query.isPending ? (
-                    <LoadingState />
-                  ) : entry.query.error ? (
-                    <ErrorState
-                      error={entry.query.error}
-                      onRetry={() => void entry.query.refetch()}
-                    />
-                  ) : null}
-                  <p>{entry.description}</p>
+                <div className="limited-overview">
+                  {query.isPending && <LoadingState />}
+                  {query.error && (
+                    <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+                  )}
+                  {query.data && (
+                    <>
+                      <ActivitySchedule detail={query.data} />
+                      {query.data.key === 'picture-book' ? (
+                        <p className="nb-small nb-muted">
+                          {copy('画笔剩余 / 累计上限', 'Brushes remaining / cap')}{' '}
+                          {formatCount(query.data.module_config.brush_remaining).display} /{' '}
+                          {formatCount(query.data.module_config.brush_cap).display}
+                        </p>
+                      ) : (
+                        <p className="nb-small nb-muted">
+                          {copy(
+                            '开放时间内，还需有已发布的期次，玩家才能发起挑战。',
+                            'An active, published period is also required to start challenges.',
+                          )}
+                        </p>
+                      )}
+                    </>
+                  )}
                   <div className="nb-actions">
-                    <ButtonLink variant="secondary" to={entry.to}>
-                      {copy('设置', 'Settings')}
-                    </ButtonLink>
+                    {links.map(({ to, label }, i) => (
+                      <ButtonLink key={to} to={to} variant={i === 0 ? 'secondary' : 'link'}>
+                        {label}
+                      </ButtonLink>
+                    ))}
                   </div>
                 </div>
               </PanelBody>
             </Panel>
           ))}
         </div>
-      ) : null}
-      {session.isPending ? (
-        <LoadingState />
-      ) : session.error ? (
-        <ErrorState error={session.error} />
-      ) : !pictureBook ? null : query.isPending ? (
-        <LoadingState />
-      ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : query.data ? (
+      ) : (
         <>
           <Tabs
             label={copy('绘本设置', 'Picture book settings')}
@@ -376,11 +200,22 @@ export function LimitedActivitiesPage({
             aria-labelledby="picture-book-tab-exchange"
             hidden={section !== 'exchange'}
           >
-            <ConfigForm detail={query.data} />
+            {query.isPending && <LoadingState />}
+            {query.error && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
+            {query.data && (
+              <AvailabilityPanel
+                key={account}
+                detail={query.data}
+                account={account}
+                onPending={typeof children === 'function' ? setPending : undefined}
+              />
+            )}
           </div>
-          {typeof children === 'function' ? children(section) : children}
+          {typeof children === 'function'
+            ? children(section, pending, () => setSection('exchange'))
+            : children}
         </>
-      ) : null}
+      )}
     </div>
   );
 }

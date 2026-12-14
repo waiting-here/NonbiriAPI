@@ -20,26 +20,56 @@ export function conditionSummary(
   t: (key: string) => string,
   time: (value: unknown) => string,
 ): string {
-  if (c.op === 'all') return t('common.rewards.logicOptions.all');
-  if (c.op === 'compare')
-    return [
-      t(fieldLabels[c.field ?? 'level']),
-      c.asset ? assetName(assets, c.asset, english) : '',
-      t(comparisonLabels[c.compare ?? 'gte']),
-      c.field === 'banned'
-        ? t(rewardLabels[c.value === 'true' ? 'banned' : 'notBanned'])
-        : c.field === 'registered_at' && c.value
-          ? time(Number(c.value))
-          : c.value,
-    ]
-      .filter(Boolean)
-      .join(' ');
-  const parts = (c.children ?? []).map((child) =>
-    conditionSummary(child, assets, english, t, time),
-  );
-  return c.op === 'not'
-    ? t('common.rewards.logicOptions.not') + ' (' + parts[0] + ')'
-    : '(' + parts.join(' ' + t(logicLabels[c.op]) + ' ') + ')';
+  function describe(node: Condition, negated = false): string {
+    if (node.op === 'all')
+      return negated
+        ? english
+          ? 'No accounts'
+          : '没有符合条件的账号'
+        : t('common.rewards.logicOptions.all');
+    if (node.op === 'not' && node.children?.length) return describe(node.children[0], !negated);
+    if (node.op === 'compare') {
+      if (node.field === 'banned') {
+        const banned = (node.value === 'true') !== (node.compare === 'ne');
+        return t(rewardLabels[banned !== negated ? 'banned' : 'notBanned']);
+      }
+      const value =
+        node.field === 'registered_at' && node.value ? time(Number(node.value)) : node.value;
+      const label =
+        node.field === 'asset' && node.asset
+          ? assetName(assets, node.asset, english)
+          : t(fieldLabels[node.field ?? 'level']);
+      const operator = node.compare ?? 'gte';
+      const opposite: Record<string, string> = {
+        eq: 'ne',
+        ne: 'eq',
+        gt: 'lte',
+        gte: 'lt',
+        lt: 'gte',
+        lte: 'gt',
+      };
+      const selected = negated ? opposite[operator] : operator;
+      const symbol: Record<string, string> = {
+        eq: '=',
+        ne: '≠',
+        gt: '>',
+        gte: '≥',
+        lt: '<',
+        lte: '≤',
+      };
+      return [label, symbol[selected] ?? t(comparisonLabels[selected]), value || '…'].join(' ');
+    }
+    const join = node.op === 'and' ? (english ? ' and ' : ' 且 ') : english ? ' or ' : ' 或 ';
+    const parts = (node.children ?? []).map((child) => {
+      const nested = describe(child);
+      return (child.op === 'and' || child.op === 'or') && child.op !== node.op
+        ? '(' + nested + ')'
+        : nested;
+    });
+    const group = parts.join(join);
+    return negated ? (english ? 'Not (' + group + ')' : '排除（' + group + '）') : group;
+  }
+  return describe(c);
 }
 
 export const rewardLabels: Record<string, string> = {

@@ -19,6 +19,12 @@
 }
 
 /* Game Center portal launcher grid & cards */
+.game-center-loading-badge {
+  display: inline-block;
+  inline-size: 3rem;
+  block-size: 1.4rem;
+}
+
 .game-center-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -149,10 +155,7 @@
 .game-card-desc {
   font-size: var(--nb-font-size-sm);
   line-height: var(--nb-line-normal);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .game-center-card__body .nb-btn {
@@ -187,7 +190,7 @@
   margin-top: auto;
   padding-top: var(--nb-space-1);
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--nb-space-2);
   align-items: center;
   font-size: var(--nb-font-size-sm);
@@ -195,11 +198,18 @@
 }
 
 .game-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--nb-space-2);
-  min-width: 0;
+  display: contents;
+}
+
+.game-card-detail,
+.game-card-reward {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.game-card-detail .game-money,
+.game-card-reward {
+  white-space: normal;
 }
 
 .game-card-detail {
@@ -214,7 +224,6 @@
   font-size: var(--nb-font-size-xs);
   font-weight: var(--nb-font-weight-semibold);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .game-card-reward {
@@ -241,6 +250,7 @@
 
 .game-card-cta {
   display: inline-flex;
+  margin-inline-start: auto;
   align-items: center;
   padding: 0.16rem 0.55rem;
   border-radius: var(--nb-radius-pill);
@@ -463,7 +473,8 @@ button .game-money__unit {
   min-width: 0;
   line-height: var(--nb-line-tight);
 }
-.game-wallets .game-money {
+.game-wallets .game-money,
+.game-wallets .nb-amount {
   white-space: normal;
   overflow-wrap: break-word;
   word-break: normal;
@@ -592,7 +603,7 @@ button .game-money__unit {
     gap: var(--nb-space-3);
   }
   .game-center-card {
-    grid-template-columns: 7rem minmax(0, 1fr);
+    grid-template-columns: min(7rem, 32%) minmax(0, 1fr);
     grid-template-rows: auto;
   }
   .game-center-card__hero {
@@ -641,23 +652,11 @@ button .game-money__unit {
   }
   .game-center-card__body p {
     font-size: var(--nb-font-size-xs);
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
   }
   .game-card-foot {
     font-size: var(--nb-font-size-xs);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding-top: 0;
-  }
-  .game-card-foot > .nb-btn {
-    align-self: end;
-    white-space: nowrap;
-  }
-  .game-card-meta {
     gap: var(--nb-space-1);
+    padding-top: 0;
   }
   .game-card-detail,
   .game-card-reward {
@@ -676,10 +675,14 @@ button .game-money__unit {
 .game-actionbar__cost {
   display: grid;
   gap: 0.1rem;
-  min-width: 0;
-  white-space: nowrap;
+  flex: 0 0 auto;
+  max-width: 48%;
+  overflow-wrap: anywhere;
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
+}
+.game-actionbar__cost .game-money {
+  white-space: normal;
 }
 .game-actionbar__cost strong {
   font-size: var(--nb-font-size-md);

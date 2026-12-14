@@ -1,4 +1,5 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
+import { defaultStewardPermissions } from '@shared/operations/stewardPermissions';
 import { describe, expect, it, vi } from 'vitest';
 import type { AdminDonation } from '@shared/operations/charity';
 import { renderWithProviders } from '../../../../test/unit/support';
@@ -42,18 +43,46 @@ const mappings = [
 const json = (value: unknown) =>
   new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 describe('donation preset result snapshots', () => {
+  const custom = {
+    ...item,
+    keys: item.keys.map((key) => ({
+      ...key,
+      safe_source: {
+        kind: 'custom' as const,
+        connector_type: 'openai-compatible' as const,
+        base_url: 'https://donor.example.test/v1',
+      },
+    })),
+  };
+
+  it('follows both required grants without creating a session or reloading the page', async () => {
+    const view = await renderWithProviders(
+      <DonationPresetApply role="steward" accountId="7" item={custom} />,
+      { station: 'user' },
+    );
+    const session = ['user', 'session'] as const;
+    const heading = 'Apply channel preset';
+    expect(view.queryClient.getQueryState(session)).toBeUndefined();
+    expect(screen.queryByText(heading)).not.toBeInTheDocument();
+    function grant(manage: boolean, presets: boolean) {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['charity.manage'] = manage;
+      policy.permissions['charity.presets'] = presets;
+      act(() => {
+        view.queryClient.setQueryData(session, {
+          user: { id: '7', effective_level: 5, steward_permissions: policy },
+        });
+      });
+    }
+    grant(true, false);
+    expect(screen.queryByText(heading)).not.toBeInTheDocument();
+    grant(true, true);
+    expect(screen.getByText(heading)).toBeVisible();
+    grant(false, true);
+    expect(screen.queryByText(heading)).not.toBeInTheDocument();
+  });
+
   it('browses custom-source candidates, keeps the search on return, and retries the chosen preset intact', async () => {
-    const custom = {
-      ...item,
-      keys: item.keys.map((key) => ({
-        ...key,
-        safe_source: {
-          kind: 'custom' as const,
-          connector_type: 'openai-compatible' as const,
-          base_url: 'https://donor.example.test/v1',
-        },
-      })),
-    };
     const candidates = Array.from({ length: 21 }, (_, index) => ({
       channel_id: `mch_${'B'.repeat(19)}${String(index).padStart(2, '0')}A`,
       name: index === 0 ? 'Matching channel' : `Other template ${index}`,
@@ -106,14 +135,19 @@ describe('donation preset result snapshots', () => {
       <DonationPresetApply role="admin" accountId="fixture-admin" item={custom} />,
       { station: 'admin' },
     );
-    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    expect(view.queryClient.getQueryState(['user', 'session'])).toBeUndefined();
+    act(() => {
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    });
     expect(reads).toHaveLength(0);
     await view.user.click(screen.getByText('Apply channel preset'));
     expect(await screen.findByText('Has a matching endpoint')).toBeVisible();
     await view.user.click(screen.getByRole('button', { name: 'Next' }));
     const last = await screen.findByRole('row', { name: /Other template 20/ });
     await view.user.click(within(last).getByRole('button', { name: 'Select preset' }));
-    expect(await screen.findByText(/Use 2 mappings from Other template 20/)).toBeVisible();
+    expect(
+      await screen.findByText(/Apply the mappings from Other template 20 .*2 per key/),
+    ).toBeVisible();
     await view.user.click(screen.getByRole('button', { name: 'Change preset' }));
     expect(await screen.findByRole('row', { name: /Other template 20/ })).toBeVisible();
     await view.user.type(
@@ -177,7 +211,10 @@ describe('donation preset result snapshots', () => {
       <DonationPresetApply role="admin" accountId="fixture-admin" item={item} />,
       { station: 'admin' },
     );
-    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    expect(view.queryClient.getQueryState(['user', 'session'])).toBeUndefined();
+    act(() => {
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    });
     await view.user.click(await screen.findByRole('button', { name: 'Apply preset to all keys' }));
     await view.user.click(await screen.findByRole('button', { name: 'Retry the original action' }));
     const results = await screen.findByRole('region', { name: 'Binding results' });

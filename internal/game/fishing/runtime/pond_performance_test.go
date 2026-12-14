@@ -61,7 +61,7 @@ func TestPondScaling(t *testing.T) {
 	donor := f.seedUser("scale-donor", fixtureFunding)
 	receiver := f.seedUser("scale-recipient", fixtureFunding)
 	f.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: receiver, Bait: "worm", Count: 10, IdempotencyKey: validTestKey(980)})
+	_, pending, err := f.service.StartFishing(context.Background(), quotedStart(receiver, "worm", 10, validTestKey(980)))
 	if err != nil || pending == nil {
 		t.Fatalf("reserve: %#v %v", pending, err)
 	}

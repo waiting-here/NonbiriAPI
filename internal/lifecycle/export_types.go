@@ -61,6 +61,8 @@ type UserExport struct {
 	GuildNick                      *string `json:"guild_nick"`
 	GuildAvatarURL                 *string `json:"guild_avatar_url"`
 	Lang                           string  `json:"lang"`
+	ForegroundLanguage             *string `json:"foreground_language"`
+	ForegroundLanguageAtMS         *int64  `json:"foreground_language_at_ms"`
 	DiscordGatePolicy              string  `json:"discord_gate_policy"`
 	IsBanned                       bool    `json:"is_banned"`
 	BannedUntil                    *int64  `json:"banned_until"`
@@ -87,6 +89,8 @@ type UserExport struct {
 	CharityProfilePublic           bool    `json:"charity_profile_public"`
 	CreatedAt                      int64   `json:"created_at"`
 	UpdatedAt                      int64   `json:"updated_at"`
+
+	DiscordAccess *DiscordAccessExport `json:"discord_access"`
 }
 
 type UsageExport struct {
@@ -708,8 +712,12 @@ type DonationExporter interface {
 	ExportDonations(context.Context, *sql.Tx, ExportRequest) ([]DonationExport, error)
 }
 
+// FinishCharityExport verifies the read-side work and includes late changes
+// under the same final authorization as every other part of the document.
+type FinishCharityExport func(context.Context, *sql.Tx) (CharityExport, error)
+
 type CharityExporter interface {
-	ExportCharity(context.Context, *sql.Tx, ExportRequest) (CharityExport, error)
+	PrepareCharity(context.Context, *sql.Tx, ExportRequest) (FinishCharityExport, error)
 }
 
 type FishingExporter interface {

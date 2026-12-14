@@ -728,11 +728,11 @@ WHERE l.logical_request_id=?`, requestID).Scan(&user, &route, &at, &sourceKind)
 func requireActiveUser(ctx context.Context, tx *sql.Tx, userID, at int64, charity bool) error {
 	var active int
 	query := `SELECT EXISTS(SELECT 1 FROM users
-WHERE id=? AND (is_banned=0 OR (banned_until IS NOT NULL AND banned_until<=?)))`
+WHERE id=? AND NOT EXISTS(SELECT 1 FROM discord_frozen_users df WHERE df.user_id=users.id) AND (is_banned=0 OR (banned_until IS NOT NULL AND banned_until<=?)))`
 	args := []any{userID, at}
 	if charity {
 		query = `SELECT EXISTS(SELECT 1 FROM users
-WHERE id=? AND (is_banned=0 OR (banned_until IS NOT NULL AND banned_until<=?))
+WHERE id=? AND NOT EXISTS(SELECT 1 FROM discord_frozen_users df WHERE df.user_id=users.id) AND (is_banned=0 OR (banned_until IS NOT NULL AND banned_until<=?))
 AND (charity_suspended_until IS NULL OR charity_suspended_until<=?))`
 		args = append(args, at)
 	}

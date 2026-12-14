@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { eyelidProfileWidth } from '@shared/animation/illustration';
 import { eyelidShader } from './eyelid-shader';
 import { highResolutionArt } from '../art-resolution';
@@ -95,7 +96,7 @@ export async function createEncoreScene(
       ...(!options.characterOnly ? [source('background')] : []),
       source('eye-skin'),
     ]);
-    controller.signal.throwIfAborted();
+    throwIfAborted(controller.signal);
   } catch (error) {
     controller.abort();
     loaded.forEach((im) => {
@@ -327,7 +328,7 @@ export async function createEncoreScene(
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, mesh.texture);
           gl.uniform4f(locations.rect, ...mesh.rect);
-          gl.uniform1f(locations.blink, mesh.layer ? 0 : blink);
+          gl.uniform1f(locations.blink, mesh.layer ? 0 : blink + pose.lids * (1 - blink));
           gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
         }
         output.drawImage(surface, 0, 0, 1024, 1536);

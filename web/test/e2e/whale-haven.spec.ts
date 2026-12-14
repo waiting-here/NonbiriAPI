@@ -364,6 +364,10 @@ test('an observer sees guests, an empty room and a closed door on the same visit
   const profile = initial();
   profile.snapshot.whale.hasCompletedNaming = true;
   profile.social.open = true;
+  Object.assign(profile.snapshot.wallet, {
+    gameMilli: '-1',
+    generalMilli: '340282366920938463463374607431768211455',
+  });
   const house: NeighborHouse = {
     house: { ...neighbor, whaleAtHome: false },
     guests: [
@@ -391,6 +395,33 @@ test('an observer sees guests, an empty room and a closed door on the same visit
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('串门').click();
   await button('看看小筑').click();
+  const sceneWallet = page.getByRole('group', { name: '资源栏' });
+  await expect(sceneWallet).toContainText('游戏积分-0.001');
+  await expect(sceneWallet).toContainText(
+    '通用积分340,282,366,920,938,463,463,374,607,431,768,211.455',
+  );
+  expect(
+    await sceneWallet.evaluate((bar) =>
+      [...bar.querySelectorAll('dd')].every(
+        (balance) => balance.scrollWidth <= balance.clientWidth + 1,
+      ),
+    ),
+  ).toBe(true);
+  expect(
+    await page
+      .locator('.game-wallets dd')
+      .last()
+      .evaluate((balance) => balance.scrollWidth <= balance.clientWidth + 1),
+  ).toBe(true);
+  const bounds = await sceneWallet.boundingBox();
+  const banner = await page.locator('.ocean-visit-banner').boundingBox();
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(banner!.y);
+  if (process.env.NONBIRI_VISUAL_DIR) {
+    await page.screenshot({
+      path: join(process.env.NONBIRI_VISUAL_DIR, 'neighbor-390-wallets.png'),
+    });
+  }
+  await expect(sceneWallet.getByRole('button', { name: '从存钱罐收取小鲸币' })).toBeInViewport();
   const guests = page.getByRole('group', { name: '来访客鲸' });
   await expect(guests.getByText('海星 · 串门用餐')).toBeInViewport();
   await expect(guests.getByText('月牙 · 正在帮工')).toBeInViewport();
@@ -569,6 +600,9 @@ for (const width of [1440, 390]) {
         await expect(page.getByRole('button', { name: '设置', exact: true })).toBeInViewport({
           ratio: 1,
         });
+        const sceneWallet = page.getByRole('group', { name: '资源栏' });
+        await expect(sceneWallet).toContainText('游戏积分100');
+        await expect(sceneWallet).toContainText('通用积分1');
         await capture('cabin');
         const dock = page.getByRole('navigation', { name: '海湾功能菜单栏' });
         await dock.getByRole('button', { name: '背包' }).click();
@@ -577,12 +611,12 @@ for (const width of [1440, 390]) {
         const inventory = page.getByRole('region', { name: '物品栏' });
         const general = inventory.getByRole('button', { name: /茶泡饭/ });
         const rice = inventory.getByRole('button', { name: /白米饭/ });
-        await expect(general).toContainText('20,000 通用悠哉积分');
-        await expect(rice).toContainText('19 游戏积分');
+        await expect(general).toContainText('20,000 积分');
+        await expect(rice).toContainText('19 积分');
         await general.click();
         await servings.fill('2');
         const item = page.getByRole('region', { name: '当前道具' });
-        await expect(item).toContainText('合计 40,000 通用悠哉积分');
+        await expect(item).toContainText('合计 40,000 积分');
         await expect(general.locator('img')).toHaveJSProperty('complete', true);
         expect(
           await general.locator('img').evaluate((icon: HTMLImageElement) => icon.naturalWidth),
@@ -593,7 +627,7 @@ for (const width of [1440, 390]) {
         await expect(buyFeed).toBeDisabled();
         await expect(page.getByText('请输入 1–99 的整数。')).toBeVisible();
         await servings.fill('3');
-        await expect(item).toContainText('合计 57 游戏积分');
+        await expect(item).toContainText('合计 57 积分');
         await item.scrollIntoViewIfNeeded();
         const field = (await servings.boundingBox())!;
         const button = (await buyFeed.boundingBox())!;
@@ -610,6 +644,8 @@ for (const width of [1440, 390]) {
           .poll(() => commands.filter((c) => c.type === 'buy_feed'))
           .toMatchObject([{ quantity: 3, feedId: 'silver_fish' }]);
         await expect(page.getByRole('status')).toContainText('已购入 热腾腾大碗白米饭 ×3');
+        await expect(sceneWallet).toContainText('游戏积分43');
+        await expect(sceneWallet).toContainText('通用积分1');
         const fills = () => commands.filter((command) => command.type === 'use_feed');
         const fill = item.getByRole('button', { name: '盛入饭盆' });
         await fill.click();
@@ -762,7 +798,7 @@ test('menu position takes effect in place and routine interactions reply in the 
     if (type === 'buy_feed')
       return route.fulfill({
         status: 409,
-        json: { error: { code: 'conflict', message: '游戏积分不足。' } },
+        json: { error: { code: 'insufficient_balance', message: '游戏积分和通用积分合计不足。' } },
       });
     if (type === 'chat' && failChat)
       return route.fulfill({
@@ -802,7 +838,9 @@ test('menu position takes effect in place and routine interactions reply in the 
   await button('购买口粮').click();
   const order = page.getByRole('alertdialog');
   await order.getByRole('button', { name: '确认', exact: true }).click();
-  await expect(order.getByRole('alert')).toHaveText('游戏积分不足。');
+  await expect(order.getByRole('alert')).toHaveText(
+    '可用的游戏积分和通用积分合计不足，请减少购买份数或补充积分。',
+  );
   await order.getByRole('button', { name: '取消', exact: true }).click();
   await expect(servings).toHaveValue('7');
   await page.keyboard.press('Escape');
@@ -828,7 +866,7 @@ test('menu position takes effect in place and routine interactions reply in the 
   failChat = false;
   await chat.click();
   await expect(page.getByRole('button', { name: /听我讲个海湾冷笑话/ })).toBeVisible();
-  await expect(page.getByText('今天的三次互动羁绊奖励已领完，仍可继续互动。')).toBeVisible();
+  await expect(page.getByText('今天的 3 次羁绊奖励都领啦。想再摸摸头？当然可以。')).toBeVisible();
   await button('关闭提示').click();
   await page.getByRole('button', { name: /摸摸头（/ }).click();
   await expect(page.getByRole('button', { name: /摸摸头，好开心/ })).toBeVisible();
@@ -948,4 +986,80 @@ test('an English keeper can see the blocked exchange and keep the pending wage s
   await expect(page.getByRole('button', { name: 'Review quote' })).toBeDisabled();
   expect(requests).toEqual(['0']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('English mobile checkout keeps the split, quantity and localized shortage after a lost response', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  Object.assign(profile.snapshot.wallet, { gameMilli: '625000', generalMilli: '19375000' });
+  profile.settings.values.feed_chazuke_grams = 240;
+  let purchaseKey: string | undefined;
+  let requests = 0;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: profile });
+    const command = req.postDataJSON();
+    expect(command.feedId).toBe('chazuke');
+    if (command.quantity === 2)
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'insufficient_balance', message: '积分不足。' } },
+      });
+    expect(command.quantity).toBe(1);
+    requests++;
+    if (purchaseKey) {
+      expect(req.headers()['idempotency-key']).toBe(purchaseKey);
+      return route.fulfill({ json: profile });
+    }
+    purchaseKey = req.headers()['idempotency-key'];
+    expect(purchaseKey).toBeTruthy();
+    profile.snapshot.revision++;
+    Object.assign(profile.snapshot.wallet, { gameMilli: '0', generalMilli: '0' });
+    profile.snapshot.inventory.chazuke = 1;
+    return route.abort('connectionreset');
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const hud = page.getByRole('group', { name: 'Wallet and supplies' });
+  await expect(hud).toContainText('Game credits625');
+  await expect(hud).toContainText('General credits19,375');
+  const evidence = process.env.NONBIRI_VISUAL_DIR;
+  if (evidence) await page.screenshot({ path: join(evidence, 'english-390-wallets.png') });
+  await hud.getByRole('button', { name: 'Open inventory and buy feed' }).click();
+  await page.getByRole('button', { name: /Ochazuke/ }).click();
+  const item = page.getByRole('region', { name: 'Selected item' });
+  await expect(item).toContainText('Savory dashi tea over hot rice.');
+  await expect(item).not.toContainText('180g');
+  const servings = item.getByRole('spinbutton');
+  await servings.fill('2');
+  await expect(item).toContainText('Short by 20,000 credits');
+  await item.getByRole('button', { name: 'Buy feed' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Your available game and general credits do not cover this purchase.',
+  );
+  if (evidence) await page.screenshot({ path: join(evidence, 'english-390-shortfall.png') });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(servings).toHaveValue('2');
+  await servings.fill('1');
+  await item.getByRole('button', { name: 'Buy feed' }).click();
+  await expect(dialog).toContainText('Total 20,000 credits');
+  await expect(dialog).toContainText('625 game credits + 19,375 general credits');
+  if (evidence) await page.screenshot({ path: join(evidence, 'english-390-confirm.png') });
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toBe(2);
+  await expect(item).toContainText('In stock: 1');
+  await expect(item.locator('.backpack-wallets')).toContainText(
+    '0 game credits · 0 general credits',
+  );
+  await expect(hud).toContainText('Game credits0');
+  await expect(hud).toContainText('General credits0');
+  await expect(page.locator('.game-wallets dd')).toHaveText(['0', '0']);
 });

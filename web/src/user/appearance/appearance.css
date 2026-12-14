@@ -1,26 +1,7 @@
-html[data-appearance='celestial'],
-html:is(
-  [data-appearance='wandering'],
-  [data-appearance='heart-moment'],
-  [data-appearance='mirrorsea'],
-  [data-appearance='amber'],
-  [data-appearance='elopement'],
-  [data-appearance='heart-thief'],
-  [data-appearance='tomorrow']
-) {
+html[data-appearance]:where(:not([data-appearance='default'])) {
   background: var(--nb-color-bg);
 }
-html[data-appearance='celestial'] body,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  body {
+html[data-appearance]:where(:not([data-appearance='default'])) body {
   background: transparent;
 }
 .nb-appearance-still {
@@ -33,41 +14,11 @@ html:is(
   pointer-events: none;
   z-index: -1;
 }
-html[data-appearance='celestial'] .nb-user-shell,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-user-shell,
-html[data-appearance='celestial'] .gacha-preview,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .gacha-preview {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-shell,
+html[data-appearance]:where(:not([data-appearance='default'])) .gacha-preview {
   background: transparent;
 }
-html[data-appearance='celestial'] .nb-user-header,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-user-header {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
   background: var(--nb-color-surface);
   backdrop-filter: blur(16px);
 }
@@ -108,7 +59,6 @@ html:is(
 }
 .nb-appearance-option:focus-within {
   outline: 2px solid var(--nb-color-accent);
-  outline-offset: 2px;
   outline-offset: 2px;
 }
 .nb-appearance-option__image {
@@ -170,17 +120,9 @@ html:is(
   }
 }
 
-html[data-appearance='celestial'] .nb-page-header,
-html:is(
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-page-header {
+/* The greeting and shortcuts are siblings in one header. Frost their shared grid once. */
+html[data-appearance]:where(:not([data-appearance='default']))
+  :is(.home-welcome, .nb-page-header:where(:not(.home-welcome > *))) {
   background: var(--nb-color-surface);
   border-radius: var(--nb-radius-sm);
   padding: var(--nb-space-4);
@@ -188,45 +130,16 @@ html:is(
 
 /* Matches the user station drawer breakpoint (--nb-shell-breakpoint). */
 @media (width < 70rem) {
-  html[data-appearance='celestial'] .nb-user-header,
-  html:is(
-      [data-appearance='wandering'],
-      [data-appearance='heart-moment'],
-      [data-appearance='mirrorsea'],
-      [data-appearance='amber'],
-      [data-appearance='elopement'],
-      [data-appearance='heart-thief'],
-      [data-appearance='tomorrow']
-    )
-    .nb-user-header {
+  html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
     backdrop-filter: none;
   }
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-tabs, .nb-user-shell__footer) {
   background: var(--nb-color-surface);
 }
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-tabs {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-tabs {
   padding-inline: var(--nb-space-3);
   border-radius: var(--nb-radius-sm);
 }
@@ -287,20 +200,11 @@ html[data-appearance='default'] body::after {
   mix-blend-mode: plus-lighter;
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(
     .nb-panel,
-    .home-reminders,
-    .nb-page-header,
+    .home-welcome,
+    .nb-page-header:not(.home-welcome > *),
     .nb-fold:not(.nb-fold--plain, .activity-slot.is-available),
     .card,
     .core-card,
@@ -323,45 +227,17 @@ html:is(
   backdrop-filter: var(--nb-appearance-blur);
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-list:not(:empty), .nb-table-wrap, .table-wrap) {
   border: 1px solid var(--nb-appearance-glass-line);
   border-radius: var(--nb-radius-lg);
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-list:not(:empty) {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-list:not(:empty) {
   padding-inline: var(--nb-space-4);
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-filter, .nb-pager, .core-resource-filters, form.nb-toolbar) {
   padding: var(--nb-space-3) var(--nb-space-4);
   border-radius: var(--nb-radius-md);
@@ -370,17 +246,9 @@ html:is(
 }
 
 /* Nested surfaces share their parent's frost instead of stacking blur and shadows. */
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(
+    .home-welcome,
     .nb-panel,
     .card,
     .core-card,
@@ -403,46 +271,19 @@ html:is(
   box-shadow: none;
   backdrop-filter: none;
 }
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-panel__head, .nb-panel__foot, .home-reminder + .home-reminder) {
   border-color: var(--nb-appearance-glass-divider);
 }
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  .nb-panel--danger {
+html[data-appearance]:where(:not([data-appearance='default'])) .nb-panel--danger {
   border-color: var(--nb-color-danger);
 }
 @supports not (backdrop-filter: blur(1px)) {
-  html:is(
-      [data-appearance='celestial'],
-      [data-appearance='wandering'],
-      [data-appearance='heart-moment'],
-      [data-appearance='mirrorsea'],
-      [data-appearance='amber'],
-      [data-appearance='elopement'],
-      [data-appearance='heart-thief'],
-      [data-appearance='tomorrow']
-    )
+  html[data-appearance]:where(:not([data-appearance='default']))
     :is(
       .nb-panel,
-      .nb-page-header,
+      .home-welcome,
+      .nb-page-header:not(.home-welcome > *),
       .nb-fold,
       .card,
       .core-card,
@@ -460,16 +301,7 @@ html:is(
 }
 
 /* Section headings and notes outside cards sit on the artwork; give them a readable chip. */
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
+html[data-appearance]:where(:not([data-appearance='default']))
   :is(
     :is(.page, .nb-page)
       > :is(
@@ -478,6 +310,8 @@ html:is(
         .time-context-notice,
         .game-privacy-control,
         .home-announcements__archive,
+        a:not([class]),
+        p[role='alert'],
         .nb-btn--ghost,
         [role='status']:not(.nb-note)
       ),
@@ -498,18 +332,7 @@ html:is(
   backdrop-filter: blur(16px);
 }
 
-html:is(
-    [data-appearance='celestial'],
-    [data-appearance='wandering'],
-    [data-appearance='heart-moment'],
-    [data-appearance='mirrorsea'],
-    [data-appearance='amber'],
-    [data-appearance='elopement'],
-    [data-appearance='heart-thief'],
-    [data-appearance='tomorrow']
-  )
-  :is(.page, .nb-page)
-  > .nb-note {
+html[data-appearance]:where(:not([data-appearance='default'])) :is(.page, .nb-page) > .nb-note {
   backdrop-filter: blur(12px);
 }
 
@@ -572,6 +395,7 @@ html[data-appearance]:not([data-appearance='default'])
     .table-wrap,
     .nb-filter,
     .nb-fold,
+    .home-welcome,
     .nb-page-header,
     .nb-subcard,
     .nb-pager,
@@ -585,6 +409,7 @@ html[data-appearance]:not([data-appearance='default'])
     .game-privacy-control,
     .home-announcements__archive,
     .nb-btn--ghost,
+    :is(.page, .nb-page) > :is(a:not([class]), p[role='alert']),
     [role='status'],
     h2
   ) {
@@ -612,6 +437,7 @@ html[data-theme='dark'][data-appearance]:not([data-appearance='default'])
     .table-wrap,
     .nb-filter,
     .nb-fold,
+    .home-welcome,
     .nb-page-header,
     .nb-subcard,
     .nb-pager,
@@ -625,6 +451,7 @@ html[data-theme='dark'][data-appearance]:not([data-appearance='default'])
     .game-privacy-control,
     .home-announcements__archive,
     .nb-btn--ghost,
+    :is(.page, .nb-page) > :is(a:not([class]), p[role='alert']),
     [role='status'],
     h2
   ) {
@@ -685,8 +512,7 @@ html:not([data-background-view='true'], [data-appearance='heart-moment'])
 html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-composition='group'] {
   top: var(--nb-art-header-height, 0px);
 }
-/* Keep the artwork fixed behind mobile navigation and scrolling content.
-   Only the compact desktop layout needs a strip above the workspace. */
+/* Compact desktops use a strip above the workspace. */
 @media (70rem <= width < 80rem) {
   html:not([data-background-view='true'])
     .nb-user-shell
@@ -715,17 +541,6 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
 @media (width < 70rem) {
   .nb-user-header__actions > .nb-background-view-trigger {
     display: none;
-  }
-  .nb-user-header__actions .nb-appearance-control > button {
-    min-width: 2.5rem;
-  }
-  .nb-user-header__actions .nb-appearance-control__label {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip: auto;
-    clip-path: none;
   }
 }
 
@@ -783,6 +598,94 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
   transform: translate(-50%, -50%);
 }
 
+/* The same scene can be reframed without changing the selected outfit or clock. */
+.nb-background-view__framing,
+.nb-background-view__caption {
+  display: none;
+}
+@media (aspect-ratio < 4/3) {
+  html[data-background-view='true']:not([data-appearance='heart-moment']) {
+    --nb-viewer-pad: max(env(safe-area-inset-top), var(--nb-space-2));
+    background: radial-gradient(
+      ellipse 110% 63% at 45% 50%,
+      color-mix(in srgb, var(--nb-color-accent) 32%, var(--nb-palette-night-900)),
+      color-mix(in srgb, var(--nb-color-accent) 18%, black)
+    );
+  }
+  .nb-background-view:has(.nb-background-view__framing) {
+    text-align: center;
+    padding: var(--nb-viewer-pad) var(--nb-space-2);
+    color: var(--nb-palette-night-100);
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing) {
+    justify-content: center;
+    background: transparent;
+    gap: var(--nb-space-1);
+    padding: 0 0 var(--nb-space-2);
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing) [role='status'] {
+    order: 1;
+    flex-basis: 100%;
+    font-size: 0.875rem;
+    text-wrap: balance;
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing) .nb-btn {
+    display: inline-flex;
+    padding-inline: clamp(0.4rem, 2.4vw, 1rem);
+    gap: var(--nb-space-1);
+    min-height: 2.75rem;
+    font-size: 0.9375rem;
+    color: inherit;
+    background: transparent;
+    border-color: transparent;
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing)
+    .nb-btn:is(:hover, :focus-visible, :active, .nb-background-view__framing) {
+    color: inherit;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    border-color: color-mix(in srgb, currentColor 24%, transparent);
+  }
+  html[data-background-view='true']:has(.nb-background-view__framing[data-close-up='true'])
+    .nb-art-stage {
+    inset: calc(var(--nb-viewer-pad) + var(--nb-viewer-controls, 3.25rem)) 0 0;
+    width: auto;
+    aspect-ratio: auto;
+    transform: none;
+  }
+}
+@media (aspect-ratio <= 1) and (height >= 30rem) {
+  .nb-background-view:has(.nb-background-view__framing[data-close-up='false'])
+    .nb-background-view__caption {
+    display: block;
+    position: absolute;
+    top: calc(50% + 100vw * 9 / 32);
+    margin: 0;
+    inset-inline: var(--nb-space-4);
+    padding-top: clamp(1rem, 5dvh, 3rem);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    text-wrap: balance;
+  }
+  .nb-background-view__caption strong {
+    display: block;
+    font-size: 1.5rem;
+    font-family: ui-serif, 'Songti SC', 'Noto Serif SC', serif;
+    letter-spacing: 0.08em;
+    margin-block-end: var(--nb-space-2);
+  }
+}
+@media (width < 25rem) {
+  .nb-background-view__actions:has(.nb-background-view__framing) .nb-btn {
+    padding-inline: var(--nb-space-1);
+    font-size: 0.875rem;
+  }
+  .nb-background-view__actions:has(.nb-background-view__framing)
+    .nb-btn:not(.nb-background-view__framing)
+    .nb-icon {
+    display: none;
+  }
+}
+
 /* At tablet-desktop widths a dense workspace keeps its columns and gets a full artwork band. */
 @media (80rem <= width < 88rem) {
   html:not([data-background-view='true'])
@@ -799,5 +702,94 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
     .nb-user-shell[data-layout='wide']:has(> .nb-art-stage[data-composition='portrait'])
     > :is(.nb-user-shell__main, .nb-shell-status, .nb-user-shell__footer) {
     max-width: 100%;
+  }
+}
+
+/* The cover is part of the page. The original stage, textures and playhead
+   are reused by the full-screen dialog. */
+.nb-user-shell > .nb-art-open {
+  display: none;
+}
+.nb-user-shell[data-cover] {
+  --nb-cover-height: min(72vw, 33vh, 23rem);
+  --nb-cover-height: min(72vw, 33svh, 23rem);
+}
+@media (width < 70rem) {
+  html:not([data-background-view='true']) .nb-user-shell[data-cover] > .nb-art-stage {
+    position: relative;
+    inset: auto;
+    top: auto;
+    flex: none;
+    width: 100%;
+    height: var(--nb-cover-height);
+    z-index: 0;
+  }
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-cover]:has(> .nb-art-stage[data-composition='group']) {
+    --nb-cover-height: min(56.25vw, 35vh, 23rem);
+  }
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-cover]
+    > .nb-art-stage
+    + .nb-art-open {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    flex: none;
+    width: 100%;
+    margin-block-start: calc(-1 * var(--nb-cover-height));
+    height: var(--nb-cover-height);
+    padding: var(--nb-space-3);
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+  }
+  .nb-user-shell:has(.nb-appearance-control > button[aria-expanded='true']) > .nb-art-open {
+    visibility: hidden;
+  }
+  .nb-user-shell > .nb-art-open:focus-visible {
+    outline: 3px solid var(--nb-color-focus);
+    outline-offset: -3px;
+  }
+  .nb-user-shell > .nb-art-open > .nb-icon {
+    background: var(--nb-color-surface-raised);
+    color: var(--nb-color-text);
+    padding: var(--nb-space-2);
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--nb-radius-control);
+    box-shadow: var(--nb-elevation-1);
+  }
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-cover]
+    .nb-art-stage
+    .nb-moment-backdrop:not([data-viewport='true'])
+    .nb-moment-character {
+    /* A percentage alone leaves only a few pixels above hair and umbrellas
+       on a short landscape cover. Keep that gap independent of the crop. */
+    height: calc(
+      (100% - var(--nb-space-2) - var(--nb-moment-foot-room, 0px)) /
+        var(--nb-moment-height-ratio, 1)
+    );
+    top: auto;
+    bottom: var(--nb-moment-foot-room, 0px);
+  }
+}
+/* In a group painting a right gutter would reserve only one of the faces. */
+@media (width >= 70rem) {
+  html:not([data-background-view='true'])
+    .nb-user-shell[data-cover]
+    > .nb-art-stage[data-composition='group'] {
+    position: relative;
+    inset: auto;
+    z-index: 0;
+    flex: none;
+    height: var(--nb-art-band-height);
+  }
+  .nb-user-shell[data-cover] .nb-art-stage[data-composition='group'] .nb-moment-backdrop__scene {
+    object-position: 50% 30%;
   }
 }

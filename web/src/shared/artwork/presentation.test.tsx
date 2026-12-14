@@ -119,7 +119,9 @@ it('keeps saved appearance state raw while the effective background falls back a
   expect(view.container.querySelector('img')).toBeNull();
   view.rerender(tree(false));
   await waitFor(() => expect(document.documentElement.dataset.appearance).toBe('celestial'));
-  await waitFor(() => expect(view.container.querySelector('img')?.getAttribute('src')).toContain('celestial'));
+  await waitFor(() =>
+    expect(view.container.querySelector('img')?.getAttribute('src')).toContain('celestial'),
+  );
   expect(screen.queryByText('R-18')).toBeNull();
   expect(select).not.toHaveBeenCalled();
   view.unmount();
@@ -172,8 +174,9 @@ it('gates a card moment by its scenery and keeps the unavailable current preview
   expect(state.moment).toBe(preferred);
 });
 
-it('does not preload rated draw art or fetch rated closeup scenery', async () => {
-  const registry = catalog('card:g-chatgpt', 'illustration:g');
+it.each(['g-chatgpt', 'ab-claude'])('blocks rated %s preloads and scenery', async (id) => {
+  const card = cardById[id];
+  const registry = id === 'g-chatgpt' ? catalog('card:g-chatgpt', 'illustration:g') : undefined;
   const requests: string[] = [];
   vi.stubGlobal(
     'Image',
@@ -189,7 +192,7 @@ it('does not preload rated draw art or fetch rated closeup scenery', async () =>
     pool_id: 'permanent',
     pool_name: 'Test',
     created_at: 1,
-    items: [{ card_id: 'g-chatgpt', duplicate: false, guarantee: 'none' as const }],
+    items: [{ card_id: id, duplicate: false, guarantee: 'none' as const }],
   };
   const view = render(
     <ArtworkPolicyProvider disabled catalog={registry}>
@@ -206,10 +209,12 @@ it('does not preload rated draw art or fetch rated closeup scenery', async () =>
   expect(requests).toEqual([]);
   expect(renderSSR).not.toHaveBeenCalled();
   expect(
-    view.container.querySelectorAll('img[src*="g-chatgpt"], img[src*="/groups/g.webp"]'),
+    view.container.querySelectorAll(
+      'img[src*="' + id + '"], img[src*="/groups/' + card.theme + '.webp"]',
+    ),
   ).toHaveLength(0);
   expect(screen.queryByText('R-18')).toBeNull();
-  expect(receipt.items).toEqual([{ card_id: 'g-chatgpt', duplicate: false, guarantee: 'none' }]);
+  expect(receipt.items).toEqual([{ card_id: id, duplicate: false, guarantee: 'none' }]);
   view.unmount();
 });
 

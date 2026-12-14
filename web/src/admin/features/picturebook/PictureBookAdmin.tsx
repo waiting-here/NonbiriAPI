@@ -2,6 +2,7 @@ import { PagePagination } from '@shared/operations/PagePagination';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useBlocker } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { stationSessionWrite } from '@shared/charityManagement';
 import { EmptyState, ErrorState, LoadingState } from '@shared/components/States';
@@ -694,13 +695,17 @@ const Catalog = forwardRef<
     </div>
   );
 });
+type BookSections = {
+  readonly section?: PictureBookSection;
+  readonly schedule?: 'dirty' | 'locked';
+  readonly reviewSchedule?: () => void;
+};
 export function AdminContent({
   account,
   section,
-}: {
-  readonly account: string;
-  readonly section?: PictureBookSection;
-}) {
+  schedule,
+  reviewSchedule,
+}: BookSections & { readonly account: string }) {
   const client = useQueryClient(),
     key = ['admin', 'picture-book', account, 'upstream'] as const;
   const t = usePictureBookText();
@@ -711,7 +716,7 @@ export function AdminContent({
   const [modelLocked, setModelLocked] = useState(false);
   const [upstreamLocked, setUpstreamLocked] = useState(false);
   const [savingDrafts, setSavingDrafts] = useState(false);
-  const anyDirty = modelDirty || upstreamDirty;
+  const anyDirty = modelDirty || upstreamDirty || !!schedule;
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       anyDirty &&
@@ -756,7 +761,35 @@ export function AdminContent({
   }, [refetchUpstream]);
   return (
     <div className="picturebook-stack">
-      {blocker.state === 'blocked' ? (
+      {blocker.state === 'blocked' && schedule ? (
+        <ConfirmDialog
+          open
+          title={t('开放与兑换有未保存的改动', 'Unsaved availability settings')}
+          description={
+            schedule === 'locked'
+              ? t('请先核对排期的保存结果。', 'Check the result of the availability save first.')
+              : t(
+                  '先核对开放时间和兑换价格，再决定是否保存。其他页签的草稿也会保留。',
+                  'Review the schedule and exchange prices before leaving. Your other drafts are still here.',
+                )
+          }
+          confirmLabel={t('查看开放与兑换', 'Review availability')}
+          cancelLabel={t('继续编辑', 'Continue editing')}
+          onCancel={() => blocker.reset()}
+          onConfirm={() => {
+            blocker.reset();
+            reviewSchedule?.();
+          }}
+        >
+          <Button
+            variant="danger-outline"
+            disabled={savingDrafts || modelLocked || upstreamLocked}
+            onClick={discardAndLeave}
+          >
+            {t('放弃所有草稿并离开', 'Discard all drafts and leave')}
+          </Button>
+        </ConfirmDialog>
+      ) : blocker.state === 'blocked' ? (
         <Panel>
           <PanelBody>
             <div role="alert" className="picturebook-stack">
@@ -781,11 +814,7 @@ export function AdminContent({
                 >
                   {t('放弃草稿并离开', 'Discard drafts and leave')}
                 </Button>
-                <Button
-                  variant="secondary"
-                  disabled={savingDrafts}
-                  onClick={() => blocker.reset()}
-                >
+                <Button variant="secondary" disabled={savingDrafts} onClick={() => blocker.reset()}>
                   {t('继续编辑', 'Continue editing')}
                 </Button>
               </FormActions>
@@ -875,10 +904,10 @@ export function AdminContent({
   );
 }
 /** Compose inside the administrator LimitedActivitiesPage. */
-export function PictureBookAdmin({ section }: { readonly section?: PictureBookSection }) {
+export function PictureBookAdmin(props: BookSections) {
   const session = useAdminSession(),
     account = session.data?.admin.username;
   return account && !session.error ? (
-    <AdminContent key={account} account={account} section={section} />
+    <AdminContent key={account} account={account} {...props} />
   ) : null;
 }

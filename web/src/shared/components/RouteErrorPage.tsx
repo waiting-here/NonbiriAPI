@@ -45,7 +45,7 @@ export function RouteErrorPage({
   const error = useRouteError();
   const config = usePublicConfig(
     station === 'user' || (station === 'admin' && authenticated),
-    station === 'admin' ? '/admin/api/config' : '/api/config',
+    station === 'admin' ? '/admin/api/config' : undefined,
   );
   const siteName = config.data?.siteName || t('app.name');
   const kind = classifyRouteError(error);

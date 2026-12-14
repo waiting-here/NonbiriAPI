@@ -1,0 +1,5 @@
+.report-period time {
+  display: inline-block;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}

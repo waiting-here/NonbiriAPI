@@ -67,7 +67,7 @@ function scrolling() {
   };
 }
 
-it('retries a cancelled restoration after a cached list refetch finishes', async () => {
+it('keeps the restored position through a background refetch', async () => {
   const scroll = scrolling();
   const view = await renderWithProviders(<Harness />, {
     station: 'user',
@@ -81,6 +81,39 @@ it('retries a cancelled restoration after a cached list refetch finishes', async
   view.rerender(<Harness ready />);
   scroll.flush();
   expect(scroll.top()).toBe(5400);
+});
+
+it('does not replace the last read position when leaving a list before it can load', async () => {
+  const scroll = scrolling();
+  const view = await renderWithProviders(<Harness shrink />, {
+    station: 'user',
+    route: '/endpoints?page=2&q=Needle',
+  });
+  scroll.scroll(5400);
+  fireEvent.click(screen.getByRole('button', { name: 'Open detail' }));
+  view.rerender(<Harness shrink ready={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Return to list' }));
+  scroll.flush();
+  expect(scroll.top()).toBe(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Open detail' }));
+  view.rerender(<Harness shrink />);
+  fireEvent.click(screen.getByRole('button', { name: 'Return to list' }));
+  scroll.flush();
+  expect(scroll.top()).toBe(5400);
+});
+
+it('does not undo a scroll made as soon as the rows appear again', async () => {
+  const scroll = scrolling();
+  await renderWithProviders(<Harness shrink />, {
+    station: 'user',
+    route: '/endpoints?page=2&q=Needle',
+  });
+  scroll.scroll(3300);
+  fireEvent.click(screen.getByRole('button', { name: 'Open detail' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Return to list' }));
+  scroll.scroll(3600);
+  scroll.flush();
+  expect(scroll.top()).toBe(3600);
 });
 
 it('remembers the list before the detail layout shrinks and restores reordered filters', async () => {

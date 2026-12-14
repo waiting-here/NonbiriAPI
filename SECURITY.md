@@ -1,5 +1,7 @@
 # Security Policy
 
+**[Report a vulnerability privately](https://github.com/waiting-here/NonbiriAPI/security/advisories/new).** For help with an account or a non-security bug, use [Support](SUPPORT.md).
+
 ## Supported versions
 
 Only the latest published release and the current development branch are expected to receive security fixes. Older builds may contain known security issues or require an explicit database upgrade; follow the documented compatibility boundary and preserve a complete matching recovery set before changing versions.
@@ -8,9 +10,9 @@ Only the latest published release and the current development branch are expecte
 
 Please do not disclose an unpatched vulnerability in a public issue, discussion, log, screenshot, or pull request.
 
-Use GitHub's [Private vulnerability reporting form](https://github.com/waiting-here/NonbiriAPI/security/advisories/new), which is enabled for this repository. If GitHub makes that form unavailable, use a private maintainer channel from the repository profile; do not fall back to a public issue with vulnerability details. Do not include live credentials, caller keys, master keys, production databases, or personal data.
+If the private reporting form is unavailable, use a private maintainer channel from the repository profile. Keep vulnerability details private. Leave out live credentials, caller keys, master keys, production databases and personal data.
 
-A useful report includes:
+Include what you know. Sample values are sufficient.
 
 - affected commit or release;
 - deployment shape and relevant configuration category, without secret values;
@@ -22,7 +24,7 @@ Maintainers should acknowledge a report, reproduce it in an isolated environment
 
 ## Deployment security baseline
 
-Operators should:
+For a new site, follow [first-run setup](docs/first-run-setup.md). For an existing site, review [deployment and recovery](docs/deployment.md) before changing versions. In both cases, follow these practices.
 
 - run the service as a dedicated unprivileged account;
 - keep `admin.env`, the master-key file, database, backups, and logs out of the Git working tree;

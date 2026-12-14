@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import type { ReactNode } from 'react';
 import markURL from '@shared/assets/nonbiri-mark.svg';
 import { isPublicLogoURL } from '@shared/query/publicConfig';
@@ -21,9 +22,17 @@ interface BrandProps {
  * remove the local identity. Configured remote logos use anonymous requests
  * and fall back to the bundled mark after a load failure.
  */
-export function Brand({ siteName, siteLogoURL, href, suffix, compact = false, className = '' }: BrandProps) {
+export function Brand({
+  siteName,
+  siteLogoURL,
+  href,
+  suffix,
+  compact = false,
+  className = '',
+}: BrandProps) {
   const [failedLogoURL, setFailedLogoURL] = useState('');
-  const remoteLogo = isPublicLogoURL(siteLogoURL) && failedLogoURL !== siteLogoURL ? siteLogoURL : '';
+  const remoteLogo =
+    isPublicLogoURL(siteLogoURL) && failedLogoURL !== siteLogoURL ? siteLogoURL : '';
   const content = (
     <>
       <img
@@ -42,6 +51,14 @@ export function Brand({ siteName, siteLogoURL, href, suffix, compact = false, cl
     </>
   );
   const classes = `nb-brand${className ? ` ${className}` : ''}`;
+  const routed = useInRouterContext();
+  if (routed && href?.startsWith('/') && !href.startsWith('//')) {
+    return (
+      <Link className={classes} to={href} aria-label={siteName}>
+        {content}
+      </Link>
+    );
+  }
   return href ? (
     <a className={classes} href={href} aria-label={siteName}>
       {content}

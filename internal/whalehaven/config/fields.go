@@ -59,16 +59,16 @@ func catalog() []Field {
 	add("bank_base_pearls", "普通存钱罐容量", "Basic bank capacity", "pearls", 25, 1, 100000)
 	add("bank_upgraded_pearls", "升级存钱罐容量", "Upgraded bank capacity", "pearls", 60, 1, 100000)
 	for _, food := range []struct {
-		id, zh, en, unit                              string
+		id, zh, en                                    string
 		price, mood, affection, grams, base, duration int64
 	}{
-		{"silver_fish", "大碗白米饭", "Rice bowl", "game_credits", 10000000, 5, 4, 180, 10, 9000},
-		{"sweet_shrimp", "Token 盖浇饭", "Token rice bowl", "game_credits", 25000000, 10, 8, 180, 25, 14400},
-		{"chazuke", "茶泡饭", "Ochazuke rice bowl", "general_credits", 20000000, 8, 7, 180, 20, 12600},
-		{"berry_teacake", "海苔小饭团", "Seaweed rice ball", "game_credits", 3000000, 22, 12, 0, 0, 0},
+		{"silver_fish", "大碗白米饭", "Rice bowl", 10000000, 5, 4, 180, 10, 9000},
+		{"sweet_shrimp", "Token 盖浇饭", "Token rice bowl", 25000000, 10, 8, 180, 25, 14400},
+		{"chazuke", "茶泡饭", "Ochazuke rice bowl", 20000000, 8, 7, 180, 20, 12600},
+		{"berry_teacake", "海苔小饭团", "Seaweed rice ball", 3000000, 22, 12, 0, 0, 0},
 	} {
 		prefix := "feed_" + food.id + "_"
-		add(prefix+"price_milli", food.zh+"售价", food.en+" price", food.unit, food.price, 1, 1000000000)
+		add(prefix+"price_milli", food.zh+"售价", food.en+" price", "credits", food.price, 1, 1000000000)
 		points(prefix+"mood", food.zh+"心情", food.en+" mood gain", food.mood)
 		points(prefix+"affection", food.zh+"羁绊", food.en+" affection", food.affection)
 		if food.grams > 0 {
@@ -157,6 +157,8 @@ func catalog() []Field {
 	add("guest_sneak_mg_per_second", "客鲸蹭饭速度", "Guest snacking speed", "grams_per_second", 6, 1, 1000000)
 	add("guest_worker_mg_per_second", "客鲸工作速度", "Guest working speed", "grams_per_second", 14, 1, 1000000)
 	add("guest_full_grams", "客鲸吃饱离开用量", "Feed until guest departure", "grams", 28, 1, 10000)
+	add("forage_visit_percent", "自动觅食时先找邻居的概率", "Chance to try a neighbor first", "whole_percent", 75, 0, 100)
+	add("forage_host_limit", "邻居查找上限", "Open homes to check per search", "households", 16, 1, 128)
 	points("visit_satiety_threshold", "有余粮时串门饱食阈值", "Visit satiety threshold with food at home", 80)
 	add("treat_cost_grams", "招待分粮", "Feed spent on a treat", "grams", 20, 0, 10000)
 	points("hire_mood", "雇佣心情", "Hiring mood", 4)

@@ -214,16 +214,29 @@ export async function createScene(id, polished = false, options = {}) {
     );
   }
   function drawCharacter(time, motion, phase, eyelid) {
-    const body = claude
-      ? character.draw(
-          phase,
-          1,
-          1,
-          eyelid,
-          motion ? 0.006 * Math.sin((time * Math.PI * 2) / 8.8) : 0,
-          1,
-        )
-      : character.draw(phase, invitationPose(9), eyelid);
+    // The shoulder leads the invitation. The elbow and wrist follow the
+    // existing joint hierarchy. Stay in the painted rest pose between gestures.
+    const cycle = motion ? time % (claude ? 17.6 : 17.4) : 0;
+    let body;
+    if (claude) {
+      const drawBack = ease((cycle - 5.3) / 1.75);
+      const reach = ease((cycle - 7.62) / 1.24);
+      const hand = drawBack - reach;
+      const shoulder = ease((cycle - 5.16) / 1.64) - ease((cycle - 7.4) / 1.13);
+      const soften = ease((cycle - 5.6) / 1.46) - ease((cycle - 7.45) / 0.82);
+      const wrist = ease((cycle - 5.52) / 1.63) - ease((cycle - 7.82) / 1.42);
+      body = character.draw(
+        phase,
+        1 - 0.72 * hand,
+        1 - soften,
+        eyelid,
+        -0.025 * wrist,
+        1 - 0.64 * shoulder,
+      );
+    } else {
+      const tuck = ease((cycle - 4.76) / 1.58) - ease((cycle - 6.67) / 1.86);
+      body = character.draw(phase, invitationPose(6.18 - 1.73 * tuck), eyelid);
+    }
     return materials ? materials.draw(motion ? time : 0, body) : body;
   }
   function shadow(ctx, hero, scale) {

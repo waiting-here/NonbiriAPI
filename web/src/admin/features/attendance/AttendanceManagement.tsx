@@ -1,7 +1,8 @@
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { clearStationSession } from '@shared/charityManagement';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState, SectionHead } from '@shared/components/States';
@@ -12,6 +13,7 @@ import {
   DataTable,
   Field,
   Fields,
+  Fold,
   FormActions,
   Note,
   OutcomeNote,
@@ -100,6 +102,11 @@ function AttendanceEditor({
   account,
   assets,
   assetsReady,
+  masterEnabled,
+  zone,
+  onSaved,
+  reloadAssets,
+  assetsFailed,
 }: {
   period?: AttendancePeriod;
   copy?: AttendancePeriod;
@@ -109,9 +116,17 @@ function AttendanceEditor({
   account: string;
   assets: Asset[];
   assetsReady: boolean;
+  masterEnabled?: boolean;
+  zone: number;
+  onSaved: (period: AttendancePeriod) => void;
+  reloadAssets: () => void;
+  assetsFailed: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
+  const formId = useId();
+  const endInput = useRef<HTMLInputElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
   const [discard, setDiscard] = useState(false);
   const [base, setBase] = useState(period);
   const [override, setOverride] = useState<AttendanceInput | null>(null);
@@ -133,6 +148,37 @@ function AttendanceEditor({
   const draft = override ? (editable ? override : keepStartedRules(saved, override)) : saved;
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
   const duplicate = new Set(draft.tiers.map((tier) => tier.days)).size !== draft.tiers.length;
+  const highest = Math.max(...draft.tiers.map((tier) => tier.days));
+  const days = (Date.parse(draft.end_date) - Date.parse(draft.start_date)) / 86400000 + 1;
+  const validDates = Number.isInteger(days) && days > 0;
+  const dayCount = validDates
+    ? days === 1
+      ? t('admin.attendance.oneDay')
+      : t('admin.attendance.daysCount', { days: formatCount(days).display })
+    : null;
+  const invalidDays =
+    editable &&
+    draft.tiers.some((tier) => !Number.isInteger(tier.days) || tier.days < 1 || tier.days > 3660);
+  const minimumEnd =
+    !invalidDays &&
+    editable &&
+    draft.start_date &&
+    draft.start_date.length === 10 &&
+    Number.isFinite(Date.parse(draft.start_date))
+      ? addDays(draft.start_date, highest - 1)
+      : '';
+  const tooShort = !!minimumEnd && !!draft.end_date && draft.end_date < minimumEnd;
+  const rangeError = tooShort
+    ? t('admin.attendance.rangeShort', { days: formatCount(highest).display, end: minimumEnd })
+    : editable && days > 3660
+      ? t('admin.attendance.rangeLong')
+      : undefined;
+  const tierCount =
+    draft.tiers.length === 1
+      ? t('admin.attendance.oneTier')
+      : t('admin.attendance.tally', { count: draft.tiers.length });
+  const initialEnd = editable && draft.start_date ? draft.start_date : undefined;
+
   const root = attendanceKeys.root(true, account);
   const operation = useRetainedOperation(
     (
@@ -147,12 +193,19 @@ function AttendanceEditor({
   );
   const unknown = operation.outcome === 'unknown';
   const busy = operation.isPending;
+  useEffect(() => {
+    if (operation.error && open && !busy) feedback.current?.focus();
+  }, [operation.error, open, busy]);
   const change = (next: AttendanceInput) => {
     operation.reset();
     setOverride(next);
   };
   const save = () => {
-    if (!unknown && (stale || duplicate)) return;
+    if (!unknown && (stale || duplicate || invalidDays || (editable && !assetsReady))) return;
+    if (!unknown && rangeError) {
+      endInput.current?.focus();
+      return;
+    }
     const cover = draft.cover;
     const input =
       cover?.kind === 'external'
@@ -166,7 +219,8 @@ function AttendanceEditor({
             period: period ? { id: period.id, revision: period.revision } : undefined,
           },
       {
-        onSuccess: () => {
+        onSuccess: (value) => {
+          onSaved(value);
           setOverride(null);
           close();
         },
@@ -175,7 +229,7 @@ function AttendanceEditor({
   };
   return (
     <>
-      <DraftLeaveGuard dirty={dirty} />
+      <DraftLeaveGuard dirty={dirty || unknown || busy} />
       {discard && (
         <ConfirmDialog
           open
@@ -198,21 +252,73 @@ function AttendanceEditor({
           else close();
         }}
         busy={busy}
+        description={t('admin.attendance.siteDate', {
+          date: siteDate,
+          zone: formatOffset(zone * 60),
+        })}
+        footer={
+          <div className="attendance-editor__save">
+            <div>
+              <strong>
+                {t(draft.published ? 'admin.attendance.published' : 'admin.attendance.draft')}
+              </strong>
+              {' · '}
+              {dayCount && <>{dayCount} · </>}
+              {tierCount}
+              {(duplicate || invalidDays || rangeError || (editable && !assetsReady)) &&
+                !unknown && (
+                  <p className="nb-small">
+                    {duplicate
+                      ? t('admin.audit.duplicateDays')
+                      : invalidDays
+                        ? t('admin.attendance.invalidDays')
+                        : rangeError
+                          ? t('admin.attendance.reviewDate')
+                          : t(
+                              assetsFailed
+                                ? 'admin.attendance.checkAssets'
+                                : 'admin.attendance.loadingAssets',
+                            )}
+                  </p>
+                )}
+            </div>
+            <Button
+              form={formId}
+              type="submit"
+              variant="primary"
+              disabled={
+                busy ||
+                (!unknown && (stale || duplicate || invalidDays || (editable && !assetsReady)))
+              }
+            >
+              {t(
+                busy
+                  ? 'admin.attendance.saving'
+                  : unknown
+                    ? 'common.retry'
+                    : 'admin.attendance.save',
+              )}
+            </Button>
+          </div>
+        }
       >
         <form
           className="attendance-editor"
+          id={formId}
           onSubmit={(event) => {
             event.preventDefault();
             save();
           }}
         >
-          {duplicate && <Note tone="bad">{t('admin.audit.duplicateDays')}</Note>}
-          {stale && (
+          {copy && <Note>{t('admin.attendance.showcopy')}</Note>}
+          {stale && !unknown && (
             <Note tone="warn">
               {t('admin.games.validation.changedElsewhere')}{' '}
               <Button
                 type="button"
+                disabled={busy}
                 onClick={() => {
+                  operation.reset();
                   setBase(period);
                   setOverride(null);
                 }}
@@ -221,11 +327,20 @@ function AttendanceEditor({
               </Button>
             </Note>
           )}
-          {operation.error && !unknown ? <ErrorState error={operation.error} /> : null}
-          {unknown && (
-            <OutcomeNote outcome={{ kind: 'unknown' }} body={t('admin.attendance.retryHelp')} />
+          {(operation.error || unknown) && (
+            <div className="attendance-editor__feedback" tabIndex={-1} ref={feedback}>
+              {unknown ? (
+                <OutcomeNote outcome={{ kind: 'unknown' }} body={t('admin.attendance.retryHelp')} />
+              ) : (
+                <ErrorState error={operation.error} />
+              )}
+            </div>
           )}
-          {operation.outcome === 'conflict' && <OutcomeNote outcome={{ kind: 'conflict' }} />}
+          {assetsFailed && editable && (
+            <Note tone="warn" action={<Button onClick={reloadAssets}>{t('common.retry')}</Button>}>
+              {t('admin.attendance.checkAssets')}
+            </Note>
+          )}
           <Fields columns={1}>
             <Field label={t('admin.attendance.name')}>
               {(props) => (
@@ -253,53 +368,9 @@ function AttendanceEditor({
             </Field>
           </Fields>
           {!editable && <Note>{t('admin.attendance.locked')}</Note>}
-          <fieldset className="attendance-editor__rules" disabled={busy || unknown}>
-            <legend>{t('admin.attendance.featuredRewards')}</legend>
-            <div className="attendance-editor__featured">
-              {draft.tiers.map((tier, index) => (
-                <ChoiceRow
-                  key={index}
-                  label={
-                    tier.days > 0
-                      ? t('admin.attendance.tierDays', { amount: formatCount(tier.days).display })
-                      : t('admin.attendance.untimedMilestone', {
-                          amount: formatCount(index + 1).display,
-                        })
-                  }
-                  description={tier.rewards.map((reward, rewardIndex) => (
-                    <span key={rewardIndex} className="attendance-editor__featured-item">
-                      {assetName(assets, reward.asset, i18n.language.startsWith('en'))}
-                      {reward.quantity && (
-                        <>
-                          {' '}
-                          × <ExactCredits value={reward.quantity} />
-                        </>
-                      )}
-                    </span>
-                  ))}
-                  checked={Boolean(tier.featured)}
-                  disabled={busy || unknown}
-                  onChange={(featured) =>
-                    change({
-                      ...draft,
-                      tiers: draft.tiers.map((entry, i) =>
-                        i === index ? { ...entry, featured } : entry,
-                      ),
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </fieldset>
-          <AttendanceCoverEditor
-            cover={draft.cover}
-            savedCover={period?.cover}
-            disabled={busy || unknown}
-            onChange={(cover) => change({ ...draft, cover })}
-          />
           <fieldset className="attendance-editor__rules" disabled={busy || unknown || !editable}>
             <legend>{t('admin.attendance.schedule')}</legend>
-            <p className="nb-small nb-muted">{t('admin.attendance.dateHelp')}</p>
+            {editable && <p className="nb-small nb-muted">{t('admin.attendance.dateHelp')}</p>}
             <Fields columns={2}>
               <Field label={t('admin.attendance.start')}>
                 {(props) => (
@@ -313,19 +384,27 @@ function AttendanceEditor({
                   />
                 )}
               </Field>
-              <Field label={t('admin.attendance.end')}>
+              <Field label={t('admin.attendance.end')} error={rangeError}>
                 {(props) => (
                   <input
                     {...props}
                     required
                     type="date"
-                    min={draft.start_date}
+                    ref={endInput}
+                    min={initialEnd}
                     value={draft.end_date}
                     onChange={(event) => change({ ...draft, end_date: event.target.value })}
                   />
                 )}
               </Field>
             </Fields>
+            {tooShort && (
+              <div className="nb-actions">
+                <Button size="sm" onClick={() => change({ ...draft, end_date: minimumEnd })}>
+                  {t('admin.attendance.extend', { end: minimumEnd })}
+                </Button>
+              </div>
+            )}
             <div className="attendance-editor__mode">
               <Segmented
                 label={t('admin.attendance.mode')}
@@ -348,9 +427,21 @@ function AttendanceEditor({
             <Toggle
               label={t('admin.attendance.published')}
               checked={draft.published}
+              description={
+                editable
+                  ? t(
+                      draft.published
+                        ? 'admin.attendance.publication'
+                        : 'admin.attendance.unpublished',
+                    )
+                  : undefined
+              }
               disabled={busy || unknown || !editable}
               onChange={(published) => change({ ...draft, published })}
             />
+            {masterEnabled === false && draft.published && (
+              <Note tone="warn">{t('admin.attendance.closedMaster')}</Note>
+            )}
           </fieldset>
           {editable && (
             <fieldset
@@ -359,6 +450,7 @@ function AttendanceEditor({
             >
               <legend>{t('admin.attendance.rewards')}</legend>
               <p className="nb-small nb-muted">{t('admin.attendance.rewardHelp')}</p>
+              {duplicate && <Note tone="bad">{t('admin.audit.duplicateDays')}</Note>}
               <div className="attendance-editor__tiers">
                 {draft.tiers.map((tier, index) => (
                   <div className="attendance-editor__tier" key={index}>
@@ -424,7 +516,7 @@ function AttendanceEditor({
                         tiers: [
                           ...draft.tiers,
                           {
-                            days: (draft.tiers.at(-1)?.days ?? 0) + 7,
+                            days: Math.min(3660, Math.max(0, highest) + 7),
                             rewards: [{ asset: 'general', quantity: '100' }],
                           },
                         ],
@@ -437,21 +529,51 @@ function AttendanceEditor({
               </div>
             </fieldset>
           )}
-          <FormActions>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={busy || (!unknown && (stale || duplicate || (editable && !assetsReady)))}
-            >
-              {t(
-                busy
-                  ? 'admin.attendance.saving'
-                  : unknown
-                    ? 'common.retry'
-                    : 'admin.attendance.save',
-              )}
-            </Button>
-          </FormActions>
+          <fieldset className="attendance-editor__rules" disabled={busy || unknown}>
+            <legend>{t('admin.attendance.featuredRewards')}</legend>
+            <p className="nb-small nb-muted">{t('admin.attendance.featuredHelp')}</p>
+            <div className="attendance-editor__featured">
+              {draft.tiers.map((tier, index) => (
+                <ChoiceRow
+                  key={index}
+                  label={
+                    tier.days > 0
+                      ? t('admin.attendance.tierDays', { amount: formatCount(tier.days).display })
+                      : t('admin.attendance.untimedMilestone', {
+                          amount: formatCount(index + 1).display,
+                        })
+                  }
+                  description={tier.rewards.map((reward, rewardIndex) => (
+                    <span key={rewardIndex} className="attendance-editor__featured-item">
+                      {assetName(assets, reward.asset, i18n.language.startsWith('en'))}
+                      {reward.quantity && (
+                        <>
+                          {' '}
+                          × <ExactCredits value={reward.quantity} />
+                        </>
+                      )}
+                    </span>
+                  ))}
+                  checked={Boolean(tier.featured)}
+                  disabled={busy || unknown}
+                  onChange={(featured) =>
+                    change({
+                      ...draft,
+                      tiers: draft.tiers.map((entry, i) =>
+                        i === index ? { ...entry, featured } : entry,
+                      ),
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </fieldset>
+          <AttendanceCoverEditor
+            cover={draft.cover}
+            savedCover={period?.cover}
+            disabled={busy || unknown}
+            onChange={(cover) => change({ ...draft, cover })}
+          />
         </form>
       </Sheet>
     </>
@@ -462,14 +584,17 @@ export function AttendanceManagement({
   account,
   enabled,
   mode = 'active',
+  masterEnabled,
 }: {
   account: string;
   enabled: boolean;
   mode?: 'active' | 'ended';
+  masterEnabled?: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const isEnded = mode === 'ended';
+  const [lastSaved, setLastSaved] = useState<string>();
   const [detailSnapshot, setDetailSnapshot] = useState<AttendancePeriod | null>(null);
   const [editor, setEditor] = useState<{
     mode: 'new' | 'copy' | 'edit';
@@ -483,6 +608,7 @@ export function AttendanceManagement({
     );
   const openEditor = (next: NonNullable<typeof editor>) => {
     if (blockedEditor(next.mode, next.source?.id)) return;
+    setLastSaved(undefined);
     setDetailSnapshot(null);
     if (!pendingEditor) setEditor(next);
     setEditorOpen(true);
@@ -585,6 +711,7 @@ export function AttendanceManagement({
     <section
       id={isEnded ? 'attendance-history' : 'attendance'}
       className="attendance-management"
+      tabIndex={-1}
       aria-label={t(isEnded ? 'admin.attendance.historyTitle' : 'admin.attendance.title')}
     >
       {!isEnded ? (
@@ -609,6 +736,18 @@ export function AttendanceManagement({
           }
         />
       ) : null}
+      {!isEnded && (
+        <div className="attendance-management__notice">
+          {masterEnabled === false && (
+            <p>
+              {t('admin.attendance.closedMaster')}{' '}
+              <a href="#activity-settings">{t('admin.attendance.switches')}</a>
+            </p>
+          )}
+          <Link to="/settings?group=economy">{t('admin.attendance.dailySettings')}</Link>
+        </div>
+      )}
+      {lastSaved && <Note tone="ok">{t('admin.attendance.savedNotice', { name: lastSaved })}</Note>}
       {pendingEditor && (
         <div className="nb-inline">
           <span>
@@ -625,7 +764,22 @@ export function AttendanceManagement({
         <AttendanceEditor
           key={editor.mode + (editor.source?.id ?? '')}
           account={account}
-          siteDate={query.data.site_date}
+          siteDate={
+            editor.mode === 'edit'
+              ? (query.data.items.find((item) => item.id === editor.source?.id)?.site_date ??
+                editor.source?.site_date ??
+                query.data.site_date)
+              : query.data.site_date
+          }
+          zone={
+            editor.mode === 'edit'
+              ? (editor.source?.timezone_offset_minutes ?? query.data.timezone_offset_minutes)
+              : query.data.timezone_offset_minutes
+          }
+          masterEnabled={masterEnabled}
+          onSaved={(savedPeriod) => setLastSaved(savedPeriod.title)}
+          assetsFailed={!!assets.error}
+          reloadAssets={() => void assets.refetch()}
           period={
             editor.mode === 'edit'
               ? (query.data.items.find((item) => item.id === editor.source?.id) ?? editor.source)
@@ -764,19 +918,23 @@ export function AttendanceManagement({
                   <>
                     <StatusBadge
                       tone={
-                        period.status === 'active'
-                          ? 'ok'
-                          : period.status === 'upcoming'
-                            ? 'info'
-                            : 'neutral'
+                        period.status === 'active' && (!period.published || masterEnabled === false)
+                          ? 'warn'
+                          : period.status === 'active'
+                            ? 'ok'
+                            : period.status === 'upcoming'
+                              ? 'info'
+                              : 'neutral'
                       }
                     >
                       {t(
-                        period.status === 'active'
-                          ? 'admin.attendance.statusActive'
-                          : period.status === 'upcoming'
-                            ? 'admin.attendance.statusUpcoming'
-                            : 'admin.attendance.statusEnded',
+                        period.status === 'active' && (!period.published || masterEnabled === false)
+                          ? 'admin.attendance.inactive'
+                          : period.status === 'active'
+                            ? 'admin.attendance.statusActive'
+                            : period.status === 'upcoming'
+                              ? 'admin.attendance.statusUpcoming'
+                              : 'admin.attendance.statusEnded',
                       )}
                     </StatusBadge>
                     <StatusBadge tone={period.published ? 'ok' : 'neutral'}>
@@ -816,7 +974,14 @@ export function AttendanceManagement({
                           : 'admin.attendance.cumulative',
                       )}
                     </p>
-                    {period.description && <MarkdownText>{period.description}</MarkdownText>}
+                    {period.description &&
+                      (period.description.length > 180 ? (
+                        <Fold plain title={t('admin.attendance.collapse')} lazy>
+                          <MarkdownText>{period.description}</MarkdownText>
+                        </Fold>
+                      ) : (
+                        <MarkdownText>{period.description}</MarkdownText>
+                      ))}
                     <ul className="attendance-management__rewards">
                       {period.tiers.map((tier) => (
                         <li

@@ -389,3 +389,21 @@ func TestWideAmountsDuplicateAndRollback(t *testing.T) {
 		t.Fatal(count, err)
 	}
 }
+
+func TestStoppedBatchAdvancesAfterExpiredOnlineSlice(t *testing.T) {
+	f := newFixture(t)
+	user := f.user(false)
+	f.add(user, f.epoch, 100, 0, "fishing")
+	tx, err := f.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	now := f.epoch + week
+	if ready, err := advanceTx(t.Context(), tx, now, time.Unix(1, 0)); err != nil || ready {
+		t.Fatal("expired slice", ready, err)
+	}
+	if ready, err := AdvanceOfflineBatchTx(t.Context(), tx, now); err != nil || !ready {
+		t.Fatal("stopped batch", ready, err)
+	}
+}

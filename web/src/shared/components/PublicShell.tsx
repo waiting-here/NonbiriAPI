@@ -12,12 +12,13 @@ interface PublicShellProps {
   siteLogoURL?: string;
   children: ReactNode;
   station?: 'user' | 'admin';
+  languageControl?: ReactNode;
   footerLinks?: ReactNode;
   className?: string;
 }
 
 /** Public, anonymous-safe shell shared by maintenance, legal and auth states. */
-export function PublicShell({ siteName, siteLogoURL, children, station = 'user', footerLinks, className = '' }: PublicShellProps) {
+export function PublicShell({ siteName, siteLogoURL, children, station = 'user', languageControl, footerLinks, className = '' }: PublicShellProps) {
   const { t } = useTranslation();
   const links = footerLinks ?? (station === 'user' ? <><Link to={routePath('user', 'credential-report')}>{t('user.report.nav')}</Link><Link to={routePath('user', 'privacy')}>{t('user.legal.privacy.nav')}</Link><Link to={routePath('user', 'terms')}>{t('user.legal.terms.nav')}</Link></> : null);
   return (
@@ -26,7 +27,7 @@ export function PublicShell({ siteName, siteLogoURL, children, station = 'user',
       <header className="nb-public-shell__header">
         <Brand href={station === 'user' ? routePath('user', 'home') : undefined} siteName={siteName} siteLogoURL={siteLogoURL} />
         <div className="nb-public-shell__actions">
-          <LanguageSwitcher />
+          {languageControl ?? <LanguageSwitcher />}
           <ThemeToggle />
         </div>
       </header>

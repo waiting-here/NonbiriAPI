@@ -117,22 +117,25 @@ func (coordinator *Coordinator) runObservedSchedule(ctx context.Context, retenti
 			return err
 		}
 		if !retention {
+			runRetention = retentionState.NextAttemptAt <= now
 			var dueErr error
-			runRecovery, dueErr = coordinator.workerDue(ctx, lifecycleRecoveryWorkerKey, now)
+			runRecovery, dueErr = coordinator.recoveryDue(ctx, now, runRetention)
 			if dueErr != nil {
 				return dueErr
-			}
-			runRetention = retentionState.NextAttemptAt <= now
-			if runRetention {
-				runRecovery = true
 			}
 			if !runRecovery && !runRetention {
 				return nil
 			}
 		}
+		sweep := func(at int64) {
+			runRecovery = true
+			// Every sweep records its own outcome. Report the latest one so
+			// a transient error cannot hide either a later stop or a recovery.
+			recoveryErr = coordinator.runRecovery(ctx, at)
+			recoveryStateErr = coordinator.recordWorkerOutcome(ctx, lifecycleRecoveryWorkerKey, at, recoveryErr)
+		}
 		if runRecovery {
-			recoveryErr = coordinator.runRecovery(ctx, now)
-			recoveryStateErr = coordinator.recordWorkerOutcome(ctx, lifecycleRecoveryWorkerKey, now, recoveryErr)
+			sweep(now)
 		}
 		if runRetention {
 			prior, err := retentionState.RetentionFailures()
@@ -142,7 +145,31 @@ func (coordinator *Coordinator) runObservedSchedule(ctx context.Context, retenti
 			if retentionState.LifecycleStatus() == "queued" {
 				prior = nil
 			}
-			retentionErr = coordinator.runRetention(ctx, now, prior)
+			// A backlog may take longer than the recovery interval. Check for
+			// due work only between transactions, under this same run gate.
+			// Recovery gets a new time; the retention cutoff stays frozen.
+			const interval = int64(WorkerSweepInterval / time.Second)
+			nextCheck := now + interval
+			pollRecovery := func() {
+				if ctx.Err() != nil || coordinator.closed.Load() {
+					return
+				}
+				at := coordinator.now().Unix()
+				if at < nextCheck {
+					return
+				}
+				nextCheck = at + interval
+				due, err := coordinator.recoveryDue(ctx, at, false)
+				if err != nil {
+					recoveryStateErr = err
+					return
+				}
+				if due {
+					sweep(at)
+					nextCheck = coordinator.now().Unix() + interval
+				}
+			}
+			retentionErr = coordinator.runRetention(ctx, now, prior, pollRecovery)
 			retentionStateErr = coordinator.completeWorker(ctx, retentionState, now, retentionErr)
 		}
 	}
@@ -177,7 +204,7 @@ func (coordinator *Coordinator) runRecovery(ctx context.Context, decisionNow int
 	}
 	for index, stage := range coordinator.recovery.ordered() {
 		done := observability.LifecycleStage(ctx, "recovery", stage.domain)
-		err := drainMaintenanceBatches(ctx, decisionNow, stage.adapter.RecoverBeforeListener)
+		err := drainMaintenanceBatches(ctx, decisionNow, stage.domain, stage.adapter.RecoverBeforeListener)
 		done(err)
 		if err != nil {
 			failures = append(failures, lifecycleStageError{phase: "recovery", domain: stage.domain, index: index, err: err})
@@ -186,76 +213,164 @@ func (coordinator *Coordinator) runRecovery(ctx context.Context, decisionNow int
 	return errors.Join(failures...)
 }
 
-func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow int64, prior []worker.RetentionFailure) (resultErr error) {
+func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow int64, prior []worker.RetentionFailure, pollRecovery func()) (resultErr error) {
 	finish := observability.DatabaseOperation(ctx, "lifecycle_retention")
 	defer func() { finish(resultErr) }()
-	var failures []error
 	blocked := map[string]bool{}
 	for _, failure := range prior {
 		if failure.Code == string(worker.ErrorInvariant) {
 			blocked[failure.Domain] = true
 		}
 	}
-	run := func(index int, domain string, retain func(context.Context, int64, int, time.Time) (WorkResult, error)) {
+	// Keep the original stage order for failures even when a slow domain
+	// fails in a later round. A blocked domain never enters the queue.
+	type turn struct {
+		stage lifecycleStageError
+		slot  int
+		batch maintenanceBatch
+		timer observability.RetentionTimer
+	}
+	var failures []error
+	var queue []*turn
+	enqueue := func(index int, domain string, retain maintenanceAction) {
+		stage := lifecycleStageError{phase: "retention", domain: domain, index: index}
 		if blocked[domain] {
-			failures = append(failures, lifecycleStageError{phase: "retention", domain: domain, index: index, err: ErrInvariant})
+			stage.err = ErrInvariant
+			failures = append(failures, stage)
 			return
 		}
-		done := observability.LifecycleStage(ctx, "retention", domain)
-		err := drainMaintenanceBatches(ctx, decisionNow, retain)
-		done(err)
-		if err != nil {
-			failures = append(failures, lifecycleStageError{phase: "retention", domain: domain, index: index, err: err})
+		queue = append(queue, &turn{stage: stage, slot: len(failures), batch: newMaintenanceBatch(domain, retain, true)})
+		failures = append(failures, nil)
+	}
+	drain := func() {
+		for len(queue) != 0 {
+			pending := queue[:0]
+			for _, t := range queue {
+				pollRecovery()
+				finishBatch := t.timer.Begin(ctx, t.stage.domain)
+				more, err := t.batch.nextRetention(ctx, decisionNow, coordinator.database)
+				finishBatch(more, err)
+				if more {
+					pending = append(pending, t)
+					continue
+				}
+				if err != nil {
+					t.stage.err = err
+					failures[t.slot] = t.stage
+				}
+			}
+			queue = pending
 		}
 	}
+	// Complete the two prerequisites and hold maintenance in order. Then
+	// rotate through the independent domains one committed batch at a time.
+	// Ledger compaction runs last, after all source and receipt owners.
 	for index, stage := range coordinator.retention.ordered() {
-		run(index, stage.domain, stage.adapter.Retain)
+		if stage.domain == "ledger" {
+			drain()
+		}
+		enqueue(index, stage.domain, stage.adapter.Retain)
+		if index < 2 {
+			drain()
+		}
 		if index == 1 {
-			run(-1, "legal_holds", coordinator.retainEndedHolds)
+			enqueue(-1, "legal_holds", coordinator.retainEndedHolds)
+			drain()
 		}
 	}
+	drain()
 	return errors.Join(failures...)
 }
 
-// Each batch resumes from committed state at the same decision time. A heavily
-// loaded process can lose its entire time slice before the first record.
-func drainMaintenanceBatches(ctx context.Context, decisionNow int64, run func(context.Context, int64, int, time.Time) (WorkResult, error)) error {
-	retried := false
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		deadline := time.Now().Add(WorkerBudget)
-		batchCtx, cancel := context.WithDeadline(ctx, deadline)
-		result, err := run(batchCtx, decisionNow, WorkerBatchLimit, deadline)
-		childErr := batchCtx.Err()
-		expired := !time.Now().Before(deadline)
-		cancel()
-		if parentErr := ctx.Err(); parentErr != nil {
-			return parentErr
-		}
-		missedBudget := expired && batchMissedDeadline(result, err, childErr)
-		if err != nil && !missedBudget {
-			return err
-		}
-		if result.Processed < 0 || result.Processed > WorkerBatchLimit {
-			return ErrInvariant
-		}
-		if missedBudget {
-			if retried {
-				return fmt.Errorf("two consecutive maintenance batches exhausted their time budget: %w", context.DeadlineExceeded)
-			}
-			retried = true
-			continue
-		}
-		if !result.More {
-			return nil
-		}
-		if result.Processed == 0 {
-			return ErrInvariant
-		}
-		retried = false
+type maintenanceAction func(context.Context, int64, int, time.Time) (WorkResult, error)
+
+// Keep sizing local to a single domain and decision time. The next pass
+// starts at full size even if this one encountered a slow write.
+type maintenanceBatch struct {
+	run            maintenanceAction
+	limit, ceiling int
+	adapt, retried bool
+}
+
+func newMaintenanceBatch(domain string, run maintenanceAction, retention bool) maintenanceBatch {
+	// These adapters commit an entire batch in one transaction. Receipt
+	// recovery shares the same owner, but fishing settlement and donation
+	// expiry have different recovery paths.
+	adapt := false
+	switch domain {
+	case "idempotency", "ledger":
+		adapt = true
+	case "request_logs", "observability", "fishing", "donations", "charity", "lake_notes":
+		adapt = retention
 	}
+	return maintenanceBatch{run: run, limit: WorkerBatchLimit, ceiling: WorkerBatchLimit, adapt: adapt}
+}
+
+func drainMaintenanceBatches(ctx context.Context, decisionNow int64, domain string, run maintenanceAction) error {
+	batch := newMaintenanceBatch(domain, run, false)
+	for {
+		more, err := batch.next(ctx, decisionNow)
+		if !more {
+			return err
+		}
+	}
+}
+
+func (batch *maintenanceBatch) nextRetention(ctx context.Context, decisionNow int64, writer *sql.DB) (bool, error) {
+	if !batch.adapt {
+		return batch.next(ctx, decisionNow)
+	}
+	// A new waiter on the single writer means cleanup is competing
+	// with other work. Shorten the next transaction without sleeping.
+	// Two uncontended turns restore a full batch (25 -> 50 -> 100).
+	before := writer.Stats().WaitCount
+	more, err := batch.next(ctx, decisionNow)
+	if more && writer.Stats().WaitCount > before {
+		batch.limit = min(batch.limit, WorkerBatchLimit/4)
+	}
+	return more, err
+}
+
+// next releases the transaction before another domain takes its turn. The
+// adapter resumes from committed state, including after a rolled-back query.
+func (batch *maintenanceBatch) next(ctx context.Context, decisionNow int64) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	deadline := time.Now().Add(WorkerBudget)
+	batchCtx, cancel := context.WithDeadline(ctx, deadline)
+	result, err := batch.run(batchCtx, decisionNow, batch.limit, deadline)
+	childErr := batchCtx.Err()
+	expired := !time.Now().Before(deadline)
+	cancel()
+	if parentErr := ctx.Err(); parentErr != nil {
+		return false, parentErr
+	}
+	missedBudget := expired && batchMissedDeadline(result, err, childErr)
+	if err != nil && !missedBudget {
+		return false, err
+	}
+	if result.Processed < 0 || result.Processed > batch.limit {
+		return false, ErrInvariant
+	}
+	if missedBudget {
+		if batch.retried {
+			return false, fmt.Errorf("two consecutive maintenance batches exhausted their time budget: %w", context.DeadlineExceeded)
+		}
+		if batch.adapt {
+			// Retry a single unit, then grow below the failed batch size.
+			batch.ceiling = max(1, batch.limit/2)
+			batch.limit = 1
+		}
+		batch.retried = true
+		return true, nil
+	}
+	if result.More && result.Processed == 0 {
+		return false, ErrInvariant
+	}
+	batch.limit = min(batch.ceiling, batch.limit*2)
+	batch.retried = false
+	return result.More, nil
 }
 
 func batchMissedDeadline(result WorkResult, err, childErr error) bool {

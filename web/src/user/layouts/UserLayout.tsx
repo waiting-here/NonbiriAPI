@@ -2,7 +2,7 @@ import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { useDrawerOverlay } from '@shared/components/OverlaySurface';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +27,11 @@ import { routePath } from '@shared/routing/routeRegistry';
 import { useStationTitle } from '@shared/routing/useStationTitle';
 import { SHELL_DRAWER_MEDIA_QUERY } from '@shared/styles/tokens';
 import { useUserSession } from '../data';
-import { clearManagementSession } from '@shared/charityManagement';
+import {
+  captureStationSession,
+  clearManagementSession,
+  stationSessionMatches,
+} from '@shared/charityManagement';
 import {
   USER_PRIMARY_NAV,
   USER_SECTION_LINKS,
@@ -42,25 +46,58 @@ import { ActiveDebugBanner } from '../components/ActiveDebugBanner';
 import { OwnIssuesBanner } from '../components/OwnIssuesBanner';
 import '../components/shell-banners.css';
 import type { SupportedLanguage } from '@shared/i18n';
-import { patchLanguage } from '../features/core/api';
-import { coreKeys, updateCoreSessionLanguage } from '../features/core/queries';
-import { createOperationIdentity } from '../features/core/request';
+import { getMe, patchLanguage } from '../features/core/api';
+import { coreKeys, coreSessionLanguage, updateCoreSessionLanguage } from '../features/core/queries';
+import { useForegroundLanguage } from './useForegroundLanguage';
+import { createOperationIdentity, isOutcomeUnknown } from '../features/core/request';
 
-function SignedInLanguageControl({ accountId }: { accountId: string }) {
+const DiscordAccessNotice = lazy(() => import('./DiscordAccessNotice'));
+
+function SignedInLanguageControl({
+  accountId,
+  savedLanguage,
+}: {
+  accountId: string;
+  savedLanguage: SupportedLanguage | '';
+}) {
   const queryClient = useQueryClient();
+  const pending = useRef<{
+    code: SupportedLanguage;
+    operation: ReturnType<typeof createOperationIdentity>;
+  } | null>(null);
   const save = async (code: SupportedLanguage) => {
-    const identity = createOperationIdentity();
-    const envelope = await patchLanguage(code, {
-      idempotencyKey: identity.actionId,
-      actionId: identity.actionId,
-    });
-    if (envelope.user.id !== accountId || envelope.user.lang !== code) return false;
+    if (coreSessionLanguage(queryClient, accountId) === code) return true;
+    const session = captureStationSession(queryClient, 'steward');
+    const intent =
+      pending.current?.code === code
+        ? pending.current
+        : { code, operation: createOperationIdentity() };
+    pending.current = intent;
+    let envelope;
+    try {
+      envelope = await patchLanguage(accountId, code, intent.operation);
+    } catch (error) {
+      if (!isOutcomeUnknown(error)) {
+        pending.current = null;
+        throw error;
+      }
+      if (!stationSessionMatches(queryClient, 'steward', session)) return false;
+      envelope = await getMe();
+      if (envelope.user.lang !== code) throw error;
+    }
+    pending.current = null;
+    if (
+      !stationSessionMatches(queryClient, 'steward', session) ||
+      envelope.user.id !== accountId ||
+      envelope.user.lang !== code
+    )
+      return false;
     if (!updateCoreSessionLanguage(queryClient, accountId, code)) return false;
     queryClient.setQueryData(coreKeys.me(accountId), envelope);
     void queryClient.invalidateQueries({ queryKey: ['user', 'operations'] });
     return true;
   };
-  return <LanguageSwitcher save={save} />;
+  return <LanguageSwitcher save={save} savedLanguage={savedLanguage} />;
 }
 
 const USER_ACCOUNT_PATH = routePath('user', 'account');
@@ -88,7 +125,7 @@ function CredentialReportOutlet({ account }: { account: string | null | undefine
 }
 
 export function UserLayout() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const toastContext = useOptionalToast();
   const clearToasts = toastContext?.clear;
@@ -140,6 +177,7 @@ export function UserLayout() {
 
   const location = useLocation();
   const currentGroup = activeUserNavGroup(location.pathname);
+  const showCover = ['/', '/activities', '/games'].includes(location.pathname);
   // The OAuth re-authorization callback always returns to the configured
   // redirect path (default "/"), not to the account page that requested it.
   // If an account action parked a pending intent in sessionStorage and the
@@ -178,11 +216,21 @@ export function UserLayout() {
 
   const signedIn = !logoutRequested && Boolean(session.data?.user);
   const profile = signedIn ? session.data?.user : undefined;
+  useForegroundLanguage(
+    profile?.discord_access ? undefined : profile?.id,
+    i18n.resolvedLanguage,
+    session.data?.foregroundClock,
+    location.pathname,
+  );
+  const accountLanguage =
+    profile && !profile.discord_access ? (
+      <SignedInLanguageControl
+        key={profile.id}
+        accountId={profile.id}
+        savedLanguage={profile.lang}
+      />
+    ) : undefined;
   const showStewardEntry = profile?.effective_level === 5 || profile?.effective_level === 6;
-  // The fixed primary navigation never grows with capabilities. Steward
-  // co-management is exposed through the account menu (and its mobile drawer
-  // equivalent) exactly once, so the same destination cannot appear in both
-  // primary navigation and account actions.
   const navItems = signedIn ? USER_PRIMARY_NAV : [];
   // Server nickname / avatar win over the global Discord profile; either may
   // be absent, in which case the global value (or nothing) is shown.
@@ -211,12 +259,11 @@ export function UserLayout() {
   const inMaintenance = config.data?.maintenanceMode === true;
   const isStandalonePublicRoute = USER_PUBLIC_SHELL_PATHS.has(location.pathname);
   if (isStandalonePublicRoute) {
-    // Legal and explicit public status routes keep a compact shell even when
-    // the bootstrap is pending/failed. Their pages provide built-in legal or
-    // status copy and never need the signed-in navigation.
+    // Public routes stay usable while the site shell loads. Legal pages
+    // independently confirm whether the instance has published its own text.
     const sessionClosed = logoutRequested || session.data === null;
     return (
-      <PublicShell siteName={siteName} siteLogoURL={siteLogoURL}>
+      <PublicShell languageControl={accountLanguage} siteName={siteName} siteLogoURL={siteLogoURL}>
         {location.pathname === USER_REPORT_PATH ? (
           <CredentialReportOutlet account={profile?.id ?? (sessionClosed ? null : undefined)} />
         ) : (
@@ -227,7 +274,7 @@ export function UserLayout() {
   }
   if (config.isPending && !config.data) {
     return (
-      <PublicShell siteName={siteName}>
+      <PublicShell languageControl={accountLanguage} siteName={siteName}>
         <div className="nb-page nb-page--readable">
           <LoadingState />
         </div>
@@ -236,7 +283,7 @@ export function UserLayout() {
   }
   if (config.error && !config.data) {
     return (
-      <PublicShell siteName={siteName}>
+      <PublicShell languageControl={accountLanguage} siteName={siteName}>
         <div className="nb-page nb-page--readable">
           <ErrorState error={config.error} onRetry={() => void config.refetch()} />
         </div>
@@ -245,7 +292,7 @@ export function UserLayout() {
   }
   if (inMaintenance) {
     return (
-      <PublicShell siteName={siteName} siteLogoURL={siteLogoURL}>
+      <PublicShell languageControl={accountLanguage} siteName={siteName} siteLogoURL={siteLogoURL}>
         <div className="nb-page nb-page--readable">
           <NoticePage
             titleKey="common.maintenanceTitle"
@@ -259,7 +306,12 @@ export function UserLayout() {
 
   if (!profile && isMfaRequired(session.error)) {
     return (
-      <PublicShell siteName={siteName} siteLogoURL={siteLogoURL} className="mfa-shell">
+      <PublicShell
+        languageControl={accountLanguage}
+        siteName={siteName}
+        siteLogoURL={siteLogoURL}
+        className="mfa-shell"
+      >
         <div className="mfa-challenge-page">
           <MfaChallenge
             onSuccess={async () => {
@@ -281,9 +333,32 @@ export function UserLayout() {
     );
   }
 
+  if (profile?.discord_access) {
+    return (
+      <PublicShell siteName={siteName} siteLogoURL={siteLogoURL}>
+        <Suspense fallback={<LoadingState />}>
+          <DiscordAccessNotice
+            key={profile.id}
+            accountId={profile.id}
+            name={displayName}
+            state={profile.discord_access}
+            refreshing={session.isFetching}
+            error={session.error}
+            onRefresh={() => void session.refetch()}
+            onSignOut={() => logout.mutate()}
+          />
+        </Suspense>
+      </PublicShell>
+    );
+  }
+
   return (
     <AccountAppearance account={profile?.id}>
-      <div className="nb-user-shell" data-layout={userRouteLayout(location.pathname)}>
+      <div
+        className="nb-user-shell"
+        data-cover={showCover || undefined}
+        data-layout={userRouteLayout(location.pathname)}
+      >
         <a className="skip-link" href="#main">
           {t('shell.skipToContent')}
         </a>
@@ -404,9 +479,7 @@ export function UserLayout() {
                 signOutLabel={t('common.signOut')}
                 working={logout.isPending}
                 steward={showStewardEntry}
-                languageControl={
-                  profile ? <SignedInLanguageControl accountId={profile.id} /> : undefined
-                }
+                languageControl={accountLanguage}
                 onSignOut={() => logout.mutate()}
               />
             ) : null}
@@ -420,6 +493,7 @@ export function UserLayout() {
           </div>
         </header>
         <ActiveAppearanceBackdrop />
+        {signedIn && showCover && <BackgroundViewButton key={'cover-' + location.key} cover />}
         {logout.error ? (
           <div className="shell-error nb-shell-status">
             {isApiError(logout.error) ? (

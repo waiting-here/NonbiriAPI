@@ -134,6 +134,20 @@ func seedWorkflowLogShortcut(t *testing.T, f *imageBrowserFixture, modelID, dona
 	if donation["status"] != "approved" || len(keys) != 2 {
 		t.Fatal("shortcut donation must contain two approved mainstream keys")
 	}
+	// Keep one historical source unbound and one still linked to the model
+	// so that the browser can follow both kinds of logged attempt.
+	linked := keys[1].(map[string]any)["id"].(string)
+	catalog := "/admin/api/donations/" + donationID + "/keys/" + linked + "/models"
+	current := f.call("GET", catalog+"?page=1&page_size=20", nil, f.adminCookie, true)
+	f.call("POST", catalog+"/manual", map[string]any{
+		"expected_manual_catalog_revision": current["manual_catalog_revision"], "entries": []string{"synthetic/audit-model"},
+	}, f.adminCookie, true)
+	f.call("POST", "/admin/api/charity-models/"+modelID+"/bindings/batch-receipt", map[string]any{
+		"expected_binding_revision": "0",
+		"selections": []map[string]any{{
+			"donation_key_id": linked, "upstream_model_id": "synthetic/audit-model",
+		}},
+	}, f.adminCookie, true)
 	at := f.now().Unix() - 3
 	requestID, err := db.GenerateOpaqueID("req_")
 	if err != nil {

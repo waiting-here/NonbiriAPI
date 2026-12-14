@@ -20,3 +20,11 @@ func TestDefaultDiscoveryAddressOverflowIsInvalidRequest(t *testing.T) {
 		t.Fatal(response.Code, response.Body.String())
 	}
 }
+
+func TestDiscoverySourceChecksCanonicalBytes(t *testing.T) {
+	canonical := "https://example.com/" + strings.Repeat("%E4%B8%AD", 500)
+	err := insertSourceRevisionTx(t.Context(), nil, 1, 1, 1, 1, 1, 1, canonical, "openai", 0)
+	if !errors.Is(err, ErrDiscoveryURLTooLong) {
+		t.Fatal("escaped discovery address should report its length", err)
+	}
+}

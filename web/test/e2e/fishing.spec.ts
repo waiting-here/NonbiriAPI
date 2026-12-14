@@ -193,8 +193,12 @@ async function installFishingRoutes(
       return;
     }
     if (requestURL.pathname === '/api/games/fishing/batches' && request.method() === 'POST') {
-      const body = request.postDataJSON() as { bait?: unknown; count?: unknown };
-      if (body.bait !== 'worm' || body.count !== 1) {
+      const body = request.postDataJSON() as {
+        bait?: unknown;
+        count?: unknown;
+        expected_price?: unknown;
+      };
+      if (body.bait !== 'worm' || body.count !== 1 || body.expected_price !== '2.5') {
         await route.fulfill(
           jsonResponse(
             { error: { code: 'invalid_request', message: 'Unexpected test intent.' } },
@@ -263,6 +267,111 @@ async function installUserShell(
   );
   await mockPublicConfig(page, 'user');
   await mockRoleSession(page, 'user', 'level4');
+}
+
+for (const width of [320, 390, 1440]) {
+  test(`Fishing shows both batch prices before retrying a declined cast at ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width < 500 ? 780 : 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const zh = width !== 320;
+    await installUserShell(page, zh ? 'zh' : 'en', width === 390 ? 'light' : 'dark');
+    const fixture = fixtureWith();
+    await installFishingRoutes(page, fixture);
+    const quotes: unknown[] = [];
+    const keys: string[] = [];
+    let offline = width === 320;
+    await page.route('**/api/games', async (route) => {
+      if (offline && quotes.length > 0) {
+        await route.fulfill(jsonResponse({ error: { code: 'service_unavailable' } }, 503));
+        return;
+      }
+      const next = gamesSnapshotWire();
+      next.balance = fixture.balance;
+      next.fishing.bait_prices = {
+        worm: quotes.length ? '2500.001' : '2500',
+        lure: '5000',
+        premium: '7500',
+      };
+      await route.fulfill(jsonResponse(next));
+    });
+    await page.route('**/api/games/fishing/batches', async (route) => {
+      quotes.push(route.request().postDataJSON());
+      keys.push(route.request().headers()['idempotency-key']);
+      if (quotes.length === 1) {
+        await route.fulfill(jsonResponse({ error: { code: 'refresh_required' } }, 409));
+        return;
+      }
+      const pending = {
+        batch_id: BATCH_ID,
+        bait: 'worm',
+        count: 10,
+        entry_total: '25000.01',
+        rules_version: 2,
+        payment: { general: '25000.01', game: '0' },
+        state: 'settlement_pending',
+        next_attempt_at: 1800000010,
+        retry_exhausted: false,
+      };
+      fixture.state.settlement_pending = pending;
+      await route.fulfill(jsonResponse(pending, 202));
+    });
+    const capture = async (state: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      const dir = process.env.NONBIRI_FISHING_LAYOUT_EVIDENCE;
+      if (!dir) return;
+      mkdirSync(dir, { recursive: true });
+      await page.screenshot({ path: resolve(dir, `quote-${width}-${state}.png`) });
+    };
+    await page.goto(`${USER_ORIGIN}/games/fishing`);
+    if (width === 320)
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '120%';
+      });
+    await page.getByRole('button', { name: zh ? '十连收获' : 'Ten-catch batch' }).click();
+    const bar = page.locator('.game-actionbar');
+    await expect(bar).toContainText('25,000');
+    await bar.getByRole('button', { name: zh ? '开始垂钓' : 'Start fishing' }).click();
+    if (offline) {
+      const retry = bar.getByRole('button', { name: 'Refresh price' });
+      await expect(retry).toBeInViewport();
+      await expect(bar).toContainText('No charge.');
+      await capture('retry');
+      offline = false;
+      await retry.click();
+    }
+    const review = page.getByRole('alertdialog');
+    await expect(review).toContainText(zh ? '这次没有扣积分' : 'No credits were spent');
+    await expect(review.locator('dd')).toHaveText([
+      zh ? '25,000 积分' : '25,000 credits',
+      zh ? '25,000.01 积分' : '25,000.01 credits',
+    ]);
+    const confirm = review.getByRole('button', { name: zh ? '按新价开钓' : 'Cast at this price' });
+    await expect(confirm).toBeInViewport();
+    await capture('review');
+    expect(quotes).toEqual([{ bait: 'worm', count: 10, expected_price: '25000' }]);
+    await page.keyboard.press('Escape');
+    await expect(review).toHaveCount(0);
+    await expect(bar).toContainText('25,000.01');
+    await expect(bar.getByRole('button')).toBeFocused();
+    const labelsFit = await page
+      .locator('.fishing-choice-grid button')
+      .evaluateAll((buttons) =>
+        buttons.every((button) => button.scrollWidth <= button.clientWidth + 1),
+      );
+    expect(labelsFit).toBe(true);
+    await capture('cancelled');
+    await bar.getByRole('button', { name: zh ? '核对新价' : 'Review price' }).click();
+    await confirm.click();
+    await expect(page.locator('.fishing-pending')).toContainText('25,000.01');
+    expect(quotes).toHaveLength(2);
+    expect(quotes[1]).toEqual({ bait: 'worm', count: 10, expected_price: '25000.01' });
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
+  });
 }
 
 for (const appearance of ['default', 'celestial'])
@@ -369,8 +478,13 @@ test('fishing uses desktop space, fits mobile results, and retains the anonymity
   });
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(`${USER_ORIGIN}/games/fishing`);
-  await expect(page.getByRole('heading', { name: 'Largest single catch' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Longest in 30 days', exact: true }),
+  ).toBeVisible();
   expect((await page.locator('.fishing-page').boundingBox())!.width).toBeGreaterThan(1500);
+  const cost = await page.locator('.game-actionbar__cost .game-money').boundingBox();
+  const start = await page.locator('.fishing-start').boundingBox();
+  expect(start!.x - cost!.x - cost!.width).toBeGreaterThanOrEqual(8);
   for (const table of await page.locator('.fishing-table-wrap').all()) {
     expect(await table.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   }
@@ -443,6 +557,18 @@ for (const language of ['en', 'zh'] as const) {
     await expect(caption).toHaveText(language === 'zh' ? '鳡鱼' : 'Yellowcheek');
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
+      // The two wallets can wrap inside the value. Its parent shouldn't reserve
+      // several more rows of blank space underneath them.
+      const walletRows = settlement.locator('.fishing-totals .game-wallets');
+      await expect(walletRows).toHaveCount(2);
+      const gaps = await walletRows.evaluateAll((wallets) =>
+        wallets.map(
+          (wallet) =>
+            wallet.parentElement!.getBoundingClientRect().bottom -
+            wallet.getBoundingClientRect().bottom,
+        ),
+      );
+      expect(Math.max(...gaps)).toBeLessThan(16);
       for (const value of [net, fee]) {
         const geometry = await value.evaluate((el) => {
           const row = el.closest('dd')!.parentElement!;
@@ -534,7 +660,7 @@ test('Fishing pending survives reload, settles from authority, auto-ACKs, and pe
   await expect(page.getByRole('heading', { name: 'Pond fishing' })).toBeVisible();
   await page.getByRole('button', { name: 'Start fishing' }).click();
   await expect(page.locator('[data-phase="pending"]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your catch is on its way' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'The float’s bobbing…' })).toBeVisible();
   expect(fixture.starts).toBe(1);
   expect(await page.locator('.fishing-result').count()).toBe(0);
 
@@ -566,47 +692,82 @@ test('Fishing renders every frozen outcome with non-zero local artwork on the re
 }) => {
   const consoleGuard = collectConsoleViolations(page);
   await installUserShell(page);
-  const fixture = fixtureWith();
-  fixture.preserveAfterACK = true;
-  await installFishingRoutes(page, fixture);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-
-  // The game supports one or ten casts. Exercise every drawing on a real result page.
+  // Exercise the real result queue using only valid ten-catch and single batches.
   expect(ARTWORK_OUTCOMES).toHaveLength(34);
+  const batches = [];
   for (let index = 0; index < ARTWORK_OUTCOMES.length;) {
     const count = ARTWORK_OUTCOMES.length - index >= 10 ? 10 : 1;
-    const outcomes = ARTWORK_OUTCOMES.slice(index, index + count).map((outcome, ordinal) => ({
-      ...outcome,
-      ordinal,
-    }));
     const total = count === 10 ? '25' : '2.5';
-    fixture.state = {
-      settlement_pending: null,
-      unrevealed: {
-        ...RESULT,
-        count,
-        entry_total: total,
-        payment: { general: total, game: '0' },
-        outcomes,
-        payout_total: '0',
-        net_payout_total: '0',
-      },
-      has_more_unrevealed: false,
-    };
-    await page.goto(`${USER_ORIGIN}/games/fishing`);
-    await expect(page.getByRole('heading', { name: 'Pond fishing' })).toBeVisible();
-    const drawings = page.locator('.fishing-result .fishing-art');
-    await expect(drawings).toHaveCount(count);
-    for (const outcome of outcomes) {
-      const artwork = drawings.nth(outcome.ordinal);
-      await expect(artwork).toHaveAttribute('data-art-key', outcome.species_key);
-      const box = await artwork.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThan(0);
-      expect(box?.height ?? 0).toBeGreaterThan(0);
-      await expect(artwork.locator('svg')).toHaveAttribute('aria-hidden', 'true');
-      expect(await artwork.locator('svg image, svg use').count()).toBe(0);
-    }
+    batches.push({
+      ...RESULT,
+      batch_id: `fb_${Buffer.alloc(16, index).toString('base64url')}`,
+      count,
+      entry_total: total,
+      payment: { general: total, game: '0' },
+      outcomes: ARTWORK_OUTCOMES.slice(index, index + count).map((outcome, ordinal) => ({
+        ...outcome,
+        ordinal,
+      })),
+      payout_total: '0',
+      net_payout_total: '0',
+    });
     index += count;
+  }
+
+  const fixture = fixtureWith();
+  await installFishingRoutes(page, fixture);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Hold each automatic ACK until the assertions finish, even on a busy runner.
+  const acknowledgements: import('@playwright/test').Route[] = [];
+  await page.route('**/api/games/fishing/batches/*/ack', (route) => {
+    acknowledgements.push(route);
+  });
+  fixture.state.unrevealed = batches[0];
+  fixture.state.has_more_unrevealed = true;
+  await page.goto(`${USER_ORIGIN}/games/fishing`);
+  await expect(page.getByRole('heading', { name: 'Pond fishing' })).toBeVisible();
+  for (const [index, batch] of batches.entries()) {
+    const panel = page.locator('.fishing-result [data-batch-id]');
+    await expect(panel).toHaveAttribute('data-batch-id', batch.batch_id);
+    const drawings = panel.locator('.fishing-art');
+    await expect(drawings).toHaveCount(batch.count);
+    await drawings.last().scrollIntoViewIfNeeded();
+    const rendered = await drawings.evaluateAll(async (elements) => {
+      const images = elements.map((item) => item.querySelector('img'));
+      await Promise.all(images.map((image) => image?.decode()));
+      return elements.map((element, i) => {
+        const { width, height } = element.getBoundingClientRect();
+        const image = images[i];
+        return {
+          key: element.getAttribute('data-art-key'),
+          visibleSize: width > 0 && height > 0,
+          localImage:
+            !!image && image.naturalWidth > 0 && new URL(image.src).origin === location.origin,
+          hidden: Array.from(element.querySelectorAll('svg'), (svg) =>
+            svg.getAttribute('aria-hidden'),
+          ),
+          references: element.querySelectorAll('svg image, svg use').length,
+        };
+      });
+    });
+    expect(rendered).toEqual(
+      batch.outcomes.map(({ species_key }) => ({
+        key: species_key,
+        visibleSize: true,
+        localImage: true,
+        hidden: ['true'],
+        references: 0,
+      })),
+    );
+    await expect.poll(() => acknowledgements.length).toBe(index + 1);
+    const ack = acknowledgements[index];
+    expect(ack.request().method()).toBe('POST');
+    expect(ack.request().url()).toBe(
+      `${USER_ORIGIN}/api/games/fishing/batches/${batch.batch_id}/ack`,
+    );
+    fixture.state.unrevealed = batches[index + 1] ?? null;
+    fixture.state.has_more_unrevealed = index + 2 < batches.length;
+    await ack.fulfill({ status: 204 });
   }
   consoleGuard.assertNone();
 });
@@ -660,9 +821,9 @@ test('Fishing recovery is identical across a second page and leaderboard identit
       'data-art-key',
       'koi',
     );
-    await expect(secondPage.getByRole('button', { name: 'Retry marking as viewed' })).toBeVisible();
+    await expect(secondPage.getByRole('button', { name: 'Save progress again' })).toBeVisible();
     fixture.failACK = false;
-    await secondPage.getByRole('button', { name: 'Retry marking as viewed' }).click();
+    await secondPage.getByRole('button', { name: 'Save progress again' }).click();
     await expect(
       secondPage.getByRole('heading', { name: 'Total catch', exact: true }),
     ).toBeVisible();
@@ -752,7 +913,7 @@ test('Fishing remains keyboard usable in Chinese at 390px, 200% zoom, both theme
   await expect(start).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(() => fixture.starts).toBe(1);
-  await expect(page.getByRole('heading', { name: '正在等待收获' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '浮漂动了…' })).toBeVisible();
   consoleGuard.assertNone();
 });
 
@@ -895,7 +1056,9 @@ for (const theme of ['light', 'dark'] as const)
       await page.goto(`${USER_ORIGIN}/games/fishing`);
       const caught = page.locator('.fishing-outcome');
       await expect(caught).toHaveCount(10);
-      await expect(page.getByText(/之后开启游戏匿名.*保留署名/)).toBeVisible();
+      await expect(
+        page.getByText(/投回时的 Discord 昵称和头像.*开启匿名也不会隐藏这份署名/),
+      ).toBeVisible();
       const gift = caught.filter({ has: page.locator('[data-art-key="old_tire"]') });
       await expect(gift).toContainText(donor);
       await expect(gift).toContainText('来自');
@@ -913,7 +1076,7 @@ for (const theme of ['light', 'dark'] as const)
       await capture('batch-mixed');
       const junk = page.locator('.fishing-outcome[data-ordinal="0"]');
       await junk.getByRole('button', { name: '投回池塘', exact: true }).click();
-      await expect(junk.getByRole('alert')).toContainText('尚未确认结果');
+      await expect(junk.getByRole('alert')).toContainText('还没查到结果');
       await junk.scrollIntoViewIfNeeded();
       await capture('retry');
       await junk.getByRole('button', { name: '重试这件收获' }).click();
@@ -923,7 +1086,7 @@ for (const theme of ['light', 'dark'] as const)
       await fry.getByRole('button', { name: '放生', exact: true }).click();
       await expect(fry).toContainText('已放生');
       await batchAction.getByRole('button', { name: '全部投回／放生（2 件）' }).click();
-      await expect(batchAction.getByRole('alert')).toContainText('尚未确认结果');
+      await expect(batchAction.getByRole('alert')).toContainText('还没查到这批收获的结果');
       await expect(
         page.locator('.fishing-outcome[data-ordinal="4"]').getByRole('button'),
       ).toBeEnabled();
@@ -1000,7 +1163,9 @@ for (const theme of ['light', 'dark'] as const)
       await expect(page.getByRole('button', { name: '投回池塘', exact: true })).toBeDisabled();
       await anonymity.locator('xpath=ancestor::label[1]').click();
       await expect(page.getByRole('button', { name: '投回池塘', exact: true })).toBeEnabled();
-      await expect(page.getByText(/之后开启游戏匿名.*保留署名/)).toHaveCount(1);
+      await expect(
+        page.getByText(/投回时的 Discord 昵称和头像.*开启匿名也不会隐藏这份署名/),
+      ).toHaveCount(1);
       await expect(page).toHaveURL(`${USER_ORIGIN}/games/fishing`);
       await expect(page.locator('[data-batch-id]')).toHaveAttribute('data-batch-id', BATCH_ID);
       await page.getByRole('button', { name: '投回池塘', exact: true }).click();

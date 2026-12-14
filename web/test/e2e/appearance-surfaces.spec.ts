@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
 import { collectConsoleViolations } from './support';
 import { USER_ORIGIN } from './ports';
+import { pixelContrastSamples } from './appearance-contrast';
 import { appearanceFixtures as fixtures } from './appearance-fixtures';
 
 async function capture(page: Page, name: string) {
@@ -65,6 +66,30 @@ async function readableText(page: Page, adaptive: boolean) {
   }, adaptive);
   expect(minimum).toBeGreaterThanOrEqual(4.5);
 }
+
+test('home shortcuts remain readable over a night sky in light mode', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    localStorage.setItem('nb.theme', 'light');
+    localStorage.setItem('nb.appearance-intensity', 'vivid');
+  });
+  await fixtures(page, 'star-river');
+  await page.goto(USER_ORIGIN + '/');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'star-river');
+  const art = page.locator('.nb-art-stage img:visible');
+  await expect(art.first()).toBeVisible();
+  await art.evaluateAll((images) =>
+    Promise.all(images.map((img) => (img as HTMLImageElement).decode())),
+  );
+  const links = page.locator('.home-shortcuts a');
+  await expect(links).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  const labels = await links.allInnerTexts();
+  const samples = (await pixelContrastSamples(page)).filter(({ text }) => labels.includes(text));
+  expect(samples.map(({ text }) => text)).toEqual(labels);
+  expect(samples.filter(({ ratio, required }) => ratio < required)).toEqual([]);
+});
 
 for (const design of ['celestial', 'wandering', 'heart-moment'])
   for (const mode of ['light', 'dark'])

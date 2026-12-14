@@ -103,7 +103,7 @@ func (api *httpAPI) start(w http.ResponseWriter, r *http.Request, principal reso
 	if !decodeStrict(w, r, &body) {
 		return
 	}
-	result, pending, err := api.service.StartFishing(r.Context(), StartInput{UserID: principal.UserID, Bait: body.Bait, Count: body.Count, IdempotencyKey: key})
+	result, pending, err := api.service.StartFishing(r.Context(), StartInput{UserID: principal.UserID, Bait: body.Bait, Count: body.Count, ExpectedPrice: body.ExpectedPrice, IdempotencyKey: key})
 	writeFishingUnion(w, result, pending, err)
 }
 
@@ -345,6 +345,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, message = httperr.CodeNotFound, "resource not found"
 	case errors.Is(err, ErrConflict):
 		code, message = httperr.CodeConflict, "state conflict"
+	case errors.Is(err, ErrPriceRefresh):
+		code, message = httperr.CodeRefreshRequired, "check the current fishing price before casting"
 	case errors.Is(err, ErrRateLimited):
 		code, message = httperr.CodeRateLimited, "game start rate limit exceeded"
 	case errors.Is(err, ErrFeatureDisabled):

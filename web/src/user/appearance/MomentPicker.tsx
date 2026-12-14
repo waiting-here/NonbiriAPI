@@ -12,6 +12,7 @@ import { appearances, useOptionalAppearance } from './context';
 import { defaultMoment, momentArtworks, momentByKey, momentArtworkKeys } from './moments';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
+import { lunarMoment } from '../activities/gacha/special-scenes';
 import './moments.css';
 
 const kindKeys: Record<string, string> = {
@@ -78,7 +79,12 @@ export function MomentPicker() {
             <strong>{name(current)}</strong>
             <ArtworkBadge artworkKey={momentArtworkKeys(current)} />
             <ArtworkUnavailable artworkKey={momentArtworkKeys(current)} />
-            <span>{t(kindKeys[current.kind])}</span>
+            <span>
+              {t(kindKeys[current.kind])}
+              {available && lunarMoment(current.key) && (
+                <> · {t('user.appearance.moments.dayNight')}</>
+              )}
+            </span>
             {current.card?.rarity === 'SP' &&
               matchingAppearance &&
               policy.allowed('appearance:' + matchingAppearance.id) && (

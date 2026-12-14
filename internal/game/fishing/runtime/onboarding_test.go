@@ -21,8 +21,8 @@ func TestFishingOnboardingAwardsEachBaitOnceAcrossBatchSizes(t *testing.T) {
 		if index == 1 {
 			count = 10
 		}
-		input := StartInput{UserID: user, Bait: bait, Count: count, IdempotencyKey: validTestKey(9910 + index)}
-		result, pending, err := fixture.service.startFishing(ctx, input, 2)
+		input := quotedStart(user, bait, count, validTestKey(9910+index))
+		result, pending, err := fixture.service.StartFishing(ctx, input)
 		if err != nil || result == nil || pending != nil {
 			t.Fatalf("bait=%s result=%+v pending=%+v err=%v", bait, result, pending, err)
 		}
@@ -39,7 +39,7 @@ func TestFishingOnboardingAwardsEachBaitOnceAcrossBatchSizes(t *testing.T) {
 		if index < 3 {
 			expected.Add(expected, big.NewInt(1_000_000))
 		}
-		replay, _, err := fixture.service.startFishing(ctx, input, 2)
+		replay, _, err := fixture.service.StartFishing(ctx, input)
 		if err != nil || replay == nil || !replay.IdempotentReplay {
 			t.Fatal("batch replay", err)
 		}

@@ -189,7 +189,7 @@ describe('activity cards', () => {
         { station: 'user', role: 'user', locale },
       );
       const button = screen.getByRole('button', {
-        name: locale === 'zh' ? '今日次数已用完' : 'Daily limit reached',
+        name: locale === 'zh' ? '本期次数已用完' : 'No entries left this round',
       });
       expect(button).toBeDisabled();
       await view.user.click(button);

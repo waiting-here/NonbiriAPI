@@ -134,7 +134,10 @@ async function saveAdaptation(page: Page, modelID: string, bindingID?: string) {
       .click();
   }
   const fold = bindingID
-    ? page.getByRole('dialog', { name: common.common.operations.charity.adaptationSettings, exact: true })
+    ? page.getByRole('dialog', {
+        name: common.common.operations.charity.adaptationSettings,
+        exact: true,
+      })
     : await openFold(page, common.requestAdaptation.model.title);
   const defaults = fold.getByRole('group', { name: adaptation.bodyDefaults, exact: true });
   await expect(defaults).toBeVisible();
@@ -155,7 +158,9 @@ async function saveAdaptation(page: Page, modelID: string, bindingID?: string) {
     value: 0.7,
   });
   if (bindingID) {
-    await fold.getByRole('button', { name: common.common.connections.returnToBindings, exact: true }).click();
+    await fold
+      .getByRole('button', { name: common.common.connections.returnToBindings, exact: true })
+      .click();
     await expect(fold).toBeHidden();
   }
 }
@@ -310,7 +315,7 @@ test('senior stewards save adaptation, affinity and templates; single level-5 gr
     const trainee = await five.newPage();
     await trainee.goto(destination);
     await expect(
-      trainee.getByRole('heading', { name: workflow.editModel, exact: true }),
+      trainee.getByRole('heading', { name: `${workflow.editModel} #${model.id}`, exact: true }),
     ).toBeVisible();
     await expect(
       trainee.getByLabel(common.common.operations.charity.routeAffinityTTL, { exact: true }),
@@ -427,8 +432,20 @@ test('administrator forms keep basic fields, discounts, session rules and credit
       const a = await provider.boundingBox(),
         b = await model.boundingBox();
       expect(a && b).toBeTruthy();
-      if (width === 1440) expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
-      else expect(b!.y).toBeGreaterThan(a!.y);
+      if (width === 1440) {
+        expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+        const charity = page.locator('.nb-admin-sidebar__row .nb-admin-sidebar__label');
+        await expect(charity).toBeVisible();
+        await expect(
+          page.locator('.nb-admin-sidebar__row .donation-pending-badge a'),
+        ).toBeVisible();
+        const wrapped = await charity.evaluate(
+          (label) =>
+            label.getBoundingClientRect().height >
+            parseFloat(getComputedStyle(label).lineHeight) + 1,
+        );
+        expect(wrapped).toBe(false);
+      } else expect(b!.y).toBeGreaterThan(a!.y);
     });
     const discount = await openFold(page, common.common.recurringDiscount.fixedTitle);
     const percentage = discount.getByLabel(adminCopy.admin.charity.discountPercent, {
@@ -514,7 +531,7 @@ test('personal model sheets preserve dismissed drafts and create two fresh model
     await create.click();
     let dialog = page.getByRole('dialog', { name: 'Create model', exact: true });
     await dialog
-      .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+      .getByRole('radio', { name: userCopy.user.core['modelsCreate.customTab'], exact: true })
       .locator('xpath=ancestor::label[1]')
       .click();
     const tag = 'layout-' + randomUUID().slice(0, 8);
@@ -556,7 +573,7 @@ test('personal model sheets preserve dismissed drafts and create two fresh model
         await create.click();
         dialog = page.getByRole('dialog', { name: 'Create model', exact: true });
         await dialog
-          .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+          .getByRole('radio', { name: userCopy.user.core['modelsCreate.customTab'], exact: true })
           .locator('xpath=ancestor::label[1]')
           .click();
         await expect(dialog.getByLabel('Prefix', { exact: true })).toHaveValue('');
@@ -646,7 +663,9 @@ test('gacha management groups prices and lays out one, two and five member roste
     await page.getByRole('tab', { name: 'Limited pools', exact: true }).click();
     await page.getByRole('button', { name: 'New pool', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Limited pool', exact: true });
+    const search = dialog.getByRole('searchbox', { name: 'Search cards or themes' });
     for (const count of [1, 2, 5]) {
+      await search.fill(count === 1 ? 'n-gemini' : '');
       const groups = await dialog.locator('.gacha-admin-roster').all();
       const match = (
         await Promise.all(
@@ -666,7 +685,14 @@ test('gacha management groups prices and lays out one, two and five member roste
             return { y: Math.round(bounds.y), width: bounds.width };
           }),
         );
-        expect(cards.every((card) => card.width <= (width === 390 ? 160 : 192))).toBe(true);
+        if (count === 1) {
+          await expect(
+            match!.item.getByRole('heading', { name: 'Single-card SP themes' }),
+          ).toBeVisible();
+          await expect(grid.getByRole('checkbox', { name: /Across the Mirror Sea/ })).toBeVisible();
+        } else {
+          expect(cards.every((card) => card.width <= (width === 390 ? 160 : 192))).toBe(true);
+        }
         if (width === 1440) expect(new Set(cards.map((card) => card.y)).size).toBe(1);
       });
     }

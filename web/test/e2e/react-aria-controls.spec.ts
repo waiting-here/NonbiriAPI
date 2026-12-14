@@ -256,12 +256,19 @@ for (const width of [1440, 390])
       await expect(nativeElement).toHaveCount(0);
       await expect(sheet).toBeVisible();
       await sheet.getByRole('button', { name: 'Enter full screen' }).click();
-      await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
-      expect(await sheet.evaluate((node) => document.fullscreenElement?.contains(node))).toBe(true);
+      // fullscreenElement changes before the fullscreenchange listener moves the portal.
+      await expect
+        .poll(() => sheet.evaluate((node) => document.fullscreenElement?.contains(node)))
+        .toBe(true);
+      await expect(draft).toHaveValue('saved draft');
       await draft.fill('fullscreen draft');
       expect(await background.evaluate((node) => Boolean(node.closest('[inert]')))).toBe(true);
       await sheet.getByRole('button', { name: 'Exit full screen' }).click();
-      await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
+      await expect
+        .poll(() =>
+          sheet.evaluate((node) => !document.fullscreenElement && !node.closest('.scene')),
+        )
+        .toBe(true);
       await expect(draft).toHaveValue('fullscreen draft');
       await draft.focus();
       await expect(draft).toBeFocused();

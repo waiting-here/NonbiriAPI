@@ -1,13 +1,14 @@
-# First-run configuration preparation
+# Prepare a new server
 
-This is the ordered walkthrough for preparing every configuration artifact a
-production VPS needs **before the first boot**. It focuses on the environment
-file, the master key, the Discord application, DNS, and the trusted-proxy list;
-for the build, systemd unit, and reverse-proxy mechanics see
-[deployment.md](deployment.md), and for the full variable reference see
-[configuration.md](configuration.md).
+Use this guide for the first installation on a Linux VPS. If the site already
+has a database, keep its master key and follow
+[Database upgrades](database-upgrades.md) instead.
 
-The process reads its startup environment **only at boot**. The configuration loader accumulates its validated-field errors so a malformed security root never comes up silently; OS-level failures such as an unusable listen address or database path are reported when those resources are opened. Prepare the items below in order; the last section summarizes the loader checks.
+1. Choose two hostnames and a Discord application. Create a dedicated service account.
+2. Create one master key and a private environment file. The program reads these
+   values at startup. See the [configuration reference](configuration.md) for every setting.
+3. [Build and install the binary and proxy](deployment.md#build-a-release-binary).
+   Return here to [verify the first boot](#7-first-boot-smoke-test) while access is closed.
 
 ## 0. Decide these first
 
@@ -38,44 +39,50 @@ sudo install -d -o nonbiriapi -g nonbiriapi -m 0700 /var/lib/nonbiriapi
 sudo install -d -o root   -g nonbiriapi -m 0750 /etc/nonbiriapi
 ```
 
-The service account only needs to read `/etc/nonbiriapi/` and write
-`/var/lib/nonbiriapi/`.
+The service account needs read access to the private configuration directory
+and write access to the database directory. Create the release and backup
+directories in [the deployment layout](deployment.md#prepare-the-host).
 
 ## 2. Generate the master key (do this exactly once)
 
-The master key is the AES-256 encryption root for every upstream credential the
-database stores. It is **not** a normal setting:
+The master key protects every saved upstream credential with AES-256.
+Keep a protected offline copy with the matching recovery set. Generating a
+different key will leave those credentials unreadable.
 
-- Generate it once, before the first database is created.
-- **Never regenerate it for an existing database** — a new key makes every
-  encrypted upstream credential unrecoverable.
-- Back it up somewhere offline and protected; losing it is equivalent to losing
-  every user's upstream keys.
-
-The key must decode to exactly **32 bytes**. The loader accepts 64-character
-hex, or standard / URL-safe base64 (padded or unpadded). A file source may also
-contain exactly 32 raw bytes. The simplest correct form is 64 hex characters:
+**New installations only.** The following Bash example writes a 32-byte key
+as 64 hex digits. The shell refuses to overwrite an existing regular file.
 
 ```sh
-sudo install -o nonbiriapi -g nonbiriapi -m 0600 /dev/null /etc/nonbiriapi/master.key
-openssl rand -hex 32 | sudo -u nonbiriapi tee /etc/nonbiriapi/master.key >/dev/null
-sudo chmod 0600 /etc/nonbiriapi/master.key
+sudo bash -ec '
+  umask 077
+  set -o noclobber
+  key=/etc/nonbiriapi/master.key
+  openssl rand -hex 32 > "$key"
+  chown nonbiriapi:nonbiriapi "$key"
+'
 ```
 
-The key file must be owned by the service account and owner-only: Unix mode `0400` or `0600` is accepted (`0600` is used during generation). The loader deliberately rejects group-readable modes such as `0640`, so the service account must own the file to read it without broadening access. Run the truncating
-`install` line only on a brand-new installation.
+If the file already exists, check which database it belongs to before doing
+anything else. The service account must own the file and be able to read it.
+Unix modes `0400` and `0600` work. Mode `0640` grants group access and fails
+the startup check. Standard and URL-safe base64 keys (padded or unpadded)
+also work. A file can also contain exactly 32 raw bytes.
 
 ## 3. Prepare the environment file
 
-Copy [`admin.env.example`](../admin.env.example) to `/etc/nonbiriapi/admin.env`,
-then replace every `CHANGE_ME` placeholder and review each optional value. Then restrict it:
+On a new host, copy [admin.env.example](../admin.env.example) to
+`/etc/nonbiriapi/admin.env`. Restrict access **before** filling in secrets.
 
 ```sh
 sudo chown root:nonbiriapi /etc/nonbiriapi/admin.env
 sudo chmod 0640 /etc/nonbiriapi/admin.env
 ```
 
-The environment file contains secrets, including the administrator password and Discord client secret. The example `0640 root:nonbiriapi` layout is acceptable only when `nonbiriapi` is a dedicated group with no unrelated members: root owns the file and the service account needs group-read access. Use an equivalently restrictive owner-only layout if your service manager supports it. Walk through each variable:
+Use this group-readable layout only if the dedicated `nonbiriapi` group
+contains no unrelated users. An owner-only file is also suitable if the
+service manager can read it. Replace every active `CHANGE_ME` placeholder
+and review the hostnames, paths and optional settings. Keep the administrator
+password, Discord client secret and any bot token out of the checkout.
 
 ### Listener and storage
 
@@ -106,7 +113,7 @@ initialization and explicit listener binding.
 
 | Variable | Required | Value |
 | --- | --- | --- |
-| `NONBIRI_ADMIN_USERNAME` | yes | 1–128 bytes. Default `admin` is fine; it is not a secret. |
+| `NONBIRI_ADMIN_USERNAME` | yes | 1–128 bytes. Set this explicitly. The sample uses `admin`. |
 | `NONBIRI_ADMIN_PASSWORD` | yes | 1–4096 bytes. Use a long random password; do not reuse it elsewhere. |
 
 Rotating the password (change the env value and restart) revokes every existing
@@ -130,12 +137,12 @@ Setting both is a startup error.
 | --- | --- | --- |
 | `NONBIRI_DISCORD_CLIENT_ID` | yes | 1–512 bytes, from the Discord developer portal. |
 | `NONBIRI_DISCORD_CLIENT_SECRET` | yes | 1–4096 bytes, from the portal. |
+| `NONBIRI_DISCORD_BOT_TOKEN` | no | Optional [membership checks](discord-access.md) after sign-in. Use the raw bot token. |
 | `NONBIRI_DISCORD_OAUTH_SCOPES` | no | Leave unset to use `identify guilds.members.read`. Registration and sign-in without an exemption require both scopes; `identify` alone cannot check guild membership. |
 
 In the Discord application settings, set the OAuth redirect URI to
 `https://<user-host>/api/auth/discord/callback` (the user station, not the admin
-host). Registration is gated by a configured guild and role, which you set
-later in the admin site configuration (see [configuration.md](configuration.md)).
+host). Set the [membership conditions](discord-access.md) in the admin station before opening registration.
 
 ### Public origins
 
@@ -191,15 +198,17 @@ material.
 
 ## 6. Prepare a Generation 2 database path
 
-For a fresh start, the configured database and its exact `-wal` and `-shm` paths
-must all be absent. Fresh storage uses v1.5.1 schema 63. For an existing instance, the
-v1.5.1 [standalone upgrader](database-upgrades.md#one-time-conversion) accepts
-the released database layouts from v1.3.10 through v1.5.0. Older supported
+For a fresh start, the configured database and its `-wal`, `-shm` and `-journal` paths
+must all be absent. Fresh storage uses v1.6.0 schema 64. For an existing instance, the
+v1.6.0 [standalone upgrader](database-upgrades.md#one-time-conversion) accepts
+the released database layouts from v1.3.10 through v1.5.1. Older supported
 releases first use the v1.3.12 tool.
-Preserve a complete matching recovery set, stop the old service and deliberately
-invoke the tool before starting the target. The service, startup scripts and
-deployment helpers must not apply upgrades implicitly. Empty placeholder files
-and unsupported earlier structures are rejected. On startup, unfinished games and waiting entries are cancelled. Outstanding game entry payments are returned to their original sources or their reservations are released. Committed results and Whale Haven activity retain their normal lifecycles.
+Stop writes, stop the old service, verify a complete matching recovery set
+and invoke the upgrader explicitly before starting the target. The service,
+startup scripts and deployment helpers must not apply upgrades implicitly.
+Empty placeholder files and unsupported earlier structures are rejected.
+Check the [restart and upgrade behavior](deployment.md#database-compatibility-and-version-changes)
+of unfinished games, including Blue Whale saves.
 
 On a true fresh start the process creates a Generation 2 SQLite database with `application_id=0x4E425249` and `user_version=2`, validates the complete schema, and seeds these safe states:
 
@@ -210,7 +219,7 @@ On a true fresh start the process creates a Generation 2 SQLite database with `a
 - management-assistant chat closed and automatic review off;
 - R-18 artwork disabled and no limited gacha pool published.
 
-If a main file or sidecar already exists, the process first validates file identity, the raw SQLite header, the registered structure and key-check singleton before its writable open. An alpha or Generation 1 database, an empty or corrupt file, an unknown generation, an unexpected schema object, or an anomalous sidecar is rejected without modifying the source files or creating new source-side sidecars. Do not create a placeholder with `touch`, run hand-written DDL, or point the application at an unverified or unsupported earlier database.
+If a main file or sidecar already exists, the process checks file identity, the SQLite header, the registered structure and the key-check record before opening the database for writes. It rejects an unsupported generation, unexpected structure, corrupt file or invalid sidecar before applying repairs or business recovery. SQLite may create shared memory or an empty WAL during a read-only check. Leave the files together. Never use `touch` or manual DDL to prepare the database.
 
 For a cutover, stop the old service and retain a verified complete source snapshot before moving the old database set out of the configured path. The complete snapshot must keep the database/sidecars, matching release, environment/configuration, master key, and systemd unit together. See [deployment.md](deployment.md#database-compatibility-and-version-changes); deleting or replacing an existing database requires a separate explicit destructive operation and is never an ordinary first-boot step.
 
@@ -226,8 +235,8 @@ sudo journalctl -u nonbiriapi.service -n 100 --no-pager
 
 Then through the reverse proxy, confirm:
 
-1. `GET https://<user-host>/healthz` returns its existing healthy liveness
-   response; this behavior is unchanged.
+1. `GET https://<user-host>/healthz` returns `{"status":"ok"}`. This confirms
+   the process responds. Check readiness separately.
 2. `GET https://<user-host>/readyz` returns HTTP 200 with
    `{"status":"ready"}` only when fully initialized and the listener is bound
    and serving. During shutdown or after a critical worker fails, it returns
@@ -239,8 +248,8 @@ Then through the reverse proxy, confirm:
    maintenance is on.
 4. The admin station (`https://<admin-host>`) shows the admin login, and the
    configured username/password signs in.
-5. After signing in to the admin station, set the Discord guild and role used by
-   the registration gate (see [configuration.md](configuration.md)), review and
+5. After signing in to the admin station, choose the [Discord membership rules](discord-access.md)
+   for registration and sign-in, review and
    apply the instance-specific legal text and donation guidance, configure any
    mainstream channel templates, verify all necessary limits and upstream
    settings, and prepare and restore-test a complete snapshot before inviting

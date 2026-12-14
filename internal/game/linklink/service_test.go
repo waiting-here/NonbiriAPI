@@ -19,7 +19,7 @@ func TestStartChargesOnceAndResumesAcrossSpecifications(t *testing.T) {
 	fixture := newFixture(t)
 	userID, _ := fixture.seedUser("start", testFunding)
 	before := fixture.balance(userID)
-	started, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(1)})
+	started, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,18 +36,18 @@ func TestStartChargesOnceAndResumesAcrossSpecifications(t *testing.T) {
 		t.Fatal("active session count is not one")
 	}
 
-	replayed, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(1)})
+	replayed, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(1)})
 	if err != nil || !replayed.IdempotentReplay || replayed.HTTPStatus != 201 || !reflect.DeepEqual(replayed.State, started.State) {
 		t.Fatalf("exact replay = (%+v,%v)", replayed, err)
 	}
-	resumed, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec10x10, IdempotencyKey: fixture.key(2)})
+	resumed, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec10x10, IdempotencyKey: fixture.key(2)})
 	if err != nil || resumed.HTTPStatus != 200 || resumed.State == nil || resumed.State.SessionID != started.State.SessionID || resumed.State.Spec != game.LinkLinkSpec6x8 {
 		t.Fatalf("cross-spec resume = (%+v,%v)", resumed, err)
 	}
 	if fixture.balance(userID) != "999000" || fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='linklink_entry' AND actor_user_id=?`, userID) != 1 {
 		t.Fatal("resume or replay charged again")
 	}
-	if _, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec8x8, IdempotencyKey: fixture.key(1)}); !errors.Is(err, ErrConflict) {
+	if _, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec8x8, IdempotencyKey: fixture.key(1)}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("same key with different digest = %v", err)
 	}
 }
@@ -77,7 +77,7 @@ func TestStartGatesAndGenerationFailureAreWriteFree(t *testing.T) {
 			if test.failRNG {
 				fixture.random.failNext()
 			}
-			_, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(10 + index)})
+			_, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(10 + index)})
 			if !errors.Is(err, test.want) {
 				t.Fatalf("error = %v, want %v", err, test.want)
 			}
@@ -93,12 +93,12 @@ func TestStartGatesAndGenerationFailureAreWriteFree(t *testing.T) {
 func TestExpiredActiveMaterializesBeforeFreshCrossSpecCharge(t *testing.T) {
 	fixture := newFixture(t)
 	userID, _ := fixture.seedUser("start-after-timeout", testFunding)
-	first, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(15)})
+	first, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(15)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fixture.clock.Store(first.State.Deadline)
-	second, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec8x8, IdempotencyKey: fixture.key(16)})
+	second, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec8x8, IdempotencyKey: fixture.key(16)})
 	if err != nil || second.State == nil || second.HTTPStatus != 201 || second.State.Spec != game.LinkLinkSpec8x8 || second.State.SessionID == first.State.SessionID {
 		t.Fatalf("fresh start after timeout = (%+v,%v)", second, err)
 	}
@@ -114,12 +114,12 @@ func TestTimedOutStartRetainsExactLostResponseReplay(t *testing.T) {
 	fixture := newFixture(t)
 	userID, _ := fixture.seedUser("lost-start-timeout", testFunding)
 	input := StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(17)}
-	started, err := fixture.service.startLegacy(context.Background(), input)
+	started, err := fixture.service.Start(context.Background(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fixture.clock.Store(started.State.Deadline)
-	replayed, err := fixture.service.startLegacy(context.Background(), input)
+	replayed, err := fixture.service.Start(context.Background(), input)
 	if err != nil || !replayed.IdempotentReplay || replayed.HTTPStatus != 201 || !reflect.DeepEqual(replayed.State, started.State) {
 		t.Fatalf("lost start replay after timeout = (%+v,%v)", replayed, err)
 	}
@@ -135,7 +135,7 @@ func TestMatchRevisionOwnershipAndIdempotency(t *testing.T) {
 	fixture := newFixture(t)
 	userID, binding := fixture.seedUser("match", testFunding)
 	otherID, otherBinding := fixture.seedUser("other", testFunding)
-	started, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(20)})
+	started, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(20)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestCompletedTerminalIsAtomicAndPreservesAllExactReplays(t *testing.T) {
 	fixture := newFixture(t)
 	userID, binding := fixture.seedUser("complete", testFunding)
 	startInput := StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(30)}
-	started, err := fixture.service.startLegacy(context.Background(), startInput)
+	started, err := fixture.service.Start(context.Background(), startInput)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,8 +209,9 @@ func TestCompletedTerminalIsAtomicAndPreservesAllExactReplays(t *testing.T) {
 		UserID: userID, SessionBinding: binding, SessionID: started.State.SessionID, ExpectedRevision: revision.Decimal(),
 		First: Coordinate{Row: 0, Col: 0}, Second: Coordinate{Row: 0, Col: 1}, IdempotencyKey: fixture.key(32), IncludePath: true,
 	}
+	// Two unused hints add 200 to the 2,550 base score.
 	completed, err := fixture.service.Match(context.Background(), finalInput)
-	if err != nil || completed.Summary == nil || completed.Summary.TerminalReason != TerminalCompleted || completed.Summary.PairsRemoved != 24 || completed.Summary.Score == nil || *completed.Summary.Score != "2550" {
+	if err != nil || completed.Summary == nil || completed.Summary.TerminalReason != TerminalCompleted || completed.Summary.PairsRemoved != 24 || completed.Summary.Score == nil || *completed.Summary.Score != "2750" {
 		t.Fatalf("completed = (%+v,%v)", completed, err)
 	}
 	if fixture.scalar(`SELECT COUNT(*) FROM game_linklink_sessions WHERE id=?`, started.State.SessionID) != 0 ||
@@ -240,7 +241,7 @@ func TestCompletedTerminalIsAtomicAndPreservesAllExactReplays(t *testing.T) {
 	if err != nil || earlyReplay.State == nil || !earlyReplay.IdempotentReplay || earlyReplay.HTTPStatus != early.HTTPStatus || !reflect.DeepEqual(earlyReplay.State, early.State) {
 		t.Fatalf("early match replay = (%+v,%v)", earlyReplay, err)
 	}
-	startReplay, err := fixture.service.startLegacy(context.Background(), startInput)
+	startReplay, err := fixture.service.Start(context.Background(), startInput)
 	if err != nil || startReplay.State == nil || !startReplay.IdempotentReplay || startReplay.HTTPStatus != started.HTTPStatus || !reflect.DeepEqual(startReplay.State, started.State) {
 		t.Fatalf("start replay after completion = (%+v,%v)", startReplay, err)
 	}
@@ -256,52 +257,49 @@ func TestCompletedTerminalIsAtomicAndPreservesAllExactReplays(t *testing.T) {
 	}
 	changedStart := startInput
 	changedStart.Spec = game.LinkLinkSpec8x8
-	if _, err := fixture.service.startLegacy(context.Background(), changedStart); !errors.Is(err, ErrConflict) {
+	if _, err := fixture.service.Start(context.Background(), changedStart); !errors.Is(err, ErrConflict) {
 		t.Fatalf("start key accepted a different body: %v", err)
 	}
 	current, err := fixture.service.Read(context.Background(), ReadInput{UserID: userID, SessionBinding: binding})
 	if err != nil || current.State != nil || !reflect.DeepEqual(current.Summary, completed.Summary) {
 		t.Fatalf("post-terminal current = (%+v,%v)", current, err)
 	}
-	if fixture.balance(userID) != "999000" {
-		t.Fatalf("completion unexpectedly rewarded/refunded: %s", fixture.balance(userID))
+	if fixture.balance(userID) != "1999000" || fixture.scalar("SELECT COUNT(*) FROM game_onboarding_completions WHERE user_id=?", userID) != 1 {
+		t.Fatalf("completion must pay the first task exactly once: %s", fixture.balance(userID))
 	}
-	fresh, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec8x8, IdempotencyKey: fixture.key(33)})
+	fresh, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec8x8, IdempotencyKey: fixture.key(33)})
 	if err != nil || fresh.State == nil || fresh.HTTPStatus != 201 || fresh.State.SessionID == started.State.SessionID ||
 		fixture.scalar(`SELECT COUNT(*) FROM game_linklink_sessions WHERE id=? AND user_id=?`, fresh.State.SessionID, userID) != 1 ||
 		fixture.scalar(`SELECT COUNT(*) FROM credit_operations WHERE kind='linklink_entry' AND actor_user_id=?`, userID) != 2 ||
-		fixture.scalar(`SELECT COUNT(*) FROM idempotency_records WHERE scope='game_linklink'`) != 4 || fixture.balance(userID) != "998000" {
+		fixture.scalar(`SELECT COUNT(*) FROM idempotency_records WHERE scope='game_linklink'`) != 4 || fixture.balance(userID) != "1998000" {
 		t.Fatalf("new intent after completion = (%+v,%v), balance=%s", fresh, err, fixture.balance(userID))
 	}
 }
 
-func TestDeadBoardReshuffleFailureRollsBackWholeMatch(t *testing.T) {
+func TestHistoricalDeadBoardReshuffleFailureRollsBackWholeMatch(t *testing.T) {
 	fixture := newFixture(t)
 	userID, binding := fixture.seedUser("reshuffle", testFunding)
-	started, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(40)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	sessionID := fixture.oldBoard(userID)
 	definition, _ := resolveSpec(game.LinkLinkSpec6x8)
 	deadAfter := validBoardWithActive(definition, map[Coordinate]byte{
 		{Row: 0, Col: 0}: 1, {Row: 0, Col: 1}: 2, {Row: 1, Col: 0}: 2, {Row: 1, Col: 1}: 1,
 		{Row: 5, Col: 0}: 3, {Row: 5, Col: 1}: 3,
 	})
-	revision := fixture.replaceBoard(started.State.SessionID, deadAfter, definition.totalPairs()-3)
-	before := fixture.sessionBytes(started.State.SessionID)
+	revision := fixture.replaceBoard(sessionID, deadAfter, definition.totalPairs()-3)
+	before := fixture.sessionBytes(sessionID)
 	fixture.random.setNoSwap(true)
 	beforeCalls := fixture.random.callCount()
 	input := MatchInput{
-		UserID: userID, SessionBinding: binding, SessionID: started.State.SessionID, ExpectedRevision: revision.Decimal(),
+		UserID: userID, SessionBinding: binding, SessionID: sessionID, ExpectedRevision: revision.Decimal(),
 		First: Coordinate{Row: 5, Col: 0}, Second: Coordinate{Row: 5, Col: 1}, IdempotencyKey: fixture.key(41),
 	}
 	if _, err := fixture.service.Match(context.Background(), input); !errors.Is(err, ErrServiceUnavailable) {
 		t.Fatalf("failed reshuffle = %v", err)
 	}
-	if fixture.random.callCount()-beforeCalls != maxReshuffleAttempts*3 || !reflect.DeepEqual(fixture.sessionBytes(started.State.SessionID), before) {
+	if fixture.random.callCount()-beforeCalls != maxReshuffleAttempts*3 || !reflect.DeepEqual(fixture.sessionBytes(sessionID), before) {
 		t.Fatal("bounded reshuffle failure changed board, removed bits, pairs, or revision")
 	}
-	if fixture.scalar(`SELECT COUNT(*) FROM idempotency_records WHERE scope='game_linklink'`) != 1 {
+	if fixture.scalar(`SELECT COUNT(*) FROM idempotency_records WHERE scope='game_linklink'`) != 0 {
 		t.Fatal("failed action left accepted idempotency material")
 	}
 	fixture.random.setNoSwap(false)
@@ -311,7 +309,7 @@ func TestDeadBoardReshuffleFailureRollsBackWholeMatch(t *testing.T) {
 	if err != nil || nextErr != nil || matched.State == nil || matched.State.Revision != expectedNext.Decimal() {
 		t.Fatalf("retry after reshuffle failure = (%+v,%v)", matched, err)
 	}
-	stored := fixture.loadBoard(started.State.SessionID)
+	stored := fixture.loadBoard(sessionID)
 	if !stored.hasMove() || !stored.solvable() || stored.activeCount() != 4 {
 		t.Fatal("successful free reshuffle was not continueable/solvable")
 	}
@@ -326,7 +324,7 @@ func TestConcurrentStartsAndMatchesCannotDoubleChargeOrDoubleRemove(t *testing.T
 		wait.Add(1)
 		go func(index int) {
 			defer wait.Done()
-			_, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(50 + index)})
+			_, err := fixture.service.Start(context.Background(), StartInput{UserID: userID, Spec: game.LinkLinkSpec6x8, IdempotencyKey: fixture.key(50 + index)})
 			startErrors <- err
 		}(index)
 	}

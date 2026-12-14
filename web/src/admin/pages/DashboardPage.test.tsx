@@ -82,6 +82,16 @@ describe('dashboard endpoint overview', () => {
     const alert = await screen.findByRole('alert');
     await user.click(within(alert).getByRole('button', { name: /retry/i }));
     expect(await screen.findByText('4', { exact: true })).toBeVisible();
+    // The promotions switch only controls the legacy daily list.
+    expect(screen.getByRole('link', { name: 'View active accounts' })).toHaveAttribute(
+      'href',
+      '/activity-stats',
+    );
+    expect(screen.getByRole('link', { name: 'View credit flows' })).toHaveAttribute(
+      'href',
+      '/economy-audit',
+    );
+    expect(screen.queryByText(/activity statistics are disabled/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

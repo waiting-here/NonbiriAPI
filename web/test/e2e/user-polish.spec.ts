@@ -248,8 +248,8 @@ for (const scenario of [
           await expect(note).toBeVisible();
           await expect(note).toHaveAccessibleDescription(
             zh
-              ? /2,048.*凭据只填在上方的密钥框/
-              : /2,048.*Enter the credential only in the credential field above/,
+              ? /只在上方密钥框填写凭据.*2,048/
+              : /Enter the credential only in the key field above.*2,048/,
           );
         }
         if (name === 'issues') await expect(page.getByText('Future service reason')).toBeVisible();
@@ -304,7 +304,11 @@ for (const scenario of [
         }
         if (name === 'issues') {
           await expect(
-            page.getByText(zh ? '服务密钥验证失败' : 'The service rejected the key.'),
+            page.getByText(
+              zh
+                ? '服务商拒绝了这把密钥。请检查密钥是否有效、是否有权使用该模型。'
+                : 'The provider rejected the key. Check that it is valid and has access to this model.',
+            ),
           ).toBeVisible();
           await expect(page.getByText('auth', { exact: true })).toHaveCount(0);
         }

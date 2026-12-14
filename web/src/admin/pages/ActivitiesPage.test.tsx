@@ -1,3 +1,4 @@
+import { creditFund } from '../../../test/fixtures/creditFund';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
@@ -83,17 +84,7 @@ function installActivities(initialPeriod: Period | null, rejectWrite = false, po
           next_cursor: null,
           pagination: { page: '1', page_size: 20, total_items: pool ? '1' : '0', total_pages: '1' },
         });
-      if (pool && method === 'POST' && url.pathname === `/admin/api/pools/${pool.id}/adjustments`) {
-        writes.push(JSON.parse(String(init?.body)));
-        if (rejectWrite)
-          return new Response(
-            JSON.stringify({
-              error: { code: 'invalid_request', message: 'Pool adjustment rejected.' },
-            }),
-            { status: 400, headers: { 'content-type': 'application/json' } },
-          );
-        return reply(pool);
-      }
+      if (method === 'GET' && url.pathname === '/admin/api/credit-fund') return reply(creditFund);
       if (method === 'PUT' && url.pathname === '/admin/api/activities/thursday/next') {
         const body = JSON.parse(String(init?.body)) as Pick<
           Period,
@@ -138,6 +129,10 @@ async function renderActivities() {
   return { ...view, entry };
 }
 
+// Each endpoint can wrap independently on small screens.
+const scheduledWindow = (range: string) => (_text: string, element: Element | null) =>
+  element?.textContent === range;
+
 describe('automatic activity schedules', () => {
   beforeEach(() => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-11T12:00:00Z'));
@@ -145,22 +140,18 @@ describe('automatic activity schedules', () => {
 
   it('updates the loan example with exact thousandth precision without submitting', async () => {
     const writes = installActivities(null);
-    await renderActivities();
-    expect(
-      await screen.findByText(
-        'Borrow 10,000 → receive 9,000 game credits; repay 13,000 general credits.',
-      ),
-    ).toBeVisible();
-    const panel = screen.getByRole('heading', { name: 'Cyber loan' }).closest('section')!;
-    const amount = within(panel).getAllByRole('textbox')[0];
+    const view = await renderActivities();
+    const disclosure = await screen.findByText('Cyber loan amounts and ratios');
+    await view.user.click(disclosure);
+    const panel = disclosure.closest('details')!;
+    expect(panel).toHaveTextContent('Receive 9,000 game credits');
+    expect(panel).toHaveTextContent('Deduct 13,000 general credits');
+    const amount = within(panel).getAllByRole('textbox')[2];
     fireEvent.change(amount, { target: { value: '10001' } });
     fireEvent.change(screen.getByLabelText('Disbursement ratio'), { target: { value: '0.333' } });
     fireEvent.change(screen.getByLabelText('Repayment ratio'), { target: { value: '1.111' } });
-    expect(
-      screen.getByText(
-        'Borrow 10,001 → receive 3,330.333 game credits; repay 11,111.111 general credits.',
-      ),
-    ).toBeVisible();
+    expect(panel).toHaveTextContent('Receive 3,330.333 game credits');
+    expect(panel).toHaveTextContent('Deduct 11,111.111 general credits');
     expect(writes).toHaveLength(0);
   });
 
@@ -171,7 +162,9 @@ describe('automatic activity schedules', () => {
       const view = await renderActivities();
       await waitFor(() => expect(view.entry).toBeEnabled());
       expect(screen.getByRole('heading', { name: 'Create next period' })).toBeVisible();
-      expect(screen.getByText('2026-09-17 00:00 — 2026-09-18 00:00')).toBeVisible();
+      expect(
+        screen.getByText(scheduledWindow('2026-09-17 00:00 — 2026-09-18 00:00')),
+      ).toBeVisible();
       expect(screen.queryByLabelText('Period key')).not.toBeInTheDocument();
       expect(document.querySelector('input[type="datetime-local"]')).toBeNull();
       await view.user.clear(view.entry);
@@ -193,6 +186,43 @@ describe('automatic activity schedules', () => {
     },
   );
 
+  it('accepts trailing zeroes at input while comparing and saving exact milli-units', async () => {
+    const writes = installActivities(null);
+    const view = await renderActivities();
+    const threshold = await screen.findByLabelText('Welfare threshold (credits)');
+    fireEvent.change(threshold, { target: { value: '1.000' } });
+    expect(
+      screen.queryByRole('button', { name: 'Save activity settings' }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(threshold, { target: { value: '0.010' } });
+    await view.user.click(screen.getByRole('button', { name: 'Save activity settings' }));
+    await waitFor(() => expect(writes[0]).toMatchObject({ welfare: { threshold: '0.01' } }));
+    await screen.findByText('Activity settings saved.');
+    fireEvent.change(view.entry, { target: { value: '1.00' } });
+    await view.user.click(screen.getByRole('button', { name: 'Save and schedule' }));
+    await waitFor(() => expect(writes[1]).toMatchObject({ entry: '1' }));
+  });
+
+  it('keeps a welfare edit when an unrelated setting changes in another tab', async () => {
+    const writes = installActivities(null);
+    const view = await renderActivities();
+    const threshold = await screen.findByLabelText('Welfare threshold (credits)');
+    fireEvent.change(threshold, { target: { value: '8' } });
+    const key = adminPageKeys.activitiesConfig('fixture-admin');
+    act(() => {
+      view.queryClient.setQueryData<ActivitiesConfig>(
+        key,
+        (current) =>
+          current && { ...current, revision: '5', welfare: { ...current.welfare, cap: '30' } },
+      );
+    });
+    const review = await screen.findByRole('button', { name: 'Review latest settings' });
+    await view.user.click(review);
+    expect(threshold).toHaveValue('8');
+    expect(screen.getByLabelText('Welfare cap (credits)')).toHaveValue('30');
+    expect(screen.getByRole('button', { name: 'Save activity settings' })).toBeEnabled();
+    expect(writes).toHaveLength(0);
+  });
   it('saves the Thursday schedule separately and keeps the pending welfare amount for the next configuration write', async () => {
     const writes = installActivities(null);
     const view = await renderActivities();
@@ -302,17 +332,17 @@ describe('automatic activity schedules', () => {
     const writes = installActivities(null);
     const view = await renderActivities();
     await waitFor(() => expect(view.entry).toBeEnabled());
-    expect(screen.getByText('2026-12-31 00:00 — 2027-01-01 00:00')).toBeVisible();
+    expect(screen.getByText(scheduledWindow('2026-12-31 00:00 — 2027-01-01 00:00'))).toBeVisible();
     await view.user.type(view.entry, '3');
     await view.user.type(screen.getByLabelText('Literature'), 'Retained draft');
     vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-30T16:00:00Z'));
     fireEvent.focus(window);
-    await screen.findByText('2027-01-07 00:00 — 2027-01-08 00:00');
+    await screen.findByText(scheduledWindow('2027-01-07 00:00 — 2027-01-08 00:00'));
     expect(screen.getByLabelText('Literature')).toHaveValue('Retained draft');
     await view.user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(view.entry).toHaveValue('');
     expect(screen.getByLabelText('Literature')).toHaveValue('');
-    expect(screen.getByText('2027-01-07 00:00 — 2027-01-08 00:00')).toBeVisible();
+    expect(screen.getByText(scheduledWindow('2027-01-07 00:00 — 2027-01-08 00:00'))).toBeVisible();
     expect(writes).toHaveLength(0);
   });
 
@@ -359,61 +389,39 @@ describe('automatic activity schedules', () => {
   });
 });
 
-describe('pool adjustment confirmation', () => {
-  it('keeps a current open Thursday pool protected from decreases', async () => {
-    const writes = installActivities({ ...previousPeriod, state: 'open' }, false, {
+describe('activity pool navigation', () => {
+  it('sends welfare transfers to the platform without exposing adjustment controls', async () => {
+    const writes = installActivities(null, false, welfarePool);
+    await renderActivities();
+    const link = await screen.findByRole('link', { name: 'Transfer credits' });
+    expect(link).toHaveAttribute('href', '/credit-fund#welfare');
+    expect(screen.queryByRole('button', { name: 'Adjust balance' })).toBeNull();
+    expect(writes).toHaveLength(0);
+  });
+  it('keeps the welfare estimate while browsing Thursday records and skips stale destinations', async () => {
+    const writes = installActivities(null, false, {
       ...welfarePool,
       id: previousPeriod.current_pool_id,
       pool_type: 'thursday',
+      period_date: '2026-09-03',
       period_id: previousPeriod.id,
-      period_date: previousPeriod.period_key,
     });
-    const view = await renderActivities();
-    await view.user.click(await screen.findByRole('button', { name: 'Adjust balance' }));
-    expect(screen.getByRole('option', { name: 'Decrease' })).toBeDisabled();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await renderActivities();
+    expect(await screen.findByRole('link', { name: 'Manage welfare pool' })).toHaveAttribute(
+      'href',
+      '/credit-fund#welfare',
+    );
+    expect(await screen.findByText('2026-09-03')).toBeVisible();
+    const estimate = screen.getByRole('link', { name: 'Manage welfare pool' }).closest('p')!;
+    expect(estimate).toHaveTextContent('Estimated payout per claim');
+    fireEvent.change(screen.getByLabelText('Welfare cap (credits)'), { target: { value: '' } });
+    expect(estimate).not.toHaveTextContent('Estimated payout per claim');
+    expect(estimate).toHaveTextContent('Welfare pool');
+    expect(within(estimate).getByRole('link', { name: 'Manage welfare pool' })).toHaveAttribute(
+      'href',
+      '/credit-fund#welfare',
+    );
+    expect(screen.queryByRole('link', { name: 'Transfer credits' })).toBeNull();
     expect(writes).toHaveLength(0);
   });
-
-  it.each(['increase', 'decrease'] as const)(
-    'confirms %s once, sends nothing on cancel, and retains failed input',
-    async (direction) => {
-      const writes = installActivities(null, true, welfarePool);
-      const view = await renderActivities();
-      expect(screen.queryByRole('columnheader', { name: 'Revision' })).not.toBeInTheDocument();
-      await view.user.click(await screen.findByRole('button', { name: 'Adjust balance' }));
-      await view.user.selectOptions(screen.getByLabelText('Direction'), direction);
-      await view.user.type(screen.getByLabelText('Amount (credits)'), '2.5');
-      await view.user.type(screen.getByLabelText('Reason'), 'Correct pool balance');
-      expect(screen.queryByRole('checkbox', { name: /forcibly removes/ })).not.toBeInTheDocument();
-      await view.user.click(screen.getByRole('button', { name: 'Apply adjustment' }));
-      let dialog = screen.getByRole('alertdialog');
-      expect(dialog).toHaveTextContent('2.5');
-      expect(dialog).toHaveTextContent('Correct pool balance');
-      expect(dialog).toHaveTextContent(direction === 'decrease' ? 'Remove' : 'Add');
-      expect(writes).toHaveLength(0);
-      await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      expect(writes).toHaveLength(0);
-      expect(screen.getByLabelText('Amount (credits)')).toHaveValue('2.5');
-      await view.user.click(screen.getByRole('button', { name: 'Apply adjustment' }));
-      dialog = screen.getByRole('alertdialog');
-      await view.user.click(within(dialog).getByRole('button', { name: 'Apply adjustment' }));
-      await screen.findByText('Pool adjustment rejected.');
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      expect(writes).toEqual([
-        {
-          expected_revision: '3',
-          direction,
-          amount: '2.5',
-          reason: 'Correct pool balance',
-          confirmation: direction === 'decrease' ? 'DECREASE' : '',
-        },
-      ]);
-      expect(screen.getByLabelText('Amount (credits)')).toHaveValue('2.5');
-      expect(screen.getByLabelText('Reason')).toHaveValue('Correct pool balance');
-      await view.user.type(screen.getByLabelText('Reason'), ' again');
-      expect(screen.queryByText('Pool adjustment rejected.')).not.toBeInTheDocument();
-    },
-  );
 });

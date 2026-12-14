@@ -204,6 +204,110 @@ describe('resource and casting controls', () => {
     expect(onLock.mock.calls[1][0].main).not.toBeNull();
     expect(onLock.mock.calls[1][0].purchases).toEqual([{ item: 'cleanse', target: 'stun-a' }]);
   });
+  it('charges discounted shopping and both skill slots without blocking legal overloads', () => {
+    const state = stateFixture();
+    const p = state.view.players[0];
+    p.harness = 'H06';
+    p.gold = 29;
+    p.loadout = ['GEM61', 'PUB42', 'GPT41'];
+    p.used = { GEM61: 1, GPT41: 2 };
+    state.view.energy = 0;
+    const { container } = render(
+      <PlanEditor
+        catalog={catalog}
+        state={state}
+        blocked={false}
+        onLock={vi.fn()}
+        onInspect={vi.fn()}
+      />,
+    );
+    const cast = (id: string) =>
+      fireEvent.click(container.querySelector('[data-guide="cast:' + id + '"]')!);
+    const lock = screen.getByRole('button', { name: 'Lock in plan' });
+    fireEvent.click(screen.getByRole('button', { name: /^Shop/ }));
+    const upgrade = container.querySelector('[data-guide="buy:sub"]')!;
+    expect(upgrade.parentElement).toHaveTextContent('10 Gold');
+    fireEvent.click(upgrade);
+    fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+    cast('PUB42');
+    expect(lock).toBeDisabled();
+    cast('GEM61');
+    expect(lock).toBeEnabled();
+    expect(container.querySelector('option[value="GEM61"]')).toBeDisabled();
+    expect(container.querySelector('option[value="GPT41"]')).toBeDisabled();
+    const extra = container.querySelector('.likes-extra select')!;
+    fireEvent.change(extra, { target: { value: 'PUB42' } });
+    expect(lock).toBeDisabled();
+    p.gold = 30;
+    fireEvent.change(extra, { target: { value: '' } });
+    fireEvent.change(extra, { target: { value: 'PUB42' } });
+    expect(lock).toBeEnabled();
+  });
+
+  it('distinguishes a subscription ban from a legal image shortage and accounts for a shop cleanse', () => {
+    const state = stateFixture();
+    const player = state.view.players[0];
+    player.loadout = ['GPT22', 'PUB02'];
+    player.gold = 100;
+    player.effects = [{ ...stun('ban'), kind: 'SUBSCRIPTION_BAN' }];
+    const { container } = render(
+      <PlanEditor
+        catalog={catalog}
+        state={state}
+        blocked={false}
+        onLock={vi.fn()}
+        onInspect={vi.fn()}
+      />,
+    );
+    const lock = screen.getByRole('button', { name: 'Lock in plan' });
+    fireEvent.click(container.querySelector('[data-guide="cast:PUB02"]')!);
+    expect(screen.getByText(/Subscription-only skills/)).toBeVisible();
+    expect(lock).toBeEnabled();
+    fireEvent.click(container.querySelector('[data-guide="cast:GPT22"]')!);
+    expect(screen.getByText(/blocks image quota/)).toBeVisible();
+    expect(lock).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Shop/ }));
+    fireEvent.click(container.querySelector('[data-guide="buy:cleanse"]')!);
+    expect(lock).toBeEnabled();
+    expect(screen.queryByText(/blocks image quota/)).toBeNull();
+  });
+
+  it('uses the post-shopping targets without removing a matching opponent key', () => {
+    const state = stateFixture();
+    const p = state.view.players[0];
+    p.loadout = ['GLM41'];
+    p.gold = 100;
+    p.effects = [stun('target')];
+    state.view.players[1].effects = [{ ...stun('target'), positive: true }];
+    const onLock = vi.fn();
+    const { container } = render(
+      <PlanEditor
+        catalog={catalog}
+        state={state}
+        blocked={false}
+        onLock={onLock}
+        onInspect={vi.fn()}
+      />,
+    );
+    fireEvent.click(container.querySelector('[data-guide="cast:GLM41"]')!);
+    const target = screen.getByRole('checkbox', { name: 'target' });
+    fireEvent.click(target);
+    fireEvent.click(screen.getByRole('button', { name: /^Shop/ }));
+    fireEvent.click(container.querySelector('[data-guide="buy:cleanse"]')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Lock in plan' }));
+    expect(onLock.mock.calls[0][0].main.targets).toEqual([]);
+    fireEvent.change(
+      container.querySelector('.likes-choice-options select:last-of-type option[value="opponent"]')!
+        .parentElement!,
+      { target: { value: 'opponent' } },
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'target' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lock in plan' }));
+    expect(onLock.mock.calls[1][0].main.targets).toEqual(['target']);
+  });
+
   it('handles multiple stuns, unrelated cleansing, and insufficient shopping gold', () => {
     const p = stateFixture().view.players[0];
     p.stunned = true;

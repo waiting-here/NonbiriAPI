@@ -39,17 +39,31 @@ func (g expiryGroup) column() string {
 // that takes several transactions. The wide scratch accumulator cannot
 // overflow even if every possible SQLite row holds a maximal contribution.
 func AdvanceTx(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
+	return advanceTx(ctx, tx, now, time.Now().Add(advanceTime))
+}
+
+// AdvanceOfflineBatchTx uses the same row budget in a stopped database.
+// Cold storage can take longer than an online time slice; the caller's
+// context bounds the batch and any retries within its exclusive transaction.
+func AdvanceOfflineBatchTx(ctx context.Context, tx *sql.Tx, now int64) (bool, error) {
+	return advanceTx(ctx, tx, now, time.Time{})
+}
+
+func withinAdvanceTime(deadline time.Time) bool {
+	return deadline.IsZero() || time.Now().Before(deadline)
+}
+
+func advanceTx(ctx context.Context, tx *sql.Tx, now int64, deadline time.Time) (bool, error) {
 	if ctx == nil || tx == nil || now < 0 {
 		return false, ErrInvalid
 	}
-	deadline := time.Now().Add(advanceTime)
 	remaining := advanceRows
 	ready, used, err := advanceNetRebuild(ctx, tx, remaining, deadline)
 	if err != nil || !ready {
 		return false, err
 	}
 	remaining -= used
-	for remaining > 0 && time.Now().Before(deadline) {
+	for remaining > 0 && withinAdvanceTime(deadline) {
 		g, err := nextGroup(ctx, tx, now)
 		if errors.Is(err, sql.ErrNoRows) {
 			return true, nil

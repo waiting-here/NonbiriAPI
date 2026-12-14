@@ -16,6 +16,22 @@ import (
 
 var responseFunctionName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
+func hasJSONValue(raw json.RawMessage) bool { return len(raw) > 0 && !isJSONNull(raw) }
+
+// DirectResponseCall reports whether Chat can preserve a Responses tool's
+// execution context. Chat calls have no namespace or parent program and are
+// answered by the client before the next turn.
+func DirectResponseCall(item map[string]json.RawMessage) bool {
+	if hasJSONValue(item["namespace"]) || hasJSONValue(item["async"]) && string(item["async"]) != "false" {
+		return false
+	}
+	if !hasJSONValue(item["caller"]) {
+		return true
+	}
+	caller, ok := decisionObject(item["caller"], "type")
+	return ok && exactString(caller, "type", "direct")
+}
+
 // compileChatResponse maps only fields with an equivalent Chat representation.
 // Protocol selection is explicit and never depends on an upstream error.
 func (r *InferenceRequest) compileChatResponse(model string, policy contract.AttemptPolicy) ([]byte, error) {
@@ -27,11 +43,21 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 	bad := func(field string) ([]byte, error) {
 		return nil, invalidField(field, "Responses fields cannot be represented by the selected Chat protocol")
 	}
-	for key := range object {
+	for key, value := range object {
 		switch key {
 		case "model", "input", "instructions", "stream", "store", "background", "tools", "tool_choice", "parallel_tool_calls", "max_output_tokens", "temperature", "top_p", "text", "reasoning", "prompt_cache_key":
-		case "include", "truncation", "metadata":
-			return bad(key)
+		case "include":
+			if !isJSONNull(value) && !emptyJSONContainer(value, '[', ']') {
+				return bad(key)
+			}
+		case "metadata":
+			if !isJSONNull(value) && !emptyJSONContainer(value, '{', '}') {
+				return bad(key)
+			}
+		case "previous_response_id", "conversation", "prompt", "truncation":
+			if !isJSONNull(value) {
+				return bad(key)
+			}
 		default:
 			return bad("request")
 		}
@@ -41,25 +67,22 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 		return nil, err
 	}
 	out := map[string]any{"model": model, "messages": messages, "stream": r.Stream, "store": false}
-	if raw := object["prompt_cache_key"]; raw != nil {
+	if raw := object["prompt_cache_key"]; hasJSONValue(raw) {
 		if gateway {
 			return bad("prompt_cache_key")
 		}
-		if !isJSONNull(raw) {
-			key, ok := decisionString(raw, 0, 64)
-			if !ok || len(key) > 64 {
-				return bad("prompt_cache_key")
-			}
-			out["prompt_cache_key"] = key
+		key, ok := decisionString(raw, 0, 64)
+		if !ok || len(key) > 64 {
+			return bad("prompt_cache_key")
 		}
+		out["prompt_cache_key"] = key
 	}
-	if raw := object["reasoning"]; raw != nil && !isJSONNull(raw) {
-		reasoning, ok := decisionObject(raw, "effort")
-		if !ok {
+	if raw := object["reasoning"]; hasJSONValue(raw) {
+		reasoning, ok := decisionObject(raw, "effort", "summary", "generate_summary")
+		if !ok || hasJSONValue(reasoning["summary"]) || hasJSONValue(reasoning["generate_summary"]) {
 			return bad("reasoning")
 		}
-		if effortRaw := reasoning["effort"]; effortRaw != nil && isJSONNull(effortRaw) {
-		} else {
+		if effortRaw := reasoning["effort"]; hasJSONValue(effortRaw) {
 			effort, ok := decisionString(effortRaw, 1, 7)
 			if !ok || !ValidReasoningEffort(effort) {
 				return bad("reasoning")
@@ -73,7 +96,7 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 	if r.Stream {
 		out["stream_options"] = map[string]bool{"include_usage": true}
 	}
-	if raw := object["max_output_tokens"]; raw != nil && !isJSONNull(raw) {
+	if raw := object["max_output_tokens"]; hasJSONValue(raw) {
 		var n int64
 		if !decodeNonNegativeInt(raw, &n) || n < 1 || n > math.MaxInt32 {
 			return bad("max_output_tokens")
@@ -81,21 +104,21 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 		out["max_completion_tokens"] = n
 	}
 	for key, max := range map[string]float64{"temperature": 2, "top_p": 1} {
-		if raw := object[key]; raw != nil && !isJSONNull(raw) {
+		if raw := object[key]; hasJSONValue(raw) {
 			if !systemOneNumber(raw, max) {
 				return bad(key)
 			}
 			out[key] = raw
 		}
 	}
-	if raw := object["parallel_tool_calls"]; raw != nil && !isJSONNull(raw) {
+	if raw := object["parallel_tool_calls"]; hasJSONValue(raw) {
 		if !bytes.Equal(raw, []byte("true")) && !bytes.Equal(raw, []byte("false")) {
 			return bad("parallel_tool_calls")
 		}
 		out["parallel_tool_calls"] = raw
 	}
 	names := map[string]bool{}
-	if raw := object["tools"]; raw != nil && !isJSONNull(raw) {
+	if raw := object["tools"]; hasJSONValue(raw) {
 		var tools []json.RawMessage
 		if json.Unmarshal(raw, &tools) != nil || tools == nil || len(tools) > 128 {
 			return bad("tools")
@@ -113,7 +136,7 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 				function["description"] = raw
 			}
 			strict := true
-			if raw := tool["strict"]; raw != nil && !isJSONNull(raw) {
+			if raw := tool["strict"]; hasJSONValue(raw) {
 				if json.Unmarshal(raw, &strict) != nil {
 					return bad("tools")
 				}
@@ -138,7 +161,7 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 		}
 		out["tools"] = mapped
 	}
-	if raw := object["tool_choice"]; raw != nil && !isJSONNull(raw) {
+	if raw := object["tool_choice"]; hasJSONValue(raw) {
 		if choice, ok := decisionString(raw, 0, 32); ok {
 			if choice != "auto" && choice != "none" && choice != "required" || choice == "required" && len(names) == 0 {
 				return bad("tool_choice")
@@ -153,22 +176,17 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 			out["tool_choice"] = map[string]any{"type": "function", "function": map[string]string{"name": name}}
 		}
 	}
-	if raw := object["text"]; raw != nil && !isJSONNull(raw) {
+	if raw := object["text"]; hasJSONValue(raw) {
 		text, ok := decisionObject(raw, "format", "verbosity")
 		if !ok {
 			return bad("text")
 		}
-		if verbosity := text["verbosity"]; verbosity != nil {
-			if gateway {
+		if verbosity := text["verbosity"]; hasJSONValue(verbosity) {
+			v, ok := decisionString(verbosity, 1, 16)
+			if gateway || !ok || v != "low" && v != "medium" && v != "high" {
 				return bad("text")
 			}
-			if !isJSONNull(verbosity) {
-				v, ok := decisionString(verbosity, 1, 16)
-				if !ok || v != "low" && v != "medium" && v != "high" {
-					return bad("text")
-				}
-				out["verbosity"] = v
-			}
+			out["verbosity"] = v
 		}
 		if format := text["format"]; format != nil && !isJSONNull(format) {
 			value, ok := decisionObject(format, "type", "name", "description", "schema", "strict")
@@ -361,7 +379,7 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 		return nil, invalidField("input", "Responses input cannot be represented as complete Chat messages")
 	}
 	messages := []any{}
-	if instructions != nil && !isJSONNull(instructions) {
+	if hasJSONValue(instructions) {
 		text, ok := decisionString(instructions, 0, int(DefaultMaxJSONResponseBytes))
 		if !ok {
 			return nil, invalidField("instructions", "Responses fields cannot be represented by the selected Chat protocol")
@@ -387,7 +405,7 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 		previousID := itemID
 		itemID, _ = decisionString(item["id"], 1, 1024)
 		var extra json.RawMessage
-		if value, present := item["extra_content"]; present {
+		if value, present := item["extra_content"]; present && !EmptyMessageOption("extra_content", value) {
 			outer, ok := systemOneMap(value)
 			if !gateway || !ok || !continuation.ValidExtra(outer, "gateway") || outer["gateway"] == nil {
 				return bad()
@@ -400,6 +418,9 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 				return bad()
 			}
 			for name := range item {
+				if name == "encrypted_content" && isJSONNull(item[name]) {
+					continue
+				}
 				if name != "type" && name != "id" && name != "status" && name != "summary" && name != "content" && name != "extra_content" {
 					return bad()
 				}
@@ -443,11 +464,12 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 				// An SSE answer can be published before its reasoning. Match the
 				// IDs generated for that turn to avoid changing an earlier reply.
 				sameTurn := generated && previousID == "msg_"+turnID
-				if last["role"] == "assistant" && (gateway || sameTurn && !hasChatReasoning(last)) && (extra == nil || last["extra_content"] == nil) {
+				joinGateway := gateway && followsChatTurn(previousID, itemID, "rs_")
+				if last["role"] == "assistant" && (joinGateway || sameTurn && !hasChatReasoning(last)) && (extra == nil || last["extra_content"] == nil) {
 					previous, _ := last[field].(string)
 					last[field] = previous + reasoning.String()
 					if !gateway {
-						restoreChatReasoningAnswer(last)
+						restoreChatAnswer(last)
 					}
 					if extra != nil {
 						last["extra_content"] = extra
@@ -461,7 +483,10 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 				return bad()
 			}
 			for key := range item {
-				if key != "type" && key != "role" && key != "content" && key != "status" && key != "id" && !(gateway && key == "extra_content") {
+				if key == "phase" && isJSONNull(item[key]) {
+					continue
+				}
+				if key != "type" && key != "role" && key != "content" && key != "status" && key != "id" && key != "extra_content" {
 					return bad()
 				}
 			}
@@ -489,14 +514,14 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 			if role == "assistant" && len(messages) > 0 {
 				last := messages[len(messages)-1].(map[string]any)
 				reasoningOnly := hasChatReasoning(last) && last["content"] == nil && last["refusal"] == nil
-				sameTurn := gateway || followsChatReasoningTurn(previousID, itemID, "msg_")
+				sameTurn := followsChatTurn(previousID, itemID, "msg_")
 				if last["role"] == "assistant" && reasoningOnly && sameTurn && (extra == nil || last["extra_content"] == nil) {
 					last["content"] = content
 					if len(annotations) > 0 {
 						last["annotations"] = annotations
 					}
 					if !gateway {
-						restoreChatReasoningAnswer(last)
+						restoreChatAnswer(last)
 					}
 					if extra != nil {
 						last["extra_content"] = extra
@@ -512,12 +537,8 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 					return bad()
 				}
 			}
-			allowed := []string{"type", "id", "call_id", "name", "arguments", "status"}
-			if gateway {
-				allowed = append(allowed, "extra_content")
-			}
-			object, ok := decisionObject(raw, allowed...)
-			if !ok {
+			object, ok := decisionObject(raw, "type", "id", "call_id", "name", "arguments", "status", "extra_content", "caller", "async", "namespace")
+			if !ok || !DirectResponseCall(object) {
 				return bad()
 			}
 			if status := object["status"]; status != nil && !bytes.Equal(status, []byte(`"completed"`)) {
@@ -534,8 +555,15 @@ func responseChatMessagesMode(input, instructions []byte, gateway bool) ([]any, 
 			tool := map[string]any{"id": id, "type": "function", "function": map[string]string{"name": name, "arguments": arguments}}
 			if len(messages) > 0 {
 				last, _ := messages[len(messages)-1].(map[string]any)
-				joinTurn := last["tool_calls"] != nil || gateway || hasChatReasoning(last) && followsChatReasoningTurn(previousID, itemID, "fc_")
+				// Only the matching IDs produced by this bridge associate an
+				// ordinary text answer with the first function of that same turn.
+				turnID, isMessage := strings.CutPrefix(previousID, "msg_")
+				sameAnswer := isMessage && turnID != "" && itemID == "fc_"+turnID+"_0"
+				joinTurn := last["tool_calls"] != nil || sameAnswer || (gateway || hasChatReasoning(last)) && followsChatTurn(previousID, itemID, "fc_")
 				if last["role"] == "assistant" && joinTurn && (extra == nil || last["extra_content"] == nil) {
+					if sameAnswer && !gateway {
+						restoreChatAnswer(last)
+					}
 					calls, _ := last["tool_calls"].([]any)
 					last["tool_calls"] = append(calls, tool)
 					if extra != nil {
@@ -586,7 +614,7 @@ func replayableChatTextStatus(status json.RawMessage, allowIncomplete bool) bool
 
 // When adjacent items have the IDs produced by the bridge, use the shared
 // completion ID to keep separate assistant turns from being joined on replay.
-func followsChatReasoningTurn(previousID, currentID, prefix string) bool {
+func followsChatTurn(previousID, currentID, prefix string) bool {
 	if !strings.HasPrefix(currentID, prefix) {
 		return true
 	}
@@ -601,9 +629,9 @@ func followsChatReasoningTurn(previousID, currentID, prefix string) bool {
 	return true
 }
 
-// A projected reasoning turn carries scalar Chat channels. Restore them when
+// A projected turn carries scalar Chat channels. Restore them when
 // its answer contains at most one output text and one refusal.
-func restoreChatReasoningAnswer(message map[string]any) {
+func restoreChatAnswer(message map[string]any) {
 	parts, ok := message["content"].([]any)
 	if !ok || len(parts) == 0 || len(parts) > 2 {
 		return
@@ -691,7 +719,7 @@ func responseChatContentWithAnnotations(raw []byte, role string, gateway bool) (
 				if key == "type" || key == "text" {
 					continue
 				}
-				if kind == "output_text" && key == "logprobs" && bytes.Equal(bytes.TrimSpace(part[key]), []byte("[]")) {
+				if kind == "output_text" && key == "logprobs" && (isJSONNull(part[key]) || emptyJSONContainer(part[key], '[', ']')) {
 					continue
 				}
 				if kind == "output_text" && key == "annotations" {

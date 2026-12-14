@@ -412,7 +412,7 @@ func TestDiscoverySkipsOtherKindsAndPreservesIDs(t *testing.T) {
 	if res.Failure != contract.DiscoveryFailureNone || len(res.Models) != 6 || res.Models[0].ID != "provider/chat" || res.Models[1].ID != "provider/embed" || res.Models[2].ID != "provider/image" || res.Models[3].ID != "provider/untyped" || !res.Models[3].NativeServices.Empty() || res.Models[4].ID != "provider/null-type" || !res.Models[4].NativeServices.Empty() || res.Models[5].ID != "provider/empty-type" || !res.Models[5].NativeServices.Empty() {
 		t.Fatalf("%+v", res)
 	}
-	for _, body := range []string{`{"models":[{"id":"sk-test-credential-long","modelType":"language"}]}`, `{"models":[{"id":"x","modelType":"language"},{"id":"x","modelType":"language"}]}`, `{"models":[{"id":"x","modelType":true}]}`} {
+	for _, body := range []string{`{"models":[],"error":{"message":"unavailable"}}`, `{"models":[{"id":"sk-test-credential-long","modelType":"language"}]}`, `{"models":[{"id":"x","modelType":"language"},{"id":"x","modelType":"language"}]}`, `{"models":[{"id":"x","modelType":true}]}`} {
 		b.do = func(*http.Request) (*http.Response, error) { return response(body, "application/json"), nil }
 		res = (ModelDiscoverer{}).Discover(context.Background(), contract.DiscoveryInput{Backend: b, Target: contract.NewTarget(contract.TypeAISDKGatewayV3, target().BaseURL()+"/config", ""), Credential: secret()})
 		if res.Failure == contract.DiscoveryFailureNone || len(res.Models) != 0 {

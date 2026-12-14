@@ -9,57 +9,84 @@
   font-size: var(--nb-font-size-lg);
 }
 .overview-attention__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  gap: var(--nb-space-3);
+  background: var(--nb-color-surface-raised);
+  border: 1px solid var(--nb-color-border);
+  border-radius: var(--nb-radius-card);
+  overflow: clip;
 }
 .overview-attention__card {
   display: grid;
-  align-content: start;
-  gap: var(--nb-space-1);
-  min-width: 0;
-  padding: var(--nb-space-4);
-  border: 1px solid var(--nb-color-border);
-  border-radius: var(--nb-radius-card);
-  background: var(--nb-portal-surface);
-  box-shadow: var(--nb-elevation-1);
-  backdrop-filter: blur(12px);
+  grid-template-columns: minmax(10rem, 1fr) minmax(3rem, auto) minmax(0, 2fr) minmax(7rem, auto);
+  gap: var(--nb-space-2) var(--nb-space-5);
+  align-items: center;
+  padding: var(--nb-space-4) var(--nb-space-5);
   color: var(--nb-color-text);
   text-decoration: none;
-  transition:
-    border-color var(--nb-motion-micro) var(--nb-motion-ease),
-    box-shadow var(--nb-motion-micro) var(--nb-motion-ease);
+  transition: background-color var(--nb-motion-micro);
+}
+.overview-attention__card + .overview-attention__card {
+  border-top: 1px solid var(--nb-color-border);
 }
 .overview-attention__card:hover {
-  border-color: color-mix(in srgb, var(--nb-color-accent) 45%, var(--nb-color-border-strong));
-  box-shadow: var(--nb-elevation-2);
+  background: var(--nb-color-surface-alt);
 }
-.overview-attention__card.is-waiting {
-  border-color: color-mix(in srgb, var(--nb-color-highlight) 45%, var(--nb-color-border));
-  background: color-mix(in srgb, var(--nb-color-highlight-soft) 72%, var(--nb-portal-surface));
+.overview-attention__card:focus-visible {
+  outline-offset: -3px;
 }
-.overview-attention__label {
-  color: var(--nb-color-text-muted);
+.overview-attention__label,
+.overview-attention__action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nb-space-2);
   font-size: var(--nb-font-size-sm);
   font-weight: var(--nb-font-weight-semibold);
 }
+.overview-attention__label svg {
+  color: var(--nb-color-text-subtle);
+  flex: none;
+}
 .overview-attention__count {
-  font-size: var(--nb-font-size-2xl);
+  justify-self: end;
+  font-size: var(--nb-font-size-xl);
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  color: var(--nb-color-text-subtle);
+  overflow-wrap: anywhere;
 }
 .overview-attention__card.is-waiting .overview-attention__count {
   color: var(--nb-color-highlight);
+  background: var(--nb-color-highlight-soft);
+  border-radius: var(--nb-radius-sm);
+  padding-inline: var(--nb-space-2);
 }
 .overview-attention__sub {
   color: var(--nb-color-text-muted);
-  font-size: var(--nb-font-size-xs);
+  font-size: var(--nb-font-size-sm);
   font-variant-numeric: tabular-nums;
 }
 .overview-attention__action {
+  grid-column: 4;
+  justify-self: end;
   color: var(--nb-color-accent);
-  font-size: var(--nb-font-size-sm);
-  font-weight: var(--nb-font-weight-semibold);
+  text-align: end;
+}
+.overview-attention__card:not(.is-waiting) .overview-attention__action {
+  color: var(--nb-color-text-muted);
+  font-weight: var(--nb-font-weight-medium);
+}
+@media (width < 65rem) {
+  .overview-attention__card {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: var(--nb-space-1) var(--nb-space-2);
+    padding: var(--nb-space-3);
+  }
+  .overview-attention__action {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .overview-attention__sub {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 .admin-overview .nb-stats {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -85,7 +112,18 @@
   overflow-x: auto;
   font-variant-numeric: tabular-nums;
 }
-.overview-activity-disabled,
+.overview-analysis-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nb-space-1);
+  min-height: 2.5rem;
+  color: var(--nb-color-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.overview-analysis-link:hover {
+  text-decoration: underline;
+}
 .overview-usage-note {
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-xs);

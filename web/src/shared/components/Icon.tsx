@@ -1,10 +1,5 @@
 import type { ReactNode, SVGProps } from 'react';
-import {
-  GAME_ICON_PATHS,
-  ICON_STROKE_WIDTH,
-  type GameIconName,
-  type IconName,
-} from './iconPaths';
+import { GAME_ICON_PATHS, ICON_STROKE_WIDTH, type GameIconName, type IconName } from './iconPaths';
 
 export type { IconName } from './iconPaths';
 
@@ -185,6 +180,12 @@ const PATHS: Record<Exclude<IconName, GameIconName>, ReactNode> = {
     </>
   ),
   // hourglass
+  audience: (
+    <>
+      <circle cx="8" cy="7" r="3.25" />
+      <path d="M2.5 19v-1.5A5.5 5.5 0 0 1 8 12h1M10 17h2.5l2-5.5 2.5 9 2-5 1 1.5h2" />
+    </>
+  ),
   inactivity: (
     <path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" />
   ),

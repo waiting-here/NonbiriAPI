@@ -131,7 +131,7 @@ test('audit quick ranges, healthy capture and rule patterns work without reloadi
   });
   await page.goto(ADMIN_ORIGIN + '/abuse-audit');
   await expect(
-    page.getByRole('heading', { name: 'Scan user summaries', exact: true }),
+    page.getByRole('heading', { name: 'Accounts to review', exact: true }),
   ).toBeVisible();
   await page.getByLabel(/^Time range/).selectOption('168');
   await page.getByRole('tab', { name: 'Access events', exact: true }).click();

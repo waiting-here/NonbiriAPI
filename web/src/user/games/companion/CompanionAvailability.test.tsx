@@ -82,7 +82,11 @@ it('keeps both administrative upload gates and all program controls visibly disa
       expect(toggle).toBeDisabled();
       expect(toggle).not.toBeChecked();
     }
-    expect(screen.getByText('Program uploads are unavailable in v1.4.3.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Only built-in AI companions are available. Uploading and switching programs is disabled.',
+      ),
+    ).toBeVisible();
     expect(container.querySelector('input[type=file]')).toBeDisabled();
     expect(screen.getByRole('textbox', { name: 'Source code' })).toBeDisabled();
     expect(screen.getByRole('combobox', { name: 'Official program version' })).toBeDisabled();

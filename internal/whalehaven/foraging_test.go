@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 )
 
 func newForagingFixture(t *testing.T) *stationFixture {
@@ -103,6 +105,21 @@ func TestForagingFindsFoodWhileKeepersAreOffline(t *testing.T) {
 		}
 		set(id, "is_open=1")
 	}
+	// The worker must recheck eligibility after selection and before writing.
+	dbfixture.FreezeDiscord(t, f.store.DB(), guest)
+	if len(plan(0)) != 0 {
+		t.Fatal("frozen guest selected")
+	}
+	if err := f.service.commitFoodVisit(t.Context(), pair); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.DB().Exec("DELETE FROM discord_access_checks WHERE user_id=?", guest); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(plan(0), pairs) {
+		t.Fatal("a stale selection sent the frozen guest away")
+	}
+
 	// A ban or a meal between the read-pool selection and the write must win.
 	if _, err := f.store.DB().Exec("UPDATE users SET is_banned=1 WHERE id=?", host); err != nil {
 		t.Fatal(err)
@@ -167,17 +184,26 @@ func TestForagingDoorSweepAndWrappedHostSample(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	first, err := forageDoors(t.Context(), tx, "", false)
+	first, err := forageDoors(t.Context(), tx, "", forageBatchSize, false)
 	if err != nil || len(first) != forageBatchSize {
 		t.Fatalf("first page: %v %v", first, err)
 	}
-	last, err := forageDoors(t.Context(), tx, first[len(first)-1], false)
+	last, err := forageDoors(t.Context(), tx, first[len(first)-1], forageBatchSize, false)
 	if err != nil || !slices.Equal(last, []string{"BAY16", "BAY17"}) {
 		t.Fatalf("last page: %v %v", last, err)
 	}
-	hosts, err := forageDoors(t.Context(), tx, "BAY16", true)
+	hosts, err := forageNeighbors(t.Context(), tx, "BAY16", 16, nil)
 	if err != nil || len(hosts) != forageBatchSize || hosts[0] != "BAY17" || !slices.Equal(hosts[1:], first[:forageBatchSize-1]) {
 		t.Fatalf("wrapped host sample: %v %v", hosts, err)
+	}
+	guests := []*resident{{door: "BAY17"}, {door: "BAY00"}}
+	one, err := forageNeighbors(t.Context(), tx, "BAY16", 1, guests)
+	if err != nil || !slices.Equal(one, []string{"BAY01"}) {
+		t.Fatalf("one neighbor, excluding guests: %v %v", one, err)
+	}
+	all, err := forageNeighbors(t.Context(), tx, "BAY16", 128, nil)
+	if err != nil || !slices.Equal(all, append(append([]string{"BAY17"}, first...), "BAY16")) {
+		t.Fatalf("large sample must wrap only once: %v %v", all, err)
 	}
 }
 
@@ -196,17 +222,18 @@ func TestForagingCanFindARefillFromAnEarlierServingSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.at = f.at.Add(30 * time.Second)
-	doors := []string{guestDoor, hostDoor}
-	slices.Sort(doors)
+	// The guest rolls twice (departure and destination), the host once.
+	rolls := []int{99, 0, 0}
+	if guestDoor < hostDoor {
+		rolls = []int{0, 0, 99}
+	}
 	draw := func(n int) int {
-		if n == 100 {
-			door := doors[0]
-			doors = doors[1:]
-			if door == hostDoor {
-				return 99
-			}
+		if n != 100 {
+			return 0
 		}
-		return 0
+		roll := rolls[0]
+		rolls = rolls[1:]
+		return roll
 	}
 	_, pairs, err := f.service.findFoodVisits(t.Context(), "", draw)
 	if err != nil || !slices.Equal(pairs, []foodVisit{{guestDoor, hostDoor}}) {
@@ -291,8 +318,17 @@ func TestHungerTripsChooseDestinationsAndKeepWildWhalesAtSea(t *testing.T) {
 	}
 	plan := func(destination int) foodVisit {
 		t.Helper()
+		// Roll for destination immediately after this guest rolls to depart.
+		destinationRoll := 3
+		if guestDoor < hostDoor {
+			destinationRoll = 2
+		}
 		_, pairs, err := f.service.findFoodVisits(t.Context(), "", func(n int) int {
-			if n == 4 {
+			destinationRoll--
+			if destinationRoll == 0 {
+				if n != 100 {
+					t.Fatalf("unexpected destination range %d", n)
+				}
 				return destination
 			}
 			return 0
@@ -311,11 +347,30 @@ func TestHungerTripsChooseDestinationsAndKeepWildWhalesAtSea(t *testing.T) {
 	}
 	preference(true, "enable-before-selecting-host")
 	f.at = f.at.Add(time.Second)
-	for destination := range 4 {
-		pair := plan(destination)
-		if (destination == 3 && pair.host != "") || (destination != 3 && pair.host != hostDoor) {
-			t.Fatalf("destination %d chose %v", destination, pair)
+	for _, roll := range []int{0, 74, 75, 99} {
+		if pair := plan(roll); (roll >= 75 && pair.host != "") || (roll < 75 && pair.host != hostDoor) {
+			t.Fatalf("default destination roll %d chose %v", roll, pair)
 		}
+	}
+	setSearch := func(percent, homes int) {
+		t.Helper()
+		if _, err := f.store.DB().Exec(`INSERT INTO whale_haven_settings
+			SELECT revision+1,?,json_set(document,'$.values.forage_visit_percent',?,'$.values.forage_host_limit',?)
+			FROM whale_haven_settings ORDER BY revision DESC LIMIT 1`, f.at.UnixMilli(), percent, homes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setSearch(0, 128)
+	if pair := plan(0); pair.host != "" {
+		t.Fatalf("0%% chose %v", pair)
+	}
+	setSearch(41, 1)
+	if plan(40).host != hostDoor || plan(41).host != "" {
+		t.Fatal("custom visit probability ignored")
+	}
+	setSearch(100, 1)
+	if pair := plan(99); pair.host != hostDoor {
+		t.Fatalf("100%% chose %v", pair)
 	}
 	pair := plan(0)
 	preference(false, "keeper-changes-mind-before-departure")

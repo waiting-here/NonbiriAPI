@@ -3,3 +3,33 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
   gap: var(--nb-space-4);
 }
+
+.limited-overview {
+  display: grid;
+  gap: var(--nb-space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.limited-overview p {
+  margin: 0;
+}
+.limited-overview .nb-actions {
+  gap: var(--nb-space-2);
+}
+.limited-overview .nb-btn--link {
+  padding-inline: var(--nb-space-2);
+}
+
+.limited-overview .nb-actions .nb-btn {
+  min-height: 2.5rem;
+}
+@media (width < 36rem) {
+  .limited-overview .nb-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+  }
+  .limited-overview .nb-btn--link {
+    justify-content: flex-start;
+  }
+}

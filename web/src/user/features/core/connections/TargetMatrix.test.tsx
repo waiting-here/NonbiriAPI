@@ -152,11 +152,11 @@ describe('ordered native target matrix', () => {
       ),
     );
     const view = await renderWithProviders(<Harness />, environment);
-    const bulk = screen.getByText('Bulk native service selection').closest('details')!;
-    await view.user.click(within(bulk).getByText('Bulk native service selection'));
+    const bulk = screen.getByText('Choose APIs in bulk').closest('details')!;
+    await view.user.click(within(bulk).getByText('Choose APIs in bulk'));
     await view.user.click(within(bulk).getByRole('checkbox', { name: 'Chat completions' }));
     await view.user.click(
-      within(bulk).getByRole('button', { name: 'Apply to targets without a service selection' }),
+      within(bulk).getByRole('button', { name: 'Apply to targets without selected APIs' }),
     );
     let rows = JSON.parse(screen.getByTestId('targets').textContent!) as MatrixTarget[];
     expect(rows.map((row) => row.native_services)).toEqual([['responses'], ['chat_completions']]);

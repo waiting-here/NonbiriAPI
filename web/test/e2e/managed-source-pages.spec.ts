@@ -681,11 +681,14 @@ async function exerciseManagedSourceBrowser(
   await expect(sourceSection.locator('.charity-source-browser__source-address')).toContainText(
     LONG_BASE_URL,
   );
+  const sourceWidth = (await sourceSection.boundingBox())!.width;
   await targetSource.click();
   await expect(targetSource).toHaveAttribute('aria-current', 'true');
+  await expect(sourceSection).toBeHidden();
 
   const keysSection = page.locator('.charity-source-browser__keys');
   await expect(keysSection).toBeVisible();
+  expect((await keysSection.boundingBox())!.width).toBeCloseTo(sourceWidth, 0);
   await expect.poll(() => fixture.sourceKeyReads.length).toBeGreaterThan(0);
   expect(fixture.sourceKeyReads.at(-1)).toContain('scope=all');
   expect(fixture.sourceKeyReads.at(-1)).toContain('page=1');
@@ -714,6 +717,7 @@ async function exerciseManagedSourceBrowser(
   // before cancellation. The visible key pane is the contract; search below
   // proves a new query still carries the restored source context.
   await expect(keysSection).toBeVisible();
+  expect((await keysSection.boundingBox())!.width).toBeCloseTo(sourceWidth, 0);
   expect(fixture.sourceKeyReads.at(-1)).toContain('page=1');
   const keySearch = page.getByRole('searchbox', { name: setup.searchKeys, exact: true });
   await keySearch.fill('key-needle');

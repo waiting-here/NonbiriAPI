@@ -261,72 +261,62 @@ test('cold opening personal logs replaces a legacy private model once and restor
 });
 
 for (const role of ['admin', 'steward'] as const) {
-  test(
-    role + ' log inspector measures its content area and restores row focus',
-    async ({ page }) => {
-      const { origin } = await prepare(page, role, 'en', 3840);
-      const path = role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
-      const rows = [1, 2].map((v) => row(role, v, role === 'steward'));
-      await page.route('**' + path + '**', async (route) => {
-        const url = new URL(route.request().url());
-        if (url.pathname === path)
-          return route.fulfill({
-            json: { data: rows, next_cursor: null, pagination: windowFor(2, 1, 20) },
-          });
-        const selected = rows.find((entry) => path + '/' + entry.id === url.pathname);
-        if (selected)
-          return route.fulfill({
-            json: {
-              request: selected,
-              attempts: { data: [attempt(role, 1)], next_cursor: null },
-              attempt_pagination: windowFor(1, 1, 20),
-            },
-          });
-        return route.fallback();
-      });
-      await page.goto(origin + (role === 'admin' ? '/logs' : '/steward?tab=logs'));
-      const first = page.locator('[data-inspect-id="' + rows[0].id + '"]');
-      await first.focus();
-      await page.keyboard.press('Enter');
-      const measurements: unknown[] = [];
-      for (const [width, zoom] of [
-        [3840, 1],
-        [1920, 1],
-        [1440, 1],
-        [1440, 2],
-        [390, 1],
-      ]) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.evaluate((value) => {
-          document.documentElement.style.zoom = String(value);
-        }, zoom);
-        const workspace = page.locator('.log-panel .inspection-workspace');
-        await expect(workspace.locator('.inspection-slot')).toHaveCount(1);
-        const expected = await workspace.evaluate((node) => {
-          const list = node.querySelector('.inspection-list')!,
-            slot = node.querySelector('.inspection-slot')!;
-          return (
-            Math.abs(slot.getBoundingClientRect().left - list.getBoundingClientRect().left) > 1
-          );
+  test(role + ' log inspector preserves list width and restores row focus', async ({ page }) => {
+    const { origin } = await prepare(page, role, 'en', 3840);
+    const path = role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
+    const rows = [1, 2].map((v) => row(role, v, role === 'steward'));
+    await page.route('**' + path + '**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === path)
+        return route.fulfill({
+          json: { data: rows, next_cursor: null, pagination: windowFor(2, 1, 20) },
         });
-        await expect(
-          page.locator(expected ? '.inspection-dock' : '.nb-sheet').first(),
-        ).toBeVisible();
-        const available = await workspace.evaluate((node) =>
-          Math.round(node.getBoundingClientRect().width),
-        );
-        measurements.push({ width, zoom, available, docked: expected });
-        if (width === 3840 || (width === 1440 && zoom === 1)) expect(expected).toBe(true);
-        if (width === 390) expect(expected).toBe(false);
-      }
-      console.log(role + ' inspector ' + JSON.stringify(measurements));
-      await page.getByRole('button', { name: 'Next record' }).click();
-      await expect(page.getByRole('dialog')).toContainText(rows[1].id);
-      await page.getByRole('button', { name: 'Previous record' }).click();
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
-      await expect(first).toBeFocused();
-    },
-  );
+      const selected = rows.find((entry) => path + '/' + entry.id === url.pathname);
+      if (selected)
+        return route.fulfill({
+          json: {
+            request: selected,
+            attempts: { data: [attempt(role, 1)], next_cursor: null },
+            attempt_pagination: windowFor(1, 1, 20),
+          },
+        });
+      return route.fallback();
+    });
+    await page.goto(origin + (role === 'admin' ? '/logs' : '/steward?tab=logs'));
+    const first = page.locator('[data-inspect-id="' + rows[0].id + '"]');
+    await first.focus();
+    await page.keyboard.press('Enter');
+    for (const [width, zoom] of [
+      [3840, 1],
+      [1920, 1],
+      [1440, 1],
+      [1440, 2],
+      [390, 1],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate((value) => {
+        document.documentElement.style.zoom = String(value);
+      }, zoom);
+      const workspace = page.locator('.log-panel .inspection-workspace');
+      const reader = page.getByRole('dialog');
+      await expect(reader).toBeVisible();
+      await expect
+        .poll(() =>
+          workspace.evaluate((node) =>
+            Math.abs(node.clientWidth - node.querySelector('.inspection-list')!.clientWidth),
+          ),
+        )
+        .toBeLessThanOrEqual(1);
+      expect(
+        await reader.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
+    await page.getByRole('button', { name: 'Next record' }).click();
+    await expect(page.getByRole('dialog')).toContainText(rows[1].id);
+    await page.getByRole('button', { name: 'Previous record' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(first).toBeFocused();
+  });
 }
 
 test('complete header lists fetch lazily and remain usable in light and dark desktop and mobile views', async ({
@@ -430,7 +420,7 @@ test('complete header lists fetch lazily and remain usable in light and dark des
   });
   await page.goto(`${origin}/logs?from=&to=`);
   await page.getByRole('button', { name: 'Details', exact: true }).click();
-  const dialog = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+  const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
   await expect(dialog.getByText('192.0.2.17', { exact: true })).toBeVisible();
   expect(requestReads).toBe(0);
   expect(responseReads).toBe(0);
@@ -461,7 +451,7 @@ test('complete header lists fetch lazily and remain usable in light and dark des
   await headerSearch.focus();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(page.locator(width === 390 ? '.nb-sheet' : '.inspection-dock')).toBeVisible();
+    await expect(dialog).toBeVisible();
     await expect(headerSearch).toHaveValue('full-tail');
     await expect(headerSearch).toBeFocused();
     await expect(response.getByText('/wD+', { exact: true })).toBeVisible();
@@ -591,7 +581,7 @@ for (const scenario of [
     });
     await page.goto(`${origin}${screenPath}?page=3&page_size=10&status=200`);
     await page.getByRole('button', { name: labels.details, exact: true }).click();
-    const dialog = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+    const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
     await dialog
       .locator('summary')
       .filter({ hasText: locale === 'zh' ? '服务调用记录' : 'Service call attempts' })
@@ -711,7 +701,7 @@ test('ordinary charity log detail exposes no attempt list or attempt pagination'
   });
   await page.goto(`${origin}/logs`);
   await page.getByRole('button', { name: 'Details', exact: true }).click();
-  const dialog = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+  const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText('Success', { exact: true }).first()).toBeVisible();
   await expect(dialog.locator('.log-attempts')).toHaveCount(0);
@@ -724,6 +714,12 @@ for (const role of ['admin', 'steward', 'user'] as const)
   test(`${role} responsive log presentation preserves results and touch controls`, async ({
     page,
   }) => {
+    if (role === 'user') {
+      await page.addInitScript(() => {
+        Object.defineProperty(AbortSignal, 'any', { value: undefined });
+        Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', { value: undefined });
+      });
+    }
     const { origin, guard } = await prepare(page, role, 'en', 1440);
     const path =
       role === 'admin' ? '/admin/api/logs' : role === 'steward' ? '/api/steward/logs' : '/api/logs';
@@ -738,6 +734,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
             origin_deleted: index === 3,
             history_record_id: index === 3 ? '9' : null,
             charity_model: role === 'steward' ? 'shared-model' : null,
+            charity_model_id: role === 'steward' ? '356' : null,
           }),
       ...(index === 2
         ? { caller_result_class: 'failed', caller_status: 503, caller_error_code: 'upstream' }
@@ -776,7 +773,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
       await expect(
         page.locator('.log-table .nb-badge').filter({ hasText: 'Provider error 503' }),
       ).toHaveCount(1);
-      for (const width of [1440, 768, 390]) {
+      for (const width of [1440, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await expectPageToFit(page);
         await expect(page.locator('.log-filters .nb-filter__more > summary')).toBeVisible();
@@ -794,6 +791,44 @@ for (const role of ['admin', 'steward', 'user'] as const)
           await expect(siteUser).toBeHidden();
           await expect(charity).toBeVisible();
           await expect(upstream).toBeHidden();
+          if (width < 640) {
+            const deleted = page.locator('.log-origin-compact .nb-badge');
+            await expect(deleted).toBeVisible();
+            expect(
+              await deleted.evaluate((badge) => {
+                const cell = badge.closest('td')!.getBoundingClientRect();
+                const box = badge.getBoundingClientRect();
+                return box.left >= cell.left - 1 && box.right <= cell.right + 1;
+              }),
+            ).toBe(true);
+          }
+          if (role === 'steward') {
+            const tools = page.getByRole('button', { name: 'Tools', exact: true });
+            const nav = page.getByRole('navigation', { name: 'Steward modules' });
+            if (width < 640) {
+              await expect(nav).toBeHidden();
+              await discord.fill('111111111111111111');
+              await tools.press('Enter');
+              await expect(tools).toHaveAttribute('aria-expanded', 'true');
+              await expect(nav.getByRole('link', { name: 'Binding presets' })).toBeVisible();
+              await expect(nav.getByRole('link', { name: 'AI assistant' })).toBeVisible();
+              await expectPageToFit(page);
+              if (process.env.NONBIRI_VISUAL_DIR)
+                await page.locator('.steward-context').screenshot({
+                  path: resolve(
+                    process.env.NONBIRI_VISUAL_DIR,
+                    `steward-tools-${theme}-${width}.png`,
+                  ),
+                });
+              await tools.press('Space');
+              await expect(nav).toBeHidden();
+              await expect(discord).toHaveValue('111111111111111111');
+              await discord.clear();
+            } else {
+              await expect(nav).toBeVisible();
+              await expect(tools).toBeHidden();
+            }
+          }
           if (width === 1440 || width === 390) {
             if (process.env.NONBIRI_VISUAL_DIR)
               await filters.screenshot({
@@ -823,6 +858,16 @@ for (const role of ['admin', 'steward', 'user'] as const)
           }
         }
         if (width === 390) {
+          const lookup = page.locator('.log-lookup');
+          const id = await lookup.getByRole('textbox', { name: 'Request ID' }).boundingBox();
+          const open = await lookup.getByRole('button', { name: 'Open request' }).boundingBox();
+          expect(id && open && Math.abs(id.y - open.y) < 2).toBe(true);
+          const ranges = page.getByRole('group', { name: 'Quick time ranges' }).getByRole('button');
+          await expect(ranges).toHaveCount(4);
+          const tops = await ranges.evaluateAll((buttons) =>
+            buttons.map((button) => button.getBoundingClientRect().top),
+          );
+          expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
           expect(
             await page
               .locator('.log-table tbody button')
@@ -837,16 +882,18 @@ for (const role of ['admin', 'steward', 'user'] as const)
               .evaluate((node) => getComputedStyle(node).display),
           ).toBe('grid');
         }
-        if (process.env.NONBIRI_VISUAL_DIR)
+        if (process.env.NONBIRI_VISUAL_DIR) {
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
           await page.screenshot({
             path: resolve(process.env.NONBIRI_VISUAL_DIR, `logs-${role}-${theme}-${width}.png`),
             fullPage: true,
           });
+        }
       }
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await page.locator('.log-table tbody button').first().click();
-        const drawer = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+        const drawer = page.locator('.nb-sheet:has(.log-detail-content)');
         await expect(
           drawer.locator('summary').filter({ hasText: 'Technical information' }),
         ).toBeVisible();

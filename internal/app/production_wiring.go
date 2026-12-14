@@ -51,7 +51,7 @@ type publicForwardRuntime struct {
 	handler     http.Handler
 }
 
-func newAutomationHandler(service *stewardautomation.Service, repository *resources.Repository, lifecycle *lifecyclegate.Gate, gate *maintenance.Gate) (http.Handler, error) {
+func newAutomationHandler(service *stewardautomation.Service, repository *resources.Repository, lifecycle *lifecyclegate.Gate, gate *maintenance.Gate, check func(context.Context, int64) string) (http.Handler, error) {
 	callerKey, err := forward.NewCallerKeyMiddleware(repository, lifecycle)
 	if err != nil {
 		return nil, err
@@ -71,6 +71,7 @@ func newAutomationHandler(service *stewardautomation.Service, repository *resour
 		}
 		service.ServeHTTP(w, r.WithContext(ctx))
 	})
+	callerKey.SetDiscordAccess(check)
 	return maintenance.GateMiddleware(gate, callerKey.WrapRouteMethods(inner, stewardautomation.RouteMethods)), nil
 }
 

@@ -115,7 +115,7 @@ func (r *Run) ramBoat() {
 	r.sound("hurt")
 	r.effect("callout", b.Point, 1.25, "#ff8e7a", "迷彩失效！再撞就沉！", b.Point)
 }
-func (r *Run) tickHull() {
+func (r *Run) tickHull(dt float64) {
 	b := &r.Escort.Boat
 	contacts := 0.
 	c, s := math.Cos(b.Heading), math.Sin(b.Heading)
@@ -273,11 +273,11 @@ func (r *Run) rammer() {
 		f.EscortRole = "rammer"
 	}
 }
-func (r *Run) tickEscort() {
+func (r *Run) tickEscort(dt float64) {
 	e := r.Escort
 	b := &e.Boat
 	b.Flash = max(0, b.Flash-dt)
-	r.tickHull()
+	r.tickHull(dt)
 	if r.Phase != "play" {
 		return
 	}
@@ -338,7 +338,7 @@ func (r *Run) tickEscort() {
 	}
 	e.Threats = active
 	if e.Phase == "sailing" {
-		r.sailStep()
+		r.sailStep(dt)
 		return
 	}
 	avail := min(dt, e.WindowLeft)
@@ -375,7 +375,7 @@ func (r *Run) tickEscort() {
 	r.message(choose(success, "第 "+n+"/3 批遇险者全员登船！应急加固 +15% 船血，起锚驶向"+e.dest().Name+"！", "停靠 28 秒耗尽仍未接满 18 秒！救援艇被迫起锚驶向"+e.dest().Name+"（当前已救 "+n+"/3 批）！"))
 	r.BannerTime = 3.8
 }
-func (r *Run) sailStep() {
+func (r *Run) sailStep(dt float64) {
 	e := r.Escort
 	b := &e.Boat
 	dest := e.dest()

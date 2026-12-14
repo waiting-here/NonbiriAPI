@@ -17,6 +17,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 var errBatchCapacity = errors.New("automation batch capacity exhausted")
@@ -223,7 +224,15 @@ func (s *Service) runItem(ctx context.Context, batch batchIdentity, index int, k
 		op = discovery.OperationID
 		revision, _ = strconv.ParseInt(discovery.Evidence.Revision, 10, 64)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO personal_automation_steps(batch_id,user_id,item_index,status,result_json,discovery_operation_id,discovery_revision,created_at) VALUES(?,?,?,?,?,?,?,?)`, batch.ID, batch.UserID, index, out.Status, string(encoded), op, revision, s.now().Unix())
+	now := s.now().Unix()
+	// A batch can resume on a later day. Count each actual change on the day
+	// it lands, skipping failed items, duplicates and receipt lookups.
+	if out.Status == "success" && out.Outcome == "created" {
+		if err := useractivity.ObserveTx(ctx, tx, batch.UserID, now, useractivity.PersonalSetup); err != nil {
+			return itemResult{}, err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO personal_automation_steps(batch_id,user_id,item_index,status,result_json,discovery_operation_id,discovery_revision,created_at) VALUES(?,?,?,?,?,?,?,?)`, batch.ID, batch.UserID, index, out.Status, string(encoded), op, revision, now)
 	if err != nil {
 		return itemResult{}, err
 	}

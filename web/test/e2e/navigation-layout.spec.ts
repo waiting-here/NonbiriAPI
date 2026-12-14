@@ -69,7 +69,13 @@ test('user management separates identifiers and copies Discord IDs exactly at de
     path: '/admin/api/users/7',
     body: user,
   });
-  await identity.getByRole('button', { name: 'fixture-user', exact: true }).click();
+  const openUser = identity.getByRole('button', { name: 'fixture-user', exact: true });
+  const listWidth = (await table.boundingBox())!.width;
+  await openUser.click();
+  await expect(table).toBeHidden();
+  expect((await page.locator('.nb-md__detail').boundingBox())!.width).toBeGreaterThanOrEqual(
+    listWidth,
+  );
   await page.getByRole('button', { name: 'Copy Discord ID', exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(user.discord_id);
   const expectReadableUserCard = async () => {
@@ -77,13 +83,16 @@ test('user management separates identifiers and copies Discord IDs exactly at de
     const level = (await table.getByText('Lv1', { exact: true }).boundingBox())!;
     expect(level.y).toBeGreaterThanOrEqual(name.y + name.height);
   };
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expectReadableUserCard();
+  await page.getByRole('button', { name: 'Back to list', exact: true }).click();
+  await expect(openUser).toBeFocused();
+  expect((await table.boundingBox())!.width).toBe(listWidth);
+  await openUser.click();
   for (const width of [320, 390, 1440, 1935]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
+    await expect(table).toBeHidden();
     await expect(
       page.locator('.nb-md__detail').getByText(user.discord_id, { exact: true }),
     ).toBeVisible();
@@ -127,7 +136,9 @@ test('user management separates identifiers and copies Discord IDs exactly at de
   errors.assertNone();
 });
 
-test('admin mobile page search opens the price templates workspace', async ({ page }) => {
+test('admin search reveals the first result and opens the price templates workspace on mobile', async ({
+  page,
+}) => {
   const guard = collectConsoleViolations(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
@@ -139,12 +150,28 @@ test('admin mobile page search opens the price templates workspace', async ({ pa
   await page.route(`${ADMIN_ORIGIN}/admin/api/charity-price-templates?*`, (route) =>
     route.fulfill({ json: numberedResponse([], '1', 20) }),
   );
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 560 });
   await page.goto(`${ADMIN_ORIGIN}/charity`);
   await expect(page.getByRole('tab', { name: '捐赠审核队列' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
+  const nav = page.getByRole('navigation', { name: '管理导航' });
+  const input = nav.getByRole('textbox', { name: '查找管理页面' });
+  await nav.getByRole('link', { name: 'AI 助手' }).scrollIntoViewIfNeeded();
+  await page.keyboard.press('Control+k');
+  await expect(input).toBeFocused();
+  await input.fill('游戏');
+  const first = nav.getByRole('link').first();
+  await expect(first).toHaveAccessibleName('游戏');
+  await expect(nav.getByRole('status')).toContainText('按回车打开「游戏」');
+  const bounds = (await input.boundingBox())!;
+  expect((await first.boundingBox())!.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await input.press('Escape');
+  await page.setViewportSize({ width: 390, height: 900 });
   const toggle = page.locator('.nb-menu-button');
   const drawer = page.getByRole('dialog', { name: '管理导航' });
   const search = drawer.getByRole('textbox', { name: '查找管理页面' });
@@ -183,6 +210,26 @@ for (const locale of ['en', 'zh'] as const) {
       }, locale);
       await mockPublicConfig(page, 'user');
       await mockRoleSession(page, 'user', role);
+      if (role === 'level5') {
+        await page.addInitScript(() => localStorage.setItem('nb.font-size', 'large'));
+        await mockJson(page, {
+          origin: USER_ORIGIN,
+          method: 'GET',
+          path: '/api/steward/donations/badge',
+          body: { pending_count: '101', server_now: 1800000000 },
+        });
+        await mockJson(page, {
+          origin: USER_ORIGIN,
+          method: 'GET',
+          path: '/api/appearance',
+          body: {
+            selected: 'tomorrow',
+            unlocked: ['default', 'tomorrow'],
+            visible: ['default', 'tomorrow'],
+            updated_at: 1800000000,
+          },
+        });
+      }
       const displayName = 'Example account with a long display name';
       const session = userSession(role);
       session.user.username = displayName;
@@ -203,7 +250,11 @@ for (const locale of ['en', 'zh'] as const) {
       const toggle = page.locator('.nb-menu-button');
       const account = page.locator('.nb-account-trigger');
       await expect(account).toBeVisible();
-      for (const width of [1920, 1440, 1280, 1152, 1120, 1119, 1024, 768, 390]) {
+      if (role === 'level5') {
+        await expect(page.locator('.donation-pending-badge__count')).toHaveText('99+');
+        await expect(page.locator('.nb-user-header .nb-background-view-trigger')).toBeVisible();
+      }
+      for (const width of [1920, 1441, 1440, 1280, 1152, 1120, 1119, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: width < 1024 ? 1024 : 900 });
         await expect
           .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -212,6 +263,27 @@ for (const locale of ['en', 'zh'] as const) {
           await page.screenshot({
             path: `${process.env.NONBIRI_VISUAL_DIR}/shell-${role}-${locale}-${width}.png`,
           });
+        const spaces = await page.locator('.nb-user-header').evaluate((header) => {
+          const lastRight = Math.max(
+            ...Array.from(
+              header.querySelectorAll(
+                '.nb-brand__mark, .nb-brand__name, .nb-user-header__nav-list > li',
+              ),
+            )
+              .filter((item) => getComputedStyle(item).visibility !== 'hidden')
+              .map((item) => item.getBoundingClientRect().right),
+          );
+          const firstLeft = Math.min(
+            ...Array.from(
+              header.querySelectorAll('.nb-user-header__actions a,.nb-user-header__actions button'),
+            )
+              .map((item) => item.getBoundingClientRect())
+              .filter((box) => box.width > 0)
+              .map((box) => box.left),
+          );
+          return firstLeft - lastRight;
+        });
+        expect(spaces, `room for header actions at ${width}px`).toBeGreaterThanOrEqual(4);
         // The user station switches to the drawer below the 70rem shell breakpoint.
         if (width >= 1120) {
           await expect(toggle).toBeHidden();
@@ -376,5 +448,61 @@ for (const locale of ['en', 'zh'] as const) {
         });
     }
     guard.assertNone();
+  });
+}
+
+for (const locale of ['en', 'zh'] as const) {
+  for (const role of ['anonymous', 'admin'] as const) {
+    test(`admin station label stays clear of header controls (${locale}, ${role})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+      await mockPublicConfig(page, 'admin');
+      await mockRoleSession(page, 'admin', role);
+      await page.goto(`${ADMIN_ORIGIN}/alerts`);
+      await expect(
+        page.locator(role === 'admin' ? '.nb-admin-header__actions' : '#admin-login-title'),
+      ).toBeVisible();
+      const header = page.locator('.nb-admin-header');
+      await expect(header.locator('.nb-admin-header__suffix')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      for (const font of ['default', 'large']) {
+        await page.evaluate((v) => {
+          document.documentElement.dataset.fontSize = v;
+        }, font);
+        for (const width of [320, 390]) {
+          await page.setViewportSize({ width, height: 850 });
+          const { gap, overflow } = await header.evaluate((el) => {
+            const label = el.querySelector('.nb-admin-header__suffix')!.getBoundingClientRect();
+            const actions = el.querySelector('.site-actions')!.getBoundingClientRect();
+            return { gap: actions.left - label.right, overflow: el.scrollWidth - el.clientWidth };
+          });
+          expect(gap, `${width}px ${font}`).toBeGreaterThanOrEqual(4);
+          expect(overflow, `${width}px ${font}`).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  }
+}
+
+for (const locale of ['en', 'zh'] as const) {
+  test(`site logo leaves room for sign-in on small screens (${locale})`, async ({ page }) => {
+    await page.addInitScript((language) => {
+      localStorage.setItem('nb.lang', language);
+      localStorage.setItem('nb.font-size', 'large');
+    }, locale);
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'anonymous');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(USER_ORIGIN + '/');
+    await expect(page.locator('.nb-user-header a[href="/api/auth/discord/start"]')).toBeVisible();
+    const mark = (await page.locator('.nb-user-header .nb-brand__mark').boundingBox())!;
+    const language = (await page.locator('.nb-user-header .lang-switcher').boundingBox())!;
+    expect(mark.x + mark.width).toBeLessThan(language.x);
+    expect(language.height).toBeLessThanOrEqual(48);
+    expect(
+      await page.locator('.nb-user-header').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
   });
 }

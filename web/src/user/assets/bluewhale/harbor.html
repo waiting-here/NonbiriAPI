@@ -15,11 +15,15 @@
       </div>
       <section id="home" aria-label="贪玩蓝鲸标题画面">
         <div class="home-tools">
-          <button id="help" class="ghost">航行手册</button><button id="fullscreen" class="ghost">全屏</button>
+          <button id="foes" class="ghost">敌情图鉴</button>
+          <button id="help" class="ghost" hidden>航行手册</button
+          ><button id="fullscreen" class="ghost">全屏</button>
         </div>
         <div id="honors"></div>
         <div class="cover-body">
-          <p class="place"><span></span>溢出港 · 算力夜班区 <i>/</i> OVERFLOW HARBOR</p>
+          <p class="place">
+            <span></span>溢出港 · 算力夜班区 <i>/</i> <b lang="en">OVERFLOW HARBOR</b>
+          </p>
           <h1><img src="/assets/bluewhale/logo.webp" alt="贪玩蓝鲸" /></h1>
           <p class="intro" aria-live="polite">
             「大扎好，我系港务长 DeepSeek！」
@@ -38,11 +42,18 @@
             </span>
           </p>
           <div class="mode-group" role="group" aria-label="选择航次">
-            <button data-mode="express" aria-pressed="true"><b>急速航次</b><small>三分钟摸鱼局</small></button>
-            <button data-mode="voyage" aria-pressed="false">
-              <b>标准航次</b><small>四班闯关 · 逐班变强</small>
+            <button data-mode="express" aria-pressed="true">
+              <b>急速航次</b><small>三分钟摸鱼局</small>
             </button>
-            <button id="more" aria-pressed="false" aria-expanded="false" aria-controls="extra-modes">
+            <button data-mode="voyage" aria-pressed="false">
+              <b>标准航次</b><small>四班闯关<span> · 逐班变强</span></small>
+            </button>
+            <button
+              id="more"
+              aria-pressed="false"
+              aria-expanded="false"
+              aria-controls="extra-modes"
+            >
               <b>更多挑战</b><small>连战 · 救援</small>
             </button>
             <div id="extra-modes" role="group" aria-label="更多挑战玩法" hidden>
@@ -69,7 +80,7 @@
       <section id="hud" aria-label="航行状态" hidden>
         <div class="topline">
           <div class="pilot">
-            <span class="portrait"><img src="/assets/bluewhale/diver.webp" alt="" /></span>
+            <span class="portrait"></span>
             <div>
               <strong id="pilot-name">DeepSeek</strong><span id="health"></span>
               <div class="track"><i id="hp-fill"></i></div>
@@ -82,45 +93,51 @@
             ><button id="pause" class="square" aria-label="暂停航行">Ⅱ</button>
           </div>
         </div>
-        <div class="xpbar">
-          <b id="lv">Lv.1</b>
-          <div class="track"><i id="xp-fill"></i></div>
-          <small id="xp-count"></small>
-        </div>
-        <div id="think-box" class="thinkbar">
-          <b id="think-label">&lt;think&gt;</b>
-          <div class="track"><i id="think-fill"></i></div>
-          <small id="think-state">0%</small>
-        </div>
-        <div id="ink-box" class="thinkbar" hidden>
-          <b>积墨</b>
-          <div class="track"><i id="ink-fill"></i></div>
-          <small id="ink-state"></small>
-        </div>
-        <div id="tide" hidden>
-          <span class="tide-map" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span id="tide-label" role="status"><span id="tide-now"></span><span id="tide-soon"></span></span>
-        </div>
-        <div id="escort-bar" class="escort-bar" hidden>
-          <div class="escort-head">
-            <b id="escort-rescued">已救 0/3 批</b>
-            <small id="escort-hp">250/250</small>
+        <div class="flight-status">
+          <div class="xpbar">
+            <b id="lv">Lv.1</b>
+            <div class="track"><i id="xp-fill"></i></div>
+            <small id="xp-count"></small>
           </div>
-          <div class="track"><i id="escort-fill"></i></div>
-          <div class="escort-shield">
-            <small id="shield-state"></small>
-            <div class="track"><i id="shield-fill"></i></div>
+          <div id="think-box" class="thinkbar">
+            <b id="think-label">&lt;think&gt;</b>
+            <div class="track"><i id="think-fill"></i></div>
+            <small id="think-state">0%</small>
           </div>
-          <small id="escort-note">驶向一号浅滩航标</small>
+          <div id="ink-box" class="thinkbar" hidden>
+            <b>积墨</b>
+            <div class="track"><i id="ink-fill"></i></div>
+            <small id="ink-state"></small>
+          </div>
+          <div id="tide" hidden>
+            <span class="tide-map" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span id="tide-label" role="status"
+              ><span id="tide-now"></span><span id="tide-soon"></span><span id="tide-anchor"></span
+              ><span id="tide-steam"></span
+            ></span>
+          </div>
+          <div id="escort-bar" class="escort-bar" hidden>
+            <div class="escort-head">
+              <b id="escort-rescued">已救 0/3 批</b>
+              <small id="escort-hp">250/250</small>
+            </div>
+            <div class="track"><i id="escort-fill"></i></div>
+            <div class="escort-shield">
+              <small id="shield-state"></small>
+              <div class="track"><i id="shield-fill"></i></div>
+            </div>
+            <small id="escort-note">驶向一号浅滩航标</small>
+          </div>
+          <div class="cargo-status">
+            <span id="overdrive" hidden></span><span id="contract-status" hidden></span
+            ><span id="cargo-notice" role="status"></span>
+          </div>
+          <div id="stick-hint" aria-hidden="true">拖动走位</div>
         </div>
         <div class="battle-center">
           <div id="enemy-bar" hidden></div>
           <div id="voices" aria-live="polite"></div>
           <div id="announce" role="status"></div>
-        </div>
-        <div class="cargo-status">
-          <span id="overdrive" hidden></span><span id="contract-status" hidden></span
-          ><span id="cargo-notice" role="status"></span>
         </div>
         <div class="battle-corner">
           <div class="power">
@@ -133,29 +150,42 @@
             <i class="dash-meter" aria-hidden="true"></i>
           </button>
         </div>
-        <div id="stick-hint" aria-hidden="true">拖动走位</div>
         <div id="stick" hidden><i></i></div>
       </section>
       <div id="touchpad" aria-label="拖动移动" hidden></div>
       <section id="shade" hidden>
-        <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"></div>
+        <div
+          id="sheet"
+          class="sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sheet-title"
+        ></div>
       </section>
       <section id="finish" hidden aria-labelledby="finish-title">
         <div class="finish-body">
-          <p class="place"><span></span>溢出港夜班战报</p>
-          <h2 id="finish-title"></h2>
-          <div id="first-clear" hidden></div>
-          <p id="finish-copy"></p>
-          <div id="last-words"></div>
-          <div id="finish-stats" class="stats"></div>
-          <div id="finish-build"></div>
-          <p id="receipt" role="status"></p>
-          <button id="forfeit" class="ghost" hidden>放弃本局成绩并返港</button>
-          <button id="retry" class="gold" hidden>重试结算</button>
-          <button class="ghost" id="finish-rank"  hidden></button>
+          <div class="finish-head">
+            <p class="place"><span></span>溢出港夜班战报</p>
+            <h2 id="finish-title" tabindex="-1"></h2>
+            <div id="first-clear" hidden></div>
+          </div>
+          <div class="finish-story" id="finish-story">
+            <p id="finish-copy"></p>
+            <div id="last-words"></div>
+          </div>
+          <div class="finish-result">
+            <div id="finish-stats" class="stats"></div>
+            <div id="finish-build"></div>
+            <p id="receipt" role="status"></p>
+            <button id="forfeit" class="ghost" hidden>放弃本局成绩并返港</button>
+            <button id="retry" class="gold" hidden>重试结算</button>
+            <button class="ghost" id="finish-rank" hidden></button>
+          </div>
           <div class="actions">
             <button id="dive" class="gold" hidden>
-              <svg class="infinity" viewBox="0 0 28 14" aria-hidden="true"><use href="#infinity-loop" /></svg>
+              <svg class="infinity" viewBox="0 0 28 14" aria-hidden="true">
+                <use href="#infinity-loop" />
+              </svg>
               无尽深潜
             </button>
             <button id="again" class="gold">再开一局</button

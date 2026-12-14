@@ -210,7 +210,7 @@ async function requestDiagnostics(page: Page, admin: boolean, keyboard = false, 
     : f.json_body;
   const path = admin ? '/logs?' : '/steward?tab=logs&';
   await page.goto((admin ? f.admin_url : f.user_url) + path + 'request_id=' + f.request_ids[0]);
-  const dialog = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+  const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
   await expect(dialog).toBeVisible();
   const source = dialog.getByRole('region', { name: 'Request source' });
   await expect(source).toContainText(f.source_ip);
@@ -359,7 +359,7 @@ async function clientRule(page: Page, name: string, editing = false) {
   if (editing) {
     const card = page
       .getByRole('heading', { name: 'Synthetic client signal', exact: true })
-      .locator('..');
+      .locator('xpath=ancestor::*[contains(@class,"review-rule")][1]');
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
   } else await page.getByRole('button', { name: 'New rule', exact: true }).click();
   await page.getByLabel('Rule name', { exact: true }).fill(name);
@@ -382,28 +382,104 @@ async function clientRule(page: Page, name: string, editing = false) {
 async function riskEvidence(page: Page, sustained = true) {
   const f = fixture();
   const group = page.getByRole('tablist', { name: 'Abuse audit', exact: true });
-  await group.getByRole('tab', { name: 'Users', exact: true }).click();
-  await page.getByLabel('Risk filter').selectOption('rpm');
+  await group.getByRole('tab', { name: 'Account review', exact: true }).click();
+  const options = page.getByRole('button', { name: 'Filters, history and site-wide scan' });
+  const filter = page.getByLabel('Risk filter');
+  if (page.viewportSize()?.width === 390) {
+    await expect(options).toBeVisible();
+    await expect(options).toHaveAttribute('aria-expanded', 'false');
+    await expect(filter).toBeHidden();
+    await options.click();
+    await expect(options).toHaveAttribute('aria-expanded', 'true');
+  }
+  await expect(filter).toBeVisible();
+  await filter.selectOption('rpm');
   await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   if (!sustained) {
     await expect(page.getByRole('navigation', { name: 'Pagination' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'No results yet', exact: true })).toBeVisible();
-    await page.getByLabel('Risk filter').selectOption('');
+    await expect(page.locator('.review-no-results')).toBeVisible();
+    await filter.selectOption('');
     await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
     await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   }
-  const card = page.locator('.card').filter({
+  const card = page.getByRole('row').filter({
     has: page.getByText('User ID: ' + f.users[0].id, { exact: true }),
   });
+  await expect(card.locator('.review-mark').first()).toHaveAttribute(
+    'data-active',
+    String(sustained),
+  );
+  await expect(card.locator('.review-mark').first()).toContainText(sustained ? '5 min' : '0 min');
+  await expect(card.getByText(sustained ? 'Used 5' : 'Used 0', { exact: true })).toBeVisible();
   await expect(
-    card.getByText(sustained ? '5 · Yes' : '0 · No', { exact: true }).first(),
+    card.getByText(sustained ? 'Excluded 0' : 'Excluded 5', { exact: true }),
   ).toBeVisible();
-  await expect(
-    card.locator('dt').filter({ hasText: 'Complete minutes / Incomplete minutes' }).locator('+ dd'),
-  ).toHaveText(sustained ? '5 / 0' : '0 / 5');
+  const reviewTable = page.locator('.review-accounts');
+  await expect
+    .poll(() => reviewTable.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
+  const listURL = page.url();
   await card.getByRole('button', { name: 'Inspect', exact: true }).click();
-  await expect(page.getByText('Minute observations', { exact: true })).toBeVisible();
+  const observations = page.locator('summary').filter({ hasText: 'Minute observations' });
+  await expect(observations).toBeVisible();
+  await observations.click();
+  const minutes = page.getByRole('table', { name: 'Minute observations', exact: true });
+  await expect(minutes).toBeVisible();
+  await expect
+    .poll(() =>
+      minutes.evaluate((table) => {
+        const wrap = table.parentElement!;
+        return wrap.scrollWidth - wrap.clientWidth;
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+  await expect(minutes.getByText('Limit 10', { exact: true })).toHaveCount(5);
+  await expect(minutes.getByText('Limit 2', { exact: true })).toHaveCount(5);
+  await expect(minutes.getByText('Used', { exact: true })).toHaveCount(sustained ? 5 : 0);
+  await expect(minutes.getByText('Both high', { exact: true })).toHaveCount(sustained ? 5 : 0);
+  await expect(
+    page.getByText(
+      sustained
+        ? /reach 80% of the account limit for 5 min/
+        : /reach 75% of the account limit for 5 min/,
+    ),
+  ).toBeVisible();
+  await expect(minutes.getByText('Earlier settings', { exact: true })).toHaveCount(
+    sustained ? 0 : 5,
+  );
+  await observations.click();
+  const model = page.getByLabel('Model', { exact: true });
+  if (page.viewportSize()?.width === 390) {
+    const refine = page.getByRole('button', { name: 'Filter time, call type and model' });
+    await expect(refine).toHaveAttribute('aria-expanded', 'false');
+    await expect(model).toBeHidden();
+    await refine.click();
+    await model.fill('draft/model');
+    await refine.click();
+    await expect(model).toBeHidden();
+    await refine.click();
+    await expect(model).toHaveValue('draft/model');
+    await refine.click();
+  } else {
+    await expect(model).toBeVisible();
+  }
+  const accountURL = page.url();
+  await page.getByRole('link', { name: 'Profile and actions' }).click();
+  await expect(page.getByRole('link', { name: 'Back to audit results' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to audit results' }).click();
+  await expect(page).toHaveURL(accountURL);
+  await page.getByRole('button', { name: 'Back to results' }).click();
+  await expect(page).toHaveURL(listURL);
+  const trigger = card.getByRole('button', { name: 'Inspect', exact: true });
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+  await trigger.press('Enter');
+  await page.getByRole('link', { name: 'Shared browsers', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to audit results', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to results' }).click();
+  await expect(page).toHaveURL(listURL);
+  await expect(trigger).toBeFocused();
   await group.getByRole('tab', { name: 'Account links', exact: true }).click();
   await page
     .getByRole('tablist', { name: 'Account links', exact: true })
@@ -427,6 +503,13 @@ async function riskEvidence(page: Page, sustained = true) {
   await expect(pagination).toHaveText(resultCount);
   for (const id of f.request_ids) await expect(page.getByText(id, { exact: true })).toBeVisible();
   expect(page.url()).toBe(savedURL);
+  await expect(page.getByLabel('Recent scans').locator('option')).toHaveCount(2);
+  const currentRule = page.locator('.review-rule-match a').first();
+  await currentRule.click();
+  await expect(page.getByLabel('Rule name or ID')).toHaveValue(/^rsk_/);
+  await expect(page.locator('.review-rule')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Back to audit results' }).click();
+  await expect(page).toHaveURL(savedURL);
   const sources = page.locator('summary').filter({ hasText: 'Source information' });
   await sources.first().click();
   await expect(page.getByText(f.source_client, { exact: true }).first()).toBeVisible();
@@ -447,7 +530,7 @@ test('an alert opens the exact retained issue context across refresh and mobile 
   try {
     const page = await context.newPage();
     await page.goto(f.admin_url + '/alerts?alert_id=' + f.projection_alert_id);
-    await page.getByRole('button', { name: 'Issue projection', exact: true }).click();
+    await page.getByRole('button', { name: 'Check issue records', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Retained related issue IDs', exact: true }),
     ).toBeVisible();
@@ -550,7 +633,7 @@ test.describe('administrator policy changes and subsequent steward review', () =
         await page.locator('summary').filter({ hasText: 'Reconciliation details' }).click();
         await expect(
           page.getByText(
-            'Retained-ledger reconciliation matches: net stock = issuance − retirement.',
+            'Balances match the ledger. Net stock equals cumulative issues minus retirements.',
             { exact: true },
           ),
         ).toBeVisible();
@@ -558,13 +641,24 @@ test.describe('administrator policy changes and subsequent steward review', () =
         await expect(
           page.getByRole('table', { name: 'Flows by time bucket', exact: true }),
         ).toBeVisible();
+        const compare = page.getByRole('slider', {
+          name:
+            asset === 'general' || asset === 'game'
+              ? 'Wallet change and change in circulation'
+              : 'Wallet change and net issuance',
+        });
+        await expect(compare).toBeVisible();
+        await page
+          .getByRole('radiogroup', { name: 'Chart measure' })
+          .getByText('Issuance', { exact: true })
+          .click();
         const chart = page.getByRole('slider', { name: 'Issuance and retirement time bucket' });
         await chart.focus();
         await page.keyboard.press('Home');
         await expect(chart).toHaveAttribute('aria-valuenow', '1');
-        await expect(page.locator('.audit-chart-selection')).toContainText('New issuance');
         await page.keyboard.press('End');
         await expect(chart).not.toHaveAttribute('aria-valuenow', '1');
+        await expect(page.locator('.audit-chart-selection')).toContainText('New issuance');
         if (asset === 'general') {
           for (const width of [1440, 1920, 2560, 3440, 390]) {
             await page.setViewportSize({ width, height: 1000 });
@@ -588,9 +682,8 @@ test.describe('administrator policy changes and subsequent steward review', () =
               .locator('.audit-chart')
               .screenshot({ path: `test-results/audit/chart-${width}.png` });
           }
-          await page.evaluate(() => {
-            document.documentElement.dataset.theme = 'dark';
-          });
+          await page.locator('.theme-select').selectOption('dark');
+          await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
           await page.evaluate(
             () =>
               new Promise<void>((resolve) =>
@@ -618,15 +711,15 @@ test.describe('administrator policy changes and subsequent steward review', () =
       });
       await channels
         .getByRole('row')
-        .filter({ hasText: 'activity_exchange' })
-        .getByRole('button', { name: 'Picture book', exact: true })
+        .filter({ hasText: 'Currency exchange' })
+        .getByRole('button', { name: 'Picture book · Currency exchange', exact: true })
         .click();
       const operation = page.locator('details.audit-operation').first();
       await operation.locator('summary').click();
       await expect(operation).toContainText('activity_exchange');
       await expect(operation.getByRole('table')).toContainText('Paint brushes');
       await expect(operation.getByRole('table')).toContainText('General credits');
-      await expect(page.getByRole('button', { name: 'Clear operation filter' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'All entries for this period' })).toBeVisible();
     } finally {
       await context.close();
     }
@@ -739,9 +832,7 @@ for (const level of [5, 1] as const) {
         for (const key of ['effective_ip', 'user_agent', 'bytes_saved', 'source_json'])
           expect(wire).not.toContain('"' + key + '"');
         await page.goto(f.user_url + '/logs?request_id=' + f.request_ids[index]);
-        await expect(
-          page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)'),
-        ).toBeVisible();
+        await expect(page.locator('.nb-sheet:has(.log-detail-content)')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Upstream error details' })).toHaveCount(0);
         await expect(page.getByRole('region', { name: 'Request source' })).toHaveCount(0);
         await page.goto(f.user_url + '/steward?tab=logs');
@@ -814,6 +905,15 @@ test('administrator check-in choice persists and both cards follow real daily el
     );
     expect(forbidden.status()).toBe(401);
 
+    const participation = async () => {
+      const response = await api(admin, '/admin/api/activity-stats?any=checkin,game_checkin', true);
+      expect(response.status()).toBe(200);
+      const report = await response.json();
+      const days = (key: string) =>
+        report.categories.find((c: { key: string }) => c.key === key).day;
+      return { people: report.day.active, general: days('checkin'), game: days('game_checkin') };
+    };
+    const initial = await participation();
     const beforeGeneral = await (await api(user, '/api/checkin')).json();
     const beforeGame = await (await api(user, '/api/checkin/game')).json();
     expect(beforeGeneral.mutually_exclusive).toBe(true);
@@ -822,7 +922,9 @@ test('administrator check-in choice persists and both cards follow real daily el
     const failures: string[] = [];
     page.on('pageerror', (error) => failures.push(error.message));
     await page.goto(fixture().user_url + '/');
-    await expect(page.locator('.core-checkin-choice-note')).toContainText('Choose one check-in');
+    await expect(page.locator('.core-checkin-choice-note')).toContainText(
+      'Choose general or game credits each day',
+    );
     const general = page.locator('.core-checkin-card').filter({
       has: page.getByRole('heading', { name: 'General-credit check-in', exact: true }),
     });
@@ -855,6 +957,11 @@ test('administrator check-in choice persists and both cards follow real daily el
     const blocked = await api(user, '/api/checkin/game', false, 'POST');
     expect(blocked.status()).toBe(409);
     expect((await blocked.json()).error.code).toBe('already_checked_in');
+    expect(await participation()).toEqual({
+      people: initial.people + 1,
+      general: initial.general + 1,
+      game: initial.game,
+    });
     await page.reload();
     await expect(gameButton).toHaveCount(0);
     await expect(game.getByText('Available tomorrow', { exact: true })).toBeVisible();
@@ -874,6 +981,12 @@ test('administrator check-in choice persists and both cards follow real daily el
     const claimedGame = await (await api(user, '/api/checkin/game')).json();
     expect(claimedGame.checked_in_today).toBe(true);
     expect(Number(claimedGame.balance) - Number(beforeGame.balance)).toBe(2);
+    // Both check-ins now count, but they belong to just one participant.
+    expect(await participation()).toEqual({
+      people: initial.people + 1,
+      general: initial.general + 1,
+      game: initial.game + 1,
+    });
     expect(failures).toEqual([]);
   } finally {
     await admin.close();
@@ -905,11 +1018,9 @@ test('audit presentation keeps folds, role tabs and mobile content within the vi
     for (const theme of ['light', 'dark']) {
       for (const path of ['/abuse-audit', '/economy-audit', '/alerts']) {
         await page.goto(f.admin_url + path);
-        await page.evaluate((value) => {
-          localStorage.setItem('nb.theme', value);
-          document.documentElement.dataset.theme = value;
-        }, theme);
         await expect(page.locator('main h1')).toBeVisible();
+        await page.locator('.theme-select').selectOption(theme);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         if (path === '/abuse-audit') {
           const tabs = page.getByRole('tablist', { name: 'Abuse audit', exact: true });
           await expect(tabs.getByRole('tab')).toHaveCount(6);
@@ -953,6 +1064,22 @@ test('audit presentation keeps folds, role tabs and mobile content within the vi
         for (const width of [1440, 768, 390]) {
           await page.setViewportSize({ width, height: 900 });
           await noOverflow(page);
+          if (path === '/abuse-audit') {
+            const tabs = page.getByRole('tablist', { name: 'Abuse audit', exact: true });
+            await expect
+              .poll(() => tabs.evaluate((el) => el.scrollWidth - el.clientWidth))
+              .toBeLessThanOrEqual(1);
+            if (width === 390) {
+              const button = page.getByRole('button', {
+                name: 'Filters, history and site-wide scan',
+              });
+              await expect(button).toBeVisible();
+              await expect(page.getByLabel('Risk filter')).toBeHidden();
+              await button.click();
+              await expect(page.getByLabel('Risk filter')).toBeVisible();
+              await button.click();
+            }
+          }
           if (width < 1024)
             await expect
               .poll(() =>

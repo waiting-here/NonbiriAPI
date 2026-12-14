@@ -6,6 +6,9 @@ import (
 	"strconv"
 )
 
+// MaxChallenge is shared by the simulator, game settings and settlement.
+const MaxChallenge = 20
+
 type Milestone struct {
 	Progress int `json:"progress"`
 	Score    int `json:"score"`
@@ -26,18 +29,30 @@ type scoreReward struct {
 	Until float64 `json:"until"`
 }
 type FoeState struct {
-	Difficulty   float64 `json:"difficulty,omitempty"`
-	Exposed      float64 `json:"exposed,omitempty"`
-	Shield       float64 `json:"shield,omitempty"`
-	Frenzy       float64 `json:"frenzy,omitempty"`
-	HalfReached  bool    `json:"halfReached,omitempty"`
-	EscortRole   string  `json:"escortRole,omitempty"`
-	BoatStrikeIn float64 `json:"boatStrikeIn,omitempty"`
+	FlashShieldUntil float64    `json:"flashShieldUntil,omitempty"`
+	WavePushes       []wavePush `json:"wavePushes,omitempty"`
+	Mail             *mailbag   `json:"mail,omitempty"`
+	Difficulty       float64    `json:"difficulty,omitempty"`
+	Exposed          float64    `json:"exposed,omitempty"`
+	Shield           float64    `json:"shield,omitempty"`
+	Frenzy           float64    `json:"frenzy,omitempty"`
+	HalfReached      bool       `json:"halfReached,omitempty"`
+	EscortRole       string     `json:"escortRole,omitempty"`
+	BoatStrikeIn     float64    `json:"boatStrikeIn,omitempty"`
 }
 
-// A nil voyage extension selects the original replay rules, including its RNG,
-// fixed spawn order and card balance. In-flight tickets keep that ruleset.
+// VoyageState travels with a saved run. The standalone upgrader closes
+// unfinished tickets before a change to the combat rules.
 type VoyageState struct {
+	Anchor          *Point              `json:"anchor"`
+	CablePull       *cablePull          `json:"cablePull"`
+	CableCut        bool                `json:"cableCut"`
+	SteamExposure   float64             `json:"steamExposure,omitempty"`
+	SteamBarkUntil  float64             `json:"steamBarkUntil"`
+	SteamBarkCount  int                 `json:"steamBarkCount,omitempty"`
+	WearRemainder   int                 `json:"wearRemainder,omitempty"`
+	NextMailAt      float64             `json:"nextMailAt"`
+	ShieldWaves     []*shieldWave       `json:"shieldWaves"`
 	Seed            uint32              `json:"seed"`
 	Challenge       int                 `json:"challenge"`
 	NextRole        string              `json:"nextRole"`
@@ -55,7 +70,7 @@ type VoyageState struct {
 	Escort          *escortState        `json:"escort,omitempty"`
 	BoatOverloads   int                 `json:"boatOverloads"`
 	BoatLoss        float64             `json:"boatLoss"`
-	TideMinute      int                 `json:"tideMinute"`
+	TideCycle       int                 `json:"tideMinute"`
 	DangerZone      int                 `json:"dangerZone"`
 	NextZone        int                 `json:"nextZone"`
 	TideDamage      float64             `json:"tideDamage"`
@@ -67,10 +82,14 @@ type VoyageState struct {
 }
 
 func NewVoyage(mode string, seed uint32, w, h, challenge int, visual bool) *Run {
-	v := VoyageState{Seed: seed, Challenge: challenge, NextRole: "elite", NextArrival: 75, LastDraw: map[string]string{}, DangerZone: -1, NextZone: drawDistrict(seed, 1, -1), FreshInk: -1, InkCells: make(map[int]byte)}
-	if _, ok := routes[mode]; !ok || mode == "endless" || challenge < 0 || challenge > 10 || (challenge != 0 && mode != "express" && mode != "voyage") || !validView(w, h) {
+	v := VoyageState{Seed: seed, Challenge: challenge, NextRole: "elite", NextArrival: 75, NextMailAt: mailInterval, LastDraw: map[string]string{}, DangerZone: -1, FreshInk: -1, InkCells: make(map[int]byte)}
+	if _, ok := routes[mode]; !ok || mode == "endless" || challenge < 0 || challenge > MaxChallenge || (challenge != 0 && mode != "express" && mode != "voyage") || !validView(w, h) {
 		return nil
 	}
+	if challenge >= 5 {
+		v.DangerZone = drawDistrict(seed, 0, -1)
+	}
+	v.NextZone = drawDistrict(seed, 1, v.DangerZone)
 	return newRun(mode, seed, w, h, visual, v)
 }
 
@@ -100,6 +119,9 @@ func (r *Run) Dive() bool {
 	r.route = routes["endless"]
 	r.Winner = ""
 	r.Phase = "play"
+	if r.Challenge >= 5 {
+		r.advanceTide()
+	}
 	r.Voices = nil
 	r.message("无尽深潜 · 第五班开工！")
 	r.BannerTime = 2.5
@@ -156,7 +178,7 @@ func (r *Run) Intermission(index int) bool {
 	r.ChargeGlow = .35
 	r.sound("lunch")
 	r.beginRound()
-	r.effect("bark", r.Player, 1.1, "#91ffc9", "船坞抢修 +"+integer(gain)+" HP · 冲刺满仓！", r.Player)
+	r.effect("bark", r.Player, 1.1, "#91ffc9", "船坞抢修 +"+healthText(gain)+" HP · 冲刺满仓！", r.Player)
 	return true
 }
 func (r *Run) speak(f *Foe, text string) {
@@ -263,6 +285,7 @@ func (r *Run) defeated(f *Foe) bool {
 			r.healBoat(50, "击破拦路首领修船")
 			r.repair(30, 0)
 			r.message(f.data.clear + "　航道畅通，救援艇耐久 +20%！")
+			r.BannerTime = 3.6
 		} else {
 			r.speak(f, f.data.clear)
 			if last {
@@ -292,6 +315,7 @@ func (r *Run) defeated(f *Foe) bool {
 		if r.Mode == "escort" {
 			r.healBoat(50, "击破截击精英修船")
 			r.message("击破截击精英！抢修队当场为救援艇恢复 20% 耐久！")
+			r.BannerTime = 3.4
 		} else {
 			r.speak(f, f.data.clear)
 		}

@@ -16,7 +16,7 @@ func TestGrantQueriesBoundAuthorizationMaterialization(t *testing.T) {
 		{"approved", approvedUsesQuery("?,?", ""), []any{1, 2, 1, 2}},
 		{"catalog pending", discoveryUsesQuery("?,?", false), []any{1, 2, 1, 2}},
 		{"catalog approved", discoveryUsesQuery("?,?", true), []any{1, 2, 1, 2}},
-		{"approved service", approvedUsesQuery("?,?", " AND u.native_service_bit=?"), []any{1, 2, 1, 2, 1}},
+		{"approved service", approvedUsesQuery("?,?", approvedServiceFilter), []any{1, 2, 1, 2, 1}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			rows, err := database.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+test.query, test.args...)

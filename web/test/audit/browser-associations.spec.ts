@@ -57,13 +57,21 @@ test('authenticated browser associations remain review-only across accounts and 
       issued?.value,
     );
     const response = await shared.request.get(
-      fixture.user_url + '/api/steward/abuse-audit/shared-browsers?page=1&page_size=100',
+      fixture.user_url +
+        '/api/steward/abuse-audit/shared-browsers?page=1&page_size=100&q=' +
+        first.id,
     );
     expect(response.ok()).toBe(true);
     const data = (await response.json()) as {
-      items: { browser_id: string; users: number }[];
+      can_read_users: boolean;
+      items: { browser_id: string; users: number; preview: { user_id: string }[] }[];
     };
-    const group = data.items.find((entry) => entry.users === 2);
+    const group = data.items.find(
+      (entry) => entry.users === 2 && entry.preview.some((member) => member.user_id === second.id),
+    );
+    expect(group?.preview.map((account) => account.user_id)).toEqual(
+      expect.arrayContaining([first.id, second.id]),
+    );
     expect(group).toBeDefined();
     expect(group!.users).toBe(2);
     const members = await shared.request.get(
@@ -127,6 +135,35 @@ test('authenticated browser associations remain review-only across accounts and 
                 fullPage: true,
               });
             }
+            await expect(page.getByText('用户 ' + first.id, { exact: true })).toHaveCount(1);
+            if (width === 390) {
+              const options = page.getByRole('button', { name: '查找账号、筛选和排序' });
+              await expect(options).toHaveAttribute('aria-expanded', 'false');
+              await options.click();
+            }
+            await page.getByRole('searchbox', { name: '查找账号' }).fill(first.id);
+            await page.getByRole('searchbox', { name: '查找账号' }).press('Enter');
+            await page.getByLabel('排序方式').selectOption('active');
+            await page.getByLabel('成员加入时间').selectOption('24');
+            const collapsed = page.getByText('查看关联账号', { exact: true }).first();
+            await collapsed.click();
+            const accountLink = page.getByRole('link', { name: '用户 ' + second.id, exact: true });
+            const expectedList = new URL(page.url());
+            expect(expectedList.searchParams.get('audit_browser_q')).toBe(first.id);
+            expect(expectedList.searchParams.get('audit_browser_sort')).toBe('active');
+            expect(expectedList.searchParams.get('audit_browser_hours')).toBe('24');
+            expect(expectedList.searchParams.get('audit_browser')).toBe(group!.browser_id);
+            await accountLink.click();
+            const back = page.getByRole('link', { name: '返回同浏览器多账号' });
+            await expect(back).toBeVisible();
+            expect(new URL(page.url()).searchParams.get('user')).toBe(second.id);
+            if (theme === 'dark') await page.goBack();
+            else await back.click();
+            await expect(page).toHaveURL(expectedList.href);
+            await expect(page.getByRole('searchbox', { name: '查找账号' })).toHaveValue(first.id);
+            await expect(page.getByLabel('排序方式')).toHaveValue('active');
+            await expect(page.getByLabel('成员加入时间')).toHaveValue('24');
+            await expect(page.getByRole('group', { name: '关联账号分页' })).toBeVisible();
             await page.getByRole('tab', { name: '同一身份的多个 IP', exact: true }).click();
             await expect(
               page.getByRole('tab', { name: '同一身份的多个 IP', exact: true }),
@@ -135,6 +172,39 @@ test('authenticated browser associations remain review-only across accounts and 
             await expect(
               page.getByRole('link', { name: '用户 ' + first.id, exact: true }),
             ).toBeVisible();
+            if (theme === 'dark') {
+              await page.locator(`button[data-review-id="${first.id}"]`).click();
+              await page.getByRole('link', { name: '同浏览器多账号', exact: true }).click();
+              await expect(
+                page.getByText('只看包含站内用户 #' + first.id + ' 的组', { exact: true }),
+              ).toBeVisible();
+              await expect(
+                page.getByRole('link', { name: '用户 ' + second.id, exact: true }),
+              ).toBeVisible();
+              const selected = page.locator('.review-person[data-selected]');
+              await expect(selected).toHaveCount(1);
+              await expect(selected).toContainText('用户 ' + first.id);
+              await expect(selected).toContainText('所查账号');
+              await page.getByText('查看关联账号', { exact: true }).first().click();
+              const members = page.locator('.review-browser').filter({ has: selected }).first();
+              await expect(members.getByRole('group', { name: '关联账号分页' })).toBeVisible();
+              await expect(members.getByText('最近加入', { exact: true }).first()).toBeVisible();
+              await expect(
+                members.getByRole('link', { name: '用户 ' + first.id, exact: true }),
+              ).toHaveCount(1);
+              const edges = await members
+                .locator('.review-person > button')
+                .evaluateAll((buttons) =>
+                  buttons.map((button) => button.getBoundingClientRect().right),
+                );
+              expect(edges.length).toBeGreaterThanOrEqual(2);
+              expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(1);
+              const scoped = new URL(page.url()).searchParams;
+              expect(scoped.get('audit_browser_user')).toBe(first.id);
+              expect(scoped.has('audit_browser_q')).toBe(false);
+              await page.getByRole('button', { name: '清除账号筛选' }).click();
+              await expect(page.getByRole('button', { name: '清除账号筛选' })).toHaveCount(0);
+            }
           } finally {
             await context.close();
           }

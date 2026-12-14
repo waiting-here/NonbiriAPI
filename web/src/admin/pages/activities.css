@@ -1,21 +1,157 @@
-.activities-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--nb-space-2) var(--nb-space-4);
+.activities-admin-page {
+  container-name: activities;
+  container-type: inline-size;
 }
-.activities-toolbar nav {
+.activities-admin-page > section[id] {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-4));
+}
+.activity-index {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--nb-color-border);
+}
+.activity-index a {
+  display: grid;
+  align-content: start;
+  gap: var(--nb-space-1);
+  padding: var(--nb-space-3);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.activity-index a:hover,
+.activity-index a:focus-visible {
+  background: var(--nb-color-accent-soft);
+}
+.activity-index a span {
+  color: var(--nb-color-text-muted);
+  font-size: var(--nb-font-size-sm);
+}
+.activity-setting {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
+  align-items: start;
+  gap: var(--nb-space-4) var(--nb-space-8);
+}
+.activity-setting > * {
+  min-width: 0;
+}
+.activity-setting > .nb-toggle {
+  width: 100%;
+}
+.activity-setting + .activity-setting {
+  border-top: 1px solid var(--nb-color-border);
+  padding-top: var(--nb-space-4);
+  margin-top: var(--nb-space-4);
+}
+.activity-setting p,
+.activity-master-note {
+  margin: 0;
+}
+.activity-master-note,
+.activity-estimate {
+  display: block;
+  color: var(--nb-color-text-muted);
+  font-size: var(--nb-font-size-sm);
+  overflow-wrap: anywhere;
+}
+.activity-settings .activity-master-note {
+  margin-bottom: var(--nb-space-4);
+}
+.activity-estimate .nb-amount,
+.activity-estimate b {
+  color: var(--nb-color-text);
+  font-weight: var(--nb-font-weight-semibold);
+}
+.activity-review {
+  display: grid;
+  gap: var(--nb-space-2);
+  font-size: var(--nb-font-size-sm);
+}
+.activity-review ul {
+  display: grid;
+  gap: var(--nb-space-1) var(--nb-space-6);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.activity-review li {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--nb-space-2) var(--nb-space-3);
-  font-size: var(--nb-font-size-sm);
+  justify-content: space-between;
+  gap: var(--nb-space-1) var(--nb-space-4);
+  padding-block: var(--nb-space-1);
+  border-bottom: 1px solid var(--nb-color-border);
+  overflow-wrap: anywhere;
+}
+.activity-review li > span:first-child {
+  color: var(--nb-color-text-muted);
+}
+.activity-review .nb-amount {
+  font-size: inherit;
+}
+.activity-tiers .nb-fields__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .activities-thursday-schedule {
   padding-top: var(--nb-space-4);
   border-top: 1px solid var(--nb-color-border);
 }
-.activities-thursday-schedule > h3 {
+.activities-thursday-schedule > h3,
+.activities-thursday-schedule p {
   margin: 0;
+}
+.activities-admin-page .activity-literature {
+  flex-basis: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@container activities (width < 48rem) {
+  .activity-setting {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-3);
+  }
+  .activity-setting > .nb-toggle {
+    max-width: 20rem;
+  }
+}
+@container activities (width < 40rem) {
+  .activity-index {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .activity-index a {
+    padding: var(--nb-space-2);
+  }
+  .activity-tiers .nb-fields__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.activity-tiers > .nb-fields__grid > .nb-field--short {
+  max-inline-size: none;
+}
+.activity-thursday-time {
+  font-variant-numeric: tabular-nums;
+}
+@container activities (width < 45rem) {
+  .activity-setting .nb-fold > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--nb-space-2);
+  }
+  .activity-setting .nb-fold > summary::after {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .activity-setting .nb-fold__meta {
+    grid-column: 1/-1;
+    white-space: normal;
+  }
+  .activity-thursday-time {
+    display: block;
+  }
+  .activity-thursday-time span {
+    white-space: nowrap;
+  }
 }

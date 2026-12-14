@@ -4,13 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
+	"strconv"
+
 	"github.com/waiting-here/NonbiriAPI/internal/antiabuse"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
-	"math"
-	"strconv"
 )
 
 func (service *Service) applyProfileTx(ctx context.Context, tx *sql.Tx, row userRow, userID int64, input ProfileMutation, now int64) (AdminUser, error) {
@@ -49,6 +50,11 @@ WHERE id=? AND is_admin=0 AND revision=?`,
 	updated, err := result.RowsAffected()
 	if err != nil || updated != 1 {
 		return AdminUser{}, ErrConflict
+	}
+	if input.DiscordGatePolicySet && input.DiscordGatePolicy != row.discordGatePolicy && input.DiscordGatePolicy != "exempt" {
+		if _, err := tx.ExecContext(ctx, "UPDATE discord_access_checks SET next_check=0 WHERE user_id=?", userID); err != nil {
+			return AdminUser{}, classifyDatabaseError("schedule Discord verification", err)
+		}
 	}
 	if input.LevelSet {
 		if err := useractivity.RescheduleTx(ctx, tx, userID); err != nil {

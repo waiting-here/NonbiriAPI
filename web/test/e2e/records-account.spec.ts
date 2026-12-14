@@ -196,3 +196,34 @@ test('issue rows expose real facts and unresolved count through record route lin
     .toBe(true);
   errors.assertNone();
 });
+
+test('selecting the visible topbar language explicitly saves it once for the displayed account', async ({
+  page,
+}) => {
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const base = userSession('user');
+  let envelope = { ...base, user: { ...base.user, lang: '' } };
+  const patches: (string | undefined)[] = [];
+  await page.route(USER_ORIGIN + '/api/session', (route) => route.fulfill({ json: envelope }));
+  await page.route(USER_ORIGIN + '/api/me', (route) => {
+    if (route.request().method() === 'PATCH') {
+      patches.push(route.request().headers()['x-expected-user-id']);
+      envelope = {
+        ...envelope,
+        user: { ...envelope.user, lang: route.request().postDataJSON().lang },
+      };
+    }
+    return route.fulfill({ json: envelope });
+  });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await page.goto(USER_ORIGIN + '/account');
+  await page.locator('.nb-account-trigger').click();
+  const chinese = page.getByRole('dialog').getByRole('button', { name: '中文', exact: true });
+  await expect(chinese).toHaveAttribute('aria-pressed', 'true');
+  await chinese.click();
+  await expect.poll(() => patches).toEqual([envelope.user.id]);
+  await expect(chinese).not.toHaveAttribute('aria-disabled', 'true');
+  await chinese.click();
+  expect(patches).toEqual([envelope.user.id]);
+});

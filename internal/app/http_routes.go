@@ -45,11 +45,18 @@ func servePublicConfig(store *db.Store, w http.ResponseWriter, r *http.Request) 
 		httperr.WriteError(w, httperr.New(httperr.CodeMethodNotAllowed, "method not allowed"))
 		return
 	}
-	if requestHasQuery(r) || requestCarriesBody(r) {
+	siteOnly := r.URL != nil && !r.URL.ForceQuery && r.URL.RawQuery == "view=site"
+	if requestHasQuery(r) && !siteOnly || requestCarriesBody(r) {
 		httperr.WriteError(w, httperr.New(httperr.CodeInvalidRequest, "invalid request"))
 		return
 	}
-	out, err := adminapi.ReadPublicConfigContext(r.Context(), store)
+	var out any
+	var err error
+	if siteOnly {
+		out, err = adminapi.ReadPublicSiteConfigContext(r.Context(), store)
+	} else {
+		out, err = adminapi.ReadPublicConfigContext(r.Context(), store)
+	}
 	if err != nil {
 		httperr.WriteError(w, httperr.New(httperr.CodeInternal, "service unavailable"))
 		return

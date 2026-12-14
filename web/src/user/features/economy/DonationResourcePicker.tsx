@@ -27,7 +27,7 @@ import { ApiError, isUnauthorized } from '@shared/query/http';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { type PageMetadata, type PageSize } from '@shared/operations/pageNumbers';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { getEndpoint } from '../core/api';
+import { getEndpoint, getEndpointKey } from '../core/api';
 import { listEndpointKeysPage, listEndpointsPage } from '../core/pageApi';
 import { coreSessionMatchesAccount, useCoreSession } from '../core/queries';
 import type { Endpoint as CoreEndpoint, EndpointKey as CoreEndpointKey } from '../core/types';
@@ -140,16 +140,12 @@ export async function resolvePreselectedDonationChoice(
   signal?: AbortSignal,
 ): Promise<EndpointKeyChoice | null> {
   if (!/^[1-9][0-9]{0,18}$/.test(endpointId) || !/^[1-9][0-9]{0,18}$/.test(keyId)) return null;
-  const [endpoint, keyPage] = await Promise.all([
+  const [endpoint, key] = await Promise.all([
     getEndpoint(endpointId, signal),
-    listEndpointKeysPage(endpointId, { page: '1', pageSize: 50 }, signal, {
-      credential_available: 'true',
-    }),
+    getEndpointKey(endpointId, keyId, signal),
   ]);
-  if (endpoint.id !== endpointId) return null;
-  const found = keyPage.data.find((item) => item.id === keyId);
-  if (!found || found.browse?.donation_eligibility !== 'eligible') return null;
-  return keyChoice(endpointSummary(endpoint), found);
+  if (!key.credential_available || key.browse?.donation_eligibility !== 'eligible') return null;
+  return keyChoice(endpointSummary(endpoint), key);
 }
 
 function validateKeyPage(

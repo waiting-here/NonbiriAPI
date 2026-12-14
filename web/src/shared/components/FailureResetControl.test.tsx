@@ -280,7 +280,7 @@ describe('failure reset controls', () => {
     await screen.findByText('Failures cleared: 1 · Already clear: 1');
     expect(screen.getByText(/Already clear; counters reset/)).toBeVisible();
     expect(screen.getByText('No eligible approved service', { exact: false })).toBeVisible();
-    expect(screen.getByText(/Cleared 10 consecutive failures/)).toBeVisible();
+    expect(screen.getByText('Consecutive failures cleared (10)', { exact: false })).toBeVisible();
     expect(screen.getByText(/Manual pause retained/)).toBeVisible();
     expect(screen.getByText(/Rate-limit wait retained until/)).toBeVisible();
     expect(screen.getByText(/Smart backoff retained until/)).toBeVisible();

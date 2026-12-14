@@ -39,11 +39,13 @@ export function CatchBoard({
     let frame: number | null = null;
     const node = canvas.current!,
       renderer = createRenderer(node, phrases, english, schedule);
-    const observer = new ResizeObserver(() => {
+    const resize = () => {
       renderer.resize();
       schedule();
-    });
-    observer.observe(node);
+    };
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
+    if (observer) observer.observe(node);
+    else window.addEventListener('resize', resize);
     renderer.resize();
     const text = (zh: string, en: string) => (english ? en : zh);
     const held = keys.current;
@@ -63,6 +65,9 @@ export function CatchBoard({
     const keydown = (e: KeyboardEvent) => {
       if (
         !session ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -86,7 +91,12 @@ export function CatchBoard({
           ? session.pause()
           : session.beginCountdown(2));
       }
-      if (key === ' ' && session.active && !e.repeat) {
+      if (
+        key === ' ' &&
+        session.active &&
+        !e.repeat &&
+        !(e.target instanceof Element && e.target.closest('button, a, [role="button"]'))
+      ) {
         e.preventDefault();
         session.shield();
       }
@@ -167,7 +177,7 @@ export function CatchBoard({
                 ),
               );
           } else if (kind === 'miss') {
-            events.push({ kind: 'miss', x: collection.x, text: text('漏了', 'Missed') });
+            events.push({ kind: 'miss', x: collection.x, text: text('接漏了', 'Missed') });
             if (collection.lostCombo >= 5)
               announce(text('连击中断 ×', 'Combo broken ×') + collection.lostCombo, false, 1.2);
           } else if (kind === 'hazard') {
@@ -185,7 +195,7 @@ export function CatchBoard({
             if (payload === 4)
               announce(
                 collection.hpDelta === 0
-                  ? text('耐心已满 · 这次无需重新生成', 'Health full · No regeneration needed')
+                  ? text('耐心已满 · 这版不用重写', 'Patience full · No rewrite needed')
                   : text('重新生成 · 耐心 +1', 'Regenerate · Health +1'),
               );
             else
@@ -222,14 +232,14 @@ export function CatchBoard({
           actTitle.current!.textContent =
             state.tick >= 3600
               ? text('第三幕 · 极其极其极其', 'Act III · Extremely extreme')
-              : text('第二幕 · 不是雨，是八股', 'Act II · Raining phrases');
+              : text('第二幕 · 它开始分点了', 'Act II · Here come the bullets');
           actTitle.current!.classList.add('visible');
           actUntil = activeTime + 1.2;
           if (state.tick >= 3600) speak('finale', 'worried');
           announce(
             state.tick >= 3600
               ? text('最后 30 秒 · 极其极其极其！', 'Last 30 seconds · Extremely extreme!')
-              : text('第二幕 · 八股浓度开始升高', 'Act II · More phrases incoming'),
+              : text('第二幕 · 「简单说三点」来了！', 'Act II · “Just three quick points”'),
             false,
             2.5,
           );
@@ -261,13 +271,14 @@ export function CatchBoard({
       if (!session || session.active || session.countdown !== null) schedule();
       else lastTime = 0;
     }
-    document.fonts?.addEventListener('loadingdone', schedule);
+    document.fonts?.addEventListener?.('loadingdone', schedule);
     schedule();
     return () => {
       clear();
       if (frame !== null) cancelAnimationFrame(frame);
-      document.fonts?.removeEventListener('loadingdone', schedule);
-      observer.disconnect();
+      document.fonts?.removeEventListener?.('loadingdone', schedule);
+      observer?.disconnect();
+      if (!observer) window.removeEventListener('resize', resize);
       renderer.destroy();
       off?.();
       node.removeEventListener('pointerdown', clear);

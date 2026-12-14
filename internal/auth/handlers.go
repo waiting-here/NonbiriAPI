@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -210,17 +211,6 @@ func validDiscordIdentity(identity DiscordIdentity) bool {
 	return validateBoundedText(identity.ID, 128, false) && validateBoundedText(identity.Username, maxUsernameBytes, false) && validateBoundedText(identity.Avatar, 1024, true)
 }
 
-func (r *Runtime) registrationConfig(ctx context.Context) (map[string]string, error) {
-	var guild, role string
-	err := r.readDatabase().QueryRowContext(ctx, `SELECT
- (SELECT value FROM site_config WHERE key='discord_guild_id'),
- (SELECT value FROM site_config WHERE key='discord_role_id')`).Scan(&guild, &role)
-	if err != nil || !validateBoundedText(guild, 128, false) || !validateBoundedText(role, 128, false) {
-		return nil, ErrProviderUnavailable
-	}
-	return map[string]string{"discord_guild_id": guild, "discord_role_id": role}, nil
-}
-
 func (r *Runtime) registrationOpen(ctx context.Context) (bool, error) {
 	var value string
 	if err := r.readDatabase().QueryRowContext(ctx, `SELECT value FROM site_config WHERE key='registration_open'`).Scan(&value); err != nil {
@@ -236,18 +226,7 @@ func (r *Runtime) registrationOpen(ctx context.Context) (bool, error) {
 	}
 }
 
-func (r *Runtime) registrationGuild(ctx context.Context) (string, error) {
-	var guild string
-	if err := r.readDatabase().QueryRowContext(ctx, `SELECT value FROM site_config WHERE key='discord_guild_id'`).Scan(&guild); err != nil || !validateBoundedText(guild, 128, false) {
-		return "", ErrProviderUnavailable
-	}
-	return guild, nil
-}
-
 func memberFor(ctx context.Context, login DiscordLogin, guild string) (GuildMember, error) {
-	if guild == "" {
-		return GuildMember{}, nil
-	}
 	if login.GuildMember == nil {
 		return GuildMember{}, ErrProviderUnavailable
 	}
@@ -255,7 +234,13 @@ func memberFor(ctx context.Context, login DiscordLogin, guild string) (GuildMemb
 	if err != nil {
 		return GuildMember{}, err
 	}
-	if !validateBoundedText(member.Nick, maxUsernameBytes, true) || !validateBoundedText(member.Avatar, 1024, true) || len(member.Roles) > maxDiscordRoleIDs {
+	if !validateBoundedText(member.Nick, maxUsernameBytes, true) {
+		member.Nick = ""
+	}
+	if !validateBoundedText(member.Avatar, 1024, true) {
+		member.Avatar = ""
+	}
+	if len(member.Roles) > maxDiscordRoleIDs {
 		return GuildMember{}, ErrInvalidIdentity
 	}
 	for _, role := range member.Roles {
@@ -273,51 +258,32 @@ func (r *Runtime) completeLogin(w http.ResponseWriter, req *http.Request, login 
 		writeAuthFailure(w, err)
 		return
 	}
-	if exists {
-		membership := r.existingLoginMembership(req.Context(), login)
-		token, expiry, err := r.refreshExistingUser(req.Context(), userID, login.Identity, membership)
+	if !exists {
+		open, err := r.registrationOpen(req.Context())
 		if err != nil {
-			if r.redirectForbiddenLogin(w, req, err) {
-				return
-			}
 			writeAuthFailure(w, err)
 			return
 		}
-		clearDenialCookie(w)
-		setUserSessionCookie(w, token, timeFromUnix(expiry), r.now(), secureCookieForRequest(req, r.siteOrigin))
-		r.observeUserBrowser(w, req, userID, sessionLookupHash(token))
-		clearElevatedCookie(w, secureCookieForRequest(req, r.siteOrigin))
-		noStoreRedirect(w, req, target)
-		return
+		if !open {
+			noStoreRedirect(w, req, "/registration-closed")
+			return
+		}
 	}
-	open, err := r.registrationOpen(req.Context())
-	if err != nil {
-		writeAuthFailure(w, err)
-		return
+	proof := r.loginMembership(req.Context(), login)
+	var token string
+	var expiry int64
+	if !exists {
+		userID, token, expiry, err = r.registerUser(req.Context(), login.Identity, proof)
+		if errors.Is(err, ErrRegistrationPaused) {
+			noStoreRedirect(w, req, "/registration-closed")
+			return
+		}
+		exists = errors.Is(err, errIdentityConflict) && userID > 0
 	}
-	if !open {
-		noStoreRedirect(w, req, "/registration-closed")
-		return
-	}
-	values, configErr := r.registrationConfig(req.Context())
-	if configErr != nil {
-		writeAuthFailure(w, ErrProviderUnavailable)
-		return
-	}
-	guild, role := values["discord_guild_id"], values["discord_role_id"]
-	member, err := memberFor(req.Context(), login, guild)
-	if err != nil {
-		writeAuthFailure(w, err)
-		return
-	}
-	member.Avatar = dereference(discordGuildAvatarURL(guild, login.Identity.ID, member.Avatar))
-	userID, token, expiry, err := r.registerUser(req.Context(), login.Identity, member, guild, role)
-	if errors.Is(err, ErrRegistrationPaused) {
-		noStoreRedirect(w, req, "/registration-closed")
-		return
-	}
-	if errors.Is(err, errIdentityConflict) && userID > 0 {
-		token, expiry, err = r.refreshExistingUser(req.Context(), userID, login.Identity, &discordMembership{guild: guild, member: &member})
+	if exists {
+		token, expiry, err = r.refreshExistingUser(req.Context(), userID, login.Identity, proof)
+	} else if err == nil {
+		r.reportMembership(req.Context(), userID, login.Identity.ID, proof)
 	}
 	if err != nil {
 		if r.redirectForbiddenLogin(w, req, err) {
@@ -416,7 +382,10 @@ func (r *Runtime) userSession(w http.ResponseWriter, req *http.Request) {
 		writeStableError(w, httperr.CodeInternal, "user unavailable")
 		return
 	}
+	envelope.User.DiscordAccess, _ = req.Context().Value(discordAccessKey{}).(string)
 	r.observeUserBrowser(w, req, actor.UserID, actor.SessionTokenHash)
+	// The station anchors foreground events to server time across devices.
+	w.Header().Set("X-Server-Time-Ms", strconv.FormatInt(r.now().UnixMilli(), 10))
 	httpmwWriteJSON(w, http.StatusOK, envelope)
 }
 func (r *Runtime) userMe(w http.ResponseWriter, req *http.Request) { r.userSession(w, req) }

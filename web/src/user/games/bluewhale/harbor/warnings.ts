@@ -1,4 +1,4 @@
-import { cellCenter, cellSize } from './ink';
+import { cellCenter, cellSize, inkColumns } from './ink';
 import { clamp } from './content';
 import type { Hazard } from './attacks';
 import type { Run } from './run';
@@ -41,6 +41,39 @@ type Encounter = Pick<Run, 'hazards' | 'inkPools'> & {
   darkInk: Iterable<number>;
 };
 
+function drawInkTrail(
+  ctx: CanvasRenderingContext2D,
+  cells: Iterable<number>,
+  color: string,
+  visible?: (p: { x: number; y: number }) => boolean,
+) {
+  const ink = cells instanceof Set ? cells : new Set(cells);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = cellSize;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const cell of ink) {
+    const at = cellCenter(cell);
+    if (visible && !visible(at)) continue;
+    const col = cell % inkColumns;
+    const connect = (dx: number, dy: number) => {
+      ctx.moveTo(at.x, at.y);
+      ctx.lineTo(at.x + dx, at.y + dy);
+    };
+    // A round cap paints isolated drops. Join touching drops once per edge.
+    connect(0.01, 0);
+    const right = col + 1 < inkColumns && ink.has(cell + 1);
+    const down = ink.has(cell + inkColumns);
+    if (right) connect(cellSize, 0);
+    if (down) connect(0, cellSize);
+    if (!down && !right && col + 1 < inkColumns && ink.has(cell + inkColumns + 1))
+      connect(cellSize, cellSize);
+    if (!down && col > 0 && !ink.has(cell - 1) && ink.has(cell + inkColumns - 1))
+      connect(-cellSize, cellSize);
+  }
+  ctx.stroke();
+}
+
 // Old impacts can fade under the ink. New warnings must stay readable over both kinds of ink.
 export function drawAttackField(
   ctx: CanvasRenderingContext2D,
@@ -49,22 +82,8 @@ export function drawAttackField(
 ) {
   for (const h of run.hazards) if (h.fired) drawWarning(ctx, h);
   ctx.save();
-  ctx.fillStyle = '#e5b6ffd4';
-  ctx.beginPath();
-  for (const cell of run.lightInk) {
-    const at = cellCenter(cell);
-    if (visible && !visible(at)) continue;
-    ctx.roundRect(at.x - cellSize / 2, at.y - cellSize / 2, cellSize, cellSize, 3);
-  }
-  ctx.fill();
-  ctx.fillStyle = '#5f287fdf';
-  ctx.beginPath();
-  for (const cell of run.darkInk) {
-    const at = cellCenter(cell);
-    if (visible && !visible(at)) continue;
-    ctx.roundRect(at.x - cellSize / 2 - 1, at.y - cellSize / 2 - 1, cellSize + 2, cellSize + 2, 4);
-  }
-  ctx.fill();
+  drawInkTrail(ctx, run.lightInk, '#e5b6ffd4', visible);
+  drawInkTrail(ctx, run.darkInk, '#5f287fdf', visible);
   for (const pool of run.inkPools) {
     ctx.lineWidth = 2 * pool.radius;
     ctx.lineCap = 'round';
@@ -220,7 +239,9 @@ function drawWarning(ctx: CanvasRenderingContext2D, h: Hazard) {
     ctx.save();
     ctx.rotate(angle);
     ctx.beginPath();
-    ctx.roundRect(-h.radius, -h.radius, len + 2 * h.radius, 2 * h.radius, h.radius);
+    ctx.arc(0, 0, h.radius, Math.PI / 2, -Math.PI / 2);
+    ctx.arc(len, 0, h.radius, -Math.PI / 2, Math.PI / 2);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);

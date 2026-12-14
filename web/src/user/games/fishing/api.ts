@@ -48,7 +48,7 @@ export async function startFishing(
 ): Promise<FishingStartResult> {
   const response = await gameRequest<unknown>('/api/games/fishing/batches', {
     method: 'POST',
-    json: { bait: intent.bait, count: intent.count },
+    json: { bait: intent.bait, count: intent.count, expected_price: intent.expectedPrice },
     idempotencyKey: intent.idempotencyKey,
     signal,
     expectedStatuses: [200, 202],

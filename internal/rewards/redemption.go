@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/antiabuse"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 )
 
@@ -66,7 +67,13 @@ func (s *Service) Redeem(ctx context.Context, user int64, key, code string) (Red
 		if attempts > 12 {
 			return antiabuse.RedemptionAttempt{}, ErrRate
 		}
-		result, err = s.redeemTx(ctx, tx, user, code, at)
+		// The abuse window starts on submission. A busy writer can delay
+		// admission past a campaign deadline, so decide eligibility now.
+		decisionAt, err := s.now()
+		if err != nil {
+			return antiabuse.RedemptionAttempt{}, err
+		}
+		result, err = s.redeemTx(ctx, tx, user, code, decisionAt)
 		if err != nil {
 			return antiabuse.RedemptionAttempt{}, err
 		}
@@ -118,6 +125,11 @@ func (s *Service) redeemTx(ctx context.Context, tx *sql.Tx, user int64, code str
 	if err != nil {
 		return redemptionResult{}, err
 	}
+	if c.Funding == fundingFund && c.EndsAt != nil && at >= *c.EndsAt && c.ReservedMilli != "0" {
+		if err = creditfund.ReleaseTx(ctx, tx, c.ID, at); err != nil {
+			return redemptionResult{}, err
+		}
+	}
 	var claimID int64
 	err = tx.QueryRowContext(ctx, "SELECT id FROM reward_claims WHERE campaign_id=? AND user_id=? AND status='success'", id, user).Scan(&claimID)
 	if err == nil {
@@ -130,7 +142,7 @@ func (s *Service) redeemTx(ctx context.Context, tx *sql.Tx, user int64, code str
 	if !c.Enabled || c.StartsAt != nil && at < *c.StartsAt || c.EndsAt != nil && at >= *c.EndsAt || c.Quota != nil && c.Claimed >= *c.Quota {
 		return redemptionResult{rejection: ErrUnavailable, campaign: id}, nil
 	}
-	f, err := loadFacts(ctx, tx, user, at, usesAssets(c.Conditions))
+	f, err := loadFacts(ctx, tx, user, at, c.Conditions)
 	if err != nil {
 		return redemptionResult{}, err
 	}
@@ -143,7 +155,7 @@ func (s *Service) redeemTx(ctx context.Context, tx *sql.Tx, user int64, code str
 		return redemptionResult{}, err
 	}
 	results, err := grant(ctx, tx, user, actor.Int64, at, c.Title, c.Rewards, "redemption_code", c.ID)
-	if errors.Is(err, ErrCapacity) {
+	if errors.Is(err, ErrCapacity) || errors.Is(err, creditfund.ErrInsufficient) {
 		if _, rollbackErr := tx.ExecContext(ctx, "ROLLBACK TO reward_bundle"); rollbackErr != nil {
 			return redemptionResult{}, rollbackErr
 		}

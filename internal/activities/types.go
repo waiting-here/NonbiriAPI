@@ -40,12 +40,6 @@ const (
 	ThursdayStateEnded              = "ended"
 	ThursdayStateConfigurationError = "configuration_error"
 
-	DirectionIncrease = "increase"
-	DirectionDecrease = "decrease"
-
-	// PoolDecreaseConfirmation is the exact dangerous-confirmation token.
-	PoolDecreaseConfirmation = "DECREASE"
-
 	SettlementBatchSize = 100
 )
 
@@ -216,14 +210,6 @@ type ThursdayNextMutation struct {
 	Entry            string
 	PerUserLimit     int
 	PumpsBP          PumpsBP
-}
-
-type PoolAdjustment struct {
-	Direction        string
-	Amount           string
-	Reason           string
-	ExpectedRevision int64
-	Confirmation     string
 }
 
 type PoolListQuery struct {

@@ -206,6 +206,22 @@ func TestBlackjackActualLedgerAllStakesAssetsAndReturns(t *testing.T) {
 						if err := (blackjackPort{}).Settle(f.ctx, f.tx, finish, f.finishMutation(input, "settled")); err != nil {
 							t.Fatal(err)
 						}
+						for asset, expected := range map[ledger.Asset]int64{ledger.General: cut, ledger.Game: 0} {
+							platform, e := ledger.CodedAssetAccount(f.ctx, f.tx, "platform", asset)
+							if e != nil || platform.Balance.Big().Int64() != expected {
+								t.Fatal("platform retained more than its cut", asset, platform.Balance.Decimal(), e)
+							}
+							external, e := ledger.CodedAssetAccount(f.ctx, f.tx, "external", asset)
+							// The test funds exactly one stake. Retiring both
+							// payment legs leaves only the issued gross return.
+							want := int64(0)
+							if asset == ledger.General {
+								want = -gross
+							}
+							if e != nil || external.Balance.Big().Int64() != want {
+								t.Fatal("clearing after stake retirement", asset, external.Balance.Decimal(), want, e)
+							}
+						}
 						for _, account := range []int64{finish.WelfareAccountID, finish.ThursdayAccountID} {
 							a, err := ledger.ReadAccount(f.ctx, f.tx, account)
 							if err != nil || a.Balance.Big().Int64() != cut {
@@ -229,7 +245,7 @@ func TestBlackjackActualLedgerAllStakesAssetsAndReturns(t *testing.T) {
 					if err := f.tx.QueryRow(`SELECT kind FROM credit_operations WHERE id=? AND source_type='blackjack_payment' AND source_id=?`, input.Meta.OperationID, input.ResourceID).Scan(&ledgerKind); err != nil {
 						t.Fatal(err)
 					}
-					if outcome == "refund" && ledgerKind != "blackjack_release" || outcome != "refund" && ledgerKind != "blackjack_settle" {
+					if outcome == "refund" && ledgerKind != "blackjack_release" || outcome != "refund" && ledgerKind != "blackjack_payout" {
 						t.Fatal("wrong ledger source")
 					}
 				})

@@ -176,11 +176,11 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
     state: params.get('ai_state') ?? '',
     actor_id: params.get('ai_actor') ?? '',
   };
-  const [filterDraft, setFilterDraft] = useState(filters);
+  const [actorDraft, setActorDraft] = useState(filters.actor_id);
   const [actorSeed, setActorSeed] = useState(filters.actor_id);
   if (actorSeed !== filters.actor_id) {
     setActorSeed(filters.actor_id);
-    setFilterDraft((old) => ({ ...old, actor_id: filters.actor_id }));
+    setActorDraft(filters.actor_id);
   }
   const [selected, setSelected] = useState(new Set<string>());
   const [cleanup, setCleanup] = useState<{ body: CleanupInput; count: string } | null>(null);
@@ -240,7 +240,7 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
   );
   const locked =
     operation.isPending || operation.outcome === 'unknown' || Boolean(operation.refreshError);
-  const commitFilters = (nextFilters = { ...filters, actor_id: filterDraft.actor_id }) => {
+  const commitFilters = (nextFilters: Partial<RequestFilters>) => {
     setSelected(new Set());
     pager.reset();
     setParams((previous) => {
@@ -358,9 +358,9 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
               query={query}
               ariaLabel={t('common.agent.requestFilters')}
               activeCount={Object.values(filters).filter(Boolean).length}
-              onSubmit={() => commitFilters()}
+              onSubmit={() => commitFilters({ actor_id: actorDraft })}
               onReset={() => {
-                setFilterDraft({ source: '', kind: '', state: '', actor_id: '' });
+                setActorDraft('');
                 setSelected(new Set());
                 setParams((previous) => {
                   const next = new URLSearchParams(previous);
@@ -384,10 +384,8 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
                       {...props}
                       inputMode="numeric"
                       placeholder={t('common.agent.actorPlaceholder')}
-                      value={filterDraft.actor_id}
-                      onChange={(event) =>
-                        setFilterDraft((old) => ({ ...old, actor_id: event.target.value }))
-                      }
+                      value={actorDraft}
+                      onChange={(event) => setActorDraft(event.target.value)}
                     />
                   )}
                 </Field>
@@ -399,10 +397,7 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
                       <select
                         {...props}
                         value={filters.source}
-                        onChange={(event) => {
-                          setFilterDraft((old) => ({ ...old, source: event.target.value }));
-                          commitFilters({ ...filters, source: event.target.value });
-                        }}
+                        onChange={(event) => commitFilters({ source: event.target.value })}
                       >
                         <option value="">{t('common.connections.all')}</option>
                         {Object.entries(sourceLabels).map(([value, label]) => (
@@ -418,10 +413,7 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
                       <select
                         {...props}
                         value={filters.state}
-                        onChange={(event) => {
-                          setFilterDraft((old) => ({ ...old, state: event.target.value }));
-                          commitFilters({ ...filters, state: event.target.value });
-                        }}
+                        onChange={(event) => commitFilters({ state: event.target.value })}
                       >
                         <option value="">{t('common.connections.all')}</option>
                         {[
@@ -455,10 +447,7 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
                       <select
                         {...props}
                         value={filters.kind}
-                        onChange={(event) => {
-                          setFilterDraft((old) => ({ ...old, kind: event.target.value }));
-                          commitFilters({ ...filters, kind: event.target.value });
-                        }}
+                        onChange={(event) => commitFilters({ kind: event.target.value })}
                       >
                         <option value="">{t('common.connections.all')}</option>
                         <option value="model">{t('common.agent.modelRequest')}</option>

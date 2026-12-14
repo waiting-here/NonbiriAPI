@@ -30,7 +30,7 @@ func (repository *Repository) GetUser(ctx context.Context, userID int64, request
 	}
 	var model string
 	record, err := scanCommon(tx.QueryRowContext(ctx,
-		`SELECT `+commonListColumns+`,l.model FROM request_logs l WHERE l.logical_request_id=? AND l.user_id=?`,
+		`SELECT `+userProjection.columns+` FROM request_logs l`+userProjection.join+`WHERE l.logical_request_id=? AND l.user_id=?`,
 		requestID, userID), &model)
 	if err != nil {
 		return nil, translateReadError(ctx, err)

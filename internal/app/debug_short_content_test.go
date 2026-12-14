@@ -70,7 +70,7 @@ FROM users u WHERE u.id=?`, f.userID).Scan(&events, &deductions, &banned, &reser
 				if err := json.Unmarshal(raw, &response); err != nil {
 					t.Fatal(err)
 				}
-				if status != http.StatusUnprocessableEntity || response.Error.Code != httperr.CodeDebugDryRunIntercepted || !strings.Contains(response.Error.Message, "2 < 20") || !strings.Contains(response.Error.Message, "no points were deducted") {
+				if status != http.StatusUnprocessableEntity || response.Error.Code != httperr.CodeDebugDryRunIntercepted || !strings.Contains(response.Error.Message, "2 < 20") || !strings.Contains(response.Error.Message, "未扣分，也未计入自动封禁次数") {
 					t.Fatalf("dry request=%d %s", status, raw)
 				}
 			}
@@ -91,7 +91,7 @@ FROM users u WHERE u.id=?`, f.userID).Scan(&events, &deductions, &banned, &reser
 				t.Fatal("missing dry traces", snapshot, err)
 			}
 			for _, trace := range snapshot.Traces {
-				if trace.CallerResult == nil || !strings.Contains(trace.CallerResult.Message, "2 < 20") || !strings.Contains(trace.CallerResult.Message, "no points were deducted") {
+				if trace.CallerResult == nil || !strings.Contains(trace.CallerResult.Message, "2 < 20") || !strings.Contains(trace.CallerResult.Message, "未扣分，也未计入自动封禁次数") {
 					t.Fatal("missing warning in debug trace", trace)
 				}
 			}

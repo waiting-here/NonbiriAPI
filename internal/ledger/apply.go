@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/big"
 	"sort"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 )
@@ -14,6 +15,13 @@ import (
 // accepted reservation must use ConsumeReserved so the domain remaining CAS,
 // global capacity and ledger operation cannot split.
 func Apply(ctx context.Context, tx *sql.Tx, plan Plan) (Result, error) {
+	return ApplyWithMutation(ctx, tx, plan, nil)
+}
+
+// ApplyWithMutation runs an immediate operation and its domain update under
+// the same savepoint. A replay returns the original result without repeating
+// the update. Delayed operations use ConsumeReserved.
+func ApplyWithMutation(ctx context.Context, tx *sql.Tx, plan Plan, mutate func() error) (Result, error) {
 	if err := validatePlan(plan); err != nil {
 		return Result{}, err
 	}
@@ -29,6 +37,11 @@ func Apply(ctx context.Context, tx *sql.Tx, plan Plan) (Result, error) {
 		if found {
 			result = existing
 			return nil
+		}
+		if mutate != nil {
+			if err := mutate(); err != nil {
+				return err
+			}
 		}
 		sequence, err := allocateImmediate(ctx, tx)
 		if err != nil {
@@ -290,9 +303,9 @@ func applyAtSequence(ctx context.Context, tx *sql.Tx, plan Plan, sequence int64)
 		account := accounts[entry.role.id]
 		updated, err := addAmounts(account.Balance, entry.delta)
 		if err != nil {
-			return Result{}, ErrInvariant
+			return Result{}, errors.Join(ErrInvariant, err)
 		}
-		if (account.Kind == AccountPool || account.Kind == AccountPlatform) && updated.Sign() < 0 {
+		if requiresBalance(account.Kind, account.Code) && updated.Sign() < 0 {
 			return Result{}, ErrInsufficientBalance
 		}
 		if _, required := plan.spec.requireNonnegative[account.ID]; required && updated.Sign() < 0 {
@@ -385,7 +398,7 @@ func validateConservation(kind Kind, entries []entrySpec) error {
 	if len(entries) == 1 || len(entries) > 255 {
 		return ErrInvalidPlan
 	}
-	if len(entries) == 0 && kind != KindAdminUserAdjustment && kind != KindAntiAbusePenalty && kind != KindAccountDeleteZero && kind != KindGachaThemeReward && kind != KindLakeCollectionReward {
+	if len(entries) == 0 && !operationRules[kind].allowNoPostings {
 		return ErrInvalidPlan
 	}
 	totals := assetTotals()
@@ -522,7 +535,25 @@ FROM credit_compaction WHERE id=1`, plan.spec.meta.OperationID, string(plan.spec
 	return Result{}, false, nil
 }
 
+const selectLedgerOperation = `
+SELECT id,ledger_seq,kind,source_type,source_id,source_seq,actor_user_id,
+ donation_credit_user_id,donation_credit_delta_sign,donation_credit_delta_mag,
+ donation_credit_after,reason,created_at,compacted
+FROM credit_operations`
+
 func loadResult(ctx context.Context, tx *sql.Tx, operationID string) (Result, error) {
+	result, err := scanLedgerOperation(tx.QueryRowContext(ctx, selectLedgerOperation+" WHERE id=?", operationID))
+	if err != nil {
+		return Result{}, err
+	}
+	results := []Result{result}
+	if err := loadLedgerEntries(ctx, tx, results); err != nil {
+		return Result{}, err
+	}
+	return results[0], nil
+}
+
+func scanLedgerOperation(row interface{ Scan(...any) error }) (Result, error) {
 	var (
 		result        Result
 		kind, typ     string
@@ -535,11 +566,7 @@ func loadResult(ctx context.Context, tx *sql.Tx, operationID string) (Result, er
 		reason        sql.NullString
 		compacted     bool
 	)
-	err := tx.QueryRowContext(ctx, `
-SELECT id,ledger_seq,kind,source_type,source_id,source_seq,actor_user_id,
- donation_credit_user_id,donation_credit_delta_sign,donation_credit_delta_mag,
- donation_credit_after,reason,created_at,compacted
-FROM credit_operations WHERE id=?`, operationID).Scan(
+	err := row.Scan(
 		&result.OperationID, &result.LedgerSeq, &kind, &typ, &result.SourceID, &sourceSeqRaw, &actor,
 		&donationUser, &donationSign, &donationMag, &donationAfter, &reason, &result.CreatedAt, &compacted)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -584,67 +611,91 @@ FROM credit_operations WHERE id=?`, operationID).Scan(
 	if !ok || string(wantType) != result.SourceType {
 		return Result{}, ErrInvariant
 	}
+	return result, nil
+}
 
+// Both normal replays and a recovery page use the same per-operation rules.
+// Entries are keyed by operation ID, whose order need not match ledger_seq.
+func loadLedgerEntries(ctx context.Context, tx *sql.Tx, results []Result) error {
+	if len(results) == 0 {
+		return nil
+	}
+	ids := make([]any, len(results))
+	byID := make(map[string]*Result, len(results))
+	for i := range results {
+		id := results[i].OperationID
+		ids[i] = id
+		byID[id] = &results[i]
+	}
 	rows, err := tx.QueryContext(ctx, `
-SELECT line_no,account_id,account_kind_snapshot,asset_type,delta_sign,delta_mag,balance_after_sign,balance_after_mag
-FROM credit_entries WHERE operation_id=? ORDER BY line_no`, operationID)
+SELECT operation_id,line_no,account_id,account_kind_snapshot,asset_type,delta_sign,delta_mag,balance_after_sign,balance_after_mag,
+CASE WHEN account_kind_snapshot='platform' AND balance_after_sign<0 THEN
+ (SELECT a.code FROM credit_accounts a WHERE a.id=credit_entries.account_id) END
+FROM credit_entries WHERE operation_id IN (?`+strings.Repeat(",?", len(ids)-1)+`) ORDER BY operation_id,line_no`, ids...)
 	if err != nil {
-		return Result{}, classifySQLError("load ledger entries", err)
+		return classifySQLError("load ledger entries", err)
 	}
 	defer rows.Close()
-	totals := assetTotals()
-	expectedLine := 0
 	for rows.Next() {
 		var (
-			entry     Entry
-			accountID sql.NullInt64
-			kind      string
-			deltaSign int
-			deltaMag  []byte
-			afterSign sql.NullInt64
-			afterMag  []byte
+			operationID string
+			entry       Entry
+			accountID   sql.NullInt64
+			kind        string
+			deltaSign   int
+			deltaMag    []byte
+			afterSign   sql.NullInt64
+			afterMag    []byte
+			code        sql.NullString
 		)
-		if err := rows.Scan(&entry.LineNo, &accountID, &kind, &entry.Asset, &deltaSign, &deltaMag, &afterSign, &afterMag); err != nil {
-			return Result{}, classifySQLError("scan ledger entry", err)
+		if err := rows.Scan(&operationID, &entry.LineNo, &accountID, &kind, &entry.Asset, &deltaSign, &deltaMag, &afterSign, &afterMag, &code); err != nil {
+			return classifySQLError("scan ledger entry", err)
 		}
-		if entry.LineNo != expectedLine {
-			return Result{}, ErrInvariant
+		result := byID[operationID]
+		if result == nil || entry.LineNo != len(result.Entries) {
+			return ErrInvariant
 		}
-		expectedLine++
+		var ok bool
 		entry.AccountKind, ok = parseAccountKind(kind)
 		if !ok || !entry.Asset.valid() {
-			return Result{}, ErrInvariant
+			return ErrInvariant
 		}
 		if accountID.Valid {
 			entry.AccountID = accountID.Int64
 		}
 		entry.Delta, err = amountFromParts(deltaSign, deltaMag)
 		if err != nil || !validAssetAmount(entry.Asset, entry.Delta) {
-			return Result{}, ErrInvariant
+			return ErrInvariant
 		}
 		if entry.AccountKind == AccountUser {
 			if afterSign.Valid || len(afterMag) != 0 {
-				return Result{}, ErrInvariant
+				return ErrInvariant
 			}
 		} else {
 			if !afterSign.Valid {
-				return Result{}, ErrInvariant
+				return ErrInvariant
 			}
 			value, decodeErr := amountFromParts(int(afterSign.Int64), afterMag)
-			if decodeErr != nil || !validAssetAmount(entry.Asset, value) || (entry.AccountKind == AccountPool || entry.AccountKind == AccountPlatform) && value.Sign() < 0 {
-				return Result{}, ErrInvariant
+			if decodeErr != nil || !validAssetAmount(entry.Asset, value) || requiresBalance(entry.AccountKind, code.String) && value.Sign() < 0 {
+				return ErrInvariant
 			}
 			entry.BalanceAfter = &value
 		}
-		total := totals[entry.Asset]
-		total.Add(total, entry.Delta.Big())
 		result.Entries = append(result.Entries, entry)
 	}
 	if err := rows.Err(); err != nil {
-		return Result{}, classifySQLError("iterate ledger entries", err)
+		return classifySQLError("iterate ledger entries", err)
 	}
-	if !conserved(totals) || len(result.Entries) == 1 || len(result.Entries) == 0 && result.Kind != KindAdminUserAdjustment && result.Kind != KindAntiAbusePenalty && result.Kind != KindAccountDeleteZero && result.Kind != KindGachaThemeReward && result.Kind != KindLakeCollectionReward {
-		return Result{}, ErrInvariant
+	for i := range results {
+		result := &results[i]
+		totals := assetTotals()
+		for _, entry := range result.Entries {
+			total := totals[entry.Asset]
+			total.Add(total, entry.Delta.Big())
+		}
+		if !conserved(totals) || len(result.Entries) == 1 || len(result.Entries) == 0 && !operationRules[result.Kind].allowNoPostings {
+			return ErrInvariant
+		}
 	}
-	return result, nil
+	return nil
 }

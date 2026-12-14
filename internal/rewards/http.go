@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/limitedactivities"
@@ -86,7 +87,10 @@ func RegisterRoutes(users limitedactivities.UserRouteRegistrar, admins limitedac
 			respond(w, nil, err)
 			return
 		}
-		out, e := s.list(r.Context(), p.UserID, query.Get("cursor"), query.Get("kind"))
+		out, e := s.list(r.Context(), p.UserID, campaignFilter{
+			cursor: query.Get("cursor"), kind: query.Get("kind"),
+			id: query.Get("campaign_id"), reserved: query.Get("reserved") == "1",
+		})
 		respond(w, out, e)
 	}); err != nil {
 		return err
@@ -192,7 +196,7 @@ func readCursor(r *http.Request) (string, error) {
 	return query.Get("cursor"), err
 }
 
-func readListQuery(r *http.Request, allowKind bool) (url.Values, error) {
+func readListQuery(r *http.Request, campaigns bool) (url.Values, error) {
 	if r.Body != nil {
 		b, err := io.ReadAll(io.LimitReader(r.Body, 1))
 		if err != nil || len(b) > 0 {
@@ -204,7 +208,26 @@ func readListQuery(r *http.Request, allowKind bool) (url.Values, error) {
 		return nil, ErrInvalid
 	}
 	for key, values := range query {
-		if len(values) != 1 || key != "cursor" && !(allowKind && key == "kind") {
+		if len(values) != 1 {
+			return nil, ErrInvalid
+		}
+		if key == "cursor" {
+			continue
+		}
+		if !campaigns {
+			return nil, ErrInvalid
+		}
+		switch key {
+		case "kind":
+		case "campaign_id":
+			if values[0] == "" {
+				return nil, ErrInvalid
+			}
+		case "reserved":
+			if values[0] != "0" && values[0] != "1" {
+				return nil, ErrInvalid
+			}
+		default:
 			return nil, ErrInvalid
 		}
 	}
@@ -242,6 +265,10 @@ func respond(w http.ResponseWriter, out any, err error) {
 	switch {
 	case errors.Is(err, ErrInvalid):
 		code, message = httperr.CodeInvalidRequest, "Check the reward settings."
+	case errors.Is(err, ErrPreviewChanged):
+		code, message = httperr.CodeRefreshRequired, "Review the current recipients and reward amount before sending."
+	case errors.Is(err, creditfund.ErrInsufficient):
+		code, message = httperr.CodeInsufficientCredits, "The reward fund does not have enough available credits."
 	case errors.Is(err, ErrConflict), errors.Is(err, idempotency.ErrConflict):
 		code, message = httperr.CodeConflict, "The code or configuration has changed."
 	case errors.Is(err, authz.ErrUnauthorized):

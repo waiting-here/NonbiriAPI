@@ -48,6 +48,10 @@ func (authorizer *roleFinalTxAuthorizer) AuthorizeFreshUser(ctx context.Context,
 	return authorizer.authorizeFresh(ctx, tx, userID, authz.ActorUserSession, authz.RoleUser)
 }
 
+func (authorizer *roleFinalTxAuthorizer) RecheckUserSession(ctx context.Context, tx *sql.Tx, userID int64) error {
+	return authorizer.authorize(ctx, tx, userID, authz.ActorUserSession, authz.RoleUser)
+}
+
 func (authorizer *roleFinalTxAuthorizer) AuthorizeFreshAdmin(ctx context.Context, tx *sql.Tx, userID int64) error {
 	return authorizer.authorizeFresh(ctx, tx, userID, authz.ActorAdminSession, authz.RoleAdministrator)
 }
@@ -480,7 +484,10 @@ func newLifecycleCoordinator(
 			RequestAdaptation:  forwardRuntime.adaptations,
 			Continuity:         authRuntime.IdentityContinuity(),
 			CharityRouting:     routingLifecycle,
-			Governance:         activityEngines,
+			Inactivity:         activityRetention(activityEngines.retainInactivity),
+			ImageActivity:      activityRetention(activityEngines.retainImages),
+			LakeNotes:          activityRetention(activityEngines.retainLakeNotes),
+			Gacha:              activityEngines.gacha,
 			Sessions:           lifecycleadapters.NewAuthSessionRetention(authRuntime),
 			RequestLogs:        lifecycleadapters.NewRequestLogRetention(logRepository),
 			Audits:             lifecycleadapters.NewAuditRetention(maintenanceRetention, announcementRepository, charityRoutingService, lifecycleadapters.NewStewardPermissionRetention(store.DB())),

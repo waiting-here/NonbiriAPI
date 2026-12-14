@@ -68,7 +68,7 @@ export function useConnectionOperation(
           );
         } else if (result.kind === 'discovery_source' || result.kind === 'source_refresh') {
           storeConfirmedResource(client, [...root, 'source', result.source.id], result.source);
-        } else if (result.kind === 'endpoint') {
+        } else if (result.kind === 'endpoint' || result.kind === 'setup') {
           storeConfirmedResource(
             client,
             coreKeys.endpoint(accountId, result.endpoint.id),
@@ -76,10 +76,11 @@ export function useConnectionOperation(
           );
         } else if (result.kind === 'model' || result.kind === 'binding') {
           storeConfirmedResource(client, coreKeys.model(accountId, result.model.id), result.model);
-        } else if (result.kind === 'key') {
+        }
+        if (result.kind === 'key' || result.kind === 'setup') {
           storeConfirmedResource(
             client,
-            coreKeys.focusedEndpointKey(accountId, result.endpointId, result.keyId),
+            coreKeys.focusedEndpointKey(accountId, result.key.endpoint_id, result.key.id),
             result.key,
           );
         }

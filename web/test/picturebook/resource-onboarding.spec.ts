@@ -94,7 +94,7 @@ async function newService(page: Page, name: string, recoverLost = false) {
     url: fixture().upstream_url + '/v1',
     secret: fixture().private_markers[0],
   });
-  await submitService(panel, 'en', recoverLost);
+  await submitService(panel);
   const { endpoint, key } = await readService(page, name);
   expect(key.discovery_source_id).toBeTruthy();
   resources.set(page, {
@@ -209,9 +209,7 @@ async function associateSource(page: Page) {
   expect((await refreshing).status()).toBe(202);
 }
 async function manual(page: Page, upstream: string, prefix: string, locale: Locale = 'en') {
-  const c = connectionCopy(locale),
-    meta = resources.get(page)!;
-  const core = (locale === 'zh' ? zh : en).user.core;
+  const { core, models: modelUI } = (locale === 'zh' ? zh : en).user;
   const setup = page.locator('.service-key-models');
   const labels = servicesCopy(locale);
   await setup.getByRole('tab', { name: labels.manualModels, exact: true }).click();
@@ -233,12 +231,13 @@ async function manual(page: Page, upstream: string, prefix: string, locale: Loca
     .toBe('');
   await list.getByRole('button', { name: labels.chooseManualModels, exact: true }).click();
   await list.getByRole('checkbox', { name: upstream, exact: true }).check();
-  const row = page.locator('details').filter({
-    has: page
-      .locator(':scope > summary strong')
-      .filter({ hasText: new RegExp('^' + upstream + '$') }),
-  });
-  await row.getByRole('checkbox', { name: meta.name + ' · ' + upstream, exact: true }).check();
+  const row = page.locator(
+    `.connection-model-batch .connection-model-row[aria-label="${upstream}"]`,
+  );
+  await row.getByLabel(modelUI.callName, { exact: true }).fill(prefix + '/' + upstream);
+  if ((await row.locator('details').first().getAttribute('open')) === null) {
+    await row.locator('summary').first().click();
+  }
   await row
     .getByRole('group', { name: sharedCopy(locale).nativeServices.title, exact: true })
     .getByRole('checkbox', { name: sharedCopy(locale).modelTypes.chat_completions, exact: true })
@@ -247,7 +246,6 @@ async function manual(page: Page, upstream: string, prefix: string, locale: Loca
     .getByRole('group', { name: sharedCopy(locale).nativeServices.title, exact: true })
     .getByRole('checkbox', { name: sharedCopy(locale).modelTypes.responses, exact: true })
     .check();
-  await row.getByLabel(c.provider, { exact: true }).fill(prefix);
   await row
     .getByRole('group', { name: sharedCopy(locale).modelTypes.title, exact: true })
     .getByRole('checkbox', { name: sharedCopy(locale).modelTypes.chat_completions, exact: true })
@@ -513,7 +511,7 @@ test('existing resources support empty and failed discovery plus manual setup in
   }
 });
 
-test('same call names require only an actual collision choice and retain existing routing settings', async ({
+test('an explicit choice attaches a duplicate name to existing routes and a new name stays separate', async ({
   browser,
 }) => {
   const user = await context(browser),
@@ -535,22 +533,14 @@ test('same call names require only an actual collision choice and retain existin
     await open(page);
     await existing(page, name);
     const row = await manual(page, 'chat', prefix);
-    await connect(page).click();
-    await expect(
-      row.getByRole('button', { name: connectionCopy('en').existingModel, exact: true }),
-    ).toBeVisible();
+    const attach = row.getByRole('radio', { name: en.user.models.attachExisting });
+    await expect(attach).toBeVisible();
+    await expect(row.getByLabel(en.user.models.callName, { exact: true })).toHaveValue(
+      prefix + '/chat',
+    );
     expect(await models(user, prefix)).toHaveLength(1);
-    await row
-      .getByRole('button', { name: connectionCopy('en').existingModel, exact: true })
-      .click();
-    await row.getByRole('searchbox').fill(prefix + '/chat');
-    await row.getByRole('button', { name: connectionCopy('en').search, exact: true }).click();
-    await row
-      .getByRole('table', { name: connectionCopy('en').existingModel, exact: true })
-      .getByRole('row')
-      .filter({ has: page.getByText(prefix + '/chat', { exact: true }) })
-      .getByRole('button', { name: connectionCopy('en').select, exact: true })
-      .click();
+    await row.getByText(en.user.models.attachExisting, { exact: true }).click();
+    await expect(attach).toBeChecked();
     await connect(page).click();
     await expect(page.getByText(connectionCopy('en').mappingSaved, { exact: true })).toBeVisible();
     const saved = (await models(user, prefix))[0];
@@ -565,12 +555,25 @@ test('same call names require only an actual collision choice and retain existin
     await open(page);
     await existing(page, name);
     const renamed = await manual(page, 'another-upstream', prefix);
-    await renamed.getByLabel(connectionCopy('en').model, { exact: true }).fill('chat');
-    await connect(page).click();
-    await renamed.getByLabel(connectionCopy('en').model, { exact: true }).fill('other-chat');
+    const callName = renamed.getByLabel(en.user.models.callName, { exact: true });
+    await callName.fill(prefix + '/chat');
+    await expect(renamed.getByRole('radio', { name: en.user.models.attachExisting })).toBeVisible();
+    await expect(callName).toHaveValue(prefix + '/chat');
+    await callName.fill(prefix + '/other-chat');
     await connect(page).click();
     await expect(page.getByText(connectionCopy('en').mappingSaved, { exact: true })).toBeVisible();
-    expect(await models(user, prefix)).toHaveLength(2);
+    const separated = await models(user, prefix);
+    expect(separated).toHaveLength(2);
+    expect(separated).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: previous.id,
+          full_name: prefix + '/chat',
+          binding_count: '1',
+        }),
+        expect.objectContaining({ full_name: prefix + '/other-chat', binding_count: '1' }),
+      ]),
+    );
     await screenshot(page, 'resources-collision-rename-en.png');
   } finally {
     await user.close();
@@ -591,6 +594,7 @@ test('lost responses for every creation stage reconcile committed real resources
       if (
         request.method() !== 'POST' ||
         !(
+          path === '/api/connections/setup' ||
           path === '/api/connections' ||
           /^\/api\/connections\/\d+\/(credentials|discovery-sources)$/.test(path) ||
           /^\/api\/discovery-sources\/\d+\/refresh$/.test(path) ||
@@ -635,10 +639,7 @@ test('lost responses for every creation stage reconcile committed real resources
     const meta = resources.get(page)!;
     expect([...counts.keys()].sort()).toEqual(
       [
-        '/api/connections',
-        '/api/connections/' + meta.connectionId + '/credentials',
-        '/api/endpoints',
-        '/api/endpoints/' + meta.endpointId + '/keys',
+        '/api/connections/setup',
         '/api/endpoints/' + meta.endpointId + '/keys/' + meta.keyId + '/models/refresh',
         '/api/endpoints/' + meta.endpointId + '/keys/' + meta.keyId + '/models/manual',
         '/api/models',
@@ -699,7 +700,7 @@ test('partial completion keeps finished models and retries only the unfinished c
   }
 });
 
-test('stopping an in-flight step keeps a committed resource for explicit continuation and ignores its late reply', async ({
+test('closing multi-key setup keeps the saved entry and stops before either secret is sent', async ({
   browser,
 }) => {
   const user = await context(browser),
@@ -711,7 +712,8 @@ test('stopping an in-flight step keeps a committed resource for explicit continu
       const path = new URL(request.url()).pathname;
       if (
         request.method() === 'POST' &&
-        (path === '/api/connections' ||
+        (path === '/api/connections/setup' ||
+          path === '/api/connections' ||
           path === '/api/endpoints' ||
           /^\/api\/connections\/\d+\/credentials$/.test(path) ||
           /^\/api\/endpoints\/\d+\/keys$/.test(path))
@@ -744,6 +746,12 @@ test('stopping an in-flight step keeps a committed resource for explicit continu
       url: fixture().upstream_url + '/v1',
       secret: fixture().private_markers[0],
     });
+    await panel
+      .getByRole('button', { name: servicesCopy('en').addAnotherKey, exact: true })
+      .click();
+    await panel
+      .getByLabel(servicesCopy('en').additionalKey.replace('{{number}}', '2'), { exact: true })
+      .fill('synthetic-second-key');
     await panel.getByRole('button', { name: servicesCopy('en').addAndFetch, exact: true }).click();
     const endpointId = await saved;
     const keysPath = '/api/endpoints/' + endpointId + '/keys';
@@ -780,7 +788,9 @@ test('stopping an in-flight step keeps a committed resource for explicit continu
       (response) =>
         response.request().method() === 'POST' && new URL(response.url()).pathname === keysPath,
     );
-    await form.getByRole('button', { name: servicesCopy('en').addKeyAndFetch, exact: true }).click();
+    await form
+      .getByRole('button', { name: servicesCopy('en').addKeyAndFetch, exact: true })
+      .click();
     const receipt = await authorized;
     expect(receipt.status()).toBe(201);
     const { id, credential_id } = await receipt.json();

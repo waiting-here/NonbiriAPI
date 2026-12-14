@@ -31,7 +31,7 @@ export async function renderEncore(
     disposed = false;
   const paint = () => {
     const motion = !preference?.matches;
-    scene.paint(elapsed, motion ? blinkAt(elapsed) : 0, motion);
+    scene.paint(elapsed, motion ? blinkAt(elapsed, id) : 0, motion);
   };
   const measure = () => {
     if (disposed) return;

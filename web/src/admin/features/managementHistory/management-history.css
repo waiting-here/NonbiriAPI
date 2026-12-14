@@ -1,3 +1,149 @@
+.management-history .nb-filter__row,
+.management-history__dates,
+.management-history__ids {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nb-space-3);
+}
+.management-history .nb-filter .nb-filter__row .nb-filter__search > .nb-field--filter {
+  max-inline-size: none;
+}
+.management-history .nb-filter__actions {
+  grid-column: 1 / -1;
+}
+.management-history .nb-filter__row .nb-filter__actions {
+  grid-row: auto;
+}
+.management-history__refine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-2) var(--nb-space-4);
+  border-top: 1px solid var(--nb-color-border);
+  padding-block-start: var(--nb-space-2);
+}
+.management-history__refine details {
+  min-width: 0;
+}
+.management-history__references summary,
+.management-history__refine summary {
+  cursor: pointer;
+  color: var(--nb-color-accent);
+  font-weight: var(--nb-font-weight-semibold);
+  padding-block: var(--nb-space-2);
+}
+.management-history__refine summary span {
+  font-weight: normal;
+  margin-inline-start: var(--nb-space-2);
+}
+.management-history__applied {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2) var(--nb-space-4);
+  overflow-wrap: anywhere;
+}
+.management-history__refine details[open] {
+  width: 100%;
+}
+.management-history__extra {
+  display: grid;
+  gap: var(--nb-space-2);
+  padding-block-start: var(--nb-space-1);
+}
+.management-history__zone {
+  font-size: var(--nb-font-size-sm);
+}
+.management-history__detail {
+  display: grid;
+  gap: var(--nb-space-4);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  scroll-margin-top: var(--nb-space-5);
+}
+.management-history__toolbar,
+.management-history__subject,
+.management-history__byline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2) var(--nb-space-3);
+}
+.management-history__toolbar {
+  justify-content: space-between;
+}
+.management-history__toolbar .nb-tabs {
+  max-width: 100%;
+}
+.management-history__group-help {
+  margin-block: var(--nb-space-2) 0;
+}
+.management-history__overview,
+.management-history__outcome {
+  display: grid;
+  justify-items: start;
+  gap: var(--nb-space-2);
+}
+.management-history__byline {
+  color: var(--nb-color-text-muted);
+}
+.management-history__subject {
+  font-size: var(--nb-font-size-lg);
+  font-weight: var(--nb-font-weight-semibold);
+}
+.management-history__overview {
+  font-size: var(--nb-font-size-sm);
+}
+.management-history__references {
+  width: 100%;
+  border-top: 1px solid var(--nb-color-border);
+}
+.management-history__references .management-history__facts {
+  margin: 0;
+  grid-template-columns: minmax(auto, 35%) minmax(0, 1fr);
+}
+.management-history__references dd {
+  font-family: var(--nb-font-mono);
+}
+.management-history__detail .nb-table {
+  table-layout: fixed;
+}
+.management-history__detail :is(td, th)[data-column='changes'] {
+  width: 50%;
+}
+.management-history__detail :is(td, th)[data-column='target'] {
+  width: 31%;
+}
+@container nb-filter (width >= 60rem) {
+  .management-history .nb-filter__row {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.1fr) auto;
+  }
+  .management-history .nb-filter__actions {
+    grid-column: auto;
+  }
+}
+@container nb-filter (width >= 45rem) {
+  .management-history__ids {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container nb-filter (width < 33rem) {
+  .management-history__dates,
+  .management-history__ids {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .management-history .nb-filter__search > :is(:first-child, :nth-child(4)) {
+    grid-column: 1 / -1;
+  }
+  .management-history .nb-filter__actions > button {
+    flex: 1;
+  }
+}
+@media (width < 48rem) {
+  .management-history__detail :is(td, th)[data-column] {
+    width: auto;
+  }
+}
+
 .management-history__filter-help {
   grid-column: 1 / -1;
   margin: 0;
@@ -23,8 +169,14 @@
 .management-history__facts dt {
   color: var(--nb-color-text-muted);
 }
+.management-history__entry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+}
 .management-history__target-kind {
   display: block;
+  overflow-wrap: anywhere;
 }
 .management-history__object-name {
   overflow-wrap: anywhere;

@@ -83,15 +83,17 @@ func TestCallerKeyMiddlewareExactBearerAndLifecycleRecheck(t *testing.T) {
 }
 
 func TestCallerKeyPlatformErrorUsesAccountLanguage(t *testing.T) {
-	for _, tc := range []struct{ saved, header, want string }{
-		{"zh", "en", "zh"}, {"en", "zh", "en"}, {"", "en;q=0.3,zh-CN;q=0.9", "zh"}, {"", "", "en"},
+	for _, tc := range []struct{ saved, header, observed, want string }{
+		{"zh", "en", "en", "zh"}, {"en", "zh", "zh", "en"},
+		{"", "en;q=0.3,zh-CN;q=0.9", "en", "zh"}, {"", "en-GB", "zh", "en"},
+		{"", "", "", "zh"}, {"", "fr,zh;q=0", "en", "en"},
 	} {
 		t.Run(tc.saved+"/"+tc.header, func(t *testing.T) {
 			lifecycle, err := lifecyclegate.New(lifecyclegate.Config{MaxUsers: 4})
 			if err != nil {
 				t.Fatal(err)
 			}
-			resolver := &fakeCallerKeyResolver{identity: resources.CallerIdentity{UserID: 9, Generation: 3, Language: tc.saved}}
+			resolver := &fakeCallerKeyResolver{identity: resources.CallerIdentity{UserID: 9, Generation: 3, Language: tc.saved, ForegroundLanguage: tc.observed}}
 			middleware, err := NewCallerKeyMiddleware(resolver, lifecycle)
 			if err != nil {
 				t.Fatal(err)

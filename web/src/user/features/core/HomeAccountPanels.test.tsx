@@ -197,7 +197,7 @@ describe('home independent capability states', () => {
     const gameButton = await within(card('Game-credit check-in')).findByRole('button', {
       name: 'Check in',
     });
-    expect(screen.queryByText(/Choose one check-in each site day/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Choose general or game credits each day/)).not.toBeInTheDocument();
     await view.user.click(gameButton);
     await waitFor(() =>
       expect(within(card('Game-credit check-in')).getByText('Claimed today')).toBeVisible(),
@@ -238,7 +238,9 @@ describe('home independent capability states', () => {
       games: { state: 'available', load: async () => [] },
       announcements: { state: 'available', load: async () => homeAnnouncementPage() },
     });
-    expect(await screen.findByRole('note')).toHaveTextContent('Choose one check-in each site day');
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      'Choose general or game credits each day. The choice resets at site midnight.',
+    );
     expect(screen.getByRole('heading', { name: 'General-credit check-in' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Game-credit check-in' })).toBeVisible();
   });
@@ -284,7 +286,9 @@ describe('home independent capability states', () => {
       screen.getByRole('heading', { name: title }).closest('section')!;
     const generalCard = card('General-credit check-in');
     const gameCard = card('Game-credit check-in');
-    expect(await screen.findByRole('note')).toHaveTextContent('Choose one check-in each site day');
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      'Choose general or game credits each day. The choice resets at site midnight.',
+    );
     await view.user.click(await within(generalCard).findByRole('button', { name: 'Check in' }));
 
     await waitFor(() => {
@@ -642,7 +646,9 @@ describe('home independent capability states', () => {
 
     expect(await screen.findByText(/Checked in: awarded 2 credits/)).toBeVisible();
     expect(
-      screen.getByText(/Check-in succeeded, but the latest status could not be refreshed/),
+      screen.getByText(
+        /Check-in succeeded, but the balance didn.t refresh. Reload to see it without checking in again/,
+      ),
     ).toBeVisible();
     expect(submit).toHaveBeenCalledTimes(1);
     expect(load).toHaveBeenCalledTimes(2);
@@ -650,7 +656,9 @@ describe('home independent capability states', () => {
     await rendered.user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() =>
       expect(
-        screen.queryByText(/Check-in succeeded, but the latest status could not be refreshed/),
+        screen.queryByText(
+          /Check-in succeeded, but the balance didn.t refresh. Reload to see it without checking in again/,
+        ),
       ).not.toBeInTheDocument(),
     );
     expect(screen.getByText(/Checked in: awarded 2 credits/)).toBeVisible();
@@ -1138,7 +1146,9 @@ describe('account deletion confirmation', () => {
       within(dialog).getByRole('button', { name: 'Permanently delete account' }),
     );
 
-    expect(await screen.findByText(/deletion response was unknown/i)).toBeVisible();
+    expect(
+      await screen.findByText(/couldn't confirm whether the account was deleted/i),
+    ).toBeVisible();
     expect(deleteAccount).toHaveBeenCalledTimes(1);
     expect(readAccountAuthority).not.toHaveBeenCalled();
     expect(document.cookie).not.toContain('unknown_delete_token');
@@ -1178,9 +1188,7 @@ describe('account deletion confirmation', () => {
       user: { id: '1', username: 'account-1', level: 2, effective_level: 2 },
     });
 
-    expect(
-      await screen.findByText(/verify your Discord identity again to create a new export/i),
-    ).toBeVisible();
+    expect(await screen.findByText(/verify with Discord and start a new export/i)).toBeVisible();
     expect(exportAccount).toHaveBeenCalledTimes(1);
     expect(exportAccount).toHaveBeenCalledWith({
       accountId: '1',

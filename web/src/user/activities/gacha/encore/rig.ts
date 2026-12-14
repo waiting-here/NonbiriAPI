@@ -1,4 +1,5 @@
 import type { EncoreCard } from './layers';
+import { performanceAt } from '../sweet-hide-and-seek/performance';
 
 type Point = readonly [number, number];
 type Matrix = readonly [number, number, number, number, number, number];
@@ -205,13 +206,16 @@ export function bindEncorePoint(id: EncoreCard, x: number, y: number, body = tru
   const binding: RigBinding = {
     source: p,
     rise: smooth((rig.waist[1] - y) / (rig.waist[1] - rig.neck[1])),
-    head: smooth((rig.neck[1] + 22 - y) / 44),
+    head:
+      smooth((rig.neck[1] + 22 - y) / 44) * (1 - smooth((Math.abs(x - rig.neck[0]) - 168) / 160)),
     arm: -1,
     armWeight: 0,
     lower: 0,
     hand: 0,
     fixed: false,
   };
+  // Let the hair taper into the unchanged microphone and the hand around its stem.
+  if (id === 'u-gemini') binding.head *= 1 - smooth((x - 570) / 74) * smooth((y - 174) / 60);
   if (!body) return binding;
   // Painted supports are rigid. Grip and stool-contact regions include the entire hand.
   binding.fixed =
@@ -229,7 +233,10 @@ export function bindEncorePoint(id: EncoreCard, x: number, y: number, body = tru
         segmentDistance(p, v, a.polygon[(index + 1) % a.polygon.length]),
       ),
     );
-    const weight = smooth(((inside ? edge : -edge) + 20) / 24);
+    // The free hand sweeps past the skirt. Spread the return to its resting
+    // silhouette over several triangles, without moving the fingertip seam.
+    const free = a.end === 'free';
+    const weight = smooth(((inside ? edge : -edge) + (free ? 33 : 20)) / (free ? 38 : 24));
     if (weight === 0) continue;
     binding.arm = i;
     binding.armWeight = weight;
@@ -284,12 +291,15 @@ export function encorePoseAt(id: EncoreCard, time: number) {
   const rig = encoreRigs[id];
   const phase = (((time / rig.period) % 1) + 1) % 1;
   const breath = phase < 0.36 ? smooth(phase / 0.36) : 1 - smooth((phase - 0.36) / 0.64);
-  const lift = 3.1 * breath * (1 + 0.1 * Math.sin((time * tau) / 47.3));
+  const reply = performanceAt(id, time);
+  // GLM bows from the shoulders on the stool. The two standing poses stay lighter.
+  const shoulderDip = reply.y * (id === 'u-glm' ? 0.62 : 0.35);
+  const lift = 3.1 * breath * (1 + 0.1 * Math.sin((time * tau) / 47.3)) - shoulderDip;
   const expand = 0.0065 * breath;
-  const drift = 0.7 * wave(time, 17.1);
-  const headAngle = 0.0032 * wave(time, 11.9);
-  const headX = drift + 0.8 * wave(time, 13.7),
-    headY = -lift;
+  const drift = 0.7 * wave(time, 17.1) + reply.x * 0.36;
+  const headAngle = 0.0032 * wave(time, 11.9) + reply.angle;
+  const headX = drift + 0.8 * wave(time, 13.7) + reply.x * 0.64,
+    headY = -lift + reply.y - shoulderDip;
   const c = Math.cos(headAngle),
     s = Math.sin(headAngle),
     [nx, ny] = rig.neck;
@@ -302,8 +312,9 @@ export function encorePoseAt(id: EncoreCard, time: number) {
     const shoulder = torso(a.shoulder);
     let elbow: Point, wrist: Point;
     if (a.end === 'free') {
-      const upper = 0.006 * wave(time, 8.7),
-        lower = 0.009 * wave(time, 10.9, -0.7);
+      // Gemini acknowledges the audience with her free arm. The wrist settles last.
+      const upper = 0.006 * wave(time, 8.7) + reply.angle * 0.22,
+        lower = 0.009 * wave(time, 10.9, -0.7) + performanceAt(id, time - 0.18).angle * 0.19;
       const rotate = (p: Point, origin: Point, angle: number): Point => [
         origin[0] + (p[0] - origin[0]) * Math.cos(angle) - (p[1] - origin[1]) * Math.sin(angle),
         origin[1] + (p[0] - origin[0]) * Math.sin(angle) + (p[1] - origin[1]) * Math.cos(angle),
@@ -329,7 +340,7 @@ export function encorePoseAt(id: EncoreCard, time: number) {
       index: i,
     };
   });
-  return { id, rig, lift, expand, drift, head, arms };
+  return { id, rig, lift, expand, drift, head, arms, lids: reply.lids };
 }
 export function posedEncorePoint(
   binding: RigBinding,

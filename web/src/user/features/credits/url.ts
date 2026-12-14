@@ -320,17 +320,14 @@ export function useCreditHistoryUrl(scopeReset = false): CreditHistoryUrlControl
     (draft: CreditHistoryFilterDraft): boolean => {
       if (!validDraft(draft)) return false;
       updateSearch((current) => ({
+        // Merge only the edited fields with the latest URL, even during a pending navigation.
+        // An explicit undefined clears that field.
         ...valuesFromState(current),
+        asset_type: current.filter.asset_type ?? 'all',
+        ...draft,
         page: DEFAULT_PAGE,
-        pageSize: current.filter.page_size,
         includePage: true,
-        includePageSize: true,
         anchor: undefined,
-        from: draft.from,
-        to: draft.to,
-        asset_type: draft.asset_type,
-        category: draft.category,
-        direction: draft.direction,
       }));
       return true;
     },

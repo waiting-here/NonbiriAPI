@@ -14,7 +14,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/fatfish/engine"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
 )
 
 func TestOfflineUpgradeDiscardsOnlyUnpublishedFatFishDrafts(t *testing.T) {

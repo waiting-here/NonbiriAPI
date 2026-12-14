@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/host"
@@ -117,5 +118,62 @@ func TestCharityPreferenceIsIndependentAndIdempotent(t *testing.T) {
 	}
 	if conflict := patch(`{"charity_profile_public":false}`, profileIdempotencyKey); conflict.Code != http.StatusConflict {
 		t.Fatal("changed replay accepted", conflict.Code)
+	}
+}
+
+func TestForegroundLanguageOrderingAccountAndSession(t *testing.T) {
+	f := newRuntimeFixture(t, nil)
+	first := loginUser(t, f, "foreground-first", "")
+	account := "1"
+	probe := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodHead, "https://user.example/api/me/foreground-language", "", []*http.Cookie{first}, nil)
+	if probe.Code != http.StatusNoContent || probe.Body.Len() != 0 || probe.Header().Get("Set-Cookie") != "" || probe.Header().Get("X-Server-Time-Ms") != strconv.FormatInt(f.clock.Now().UnixMilli(), 10) {
+		t.Fatal("foreground clock probe", probe.Code, probe.Header())
+	}
+	var count int
+	if err := f.store.ReadDB().QueryRow(`SELECT COUNT(*) FROM user_foreground_languages`).Scan(&count); err != nil || count != 0 {
+		t.Fatal("clock probe created observation", count, err)
+	}
+	observe := func(cookie *http.Cookie, account, lang string, at int64) int {
+		data, err := json.Marshal(map[string]any{"user_id": account, "lang": lang, "observed_at_ms": at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodPut, "https://user.example/api/me/foreground-language", string(data), []*http.Cookie{cookie}, map[string]string{"Content-Type": "application/json"})
+		if response.Header().Get("Set-Cookie") != "" {
+			t.Fatal("observation reinstalled session cookie")
+		}
+		return response.Code
+	}
+	if got := observe(first, account, "zh", 1000); got != 204 {
+		t.Fatal("first observation", got)
+	}
+	second := loginUser(t, f, "foreground-second", "")
+	if got := observe(second, account, "en", 2000); got != 204 {
+		t.Fatal("second device", got)
+	}
+	if got := observe(second, account, "zh", 1000); got != 204 {
+		t.Fatal("delayed observation", got)
+	}
+	if got := observe(first, account, "zh", 3000); got != 401 {
+		t.Fatal("retired session", got)
+	}
+	if got := observe(second, "2", "zh", 3000); got != 409 {
+		t.Fatal("switched account", got)
+	}
+	if got := observe(second, account, "fr", 3000); got != 400 {
+		t.Fatal("unsupported display", got)
+	}
+	refresh := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodGet, "https://user.example/api/session", "", []*http.Cookie{second}, map[string]string{"Accept-Language": "zh-CN"})
+	if refresh.Code != 200 || refresh.Header().Get("X-Server-Time-Ms") != strconv.FormatInt(f.clock.Now().UnixMilli(), 10) {
+		t.Fatal("missing server clock", refresh.Code)
+	}
+	patch := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodPatch, "https://user.example/api/me", `{"lang":"en"}`, []*http.Cookie{second}, map[string]string{"Content-Type": "application/json", "Idempotency-Key": profileIdempotencyKey, "X-Expected-User-ID": "2"})
+	if patch.Code != 409 || patch.Header().Get("Set-Cookie") != "" {
+		t.Fatal("cross-account explicit choice", patch.Code, patch.Header())
+	}
+	var explicit, display string
+	var at int64
+	if err := f.store.ReadDB().QueryRow(`SELECT u.lang,f.lang,f.observed_at_ms FROM users u JOIN user_foreground_languages f ON f.user_id=u.id WHERE u.id=1`).Scan(&explicit, &display, &at); err != nil || explicit != "" || display != "en" || at != 2000 {
+		t.Fatal("background refresh, rejected write or late display changed state", explicit, display, at, err)
 	}
 }

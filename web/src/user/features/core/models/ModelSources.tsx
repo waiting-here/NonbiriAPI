@@ -1,3 +1,4 @@
+import { SourcePath } from './RoutePreview';
 import { defaultModelBindingServices } from '@shared/connections';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
@@ -17,7 +18,7 @@ import { useCoreCopy } from '../copy';
 import { getBindingCandidatesPage } from '../pageApi';
 import { applyBindingsResponse, coreKeys, useBindings } from '../queries';
 import { isConflict, isOutcomeUnknown } from '../request';
-import { resourceStatus } from '../resourceOperation';
+import { resourceStatus, type ResourceStatus } from '../resourceOperation';
 import { bindingDraftReducer, initialBindingDraftState } from '../stateMachines';
 import type {
   Binding,
@@ -29,7 +30,7 @@ import type {
 import { useModelText } from './copy';
 import { PersonalBindingPicker } from './PersonalBindingPicker';
 import { useModelSourceVisit } from './modelSourceVisit';
-import { boundIdentities, candidateIdentity } from './bindingIdentity';
+import { boundIdentities, candidateIdentity, matchesBindingReceipt } from './bindingIdentity';
 import { useBindingCopy } from './bindingCopy';
 
 import { asNotice, isAccessLoss, type VisibleOutcome } from './feedback';
@@ -91,6 +92,7 @@ function BindingSelector({
 
   type Intent = { revision: string; selections: BindingSelection[] };
   const retryAllowed = useRef(false);
+  const [bindingChanged, setBindingChanged] = useState(false);
   const publish = (response: BindingsResponse, intent: Intent) => {
     applyBindingsResponse(queryClient, accountId, model.id, response);
     const bound = boundIdentities(response.bindings);
@@ -144,8 +146,9 @@ function BindingSelector({
     },
     async (intent, error, context) => {
       retryAllowed.current = false;
+      let status: ResourceStatus | undefined;
       if (error && isOutcomeUnknown(error) && context.operationKey) {
-        const status = await resourceStatus(context.operationKey, context.signal);
+        status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
         retryAllowed.current = status.status === 'not_recorded';
       }
@@ -159,10 +162,16 @@ function BindingSelector({
         queryClient.invalidateQueries({ queryKey: coreKeys.candidatesRoot(accountId, model.id) }),
       ]);
       context.assertCurrent();
-      const bound = boundIdentities(response.bindings);
-      const confirmed = intent.selections.every((item) => bound.has(candidateIdentity(item)));
-      if (!error || confirmed) context.commit(() => publish(response, intent));
-      if (error && confirmed) return { operationConfirmed: true };
+      if (!error) {
+        context.commit(() => publish(response, intent));
+      } else if (matchesBindingReceipt(status, model.id, intent.selections, response.bindings)) {
+        context.commit(() => publish(response, intent));
+        return { operationConfirmed: true };
+      } else if (status?.status === 'recorded') {
+        // This write finished but was edited or removed. Let the user resolve
+        // the conflict without replaying an already committed operation.
+        context.commit(() => setBindingChanged(true));
+      }
     },
     ['user', 'core'],
     {
@@ -177,10 +186,14 @@ function BindingSelector({
       },
     },
   );
-  const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
-  const operationStatus = operation.outcome === 'failed' ? 'error' : operation.outcome;
+  const operationStatus = bindingChanged
+    ? 'conflict'
+    : operation.outcome === 'failed'
+      ? 'error'
+      : operation.outcome;
+  const replayAttempt = operationStatus === 'unknown' ? (operation.variables ?? null) : null;
   const reconcileAuthority = async () => {
-    if (operation.outcome === 'unknown') await operation.check();
+    if (operationStatus === 'unknown') await operation.check();
     else if (operation.isSuccess) await operation.refresh();
     else await bindings.refetch();
   };
@@ -196,6 +209,7 @@ function BindingSelector({
       return;
     }
     if (!draft.selections.length) return;
+    setBindingChanged(false);
     await operation
       .mutateAsync({
         revision: draft.bindingRevision,
@@ -599,27 +613,44 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
                   >
                     <span className="model-source-number">{absoluteIndex + 1}</span>
                     <span className="model-source-main">
-                      {binding.targets && binding.targets.length > 1 ? (
-                        <>
-                          <strong>
-                            {copy.combination} · {binding.targets.length} {copy.combinationCount}
-                          </strong>
-                          {binding.targets.map((target) => (
-                            <span key={target.id} className="nb-sub">
-                              {target.upstream_model_id} · {target.base_url}
-                            </span>
-                          ))}
-                        </>
-                      ) : (
-                        <>
-                          <strong className="core-mono">{binding.upstream_model_id}</strong>
-                          <span className="nb-sub">
-                            {binding.endpoint_note || binding.endpoint_base_url} ·{' '}
-                            {binding.endpoint_key_note ||
-                              `${binding.endpoint_key_display_head}…${binding.endpoint_key_display_tail}`}
-                          </span>
-                        </>
-                      )}
+                      {binding.targets.length > 1 ? (
+                        <strong>
+                          {copy.combination} · {binding.targets.length} {copy.combinationCount}
+                        </strong>
+                      ) : null}
+                      {!binding.targets.length ? (
+                        <SourcePath
+                          source={{
+                            service: binding.endpoint_note || binding.endpoint_base_url,
+                            label: binding.endpoint_key_note,
+                            head: binding.endpoint_key_display_head,
+                            tail: binding.endpoint_key_display_tail,
+                            upstream: binding.upstream_model_id,
+                          }}
+                        />
+                      ) : null}
+                      {binding.targets.map((target, index) => (
+                        <SourcePath
+                          key={target.id}
+                          source={{
+                            service:
+                              target.connection_name ||
+                              target.endpoint_note ||
+                              (index === 0 ? binding.endpoint_note : '') ||
+                              target.base_url,
+                            label:
+                              target.key_note ??
+                              (index === 0 ? binding.endpoint_key_note : undefined),
+                            head:
+                              target.display_head ??
+                              (index === 0 ? binding.endpoint_key_display_head : undefined),
+                            tail:
+                              target.display_tail ??
+                              (index === 0 ? binding.endpoint_key_display_tail : undefined),
+                            upstream: target.upstream_model_id,
+                          }}
+                        />
+                      ))}
                     </span>
                     {model.browse?.preview.find((entry) => entry.id === binding.id)?.state ? (
                       <span className="nb-badge">

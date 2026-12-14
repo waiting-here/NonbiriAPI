@@ -1,0 +1,93 @@
+.nb-browser-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--nb-space-3);
+  list-style: none;
+  padding: 0;
+}
+
+.nb-browser-preview > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nb-browser-preview small {
+  color: var(--nb-color-text-muted);
+}
+
+.review-association-scope {
+  padding: var(--nb-space-2) var(--nb-space-3);
+  border-inline-start: 0.1875rem solid var(--nb-color-accent);
+  background: var(--nb-color-surface-alt);
+  overflow-wrap: anywhere;
+}
+
+.review-shared > .nb-section-head,
+.review-browser .nb-section-head {
+  align-items: center;
+  margin-block-end: 0;
+}
+.review-shared > .nb-section-head .nb-section-head__copy {
+  flex-basis: 12rem;
+}
+.review-shared > .nb-section-head .nb-section-head__actions {
+  width: auto;
+}
+.review-browser-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) var(--nb-space-4);
+}
+
+.review-person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--nb-space-1) var(--nb-space-2);
+  min-inline-size: 0;
+  padding: var(--nb-space-1) var(--nb-space-2);
+  border-inline-start: 3px solid transparent;
+  scroll-margin-block: 5rem 1rem;
+  overflow-wrap: anywhere;
+}
+.review-person > .nb-btn {
+  grid-column: 2;
+  grid-row: 1;
+}
+.review-person-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-1) var(--nb-space-2);
+}
+.review-person-label a {
+  display: inline-flex;
+  min-inline-size: 0;
+  align-items: center;
+  min-block-size: 2rem;
+}
+.review-person-label bdi {
+  font-weight: var(--nb-font-weight-semibold);
+}
+.review-person-label small {
+  padding: var(--nb-space-1) var(--nb-space-2);
+  color: var(--nb-color-text-muted);
+  background: var(--nb-color-surface-alt);
+  border-radius: var(--nb-radius-sm);
+  font-size: var(--nb-font-size-xs);
+}
+.nb-browser-preview .review-person {
+  border-inline-start-color: var(--nb-color-border);
+}
+.review-person[data-selected] {
+  background: var(--nb-color-accent-soft);
+  border-inline-start-color: var(--nb-color-accent);
+}
+.review-person[data-selected] .review-person-label small:first-of-type {
+  color: var(--nb-color-accent);
+  background: var(--nb-color-surface);
+}
+.review-person > small {
+  grid-column: 1 / -1;
+  font-weight: var(--nb-font-weight-regular);
+}

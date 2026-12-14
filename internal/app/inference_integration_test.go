@@ -218,7 +218,7 @@ func TestSelectedChatAndResponsesInterfacesGateBeforeConversion(t *testing.T) {
 					}
 					beforeCalls := upstreamCalls.Load()
 					status, body := f.post(t, tc.deniedPath, `{"model":"`+model+`",`+tc.deniedFields+`}`)
-					if status != http.StatusBadRequest || !strings.Contains(string(body), "model does not support this request type") {
+					if status != http.StatusBadRequest || !strings.Contains(string(body), "模型不支持此请求类型") {
 						t.Fatalf("disabled interface: status=%d body=%s", status, body)
 					}
 					if err := f.store.DB().QueryRow("SELECT COUNT(*) FROM dispatch_claims").Scan(&afterClaims); err != nil || afterClaims != beforeClaims || upstreamCalls.Load() != beforeCalls {

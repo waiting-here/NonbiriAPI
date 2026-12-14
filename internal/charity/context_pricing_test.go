@@ -95,6 +95,11 @@ func testContextPricingSettlement(t *testing.T, recurring bool) {
 			}
 			e.billingBalance(t, e.callerID, 10000-tc.charge)
 			e.billingBalance(t, e.donorID, 10000+tc.reward)
+			fine := int64(0)
+			if wantAction != 0 {
+				fine = 700
+			}
+			e.requirePending(t, tc.charge-fine, fine, 1)
 			var price, original, charge, reward int64
 			if err := e.store.DB().QueryRow(`SELECT u.price_actual_milli,cr.original_charge_milli,cr.user_charge_milli,c.donor_reward_actual_milli
 FROM charity_reservations cr JOIN dispatch_claims c ON c.logical_request_id=cr.logical_request_id

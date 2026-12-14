@@ -294,7 +294,7 @@ describe('managed shared key limits', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
     await screen.findByText(
-      'The settings changed. Your input is preserved. Refresh, review, and save again.',
+      'Settings changed. Refresh to compare your draft with the latest values before saving.',
     );
     rerender(
       <ManagedKeyLimitsControl

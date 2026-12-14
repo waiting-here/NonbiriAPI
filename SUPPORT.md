@@ -1,17 +1,28 @@
-# Support
+# Get help with NonbiriAPI
 
-NonbiriAPI is a self-hosted project. Before asking for help:
+Each site has its own operator. For access to an account, a donation decision,
+a billing question or a site outage, contact that operator privately. A public
+repository issue cannot change an account on someone else's server.
 
-1. Read [README.md](README.md) and [docs/deployment.md](docs/deployment.md).
-2. Check the service journal and the bounded application diagnostic, removing secrets before sharing anything.
-3. Confirm the relevant Host, TLS/reverse-proxy, database, master-key, and environment-file settings.
-4. Reproduce with the smallest safe configuration possible.
+## Find the problem
 
-Use the GitHub bug-report form for reproducible bugs and documentation problems, and the feature-request form for proposals. This repository does not currently offer a general usage-support channel or enabled Discussions; self-hosting assistance is best-effort. Use [SECURITY.md](SECURITY.md) for vulnerabilities and never publish sensitive security details in an issue.
+| What happened? | What to check first |
+| --- | --- |
+| My client cannot connect | [Check the address, site key and exact model name](README.md#connect-a-client). Query the model list before spending credits. |
+| The model list is empty | Check which models your account can use. For personal models, check the [service, selected key and model list](docs/service-connections.md#set-up-and-continue). |
+| One request failed | In **Records → Calls**, find the request ID and time. Use the [failure details](docs/api-contract.md#request-failure-observations) to distinguish a client error from an upstream error. |
+| Discord sign-in stopped working | Check the site's server and role rules. Operators can review [Discord access](docs/discord-access.md) and OAuth settings. |
+| My server will not start | Inspect the local service journal for the first error. Check [startup settings](docs/first-run-setup.md), [hosts and proxies](docs/deployment.md), then [database compatibility](docs/database-upgrades.md). Keep the original master key. |
 
-Never attach:
+## Report a project issue
 
-- `admin.env`, master-key files, caller keys, upstream keys, or cookies;
-- production SQLite databases or account exports;
-- unredacted logs, screenshots, browser profiles, or request headers;
-- private Discord or upstream provider information.
+For a reproducible bug or documentation error, use the [bug report form](https://github.com/waiting-here/NonbiriAPI/issues/new?template=bug_report.yml).
+Include the version, the steps with sample data, what you expected and what
+happened. Use the [feature request form](https://github.com/waiting-here/NonbiriAPI/issues/new?template=feature_request.yml)
+for proposals. Help with individual deployments is best-effort. The project
+has no general support channel or enabled Discussions.
+
+Report vulnerabilities [privately](SECURITY.md). Keep `admin.env`, key files,
+tokens, cookies, authorization headers, private Discord or provider details,
+databases, exports and browser profiles out of reports. Remove personal and
+sensitive data from screenshots and logs. Upstream errors may echo inputs.

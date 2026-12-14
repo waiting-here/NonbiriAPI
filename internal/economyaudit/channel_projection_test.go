@@ -19,10 +19,10 @@ func TestEveryRegisteredLedgerKindFitsAuditChannelsForEveryAsset(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec("INSERT INTO economy_audit_buckets VALUES('general','audit_fixture','operation','invalid channel','day',0,0,'0','0','0','0','0',1,1,1)"); err == nil {
+	if _, err := tx.Exec("INSERT INTO economy_audit_buckets VALUES('general','audit_fixture','operation','invalid channel','day',0,0,'0','0','0','0','0',1,1,1,'0','0')"); err == nil {
 		t.Fatal("fresh schema accepted malformed channel")
 	}
-	if _, err := tx.Exec("INSERT INTO economy_audit_buckets VALUES('general','audit_fixture','operation','future_activity','day',0,0,'0','0','0','0','0',1,1,1)"); err != nil {
+	if _, err := tx.Exec("INSERT INTO economy_audit_buckets VALUES('general','audit_fixture','operation','future_activity','day',0,0,'0','0','0','0','0',1,1,1,'0','0')"); err != nil {
 		t.Fatal("new audit channels must not require DDL", err)
 	}
 	for _, kind := range ledger.RegisteredKinds() {
@@ -40,10 +40,41 @@ func TestEveryRegisteredLedgerKindFitsAuditChannelsForEveryAsset(t *testing.T) {
 			}
 			seen[classification.Channel] = true
 			for _, asset := range ledger.Assets() {
-				_, err := tx.Exec(`INSERT INTO economy_audit_buckets VALUES(?,?,'operation',?,'day',0,0,'0','0','0','0','0',1,1,1)`, asset, kind, classification.Channel)
+				_, err := tx.Exec(`INSERT INTO economy_audit_buckets VALUES(?,?,'operation',?,'day',0,0,'0','0','0','0','0',1,1,1,'0','0')`, asset, kind, classification.Channel)
 				if err != nil {
 					t.Fatalf("asset %s kind %s channel %s: %v", asset, kind, classification.Channel, err)
 				}
+			}
+		}
+	}
+}
+
+func TestBlueWhaleHonorAdvancesAuditWithoutIssuingCredits(t *testing.T) {
+	f := newAuditFixture(t)
+	f.fund(t, 1, auditNow-20)
+	f.tx(t, func(tx *sql.Tx) {
+		plan, err := ledger.NewBlueWhaleBadgeReward(f.meta(t, auditNow-15), f.wallets[ledger.General])
+		applyAuditPlan(t, tx, plan, err)
+	})
+	for _, project := range []bool{false, true} {
+		if project {
+			f.project(t)
+		}
+		for _, asset := range []ledger.Asset{ledger.General, ledger.Game} {
+			filter := auditFilter(asset)
+			summary, err := f.service.Summary(f.ctx, f.admin, filter)
+			issued := "0"
+			if asset == ledger.General {
+				issued = "1000"
+			}
+			if err != nil || summary.Flows.Issued != issued || summary.Flows.Reclaimed != "0" || summary.Reconciliation.Status != "matched" || project && summary.Metadata.ProjectedSeq != "2" {
+				t.Fatal(project, asset, summary, err)
+			}
+			filter.Kind = "bluewhale_badge_reward"
+			filter.Channel = "bluewhale"
+			rows, err := f.service.Operations(f.ctx, f.admin, filter)
+			if err != nil || len(rows.Data) != 0 {
+				t.Fatal(project, asset, rows, err)
 			}
 		}
 	}
@@ -204,8 +235,11 @@ func TestEconomyAuditCatchUpFromReleasedBinary(t *testing.T) {
 	}
 	f.fund(t, 1, auditNow-1)
 	pending, err := f.service.Summary(f.ctx, f.admin, filter)
-	if err != nil || pending.Metadata.ProjectedSeq != before.Metadata.ProjectedSeq || pending.Metadata.ProjectedSeq == pending.Metadata.LedgerSeq || pending.Reconciliation.Status != "catching_up" {
-		t.Fatal("reads must preserve the pending projection watermark", pending, err)
+	if err != nil || pending.Metadata.ProjectedSeq != pending.Metadata.LedgerSeq || pending.Reconciliation.Status != "matched" {
+		t.Fatal("reads must include a bounded pending batch", pending, err)
+	}
+	if err := f.database.QueryRow("SELECT last_ledger_seq FROM economy_audit_checkpoint").Scan(&last); err != nil || strconv.FormatInt(last, 10) != before.Metadata.ProjectedSeq {
+		t.Fatal("reads must preserve the stored checkpoint", last, err)
 	}
 	if ready, err := f.service.Advance(f.ctx); err != nil || !ready {
 		t.Fatal("background projection did not catch up", ready, err)

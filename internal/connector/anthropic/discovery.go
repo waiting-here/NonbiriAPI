@@ -168,6 +168,9 @@ func (ModelDiscoverer) Discover(ctx context.Context, input connectorcontract.Dis
 			upstreamerror.CaptureEvent(ctx, response.StatusCode, response.Header.Get("Content-Type"), body)
 		}
 		clear(body)
+		if errors.Is(parseErr, discoverydiag.ErrReported) {
+			return failedDiscoveryResult(connectorcontract.DiscoveryFailureProtocol, response, discoverydiag.ErrReported.Error())
+		}
 		if parseErr != nil {
 			return failedDiscoveryResult(connectorcontract.DiscoveryFailureProtocol, response, "invalid upstream models response")
 		}
@@ -277,6 +280,9 @@ func modelsPageURL(catalogURL, cursor string) (string, error) {
 
 func parseModelsPage(body []byte) ([]connectorcontract.DiscoveredModel, bool, string, error) {
 	root, err := strictObject(body)
+	if discoverydiag.ReportsError(root["error"]) {
+		return nil, false, "", discoverydiag.ErrReported
+	}
 	if err != nil {
 		return nil, false, "", ErrInvalidResponse
 	}

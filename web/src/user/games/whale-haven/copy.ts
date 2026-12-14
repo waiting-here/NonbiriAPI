@@ -28,29 +28,24 @@ export function bowlRefillStatusLabel(
   return t('+ 添饭', '+ Refill');
 }
 
-export function isGeneralCreditFeed(id: FeedItemId): boolean {
-  return id === 'chazuke';
-}
-
 export function feedDisplayName(id: FeedItemId, t: ReturnType<typeof useWhaleText>): string {
-  if (id === 'chazuke') return t('茶泡饭', 'Ochazuke rice bowl');
-  return FEED_CATALOG[id].name;
+  const english = {
+    silver_fish: 'Rice bowl',
+    sweet_shrimp: 'Token rice bowl',
+    chazuke: 'Ochazuke rice bowl',
+    berry_teacake: 'Seaweed rice ball',
+  };
+  return t(FEED_CATALOG[id].name, english[id]);
 }
 
 export function feedSubtitleText(id: FeedItemId, t: ReturnType<typeof useWhaleText>): string {
-  if (id === 'chazuke') {
-    return t(
-      FEED_CATALOG.chazuke.subtitle,
-      'Savory dashi tea over hot rice (180g, base 20 coins, +8 mood / +7 Bond XP at home).',
-    );
-  }
-  return FEED_CATALOG[id].subtitle;
-}
-
-export function feedCurrencyUnit(id: FeedItemId, t: ReturnType<typeof useWhaleText>): string {
-  return isGeneralCreditFeed(id)
-    ? t('通用悠哉积分', 'general credits')
-    : t('游戏积分', 'game credits');
+  const english = {
+    silver_fish: 'Soft white rice for your whale to enjoy from the bowl.',
+    sweet_shrimp: 'Rice topped with concentrated Tokens, best enjoyed slowly.',
+    chazuke: 'Savory dashi tea over hot rice.',
+    berry_teacake: 'A hand-fed rice ball that improves satiety, mood and bond.',
+  };
+  return t(FEED_CATALOG[id].subtitle, english[id]);
 }
 
 export function conchRewardCopy(id: string | undefined, t: ReturnType<typeof useWhaleText>) {

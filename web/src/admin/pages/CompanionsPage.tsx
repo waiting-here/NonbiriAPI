@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { useGameAdminText } from '../features/games/copy';
 import { useCompanionCopy } from '@shared/companionCopy';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { PageHeader, LoadingState, ErrorState } from '@shared/components/States';
 import { Fold, Note, Panel, PanelBody, Toggle } from '@shared/components/ui';
@@ -18,7 +19,16 @@ import '../../user/games/companion/companion.css';
 function OfficialProgram({ game }: { game: CompanionGame }) {
   const state = useCompanionRead<CompanionPrograms>(game, '', { admin: true });
   const text = useCompanionCopy();
-  const setting = useCompanionWrite<CompanionPrograms>(game, state.refetch, true);
+  const t = useGameAdminText();
+  const setting = useCompanionWrite<{ ok: boolean }>(
+    game,
+    async () => {
+      const refreshed = await state.refetch();
+      if (refreshed.error) throw refreshed.error;
+    },
+    true,
+  );
+  const pending = setting.isPending || setting.outcome === 'unknown';
   if (!state.data)
     return state.error ? (
       <ErrorState error={state.error} onRetry={() => void state.refetch()} />
@@ -51,7 +61,7 @@ function OfficialProgram({ game }: { game: CompanionGame }) {
         disabled={!uploadAllowed}
         aria-describedby={!uploadAllowed ? 'companion-upload-notice' : undefined}
       >
-        <legend>{text('officialProgram')}</legend>
+        <legend>{t('上传与版本', 'Uploads and versions')}</legend>
         <ProgramLibrary game={game} programs={state.data} refresh={state.refetch} admin />
       </fieldset>
     </div>
@@ -60,12 +70,23 @@ function OfficialProgram({ game }: { game: CompanionGame }) {
     <Panel>
       <PanelBody>
         <div className="nb-stack">
+          <DraftLeaveGuard dirty={pending} />
+          {state.error && <ErrorState error={state.error} onRetry={() => void state.refetch()} />}
           <Toggle
             label={text('open')}
             checked={state.data.enabled}
-            disabled={setting.isPending || setting.outcome === 'unknown'}
+            description={t(
+              '切换后立即保存，只影响这款游戏的新陪玩对局。',
+              'Changes save immediately and apply only to new companion matches in this game.',
+            )}
+            disabled={pending || !!state.error}
             onChange={(enabled) => setting.mutate({ path: '/settings', body: { enabled } })}
           />
+          {setting.isPending ? (
+            <span role="status">{t('正在保存…', 'Saving…')}</span>
+          ) : setting.outcome === 'confirmed' && !state.error ? (
+            <span role="status">{t('已保存。', 'Saved.')}</span>
+          ) : null}
           {setting.error && (
             <ErrorState
               error={setting.error}
@@ -80,7 +101,7 @@ function OfficialProgram({ game }: { game: CompanionGame }) {
               <Fold
                 defaultOpen={!foldLockedByDefault}
                 title={text('officialProgram')}
-                meta={text('locked')}
+                meta={t('上传已关闭', 'Uploads disabled')}
               >
                 {uploadControls}
               </Fold>
@@ -95,14 +116,16 @@ function OfficialProgram({ game }: { game: CompanionGame }) {
 }
 export function CompanionsPage() {
   const text = useCompanionCopy();
-  const [game, setGame] = useState<CompanionGame>('bidding');
+  const [params, setParams] = useSearchParams();
+  const route = params.get('game');
+  const game: CompanionGame = route === 'likes' || route === 'gwent' ? route : 'bidding';
   return (
     <div className="page">
       <PageHeader title={text('adminTitle')} back={<Link to="/games">{text('backAdmin')}</Link>} />
-      <Tabs
+      <Tabs<CompanionGame>
         label={text('selectGame')}
         value={game}
-        onChange={setGame}
+        onChange={(next) => setParams({ game: next }, { replace: true, preventScrollReset: true })}
         tabs={(['bidding', 'likes', 'gwent'] as const).map((value) => ({
           value,
           label: text(value),

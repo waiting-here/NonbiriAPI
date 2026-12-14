@@ -1,11 +1,11 @@
-import { useWhaleHavenOpen } from './common/useWhaleHavenOpen';
+import { useWhaleHavenAvailability } from './common/useWhaleHavenOpen';
 import { CreditText } from '@shared/components/CreditText';
 import { Panel, PanelHead, PanelBody, StatusBadge } from '@shared/components/ui';
 import { GameWallets } from './common/GameWallets';
 import { Link } from 'react-router';
 import { GamePrivacyControl } from './common/GamePrivacyControl';
 import { Leaderboard } from './ranking/Leaderboard';
-import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { ErrorState, PageHeader, Skeleton } from '@shared/components/States';
 import { GameHero, type GameHeroKind } from './assets/GameHero';
 import { useGameCopy, type GameCopyKey } from './copy';
 import { isMaintenance } from './common/request';
@@ -14,7 +14,7 @@ import { useGamesSnapshot } from './common/snapshot';
 import type { GamesSnapshot } from './common/types';
 import './games.css';
 
-type Availability = 'open' | 'closed' | 'maintenance';
+type Availability = 'loading' | 'open' | 'closed' | 'maintenance';
 
 interface CenterCard {
   readonly id: GameHeroKind;
@@ -23,6 +23,7 @@ interface CenterCard {
   readonly body: GameCopyKey;
   readonly state: Availability;
   readonly price?: string;
+  readonly rewardAvailable?: boolean;
 }
 
 function minimumPrice(prices: readonly string[]): string | undefined {
@@ -36,11 +37,14 @@ function minimumPrice(prices: readonly string[]): string | undefined {
 function cardState(
   snapshot: GamesSnapshot,
   kind: Exclude<GameHeroKind, 'whalehaven'>,
-): { state: Availability; price?: string } {
+): Pick<CenterCard, 'state' | 'price' | 'rewardAvailable'> {
   if (kind === 'lakenotes')
     return {
       state: snapshot.gamesEnabled && snapshot.lakenotes.enabled ? 'open' : 'closed',
       price: '0',
+      rewardAvailable:
+        snapshot.lakenotes.exchanges.coins_to_general.enabled ||
+        snapshot.lakenotes.exchanges.coins_to_game.enabled,
     };
   if (kind === 'bluewhale' || kind === 'steadycatch')
     return {
@@ -49,6 +53,9 @@ function cardState(
           ? 'open'
           : 'closed',
       price: snapshot[kind].price,
+      rewardAvailable:
+        kind === 'bluewhale' ||
+        (!snapshot.steadycatch.firstCleared && snapshot.steadycatch.firstClearReward !== '0'),
     };
   if (kind === 'blackjack')
     return {
@@ -72,6 +79,14 @@ function cardState(
     return {
       state:
         snapshot.gamesEnabled && snapshot.linklink.enabled && specs.length > 0 ? 'open' : 'closed',
+      rewardAvailable: snapshot.onboarding.linklink.items.some(
+        (item) =>
+          !item.completed &&
+          item.reward !== '0' &&
+          Object.entries(snapshot.linklink.specs).some(
+            ([key, spec]) => key === item.key && spec.enabled,
+          ),
+      ),
       price: minimumPrice((specs.length > 0 ? specs : allSpecs).map((spec) => spec.price)),
     };
   }
@@ -122,22 +137,26 @@ function GameCard({ card }: { card: CenterCard }) {
       />
     );
   const rewardKey =
-    card.id === 'lakenotes' || card.id === 'whalehaven'
-      ? 'center.rewardExchange'
-      : card.id === 'linklink' || card.id === 'steadycatch' || card.id === 'bluewhale'
-        ? 'center.firstClearReward'
-        : 'center.winCredits';
+    card.rewardAvailable === false
+      ? 'center.noGameReward'
+      : card.id === 'lakenotes' || card.id === 'whalehaven'
+        ? 'center.rewardExchange'
+        : card.id === 'linklink' || card.id === 'steadycatch' || card.id === 'bluewhale'
+          ? 'center.firstClearReward'
+          : 'center.winCredits';
   const rewardTone =
-    rewardKey === 'center.rewardExchange'
-      ? 'exchange'
-      : rewardKey === 'center.firstClearReward'
-        ? 'first-clear'
-        : 'win';
+    card.rewardAvailable === false
+      ? 'none'
+      : rewardKey === 'center.rewardExchange'
+        ? 'exchange'
+        : rewardKey === 'center.firstClearReward'
+          ? 'first-clear'
+          : 'win';
   const reward = text(rewardKey);
   const bodyText = text(card.body);
   return (
     <Link
-      className={`card game-center-card game-center-card--${card.id}${card.state !== 'open' ? ' is-closed' : ''}`}
+      className={`card game-center-card game-center-card--${card.id}${card.state === 'closed' || card.state === 'maintenance' ? ' is-closed' : ''}`}
       data-state={card.state}
       to={card.path}
     >
@@ -147,7 +166,11 @@ function GameCard({ card }: { card: CenterCard }) {
       <div className="game-center-card__body">
         <div className="game-card-heading">
           <h2>{text(card.title)}</h2>
-          <StatusBadge tone={card.state === 'open' ? 'ok' : 'neutral'}>{stateLabel}</StatusBadge>
+          {card.state === 'loading' ? (
+            <Skeleton className="game-center-loading-badge" />
+          ) : (
+            <StatusBadge tone={card.state === 'open' ? 'ok' : 'neutral'}>{stateLabel}</StatusBadge>
+          )}
         </div>
         <p className="game-card-desc" title={bodyText}>
           {bodyText}
@@ -157,11 +180,13 @@ function GameCard({ card }: { card: CenterCard }) {
             {card.state !== 'maintenance' && detail ? (
               <span className="game-card-detail">{detail}</span>
             ) : null}
-            <span
-              className={`nb-badge nb-badge--plain game-card-reward game-card-reward--${rewardTone}`}
-            >
-              {reward}
-            </span>
+            {card.state !== 'loading' && card.state !== 'maintenance' && (
+              <span
+                className={`nb-badge nb-badge--plain game-card-reward game-card-reward--${rewardTone}`}
+              >
+                {reward}
+              </span>
+            )}
           </span>
           <span className="game-card-cta" aria-hidden="true">
             {text(card.state === 'open' ? 'presentation.enter' : 'presentation.learn')} →
@@ -175,9 +200,8 @@ function GameCard({ card }: { card: CenterCard }) {
 export function GameCenter() {
   const { text } = useGameCopy();
   const snapshot = useGamesSnapshot();
-  const whaleOpen = useWhaleHavenOpen(snapshot.data?.gamesEnabled === true);
+  const whale = useWhaleHavenAvailability(snapshot.data?.gamesEnabled === true);
   const maintenance = isMaintenance(snapshot.error);
-  if (snapshot.isPending) return <LoadingState label={text('common.loading')} />;
   if (snapshot.error && !maintenance)
     return <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />;
   const cards: CenterCard[] = (
@@ -194,8 +218,9 @@ export function GameCenter() {
       'lakenotes',
     ] as const
   ).map((id) => {
-    const availability =
-      maintenance || !snapshot.data
+    const availability = snapshot.isPending
+      ? { state: 'loading' as const }
+      : maintenance || !snapshot.data
         ? { state: 'maintenance' as const }
         : cardState(snapshot.data, id);
     return {
@@ -211,9 +236,10 @@ export function GameCenter() {
       ...availability,
     };
   });
-  if (whaleOpen)
+  if (whale.open)
     cards.push({
       id: 'whalehaven',
+      rewardAvailable: whale.exchangeEnabled,
       path: '/games/whale-haven',
       title: 'center.whalehaven.title',
       body: 'center.whalehaven.body',
@@ -234,22 +260,29 @@ export function GameCenter() {
           ) : undefined
         }
       />
-      <div className="game-center-grid">
+      {snapshot.isPending && (
+        <span className="sr-only" role="status">
+          {text('common.loading')}
+        </span>
+      )}
+      <div className="game-center-grid" aria-busy={snapshot.isPending}>
         {cards.map((card) => (
           <GameCard key={card.id} card={card} />
         ))}
       </div>
-      <div id="game-rankings">
-        <Panel className="game-center-rankings">
-          <PanelHead title={text('presentation.rankings')} actions={<GamePrivacyControl />} />
-          <PanelBody>
-            <div className="game-leaderboards">
-              <Leaderboard board="game_charity" foldHelp />
-              <Leaderboard board="game_net_profit" foldHelp />
-            </div>
-          </PanelBody>
-        </Panel>
-      </div>
+      {!snapshot.isPending && (
+        <div id="game-rankings">
+          <Panel className="game-center-rankings">
+            <PanelHead title={text('presentation.rankings')} actions={<GamePrivacyControl />} />
+            <PanelBody>
+              <div className="game-leaderboards">
+                <Leaderboard board="game_charity" foldHelp />
+                <Leaderboard board="game_net_profit" foldHelp />
+              </div>
+            </PanelBody>
+          </Panel>
+        </div>
+      )}
     </main>
   );
 }

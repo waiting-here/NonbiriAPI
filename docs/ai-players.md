@@ -1,8 +1,20 @@
 # Game companions
 
-Open Bidding Duel, Likes Duel or AI Gwent and choose companion play. Each game includes one local opponent. Companion matches are free and have no first-clear rewards, Elo or leaderboard entries. Human matches continue to use their game's own admission and settlement rules.
+Open Bidding Duel, Turn-based Battle Minigame (Test) or AI Gwent and choose **Free AI companion**. The battle game is called Likes in the API. Each game includes one local opponent. Companion matches are free and have no first-clear rewards, Elo or leaderboard entries. Human matches continue to use their game's own admission and settlement rules.
 
 Finish or abandon the current game before starting another of the same kind. The game retains both seats' locked actions while the service is running. You can leave the page and return on another day. The AI may lock its choice while you think. The server reveals simultaneous choices together. A service restart cancels unfinished games. An execution timeout, invalid move or program failure ends that game and releases the seat.
+
+## Before the first move
+
+Choose the opponent difficulty. You can practise the timing of a high bid
+or joker in Bidding. In Likes, pick quick or standard mode and try a
+different skill order against the same opponent. Check [memory and
+consent](#memory-and-consent) before starting if you plan to use past
+matches for practice.
+
+To review your choices, open a finished game in history and step through
+the replay. You see what your seat knew at each step. The opponent keeps
+the program version it had when the match began.
 
 ## Decisions and replay
 
@@ -16,7 +28,8 @@ Both sides use the same seat and phase visibility as human opponents. For Gwent,
 
 The protocol is `nonbiri.decision/1`. Each request includes the game, mode, rules hash, decision ID, seat, phase, view, action space, recent revealed moves and private match memory. Each reply identifies the same decision and contains one action. Match memory is limited to 8 KiB per program. Two execution slots serve all three games. Each decision has 20 seconds after it starts, including setup and any history reads. Waiting for a slot and waiting for a human use separate states.
 
-Your history shows how a completed or interrupted game ended. Step through the replay from your seat. Each match uses the program version selected when it began. The same decision interface can be used by future model adapters. The shipped opponents run locally.
+History also shows why interrupted games ended. The shipped opponents run
+locally. Future model adapters can use the same decision interface.
 
 ## Memory and consent
 
@@ -28,7 +41,7 @@ Each match selects up to 100 personal and 1,000 compatible global records. Overl
 
 ## Program availability
 
-All three games use the built-in opponent. In v1.4.3 the global upload switch and the individual switches for Bidding, Likes and Gwent are fixed off. The player station hides upload controls. The administrator station shows the switches and the official program controls disabled, with the reason next to them. The companion play setting remains available.
+All three games use the built-in opponent. The global and per-game upload switches are fixed off. The player station hides upload controls. The administrator station shows the switches and the official program controls disabled, with the reason next to them. The companion play setting remains available.
 
 ## HTTP
 

@@ -1,8 +1,17 @@
 # Card artwork and presentation standard
 
-This standard applies to every existing and future Gacha Simulator card. Rarity determines presentation requirements, not the quality of the underlying illustration. The [activity rules](gacha.md) define acquisition and collection behavior.
+Every illustration needs the same care, from the smallest thumbnail to a
+full-screen scene. Rarity changes the presentation requirements. See the
+[activity rules](gacha.md) for acquisition and collection behavior.
+
+For a new card, begin with [classification](#content-classification) and
+[rarity](#rarity-requirements). Before accepting it, use the
+[review checklist](#acceptance-for-additions) in the
+[local preview](gacha.md#standalone-local-preview).
 
 ## Content classification
+
+All five original Gacha Simulator characters (ChatGPT, Claude, DeepSeek, Gemini and GLM) are adult women aged 18 or older. Their ages are the same in the regular and chibi art styles.
 
 `internal/artwork/catalog.json` is the shared Go and browser classification
 registry. Every card, illustration, cover and appearance has an explicit
@@ -26,22 +35,47 @@ administrator's R-18 switch controls both rendering and direct asset delivery;
 candidate labels are separate from the artwork, so allowed detail views and
 applied appearances remain unobstructed.
 
-Sweet Hide-and-Seek retains two animated SSR character portraits over static
-backgrounds. Its group illustration and independent pool cover stay static;
-the theme grants no SP site appearance. The character-free backgrounds and
+Sweet Hide-and-Seek has two animated SSR portraits with local lighting
+effects on the lamps and glass. Its group illustration and pool cover stay
+static. The theme grants no SP site appearance. The character-free backgrounds and
 retained foregrounds share the theme's R-18 classification, including standard,
 thumbnail and high-resolution WebP exports. Its adult artwork is included in
 the public source distribution and remains disabled by default in the product.
 Heartfelt moments retain each card's aligned static scenery behind the animated
 character so the hand-to-door and foreground contact points remain supported.
 
+### Year of the Sheep
+
+Each of the [ten Lunar New Year SP themes](gacha.md#year-of-the-sheep) has a
+single character, a card, a separately framed wide illustration and pool
+cover, and a dedicated light and dark site appearance. The general and R-18
+editions use distinct card and theme IDs. The adult editions contain nudity.
+Rate each card, illustration, cover and appearance, including every thumbnail,
+background, shadow, eye layer, accessory and high-resolution derivative.
+A general edition must be usable with R-18 artwork disabled.
+
+Under the gacha asset root, `motion/<card-id>/` holds the character, registered
+closed eyes and any separate accessories. `moment/<card-id>/` holds the contact
+shadow. `appearances/` supplies the light and dark scene backgrounds. Keep the
+same registrations for larger exports under `hires/`. Use each finished
+composition's dimensions when placing the layers. The card's output size does
+not determine the original character canvas.
+
+For these themes, choosing the card, illustration or cover in Heartfelt
+moments brings the same scene to life, with both character and environmental
+motion. Check the two color modes, pause and reduced motion in both Heartfelt
+moments and the dedicated appearance. Verify that the collection keeps the
+original still illustration and pool cover. The [asset notice](../web/public/assets/gacha/NOTICE.md#year-of-the-sheep)
+lists the editions and delivery sizes.
+
 ## Artwork and identity
 
 A Date in the Snow adds five general-rated limited SSR portraits. Its Christmas
 drawing room keeps the snowy night beyond the windows and supports both standing
 poses and Claude's reading chair. Registered character and closed-eye plates
-drive localized motion over a static background; group and pool-cover compositions
-remain separate. The theme does not grant a site appearance.
+keep the face and moving accessories aligned. The light sequence follows
+individual bulbs along the garland. The group portrait and pool cover use
+separate arrangements so the snow globe, presents and shoes stay in view. The theme does not grant a site appearance.
 
 - Use the established character references. Preserve identifying hair, eyes, anatomy, accessories and signature motifs across outfits; create an original scene for each card.
 - Keep a clean, textless, frameless 2:3 portrait master, at least 1024 × 1536 native pixels. Retain a higher-resolution original when its detail is reliable. Upscaling does not count as added source detail.
@@ -66,7 +100,7 @@ Keep the objects that make an action coherent in the same registered foreground:
 
 Existing N/R/SR cards use separate theme backgrounds and character layers. Existing group illustrations and covers retain their original cast compositions as registered foreground layers. Existing SSR/SP character, eyelid and scene layers remain reusable. The asset composition manifest records the inputs and placement. Keep the former flattened masters in the local archive.
 
-SSR card backgrounds stay static while their characters animate. SP also requires coordinated background animation and the complete dedicated site appearance. Heartfelt moments uses a static theme background for every selected card, including SP, and only animates SSR/SP characters.
+SSR card backgrounds stay static while their characters animate. SP also requires coordinated background animation and the complete dedicated site appearance. In Heartfelt moments, earlier cards keep a static background and only SSR/SP characters animate. The [Year of the Sheep](#year-of-the-sheep) scenes also animate the surroundings.
 
 New SSR and SP motion should remain visible at the actual desktop and phone
 display sizes. Combine anatomically constrained breathing with pose-appropriate
@@ -129,7 +163,9 @@ N and R continue automatically. SR and higher wait for a click on the presentati
 
 Use continuous, restrained motion: breathing, natural blinking, slight head/shoulder movement and flowing hair or fabric. Motion must be noticeable promptly at actual phone display size. Increase existing motion amplitudes when needed; do not add unrelated gestures merely to signal rarity.
 
-SSR character animation uses a smooth, seamless loop over a static background with a stable face and intact occlusion edges. Match the approved visual quality on each illustration; a single multiplier is not a substitute for reviewing individual artwork.
+Give each SSR character a gesture that fits the scene. Time the gaze, turn and hand movement around that gesture. Let the painted environment respond locally, such as a lamp flickering or a firework fading. Keep the support surface, face shape and contact edges stable.
+
+Check both extremes of each gesture. Keep fingers in contact with the object, attach hanging ornaments to the moving parent and move any reflected light with the glass. Check cut edges on the portrait and the expanded frame separately. A camera change or a resize while paused must repaint the same pose.
 
 SP also animates the scene during both the draw close-up and catalogue appreciation. Choose movement from its imagery: celestial light and star drift, for example, or a gliding creature and moving cloud currents. Coordinate direction, phase and amplitude with the character. Preserve architectural lines, facial geometry and readable silhouettes; avoid whole-image wobble, edge gaps and abrupt resets. Background light should support the portrait.
 
@@ -137,9 +173,9 @@ Keep loops continuous in both position and velocity. Preserve a complete static 
 
 ## Themes and companion illustrations
 
-Ordinary themes contain the established five-character set with a common rarity and art direction. Every SP theme contains one character card; obtaining that card completes its theme. Published membership is immutable; additions belong to new themes.
+Most non-SP themes contain all five characters with a common rarity and art direction. Sweet Hide-and-Seek has two cards and Private Encore has three. Every SP theme contains one character card. Obtaining that card completes its theme. Published membership is immutable; additions belong to new themes.
 
-Every theme has a separate 16:9 appreciation illustration. Ordinary themes use a coherent group scene based on the five approved portraits; SP uses a dedicated scene for its single character. Do not substitute a row of portrait crops. Show a blurred preview and collection progress before completion; show the full clear illustration immediately on completion. Ticket, credit and donation-credit rewards are claimed separately.
+Every theme has a separate 16:9 appreciation illustration. Multi-card themes use a coherent group scene based on their approved portraits. SP uses a dedicated scene for its single character. Do not substitute a row of portrait crops. Show a blurred preview and collection progress before completion; show the full clear illustration immediately on completion. Ticket, credit and donation-credit rewards are claimed separately.
 
 Pool covers use independent compositions and safe desktop/mobile crops. They do not expose the complete locked appreciation illustration or bake configurable pool names into the image.
 
@@ -171,9 +207,20 @@ Acquisition unlocks the appearance immediately, including shop redemption. Selec
 
 ## Acceptance for additions
 
-Review the original, thumbnail, close-up and complete theme together. Inspect faces, hands, accessories, character identity, layer edges and crop safety. Watch a complete animation loop and its seam at normal speed; inspect motion on a phone-sized card, including pause and static fallback.
+Use the production components on desktop and phone in light and dark
+modes. Check the same scene at rest, in motion and with reduced motion.
 
-Check the production components at desktop and phone sizes, in light and dark modes. Review readable rarity, SR-or-higher hold, skip, duplicate conversion, theme unlock and SP appearance selection. Asset availability, automated checks and a still screenshot do not replace watching the actual motion.
+| View | What to inspect |
+| --- | --- |
+| Thumbnail, card, close-up and theme | Compare identity, proportions, crop, hands, fingers, accessories and visible edges between views. |
+| Character in motion | Watch a complete loop and its seam at normal speed. Check a blink, a head turn, a moving hand and any point where a limb passes in front of clothing or the torso. |
+| Frame-by-frame review | Pause at the largest displacement. Look for doubled outlines, missing backing layers, drifting facial features and unintended movement of nearby anatomy. |
+| Background and foreground | Check the start, peak and end of each transient effect. Verify that particles clear, the background stays continuous and controls remain readable. |
+| Reveal and collection | Read the rarity, check the SR-or-higher hold, skip, reunion, duplicate conversion and theme unlock. Check both languages on the narrowest view. |
+| Site appearance | Apply the SP scene, scroll into a long page and return. Open the full scene. Pause it and check the static fallback. |
+
+Watch the actual motion after edits. Asset checks and screenshots alone
+cannot show whether a blink looks natural or a loop hesitates at its seam.
 
 ## Copy
 

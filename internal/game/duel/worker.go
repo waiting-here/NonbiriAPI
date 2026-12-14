@@ -135,7 +135,7 @@ func (s *Service) workOne(ctx context.Context, recovery bool) (bool, error) {
 			predicate = "1"
 			args = args[:3]
 		}
-		err = tx.QueryRowContext(ctx, `SELECT id FROM game_duel_queue q WHERE game_key=? AND (deadline<=? OR NOT EXISTS(SELECT 1 FROM users u WHERE u.id=q.user_id AND u.is_admin=0 AND u.discord_id IS NOT NULL AND u.discord_id<>'' AND (u.is_banned=0 OR u.banned_until<=?)) OR `+predicate+`) ORDER BY created_at,id LIMIT 1`, args...).Scan(&qid)
+		err = tx.QueryRowContext(ctx, `SELECT id FROM game_duel_queue q WHERE game_key=? AND (deadline<=? OR NOT `+eligibleQueueUser+` OR `+predicate+`) ORDER BY created_at,id LIMIT 1`, args...).Scan(&qid)
 	}
 	facts := activities.PublishFacts{}
 

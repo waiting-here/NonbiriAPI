@@ -194,10 +194,19 @@ test('administrator saves inherited five-limit profiles and batches only the sel
       'title',
       limits.creditsBalance,
     );
+    await visuals(
+      page,
+      info,
+      'user-limits-inherited',
+      page.getByLabel(limits.globalRPMLimit, { exact: true }),
+    );
+    // Other journeys add users. A deleted record may no longer be on the first page.
+    await page.goto(origin + '/users?account_state=deleted');
     const deletedRow = page
       .getByRole('row')
       .filter({ has: page.locator('.status-badge.is-inactive') })
       .first();
+    await expect(deletedRow).toBeVisible();
     const statusFitsBeforeBalance = await deletedRow.evaluate((row) => {
       const range = document.createRange();
       range.selectNodeContents(row.querySelector('.status-badge')!);
@@ -206,12 +215,6 @@ test('administrator saves inherited five-limit profiles and batches only the sel
       return status.right <= balance.left || status.bottom <= balance.top;
     });
     expect(statusFitsBeforeBalance).toBe(true);
-    await visuals(
-      page,
-      info,
-      'user-limits-inherited',
-      page.getByLabel(limits.globalRPMLimit, { exact: true }),
-    );
 
     const listQuery = '?account_state=active&page=1&page_size=10';
     const list = await read<{ data: AdminUser[]; pagination: { total_pages: string } }>(
@@ -673,7 +676,7 @@ test('native Chat services retain storage policy and combined platform support a
       .getByRole('button', { name: 'Create model', exact: true })
       .click();
     await page
-      .getByRole('radio', { name: 'Custom / multi-source model', exact: true })
+      .getByRole('radio', { name: userEn.user.core['modelsCreate.customTab'], exact: true })
       .locator('xpath=ancestor::label[1]')
       .click();
     const editor = page.locator('form.model-editor');

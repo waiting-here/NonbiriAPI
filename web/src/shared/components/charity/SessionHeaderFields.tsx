@@ -59,10 +59,10 @@ export function SessionHeaderFields({
       summary={t('common.operations.charity.sessionHeaders.saveHelp')}
     >
       <fieldset className="nb-form nb-unframed" disabled={disabled}>
-        <p className="nb-sub">{t('common.operations.charity.sessionHeaders.help')}</p>
-        <p className="nb-sub" id={idleHelpID}>
-          {t('common.operations.charity.sessionHeaders.idleHelp')}
-        </p>
+        <div className="nb-stack nb-stack--xs nb-muted nb-small">
+          <div>{t('common.operations.charity.sessionHeaders.help')}</div>
+          <div id={idleHelpID}>{t('common.operations.charity.sessionHeaders.idleHelp')}</div>
+        </div>
         {value.map((row, i) => (
           <Fields
             key={i}

@@ -24,13 +24,19 @@ it('follows account changes without creating a session request or replacing the 
   const view = render(tree(false));
   expect(screen.getByText('signed out')).toBeVisible();
   expect(client.getQueryState(key)).toBeUndefined();
-  view.rerender(tree(true));
+  const errors = vi.spyOn(console, 'error');
+  try {
+    view.rerender(tree(true));
+    expect(errors).not.toHaveBeenCalled();
+  } finally {
+    errors.mockRestore();
+  }
   await screen.findByText('first');
   await act(() => client.invalidateQueries({ queryKey: key, exact: true }));
   await screen.findByText('second');
   expect(readSession).toHaveBeenCalledTimes(2);
   act(() => client.setQueryData(key, null));
-  expect(await screen.findByText('signed out')).toBeVisible();
+  expect(screen.getByText('signed out')).toBeVisible();
   view.unmount();
   client.clear();
 });

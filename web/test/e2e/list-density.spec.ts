@@ -959,7 +959,7 @@ test('many personal endpoints, keys and models preserve cross-page selections wi
     .getByRole('button', { name: 'Remove', exact: true })
     .click();
   await expect(page.locator('.core-selection-list > li')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Add 2 selected sources', exact: true }).click();
+  await page.getByRole('button', { name: 'Add selected sources (2)', exact: true }).click();
   await expect
     .poll(() => submitted)
     .toEqual({

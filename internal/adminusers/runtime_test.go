@@ -721,7 +721,8 @@ VALUES(?,1,?,?,?,?,?,?,?,1,?,?,?)`, day, value, zero, zero, zero, zero, zero, ze
 			t.Fatal(err)
 		}
 	}
-	insertDay(day-86400, 4)
+	insertDay(day-400*86400, 5)
+	insertDay(day-399*86400, 4)
 	insertDay(day, 5)
 	activity := fixture.request(http.MethodGet, routeActivity, "https://admin.example/admin/api/activity?limit=1", "", 0, "")
 	var activityPage ActivityPage
@@ -729,7 +730,7 @@ VALUES(?,1,?,?,?,?,?,?,?,1,?,?,?)`, day, value, zero, zero, zero, zero, zero, ze
 		t.Fatalf("activity=%d page=%+v body=%s", activity.Code, activityPage, activity.Body.String())
 	}
 	activityNext := fixture.request(http.MethodGet, routeActivity, "https://admin.example/admin/api/activity?limit=1&cursor="+url.QueryEscape(*activityPage.NextCursor), "", 0, "")
-	if activityNext.Code != http.StatusOK || json.Unmarshal(activityNext.Body.Bytes(), &activityPage) != nil || len(activityPage.Data) != 1 || activityPage.Data[0].DistinctProductUsers != nil {
+	if activityNext.Code != http.StatusOK || json.Unmarshal(activityNext.Body.Bytes(), &activityPage) != nil || len(activityPage.Data) != 1 || activityPage.Data[0].DistinctProductUsers != nil || activityPage.NextCursor != nil {
 		t.Fatalf("activity next=%d page=%+v body=%s", activityNext.Code, activityPage, activityNext.Body.String())
 	}
 	if _, err := fixture.store.DB().Exec(`UPDATE site_config SET value='0' WHERE key='activities_enabled'`); err != nil {

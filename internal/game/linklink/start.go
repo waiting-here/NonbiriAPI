@@ -23,10 +23,7 @@ type startBody struct {
 }
 
 func (service *Service) Start(ctx context.Context, input StartInput) (Result, error) {
-	return service.start(ctx, input, 2)
-}
-
-func (service *Service) start(ctx context.Context, input StartInput, rulesVersion int) (Result, error) {
+	const rulesVersion = 2
 	if service == nil || service.closed.Load() {
 		return Result{}, ErrClosed
 	}
@@ -151,15 +148,11 @@ func (service *Service) start(ctx context.Context, input StartInput, rulesVersio
 	if err != nil {
 		return Result{}, ErrInvariant
 	}
-	gameBalance := ledger.Amount{}
-	if rulesVersion == 2 {
-		gameAccount, err := ledger.UserAssetAccount(ctx, tx, input.UserID, ledger.Game)
-		if err != nil {
-			return Result{}, ErrInvariant
-		}
-		gameBalance = gameAccount.Balance
+	gameAccount, err := ledger.UserAssetAccount(ctx, tx, input.UserID, ledger.Game)
+	if err != nil {
+		return Result{}, ErrInvariant
 	}
-	payment, err := ledger.SplitGamePayment(ledger.AmountFromMilli(specConfig.PriceMilli), userAccount.Balance, gameBalance)
+	payment, err := ledger.SplitGamePayment(ledger.AmountFromMilli(specConfig.PriceMilli), userAccount.Balance, gameAccount.Balance)
 	if err != nil {
 		return Result{}, mapLedger(err)
 	}
@@ -198,12 +191,9 @@ func (service *Service) start(ctx context.Context, input StartInput, rulesVersio
 		return Result{}, ErrServiceUnavailable
 	}
 	one, _ := db.U128FromBig(big.NewInt(1))
-	assists := 0
-	if rulesVersion == 2 {
-		assists = definition.assists()
-		if err := ensureLeaderboardTieKey(ctx, tx, input.UserID, now); err != nil {
-			return Result{}, err
-		}
+	assists := definition.assists()
+	if err := ensureLeaderboardTieKey(ctx, tx, input.UserID, now); err != nil {
+		return Result{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO game_linklink_sessions(id,user_id,spec,state,revision,price_milli,board_blob,removed_bits,pairs_removed,deadline,operation_id,request_hash,created_at,updated_at,rules_version,game_paid_milli,assists_initial,assists_remaining)
@@ -242,7 +232,7 @@ VALUES(?,?,?,'active',?,?,?,?,0,?,?,?,?,?,?,?,?,?)`, sessionID, input.UserID, in
 }
 
 func recordGameActivity(ctx context.Context, tx *sql.Tx, userID, now int64) error {
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "game", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.LinkLink, Fresh: true}); err != nil {
 		return err
 	}
 

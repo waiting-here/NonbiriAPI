@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { artworkActivity, type ArtworkPlayback } from '@shared/animation/artwork-playback';
 import { blinkAt, PaintCadence } from '@shared/animation/illustration';
 import type { MomentExpansion } from '../moment-frame';
@@ -21,7 +22,7 @@ export async function renderClassicSSR(
 ) {
   const activity = artworkActivity(options.playback);
   const { signal, frozenTime, paused, highResolution } = options;
-  signal?.throwIfAborted();
+  throwIfAborted(signal);
   const preference = activity.systemMotion;
   const cadence = new PaintCadence(undefined, !!options.playback, options.playback);
   const frame =
@@ -38,12 +39,12 @@ export async function renderClassicSSR(
   });
   if (signal?.aborted) {
     scene.dispose();
-    signal.throwIfAborted();
+    throwIfAborted(signal);
   }
 
   const paint = () => {
     const motion = !preference?.matches;
-    scene.paint(elapsed, motion ? blinkAt(elapsed) : 0, motion);
+    scene.paint(elapsed, motion ? blinkAt(elapsed, id) : 0, motion);
   };
   const measure = () => {
     if (disposed) return;

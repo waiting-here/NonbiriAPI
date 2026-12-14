@@ -1,9 +1,41 @@
 # Steward permissions
 
 Administrators and level-6 stewards can configure each level-5 steward separately.
-An unconfigured level-5 account keeps the defaults below. Granting every action
-and full donation scope enables available level-6 workflows while preserving actual level 5. Permissions
-do not promote an account or change administrator-only operations.
+Until someone saves a policy, the account uses the defaults below. Even with
+every grant, the highest limits and full donation scope, a level-5 steward
+can only act on users at levels 1–4. They cannot promote a user to level 5,
+change another steward’s permissions or use administrator-only tools.
+
+## Change one person's permissions
+
+1. Open **User management** and find the level-5 steward. Use the permissions
+   shortcut on that row or open the permissions tab in the account details.
+2. Search for an action by label or identifier. The enabled filter shows what
+   is already granted. For a limited action, check its grant and limit together.
+   Changing a limit never grants the action.
+3. Use the changes filter to review everything you touched, including other
+   categories. A preset replaces multiple draft settings and can be undone.
+   Review the old and new values and restore individual entries before saving.
+4. Confirm the target and the change list. If someone saved a different policy
+   first, refresh to compare the current policy with your draft. Unrelated edits
+   carry over. For a conflicting field, choose which value to keep and review
+   the resulting changes again.
+
+## Why a steward may be unable to act
+
+1. **Check the action.** Reviewing a donation and connecting it to a model
+   are [separate grants](#actions-and-defaults). Applying a saved preset
+   requires [both permissions](#combined-actions-and-source-scope).
+2. **Check the target.** A user must be below the acting steward’s actual
+   level. For a donation, check [all eligible keys together](#donation-scope-and-endpoint-access).
+3. **Check the amount or duration** against the [limits](#limits). For a script,
+   check the extra [automation grant](steward-automation.md) as well.
+
+For example, a level-5 reviewer can have `donations.review` and still miss
+a submission. With standard scope, one unexpired, unended custom key that
+meets none of the mainstream conditions puts the whole submission outside
+their range. Granting the ability to read donor identities alone will not
+change that result.
 
 ## Live authority and account hierarchy
 
@@ -39,8 +71,7 @@ account. GET accepts no query or body and returns
 `Idempotency-Key`, and replaces the complete policy with
 `{expected_revision,donation_scope,permissions,limits}`. It returns the updated policy.
 The scope, every boolean and every limit listed below are required. Unknown or
-missing keys,
-null values and noncanonical or out-of-range limits are rejected. Revision is
+missing keys, null values and noncanonical or out-of-range limits are rejected. Revision is
 a canonical decimal string; `"0"` means no stored policy. A stale revision or
 conflicting idempotency request returns 409. Reuse the identical request and key
 when the result is unknown.
@@ -48,8 +79,7 @@ when the result is unknown.
 `GET /api/me` includes `user.steward_permissions` with this complete shape.
 Level 6 receives all actions, maximum limits and full donation scope; levels 1–4
 receive false actions, zero limits and no donation scope. Stored settings survive
-a level change but apply only while
-the account is level 5. Permission changes do not replace browser sessions.
+a level change but apply only while the account is level 5. Permission changes do not replace browser sessions.
 
 Missing grants and configured numeric-bound violations return HTTP 403 with
 `code=steward_permission_denied`. Clients should refresh the policy and keep
@@ -58,7 +88,9 @@ their existing distinct errors.
 
 ## Actions and defaults
 
-There are 56 independent boolean permissions.
+A complete policy contains 56 booleans. The editor offers 55 actions. When
+replacing a policy through the API, copy the remaining field, `ai.memory.edit`,
+from the current policy. It cannot grant shared-memory writes to a steward.
 
 | Permission | Allows | Level-5 default |
 |---|---|---|
@@ -100,7 +132,7 @@ There are 56 independent boolean permissions.
 | `charity.presets` | Read/update/apply channel binding presets | false |
 | `charity.backoff` | Read/update endpoint backoff policy | false |
 | `charity.price_templates.read` | Read enabled price templates | false |
-| `charity.price_templates.manage` | Read all price templates; create, edit and delete templates | false |
+| `charity.price_templates.manage` | Read, create, edit and delete all price templates | false |
 | `logs.read` | Request log list/detail/export | true |
 | `logs.unredacted` | Full upstream diagnostic text | false |
 | `diagnostics.read` | Independent diagnostics and detailed request diagnostics | true |
@@ -115,9 +147,9 @@ There are 56 independent boolean permissions.
 | `maintenance.enable` | Enable maintenance | false |
 | `egress.read` | Cloudflare route configuration reads | false |
 | `automation` | Steward CallerKey automation ingress | false |
-| `ai.chat` | Use the operator's management-assistant conversation | true |
+| `ai.chat` | Chat with the assistant, read shared memories and edit personal memory | true |
 | `ai.review.read` | Read automatic-review history and details | false |
-| `ai.memory.edit` | Read and edit the two shared assistant memories | false |
+| `ai.memory.edit` | Retained field. Only administrators can edit shared memories | false |
 
 The three charity configuration grants above are false for new level-5 defaults
 and are added as false when upgrading existing saved policies. Existing grants,
@@ -139,6 +171,42 @@ action grant, target hierarchy, donation scope and numeric limit. Complete
 model-request logs, usage, archives and assistant configuration are
 administrator-only; see the [assistant contract](api-contract.md#78-experimental-ai-assistant).
 
+## Review an account
+
+Start in **Abuse audit → Account review**. The default view looks for sustained
+high request rates or concurrency. An account that meets both conditions has
+one row. Check the dates and coverage above the results. A saved search
+shows the period it covered. An empty batch can still have a next batch.
+If you can read user profiles, the current username appears next to the
+site ID. Use the ID to distinguish people with the same name. Saved searches
+keep the usage figures and look up names when you open the results.
+
+1. Choose **Inspect**. Compare the longest streak with the account limits and
+   the requests in that period. The call type filters request counts. Both
+   usage signals measure the account as a whole.
+2. Expand **Minute observations**. **Used** means the minute counted toward
+   the review, even if usage was low. **Earlier settings** means the minute
+   cannot extend a streak under the current settings. Look for **High RPM**,
+   **High concurrency** or **Both high**. When light and heavy requests have
+   separate limits, the site measures the higher usage percentage at each
+   instant and averages it over the minute. A brief peak may be too short
+   to qualify. The table shows up to 100 records. Narrow the time range
+   to inspect an earlier part of the day.
+3. Open **Shared browsers** from the account. Expand a group to go straight
+   to the page containing **Selected account**, even in a large group. Use
+   the request logs and client matches to check what happened. A shared
+   device or address can have an ordinary explanation.
+4. Open **Profile and actions** if your grants allow it. Use **Back to audit
+   results** to return to the same list. Reviewing an account leaves no
+   shared review mark or comment.
+
+With `risk.read`, you can inspect the available batches. A full search
+requires `risk.manage` and keeps its results for up to 24 hours. Changes to
+thresholds require `risk.configure`. Access events, request logs and account
+actions have their own grants. For rule changes, search by name or exact
+rule ID and check whether the rule has an automatic action. Existing bans
+remain in place when a rule is removed.
+
 ## Limits
 
 All six values are canonical nonnegative decimal integer strings. Level-5
@@ -159,10 +227,15 @@ Permanent bans use their separate boolean rather than a duration allowance.
 
 ## Combined actions and source scope
 
-Permissions remain independent when an operation has several effects:
+Check all the grants a task uses before assigning it.
 
-- Adding an existing account to the blacklist also requires `users.ban` and
-  `users.ban_permanent`; replacing its active ban also needs `users.unban`.
+- Adding a Discord ID requires `blacklist.add`. If the ID belongs to an existing
+  account, the steward must also have `users.ban` and `users.ban_permanent`.
+  Replacing an active ban also needs `users.unban`.
+- Rejecting a previously approved donation requires both `donations.review` and
+  `donations.force_reject`. The donation must also fall within the steward's scope.
+- Managing price templates already includes reading them. A steward who only
+  needs to select enabled templates can use `charity.price_templates.read`.
 - Ordinary binding options and key-to-model batch bindings require `charity.manage`.
   Applying a channel binding preset requires both `charity.presets` and
   `charity.manage`. Preset reads and edits require `charity.presets`.
@@ -170,10 +243,10 @@ Permissions remain independent when an operation has several effects:
   `automation`, `donations.manage_keys` and `donations.review`.
   Automated binding discovery also requires `donations.discover` and the
   binding action, within the current model/source scope.
-- A model PATCH checks its supplied fields: `role_policy` requires
-  `charity.manage`; pricing, discounts and `token_reserve_credits` require
-  `charity.pricing`; `affinity_ttl_seconds` requires `charity.affinity`; other
-  editable settings require `charity.model_settings`. Creation uses
+- A model PATCH checks each supplied field. Changing `role_policy` requires
+  `charity.manage`. Pricing, discounts and `token_reserve_credits` require
+  `charity.pricing`. The `affinity_ttl_seconds` field requires `charity.affinity`.
+  Other editable settings require `charity.model_settings`. Creation uses
   `charity.create` and also requires `charity.affinity` when that field is supplied.
 - Request-adaptation GET accepts `charity.model_settings` or
   `charity.request_adaptation`; PUT requires the latter. Model-level writes check
@@ -183,7 +256,7 @@ Permissions remain independent when an operation has several effects:
 ## Donation scope and endpoint access
 
 `donation_scope` is required and accepts one of four values. The permission editor
-presents these as four labeled slider positions. Scope never grants an action by
+shows each choice and its effect alongside the other three. Scope never grants an action by
 itself.
 
 | Value | Donation resources available with the relevant action |
@@ -276,7 +349,7 @@ time and the editor reference; bounded retention cleanup removes entries at
 deleting an editor clears that editor reference without deleting another
 account's history. Audit labels retain the actual acting level.
 
-Account export 31 includes the owner's `steward_permissions` with
+The account export includes the owner's `steward_permissions` with
 `effective`, nullable `stored` and retained `history`, including donation scope.
 Each history entry
 contains `previous,next,created_at`; editor identities are excluded. Existing

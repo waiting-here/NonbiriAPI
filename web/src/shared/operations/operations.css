@@ -216,6 +216,7 @@ form.nb-toolbar > label {
 
 .charity-model-name-preview {
   display: grid;
+  margin-block-end: var(--nb-space-4);
   gap: var(--nb-space-2);
   width: 100%;
   min-width: 0;

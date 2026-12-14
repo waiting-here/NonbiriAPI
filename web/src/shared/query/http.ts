@@ -1,4 +1,4 @@
-import { captureMfaRequiredHandlers } from './mfaRequired';
+import { captureSessionChallenge } from './sessionChallenge';
 import { requestLanguage } from '@shared/query/language';
 import { cleanText, optionalText, text } from './normalize';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
@@ -59,6 +59,7 @@ export class ApiError extends Error {
 export interface ApiRequestOptions extends RequestInit {
   /** Object payload, serialized to JSON automatically. */
   json?: unknown;
+  readHeaders?: (headers: Headers) => void;
 }
 
 function parseEnvelope(body: unknown): ApiErrorBody | null {
@@ -215,8 +216,8 @@ export async function refetchAuthoritativeQueries(
 }
 
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const mfaHandlers = path.startsWith('/api/') ? captureMfaRequiredHandlers() : [];
-  const { json, headers, ...init } = options;
+  const challenge = captureSessionChallenge(path);
+  const { json, headers, readHeaders, ...init } = options;
   const requestHeaders = new Headers(headers);
   requestHeaders.set('Accept', 'application/json');
   requestHeaders.set('Accept-Language', requestLanguage());
@@ -243,8 +244,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   if (!response.ok) {
     const detail = await parseErrorBody(response);
-    if (response.status === 403 && detail?.code === 'mfa_required')
-      for (const notify of mfaHandlers) notify();
+    challenge(response.status, detail?.code);
     throw new ApiError(
       detail?.code ?? fallbackCode(response.status),
       detail?.message ?? fallbackMessage(response.status),
@@ -257,6 +257,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     );
   }
 
+  readHeaders?.(response.headers);
   // A 204 response is universally bodyless. Successful 202 responses in the
   // frozen API carry operation receipts and must still be decoded.
   if (response.status === 204) return undefined as T;

@@ -113,4 +113,80 @@ describe('limited activity configuration', () => {
     expect(cap).toBeEnabled();
     expect(writes).toBe(0);
   });
+  it('keeps local price changes across a concurrent pause and reviews the current revision before saving', async () => {
+    const writes: Record<string, unknown>[] = [];
+    const detail = limitedActivity(),
+      latest = limitedActivity({ paused: true, revision: '2', status: 'paused' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path.endsWith('/session')) return reply({ admin: { username: 'fixture-admin' } });
+        if (path.endsWith('/time-context')) return reply({ mode: 'site', offset_minutes: 0 });
+        if (init?.method === 'PUT') {
+          writes.push(JSON.parse(String(init.body)));
+          if (writes.length === 1)
+            return reply({ error: { code: 'conflict', message: 'changed' } }, 409);
+          return reply({
+            ...latest,
+            revision: '3',
+            module_config: { ...latest.module_config, paper_price: '0.01' },
+          });
+        }
+        return reply(writes.length ? latest : detail);
+      }),
+    );
+    const { user } = await renderWithProviders(<LimitedActivitiesPage />, {
+      station: 'admin',
+      route: '/limited-activities?activity=picture-book',
+      role: 'admin',
+    });
+    const paper = await screen.findByLabelText(/credits per sheet/i);
+    fireEvent.change(paper, { target: { value: '0.010' } });
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Keep my edits and review' }));
+    expect(paper).toHaveValue('0.010');
+    expect(screen.getByRole('switch', { name: 'Pause activity' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    await screen.findByText('Settings saved.');
+    expect(writes[1]).toMatchObject({
+      expected_revision: '2',
+      paused: true,
+      module_config: { paper_price: '0.01' },
+    });
+  });
+  it('calculates remaining brushes beyond Number precision and accepts an explicit zero', async () => {
+    const writes: unknown[] = [];
+    const detail = limitedActivity();
+    detail.module_config = {
+      ...detail.module_config,
+      brush_cap: '9007199254740995',
+      brush_exchanged: '9007199254740993',
+      brush_remaining: '2',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/session'))
+          return reply({ admin: { username: 'fixture-admin' } });
+        if (String(input).endsWith('/time-context'))
+          return reply({ mode: 'site', offset_minutes: 0 });
+        if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
+        return reply(detail);
+      }),
+    );
+    const { user } = await renderWithProviders(<LimitedActivitiesPage />, {
+      station: 'admin',
+      route: '/limited-activities?activity=picture-book',
+      role: 'admin',
+    });
+    const cap = await screen.findByLabelText('Total cumulative brush exchange cap');
+    fireEvent.change(cap, { target: { value: '9007199254740994' } });
+    expect(screen.getByText(/Remaining at this cap/)).toHaveTextContent(/cap 1$/);
+    fireEvent.change(cap, { target: { value: '0' } });
+    expect(screen.getByText(/Remaining at this cap/)).toHaveTextContent(/cap 0$/);
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    await screen.findByText('Settings saved.');
+    expect(writes[0]).toMatchObject({ module_config: { brush_cap: '0' } });
+  });
 });

@@ -7,6 +7,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/replay"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 func (s *Service) Finish(ctx context.Context, i Identity, id string, body []byte) (View, error) {
@@ -49,14 +50,14 @@ func (s *Service) submit(ctx context.Context, i Identity, id string, body []byte
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, i.UserID); err != nil {
 		return View{}, err
 	}
-	r, err := s.load(ctx, tx, id, i.UserID)
+	r, err := loadRetainedSession(ctx, tx, id, i.UserID, ms/1000)
 	if err != nil {
 		return View{}, err
 	}
 	if err = s.authorizeExisting(ctx, tx, r, i, action); err != nil {
 		return View{}, err
 	}
-	if r.duplicate(action, sum[:]) {
+	if r.closedForRulesChange() || r.duplicate(action, sum[:]) {
 		return receipt(ctx, tx, r)
 	}
 	if i.Segment != nil && *i.Segment != r.Segment {
@@ -111,14 +112,14 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 	if err = s.authorizer.AuthorizeUserMutation(ctx, tx, i.UserID); err != nil {
 		return View{}, err
 	}
-	r, err := s.load(ctx, tx, id, i.UserID)
+	r, err := loadRetainedSession(ctx, tx, id, i.UserID, ms/1000)
 	if err != nil {
 		return View{}, err
 	}
 	if err = s.authorizeExisting(ctx, tx, r, i, action); err != nil {
 		return View{}, err
 	}
-	if r.duplicate(action, digest) {
+	if r.closedForRulesChange() || r.duplicate(action, digest) {
 		return receipt(ctx, tx, r)
 	}
 	if action != "read" && i.Segment != nil && *i.Segment != r.Segment {
@@ -136,6 +137,9 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 		if err = s.confirm(ctx, tx, &r, result, action, now); err != nil {
 			return View{}, err
 		}
+		if err = useractivity.ObserveTx(ctx, tx, i.UserID, now, useractivity.BlueWhale); err != nil {
+			return View{}, err
+		}
 		switch action {
 		case "finish":
 			status = "failed"
@@ -148,7 +152,7 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 			if err = saveCheckpoint(ctx, tx, r, result, action, digest, now); err != nil {
 				return View{}, err
 			}
-			r, err = s.load(ctx, tx, id, i.UserID)
+			r, err = loadSession(ctx, tx, id, i.UserID)
 			if err != nil {
 				return View{}, err
 			}
@@ -157,7 +161,7 @@ func (s *Service) settle(ctx context.Context, i Identity, id, action string, dig
 	}
 	if status != "" {
 		r.LastHash = digest
-		if err = s.finish(ctx, tx, &r, status, now); err != nil {
+		if err = finishVoyage(ctx, tx, s.finance, &r, status, now); err != nil {
 			return View{}, err
 		}
 	}

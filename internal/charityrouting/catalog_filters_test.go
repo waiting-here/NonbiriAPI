@@ -243,7 +243,7 @@ func TestCatalogFilteredPagesUseCompleteCollectionAndStrictQueries(t *testing.T)
 	owner := env.seedUser(t, false, nil)
 	_, key, _ := env.seedCandidate(t, owner, 'k', "upstream")
 	for i := 0; i < 23; i++ {
-		model := catalogCreate(t, env, byte('A'+i), fmt.Sprintf("page-%02d", i), []int{1, 3}, true)
+		model := catalogCreate(t, env, byte('A'+i), fmt.Sprintf("page-%02d", 22-i), []int{1, 3}, true)
 		catalogBind(t, env, model, key, byte('a'+i))
 	}
 	yes, level := true, 3
@@ -257,6 +257,22 @@ func TestCatalogFilteredPagesUseCompleteCollectionAndStrictQueries(t *testing.T)
 		if value.Pagination.TotalItems != "23" || value.Pagination.Page != fmt.Sprint(last) || len(value.Models) != 23-(last-1)*size {
 			t.Fatalf("filtered last page: %+v", value)
 		}
+	}
+	for page, first := range map[int64]int{1: 0, 2: 10, 3: 20, pagination.MaxPage: 20} {
+		value, err := env.service.Catalog(t.Context(), env.caller, filter, pagination.Request{Page: page, Size: 10})
+		if err != nil || len(value.Models) != min(10, 23-first) {
+			t.Fatalf("page %d: got %d models, err=%v", page, len(value.Models), err)
+		}
+		for i, model := range value.Models {
+			if want := fmt.Sprintf("page-%02d", first+i); model.Model != want {
+				t.Fatalf("page %d index %d: got %q, want %q", page, i, model.Model, want)
+			}
+		}
+	}
+	no := false
+	empty, err := env.service.Catalog(t.Context(), env.caller, CatalogFilter{CurrentlyAvailable: &no}, pagination.Request{Page: 2, Size: 10})
+	if err != nil || empty.Pagination.TotalItems != "0" || empty.Pagination.Page != "1" || len(empty.Models) != 0 {
+		t.Fatalf("empty result: %+v, err=%v", empty, err)
 	}
 	for _, query := range []string{"allowed_level=0", "allowed_level=7", "allowed_level=01", "allowed_level=1&allowed_level=2", "allowed_level=", "currently_available=1", "currently_available=", "currently_available=true&currently_available=false", "model_type=", "model_type=unknown", "model_type=embeddings&model_type=chat_completions"} {
 		response := httptest.NewRecorder()

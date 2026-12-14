@@ -39,7 +39,7 @@ export function CatchResult({
     <div className={improvement > 0 ? 'catch-result new-record' : 'catch-result'}>
       {improvement > 0 && (
         <p className="record-badge">
-          {t('新纪录！比之前高 +', 'New record! Up by +')}
+          {t('近 30 天新纪录！+', 'New 30-day best! +')}
           {improvement}
         </p>
       )}
@@ -73,7 +73,7 @@ export function CatchResult({
       </div>
       {memorable && (
         <blockquote className="memorable-phrase">
-          <small>{t('本局名场面', 'A memorable catch')}</small>“{memorable.text}”
+          <small>{t('本局最有节目效果的一句', 'Best line of the round')}</small>“{memorable.text}”
         </blockquote>
       )}
       <button className="primary" disabled={disabled} onClick={start}>

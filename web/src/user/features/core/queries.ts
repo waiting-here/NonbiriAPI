@@ -234,6 +234,12 @@ export function useCoreMe(accountId: string, enabled = true) {
           200,
         );
       }
+      if (envelope.user.discord_access && !signal.aborted) {
+        void queryClient.refetchQueries(
+          { queryKey: coreKeys.session, exact: true },
+          { cancelRefetch: false },
+        );
+      }
       return envelope;
     },
     initialData: () => {

@@ -145,6 +145,10 @@ test('owner pages size the workspace to the task and center their state illustra
         ['/access-denied', copy.common.forbiddenTitle],
       ] as const) {
         await page.goto(state.user_url + path);
+        if (path === '/missing-preview-page') {
+          // The nested 404 switches from the anonymous to the account shell on sign-in.
+          await expect(page.getByRole('button', { name: copy.shell.accountMenu })).toBeVisible();
+        }
         const panel = page.locator('.nb-state').filter({
           has: page.getByRole('heading', { level: 1, name: title, exact: true }),
         });

@@ -43,9 +43,9 @@ func NewBlackjackRelease(meta Meta, id string, escrow, destination AccountPair, 
 // NewBlackjackSettle retires the stake in its original assets, then pays the
 // frozen per-hand proceeds entirely in general credits. One payment can carry
 // the seat's combined proceeds; its other payments retire with zero proceeds.
-func NewBlackjackSettle(meta Meta, id string, escrow, platforms AccountPair, externalID int64, destination SettlementDestination, payment Payment, payout FishingPayout) (Plan, error) {
+func NewBlackjackSettle(meta Meta, id string, escrow, external AccountPair, platformID int64, destination SettlementDestination, payment Payment, payout FishingPayout) (Plan, error) {
 	total, err := paymentTotal(payment)
-	if err != nil || !positive(total) || !validPrimitive(total) || !escrow.valid() || !platforms.valid() || externalID <= 0 || meta.ActorUserID != 0 || destination.role.id <= 0 || (destination.role.kind != AccountUser && destination.role.kind != AccountExternal) || destination.role.asset != General ||
+	if err != nil || !positive(total) || !validPrimitive(total) || !escrow.valid() || !external.valid() || platformID <= 0 || meta.ActorUserID != 0 || destination.role.id <= 0 || (destination.role.kind != AccountUser && destination.role.kind != AccountExternal) || destination.role.asset != General ||
 		!validNonnegativePrimitive(payout.Net) || !validNonnegativePrimitive(payout.Platform) || !validNonnegativePrimitive(payout.Welfare) || !validNonnegativePrimitive(payout.Thursday) || positive(payout.Welfare) && payout.WelfareAccountID <= 0 || positive(payout.Thursday) && payout.ThursdayAccountID <= 0 {
 		return Plan{}, ErrInvalidPlan
 	}
@@ -57,17 +57,17 @@ func NewBlackjackSettle(meta Meta, id string, escrow, platforms AccountPair, ext
 	if err != nil {
 		return Plan{}, err
 	}
-	p, err := newPlan(meta, KindBlackjackSettle, sourceBlackjackPayment, id, db.U128{})
+	p, err := newPlan(meta, KindBlackjackPayout, sourceBlackjackPayment, id, db.U128{})
 	if err != nil {
 		return Plan{}, err
 	}
-	platformGeneral, err := addAmounts(payment.General, payout.Platform)
-	if err != nil || !validPrimitive(platformGeneral) {
+	clearing, err := subtractAmounts(payment.General, gross)
+	if err != nil {
 		return Plan{}, ErrInvalidPlan
 	}
-	p = p.add(reserveRole(escrow.General, "blackjack-payment:"+id), negate(payment.General)).add(platformRole(platforms.General), platformGeneral).
-		add(roleForAsset(reserveRole(escrow.Game, "blackjack-payment:"+id), Game), negate(payment.Game)).add(roleForAsset(platformRole(platforms.Game), Game), payment.Game).
-		add(externalRole(externalID), negate(gross)).add(destination.role, payout.Net)
+	p = p.add(reserveRole(escrow.General, "blackjack-payment:"+id), negate(payment.General)).add(platformRole(platformID), payout.Platform).
+		add(roleForAsset(reserveRole(escrow.Game, "blackjack-payment:"+id), Game), negate(payment.Game)).add(roleForAsset(externalRole(external.Game), Game), payment.Game).
+		add(externalRole(external.General), clearing).add(destination.role, payout.Net)
 	if positive(payout.Welfare) {
 		p = p.add(poolRole(payout.WelfareAccountID), payout.Welfare)
 	}

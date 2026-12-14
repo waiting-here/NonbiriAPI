@@ -17,12 +17,14 @@ const (
 	lifecycleRetentionWorkerKey = worker.RetentionKey
 )
 
-func (coordinator *Coordinator) workerDue(ctx context.Context, workerKey string, decisionNow int64) (bool, error) {
-	checkpoint, err := coordinator.loadOrInitializeWorker(ctx, workerKey, decisionNow)
+func (coordinator *Coordinator) recoveryDue(ctx context.Context, decisionNow int64, beforeRetention bool) (bool, error) {
+	checkpoint, err := coordinator.loadOrInitializeWorker(ctx, lifecycleRecoveryWorkerKey, decisionNow)
 	if err != nil {
 		return false, err
 	}
-	return checkpoint.NextAttemptAt <= decisionNow, nil
+	// A regular retention pass can bring a healthy sweep forward. It must
+	// not override a failed worker's backoff or invariant stop.
+	return checkpoint.NextAttemptAt <= decisionNow || beforeRetention && checkpoint.LastError == worker.ErrorNone, nil
 }
 
 func (coordinator *Coordinator) loadOrInitializeWorker(
@@ -77,6 +79,10 @@ func (coordinator *Coordinator) completeWorker(ctx context.Context, previous wor
 	if ctx.Err() != nil {
 		return nil
 	}
+	// The regular cadence follows the frozen cutoff. Record the actual
+	// end of the pass for alerts and retries: another domain may have
+	// spent longer clearing its backlog than the entire backoff.
+	finishedAt := max(decisionNow, coordinator.now().Unix())
 	workerKey := previous.WorkerKey
 	var next worker.Checkpoint
 	var err error
@@ -90,13 +96,13 @@ func (coordinator *Coordinator) completeWorker(ctx context.Context, previous wor
 		if nextAt < decisionNow || nextAt > maximumUnixSecond {
 			nextAt = maximumUnixSecond
 		}
-		next, err = worker.Advance(previous, previous.Cursor, previous.Generation, nextAt, decisionNow)
+		next, err = worker.Advance(previous, previous.Cursor, previous.Generation, nextAt, finishedAt)
 		if err == nil {
 			// Only a completed lifecycle pass establishes the last success.
-			next.LastSuccessAt = &decisionNow
+			next.LastSuccessAt = &finishedAt
 		}
 	} else {
-		next, err = worker.Retry(previous, classifyLifecycleWorkerError(primary.err), decisionNow)
+		next, err = worker.Retry(previous, classifyLifecycleWorkerError(primary.err), finishedAt)
 	}
 	if err != nil {
 		return fmt.Errorf("lifecycle: build worker checkpoint: %w", err)
@@ -106,12 +112,12 @@ func (coordinator *Coordinator) completeWorker(ctx context.Context, previous wor
 		next.Cursor = ""
 		if len(stages) > 0 {
 			failures := make([]worker.RetentionFailure, 0, len(stages))
-			delay := int64(MaintenanceInterval.Seconds())
+			nextAt := decisionNow + int64(MaintenanceInterval.Seconds())
 			for _, stage := range stages {
 				code := stage.failureCode()
 				failures = append(failures, worker.RetentionFailure{Domain: stage.domain, Code: code})
 				if code != string(worker.ErrorInvariant) {
-					delay = worker.RetryDelay(next.AttemptCount)
+					nextAt = finishedAt + worker.RetryDelay(next.AttemptCount)
 				}
 			}
 			body, err := json.Marshal(failures)
@@ -121,7 +127,7 @@ func (coordinator *Coordinator) completeWorker(ctx context.Context, previous wor
 			next.Cursor = string(body)
 			// Only the failed invariant's domain stops. Healthy adapters keep
 			// their six-hour sweep, and transient failures still get backoff.
-			next.NextAttemptAt = min(maximumUnixSecond, decisionNow+delay)
+			next.NextAttemptAt = min(maximumUnixSecond, nextAt)
 		}
 	}
 	tx, finish, err := observability.BeginMeasuredTx(ctx, coordinator.database, nil, "lifecycle_checkpoint")
@@ -139,7 +145,7 @@ func (coordinator *Coordinator) completeWorker(ctx context.Context, previous wor
 	if runErr == nil {
 		if _, err := tx.ExecContext(ctx, `UPDATE admin_alerts
 SET resolved=1,resolved_at=COALESCE(resolved_at,?),resolution_kind='worker_recovered'
-WHERE kind='worker_checkpoint_failed' AND ref=? AND resolved=0`, decisionNow, workerKey); err != nil {
+WHERE kind='worker_checkpoint_failed' AND ref=? AND resolved=0`, finishedAt, workerKey); err != nil {
 			return fmt.Errorf("lifecycle: resolve worker alert: %w", err)
 		}
 	} else {
@@ -185,7 +191,7 @@ WHERE kind='worker_checkpoint_failed' AND ref=? AND resolved=0`, decisionNow, wo
 		if _, err := tx.ExecContext(ctx, `INSERT INTO admin_alerts(kind,message,ref,created_at,resolved,context_version,context_json)
 SELECT 'worker_checkpoint_failed',?,?,?,0,1,?
 WHERE NOT EXISTS(SELECT 1 FROM admin_alerts
- WHERE kind='worker_checkpoint_failed' AND ref=? AND resolved=0)`, message, workerKey, decisionNow, string(contextBody), workerKey); err != nil {
+ WHERE kind='worker_checkpoint_failed' AND ref=? AND resolved=0)`, message, workerKey, finishedAt, string(contextBody), workerKey); err != nil {
 			return fmt.Errorf("lifecycle: write worker alert: %w", err)
 		}
 	}

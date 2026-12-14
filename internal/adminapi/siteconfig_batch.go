@@ -4,14 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"math"
 	"net/http"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/discordaccess"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
 
 const maxSiteConfigBatchKeys = 64
@@ -126,6 +128,7 @@ func (repository *SiteConfigRepository) PatchSiteConfigBatch(ctx context.Context
 	if err != nil {
 		return SiteConfigMutationResult{}, err
 	}
+	previousRule := stored[KeyDiscordAccessRules]
 	changed := make([]string, 0, len(keys))
 	for _, key := range keys {
 		patch := patches[key]
@@ -172,6 +175,16 @@ func (repository *SiteConfigRepository) PatchSiteConfigBatch(ctx context.Context
 			}
 			if err != nil {
 				return SiteConfigMutationResult{}, classifySiteConfigDatabase("write configuration batch", err)
+			}
+			if key == KeyDiscordRegisteredUserGateExempt && patch.stored == "0" {
+				if err := recheckInheritedUsers(ctx, tx); err != nil {
+					return SiteConfigMutationResult{}, err
+				}
+			}
+			if key == KeyDiscordAccessRules {
+				if err := discordaccess.ReconcileRules(ctx, tx, previousRule, patch.stored, time.Unix(now, 0)); err != nil {
+					return SiteConfigMutationResult{}, err
+				}
 			}
 		}
 		revision++

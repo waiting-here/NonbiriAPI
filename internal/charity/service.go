@@ -21,9 +21,12 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/credits"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
+	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/sessionheader"
@@ -377,9 +380,9 @@ WHERE id=? AND endpoint_key_id=? AND ended_at IS NULL
 		return claim.CharityReservation{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO donation_usage_reservations(
-claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at,input_tokens_reserved,output_tokens_reserved,upstream_model_id)
-VALUES(?,?,?,?,?,?,?,'reserved',?,?,?,?)`, input.ClaimID, row.donationKeyID, db.EncodeU128(generation),
-		db.EncodeU128(claimSeq), priceReserve, 1, row.tokenReserve, input.ClaimedAt, tokenBudget.Reservation.Input, tokenBudget.Reservation.Output, input.UpstreamModelID); err != nil {
+claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at,input_tokens_reserved,output_tokens_reserved,upstream_model_id)
+VALUES(?,?,?,?,?,?,?,'reserved',?,?,?,?)`, input.ClaimID, row.donationKeyID, donorreceipt.OrderKey(generation),
+		donorreceipt.OrderKey(claimSeq), priceReserve, 1, row.tokenReserve, input.ClaimedAt, tokenBudget.Reservation.Input, tokenBudget.Reservation.Output, input.UpstreamModelID); err != nil {
 		return claim.CharityReservation{}, fmt.Errorf("charity: persist claim reservation: %w", err)
 	}
 
@@ -1106,8 +1109,8 @@ FROM donation_keys WHERE id=?`, keyID).Scan(&currentGenerationBlob, &nextFoldBlo
 	rows, err := tx.QueryContext(ctx, `SELECT claim_id,claim_seq,state,protocol_success,streak_disposition,failure_origin,
 NOT EXISTS(SELECT 1 FROM dispatch_service_health h WHERE h.claim_id=donation_usage_reservations.claim_id)
 FROM donation_usage_reservations
-WHERE donation_key_id=? AND streak_generation=? AND claim_seq>=? ORDER BY claim_seq`,
-		keyID, db.EncodeU128(generation), db.EncodeU128(next))
+WHERE donation_key_id=? AND generation_key=? AND sequence_key>=? ORDER BY sequence_key`,
+		keyID, donorreceipt.OrderKey(generation), donorreceipt.OrderKey(next))
 	if err != nil {
 		return fmt.Errorf("charity: read streak results: %w", err)
 	}
@@ -1143,7 +1146,10 @@ func (s *Service) CompleteRequest(ctx context.Context, tx *sql.Tx, input claim.C
 		return claim.ErrInvalidInput
 	}
 	var state string
-	if err := tx.QueryRowContext(ctx, `SELECT state FROM charity_reservations WHERE logical_request_id=?`, input.RequestID).Scan(&state); err != nil {
+	var caller sql.NullInt64
+	var reserved int64
+	if err := tx.QueryRowContext(ctx, `SELECT state,user_id,user_reserved_milli FROM charity_reservations
+WHERE logical_request_id=?`, input.RequestID).Scan(&state, &caller, &reserved); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return claim.ErrNotFound
 		}
@@ -1192,9 +1198,34 @@ user_charge_milli=?,finalized_at=?,updated_at=? WHERE logical_request_id=? AND s
 		return err
 	}
 	if input.Disposition == claim.AccountingCommit {
+		if err := charge.accrueTx(ctx, tx, caller, reserved, input.CompletedAt); err != nil {
+			return fmt.Errorf("charity: accrue settled charge: %w", err)
+		}
 		return recordModelOutcome(ctx, tx, input.RequestID, input.Caller.Class == claim.ResultSuccess, input.CompletedAt)
 	}
 	return nil
+}
+
+// ConsumeReserved runs this callback once, just before the settlement postings.
+// The reservation was already funded. Only a live caller's positive balance
+// can cover an overage. Later deposits have no attribution to individual debts.
+func (c requestCharge) accrueTx(ctx context.Context, tx *sql.Tx, caller sql.NullInt64, reserved, at int64) error {
+	paid := min(c.charge, reserved)
+	if extra := c.charge - paid; extra > 0 && caller.Valid {
+		wallet, err := ledger.UserAccount(ctx, tx, caller.Int64)
+		if err != nil {
+			return err
+		}
+		if wallet.Balance.Sign() > 0 {
+			// Wallets can be wider than the largest single charge.
+			if available := wallet.Balance.Big(); available.Cmp(big.NewInt(extra)) < 0 {
+				extra = available.Int64()
+			}
+			paid += extra
+		}
+	}
+	ordinary := min(paid, c.charge-c.fine)
+	return creditfund.AccrueTx(ctx, tx, ordinary, paid-ordinary, at)
 }
 
 // RequestCharge computes the caller settlement inside the claim transaction.

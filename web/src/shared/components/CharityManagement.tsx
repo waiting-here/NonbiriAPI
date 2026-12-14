@@ -1,3 +1,4 @@
+import { modelOriginParams } from './charity/modelNavigation';
 import {
   defaultStewardPermissions,
   stewardDonationScope,
@@ -6,7 +7,7 @@ import {
 } from '@shared/operations/stewardPermissions';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
 import { DonationKeyDetailRole } from './charity/donationKeyNavigation';
-import { Card, LoadingState, SectionHead } from '@shared/components/States';
+import { Card, LoadingState } from '@shared/components/States';
 import { Button, Note, Tabs } from '@shared/components/ui';
 import type { CharityRole } from '@shared/operations/charity';
 import '@shared/operations/operations.css';
@@ -15,7 +16,6 @@ import '@shared/styles/charity-management.css';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation } from 'react-router';
 import { DonationsPanel } from './charity/CharityDonationsWorkbench';
 import { PickerKeyManager, ScopedKeyBrowser } from './charity/CharityKeyOperations';
 import { ModelsPanel } from './charity/CharityModels';
@@ -58,8 +58,7 @@ const workflowSearchParameters = [
   'model_enabled',
   'models_page',
   'models_page_size',
-  'model_from_key',
-  'model_from_donation',
+  ...modelOriginParams,
   'model_workspace',
   'model_tab',
   'binding_donation',
@@ -134,13 +133,8 @@ function CharityManagementAccount({
   permissions?: StewardPermissions;
 }) {
   const { t } = useTranslation();
-  const location = useLocation();
   const [params, setParams] = useSearchState();
   const rawSection = oneParam(params, 'charity_section');
-  const section =
-    rawSection === 'models' || rawSection === 'sources' || rawSection === 'templates'
-      ? rawSection
-      : 'donations';
   const has = (key: StewardPermission) =>
     frame === 'admin' ||
     actorLevel === 6 ||
@@ -160,17 +154,27 @@ function CharityManagementAccount({
       has('donations.handle') ||
       has('donations.discover') ||
       has('donations.recurring'));
-  const sectionAllowed =
-    section === 'donations'
-      ? canOpenDonation
-      : section === 'models'
-        ? has('charity.read') ||
-          has('charity.create') ||
-          has('charity.affinity') ||
-          has('charity.request_adaptation')
-        : section === 'sources'
-          ? donationsAllowed && has('donations.manage_keys')
-          : has('charity.price_templates.manage');
+  const allowed = {
+    donations: canOpenDonation,
+    models:
+      has('charity.read') ||
+      has('charity.create') ||
+      has('charity.affinity') ||
+      has('charity.request_adaptation'),
+    sources: donationsAllowed && has('donations.manage_keys'),
+    templates: has('charity.price_templates.manage'),
+  };
+  const firstAvailable = (['donations', 'models', 'sources', 'templates'] as const).find(
+    (name) => allowed[name],
+  );
+  const section =
+    rawSection === 'donations' ||
+    rawSection === 'models' ||
+    rawSection === 'sources' ||
+    rawSection === 'templates'
+      ? rawSection
+      : (firstAvailable ?? 'donations');
+  const sectionAllowed = allowed[section];
   const setSection = (nextSection: 'donations' | 'models' | 'sources' | 'templates') =>
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -213,22 +217,6 @@ function CharityManagementAccount({
   const workspaceContent = (
     <DraftLeaveScope onStay={() => requestAnimationFrame(revealSelectedTab)}>
       <div className="nb-stack charity-management" ref={workspace}>
-        {frame === 'steward' ? (
-          <SectionHead
-            title={t('user.steward.charityTab')}
-            actions={
-              has('charity.presets') && (
-                <Link
-                  className="nb-btn nb-btn--secondary"
-                  to="/charity/channel-presets"
-                  state={{ returnTo: location.pathname + location.search }}
-                >
-                  {t('common.bindingPresets.title')}
-                </Link>
-              )
-            }
-          />
-        ) : null}
         <Tabs
           label={t('common.operations.charity.sectionsLabel')}
           value={section}
@@ -266,7 +254,7 @@ function CharityManagementAccount({
                 panelId: 'charity-panel',
               },
             ] as const
-          ).filter((tab) => tab.value !== 'templates' || has('charity.price_templates.manage'))}
+          ).filter((tab) => allowed[tab.value] || tab.value === section)}
         />
         <div id="charity-panel" role="tabpanel" aria-labelledby={`charity-tab-${section}`}>
           {!sectionAllowed ? <StewardPermissionNotice /> : null}

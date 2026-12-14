@@ -301,8 +301,21 @@ function ManagedCallerKeyControl({
   );
 }
 
+function mayEditGrants(
+  target: AdminUser,
+  role: ManagementRole,
+  actorLevel: number,
+  account: string,
+) {
+  return (
+    !target.is_admin &&
+    target.level.manual === 5 &&
+    (role === 'admin' || (actorLevel === 6 && target.id !== account))
+  );
+}
+
 function UserAuthority({
-  user,
+  user: serverUser,
   refresh,
   onClose,
   role,
@@ -330,6 +343,12 @@ function UserAuthority({
 }) {
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
+  const [confirmedUser, setConfirmedUser] = useState<AdminUser | null>(null);
+  // Keep a confirmed level change even if reloading the profile fails.
+  const user =
+    confirmedUser && BigInt(confirmedUser.revision) > BigInt(serverUser.revision)
+      ? confirmedUser
+      : serverUser;
   const [draft, setDraft] = useState<UserDraft>(() => draftFor(user));
   const [previousUser, setPreviousUser] = useState(user);
   if (previousUser.revision !== user.revision) {
@@ -346,12 +365,22 @@ function UserAuthority({
   }
   const [permissionDirty, setPermissionDirty] = useState(false);
   const tabID = useId();
-  const [tab, setTab] = useState<
-    'overview' | 'limits' | 'economy' | 'resources' | 'penalties' | 'donations' | 'permissions'
-  >('overview');
+  type UserTab =
+    'overview' | 'limits' | 'economy' | 'resources' | 'penalties' | 'donations' | 'permissions';
+  const [params, setParams] = useSearchState();
+  const [selectedTab, setSelectedTab] = useState<UserTab>('overview');
+  const grantsRequested = params.get('panel') === 'permissions';
+
+  const setTab = (next: UserTab) => {
+    setSelectedTab(next === 'permissions' ? 'overview' : next);
+    if (grantsRequested === (next === 'permissions')) return;
+    const address = new URLSearchParams(params);
+    if (next === 'permissions') address.set('panel', 'permissions');
+    else address.delete('panel');
+    setParams(address, { replace: true, preventScrollReset: true });
+  };
   const [penaltiesVisited, setPenaltiesVisited] = useState(false);
   const [coordinating, setCoordinating] = useState(false);
-  const [confirmedUser, setConfirmedUser] = useState<AdminUser | null>(null);
   const [confirm, setConfirm] = useState<'ban' | 'unban' | null>(null);
   const [economyConfirm, setEconomyConfirm] = useState<EconomyIntent | null>(null);
   const editable =
@@ -387,7 +416,13 @@ function UserAuthority({
   const canBan = editable && may('users.ban');
   const canUnban = editable && may('users.unban');
   const banActionAllowed = user.is_banned ? canUnban : canBan;
-  const canManagePermissions = user.level.effective === 5 && (role === 'admin' || actorLevel === 6);
+  const canManagePermissions = mayEditGrants(user, role, actorLevel, account);
+  const tab: UserTab = grantsRequested && canManagePermissions ? 'permissions' : selectedTab;
+  const [lostGrantAccess, setLostGrantAccess] = useState(false);
+  if (!canManagePermissions && permissionDirty) {
+    setPermissionDirty(false);
+    setLostGrantAccess(true);
+  } else if (canManagePermissions && lostGrantAccess) setLostGrantAccess(false);
   const canReadDonations =
     role === 'admin' ||
     actorLevel === 6 ||
@@ -459,19 +494,27 @@ function UserAuthority({
             (inferenceLimits[key] === null && cannotInherit?.includes(key))),
       ));
 
-  const baseline =
-    confirmedUser && BigInt(confirmedUser.revision) > BigInt(user.revision) ? confirmedUser : user;
   const profileChanged =
     (limitsEditable &&
-      INFERENCE_LIMITS.some(({ key }) => draft.inferenceLimits[key] !== (baseline[key] ?? ''))) ||
+      INFERENCE_LIMITS.some(({ key }) => draft.inferenceLimits[key] !== (user[key] ?? ''))) ||
     (profileEditable &&
-      (draft.endpointLimit !== (baseline.endpoint_limit ?? '') ||
-        draft.lang !== baseline.lang ||
-        (role === 'admin' && draft.discordGatePolicy !== baseline.discord_gate_policy)));
+      (draft.endpointLimit !== (user.endpoint_limit ?? '') ||
+        draft.lang !== user.lang ||
+        (role === 'admin' && draft.discordGatePolicy !== user.discord_gate_policy)));
   const levelChanged =
-    levelEditable && (draft.level ? Number(draft.level) : null) !== baseline.level.manual;
+    levelEditable && (draft.level ? Number(draft.level) : null) !== user.level.manual;
 
-  const profileBusy = coordinating || profile.isPending || manualLevel.isPending;
+  const profileBusy =
+    coordinating ||
+    profile.isPending ||
+    manualLevel.isPending ||
+    profile.outcome === 'unknown' ||
+    manualLevel.outcome === 'unknown';
+  const checkProfile = (operation: typeof profile) => {
+    if (operation.outcome === 'unknown' && operation.variables)
+      operation.mutate(operation.variables, { onSuccess: setConfirmedUser });
+    else void (operation.isSuccess ? operation.refresh() : operation.check());
+  };
   const saveLimits = async () => {
     if ((!editable && !limitsEditable) || invalidLimits || profileBusy) return;
     const profileBody = {
@@ -479,23 +522,20 @@ function UserAuthority({
       ...(limitsEditable
         ? Object.fromEntries(
             Object.entries(inferenceLimits).filter(
-              ([key, value]) =>
-                value !== undefined && value !== baseline[key as keyof typeof baseline],
+              ([key, value]) => value !== undefined && value !== user[key as keyof typeof user],
             ),
           )
         : {}),
-      ...(profileEditable && endpoint !== undefined && endpoint !== baseline.endpoint_limit
+      ...(profileEditable && endpoint !== undefined && endpoint !== user.endpoint_limit
         ? { endpoint_limit: endpoint }
         : {}),
-      ...(profileEditable && draft.lang && draft.lang !== baseline.lang
-        ? { lang: draft.lang }
-        : {}),
-      ...(role === 'admin' && draft.discordGatePolicy !== baseline.discord_gate_policy
+      ...(profileEditable && draft.lang && draft.lang !== user.lang ? { lang: draft.lang } : {}),
+      ...(role === 'admin' && draft.discordGatePolicy !== user.discord_gate_policy
         ? { discord_gate_policy: draft.discordGatePolicy }
         : {}),
     };
     const levelBody = { mode: 'profile', level: draft.level ? Number(draft.level) : null };
-    let revision = baseline.revision;
+    let revision = user.revision;
     setCoordinating(true);
     try {
       if (profileChanged) {
@@ -655,7 +695,10 @@ function UserAuthority({
 
   return (
     <div className="nb-stack user-authority">
-      {permissionDirty && (
+      {(lostGrantAccess || (grantsRequested && !canManagePermissions)) && (
+        <p role="status">{t('management.permissions.levelChanged')}</p>
+      )}
+      {canManagePermissions && permissionDirty && (
         <DraftLeaveGuard
           dirty
           allowNavigation={({ currentLocation, nextLocation }) =>
@@ -698,14 +741,14 @@ function UserAuthority({
         value={tab}
         tabs={[
           { value: 'overview', label: t('management.users.tabOverview') },
+          ...(canManagePermissions
+            ? [{ value: 'permissions', label: t('management.permissions.title') }]
+            : []),
           { value: 'limits', label: t('management.users.tabLimits') },
           { value: 'economy', label: t('management.users.tabEconomy') },
           { value: 'resources', label: t('management.resources.title') },
           { value: 'penalties', label: t('management.users.tabPenalties') },
           { value: 'donations', label: t('management.permissions.history') },
-          ...(canManagePermissions
-            ? [{ value: 'permissions', label: t('management.permissions.title') }]
-            : []),
         ].map(({ value, label }) => ({
           value: value as typeof tab,
           label,
@@ -825,7 +868,7 @@ function UserAuthority({
               </Fold>
               {limitsEditable ? (
                 <InferenceLimitFields
-                  user={baseline}
+                  user={user}
                   limits={limits}
                   blockedInheritedLimits={cannotInherit}
                   value={draft.inferenceLimits}
@@ -924,6 +967,21 @@ function UserAuthority({
                   </Field>
                 ) : null}
               </Fields>
+              {levelChanged && draft.level === '5' && (
+                <Note tone="info">{t('management.permissions.promoteAgain')}</Note>
+              )}
+              {levelChanged && permissionDirty && (
+                <Note
+                  tone="warn"
+                  action={
+                    <Button size="sm" type="button" onClick={() => setTab('permissions')}>
+                      {t('management.permissions.title')}
+                    </Button>
+                  }
+                >
+                  {t('management.permissions.unsavedOnDemotion')}
+                </Note>
+              )}
               {invalidLimits ? (
                 <p className="field-error" role="alert">
                   {t('management.users.limitInvalid')}
@@ -947,18 +1005,13 @@ function UserAuthority({
                   <section className="user-save-result" aria-label={t(label)} key={label}>
                     <h3>{t(label)}</h3>
                     <OutcomeNote
-                      outcome={profileOutcome(
-                        operation.outcome,
-                        () => void (operation.isSuccess ? operation.refresh() : operation.check()),
-                      )}
+                      outcome={profileOutcome(operation.outcome, () => checkProfile(operation))}
                     />
                     {operation.error ? <ErrorState error={operation.error} /> : null}
                     {operation.refreshError ? (
                       <ErrorState
                         error={operation.refreshError}
-                        onRetry={() =>
-                          void (operation.isSuccess ? operation.refresh() : operation.check())
-                        }
+                        onRetry={() => checkProfile(operation)}
                       />
                     ) : null}
                   </section>
@@ -1238,9 +1291,11 @@ function UserAuthority({
           aria-labelledby={`${tabID}-permissions`}
         >
           <StewardPermissionEditor
+            userName={user.username}
             role={role}
             account={account}
             userId={user.id}
+            refreshUser={refresh}
             onDirtyChange={setPermissionDirty}
           />
         </section>
@@ -1573,6 +1628,7 @@ export function UserManagement({
       next.delete('page_size');
       next.set('page_size', String(pager.pageSize));
       next.delete('user');
+      next.delete('panel');
       next.delete('deleted');
       return next;
     });
@@ -1590,11 +1646,13 @@ export function UserManagement({
         ? !detail.isPending && !detail.isFetching
         : !deletedDetail.isPending && !deletedDetail.isFetching));
   const { listRef, detailRef, remember } = useDetailNavigation(selection, navigationReady);
-  const selectUser = (id: string) => {
+  const selectUser = (id: string, grants = false) => {
     remember();
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.set('user', id);
+      if (grants) next.set('panel', 'permissions');
+      else next.delete('panel');
       next.delete('deleted');
       if (users.data) next.set('page', users.data.pagination.page);
       return next;
@@ -1606,6 +1664,7 @@ export function UserManagement({
       const next = new URLSearchParams(previous);
       next.set('deleted', id);
       next.delete('user');
+      next.delete('panel');
       if (users.data) next.set('page', users.data.pagination.page);
       return next;
     });
@@ -1614,6 +1673,7 @@ export function UserManagement({
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.delete('user');
+      next.delete('panel');
       next.delete('deleted');
       if (users.data) next.set('page', users.data.pagination.page);
       return next;
@@ -1952,6 +2012,20 @@ export function UserManagement({
                               t('management.users.levelValue', {
                                 level: entry.user.level.effective,
                               })}
+                          {entry.account_state !== 'deleted' &&
+                            mayEditGrants(entry.user, role, actorLevel, account) && (
+                              <button
+                                type="button"
+                                className="user-list-grants"
+                                disabled={!scopeReady || users.isFetching}
+                                onClick={() => selectUser(entry.user.id, true)}
+                                aria-label={t('management.permissions.openFor', {
+                                  name: entry.user.username,
+                                })}
+                              >
+                                {t('management.permissions.title')}
+                              </button>
+                            )}
                         </span>
                       ),
                     },

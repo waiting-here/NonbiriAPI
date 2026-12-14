@@ -173,11 +173,11 @@ describe('management history workflows', () => {
     await view.user.click(screen.getByRole('button', { name: 'Clear all retained records' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(
-      within(dialog).getByText('This scope contains 1 operations through record 9007199254740993.'),
+      within(dialog).getByText('Operations selected · 1 (through record 9007199254740993)'),
     ).toBeInTheDocument();
     await view.user.click(within(dialog).getByRole('button', { name: 'Start cleanup' }));
     await within(dialog).findByText(
-      'The result is not yet confirmed. Check the same request to recover its progress without starting another cleanup.',
+      "Cleanup progress is unclear. Check this cleanup's status to resume it without starting another one.",
     );
     await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -187,8 +187,42 @@ describe('management history workflows', () => {
     expect(mocks.start).toHaveBeenCalledTimes(2);
     expect(mocks.start.mock.calls[1]?.slice(0, 2)).toEqual(mocks.start.mock.calls[0]?.slice(0, 2));
     expect(mocks.start.mock.calls[0]?.[0].cutoff_max_id).toBe('9007199254740993');
-    await screen.findByText('3 active operations retained');
+    await screen.findByText('Active operations kept (3)');
   });
+  it('checks the target type before applying and shows the exact scope when collapsed', async () => {
+    const { user } = await renderWithProviders(<ManagementHistory account="operator" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    await screen.findByRole('button', { name: 'Open 123' });
+    const more = screen.getByText('More filters');
+    await user.click(more);
+    await user.type(screen.getByLabelText('Target ID'), '921');
+    await user.click(more);
+    const submit = screen.getByRole('button', { name: 'Search' });
+    await user.click(submit);
+    expect(
+      await screen.findByText('Include the target type when looking up a target ID.'),
+    ).toBeVisible();
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+    await user.type(screen.getByLabelText('Target type'), 'donation_key');
+    await user.click(submit);
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        { target_kind: 'donation_key', target_id: '921' },
+        'groups',
+        '1',
+        20,
+        '',
+        expect.any(AbortSignal),
+      ),
+    );
+    await user.click(more);
+    expect(screen.getByText('Target ID 921')).toBeVisible();
+    expect(screen.getByText('Target type donation_key')).toBeVisible();
+    expect(mocks.prepare).not.toHaveBeenCalled();
+  });
+
   it('keeps free-text search scoped to the account and off the network until applied', async () => {
     const view = await renderWithProviders(
       <>
@@ -254,9 +288,7 @@ describe('management history workflows', () => {
     await screen.findByRole('button', { name: 'Open 123' });
     await view.user.click(screen.getByRole('button', { name: 'Clear all retained records' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(
-      within(dialog).getByText('This scope contains 4 operations through record 77.'),
-    ).toBeVisible();
+    expect(within(dialog).getByText('Operations selected · 4 (through record 77)')).toBeVisible();
     expect(within(dialog).getByText(/approve/)).toBeVisible();
     expect(mocks.list).toHaveBeenCalledWith(
       prepared.filter,

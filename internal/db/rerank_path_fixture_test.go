@@ -13,7 +13,6 @@ import (
 // current schema, keeping historical identities independent of current DDL.
 func restoreSchema50LayoutForTest(t *testing.T, database *sql.DB) {
 	t.Helper()
-	restoreSchema51LayoutForTest(t, database)
 	raw, err := os.ReadFile("../dbtest/testdata/generation_two_base.sql")
 	if err != nil {
 		t.Fatal(err)

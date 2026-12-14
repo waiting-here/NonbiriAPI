@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 )
 
@@ -70,9 +71,10 @@ func TestQuickMatchRevealTerminalAndACK(t *testing.T) {
 		t.Fatalf("terminal operations=%d", got)
 	}
 	for _, userID := range users {
-		want := int64(99_485)
+		const firstQuickReward = 1_000_000
+		want := int64(99_485 + firstQuickReward)
 		if userID == winner {
-			want = 100_940
+			want = 100_940 + firstQuickReward
 		}
 		if got := fixture.balance(userID); got.Cmp(big.NewInt(want)) != 0 {
 			t.Fatalf("user %d balance=%s want=%d", userID, got, want)
@@ -322,4 +324,23 @@ func (fixture *rpsFixture) mustReadTx() *sql.Tx {
 		fixture.t.Fatal(err)
 	}
 	return tx
+}
+
+func TestDiscordFreezeExcludesCandidateBeforeQueueSweep(t *testing.T) {
+	f := newRPSFixture(t)
+	var users [3]int64
+	for i := range users {
+		users[i], _ = f.seedUser("frozen-"+string(rune('a'+i)), rpsTestFunding)
+		f.enqueue(users[i], game.RPSModeQuick, byte(i+1), byte(i+1), i+1)
+	}
+	dbfixture.FreezeDiscord(t, f.database, users[0])
+	if matched, err := f.service.MatchOnce(t.Context(), game.RPSModeQuick); err != nil || matched {
+		t.Fatalf("matched with frozen player: %v %v", matched, err)
+	}
+	if n, err := f.service.sweepQueues(t.Context(), rpsTestNow); err != nil || n != 1 {
+		t.Fatalf("queue releases: %d %v", n, err)
+	}
+	if f.scalar("SELECT COUNT(*) FROM game_rps_queue WHERE user_id<>?", users[0]) != 2 || f.balance(users[0]).Cmp(big.NewInt(rpsTestFunding)) != 0 {
+		t.Fatal("only the frozen player's funds should be returned")
+	}
 }

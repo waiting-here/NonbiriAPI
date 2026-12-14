@@ -63,6 +63,12 @@ describe('RPS strict viewer projection', () => {
       queue: { id: 'rpsq_AAAAAAAAAAAAAAAAAAAAAA' },
     });
     const current = normalizeRPSHome(queue);
+    const later = normalizeRPSHome({
+      ...queue,
+      queue: { ...queue.queue, server_now: 1_800_000_008 },
+    });
+    expect(shouldApplyRPSReplacement(current, later)).toBe(true);
+    expect(shouldApplyRPSReplacement(later, current)).toBe(false);
     const mode = {
       enabled: true,
       base: '1',
@@ -213,6 +219,12 @@ describe('RPS strict viewer projection', () => {
 
   it('replaces an identity epoch wholesale and rejects old epoch/session/pending regressions', () => {
     const current = normalizeRPSHome({ kind: 'session', session: stateWire('gesture', '7', '2') });
+    const later = normalizeRPSHome({
+      kind: 'session',
+      session: { ...stateWire('gesture', '7', '2'), server_now: 1_800_000_008 },
+    });
+    expect(shouldApplyRPSReplacement(current, later)).toBe(true);
+    expect(shouldApplyRPSReplacement(later, current)).toBe(false);
     const older = normalizeRPSHome({ kind: 'session', session: stateWire('gesture', '99', '1') });
     const newerEpoch = normalizeRPSHome({
       kind: 'session',

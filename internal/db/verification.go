@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	blueconfig "github.com/waiting-here/NonbiriAPI/internal/game/bluewhale/config"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -28,7 +27,13 @@ func IsActiveRecovery(ctx context.Context) bool {
 // InspectContext owns a stopped database or trusted consistent copy while its
 // read-only callback inspects it. It validates path, storage identity and key.
 // SQLite may create WAL/shared-memory files for read-lock coordination.
-func InspectContext(ctx context.Context, path string, secrets secret.GenerationTwoContextCodec, inspect func(context.Context, *sql.DB) error) (result error) {
+func InspectContext(ctx context.Context, path string, secrets secret.GenerationTwoContextCodec, inspect func(context.Context, *sql.DB) error) error {
+	return InspectOfflineSource(ctx, path, secrets, nil, inspect)
+}
+
+// InspectOfflineSource additionally lets an offline verifier fingerprint the
+// stopped source while owned, before SQLite holds any process-scoped file locks.
+func InspectOfflineSource(ctx context.Context, path string, secrets secret.GenerationTwoContextCodec, beforeOpen func(context.Context) error, inspect func(context.Context, *sql.DB) error) (result error) {
 	if ctx == nil || nilSecretCodec(secrets) {
 		return errors.New("verification dependencies are required")
 	}
@@ -61,6 +66,11 @@ func InspectContext(ctx context.Context, path string, secrets secret.GenerationT
 	}
 	if err := source.close(); err != nil {
 		return err
+	}
+	if beforeOpen != nil {
+		if err := beforeOpen(ctx); err != nil {
+			return err
+		}
 	}
 	d, err := openSQLiteContext(ctx, path, "ro")
 	if err != nil {
@@ -152,6 +162,13 @@ func validateCurrentSource(ctx context.Context, path string, source *sourceSnaps
 // validateStartupSeed reads only fixed identities and singleton control rows.
 // Closed pools and dynamic game accounts are audited by maintenance verify.
 func validateStartupSeed(ctx context.Context, q queryer) error {
+	if err := validateCommonControls(ctx, q); err != nil {
+		return err
+	}
+	return validateCreditFund(ctx, q)
+}
+
+func validateCommonControls(ctx context.Context, q queryer) error {
 	expected := expectedGenerationTwoSeedManifest()
 	for _, account := range expected.FixedAccounts {
 		var count int
@@ -231,43 +248,42 @@ func ValidateCurrentStorage(ctx context.Context, q queryer, codec secret.Generat
 	return ValidateStorageControls(ctx, q, codec)
 }
 
-// ValidateStorageControls checks the seeds, settings and authenticated root shared
-// by the current schema and the supported offline source.
+// ValidateStorageControls checks the exact settings of the current release.
 func ValidateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
-	return validateStorageControls(ctx, q, codec, nil)
+	return ValidateOfflineStorageControls(ctx, q, codec, nil)
 }
 
-// ValidatePreBlueWhaleStorageControls checks released source databases against their original configuration key set.
-func ValidatePreBlueWhaleStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
-	return validateStorageControls(ctx, q, codec, (blueconfig.Codec{}).Keys())
-}
-
-// ValidateBlueWhale62StorageControls accepts only the four released Blue Whale keys.
-func ValidateBlueWhale62StorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec) error {
-	var missing []string
-	for key := range blueconfig.DefaultAmounts() {
-		switch key {
-		case blueconfig.PriceKey, blueconfig.ExpressKey, blueconfig.VoyageKey:
-		default:
-			missing = append(missing, key)
+// FillMissingOfflineDefaults validates fields absent from a release before
+// checking its settings against the current catalog.
+func FillMissingOfflineDefaults(values map[string]string, absentKeys []string) error {
+	for _, key := range absentKeys {
+		spec, known := generationTwoConfigCatalog[key]
+		if _, exists := values[key]; exists || !known || spec.seed == nil {
+			return errors.New("unexpected configuration in migration source")
 		}
+		values[key] = *spec.seed
 	}
-	return validateStorageControls(ctx, q, codec, missing)
+	return nil
 }
 
-func validateStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec, absentKeys []string) error {
-	if err := validateStartupSeed(ctx, q); err != nil {
+// ValidateOfflineStorageControls allows the offline converter to validate
+// and project the source config in memory, without changing the database.
+func ValidateOfflineStorageControls(ctx context.Context, q queryer, codec secret.GenerationTwoContextCodec, project func(map[string]string) error) error {
+	controls := validateStartupSeed
+	if project != nil {
+		controls = validateCommonControls
+	}
+	if err := controls(ctx, q); err != nil {
 		return err
 	}
-	values, err := readGenerationTwoSiteConfigSnapshot(ctx, q)
+	values, err := readSiteConfigRows(ctx, q)
 	if err != nil {
 		return err
 	}
-	for _, key := range absentKeys {
-		if _, ok := values[key]; ok {
-			return errors.New("unexpected Blue Whale configuration in migration source")
+	if project != nil {
+		if err := project(values); err != nil {
+			return err
 		}
-		values[key] = *generationTwoConfigCatalog[key].seed
 	}
 	if err := validateGenerationTwoSiteConfigSnapshot(values); err != nil {
 		return err

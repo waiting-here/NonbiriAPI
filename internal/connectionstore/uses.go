@@ -30,6 +30,9 @@ func LoadApprovedUsesTx(ctx context.Context, tx *sql.Tx, donationKeyIDs []int64)
 	return loadApprovedUsesTx(ctx, tx, donationKeyIDs, nil, false)
 }
 
+const approvedServiceFilter = ` AND u.native_service_bit=?
+ AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=d.user_id)`
+
 func approvedUsesQuery(placeholders, filter string) string {
 	// Bound materialized grant facts to these members' approved revisions;
 	// their approved versions may differ from the keys' current self grants.
@@ -65,7 +68,9 @@ func loadApprovedUsesTx(ctx context.Context, tx *sql.Tx, ids []int64, service *c
 		if err != nil {
 			return nil, ErrUnavailable
 		}
-		filter = " AND u.native_service_bit=?"
+		// A single-use authorization can open the donor's credential. The
+		// bulk read must still expose the configured bindings for management.
+		filter = approvedServiceFilter
 		args = append(args, services.Mask())
 	}
 	rows, err := tx.QueryContext(ctx, approvedUsesQuery(placeholders, filter), args...)

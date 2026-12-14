@@ -1,8 +1,15 @@
 # VPS deployment with systemd
 
-This guide covers one Linux/amd64 application instance with a dedicated service user, local SQLite and a TLS reverse proxy. Check the [supported upgrade sources](#database-compatibility-and-version-changes) before updating. See [configuration.md](configuration.md) for settings and [image-activity.md](image-activity.md) for activity operations.
+Deploy one Linux/amd64 instance behind a TLS reverse proxy. Keep its SQLite
+database on local storage. The commands below assume Ubuntu and the sample
+paths. Adapt the service account, paths and hostnames for your server.
 
-The commands are examples. Replace paths, hostnames, users, and package-manager commands for the target VPS. Do not copy real secrets into a Git checkout.
+| Starting point | Procedure |
+| --- | --- |
+| First install | [Prepare the host](#prepare-the-host), [build](#build-a-release-binary), [install the unit](#example-systemd-unit), [configure the proxy](#reverse-proxy-requirements) and [test sign-in](first-run-setup.md#7-first-boot-smoke-test). |
+| Upgrade | [Identify the database](#database-compatibility-and-version-changes), then use the [deployment procedure](#manual-deployment-procedure). Prepare the new build before closing access. |
+| Restore | Keep the [matching recovery set](#backup-and-restore-test) and check the [deployment state](database-upgrades.md#recovery-after-an-interruption) before restoring it. |
+| Change a setting | Check whether it takes effect [online or at startup](configuration.md). See [image activity operations](image-activity.md) for that feature. |
 
 ## Recommended layout
 
@@ -19,36 +26,19 @@ Use a dedicated system user such as `nonbiriapi`. The service only needs to read
 
 ## Prepare the host
 
-For the ordered walkthrough of preparing the environment file, master key, Discord application, DNS, and trusted-proxy list before the first boot, see [first-run-setup.md](first-run-setup.md); the full variable reference is in [configuration.md](configuration.md). The steps below are the host-level mechanics.
-
-Create the service and directories using the distribution's normal administration tools. For example:
+Follow [first-run setup](first-run-setup.md) once for the service user,
+database directory, private environment file, master key and Discord application.
+If a database already exists, preserve its original key. Create the release and
+backup directories separately.
 
 ```sh
-sudo useradd --system --user-group --home /var/lib/nonbiriapi --shell /usr/sbin/nologin nonbiriapi
-sudo install -d -o nonbiriapi -g nonbiriapi -m 0700 /var/lib/nonbiriapi
-sudo install -d -o root -g nonbiriapi -m 0750 /etc/nonbiriapi
 sudo install -d -o root -g root -m 0755 /opt/nonbiriapi/releases
 sudo install -d -o root -g root -m 0750 /var/backups/nonbiriapi
 ```
 
-Install the real `admin.env` from [admin.env.example](../admin.env.example), then:
-
-```sh
-sudo chown root:nonbiriapi /etc/nonbiriapi/admin.env
-sudo chmod 0640 /etc/nonbiriapi/admin.env
-```
-
-The environment file must set `NONBIRI_DB_PATH=/var/lib/nonbiriapi/nonbiriapi.db` and `NONBIRI_MASTER_KEY_FILE=/etc/nonbiriapi/master.key`. It contains the administrator password and Discord client secret, so `nonbiriapi` must be a dedicated group with no unrelated members. Keep `NONBIRI_LISTEN_ADDR` on loopback when a reverse proxy is in front.
-
-Generate the master key once, before the first start. Do not regenerate it for an existing database: a new key makes encrypted upstream credentials unreadable.
-
-```sh
-sudo install -o nonbiriapi -g nonbiriapi -m 0600 /dev/null /etc/nonbiriapi/master.key
-openssl rand -hex 32 | sudo -u nonbiriapi tee /etc/nonbiriapi/master.key >/dev/null
-sudo chmod 0600 /etc/nonbiriapi/master.key
-```
-
-Run those key-generation commands only on a new installation: the first command truncates its target. Replace the example key only before the first database is created. If a real database already exists, preserve its original key. The loader deliberately rejects group-readable modes such as `0640`; the service account must own the file. Unix mode `0400` or `0600` is accepted (`0600` is used by the generation commands).
+In the sample layout, set `NONBIRI_DB_PATH=/var/lib/nonbiriapi/nonbiriapi.db`
+and `NONBIRI_MASTER_KEY_FILE=/etc/nonbiriapi/master.key`. Keep the listener on
+loopback when a reverse proxy runs on the same host.
 
 For a manual launch outside the example systemd unit, the application enforces owner-only access to the database directory and files. It resolves the database directory to an absolute path and verifies that the current account owns it with no group/other access. Existing database/WAL/SHM paths must already be owner-owned regular non-symlink files with mode `0600`; a permissive, wrong-owner, substituted, or non-regular source is rejected without chmod, creation, removal, or SQLite recovery. Fresh files are created as `0600`, and later SQLite sidecars inherit that owner-only mode. Setting `umask 077` remains useful defense in depth but is not the sole protection.
 
@@ -63,18 +53,26 @@ npm --prefix web run lint
 npm --prefix web run build
 scripts/check-go.sh
 scripts/race-check.sh
-CGO_ENABLED=0 go build -tags dist -trimpath -o nonbiriapi .
+CGO_ENABLED=0 go build -buildvcs=true -tags dist -trimpath -o nonbiriapi .
 ```
 
 The `dist` build tag is required for the real frontend. An untagged binary contains development placeholder pages. Verify the output before installation with `go version -m ./nonbiriapi` and a temporary configuration/database.
 
-Install into a versioned directory and publish the symlink with a same-filesystem rename. Set `version` to the release being installed:
+On the build host, record the exact commit with `git rev-parse --verify HEAD`.
+Transfer the verified binary and commit ID to the target. In the installation
+shell, set `version` to that ID, then install in a new release directory.
 
 ```sh
-version=1.0.0
-release=/opt/nonbiriapi/releases/$version
-sudo install -d -o root -g root -m 0755 "$release"
-sudo install -o root -g root -m 0755 nonbiriapi "$release/nonbiriapi"
+release=/opt/nonbiriapi/releases/${version:?Set version to the verified commit ID}
+sudo mkdir -m 0755 "$release" &&
+  sudo install -o root -g root -m 0755 nonbiriapi "$release/nonbiriapi"
+```
+
+On a new installation, point `current` at that directory now. For an upgrade,
+switch only at [deployment step 5](#manual-deployment-procedure), after a
+successful conversion if one is needed.
+
+```sh
 sudo ln -sfn "$release" /opt/nonbiriapi/current.next
 sudo mv -Tf /opt/nonbiriapi/current.next /opt/nonbiriapi/current
 ```
@@ -94,11 +92,15 @@ sudo systemctl status nonbiriapi.service
 sudo journalctl -u nonbiriapi.service -n 100 --no-pager
 ```
 
-The service should start only after the environment file, master key, release binary, and database directory are readable/writable by the service account.
+The service account needs read access to its environment and key, permission
+to execute the binary, and write access to the database directory.
+Keep systemd's `TimeoutStopSec` longer than `NONBIRI_SHUTDOWN_TIMEOUT_SECONDS`
+so the process can finish shutdown. The sample allows 45 seconds for the
+default 30-second budget. Increase the unit timeout if you raise that budget.
 
 `NONBIRI_STARTUP_TIMEOUT_SECONDS` defaults to `300` and accepts whole integer seconds from `30` through `1800`; it is one total budget for configuration, validation, database recovery, application initialization, and listener binding. `NONBIRI_SHUTDOWN_TIMEOUT_SECONDS` defaults to `30` and accepts whole integer seconds from `5` through `120`; it is one total graceful-shutdown budget, and expiration causes a nonzero process exit. See [configuration.md](configuration.md#startup-environment) for the full environment reference. Opening the database alone does not mean the application is ready.
 
-The anonymous `GET /readyz` returns HTTP 200 with `{"status":"ready"}` only when fully initialized and the listener is bound and serving. During shutdown or after a critical worker fails, it returns HTTP 503 with `{"status":"not_ready"}`. Before initialization and listener binding, requests may be unreachable. The existing `/healthz` response remains unchanged.
+The anonymous `GET /readyz` returns HTTP 200 with `{"status":"ready"}` only when fully initialized and the listener is bound and serving. During shutdown or after a critical worker fails, it returns HTTP 503 with `{"status":"not_ready"}`. Before initialization and listener binding, requests may be unreachable. `/healthz` reports liveness only.
 
 ## Reverse proxy requirements
 
@@ -254,10 +256,21 @@ clock. Background workers use the same observer as requests.
 `operation.lifecycle_retention` cover the complete operation, including waits
 and multiple transactions; they do not measure one continuous connection hold.
 Lifecycle passes also expose `operation.lifecycle_recovery.<domain>` and
-`operation.lifecycle_retention.<domain>` using fixed domain names. These include
-all batches and pool waits for that domain, rather than attributing their whole
-elapsed time to the writer. Worker checkpoints and legal-hold batches separately
-measure actual connection acquisition and holding time.
+`operation.lifecycle_retention.<domain>` using fixed domain names. Domain timing
+adds up the domain's own batches and pool waits. It excludes other domains'
+turns. Worker checkpoints and legal-hold batches separately measure connection
+acquisition and holding time.
+
+During a backlog, cleanup takes turns across domains and checks for due
+recovery work every 30 seconds between batches. All batches in one cleanup
+pass use the same cutoff. A successful pass schedules the next one six hours
+from that cutoff. Success and recovery times reflect when the pass finishes.
+Temporary errors retry 30 seconds after the pass finishes. Repeated failures
+double the delay up to one hour. For a paused domain, inspect **Alerts**, fix
+the reported consistency problem and resume cleanup there. Marking an alert
+resolved leaves the schedule unchanged. A successful full pass closes the
+open cleanup alert.
+
 Lake operations also expose fixed `phase.<phase>.<operation>` rows for
 request preparation, authorization, configuration, profile reads, rules, encoding, writes,
 idempotency, active-action recording, response projection and commit.
@@ -290,10 +303,6 @@ Collect CPU, RSS/available memory and network throughput using host tools;
 application concurrency alone does not establish capacity. Compare equivalent
 load windows and account for request mix when evaluating a deployment.
 
-Existing content-hashed JS/CSS files use a one-year immutable cache. HTML and
-SPA fallbacks remain `no-store`; fixed-path artwork and other files do not gain
-immutable caching. Preserve these headers at the reverse proxy.
-
 The image activity accepts a task promptly and uses separate status/image reads; the browser does not hold one generation connection open for its 30-minute default execution deadline. All provider requests are made by the server under the activity's shared limits. Configure the endpoint and encrypted key privately in the administrator station, and review the [image activity guide](image-activity.md). The separate `/v1/images/generations` API serves CallerKey requests through platform models with image generation enabled; it uses the model-call timeouts above and does not use the activity queue or image cache.
 
 Allow sufficient process memory beyond the activity's default 512 MiB budget, database and normal request overhead. Images and queued prompts are intentionally not durable: maintenance cancels queued image tasks with refunds, dispatched work continues where possible, and stopping the service loses cached images. A restart refunds queued tasks with lost payloads; known upstream tasks resume queries, while uncertain submissions pause new dispatch and require administrator recovery. Do not attempt to recover an uncertain result by manually repeating its generation POST.
@@ -301,6 +310,20 @@ Allow sufficient process memory beyond the activity's default 512 MiB budget, da
 Administrators configure the model request-body limit with `model_request_body_limit_mib`, an integer from 1 to 64 MiB, defaulting to 10 MiB. Match the reverse-proxy body limit to the intended application limit; for example, a 64 MiB application limit needs Nginx `client_max_body_size 64m` on both relevant hosts. Oversized application requests return 413 before upstream dispatch or credit reservation. Other APIs retain their own limits.
 
 Raw error retention defaults to 30 days, 1 MiB per event and a 1 GiB raw-payload budget. Database, indexes, WAL, summaries and backups need additional disk capacity; the payload cap is not a disk-size cap. Held bodies count toward it. Full capacity omits new originals, leaving safe summaries and API service available. Restrict diagnostic pages and snapshots: original errors can contain prompts or credentials echoed by an upstream, despite the absence of active request-body logging. Review instance legal overrides for these source/error policies before opening the new behavior; they are preserved, not automatically rewritten by upgrade.
+
+### Artwork caching
+
+Preserve the application's cache headers at the reverse proxy and CDN on
+**both** hosts. Content-hashed JavaScript and CSS can be cached for one year.
+HTML and SPA fallbacks use `no-store`. Fixed-path artwork needs revalidation.
+
+Route `/assets/gacha/` through the application so the current
+[R-18 setting](gacha.md#artwork-availability) applies to direct requests,
+including high-resolution images and animation layers. R-18 artwork uses
+`Cache-Control: no-store` even when enabled. The application returns 403
+when disabled. Serving this directory from a static mirror or overriding
+these headers with a blanket asset cache rule bypasses the setting. Purge
+any copies previously stored under such a rule.
 
 ## Proxy maintenance page
 
@@ -344,21 +367,21 @@ own status in the details and do not acquire the site's login/session semantics.
 
 ## Database compatibility and version changes
 
-A fresh installation creates v1.5.1 schema 63 directly. Stop an existing service and
-preserve the matching recovery set before running the v1.5.1
-[standalone upgrader](../scripts/migrations/v1.5.1/README.md) on the matching released database from v1.3.10 through v1.5.0. Earlier registered databases first use the
-v1.3.12 tool. Account exports use format 42. See [database upgrades](database-upgrades.md)
+A fresh installation creates v1.6.0 schema 64 directly. Stop an existing service and
+preserve the matching recovery set before running the v1.6.0
+[standalone upgrader](../scripts/migrations/v1.6.0/README.md) on the matching released database from v1.3.10 through v1.5.1. Earlier registered databases first use the
+v1.3.12 tool. Account exports use format 43. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via
 `maintenance schema-info --json` and `--schema-info --json`, respectively.
-The service requires the v1.5.1 release marker and exact schema 63 and declares no conversions. The tool
+The service requires the v1.6.0 release marker and exact schema 64 and declares no conversions. The tool
 lists the supported release fingerprints. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
-The server validates the current schema before starting workers. Startup cancels unfinished games and clears waiting entries, returning charged entries to their original sources or releasing holds. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
+The server validates the current schema before starting workers. Startup resolves unfinished games and waiting entries under each game's rules. Where a game cancels a ticket, it refunds the original wallets or releases the reservation. A normal restart cancels active Blue Whale voyages and keeps sealed saves. The [schema 64 upgrade](database-upgrades.md#schema-changes) also settles sealed voyages. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
 
-The three game companions run inside the main server. In v1.4.3 the global program-upload switch and each game's upload switch are fixed off. Administrators can enable companion play for each game. [Game companions](ai-players.md)
+The three game companions run inside the main server. In this build the global program-upload switch and each game's upload switch are fixed off. Administrators can enable companion play for each game. [Game companions](ai-players.md)
 
 Use `./nonbiriapi maintenance verify` on a stopped current database or consistent
 copy when a full historical/credential audit is needed. Historical conversion
@@ -369,10 +392,10 @@ configuration and matching binary together. Switching binaries cannot reverse a
 schema upgrade; a server expecting an older or different schema cannot open it.
 Fresh creation requires the database and sidecars to be absent and starts with
 maintenance on and public features closed. Fresh installs and schema 54 sources
-start Whale Haven and its separate cash-out setting closed. Converting schema
-55 preserves the configured values. Enabling either uses
-the administrator's game settings. Publishing instance legal text remains a
-separate operator action.
+start Whale Haven and its separate cash-out setting closed. Upgrades from
+schemas 55, 56, 59, 62 and 63 preserve both switches. Check their saved
+values in the administrator's game settings. Publishing instance legal text
+remains a separate operator action.
 
 ## Manual deployment procedure
 
@@ -391,10 +414,10 @@ separate operator action.
    An unchanged stopped-state retry reuses that snapshot.
 4. If the schema differs, verify that the matching upgrader declares the exact
    source. After the recovery set is ready, deliberately invoke
-   `./scripts/migrations/v1.5.1/migrate.sh --apply --database /path/to/database.sqlite` under
-   exclusive database access with the existing key. Use `--check` instead for a
-   full offline audit; reuse an already-valid audit rather than repeat it without
-   a new reason.
+   `./scripts/migrations/v1.6.0/migrate.sh --apply --database /path/to/database.sqlite` under
+   exclusive database access with the existing key. Use `--check` for the separate
+   full audit, or reuse a valid audit of this exact stopped source.
+   [Compare the serial and two-copy paths](database-upgrades.md#one-time-conversion).
    Complete the manual switch after conversion so the target service starts on
    its new database.
 5. Switch to the prepared release and start it once. Confirm both local station
@@ -406,9 +429,10 @@ separate operator action.
    disaster-recovery, legal or unresolved-incident material. Check actual references
    before removing old releases or snapshots.
 
-Before reopening, failed conversion/startup can restore the complete matching
-snapshot. After reopening, do not automatically replace newly accepted data with
-an old snapshot; diagnose the fault while preserving the current state.
+Before restoring a snapshot, check the [recovery boundary](database-upgrades.md#recovery-after-an-interruption).
+Your deployment tool may commit the cutover before the public site opens.
+After that commit, an intent to reopen or any attempt to reopen, keep the
+target data even if a health check fails.
 
 ## Backup and restore test
 

@@ -85,16 +85,18 @@ func TestSPAHandlerIndexAndFallback(t *testing.T) {
 
 func TestSPAHandlerCachesOnlyExistingContentHashedBundles(t *testing.T) {
 	h := spaHandler(fstest.MapFS{
-		"index.html":                {Data: []byte("<html>current build</html>")},
-		"assets/index-Ab12_9-x.js":  {Data: []byte("export default 1")},
-		"assets/index-Z1234567.css": {Data: []byte("body {color:red}")},
-		"assets/fixed.js":           {Data: []byte("export default 2")},
-		"assets/card-Ab123456.webp": {Data: []byte("image")},
-		"build-manifest.json":       {Data: []byte("{}")},
+		"index.html":                     {Data: []byte("<html>current build</html>")},
+		"assets/index-Ab12_9-x.js":       {Data: []byte("export default 1")},
+		"assets/index-Z1234567.css":      {Data: []byte("body {color:red}")},
+		"assets/fixed.js":                {Data: []byte("export default 2")},
+		"assets/card-Ab123456.webp":      {Data: []byte("image")},
+		"assets/harbor-win-tblqBkPI.mp3": {Data: []byte("audio")},
+		"build-manifest.json":            {Data: []byte("{}")},
 	})
 	for _, tc := range []struct{ path, cache string }{
 		{"/assets/index-Ab12_9-x.js", "public, max-age=31536000, immutable"},
 		{"/assets/index-Z1234567.css?v=1", "public, max-age=31536000, immutable"},
+		{"/assets/harbor-win-tblqBkPI.mp3", "public, max-age=31536000, immutable"},
 		{"/assets/fixed.js", ""},
 		{"/assets/card-Ab123456.webp", ""},
 		{"/build-manifest.json", ""},
@@ -115,31 +117,40 @@ func TestSPAHandlerCachesOnlyExistingContentHashedBundles(t *testing.T) {
 	}
 }
 
-func TestStableImageRevalidatesAcrossBuilds(t *testing.T) {
-	files := fstest.MapFS{
-		"assets/whale-haven/bay.webp": {Data: []byte("bay")},
-		"build-manifest.json":         {Data: []byte(`{"files":{"assets/whale-haven/bay.webp":"sha256:old"}}`)},
-	}
-	serve := func(h http.Handler, tag string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, "/assets/whale-haven/bay.webp", nil)
-		r.Header.Set("If-None-Match", tag)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w
-	}
-	h := spaHandler(files)
-	first := serve(h, "")
-	tag := first.Header().Get("ETag")
-	if tag == "" || first.Code != 200 || first.Body.String() != "bay" || first.Header().Get("Cache-Control") != "public, no-cache" {
-		t.Fatal(first.Code, first.Header(), first.Body.String())
-	}
-	if again := serve(h, tag); again.Code != 304 || again.Body.Len() != 0 {
-		t.Fatal(again.Code, again.Body.Len())
-	}
-	files["build-manifest.json"].Data = []byte(`{"files":{"assets/whale-haven/bay.webp":"sha256:new"}}`)
-	files["assets/whale-haven/bay.webp"].Data = []byte("new bay")
-	if next := serve(spaHandler(files), tag); next.Code != 200 || next.Body.String() != "new bay" || next.Header().Get("ETag") == tag {
-		t.Fatal(next.Code, next.Header(), next.Body.String())
+func TestStableAssetsRevalidateAcrossBuilds(t *testing.T) {
+	for _, name := range []string{
+		"assets/whale-haven/bay.webp",
+		"assets/bluewhale/harbor.html",
+		"assets/bluewhale/rules.wasm",
+		"assets/bluewhale/crystal-tiers.svg",
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := fstest.MapFS{
+				name:                  {Data: []byte("bay")},
+				"build-manifest.json": {Data: []byte(`{"files":{"` + name + `":"sha256:old"}}`)},
+			}
+			serve := func(h http.Handler, tag string) *httptest.ResponseRecorder {
+				r := httptest.NewRequest(http.MethodGet, "/"+name+"?game", nil)
+				r.Header.Set("If-None-Match", tag)
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				return w
+			}
+			h := spaHandler(files)
+			first := serve(h, "")
+			tag := first.Header().Get("ETag")
+			if tag == "" || first.Code != 200 || first.Body.String() != "bay" || first.Header().Get("Cache-Control") != "public, no-cache" {
+				t.Fatal(first.Code, first.Header(), first.Body.String())
+			}
+			if again := serve(h, tag); again.Code != 304 || again.Body.Len() != 0 {
+				t.Fatal(again.Code, again.Body.Len())
+			}
+			files["build-manifest.json"].Data = []byte(`{"files":{"` + name + `":"sha256:new"}}`)
+			files[name].Data = []byte("new bay")
+			if next := serve(spaHandler(files), tag); next.Code != 200 || next.Body.String() != "new bay" || next.Header().Get("ETag") == tag {
+				t.Fatal(next.Code, next.Header(), next.Body.String())
+			}
+		})
 	}
 }
 

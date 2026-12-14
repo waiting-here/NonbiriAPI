@@ -38,10 +38,9 @@ test('a denied login opens the branded public 403 page without starting another 
   await expect(page.getByRole('heading', { name: 'Access not allowed' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to home' })).toBeVisible();
   await expect(
-    page.getByText(
-      'Return to the home page and sign in with Discord again to view the current restriction reasons.',
-      { exact: true },
-    ),
+    page.getByText('Return home and sign in with Discord again to see why access is restricted.', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Current access restriction reasons' }),

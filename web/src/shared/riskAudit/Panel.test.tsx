@@ -7,6 +7,9 @@ import { useLocation, useNavigate } from 'react-router';
 
 const api = vi.hoisted(() => ({
   recentTasks: vi.fn(),
+  users: vi.fn(),
+  clients: vi.fn(),
+  ips: vi.fn(),
   taskResults: vi.fn(),
   createTask: vi.fn(),
   config: vi.fn(),
@@ -22,8 +25,17 @@ vi.mock('./api', async (load) => ({
   ...(await load<typeof import('./api')>()),
   riskAPI: () => api,
 }));
+const fullReview = {
+  canRead: true,
+  canManage: true,
+  canReadLogs: true,
+  canReadUsers: true,
+  canReadAccess: true,
+  rights: { allowed: true, permanent: true, maxSeconds: 315360000 },
+};
 const summary = {
   user_id: '9007199254740993',
+  username: 'Cloud 9007',
   rpm_committed: 10,
   rpm_denied: 0,
   concurrency_denied: 0,
@@ -116,7 +128,7 @@ it('shows a single Discord IP window with retained original accounts and bounded
   });
   const view = await renderWithProviders(
     <>
-      <RiskAuditPanel role="steward" scopeKey="6" />
+      <RiskAuditPanel {...fullReview} role="steward" scopeKey="6" />
       <HistoryProbe />
     </>,
     {
@@ -139,6 +151,9 @@ it('shows a single Discord IP window with retained original accounts and bounded
   expect(screen.getByText(/IP or account details are truncated here/)).toBeVisible();
   expect(api.user).not.toHaveBeenCalled();
   await view.user.selectOptions(screen.getByLabelText('Time range'), '168');
+  expect(screen.getByTestId('audit-location')).toHaveTextContent('audit_user_ips_scan');
+  expect(screen.getByRole('heading', { name: 'Discord ID: 123456789012345678' })).toBeVisible();
+  await view.user.click(screen.getByRole('button', { name: 'Reset' }));
   expect(screen.getByTestId('audit-location')).not.toHaveTextContent('audit_user_ips_scan');
   expect(
     screen.queryByRole('heading', { name: 'Discord ID: 123456789012345678' }),
@@ -196,6 +211,15 @@ it('does not navigate after an old scan response arrives for a replaced account'
 });
 beforeEach(() => {
   vi.resetAllMocks();
+  api.users.mockResolvedValue({
+    items: [],
+    has_more: false,
+    next: '',
+    from: 1800000000,
+    to: 1800086400,
+    scanned: 1,
+    coverage: 'observed_minutes',
+  });
   api.recentTasks.mockResolvedValue([scan]);
   api.taskResults.mockResolvedValue({
     scan,
@@ -302,13 +326,16 @@ describe('Risk audit access and evidence presentation', () => {
       };
       api.accessSummary.mockResolvedValue(accessSummary);
       api.numberedAccess.mockResolvedValue(events);
-      const view = await renderWithProviders(<RiskAuditPanel role={role} scopeKey="6" />, {
-        station: role === 'admin' ? 'admin' : 'user',
-        role: role === 'admin' ? 'admin' : 'level6',
-        route:
-          '/audit?audit_tab=access&audit_access_from=1799913600&audit_access_to=1800000000&audit_access_watermark=1&audit_access_total=1',
-      });
-      const rowText = 'GET · models · 200 · api_json';
+      const view = await renderWithProviders(
+        <RiskAuditPanel {...fullReview} role={role} scopeKey="6" />,
+        {
+          station: role === 'admin' ? 'admin' : 'user',
+          role: role === 'admin' ? 'admin' : 'level6',
+          route:
+            '/audit?audit_tab=access&audit_access_from=1799913600&audit_access_to=1800000000&audit_access_watermark=1&audit_access_total=1',
+        },
+      );
+      const rowText = 'GET /v1/models · 200 · api_json';
       expect(await screen.findByText(rowText)).toBeVisible();
       await waitFor(() => expect(view.queryClient.isFetching()).toBe(0));
       let finishSummary!: (value: typeof accessSummary) => void;
@@ -355,10 +382,13 @@ describe('Risk audit access and evidence presentation', () => {
   );
 
   it('submits pasted IP addresses as one alternative condition alongside other conditions', async () => {
-    const view = await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="6" />, {
-      station: 'user',
-      role: 'level6',
-    });
+    const view = await renderWithProviders(
+      <RiskAuditPanel {...fullReview} role="steward" scopeKey="6" />,
+      {
+        station: 'user',
+        role: 'level6',
+      },
+    );
     view.queryClient.setQueryData(['user', 'session'], {
       user: { id: '6', username: 'Steward', level: 6, effective_level: 6 },
     });
@@ -437,13 +467,16 @@ describe('Risk audit access and evidence presentation', () => {
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'operator' } });
     await view.user.click(screen.getByRole('tab', { name: 'Client rules' }));
     await waitFor(() =>
-      expect(api.numberedRules).toHaveBeenCalledWith('1', 20, 'r2', expect.any(AbortSignal)),
+      expect(api.numberedRules).toHaveBeenCalledWith('1', 20, 'r2', expect.any(AbortSignal), {
+        q: '',
+        state: '',
+      }),
     );
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     await act(async () => completeRefresh(savedRules));
-    expect(
-      await screen.findByText('Observed IP Matches any IP 192.0.2.1, 2001:db8::1'),
-    ).toBeVisible();
+    const condition = (await screen.findByText('192.0.2.1, 2001:db8::1')).closest('li');
+    expect(condition).toHaveTextContent('Observed IP');
+    expect(condition).toHaveTextContent('Matches any IP');
     await view.user.click(screen.getByRole('button', { name: 'Edit' }));
     const addresses = screen.getByRole('textbox', { name: 'IP addresses' });
     expect(addresses).toHaveValue('192.0.2.1\n2001:db8::1');
@@ -508,13 +541,17 @@ describe('Risk audit access and evidence presentation', () => {
     });
     expect(await screen.findByText(/User ID: 9007199254740993/)).toBeVisible();
     await view.user.click(screen.getByText('Audit basis', { exact: true }));
-    expect(screen.getByText(/not proof of identity or misuse/)).toBeVisible();
-    expect(screen.getByText(/Incomplete minutes/)).toBeVisible();
+    expect(screen.getByText(/cannot establish identity or prove misuse/)).toBeVisible();
+    expect(screen.getByText('Used 1')).toBeVisible();
+    expect(screen.getByText('Excluded 2')).toBeVisible();
   });
   it('exposes thresholds as read-only without a configuration grant', async () => {
-    const view = await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="6" />, {
-      station: 'user',
-    });
+    const view = await renderWithProviders(
+      <RiskAuditPanel {...fullReview} role="steward" scopeKey="6" />,
+      {
+        station: 'user',
+      },
+    );
     await view.user.click(screen.getByRole('tab', { name: 'Thresholds' }));
     expect(
       await screen.findByText('Changing thresholds requires the audit threshold permission.'),
@@ -523,9 +560,12 @@ describe('Risk audit access and evidence presentation', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
   it('does not fetch while scope is unavailable', async () => {
-    await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="" enabled={false} />, {
-      station: 'user',
-    });
+    await renderWithProviders(
+      <RiskAuditPanel {...fullReview} role="steward" scopeKey="" enabled={false} />,
+      {
+        station: 'user',
+      },
+    );
     await waitFor(() => expect(api.recentTasks).not.toHaveBeenCalled());
   });
   it('allows bounded rule editing with all conditions visible', async () => {
@@ -568,11 +608,14 @@ it.each(['admin', 'steward'] as const)(
       total_pages: '1',
       coverage: 'complete',
     });
-    const view = await renderWithProviders(<RiskAuditPanel role={role} scopeKey="operator" />, {
-      station: role === 'admin' ? 'admin' : 'user',
-      role: role === 'admin' ? 'admin' : 'user',
-      route: '/abuse-audit?audit_tab=ips&audit_ips_scan=' + scanID,
-    });
+    const view = await renderWithProviders(
+      <RiskAuditPanel {...fullReview} role={role} scopeKey="operator" />,
+      {
+        station: role === 'admin' ? 'admin' : 'user',
+        role: role === 'admin' ? 'admin' : 'user',
+        route: '/abuse-audit?audit_tab=ips&audit_ips_scan=' + scanID,
+      },
+    );
     expect(
       await screen.findByText(/New scans require at least 5 distinct Discord identities per IP\./),
     ).toBeVisible();
@@ -639,10 +682,13 @@ it('builds a two-condition website and title rule without silently saving it', a
 it.each(['admin', 'steward'] as const)(
   'lets %s configure an exact ban duration with confirmation',
   async (role) => {
-    const view = await renderWithProviders(<RiskAuditPanel role={role} scopeKey={role} />, {
-      station: role === 'admin' ? 'admin' : 'user',
-      role: role === 'admin' ? 'admin' : 'level6',
-    });
+    const view = await renderWithProviders(
+      <RiskAuditPanel {...fullReview} role={role} scopeKey={role} />,
+      {
+        station: role === 'admin' ? 'admin' : 'user',
+        role: role === 'admin' ? 'admin' : 'level6',
+      },
+    );
     view.queryClient.setQueryData(
       role === 'admin' ? ['admin', 'session'] : ['user', 'session'],
       role === 'admin'
@@ -713,16 +759,22 @@ it.each(['disable', 'unbind', 'delete'] as const)(
       completeRefresh = resolve;
     });
     api.numberedRules.mockResolvedValueOnce(savedRules).mockReturnValue(refreshedRules);
-    const view = await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="6" />, {
-      station: 'user',
-      role: 'level6',
-    });
+    const view = await renderWithProviders(
+      <RiskAuditPanel {...fullReview} role="steward" scopeKey="6" />,
+      {
+        station: 'user',
+        role: 'level6',
+      },
+    );
     view.queryClient.setQueryData(['user', 'session'], {
       user: { id: '6', username: 'Steward', level: 6, effective_level: 6 },
     });
     await view.user.click(screen.getByRole('tab', { name: 'Client rules' }));
     await waitFor(() =>
-      expect(api.numberedRules).toHaveBeenCalledWith('1', 20, 'r2', expect.any(AbortSignal)),
+      expect(api.numberedRules).toHaveBeenCalledWith('1', 20, 'r2', expect.any(AbortSignal), {
+        q: '',
+        state: '',
+      }),
     );
     await act(async () => completeRefresh(savedRules));
     const edit = await screen.findByRole('button', { name: 'Edit' });
@@ -730,6 +782,9 @@ it.each(['disable', 'unbind', 'delete'] as const)(
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
     if (operation === 'delete') {
       await view.user.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(api.deleteRule).not.toHaveBeenCalled();
+      const removal = await screen.findByRole('alertdialog');
+      await view.user.click(within(removal).getByRole('button', { name: 'Delete' }));
       await waitFor(() =>
         expect(api.deleteRule).toHaveBeenCalledWith(
           'rsk_AAAAAAAAAAAAAAAAAAAAAA',
@@ -831,6 +886,110 @@ it('restores a saved aggregate scan’s frozen signal, call kind and time across
   expect(api.createTask.mock.lastCall?.[0].model).toBeUndefined();
 });
 
+it('uses recorded per-minute signals even when the raw mean points the other way', async () => {
+  const detail = await api.user(summary.user_id, {});
+  const base = {
+    epoch: 'a',
+    call_kind: 'total',
+    minute: 1790000040,
+    rpm_committed: 7,
+    rpm_limit: 10,
+    rpm_pending: 0,
+    occupancy_millis: 30000,
+    peak: 5,
+    concurrency_limit: 5,
+    coverage: 0,
+    streak_use: 'counted',
+  };
+  detail.minutes = [
+    { ...base, signals: { rpm: false, concurrency: true } },
+    {
+      ...base,
+      minute: base.minute + 60,
+      rpm_committed: 10,
+      occupancy_millis: 270000,
+      signals: { rpm: true, concurrency: false },
+    },
+    { ...base, minute: base.minute + 120, rpm_pending: 1, streak_use: 'pending' },
+    { ...base, minute: base.minute + 180, streak_use: 'new_status' },
+  ];
+  api.user.mockResolvedValue(detail);
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    locale: 'en',
+    route: `/risk-audit?audit_user=${summary.user_id}`,
+  });
+  await view.user.click(await screen.findByText('Minute observations'));
+  const table = within(screen.getByRole('table', { name: 'Minute observations' }));
+  expect(table.getByText('High concurrency').closest('tr')).toHaveTextContent('0.500');
+  expect(table.getByText('4.500').closest('tr')).toHaveTextContent('High RPM');
+  expect(table.getByText('Pending 1').closest('tr')).toHaveTextContent('Unsettled calls');
+  expect(table.getByText('Status unavailable')).toBeVisible();
+});
+
+it('shows the comparison sample and keeps absent dispatch evidence distinct from a refusal', async () => {
+  const detail = await api.user(summary.user_id, { model: 'demo/one' });
+  detail.requests.coverage = 'source_page';
+  detail.requests.items = [
+    {
+      log_id: '9',
+      user_id: summary.user_id,
+      occurred_at: detail.requests.from,
+      request_id: 'req_demo',
+      call_kind: 'self',
+      model: 'demo/one',
+      outcome: 'failed',
+      error_code: 'upstream',
+      rejection_reason: '',
+      dispatched: false,
+      duration_millis: 0,
+      response_started: null,
+      source: { ip_quality: 'direct_peer', quality: {} },
+      matches: [
+        {
+          rule_id: 'rule_1',
+          name: 'Demo rule',
+          revision: 3,
+          status: 'suspected',
+          fields: ['user_agent'],
+          quality: 'self_reported',
+        },
+      ],
+    },
+  ];
+  detail.comparison.coverage = 'first_100_other_logical_calls';
+  Object.assign(detail.comparison.user, { samples: 1, rejected: 1, failed: 1 });
+  Object.assign(detail.comparison.others, {
+    samples: 3,
+    dispatched: 3,
+    cancellations: [
+      { label: '[0,2)', count: 0 },
+      { label: '[120,130)', count: 2 },
+    ],
+  });
+  api.user.mockResolvedValue(detail);
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    locale: 'en',
+    route: `/risk-audit?audit_user=${summary.user_id}`,
+  });
+  expect(await screen.findByText('No dispatch on record')).toBeVisible();
+  expect(screen.getByText('Upstream returned an error')).toBeVisible();
+  expect(screen.getByText('0 ms elapsed')).toBeVisible();
+  expect(screen.getByText(/Client-supplied headers/)).toBeVisible();
+  expect(screen.queryByText(/Rejected before dispatch/)).toBeNull();
+  await view.user.click(screen.getByText('Same-model comparison: demo/one'));
+  expect(screen.getByText(/up to 100 calls/)).toBeVisible();
+  expect(screen.queryByText(/Partial coverage/)).toBeNull();
+  expect(screen.getByText(/No cancellations in this sample/)).toBeVisible();
+  expect(screen.getByText(/120 to under 130 s × 2/)).toBeVisible();
+  expect(screen.queryByText(/Under 2 s/)).toBeNull();
+  await view.user.click(screen.getByText('Source information'));
+  expect(screen.getByText('upstream')).toBeVisible();
+});
+
 it('restores the user model draft with the query on Back and Forward', async () => {
   const view = await renderWithProviders(
     <>
@@ -844,19 +1003,19 @@ it('restores the user model draft with the query on Back and Forward', async () 
       route: `/risk-audit?audit_user=${summary.user_id}&audit_user_from=1790000000&audit_user_to=1790003600&audit_user_model=A`,
     },
   );
-  expect(await screen.findByRole('heading', { name: /Same-model comparison: A/ })).toBeVisible();
+  expect(await screen.findByText('Same-model comparison: A')).toBeVisible();
   const model = screen.getByRole('textbox', { name: 'Model' });
   expect(model).toHaveValue('A');
   await view.user.clear(model);
   await view.user.type(model, 'B');
   await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Search' }));
-  expect(await screen.findByRole('heading', { name: /Same-model comparison: B/ })).toBeVisible();
+  expect(await screen.findByText('Same-model comparison: B')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
-  expect(await screen.findByRole('heading', { name: /Same-model comparison: A/ })).toBeVisible();
+  expect(await screen.findByText('Same-model comparison: A')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('A');
   await view.user.click(screen.getByRole('button', { name: 'Browser forward' }));
-  expect(await screen.findByRole('heading', { name: /Same-model comparison: B/ })).toBeVisible();
+  expect(await screen.findByText('Same-model comparison: B')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('A');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('B');
@@ -900,7 +1059,7 @@ it.each(['admin', 'steward'] as const)(
       coverage: 'complete',
     });
     const view = await renderWithProviders(
-      <RiskAuditPanel role={role} scopeKey={role === 'admin' ? 'operator' : '6'} />,
+      <RiskAuditPanel {...fullReview} role={role} scopeKey={role === 'admin' ? 'operator' : '6'} />,
       {
         station: role === 'admin' ? 'admin' : 'user',
         role: role === 'admin' ? 'admin' : 'level6',
@@ -950,4 +1109,196 @@ it('does not widen an invalid selected user to a whole-site scan', async () => {
   expect(await screen.findByText(/The selected user ID is invalid/)).toBeVisible();
   expect(api.recentTasks).not.toHaveBeenCalled();
   expect(api.createTask).not.toHaveBeenCalled();
+});
+
+it('resets risk, time and call type together and restores the complete selection on Back', async () => {
+  const view = await renderWithProviders(
+    <>
+      <RiskAuditPanel role="admin" scopeKey="operator" />
+      <HistoryProbe />
+    </>,
+    {
+      station: 'admin',
+      role: 'admin',
+      route: '/abuse-audit?audit_kind=self&audit_signal=rpm&audit_lookback_hours=168',
+    },
+  );
+  const signal = screen.getByRole('combobox', { name: 'Risk filter' });
+  await view.user.click(within(signal.closest('form')!).getByRole('button', { name: 'Reset' }));
+  expect(signal).toHaveValue('any');
+  expect(screen.getByRole('combobox', { name: 'Call type' })).toHaveValue('total');
+  expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('default');
+  await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
+  expect(signal).toHaveValue('rpm');
+  expect(screen.getByRole('combobox', { name: 'Call type' })).toHaveValue('self');
+  expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('168');
+});
+
+it('offers recent account usage first, counts either signal once, and opens the exact saved interval', async () => {
+  const recent = { ...scan, from: 1790000000, to: 1790086400, signal: 'any' };
+  api.recentTasks.mockResolvedValue([
+    recent,
+    { ...recent, kind: 'client_hits', id: 'scn_BBBBBBBBBBBBBBBBBBBBBQ' },
+  ]);
+  api.taskResults.mockResolvedValue({
+    scan: recent,
+    items: [
+      {
+        ...summary,
+        rpm_risk: true,
+        high_rpm_minutes: 17,
+        concurrency_risk: true,
+        high_concurrency_minutes: 13,
+      },
+    ],
+    page: '1',
+    page_size: 20,
+    total_items: '1',
+    total_pages: '1',
+  });
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    route: '/abuse-audit',
+  });
+  expect(await screen.findByText('17 min')).toBeVisible();
+  expect(screen.getByText('13 min')).toBeVisible();
+  expect(within(screen.getByRole('table')).getByText('Cloud 9007')).toBeVisible();
+  expect(screen.getAllByRole('button', { name: 'Inspect' }).length).toBeGreaterThan(0);
+  expect(api.createTask).not.toHaveBeenCalled();
+  expect(within(screen.getByLabelText('Recent scans')).getAllByRole('option')).toHaveLength(2);
+  await view.user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' }));
+  await waitFor(() =>
+    expect(api.user).toHaveBeenCalledWith(
+      summary.user_id,
+      expect.objectContaining({ from: recent.from, to: recent.to, kind: 'total' }),
+      expect.any(AbortSignal),
+    ),
+  );
+  expect(
+    await screen.findByRole('heading', { name: /Cloud 9007.*9007199254740993/ }),
+  ).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Profile and actions' })).toHaveAttribute(
+    'href',
+    '/users?user=' + summary.user_id,
+  );
+  expect(screen.getByRole('link', { name: 'Shared browsers' })).toHaveAttribute(
+    'href',
+    '/abuse-audit?audit_tab=browsers&audit_browser_user=' + summary.user_id,
+  );
+  await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
+  await screen.findByText('17 min');
+  expect(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' })).toHaveFocus();
+});
+
+it('returns to the typed ID instead of an unrelated Inspect button in the results', async () => {
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    route: '/abuse-audit?audit_users_scan=' + scanID,
+  });
+  await screen.findByRole('table');
+  const input = screen.getByRole('textbox', { name: 'User ID' });
+  await view.user.type(input, summary.user_id + '{Enter}');
+  await screen.findByText('Minute observations');
+  await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
+  await screen.findByRole('table');
+  expect(input).toHaveValue(summary.user_id);
+  expect(input).toHaveFocus();
+});
+
+it('leaves the next lookup alone if the previous results arrive late', async () => {
+  let finish!: () => void;
+  const results = new Promise((resolve) => {
+    finish = () =>
+      resolve({
+        items: [summary],
+        has_more: false,
+        from: 1790000000,
+        to: 1790086400,
+        scanned: 1,
+        coverage: 'observed_minutes',
+      });
+  });
+  api.users.mockReturnValueOnce(results);
+  const view = await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="5" canRead />, {
+    station: 'user',
+    role: 'level5',
+    route: '/steward?tab=risk&audit_user=' + summary.user_id,
+  });
+  await view.user.click(await screen.findByRole('button', { name: 'Back to results' }));
+  const input = screen.getByRole('textbox', { name: 'User ID' });
+  await view.user.type(input, '74');
+  await act(async () => finish());
+  await screen.findByRole('table');
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('74');
+});
+
+it('lets a read-only steward continue through an empty batch, with no scan, log or profile controls', async () => {
+  const first = {
+    items: [],
+    has_more: true,
+    next: '42',
+    scanned: 42,
+    from: 1790000000,
+    to: 1790086400,
+    coverage: 'observed_minutes',
+  };
+  api.users
+    .mockResolvedValueOnce(first)
+    .mockResolvedValue({ ...first, has_more: false, items: [summary] });
+  const view = await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="5" canRead />, {
+    station: 'user',
+    role: 'level5',
+    route: '/steward?tab=risk&audit_model=unused',
+  });
+  await screen.findByText(/There are more records/);
+  expect(api.users.mock.calls[0][0].signal).toBe('any');
+  expect(api.users.mock.calls[0][0].model).toBeUndefined();
+  await view.user.click(screen.getByRole('button', { name: 'Next page' }));
+  await screen.findByText(/User ID: 9007199254740993/);
+  expect(screen.queryByText('Cloud 9007')).toBeNull();
+  expect(api.users.mock.lastCall?.[0]).toMatchObject({
+    after: '42',
+    from: first.from,
+    to: first.to,
+  });
+  expect(api.recentTasks).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Start new scan' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Access events' })).toBeNull();
+  await view.user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' }));
+  await screen.findByText('Minute observations');
+  expect(screen.queryByText('Cloud 9007')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Profile and actions' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'View original requests in this window' })).toBeNull();
+  await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
+  await screen.findByText(/User ID: 9007199254740993/);
+  expect(api.users.mock.lastCall?.[0].after).toBe('42');
+  expect(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' })).toHaveFocus();
+  await view.user.click(screen.getByRole('tab', { name: 'Client rules' }));
+  await waitFor(() => expect(api.numberedRules).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: 'New rule' })).toBeNull();
+  expect(api.createTask).not.toHaveBeenCalled();
+});
+it('keeps access-only and configure-only permissions independent of call review', async () => {
+  api.numberedAccess.mockRejectedValue(new ApiError('service_unavailable', 'Unavailable', 503));
+  api.accessSummary.mockRejectedValue(new ApiError('service_unavailable', 'Unavailable', 503));
+  const view = await renderWithProviders(
+    <RiskAuditPanel role="steward" scopeKey="5" canReadAccess />,
+    { station: 'user', role: 'level5', route: '/steward?tab=risk&audit_tab=users' },
+  );
+  await waitFor(() => expect(api.numberedAccess).toHaveBeenCalled());
+  expect(screen.queryByRole('tab', { name: 'Client rules' })).toBeNull();
+  expect(api.users).not.toHaveBeenCalled();
+  expect(api.config).not.toHaveBeenCalled();
+  view.unmount();
+  await renderWithProviders(<RiskAuditPanel role="steward" scopeKey="5" canConfigure />, {
+    station: 'user',
+    role: 'level5',
+    route: '/steward?tab=risk&audit_tab=users',
+  });
+  await screen.findByRole('button', { name: 'Save' });
+  expect(api.config).toHaveBeenCalled();
+  expect(api.recentTasks).not.toHaveBeenCalled();
 });

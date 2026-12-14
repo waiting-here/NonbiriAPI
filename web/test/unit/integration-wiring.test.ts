@@ -48,6 +48,7 @@ describe('central route and navigation wiring', () => {
     );
     for (const path of [
       'rewards',
+      'credit-fund',
       'blacklist',
       'inactivity-policy',
       'limited-activities',
@@ -69,6 +70,9 @@ describe('central route and navigation wiring', () => {
     ]);
     expect(adminNav.map(({ to, key }) => `${to}:${key}`)).toEqual([
       '/:admin-home',
+      '/activity-stats:admin-activity-stats',
+      '/economy-audit:admin-economy-audit',
+      '/credit-fund:admin-credit-fund',
       '/charity:admin-charity',
       '/mainstream-channels:admin-mainstream-channels',
       '/endpoints:admin-endpoints',
@@ -80,7 +84,6 @@ describe('central route and navigation wiring', () => {
       '/logs:admin-logs',
       '/management-operations:admin-management-operations',
       '/abuse-audit:admin-risk-audit',
-      '/economy-audit:admin-economy-audit',
       '/alerts:admin-alerts',
       '/activities:admin-activities',
       '/limited-activities:admin-limited-activities',

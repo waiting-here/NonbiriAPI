@@ -411,7 +411,7 @@ test('admin pending badge opens the shared queue and processing survives refresh
 
   await page.goto(`${ADMIN_ORIGIN}/charity`);
   const badge = page.getByRole('link', {
-    name: '1 donations awaiting shared follow-up',
+    name: 'Donations awaiting shared follow-up (1)',
     exact: true,
   });
   await expect(badge).toBeVisible();
@@ -459,7 +459,7 @@ test('admin pending badge opens the shared queue and processing survives refresh
   await expect(page.getByText(/Processed by an administrator/)).toBeVisible();
   await expect(
     page.getByRole('link', {
-      name: /donations awaiting shared follow-up/,
+      name: /Donations awaiting shared follow-up/,
     }),
   ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
@@ -816,7 +816,11 @@ test('level-six stewardship shows the shared owner projection and caller identit
   await saveScreenshot(page, 'steward-other-donor-320-dark-en');
 
   await page.getByRole('tab', { name: 'Request logs', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Request logs', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Request logs', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('textbox', { name: 'Request ID', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(page.getByText(CALLER_NICKNAME, { exact: true })).toBeVisible();
   await expect(page.getByText(DISCORD_ID, { exact: true })).toBeVisible();
@@ -831,7 +835,7 @@ test('level-six stewardship shows the shared owner projection and caller identit
   const copyButton = page.getByRole('button', { name: 'Copy Discord ID', exact: true }).first();
   await copyButton.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(DISCORD_ID);
-  const dialog = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+  const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(CALLER_NICKNAME, { exact: true })).toBeVisible();
   await expect(dialog.getByText(DISCORD_ID, { exact: true })).toBeVisible();

@@ -40,6 +40,30 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.loan-facts--owner {
+  gap: 0;
+  margin-block: var(--nb-space-2);
+}
+.loan-facts--owner > div {
+  align-items: baseline;
+  gap: var(--nb-space-1) var(--nb-space-3);
+  padding-block: var(--nb-space-1);
+}
+.loan-facts--owner dt {
+  flex-basis: 8rem;
+}
+.loan-facts--owner dd,
+.loan-facts--management dd {
+  min-width: 0;
+  margin-inline-start: auto;
+  text-align: end;
+}
+.loan-facts > [data-effect] {
+  font-weight: var(--nb-font-weight-bold);
+}
+.loan-facts > [data-effect='received'] dd {
+  color: var(--nb-color-accent);
+}
 .loan-record + .loan-record {
   border-top: 2px solid var(--nb-color-border);
   margin-top: 1.5rem;
@@ -51,6 +75,10 @@
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+.loan-nominal:has(+ .loan-details) {
+  margin-block: 0;
+  font-size: clamp(1.5rem, 6vw, 2rem);
 }
 .loan-nominal__unit {
   display: inline-block;
@@ -65,7 +93,7 @@
   height: 1.5rem;
   min-height: var(--nb-space-10);
   padding: 0;
-  margin-inline: -0.45rem;
+  margin-inline: -0.1875rem;
   border: 0;
   border-radius: 0.2rem;
   background: transparent;
@@ -77,14 +105,24 @@
   color: var(--nb-color-accent);
 }
 .loan-asterisk:focus-visible {
+  /* The tap area extends into the adjacent text. Keep its ring inside the gap. */
   outline: 2px solid var(--nb-color-accent);
-  outline-offset: 2px;
+  outline-offset: -0.3125rem;
+  box-shadow: none;
+  color: var(--nb-color-accent);
 }
 .loan-details {
   padding: 0.8rem;
   background: var(--nb-color-surface);
   border: 1px solid var(--nb-color-border);
   border-radius: 0.6rem;
+}
+.loan-details > p {
+  margin: 0;
+  font-size: var(--nb-font-size-sm);
+}
+.loan-details > p:last-child {
+  color: var(--nb-color-text-muted);
 }
 .penalty-reference {
   display: flex;

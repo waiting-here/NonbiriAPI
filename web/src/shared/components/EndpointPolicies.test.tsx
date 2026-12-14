@@ -108,13 +108,11 @@ async function open(
     <EndpointPolicies role={role} accountId="fixture-admin" />,
     { station: role === 'admin' ? 'admin' : 'user', route },
   );
-  view.queryClient.setQueryDefaults(['admin', 'session'], {
-    queryFn: async () => ({ admin: { username: 'fixture-admin' } }),
-  });
-  view.queryClient.setQueryDefaults(['user', 'session'], {
-    queryFn: async () => ({ user: { id: '7', effective_level: 6 } }),
-  });
-  view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  if (role === 'admin') {
+    act(() => {
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    });
+  }
   return view;
 }
 afterEach(() => vi.unstubAllGlobals());
@@ -168,6 +166,7 @@ describe('endpoint policy management', () => {
         station: 'user',
         route: '/endpoint-policies',
       });
+      expect(view.queryClient.getQueryState(['user', 'session'])).toBeUndefined();
       const policy = defaultStewardPermissions(0);
       policy.permissions[grant] = true;
       act(() =>
@@ -438,15 +437,22 @@ describe('endpoint policy management', () => {
       permissionCopy.management.permissions.denied,
     );
     expect(data.requests).toHaveLength(0);
-    view.queryClient.setQueryData(['user', 'session'], { user: { id: '7', effective_level: 5 } });
+    function setLevel(level: number) {
+      act(() => {
+        view.queryClient.setQueryData(['user', 'session'], {
+          user: { id: '7', effective_level: level },
+        });
+      });
+    }
+    setLevel(5);
     await waitFor(() => expect(screen.getByRole('alert')).toBeVisible());
     expect(data.requests).toHaveLength(0);
-    view.queryClient.setQueryData(['user', 'session'], { user: { id: '7', effective_level: 6 } });
+    setLevel(6);
     await screen.findByRole('button', { name: 'Edit rules' });
     expect(
       data.requests.some((path) => path.startsWith('/api/steward/endpoint-backoff-policies')),
     ).toBe(true);
-    view.queryClient.setQueryData(['user', 'session'], { user: { id: '7', effective_level: 5 } });
+    setLevel(5);
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Edit rules' })).not.toBeInTheDocument(),
     );

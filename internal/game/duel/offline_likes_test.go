@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/likeshistory/presets"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
 )
 
 func TestOfflineLikesReleasedSources(t *testing.T) {
@@ -159,7 +160,7 @@ func TestOfflineLikesReleasedSources(t *testing.T) {
 			if result, err := migration.Run(ctx, path, vault, migration.Options{Apply: true}); err != nil || result.Status != "current" {
 				t.Fatal(result, err)
 			}
-			inspect(63, false)
+			inspect(db.CurrentSchemaVersion, false)
 			d, err := sql.Open("sqlite", path)
 			if err != nil {
 				t.Fatal(err)

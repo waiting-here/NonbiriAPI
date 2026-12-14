@@ -50,6 +50,25 @@ describe('bidding decisions', () => {
     );
     expect(screen.getByRole('group', { name: 'Your thirteen cards' })).toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(13);
+    expect(screen.getByText(/They’re deciding whether to double/)).toBeVisible();
+    for (const you of [0, 1] as const) {
+      rendered.rerender(
+        <BiddingControls
+          state={{
+            ...state,
+            round: you === 0 ? 11 : 12,
+            you,
+            view: { ...state.view, dealer: you },
+          }}
+          blocked={false}
+          onAction={onAction}
+        />,
+      );
+      expect(screen.getByText(/Last chance/)).toBeVisible();
+      expect(screen.queryByText('Save joker')).toBeNull();
+      await rendered.user.click(screen.getByRole('button', { name: 'Pass on doubling' }));
+      expect(onAction).toHaveBeenLastCalledWith({ kind: 'joker', use: false });
+    }
   });
   it('keeps both hands in fixed A-K positions and greys played cards', async () => {
     const state = homeValue(biddingHomeWire(), biddingCodec).current!;
@@ -99,9 +118,7 @@ describe('bidding decisions', () => {
       },
     );
     await rendered.user.click(rendered.container.querySelector('summary')!);
-    expect(
-      screen.getByText('Ranks only; this does not reveal the future order.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Sorted by rank. The next draw stays secret.')).toBeInTheDocument();
     expect(screen.getByText(/9/)).toBeInTheDocument();
   });
 });

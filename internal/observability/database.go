@@ -81,18 +81,58 @@ func databaseTimer(ctx context.Context, phase, operation string) func(error) {
 // LifecycleStage measures a complete domain pass, including pool waits and
 // multiple batches. Its fixed labels must not be treated as transaction holds.
 func LifecycleStage(ctx context.Context, phase, domain string) func(error) {
-	if phase != "recovery" && phase != "retention" {
+	if phase != "recovery" && phase != "retention" || !lifecycleDomain(domain) {
 		return func(error) {}
 	}
+	return boundedOperationTimer(ctx, "operation.lifecycle_"+phase+"."+domain)
+}
+
+func lifecycleDomain(domain string) bool {
 	switch domain {
 	case "personal_automation", "idempotency", "discovery", "claims", "thursday", "reports",
 		"fishing", "linklink", "rps", "bidding", "likes", "steadycatch", "bluewhale", "gwent", "blackjack",
 		"donations", "fat_fish", "secrets", "governance", "charity_routing", "continuity",
 		"sessions", "request_logs", "audits", "observability", "risk_audit", "issues",
-		"charity", "request_adaptation", "ledger", "legal_holds":
-		return boundedOperationTimer(ctx, "operation.lifecycle_"+phase+"."+domain)
+		"charity", "request_adaptation", "ledger", "legal_holds", "inactivity", "image_activity", "lake_notes", "gacha":
+		return true
 	default:
-		return func(error) {}
+		return false
+	}
+}
+
+// RetentionTimer counts a domain once per sweep. Its batches run serially
+// with gaps for other domains and recovery work.
+type RetentionTimer struct{ elapsed time.Duration }
+
+func (timer *RetentionTimer) Begin(ctx context.Context, domain string) func(more bool, err error) {
+	if ctx == nil || !lifecycleDomain(domain) {
+		return func(bool, error) {}
+	}
+	p, _ := ctx.Value(performanceContextKey{}).(*Performance)
+	if p == nil {
+		return func(bool, error) {}
+	}
+	key := performanceKey{"operation.lifecycle_retention." + domain, ""}
+	started := time.Now()
+	finish := p.begin(key)
+	var once sync.Once
+	return func(more bool, err error) {
+		once.Do(func() {
+			timer.elapsed += time.Since(started)
+			if more && err == nil {
+				// Close just the active interval, including its contribution
+				// to this reporting window. The final batch owns the sample.
+				p.mu.Lock()
+				s := p.series[key]
+				s.accrue(time.Now())
+				s.active--
+				p.mu.Unlock()
+				return
+			}
+			canceled := ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+			finish(timer.elapsed, 0, err != nil && !canceled, canceled)
+			timer.elapsed = 0
+		})
 	}
 }
 

@@ -134,7 +134,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.s, err = New(Options{Shared: host.Services{Database: f.db, ReadDatabase: readDatabase, UserAuthorizer: testAuth{}, Limiter: limiter, Now: func() time.Time { return time.UnixMilli(f.now.Load()) }}, Finance: ports.Solo, Continuation: testAuth{}})
+	f.s, err = New(Options{Shared: host.Services{Database: f.db, ReadDatabase: readDatabase, UserAuthorizer: testAuth{}, Limiter: limiter, Now: func() time.Time { return time.UnixMilli(f.now.Load()) }}, Finance: ports.Solo, BadgeReward: ports.BlueWhaleBadge, Continuation: testAuth{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +142,15 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { f.s.Close() })
 	return f
 }
+func (f *fixture) start(mode, key string) (View, error) {
+	return f.startChallenge(mode, 0, key)
+}
+
+func (f *fixture) startChallenge(mode string, challenge int, key string) (View, error) {
+	price := "5"
+	return f.s.Start(f.ctx, f.user, StartRequest{Mode: mode, Challenge: challenge, ExpectedPrice: &price}, key)
+}
+
 func (f *fixture) balances() (int64, int64) {
 	f.t.Helper()
 	tx, err := f.db.Begin()
@@ -184,14 +193,14 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 	f := newFixture(t)
 	key := "bluewhale-game-test-start"
 	who := Identity{UserID: f.user}
-	first, err := f.s.Start(f.ctx, f.user, "express", key)
+	first, err := f.start("express", key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, e := f.s.Start(f.ctx, f.user, "express", key); e != nil || v.ID != first.ID {
+	if v, e := f.start("express", key); e != nil || v.ID != first.ID {
 		t.Fatal(v, e)
 	}
-	if _, e := f.s.Start(f.ctx, f.user, "voyage", key); e == nil {
+	if _, e := f.start("voyage", key); e == nil {
 		t.Fatal("start key reused with another mode")
 	}
 	if a, b := f.balances(); a != 98000 || b != 0 {
@@ -239,7 +248,7 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 	if a, b := f.balances(); a != 99000 || b != 0 {
 		t.Fatal("general reward", a, b)
 	}
-	if _, e := f.s.Start(f.ctx, f.user, "express", key+"disabled"); !errors.Is(e, ErrDisabled) {
+	if _, e := f.start("express", key+"disabled"); !errors.Is(e, ErrDisabled) {
 		t.Fatal(e)
 	}
 	if _, err = f.db.Exec("UPDATE site_config SET value='1' WHERE key='game_bluewhale_enabled'"); err != nil {
@@ -249,7 +258,7 @@ func TestSettlementUsesVerifiedScoreAndModeFirstClear(t *testing.T) {
 		return replay.Result{Won: true, Score: 13, Ticks: 7200}, nil
 	}
 	for _, mode := range []string{"express", "voyage"} {
-		session, e := f.s.Start(f.ctx, f.user, mode, key+mode)
+		session, e := f.start(mode, key+mode)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -327,7 +336,7 @@ func addTestPlayer(t *testing.T, f *fixture, discordID, username string) int64 {
 
 func TestRestartRefundAndDeletion(t *testing.T) {
 	f := newFixture(t)
-	v, err := f.s.Start(f.ctx, f.user, "voyage", "bluewhale-restart-session-key")
+	v, err := f.start("voyage", "bluewhale-restart-session-key")
 	if err != nil {
 		t.Fatal(err)
 	}

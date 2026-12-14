@@ -1,3 +1,4 @@
+import { ApiError } from '@shared/query/http';
 import { decoded, queryPath } from '@shared/operations/api';
 import {
   array,
@@ -41,11 +42,22 @@ function sequence(value: unknown) {
 }
 
 export function metrics(value: unknown) {
-  const v = record(
-    value,
-    ['issued', 'reclaimed', 'user_income', 'user_expense', 'internal_transfer', 'operations'],
-    'audit metrics',
-  );
+  const base = [
+    'issued',
+    'reclaimed',
+    'user_income',
+    'user_expense',
+    'internal_transfer',
+    'operations',
+  ];
+  const v = record(value, [...base, 'platform_in', 'platform_out'], 'audit metrics', base);
+  const split =
+    v.platform_in == null || v.platform_out == null
+      ? null
+      : section(v, () => ({
+          platform_in: money(v.platform_in),
+          platform_out: money(v.platform_out),
+        }));
   return {
     issued: money(v.issued),
     reclaimed: money(v.reclaimed),
@@ -53,6 +65,8 @@ export function metrics(value: unknown) {
     user_expense: money(v.user_expense),
     internal_transfer: money(v.internal_transfer),
     operations: sequence(v.operations),
+    platform_in: split?.platform_in ?? null,
+    platform_out: split?.platform_out ?? null,
   };
 }
 export type Metrics = ReturnType<typeof metrics>;
@@ -125,7 +139,7 @@ function inventory(value: unknown) {
     'negative_platform',
     'net',
   ] as const;
-  const v = record(value, keys, 'inventory');
+  const v = record(value, [...keys, 'circulating_net'], 'inventory', keys);
   return {
     user_available: money(v.user_available),
     frozen: money(v.frozen),
@@ -136,28 +150,92 @@ function inventory(value: unknown) {
     negative_pools: money(v.negative_pools),
     negative_platform: money(v.negative_platform),
     net: money(v.net, true),
+    circulating_net: section(v.circulating_net, nullableMoney),
+  };
+}
+
+// Supplementary analyses are independent of the checked amounts. A malformed
+// chart or comparison must not make the stock and ledger inaccessible.
+function section<T>(value: unknown, decode: (value: unknown) => T): T | null | undefined {
+  if (value === null || value === undefined) return value;
+  try {
+    return decode(value);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'invalid_response') return undefined;
+    throw error;
+  }
+}
+
+function comparison(value: unknown) {
+  const v = record(value, ['from', 'to', 'flows', 'channels'], 'comparison');
+  return {
+    from: unixSecond(v.from, 'comparison start'),
+    to: unixSecond(v.to, 'comparison end'),
+    flows: metrics(v.flows),
+    channels: channelRows(v.channels),
+  };
+}
+
+function wallets(value: unknown) {
+  const v = record(
+    value,
+    ['positive', 'negative', 'p50', 'top_count', 'top_amount'],
+    'wallet distribution',
+  );
+  return {
+    positive: sequence(v.positive),
+    negative: sequence(v.negative),
+    p50: money(v.p50),
+    top_count: sequence(v.top_count),
+    top_amount: money(v.top_amount),
   };
 }
 
 export function decodeSummary(value: unknown) {
-  const v = record(value, ['metadata', 'flows', 'inventory', 'reconciliation'], 'audit summary');
+  const required = ['metadata', 'flows', 'inventory', 'reconciliation'];
+  const v = record(
+    value,
+    [...required, 'trend', 'channels', 'previous', 'wallets', 'counterpart'],
+    'audit summary',
+    required,
+  );
+  const reconciled = [
+    'status',
+    'scope',
+    'inventory_net',
+    'ledger_net',
+    'interval_opening_net',
+    'interval_closing_net',
+    'interval_net_change',
+  ];
   const r = record(
     v.reconciliation,
     [
-      'status',
-      'scope',
-      'inventory_net',
-      'ledger_net',
-      'interval_opening_net',
-      'interval_closing_net',
-      'interval_net_change',
+      ...reconciled,
+      'wallet_opening_net',
+      'wallet_closing_net',
+      'circulating_opening_net',
+      'circulating_closing_net',
     ],
     'reconciliation',
+    reconciled,
   );
   if (r.scope !== 'retained_ledger') invalidResponse('reconciliation scope');
+  const meta = metadata(v.metadata);
   return {
-    metadata: metadata(v.metadata),
+    metadata: meta,
     flows: metrics(v.flows),
+    trend: section(v.trend, decodeSeries),
+    channels: section(v.channels, channelRows),
+    previous: section(v.previous, comparison),
+    wallets: section(v.wallets, wallets),
+    counterpart: section(v.counterpart, (value) => {
+      const other = record(value, ['asset', 'channels'], 'credit comparison');
+      const asset = oneOf(other.asset, ['general', 'game'] as const, 'credit type');
+      if (asset === meta.asset || (meta.asset !== 'general' && meta.asset !== 'game'))
+        invalidResponse('counterpart asset');
+      return { asset, channels: channelRows(other.channels) };
+    }),
     inventory: v.inventory === null ? null : inventory(v.inventory),
     reconciliation: {
       status: oneOf(
@@ -170,6 +248,10 @@ export function decodeSummary(value: unknown) {
       interval_opening_net: nullableMoney(r.interval_opening_net),
       interval_closing_net: nullableMoney(r.interval_closing_net),
       interval_net_change: nullableMoney(r.interval_net_change),
+      wallet_opening_net: section(r.wallet_opening_net, nullableMoney),
+      wallet_closing_net: section(r.wallet_closing_net, nullableMoney),
+      circulating_opening_net: section(r.circulating_opening_net, nullableMoney),
+      circulating_closing_net: section(r.circulating_closing_net, nullableMoney),
     },
   };
 }
@@ -193,25 +275,23 @@ export function decodeSeries(value: unknown) {
 }
 export type Series = ReturnType<typeof decodeSeries>;
 
+function channelRows(value: unknown) {
+  return array(value, 'audit channels').map((item) => {
+    const c = record(item, ['kind', 'source_type', 'channel', 'known', 'metrics'], 'audit channel');
+    return {
+      kind: string(c.kind, 'operation kind'),
+      source_type: string(c.source_type, 'source type'),
+      channel: string(c.channel, 'channel'),
+      known: boolean(c.known, 'classified'),
+      metrics: metrics(c.metrics),
+    };
+  });
+}
+export type Channel = ReturnType<typeof channelRows>[number];
+
 export function decodeChannels(value: unknown) {
   const v = record(value, ['metadata', 'data'], 'audit channels');
-  return {
-    metadata: metadata(v.metadata),
-    data: array(v.data, 'audit channels', 100).map((item) => {
-      const c = record(
-        item,
-        ['kind', 'source_type', 'channel', 'known', 'metrics'],
-        'audit channel',
-      );
-      return {
-        kind: string(c.kind, 'operation kind'),
-        source_type: string(c.source_type, 'source type'),
-        channel: string(c.channel, 'channel'),
-        known: boolean(c.known, 'classified'),
-        metrics: metrics(c.metrics),
-      };
-    }),
-  };
+  return { metadata: metadata(v.metadata), data: channelRows(v.data) };
 }
 export type Channels = ReturnType<typeof decodeChannels>;
 
@@ -233,8 +313,20 @@ export function decodeOperations(value: unknown) {
           'created_at',
           'classification',
           'entries',
+          'note',
+          'admin_id',
         ],
         'audit operation',
+        [
+          'id',
+          'ledger_seq',
+          'kind',
+          'source_type',
+          'source_id',
+          'created_at',
+          'classification',
+          'entries',
+        ],
       );
       const c = record(
         o.classification,
@@ -248,13 +340,16 @@ export function decodeOperations(value: unknown) {
         source_type: string(o.source_type, 'source type'),
         source_id: string(o.source_id, 'source ID'),
         created_at: unixSecond(o.created_at, 'operation time'),
+        note: typeof o.note === 'string' ? o.note : undefined,
+        admin_id: section(o.admin_id, sequence),
         classification: {
           channel: string(c.channel, 'channel'),
           behavior: string(c.behavior, 'behavior'),
           known: boolean(c.known, 'classified'),
         },
         entries: array(o.entries, 'operation entries', 256).map((item) => {
-          const e = record(item, ['asset', 'account_kind', 'user_id', 'delta'], 'ledger entry');
+          const fields = ['asset', 'account_kind', 'user_id', 'delta'];
+          const e = record(item, [...fields, 'reserve', 'pool_type'], 'ledger entry', fields);
           return {
             asset: oneOf(e.asset, assets, 'entry asset'),
             account_kind: oneOf(
@@ -264,6 +359,11 @@ export function decodeOperations(value: unknown) {
             ),
             user_id: e.user_id === null ? null : sequence(e.user_id),
             delta: money(e.delta, true),
+            reserve: e.reserve === true,
+            ...(e.account_kind === 'pool' &&
+            (e.pool_type === 'welfare' || e.pool_type === 'thursday')
+              ? { pool_type: e.pool_type }
+              : {}),
           };
         }),
       };
@@ -290,7 +390,7 @@ export const getChannels = (filter: AuditFilter, signal?: AbortSignal) =>
     decodeChannels,
     { signal },
   );
-export const getOperations = (filter: AuditFilter, signal?: AbortSignal) =>
+export const getOperations = (filter: AuditFilter & { related?: string }, signal?: AbortSignal) =>
   decoded(queryPath('/admin/api/economy-audit/operations', { ...filter }), decodeOperations, {
     signal,
   });

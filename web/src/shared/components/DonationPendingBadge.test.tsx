@@ -39,7 +39,7 @@ describe('DonationPendingBadge', () => {
       user: { id: '17', effective_level: 5, steward_permissions: policy },
     });
     view.rerender(<DonationPendingBadge role="steward" accountID="17" />);
-    const link = await screen.findByRole('link', { name: /2 donations awaiting review/ });
+    const link = await screen.findByRole('link', { name: 'Donations awaiting review (2)' });
     expect(link).toHaveAttribute(
       'href',
       '/steward?tab=charity&charity_section=donations&donation_status=any_pending',
@@ -95,7 +95,7 @@ describe('DonationPendingBadge', () => {
       view.rerender(<DonationPendingBadge role={role} accountID="account-a" />);
 
       const link = await screen.findByRole('link', {
-        name: `${exactBadgeCount} donations awaiting shared follow-up`,
+        name: `Donations awaiting shared follow-up (${exactBadgeCount})`,
       });
       expect(link).toHaveAttribute('href', href);
       expect(within(link).getByText('Pending')).toBeVisible();
@@ -128,7 +128,9 @@ describe('DonationPendingBadge', () => {
     act(() => {
       view.queryClient.setQueryData(key, badge('3'));
     });
-    expect(await screen.findByRole('link', { name: /3 donations/ })).toBeVisible();
+    expect(
+      await screen.findByRole('link', { name: 'Donations awaiting shared follow-up (3)' }),
+    ).toBeVisible();
     act(() => {
       view.queryClient.setQueryData(key, badge('0'));
     });
@@ -157,7 +159,7 @@ describe('DonationPendingBadge', () => {
     await view.user.click(retry);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(
-      await screen.findByRole('link', { name: '2 donations awaiting shared follow-up' }),
+      await screen.findByRole('link', { name: 'Donations awaiting shared follow-up (2)' }),
     ).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Retry pending donation count' }),
@@ -186,7 +188,7 @@ describe('DonationPendingBadge', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(
-      screen.getByRole('link', { name: '1 donations awaiting shared follow-up' }),
+      screen.getByRole('link', { name: 'Donations awaiting shared follow-up (1)' }),
     ).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -205,7 +207,7 @@ describe('DonationPendingBadge', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(
-      screen.getByRole('link', { name: '2 donations awaiting shared follow-up' }),
+      screen.getByRole('link', { name: 'Donations awaiting shared follow-up (2)' }),
     ).toBeVisible();
 
     await act(async () => {
@@ -217,7 +219,7 @@ describe('DonationPendingBadge', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(
-      screen.getByRole('link', { name: '3 donations awaiting shared follow-up' }),
+      screen.getByRole('link', { name: 'Donations awaiting shared follow-up (3)' }),
     ).toBeVisible();
   });
 
@@ -233,13 +235,13 @@ describe('DonationPendingBadge', () => {
     const firstKey = charityKeys.badge('admin', 'account-a');
     const secondKey = charityKeys.badge('admin', 'account-b');
     expect(
-      await screen.findByRole('link', { name: '1 donations awaiting shared follow-up' }),
+      await screen.findByRole('link', { name: 'Donations awaiting shared follow-up (1)' }),
     ).toBeVisible();
     expect(view.queryClient.getQueryData(firstKey)).toEqual(badge('1'));
 
     view.rerender(<DonationPendingBadge role="admin" accountID="account-b" />);
     expect(
-      await screen.findByRole('link', { name: '2 donations awaiting shared follow-up' }),
+      await screen.findByRole('link', { name: 'Donations awaiting shared follow-up (2)' }),
     ).toBeVisible();
     expect(firstKey).not.toEqual(secondKey);
     expect(view.queryClient.getQueryData(firstKey)).toEqual(badge('1'));

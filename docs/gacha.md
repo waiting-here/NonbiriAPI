@@ -1,13 +1,25 @@
 # The Gacha Simulator
 
+Open **Activities → The Gacha Simulator** to draw cards and revisit
+encounters. Choose a task below to see what it costs or unlocks.
+
+| I want to… | Where to start |
+| --- | --- |
+| Use the welcome tickets | [Your first ten-pull](#getting-started) |
+| Tell an SP guarantee from an SSR-tier guarantee | [Rates and guarantees](#rates-and-guarantees) |
+| Spend duplicate-card shards | [Mystery shop](#mystery-shop) |
+| Set an unlocked scene as my background | [Site appearances](#site-appearance) and [Heartfelt moments](#heartfelt-moments) |
+| Schedule a holiday pool | [Pool templates](#administration) and [Year of the Sheep](#year-of-the-sheep) |
+| Try the activity without an account | [Local preview](#standalone-local-preview) |
+
 ## Integration and content maintenance
 
-`internal/gacha` owns the catalog, rules, balances, transactions and HTTP API;
+`internal/gacha` owns the catalog, rules, balances, transactions and HTTP API.
 `web/src/user/activities/gacha` implements the activity presentation. Card
 and theme IDs are stable. Catalog and `presets.json` content versions are separate
 from the database schema. Adding cards, pool templates or a new period of an
-existing activity type requires no DDL; new persistent semantics still require a
-registered migration.
+existing activity type requires no DDL. Changes to stored data still follow
+the [database upgrade process](database-upgrades.md).
 
 `SyncCatalog` inserts missing built-in templates only. It preserves administrator
 edits, does not open pools and does not reset collection, eligibility, pity or
@@ -16,25 +28,45 @@ The rules and configuration contracts below are authoritative for both API and U
 
 ## Artwork availability
 
-Administrators can use **Disable R-18 built-in artwork** in site settings. It is
-on by default. Sweet Hide-and-Seek is an adult-only R-18 theme: its two cards,
-theme illustration and pool cover are restricted, including their thumbnails,
-high-resolution images and animation layers. The shared artwork catalog also
-classifies site appearances and shared sources.
+**Disable R-18 built-in artwork** is on by default in site settings. It applies
+to both sites. It covers Sweet Hide-and-Seek, Private Encore and the five R-18
+[Year of the Sheep themes](#year-of-the-sheep), including thumbnails, covers,
+illustrations, backgrounds, animation layers and high-resolution variants.
 
-Private Encore follows the same restrictions for its three adult character
-cards, illustration, cover and all derived assets.
+- **Players** can still see the names and R-18 labels of available items, enter
+  open pools, draw and claim rewards. Placeholders replace restricted pictures.
+  A saved R-18 site appearance falls back to the default design. A restricted
+  Heartfelt moment shows the permanent pool cover. Players cannot newly select
+  restricted backgrounds. Ownership, draw results and preferences survive the
+  change, so saved artwork can return when the administrator enables it again.
+- **Administrators** can search by name and edit draft rosters and rules
+  while previews are hidden. An existing pool or template may keep its saved cover.
+  To create a pool or save a new template, choose an available cover. Changing
+  the cover preserves the selected cards and rates.
 
-R-18 candidate tiles carry a visible label. When disabled, their artwork uses a
-safe substitute and cannot be newly selected as a background or cover. Card
-ownership, draw results, rewards and saved preferences remain intact. Enabling
-the artwork again restores saved choices. Allowed individual viewing and applied
-appearances have no persistent label or overlay. Direct artwork requests also
-obey the switch; already downloaded content cannot be recalled.
+When enabled, R-18 choices retain their labels. Individual views and applied
+appearances show the artwork without an overlay.
+
+The server checks the current setting before serving an image on either site.
+Saving updates the administrator's current tab. Other open tabs
+can retain their previous display until the next configuration refresh. A tab
+checks again when it becomes visible if the last successful read is at least a
+minute old. Reload to check immediately. The switch cannot recall downloaded
+files or restrict copies in the public source tree or standalone preview.
+See [deployment guidance](deployment.md#artwork-caching) for proxies and CDNs.
 
 ## Entry and admission
 
-Activity entrances are hidden by default. Administrators can show them from the activity settings. This display switch does not stop scheduled pools or disable the activity URL. The permanent pool, catalogue and mystery shop stay open. Limited pools have individual schedules. When entrances are enabled, the main banner appears below Cyber Loan under permanent activities. Each open limited pool also appears under limited activities, with its cover, featured cards and opening dates, and links directly to that pool. Draft, paused, future and ended pools have no entrance. Open **Activities → The Gacha Simulator**; administrators configure it from **Activity management**. Site login, account restrictions and maintenance still apply.
+Administrators can show entrances from **Activity management**. They start
+hidden. Hiding an entrance removes the banner but leaves the direct link
+and pool schedule active. Site login, account restrictions and maintenance
+still apply.
+
+- The main banner appears below Cyber Loan in permanent activities. It
+  opens the simulator, with the permanent pool, collection and mystery shop.
+- Each open limited pool has a separate banner in limited activities. It
+  shows its cover, featured cards and dates, and opens that pool directly.
+  Draft, paused, future and ended pools have no banner.
 
 R-18 limited-pool banners label their rating and blur the cover by default.
 Clicking the cover reveals it or restores the blur; clicking the separate text
@@ -46,9 +78,18 @@ Cards are cosmetic collectibles. They cannot be transferred, traded, sold or con
 
 ## Getting started
 
-Opening the activity for the first time grants ten standard tickets. The first permanent ten-pull guarantees at least one SSR. Single pulls leave this guarantee available. Two independent daily check-in buttons grant one standard ticket and one limited ticket. Both can be claimed on the same day; missed days cannot be claimed later. An existing standard-ticket check-in does not use the limited-ticket entitlement. Days and calendar-month limits use the configured site time zone.
+1. **Collect ten welcome tickets.** Opening the activity for the first time
+   grants ten standard tickets.
+2. **Choose when to use the first permanent ten-pull.** It guarantees at least
+   one SSR. Single pulls leave that guarantee available. Spending some
+   tickets on singles means you need to get back to ten for a ten-pull.
+3. **Claim both daily tickets.** The two check-in buttons give one standard
+   ticket and one limited ticket. You can claim both on the same site day.
+   Missed days cannot be claimed later.
 
-One ticket buys one pull; ten-pulls cost ten tickets. By default, a ticket costs 10,000 credits:
+Each pull costs one ticket. A ten-pull costs ten. The default purchase
+price is 10,000 credits per ticket. Daily resets and calendar-month
+limits use the site's time zone.
 
 | Ticket | Direct purchase |
 | --- | --- |
@@ -87,15 +128,77 @@ The first eleven themes and A Date in the Snow each have five cards: ChatGPT, Cl
 | 雪夜赴约 · A Date in the Snow | SSR | Limited |
 | 安可谢礼 · Private Encore | SSR · R-18 | Limited |
 
-The catalogue contains 72 cards across 21 themes. Collection shows available themes and ownership status. Owned cards open a full illustration and show the first acquisition time. SSR and SP illustrations have a looping animation, pause control and static fallback. SP also animates its background in coordination with the character. N and R draws reveal automatically in order. SR, SSR and SP encounters wait for a click or the Continue button while their artwork keeps moving; SSR and SP use full-screen scenes. First-acquisition SSR/SP encounters cannot be skipped or closed until all their lines have appeared. Skip reaches the complete results once those encounters finish, without another request. Reduced motion retains the full static first encounter and its lines. Ten-pulls share one card board: five by two on desktop and four, four, two on phones. SR focuses within that board; SSR/SP charge before a full-screen close-up. New SP cards have a short prelude and a delayed second voice line; reunions use their own line. Results keep all ten cards visible and animate duplicate shard conversion. When enough tickets remain and the original pool is open, Draw again repeats the same quantity through the normal draw flow. Sound effects, music, supported-device vibration, card-back rarity hints and reduced motion have separate controls. Turning hints off keeps unrevealed backs identical. Pausing or hiding the page preserves remaining scene time. Owned-card appreciation includes bilingual character lines. Owning an SSR/SP card also unlocks both first-encounter and reunion replay, including cards acquired from the shop or a reward. Replays may be closed immediately and do not spend tickets or change collection, pity or shards.
+### Year of the Sheep
+
+The 2027 Lunar New Year collection has ten limited SP themes. Each card
+completes a separate theme with its own illustration, cover, animated site
+appearance and completion reward. The ten pool templates are unpublished and
+have no schedule.
+
+| Character | General | R-18 |
+| --- | --- | --- |
+| GLM | 墨里生春 · Spring in Ink | 印在掌心 · A Seal in Your Palm |
+| Claude | 窗花成双 · Paper Cut for Two | 守岁以后 · After Midnight |
+| ChatGPT | 听铃来 · Follow the Chime | 铃声轻些 · Hush, Little Bell |
+| DeepSeek | 一河星灯 · A River of Lanterns | 半帘春水 · A Glimpse of Spring |
+| Gemini | 第一声春 · Spring’s First Chime | 摘星入怀 · An Armful of Stars |
+
+For example, an administrator reward of *Paper Cut for Two* unlocks that
+Claude card, its illustration and its own site appearance. It leaves *After
+Midnight* unchanged. Claim the theme reward separately. The pool cover becomes available in [Heartfelt moments](#heartfelt-moments)
+only after a pool using that cover opens. Both editions follow the same
+[SP rates and guarantees](#rates-and-guarantees).
+
+### Viewing the collection
+
+The catalogue contains 82 cards across 31 themes, including 17 single-card SP
+themes. **Collection** shows which cards you own in each available theme.
+Open an owned card to see its full illustration, first acquisition time and
+bilingual character lines. SSR and SP portraits have looping motion, a pause
+control and a static fallback. SP backgrounds move with the character.
+
+A ten-pull reveals cards in draw order on one board. Desktop shows two rows
+of five. Phones show rows of four, four and two. N and R cards reveal
+automatically. SR cards come into focus on the board. SSR and SP cards
+charge up and open full-screen. Click the scene or **Continue** to move past
+an SR, SSR or SP encounter.
+
+The first encounter with an SSR or SP plays all its lines before you can skip
+or close it, even with reduced motion. New SP cards open with a short prelude
+and pause before the second line. Reunions have a separate line. Once the
+first encounters finish, **Skip** goes straight to the complete result without
+a second request. The result keeps all ten cards visible and shows duplicates
+turning into shards. **Draw again** repeats the same quantity when the pool
+is open and you have enough tickets.
+
+Sound effects, music, vibration on supported devices, card-back rarity hints
+and reduced motion have separate controls. With hints off, unrevealed backs
+look identical. Pausing or hiding the page preserves the remaining scene time.
+Owning an SSR or SP unlocks both encounter replays, including cards from the
+shop or a reward. Close a replay at any time. Replays cost no tickets and
+leave ownership, pity and shards unchanged.
 
 Completing a theme immediately unlocks its horizontal illustration: all five cards for each five-card theme, both cards for Sweet Hide-and-Seek, all three for Private Encore, or the single card for an SP theme. Claim its reward separately, once per account: one standard ticket and 10,000 game credits for a permanent theme, or one limited ticket and 10,000 general credits for any other theme, including shop-only and SP themes. Every theme also grants ten cumulative donation credit. All reward components are granted together; retries cannot grant them twice. Published themes keep their original membership. New cards use new themes; new permanent cards join all applicable pools without resetting progress.
 
 ## Rates and guarantees
 
-Default base rates are N 55%, R 35%, SR 9% and SSR 1%. SR-or-better hard pity is ten pulls; SSR hard pity is sixty pulls. SSR resets both counters; SR resets the SR counter. At the SR threshold, the SSR base chance still applies and the remaining probability becomes SR. There is no soft pity.
+**An SSR-tier result can be an SP or an SSR.** The featured SP rate
+applies only when you reach the SSR tier. With the default SP template,
+your first SSR-tier result has a 15% chance of being the featured SP. If both the first and second are permanent SSRs,
+the third is the featured SP. Check the selected pool for its actual rules.
 
-Default long-run consolidated rates including hard pity are approximately N 51.317544%, R 32.656619%, SR 13.817568% and SSR 2.208269%. The one-time newcomer guarantee is separate. Each pool's rules dialog shows its current configuration.
+| Rarity | Default base rate | Long-run rate including pity (approx.) |
+| --- | ---: | ---: |
+| N | 55% | 51.317544% |
+| R | 35% | 32.656619% |
+| SR | 9% | 13.817568% |
+| SSR tier | 1% | 2.208269% |
+
+The default guarantees are SR or better within ten pulls and an SSR-tier
+card within sixty. At the SR threshold, the SSR base chance still applies
+and the remaining chance goes to SR. An SSR-tier card resets both counters.
+An SR resets only the SR counter. There is no soft pity. The welcome
+guarantee is separate.
 
 In limited pools, the default featured share within each SR/SSR tier is 50%. A permanent hit makes the next hit of that same tier featured. SR and SSR guarantees are independent. A pool without featured cards of a particular tier preserves that tier's guarantee. Selection is uniform within the chosen rarity and permanent/featured group.
 
@@ -105,7 +208,18 @@ Private Encore uses those same default limited SSR rules and shared pity group,
 with equal weight for its three featured SSR cards. Its template starts
 unpublished without a schedule and grants no dedicated site appearance.
 
-The seven SP templates keep the 1% SSR-tier base rate and sixty-pull hard pity. An SSR-tier result has a 15% chance to be the featured SP. After two consecutive permanent SSR results, the next SSR-tier result is guaranteed to be the featured SP; an earlier SP resets the miss count. SR and lower results do not reset it. These templates share a separate rule group from the ordinary 50% featured SSR pools. The five newer SP templates feature only their corresponding SP card; their SR results come from the permanent pool and preserve existing featured-SR progress. Templates do not create or publish live pools and catalog synchronization preserves saved administrator edits. From empty progress, the SP guarantee requires at most 180 pulls. SP is a display rarity, not a fifth initial probability tier.
+The 17 SP templates use the SSR tier for draws, guarantees and shards. The
+SSR-tier base rate is 1%, with hard pity at 60 pulls. An SSR-tier result has
+a 15% chance to be the featured SP. After two consecutive permanent SSR
+results, the next SSR-tier result is guaranteed to be the featured SP. An
+earlier SP resets the miss count. SR and lower results leave it unchanged.
+From empty progress, the SP guarantee takes at most 180 pulls.
+
+All 17 SP templates share one pity group. The ordinary 50% featured SSR
+pools have a separate group. The two earliest SP templates, *A Myth of Moon
+and Stars* and *Wandering Free*, also feature the five *Myriad forms* SR
+cards. The other 15 templates each feature just one SP card. Their SR results
+come from the permanent pool and preserve featured-SR progress.
 
 Limited pools with exactly the same rate and guarantee rules, including the miss threshold, share counters and featured guarantees across periods. Different rules have independent progress. Names, artwork and selected limited cards do not define the group. The permanent pool has independent counters.
 
@@ -113,7 +227,7 @@ Changing permanent rules preserves progress. A closer pity threshold takes effec
 
 ## Mystery shop
 
-Each duplicate card grants one shard of its rarity. Duplicate SP cards grant one SSR shard; there is no separate SP shard. Default permanent offers are:
+Each duplicate grants one shard of its rarity. A duplicate SP grants one SSR shard. The following permanent offers are the defaults.
 
 | Cost | Reward | Limit |
 | --- | --- | --- |
@@ -131,7 +245,20 @@ Price and monthly-cap changes affect future exchanges. They do not refund past p
 
 ## Administration
 
-Administrators may publish any number of limited pools and reuse saved templates. Initial templates combine 夏夜花火, 童话剧场, 星月神话 or 逍遥游 with the five 万象化身 cards. Templates do not automatically publish pools.
+Administrators may publish any number of limited pools and reuse saved templates.
+The original templates combine 夏夜花火, 童话剧场, 星月神话 or 逍遥游 with the five
+万象化身 cards. Under **Templates**, search by template, card or character in
+English or Chinese. For example, enter `2027 Claude` for both holiday collections
+or `羊年 Claude 全年龄` for the general one. The card picker accepts the same
+terms. A template matches `R-18` when either its cover or a featured card
+has that rating. An available cover can still be used with restricted cards.
+
+Choose **Load and adjust** to create a pool with a new schedule or **Edit
+template** to update the saved configuration. The roster
+groups single-card SP themes together. Filtering keeps the selected cards
+and edits. **Save as a template** saves the configuration and leaves the pool
+editor open. Changes to an existing pool and any dates you enter still need
+to be saved on the pool. Set opening and closing times and publish to schedule it.
 
 A pool has a name, built-in cover, schedule, featured card selection and rules. Once opened, its start time, rules and roster are fixed. Administrators may rename it, change its cover, pause/resume it or extend its end time. Different configurations use new pools.
 
@@ -189,7 +316,16 @@ The selected appearance is saved per account. Unlocks derive from owned cards, i
 
 Every account can choose **Heartfelt moments** in Appearance. Its default is the standard pool cover. Open **Collection → Heartfelt moments** to select an owned card, an unlocked theme illustration, any standard cover, or a limited cover whose pool has actually opened. A limited cover remains available after its pool closes; drafts, future schedules and pools paused before opening do not unlock it. Completing a theme unlocks its illustration without claiming the theme reward.
 
-Cards use their theme’s static background and an independent foreground. SSR and SP retain character animation; other cards, illustrations and covers are static. SP selections also point to their dedicated full site appearance. One responsive layout serves desktop and mobile, with reduced-motion fallback. The account remembers the chosen artwork when another appearance is selected.
+For a [Year of the Sheep](#year-of-the-sheep) theme, selecting the card,
+illustration or cover plays the same layered scene. Both the character and the
+surroundings move. The scene follows the site's light or dark setting, while
+the collection keeps each illustration and cover in its original colors.
+
+Earlier themes use a static background with an independent foreground.
+SSR and SP cards retain character animation. Other cards, illustrations and
+covers stay still. SP selections also point to their dedicated site appearance.
+The account remembers the selected artwork when another appearance is active.
+Desktop and phone layouts support reduced motion.
 
 ## Records and HTTP access
 
@@ -230,8 +366,6 @@ Draft removal requires a complete configuration history showing that the pool wa
 
 Gacha POST routes require `Idempotency-Key`. Retry uncertain operations with the same key and identical body. Confirmed retries never repeat charges or rewards. Expired draw receipts report completion without a new draw. Price-dependent actions include the displayed `revision`; administrator edits include `expected_revision`. Unknown fields and oversized bodies are rejected.
 
-Appearance POST accepts `selected` (`default`, `heart-moment`, `celestial` or `wandering`) and an optional `moment` artwork key, with a 1 KiB body limit. It is an idempotent desired-state update and does not require an idempotency key. The visible catalogue is derived at read time and is excluded from account exports. Both appearance routes return `selected,moment,moments,unlocked,visible,updated_at`, reject query parameters and use `Cache-Control: no-store`. Locked designs are forbidden; malformed or unknown selections are invalid requests.
-
 The state `redeemed` array contains redeemed product IDs: card IDs remain for the lifetime of the account; `bulk-permanent` and `bulk-limited` appear only when bought on the current site-calendar day. Another purchase of that bundle on the same day returns `{"rejection":"daily-limit"}`. Replaying a successful request after midnight returns the current state without purchasing again or consuming the new day's allowance. Exports include each bundle's latest claim timestamp and retained purchase operations; deletion follows the existing activity lifecycle.
 
 The shard-to-ticket products `ticket-n`, `ticket-r`, `ticket-sr` and `ticket-ssr` grant one standard ticket, one standard ticket, one limited ticket and two limited tickets respectively. Their `-unlimited` counterparts grant the same quantities for twice the current corresponding monthly price, without consuming monthly exchange allowance. Both use the current shop revision; shard debit and ticket grant commit atomically. Unlimited exchanges remain available when the monthly allowance is exhausted.
@@ -249,11 +383,42 @@ Example action bodies:
 | Buy a daily bundle | `{"action":"redeem","product":"bulk-permanent","revision":1}` or `{"action":"redeem","product":"bulk-limited","revision":1}` |
 | Claim a theme reward | `{"action":"claim","theme":"a"}` |
 
-`GET /api/appearance` returns `selected`, `moment`, `moments`, `unlocked`, `visible` and `updated_at`. Artwork keys are `card:<card-id>`, `illustration:<theme-id>` or `cover:<cover-id>`. `POST /api/appearance` accepts `{ "selected": "heart-moment", "moment": "card:g-chatgpt" }`; omit `moment` to keep the remembered artwork. A supplied artwork requires `selected=heart-moment`. The server validates account access and collection/opening eligibility in the same transaction. Repeating a selection leaves its timestamp unchanged. Reads do not enter the activity or grant tickets.
+### Appearance requests
+
+Use `GET /api/appearance` to find the design IDs available to this account.
+`visible` includes previews of locked designs. `unlocked` lists designs the
+account owns, including any temporarily restricted by the site's content
+setting. `moments` lists the account's artwork keys. The server derives
+`visible` and `moments` on each read and excludes those lists from exports.
+Reading the selection neither opens the activity nor grants tickets.
+
+Send `POST /api/appearance` with a `selected` design ID from the
+[appearance catalogue](../internal/appearance/catalog.json). For example,
+`{ "selected": "heart-moment", "moment": "card:g-chatgpt" }` selects a
+card. Only `heart-moment` accepts a `moment`. Use `card:<card-id>`,
+`illustration:<theme-id>` or `cover:<cover-id>`. Omit `moment` to keep the
+previous artwork. The body limit is 1 KiB. Repeating a selection leaves its
+timestamp unchanged, so this route needs no idempotency key.
+
+The server checks account access, unlocks and content restrictions in the
+same transaction. Unknown design IDs and malformed selections are invalid.
+Locked or restricted designs are forbidden. Both routes reject query
+parameters and return `selected`, `moment`, `moments`, `unlocked`, `visible`
+and `updated_at` with `Cache-Control: no-store`.
 
 ## Standalone local preview
 
-From `web/`, run `npm run dev:gacha`, or `npm run build:gacha` followed by `npm run preview:gacha`. Production activity components use isolated browser-local sample data. Only this activity is included, with fresh-account and complete-collection modes, light/dark themes, unlockable appearances, mixed SSR/SP and SR ten-pull samples, single-card and SP-reunion samples, and Chinese/English text. The preview does not connect to a live account or spend real site credits.
+From `web/`, start the preview with `npm run dev:gacha`. To check the
+built version, run `npm run build:gacha` followed by `npm run preview:gacha`.
+
+The preview runs the activity components with browser-local sample data.
+Try fresh-account and complete-collection modes, switch between light and
+dark themes or Chinese and English, select unlocked appearances and test
+single draws, mixed ten-pulls and SP reunions. No live account or site
+credits are involved.
+
+**Keep the preview local.** It can display the included R-18 artwork
+independently of the deployed site's settings.
 
 See the [artwork and audio notices](../web/public/assets/gacha/NOTICE.md).
 

@@ -15,7 +15,7 @@ import { Button } from '@shared/components/ui/Button';
 import { Link, useLocation } from 'react-router';
 import { charityManagementPath, withLogContext } from './managementNavigation';
 import { clearStationSession } from '@shared/charityManagement';
-import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
+import { Card, EmptyState, ErrorState, LoadingState, Skeleton } from '@shared/components/States';
 import { formatCredits } from '../../../user/games/common/strict';
 import { DisclosureMenu } from '@shared/components/ui/MoreMenu';
 import { Fold, Note, StatusBadge } from '@shared/components/ui';
@@ -61,7 +61,7 @@ import { listReturnPath } from '@shared/operations/listReturn';
 import { CopyValue } from '@shared/components/CopyValue';
 import { LogDetailPanel } from './LogDetailPanel';
 import { RequestRouteDecision } from './RequestRouteDecision';
-import { LogFilters, LogSearch, type LogFilterField } from './LogFilters';
+import { LogFilters, type LogFilterField } from './LogFilters';
 import { LogOriginIdentity } from './LogOriginIdentity';
 import { LogResultBadge, logResult, logResultCopyKey } from './LogResult';
 import { LogTable, type LogColumn } from './LogTable';
@@ -1004,7 +1004,13 @@ function ScopedRoleLogPanel({
     role === 'admin' && searchParams.has('return_to')
       ? listReturnPath({ returnTo: searchParams.get('return_to') }, '/alerts')
       : undefined;
-  const [lookupReset, setLookupReset] = useState(0);
+  const results = useRef<HTMLDivElement>(null);
+  const revealResults = () => {
+    const top = results.current;
+    if (!top || top.getBoundingClientRect().top >= 0) return;
+    top.scrollIntoView?.({ block: 'start' });
+    top.focus({ preventScroll: true });
+  };
   const [jump, setJump] = useState<{ request: string; seq: string }>();
   const clearDetailURL = () => {
     setSearchParams(
@@ -1552,39 +1558,46 @@ function ScopedRoleLogPanel({
   ) : null;
   return (
     <Card className={`nb-stack log-panel log-panel--${role}`}>
-      {role === 'steward' ? (
-        <div className="card-title-row">
-          <h2>{title}</h2>
-          {exportMenu}
-        </div>
-      ) : null}
+      {role === 'steward' && <h2 className="sr-only">{title}</h2>}
       {role !== 'user' ? <GlobalPressure role={role} accountID={accountID} /> : null}
       {alertOrigin && !selectedID && <Link to={alertOrigin}>{t('logs.returnToAlert')}</Link>}
       <InspectionWorkspace
         selected={selectedID}
-        title={t('logs.drawerTitle') + (selectedID ? ' ' + selectedID : '')}
+        title={
+          <>
+            {t('logs.drawerTitle')}{' '}
+            <bdi className="inspection-request-id" dir="ltr">
+              {selectedID}
+            </bdi>
+          </>
+        }
         closeLabel={t('common.close')}
         onClose={closeDetail}
+        navigation={
+          pageData &&
+          selectedIndex >= 0 && (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={selectedIndex === 0}
+                onClick={() => openDetail(pageData.data[selectedIndex - 1].id)}
+              >
+                {t('common.logAdjacentPrevious')}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={selectedIndex + 1 >= pageData.data.length}
+                onClick={() => openDetail(pageData.data[selectedIndex + 1].id)}
+              >
+                {t('common.logAdjacentNext')}
+              </Button>
+            </>
+          )
+        }
         detail={
           <LogReadError value={setRevokedError}>
-            {pageData && selectedIndex >= 0 && (
-              <div className="nb-actions">
-                <Button
-                  type="button"
-                  disabled={selectedIndex === 0}
-                  onClick={() => openDetail(pageData.data[selectedIndex - 1].id)}
-                >
-                  {t('common.logAdjacentPrevious')}
-                </Button>
-                <Button
-                  type="button"
-                  disabled={selectedIndex + 1 >= pageData.data.length}
-                  onClick={() => openDetail(pageData.data[selectedIndex + 1].id)}
-                >
-                  {t('common.logAdjacentNext')}
-                </Button>
-              </div>
-            )}
             {alertOrigin && (
               <Link className="nb-btn nb-btn--secondary" to={alertOrigin}>
                 {t('logs.returnToAlert')}
@@ -1747,58 +1760,66 @@ function ScopedRoleLogPanel({
           </LogReadError>
         }
       >
-        <LogSearch onOpenRequest={openDetail} resetKey={lookupReset}>
-          <LogFilters
-            station={station}
-            fields={fields}
-            state={urlState}
-            linkErrors={
-              invalidFilter
-                ? {
-                    ...(invalidDiscordFilter
-                      ? { discord_id: t('common.operations.logs.invalidDiscordFilter') }
-                      : {}),
-                    ...(invalidKeyFilter
-                      ? { endpoint_key_id: t('common.operations.logs.invalidKeyFilter') }
-                      : {}),
-                  }
-                : undefined
-            }
-            onResetLookup={() => setLookupReset((value) => value + 1)}
-            onApply={applyFilters}
-            toolbarActions={
-              <>
-                <Button
-                  type="button"
-                  disabled={listBusy || invalidFilter}
-                  onClick={() => {
-                    const now = Math.floor(Date.now() / 1000);
-                    if (urlState.range && now !== windowEnd) setWindowEnd(now);
-                    else logs.refresh();
-                  }}
-                >
-                  {t('common.refresh')}
-                </Button>
-                {role !== 'steward' ? exportMenu : null}
-              </>
-            }
-          />
-        </LogSearch>
+        <LogFilters
+          onOpenRequest={openDetail}
+          station={station}
+          fields={fields}
+          state={urlState}
+          linkErrors={
+            invalidFilter
+              ? {
+                  ...(invalidDiscordFilter
+                    ? { discord_id: t('common.operations.logs.invalidDiscordFilter') }
+                    : {}),
+                  ...(invalidKeyFilter
+                    ? { endpoint_key_id: t('common.operations.logs.invalidKeyFilter') }
+                    : {}),
+                }
+              : undefined
+          }
+          onApply={applyFilters}
+        />
         {role !== 'user' && filter.endpoint_key_id ? (
           <p className="inline-notice" role="status">
             {t('common.operations.logs.keyFilterNotice', { id: filter.endpoint_key_id })}
           </p>
         ) : null}
-        {!invalidFilter ? (
-          <LogSearchFeedback
-            state={logs.searchStatus}
-            hasEarlierResults={!listComplete && hasRows}
-            error={logs.error}
-            onCancel={logs.cancel}
-            onRetry={logs.retry}
-            onSearchAgain={logs.refresh}
-          />
-        ) : null}
+        {!invalidFilter && (
+          <div className="log-results-tools" ref={results} tabIndex={-1}>
+            <LogSearchFeedback
+              state={logs.searchStatus}
+              hasEarlierResults={!listComplete && hasRows}
+              error={logs.error}
+              onCancel={logs.cancel}
+              onRetry={logs.retry}
+              onSearchAgain={logs.refresh}
+            />
+            <div className="log-results-actions">
+              <Button
+                type="button"
+                disabled={listBusy}
+                onClick={() => {
+                  const now = Math.floor(Date.now() / 1000);
+                  if (urlState.range && now !== windowEnd) setWindowEnd(now);
+                  else logs.refresh();
+                }}
+              >
+                {t('common.refresh')}
+              </Button>
+              {exportMenu}
+            </div>
+          </div>
+        )}
+        {role === 'user' &&
+          !invalidFilter &&
+          !pageData &&
+          (logs.searchStatus === 'loading' || logs.searchStatus === 'long') && (
+            <div className="log-pending-rows" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, row) => (
+                <Skeleton key={row} />
+              ))}
+            </div>
+          )}
         {pageData && (hasRows || listComplete) ? (
           <div className="nb-stack" aria-busy={listBusy}>
             {pageData.data.length === 0 ? (
@@ -1830,10 +1851,12 @@ function ScopedRoleLogPanel({
               requestedPage={listComplete && !logs.isPlaceholderData ? pager.page : undefined}
               busy={listBusy}
               onPageChange={(page) => {
+                if (page !== pageData.pagination.page || logs.error) revealResults();
                 if (logs.error && page === pager.page) logs.retry();
                 else pager.setPage(page);
               }}
               onPageSizeChange={(size) => {
+                revealResults();
                 if (logs.error && size === pager.pageSize) logs.retry();
                 else pager.setPageSize(size);
               }}

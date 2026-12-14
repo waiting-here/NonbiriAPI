@@ -12,6 +12,7 @@ type wireFailure struct {
 	detail          *requestattempt.RejectionDetail
 	code            string
 	message         string
+	chineseMessage  string
 	status          int
 	diagnostic      string
 	upstreamCode    string
@@ -46,6 +47,9 @@ func writeFailure(writer http.ResponseWriter, failure wireFailure) {
 
 func (failure wireFailure) publicError(language string) httperr.Error {
 	message := failure.message
+	if language == "zh" && failure.chineseMessage != "" {
+		message = failure.chineseMessage
+	}
 	if failure.detail != nil {
 		// Revalidate at the response boundary: only fixed server-authored
 		// checks and suggestions can become caller-visible explanations.
@@ -70,7 +74,7 @@ func statusForCode(code string) int {
 		return http.StatusBadRequest
 	case httperr.CodeUnauthorized:
 		return http.StatusUnauthorized
-	case httperr.CodeForbidden, httperr.CodeElevationRequired, httperr.CodeInsufficientCredits,
+	case httperr.CodeDiscordAccessFrozen, httperr.CodeForbidden, httperr.CodeElevationRequired, httperr.CodeInsufficientCredits,
 		httperr.CodeFeatureDisabled, httperr.CodeCharitySuspended, httperr.CodeCheckinCapReached:
 		return http.StatusForbidden
 	case httperr.CodeNotFound:
@@ -85,7 +89,7 @@ func statusForCode(code string) int {
 		return http.StatusRequestEntityTooLarge
 	case httperr.CodeUpstream:
 		return http.StatusBadGateway
-	case httperr.CodeUnboundModel, httperr.CodeMaintenance, httperr.CodeServiceUnavailable:
+	case httperr.CodeDiscordAccessUnavailable, httperr.CodeUnboundModel, httperr.CodeMaintenance, httperr.CodeServiceUnavailable:
 		return http.StatusServiceUnavailable
 	case httperr.CodeResourceLimitExceeded, httperr.CodeDebugDryRunIntercepted, httperr.CodeDebugLiveResultCaptured:
 		return http.StatusUnprocessableEntity

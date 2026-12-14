@@ -8,7 +8,7 @@ import {
 } from '@shared/operations/pageNumbers';
 
 export type RiskRole = 'admin' | 'steward';
-export interface ClientScan {
+interface ClientScan {
   id: string;
   state: 'queued' | 'running' | 'completed' | 'cancelled' | 'limited' | 'failed';
   reason: string;
@@ -24,11 +24,7 @@ export interface ClientScan {
   expires_at: number;
   rule_count: number;
 }
-export interface ScanResults extends PageMetadata {
-  scan: ClientScan;
-  items: Request[];
-}
-export interface ScanInput {
+interface ScanInput {
   request_token: string;
   from?: number;
   to?: number;
@@ -57,7 +53,7 @@ export interface TaskInput extends Omit<ScanInput, 'kind'> {
   kind: TaskKind;
   user_id?: string;
   call_kind?: string;
-  signal?: '' | 'rpm' | 'concurrency';
+  signal?: '' | 'any' | 'rpm' | 'concurrency';
 }
 export interface TaskResults<T> extends PageMetadata {
   scan: TaskScan;
@@ -105,20 +101,6 @@ function clientScan(value: unknown): ClientScan {
   return result;
 }
 
-function scanResults(value: unknown, id: string, page: string, size: PageSize): ScanResults {
-  const o = obj(value);
-  const metadata = normalizePageMetadata({
-    page: o.page,
-    page_size: o.page_size,
-    total_items: o.total_items,
-    total_pages: o.total_pages,
-  });
-  const items = list(o.items, request, 100);
-  const scan = clientScan(o.scan);
-  validatePageResponse(metadata, page, size);
-  if (scan.id !== id || BigInt(metadata.total_items) > 100000n) return invalid();
-  return { ...metadata, scan, items };
-}
 function taskScan(value: unknown): TaskScan {
   const o = obj(value);
   const base = clientScan(value);
@@ -247,6 +229,7 @@ export interface Config {
 }
 export interface Summary {
   user_id: string;
+  username?: string;
   rpm_committed: number;
   rpm_denied: number;
   concurrency_denied: number;
@@ -275,6 +258,8 @@ export interface Minute {
   rpm_limit: number;
   concurrency_limit: number;
   coverage: number;
+  streak_use?: string;
+  signals?: { rpm: boolean; concurrency: boolean };
   config_revision: number;
   updated_at: number;
 }
@@ -321,6 +306,8 @@ export interface Stats {
 }
 export interface Detail {
   user_id: string;
+  threshold_percent?: number;
+  consecutive_minutes?: number;
   summary: Summary;
   minutes: Minute[];
   requests: Page<Request>;
@@ -383,7 +370,11 @@ export interface AccessSummary {
   coverage: { capture_started_at: number; dropped: number; last_gap_at: number | null };
   paths: { path_kind: string; response_kind: string; authenticated: number; anonymous: number }[];
 }
-export type Filters = Record<string, string | number | undefined>;
+export type Filters = {
+  kind?: string;
+  model?: string;
+  [field: string]: string | number | undefined;
+};
 
 function invalid(): never {
   throw new ApiError('invalid_response', 'The audit response could not be read.', 0);
@@ -478,6 +469,7 @@ function summary(v: unknown): Summary {
   const o = obj(v);
   return {
     user_id: id(o.user_id),
+    username: typeof o.username === 'string' ? o.username : undefined,
     rpm_committed: num(o.rpm_committed),
     rpm_denied: num(o.rpm_denied),
     concurrency_denied: num(o.concurrency_denied),
@@ -494,6 +486,10 @@ function summary(v: unknown): Summary {
 }
 function minute(v: unknown): Minute {
   const o = obj(v);
+  const signals =
+    o.signals && typeof o.signals === 'object' && !Array.isArray(o.signals)
+      ? obj(o.signals)
+      : undefined;
   return {
     epoch: text(o.epoch, 64),
     user_id: id(o.user_id),
@@ -509,6 +505,13 @@ function minute(v: unknown): Minute {
     rpm_limit: num(o.rpm_limit),
     concurrency_limit: num(o.concurrency_limit),
     coverage: num(o.coverage),
+    streak_use: typeof o.streak_use === 'string' ? o.streak_use : undefined,
+    signals:
+      o.streak_use === 'counted' &&
+      typeof signals?.rpm === 'boolean' &&
+      typeof signals.concurrency === 'boolean'
+        ? { rpm: signals.rpm, concurrency: signals.concurrency }
+        : undefined,
     config_revision: num(o.config_revision),
     updated_at: num(o.updated_at),
   };
@@ -553,6 +556,9 @@ function detail(v: unknown): Detail {
   return {
     user_id: id(o.user_id),
     summary: summary(o.summary),
+    threshold_percent: typeof o.threshold_percent === 'number' ? o.threshold_percent : undefined,
+    consecutive_minutes:
+      typeof o.consecutive_minutes === 'number' ? o.consecutive_minutes : undefined,
     minutes: list(o.minutes, minute),
     requests: page(o.requests, request),
     coverage: text(o.coverage, 80),
@@ -773,33 +779,6 @@ export function riskAPI(role: RiskRole) {
           signal,
         }),
       ),
-    createScan: async (input: ScanInput, signal?: AbortSignal) =>
-      clientScan(
-        await apiFetch<unknown>(base + '/client-scans', { method: 'POST', json: input, signal }),
-      ),
-    recentScans: async (signal?: AbortSignal) =>
-      list(obj(await apiFetch<unknown>(base + '/client-scans', { signal })).items, clientScan, 10),
-    scanResults: async (scanID: string, page: string, size: PageSize, signal?: AbortSignal) =>
-      scanResults(
-        await apiFetch<unknown>(
-          queryPath(base + '/client-scans/' + encodeURIComponent(scanID) + '/results', {
-            page,
-            page_size: size,
-          }),
-          { signal },
-        ),
-        scanID,
-        page,
-        size,
-      ),
-    cancelScan: async (scanID: string, signal?: AbortSignal) =>
-      clientScan(
-        await apiFetch<unknown>(base + '/client-scans/' + encodeURIComponent(scanID) + '/cancel', {
-          method: 'POST',
-          json: {},
-          signal,
-        }),
-      ),
     users: (f: Filters, s?: AbortSignal) => get('/users', (v) => page(v, summary), f, s),
     clients: (f: Filters, s?: AbortSignal) =>
       get('/users', (v) => page(v, request), { ...f, signal: 'client' }, s),
@@ -824,7 +803,13 @@ export function riskAPI(role: RiskRole) {
         { after, limit: 100 },
         s,
       ),
-    numberedRules: (page: string, size: PageSize, revision?: string, s?: AbortSignal) =>
+    numberedRules: (
+      page: string,
+      size: PageSize,
+      revision?: string,
+      s?: AbortSignal,
+      filters?: { q: string; state: string },
+    ) =>
       get(
         '/client-rules',
         (v) => {
@@ -835,7 +820,7 @@ export function riskAPI(role: RiskRole) {
           validatePageResponse(metadata, changed ? '1' : page, size);
           return { ...metadata, items, revision: text(o.revision, 64), changed };
         },
-        { page, page_size: size, revision },
+        { page, page_size: size, revision, ...filters },
         s,
       ),
     saveRule: async (value: RuleInput, ruleID?: string, signal?: AbortSignal) =>

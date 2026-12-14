@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { highResolutionArt } from '../user/activities/gacha/art-resolution';
 import type { ClassicCard } from '../user/activities/gacha/classic/types';
 import type { MythicID, MythicPortrait } from '../user/activities/gacha/mythic/layers';
@@ -146,7 +147,7 @@ const whole = (name: string, label: string, path: string): LayerResource => ({
 });
 
 export const loadLayerResources: LayerLoader = async (id, scope, high, signal) => {
-  signal.throwIfAborted();
+  throwIfAborted(signal);
   if (id === 'u-gemini' || id === 'u-glm' || id === 'u-deepseek') {
     const { encoreLayers } = await import('../user/activities/gacha/encore/layers');
     const root = '/assets/gacha/motion/' + id + '/';

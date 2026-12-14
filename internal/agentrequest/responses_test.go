@@ -172,8 +172,16 @@ func TestUnboundDriverReadsDefaultSettingsOnce(t *testing.T) {
 	f := newFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("resolving a profile contacted upstream") })
 	reader := &driverSettingsReads{DB: f.database}
 	settings, _, err := f.runtime.resolve(t.Context(), reader, Attribution{Source: "admin_chat"})
-	if err != nil || settings.DriverID != 0 || settings.Concurrency < 1 || reader.defaults != 1 {
+	if err != nil || settings.DriverID != 0 || settings.Concurrency < 1 || reader.defaults != 1 ||
+		settings.Provider != ProviderChat || settings.OutputReserveTokens != settings.MaxOutputTokens {
 		t.Fatalf("driver=%d concurrency=%d default reads=%d err=%v", settings.DriverID, settings.Concurrency, reader.defaults, err)
+	}
+	if _, err := f.database.Exec("DELETE FROM agent_request_settings"); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := f.runtime.Settings(t.Context())
+	if err != nil || initial.Provider != ProviderChat || initial.OutputReserveTokens != 4096 || initial.Concurrency != 1 {
+		t.Fatal("incorrect initial default driver", err)
 	}
 }
 

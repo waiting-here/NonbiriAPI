@@ -130,14 +130,14 @@ func (s *Service) work(ctx context.Context, now int64, limit int, deadline time.
 		}
 		if err == nil {
 			var r record
-			r, err = s.load(ctx, tx, id, user)
+			r, err = loadSession(ctx, tx, id, user)
 			if err == nil {
 				r.LastHash = nil
 				status := "abandoned"
 				if restart {
 					status = "cancelled"
 				}
-				err = s.finish(ctx, tx, &r, status, now)
+				err = finishVoyage(ctx, tx, s.finance, &r, status, now)
 			}
 		}
 		if err == nil {
@@ -246,12 +246,12 @@ func (s *Service) deleteUser(ctx context.Context, tx *sql.Tx, user, now int64) e
 		return err
 	}
 	for _, id := range ids {
-		r, err := s.load(ctx, tx, id, user)
+		r, err := loadSession(ctx, tx, id, user)
 		if err != nil {
 			return err
 		}
 		r.LastHash = nil
-		if err = s.finish(ctx, tx, &r, "cancelled", now); err != nil {
+		if err = finishVoyage(ctx, tx, s.finance, &r, "cancelled", now); err != nil {
 			return err
 		}
 	}

@@ -14,11 +14,20 @@
 }
 
 .fishing-page,
-.fishing-main,
 .fishing-controls,
-.fishing-pending,
-.fishing-result {
+.fishing-pending {
   display: grid;
+  gap: var(--nb-space-4);
+}
+
+/* Only the catch list needs tracks. Stacking its wrappers avoids remeasuring
+   every catch through three nested grids when a batch is acknowledged. */
+.fishing-main,
+.fishing-result,
+.fishing-result > section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   gap: var(--nb-space-4);
 }
 
@@ -79,7 +88,7 @@
   height: auto;
 }
 
-/* Water caustics, sunbeams, swimming shadows & bobber rig */
+/* Water caustics, sunbeams, swimming shadows and ripples */
 .fishing-stage__sunbeams polygon {
   fill: #ffffff;
   opacity: 0.055;
@@ -109,7 +118,7 @@
   stroke-width: 2;
   stroke-linecap: round;
   opacity: 0.42;
-  transform-origin: 598px 388px;
+  transform-origin: 598px 395px;
 }
 
 .fishing-stage__ripple--3 {
@@ -149,44 +158,6 @@
   stroke: var(--fishing-pond-gold);
   stroke-dasharray: none;
   opacity: 0.85;
-}
-
-.fishing-stage__line {
-  fill: none;
-  stroke: rgb(248 250 252 / 0.72);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-.fishing-stage[data-phase='bite'] .fishing-stage__line {
-  stroke: #fff7ed;
-  stroke-width: 2;
-}
-
-.fishing-stage__bobber-stem {
-  stroke: #f8fafc;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-}
-
-.fishing-stage__bobber-tip {
-  fill: #fbbf24;
-}
-
-.fishing-stage[data-phase='bite'] .fishing-stage__bobber-tip {
-  fill: #ef4444;
-}
-
-.fishing-stage__bobber-top {
-  fill: #ef4444;
-  stroke: #ffffff;
-  stroke-width: 1;
-}
-
-.fishing-stage__bobber-bottom {
-  fill: #f8fafc;
-  stroke: #0f172a;
-  stroke-width: 0.9;
 }
 
 .fishing-stage__splash {
@@ -243,6 +214,7 @@
 
 /* Tackle & Entry Controls */
 .fishing-controls {
+  container: fishing-controls / inline-size;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
   border-color: color-mix(in srgb, var(--nb-color-accent) 22%, var(--nb-color-border));
@@ -300,6 +272,31 @@
   text-align: left;
   cursor: pointer;
   overflow-wrap: anywhere;
+}
+
+.fishing-choice-grid .game-money {
+  align-self: end;
+  min-width: 0;
+  white-space: normal;
+}
+
+/* Keep bait names and prices paired when the controls occupy a narrow rail. */
+@container fishing-controls (width < 22rem) {
+  .fishing-choice-grid button {
+    grid-column: 1 / -1;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.35fr);
+    align-items: center;
+    column-gap: var(--nb-space-2);
+  }
+
+  .fishing-choice-grid button > strong {
+    grid-column: 2;
+  }
+
+  .fishing-choice-grid .game-money {
+    align-self: center;
+    text-align: right;
+  }
 }
 
 .fishing-choice-grid button:hover:not(:disabled),
@@ -451,7 +448,7 @@
 }
 
 .fishing-totals > div:has(.game-wallets) {
-  flex-direction: column;
+  flex-flow: column nowrap;
   align-items: stretch;
   gap: var(--nb-space-2);
 }
@@ -465,14 +462,44 @@
   font-size: clamp(var(--nb-font-size-xs), 4cqi, var(--nb-font-size-md));
 }
 
-.fishing-start {
-  width: 100%;
+.fishing-page .fishing-start {
+  flex: 1 1 auto;
   justify-content: center;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container fishing-controls (width < 17rem) {
+  .fishing-choice-grid .fishing-bait-icon {
+    display: none;
+  }
+
+  .fishing-choice-grid button {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  .fishing-choice-grid button > strong {
+    grid-column: 1;
+  }
+
+  .fishing-count {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width < 22rem) {
+  .fishing-page .game-actionbar {
+    gap: var(--nb-space-2);
+  }
+
+  .fishing-page .fishing-start {
+    padding-inline: var(--nb-space-2);
+  }
 }
 
 /* Catch Result & Rarity Reveal Cards */
 .fishing-result > section {
-  display: grid;
   gap: var(--nb-space-3);
 }
 
@@ -580,11 +607,7 @@
       color-mix(in srgb, var(--catch-color) 16%, transparent),
       transparent 68%
     ),
-    linear-gradient(
-      125deg,
-      color-mix(in srgb, var(--catch-color) 8%, transparent),
-      transparent 70%
-    );
+    linear-gradient(125deg, color-mix(in srgb, var(--catch-color) 8%, transparent), transparent 70%);
 }
 
 .fishing-outcome__media {
@@ -1096,26 +1119,6 @@
   }
 }
 
-@keyframes fishing-bob {
-  0%,
-  100% {
-    transform: translate(598px, 380px);
-  }
-  50% {
-    transform: translate(598px, 384px);
-  }
-}
-
-@keyframes fishing-bite-tug {
-  0%,
-  100% {
-    transform: translate(598px, 383px) rotate(-4deg);
-  }
-  50% {
-    transform: translate(598px, 391px) rotate(5deg);
-  }
-}
-
 @keyframes fishing-caustic-drift {
   0%,
   100% {
@@ -1223,14 +1226,6 @@
 
   .fishing-stage__shadow--b {
     animation: fishing-shadow-glide 6.4s ease-in-out -2.5s infinite reverse;
-  }
-
-  .fishing-stage__bobber {
-    animation: fishing-bob 2.8s ease-in-out infinite;
-  }
-
-  .fishing-stage[data-phase='bite'] .fishing-stage__bobber {
-    animation: fishing-bite-tug 0.36s ease-in-out infinite;
   }
 
   .fishing-stage[data-phase='casting'] .fishing-stage__ripple--1,

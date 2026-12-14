@@ -4,6 +4,7 @@ export type WanderingAirLayer = {
   rect: readonly [number, number, number, number];
   path: string;
   speed?: number;
+  rightEdgeTravel?: number;
   flap?: number;
   period?: number;
   extent?: number;
@@ -99,7 +100,7 @@ export const wanderingAirLayers: readonly WanderingAirLayer[] = [
   },
   {
     name: 'crane-blurred',
-    speed: -15,
+    rightEdgeTravel: 18,
     flap: 1.8,
     kind: 'bird',
     rect: [905, 1227, 119, 145],

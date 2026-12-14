@@ -1,3 +1,4 @@
+import { creditFund } from '../fixtures/creditFund';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertResponsiveOperationTables,
@@ -425,6 +426,54 @@ test('cleanup status and dates stay distinct across resolution filters', async (
   };
   const setup = await prepare(context, page, scenario);
   for (const paused of [false, true]) {
+    const alert = {
+      id: '2',
+      kind: 'worker_checkpoint_failed',
+      message: 'Account lifecycle worker failed: internal_retryable',
+      ref: 'lifecycle_retention_v1',
+      subject_user_id: null,
+      created_at: 1799999990,
+      resolved: paused,
+      resolved_at: paused ? 1800000010 : null,
+    };
+    await mockJson(page, {
+      origin: ADMIN_ORIGIN,
+      method: 'GET',
+      path: '/admin/api/alerts/2',
+      body: {
+        alert,
+        context_version: 1,
+        occurred_facts: [
+          { key: 'worker_module', value: 'account_lifecycle' },
+          { key: 'worker_stage', value: 'retention' },
+          { key: 'worker_domain', value: 'lake_notes' },
+          { key: 'safe_error_code', value: 'internal_retryable' },
+          { key: 'worker_failure', value: 'lake_notes / deadline_exceeded' },
+        ],
+        targets: [
+          {
+            kind: 'worker_checkpoint',
+            id: alert.ref,
+            available: true,
+            status: paused ? 'partially_blocked' : 'scheduled',
+          },
+        ],
+        current_state: [
+          { key: 'last_error_class', value: paused ? 'invariant_violation' : '' },
+          ...(paused
+            ? [
+                { key: 'worker_failure', value: 'lake_notes / deadline_exceeded' },
+                { key: 'worker_failure', value: 'audits / invariant_violation' },
+              ]
+            : []),
+          { key: 'attempt_count', value: paused ? '2' : '0' },
+          { key: 'last_success_at', value: '1800000000' },
+          { key: 'next_attempt_at', value: '1800021600' },
+        ],
+        related_logs: null,
+        resolution_kind: paused ? 'manual' : '',
+      },
+    });
     await mockJson(page, {
       origin: ADMIN_ORIGIN,
       method: 'GET',
@@ -441,9 +490,10 @@ test('cleanup status and dates stay distinct across resolution filters', async (
             resolved: paused,
             resolved_at: paused ? 1800000010 : null,
           },
+          alert,
         ],
         next_cursor: null,
-        pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
+        pagination: { page: '1', page_size: 20, total_items: '2', total_pages: '1' },
         maintenance: {
           headers: {
             used_bytes: paused ? 1048576 : 0,
@@ -458,7 +508,7 @@ test('cleanup status and dates stay distinct across resolution filters', async (
             next_attempt_at: 1800021600,
             failures: paused
               ? [
-                  { domain: 'charity', code: 'deadline_exceeded' },
+                  { domain: 'lake_notes', code: 'deadline_exceeded' },
                   { domain: 'audits', code: 'invariant_violation' },
                 ]
               : [],
@@ -467,6 +517,8 @@ test('cleanup status and dates stay distinct across resolution filters', async (
       },
     });
     await page.goto(`${ADMIN_ORIGIN}/alerts?resolved=${paused}`);
+    await expect(page.getByRole('cell', { name: '后台任务执行失败', exact: true })).toBeVisible();
+    if (paused) await expect(page.getByText('垂钓手记 · 执行超时')).toBeVisible();
     const schedule = page.locator('.alerts-schedule');
     await expect(schedule).toContainText('上次全部完成');
     await expect(schedule).toContainText('下次调度');
@@ -475,7 +527,7 @@ test('cleanup status and dates stay distinct across resolution filters', async (
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       if (width === 1280) {
-        const title = page.getByRole('cell', { name: '告警信息不全' });
+        const title = page.getByRole('cell', { name: '问题汇总不全' });
         expect(
           await title.evaluate((cell) => {
             const range = document.createRange();
@@ -509,6 +561,33 @@ test('cleanup status and dates stay distinct across resolution filters', async (
             process.env.NONBIRI_VISUAL_DIR +
             `/cleanup-${paused ? 'paused' : 'scheduled'}-${width}.png`,
         });
+      await page.getByRole('button', { name: '详情', exact: true }).last().click();
+      const close = page.getByRole('button', { name: '关闭详情', exact: true });
+      await expect(close).toBeVisible();
+      await expect(page.getByText(paused ? /管理员手动处理/ : /这项任务已恢复正常/)).toBeVisible();
+      await expect(page.getByText('垂钓手记 · 执行超时', { exact: true }).last()).toBeVisible();
+      if (paused) {
+        const drawer = page.getByRole('dialog');
+        await expect(drawer.getByRole('button', { name: '恢复清理' })).toBeVisible();
+        await expect(drawer.getByText('需手动恢复', { exact: true }).locator('..')).toContainText(
+          '管理操作记录 · 一致性检查失败',
+        );
+        await expect(drawer.getByText('自动重试', { exact: true }).locator('..')).toContainText(
+          '垂钓手记 · 执行超时',
+        );
+        await expect(drawer.getByText('下次调度', { exact: true })).toBeVisible();
+      }
+      await expect(page.getByText('临时错误', { exact: true })).toBeVisible();
+      await expect(page.getByText('internal_retryable', { exact: true })).toHaveCount(0);
+      await assertRouteClean(page, setup, scenario);
+      if (process.env.NONBIRI_VISUAL_DIR)
+        await page.screenshot({
+          path:
+            process.env.NONBIRI_VISUAL_DIR +
+            `/cleanup-detail-${paused ? 'paused' : 'scheduled'}-${width}.png`,
+        });
+      await close.click();
+      await expect(close).toHaveCount(0);
     }
   }
   await page.getByRole('button', { name: '重置', exact: true }).click();
@@ -611,9 +690,17 @@ test('administrator dashboard accepts the runtime activity day contract', async 
   });
 
   await page.goto(`${ADMIN_ORIGIN}/`);
+  await expect(page.getByRole('link', { name: '查看活跃人数' })).toHaveAttribute(
+    'href',
+    '/activity-stats',
+  );
+  await expect(page.getByRole('link', { name: '查看积分收支' })).toHaveAttribute(
+    'href',
+    '/economy-audit',
+  );
   const activity = page
     .locator('.nb-fold')
-    .filter({ has: page.locator('summary').filter({ hasText: '产品活动' }) });
+    .filter({ has: page.locator('summary').filter({ hasText: '近期签到与游戏记录' }) });
   await activity.locator('summary').click();
   await expect(activity).toBeVisible();
   await expect(page.getByText('2026-09-04')).toBeVisible();
@@ -635,6 +722,16 @@ test('administrator activities route reads the singleton and unbound Thursday po
     viewport: 'narrow',
   };
   const setup = await prepare(context, page, scenario);
+  await mockJson(page, {
+    origin: ADMIN_ORIGIN,
+    method: 'GET',
+    path: '/admin/api/credit-fund',
+    body: {
+      ...creditFund,
+      thursday: { id: `pol_${'P'.repeat(21)}A`, balance_milli: '0', can_in: true, can_out: true },
+    },
+  });
+
   await mockJson(page, {
     origin: ADMIN_ORIGIN,
     method: 'GET',
@@ -683,8 +780,16 @@ test('administrator activities route reads the singleton and unbound Thursday po
   await expect(page.locator('input[value="12345678901234567890"]')).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: '星期四活动池' })).toContainText('已开放');
   await expect(page.getByText('尚未绑定周期')).toBeVisible();
+  await expect(page.getByRole('link', { name: '划转积分', exact: true })).toHaveAttribute(
+    'href',
+    '/credit-fund#thursday',
+  );
+  await expect(page.getByRole('link', { name: '调配低保池', exact: true })).toHaveAttribute(
+    'href',
+    '/credit-fund#welfare',
+  );
   await expect(
-    page.getByRole('status').filter({ hasText: '没有已配置或可恢复的周期' }),
+    page.getByRole('status').filter({ hasText: '暂时没有待开或待恢复的活动' }),
   ).toBeVisible();
   await assertRouteClean(page, setup, scenario);
 });
@@ -826,3 +931,72 @@ test('administrator announcement list opens the strict published authority detai
   expect(page.url()).not.toContain(privateFilter);
   await assertRouteClean(page, setup, scenario);
 });
+
+for (const locale of ['zh', 'en'] as const) {
+  test(`database and disk readings stay distinct (${locale})`, async ({ context, page }) => {
+    const scenario: Scenario = {
+      station: 'admin',
+      role: 'admin',
+      locale,
+      theme: locale === 'zh' ? 'dark' : 'light',
+      viewport: 'desktop',
+    };
+    const setup = await prepare(context, page, scenario);
+    await mockJson(page, {
+      origin: ADMIN_ORIGIN,
+      method: 'GET',
+      path: '/admin/api/alerts?resolved=false&page=1&page_size=20',
+      body: {
+        data: [],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+        maintenance: {
+          storage: {
+            page_bytes: 18149818368,
+            reusable_bytes: 4993601536,
+            main_file_bytes: 18149744640,
+            wal_file_bytes: locale === 'zh' ? 2401088 : 0,
+            volume_available_bytes: locale === 'zh' ? 29658595328 : 0,
+          },
+          retention: {
+            status: 'scheduled',
+            last_success_at: 1800000000,
+            next_attempt_at: 1800021600,
+          },
+        },
+      },
+    });
+    await page.goto(`${ADMIN_ORIGIN}/alerts`);
+    const toggle = page.getByRole('button', {
+      name: locale === 'zh' ? /数据库空间/ : /Database space/,
+    });
+    const panel = page.getByRole('region', {
+      name: locale === 'zh' ? '数据库空间' : 'Database space',
+    });
+    await expect(toggle).toContainText(locale === 'zh' ? '29.66 GB' : '0 B');
+    await page.setViewportSize({ width: 1440, height: 960 });
+    const lookup = page.getByRole('textbox', {
+      name: locale === 'zh' ? '查找管理页面' : 'Find a page',
+    });
+    await lookup.fill(locale === 'zh' ? '磁盘' : 'disk');
+    await lookup.press('Enter');
+    await expect(panel).toContainText('13.16 GB');
+    await toggle.press('Enter');
+    await expect(panel).toBeHidden();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await toggle.press('Enter');
+      await expect(panel).toContainText('13.16 GB');
+      await expect(panel).toContainText('4.99 GB');
+      await expect(panel).toContainText(locale === 'zh' ? '2.4 MB' : '0 B');
+      await assertRouteClean(page, setup, scenario);
+      if (process.env.NONBIRI_VISUAL_DIR)
+        await page.screenshot({
+          path: process.env.NONBIRI_VISUAL_DIR + `/alert-space-${locale}-${width}.png`,
+        });
+      await toggle.press('Space');
+      await expect(panel).toBeHidden();
+    }
+  });
+}

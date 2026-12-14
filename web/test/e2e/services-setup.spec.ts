@@ -15,7 +15,7 @@ import enCommon from '../../src/shared/i18n/common/en.json' with { type: 'json' 
 import zhCommon from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import enUser from '../../src/user/i18n/en.json' with { type: 'json' };
 import zhUser from '../../src/user/i18n/zh.json' with { type: 'json' };
-import { serviceCopy, servicePanel } from '../service-onboarding';
+import { expectUpstreamArrow, serviceCopy, servicePanel } from '../service-onboarding';
 import type { DiscoveryEvidence } from '../../src/user/features/core/types';
 
 const endpoint = {
@@ -398,7 +398,7 @@ for (const locale of ['en', 'zh'] as const) {
     const manualEntries: (typeof entries)[number][] = [];
     const c = (locale === 'zh' ? zhCommon : enCommon).common.connections;
     const workflow = serviceCopy(locale);
-    const { core, services: serviceUI } = (locale === 'zh' ? zhUser : enUser).user;
+    const { core, services: serviceUI, models: modelUI } = (locale === 'zh' ? zhUser : enUser).user;
     const chatLabel = (locale === 'zh' ? zhCommon : enCommon).common.modelTypes.chat_completions;
     const nativeResponse = (locale === 'zh' ? zhCommon : enCommon).common.modelTypes.responses;
     const source = () => ({
@@ -451,9 +451,29 @@ for (const locale of ['en', 'zh'] as const) {
           ? (request.postDataJSON() as Record<string, unknown> | null)
           : null;
       const fulfill = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+      if (path === '/api/models/name-check' && input) {
+        const names = input.names as { provider: string; model: string }[];
+        return fulfill({
+          data: names.map(({ provider, model }) =>
+            provider === 'demo' && model === 'model-a'
+              ? {
+                  suggested_model: 'model-a-2',
+                  existing: {
+                    id: '51',
+                    full_name: 'demo/model-a',
+                    binding_revision: bound.has('51') ? '2' : '1',
+                    browse: { available_binding_count: '0', preview: [] },
+                  },
+                }
+              : { suggested_model: model },
+          ),
+        });
+      }
       if (request.method() === 'POST')
         writes.push({ path, body: input ?? {}, identity: request.headers()['idempotency-key'] });
       if (path === '/api/endpoint-create-options') return fulfill(createOptions);
+      if (path === '/api/connections/setup' && input)
+        return fulfill({ endpoint: { ...endpoint, key_count: '1' }, key }, 201);
       if (path === '/api/connections/1/discovery-sources' && input) return fulfill(source(), 201);
       if (path === '/api/discovery-sources/51') return fulfill(source());
       if (path === '/api/discovery-sources/51/refresh') {
@@ -737,18 +757,19 @@ for (const locale of ['en', 'zh'] as const) {
     await shot('step-2');
     await expect(entryPanel.getByText(serviceUI.retainedCatalog, { exact: true })).toBeVisible();
     await shot('read-failed');
+    expect(discoveryRefreshes).toBe(1);
     await entryPanel.getByRole('button', { name: serviceUI.fetchModels, exact: true }).click();
     await expect(entryPanel.getByText(serviceUI.retainedCatalog, { exact: true })).toHaveCount(0);
     expect(discoveryRefreshes).toBe(2);
     for (const name of ['model-a', 'model-b'])
       await entryPanel.locator('.service-key-models').getByLabel(name, { exact: true }).check();
+    const rowFor = (name: string) =>
+      entryPanel.locator(`.connection-model-batch .connection-model-row[aria-label="${name}"]`);
     for (const name of ['model-a', 'model-b']) {
-      const row = page.locator('details').filter({
-        has: page
-          .locator(':scope > summary strong')
-          .filter({ hasText: new RegExp('^' + name + '$') }),
-      });
-      await row.getByRole('checkbox', { name: new RegExp(name) }).check();
+      const row = rowFor(name);
+      if ((await row.locator('details').first().getAttribute('open')) === null) {
+        await row.locator('summary').first().click();
+      }
       await row
         .getByRole('group', {
           name: (locale === 'zh' ? zhCommon : enCommon).common.nativeServices.title,
@@ -764,21 +785,15 @@ for (const locale of ['en', 'zh'] as const) {
         .getByRole('checkbox', { name: chatLabel, exact: true })
         .check();
     }
+    const rowA = rowFor('model-a');
+    await expect(rowA.getByLabel(modelUI.callName, { exact: true })).toHaveValue('demo/model-a-2');
     await shot('step-3');
+    await rowA.getByText(modelUI.attachExisting, { exact: true }).click();
+    await expect(rowA.getByRole('radio', { name: modelUI.attachExisting })).toBeChecked();
+    await shot('name-conflict');
+    if (locale === 'zh') await page.setViewportSize({ width: 390, height: 844 });
     await page
       .getByRole('button', { name: c.saveSelectedModels.replace('{{count}}', '2'), exact: true })
-      .click();
-    const rowA = page
-      .locator('details')
-      .filter({ has: page.locator(':scope > summary strong').filter({ hasText: /^model-a$/ }) });
-    await rowA.getByRole('button', { name: c.existingModel, exact: true }).click();
-    const existing = rowA.getByRole('table', { name: c.existingModel, exact: true });
-    await rowA.getByRole('searchbox').fill('demo/model-a');
-    await rowA.getByRole('button', { name: c.search, exact: true }).click();
-    await existing.getByRole('button', { name: c.select, exact: true }).click();
-    await shot('name-conflict');
-    await page
-      .getByRole('button', { name: c.retryUnfinishedModels.replace('{{count}}', '2'), exact: true })
       .click();
     await expect(
       page.getByRole('button', {
@@ -786,61 +801,67 @@ for (const locale of ['en', 'zh'] as const) {
         exact: true,
       }),
     ).toBeEnabled();
+    expect(
+      writes.filter(({ path }) => path === '/api/models').map(({ body }) => body.model),
+    ).toEqual(['model-b']);
+    const issue = rowFor('model-b').getByRole('alert');
+    await expect(issue).toContainText(serviceUI.mappingError.replace('{{name}}', 'model-b'));
+    await expect(issue).toBeInViewport({ ratio: 0.9 });
+    await expect(rowA.getByText(modelUI.noSource, { exact: true })).toHaveCount(0);
+    await expect(rowA.getByText(modelUI.sourcePath, { exact: true })).toBeVisible();
+    // The route can wrap even on a phone where the rest of the form fits.
+    if (locale === 'zh') await page.setViewportSize({ width: 320, height: 844 });
+    const firstRoute = rowA.locator('.personal-route__new .personal-route__source').first();
+    await expectUpstreamArrow(firstRoute);
+    if (locale === 'zh') await page.setViewportSize({ width: 390, height: 844 });
     await shot('partial');
     await page
       .getByRole('button', { name: c.retryUnfinishedModels.replace('{{count}}', '1'), exact: true })
       .click();
     await expect(page.getByText(c.mappingSaved, { exact: true })).toHaveCount(2);
+    await expect(
+      entryPanel.getByRole('link', { name: serviceUI.viewModels, exact: true }),
+    ).toBeInViewport({ ratio: 0.9 });
     await shot('complete');
     await entryPanel.getByRole('button', { name: c.close, exact: true }).click();
     await page.getByRole('button', { name: workflow.addService, exact: true }).click();
     await expect(entryPanel.getByLabel(serviceUI.serviceAddress, { exact: true })).toHaveValue('');
     await expect(secret).toHaveValue('');
-    expect(writes.filter((write) => write.path === '/api/endpoints')).toHaveLength(1);
-    expect(writes.filter((write) => write.path === '/api/connections')).toHaveLength(1);
-    expect(writes.find((write) => write.path === '/api/connections')?.body).toEqual({
-      name: 'Browser connection',
-      note: '',
-    });
+    const setup = writes.filter(({ path }) =>
+      [
+        '/api/connections/setup',
+        '/api/connections',
+        '/api/endpoints',
+        '/api/connections/1/credentials',
+        '/api/endpoints/11/keys',
+        '/api/connections/1/discovery-sources',
+      ].includes(path),
+    );
+    expect(setup.map(({ path }) => path)).toEqual(['/api/connections/setup']);
     const nativeServices = createOptions.native_service_options.find(
       (row) => row.connector_type === 'openai-compatible',
     )!.native_services;
-    expect(writes.find((write) => write.path === '/api/endpoints')?.body).toEqual({
-      source: 'custom',
-      connection_id: '1',
-      connector_type: 'openai-compatible',
-      base_url: endpoint.base_url,
-      note: 'Browser connection',
-      enabled: true,
-      native_services: nativeServices,
-      rerank_format: '',
-    });
-    expect(writes.filter((write) => write.path === '/api/connections/1/credentials')).toHaveLength(
-      1,
-    );
-    expect(writes.filter((write) => write.path === '/api/endpoints/11/keys')).toHaveLength(1);
-    expect(writes.find((write) => write.path === '/api/endpoints/11/keys')?.body).toEqual({
-      credential_id: '31',
-      native_services: nativeServices,
-      note: '',
-      enabled: true,
-      ownership_confirmed: true,
-      force_store_false: false,
-      max_concurrency: 0,
-      max_rpm: 0,
+    expect(setup[0]?.body).toEqual({
+      name: 'Browser connection',
+      endpoint: {
+        source: 'custom',
+        connector_type: 'openai-compatible',
+        base_url: endpoint.base_url,
+        note: 'Browser connection',
+        enabled: true,
+        native_services: nativeServices,
+        rerank_format: '',
+      },
+      key: {
+        ownership_confirmed: true,
+        max_concurrency: 0,
+        max_rpm: 0,
+        secret: 'synthetic-setup-secret',
+      },
     });
     expect(
       writes.filter((write) => write.path === '/api/models/51/bindings/batch-receipt'),
     ).toHaveLength(1);
-    expect(writes.find((write) => write.path === '/api/connections/1/credentials')?.body).toEqual({
-      note: '',
-      ownership_confirmed: true,
-      secret: 'synthetic-setup-secret',
-    });
-    const sourceWrites = writes.filter(
-      (write) => write.path === '/api/connections/1/discovery-sources',
-    );
-    expect(sourceWrites).toHaveLength(0);
     expect(writes.every((write) => Boolean(write.identity))).toBe(true);
     await assertNoSensitiveBrowserPersistence(page, ['synthetic-setup-secret']);
     expect(errors).toEqual([]);

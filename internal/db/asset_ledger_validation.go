@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"math"
 	"math/big"
 )
@@ -89,84 +88,111 @@ func validateAssetBalances(ctx context.Context, tx *sql.Tx, historical bool) err
 	if err != nil {
 		return err
 	}
+
+	// Keep account baselines separate from the sorted entries. Every surviving
+	// account must be checked, even if it has only protected entries already
+	// included in the opening balance. Both cursors use the same transaction.
 	opening, join := "0,zeroblob(16)", ""
-	entries := "LEFT JOIN credit_entries e ON e.account_id=a.id"
 	if compacted {
 		opening = "COALESCE(b.balance_sign,0),COALESCE(b.balance_mag,zeroblob(16))"
 		join = "LEFT JOIN credit_opening_balances b ON b.account_id=a.id"
-		entries += " AND EXISTS(SELECT 1 FROM credit_operations recent WHERE recent.id=e.operation_id AND recent.ledger_seq>" + fmt.Sprint(through) + ")"
 	}
-	rows, err := tx.QueryContext(ctx, `
-SELECT a.id,a.kind,a.asset_type,a.balance_sign,a.balance_mag,`+opening+`,
- e.delta_sign,e.delta_mag,e.balance_after_sign,e.balance_after_mag
-FROM credit_accounts a `+join+` `+entries+`
-LEFT JOIN credit_operations o ON o.id=e.operation_id
-ORDER BY a.id,o.ledger_seq,e.line_no`)
+	accounts, err := tx.QueryContext(ctx, `
+SELECT a.id,(a.kind='pool' OR (a.kind='platform' AND a.code<>'platform')),a.asset_type,a.balance_sign,a.balance_mag,`+opening+`
+FROM credit_accounts a `+join+` ORDER BY a.id`)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	var previous int64
+	defer accounts.Close()
+
+	// Read by account so only one account's lines need sorting. The same
+	// operation lookup supplies the cutoff and the replay order. Sources from
+	// before compaction have no cutoff and must replay all surviving entries.
+	entries, err := tx.QueryContext(ctx, `
+SELECT a.id,e.asset_type,e.delta_sign,e.delta_mag,e.balance_after_sign,e.balance_after_mag
+FROM credit_accounts a CROSS JOIN credit_entries e ON e.account_id=a.id
+LEFT JOIN credit_operations o ON o.id=e.operation_id
+WHERE ?1 IS NULL OR o.ledger_seq>?1
+ORDER BY a.id,o.ledger_seq,e.line_no`, sql.NullInt64{Int64: through, Valid: compacted})
+	if err != nil {
+		return err
+	}
+	defer entries.Close()
+	var entryAccount int64
+	var entryAsset string
+	var deltaSign int
+	var afterSign sql.NullInt64
+	var deltaRaw, afterRaw []byte
+	var hasEntry bool
+	advance := func() error {
+		hasEntry = entries.Next()
+		if !hasEntry {
+			return entries.Err()
+		}
+		return entries.Scan(&entryAccount, &entryAsset, &deltaSign, &deltaRaw, &afterSign, &afterRaw)
+	}
+	if err := advance(); err != nil {
+		return err
+	}
 	running, expected := new(big.Int), new(big.Int)
-	for rows.Next() {
+	for accounts.Next() {
 		var id int64
-		var kind, asset string
+		var nonnegative bool
+		var asset string
 		var sign, openingSign int
-		var raw, openingRaw, deltaRaw, afterRaw []byte
-		var deltaSign, afterSign sql.NullInt64
-		if err := rows.Scan(&id, &kind, &asset, &sign, &raw, &openingSign, &openingRaw, &deltaSign, &deltaRaw, &afterSign, &afterRaw); err != nil {
+		var raw, openingRaw []byte
+		if err := accounts.Scan(&id, &nonnegative, &asset, &sign, &raw, &openingSign, &openingRaw); err != nil {
 			return err
 		}
-		if id != previous {
-			if running.Cmp(expected) != 0 {
-				return errors.New("ledger account replay mismatch")
-			}
-			balance, err := NewSM128(sign, raw)
-			if err != nil {
-				return err
-			}
-			expected.Set(balance.Big())
-			if (asset == "sketch_paper" || asset == "sketch_brush") && new(big.Int).Mod(expected, big.NewInt(1000)).Sign() != 0 {
-				return errors.New("fractional activity balance")
-			}
-			opening, err := NewSM128(openingSign, openingRaw)
-			if err != nil {
-				return err
-			}
-			running.Set(opening.Big())
-			previous = id
-		}
-		if !deltaSign.Valid {
-			continue
-		}
-		delta, err := NewSM128(int(deltaSign.Int64), deltaRaw)
+		balance, err := NewSM128(sign, raw)
 		if err != nil {
 			return err
 		}
-		running.Add(running, delta.Big())
-		if _, err := SM128FromBig(running); err != nil {
+		expected.Set(balance.Big())
+		if (asset == "sketch_paper" || asset == "sketch_brush") && new(big.Int).Mod(expected, big.NewInt(1000)).Sign() != 0 {
+			return errors.New("fractional activity balance")
+		}
+		opening, err := NewSM128(openingSign, openingRaw)
+		if err != nil {
 			return err
 		}
-		if (kind == "platform" || kind == "pool") && running.Sign() < 0 {
-			return errors.New("negative reserve during ledger replay")
+		running.Set(opening.Big())
+		if nonnegative && running.Sign() < 0 {
+			return errors.New("negative opening reserve during ledger replay")
 		}
-		if afterSign.Valid {
-			after, err := NewSM128(int(afterSign.Int64), afterRaw)
-			if err != nil || after.Big().Cmp(running) != 0 {
-				return errors.New("ledger balance snapshot mismatch")
+		for hasEntry && entryAccount == id {
+			if entryAsset != asset {
+				return errors.New("ledger account asset mismatch")
 			}
-			if (asset == "sketch_paper" || asset == "sketch_brush") && new(big.Int).Mod(after.Big(), big.NewInt(1000)).Sign() != 0 {
-				return errors.New("fractional activity balance snapshot")
+			delta, err := NewSM128(deltaSign, deltaRaw)
+			if err != nil {
+				return err
+			}
+			running.Add(running, delta.Big())
+			if _, err := SM128FromBig(running); err != nil {
+				return err
+			}
+			if nonnegative && running.Sign() < 0 {
+				return errors.New("negative reserve during ledger replay")
+			}
+			if afterSign.Valid {
+				after, err := NewSM128(int(afterSign.Int64), afterRaw)
+				if err != nil || after.Big().Cmp(running) != 0 {
+					return errors.New("ledger balance snapshot mismatch")
+				}
+				if (asset == "sketch_paper" || asset == "sketch_brush") && new(big.Int).Mod(after.Big(), big.NewInt(1000)).Sign() != 0 {
+					return errors.New("fractional activity balance snapshot")
+				}
+			}
+			if err := advance(); err != nil {
+				return err
 			}
 		}
+		if running.Cmp(expected) != 0 {
+			return errors.New("ledger account replay mismatch")
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if running.Cmp(expected) != 0 {
-		return errors.New("ledger account replay mismatch")
-	}
-	return nil
+	return accounts.Err()
 }
 
 func validateAssetCapacity(ctx context.Context, tx *sql.Tx) error {

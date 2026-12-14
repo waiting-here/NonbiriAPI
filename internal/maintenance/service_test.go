@@ -547,6 +547,114 @@ FROM maintenance_events WHERE id=?`, finalDisableID).Scan(
 	}
 }
 
+func TestMaintenanceNoticeResolutionDoesNotControlTheGate(t *testing.T) {
+	store := openMaintenanceStore(t)
+	database := store.DB()
+	admin := insertMaintenancePrincipal(t, database, "", "notice-admin", true, false)
+	service, _ := newMaintenanceService(t, NewRegistry())
+	ctx := t.Context()
+	change := func(revision int64, enable bool) string {
+		t.Helper()
+		id := nextOperationID(t)
+		tx := beginMaintenanceTx(t, database)
+		defer tx.Rollback()
+		var result Transition
+		var err error
+		if enable {
+			result, err = service.EnableTx(ctx, tx, admin.Actor, EnableCommand{
+				ExpectedRevision: revision, OperationID: id, Confirmed: true, Reason: "repair",
+			})
+		} else {
+			result, err = service.DisableTx(ctx, tx, admin.Actor, DisableCommand{
+				ExpectedRevision: revision, OperationID: id, Reason: "ready",
+			})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		commitMaintenanceTransition(t, database, tx, result)
+		return id
+	}
+	change(1, false)
+	first := change(2, true)
+	if _, err := database.Exec(`UPDATE admin_alerts SET resolved=1,resolved_at=?,resolution_kind='manual' WHERE ref=?`, maintenanceTestNow+1, first); err != nil {
+		t.Fatal(err)
+	}
+	service, gate := newMaintenanceService(t, NewRegistry())
+	service.now = func() time.Time { return time.Unix(maintenanceTestNow+2, 0) }
+	if state, err := service.PrepareListener(ctx, database); err != nil || !gate.Enabled() || state.CurrentEventID != first {
+		t.Fatalf("restart after acknowledging maintenance: %+v, %v", state, err)
+	}
+	change(3, false)
+	var preserved bool
+	if err := database.QueryRow(`SELECT resolved=1 AND resolved_at=? AND resolution_kind='manual'
+ FROM admin_alerts WHERE ref=?`, maintenanceTestNow+1, first).Scan(&preserved); err != nil || !preserved {
+		t.Fatalf("manual resolution was overwritten: %v", err)
+	}
+	if _, err := database.Exec(`UPDATE admin_alerts SET resolved=0,resolved_at=NULL,resolution_kind='' WHERE ref=?`, first); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := LoadState(ctx, database); err != nil || state.Enabled {
+		t.Fatalf("reopening an old notice affected the gate: %+v, %v", state, err)
+	}
+	second := change(4, true)
+	tx := beginMaintenanceTx(t, database)
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE admin_alerts SET ref='' WHERE ref=?`, second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadState(ctx, tx, maintenanceTestNow+eventRetentionDays+3); !errors.Is(err, ErrInvariant) {
+		t.Fatalf("missing current notice was ignored: %v", err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	change(5, false)
+	if err := database.QueryRow(`SELECT resolved=0 AND resolved_at IS NULL FROM admin_alerts WHERE ref=?`, first).Scan(&preserved); err != nil || !preserved {
+		t.Fatalf("a later disable resolved the historical notice: %v", err)
+	}
+}
+
+func TestMaintenanceRestartAfterDisableEventExpires(t *testing.T) {
+	store := openMaintenanceStore(t)
+	database := store.DB()
+	admin := insertMaintenancePrincipal(t, database, "", "expiry-admin", true, false)
+	service, _ := newMaintenanceService(t, NewRegistry())
+	// The append-only trigger verifies the real clock before deidentifying.
+	boundary := time.Now().Unix() - 5
+	disabledAt := boundary - eventRetentionDays
+	service.now = func() time.Time { return time.Unix(disabledAt, 0) }
+	ctx := t.Context()
+	tx := beginMaintenanceTx(t, database)
+	defer tx.Rollback()
+	closed, err := service.DisableTx(ctx, tx, admin.Actor, DisableCommand{
+		ExpectedRevision: 1, OperationID: nextOperationID(t), Reason: "ready",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitMaintenanceTransition(t, database, tx, closed)
+	owner, err := NewLifecycleRetention(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []int64{disabledAt + actorVisibleDays, boundary} {
+		if _, err := owner.RetainEvents(ctx, at, 100, time.Now().Add(2*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requireMaintenanceEventCount(t, database, closed.State().CurrentEventID, 0)
+	if _, err := loadState(ctx, database, boundary-1); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("prematurely missing disable event did not fail: %v", err)
+	}
+	restarted, gate := newMaintenanceService(t, NewRegistry())
+	restarted.now = func() time.Time { return time.Unix(boundary, 0) }
+	state, err := restarted.PrepareListener(ctx, database)
+	if err != nil || state != closed.State() || !gate.Ready() || gate.Enabled() {
+		t.Fatalf("restart after event retention: %+v, %v", state, err)
+	}
+}
+
 func TestMaintenanceRejectsInvalidAdministratorActorsWithoutWrites(t *testing.T) {
 	tests := []struct {
 		name  string

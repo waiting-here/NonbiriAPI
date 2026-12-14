@@ -10,6 +10,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore/testseed"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 )
 
@@ -533,4 +534,34 @@ func TestCharityRoutingLifecycleDeletionKeepsPhysicalCountUntilWindowEnds(t *tes
 	if receipts != 0 || dispatches != 0 || affinities != 0 {
 		t.Fatalf("expired routing state = %d/%d/%d", receipts, dispatches, affinities)
 	}
+}
+
+func TestFrozenDonorSkippedByPendingAndBalancedClaims(t *testing.T) {
+	f, caller, keys, donations := routingFixture(t, 300)
+	var owner int64
+	if err := f.db.QueryRow("SELECT user_id FROM endpoints WHERE id=?", keys[0].endpointID).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	held := routingClaim(t, f, caller, keys[0], donations[0])
+	dbfixture.FreezeDiscord(t, f.db, owner)
+	if _, err := f.service.TakeForDispatch(t.Context(), held); !errors.Is(err, ErrNotFound) || f.codec.openCount() != 0 {
+		t.Fatalf("frozen donor's credential opened: %d, err=%v", f.codec.openCount(), err)
+	}
+	if _, err := f.service.ReleaseUndispatched(t.Context(), held); err != nil {
+		t.Fatal(err)
+	}
+
+	// The request may still hold a candidate snapshot from before the freeze.
+	request := f.acceptCharity(caller, 1)
+	handle, err := f.service.Claim(t.Context(), ClaimInput{
+		RequestID: request.ID, ActorUserID: caller, AttemptSeq: 1, Purpose: PurposeCharity,
+		BalancedCandidates: []BalancedCandidate{
+			{Candidate: keys[0].charityCandidates[1], DonationKeyID: donations[0]},
+			{Candidate: keys[1].charityCandidates[1], DonationKeyID: donations[1]},
+		},
+	})
+	if err != nil || handle.EndpointKeyID() != keys[1].keyID {
+		t.Fatalf("second donor not selected: key=%d err=%v", handle.EndpointKeyID(), err)
+	}
+	dispatchRoutingClaim(t, f, handle)
 }

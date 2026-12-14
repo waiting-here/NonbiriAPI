@@ -63,7 +63,7 @@ for (const station of ['user', 'admin'] as const) {
       `${origin}/logs${station === 'user' ? `?request_id=${detail.request.id}` : ''}`,
     );
     if (station === 'admin') await page.locator('.log-table tbody button').first().click();
-    const drawer = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+    const drawer = page.locator('.nb-sheet:has(.log-detail-content)');
     await expect(drawer).toBeVisible();
     const attemptsSummary = drawer.locator('summary').filter({ hasText: 'Service call attempts' });
     const notice = drawer.locator('.log-attempt-notice');
@@ -87,7 +87,7 @@ for (const station of ['user', 'admin'] as const) {
       await expect
         .poll(() => drawer.evaluate((node) => node.getBoundingClientRect().left))
         .toBeGreaterThanOrEqual(0);
-      // The same disclosure stays open as the dock moves into a sheet.
+      // The same disclosure stays open across viewport changes.
       await expect(page.locator('.nb-sheet:has(.log-detail-content)')).toBeVisible();
       const endpoint = drawer.getByText(longEndpoint, { exact: true });
       await expect(endpoint).toBeVisible();
@@ -177,7 +177,7 @@ test('an expired or foreign request link stays unavailable in the current accoun
         }),
   );
   await page.goto(`${USER_ORIGIN}/logs?request_id=${id}`);
-  await expect(page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)')).toContainText(
+  await expect(page.locator('.nb-sheet:has(.log-detail-content)')).toContainText(
     /no longer available|unavailable|expired/i,
   );
   await expect(page.locator('.log-attempt')).toHaveCount(0);
@@ -249,7 +249,7 @@ test('management diagnostics use shared buttons and recover without refreshing',
   errors.assertNone();
 });
 
-test('switches requests in a wide dock and returns from a narrow sheet to the active row', async ({
+test('keeps list geometry stable and returns to the last inspected row across resizes', async ({
   page,
 }) => {
   await mockRoleSession(page, 'admin', 'admin');
@@ -296,9 +296,22 @@ test('switches requests in a wide dock and returns from a narrow sheet to the ac
   const second = page.locator('[data-inspect-id="' + ids[1] + '"]');
   await expect(first).toBeVisible();
   expect(reads).toEqual([]);
+  const geometry = () =>
+    page.locator('.inspection-list').evaluate((node) => ({
+      width: node.clientWidth,
+      filter: node.querySelector('.log-filters')?.clientWidth,
+      columns: [...node.querySelectorAll('tbody tr:first-child td')].map((td) => td.clientWidth),
+      height: node.querySelector('table')?.clientHeight,
+      scroll: window.scrollY,
+    }));
+  await page.evaluate(() => document.fonts.ready);
+  const before = await geometry();
+  expect(before.columns.length).toBeGreaterThan(3);
   await first.click();
-  const dock = page.locator('.inspection-dock');
-  await expect(dock.getByRole('heading', { name: 'Log details ' + ids[0] })).toBeFocused();
+  const reader = page.getByRole('dialog');
+  await expect(reader).toBeVisible();
+  expect(await geometry()).toEqual(before);
+  await expect(reader.getByRole('heading', { name: 'Log details ' + ids[0] })).toBeFocused();
   const name = page.locator('.log-table').getByTitle(model).first();
   const size = await name.evaluate((node) => ({
     width: node.clientWidth,
@@ -322,15 +335,24 @@ test('switches requests in a wide dock and returns from a narrow sheet to the ac
   await workspace.evaluate((node) => {
     node.style.removeProperty('max-width');
   });
-  await expect(dock.getByRole('heading', { name: 'Log details ' + ids[0] })).toBeFocused();
-  await second.click();
-  await expect(dock.getByRole('heading', { name: 'Log details ' + ids[1] })).toBeFocused();
+  await expect(reader.getByRole('heading', { name: 'Log details ' + ids[0] })).toBeFocused();
+  await reader.getByRole('button', { name: 'Next record' }).click();
+  await expect(reader.getByRole('heading', { name: 'Log details ' + ids[1] })).toBeFocused();
   await expect(
-    dock.getByRole('button', { name: 'Copy request summary for this page' }),
+    reader.getByRole('button', { name: 'Copy request summary for this page' }),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   const sheet = page.getByRole('dialog', { name: 'Log details ' + ids[1] });
   await expect(sheet).toBeVisible();
+  // The whole identifier should fit on one line even if the title needs two.
+  const identifier = sheet.getByRole('heading').getByText(ids[1], { exact: true });
+  expect(
+    await identifier.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getClientRects().length;
+    }),
+  ).toBe(1);
   await page.keyboard.press('Tab');
   expect(await sheet.evaluate((node) => node.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');

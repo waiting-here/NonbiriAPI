@@ -39,7 +39,7 @@
       color: var(--ink);
     }
     * { box-sizing: border-box; }
-    :scope { min-width: 320px; min-height: 100%; margin: 0; }
+    :scope { min-width: min(320px, 100%); min-height: 100%; margin: 0; }
     :scope {
       background: radial-gradient(circle at 18% 7%, #224340 0, transparent 40%),
                   radial-gradient(circle at 87% 88%, #163638 0, transparent 40%),

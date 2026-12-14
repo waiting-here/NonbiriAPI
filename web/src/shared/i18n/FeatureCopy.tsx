@@ -6,14 +6,18 @@ import { hasFeature, loadFeature, observeFeature, type FeatureCatalog } from './
 
 export function FeatureCopy({
   catalog,
+  preloadOnLanguageChange = true,
   children,
 }: {
   catalog: FeatureCatalog;
+  preloadOnLanguageChange?: boolean;
   children: ReactNode;
 }) {
   const { i18n } = useTranslation();
   const language = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh') ? 'zh' : 'en';
-  useEffect(() => observeFeature(i18n, catalog), [i18n, catalog]);
+  useEffect(() => {
+    if (preloadOnLanguageChange) return observeFeature(i18n, catalog);
+  }, [i18n, catalog, preloadOnLanguageChange]);
   const ready = hasFeature(i18n, catalog, language);
   const { status, error, refetch } = useQuery({
     queryKey: ['feature-copy', catalog.path, language],

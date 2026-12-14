@@ -16,6 +16,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/game/host"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 func (s *Service) register(game string, r host.Registrars) error {
@@ -259,6 +260,12 @@ func (s *Service) request(r *http.Request, user int64, game, op string) (any, er
 	v, err := m.view(m.Seat)
 	if err != nil {
 		return nil, err
+	}
+	// A restored match, end screen, or passive AI turn is not a player action.
+	if m.startReservation != nil || op == "/matches/{id}/actions" && m.Status != "technical" {
+		if err = useractivity.ObserveTx(ctx, tx, user, s.shared.Now().Unix(), useractivity.Find(game)); err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err

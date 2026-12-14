@@ -116,6 +116,7 @@ i18n.json
 !web/public/assets/whale-haven/**/*.webp
 !web/public/assets/whale-haven/**/*.svg
 !web/public/assets/bluewhale/*.webp
+!web/public/assets/bluewhale/crystal-tiers.svg
 !web/public/assets/lake-notes/*.webp
 !web/public/assets/lake-notes/cover.png
 !web/public/assets/steady-catch/cloud-calm.webp
@@ -216,8 +217,9 @@ nginx/*.local.conf
 !internal/db/testdata/*.sql
 !internal/dbtest/testdata/generation_two_base.sql
 !internal/dbtest/ddl/*.sql
-!scripts/migrations/v1.5.1/ddl/*.sql
-!scripts/migrations/v1.5.1/migration/release.sql
+!scripts/migrations/v1.6.0/ddl/*.sql
+!scripts/migrations/v1.6.0/migration/release.sql
+!scripts/migrations/v1.6.0/migration/schema64.sql
 
 # ===== Local deployment configs =====
 

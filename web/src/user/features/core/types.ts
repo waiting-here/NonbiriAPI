@@ -41,6 +41,7 @@ export interface UsageSummary {
 }
 
 export interface UserProfile {
+  discord_access?: 'frozen' | 'unavailable';
   blocked_inherited_limits?: import('@shared/operations/userInferenceLimits').ManagedLimitKey[];
   steward_permissions?: import('@shared/operations/stewardPermissions').StewardPermissions;
   id: string;
@@ -132,6 +133,7 @@ export interface ModelBrowse {
 }
 
 export interface KeyBindingView extends Partial<KeyQueueConfig> {
+  connection_name?: string;
   target_id?: string;
   id: string;
   model_id: string;
@@ -310,6 +312,11 @@ export interface BindingTargetInput {
   native_services: NativeService[];
 }
 export interface BindingTarget extends BindingTargetInput, ServiceProjection {
+  connection_name?: string;
+  endpoint_note?: string;
+  key_note?: string;
+  display_head?: string;
+  display_tail?: string;
   id: string;
   revision: string;
   endpoint_id: string;
@@ -599,14 +606,9 @@ export interface HomeAdapters {
 
 export type LifecycleIntent = 'export' | 'delete';
 
-export const ACCOUNT_EXPORT_VERSIONS = [
-  11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
-  35, 36, 37, 38, 39, 40, 41, 42,
-] as const;
-
 export interface AccountExportAttachment {
   blob: Blob;
-  schemaVersion: (typeof ACCOUNT_EXPORT_VERSIONS)[number];
+  schemaVersion: number;
 }
 
 export type AccountAuthority = 'active' | 'deleted';

@@ -12,13 +12,30 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
     [false, 'not_found', 'Model not found'],
     [true, 'reserve_unconfigured', 'This model has no credit reserve configured.'],
   ] as const)('renders the admission reason %s/%s', async (found, availability, message) => {
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
-      model: '[公益]example/model', scope: 'charity', found, has_caller_key: false,
-      feature_enabled: true, charity_suspended: false, model_enabled: found, user_level: 1,
-      allowed_levels: [], level_allowed: true, pricing_mode: 'per_token', required_milli: 0,
-      balance_sufficient: false, currently_available: false, availability,
-      model_types: found ? ['chat_completions'] : [], requested_type_supported: false,
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          model: '[公益]example/model',
+          scope: 'charity',
+          found,
+          has_caller_key: false,
+          feature_enabled: true,
+          charity_suspended: false,
+          model_enabled: found,
+          user_level: 1,
+          allowed_levels: [],
+          level_allowed: true,
+          pricing_mode: 'per_token',
+          required_milli: 0,
+          balance_sufficient: false,
+          currently_available: false,
+          availability,
+          model_types: found ? ['chat_completions'] : [],
+          requested_type_supported: false,
+        }),
+      ),
+    );
     await renderWithProviders(
       <ModelPreflightSheet open onClose={vi.fn()} accountId="7" modelName="[公益]example/model" />,
       { station: 'user' },
@@ -71,14 +88,16 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
     );
 
     const dialog = within(await screen.findByRole('dialog'));
-    expect(await dialog.findByText('No station API key created yet.')).toBeVisible();
+    expect(
+      await dialog.findByText('Create a site API key, then enter it in your client.'),
+    ).toBeVisible();
     expect(dialog.getByRole('link', { name: 'Create key' })).toHaveAttribute('href', '/keys');
     expect(dialog.getByText(/Allowed at L2/)).toBeVisible();
     expect(
       dialog.getByText((_, node) => node?.classList.contains('nb-amount') ?? false),
     ).toHaveTextContent('2.5');
     expect(dialog.getByRole('link', { name: 'Go to check-in' })).toHaveAttribute('href', '/');
-    expect(dialog.getByText('Usable upstream key available now')).toBeVisible();
+    expect(dialog.getByText('A provider key is available')).toBeVisible();
 
     // Switch across all 4 client setup presets.
     expect(dialog.getByText(/API root URL/)).toBeVisible();
@@ -90,7 +109,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
 
     await view.user.click(dialog.getByRole('radio', { name: 'cURL & JSON' }));
     expect(dialog.getByRole('button', { name: 'Copy cURL' })).toBeVisible();
-    expect(dialog.getByRole('link', { name: 'Open live debug observer' })).toHaveAttribute(
+    expect(dialog.getByRole('link', { name: 'Open request debugging' })).toHaveAttribute(
       'href',
       `/debug?model=${encodeURIComponent('[公益]openai/gpt-5.4')}`,
     );

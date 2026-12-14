@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { Icon, type IconName } from '@shared/components/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import {
@@ -20,12 +21,14 @@ import './dashboard.css';
 
 /** One queue that may need an administrator, with its count and where to handle it. */
 function AttentionCard({
+  icon,
   label,
   count,
   detail,
   to,
   action,
 }: {
+  icon: IconName;
   label: string;
   count: string | undefined;
   detail?: string;
@@ -36,13 +39,17 @@ function AttentionCard({
   const waiting = count !== undefined && count !== '0';
   return (
     <Link className={`overview-attention__card${waiting ? ' is-waiting' : ''}`} to={to}>
-      <span className="overview-attention__label">{label}</span>
+      <span className="overview-attention__label">
+        <Icon name={icon} />
+        {label}
+      </span>
       <strong className="overview-attention__count">
         {count === undefined ? '—' : formatCount(count).display}
       </strong>
       {detail ? <span className="overview-attention__sub">{detail}</span> : null}
       <span className="overview-attention__action">
-        {count === '0' ? t('admin.dashboard.nothingPending') : action} →
+        {count === '0' ? t('admin.dashboard.nothingPending') : action}
+        <Icon name="chevron-right" />
       </span>
     </Link>
   );
@@ -69,6 +76,7 @@ export function DashboardPage() {
   const siteTimezone = useQuery({
     queryKey: adminCoreKeys.siteTimezone,
     queryFn: getAdminSiteTimezoneOffset,
+    enabled: !!activity.data?.data.length,
     retry: false,
   });
   const endpoints = useQuery({
@@ -119,18 +127,21 @@ export function DashboardPage() {
         <h2 id="overview-attention-title">{t('admin.dashboard.attentionTitle')}</h2>
         <div className="overview-attention__grid">
           <AttentionCard
+            icon="charity"
             label={t('admin.dashboard.donationsPending')}
             count={donations.error ? undefined : donations.data?.pending_count}
             to="/charity?handling=pending"
             action={t('admin.dashboard.openDonations')}
           />
           <AttentionCard
+            icon="alerts"
             label={t('admin.dashboard.unresolvedAlerts')}
             count={alerts.error ? undefined : alerts.data?.pagination.total_items}
             to="/alerts?resolved=false"
             action={t('admin.dashboard.openAlerts')}
           />
           <AttentionCard
+            icon="reports"
             label={t('admin.dashboard.nonTerminalReports')}
             count={reports.error ? undefined : reports.data?.total}
             detail={reportBreakdown}
@@ -147,7 +158,19 @@ export function DashboardPage() {
         ) : null}
       </section>
       <Panel aria-label={t('admin.dashboard.usageTitle')}>
-        <PanelHead title={t('admin.dashboard.usageTitle')} />
+        <PanelHead
+          title={t('admin.dashboard.usageTitle')}
+          actions={
+            <>
+              <Link className="overview-analysis-link" to="/activity-stats">
+                {t('admin.dashboard.openAudience')} <span aria-hidden="true">→</span>
+              </Link>
+              <Link className="overview-analysis-link" to="/economy-audit">
+                {t('admin.dashboard.openEconomy')} <span aria-hidden="true">→</span>
+              </Link>
+            </>
+          }
+        />
         <PanelBody>
           <div className="nb-stats">
             {stats.map((stat) => (
@@ -188,17 +211,16 @@ export function DashboardPage() {
         <LoadingState />
       ) : activity.error ? (
         <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />
-      ) : activity.data?.enabled === false ? (
-        <p className="overview-activity-disabled">{t('admin.dashboard.activityDisabled')}</p>
-      ) : (
+      ) : activity.data?.enabled === false ? null : (
         <Fold
           title={t('admin.dashboard.activityTitle')}
           summary={
-            activity.data?.data.length
-              ? formatCount(activity.data.data.length).display
-              : undefined
+            activity.data?.data.length ? formatCount(activity.data.data.length).display : undefined
           }
         >
+          {siteTimezone.error && (
+            <ErrorState error={siteTimezone.error} onRetry={() => void siteTimezone.refetch()} />
+          )}
           {activity.data?.data.length ? (
             activity.data.data.map((day) => (
               <dl key={day.day} className="nb-facts nb-facts--inline">

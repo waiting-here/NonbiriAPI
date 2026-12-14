@@ -2,75 +2,82 @@ package donation
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
-	"reflect"
-	"strings"
+	"strconv"
+
+	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 )
 
-// Recorded donations and failure policies use tagged public DTOs. Keep the
-// fields the writer actually supplied, including explicit nulls and exact
-// numeric spellings. Marshaling a newer DTO alone would add its zero values.
-type receiptShape map[string]receiptShape
-
-func receiptShapeOf(t reflect.Type) receiptShape {
-	switch t.Kind() {
-	case reflect.Pointer, reflect.Slice, reflect.Array:
-		return receiptShapeOf(t.Elem())
-	case reflect.Struct:
-		fields := make(receiptShape)
-		for _, f := range reflect.VisibleFields(t) {
-			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-			if f.IsExported() && name != "" && name != "-" {
-				fields[name] = receiptShapeOf(f.Type)
-			}
-		}
-		return fields
-	default:
-		return nil
-	}
-}
-
-var (
-	ownerReceiptFields  = receiptShapeOf(reflect.TypeFor[Donation]())
-	adminReceiptFields  = receiptShapeOf(reflect.TypeFor[AdminDonation]())
-	policyReceiptFields = receiptShapeOf(reflect.TypeFor[FailurePolicy]())
-)
-
-func (fields receiptShape) retain(v any) {
-	if fields == nil {
-		return
-	}
-	switch v := v.(type) {
-	case []any:
-		for _, item := range v {
-			fields.retain(item)
-		}
-	case map[string]any:
-		for name, item := range v {
-			if child, ok := fields[name]; ok {
-				child.retain(item)
-			} else {
-				delete(v, name)
-			}
-		}
-	}
-}
-
-func (fields receiptShape) decode(body []byte, out any) ([]byte, error) {
+// These replies can be returned verbatim. Never forward fields outside the
+// public projection, or fill absent facts from the current donation.
+func decodePublicReceipt(body []byte, out any) bool {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(out); err == nil && len(bytes.TrimSpace(body[decoder.InputOffset():])) == 0 {
-		return body, nil
+	return decoder.Decode(out) == nil && len(bytes.TrimSpace(body[decoder.InputOffset():])) == 0
+}
+
+func replayRoleDonation(ctx context.Context, tx *sql.Tx, decision idempotency.Decision, role reviewerRole, actorID, donationID int64) (roleDonationMutation, error) {
+	var snapshot AdminDonation
+	if !decodePublicReceipt(decision.ResponseBody, &snapshot) || snapshot.ID != strconv.FormatInt(donationID, 10) {
+		return roleDonationMutation{}, ErrInvariant
 	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return nil, err
+	result := roleDonationMutation{status: decision.HTTPStatus, replayed: true, body: decision.ResponseBody}
+	if role == reviewerAdmin {
+		result.admin = snapshot
+		return result, nil
 	}
-	var recorded any
-	decoder = json.NewDecoder(bytes.NewReader(body))
+	access, err := readDonationAccessScope(ctx, tx, role, actorID)
+	if err != nil {
+		return roleDonationMutation{}, err
+	}
+	projected, err := access.projectReceiptTx(ctx, tx, snapshot)
+	if err != nil {
+		return roleDonationMutation{}, err
+	}
+	result.steward = stewardFromAdmin(projected, actorID)
+	if access.redact || !access.manage || !access.review || !access.force {
+		result.body, err = narrowRecordedDonation(result.body, result.steward)
+		if err != nil {
+			return roleDonationMutation{}, ErrInvariant
+		}
+	}
+	return result, nil
+}
+
+// Apply only the restrictions from the authorized view. Re-encoding the
+// entire DTO would turn an absent binding count or idle flag into a claim
+// about an earlier decision. Preserve the original bytes if nothing changed.
+func narrowRecordedDonation(body []byte, view StewardDonation) ([]byte, error) {
+	var recorded map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	if err := decoder.Decode(&recorded); err != nil {
 		return nil, err
 	}
-	fields.retain(recorded)
+	changed := false
+	restrict := func(fields map[string]any, name string, denied bool, replacement any) {
+		if value := fields[name]; denied && value != nil && value != replacement {
+			fields[name], changed = replacement, true
+		}
+	}
+	restrict(recorded, "owner", view.Owner == nil, nil)
+	restrict(recorded, "reviewer", view.Reviewer == nil, nil)
+	restrict(recorded, "discord_public_thanks", view.DiscordPublicThanks == nil, nil)
+	restrict(recorded, "can_force_reject", !view.CanForceReject, false)
+	restrict(recorded, "force_reject_unavailable_reason", view.ForceRejectUnavailableReason == nil, nil)
+	keys, _ := recorded["keys"].([]any)
+	if len(keys) != len(view.Keys) {
+		return nil, ErrInvariant
+	}
+	for i, item := range keys {
+		fields, _ := item.(map[string]any)
+		restrict(fields, "endpoint_key_id", view.Keys[i].EndpointKeyID == nil, nil)
+		restrict(fields, "can_manage", !view.Keys[i].CanManage, false)
+	}
+	if !changed {
+		return body, nil
+	}
 	return json.Marshal(recorded)
 }

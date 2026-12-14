@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"net/http"
 )
 
@@ -93,6 +94,9 @@ func (s *Service) Start(ctx context.Context, userID int64, id string, input Star
 		}
 		if count != 1 {
 			return ChallengeView{}, ErrConflict
+		}
+		if err = useractivity.ObserveTx(ctx, tx, userID, nowMS/1000, useractivity.FatFish); err != nil {
+			return ChallengeView{}, err
 		}
 		c, err = readChallengeTx(ctx, tx, id)
 		if err != nil {

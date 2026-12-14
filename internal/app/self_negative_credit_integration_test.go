@@ -110,9 +110,39 @@ FROM request_logs l JOIN logical_requests r ON r.id=l.logical_request_id ORDER B
 	if dispatched.Load() != 6 {
 		t.Fatalf("self upstream dispatches=%d, want 6", dispatched.Load())
 	}
-	status, body := f.post(t, "/v1/embeddings", `{"model":"[公益]provider/per_request","input":"hello"}`)
-	if status != http.StatusForbidden || !strings.Contains(string(body), "insufficient_credits") || dispatched.Load() != 6 {
-		t.Fatalf("charity status=%d body=%s upstream dispatches=%d", status, body, dispatched.Load())
+	for _, test := range []struct{ name, explicit, header, observed, want string }{
+		{"no signal", "", "", "", "zh"},
+		{"English station", "", "", "en", "en"},
+		{"Chinese station", "", "", "zh", "zh"},
+		{"weighted request", "", "de,zh;q=0.2,en-US;q=0.8", "zh", "en"},
+		{"saved English", "en", "zh-TW", "zh", "en"},
+		{"saved Chinese", "zh", "en", "en", "zh"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f.exec(t, `UPDATE users SET lang=? WHERE id=?`, test.explicit, f.userID)
+			if test.observed != "" {
+				f.exec(t, `INSERT OR REPLACE INTO user_foreground_languages VALUES(?,?,1)`, f.userID, test.observed)
+			}
+			for _, request := range []struct{ path, input string }{
+				{"/v1/embeddings", `{"model":"[公益]provider/per_request","input":"hello"}`},
+				{"/v1/chat/completions", `{"model":"[公益]provider/per_request","messages":[{"role":"user","content":"hello"}],"stream":true}`},
+			} {
+				status, headers, wire := modelLanguageRequest(t, f, request.path, request.input, test.header)
+				var result struct {
+					Error struct{ Code, Source, Message string }
+				}
+				wantMessage := "[NonbiriAPI] insufficient credits"
+				if test.want == "zh" {
+					wantMessage = "[NonbiriAPI] 积分不足。"
+				}
+				if status != http.StatusForbidden || headers.Get("Content-Language") != test.want ||
+					!strings.HasPrefix(headers.Get("Content-Type"), "application/json") || headers.Get("Retry-After") != "" ||
+					json.Unmarshal(wire, &result) != nil || result.Error.Source != "platform" || result.Error.Code != "insufficient_credits" ||
+					result.Error.Message != wantMessage || dispatched.Load() != 6 {
+					t.Fatalf("charity HTTP %d %v %s, dispatches %d", status, headers, wire, dispatched.Load())
+				}
+			}
+		})
 	}
 	checkSelfHTTPNegativeBalance(t, f)
 }
@@ -146,4 +176,28 @@ WHERE o.kind IN ('forward_reserve','forward_settle','forward_release') AND e.del
 	if err := ledger.ValidateRecovery(context.Background(), tx); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func modelLanguageRequest(t *testing.T, f *embeddingHTTPFixture, path, body, language string) (int, http.Header, []byte) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = auditUserHost
+	req.Header.Set("Authorization", "Bearer "+f.caller)
+	req.Header.Set("Content-Type", "application/json")
+	if language != "" {
+		req.Header.Set("Accept-Language", language)
+	}
+	response, err := f.server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, response.Header, data
 }

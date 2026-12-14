@@ -35,6 +35,14 @@ var (
 // principal.
 type ActorKind uint8
 
+type businessKey struct{}
+
+// WithBusinessAccess rechecks Discord membership in the same transaction
+// as the mutation. Account recovery requests never carry this marker.
+func WithBusinessAccess(ctx context.Context) context.Context {
+	return context.WithValue(ctx, businessKey{}, true)
+}
+
 const (
 	ActorUserSession ActorKind = iota + 1
 	ActorAdminSession
@@ -185,10 +193,12 @@ func (a *Authorizer) authorize(ctx context.Context, tx *sql.Tx, actor Actor, req
 		mfaPolicy        sql.NullString
 		mfaEnrolled      bool
 		mfaUntil         sql.NullInt64
+		frozen           bool
 	)
 	err := tx.QueryRowContext(ctx, `
 SELECT s.cred_gen,u.discord_id,u.is_admin,u.is_banned,u.banned_until,u.level,u.auto_level,
- cfg.value,c.user_id IS NOT NULL,p.verified_until
+ cfg.value,c.user_id IS NOT NULL,p.verified_until,
+ CASE WHEN ? THEN EXISTS (SELECT 1 FROM discord_frozen_users WHERE user_id=u.id) ELSE 0 END
 FROM sessions s
 JOIN users u ON u.id=s.user_id
 LEFT JOIN site_config cfg ON cfg.key='mfa_required_level_'||COALESCE(u.level,u.auto_level)
@@ -196,8 +206,8 @@ LEFT JOIN account_mfa_credentials c ON c.user_id=u.id
 LEFT JOIN account_mfa_proofs p ON p.session_hash=s.token_hash AND p.user_id=u.id AND p.session_generation=s.cred_gen
 WHERE s.token_hash=? AND s.user_id=?
   AND s.expires_at>? AND s.absolute_expires_at>?`,
-		actor.SessionTokenHash, actor.UserID, now, now,
-	).Scan(&storedGeneration, &discordID, &isAdmin, &isBanned, &bannedUntil, &manualLevel, &autoLevel, &mfaPolicy, &mfaEnrolled, &mfaUntil)
+		actor.Kind == ActorUserSession && (ctx.Value(businessKey{}) == true || requirement.Role == RoleSteward || requirement.Role == RoleTrainee), actor.SessionTokenHash, actor.UserID, now, now,
+	).Scan(&storedGeneration, &discordID, &isAdmin, &isBanned, &bannedUntil, &manualLevel, &autoLevel, &mfaPolicy, &mfaEnrolled, &mfaUntil, &frozen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Principal{}, ErrUnauthorized
 	}
@@ -207,7 +217,7 @@ WHERE s.token_hash=? AND s.user_id=?
 	if storedGeneration != actor.SessionGeneration {
 		return Principal{}, ErrUnauthorized
 	}
-	if isBanned == 1 && (!bannedUntil.Valid || bannedUntil.Int64 > now) {
+	if frozen || isBanned == 1 && (!bannedUntil.Valid || bannedUntil.Int64 > now) {
 		return Principal{}, ErrForbidden
 	}
 

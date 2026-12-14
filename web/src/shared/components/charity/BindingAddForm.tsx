@@ -217,7 +217,9 @@ export function BindingAddForm({
           )
         }
       >
-        {t('common.workflow.addCount', { count: chosen.length })}
+        {chosen.length === 1
+          ? t('common.workflow.addOne')
+          : t('common.workflow.addCount', { count: chosen.length })}
       </Button>
       {add.outcome === 'unknown' && add.variables ? (
         <Button

@@ -10,6 +10,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/elevation"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 	"github.com/waiting-here/NonbiriAPI/internal/ratelimit"
@@ -57,6 +58,8 @@ type DiscordIdentity struct {
 	Avatar     string
 }
 
+// A zero GuildMember is a confirmed nonmember. For a member with no roles
+// the provider returns an empty, non-nil Roles slice.
 type GuildMember struct {
 	Nick   string
 	Avatar string
@@ -89,7 +92,18 @@ type MaintenanceGate interface {
 	State() (maintenance.State, bool)
 }
 
+// DiscordVerified receives verified facts only, never the OAuth access token.
+// The callback runs after the authentication transaction, bound to that exact
+// local account even if its Discord ID is later used for a new registration.
+// started predates the lookups, so a later removal event takes precedence.
+type DiscordVerified func(ctx context.Context, userID int64, discordID, policy string, members map[string]discordgate.Member, started time.Time)
+
 type RuntimeConfig struct {
+	DiscordUnavailableRoles func(string) []string
+	OnDiscordVerified       DiscordVerified
+	// DiscordAccess returns an empty string for normal access, "frozen" for
+	// a confirmed restriction, or "unavailable" when a check cannot finish.
+	DiscordAccess        func(context.Context, int64) string
 	Store                *db.Store
 	Provider             DiscordProvider
 	DiscordClientID      string
@@ -137,6 +151,7 @@ type UserEnvelope struct {
 }
 
 type User struct {
+	DiscordAccess                  string                   `json:"discord_access,omitempty"`
 	BlockedInheritedLimits         []string                 `json:"blocked_inherited_limits,omitempty"`
 	StewardPermissions             authz.StewardPermissions `json:"steward_permissions"`
 	ID                             string                   `json:"id"`

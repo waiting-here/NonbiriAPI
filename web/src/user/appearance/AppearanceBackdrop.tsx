@@ -1,4 +1,7 @@
 import { lazy, Suspense } from 'react';
+import { useArtworkPolicy } from '@shared/artwork/context';
+import { isLunarTheme, lunarMoment } from '../activities/gacha/special-scenes';
+import { ArtworkStage } from './stage';
 import { eligibleMoment, useOptionalAppearance } from './context';
 
 const Scene = lazy(() =>
@@ -12,10 +15,22 @@ export function ActiveAppearanceBackdrop() {
   ) : null;
 }
 
-export function AppearanceBackdrop(props: { selected: string; moment?: string }) {
-  return props.selected === 'default' ? null : (
-    <Suspense fallback={null}>
-      <Scene {...props} />
-    </Suspense>
+export function AppearanceBackdrop({ selected, moment }: { selected: string; moment?: string }) {
+  const policy = useArtworkPolicy();
+  if (selected === 'default' || !policy.allowed('appearance:' + selected)) return null;
+  const heart = selected === 'heart-moment';
+  const key = heart && moment && policy.allowed(policy.momentKeys(moment)) ? moment : undefined;
+  const lunar = key ? lunarMoment(key) : undefined;
+  // Reserve the portrait lane or the short cover as soon as the selection
+  // arrives. Loading the scene must not reflow an already usable table.
+  return (
+    <ArtworkStage
+      group={heart && !key?.startsWith('card:') && !lunar}
+      lunar={!!lunar || isLunarTheme(selected)}
+    >
+      <Suspense fallback={null}>
+        <Scene selected={selected} moment={key} />
+      </Suspense>
+    </ArtworkStage>
   );
 }

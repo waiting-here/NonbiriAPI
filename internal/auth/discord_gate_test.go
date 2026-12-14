@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/host"
 )
 
@@ -80,8 +81,8 @@ func TestDiscordGateSettingsRecheckedAfterMembershipLookup(t *testing.T) {
 		{"user strict", "1", "exempt", `UPDATE users SET discord_gate_policy='require' WHERE discord_id='discord-1'`, http.StatusUnauthorized},
 		{"global exempt", "0", "inherit", `UPDATE site_config SET value='1' WHERE key='discord_registered_user_gate_exempt'`, http.StatusFound},
 		{"user exempt", "0", "require", `UPDATE users SET discord_gate_policy='exempt' WHERE discord_id='discord-1'`, http.StatusFound},
-		{"guild changed", "0", "require", `UPDATE site_config SET value='guild-2' WHERE key='discord_guild_id'`, http.StatusServiceUnavailable},
-		{"role changed", "0", "require", `UPDATE site_config SET value='role-2' WHERE key='discord_role_id'`, http.StatusUnauthorized},
+		{"guild changed", "0", "require", `UPDATE site_config SET value='` + discordgate.Single("guild-2", "role-1") + `' WHERE key='discord_access_rules'`, http.StatusServiceUnavailable},
+		{"role changed", "0", "require", `UPDATE site_config SET value='` + discordgate.Single("guild-1", "role-2") + `' WHERE key='discord_access_rules'`, http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRuntimeFixture(t, nil)
@@ -150,6 +151,28 @@ func TestDiscordGateExemptionNeverAppliesToNewRegistration(t *testing.T) {
 	login.GuildMember = func(context.Context, string) (GuildMember, error) { return GuildMember{Roles: []string{"role-1"}}, nil }
 	if got := discordGateCallback(t, f, login); got.Code != http.StatusFound {
 		t.Fatal("eligible new account denied", got.Code, got.Body)
+	}
+}
+
+func TestDiscordGateLoginUsesOnlyVerifiableRoles(t *testing.T) {
+	f := newRuntimeFixture(t, func(cfg *RuntimeConfig) {
+		cfg.DiscordUnavailableRoles = func(string) []string { return []string{"7"} }
+	})
+	const raw = `{"guilds":[{"id":"1","mode":"query","roles":[{"id":"7"},{"id":"9"}]}],"enforcement":"enforce",
+		"rule":{"op":"any","children":[{"op":"role","guild_id":"1","role_id":"7"},{"op":"role","guild_id":"1","role_id":"9"}]}}`
+	if _, err := f.store.DB().Exec("UPDATE site_config SET value=? WHERE key=?", raw, discordgate.ConfigKey); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		role string
+		want discordgate.Result
+	}{{"9", discordgate.Allow}, {"7", discordgate.Unknown}, {"42", discordgate.Unknown}} {
+		proof := f.runtime.loginMembership(t.Context(), DiscordLogin{Identity: DiscordIdentity{ID: "100"}, GuildMember: func(context.Context, string) (GuildMember, error) {
+			return GuildMember{Roles: []string{tc.role}}, nil
+		}})
+		if proof == nil || proof.policy.Evaluate(proof.members) != tc.want || proof.policy.Evaluate(proof.policy.FilterMembers(proof.members)) != tc.want {
+			t.Fatalf("unexpected membership result for role %s", tc.role)
+		}
 	}
 }
 

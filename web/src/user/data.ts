@@ -31,6 +31,11 @@ import {
   normalizeEndpoint as normalizeCoreEndpoint,
   normalizeUserEnvelope as normalizeCoreUserEnvelope,
 } from './features/core/normalizers';
+import {
+  bestForegroundClock,
+  readForegroundClock,
+  type ForegroundClockSample,
+} from './foregroundClock';
 import type {
   Endpoint as CoreEndpoint,
   UserProfile as CoreUserProfile,
@@ -40,6 +45,7 @@ export type UserSummary = CoreUserProfile;
 
 export interface UserSessionResponse {
   user: UserSummary;
+  foregroundClock?: ForegroundClockSample;
 }
 
 export type Endpoint = CoreEndpoint;
@@ -795,7 +801,17 @@ export async function fetchUserSession(
   }
   const generation = beginManagementSessionRequest(queryClient, 'steward');
   try {
-    const value = normalizeSession(await apiFetch<unknown>('/api/session', { signal }));
+    const sentMS = performance.now();
+    let clock: ForegroundClockSample | undefined;
+    const value = normalizeSession(
+      await apiFetch<unknown>('/api/session', {
+        signal,
+        readHeaders(headers) {
+          clock = readForegroundClock(headers, sentMS);
+        },
+      }),
+    );
+    if (clock) value.foregroundClock = bestForegroundClock(previous?.foregroundClock, clock);
     if (!noteManagementSessionSuccess(queryClient, 'steward', value, generation)) {
       // An older response must not replace the current session projection
       // after a logout/login or same-level account switch.

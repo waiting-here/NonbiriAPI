@@ -62,8 +62,8 @@ func TestRegisterRoutesAndAccountLifecycleHTTP(t *testing.T) {
 		invalidExport, httptest.NewRequest(http.MethodPost, accountExportRoute+"?extra=1", nil),
 		UserPrincipal{UserID: 7},
 	)
-	if invalidExport.Code != http.StatusBadRequest || fixture.auth.userCalls != 1 {
-		t.Fatalf("invalid export status=%d fresh calls=%d", invalidExport.Code, fixture.auth.userCalls)
+	if invalidExport.Code != http.StatusBadRequest || fixture.auth.freshUserCalls != 1 || fixture.auth.sessionChecks != 1 {
+		t.Fatalf("invalid export status=%d elevations=%d session rechecks=%d", invalidExport.Code, fixture.auth.freshUserCalls, fixture.auth.sessionChecks)
 	}
 }
 
@@ -89,8 +89,8 @@ func TestAccountDeleteHTTPRequiresExactClosedConfirmation(t *testing.T) {
 			t.Fatalf("invalid delete %s status=%d body=%s", body, response.Code, response.Body.String())
 		}
 	}
-	if fixture.auth.userCalls != 0 {
-		t.Fatalf("invalid delete consumed fresh authorization %d times", fixture.auth.userCalls)
+	if fixture.auth.freshUserCalls != 0 {
+		t.Fatalf("invalid delete consumed fresh authorization %d times", fixture.auth.freshUserCalls)
 	}
 
 	request := httptest.NewRequest(http.MethodPost, accountDeleteRoute, bytes.NewBufferString(`{"confirm":"DELETE"}`))
@@ -98,9 +98,9 @@ func TestAccountDeleteHTTPRequiresExactClosedConfirmation(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler(response, request, UserPrincipal{UserID: userID})
 	if response.Code != http.StatusNoContent || response.Body.Len() != 0 ||
-		response.Header().Get("Cache-Control") != "no-store" || fixture.auth.userCalls != 1 {
+		response.Header().Get("Cache-Control") != "no-store" || fixture.auth.freshUserCalls != 1 {
 		t.Fatalf("delete status=%d headers=%v body=%q fresh calls=%d",
-			response.Code, response.Header(), response.Body.String(), fixture.auth.userCalls)
+			response.Code, response.Header(), response.Body.String(), fixture.auth.freshUserCalls)
 	}
 }
 

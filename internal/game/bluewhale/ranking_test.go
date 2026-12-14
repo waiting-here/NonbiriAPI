@@ -1,6 +1,7 @@
 package bluewhale
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"testing"
@@ -101,6 +102,46 @@ func TestRankingRollingPerChallengeAndRetention(t *testing.T) {
 	assert("", "7d", 1, 9, true)
 	assert("", "all", 9, 9, false)
 }
+
+type rankReadAuth struct {
+	testAuth
+	beforeRead func()
+}
+
+func (a rankReadAuth) AuthorizeUserMutation(ctx context.Context, tx *sql.Tx, user int64) error {
+	a.beforeRead()
+	return a.testAuth.AuthorizeUserMutation(ctx, tx, user)
+}
+
+func TestRankingUsesSnapshotTimeAndBothWindowBounds(t *testing.T) {
+	f := newFixture(t)
+	const now = 40 * 86400
+	f.now.Store(now * 1000)
+	mark := RankMark{Mode: "express", Challenge: 20, Progress: 1, Centis: 20200}
+	postMark(t, f, f.user, 1, mark, now-7*86400)
+	mark.Challenge = 17
+	postMark(t, f, f.user, 2, mark, now)
+	mark.Challenge = 11
+	postMark(t, f, f.user, 3, mark, now+1)
+	for window, want := range map[string]int{"7d": 17, "30d": 20, "all": 20} {
+		b := boardFor(t, f, "express", "", window)
+		if len(b.Rows) != 1 || b.Rows[0].Challenge != want {
+			t.Fatal(window, b)
+		}
+	}
+	for _, window := range []string{"7d", "30d"} {
+		if b := boardFor(t, f, "express", "11", window); len(b.Rows) != 0 {
+			t.Fatal("future mark in rolling window", b)
+		}
+	}
+	// Advance the clock before the authorization query takes its snapshot.
+	f.s.authorizer = rankReadAuth{beforeRead: func() { f.now.Add(1000) }}
+	b := boardFor(t, f, "express", "11", "7d")
+	if b.AsOf != now+1 || len(b.Rows) != 1 || b.Rows[0].Challenge != 11 {
+		t.Fatal("latest confirmation disappeared during read", b)
+	}
+}
+
 func TestRankingTiesAndPublicIdentities(t *testing.T) {
 	f := newFixture(t)
 	f.now.Store(10_000_000)
@@ -154,7 +195,7 @@ func TestRankingSingleMilestoneDoesNotLeakAcrossModes(t *testing.T) {
 			t.Fatal(rows)
 		}
 	}
-	for _, entry := range [][3]string{{"bossrush", "0", "all"}, {"express", "11", "7d"}, {"voyage", "0", "week"}, {"speedrun", "", ""}} {
+	for _, entry := range [][3]string{{"bossrush", "0", "all"}, {"express", "21", "7d"}, {"voyage", "0", "week"}, {"speedrun", "", ""}} {
 		if _, err := f.s.Leaderboard(f.ctx, f.user, entry[0], entry[1], entry[2]); err == nil {
 			t.Fatal(entry)
 		}
@@ -168,4 +209,55 @@ func TestRankingSingleMilestoneDoesNotLeakAcrossModes(t *testing.T) {
 	if err != nil || len(rows) != 5 {
 		t.Fatalf("got %d ranks, %v", len(rows), err)
 	}
+}
+
+func TestRankingClockRollbackRetainsBothWindowWinners(t *testing.T) {
+	f := newFixture(t)
+	const day = int64(86400)
+	const now = 100 * day
+	mark := RankMark{Mode: "express", Challenge: 20, Progress: 1, Centis: 1200, Score: 1000}
+	post := func(session, score int, at int64) bool {
+		t.Helper()
+		mark.Score = score
+		return postMark(t, f, f.user, session, mark, at)
+	}
+	assert := func(at int64, window string, want int) {
+		t.Helper()
+		f.now.Store(at * 1000)
+		for _, lane := range []string{"", "20"} {
+			board := boardFor(t, f, "express", lane, window)
+			if len(board.Rows) != 1 || board.Rows[0].Score != want {
+				t.Fatal(at, lane, window, want, board)
+			}
+		}
+	}
+	post(1, 1000, now+60)
+	if post(2, 800, now) || post(3, 700, now+1) {
+		t.Fatal("weaker mark claimed a lifetime award")
+	}
+	assert(now+1, "7d", 800)
+	assert(now+1, "30d", 800)
+	assert(now+1, "all", 1000)
+	assert(now+60, "7d", 1000)
+	post(4, 600, now+61)
+	assert(now+60+7*day, "7d", 600)
+	assert(now+60+7*day, "30d", 1000)
+	// With another rollback, a better result wins today but must not
+	// erase the later result from a future seven-day window.
+	if !post(5, 1200, now+30) {
+		t.Fatal("earlier, better score missed lifetime rank")
+	}
+	assert(now+61, "7d", 1200)
+	assert(now+30+7*day, "7d", 1000)
+	assert(now+30+30*day, "30d", 1000)
+	assert(now+60+30*day, "30d", 600)
+	pending, err := f.s.pruneRanks(f.ctx, now+31*day, 100)
+	if err != nil || pending {
+		t.Fatal(pending, err)
+	}
+	var rows int
+	if err := f.db.QueryRow(`SELECT count(*) FROM game_bluewhale_bests WHERE user_id=?`, f.user).Scan(&rows); err != nil || rows != 2 {
+		t.Fatal("retained temporary ranks", rows, err)
+	}
+	assert(now+31*day, "all", 1200)
 }

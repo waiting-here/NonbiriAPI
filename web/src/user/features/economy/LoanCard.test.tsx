@@ -65,21 +65,21 @@ describe('loan confirmation', () => {
     await r.user.click(screen.getByRole('button', { name: 'Get a loan' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(r.container).not.toHaveTextContent(/repay/i);
-    expect(dialog.querySelector('.loan-nominal')).toHaveTextContent('10000 Nonbiri credits');
-    expect(within(dialog).queryByText('9000')).toBeNull();
+    expect(dialog.querySelector('.loan-nominal')).toHaveTextContent('10,000 Nonbiri credits');
+    expect(dialog.querySelector('.loan-facts')).toBeNull();
     const star = within(dialog).getByRole('button', { name: 'View loan breakdown' });
     const description = document.getElementById(dialog.getAttribute('aria-describedby')!);
     expect(description).toHaveTextContent('Please confirm the amount to borrow*.');
     expect(description).toContainElement(star);
     const calls = random.mock.calls.length;
     await r.user.click(star);
-    expect(within(dialog).getByText('9000')).toBeVisible();
-    expect(within(dialog).getByText('13000')).toBeVisible();
+    expect(within(dialog).getByText('9,000')).toBeVisible();
+    expect(within(dialog).getByText('13,000')).toBeVisible();
     expect(random.mock.calls.length).toBe(calls + 1);
     await r.user.tab();
     expect(random.mock.calls.length).toBe(calls + 1);
     await r.user.click(star);
-    expect(within(dialog).queryByText('9000')).toBeNull();
+    expect(dialog.querySelector('.loan-facts')).toBeNull();
     await r.user.click(star);
     expect(random.mock.calls.length).toBe(calls + 2);
     await r.user.click(within(dialog).getByRole('button', { name: 'Confirm loan' }));
@@ -88,7 +88,7 @@ describe('loan confirmation', () => {
       expect(within(dialog).getByRole('button', { name: 'Confirm loan' })).toBeEnabled(),
     );
     expect(accepts).toBe(1);
-    expect(within(dialog).queryByText('9000')).toBeNull();
+    expect(dialog.querySelector('.loan-facts')).toBeNull();
     await r.user.click(within(dialog).getByRole('button', { name: 'Confirm loan' }));
     expect(await screen.findByText('Loan received')).toBeVisible();
     expect(accepts).toBe(2);

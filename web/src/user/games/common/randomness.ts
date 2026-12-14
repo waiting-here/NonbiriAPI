@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { exactRecord, invalidResponse } from './strict';
 
 export const RANDOM_ALGORITHM = 'hmac-sha256-reject64-v1';
@@ -106,7 +107,7 @@ export async function verifyRandomProof(
     const prefix = join(domain('draw'), bytes(stream.label + '\0'));
     let counter = 0n;
     for (let i = 0; i < raw.length; i += 16) {
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       const bound = data.getBigUint64(i),
         expected = data.getBigUint64(i + 8);
       if (bound === 0n || expected >= bound) throw new Error('Random proof mismatch');

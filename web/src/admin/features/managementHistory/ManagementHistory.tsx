@@ -4,15 +4,11 @@ import { retainQueryScope } from '@shared/query/retain';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { TimeInput } from '@shared/components/TimeInput';
-import { TimeContextNotice } from '@shared/components/TimeContext';
-import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
 import { PageHeader, ErrorState, LoadingState, EmptyState } from '@shared/components/States';
 import {
   Button,
   DataTable,
-  Field,
-  FilterBar,
+  Sheet,
   Note,
   Panel,
   PanelBody,
@@ -47,50 +43,13 @@ import {
   type PreparedCleanup,
   type Subject,
 } from './api';
+import { historyReceipt } from '../creditfund/receipt';
+import { HistoryFilters } from './HistoryFilters';
 import './management-history.css';
 import { SnapshotChanges } from './SnapshotChanges';
 import { FeatureCopy } from '@shared/i18n/FeatureCopy';
 import { snapshotCopy } from '../../i18n/snapshotCopy';
 
-const sources = ['web', 'caller_key', 'mainstream_rule', 'ai_auto', 'ai_manual'];
-const outcomes = ['succeeded', 'partial', 'failed', 'rejected', 'no_change', 'accepted', 'unknown'];
-const domains = [
-  'users',
-  'donations',
-  'donation-keys',
-  'donation-sources',
-  'mainstream-channels',
-  'charity-models',
-  'model-bindings',
-  'charity-binding-presets',
-  'charity-price-templates',
-  'endpoint-tags',
-  'endpoint-tag-rules',
-  'gateway-model-capabilities',
-  'config',
-  'blacklist',
-  'reports',
-  'announcements',
-  'maintenance',
-  'alerts',
-  'abuse-audit',
-  'activities',
-  'attendance',
-  'limited-activities',
-  'inactivity-policy',
-  'pools',
-  'rewards',
-  'gacha',
-  'games',
-  'legal-holds',
-  'ai',
-  'agent-requests',
-  'branding',
-  'egress',
-  'endpoint-backoff-policy',
-  'donation-key-failure-policy',
-  'management-operations',
-];
 function readFilter(params: URLSearchParams): Filter {
   const filter: Filter = {};
   for (const field of filterFields) {
@@ -104,14 +63,6 @@ function readFilter(params: URLSearchParams): Filter {
     } else filter[field] = value;
   }
   return filter;
-}
-function timeFilterDraft(value?: number) {
-  return createTimeDraft(value ? Math.floor(value / 1000) : null, 'second');
-}
-function timeFilterMillis(draft: TimeDraft, original?: number) {
-  if (draft.text === draft.originalText && !draft.invalidInput) return original ?? null;
-  const instant = timeDraftValue(draft);
-  return typeof instant === 'number' ? instant * 1000 : instant;
 }
 function OutcomeBadge({ outcome }: { outcome: string }) {
   const { t } = useTranslation();
@@ -132,6 +83,7 @@ function OutcomeBadge({ outcome }: { outcome: string }) {
   );
 }
 function targetLink(kind: string, id: string | undefined) {
+  if (kind === 'credit_fund') return '/credit-fund';
   if (!id) return undefined;
   if (/^[1-9]\d{0,18}$/.test(id)) {
     if (kind === 'user') return '/users?user=' + id;
@@ -224,192 +176,6 @@ function ActionTitle({
   );
 }
 
-function textFields(filter: Filter): Record<string, string> {
-  return Object.fromEntries(
-    filterFields
-      .filter((key) => key !== 'time_from' && key !== 'time_to')
-      .map((key) => [key, filter[key] ?? '']),
-  );
-}
-function Filters({
-  filter,
-  onApply,
-  onDraftChange,
-}: {
-  filter: Filter;
-  onApply: (value: Filter) => void;
-  onDraftChange: (dirty: boolean) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const [draft, setDraft] = useState<Record<string, string>>(() => textFields(filter));
-  const [from, setFrom] = useState(() => timeFilterDraft(filter.time_from));
-  const [to, setTo] = useState(() => timeFilterDraft(filter.time_to));
-  const textSeed = JSON.stringify(
-    filterFields
-      .filter((key) => !['source', 'outcome', 'domain'].includes(key))
-      .map((key) => filter[key]),
-  );
-  const [seededFor, setSeededFor] = useState(textSeed);
-  const [invalidRange, setInvalidRange] = useState(false);
-  if (seededFor !== textSeed) {
-    setSeededFor(textSeed);
-    setInvalidRange(false);
-    setDraft(textFields(filter));
-    setFrom(timeFilterDraft(filter.time_from));
-    setTo(timeFilterDraft(filter.time_to));
-  }
-  const hasDraft =
-    from.invalidInput ||
-    to.invalidInput ||
-    timeFilterMillis(from, filter.time_from) !== (filter.time_from ?? null) ||
-    timeFilterMillis(to, filter.time_to) !== (filter.time_to ?? null) ||
-    filterFields.some(
-      (key) =>
-        !['time_from', 'time_to', 'source', 'outcome', 'domain', 'group_key'].includes(key) &&
-        (draft[key] ?? '').trim() !== (filter[key] ?? ''),
-    );
-  useEffect(() => onDraftChange(Boolean(hasDraft)), [hasDraft, onDraftChange]);
-  const field = (name: string, type = 'text') => (
-    <Field label={t(`admin.managementHistory.fields.${name}`)} key={name}>
-      {(props) => (
-        <input
-          {...props}
-          type={type}
-          list={name === 'action' || name === 'target_kind' ? `history-options-${name}` : undefined}
-          value={draft[name] ?? ''}
-          onChange={(event) => setDraft((old) => ({ ...old, [name]: event.target.value }))}
-        />
-      )}
-    </Field>
-  );
-  const select = (name: string, values: string[], labelGroup: string) => (
-    <Field label={t(`admin.managementHistory.fields.${name}`)} key={name}>
-      {(props) => (
-        <select
-          {...props}
-          value={filter[name as keyof Filter] ?? ''}
-          onChange={(event) => {
-            onApply({ ...filter, [name]: event.target.value || undefined });
-          }}
-        >
-          <option value="">{t('admin.managementHistory.all')}</option>
-          {values.map((value) => (
-            <option key={value} value={value}>
-              {t(`admin.managementHistory.${labelGroup}.${value}`, { defaultValue: value })}
-            </option>
-          ))}
-        </select>
-      )}
-    </Field>
-  );
-  return (
-    <>
-      <FilterBar
-        ariaLabel={t('admin.managementHistory.fields.search')}
-        activeCount={
-          filterFields.filter((key) => filter[key] !== undefined && filter[key] !== '').length
-        }
-        onReset={() => {
-          setDraft({});
-          setFrom(timeFilterDraft());
-          setTo(timeFilterDraft());
-          setInvalidRange(false);
-          onApply({});
-        }}
-        onSubmit={() => {
-          const next: Filter = {};
-          for (const key of filterFields) {
-            if (key === 'group_key') continue;
-            if (key === 'time_from' || key === 'time_to') {
-              const value = timeFilterMillis(key === 'time_from' ? from : to, filter[key]);
-              if (value === undefined) {
-                setInvalidRange(true);
-                return;
-              }
-              if (value !== null) next[key] = value;
-              continue;
-            }
-            const value = ['source', 'outcome', 'domain'].includes(key)
-              ? filter[key]
-              : draft[key]?.trim();
-            if (!value) continue;
-            next[key] = value;
-          }
-          if (next.time_from && next.time_to && next.time_from >= next.time_to) {
-            setInvalidRange(true);
-            return;
-          }
-          setInvalidRange(false);
-          onApply(next);
-        }}
-        search={
-          <>
-            <Field label={t('admin.managementHistory.fields.search')}>
-              {(props) => (
-                <input
-                  {...props}
-                  type="search"
-                  placeholder={t('admin.managementHistory.searchHelp')}
-                  value={draft.search ?? ''}
-                  onChange={(event) => setDraft((old) => ({ ...old, search: event.target.value }))}
-                />
-              )}
-            </Field>
-            {select('source', sources, 'sources')}
-            {select('outcome', outcomes, 'outcomes')}
-            {select('domain', domains, 'domains')}
-          </>
-        }
-        secondary={
-          <>
-            <TimeInput
-              label={t('admin.managementHistory.fields.time_from')}
-              station="admin"
-              showZoneHint={false}
-              draft={from}
-              onChange={setFrom}
-            />
-            <TimeInput
-              label={t('admin.managementHistory.fields.time_to')}
-              station="admin"
-              showZoneHint={false}
-              draft={to}
-              onChange={setTo}
-            />
-            <div className="nb-field--span">
-              <TimeContextNotice station="admin" />
-            </div>
-            {field('actor_id')}
-            {field('authorizer_id')}
-            {field('action')}
-            {field('target_kind')}
-            {field('target_id')}
-            <datalist id="history-options-action">
-              {Object.entries(actionTitles).map(([id, label]) => (
-                <option
-                  key={id}
-                  value={id.split('/').at(-1)}
-                  label={i18n.language.startsWith('zh') ? label.zh : label.en}
-                />
-              ))}
-            </datalist>
-            <datalist id="history-options-target_kind">
-              {['user', 'donation', 'donation_key', 'model', 'report', 'alert'].map((kind) => (
-                <option key={kind} value={kind} />
-              ))}
-            </datalist>
-            {field('event_id')}
-            <p className="management-history__filter-help nb-small nb-muted">
-              {t('admin.managementHistory.filterHelp')}
-            </p>
-          </>
-        }
-      />
-      {invalidRange ? <Note tone="warn">{t('admin.managementHistory.invalidRange')}</Note> : null}
-    </>
-  );
-}
-
 export function ManagementHistory({ account }: { account: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -429,11 +195,12 @@ export function ManagementHistory({ account }: { account: string }) {
   const detailPosition = useRef<HTMLDivElement>(null);
   const progressPosition = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (selected) detailPosition.current?.focus();
+    if (selected && detailPosition.current)
+      detailPosition.current.scrollIntoView?.({ block: 'start' });
   }, [selected]);
   useEffect(() => {
-    if (job) progressPosition.current?.focus();
-  }, [job]);
+    if (job && !selected) progressPosition.current?.focus();
+  }, [job, selected]);
   const snapshot = useRef<{ scope: string; id: string } | null>(null);
   const pager = useUrlPagePager({
     station: 'admin',
@@ -463,6 +230,7 @@ export function ManagementHistory({ account }: { account: string }) {
   const update = (key: string, value: string) =>
     setParams((old) => {
       const next = new URLSearchParams(old);
+      if (key === 'mh_job' && value) next.delete('mh_detail');
       if (value) next.set(key, value);
       else next.delete(key);
       return next;
@@ -506,6 +274,17 @@ export function ManagementHistory({ account }: { account: string }) {
     snapshot.current = null;
     await client.invalidateQueries({ queryKey: [...root, 'list'] });
   };
+  const operations =
+    query.data?.view === 'operations' && !query.isPlaceholderData && !query.error
+      ? query.data.operations
+      : [];
+  const current = operations.findIndex((row) => row.id === selected);
+  const hasNeighbors = current >= 0 && operations.length > 1;
+  const backToGroup = filter.group_key ? (
+    <Button variant="secondary" size="sm" onClick={() => changeView('groups')}>
+      {t('admin.managementHistory.backToGroups')}
+    </Button>
+  ) : null;
   const columns = [
     {
       key: 'action',
@@ -585,14 +364,34 @@ export function ManagementHistory({ account }: { account: string }) {
       />
       <Panel>
         <PanelBody>
-          <Filters filter={filter} onApply={apply} onDraftChange={setUnapplied} />
+          <HistoryFilters filter={filter} onApply={apply} onDraftChange={setUnapplied} />
         </PanelBody>
       </Panel>
       <Panel>
-        <PanelHead
-          title={t('admin.managementHistory.records')}
-          description={t('admin.managementHistory.groupHelp')}
-          actions={
+        <PanelBody>
+          <div
+            className="management-history__toolbar"
+            role="group"
+            aria-label={t('admin.managementHistory.records')}
+          >
+            <Tabs
+              label={t('admin.managementHistory.view')}
+              value={query.data?.view ?? view}
+              onChange={changeView}
+              tabs={[
+                {
+                  value: 'groups',
+                  id: 'management-history-tab-groups',
+                  label: t('admin.managementHistory.groups'),
+                },
+                {
+                  value: 'operations',
+                  id: 'management-history-tab-operations',
+                  label: t('admin.managementHistory.individual'),
+                },
+              ]}
+              panelId="management-history-results"
+            />
             <Button
               variant="secondary"
               size="sm"
@@ -601,27 +400,12 @@ export function ManagementHistory({ account }: { account: string }) {
             >
               {t('common.refresh')}
             </Button>
-          }
-        />
-        <PanelBody>
-          <Tabs
-            label={t('admin.managementHistory.view')}
-            value={query.data?.view ?? view}
-            onChange={changeView}
-            tabs={[
-              {
-                value: 'groups',
-                id: 'management-history-tab-groups',
-                label: t('admin.managementHistory.groups'),
-              },
-              {
-                value: 'operations',
-                id: 'management-history-tab-operations',
-                label: t('admin.managementHistory.individual'),
-              },
-            ]}
-            panelId="management-history-results"
-          />
+          </div>
+          {(query.data?.view ?? view) === 'groups' && (
+            <p className="nb-muted nb-small management-history__group-help">
+              {t('admin.managementHistory.groupHelp')}
+            </p>
+          )}
           <div
             className="nb-tab-content"
             role="tabpanel"
@@ -631,10 +415,7 @@ export function ManagementHistory({ account }: { account: string }) {
           >
             {filter.group_key ? (
               <Note>
-                {t('admin.managementHistory.selectedGroup')}{' '}
-                <Button variant="ghost" size="sm" onClick={() => changeView('groups')}>
-                  {t('admin.managementHistory.backToGroups')}
-                </Button>
+                {t('admin.managementHistory.selectedGroup')} {!selected && backToGroup}
               </Note>
             ) : null}
             <QueryFeedback query={query} />
@@ -726,17 +507,51 @@ export function ManagementHistory({ account }: { account: string }) {
           </div>
         </PanelBody>
       </Panel>
-      {selected ? (
-        <div tabIndex={-1} ref={detailPosition}>
-          <OperationDetail
-            key={selected}
-            id={selected}
-            account={account}
-            onClose={() => update('mh_detail', '')}
-            onJob={(value) => update('mh_job', value)}
-          />
-        </div>
-      ) : null}
+      {selected && (
+        <Sheet
+          open
+          size="lg"
+          title={t('admin.managementHistory.detailTitle', { id: selected })}
+          onClose={() => update('mh_detail', '')}
+          closeLabel={t('admin.managementHistory.closeDetails')}
+          footer={
+            backToGroup || hasNeighbors ? (
+              <>
+                {backToGroup}
+                {hasNeighbors && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={current === 0}
+                      onClick={() => update('mh_detail', operations[current - 1].id)}
+                    >
+                      {t('common.logAdjacentPrevious')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={current === operations.length - 1}
+                      onClick={() => update('mh_detail', operations[current + 1].id)}
+                    >
+                      {t('common.logAdjacentNext')}
+                    </Button>
+                  </>
+                )}
+              </>
+            ) : undefined
+          }
+        >
+          <div className="management-history__detail" ref={detailPosition}>
+            <OperationDetail
+              key={selected}
+              id={selected}
+              account={account}
+              onJob={(value) => update('mh_job', value)}
+            />
+          </div>
+        </Sheet>
+      )}
       <CleanupPanel
         key={filterKey}
         account={account}
@@ -761,12 +576,10 @@ export function ManagementHistory({ account }: { account: string }) {
 function OperationDetail({
   id,
   account,
-  onClose,
   onJob,
 }: {
   id: string;
   account: string;
-  onClose: () => void;
   onJob: (value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -787,33 +600,46 @@ function OperationDetail({
     retry: false,
   });
   return (
-    <Panel>
-      <PanelHead title={t('admin.managementHistory.detailTitle', { id })} />
-      <PanelBody>
-        <div className="nb-actions">
-          <Button variant="secondary" onClick={onClose}>
-            {t('admin.managementHistory.closeDetails')}
-          </Button>
-        </div>
-        {detail.isPending ? (
-          <LoadingState />
-        ) : detail.error ? (
-          <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
-        ) : (
-          <div className="nb-stack">
-            <p>
-              <ActionTitle {...detail.data} /> · <OutcomeBadge outcome={detail.data.outcome} />
-            </p>
-            <p>
-              <Executor value={detail.data} /> · <AgentTime value={detail.data.created_at} />
-            </p>
+    <>
+      {detail.isPending ? (
+        <LoadingState />
+      ) : detail.error ? (
+        <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
+      ) : (
+        <div className="management-history__overview">
+          <div className="management-history__subject">
+            <ActionTitle {...detail.data} />
+            <OutcomeBadge outcome={detail.data.outcome} />
+          </div>
+          <div className="management-history__byline nb-small">
+            <Executor value={detail.data} />
+            <span>
+              {t(`admin.managementHistory.sources.${detail.data.source}`, {
+                defaultValue: detail.data.source,
+              })}
+            </span>
+            <AgentTime value={detail.data.created_at} />
+          </div>
+          <CountDetails value={detail.data} />
+          {detail.data.code && (
+            <div className="nb-small">
+              {t('admin.managementHistory.resultCode')} · {detail.data.code}
+            </div>
+          )}
+          {detail.data.correlation_kind === 'cleanup_job' && detail.data.correlation_id && (
+            <div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onJob(detail.data.correlation_id!)}
+              >
+                {t('admin.managementHistory.cleanupProgress')}
+              </Button>
+            </div>
+          )}
+          <details className="management-history__references">
+            <summary>{t('admin.managementHistory.identifiers')}</summary>
             <dl className="management-history__facts">
-              <dt>{t('admin.managementHistory.fields.source')}</dt>
-              <dd>
-                {t(`admin.managementHistory.sources.${detail.data.source}`, {
-                  defaultValue: detail.data.source,
-                })}
-              </dd>
               <dt>{t('admin.managementHistory.fields.event_id')}</dt>
               <dd>{detail.data.event_id}</dd>
               <dt>{t('admin.managementHistory.fields.domain')}</dt>
@@ -831,97 +657,99 @@ function OperationDetail({
                   <dt>{t('admin.managementHistory.related')}</dt>
                   <dd>
                     {detail.data.correlation_kind} · {detail.data.correlation_id}{' '}
-                    {detail.data.correlation_kind === 'cleanup_job' ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onJob(detail.data.correlation_id!)}
-                      >
-                        {t('admin.managementHistory.cleanupProgress')}
-                      </Button>
-                    ) : null}
                   </dd>
                 </>
               ) : null}
-              {detail.data.code ? (
-                <>
-                  <dt>{t('admin.managementHistory.resultCode')}</dt>
-                  <dd>{detail.data.code}</dd>
-                </>
-              ) : null}
             </dl>
-            <CountDetails value={detail.data} />
-          </div>
-        )}
-        <QueryFeedback query={items} />
-        {items.isPending ? (
-          <LoadingState />
-        ) : items.error ? (
-          <ErrorState error={items.error} onRetry={() => void items.refetch()} />
-        ) : (
-          <>
-            {items.data.items.length ? (
-              <FeatureCopy catalog={snapshotCopy}>
-                <DataTable
-                  caption={t('admin.managementHistory.targets')}
-                  rows={items.data.items}
-                  rowKey={(item) => item.ordinal}
-                  columns={[
-                    {
-                      key: 'target',
-                      header: t('admin.managementHistory.target'),
-                      cell: 'title',
-                      render: (item) => (
+          </details>
+        </div>
+      )}
+      <QueryFeedback query={items} />
+      {items.isPending ? (
+        <LoadingState />
+      ) : items.error ? (
+        <ErrorState error={items.error} onRetry={() => void items.refetch()} />
+      ) : (
+        <>
+          {items.data.items.length ? (
+            <FeatureCopy catalog={snapshotCopy}>
+              <DataTable
+                caption={t('admin.managementHistory.targets')}
+                rows={items.data.items}
+                rowKey={(item) => item.ordinal}
+                columns={[
+                  {
+                    key: 'target',
+                    header: t('admin.managementHistory.target'),
+                    cell: 'title',
+                    render: (item) => {
+                      const target = targetLink(item.target_kind, item.target_id);
+                      const fund = item.target_kind === 'credit_fund';
+                      const entry = fund && historyReceipt(item, detail.data?.created_at, account);
+                      const label = fund
+                        ? t('admin.creditFund.title')
+                        : item.target_name || item.target_id || '—';
+                      const hint = fund
+                        ? item.target_id !== '1' && item.target_id
+                        : item.target_kind +
+                          (item.target_name && item.target_id ? ' · ' + item.target_id : '');
+                      return (
                         <span>
-                          {targetLink(item.target_kind, item.target_id) ? (
-                            <Link to={targetLink(item.target_kind, item.target_id)!}>
-                              {item.target_name || item.target_id}
-                            </Link>
-                          ) : (
-                            item.target_name || item.target_id || '—'
+                          {target ? <Link to={target}>{label}</Link> : label}
+                          {hint && (
+                            <small className="nb-muted management-history__target-kind">
+                              {hint}
+                            </small>
                           )}
-                          <small className="nb-muted management-history__target-kind">
-                            {item.target_kind}{' '}
-                            {item.target_name && item.target_id ? ' · ' + item.target_id : ''}
-                          </small>
+                          {entry && (
+                            <Link className="management-history__entry" {...entry}>
+                              {t('admin.creditFund.entry')} →
+                            </Link>
+                          )}
                         </span>
-                      ),
+                      );
                     },
-                    {
-                      key: 'outcome',
-                      header: t('admin.managementHistory.fields.outcome'),
-                      cell: 'status',
-                      render: (item) => <OutcomeBadge outcome={item.outcome} />,
-                    },
-                    {
-                      key: 'code',
-                      header: t('admin.managementHistory.resultCode'),
-                      cell: 'meta',
-                      render: (item) => <span>{item.code || '—'}</span>,
-                    },
-                    {
-                      key: 'changes',
-                      header: t('admin.managementHistory.changedFields'),
-                      cell: 'meta',
-                      render: (item) => <SnapshotChanges item={item} />,
-                    },
-                  ]}
-                />
-              </FeatureCopy>
-            ) : (
-              <p className="nb-muted">{t('admin.managementHistory.noTargets')}</p>
-            )}
-            <PagePagination
-              metadata={pageMetadata(items.data)}
-              requestedPage={pager.page}
-              busy={items.isFetching}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </>
-        )}
-      </PanelBody>
-    </Panel>
+                  },
+                  {
+                    key: 'outcome',
+                    header: t('admin.managementHistory.fields.outcome'),
+                    cell: 'status',
+                    render: (item) => (
+                      <span className="management-history__outcome">
+                        <OutcomeBadge outcome={item.outcome} />
+                        {item.code && (
+                          <small>
+                            <span className="nb-sr">
+                              {t('admin.managementHistory.resultCode')}{' '}
+                            </span>
+                            {item.code}
+                          </small>
+                        )}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'changes',
+                    header: t('admin.managementHistory.changedFields'),
+                    cell: 'meta',
+                    render: (item) => <SnapshotChanges item={item} />,
+                  },
+                ]}
+              />
+            </FeatureCopy>
+          ) : (
+            <p className="nb-muted">{t('admin.managementHistory.noTargets')}</p>
+          )}
+          <PagePagination
+            metadata={pageMetadata(items.data)}
+            requestedPage={pager.page}
+            busy={items.isFetching}
+            onPageChange={pager.setPage}
+            onPageSizeChange={pager.setPageSize}
+          />
+        </>
+      )}
+    </>
   );
 }
 

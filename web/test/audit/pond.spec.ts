@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
+import { multiplyCredits } from '../../src/user/games/common/strict';
 
 type Cookie = { Name: string; Value: string };
 type Fixture = {
@@ -106,10 +107,24 @@ test('real pond batch return recovers a lost response and keeps single receipts 
     expect(enabled.status(), await enabled.text()).toBe(200);
     await privacy(false);
     const before = await myCount();
+    const offers = await api(user, origin, '/api/games');
+    expect(offers.status()).toBe(200);
+    const { fishing } = (await offers.json()) as { fishing: { bait_prices: { worm: string } } };
+    const batchPrice = multiplyCredits(fishing.bait_prices.worm, 10);
+    for (const quote of [{}, { expected_price: '0' }]) {
+      const declined = await api(user, origin, '/api/games/fishing/batches', 'POST', {
+        bait: 'worm',
+        count: 10,
+        ...quote,
+      });
+      expect(declined.status()).toBe(409);
+      expect(await declined.json()).toMatchObject({ error: { code: 'refresh_required' } });
+    }
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const started = await api(user, origin, '/api/games/fishing/batches', 'POST', {
         bait: 'worm',
         count: 10,
+        expected_price: batchPrice,
       });
       expect([200, 202]).toContain(started.status());
       let settled: Batch | undefined;
@@ -167,7 +182,11 @@ test('real pond batch return recovers a lost response and keeps single receipts 
       .click();
     expect((await changedPrivacy).status()).toBe(200);
     await expect(item.getByRole('button', { name: 'Return to pond', exact: true })).toBeEnabled();
-    await expect(page.getByText(/The signature stays/)).toHaveCount(1);
+    await expect(
+      page.getByText(
+        /Discord name and avatar from when you returned it, even if you go anonymous later/,
+      ),
+    ).toBeVisible();
     await expect(page).toHaveURL(origin + '/games/fishing');
     const resource = `/api/games/fishing/batches/${batch!.batch_id}/return`;
     const candidates = batch!.outcomes.filter(
@@ -197,7 +216,8 @@ test('real pond batch return recovers a lost response and keeps single receipts 
     const batchAction = page.locator('.fishing-pond-batch-return');
     await expect(batchAction.getByRole('button')).toBeEnabled();
     await batchAction.getByRole('button').click();
-    await expect(batchAction).toContainText('Retry this batch to recover');
+    await expect(batchAction).toContainText('No confirmation yet. Retry this batch.');
+    await expect(batchAction.getByRole('button', { name: 'Retry this batch' })).toBeEnabled();
     await expect(item.getByRole('button', { name: 'Return to pond', exact: true })).toBeEnabled();
     expect(await myCount()).toBe(before + junkCount);
     for (const width of [1440, 390, 320]) {

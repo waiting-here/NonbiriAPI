@@ -14,6 +14,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
+	"github.com/waiting-here/NonbiriAPI/internal/discordgate"
 	"github.com/waiting-here/NonbiriAPI/internal/elevation"
 	"github.com/waiting-here/NonbiriAPI/internal/host"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
@@ -102,7 +103,7 @@ func newRuntimeFixture(t *testing.T, configure func(*RuntimeConfig)) *runtimeFix
 		_ = vault.Close()
 		t.Fatalf("open db: %v", err)
 	}
-	for key, value := range map[string]string{"maintenance_mode": "0", "registration_open": "1", "discord_guild_id": "guild-1", "discord_role_id": "role-1"} {
+	for key, value := range map[string]string{"maintenance_mode": "0", "registration_open": "1", discordgate.ConfigKey: discordgate.Single("guild-1", "role-1")} {
 		if _, err := store.DB().Exec(`UPDATE site_config SET value=?,updated_at=? WHERE key=?`, value, authTestNow, key); err != nil {
 			t.Fatalf("configure %s: %v", key, err)
 		}
@@ -198,4 +199,14 @@ func loginUser(t *testing.T, f *runtimeFixture, code, target string) *http.Cooki
 		t.Fatalf("callback status=%d body=%s", callback.Code, callback.Body.String())
 	}
 	return responseCookie(t, callback, UserSessionCookieName)
+}
+
+func singleGuildProof(t *testing.T, member GuildMember) *discordMembership {
+	t.Helper()
+	raw := discordgate.Single("guild-1", "role-1")
+	p, err := discordgate.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &discordMembership{raw: raw, policy: p, profiles: map[string]GuildMember{"guild-1": member}, members: map[string]discordgate.Member{"guild-1": {Present: true, Roles: member.Roles}}}
 }

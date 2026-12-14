@@ -35,12 +35,13 @@ export function Artwork({
       setHighResolution(
         surface.getBoundingClientRect().width * (window.devicePixelRatio || 1) > 1024,
       );
-    const observer = new ResizeObserver(measure);
-    observer.observe(surface);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(surface);
     window.addEventListener('resize', measure);
     measure();
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
   }, [allowed, animated, card.id, card.rarity]);
@@ -90,6 +91,7 @@ export function Artwork({
       )}
       {allowed && animated && isRare(card.rarity) && (
         <canvas
+          key={card.id}
           ref={canvas}
           width="768"
           height="1152"

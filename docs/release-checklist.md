@@ -21,10 +21,10 @@ has passed.
 ## Stable candidate
 
 - Play a free companion match from each game and replay a completed game from the player's seat. Verify blind setup, simultaneous choices, returning to an active game, the 20-second execution deadline after queueing and pinned program versions. Check personal and global history permissions and account export/deletion.
-- Check restart cancellation and original-source refunds for unfinished games and waiting entries, including repeated starts. Preserve committed results and Whale Haven visits, wages and offline production. Test the optional Linux upload component under its documented limits when included in the candidate.
+- Check restart cancellation, original-source refunds and reservation release for each affected game, including repeated starts. A normal restart keeps sealed Blue Whale voyages. Separately verify the [schema 64 settlement](database-upgrades.md#schema-changes) for both playing and sealed voyages. Preserve committed results and Whale Haven visits, wages and offline production. Test the optional Linux upload component under its documented limits when included in the candidate.
 
-- Validate fresh/exact-current v1.5.1 schema 63 startup and the registered offline
-  conversions from each released database layout used by v1.3.10 through v1.5.0. Check fresh/converted target equality,
+- Validate fresh/exact-current v1.6.0 schema 64 startup and the registered offline
+  conversions from each released database layout used by v1.3.10 through v1.5.1. Check fresh/converted target equality,
   rollback/cancellation, re-entry and upgrade-then-start. Verify older, newer,
   unknown and incomplete storage is rejected by the service before migration,
   repair, checkpoint or recovery writes. Check descriptor source coverage and
@@ -32,7 +32,7 @@ has passed.
   Preserve current-schema validation and business recovery. Check that
   endpoint-key and charity-model deletion use indexes for their referencing
   history tables and preserve cascading behavior.
-  Preserve credentials, operator settings, legal overrides, balances, game saves,
+  Preserve credentials, operator settings, legal overrides, balances, compatible game saves,
   activities and receipts. Rehearse the v1.3.12 bridge for earlier registered
   sources. [Database upgrades](database-upgrades.md)
 - Keep content-only catalog/template/period edits free of DDL and preserve administrator
@@ -52,17 +52,26 @@ has passed.
   association observations, per-model quota limits and usage, and Whale Haven
   balances, adopted home, foraging and feeding state, and currency movements.
   Verify owner isolation and the browser download of
-  `nonbiriapi-account-export-v42.json`. Check model/user deletion, late completions
+  `nonbiriapi-account-export-v43.json`. Check model/user deletion, late completions
   and the zero/default/positive idle-lifetime cases across all five session header formats.
 - Verify total and recurring quota limits at both key and model scope. Check
   usage and outstanding reservations after conversion, and settle a dispatched
   request under its captured rules. Cover matching model bindings and independent
   models on the same key.
+- With [Discord follow-up checks](discord-access.md) enabled, narrow a rule
+  without signing in again. Compare the stored decision, export, non-exempt
+  counts and background access. Try an idle account, an event arriving
+  during a rename and a newly excluded role that has never been queried.
+  Return all referenced servers to sign-in only and check that evidence clears.
 - Check Google model quota waits across matching bindings, independent models
   and credential versions. Exercise expiry, release and valid retry-header
   precedence. Open logs by exact request ID and verify role-scoped streak
   changes, wait details and disablement triggers across attempt pages.
-- Confirm Whale Haven and cash-out start closed on fresh and upgraded storage.
+- Verify that Whale Haven and cash-out start closed on fresh installs and
+  upgrades from schema 54. For schemas 55, 56, 59, 62 and 63, compare both
+  switches with the source. Test enabled settings, an explicit zero cut and
+  a custom daily limit. Read a previous settings revision as well as the
+  latest one. Check the new search defaults of 75% and 16 open homes.
   With two accounts, check consent, visit and wage settlement, social caps and
   closure. Verify whole-lot exchange, all three cuts, daily and wallet caps,
   reward grants before adoption or while closed, and permitted resource editing.
@@ -152,9 +161,11 @@ has passed.
    rehearse changed storage behavior on a consistent copy, close admission, stop,
    take one complete recovery snapshot, explicitly invoke the matching offline
    upgrader if required, clean deprecated environment keys and start the target once.
-4. Verify local identity/readiness, then both public stations and changed pages
-   alongside about 60 seconds of observation. After reopening, preserve newly
-   accepted data; never automatically overwrite it with an old snapshot.
+4. Verify local identity and readiness, then both public stations and changed
+   pages alongside about 60 seconds of observation. Check the deployment tool's
+   [recovery boundary](database-upgrades.md#recovery-after-an-interruption).
+   Preserve the target once the cutover is committed or reopening is recorded
+   or attempted, even if public checks fail.
 5. Remove completed validation copies and duplicate artifacts. Retain the two
    latest eligible ordinary recovery sets and any independently required sets.
    Record the deployed revision, artifact checksum, checks and recovery references.

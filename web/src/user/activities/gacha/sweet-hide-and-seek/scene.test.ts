@@ -8,6 +8,7 @@ vi.mock('./environment', () => ({
 
 let imageMode: 'load' | 'pending' | 'fail-half';
 let images: MockImage[];
+let textureLimit: number;
 let imageSize: [number, number];
 class MockImage {
   onload: (() => void) | null = null;
@@ -40,6 +41,7 @@ let lose: ReturnType<typeof vi.fn>;
 const cleanups: (() => void)[] = [];
 beforeEach(() => {
   imageMode = 'load';
+  textureLimit = 8192;
   imageSize = [2560, 3840];
   images = [];
   uploads = [];
@@ -113,6 +115,7 @@ beforeEach(() => {
   ].forEach((name) => {
     api[name] = vi.fn();
   });
+  api.getParameter = vi.fn(() => textureLimit);
   api.getShaderParameter = vi.fn(() => true);
   api.getProgramParameter = vi.fn(() => true);
   api.getAttribLocation = vi.fn(() => 0);
@@ -139,6 +142,17 @@ afterEach(() => {
   cleanups.splice(0).forEach((dispose) => dispose());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('fits the wide portrait to the device texture limit without stretching it', async () => {
+  textureLimit = 4096;
+  imageSize = [4480, 3840];
+  const scene = await createSweetScene(document.createElement('canvas'), 's-chatgpt', {
+    characterOnly: true,
+    highResolution: true,
+  });
+  cleanups.push(scene.dispose);
+  expect(uploads[0]).toEqual({ width: 4096, height: 3511 });
 });
 
 it('uploads independent material plates and a cropped eye atlas, then releases every allocation', async () => {

@@ -16,6 +16,7 @@ import {
   mockRoleSession,
   tabTo,
 } from './support';
+import { expectCharityModelSettings } from './charity-model-settings';
 import { expect, test } from './test';
 
 const backendCatalogCore = JSON.parse(
@@ -608,7 +609,7 @@ test('reachable admin settings consumes the bilingual catalog and rejects a 345-
     .filter({ has: page.getByLabel('RPM auto-ban duration') })
     .locator('summary')
     .click();
-  await expect(page.getByText('Human-readable duration: 1h 1m 1s')).toBeVisible();
+  await expect(page.getByText('Equivalent to 1h 1m 1s')).toBeVisible();
   await expect(page.getByLabel('Check-in credit threshold')).toHaveValue('9000000000000');
   for (const width of [900, 1280, 1920]) {
     await page.setViewportSize({ width, height: 1080 });
@@ -914,12 +915,10 @@ test('reachable admin charity edits flatten policy with keyboard input at 390px'
   await expect(modelRow).toBeVisible();
   await modelRow.getByRole('button', { name: 'Manage' }).click();
   await page.getByRole('tab', { name: 'Model settings & pricing' }).click();
-  const editor = page.locator('.card').filter({
-    has: page.getByRole('heading', { name: '[公益]provider/charity-model' }),
-  });
+  const editor = await expectCharityModelSettings(page, currentCharityModel.full_name);
   await editor.getByText('Advanced request settings', { exact: true }).click();
   const flatten = editor.getByRole('switch', {
-    name: 'Experimental: flatten tool calls (chat only)',
+    name: 'Convert tool calls to plain text (experimental, chat only)',
   });
   await flatten.focus();
   await page.keyboard.press('Space');

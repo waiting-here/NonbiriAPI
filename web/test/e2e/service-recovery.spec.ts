@@ -36,16 +36,17 @@ for (const width of [1440, 390]) {
     await expect(
       sheet.getByRole('button', { name: services.addAndFetch, exact: true }),
     ).toBeDisabled();
-    const advanced = sheet.locator('summary').filter({ hasText: services.advancedSetup });
     await expect(sheet.getByRole('combobox', { name: c.protocol, exact: true })).toBeVisible();
     const discovery = sheet.locator('summary').filter({ hasText: c.discoveryOptional });
-    await advanced.click();
     await expect(discovery).toBeVisible();
-    await advanced.click();
-    await expect(discovery).toBeHidden();
+    const fetchModels = sheet.getByRole('checkbox', { name: workflow.discoverModels, exact: true });
+    await discovery.click();
+    await expect(fetchModels).toBeVisible();
+    await discovery.click();
+    await expect(fetchModels).toBeHidden();
     await sheet.getByRole('heading', { name: c.addEntry, exact: true }).focus();
     await page.keyboard.press('Shift+Tab');
-    await expect(advanced).toBeFocused();
+    await expect(discovery).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(sheet.getByRole('button', { name: c.close, exact: true })).toBeFocused();
 

@@ -8,8 +8,9 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.5.1/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
 )
 
 const (
@@ -130,7 +131,7 @@ func TestLegacyCheckpointsPreserveEncounterAndResume(t *testing.T) {
 				t.Fatal("rollback changed the original cast", err)
 			}
 			migrateFixtureLake(t, f)
-			canonical, err := rules.EncodeCast(state)
+			canonical, err := storedcheckpoint.Encode(state)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,4 +162,23 @@ func TestLegacyCheckpointsPreserveEncounterAndResume(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Build a released checkpoint before testing the explicit offline converter.
+// Never treat the bytes written by the target service as a historical source.
+func releaseCheckpoint(t *testing.T, f *fixture, id string) []byte {
+	t.Helper()
+	var raw []byte
+	if err := f.database.QueryRow("SELECT snapshot FROM lake_notes_casts WHERE id=?", id).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	state, err := storedcheckpoint.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := rules.EncodeCast(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return old
 }

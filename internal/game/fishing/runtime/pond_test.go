@@ -31,7 +31,7 @@ func pondCatch(t *testing.T, f *gameFixture, userID int64, key int, species ...u
 		f.random.values = append(f.random.values, 0, value)
 	}
 	f.random.mu.Unlock()
-	result, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: len(species), IdempotencyKey: validTestKey(key)})
+	result, pending, err := f.service.StartFishing(context.Background(), quotedStart(userID, "worm", len(species), validTestKey(key)))
 	if err != nil || pending != nil || result == nil {
 		t.Fatalf("pond catch: result=%#v pending=%#v err=%v", result, pending, err)
 	}
@@ -78,15 +78,15 @@ func TestPondReturnAuthorityFryAndNaturalReplay(t *testing.T) {
 	if released.ReturnState != "released" || f.scalar(`SELECT item_count FROM game_fishing_pond_queue_state WHERE id=1`) != 1 || f.scalar(`SELECT item_count FROM game_fishing_pond_totals WHERE user_id=? AND board='cleanup'`, owner) != 1 {
 		t.Fatal("fry entered queue/count")
 	}
-	legacy, pending, err := f.service.startLegacy(context.Background(), StartInput{UserID: owner, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(902)})
-	if err != nil || pending != nil || legacy == nil || legacy.Outcomes[0].Pond != nil {
+	legacy, err := f.service.settle(t.Context(), f.oldPaidCast(owner), owner, f.clock.Load(), true)
+	if err != nil || legacy == nil || legacy.RulesVersion != 1 || len(legacy.Outcomes) != 1 || legacy.Outcomes[0].Pond != nil {
 		t.Fatalf("legacy: %#v %v", legacy, err)
 	}
 	if _, err = f.service.ReturnPondOutcome(context.Background(), owner, legacy.BatchID, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("legacy return: %v", err)
 	}
 	f.service.beforeSettlement = func(string) error { return errInjected }
-	_, waiting, err := f.service.StartFishing(context.Background(), StartInput{UserID: other, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(903)})
+	_, waiting, err := f.service.StartFishing(context.Background(), quotedStart(other, "worm", 1, validTestKey(903)))
 	if err != nil || waiting == nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestPondFIFOIndependentBaseDrawsAndReplay(t *testing.T) {
 	if f.scalar(`SELECT COUNT(*) FROM game_fishing_outcomes WHERE batch_id=? AND species_key='fry'`, catch.BatchID) != 10 || f.scalar(`SELECT item_count FROM game_fishing_pond_totals WHERE user_id=? AND board='cleanup'`, receiver) != 3 || f.scalar(`SELECT item_count FROM game_fishing_pond_queue_state WHERE id=1`) != 0 {
 		t.Fatal("base changed, actual gift not counted, or queue not consumed")
 	}
-	replay, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: receiver, Bait: "worm", Count: 10, IdempotencyKey: validTestKey(911)})
+	replay, pending, err := f.service.StartFishing(context.Background(), quotedStart(receiver, "worm", 10, validTestKey(911)))
 	if err != nil || pending != nil || !replay.IdempotentReplay || !reflect.DeepEqual(replay.Outcomes, catch.Outcomes) || random.callCount() != 3 {
 		t.Fatalf("replay=%#v err=%v", replay, err)
 	}
@@ -162,7 +162,7 @@ func TestPondSettlementRollbackDoesNotLoseQueueOrCount(t *testing.T) {
 	if _, err := f.database.Exec(`CREATE TRIGGER pond_fail_terminal BEFORE UPDATE OF state ON game_fishing_batches WHEN NEW.state='committed' BEGIN SELECT RAISE(ABORT,'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	_, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: receiver, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(921)})
+	_, pending, err := f.service.StartFishing(context.Background(), quotedStart(receiver, "worm", 1, validTestKey(921)))
 	if err != nil || pending == nil {
 		t.Fatalf("rollback: %#v %v", pending, err)
 	}
@@ -220,7 +220,7 @@ func TestPondConcurrentReturnsAndConsumptionExactlyOnce(t *testing.T) {
 	users := []int64{f.seedUser("consumer-one", fixtureFunding), f.seedUser("consumer-two", fixtureFunding)}
 	ids := make([]string, 0, 2)
 	for index, user := range users {
-		_, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(931 + index)})
+		_, pending, err := f.service.StartFishing(context.Background(), quotedStart(user, "worm", 1, validTestKey(931+index)))
 		if err != nil || pending == nil {
 			t.Fatal(err)
 		}
@@ -293,6 +293,25 @@ func TestPondExportDeletionRetentionAndWindowBoundaries(t *testing.T) {
 	if err != nil || len(ownerExport.PondQueue) != 1 || ownerExport.PondQueue[0].SpeciesKey != "seaweed" || ownerExport.PondQueue[0].Identity.DisplayName != "private-donor-label" {
 		t.Fatalf("own queue export=%#v %v", ownerExport.PondQueue, err)
 	}
+	// Inspect the retained gift after donor deletion, while its batch is visible.
+	tx, err = f.database.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.service.Lifecycle().PrepareDeleteTx(context.Background(), tx, donor, f.clock.Load()); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := f.service.FishingState(context.Background(), receiver)
+	if err != nil || state.Unrevealed == nil || state.Unrevealed.Outcomes[0].Pond.Gift.Kind != "anonymous" || state.Unrevealed.Outcomes[0].SpeciesKey != "boot" {
+		t.Fatalf("deleted gift=%#v err=%v", state, err)
+	}
+	if f.scalar(`SELECT item_count FROM game_fishing_pond_queue_state WHERE id=1`) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_counts WHERE user_id=?`, donor) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_totals WHERE user_id=?`, donor) != 0 {
+		t.Fatal("donor deletion left data")
+	}
 	for _, test := range []struct {
 		offset       int64
 		period, want string
@@ -312,24 +331,8 @@ func TestPondExportDeletionRetentionAndWindowBoundaries(t *testing.T) {
 			t.Fatalf("offset%d period%s count=%s", test.offset, test.period, got)
 		}
 	}
-	// Delete before retention to inspect another user's retained gift snapshot.
-	tx, err = f.database.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = f.service.Lifecycle().PrepareDeleteTx(context.Background(), tx, donor, f.clock.Load()); err != nil {
-		tx.Rollback()
-		t.Fatal(err)
-	}
-	if err = tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	state, err := f.service.FishingState(context.Background(), receiver)
-	if err != nil || state.Unrevealed.Outcomes[0].Pond.Gift.Kind != "anonymous" || state.Unrevealed.Outcomes[0].SpeciesKey != "boot" {
-		t.Fatalf("deleted gift=%#v err=%v", state, err)
-	}
-	if f.scalar(`SELECT item_count FROM game_fishing_pond_queue_state WHERE id=1`) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_counts WHERE user_id=?`, donor) != 0 || f.scalar(`SELECT COUNT(*) FROM game_fishing_pond_totals WHERE user_id=?`, donor) != 0 {
-		t.Fatal("donor deletion left data")
+	if state, err := f.service.FishingState(t.Context(), receiver); err != nil || state.Unrevealed != nil {
+		t.Fatalf("expired gift after donor deletion: %#v err=%v", state, err)
 	}
 	for pass := 0; pass < 10; pass++ {
 		retained, err := f.service.Lifecycle().Retain(context.Background(), f.clock.Load(), 1, time.Now().Add(time.Second))
@@ -420,7 +423,7 @@ func TestPondCurrentPreferencesAndPreUpgradePending(t *testing.T) {
 	}
 	pondReturn(t, f, user, catch, 0)
 	f.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(961)})
+	_, pending, err := f.service.StartFishing(context.Background(), quotedStart(user, "worm", 1, validTestKey(961)))
 	if err != nil || pending == nil {
 		t.Fatal(err)
 	}
@@ -463,7 +466,7 @@ func TestPondReturnRollbackAndDonorDeletionRace(t *testing.T) {
 	}
 	pondReturn(t, f, donor, donation, 0)
 	f.service.beforeSettlement = func(string) error { return errInjected }
-	_, pending, err := f.service.StartFishing(context.Background(), StartInput{UserID: receiver, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(991)})
+	_, pending, err := f.service.StartFishing(context.Background(), quotedStart(receiver, "worm", 1, validTestKey(991)))
 	if err != nil || pending == nil {
 		t.Fatal(err)
 	}

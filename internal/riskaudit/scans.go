@@ -206,7 +206,7 @@ func (r *Repository) CreateScan(ctx context.Context, actor Actor, input ScanInpu
 		input.ScanKind = "client_hits"
 	}
 	if input.ScanKind != "client_hits" && input.ScanKind != "users" && input.ScanKind != "shared_ips" && input.ScanKind != "user_ips" ||
-		(input.Signal != "" && input.Signal != "rpm" && input.Signal != "concurrency") ||
+		!validUserSignal(input.Signal) ||
 		(input.ScanKind != "users" && input.Signal != "") ||
 		(input.ScanKind != "client_hits" && input.Model != "") ||
 		input.UserID < 0 || (input.UserID != 0 && input.ScanKind != "user_ips") {
@@ -404,20 +404,23 @@ func (r *Repository) GetScan(ctx context.Context, actor Actor, id string) (Clien
 }
 
 func (r *Repository) RecentScans(ctx context.Context, actor Actor) ([]ClientScan, error) {
-	return r.recentScans(ctx, actor, 10)
+	return r.recentScans(ctx, actor, 10, true)
 }
 
 func (r *Repository) RecentTasks(ctx context.Context, actor Actor) ([]ClientScan, error) {
-	return r.recentScans(ctx, actor, MaxRetainedScans)
+	return r.recentScans(ctx, actor, MaxRetainedScans, false)
 }
 
-func (r *Repository) recentScans(ctx context.Context, actor Actor, limit int) ([]ClientScan, error) {
+func (r *Repository) recentScans(ctx context.Context, actor Actor, limit int, clientOnly bool) ([]ClientScan, error) {
 	tx, err := r.begin(ctx, actor, false)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT `+scanMetaColumns+` FROM risk_client_scans WHERE user_id=? AND admin=? AND expires_at>? AND reason<>'permission_changed' ORDER BY created_at DESC,id DESC LIMIT ?`, actor.UserID, actor.Admin, r.now().Unix(), limit)
+	rows, err := tx.QueryContext(ctx, `SELECT `+scanMetaColumns+` FROM risk_client_scans
+		WHERE user_id=? AND admin=? AND expires_at>? AND reason<>'permission_changed'
+		AND (NOT ? OR kind='client_hits')
+		ORDER BY created_at DESC,id DESC LIMIT ?`, actor.UserID, actor.Admin, r.now().Unix(), clientOnly, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -434,6 +437,10 @@ func (r *Repository) recentScans(ctx context.Context, actor Actor, limit int) ([
 }
 
 func (r *Repository) CancelScan(ctx context.Context, actor Actor, id string) (ClientScan, error) {
+	return r.cancelScan(ctx, actor, id, false)
+}
+
+func (r *Repository) cancelScan(ctx context.Context, actor Actor, id string, clientOnly bool) (ClientScan, error) {
 	tx, err := r.begin(ctx, actor, true)
 	if err != nil {
 		return ClientScan{}, err
@@ -442,6 +449,9 @@ func (r *Repository) CancelScan(ctx context.Context, actor Actor, id string) (Cl
 	out, err := r.ownedScan(ctx, tx, actor, id, false)
 	if err != nil {
 		return out, err
+	}
+	if clientOnly && out.ScanKind != "client_hits" {
+		return ClientScan{}, ErrInvalid
 	}
 	outcome := managementlog.NoChange
 	if out.State == "queued" || out.State == "running" {

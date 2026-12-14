@@ -305,6 +305,22 @@ for (const locale of ['en', 'zh'] as const)
           locale === 'zh' ? 'zh-CN' : 'en',
         );
         await assertViewportContract(page);
+        const status = page.locator('.debug-v2-status');
+        await expect(status.locator('.nb-stat')).toHaveCount(3);
+        expect(
+          await status
+            .locator('.nb-stat')
+            .evaluateAll((cells) =>
+              cells.every((cell) => cell.scrollWidth <= cell.clientWidth + 1),
+            ),
+        ).toBe(true);
+        if (process.env.NONBIRI_VISUAL_DIR)
+          await status.screenshot({
+            path: resolve(
+              process.env.NONBIRI_VISUAL_DIR,
+              `debug-status-${locale}-${theme}-${width}.png`,
+            ),
+          });
         if (process.env.NONBIRI_VISUAL_DIR)
           await trace.screenshot({
             path: resolve(
@@ -390,7 +406,9 @@ test('Debug route starts dry, replaces, confirms live, and stops without retaini
     has: page.getByRole('heading', { name: 'Connection and mode' }),
   });
   await expect(connection.getByText('Connected', { exact: true })).toBeVisible();
-  await expect(connection.getByText('Preview (Dry, not sent)', { exact: true })).toBeVisible();
+  await expect(
+    connection.getByText('Preview (Dry, no provider call)', { exact: true }),
+  ).toBeVisible();
   await revealTraceMarker(page, /Raw request body/);
   await expect(page.getByText(SESSION_ONE)).toHaveCount(0);
   expect(fixture.modeWrites).toEqual([]);
@@ -408,17 +426,19 @@ test('Debug route starts dry, replaces, confirms live, and stops without retaini
   await expect(page.getByText(SESSION_ONE)).toHaveCount(0);
   await expect.poll(() => fixture.eventConnections).toBe(2);
   await expect(connection.getByText('Connected', { exact: true })).toBeVisible();
-  await expect(connection.getByText('Preview (Dry, not sent)', { exact: true })).toBeVisible();
+  await expect(
+    connection.getByText('Preview (Dry, no provider call)', { exact: true }),
+  ).toBeVisible();
 
   const live = page.getByRole('button', { name: 'Enable live mode' });
   await live.focus();
   await page.keyboard.press('Space');
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toBeVisible();
-  const confirm = dialog.getByRole('button', { name: 'Enable live' });
+  const confirm = dialog.getByRole('button', { name: 'Send live requests' });
   await confirm.focus();
   await page.keyboard.press('Enter');
-  await expect(connection.getByText('Real send (Live)', { exact: true })).toBeVisible();
+  await expect(connection.getByText('Send to provider (Live)', { exact: true })).toBeVisible();
   expect(fixture.modeWrites).toContainEqual({
     mode: 'live',
     expected_revision: '1',
@@ -455,7 +475,9 @@ test('Debug reconnect accepts a fresh bounded snapshot after stream closure', as
   await revealTraceMarker(page, /Raw request body/);
   await expect.poll(() => fixture.eventLastIDs.length).toBeGreaterThanOrEqual(2);
   expect(fixture.eventLastIDs[0]).toBe('');
-  await expect(connection.getByText('Preview (Dry, not sent)', { exact: true })).toBeVisible();
+  await expect(
+    connection.getByText('Preview (Dry, no provider call)', { exact: true }),
+  ).toBeVisible();
 
   await confirmSessionAction(page, 'Stop session', 'Stop session');
   await expect(page.getByRole('heading', { name: 'No active Debug session' })).toBeVisible();
@@ -484,8 +506,8 @@ test('Debug gap and truncated-event recovery stays visibly safe in Chinese dark 
     has: page.getByRole('heading', { name: '连接与模式' }),
   });
   await expect(connection.getByText('已连接', { exact: true })).toBeVisible();
-  await expect(connection.getByText(/实时更新出现中断：更新记录已清除/)).toBeVisible();
-  await expect(connection.getByText('预览（Dry，不发送）', { exact: true })).toBeVisible();
+  await expect(connection.getByText(/实时更新中断（更新记录已清除）/)).toBeVisible();
+  await expect(connection.getByText('预览（Dry，不发往服务商）', { exact: true })).toBeVisible();
   expect(await page.locator('html').getAttribute('lang')).toBe('zh-CN');
   expect(await page.locator('html').getAttribute('data-theme')).toBe('dark');
 
@@ -522,7 +544,9 @@ test('Debug mismatched SSE event requires explicit safe recovery without browser
     has: page.getByRole('heading', { name: 'Connection and mode' }),
   });
   await expect(connection.getByText('Connected', { exact: true })).toBeVisible();
-  await expect(connection.getByText('Preview (Dry, not sent)', { exact: true })).toBeVisible();
+  await expect(
+    connection.getByText('Preview (Dry, no provider call)', { exact: true }),
+  ).toBeVisible();
   await expect.poll(() => fixture.eventConnections).toBeGreaterThanOrEqual(2);
   await confirmSessionAction(page, 'Stop session', 'Stop session');
   await expect(page.getByRole('heading', { name: 'No active Debug session' })).toBeVisible();

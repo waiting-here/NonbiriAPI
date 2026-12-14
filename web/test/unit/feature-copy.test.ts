@@ -22,7 +22,11 @@ it('keeps the original navigation and ordinary station copy, with long features 
       ...full,
       user: {
         ...full.user,
-        legal: { ...legal, privacy: { nav: privacy.nav }, terms: { nav: terms.nav } },
+        legal: {
+          ...legal,
+          privacy: { nav: privacy.nav, title: privacy.title },
+          terms: { nav: terms.nav, title: terms.title },
+        },
       },
     });
   }
@@ -65,13 +69,15 @@ it('shares a pending feature request, preserves both core and new copy, and load
   expect(fetcher).toHaveBeenCalledTimes(1);
   release();
   await Promise.all([first, again]);
-  expect(instance.t('user.legal.privacy.title')).toBe(fullEn.user.legal.privacy.title);
+  expect(instance.t('user.legal.privacy.operatorTitle')).toBe(
+    fullEn.user.legal.privacy.operatorTitle,
+  );
   expect(instance.t('user.legal.terms.nav')).toBe(fullEn.user.legal.terms.nav);
   off();
   await prepareLanguage(instance, 'zh');
   expect(fetcher).toHaveBeenCalledTimes(2);
-  expect(instance.getResource('zh', 'translation', 'user.legal.privacy.title')).toBe(
-    fullZh.user.legal.privacy.title,
+  expect(instance.getResource('zh', 'translation', 'user.legal.privacy.operatorTitle')).toBe(
+    fullZh.user.legal.privacy.operatorTitle,
   );
   second();
   instance.removeResourceBundle('zh', 'translation');
@@ -98,6 +104,8 @@ it('retries failed or malformed responses without losing the current navigation 
     fullEn.user.legal.privacy.nav,
   );
   await loadFeature(instance, privacyCopy, 'en');
-  expect(instance.t('user.legal.privacy.title')).toBe(fullEn.user.legal.privacy.title);
+  expect(instance.t('user.legal.privacy.operatorTitle')).toBe(
+    fullEn.user.legal.privacy.operatorTitle,
+  );
   expect(fetcher).toHaveBeenCalledTimes(3);
 });

@@ -9,7 +9,7 @@ import {
   noteManagementSessionSuccess,
 } from '@shared/charityManagement';
 import { economyKeys } from './queries';
-import { DonationResourcePicker } from './DonationResourcePicker';
+import { DonationResourcePicker, resolvePreselectedDonationChoice } from './DonationResourcePicker';
 import type { EndpointKeyChoice } from './types';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../../test/unit/support';
 
@@ -292,6 +292,21 @@ afterEach(() => {
 });
 
 describe('DonationResourcePicker', () => {
+  it('resolves an off-page key by ID and respects its current eligibility', async () => {
+    installPickerServer((url) => {
+      if (url.pathname === '/api/endpoints/1') return jsonResponse(endpointWire('1'));
+      if (url.pathname === '/api/endpoints/1/keys/51') return jsonResponse(keyWire('1', '51'));
+      if (url.pathname === '/api/endpoints/1/keys/52')
+        return jsonResponse(keyWire('1', '52', 'already_donated'));
+      throw new Error('Unexpected picker request ' + url.pathname);
+    });
+    await expect(resolvePreselectedDonationChoice('1', '51')).resolves.toMatchObject({
+      key: { id: '51', endpointId: '1', credentialId: '51' },
+      eligibility: 'eligible',
+    });
+    await expect(resolvePreselectedDonationChoice('1', '52')).resolves.toBeNull();
+  });
+
   it('reads an empty endpoint source without pagination controls', async () => {
     const fetchMock = installPickerServer((url) => {
       if (url.pathname === '/api/endpoints' && url.search === '?page=1&page_size=20') {
@@ -667,7 +682,7 @@ describe('DonationResourcePicker', () => {
     fireEvent.change(endpointSearch, { target: { value: overLimit } });
     expect(endpointSearch).toHaveValue(overLimit);
     await rendered.user.click(screen.getByRole('button', { name: 'Search' }));
-    expect(screen.getByText(/at most 128 Unicode characters/i)).toBeVisible();
+    expect(screen.getByText(/up to 128 characters and 512 UTF-8 bytes/i)).toBeVisible();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

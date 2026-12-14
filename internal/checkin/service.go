@@ -266,7 +266,11 @@ func (service *Service) CheckinForAsset(ctx context.Context, userID int64, asset
 	if err := recordCheckinActivity(ctx, tx, userID, day.activityDay, now, source.table); err != nil {
 		return Result{}, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "checkin", Fresh: true}); err != nil {
+	participation := useractivity.CheckIn
+	if asset == ledger.Game {
+		participation = useractivity.GameCheckIn
+	}
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: participation, Fresh: true}); err != nil {
 		return Result{}, err
 	}
 	if err := freezeTimezone(ctx, tx, now); err != nil {

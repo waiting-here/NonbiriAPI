@@ -100,10 +100,10 @@ test('owner, admin and steward release cooldowns and show consistent station tim
       await page.goto(origin + path);
       const health = page.getByRole('region', { name: 'Service health', exact: true }).first();
       const controls = page.locator('.donation-key-use-controls').first();
-      await expect(health).toContainText('10 consecutive failures');
+      await expect(health).toContainText('Consecutive failures (10)');
       await controls.getByRole('button', { name: 'Release rate limit', exact: true }).click();
       await expect(health).not.toContainText('Rate limit wait until');
-      await expect(health).toContainText('10 consecutive failures');
+      await expect(health).toContainText('Consecutive failures (10)');
       await expect(health).toContainText('Paused after consecutive failures');
 
       const { until } = await control(page, 'health');
@@ -121,7 +121,7 @@ test('owner, admin and steward release cooldowns and show consistent station tim
       await controls.getByRole('button', { name: 'Reset eligible uses', exact: true }).click();
       await expect(controls).toContainText('Rate-limit wait retained until ' + expected);
       await expect(controls).toContainText('Smart backoff retained until ' + expected);
-      await expect(health).not.toContainText('10 consecutive failures');
+      await expect(health).not.toContainText('Consecutive failures (10)');
       await expect(health).toContainText('Rate limit wait until ' + expected);
       await screenshots(page, controls.locator('..'), 'health-' + role);
       await controls.getByRole('button', { name: 'Release rate limit', exact: true }).click();
@@ -229,7 +229,7 @@ test('admin configures sparse periods and the seventh independent sign-in automa
         first.getByRole('button', { name: complete ? 'Period complete' : 'Signed in today' }),
       ).toBeDisabled();
       if (complete) {
-        await expect(first).toContainText('You’ve received all sign-in rewards for this period.');
+        await expect(first).toContainText('You’ve collected every reward in this event!');
       }
       const other = user.page.getByRole('region', { name: 'A steady little streak', exact: true });
       await expect(other.getByRole('button', { name: 'Sign in today' })).toBeEnabled();

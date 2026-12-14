@@ -117,12 +117,10 @@ test('date filters fit their fields across desktop and narrow containers', async
         }, theme);
         for (const width of [1440, 768, 390]) {
           await page.setViewportSize({ width, height: 900 });
-          const more = page.locator('.nb-filter__more');
-          if (await more.locator('summary').isVisible()) {
-            if (!(await more.evaluate((element) => (element as HTMLDetailsElement).open))) {
-              await more.locator('summary').click();
-            }
-          }
+          const closed = page
+            .locator('.nb-filter details:not([open])')
+            .filter({ has: page.locator('input[type="datetime-local"]') });
+          if (await closed.count()) await closed.locator(':scope > summary').click();
           await dates.first().scrollIntoViewIfNeeded();
           for (const date of await dates.all()) {
             await expect(date).toBeVisible();
@@ -424,7 +422,7 @@ test('administrator follows retained request identity through deletion history a
   try {
     const page = await context.newPage();
     await page.goto(state.admin_url + '/logs?request_id=' + state.management.request_ids[0]);
-    const dialog = page.locator('.inspection-dock, .nb-sheet:has(.log-detail-content)');
+    const dialog = page.locator('.nb-sheet:has(.log-detail-content)');
     await expect(dialog).toContainText('Original account: ' + state.management.old_user_id);
     await expect(dialog).toContainText('Original account deleted');
     const history = dialog.getByRole('link', { name: 'View deletion history' });
@@ -444,13 +442,27 @@ test('administrator follows retained request identity through deletion history a
     await expect(
       page.getByRole('heading', { name: 'Discord ID: ' + state.management.history_discord_id }),
     ).toBeVisible();
-    await expect(
-      page.getByRole('link', { name: 'View original requests in this window' }).first(),
-    ).toHaveAttribute('href', /user_id=/);
+    const logs = page.getByRole('link', { name: 'View original requests in this window' }).first();
+    await expect(logs).toHaveAttribute('href', /user_id=/);
     await page.screenshot({
       path: info.outputPath('historical-window-desktop.png'),
       fullPage: true,
     });
+    // A narrow action column can stack every word vertically without overflowing the table.
+    for (const width of [1024, 768, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect
+        .poll(() =>
+          logs.evaluate((link) => {
+            const table = link.closest('.nb-table-wrap')!;
+            const range = document.createRange();
+            range.selectNodeContents(link);
+            const lines = new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top)));
+            return table.scrollWidth <= table.clientWidth + 1 && lines.size > 0 && lines.size <= 2;
+          }),
+        )
+        .toBe(true);
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({
       path: info.outputPath('historical-window-narrow.png'),
@@ -1070,15 +1082,14 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
         });
         const created = ownerPage.waitForResponse(
           (response) =>
-            new URL(response.url()).pathname === '/api/endpoints' &&
+            new URL(response.url()).pathname === '/api/connections/setup' &&
             response.request().method() === 'POST',
         );
         await submitService(panel);
         const response = await created;
         expect(response.status()).toBe(201);
         expect(response.request().postDataJSON()).toMatchObject({
-          connector_type: connectorType,
-          base_url: baseURL,
+          endpoint: { connector_type: connectorType, base_url: baseURL },
         });
         const saved = await readService(ownerPage, 'Synthetic Gateway v4');
         endpoint = saved.endpoint;

@@ -118,9 +118,9 @@ describe('compact binding write recovery', () => {
     const view = await renderWithProviders(<Harness />, { station: 'admin' });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
     await view.user.click(await screen.findByRole('checkbox', { name: 'Candidate model' }));
-    await view.user.click(screen.getByRole('button', { name: 'Add 1 connections' }));
+    await view.user.click(screen.getByRole('button', { name: 'Add 1 connection' }));
     const retry = await screen.findByRole('button', { name: 'Retry the original action' });
-    expect(screen.getByRole('button', { name: 'Add 1 connections' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add 1 connection' })).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: 'Candidate model' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Candidate model' })).toBeDisabled();
     await view.user.click(retry);
@@ -172,15 +172,15 @@ describe('compact binding write recovery', () => {
         binding_revision: revision,
       }),
     );
-    await view.user.click(screen.getByRole('button', { name: 'Add 1 connections' }));
+    await view.user.click(screen.getByRole('button', { name: 'Add 1 connection' }));
     const reread = await screen.findByRole('button', { name: 'Refresh and keep selections' });
     expect(revisions).toEqual(['1']);
     expect(screen.getByRole('checkbox', { name: 'Candidate model' })).toBeChecked();
     await view.user.click(reread);
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Add 1 connections' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: 'Add 1 connection' })).toBeEnabled(),
     );
-    await view.user.click(screen.getByRole('button', { name: 'Add 1 connections' }));
+    await view.user.click(screen.getByRole('button', { name: 'Add 1 connection' }));
     await screen.findByText('Connections saved.');
     expect(revisions).toEqual(['1', '2']);
   });
@@ -206,7 +206,7 @@ describe('compact binding write recovery', () => {
     const view = await renderWithProviders(<Harness />, { station: 'admin' });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
     await view.user.click(await screen.findByRole('checkbox', { name: 'Candidate model' }));
-    await view.user.click(screen.getByRole('button', { name: 'Add 1 connections' }));
+    await view.user.click(screen.getByRole('button', { name: 'Add 1 connection' }));
     const retry = await screen.findByRole('button', { name: 'Retry' });
     await screen.findByText('Connections saved.');
     expect(screen.getByRole('button', { name: 'Add 0 connections' })).toBeDisabled();

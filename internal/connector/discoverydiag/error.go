@@ -2,6 +2,7 @@
 package discoverydiag
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -12,6 +13,20 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 )
+
+var ErrReported = errors.New("upstream model discovery returned an error")
+
+// ReportsError checks the top-level error next to a catalog. Several
+// compatible services include an empty list on failure, even with HTTP 200.
+// A disabled flag, zero code or empty message reports no error.
+func ReportsError(raw []byte) bool {
+	switch string(bytes.TrimSpace(raw)) {
+	case "", "null", "false", "0", `""`:
+		return false
+	default:
+		return true
+	}
+}
 
 // RequestError describes only typed causes. Error strings can contain credentials,
 // endpoint addresses or certificate contents and must never enter this diagnostic.

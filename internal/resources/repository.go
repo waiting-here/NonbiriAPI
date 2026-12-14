@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"io"
 	"reflect"
 	"strconv"
@@ -263,6 +264,13 @@ func beginControlMutation(ctx context.Context, tx *sql.Tx, userID int64, input C
 	}
 	if err != nil {
 		return idempotency.Decision{}, fmt.Errorf("resources: accept control mutation: %w", err)
+	}
+	// Only the winning mutation can commit this observation. A failed
+	// write rolls back the receipt and the participation bit together.
+	if decision.Kind == idempotency.Proceed {
+		if err = useractivity.ObserveTx(ctx, tx, userID, now, useractivity.PersonalSetup); err != nil {
+			return idempotency.Decision{}, err
+		}
 	}
 	return decision, nil
 }

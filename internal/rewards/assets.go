@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/gacha"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes"
@@ -109,6 +110,19 @@ func validateRewards(items []rewardasset.Item) error {
 	}
 	return nil
 }
+
+func creditAmount(item rewardasset.Item) (ledger.Amount, error) {
+	quantity, err := decimal(item.Quantity, assetByID[item.Asset].Precision, false)
+	if err != nil || quantity.Sign() <= 0 {
+		return ledger.Amount{}, ErrInvalid
+	}
+	milli := quantity.Mul(quantity, big.NewRat(1000, 1))
+	if !milli.IsInt() || milli.Num().Cmp(big.NewInt(db.MaxMoneyMilli)) > 0 {
+		return ledger.Amount{}, ErrInvalid
+	}
+	return ledger.AmountFromBig(milli.Num())
+}
+
 func grant(ctx context.Context, tx *sql.Tx, user, actor, at int64, title string, items []rewardasset.Item, reason, sourceID string) ([]rewardasset.Result, error) {
 	out := []rewardasset.Result{}
 	for _, item := range items {
@@ -127,16 +141,7 @@ func grant(ctx context.Context, tx *sql.Tx, user, actor, at int64, title string,
 			if e != nil {
 				return nil, e
 			}
-			external, e := ledger.CodedAssetAccount(ctx, tx, "external", asset)
-			if e != nil {
-				return nil, e
-			}
-			quantity, e := decimal(item.Quantity, assetByID[item.Asset].Precision, false)
-			if e != nil {
-				return nil, e
-			}
-			milli := new(big.Rat).Mul(quantity, big.NewRat(1000, 1))
-			amount, e := ledger.AmountFromBig(milli.Num())
+			amount, e := creditAmount(item)
 			if e != nil {
 				return nil, e
 			}
@@ -144,11 +149,7 @@ func grant(ctx context.Context, tx *sql.Tx, user, actor, at int64, title string,
 			if e != nil {
 				return nil, e
 			}
-			plan, e := ledger.NewRewardGrant(ledger.Meta{OperationID: id, ActorUserID: actor, CreatedAt: at}, wallet.ID, external.ID, asset, amount, title)
-			if e != nil {
-				return nil, e
-			}
-			_, err = ledger.Apply(ctx, tx, plan)
+			err = creditfund.GrantTx(ctx, tx, ledger.Meta{OperationID: id, ActorUserID: actor, CreatedAt: at}, wallet.ID, asset, amount, title, reason, sourceID)
 			r = rewardasset.Result{Item: item, Granted: item.Quantity}
 		}
 		if err != nil {

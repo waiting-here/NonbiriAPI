@@ -16,6 +16,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 	"github.com/waiting-here/NonbiriAPI/internal/limitedactivities"
 	"github.com/waiting-here/NonbiriAPI/internal/rewards"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven"
 )
 
@@ -49,6 +50,14 @@ func (a *activityRuntime) ExportGovernance(ctx context.Context, tx *sql.Tx, r li
 	if err != nil {
 		return out, activityExportError(err)
 	}
+	days, err := useractivity.ParticipationTx(ctx, tx, r.UserID, a.now().Unix())
+	if err != nil {
+		return out, activityExportError(err)
+	}
+	out.Inactivity.Participation = make([]lifecycle.ParticipationDayExport, 0, len(days))
+	for _, item := range days {
+		out.Inactivity.Participation = append(out.Inactivity.Participation, lifecycle.ParticipationDayExport(item))
+	}
 	if e := policy.Activity; e != nil {
 		out.Inactivity.Activity = &lifecycle.ActiveStateExport{
 			ObservationStartedAt: e.ObservationStartedAt, LastActiveAt: e.LastActiveAt, ActivitySeq: e.ActivitySeq,
@@ -62,7 +71,7 @@ func (a *activityRuntime) ExportGovernance(ctx context.Context, tx *sql.Tx, r li
 			Action: e.Action, GeneralMilli: e.GeneralMilli, GameMilli: e.GameMilli, OperationID: e.OperationID, CreatedAt: e.CreatedAt,
 		})
 	}
-	lake, err := a.lake.ExportUserTx(ctx, tx, r.UserID, r.Limit)
+	lake, err := a.lake.ExportUserTx(ctx, tx, r.UserID, r.DecisionNow, r.Limit)
 	if err != nil {
 		return out, activityExportError(err)
 	}
@@ -196,44 +205,27 @@ func (a *activityRuntime) RecoverBeforeListener(ctx context.Context, _ int64, li
 	return r, err
 }
 
-func (a *activityRuntime) Retain(ctx context.Context, _ int64, limit int, deadline time.Time) (lifecycle.WorkResult, error) {
-	now := a.now().Unix()
-	p, err := a.inactivity.Retain(ctx, now, limit, deadline, nil)
-	r := lifecycle.WorkResult{Processed: p.Processed, More: p.More}
-	if err != nil {
-		return r, err
-	}
+// These independent jobs each get the lifecycle coordinator's full batch budget.
+type activityRetention func(context.Context, int64, int, time.Time) (lifecycle.WorkResult, error)
+
+func (run activityRetention) Retain(ctx context.Context, now int64, limit int, deadline time.Time) (lifecycle.WorkResult, error) {
+	return run(ctx, now, limit, deadline)
+}
+
+func (a *activityRuntime) retainInactivity(ctx context.Context, now int64, limit int, deadline time.Time) (lifecycle.WorkResult, error) {
+	result, err := a.inactivity.Retain(ctx, now, limit, deadline, nil)
+	return lifecycle.WorkResult{Processed: result.Processed, More: result.More}, err
+}
+
+func (a *activityRuntime) retainImages(ctx context.Context, now int64, limit int, deadline time.Time) (lifecycle.WorkResult, error) {
 	budget := min(time.Until(deadline), lifecycle.WorkerBudget)
-	if r.Processed == limit || budget <= 0 {
-		if r.Processed == 0 {
-			return r, context.DeadlineExceeded
-		}
-		r.More = true
-		return r, nil
+	if budget <= 0 {
+		return lifecycle.WorkResult{}, context.DeadlineExceeded
 	}
-	i, err := a.images.Retain(ctx, now, limit-r.Processed, budget)
-	r.Processed += i.Processed
-	r.More = r.More || i.More
-	if err != nil {
-		return r, err
-	}
-	budget = min(time.Until(deadline), lifecycle.WorkerBudget)
-	if r.Processed == limit || budget <= 0 {
-		r.More = true
-		return r, nil
-	}
-	lake, err := a.lakeHost.RetainModule(ctx, game.LakeNotesID, now, limit-r.Processed, deadline)
-	r.Processed += lake.Processed
-	r.More = r.More || lake.More
-	if err != nil {
-		return r, err
-	}
-	if r.Processed == limit || time.Until(deadline) <= 0 {
-		r.More = true
-		return r, nil
-	}
-	cards, err := a.gacha.Retain(ctx, now, limit-r.Processed, deadline)
-	r.Processed += cards.Processed
-	r.More = r.More || cards.More
-	return r, err
+	return a.images.Retain(ctx, now, limit, budget)
+}
+
+func (a *activityRuntime) retainLakeNotes(ctx context.Context, now int64, limit int, deadline time.Time) (lifecycle.WorkResult, error) {
+	result, err := a.lakeHost.RetainModule(ctx, game.LakeNotesID, now, limit, deadline)
+	return lifecycle.WorkResult{Processed: result.Processed, More: result.More}, err
 }

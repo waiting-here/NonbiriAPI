@@ -22,6 +22,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/strictjson"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/assets"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules"
@@ -93,7 +94,7 @@ func writeFailure(w http.ResponseWriter, err error) {
 		p = e
 		status = 400
 		switch p.code {
-		case "conflict", "insufficient_balance":
+		case "conflict":
 			status = 409
 		case "feature_disabled":
 			status = 403
@@ -107,7 +108,13 @@ func writeFailure(w http.ResponseWriter, err error) {
 		p = &problem{"forbidden", "当前账号无法执行此操作。"}
 		status = 403
 	case errors.Is(err, ledger.ErrInsufficientBalance):
-		p = &problem{"insufficient_balance", "游戏积分不足，请调整购买数量。"}
+		language := httperr.Language(w)
+		w.Header().Set("Content-Language", language)
+		message := "Your available game and general credits do not cover this purchase. Reduce the quantity or add credits."
+		if language == "zh" {
+			message = "可用的游戏积分和通用积分合计不足，请减少购买份数或补充积分。"
+		}
+		p = &problem{"insufficient_balance", message}
 		status = 409
 	case errors.Is(err, assets.ErrCapacity):
 		p = &problem{"resource_limit", "代币余额已到上限。"}
@@ -219,7 +226,7 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 		}
 		hash = sha256.Sum256(append([]byte(route+"\n"), packed...))
 		var previous []byte
-		err = tx.QueryRowContext(ctx, "SELECT request_hash,operation_id FROM whale_haven_receipts WHERE user_id=? AND key_hash=? AND created_at>?", id, kh[:], w.now/1000-idempotency.ReplayWindowSeconds).Scan(&previous, &operation)
+		err = tx.QueryRowContext(ctx, "SELECT request_hash,operation_id FROM whale_haven_receipts WHERE user_id=? AND key_hash=? AND created_at>?", id, kh[:], receiptCutoff(w.now)).Scan(&previous, &operation)
 		if err == nil {
 			if !bytes.Equal(hash[:], previous) {
 				return nil, conflict("此操作号已用于另一项操作。")
@@ -306,6 +313,9 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	if err = useractivity.ObserveTx(ctx, tx, id, w.now/1000, useractivity.WhaleHaven); err != nil {
+		return nil, err
+	}
 	if err = db.FreezeSiteTimezoneTx(ctx, tx, w.now/1000); err != nil {
 		return nil, err
 	}
@@ -316,7 +326,7 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 	if err = w.save(reason, operation); err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM whale_haven_receipts WHERE user_id=? AND created_at<=?", id, w.now/1000-idempotency.ReplayWindowSeconds)
+	_, err = tx.ExecContext(ctx, "DELETE FROM whale_haven_receipts WHERE user_id=? AND key_hash=? AND created_at<=?", id, kh[:], receiptCutoff(w.now))
 	if err != nil {
 		return nil, err
 	}
@@ -380,13 +390,8 @@ func (s *Service) apply(w *world, r *resident, a actionRequest, op string) error
 	if err != nil {
 		return invalid(err.Error())
 	}
-	if result.GameCostMilli > 0 {
-		if err = purchase(w, r, op, ledger.Game, result.GameCostMilli); err != nil {
-			return err
-		}
-	}
-	if result.GeneralCostMilli > 0 {
-		if err = purchase(w, r, op, ledger.General, result.GeneralCostMilli); err != nil {
+	if result.FeedCostMilli > 0 {
+		if err = purchase(w, r, op, result.FeedCostMilli); err != nil {
 			return err
 		}
 	}

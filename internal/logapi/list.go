@@ -9,16 +9,21 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
+// Charity receipts keep the final caller charge, including discounts and fines.
+// Ledger detail can expire earlier because it is dated at request acceptance.
+// Use the ledger for personal calls and logs retained without a receipt.
 const commonListColumns = `l.id,l.logical_request_id,l.route_kind,l.caller_result_class,
 l.caller_status,l.caller_error_code,l.started_at,l.completed_at,
 l.uncached_input_tokens,l.cache_write_input_tokens,l.cache_read_input_tokens,l.output_tokens,
 l.usage_unknown,l.usage_total_mismatch,l.attempt_count,
-COALESCE((SELECT ce.delta_mag
+CASE WHEN cr.user_charge_milli IS NOT NULL THEN nbi_u128(cr.user_charge_milli)
+ELSE COALESCE((SELECT ce.delta_mag
  FROM credit_operations co JOIN credit_entries ce ON ce.operation_id=co.id
  WHERE co.source_type='logical_request' AND co.source_id=l.logical_request_id
    AND co.kind IN ('forward_settle','charity_settle')
    AND ce.account_kind_snapshot='platform' AND ce.delta_sign=1
- ORDER BY co.ledger_seq DESC,ce.line_no ASC LIMIT 1),zeroblob(16)),l.rejection_stage,l.rejection_reason,l.request_method,l.request_path,l.requested_streaming,l.automatic_actions,l.usage_details,CASE WHEN l.rejection_stage IS NOT NULL OR
+ ORDER BY co.ledger_seq DESC,ce.line_no ASC LIMIT 1),zeroblob(16)) END,
+l.rejection_stage,l.rejection_reason,l.request_method,l.request_path,l.requested_streaming,l.automatic_actions,l.usage_details,CASE WHEN l.rejection_stage IS NOT NULL OR
  (l.attempt_count=0 AND l.caller_result_class='failed' AND l.error_source='platform' AND l.caller_error_code IN ('unbound_model','rate_limited','service_unavailable','internal')) THEN l.error_diag END`
 
 // Each condition can match a different attempt. Independent sets also prevent
@@ -36,7 +41,7 @@ type logProjection[T any] struct {
 	redact  func(context.Context, logReadQueryer, []int64, []T) error
 }
 
-var userProjection = logProjection[UserLogRow]{columns: commonListColumns + ",l.model", scan: scanUserLogRow, redact: redactUserLogRows}
+var userProjection = logProjection[UserLogRow]{columns: commonListColumns + ",l.model", join: charityReceiptJoin, scan: scanUserLogRow, redact: redactUserLogRows}
 
 func managementProjection[T AdminLogRow | StewardLogRow]() logProjection[T] {
 	return logProjection[T]{columns: commonListColumns + "," + callerIdentityColumns + ",l.user_id", join: callerIdentityJoin, scan: scanManagementLogRow[T]}

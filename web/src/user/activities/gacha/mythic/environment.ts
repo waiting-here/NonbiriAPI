@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { createWanderingAir } from './wandering-air';
 import { celestialParts, paintCelestialPart } from './celestial-parts';
 import { loadMythicImage } from './character';
@@ -46,7 +47,7 @@ export async function createMythicEnvironment(
     if (results[1].status === 'fulfilled') air = results[1].value;
     const failure = results.find((result) => result.status === 'rejected');
     if (failure?.status === 'rejected') throw failure.reason;
-    controller.signal.throwIfAborted();
+    throwIfAborted(controller.signal);
   } catch (error) {
     controller.abort();
     air?.dispose();

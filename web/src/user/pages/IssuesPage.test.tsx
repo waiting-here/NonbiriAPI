@@ -135,19 +135,19 @@ describe('user issues page', () => {
       const labels =
         locale === 'zh'
           ? [
-              '服务密钥验证失败',
-              '服务请求过于频繁',
+              '服务商拒绝了这把密钥。请检查密钥是否有效、是否有权使用该模型。',
+              '服务商限制了请求频率。请稍后重试，或检查限额。',
               '服务响应超时',
-              '服务返回了无法识别的回复',
-              '无法连接到服务',
+              '无法识别服务商的回复。请核对端点地址和协议。',
+              '连不上服务商。请核对端点地址。',
               '服务请求已中断',
             ]
           : [
-              'The service rejected the key.',
-              'The service received too many requests.',
+              'The provider rejected the key. Check that it is valid and has access to this model.',
+              'The provider rate limited requests. Retry later or check your limits.',
               'The service took too long to respond.',
-              'The service returned an unreadable response.',
-              'The service could not be reached.',
+              'The reply was unreadable. Check the endpoint address and protocol.',
+              'Could not reach the provider. Check your endpoint address.',
               'The service request was interrupted.',
             ];
       for (const label of labels) expect(await screen.findByText(label)).toBeVisible();
@@ -261,7 +261,7 @@ describe('user issues page', () => {
 
     await renderWithProviders(<IssuesPage />, { station: 'user', role: 'user' });
 
-    expect(await screen.findByRole('heading', { name: 'No issues returned' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'No issues' })).toBeVisible();
     expect(screen.getByText('Updating the list…')).toBeVisible();
     expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Items per page' })).not.toBeInTheDocument();

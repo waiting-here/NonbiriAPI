@@ -17,7 +17,12 @@ import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import bindingCopy from '../../src/user/features/core/models/binding-copy/en.json' with { type: 'json' };
 import type { NativeService } from '../../src/shared/nativeServices';
 import type { DonationUse } from '../../src/shared/operations/donationUses';
-import { fillService, selectCustomService, submitService } from '../service-onboarding';
+import {
+  expectUpstreamArrow,
+  fillService,
+  selectCustomService,
+  submitService,
+} from '../service-onboarding';
 
 const c = common.common.connections;
 const native = common.common.modelTypes;
@@ -349,7 +354,6 @@ test('connection search exposes entry context and separate System One setup', as
     await page.getByRole('button', { name: c.addEntry, exact: true }).click();
     const form = page.getByRole('dialog', { name: c.addEntry, exact: true });
     await selectCustomService(form);
-    await openFold(form, services.advancedSetup);
     await form
       .getByRole('combobox', { name: c.protocol, exact: true })
       .selectOption('typesafe-systemone');
@@ -388,7 +392,6 @@ test('new System One key discovers OpenAI models before any extra save', async (
     await selectCustomService(form);
     await form.getByLabel(services.serviceAddress, { exact: true }).fill(base);
     await form.getByLabel(userEn.user.workflows.serviceName, { exact: true }).fill(tag);
-    await openFold(form, services.advancedSetup);
     await form
       .getByRole('combobox', { name: c.protocol, exact: true })
       .selectOption('typesafe-systemone');
@@ -867,7 +870,11 @@ for (const configuredCatalog of [false, true]) {
         );
         await fetchButton.click();
         expect((await result).status()).toBe(202);
-        await expect(use).toContainText('Fetching complete');
+        const completed = common.common.donationDiscovery.done.replace('{{processed}}', '1');
+        await expect(use.getByRole('status')).toHaveText(completed);
+        await expect(
+          use.getByText('1 succeeded · 0 failed · 0 skipped', { exact: true }),
+        ).toBeVisible();
         if (status === 'pending')
           for (const width of [1440, 390])
             for (const theme of ['light', 'dark'] as const) {
@@ -2677,6 +2684,24 @@ test('a key without a catalog can recover, show a readable failure and load mode
   }
 });
 
+async function expectLabelToFit(control: Locator) {
+  await expect(control).toBeVisible();
+  const { left, right, width, scroll } = await control.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return {
+      left: text.left - box.left,
+      right: box.right - text.right,
+      width: element.clientWidth,
+      scroll: element.scrollWidth,
+    };
+  });
+  expect(scroll).toBeLessThanOrEqual(width + 1);
+  expect(Math.min(left, right)).toBeGreaterThanOrEqual(6);
+}
+
 test('the authorized directory keeps cross-page choices and rejects a changed 200-model scope', async ({
   browser,
 }) => {
@@ -2704,12 +2729,19 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
       rows.push(...result.entries);
     }
     const page = await owner.newPage();
+    await page.setViewportSize({ width: 320, height: 844 });
     await page.goto(
       fixture().user_url + '/endpoints/' + target.endpoint.id + '?focus_key_id=' + target.key.id,
     );
     const directory = page.locator('.service-key-models');
     await directory.getByRole('tab', { name: services.manualModels, exact: true }).click();
-    await directory.getByRole('button', { name: services.chooseManualModels, exact: true }).click();
+    const choose = directory.getByRole('button', {
+      name: services.chooseManualModels,
+      exact: true,
+    });
+    await expectLabelToFit(choose);
+    await choose.click();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await directory
       .getByRole('button', { name: services.selectPage.replace('{{count}}', '20') })
       .click();
@@ -2755,12 +2787,26 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
     await all.click();
     expect((await fresh).status()).toBe(200);
     await expect(selected(200)).toBeVisible();
-    await expect(directory.locator('.connection-model-batch > details[open]')).toHaveCount(0);
+    await expect(directory.locator('.connection-model-row')).toHaveCount(200);
+    await expect(directory.locator('.connection-model-row details[open]')).toHaveCount(0);
     await directory.getByRole('button', { name: services.clearSelected }).click();
     await search.fill(modelName(199));
     await search.press('Enter');
     await last.check();
-    const mapping = await openFold(directory.locator('.connection-model-batch'), modelName(199));
+    const mapping = directory.getByRole('group', { name: modelName(199), exact: true });
+    const saveSelected = directory.getByRole('button', {
+      name: c.saveSelectedModels.replace('{{count}}', '1'),
+      exact: true,
+    });
+    const retry = directory.getByRole('button', {
+      name: c.retryUnfinishedModels.replace('{{count}}', '1'),
+      exact: true,
+    });
+    await expect(mapping.getByLabel(userEn.user.models.callName, { exact: true })).toHaveValue(
+      'scope/' + modelName(199),
+    );
+    await page.setViewportSize({ width: 320, height: 844 });
+    await expectLabelToFit(saveSelected);
     await remove(replacement);
     const create = responseFor(page, 'POST', '/api/models');
     const stale = page.waitForResponse(
@@ -2768,22 +2814,62 @@ test('the authorized directory keeps cross-page choices and rejects a changed 20
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname.endsWith('/bindings/batch-receipt'),
     );
-    await mapping.getByRole('button', { name: c.saveMapping }).click();
+    await saveSelected.click();
     modelId = ((await (await create).json()) as Identity).id;
     expect((await stale).status()).toBe(409);
     await expect(mapping.getByText(services.selectionChanged, { exact: true })).toBeVisible();
     expect(
       (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
     ).toHaveLength(0);
-    await mapping.getByRole('button', { name: c.useCurrentRevision }).click();
-    await expect(mapping.getByRole('button', { name: c.saveMapping })).toBeDisabled();
+    const checkSource = mapping.getByRole('button', {
+      name: services.checkSourceAgain,
+      exact: true,
+    });
+    const missing = mapping.getByText(services.catalogModelMissing, { exact: true });
+    await expect(
+      mapping.getByText(c.modelSaved.replace('{{name}}', 'scope/' + modelName(199)), {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await checkSource.click();
+    // The retry button is disabled both during the check and when the source is gone.
+    // Wait for the result before the other tab restores the directory entry.
+    await expect(missing).toBeVisible();
+    await expect(mapping.getByText(services.selectionChanged, { exact: true })).toHaveCount(0);
+    await expect(retry).toBeDisabled();
+    await expectLabelToFit(retry);
+    await expectLabelToFit(
+      directory.getByRole('button', {
+        name: services.reviewIncompleteModels.replace('{{count}}', '1'),
+        exact: true,
+      }),
+    );
+    const upstream = mapping.getByRole('textbox', { name: c.upstreamModel });
+    await upstream.fill('manual-alternative');
+    await expect(missing).toHaveCount(0);
+    await expect(retry).toBeEnabled();
+    await upstream.fill(modelName(199));
+    await expect(missing).toBeVisible();
+    await expect(retry).toBeDisabled();
     await replace();
-    await mapping.getByRole('button', { name: c.useCurrentRevision }).click();
-    await mapping.getByRole('button', { name: c.saveMapping }).click();
+    await checkSource.click();
+    await expect(missing).toHaveCount(0);
+    await expect(retry).toBeEnabled();
+    expect(
+      (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
+    ).toHaveLength(0);
+    await retry.click();
     await expect(mapping.getByText(c.mappingSaved, { exact: true })).toBeVisible();
     expect(
       (await userAPI<Bindings>(owner, '/api/models/' + modelId + '/bindings')).bindings,
     ).toHaveLength(1);
+    await expectLabelToFit(directory.getByRole('link', { name: services.apiKeyLink, exact: true }));
+    // The source status below the form also shows the model pair in a narrower card.
+    const preview = page.locator('.core-routing-list li').filter({
+      has: page.getByRole('link', { name: 'scope/' + modelName(199), exact: true }),
+    });
+    await expect(preview).toBeVisible();
+    await expectUpstreamArrow(preview);
   } finally {
     try {
       if (modelId) {
@@ -2848,6 +2934,14 @@ test('model imports reuse manual support after reopening and resume after a mode
       target.endpoint.id +
       '&key_id=' +
       target.key.id;
+    const saveSelection = page
+      .getByRole('button', { name: c.saveSelectedModels.replace('{{count}}', '1'), exact: true })
+      .or(
+        page.getByRole('button', {
+          name: c.retryUnfinishedModels.replace('{{count}}', '1'),
+          exact: true,
+        }),
+      );
     const prepare = async (upstreamName: string, modelName: string) => {
       await page.goto(destination);
       const pairModels = page.locator('.service-key-models');
@@ -2857,25 +2951,19 @@ test('model imports reuse manual support after reopening and resume after a mode
         .getByRole('button', { name: services.chooseManualModels, exact: true })
         .click();
       await pairModels.getByRole('checkbox', { name: upstream, exact: true }).check();
-      const row = await openFold(page.locator('.connection-model-batch'), upstream);
-      await row.getByRole('checkbox', { name: tag + ' · ' + upstream, exact: true }).check();
-      if (upstreamName !== upstream)
+      const row = pairModels.getByRole('group', { name: upstream, exact: true });
+      if (upstreamName !== upstream) {
+        await row.locator('summary').first().click();
         await row.getByLabel(c.upstreamModel + ' · ' + tag, { exact: true }).fill(upstreamName);
+      }
       await row
-        .getByRole('group', { name: common.common.nativeServices.title, exact: true })
-        .getByRole('checkbox', { name: native.chat_completions, exact: true })
-        .check();
-      await row.getByLabel(c.provider, { exact: true }).fill(provider);
-      await row.getByLabel(c.model, { exact: true }).fill(modelName);
-      await row
-        .getByRole('group', { name: common.common.modelTypes.title, exact: true })
-        .getByRole('checkbox', { name: native.chat_completions, exact: true })
-        .check();
+        .getByLabel(userEn.user.models.callName, { exact: true })
+        .fill(provider + '/' + modelName);
       return row;
     };
     const save = async (row: Locator, upstreamName: string) => {
       const written = responseFor(page, 'POST', '/api/models');
-      await row.getByRole('button', { name: c.saveMapping, exact: true }).click();
+      await saveSelection.click();
       const response = await written;
       expect(response.status()).toBe(201);
       const model = (await response.json()) as Identity;
@@ -2903,13 +2991,27 @@ test('model imports reuse manual support after reopening and resume after a mode
 
     const fresh = 'fresh-' + randomUUID().slice(0, 8);
     const row = await prepare(fresh, firstName);
+    await expect(row.getByRole('radio', { name: userEn.user.models.attachExisting })).toBeVisible();
+    await expect(saveSelection).toBeDisabled();
+    expect(manualWrites).toHaveLength(0);
+    // A second tab takes a free name after the preview, before submission.
+    const contested = 'contested-' + randomUUID().slice(0, 8);
+    const callName = row.getByLabel(userEn.user.models.callName, { exact: true });
+    await callName.fill(provider + '/' + contested);
+    await expect(saveSelection).toBeEnabled();
+    const competitor = await userAPI<Identity>(owner, '/api/models', 'POST', {
+      provider,
+      model: contested,
+    });
+    models.push(competitor.id);
     const failed = responseFor(page, 'POST', '/api/models');
-    await row.getByRole('button', { name: c.saveMapping, exact: true }).click();
+    await saveSelection.click();
     expect((await failed).status()).toBe(409);
     await expect(row.getByText(c.mappingSaved, { exact: true })).toHaveCount(0);
     expect(manualWrites).toHaveLength(1);
-    await expect(row.getByLabel(c.model, { exact: true })).toBeEnabled();
-    await row.getByLabel(c.model, { exact: true }).fill('recovered-' + randomUUID().slice(0, 8));
+    await expect(row.getByRole('radio', { name: userEn.user.models.attachExisting })).toBeVisible();
+    await expect(callName).toHaveValue(provider + '/' + contested);
+    await callName.fill(provider + '/recovered-' + randomUUID().slice(0, 8));
     await save(row, fresh);
     expect(manualWrites).toHaveLength(1);
     const final = await userAPI<{ manual_entries: { upstream_model_id: string }[] }>(

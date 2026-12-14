@@ -6,13 +6,13 @@ import (
 	"database/sql"
 	"encoding/base32"
 	"errors"
-	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"net/http"
 	"net/url"
 	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/totp"
 )
 
@@ -74,6 +74,11 @@ func (r *Runtime) registerMFARoutes() error {
 func (r *Runtime) VerifyUserSessionMFA(ctx context.Context, userID int64, binding string) (int64, error) {
 	if r == nil || ctx == nil || userID <= 0 || binding == "" {
 		return 0, authz.ErrUnauthorized
+	}
+	// Streams revalidate outside the session transaction. A restricted
+	// account keeps its browser session solely for recovery actions.
+	if r.discordAccess != nil && r.discordAccess(ctx, userID) != "" {
+		return 0, authz.ErrForbidden
 	}
 	tx, err := r.readDatabase().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

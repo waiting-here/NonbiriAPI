@@ -206,3 +206,20 @@ it('paints a suspended board once and schedules again on resume', async () => {
   await tick(34);
   expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
 });
+
+it('keeps keyboard play usable without ResizeObserver and respects focused buttons', async () => {
+  vi.stubGlobal('ResizeObserver', undefined);
+  const session = fixture();
+  const shield = vi.spyOn(session, 'shield');
+  const board = mount(session);
+  const button = document.createElement('button');
+  board.container.appendChild(button);
+  fireEvent.resize(window);
+  expect(fireEvent.keyDown(button, { key: ' ' })).toBe(true);
+  expect(fireEvent.keyDown(window, { key: 'a', ctrlKey: true })).toBe(true);
+  expect(shield).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: ' ' });
+  expect(shield).toHaveBeenCalledOnce();
+  await tick(17);
+  expect(session.state.direction).toBe(0);
+});

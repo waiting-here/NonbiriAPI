@@ -122,11 +122,9 @@ export function EmptyState({ title, body, action, illustration = 'empty' }: Empt
   );
 }
 
-function errorMessage(
-  error: unknown,
-  translate: (key: string) => string,
-  language: string,
-): string {
+export function RequestErrorText({ error }: { error: unknown }) {
+  const { t: translate, i18n } = useTranslation();
+  const language = i18n?.resolvedLanguage ?? i18n?.language ?? 'en';
   if (isUnauthorized(error)) return translate('common.authRequired');
   if (isStewardPermissionDenied(error)) return translate('management.permissions.denied');
   if (isApiError(error) && error.code === 'elevated_required')
@@ -134,6 +132,10 @@ function errorMessage(
   if (isForbidden(error)) return translate('common.forbidden');
   if (isApiError(error)) {
     switch (error.code) {
+      case 'discord_access_frozen':
+        return translate('common.discordAccessFrozen');
+      case 'discord_access_unavailable':
+        return translate('common.discordAccessUnavailable');
       case 'mfa_required':
         return translate('mfa.requiredError');
       case 'insufficient_credits':
@@ -147,12 +149,11 @@ function errorMessage(
         return translate('common.checkinCapReached');
       case 'network_error':
         return translate('common.networkError');
-      case 'rate_limited':
-        return translate('common.rateLimited');
       case 'invalid_response':
         return translate('common.invalidResponse');
       case 'not_found':
         return translate('common.resourceNotFound');
+      case 'rate_limited':
       case 'invalid_request':
       case 'payload_too_large':
       case 'upstream':
@@ -162,6 +163,7 @@ function errorMessage(
       case 'resource_locked':
       case 'resource_limit_exceeded': {
         const codes = {
+          rate_limited: 'common.rateLimited',
           invalid_request: 'common.responseErrors.invalid',
           payload_too_large: 'common.responseErrors.large',
           upstream: 'common.responseErrors.provider',
@@ -201,7 +203,7 @@ export function ErrorState({
   /** Explicitly supplied, already-cleaned detail for an authorized surface. */
   detail?: ErrorDetail;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const unauthorized = isUnauthorized(error);
   return (
     <div className="state-panel error-state nb-state nb-state--error" role="alert">
@@ -210,7 +212,9 @@ export function ErrorState({
       </span>
       <div>
         <h2>{unauthorized ? t('common.authRequiredTitle') : t('common.error')}</h2>
-        <p>{errorMessage(error, t, i18n?.resolvedLanguage ?? i18n?.language ?? 'en')}</p>
+        <p>
+          <RequestErrorText error={error} />
+        </p>
         {unauthorized && (
           <a
             className="nb-btn nb-btn--secondary"

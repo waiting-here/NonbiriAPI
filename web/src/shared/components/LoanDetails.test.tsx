@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { loanReceipt } from '../../../test/fixtures/loans';
@@ -19,19 +19,26 @@ describe('loan fact projections', () => {
       'General credits deducted',
     ]);
     expect(fields.map((field) => field.querySelector('dd')?.textContent)).toEqual([
-      loan.nominal,
-      loan.fee,
-      loan.disbursed,
-      loan.interest,
-      loan.repayment,
+      '10,000',
+      '1,000',
+      '9,000',
+      '3,000',
+      '13,000',
     ]);
     expect(view.container).not.toHaveTextContent(/coefficient|before|after|\(|\)/i);
     view.rerender(<LoanFacts loan={loan} projection="management" />);
     expect(screen.getByText('Disbursement coefficient A')).toBeVisible();
     expect(screen.getByText('Repayment coefficient B')).toBeVisible();
     const balances = screen.getByText('General credits: before → after').closest('div')!;
-    expect(
-      within(balances).getByText(`${loan.general_before} → ${loan.general_after}`),
-    ).toBeVisible();
+    expect(balances).toHaveTextContent('0 → -13,000');
+    view.rerender(
+      <LoanFacts
+        loan={{ ...loan, game_before: '9999999999999999.123', game_after: '10000000000008999.123' }}
+        projection="management"
+      />,
+    );
+    expect(screen.getByText('Game credits: before → after').closest('div')).toHaveTextContent(
+      '9,999,999,999,999,999.123 → 10,000,000,000,008,999.123',
+    );
   });
 });

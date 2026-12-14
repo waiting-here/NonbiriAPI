@@ -62,11 +62,14 @@ VALUES(?,0,?,'user',1,?)`, opID, accountID, hostileBlob16(1))
 		columns []string
 	}{
 		{table: "game_fishing_batches", columns: []string{"settled_at"}},
-		{table: "request_attempts", columns: []string{"completed_at"}},
+		// Attempts expire with their log. The UNIQUE keys also cover the
+		// foreign-key lookups used when deleting the parent.
+		{table: "request_attempts", columns: []string{"request_log_id", "attempt_seq"}},
+		{table: "dispatch_claims", columns: []string{"logical_request_id", "attempt_seq"}},
 		{table: "welfare_claims", columns: []string{"created_at"}},
 	} {
 		if !hostileHasIndexPrefix(t, db, retention.table, retention.columns...) {
-			t.Fatalf("%s must have a dedicated retention index beginning with %v", retention.table, retention.columns)
+			t.Fatalf("%s must have an index beginning with %v", retention.table, retention.columns)
 		}
 	}
 
@@ -74,9 +77,9 @@ VALUES(?,0,?,'user',1,?)`, opID, accountID, hostileBlob16(1))
 	// the schema contract, not optional query optimizations.
 	for _, indexName := range []string{
 		"idx_credit_operations_source",
-		"idx_credit_operations_created",
+		"idx_ai_clears_operation",
 		"idx_credit_entries_account",
-		"idx_dispatch_claims_request",
+		"idx_dispatch_claims_donation",
 		"idx_dispatch_claims_secret",
 		"idx_dispatch_claims_due",
 		"idx_report_cases_active_fingerprint",

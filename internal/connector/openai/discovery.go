@@ -174,6 +174,9 @@ func (d ModelDiscoverer) Discover(ctx context.Context, input connectorcontract.D
 		if errors.Is(err, errSensitiveModels) {
 			return failedDiscoveryResult(connectorcontract.DiscoveryFailureProtocol, response, "upstream models response was rejected")
 		}
+		if errors.Is(err, discoverydiag.ErrReported) {
+			return failedDiscoveryResult(connectorcontract.DiscoveryFailureProtocol, response, discoverydiag.ErrReported.Error())
+		}
 		if errors.Is(err, ErrModelsResponseTruncated) {
 			return failedDiscoveryResult(connectorcontract.DiscoveryFailureProtocol, response, ErrModelsResponseTruncated.Error())
 		}
@@ -255,10 +258,14 @@ func parseModels(body []byte, guard *sensitiveGuard) ([]connectorcontract.Discov
 		return nil, ErrModelsResponseTruncated
 	}
 	var root struct {
-		Data json.RawMessage `json:"data"`
+		Data  json.RawMessage `json:"data"`
+		Error json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal(body, &root); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrMalformedModelsJSON, err)
+	}
+	if discoverydiag.ReportsError(root.Error) {
+		return nil, discoverydiag.ErrReported
 	}
 	if len(root.Data) == 0 {
 		return nil, ErrModelsDataMissing

@@ -28,12 +28,29 @@ func (s *Service) RunForaging(ctx context.Context) {
 	random := randv2.New(randv2.NewChaCha8(seed))
 	timer := time.NewTimer(forageStep)
 	defer timer.Stop()
+	receipts := time.NewTimer(forageStep)
+	defer receipts.Stop()
 	var cursor string
 	var started time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-receipts.C:
+			// Receipt expiry follows wall time even while the game is closed.
+			// Catch up in small batches without scheduling extra foraging trips.
+			sweep, cancel := context.WithTimeout(ctx, time.Second)
+			full, err := s.retainReceipts(sweep)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				slog.Error("whale receipt cleanup failed", "err", err)
+			}
+			if full {
+				receipts.Reset(time.Second)
+			} else {
+				receipts.Reset(forageStep)
+			}
+			continue
 		case <-timer.C:
 		}
 		if cursor == "" {
@@ -69,14 +86,14 @@ func (s *Service) forageBatch(ctx context.Context, cursor string, draw func(int)
 
 // Sweep all adopted doors by their unique index. Sample hosts using the
 // open-door index and wrap around the pivot to include earlier doors.
-func forageDoors(ctx context.Context, tx *sql.Tx, after string, wrap bool) ([]string, error) {
+func forageDoors(ctx context.Context, tx *sql.Tx, after string, limit int, wrap bool) ([]string, error) {
 	query := "SELECT door FROM whale_haven_profiles WHERE door>? ORDER BY door LIMIT ?"
 	if wrap {
 		query = "SELECT door FROM whale_haven_profiles WHERE is_open=1 AND door>? ORDER BY door LIMIT ?"
 	}
-	doors := make([]string, 0, forageBatchSize)
+	doors := make([]string, 0, limit)
 	read := func(query string) error {
-		rows, err := tx.QueryContext(ctx, query, after, forageBatchSize-len(doors))
+		rows, err := tx.QueryContext(ctx, query, after, limit-len(doors))
 		if err != nil {
 			return err
 		}
@@ -93,12 +110,35 @@ func forageDoors(ctx context.Context, tx *sql.Tx, after string, wrap bool) ([]st
 	if err := read(query); err != nil {
 		return nil, err
 	}
-	if wrap && len(doors) < forageBatchSize {
+	if wrap && len(doors) < limit {
 		if err := read("SELECT door FROM whale_haven_profiles WHERE is_open=1 AND door<=? ORDER BY door LIMIT ?"); err != nil {
 			return nil, err
 		}
 	}
 	return doors, nil
+}
+
+// Each batch shares one bounded sample. A hungry whale cannot host its
+// own trip, so do not spend the search budget on the guests themselves.
+func forageNeighbors(ctx context.Context, tx *sql.Tx, pivot string, limit int, guests []*resident) ([]string, error) {
+	skip := make(map[string]bool, len(guests))
+	for _, guest := range guests {
+		skip[guest.door] = true
+	}
+	doors, err := forageDoors(ctx, tx, pivot, limit+len(skip), true)
+	if err != nil {
+		return nil, err
+	}
+	neighbors := doors[:0]
+	for _, door := range doors {
+		if !skip[door] {
+			neighbors = append(neighbors, door)
+			if len(neighbors) == limit {
+				break
+			}
+		}
+	}
+	return neighbors, nil
 }
 
 func forageEnabled(ctx context.Context, tx *sql.Tx) (bool, error) {
@@ -110,7 +150,8 @@ func forageEnabled(ctx context.Context, tx *sql.Tx) (bool, error) {
 }
 
 func (w *world) forager(door string, openOnly bool) (*resident, error) {
-	r, err := w.residentAtDoor(door, openOnly)
+	const eligibleForager = visiblePeer + ` AND NOT EXISTS(SELECT 1 FROM discord_frozen_users f WHERE f.user_id=u.id)`
+	r, err := w.residentAtDoor(door, openOnly, eligibleForager)
 	if errors.Is(err, errUnavailable) {
 		return nil, nil
 	}
@@ -140,7 +181,7 @@ func (s *Service) findFoodVisits(ctx context.Context, cursor string, draw func(i
 	if on, err := forageEnabled(ctx, tx); err != nil || !on {
 		return "", nil, err
 	}
-	doors, err := forageDoors(ctx, tx, cursor, false)
+	doors, err := forageDoors(ctx, tx, cursor, forageBatchSize, false)
 	if err != nil || len(doors) == 0 {
 		return "", nil, err
 	}
@@ -175,7 +216,7 @@ func (s *Service) findFoodVisits(ctx context.Context, cursor string, draw func(i
 		}
 		elapsed := w.now - max(from, w.lastPauseEnd)
 		if w.wantsFood(r) && elapsed > 0 && (elapsed >= 20_000 || roll < 3) {
-			if r.canAutoVisit() && draw(4) != 3 {
+			if r.canAutoVisit() && draw(100) < int(w.config.Value("forage_visit_percent")) {
 				guests = append(guests, r)
 			} else {
 				pairs = append(pairs, foodVisit{guest: r.door})
@@ -189,7 +230,7 @@ func (s *Service) findFoodVisits(ctx context.Context, cursor string, draw func(i
 	if err != nil {
 		return next, nil, err
 	}
-	doors, err = forageDoors(ctx, tx, pivot, true)
+	doors, err = forageNeighbors(ctx, tx, pivot, int(w.config.Value("forage_host_limit")), guests)
 	if err != nil {
 		return next, nil, err
 	}
@@ -249,7 +290,7 @@ func (s *Service) commitFoodVisit(ctx context.Context, pair foodVisit) error {
 		return err
 	}
 	var host *resident
-	if pair.host != "" && g.canAutoVisit() {
+	if pair.host != "" && g.canAutoVisit() && w.config.Value("forage_visit_percent") > 0 {
 		host, err = w.forager(pair.host, true)
 		if err != nil {
 			return err

@@ -1,25 +1,79 @@
 import { creditDisplayFixtures } from './credit-display-fixtures';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import { USER_ORIGIN } from './ports';
-import { ALL_APPEARANCES, appearanceFixtures } from './appearance-fixtures';
+import { ALL_APPEARANCES, WORKBENCH_PAGES, appearanceFixtures } from './appearance-fixtures';
 import { contrastFailures, pixelContrastSamples } from './appearance-contrast';
 
 const PAGES = [
-  ['/', 'home', '.core-checkin-card'],
-  ['/charity?tab=donations', 'donations', '.economy-donation-list'],
-  ['/keys', 'keys', '.nb-panel'],
-  ['/endpoints', 'services', '.nb-panel'],
-  ['/models', 'models', '.nb-page-header'],
-  ['/account', 'account', '.core-account-preferences'],
-  ['/activities', 'activities', '.loan-card'],
-  ['/rewards', 'rewards', '.reward-form'],
-  ['/credits', 'credits', '.credit-history__table tbody tr'],
-  ['/logs', 'logs', '.nb-table-wrap'],
+  ...WORKBENCH_PAGES,
   ['/steward?tab=maintenance', 'steward', '.nb-panel--danger'],
   ['/privacy', 'privacy', '.legal-layout__body'],
 ];
+
+// Match each text box with the pixels behind that same box, including
+// portrait space and late-loaded backdrop styles.
+async function settleScene(page: Page, design: string) {
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', design);
+  if (design !== 'default') {
+    const stage = page.locator('.nb-user-shell > .nb-art-stage');
+    await expect(stage.locator(':scope > *').first()).toBeAttached();
+    await stage.locator('img').evaluateAll(async (images) => {
+      await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
+    });
+  }
+  await page.evaluate(() => document.fonts.ready);
+}
+
+test('a late wallpaper cannot move ledger columns after the wallet appears', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    localStorage.setItem('nb.lang', 'zh');
+    localStorage.setItem('nb.theme', 'dark');
+    localStorage.setItem('nb.appearance-intensity', 'balanced');
+  });
+  await creditDisplayFixtures(page, 'tomorrow');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let delayed = false;
+  await page.route(/\/SceneBackdrop-[^/]+\.(?:css|js)$/, async (route) => {
+    delayed = true;
+    await gate;
+    await route.continue();
+  });
+  const table = page.locator('.credit-history__table').first();
+  const position = () =>
+    table
+      .locator('tbody tr')
+      .first()
+      .locator('td')
+      .evaluateAll((cells) =>
+        cells.map((cell) => {
+          const { x, y, width } = cell.getBoundingClientRect();
+          return [x, y, width];
+        }),
+      );
+  try {
+    await page.goto(USER_ORIGIN + '/credits', { waitUntil: 'domcontentloaded' });
+    await expect(table.locator('.credit-number__fraction').first()).toBeVisible();
+    await expect.poll(() => delayed).toBe(true);
+    const stage = page.locator('.nb-user-shell > .nb-art-stage');
+    await expect(stage).toBeAttached();
+    await expect(stage.locator(':scope > *')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    const before = await position();
+    expect(before.length).toBeGreaterThan(2);
+    release();
+    await settleScene(page, 'tomorrow');
+    expect(await position()).toEqual(before);
+  } finally {
+    release();
+  }
+});
 
 const enabled = Boolean(process.env.NONBIRI_APPEARANCE_AUDIT);
 const designs = ALL_APPEARANCES.filter((design) => design !== 'default');
@@ -56,16 +110,8 @@ for (const intensity of ['vivid', 'balanced', 'focus'])
               'data-appearance-intensity',
               intensity,
             );
-            if (path !== '/privacy')
-              await expect(page.locator('html')).toHaveAttribute('data-appearance', design);
-            await page
-              .locator(
-                'img.nb-appearance-still, img.nb-amber-still-character, .nb-moment-backdrop img, .nb-tomorrow-still img',
-              )
-              .evaluateAll(async (images) => {
-                await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
-              });
-            await page.evaluate(() => document.fonts.ready);
+            if (path !== '/privacy') await settleScene(page, design);
+            else await page.evaluate(() => document.fonts.ready);
             const estimate = await contrastFailures(page);
             await page.screenshot({
               path: resolve(images, label + '.jpg'),
@@ -135,8 +181,8 @@ for (const intensity of ['vivid', 'balanced', 'focus'])
             const region = page.locator(selector).first();
             await expect(region).toBeVisible();
             await expect(region.locator('.credit-number__fraction').first()).toBeVisible();
+            await settleScene(page, design);
             await region.evaluate((element) => element.scrollIntoView({ block: 'center' }));
-            await page.evaluate(() => document.fonts.ready);
             if (label === 'credits') {
               const signs = await page.locator('.credit-change').evaluateAll((elements) =>
                 elements.map((element) => ({

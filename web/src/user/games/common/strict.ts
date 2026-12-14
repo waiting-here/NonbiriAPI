@@ -52,19 +52,6 @@ export function responseRecord(
   return responseFields(value, required, [...required, ...optional], () => invalidResponse(field));
 }
 
-export function entryPayment(record: Record<string, unknown>, total: string, field: string) {
-  const rulesVersion =
-    record.rules_version === undefined
-      ? 1
-      : safeInteger(record.rules_version, 1, 2, `${field} rules`);
-  if (rulesVersion === 2 && record.payment === undefined) invalidResponse(`${field} payment`);
-  const payment =
-    record.payment === undefined
-      ? { general: total, game: '0' }
-      : gamePayment(record.payment, `${field} payment`);
-  return { rulesVersion, payment };
-}
-
 export function booleanValue(value: unknown, field: string): boolean {
   if (typeof value !== 'boolean') invalidResponse(field);
   return value;
@@ -172,24 +159,14 @@ export function sumCredits(values: readonly string[], signed = false): string {
   return creditsFromMilli(values.reduce((sum, value) => sum + creditsToMilli(value, signed), 0n));
 }
 
-function groupedInteger(value: string): string {
-  let result = '';
-  for (let index = 0; index < value.length; index += 1) {
-    if (index > 0 && (value.length - index) % 3 === 0) result += ',';
-    result += value[index];
-  }
-  return result;
-}
-
-export function formatCredits(value: string): string {
-  const negative = value.startsWith('-');
-  const unsigned = negative ? value.slice(1) : value;
-  const [whole, fraction] = unsigned.split('.');
-  return `${negative ? '-' : ''}${groupedInteger(whole)}${fraction ? `.${fraction}` : ''}`;
-}
+export { formatCredits } from '@shared/utils/formatNumber';
 
 export function textValue(value: unknown, maximumRunes: number, field: string): string {
-  if (typeof value !== 'string' || value.length === 0 || exceedsCodePointLimit(value, maximumRunes)) {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    exceedsCodePointLimit(value, maximumRunes)
+  ) {
     invalidResponse(field);
   }
   for (const character of value) {

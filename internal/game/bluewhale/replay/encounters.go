@@ -123,7 +123,7 @@ func (r *Run) warn(h *Hazard) {
 		}
 	}
 }
-func (r *Run) cueFired(h *Hazard, f *Foe) bool {
+func (r *Run) cueFired(h *Hazard, f *Foe, dt float64) bool {
 	c := h.Cue
 	switch c.Kind {
 	case "fin":
@@ -223,21 +223,29 @@ func (r *Run) frontFull(f *Foe) bool {
 
 // Bonus time only advances unannounced beats. A visible marker always gets
 // its full warning, and a committed charge keeps its original path.
-func (r *Run) pursuit(f *Foe, wave []*Hazard, d float64, revealed bool) (float64, bool, []*Hazard) {
+func (r *Run) pursuit(f *Foe, wave []*Hazard, d, dt float64, revealed, collecting bool) (float64, bool, []*Hazard) {
 	elapsed := dt*choose(r.Challenge >= 3, 1.1, 1.) + .5*min(dt, f.Frenzy)
 	rage := .12 * min(1, f.Frenzy/dt) / speedFactor(r.Challenge)
 	bee := f.Kind == "rate" && f.Tuning.Tier < 3
 	windup := bee && (f.Next < .68 || f.Next > 2.77 && (f.dashX != 0 || f.dashY != 0))
 	held := f.committed > 0 && len(wave) == 0 && f.lunge == nil
-	f.Next -= choose(windup || held, dt, elapsed)
+	f.Next = tickDown(f.Next, choose(windup || held, dt, elapsed))
 	f.Frenzy = choose(f.Frenzy <= dt+1e-8, 0., f.Frenzy-dt)
 	f.Exposed = max(0, f.Exposed-dt)
-	f.committed = max(0, f.committed-dt)
+	f.committed = tickDown(f.committed, dt)
 	if len(wave) > 0 {
 		f.committed = timeToLand(wave)
 	}
 	speed := f.data.speed * f.Tuning.speed * (1 + rage)
-	if k, ok := kitFor(f); ok {
+	if f.Mail != nil {
+		speed *= choose(f.Mail.Provoked, 1.6, 1.4)
+	}
+	if k, ok := kitFor(f); ok && !collecting {
+		for _, h := range wave {
+			if wait := h.Delay - h.Warning; wait > 0 {
+				h.Delay -= (elapsed - dt) * min(1, wait/elapsed)
+			}
+		}
 		special := f.data.elite || f.data.boss
 		reach := (k.reach + f.Tuning.reach) * choose(special && f.pattern > 0, .8, 1.)
 		if !revealed && f.Next <= 0 && f.arrived && f.lunge == nil && d <= reach && (f.committed <= 0 || canChain(wave)) {
@@ -246,15 +254,13 @@ func (r *Run) pursuit(f *Foe, wave []*Hazard, d float64, revealed bool) (float64
 			} else {
 				prior := len(r.Hazards)
 				r.cast(f)
+				for _, mark := range r.Hazards[prior:] {
+					mark.fresh = true
+				}
 				wave = append(wave, r.Hazards[prior:]...)
 			}
 		}
 		if len(wave) > 0 {
-			for _, h := range wave {
-				if wait := h.Delay - h.Warning; wait > 0 {
-					h.Delay -= (elapsed - dt) * min(1, wait/elapsed)
-				}
-			}
 			hold := reach
 			if special || f.data.heavy {
 				hold = max(f.data.radius+44, reach*.55)

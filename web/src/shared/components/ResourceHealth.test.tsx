@@ -44,7 +44,7 @@ describe('current service health', () => {
       ],
     });
     await renderWithProviders(<BindingHealth value={value} />, { station: 'admin' });
-    expect(screen.getByText('1 of 2 services healthy')).toBeVisible();
+    expect(screen.getByText('Healthy services (1 of 2)')).toBeVisible();
     expect(screen.getByText('Google model input token quota per minute exhausted')).toBeVisible();
     expect(screen.getByText(/Rate limit wait until/)).toBeVisible();
     expect(normalizeServiceStatuses([waiting])[0]).not.toHaveProperty('model_quota_reason');
@@ -63,9 +63,9 @@ describe('current service health', () => {
       },
     ]);
     await renderWithProviders(<ServiceHealth statuses={statuses} />, { station: 'admin' });
-    expect(screen.getByText('1 of 2 services healthy')).toBeVisible();
+    expect(screen.getByText('Healthy services (1 of 2)')).toBeVisible();
     expect(screen.getByText('Paused after consecutive failures')).toBeVisible();
-    expect(screen.getByText('10 consecutive failures')).toBeVisible();
+    expect(screen.getByText('Consecutive failures (10)')).toBeVisible();
     expect(screen.getByText(/Once the upstream recovers, reset failures/)).toBeVisible();
     expect(screen.queryByText('Currently unavailable')).not.toBeInTheDocument();
   });

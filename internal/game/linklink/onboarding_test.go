@@ -24,7 +24,7 @@ func TestOnboardingRewardsOnlySuccessfulSpecificationsOnce(t *testing.T) {
 	}
 	earned := int64(0)
 	for index, spec := range []string{"6x8", "8x8", "10x10", "6x8"} {
-		started, err := fixture.service.start(ctx, StartInput{UserID: user, Spec: spec, IdempotencyKey: fixture.key(9920 + index*2)}, 2)
+		started, err := fixture.service.Start(ctx, StartInput{UserID: user, Spec: spec, IdempotencyKey: fixture.key(9920 + index*2)})
 		if err != nil || started.State == nil {
 			t.Fatal(started, err)
 		}

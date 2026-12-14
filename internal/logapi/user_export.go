@@ -56,7 +56,7 @@ func (r *Repository) ExportUser(ctx context.Context, user int64, filter ListFilt
 		query += ` AND l.started_at<?`
 		args = append(args, *filter.To)
 	}
-	query = logExportQuery(commonListColumns+`,l.model`, "", query)
+	query = logExportQuery(userProjection.columns, userProjection.join, query)
 	args = append(args, maxExportRows+1)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {

@@ -155,6 +155,17 @@ describe('core wire normalizers', () => {
     },
   );
 
+  it.each(['frozen', 'unavailable'])(
+    'exposes a %s Discord session to the account shell',
+    (discord_access) => {
+      const raw = jsonFixture('internal/auth/testdata/user_envelope.json') as {
+        user: Record<string, unknown>;
+      };
+      const result = normalizeUserEnvelope({ user: { ...raw.user, discord_access } });
+      expect(result.user.discord_access).toBe(discord_access);
+    },
+  );
+
   it('keeps fractional negative balances valid in both wallets', () => {
     const raw = jsonFixture('internal/auth/testdata/user_envelope.json') as {
       user: Record<string, unknown>;

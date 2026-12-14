@@ -364,6 +364,34 @@ func (s *Service) snapshot(ctx context.Context, modelID int64, decisionNow int64
 	return snapshot, admissionErr
 }
 
+// Start with the selected model's bindings. Otherwise SQLite can walk all
+// enabled donation keys and check their targets before testing the model ID.
+var runtimeCandidatesSQL = `SELECT b.id,t.id,t.revision,t.ord,b.ord,t.native_service_mask,t.donation_key_id,e.id,k.id,e.connector_type,e.base_url,t.upstream_model_id,
+k.force_store_false,dk.token_reserve,dk.expires_at,
+dk.price_limit_mag,dk.call_limit_mag,dk.token_limit_mag,
+dk.price_used_mag,dk.price_reserved_mag,dk.calls_used,dk.calls_reserved,dk.tokens_used,dk.tokens_reserved,
+` + smartbackoff.EffectiveUntilSQL("dk.id") + `,
+EXISTS(SELECT 1 FROM donation_quota_rules qr WHERE qr.donation_key_id=dk.id AND qr.upstream_model_id='' AND qr.current_epoch IS NOT NULL),
+(EXISTS(SELECT 1 FROM donation_model_quotas mq WHERE mq.donation_key_id=dk.id AND mq.upstream_model_id=t.upstream_model_id
+ AND (mq.price_limit_mag IS NOT NULL OR mq.call_limit_mag IS NOT NULL OR mq.token_limit_mag IS NOT NULL OR mq.input_token_limit_mag IS NOT NULL OR mq.output_token_limit_mag IS NOT NULL))
+ OR EXISTS(SELECT 1 FROM donation_quota_rules qr WHERE qr.donation_key_id=dk.id AND qr.upstream_model_id=t.upstream_model_id AND qr.current_epoch IS NOT NULL))
+FROM charity_model_bindings b
+CROSS JOIN charity_binding_targets t ON t.binding_id=b.id
+CROSS JOIN donation_keys dk ON dk.id=t.donation_key_id
+JOIN donations d ON d.id=dk.donation_id
+JOIN donation_key_memberships m ON m.donation_key_id=dk.id AND m.endpoint_key_id=dk.endpoint_key_id
+JOIN endpoint_keys k ON k.id=m.endpoint_key_id
+JOIN endpoints e ON e.id=k.endpoint_id
+
+WHERE b.charity_model_id=? AND EXISTS(SELECT 1 FROM charity_use_availability a WHERE a.donation_key_id=dk.id AND (a.native_service_bit&t.native_service_mask)<>0)
+AND d.status IN ('pending','approved') AND d.terminal_at IS NULL
+AND d.user_id IS NOT NULL AND dk.ended_at IS NULL AND dk.enabled=1 AND dk.failure_disabled=0
+AND k.enabled=1 AND e.enabled=1
+AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions x WHERE x.endpoint_key_id=k.id)
+AND (?=0 OR d.user_id<>? OR EXISTS(SELECT 1 FROM users caller WHERE caller.id=? AND caller.is_admin=0 AND COALESCE(caller.level,caller.auto_level) IN (5,6)))
+AND ` + donorAvailableSQL("?") + `
+ORDER BY b.ord,b.id,t.ord,t.id LIMIT ?`
+
 // readSnapshotTx shares eligibility with read-only catalogs without opening a
 // second transaction or materializing expiry inside a browse request.
 func (s *Service) readSnapshotTx(ctx context.Context, tx *sql.Tx, modelID, decisionNow int64, freezeOrder bool, connectorSet map[connectorcontract.Type]struct{}, callerID int64, operations ...connectorcontract.Operation) (RuntimeSnapshot, error) {
@@ -423,31 +451,7 @@ FROM charity_models WHERE id=?`, modelID).Scan(&snapshot.ModelID, &snapshot.Prov
 		return RuntimeSnapshot{}, ErrInvariant
 	}
 
-	rows, err := tx.QueryContext(ctx, `SELECT b.id,t.id,t.revision,t.ord,b.ord,t.native_service_mask,t.donation_key_id,e.id,k.id,e.connector_type,e.base_url,t.upstream_model_id,
-k.force_store_false,dk.token_reserve,dk.expires_at,
-dk.price_limit_mag,dk.call_limit_mag,dk.token_limit_mag,
-dk.price_used_mag,dk.price_reserved_mag,dk.calls_used,dk.calls_reserved,dk.tokens_used,dk.tokens_reserved,
-`+smartbackoff.EffectiveUntilSQL("dk.id")+`,
-EXISTS(SELECT 1 FROM donation_quota_rules qr WHERE qr.donation_key_id=dk.id AND qr.upstream_model_id='' AND qr.current_epoch IS NOT NULL),
-(EXISTS(SELECT 1 FROM donation_model_quotas mq WHERE mq.donation_key_id=dk.id AND mq.upstream_model_id=t.upstream_model_id
- AND (mq.price_limit_mag IS NOT NULL OR mq.call_limit_mag IS NOT NULL OR mq.token_limit_mag IS NOT NULL OR mq.input_token_limit_mag IS NOT NULL OR mq.output_token_limit_mag IS NOT NULL))
- OR EXISTS(SELECT 1 FROM donation_quota_rules qr WHERE qr.donation_key_id=dk.id AND qr.upstream_model_id=t.upstream_model_id AND qr.current_epoch IS NOT NULL))
-FROM charity_model_bindings b
-JOIN charity_binding_targets t ON t.binding_id=b.id
-JOIN donation_keys dk ON dk.id=t.donation_key_id
-JOIN donations d ON d.id=dk.donation_id
-JOIN donation_key_memberships m ON m.donation_key_id=dk.id AND m.endpoint_key_id=dk.endpoint_key_id
-JOIN endpoint_keys k ON k.id=m.endpoint_key_id
-JOIN endpoints e ON e.id=k.endpoint_id
-
-WHERE b.charity_model_id=? AND EXISTS(SELECT 1 FROM charity_use_availability a WHERE a.donation_key_id=dk.id AND (a.native_service_bit&t.native_service_mask)<>0)
-AND d.status IN ('pending','approved') AND d.terminal_at IS NULL
-AND d.user_id IS NOT NULL AND dk.ended_at IS NULL AND dk.enabled=1 AND dk.failure_disabled=0
-AND k.enabled=1 AND e.enabled=1
-AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions x WHERE x.endpoint_key_id=k.id)
-AND (?=0 OR d.user_id<>? OR EXISTS(SELECT 1 FROM users caller WHERE caller.id=? AND caller.is_admin=0 AND COALESCE(caller.level,caller.auto_level) IN (5,6)))
-AND `+donorAvailableSQL("?")+`
-ORDER BY b.ord,b.id,t.ord,t.id LIMIT ?`, modelID, callerID, callerID, callerID, decisionNow, maxBindingBatch+1)
+	rows, err := tx.QueryContext(ctx, runtimeCandidatesSQL, modelID, callerID, callerID, callerID, decisionNow, maxBindingBatch+1)
 	if err != nil {
 		return RuntimeSnapshot{}, fmt.Errorf("charity routing: read runtime candidates: %w", err)
 	}

@@ -5,17 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/donation"
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 func (s *Service) create(ctx context.Context, userID int64, key string, canonical []byte, input createInput) ([]byte, error) {
@@ -50,7 +50,7 @@ func (s *Service) create(ctx context.Context, userID int64, key string, canonica
 		return nil, err
 	}
 	defer tx.Rollback()
-	now := time.Now().Unix()
+	now := s.now().Unix()
 	decision, err := idempotency.Begin(ctx, tx, idempotency.BeginInput{Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: key, RequestHash: digest, DecisionNow: now})
 	if err != nil {
 		return nil, err
@@ -131,11 +131,16 @@ func (s *Service) create(ctx context.Context, userID int64, key string, canonica
 	if err := s.donations.ApproveOwnNewInTransaction(ctx, tx, userID, donationID, donation.ReviewInput{Decision: "approve", ExpectedRevision: 1, Reason: input.ReviewNote, KeySettings: settings}); err != nil {
 		return nil, atStep("approval", err)
 	}
-	quotaNow := time.Now().Unix()
+	quotaNow := s.now().Unix()
 	for index, item := range input.Keys {
 		if err := donationquota.Replace(ctx, tx, settings[index].DonationKeyID, quotaNow, item.RecurringLimits); err != nil {
 			return nil, atStep(fmt.Sprintf("keys[%d].recurring_limits", index), err)
 		}
+	}
+	// This operation donates the caller's own service. Its internal endpoint
+	// and automatic approval are not independent visits to the setup pages.
+	if err := useractivity.ObserveTx(ctx, tx, userID, now, useractivity.Donation); err != nil {
+		return nil, err
 	}
 	body, err := json.Marshal(result)
 	if err != nil {

@@ -3,7 +3,15 @@ import { flushSync } from 'react-dom';
 import { SizeContext, windowSize } from './stage-size';
 import { useBackgroundPlayback } from './playback-context';
 
-export function ArtworkStage({ group, children }: { group: boolean; children: ReactNode }) {
+export function ArtworkStage({
+  group,
+  lunar,
+  children,
+}: {
+  group: boolean;
+  lunar?: boolean;
+  children: ReactNode;
+}) {
   const node = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(windowSize);
   const { playback } = useBackgroundPlayback();
@@ -51,6 +59,7 @@ export function ArtworkStage({ group, children }: { group: boolean; children: Re
     <div
       className="nb-art-stage"
       data-composition={group ? 'group' : 'portrait'}
+      data-lunar={lunar || undefined}
       ref={node}
       aria-hidden="true"
     >

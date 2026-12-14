@@ -101,13 +101,7 @@ export function HandCards({
 }) {
   const text = useDuelText();
   const isBust = hand.total.value > 21;
-  const statusKey = hand.natural
-    ? 'natural'
-    : isBust
-      ? 'bust'
-      : hand.stood
-        ? 'stood'
-        : 'deciding';
+  const statusKey = hand.natural ? 'natural' : isBust ? 'bust' : hand.stood ? 'stood' : 'deciding';
   const label = hand.natural
     ? text('blackjack.blackjack2')
     : isBust
@@ -315,7 +309,9 @@ export function BlackjackBoard({
                   ♧
                 </span>
               )}
-              {terms?.stopped && <small className="bj-seat-autostand">{text('blackjack.autoStand')}</small>}
+              {terms?.stopped && (
+                <small className="bj-seat-autostand">{text('blackjack.autoStand')}</small>
+              )}
               {terms?.emote && (
                 <span className="bj-emote" role="status">
                   {emoteText(terms.emote, text)}
@@ -428,6 +424,14 @@ export function BlackjackSettlement({
                   <dt>{text('blackjack.generalCreditsPaid')}</dt>
                   <dd data-payout={h.net_milli}>
                     <CreditNumber value={milli(h.net_milli)} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>{text('blackjack.handDelta')}</dt>
+                  <dd>
+                    <CreditNumber
+                      value={milli(String(BigInt(h.net_milli) - BigInt(h.stake_milli)))}
+                    />
                   </dd>
                 </div>
               </dl>

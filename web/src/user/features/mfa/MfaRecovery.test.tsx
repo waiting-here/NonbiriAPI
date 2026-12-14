@@ -98,6 +98,28 @@ describe('account MFA recovery', () => {
     },
   );
 
+  it.each([
+    { status: 403, code: 'discord_access_frozen', core: false },
+    { status: 503, code: 'discord_access_unavailable', core: true },
+  ])(
+    'refreshes the session once on $code without replaying a write',
+    async ({ status, code, core }) => {
+      const request = vi.fn(async () => json({ error: { code, message: 'Unavailable' } }, status));
+      vi.stubGlobal('fetch', request);
+      const view = await setup(core);
+      const refresh = vi.spyOn(view.queryClient, 'refetchQueries');
+      await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
+      await waitFor(() =>
+        expect(refresh).toHaveBeenCalledWith(
+          { queryKey: ['user', 'session'], exact: true },
+          { cancelRefetch: false },
+        ),
+      );
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    },
+  );
+
   it('ignores a late MFA failure from the previous account', async () => {
     let resolveResponse!: (value: Response) => void;
     vi.stubGlobal(

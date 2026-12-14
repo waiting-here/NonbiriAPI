@@ -85,7 +85,7 @@ for (const { width, locale, columns } of viewports) {
       hasText: locale === 'zh' ? '游戏积分签到' : 'Game-credit check-in',
     });
     await expect(page.getByRole('note')).toContainText(
-      locale === 'zh' ? '每天只能选一种签到' : 'Choose one check-in each site day',
+      locale === 'zh' ? '通用积分、游戏积分每天二选一' : 'Choose general or game credits each day',
     );
     await expect(
       general.getByText(locale === 'zh' ? '已签到' : 'Checked in', { exact: true }),

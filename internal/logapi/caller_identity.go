@@ -23,8 +23,8 @@ type OriginIdentity struct {
 // historical log snapshots nor donation owners participate in the identity.
 // The requested charity model is projected separately from the log snapshot.
 const callerIdentityColumns = `u.id IS NOT NULL,COALESCE(NULLIF(u.guild_nick,''),NULLIF(u.username,'')),NULLIF(u.discord_id,''),CASE WHEN l.route_kind IN ` + charityRouteKindsSQL + ` THEN NULLIF(l.model,'') END,l.origin_user_id,l.origin_discord_id,l.user_id IS NULL,(SELECT alert_id FROM admin_account_deletions WHERE former_user_id=l.origin_user_id),cm.id`
-const callerIdentityJoin = ` LEFT JOIN users u ON u.id=l.user_id AND u.is_admin=0 AND l.route_kind IN ` + charityRouteKindsSQL + `
-LEFT JOIN charity_reservations cr ON cr.logical_request_id=l.logical_request_id AND l.route_kind IN ` + charityRouteKindsSQL + `
+const charityReceiptJoin = ` LEFT JOIN charity_reservations cr ON cr.logical_request_id=l.logical_request_id AND l.route_kind IN ` + charityRouteKindsSQL + ` `
+const callerIdentityJoin = ` LEFT JOIN users u ON u.id=l.user_id AND u.is_admin=0 AND l.route_kind IN ` + charityRouteKindsSQL + charityReceiptJoin + `
 LEFT JOIN charity_models cm ON cm.id=cr.charity_model_id `
 
 func scanManagementCommon(scanner rowScanner, extra ...any) (commonLogRecord, *CallerIdentity, error) {

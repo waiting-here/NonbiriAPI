@@ -44,27 +44,33 @@ type HistoryPage struct {
 }
 
 var historyCategories = map[string][]Kind{
-	"checkin":      {KindCheckinAward},
-	"onboarding":   {KindGameOnboardingReward},
-	"loan":         {KindActivityLoan},
-	"welfare":      {KindWelfareClaim},
-	"thursday":     {KindThursdayContribution, KindThursdayPayout, KindThursdayFinalize},
-	"fishing":      {KindFishingReserve, KindFishingSettle, KindFishingRelease},
-	"linklink":     {KindLinkLinkEntry, KindLinkLinkRefund},
-	"rps":          {KindRPSQueueReserve, KindRPSQueueRelease, KindRPSSessionStart, KindRPSRoundCut, KindRPSTerminal, KindRPSRefund},
-	"api":          {KindForwardReserve, KindForwardSettle, KindForwardRelease},
-	"charity":      {KindCharityReserve, KindCharitySettle, KindCharityRelease},
-	"donation":     {KindDonorReward},
-	"admin":        {KindAdminUserAdjustment, KindRewardGrant},
-	"penalty":      {KindAntiAbusePenalty},
-	"whale_haven":  {KindWhaleFeedPurchase, KindWhaleExchange},
-	"lake_notes":   {KindLakeEntry, KindLakeExchange, KindLakeCollectionReward},
-	"gacha":        {KindGachaTicketPurchase, KindGachaThemeReward},
-	"picture_book": {KindActivityExchange, KindImageReserve, KindImageSettle, KindImageRefund, KindImageDeleteFinalize},
-	"inactivity":   {KindInactivityDecay},
-	"steadycatch":  {KindCatchTicket, KindCatchRefund, KindCatchReward},
-	"bluewhale":    {KindBlueWhaleTicket, KindBlueWhaleRefund, KindBlueWhaleReward},
-	"fat_fish":     {KindFatFishUnlock, KindFatFishTicket, KindFatFishReward, KindFatFishRefund},
+	"blackjack":       {KindBlackjackReserve, KindBlackjackRelease, KindBlackjackSettle, KindBlackjackPayout},
+	"duel":            {KindDuelQueueReserve, KindDuelQueueRelease, KindDuelSessionStart, KindDuelTerminal},
+	"ai_match":        {KindAITicket, KindAITerminal},
+	"checkin":         {KindCheckinAward},
+	"onboarding":      {KindGameOnboardingReward},
+	"loan":            {KindActivityLoan},
+	"welfare":         {KindWelfareClaim},
+	"thursday":        {KindThursdayContribution, KindThursdayPayout, KindThursdayFinalize},
+	"fishing":         {KindFishingReserve, KindFishingSettle, KindFishingPayout, KindFishingRelease},
+	"linklink":        {KindLinkLinkEntry, KindLinkLinkRefund},
+	"rps":             {KindRPSQueueReserve, KindRPSQueueRelease, KindRPSSessionStart, KindRPSRoundCut, KindRPSTerminal, KindRPSRefund},
+	"api":             {KindForwardReserve, KindForwardSettle, KindForwardRelease},
+	"charity":         {KindCharityReserve, KindCharitySettle, KindCharityRelease},
+	"donation":        {KindDonorReward},
+	"admin":           {KindAdminUserAdjustment, KindRewardGrant},
+	"site_reward":     {KindSiteReward, KindFundedSiteReward},
+	"redemption_code": {KindRedemptionCode, KindFundedRedemptionCode},
+	"attendance":      {KindAttendanceTier},
+	"penalty":         {KindAntiAbusePenalty},
+	"whale_haven":     {KindWhaleFeedPurchase, KindWhaleExchange},
+	"lake_notes":      {KindLakeEntry, KindLakeExchange, KindLakeCollectionReward},
+	"gacha":           {KindGachaTicketPurchase, KindGachaThemeReward},
+	"picture_book":    {KindActivityExchange, KindImageReserve, KindImageSettle, KindImageRefund, KindImageDeleteFinalize},
+	"inactivity":      {KindInactivityDecay},
+	"steadycatch":     {KindCatchTicket, KindCatchRefund, KindCatchReward},
+	"bluewhale":       {KindBlueWhaleTicket, KindBlueWhaleRefund, KindBlueWhaleReward},
+	"fat_fish":        {KindFatFishUnlock, KindFatFishTicket, KindFatFishReward, KindFatFishRefund},
 }
 
 func ValidateHistoryFilter(filter HistoryFilter) error {
@@ -96,25 +102,26 @@ func UserHistory(ctx context.Context, tx *sql.Tx, userID, now int64, filter Hist
 	if err != nil {
 		return HistoryPage{}, err
 	}
-	walletWhere, walletArgs := "e.account_id=?", []any{wallet.ID}
-	if filter.Asset == "game" {
-		walletArgs = []any{gameWallet.ID}
-	} else if filter.Asset == "all" {
-		walletWhere, walletArgs = "e.account_id IN (SELECT id FROM credit_accounts WHERE kind='user' AND user_id=?)", []any{userID}
-	} else if Asset(filter.Asset).IsActivity() {
-		walletWhere, walletArgs = "e.account_id IN (SELECT id FROM credit_accounts WHERE kind='user' AND user_id=? AND asset_type=?)", []any{userID, filter.Asset}
-	}
 	page := HistoryPage{GameBalance: formatDisplayCredits(gameWallet.Balance.Big()), Data: []HistoryEntry{}, Page: "1", PageSize: filter.PageSize, Total: "0", TotalPages: "1",
 		CurrentBalance: formatDisplayCredits(wallet.Balance.Big()), ServerNow: now}
-	owner := walletWhere + ` AND e.account_kind_snapshot='user' AND e.delta_sign<>0`
-	match := `o.created_at>?`
-	args := []any{now - DetailRetentionSeconds}
+	// Resolve wallets and their unfiltered heads in this same snapshot. A supplied
+	// anchor must be present in at least one selected wallet, even on an empty page.
+	wallets, anchor, head, err := historyWalletHeads(ctx, tx, userID, filter)
+	if err != nil {
+		return HistoryPage{}, err
+	}
+	if anchor == "" {
+		return page, nil
+	}
+	page.Anchor = &anchor
+	match := `ledger_seq<=? AND created_at>?`
+	args := []any{head, now - DetailRetentionSeconds}
 	if filter.From != nil {
-		match += ` AND o.created_at>=?`
+		match += ` AND created_at>=?`
 		args = append(args, *filter.From)
 	}
 	if filter.To != nil {
-		match += ` AND o.created_at<?`
+		match += ` AND created_at<?`
 		args = append(args, *filter.To)
 	}
 	if filter.Direction != "" {
@@ -122,51 +129,20 @@ func UserHistory(ctx context.Context, tx *sql.Tx, userID, now int64, filter Hist
 		if filter.Direction == "expense" {
 			sign = -1
 		}
-		match += ` AND e.delta_sign=?`
+		match += ` AND delta_sign=?`
 		args = append(args, sign)
 	}
 	if kinds := historyCategories[filter.Category]; len(kinds) != 0 {
-		match += ` AND o.kind IN (` + strings.TrimRight(strings.Repeat("?,", len(kinds)), ",") + `)`
+		match += ` AND kind IN (` + strings.TrimRight(strings.Repeat("?,", len(kinds)), ",") + `)`
 		for _, kind := range kinds {
 			args = append(args, string(kind))
 		}
 	}
-	// Keep owner-first scans on the two covering indexes. The anchor includes
-	// all nonzero lines in these wallets, even when no line matches the filters.
-	from := ` FROM credit_entries e INDEXED BY idx_credit_entries_history
-CROSS JOIN credit_operations o INDEXED BY idx_credit_operations_history ON o.id=e.operation_id WHERE ` + owner
-	var lastMatch, count int64
-	anchor := filter.Anchor
-	if anchor == "" {
-		query := `WITH lines AS (
-SELECT o.ledger_seq,CASE WHEN ` + match + ` THEN o.ledger_seq END AS matched` + from + `
-), summary AS (
-SELECT MAX(ledger_seq) AS head,COUNT(matched) AS total,COALESCE(MAX(matched),0) AS last_match FROM lines
-)
-SELECT o.id,summary.last_match,summary.total FROM summary JOIN credit_operations o ON o.ledger_seq=summary.head`
-		err = tx.QueryRowContext(ctx, query, append(args, walletArgs...)...).Scan(&anchor, &lastMatch, &count)
-		if errors.Is(err, sql.ErrNoRows) {
-			return page, nil
-		}
-		if err != nil {
-			return HistoryPage{}, classifySQLError("history summary", err)
-		}
-	} else {
-		var sequence int64
-		query := `SELECT o.ledger_seq FROM credit_operations o CROSS JOIN credit_entries e ON e.operation_id=o.id WHERE o.id=? AND ` + owner + ` LIMIT 1`
-		err = tx.QueryRowContext(ctx, query, append([]any{anchor}, walletArgs...)...).Scan(&sequence)
-		if errors.Is(err, sql.ErrNoRows) {
-			return HistoryPage{}, ErrInvalidHistory
-		}
-		if err != nil {
-			return HistoryPage{}, classifySQLError("history anchor", err)
-		}
-		query = `SELECT COUNT(*),COALESCE(MAX(o.ledger_seq),0)` + from + ` AND ` + match + ` AND o.ledger_seq<=?`
-		if err = tx.QueryRowContext(ctx, query, append(append(walletArgs, args...), sequence)...).Scan(&count, &lastMatch); err != nil {
-			return HistoryPage{}, classifySQLError("history count", err)
-		}
+	var count int64
+	query := `SELECT COUNT(*) FROM credit_wallet_history WHERE account_id IN (` + strings.TrimRight(strings.Repeat("?,", len(wallets)), ",") + `) AND ` + match
+	if err := tx.QueryRowContext(ctx, query, append(wallets, args...)...).Scan(&count); err != nil {
+		return HistoryPage{}, classifySQLError("history count", err)
 	}
-	page.Anchor = &anchor
 	if count == 0 {
 		return page, nil
 	}
@@ -175,44 +151,81 @@ SELECT o.id,summary.last_match,summary.total FROM summary JOIN credit_operations
 	page.Page, page.Total, page.TotalPages = strconv.FormatInt(current, 10), strconv.FormatInt(count, 10), strconv.FormatInt(pages, 10)
 	offset := (current - 1) * int64(filter.PageSize)
 	limit := min(int64(filter.PageSize), count-offset)
-	params := append(walletArgs, args...)
-
-	// Limit by sequence before applying filters. Otherwise SQLite can choose
-	// a global kind scan even with a narrow sequence range. Sparse results
-	// fall back to the owner query, including any gaps and late events.
-	const probeSize = 256
-	if offset+limit <= probeSize {
-		probe := ` FROM (
- SELECT id,ledger_seq,created_at,kind FROM credit_operations WHERE ledger_seq<=? ORDER BY ledger_seq DESC LIMIT ?
-) o CROSS JOIN credit_entries e INDEXED BY idx_credit_entries_history ON e.operation_id=o.id
-WHERE ` + owner + ` AND ` + match + ` ORDER BY o.ledger_seq DESC,e.line_no DESC`
-		probeArgs := append([]any{lastMatch, probeSize}, params...)
-		page.Data, err = readHistoryPage(ctx, tx, userID, now, probe, append(probeArgs, limit, offset))
-		if err != nil {
-			return HistoryPage{}, err
-		}
-		if int64(len(page.Data)) == limit {
-			return page, nil
-		}
-	}
-
-	// Start from the closer end so a request for the last page only keeps a
-	// page of sort keys. The outer query always restores newest-first order.
-	order := " ORDER BY o.ledger_seq DESC,e.line_no DESC"
+	order := " ORDER BY ledger_seq DESC,line_no DESC"
 	if tail := count - offset - limit; tail < offset {
 		offset = tail
-		order = " ORDER BY o.ledger_seq,e.line_no"
+		order = " ORDER BY ledger_seq,line_no"
 	}
-	page.Data, err = readHistoryPage(ctx, tx, userID, now, from+` AND `+match+` AND o.ledger_seq<=?`+order, append(params, lastMatch, limit, offset))
+	// Each branch streams one wallet in primary key order. SQLite merges the
+	// branches for all assets and visits the ledger only for the selected keys.
+	var selections []string
+	var params []any
+	for _, wallet := range wallets {
+		selections = append(selections, `SELECT account_id,ledger_seq,line_no FROM credit_wallet_history WHERE account_id=? AND `+match)
+		params = append(params, wallet)
+		params = append(params, args...)
+	}
+	selection := strings.Join(selections, " UNION ALL ") + order + " LIMIT ? OFFSET ?"
+	page.Data, err = readHistoryPage(ctx, tx, userID, now, selection, append(params, limit, offset))
 	if err != nil {
 		return HistoryPage{}, err
+	}
+	if int64(len(page.Data)) != limit {
+		return HistoryPage{}, ErrInvariant
 	}
 	return page, nil
 }
 
+func historyWalletHeads(ctx context.Context, tx *sql.Tx, userID int64, filter HistoryFilter) (wallets []any, anchor string, head int64, err error) {
+	// An asset can lack its own line in a supplied anchor operation and still
+	// contribute earlier lines. Keep its account ID through the left join.
+	query := `SELECT a.id,COALESCE(o.id,''),COALESCE(o.ledger_seq,0)
+FROM credit_accounts a LEFT JOIN credit_operations o ON o.ledger_seq=(
+ SELECT h.ledger_seq FROM credit_wallet_history h WHERE h.account_id=a.id`
+	var args []any
+	if filter.Anchor != "" {
+		query += ` AND h.ledger_seq=(SELECT ledger_seq FROM credit_operations WHERE id=?)`
+		args = append(args, filter.Anchor)
+	}
+	query += ` ORDER BY h.ledger_seq DESC LIMIT 1)
+WHERE a.kind='user' AND a.user_id=?`
+	args = append(args, userID)
+	if filter.Asset != "all" {
+		asset := filter.Asset
+		if asset == "" {
+			asset = string(General)
+		}
+		query += ` AND a.asset_type=?`
+		args = append(args, asset)
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, "", 0, classifySQLError("history wallets", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var account, seq int64
+		var id string
+		if err := rows.Scan(&account, &id, &seq); err != nil {
+			return nil, "", 0, classifySQLError("history wallet head", err)
+		}
+		wallets = append(wallets, account)
+		if seq > head {
+			head, anchor = seq, id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", 0, classifySQLError("history wallets", err)
+	}
+	if filter.Anchor != "" && head == 0 {
+		return nil, "", 0, ErrInvalidHistory
+	}
+	return wallets, anchor, head, nil
+}
+
 func readHistoryPage(ctx context.Context, tx *sql.Tx, userID, now int64, selection string, args []any) ([]HistoryEntry, error) {
 	// A donor reward never enters the request lookup, even for a self-donation.
-	query := `WITH selected AS MATERIALIZED (SELECT e.operation_id,e.line_no` + selection + ` LIMIT ? OFFSET ?)
+	query := `WITH selected AS MATERIALIZED (` + selection + `)
 SELECT o.id,e.line_no,o.kind,o.source_type,o.source_id,o.source_seq,o.created_at,e.asset_type,e.delta_sign,e.delta_mag,
 CASE WHEN o.source_type='logical_request' AND o.kind IN ('forward_reserve','forward_settle','forward_release','charity_reserve','charity_settle','charity_release')
 THEN (SELECT l.logical_request_id FROM request_logs l WHERE l.logical_request_id=o.source_id AND l.user_id=?
@@ -222,8 +235,8 @@ THEN (SELECT l.logical_request_id FROM request_logs l WHERE l.logical_request_id
 AND l.route_kind='charity_chat_completions' AND l.caller_error_code='content_too_short' AND l.completed_at>? LIMIT 1)
 ELSE NULL END
 FROM selected
-JOIN credit_entries e ON e.operation_id=selected.operation_id AND e.line_no=selected.line_no
-JOIN credit_operations o ON o.id=e.operation_id
+CROSS JOIN credit_operations o ON o.ledger_seq=selected.ledger_seq
+CROSS JOIN credit_entries e ON e.operation_id=o.id AND e.line_no=selected.line_no AND e.account_id=selected.account_id
 ORDER BY o.ledger_seq DESC,e.line_no DESC`
 	queryArgs := append(args, userID, now-30*24*60*60, userID, now-30*24*60*60)
 	rows, err := tx.QueryContext(ctx, query, queryArgs...)

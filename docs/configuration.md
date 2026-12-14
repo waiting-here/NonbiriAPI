@@ -1,6 +1,18 @@
 # Configuration reference
 
-NonbiriAPI separates **startup security roots** from **runtime site settings**. Startup values are read only when the process starts; `site_config` values are administrator-controlled and applied without rebuilding the binary.
+Choose a setting by the task you are doing.
+
+| Task | Where to change it | When it takes effect |
+| --- | --- | --- |
+| Set up the host, database, credentials or Discord application | [Startup environment](#startup-environment) and [first-run setup](first-run-setup.md) | Restart the service. Keep the original master key for an existing database. |
+| Open registration, control admission or adjust limits | [Administrator settings](#runtime-administrator-settings), [access rules](#registration-gate) and [per-user overrides](#per-user-limit-overrides) | Save in the admin site. Check whether the setting applies to the next request or the next sign-in. |
+| Configure a model, price or donated key | [Model settings](#model-game-and-review-settings), [billing](#charity-context-prices) and [binding sources](charity-bindings.md) | Save the relevant form. Already accepted calls retain their admission terms. |
+| Delegate work | [Steward permissions](steward-permissions.md) and [management assistant](#experimental-management-assistant) | A saved policy applies to existing sessions and keys. |
+| Change compiled behavior | [Build-time choices](#what-requires-a-rebuild-or-code-change) | Install a matching build. See [deployment](deployment.md). |
+
+The application reads environment variables when it starts. Administrators
+change `site_config` online. Keep [deployment data](#private-deployment-data)
+outside the checkout.
 
 ## Model, game and review settings
 
@@ -56,6 +68,11 @@ The runtime administrator setting `gateway_user_attribution_enabled` is a boolea
 
 ## Startup environment
 
+Each instance has one administrator account. To share operational work, grant
+individual members level 5 or 6 steward access. Check the permissions before
+assigning the role. Platform credit adjustments and reward funding remain
+exclusive to the administrator.
+
 Copy [admin.env.example](../admin.env.example) to a private path outside the checkout and replace every placeholder. The example uses production-style `/etc` and `/var` paths; change them for local builds.
 
 | Variable | Required | Purpose |
@@ -64,10 +81,11 @@ Copy [admin.env.example](../admin.env.example) to a private path outside the che
 | `NONBIRI_DB_PATH` | no | SQLite path; blank/unset defaults to `nonbiriapi.db` |
 | `NONBIRI_LOG_LEVEL` | no | `debug`, `info`, `warn`, or `error` |
 | `NONBIRI_STARTUP_TIMEOUT_SECONDS` | no | Whole integer seconds; default `300`, inclusive range `30`–`1800`. One total startup budget from process start through configuration, validation, database recovery, application initialization, and listener bind. |
-| `NONBIRI_SHUTDOWN_TIMEOUT_SECONDS` | no | Whole integer seconds; default `30`, inclusive range `5`–`120`. One total graceful-shutdown budget; expiration results in a nonzero process exit. |
+| `NONBIRI_SHUTDOWN_TIMEOUT_SECONDS` | no | Whole seconds, `5`–`120`. The default is `30`. Exceeding this total shutdown budget causes a nonzero exit. Set the [service manager timeout](deployment.md#example-systemd-unit) higher. |
 | `NONBIRI_ADMIN_USERNAME` | yes | single administrator username |
 | `NONBIRI_ADMIN_PASSWORD` | yes | single administrator password; changing it and restarting revokes old admin sessions |
 | `NONBIRI_MASTER_KEY_FILE` or `NONBIRI_MASTER_KEY` | exactly one | 32-byte encryption root; the file form is preferred for production |
+| `NONBIRI_DISCORD_BOT_TOKEN` | no | Raw Discord bot token for optional membership checks and administrator name lookup. Keep this in the service environment. |
 | `NONBIRI_DISCORD_CLIENT_ID` | yes | Discord OAuth application ID |
 | `NONBIRI_DISCORD_CLIENT_SECRET` | yes | Discord OAuth application secret |
 | `NONBIRI_DISCORD_OAUTH_SCOPES` | no | provider scope override; default `identify guilds.members.read` |
@@ -159,7 +177,7 @@ The administrator station exposes the following authoritative keys. Unknown keys
 | `game_{game}_{mode}_rake_{platform,welfare,thursday}_bp` | integer `[0,9999]` | each `0`; the three rates must sum below 10000 and apply only to the losing entry |
 | `site_name` | non-empty text, ≤256 bytes | display name; frontend falls back when unset |
 | `site_logo_url` | text, ≤2048 bytes, blank allowed | display image URL; blank uses the default mark |
-| `artwork_r18_disabled` | boolean | `true`; disables R-18 built-in artwork, preserving collections and saved preferences. Administrator-only writes; the same boolean is included in both public configuration projections |
+| `artwork_r18_disabled` | boolean | `true`; disables R-18 built-in artwork, preserving collections and saved preferences. Administrator-only writes; the same boolean is included in both user views and the authenticated admin response |
 | `announcement_epoch` | read-only opaque ID | generated for each fresh database and used to isolate announcement caches |
 | `legal_privacy_override_zh`, `legal_privacy_override_en` | multiline text, ≤65536 bytes each | blank uses the embedded privacy template |
 | `legal_terms_override_zh`, `legal_terms_override_en` | multiline text, ≤65536 bytes each | blank uses the embedded terms template |
@@ -178,9 +196,8 @@ The administrator station exposes the following authoritative keys. Unknown keys
 | `default_per_endpoint_concurrency` | integer `[1,100000]` | 8 per normalized base URL |
 | `egress_global_concurrency` | integer `[1,100000]` | 32 across all outbound requests |
 | `anthropic_default_max_tokens` | nullable integer `[1,2147483647]` | raw `null`; effective fallback 65536 when an Anthropic attempt receives neither token-limit field; it is not a maximum for explicit values |
-| `discord_guild_id` | text, ≤128 bytes, blank allowed | required together with `discord_role_id` for registration and sign-in without an exemption |
-| `discord_role_id` | text, ≤128 bytes, blank allowed | required together with `discord_guild_id` for registration and sign-in without an exemption |
-| `discord_registered_user_gate_exempt` | boolean | false; exempts registered users from guild and role checks at their next sign-in, unless overridden per user |
+| `discord_access_rules` | text, empty or a JSON string | [Discord membership conditions](discord-access.md) and optional post-login checks |
+| `discord_registered_user_gate_exempt` | boolean | false by default. Exempts existing users from membership checks unless overridden per user |
 | `oauth_start_rate_limit` | integer `[0,1000]` | 10 starts per client IP; `0` disables the in-process layer |
 | `oauth_start_rate_window_seconds` | integer `[1,3600]` | 60-second window |
 | `oauth_start_rate_penalty_seconds` | integer `[0,3600]` | 60-second penalty; `0` disables the penalty duration |
@@ -285,15 +302,11 @@ Donated-key `max_concurrency` and `max_rpm` edit the same physical `endpoint_key
 
 ### Registration gate
 
-A brand-new account is accepted only when all of these are true:
+New accounts require open registration and a successful Discord membership check. Set a [membership rule](discord-access.md) before opening registration. With an empty rule, only exempt existing users can sign in through Discord. Existing accounts can sign in when registration is closed.
 
-1. `registration_open` is `true`;
-2. both `discord_guild_id` and `discord_role_id` are non-empty;
-3. Discord confirms membership in that guild and possession of that role.
+Administrators may enable `discord_registered_user_gate_exempt` globally or set `discord_gate_policy` in a user's profile to `inherit` (the default), `require`, or `exempt`. The per-user setting takes priority. Only administrators can change this setting through `PATCH /admin/api/users/{id}` in profile mode; stewards and users cannot change it. The current value is included in the user's account export and disappears with account deletion.
 
-If either ID is blank, registration and sign-in without an exemption cannot complete. Existing accounts can sign in while registration is closed, but by default must still satisfy the guild and role checks. Administrators may enable `discord_registered_user_gate_exempt` globally or set `discord_gate_policy` in a user's profile to `inherit` (the default), `require`, or `exempt`. The per-user setting takes priority. Only administrators can change this setting through `PATCH /admin/api/users/{id}` in profile mode; stewards and users cannot change it. The current value is included in the user's account export and disappears with account deletion.
-
-Changes apply at the next OAuth sign-in. Existing sessions and API keys keep their current lifetime and authority checks. Exemption never bypasses Discord identity verification, bans, blacklists, account deletion or new-registration requirements. Normal users may update their interface language and `game_profile_public` leaderboard preference through `PATCH /api/me`; endpoint quotas require administrator authority or `users.profile`. Steward inference-limit changes require `users.limits`, a strictly lower-level target and configured numeric bounds. See [steward permissions](steward-permissions.md).
+By default rules apply at the next OAuth sign-in. In bot enforcement mode the application checks eligibility for existing sessions and keys as well. Exemptions apply to both checks. Exemption never bypasses Discord identity verification, bans, blacklists, account deletion or new-registration requirements. Normal users may update their interface language and `game_profile_public` leaderboard preference through `PATCH /api/me`; endpoint quotas require administrator authority or `users.profile`. Steward inference-limit changes require `users.limits`, a strictly lower-level target and configured numeric bounds. See [steward permissions](steward-permissions.md).
 
 ### Mainstream channel catalog
 
@@ -303,7 +316,11 @@ Mainstream channels are managed through `/admin/api/mainstream-channels`, not `s
 
 RPM and concurrency settings update the shared in-process controllers immediately. The operation selects the light or heavy concurrency pool before reading the request body. Bounded model classification then selects personal or charity accounting. Charity calls check their class-specific charity cap first, then both the combined per-user global and site-wide caps; personal calls use the latter two. Changing limits preserves active permits and existing RPM events, including restored identity windows. A concurrency refusal creates no RPM hit or automatic penalty. Resource-count caps are read transactionally on each create. Display, legal, donation guidance, registration, OAuth admission, maintenance, Connector defaults, activities, reports, and game values are read from the database without rebuilding; responses are `no-store`. The site timezone offset carries no runtime singleton: consumers resolve it per transaction and fail closed when it is unset.
 
-`GET /api/config` exposes only the display/legal values, the two donation notices, `maintenance_mode`, `registration_open`, `artwork_r18_disabled`, and `announcement_epoch`. The admin-host bootstrap endpoint exposes the same safe projection after administrator authentication. Neither exposes operational rate limits, Discord gate IDs, alert preferences, or secrets.
+The user site loads `GET /api/config?view=site` for the site name and logo, donation notices, `legal_authoritative_locale`, `maintenance_mode`, `registration_open`, `artwork_r18_disabled` and `announcement_epoch`. This view omits all four legal documents.
+
+Privacy and Terms share a separate request to `GET /api/config`, which also returns the four override strings. An empty string for the selected document and language selects the embedded template. If loading fails, readers can retry. If a refresh fails, the last successfully loaded version stays visible with a warning. Both user endpoints are available anonymously, including during maintenance.
+
+The admin host still serves the full projection at `GET /admin/api/config` after administrator authentication. These responses exclude operational rate limits, Discord gate IDs, alert preferences and secrets.
 
 ## What requires a rebuild or code change
 

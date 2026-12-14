@@ -37,6 +37,10 @@ func createDiscoverySourceTx(ctx context.Context, tx *sql.Tx, userID, connection
 }
 
 func insertSourceRevisionTx(ctx context.Context, tx *sql.Tx, revisionID, sourceID, userID, credentialID, versionID, revision int64, baseURL, listFormat string, now int64) error {
+	// The canonical path may be longer than the input after escaping.
+	if len(baseURL) > 4096 {
+		return ErrDiscoveryURLTooLong
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO discovery_source_revisions(id,source_id,owner_user_id,source_revision,credential_id,credential_version_id,canonical_base_url,list_format,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, revisionID, sourceID, userID, revision, credentialID, versionID, baseURL, listFormat, now); err != nil {
 		return err
 	}

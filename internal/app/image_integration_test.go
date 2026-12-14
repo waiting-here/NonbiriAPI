@@ -176,7 +176,7 @@ func TestModelTypeRejectionPrecedesKeyClaimAndFailureAccounting(t *testing.T) {
 			{"/v1/images/generations", `"prompt":"Draw a lake"`},
 		} {
 			status, body := f.post(t, item.path, `{"model":"`+model+`",`+item.body+"}")
-			if status != 400 || !strings.Contains(string(body), "model does not support this request type") {
+			if status != 400 || !strings.Contains(string(body), "模型不支持此请求类型") {
 				t.Fatalf("status=%d body=%s", status, body)
 			}
 		}

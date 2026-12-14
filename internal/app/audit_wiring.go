@@ -11,6 +11,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/auth"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/clientguard"
+	"github.com/waiting-here/NonbiriAPI/internal/creditfund"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/economyaudit"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
@@ -36,6 +37,7 @@ type auditRuntime struct {
 	risk           *riskaudit.Repository
 	collector      *riskaudit.Collector
 	economy        *economyaudit.Service
+	fund           *creditfund.Service
 	access         *observability.AccessObserver
 	flow           *flowcontrol.Controller
 	outbound       *egress.Stack
@@ -78,6 +80,7 @@ func newAuditRuntime(ctx context.Context, store *db.Store, vault *secret.Vault, 
 	if err != nil {
 		return nil, err
 	}
+	a.fund = creditfund.New(store.DB(), store.ReadDB(), authorizer)
 	a.economy, err = economyaudit.New(economyaudit.Config{Database: store.DB(), ReadDatabase: store.ReadDB(), FinalAuth: authorizer, CursorKeys: vault})
 	if err != nil {
 		return nil, err
@@ -142,7 +145,8 @@ func (a *auditRuntime) Wrap(next http.Handler) http.Handler {
 func (a *auditRuntime) Start(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
-	a.workers.Add(3)
+	a.workers.Add(4)
+	go func() { defer a.workers.Done(); a.fund.Run(ctx) }()
 	go func() { defer a.workers.Done(); a.collector.Run(ctx) }()
 	go func() { defer a.workers.Done(); a.economy.Run(ctx) }()
 	go func() { defer a.workers.Done(); a.risk.RunScans(ctx) }()
@@ -189,6 +193,17 @@ func (a *auditRuntime) registerRoutes(runtime *auth.Runtime, logs *logapi.Reposi
 		func() error { return riskaudit.RegisterAdminRoutes(runtime, a.risk) },
 		func() error { return riskaudit.RegisterStewardRoutes(runtime, a.risk) },
 		func() error { return economyaudit.RegisterRoutes(economyRouteRegistrar{runtime}, a.economy) },
+		func() error {
+			register := economyRouteRegistrar{runtime}
+			for _, method := range []string{http.MethodGet, http.MethodPost} {
+				if err := register.RegisterAdminRoute(method, creditfund.Route, func(w http.ResponseWriter, r *http.Request, p economyaudit.AdminPrincipal) {
+					a.fund.ServeAdmin(w, r, p.UserID)
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 	} {
 		if err := register(); err != nil {
 			return err

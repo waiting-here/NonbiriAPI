@@ -32,6 +32,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 type AccountEventSource interface {
@@ -142,8 +143,8 @@ func New(options Options) (*Runtime, error) {
 	factories := map[string]host.Factory{
 		game.LakeNotesID: func(shared host.Services) (*host.Module, error) {
 			service, err := lakenotes.New(lakenotes.Config{Database: shared.Database, ReadDatabase: shared.ReadDatabase, Users: shared.UserAuthorizer, Admins: shared.AdminAuthorizer, Gate: lakeAdmission{options.Continuation, shared.Now}, Keys: options.Vault, Now: shared.Now, Reward: lakeCollectionReward, Random: options.LakeRandom, MotionSeed: options.LakeMotionSeed,
-				Activity: func(ctx context.Context, tx *sql.Tx, user, at int64) error {
-					return inactivity.RecordActiveTx(ctx, tx, inactivity.ActiveEvent{UserID: user, At: at, Kind: "game", Fresh: true})
+				Activity: func(ctx context.Context, tx *sql.Tx, user, at int64, played bool) error {
+					return inactivity.RecordActiveTx(ctx, tx, inactivity.ActiveEvent{UserID: user, At: at, Kind: useractivity.LakeNotes, Fresh: true, PolicyOnly: !played})
 				},
 			})
 			if err != nil {
@@ -217,7 +218,7 @@ func New(options Options) (*Runtime, error) {
 			if err != nil {
 				return nil, err
 			}
-			service, err := bluewhale.New(bluewhale.Options{Shared: shared, Finance: financial.Solo, Continuation: options.Continuation, ReportError: func(err error) {
+			service, err := bluewhale.New(bluewhale.Options{Shared: shared, Finance: financial.Solo, BadgeReward: financial.BlueWhaleBadge, Continuation: options.Continuation, ReportError: func(err error) {
 				if options.PublishErrors != nil {
 					options.PublishErrors.ReportRPSPublishError(err)
 				}

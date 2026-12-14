@@ -14,6 +14,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/auth"
 	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/continuity"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/elevation"
 	"github.com/waiting-here/NonbiriAPI/internal/observability"
@@ -60,6 +61,22 @@ func seedManagementBrowser(t *testing.T, f *imageBrowserFixture, now int64) map[
 		t.Fatal(err)
 	}
 	current := f.seedUser(11, 1, admin, historyDiscord)
+	// This returning player earned an honor before manual redemption existed.
+	currentID, err := strconv.ParseInt(current.ID, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := continuity.ClaimEligibilityTx(ctx, tx, currentID, continuity.GameOnboarding, "bluewhale:badge:bossrush_10", "v1", now, nil); err != nil || !ok {
+		tx.Rollback()
+		t.Fatal("seed Blue Whale honor", ok, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
 	disposable := f.seedUser(15, 1, admin, "100000000000000301")
 	traineeTarget := f.seedUser(16, 4, admin)
 	requests := []string{oldRequest}

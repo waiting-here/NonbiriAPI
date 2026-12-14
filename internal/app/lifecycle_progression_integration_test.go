@@ -104,6 +104,10 @@ func TestExportConvergesGameFactsAndBalancesAtomically(t *testing.T) {
 
 func TestPersonalHistoryExportExpiryOwnershipAndDeletion(t *testing.T) {
 	f := newDuelWireFixture(t)
+	observed := f.call(0, "PUT", "/api/me/foreground-language", map[string]any{"user_id": fmt.Sprint(f.users[0]), "lang": "en", "observed_at_ms": 1000}, false)
+	if observed.Code != 204 {
+		t.Fatal("station language", observed.Code, observed.Body.String())
+	}
 	ctx := context.Background()
 	for key, value := range map[string]string{"charity_enabled": "1", antiabuse.KeyCharityViolationDeductMilli: "1000", antiabuse.KeyCharityViolationBanSeconds: "0"} {
 		if _, err := f.store.DB().Exec(`UPDATE site_config SET value=? WHERE key=?`, value, key); err != nil {
@@ -142,6 +146,9 @@ func TestPersonalHistoryExportExpiryOwnershipAndDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	document := readPersonalExport(t, f, 0)
+	if document.User.ForegroundLanguage == nil || *document.User.ForegroundLanguage != "en" || document.User.ForegroundLanguageAtMS == nil || *document.User.ForegroundLanguageAtMS != 1000 {
+		t.Fatal("missing foreground language in personal export")
+	}
 	if len(document.Penalties) != 1 || len(document.Penalties[0].Actions) != 1 || document.Penalties[0].Actions[0].RequestID == nil || len(document.GameRankings.Events) != 1 {
 		t.Fatal("missing personal history")
 	}
@@ -151,8 +158,9 @@ func TestPersonalHistoryExportExpiryOwnershipAndDeletion(t *testing.T) {
 			t.Fatal("unsafe penalty projection", field)
 		}
 	}
-	if len(readPersonalExport(t, f, 1).Penalties) != 0 {
-		t.Fatal("penalty crossed owner boundary")
+	other := readPersonalExport(t, f, 1)
+	if len(other.Penalties) != 0 || other.User.ForegroundLanguage != nil || other.User.ForegroundLanguageAtMS != nil {
+		t.Fatal("personal history crossed owner boundary")
 	}
 	f.clock.Store(now + 7*86400)
 	// Expiry projection requires completed bounded maintenance. Under race
@@ -176,7 +184,7 @@ func TestPersonalHistoryExportExpiryOwnershipAndDeletion(t *testing.T) {
 	if r.Code != 204 {
 		t.Fatal("delete personal history", r.Code)
 	}
-	for _, table := range []string{"game_rank_events", "game_rank_totals", "abuse_cases", "abuse_windows"} {
+	for _, table := range []string{"game_rank_events", "game_rank_totals", "abuse_cases", "abuse_windows", "user_foreground_languages"} {
 		var count int
 		if err := f.store.DB().QueryRow(`SELECT count(*) FROM `+table+` WHERE user_id=?`, f.users[0]).Scan(&count); err != nil || count != 0 {
 			t.Fatal("deleted personal history survived", table, count, err)

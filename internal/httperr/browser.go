@@ -224,7 +224,7 @@ func browserPageFor(code string, reason BrowserReason, options BrowserPageOption
 	case CodeInvalidRequest, CodeMethodNotAllowed, CodePayloadTooLarge:
 		page.Title = browserCopy{"无法完成此请求", "This request could not be completed"}
 		page.Body = browserCopy{"页面地址或提交内容无法使用。请返回站点，检查后重新操作。", "The page address or submitted content could not be used. Return to the site, check the details and try again."}
-	case CodeConflict, CodeRefreshRequired:
+	case CodeConflict, CodeRefreshRequired, CodeTicketPriceIncreased:
 		page.Title = browserCopy{"页面内容已变化", "This page has changed"}
 		page.Body = browserCopy{"请从站点重新打开页面，核对最新内容后继续。", "Open the page again from the site and check the latest details before continuing."}
 	}

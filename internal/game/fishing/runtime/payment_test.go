@@ -52,8 +52,8 @@ func TestFishingMixedPaymentAndOriginalRelease(t *testing.T) {
 			if tc.release {
 				fixture.service.beforeSettlement = func(string) error { return errInjected }
 			}
-			input := StartInput{UserID: user, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(9901)}
-			result, pending, err := fixture.service.startFishing(ctx, input, 2)
+			input := quotedStart(user, "worm", 1, validTestKey(9901))
+			result, pending, err := fixture.service.StartFishing(ctx, input)
 			if tc.insufficient {
 				if !errors.Is(err, ErrInsufficientCredits) || result != nil || pending != nil || fixture.scalar(`SELECT COUNT(*) FROM game_fishing_batches`) != 0 {
 					t.Fatalf("insufficient=%+v %+v %v", result, pending, err)
@@ -103,7 +103,7 @@ func TestFishingMixedPaymentAndOriginalRelease(t *testing.T) {
 				if result.GameBalance != game.FormatAmount(tc.wantGame) {
 					t.Fatalf("game balance=%s", result.GameBalance)
 				}
-				replay, _, err := fixture.service.startFishing(ctx, input, 2)
+				replay, _, err := fixture.service.StartFishing(ctx, input)
 				if err != nil || replay == nil || !replay.IdempotentReplay || replay.Payment != result.Payment {
 					t.Fatalf("replay=%+v err=%v", replay, err)
 				}

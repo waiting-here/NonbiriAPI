@@ -12,12 +12,13 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/inactivity"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 type testActiveRecorder struct{}
 
 func (testActiveRecorder) RecordLimitedActivityTx(ctx context.Context, tx *sql.Tx, user, now int64) error {
-	return inactivity.RecordActiveTx(ctx, tx, inactivity.ActiveEvent{UserID: user, At: now, Kind: "activity", Fresh: true})
+	return inactivity.RecordActiveTx(ctx, tx, inactivity.ActiveEvent{UserID: user, At: now, Kind: useractivity.PictureBook, Fresh: true})
 }
 
 func TestSyncPartialSuccessAtomicReplayAndPrivacy(t *testing.T) {

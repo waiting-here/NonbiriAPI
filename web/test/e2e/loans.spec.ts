@@ -94,8 +94,8 @@ for (const scenario of [
     await page.getByRole('button', { name: zh ? '我要借款' : 'Get a loan', exact: true }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator('.loan-nominal')).toContainText('10000');
-    await expect(dialog.getByText('9000', { exact: true })).toHaveCount(0);
+    await expect(dialog.locator('.loan-nominal')).toContainText('10,000');
+    await expect(dialog.locator('.loan-facts')).toHaveCount(0);
     const star = dialog.getByRole('button', {
       name: zh ? '查看借款明细' : 'View loan breakdown',
     });
@@ -112,18 +112,26 @@ for (const scenario of [
     await star.focus();
     await page.keyboard.press('Enter');
     await expect(star).toHaveAttribute('aria-expanded', 'true');
-    await expect(dialog.getByText('9000', { exact: true })).toBeVisible();
-    await expect(dialog.getByText('13000', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('9,000', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('13,000', { exact: true })).toBeVisible();
     await expect(dialog.locator('.loan-facts dt')).toHaveText(
       zh
         ? ['本金', '手续费', '游戏积分实到', '利息', '通用积分扣减']
         : ['Principal', 'Fee', 'Game credits received', 'Interest', 'General credits deducted'],
     );
-    await expect(dialog.getByText('0 → -13000', { exact: true })).toHaveCount(0);
+    await expect(dialog.locator('.loan-facts dd')).toHaveText([
+      '10,000',
+      '1,000',
+      '9,000',
+      '3,000',
+      '13,000',
+    ]);
+    await expect(dialog.locator('.loan-facts')).not.toContainText('→');
+    await expect(dialog.locator('.loan-details > p').last()).toBeInViewport({ ratio: 0.99 });
     await expect(dialog.locator('.loan-facts')).not.toContainText(/系数|coefficient/);
     await dialog.screenshot({ path: `../tmp/loan-details-${scenario.width}.png` });
     await star.click();
-    await expect(dialog.getByText('9000', { exact: true })).toHaveCount(0);
+    await expect(dialog.locator('.loan-facts')).toHaveCount(0);
     await dialog
       .getByRole('button', { name: zh ? '确认借款' : 'Confirm loan', exact: true })
       .click();
@@ -136,7 +144,13 @@ for (const scenario of [
     ).toHaveCount(0);
     await page.getByRole('button', { name: zh ? '借款明细' : 'Loan history', exact: true }).click();
     const history = page.getByRole('dialog');
-    await expect(history.locator('.loan-facts dt')).toHaveCount(5);
+    await expect(history.locator('.loan-facts dd')).toHaveText([
+      '10,000',
+      '1,000',
+      '9,000',
+      '3,000',
+      '13,000',
+    ]);
     await expect(history.locator('.loan-facts')).not.toContainText(/系数|coefficient|→/);
     await expect(history.locator('select')).toHaveCount(0);
     await expect(history.getByText(zh ? '共 1 项' : '1 item', { exact: true })).toBeVisible();

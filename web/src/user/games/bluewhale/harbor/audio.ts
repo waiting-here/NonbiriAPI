@@ -1,5 +1,5 @@
 import { ArcadeEffects, type ArcadeCue } from './effects';
-import { LikesMusic, type HarborTrack } from './music';
+import { HarborMusic, type HarborTrack } from './music';
 
 // The previous arcade mix sits at 80% on each fader.
 export const defaultVolume = 80;
@@ -25,7 +25,7 @@ export class HarborAudio {
   private master?: GainNode;
   private musicBus?: GainNode;
   private effectsBus?: GainNode;
-  private score?: LikesMusic;
+  private score?: HarborMusic;
   private effects?: ArcadeEffects;
   private scene: HarborTrack = 'lobby';
   private quiet = false;
@@ -103,7 +103,7 @@ export class HarborAudio {
         this.effectsBus = ctx.createGain();
         this.effectsBus.gain.value = this.effectsVolume / defaultVolume;
         this.effectsBus.connect(this.master);
-        this.score = new LikesMusic(ctx, this.musicBus);
+        this.score = new HarborMusic(ctx, this.musicBus);
         this.effects = new ArcadeEffects(ctx, this.effectsBus);
         ctx.onstatechange = () => this.score?.refresh();
         this.score.select(this.musicVolume > 0 ? this.scene : null, this.audible);

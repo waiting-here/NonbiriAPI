@@ -10,6 +10,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/db/donorreceipt"
 )
 
 func TestStreakRangeStopsAtGapsAndPreservesThreshold(t *testing.T) {
@@ -26,9 +27,9 @@ func TestStreakRangeStopsAtGapsAndPreservesThreshold(t *testing.T) {
 		t.Helper()
 		tx := beginTestTx(t, e.store.DB())
 		if state == "reserved" {
-			_, err = tx.Exec(`INSERT INTO donation_usage_reservations(claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at) VALUES(?,?,?,?,0,0,0,'reserved',?)`, mustOpaqueID(t, "clm_"), e.donationKey, one, u128Blob(t, sequence), charityTestNow)
+			_, err = tx.Exec(`INSERT INTO donation_usage_reservations(claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,calls_reserved,tokens_reserved,state,created_at) VALUES(?,?,?,?,0,0,0,'reserved',?)`, mustOpaqueID(t, "clm_"), e.donationKey, donorreceipt.OrderKey(generation), donationSequenceKey(t, sequence), charityTestNow)
 		} else {
-			_, err = tx.Exec(`INSERT INTO donation_usage_reservations(claim_id,donation_key_id,streak_generation,claim_seq,price_reserved_milli,price_actual_milli,reward_actual_milli,calls_reserved,calls_actual,tokens_reserved,tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin) VALUES(?,?,?,?,0,0,0,0,0,0,0,?,0,?,?,?, ?,?)`, mustOpaqueID(t, "clm_"), e.donationKey, one, u128Blob(t, sequence), success, state, charityTestNow, charityTestNow, disposition, origin)
+			_, err = tx.Exec(`INSERT INTO donation_usage_reservations(claim_id,donation_key_id,generation_key,sequence_key,price_reserved_milli,price_actual_milli,reward_actual_milli,calls_reserved,calls_actual,tokens_reserved,tokens_actual,protocol_success,usage_unknown,state,created_at,finalized_at,streak_disposition,failure_origin) VALUES(?,?,?,?,0,0,0,0,0,0,0,?,0,?,?,?, ?,?)`, mustOpaqueID(t, "clm_"), e.donationKey, donorreceipt.OrderKey(generation), donationSequenceKey(t, sequence), success, state, charityTestNow, charityTestNow, disposition, origin)
 		}
 		if err != nil {
 			tx.Rollback()

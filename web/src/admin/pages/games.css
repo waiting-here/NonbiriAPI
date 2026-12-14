@@ -1,10 +1,3 @@
-.admin-games-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--nb-space-2) var(--nb-space-4);
-}
 .admin-games-counts h3 {
   margin: 0 0 var(--nb-space-2);
   font-size: var(--nb-font-size-sm);
@@ -13,4 +6,83 @@
 .admin-games-counts p {
   margin: var(--nb-space-1) 0;
   font-size: var(--nb-font-size-sm);
+}
+.admin-game-main,
+.admin-game-panel-switch,
+.game-filters,
+.admin-game-title,
+.admin-game-links {
+  display: flex;
+  align-items: center;
+  gap: var(--nb-space-2);
+  flex-wrap: wrap;
+}
+.admin-game-main {
+  justify-content: space-between;
+  padding-block-end: 0;
+}
+.admin-game-main > .nb-toggle,
+.admin-game-panel-switch > .nb-toggle {
+  padding: 0;
+  min-block-size: 2.75rem;
+  margin-inline-end: var(--nb-space-3);
+}
+.admin-game-panel-switch {
+  padding-block-end: var(--nb-space-3);
+  border-block-end: 1px solid var(--nb-color-border);
+}
+.game-directory {
+  min-inline-size: 0;
+  display: grid;
+  gap: var(--nb-space-3);
+  container: game-directory / inline-size;
+}
+.game-filters > select {
+  width: auto;
+  min-width: 8.25rem;
+}
+.game-filters > button {
+  white-space: normal;
+}
+.admin-game-links .nb-btn {
+  font-weight: var(--nb-font-weight-regular);
+}
+.admin-game-editor .nb-savebar .nb-btn {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.admin-game-editor .nb-savebar + .nb-expandable-panel {
+  scroll-margin-top: 5rem;
+}
+@container game-directory (width >= 62rem) {
+  .game-directory .admin-game-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--nb-space-8);
+  }
+}
+@container game-directory (width < 33rem) {
+  .game-filters > .game-search {
+    flex-basis: 100%;
+  }
+  .game-filters > select {
+    flex: 1;
+  }
+  .admin-game-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .admin-game-links .nb-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    block-size: auto;
+    min-block-size: 2.75rem;
+    padding-inline: var(--nb-space-2);
+    text-align: center;
+  }
+}
+@container game-directory (width < 16rem) {
+  .admin-game-links {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

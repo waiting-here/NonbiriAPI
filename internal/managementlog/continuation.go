@@ -30,6 +30,11 @@ func appendOperationTx(ctx context.Context, tx *sql.Tx, parent Operation, items 
 		}
 	}
 	for i := range items {
+		// SQLite can reuse a deleted claim number. Match the database
+		// snapshot first, then scope the searchable target to its campaign.
+		if parent.CorrelationKind == "reward_campaign" && items[i].TargetKind == "reward_claim" && items[i].TargetID != "" {
+			items[i].TargetID = parent.CorrelationID + "/" + items[i].TargetID
+		}
 		items[i].TargetName = snapshotName(items[i].TargetName)
 		var dropped bool
 		items[i].Changes, dropped = normalizeChanges(items[i].Changes)

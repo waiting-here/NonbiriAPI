@@ -1,11 +1,11 @@
-/* A permanent place on the title screen for all four honors. */
+/* Keep medals clear of the departure controls on short landscape screens. */
 #honors {
-  --medal-size: clamp(46px, min(6.8vw, 11.5vh), 98px);
+  --medal-size: clamp(46px, min(6.1vw, 10.8vh), 92px);
   position: absolute;
   bottom: max(3.4%, env(safe-area-inset-bottom));
   right: max(3%, env(safe-area-inset-right));
   display: grid;
-  grid-template-columns: repeat(4, var(--medal-size));
+  grid-template-columns: repeat(6, var(--medal-size));
   gap: 0 clamp(2px, 0.55vw, 10px);
   padding: 0 clamp(5px, 1.1vw, 19px) clamp(5px, 1vh, 12px);
   background: linear-gradient(100deg, #04132ceb, #102d47f7 47%, #041127f5);
@@ -135,6 +135,73 @@
   margin: auto;
   font-size: 16px;
 }
+.honor.is-earned .honor-art i {
+  display: none;
+}
+.honor.is-unclaimed .honor-art::after {
+  position: absolute;
+  content: '';
+  inset: 4% 4% auto auto;
+  inline-size: clamp(10px, 17%, 15px);
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, #ffaba1, #fa383f 43%, #b00830);
+  border: 1.5px solid #fff1b1;
+  box-shadow:
+    0 0 0 2px #291736,
+    0 1px 7px #fa29396b;
+}
+.honor-copy {
+  min-inline-size: 0;
+}
+.honor-reward {
+  margin: 0.65em auto;
+}
+.honor-reward [role='status'] {
+  color: #b6d8ee;
+  font-size: 0.94em;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.honor-reward [role='status']:not(:empty) {
+  margin-block: 0.55em;
+}
+.honor-reward [role='status'].is-confirmed {
+  color: #9df6d0;
+  font-weight: 700;
+}
+.honor-view button.honor-claim {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 24px;
+  border-radius: 14px 4px;
+  border: 1px solid #fff3bb;
+  background: linear-gradient(#ffedaa, #ffbf59);
+  color: #3b2107;
+  font-size: 1em;
+  font-weight: 800;
+  text-shadow: none;
+  box-shadow:
+    inset 0 -3px 0 #bc681c66,
+    0 4px 14px #0004;
+}
+.honor-view button.honor-claim:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.honor-view button.honor-claim:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.honor-view button.honor-claim[hidden] {
+  display: none;
+}
+.honor-view button.honor-claim:disabled {
+  opacity: 0.75;
+}
+.honor-view button:focus-visible {
+  outline: 3px solid #9aefff;
+  outline-offset: 3px;
+}
 .honor-view::backdrop {
   background: #01081ad6;
 }
@@ -148,11 +215,19 @@
   margin: 0.15em 0 0.4em;
   letter-spacing: 0.1em;
 }
+.honor-view strong {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.honor-view p > span {
+  display: inline-block;
+  max-width: 100%;
+}
 .honor-view p {
   color: #c3d7e9;
   line-height: 1.6;
   margin: 1em 0;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .honor-view small {
   color: #bcf4ff;
@@ -197,7 +272,26 @@
     right: max(1.8%, env(safe-area-inset-right));
   }
 }
-@media (max-width: 620px), (orientation: portrait) {
+@media (max-height: 410px) and (orientation: landscape) {
+  .honor-view[open] {
+    padding-block: 14px;
+    gap: 16px;
+  }
+  .honor-view[open] .honor-art {
+    margin-block: 0;
+  }
+  .honor-view .honor-copy p,
+  .honor-view .honor-reward {
+    margin-block: 0.45em;
+  }
+}
+@media (max-width: 980px), (orientation: portrait) {
+  #honors {
+    grid-template-columns: repeat(3, var(--medal-size));
+    row-gap: 4px;
+  }
+}
+@media (max-width: 539px), (orientation: portrait) {
   #honors {
     position: relative;
     inset: auto;

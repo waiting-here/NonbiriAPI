@@ -45,9 +45,9 @@ type FishingPayout struct {
 	WelfareAccountID, ThursdayAccountID int64
 }
 
-func NewFishingSettleWithPayment(meta Meta, batchID string, reserves, platforms AccountPair, externalAccountID, userAccountID int64, payment Payment, payout FishingPayout) (Plan, error) {
+func NewFishingSettleWithPayment(meta Meta, batchID string, reserves, external AccountPair, platformID, userAccountID int64, payment Payment, payout FishingPayout) (Plan, error) {
 	total, err := paymentTotal(payment)
-	if err != nil || !validPrimitive(total) || !reserves.valid() || !platforms.valid() || externalAccountID <= 0 || userAccountID <= 0 ||
+	if err != nil || !validPrimitive(total) || !reserves.valid() || !external.valid() || platformID <= 0 || userAccountID <= 0 ||
 		!validNonnegativePrimitive(payout.Net) || !validNonnegativePrimitive(payout.Platform) || !validNonnegativePrimitive(payout.Welfare) || !validNonnegativePrimitive(payout.Thursday) ||
 		positive(payout.Welfare) && payout.WelfareAccountID <= 0 || positive(payout.Thursday) && payout.ThursdayAccountID <= 0 {
 		return Plan{}, ErrInvalidPlan
@@ -56,7 +56,7 @@ func NewFishingSettleWithPayment(meta Meta, batchID string, reserves, platforms 
 	if err != nil || !validPrimitive(gross) {
 		return Plan{}, ErrInvalidPlan
 	}
-	platformGeneral, err := addAmounts(payment.General, payout.Platform)
+	clearing, err := subtractAmounts(payment.General, gross)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -64,16 +64,16 @@ func NewFishingSettleWithPayment(meta Meta, batchID string, reserves, platforms 
 	if err != nil {
 		return Plan{}, err
 	}
-	plan, err := fishingPlan(meta, KindFishingSettle, batchID)
+	plan, err := fishingPlan(meta, KindFishingPayout, batchID)
 	if err != nil {
 		return Plan{}, err
 	}
 	plan = plan.add(reserveRole(reserves.General, "game_fishing_reserve"), negate(payment.General)).
-		add(platformRole(platforms.General), platformGeneral).
-		add(externalRole(externalAccountID), negate(gross)).
+		add(platformRole(platformID), payout.Platform).
+		add(externalRole(external.General), clearing).
 		add(userRole(userAccountID), payout.Net).
 		add(roleForAsset(reserveRole(reserves.Game, "game_fishing_reserve"), Game), negate(payment.Game)).
-		add(roleForAsset(platformRole(platforms.Game), Game), payment.Game)
+		add(roleForAsset(externalRole(external.Game), Game), payment.Game)
 	if positive(payout.Welfare) {
 		plan = plan.add(poolRole(payout.WelfareAccountID), payout.Welfare)
 	}

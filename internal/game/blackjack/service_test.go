@@ -430,3 +430,28 @@ func TestActionBatchRevisionAndPrivateProjection(t *testing.T) {
 	}
 	f.recovery()
 }
+
+func TestDiscordFreezeReleasesSeatBeforeDeal(t *testing.T) {
+	f := newFixture(t, 3)
+	seat := f.join(0)
+	playing := f.join(1)
+	dbfixture.FreezeDiscord(t, f.db, f.users[0].UserID)
+	f.clock.Store(125)
+	h := f.read(1)
+	if h.Table == nil || h.Table.Fact.Cards == nil || len(h.Table.Fact.Cards.Seats) != 1 || h.You == nil {
+		t.Fatal("only the remaining player should be dealt cards")
+	}
+	var state string
+	if err := f.db.QueryRow("SELECT state FROM game_blackjack_payments WHERE entry_id=?", seat.ID).Scan(&state); err != nil || state != "released" {
+		t.Fatalf("frozen player's payment: %q %v", state, err)
+	}
+	dbfixture.FreezeDiscord(t, f.db, f.users[1].UserID)
+	f.clock.Store(145)
+	if result := f.read(2); result.Phase != "result" || len(result.Table.Fact.Settlements) != 1 {
+		t.Fatal("freezing after the deal should not cancel an active round")
+	}
+	if err := f.db.QueryRow("SELECT state FROM game_blackjack_payments WHERE entry_id=?", playing.ID).Scan(&state); err != nil || state != "settled" {
+		t.Fatalf("active player's payment: %q %v", state, err)
+	}
+	f.recovery()
+}

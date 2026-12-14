@@ -1,3 +1,4 @@
+import { abortReason, throwIfAborted, withSignal } from '@shared/query/cancellation';
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { normalizeDelivery, type DeliveryDiagnostics } from '@shared/observability/failure';
 import { normalizeRouteDecision } from './routeDecision';
@@ -414,7 +415,7 @@ async function startSearch(
   window: LogPageWindow,
   signal: AbortSignal,
 ) {
-  signal.throwIfAborted();
+  throwIfAborted(signal);
   const started = performance.now();
   const request = new AbortController();
   let grace: ReturnType<typeof globalThis.setTimeout> | undefined;
@@ -436,11 +437,11 @@ async function startSearch(
 }
 
 function waitForSearch(signal: AbortSignal) {
-  signal.throwIfAborted();
+  throwIfAborted(signal);
   return new Promise<void>((resolve, reject) => {
     const cancel = () => {
       globalThis.clearTimeout(timer);
-      reject(signal.reason);
+      reject(abortReason(signal));
     };
     const timer = globalThis.setTimeout(() => {
       signal.removeEventListener('abort', cancel);
@@ -503,53 +504,54 @@ function createSearchSession(role: LogRole, scope: string, invalidate: () => voi
       requestSignal: AbortSignal,
       showLong: () => void,
     ): Promise<NumberedLogPage> {
-      const signal = AbortSignal.any([requestSignal, lifetime.signal]);
-      const window = windowInput(page, pageSize);
-      if (job?.cancelRequested) release();
-      let recovered = false;
-      for (;;) {
-        signal.throwIfAborted();
-        if (!job) {
-          const result = await startSearch(role, listPath(role, window, filters), window, signal);
-          if (signal.aborted && result.id) void deleteSearch(role, result.id).catch(() => {});
-          signal.throwIfAborted();
-          if (result.page) return result.page;
-          job = { id: result.id, pending: true };
-          // Cached pages from before handoff describe a different set of matches.
-          invalidate();
-        }
+      return withSignal([requestSignal, lifetime.signal], async (signal) => {
+        const window = windowInput(page, pageSize);
+        if (job?.cancelRequested) release();
+        let recovered = false;
+        for (;;) {
+          throwIfAborted(signal);
+          if (!job) {
+            const result = await startSearch(role, listPath(role, window, filters), window, signal);
+            if (signal.aborted && result.id) void deleteSearch(role, result.id).catch(() => {});
+            throwIfAborted(signal);
+            if (result.page) return result.page;
+            job = { id: result.id, pending: true };
+            // Cached pages from before handoff describe a different set of matches.
+            invalidate();
+          }
 
-        const current = job;
-        const path = queryPath(searchPath(role, current.id), { page, page_size: pageSize });
-        if (current.pending) showLong();
-        try {
-          for (;;) {
-            const result = await decoded(path, (value) => decodeSearchPage(value, role, window), {
-              signal,
-            });
-            signal.throwIfAborted();
-            if (result.page) {
-              current.pending = false;
-              return result.page;
+          const current = job;
+          const path = queryPath(searchPath(role, current.id), { page, page_size: pageSize });
+          if (current.pending) showLong();
+          try {
+            for (;;) {
+              const result = await decoded(path, (value) => decodeSearchPage(value, role, window), {
+                signal,
+              });
+              throwIfAborted(signal);
+              if (result.page) {
+                current.pending = false;
+                return result.page;
+              }
+              if (result.id !== current.id) invalidResponse('log search identity');
+              current.pending = true;
+              showLong();
+              await waitForSearch(signal);
             }
-            if (result.id !== current.id) invalidResponse('log search identity');
-            current.pending = true;
-            showLong();
-            await waitForSearch(signal);
+          } catch (error) {
+            throwIfAborted(signal);
+            if (!lostSearch(error)) {
+              // A broken connection does not invalidate a server search.
+              if (!isApiError(error) || error.code !== 'network_error') release();
+              throw error;
+            }
+            job = undefined;
+            invalidate();
+            if (recovered) throw error;
+            recovered = true;
           }
-        } catch (error) {
-          signal.throwIfAborted();
-          if (!lostSearch(error)) {
-            // A broken connection does not invalidate a server search.
-            if (!isApiError(error) || error.code !== 'network_error') release();
-            throw error;
-          }
-          job = undefined;
-          invalidate();
-          if (recovered) throw error;
-          recovered = true;
         }
-      }
+      });
     },
   };
 }

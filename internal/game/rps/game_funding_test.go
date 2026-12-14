@@ -41,13 +41,13 @@ func (fixture *rpsFixture) fundGameWallet(userID, amount int64) {
 	}
 }
 
-func (fixture *rpsFixture) enqueueVersion(userID int64, mode string, version, key int) QueueMutationResult {
+func (fixture *rpsFixture) enqueueDistinct(userID int64, mode string, key int) QueueMutationResult {
 	fixture.t.Helper()
 	raw := make([]byte, 32)
 	raw[0], raw[1] = byte(userID), byte(userID>>8)
-	result, err := fixture.service.enqueue(context.Background(), EnqueueInput{UserID: userID, Mode: mode,
+	result, err := fixture.service.Enqueue(context.Background(), EnqueueInput{UserID: userID, Mode: mode,
 		DeviceToken: base64.RawURLEncoding.EncodeToString(raw), CanonicalSourceIP: [16]byte{14: byte(userID >> 8), 15: byte(userID)},
-		DeathmatchConfirmed: mode == game.RPSModeDeathmatch, IdempotencyKey: fixture.key(key)}, version)
+		DeathmatchConfirmed: mode == game.RPSModeDeathmatch, IdempotencyKey: fixture.key(key)})
 	if err != nil {
 		fixture.t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestMixedQueueRefundPreservesOriginalAssets(t *testing.T) {
 	fixture := newRPSFixture(t)
 	user, _ := fixture.seedUser("mixed-refund", 4_000)
 	fixture.fundGameWallet(user, 3_000)
-	queued := fixture.enqueueVersion(user, game.RPSModeStandard, 2, 90001)
+	queued := fixture.enqueueDistinct(user, game.RPSModeStandard, 90001)
 	if queued.Queue.RulesVersion != 2 || queued.Queue.Payment == nil || *queued.Queue.Payment != (Payment{General: "2", Game: "3"}) {
 		t.Fatalf("payment=%+v", queued.Queue)
 	}
@@ -134,7 +134,11 @@ func TestQueueMatchKeepsRuleVersionsSeparate(t *testing.T) {
 	for i := range users {
 		users[i], _ = fixture.seedUser("version-"+string(rune('a'+i)), 4_000)
 		fixture.fundGameWallet(users[i], 3_000)
-		fixture.enqueueVersion(users[i], game.RPSModeQuick, 1+i%2, 90100+i)
+		if i%2 == 0 {
+			fixture.seedOldQuickQueue(users[i])
+		} else {
+			fixture.enqueueDistinct(users[i], game.RPSModeQuick, 90100+i)
+		}
 		fixture.clock.Add(1)
 	}
 	for version := 1; version <= 2; version++ {
@@ -174,7 +178,7 @@ func TestMixedStandardInputsTerminalRetryAndOriginalFunding(t *testing.T) {
 				user, binding := fixture.seedUser(name+string(rune('a'+i)), 4_000)
 				users[i], bindings[user] = user, binding
 				fixture.fundGameWallet(users[i], 3_000)
-				fixture.enqueueVersion(users[i], game.RPSModeStandard, 2, 90200+i)
+				fixture.enqueueDistinct(users[i], game.RPSModeStandard, 90200+i)
 			}
 			thursdayPools := fixture.scalar(`SELECT COUNT(*) FROM shared_pools WHERE pool_type='thursday'`)
 			matched, err := fixture.service.MatchOnce(context.Background(), game.RPSModeStandard)
@@ -318,7 +322,7 @@ func TestMixedPaidTiesUseGameOnceAndLeaveFreeRoundsUncharged(t *testing.T) {
 		user, binding := fixture.seedUser("paid-game-"+string(rune('a'+i)), 4_000)
 		users[i], bindings[user] = user, binding
 		fixture.fundGameWallet(user, 3_000)
-		fixture.enqueueVersion(user, game.RPSModeStandard, 2, 90300+i)
+		fixture.enqueueDistinct(user, game.RPSModeStandard, 90300+i)
 	}
 	if matched, err := fixture.service.MatchOnce(context.Background(), game.RPSModeStandard); err != nil || !matched {
 		t.Fatal(matched, err)
@@ -368,7 +372,7 @@ func TestMixedDeathmatchAllInIgnoresDebtInOtherWallet(t *testing.T) {
 		user, binding := fixture.seedUser("all-in-"+string(rune('a'+i)), amount[0])
 		users[i], bindings[user] = user, binding
 		fixture.fundGameWallet(user, amount[1])
-		queue := fixture.enqueueVersion(user, game.RPSModeDeathmatch, 2, 90400+i)
+		queue := fixture.enqueueDistinct(user, game.RPSModeDeathmatch, 90400+i)
 		if queue.Queue.Payment == nil || *queue.Queue.Payment != (Payment{General: game.FormatAmount(max(0, amount[0])), Game: game.FormatAmount(max(0, amount[1]))}) {
 			t.Fatalf("all-in payment=%+v", queue.Queue.Payment)
 		}
@@ -409,7 +413,7 @@ func TestMixedCancelWaitsForMatchCommitOrRollback(t *testing.T) {
 			for i := range users {
 				users[i], _ = fixture.seedUser("match-cancel-"+string(rune('a'+i)), 700)
 				fixture.fundGameWallet(users[i], 600)
-				queues[i] = fixture.enqueueVersion(users[i], game.RPSModeQuick, 2, 90500+i)
+				queues[i] = fixture.enqueueDistinct(users[i], game.RPSModeQuick, 90500+i)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()

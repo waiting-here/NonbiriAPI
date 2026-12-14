@@ -20,8 +20,14 @@ per loop. The separate defeat sting lasts 3.2 seconds. FLAC preserves the
 metadata. Short effects use 16-bit PCM WAV. Music and effects are loaded only
 after the corresponding browser preference is enabled.
 
-The arcade games and the gacha lobby share the lightweight lobby recording at
-`/assets/gacha/audio/lobby.mp3`. Blue Whale also uses the existing lightweight
-battle and accelerated tracks.
+The gacha lobby and several arcade games share the lightweight lobby recording
+at `/assets/gacha/audio/lobby.mp3`. The [shared audio manifest](manifest.json)
+records the master and distributed file hashes for this collection.
 
-`manifest.json` records the master and distributed file hashes and their uses.
+## Blue Whale
+
+Blue Whale has [five separate MP3 arrangements](../../../user/games/bluewhale/harbor/music/)
+of the same CC0 work by Fupi. They cover the harbor, sailing, boss encounters,
+victory and defeat. The defeat track uses the filename `harbor-draw.mp3`.
+The [game's audio and engine notice](../../../../public/assets/bluewhale/NOTICE.txt)
+credits the source and identifies the project arrangements as AGPL-3.0.

@@ -48,10 +48,10 @@ type Service struct {
 }
 
 type Filter struct {
-	Asset                         ledger.Asset
-	From, To                      int64
-	Bucket, Kind, Channel, Cursor string
-	rangeAdjusted                 bool
+	Asset                                  ledger.Asset
+	From, To                               int64
+	Bucket, Kind, Channel, Cursor, Related string
+	rangeAdjusted                          bool
 }
 
 type Metrics struct {
@@ -61,6 +61,10 @@ type Metrics struct {
 	UserExpense      string `json:"user_expense"`
 	InternalTransfer string `json:"internal_transfer"`
 	Operations       string `json:"operations"`
+	// Both are absent when a historical split between pools and the platform
+	// cannot be recovered. Zero is a known amount, not missing coverage.
+	PlatformIn  string `json:"platform_in,omitempty"`
+	PlatformOut string `json:"platform_out,omitempty"`
 }
 
 type Coverage struct {
@@ -96,23 +100,55 @@ type Inventory struct {
 	NegativePools    string `json:"negative_pools"`
 	NegativePlatform string `json:"negative_platform"`
 	Net              string `json:"net"`
+	CirculatingNet   string `json:"circulating_net"`
 }
 
 type Reconciliation struct {
-	Status             string  `json:"status"`
-	Scope              string  `json:"scope"`
-	InventoryNet       *string `json:"inventory_net"`
-	LedgerNet          *string `json:"ledger_net"`
-	IntervalOpeningNet *string `json:"interval_opening_net"`
-	IntervalClosingNet *string `json:"interval_closing_net"`
-	IntervalNetChange  *string `json:"interval_net_change"`
+	Status                string  `json:"status"`
+	Scope                 string  `json:"scope"`
+	InventoryNet          *string `json:"inventory_net"`
+	LedgerNet             *string `json:"ledger_net"`
+	IntervalOpeningNet    *string `json:"interval_opening_net"`
+	IntervalClosingNet    *string `json:"interval_closing_net"`
+	IntervalNetChange     *string `json:"interval_net_change"`
+	WalletOpeningNet      *string `json:"wallet_opening_net"`
+	WalletClosingNet      *string `json:"wallet_closing_net"`
+	CirculatingOpeningNet *string `json:"circulating_opening_net"`
+	CirculatingClosingNet *string `json:"circulating_closing_net"`
+}
+
+type Comparison struct {
+	From     int64     `json:"from"`
+	To       int64     `json:"to"`
+	Flows    Metrics   `json:"flows"`
+	Channels []Channel `json:"channels"`
+}
+
+type WalletDistribution struct {
+	Positive  string `json:"positive"`
+	Negative  string `json:"negative"`
+	P50       string `json:"p50"`
+	TopCount  string `json:"top_count"`
+	TopAmount string `json:"top_amount"`
 }
 
 type Summary struct {
-	Metadata       Metadata       `json:"metadata"`
-	Flows          Metrics        `json:"flows"`
-	Inventory      *Inventory     `json:"inventory"`
-	Reconciliation Reconciliation `json:"reconciliation"`
+	Trend          *Series             `json:"trend"`
+	Channels       []Channel           `json:"channels"`
+	Counterpart    *CreditChannels     `json:"counterpart,omitempty"`
+	Previous       *Comparison         `json:"previous"`
+	Wallets        *WalletDistribution `json:"wallets"`
+	Metadata       Metadata            `json:"metadata"`
+	Flows          Metrics             `json:"flows"`
+	Inventory      *Inventory          `json:"inventory"`
+	Reconciliation Reconciliation      `json:"reconciliation"`
+}
+
+// CreditChannels uses the same interval, read transaction and ledger watermark
+// as the selected asset. It deliberately has no combined monetary total.
+type CreditChannels struct {
+	Asset    ledger.Asset `json:"asset"`
+	Channels []Channel    `json:"channels"`
 }
 
 type Point struct {
@@ -141,8 +177,10 @@ type Channels struct {
 }
 
 type OperationEntry struct {
+	Reserve     bool         `json:"reserve,omitempty"`
 	Asset       ledger.Asset `json:"asset"`
 	AccountKind string       `json:"account_kind"`
+	PoolType    string       `json:"pool_type,omitempty"`
 	UserID      *string      `json:"user_id"`
 	Delta       string       `json:"delta"`
 }
@@ -156,6 +194,8 @@ type Operation struct {
 	CreatedAt      int64                      `json:"created_at"`
 	Classification ledger.AuditClassification `json:"classification"`
 	Entries        []OperationEntry           `json:"entries"`
+	Note           string                     `json:"note,omitempty"`
+	AdminID        string                     `json:"admin_id,omitempty"`
 }
 
 type Operations struct {

@@ -34,7 +34,7 @@ type DonationLifecycleOwner interface {
 // CharityLifecycleOwner exposes only the consumer aggregate and bounded
 // terminal cleanup. Claim/ledger own consumer deletion handoff separately.
 type CharityLifecycleOwner interface {
-	ExportConsumerTx(context.Context, *sql.Tx, int64, int64, int) (charity.ConsumerExport, error)
+	PrepareConsumerTx(context.Context, *sql.Tx, int64, int64) (charity.FinishConsumerExport, error)
 	Cleanup(context.Context, int64, int) (int, error)
 }
 
@@ -200,28 +200,29 @@ func NewCharity(owner CharityLifecycleOwner) *CharityAdapter {
 	return &CharityAdapter{owner: owner}
 }
 
-func (adapter *CharityAdapter) ExportCharity(
-	ctx context.Context,
-	tx *sql.Tx,
-	request lifecycle.ExportRequest,
-) (lifecycle.CharityExport, error) {
+func (adapter *CharityAdapter) PrepareCharity(
+	ctx context.Context, tx *sql.Tx, request lifecycle.ExportRequest,
+) (lifecycle.FinishCharityExport, error) {
 	if adapter == nil || adapter.owner == nil {
-		return lifecycle.CharityExport{}, lifecycle.ErrUnavailable
+		return nil, lifecycle.ErrUnavailable
 	}
-	value, err := adapter.owner.ExportConsumerTx(ctx, tx, request.UserID, request.DecisionNow, request.Limit)
+	finish, err := adapter.owner.PrepareConsumerTx(ctx, tx, request.UserID, request.DecisionNow)
 	if err != nil {
-		if errors.Is(err, charity.ErrResourceLimit) {
-			return lifecycle.CharityExport{}, lifecycle.ErrTooLarge
-		}
-		return lifecycle.CharityExport{}, err
+		return nil, err
 	}
-	return lifecycle.CharityExport{
-		UsageDetails: consumerUsageDetails(value),
-		RequestCount: value.RequestCount, OriginalCharge: value.OriginalCharge,
-		Charged: value.Charged, Saved: value.Saved, DonorReward: value.DonorReward,
-		UncachedInput: value.UncachedInput, CacheWriteInput: value.CacheWriteInput,
-		CacheReadInput: value.CacheReadInput, Output: value.Output,
-		UsageUnknownCount: value.UsageUnknownCount,
+	return func(ctx context.Context, tx *sql.Tx) (lifecycle.CharityExport, error) {
+		value, err := finish(ctx, tx)
+		if err != nil {
+			return lifecycle.CharityExport{}, err
+		}
+		return lifecycle.CharityExport{
+			UsageDetails: consumerUsageDetails(value),
+			RequestCount: value.RequestCount, OriginalCharge: value.OriginalCharge,
+			Charged: value.Charged, Saved: value.Saved, DonorReward: value.DonorReward,
+			UncachedInput: value.UncachedInput, CacheWriteInput: value.CacheWriteInput,
+			CacheReadInput: value.CacheReadInput, Output: value.Output,
+			UsageUnknownCount: value.UsageUnknownCount,
+		}, nil
 	}, nil
 }
 

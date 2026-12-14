@@ -15,6 +15,8 @@ import { isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { ErrorState, LoadingState } from './States';
 import { useLoanText } from './loanCopy';
+import { formatCredits } from '@shared/utils/formatNumber';
+import { CreditNumber } from './CreditNumber';
 import './loan.css';
 
 export function LoanFacts({
@@ -25,38 +27,45 @@ export function LoanFacts({
   projection: 'owner' | 'management';
 }) {
   const text = useLoanText();
-  const ownerFields = [
-    [text('本金', 'Principal'), loan.nominal],
-    [text('手续费', 'Fee'), loan.fee],
-    [text('游戏积分实到', 'Game credits received'), loan.disbursed],
-    [text('利息', 'Interest'), loan.interest],
-    [text('通用积分扣减', 'General credits deducted'), loan.repayment],
-  ];
-  const managementFields = [
-    [text('名义借款', 'Nominal loan'), loan.nominal],
-    [text('游戏积分到账', 'Game credits received'), loan.disbursed],
-    [text('手续费', 'Fee'), loan.fee],
-    [
-      text('扣除通用积分（本息合计）', 'General credits deducted (principal and interest)'),
-      loan.repayment,
-    ],
-    [text('利息', 'Interest'), loan.interest],
-    [text('到账系数 A', 'Disbursement coefficient A'), loan.a],
-    [text('本息系数 B', 'Repayment coefficient B'), loan.b],
-    [
-      text('通用积分：成交前 → 成交后', 'General credits: before → after'),
-      `${loan.general_before} → ${loan.general_after}`,
-    ],
-    [
-      text('游戏积分：成交前 → 成交后', 'Game credits: before → after'),
-      `${loan.game_before} → ${loan.game_after}`,
-    ],
-  ];
-  const fields = projection === 'owner' ? ownerFields : managementFields;
+  const amount = (value: string) => <CreditNumber value={formatCredits(value)} />;
+  const fields: [string, ReactNode, ('received' | 'deducted')?][] =
+    projection === 'owner'
+      ? [
+          [text('本金', 'Principal'), amount(loan.nominal)],
+          [text('手续费', 'Fee'), amount(loan.fee)],
+          [text('游戏积分实到', 'Game credits received'), amount(loan.disbursed), 'received'],
+          [text('利息', 'Interest'), amount(loan.interest)],
+          [text('通用积分扣减', 'General credits deducted'), amount(loan.repayment), 'deducted'],
+        ]
+      : [
+          [text('名义借款', 'Nominal loan'), amount(loan.nominal)],
+          [text('游戏积分到账', 'Game credits received'), amount(loan.disbursed), 'received'],
+          [text('手续费', 'Fee'), amount(loan.fee)],
+          [
+            text('扣除通用积分（本息合计）', 'General credits deducted (principal and interest)'),
+            amount(loan.repayment),
+            'deducted',
+          ],
+          [text('利息', 'Interest'), amount(loan.interest)],
+          [text('到账系数 A', 'Disbursement coefficient A'), loan.a],
+          [text('本息系数 B', 'Repayment coefficient B'), loan.b],
+          [
+            text('通用积分：成交前 → 成交后', 'General credits: before → after'),
+            <>
+              {amount(loan.general_before)} → {amount(loan.general_after)}
+            </>,
+          ],
+          [
+            text('游戏积分：成交前 → 成交后', 'Game credits: before → after'),
+            <>
+              {amount(loan.game_before)} → {amount(loan.game_after)}
+            </>,
+          ],
+        ];
   return (
-    <dl className="loan-facts">
-      {fields.map(([label, value]) => (
-        <div key={label}>
+    <dl className={`loan-facts loan-facts--${projection}`}>
+      {fields.map(([label, value, effect]) => (
+        <div key={label} data-effect={effect}>
           <dt>{label}</dt>
           <dd>{value}</dd>
         </div>

@@ -14,6 +14,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 )
 
 func TestPersonalRestartContinuesOnlyUnfinishedItems(t *testing.T) {
@@ -149,8 +150,27 @@ func TestPersonalSharedAdmissionCancelCloseAndStableDiscovery(t *testing.T) {
 	}
 }
 
+func (f *personalFixture) recordSiteDays(t *testing.T) {
+	t.Helper()
+	if err := f.store.SetSiteTimezoneOffsetMinutes(0); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Store((f.clock.Load()/86400+1)*86400 - 5)
+}
+
+func (f *personalFixture) wantParticipation(t *testing.T, source useractivity.Source, days int64) {
+	t.Helper()
+	got := f.count(t, `SELECT count(*) FROM audience_days d JOIN audience_members m
+      ON (m.slot-1)/64=d.band AND d.members & (1 << ((m.slot-1)%64)) != 0
+      WHERE m.user_id=? AND d.source=?`, f.userID, source)
+	if got != days {
+		t.Fatalf("source %d: %d days of participation, want %d", source, got, days)
+	}
+}
+
 func TestPersonalImportDeduplicatesBodyAndPreservesExistingMetadata(t *testing.T) {
 	f := newPersonalFixture(t)
+	f.recordSiteDays(t)
 	body := `{"ownership_confirmed":true,"keys":[{"secret":"same-body","note":"original","enabled":false,"max_rpm":9,"concurrency_overflow":"queue","rpm_overflow":"queue","concurrency_queue_limit":8,"rpm_queue_limit":9},{"secret":"same-body","note":"changed","enabled":true},{"secret":"second-body"}]}`
 	out := decodeBatch(t, f.request(f.ctx, "POST", f.importPath(), strings.Repeat("a", 22), body), 200)
 	if out.Results[0].Outcome != "created" || out.Results[1].Outcome != "existing" || out.Results[0].EndpointKeyID != out.Results[1].EndpointKeyID || out.Results[2].Outcome != "created" {
@@ -162,6 +182,8 @@ func TestPersonalImportDeduplicatesBodyAndPreservesExistingMetadata(t *testing.T
 	if got := f.count(t, `SELECT COUNT(*) FROM endpoint_keys k JOIN endpoint_key_limits l ON l.endpoint_key_id=k.id WHERE k.id=? AND k.note='original' AND k.enabled=0 AND l.max_rpm=9 AND l.concurrency_overflow='queue' AND l.rpm_overflow='queue' AND l.concurrency_queue_limit=8 AND l.rpm_queue_limit=9`, out.Results[0].EndpointKeyID); got != 1 {
 		t.Fatal("existing key was overwritten")
 	}
+	f.wantParticipation(t, useractivity.PersonalSetup, 1)
+	f.clock.Add(10)
 	f.exec(t, `UPDATE site_config SET value='2' WHERE key='default_endpoint_key_limit'`)
 	again := decodeBatch(t, f.request(f.ctx, "POST", f.importPath(), strings.Repeat("b", 22), `{"ownership_confirmed":true,"keys":[{"secret":"same-body"},{"secret":"full-capacity"}]}`), 200)
 	if again.Results[0].Outcome != "existing" || again.Results[1].Status != "failed" {
@@ -174,6 +196,7 @@ func TestPersonalImportDeduplicatesBodyAndPreservesExistingMetadata(t *testing.T
 	if f.calls.Load() != 0 {
 		t.Fatal("import performed discovery")
 	}
+	f.wantParticipation(t, useractivity.PersonalSetup, 1)
 }
 func TestPersonalWholeShapeAndDigestConflictPrecedeWrites(t *testing.T) {
 	f := newPersonalFixture(t)
@@ -205,7 +228,9 @@ func TestPersonalWholeShapeAndDigestConflictPrecedeWrites(t *testing.T) {
 }
 func TestPersonalManualBindingAtomicTailAndExistingDisabled(t *testing.T) {
 	f := newPersonalFixture(t)
+	f.recordSiteDays(t)
 	first, second := f.key(t, "a"), f.key(t, "b")
+	f.clock.Add(10)
 	body := fmt.Sprintf(`{"endpoint_key_ids":["%s","%s"],"upstream_model_id":"exact/model"}`, first, second)
 	out := decodeBatch(t, f.request(f.ctx, "POST", f.bindingPath(), strings.Repeat("m", 22), body), 200)
 	if out.Results[0].Outcome != "created" || out.Results[1].Outcome != "created" {
@@ -214,6 +239,8 @@ func TestPersonalManualBindingAtomicTailAndExistingDisabled(t *testing.T) {
 	if f.count(t, `SELECT COUNT(*) FROM model_bindings WHERE model_id=? AND ord IN (0,1)`, f.modelID) != 2 || f.count(t, `SELECT binding_revision FROM models WHERE id=?`, f.modelID) != 3 {
 		t.Fatal("append did not preserve tail/revision")
 	}
+	f.wantParticipation(t, useractivity.PersonalSetup, 2)
+	f.clock.Add(86400)
 	f.exec(t, `UPDATE endpoint_keys SET enabled=0 WHERE id=?`, first)
 	existing := decodeBatch(t, f.request(f.ctx, "POST", f.bindingPath(), strings.Repeat("n", 22), fmt.Sprintf(`{"endpoint_key_ids":["%s"],"upstream_model_id":"exact/model","catalog_mode":"refresh"}`, first)), 200)
 	if existing.Results[0].Outcome != "existing" || existing.Results[0].BindingID != out.Results[0].BindingID || f.calls.Load() != 0 || f.count(t, `SELECT binding_revision FROM models WHERE id=?`, f.modelID) != 3 {
@@ -229,6 +256,7 @@ func TestPersonalManualBindingAtomicTailAndExistingDisabled(t *testing.T) {
 	if replay.Results[0].Status != "failed" {
 		t.Fatal("confirmed failure was retried")
 	}
+	f.wantParticipation(t, useractivity.PersonalSetup, 2)
 }
 func TestPersonalRefreshUsesRealDiscoveryStrictly(t *testing.T) {
 	for _, test := range []struct {

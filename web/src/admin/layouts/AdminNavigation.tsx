@@ -3,7 +3,7 @@ import { useAdminAlertPage } from '../features/operations/alertPage';
 import { reportPageKeys } from '../features/operations/reportPages';
 import { getReportBadge } from '../features/operations/reports';
 import type { TFunction } from 'i18next';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { DonationPendingBadge } from '@shared/components/DonationPendingBadge';
@@ -12,7 +12,6 @@ import {
   ADMIN_NAV_GROUPS,
   ADMIN_PRIMARY_NAV,
   ADMIN_SEARCH_NAV,
-  type NavItem,
   type SearchNavItem,
 } from '../navigation';
 import { activeAdminNavGroup, useCollapsedAdminNavGroups } from '../navigationGroups';
@@ -30,19 +29,25 @@ function searchable(value: string) {
   return value.normalize('NFKC').toLowerCase();
 }
 
-function labelFor(item: NavItem, t: TFunction) {
+function revealResults(input: HTMLInputElement) {
+  // The search box stays visible even when the first result is off-screen.
+  const sidebar = input.closest('aside');
+  if (sidebar) sidebar.scrollTop = 0;
+}
+
+function labelFor(item: SearchNavItem, t: TFunction) {
   if (!item.labelKey) return t(`admin.${item.key}.nav`);
-  return t(item.labelKey, {
+  const label = t(item.labelKey, {
     defaultValue: item.fallbackLabelKey ? t(item.fallbackLabelKey) : item.labelKey,
   });
+  return item.settings ? t('admin.navigation.settingsFor', { name: label }) : label;
 }
 
 function searchLabels(item: SearchNavItem, t: TFunction) {
   return [
-    labelFor(item, t),
     t(groupLabels[item.group]),
     item.parentLabelKey && t(item.parentLabelKey),
-    item.fallbackLabelKey && t(item.fallbackLabelKey),
+    item.terms,
     ...(item.keywordKeys ?? []).map((key) => t(key)),
   ].join(' ');
 }
@@ -55,7 +60,7 @@ export function AdminNavigation({
   onNavigate: () => void;
 }) {
   const { t, i18n } = useTranslation(undefined, { bindI18n: 'languageChanged loaded' });
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const currentGroup = activeAdminNavGroup(pathname);
   const navGroups = useCollapsedAdminNavGroups();
   const input = useRef<HTMLInputElement>(null);
@@ -90,6 +95,7 @@ export function AdminNavigation({
       event.preventDefault();
       input.current.focus();
       input.current.select();
+      revealResults(input.current);
     };
     document.addEventListener('keydown', focusSearch);
     return () => document.removeEventListener('keydown', focusSearch);
@@ -98,20 +104,38 @@ export function AdminNavigation({
   const searching = normalizedQuery.length > 0;
   const otherLanguage = i18n.resolvedLanguage === 'zh' ? 'en' : 'zh';
   const hasOtherCatalog = i18n.hasResourceBundle(otherLanguage, 'translation');
+  const searchIndex = useMemo(() => {
+    if (!searching) return [];
+    const otherT = hasOtherCatalog ? i18n.getFixedT(otherLanguage) : undefined;
+    return ADMIN_SEARCH_NAV.map((item) => {
+      const labels = [labelFor(item, t), otherT ? labelFor(item, otherT) : ''].map(searchable);
+      const text = searchable(
+        [item.to, ...labels, searchLabels(item, t), otherT && searchLabels(item, otherT)].join(' '),
+      );
+      return { item, labels, text };
+    });
+  }, [searching, t, hasOtherCatalog, i18n, otherLanguage]);
   let matches = ADMIN_PRIMARY_NAV;
   if (searching) {
     const exact = ADMIN_SEARCH_NAV.find((item) => searchable(item.to) === normalizedQuery);
     const words = normalizedQuery.split(/\s+/);
-    const otherT = hasOtherCatalog ? i18n.getFixedT(otherLanguage) : undefined;
-    matches = exact
-      ? [exact]
-      : ADMIN_SEARCH_NAV.filter((item) => {
-          const text = searchable(
-            [item.to, searchLabels(item, t), otherT && searchLabels(item, otherT)].join(' '),
-          );
-          return words.every((word) => text.includes(word));
-        });
+    if (exact) {
+      matches = [exact];
+    } else {
+      // Enter follows the first visible link. A page name beats a related keyword.
+      const names: SearchNavItem[] = [];
+      const partial: SearchNavItem[] = [];
+      const related: SearchNavItem[] = [];
+      for (const { item, labels, text } of searchIndex) {
+        if (labels.includes(normalizedQuery)) names.push(item);
+        else if (words.every((word) => labels.some((label) => label.includes(word))))
+          partial.push(item);
+        else if (words.every((word) => text.includes(word))) related.push(item);
+      }
+      matches = [...names, ...partial, ...related];
+    }
   }
+  const groups = searching ? [...new Set(matches.map((item) => item.group))] : ADMIN_NAV_GROUPS;
   function clear() {
     setQuery('');
     input.current?.focus();
@@ -146,17 +170,25 @@ export function AdminNavigation({
         anchors[next].focus();
       }}
       className="nb-admin-sidebar__nav"
+      data-searching={searching || undefined}
       aria-label={t('admin.shell.navLabel')}
     >
       <div className="nb-nav-lookup" role="search" aria-label={t('admin.navigation.findPage')}>
-        <label htmlFor="admin-page-search">{t('admin.navigation.findPage')}</label>
+        <label htmlFor="admin-page-search">
+          {t('admin.navigation.findPage')}
+          <kbd aria-hidden="true">
+            {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
+          </kbd>
+        </label>
         <div className="nb-nav-lookup__input">
           <Icon name="search" />
           <input
             ref={input}
             id="admin-page-search"
+            aria-keyshortcuts="Control+k Meta+k"
             type="text"
             inputMode="search"
+            enterKeyHint="go"
             autoComplete="off"
             maxLength={120}
             value={query}
@@ -164,7 +196,10 @@ export function AdminNavigation({
             onFocus={() => {
               if (!hasOtherCatalog) void i18n.loadLanguages(otherLanguage);
             }}
-            onChange={(event) => setQuery(event.currentTarget.value)}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value);
+              revealResults(event.currentTarget);
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || !query) return;
               if (event.key === 'Escape') {
@@ -190,17 +225,21 @@ export function AdminNavigation({
         >
           {searching &&
             (matches.length
-              ? t('admin.navigation.matchCount', { count: matches.length })
+              ? t('admin.navigation.matchCount', {
+                  count: matches.length,
+                  page: labelFor(matches[0], t),
+                })
               : t('admin.navigation.noPages'))}
         </span>
       </div>
-      {ADMIN_NAV_GROUPS.map((group) => {
+      {groups.map((group) => {
         const items = matches.filter((item) => item.group === group);
         if (!items.length) return null;
         const title = t(groupLabels[group]);
         const current = group === currentGroup;
         const open = searching || current || !navGroups.collapsed.includes(group);
-        const titled = searching || items.length > 1;
+        // Keep overview links directly reachable on both desktop and mobile.
+        const titled = searching || (group !== 'overview' && items.length > 1);
         const listId = `admin-nav-${group}`;
         return (
           <section className="nb-admin-sidebar__group" key={group}>
@@ -229,22 +268,39 @@ export function AdminNavigation({
                     : item.key === 'admin-reports' && !reports.error
                       ? reports.data?.total
                       : undefined;
+                const badge =
+                  count && count !== '0'
+                    ? t(
+                        item.key === 'admin-alerts'
+                          ? 'admin.alerts.exactCount'
+                          : 'admin.reports.badge.exactCount',
+                        { count },
+                      )
+                    : null;
+                const label = labelFor(item, t);
+                const firstMatch = searching && item === matches[0];
                 const link = (
                   <NavLink
                     key={item.key}
                     className="nb-admin-sidebar__link"
+                    data-first-match={firstMatch || undefined}
                     to={item.to}
                     end={item.end}
                     onClick={follow}
-                    aria-current={searching && pathname + search !== item.to ? false : 'page'}
+                    aria-label={badge ? label + ' ' + badge : undefined}
+                    aria-current={
+                      searching && pathname + search + hash !== item.to ? false : 'page'
+                    }
                   >
                     {item.icon && <Icon name={item.icon} />}
-                    <span className="nb-admin-sidebar__label">{labelFor(item, t)}</span>
-                    {count && count !== '0' && (
-                      <span
-                        className="nb-badge"
-                        aria-label={t('admin.reports.badge.exactCount', { count })}
-                      >
+                    <span className="nb-admin-sidebar__label">{label}</span>
+                    {firstMatch && (
+                      <span aria-hidden="true" className="nb-nav-return">
+                        ↵
+                      </span>
+                    )}
+                    {badge && count && (
+                      <span className="nb-badge" aria-hidden="true" title={badge}>
                         {BigInt(count) > 99n ? '99+' : count}
                       </span>
                     )}

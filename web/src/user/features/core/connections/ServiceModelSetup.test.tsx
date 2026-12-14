@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StrictMode } from 'react';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import userEn from '../../../i18n/en.json';
@@ -26,7 +26,7 @@ const catalog = {
   manual_entries: [],
   pagination: { page: '1', page_size: 20, total_items: '2', total_pages: '1' },
 };
-const run = vi.fn().mockResolvedValue(undefined);
+const run = vi.fn();
 vi.mock('./api', () => ({ connectionAPI: { models: vi.fn().mockResolvedValue({ data: [] }) } }));
 vi.mock('../numberedQueries', () => ({
   useNumberedCatalog: () => ({ data: catalog, isPending: false, isFetching: false }),
@@ -41,8 +41,8 @@ vi.mock('./DirectoryBatch', () => ({
   ),
 }));
 vi.mock('./OperationNotice', () => ({ ConnectionOperationNotice: () => null }));
-vi.mock('./useConnectionOperation', () => ({
-  useConnectionOperation: () => ({ isPending: false, outcome: 'idle', run }),
+vi.mock('./resourceOperation', () => ({
+  executeConnection: async (intent: unknown) => run(intent),
 }));
 
 it('keeps retained models and manual maintenance reachable after a failed fetch', async () => {
@@ -55,7 +55,9 @@ it('keeps retained models and manual maintenance reachable after a failed fetch'
     { station: 'user', role: 'user', locale: 'en' },
   );
   expect(screen.getByText('Could not load the model list')).toBeVisible();
-  expect(screen.getByText(/last successful list and manual models are kept/)).toBeVisible();
+  const notice = screen.getByRole('alert');
+  expect(notice).toHaveTextContent(userEn.user.core['endpoints.discoveryReasonUnavailable']);
+  expect(notice).toHaveTextContent(userEn.user.services.retainedCatalog);
   expect(screen.getByRole('button', { name: 'Fetch models' })).toBeEnabled();
   await view.user.click(screen.getByLabelText('retained-model'));
   expect(screen.getByText('Selected model preview')).toBeVisible();
@@ -80,6 +82,9 @@ it.each(['region', 'unavailable'] as const)(
         />,
         { station: 'user', role: 'user', locale: 'en' },
       );
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '1', username: 'owner', effective_level: 1 },
+      });
       expect(
         screen.getByText(
           userEn.user.core[
@@ -111,12 +116,16 @@ it('consumes a newly focused key discovery once across effect replays', async ()
     autoRefresh: true,
     onAutoRefreshStarted: started,
   };
-  const view = await renderWithProviders(
+  const view = await renderWithProviders(<></>, { station: 'user', role: 'user' });
+  view.queryClient.setQueryData(['user', 'session'], {
+    user: { id: '1', username: 'owner', effective_level: 1 },
+  });
+  view.rerender(
     <StrictMode>
       <ServiceModelSetup {...props} />
     </StrictMode>,
-    { station: 'user' },
   );
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
   view.rerender(
     <StrictMode>
       <ServiceModelSetup {...props} />

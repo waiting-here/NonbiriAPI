@@ -2,6 +2,12 @@
 
 ## 中文
 
+想核对一局有没有中途换过种子，先保存开局承诺。只在结束后下载凭证，可以核对这份凭证自身的计算，却无法确定它是不是开局时看到的那一份。
+
+1. 开局后打开「随机性核验」，复制当时的 SHA-256 承诺。
+2. 等整局结束，再下载这一局的 JSON 凭证。二十一点要等整桌结束。池塘垂钓可能直接返回整批结果，来不及事先保存承诺。
+3. 在页面本地核验，或带着开局保存的值运行[独立核验命令](#independent-replay)。如果两者不匹配，保留开局承诺和终局凭证以供复核。
+
 七款游戏的新局均使用服务器独立生成的 256 位秘密种子。进入一局后，在“随机性核验”中可以保存 SHA-256 开局承诺；整局结束后公开种子和抽样记录，并提供本机核验和 JSON 下载。源代码和浏览器中都没有进行中对局的种子。暗牌、未来牌、对手未揭示动作由服务端投影过滤，修改前端变量或请求中的阶段值不能提前取得它们。
 
 二十一点在全桌结束决策、结果已经提交后披露；竞标对决、回合制对战小游戏（测试）、AI 昆特牌、石头剪刀布和连连看在整局终结后披露。回合制对战小游戏（测试）也有随机目标选择，因此纳入。钓鱼在整个批次结算后披露，与页面播放动画无关。即时钓鱼的承诺和种子可能一起出现在首次结果中，不能将其视为投入前已经独立保存的承诺。系统取消后不会继续使用这局种子，可随取消结果披露。旧局没有种子，显示不可追溯核验。
@@ -16,7 +22,18 @@
 
 ## English
 
-New games use independent 256-bit secret server seeds. The game page offers an opening SHA-256 commitment, local verification after disclosure, and a downloadable JSON proof. Active seeds never enter browser responses. Server projections also withhold dealer holes, undealt cards and opponents' unrevealed choices; client state and phase parameters cannot authorize disclosure.
+Save the opening commitment while you play. Downloading a proof only at
+the end lets you check its calculations, but leaves you without an
+independent copy of the opening value.
+
+1. Copy the SHA-256 commitment from the live game.
+2. After settlement, download the JSON proof for that same game. In
+   Blackjack, wait for the whole table. Instant Fishing can return the
+   commitment and result together.
+3. Verify in the browser or run the [offline check](#independent-replay)
+   with your saved value. If the values disagree, keep both for review.
+
+Each new game uses an independent 256-bit secret server seed. Active seeds never enter browser responses. Server projections also withhold dealer holes, undealt cards and opponents' unrevealed choices; client state and phase parameters cannot authorize disclosure.
 
 Blackjack reveals after the whole table's result commits. Bidding, Likes, Gwent, RPS and LinkLink reveal only after the entire match ends, including cancellation. Likes includes random target selection. Fishing reveals after the whole batch settles, independently of frontend animations; an instant batch can return commitment and seed together, so it offers no independently observed pre-stake commitment. Legacy games are explicitly unverifiable.
 
@@ -50,7 +67,7 @@ Production seeds use Go's [cryptographically secure system source](https://pkg.g
 
 ## Independent replay
 
-With Node.js and this repository, no credentials or network are needed:
+Save the downloaded file as `final-proof.json`. From the repository root, replace `SAVED_OPENING_SHA256` with the value copied at the start. This Node.js command works offline without credentials.
 
 ```sh
 node scripts/verify-game-randomness.mjs final-proof.json SAVED_OPENING_SHA256

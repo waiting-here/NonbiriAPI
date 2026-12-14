@@ -1,3 +1,4 @@
+import { withSignal } from '@shared/query/cancellation';
 import { createOpaqueID, isConflict, isServiceStopped } from './request';
 
 export interface GameLeaseState {
@@ -26,8 +27,7 @@ export function keepGameLease(
     inFlight = true;
     if (status !== 'active') update('renewing');
     try {
-      const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)]);
-      await request(sessionID, leaseID, signal);
+      await withSignal([lifetime.signal], (signal) => request(sessionID, leaseID, signal), 15_000);
       if (!lifetime.signal.aborted) update('active');
     } catch (error) {
       if (!lifetime.signal.aborted) {

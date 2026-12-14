@@ -13,7 +13,7 @@
     "dev": "npm run dev:admin",
     "dev:admin": "vite --mode admin",
     "dev:user": "vite --mode user",
-    "build": "npm run check:copy && npm run clean && vite build --mode admin && vite build --mode user && npm run notices && npm run hashes",
+    "build": "npm run check:copy && npm run clean && vite build --mode user && cross-env NONBIRI_LINK_USER_ASSETS=1 vite build --mode admin && npm run notices && npm run hashes",
     "build:admin": "vite build --mode admin",
     "build:user": "vite build --mode user",
     "preview": "npm run preview:admin",

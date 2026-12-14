@@ -1753,7 +1753,7 @@ export function EndpointDetail({
     ),
     filters.filters,
   );
-  useResourceListScroll(accountId, Boolean(keys.data) && !keys.isFetching);
+  useResourceListScroll(accountId, Boolean(keys.data) && !keys.isPlaceholderData, !focusKeyId);
   const previousFocus = useRef<string | null>(null);
   useEffect(() => {
     if (focusKeyId) previousFocus.current = focusKeyId;

@@ -1,21 +1,30 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { eyelidProfileWidth, eyelidShader } from '@shared/animation/illustration';
 import { highResolutionArt } from '../art-resolution';
 import { cardEyelids } from '../card-eyelids';
 import type { MomentExpansion } from '../moment-frame';
+import { actingAt, bindVertices, directions, placeLight, type ActingPose } from './acting';
 import { parts } from './parts';
+import { createTextureUpload } from '../art-texture';
 import { createMesh } from './mesh';
 import { placementAt } from './placement';
 import { createScenery, environments } from './scenery';
 import type { ClassicOptions } from './renderer';
-import type { ClassicCard, Layer, RigidMotion } from './types';
+import type { ClassicCard, Layer, Rect, RigidMotion } from './types';
 
 const vertexSource = `
 attribute vec4 vertex;
+attribute vec3 joints;
+uniform vec4 headTurn, handTurn;
+uniform vec2 shoulderShift;
 uniform vec4 artRect, frameRect;
-uniform vec2 outputSize, amplitude, pivot, displacement;
+uniform vec2 outputSize, amplitude, displacement;
 uniform float mode, phase, lag, turn, breath;
 varying vec2 uv, original;
 varying float ribbonDistance;
+vec2 delta(vec4 pose, vec2 p) {
+  return mat2(pose.x, pose.y, -pose.y, pose.x) * p + pose.zw;
+}
 void main() {
   vec2 point = vertex.xy;
   ribbonDistance = vertex.w;
@@ -30,14 +39,15 @@ void main() {
         + fins * artRect.w * (uv.y - 0.28);
     point = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * point + displacement;
   } else if (mode > 2.5) {
-    vec2 relative = point - pivot;
-    point = pivot + mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * relative + displacement;
+    point = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * point + displacement;
   } else if (mode > 1.5) {
     point += vec2(amplitude.x * vertex.w, amplitude.y) * vertex.z * breath;
   } else if (mode > 0.5) {
     float follow = phase - lag * vertex.w;
     point += vertex.z * amplitude * vec2(sin(follow), sin(follow + 0.57));
   }
+  point += joints.x * delta(headTurn, point) + joints.y * shoulderShift
+      + joints.z * delta(handTurn, point);
   vec2 clip = (point * frameRect.zw + frameRect.xy) / outputSize;
   gl_Position = vec4(clip * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
 }
@@ -48,10 +58,28 @@ varying vec2 uv, original;
 varying float ribbonDistance;
 uniform sampler2D layerArt, art, closed, lids;
 uniform float blink, ribbonPulse, ribbonClock;
-uniform vec4 leftEye, rightEye;
+uniform vec4 leftEye, rightEye, irises, artRect;
+uniform vec3 glance;
 ${eyelidShader}
+// Restrict the gaze to painted colour inside the open lashes. The moving lid
+// is drawn afterwards in the same source coordinates, including behind glasses.
+vec2 gazeUV() {
+  if (glance.z <= 0.0) return uv;
+  vec2 pixel = original * vec2(1024.0, 1536.0);
+  bool left = pixel.x < (irises.x + irises.z) * 0.5;
+  vec2 centre = left ? irises.xy : irises.zw;
+  float amount = 1.0 - smoothstep(0.58, 1.2, length(pixel - centre) / glance.z);
+  if (amount <= 0.0) return uv;
+  vec4 box = left ? leftEye : rightEye;
+  vec2 q = (original - box.xy) / box.zw;
+  float sampleX = (q.x * ${eyelidProfileWidth - 1}.0 + 0.5) / ${eyelidProfileWidth}.0;
+  vec4 contour = texture2D(lids, vec2(sampleX, left ? 0.125 : 0.625));
+  float inside = smoothstep(contour.a, contour.a + 0.062, q.y)
+      * (1.0 - smoothstep(contour.g - 0.046, contour.g, q.y));
+  return uv - amount * inside * glance.xy / artRect.zw;
+}
 void main() {
-  vec4 color = texture2D(layerArt, uv);
+  vec4 color = texture2D(layerArt, gazeUV());
   float ripple = .32 + .68 * pow(.5 + .5 * sin(ribbonDistance * 31.4 - ribbonClock), 5.0);
   color.rgb = min(color.rgb * (1.0 + ripple * ribbonPulse), vec3(color.a));
   color = eyelid(original, leftEye, .125, color);
@@ -113,6 +141,8 @@ function paintPropLight(
   context: CanvasRenderingContext2D,
   card: ClassicCard,
   time: number,
+  pose: ActingPose,
+  contacts: readonly Rect[],
   frame?: MomentExpansion,
   attachment?: RigidMotion,
 ) {
@@ -127,6 +157,7 @@ function paintPropLight(
     context.canvas.height / (frame?.canvas[1] ?? 1536),
   );
   context.translate(frame?.originalRegion.x ?? 0, frame?.originalRegion.y ?? 0);
+  placeLight(context, directions[card], contacts, pose, center, attachment);
   if (placement) {
     context.translate(...placement.translation);
     context.rotate(placement.angle);
@@ -158,6 +189,9 @@ export async function createClassicScene(
   const layers = frame ? group?.expanded : group?.portrait;
   const environment = options.characterOnly ? undefined : environments[id];
   if (!layers?.length || (frame && !frame.hero)) throw new Error('layers-unavailable');
+  const role = directions[id];
+  const body = layers.find((layer) => layer.eyes)?.motion;
+  const contacts = body?.kind === 'breath' ? body.protect : [];
   const charge = new AbortController();
   const stop = () => charge.abort(options.signal?.reason);
   options.signal?.addEventListener('abort', stop, { once: true });
@@ -188,7 +222,7 @@ export async function createClassicScene(
         ? Promise.all([load(environment.base), ...environment.parts.map((part) => load(part.path))])
         : Promise.resolve(undefined),
     ] as const);
-    charge.signal.throwIfAborted();
+    throwIfAborted(charge.signal);
   } catch (error) {
     charge.abort();
     loaded.forEach((image) => (image.src = ''));
@@ -241,6 +275,7 @@ export async function createClassicScene(
     gl.bufferData(target, data, gl.STATIC_DRAW);
     return object;
   };
+  const uploadImage = createTextureUpload(gl);
   const texture = (unit: number, image?: HTMLImageElement) => {
     const object = available(gl.createTexture());
     textures.push(object);
@@ -250,7 +285,7 @@ export async function createClassicScene(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (image) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    if (image) uploadImage(image);
     return object;
   };
   const draws: {
@@ -262,7 +297,7 @@ export async function createClassicScene(
   }[] = [];
   let swimmer: (typeof draws)[number] | undefined;
   try {
-    scenery = environment && sceneryArt ? createScenery(environment, sceneryArt) : undefined;
+    scenery = environment && sceneryArt ? createScenery(id, environment, sceneryArt) : undefined;
     const shaderProgram = available(program);
     for (const [type, code] of [
       [gl.VERTEX_SHADER, vertexSource],
@@ -304,11 +339,16 @@ export async function createClassicScene(
     gl.uniform4f(uniform('rightEye'), ...profiles[1].bounds);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     eyeOpen.src = eyeClosed.src = '';
+    const [lx, ly, rx, ry] = role.irises;
+    gl.uniform4f(uniform('irises'), lx, ly, rx, ry);
     const upload = (layer: Layer, image: HTMLImageElement) => {
-      const mesh = createMesh(layer);
+      const mesh = createMesh(
+        layer,
+        frame && [-frame.originalRegion.x, -frame.originalRegion.y, ...frame.canvas],
+      );
       const draw = {
         layer,
-        vertices: buffer(gl.ARRAY_BUFFER, mesh.vertices),
+        vertices: buffer(gl.ARRAY_BUFFER, bindVertices(role, contacts, layer, mesh.vertices)),
         indices: buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices),
         count: mesh.indices.length,
         art: texture(0, image),
@@ -333,6 +373,8 @@ export async function createClassicScene(
   }
 
   const vertex = gl.getAttribLocation(available(program), 'vertex');
+  const joints = gl.getAttribLocation(available(program), 'joints');
+  gl.enableVertexAttribArray(joints);
   gl.enableVertexAttribArray(vertex);
   const u = {
     outputSize: uniform('outputSize'),
@@ -345,7 +387,10 @@ export async function createClassicScene(
     breath: uniform('breath'),
     displacement: uniform('displacement'),
     amplitude: uniform('amplitude'),
-    pivot: uniform('pivot'),
+    headTurn: uniform('headTurn'),
+    handTurn: uniform('handTurn'),
+    shoulderShift: uniform('shoulderShift'),
+    glance: uniform('glance'),
     blink: uniform('blink'),
     ribbonPulse: uniform('ribbonPulse'),
     ribbonClock: uniform('ribbonClock'),
@@ -374,12 +419,14 @@ export async function createClassicScene(
     const placement = placementAt(swimmer.layer.swim, time);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-    gl.vertexAttribPointer(vertex, 4, gl.FLOAT, false, 16, 0);
+    gl.vertexAttribPointer(vertex, 4, gl.FLOAT, false, 28, 0);
+    gl.vertexAttribPointer(joints, 3, gl.FLOAT, false, 28, 16);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, art);
     gl.uniform4f(u.artRect, ...layer.rect);
     gl.uniform1f(u.blink, 0);
+    gl.uniform3f(u.glance, 0, 0, 0);
     gl.uniform1f(u.ribbonPulse, 0);
     gl.uniform1f(u.mode, 4);
     gl.uniform1f(u.phase, time * 1.72);
@@ -409,15 +456,22 @@ export async function createClassicScene(
       const inhale = (time % 6.4) / 6.4;
       const breath =
         (1 - Math.cos(Math.PI * (inhale < 0.38 ? inhale / 0.38 : (1 - inhale) / 0.62))) / 2;
+      const pose = actingAt(role, time, breath);
+      gl.uniform4f(u.headTurn, ...pose.head);
+      gl.uniform4f(u.handTurn, ...pose.hand);
+      gl.uniform2f(u.shoulderShift, ...pose.shoulder);
       gl.uniform1f(u.breath, breath);
       for (const { layer, vertices, indices, count, art } of draws) {
         gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-        gl.vertexAttribPointer(vertex, 4, gl.FLOAT, false, 16, 0);
+        gl.vertexAttribPointer(vertex, 4, gl.FLOAT, false, 28, 0);
+        gl.vertexAttribPointer(joints, 3, gl.FLOAT, false, 28, 16);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, art);
         gl.uniform4f(u.artRect, ...layer.rect);
         gl.uniform1f(u.blink, layer.eyes ? blink : 0);
+        const looking = layer.eyes && (pose.glance[0] || pose.glance[1]);
+        gl.uniform3f(u.glance, ...pose.glance, looking ? role.irises[4] : 0);
         const binding = layer.motion;
         const ribbon = binding?.kind === 'mesh' ? binding.ribbon : undefined;
         gl.uniform1f(u.ribbonPulse, ribbon ? 0.29 : 0);
@@ -425,7 +479,6 @@ export async function createClassicScene(
         if (binding?.kind === 'rigid') {
           const placement = placementAt(binding, time);
           gl.uniform1f(u.mode, 3);
-          gl.uniform2f(u.pivot, 0, 0);
           gl.uniform1f(u.turn, placement.angle);
           gl.uniform2f(u.displacement, ...placement.translation);
         } else if (binding?.kind === 'breath') {
@@ -446,6 +499,8 @@ export async function createClassicScene(
         out,
         id,
         time,
+        pose,
+        contacts,
         frame,
         lightBinding?.kind === 'rigid' ? lightBinding : undefined,
       );

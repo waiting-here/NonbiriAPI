@@ -34,6 +34,7 @@ export const duelCopyKeys = {
   'bidding.simultaneousBidding': 'user.games.duel.bidding.simultaneousBidding',
   'bidding.secondsRemaining': 'user.games.duel.bidding.secondsRemaining',
   'bidding.pts': 'user.games.duel.bidding.pts',
+  'bidding.jokerExpired': 'user.games.duel.bidding.jokerExpired',
   'bidding.jokerAvailable': 'user.games.duel.bidding.jokerAvailable',
   'bidding.jokerUsed': 'user.games.duel.bidding.jokerUsed',
   'bidding.locked': 'user.games.duel.bidding.locked',
@@ -102,6 +103,9 @@ export const duelCopyKeys = {
   'bidding.doubleYourRewardCardThisRoundYour':
     'user.games.duel.bidding.doubleYourRewardCardThisRoundYour',
   'bidding.useJokerDoubleReward': 'user.games.duel.bidding.useJokerDoubleReward',
+  'bidding.lastJoker': 'user.games.duel.bidding.lastJoker',
+  'bidding.passJoker': 'user.games.duel.bidding.passJoker',
+  'bidding.opponentJoker': 'user.games.duel.bidding.opponentJoker',
   'bidding.saveJoker': 'user.games.duel.bidding.saveJoker',
   'bidding.yourThirteenCards': 'user.games.duel.bidding.yourThirteenCards',
   'bidding.yourHand': 'user.games.duel.bidding.yourHand',
@@ -168,6 +172,7 @@ export const duelCopyKeys = {
   'blackjack.next': 'user.games.duel.blackjack.next',
   'blackjack.baseStake': 'user.games.duel.blackjack.baseStake',
   'blackjack.joinQueue': 'user.games.duel.blackjack.joinQueue',
+  'blackjack.confirmEmote': 'user.games.duel.blackjack.confirmEmote',
   'blackjack.gameClosed': 'user.games.duel.blackjack.gameClosed',
   'blackjack.quickStakeSelection': 'user.games.duel.blackjack.quickStakeSelection',
   'blackjack.chooseAStakeWithinTheCurrentLimits':
@@ -266,6 +271,7 @@ export const duelCopyKeys = {
   'blackjack.platformFee': 'user.games.duel.blackjack.platformFee',
   'blackjack.welfarePool': 'user.games.duel.blackjack.welfarePool',
   'blackjack.thursdayPool': 'user.games.duel.blackjack.thursdayPool',
+  'blackjack.handDelta': 'user.games.duel.blackjack.handDelta',
   'blackjack.generalCreditsPaid': 'user.games.duel.blackjack.generalCreditsPaid',
   'blackjack.allNormalReturnsAreGeneralCreditsIncluding':
     'user.games.duel.blackjack.allNormalReturnsAreGeneralCreditsIncluding',
@@ -966,6 +972,8 @@ export const duelCopyKeys = {
   'likes.chooseASkill': 'user.games.duel.likes.chooseASkill',
   'likes.skipCasting': 'user.games.duel.likes.skipCasting',
   'likes.lockInPlan': 'user.games.duel.likes.lockInPlan',
+  'likes.imageBan': 'user.games.duel.likes.imageBan',
+  'likes.subBan': 'user.games.duel.likes.subBan',
   'likes.notEnoughGoldAdjustYourPurchases':
     'user.games.duel.likes.notEnoughGoldAdjustYourPurchases',
   'likes.chooseAMainSkillForThisRound': 'user.games.duel.likes.chooseAMainSkillForThisRound',

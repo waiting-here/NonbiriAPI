@@ -90,3 +90,20 @@ func newSoloReward(kind Kind, source sourceType, reservation func(string) (Reser
 	p = p.add(roleForAsset(externalRole(external), asset), negate(reward)).add(roleForAsset(userRole(wallet), asset), reward)
 	return p.consume(ref), nil
 }
+
+// BlueWhaleBadgeMilli is the cumulative donation credit earned by one honor.
+const BlueWhaleBadgeMilli int64 = 10_000
+
+// NewBlueWhaleBadgeReward affects donation credit only. Neither wallet receives
+// a posting. The game commits the permanent claim in the same transaction.
+func NewBlueWhaleBadgeReward(meta Meta, generalAccount int64) (Plan, error) {
+	if meta.ActorUserID <= 0 || generalAccount <= 0 {
+		return Plan{}, ErrInvalidPlan
+	}
+	p, err := operationPlan(meta, KindBlueWhaleBadgeReward)
+	if err != nil {
+		return Plan{}, err
+	}
+	p.spec.donation = &donationChange{userID: meta.ActorUserID, accountID: generalAccount, delta: AmountFromMilli(BlueWhaleBadgeMilli)}
+	return p, nil
+}

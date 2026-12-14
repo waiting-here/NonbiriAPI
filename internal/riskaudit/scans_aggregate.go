@@ -97,10 +97,7 @@ func (r *Repository) processAggregateScanBatch(ctx context.Context, tx *sql.Tx, 
 
 func startUserGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpoint *scanCheckpoint) error {
 	var userID int64
-	err := tx.QueryRowContext(ctx, `SELECT user_id FROM (
- SELECT user_id FROM risk_audit_minutes WHERE minute>=? AND minute<? AND user_id>?
- UNION SELECT user_id FROM request_source_facts WHERE occurred_at>=? AND occurred_at<? AND source_id<=? AND user_id>? AND kind IN ('self','charity','unclassified')
- ) ORDER BY user_id LIMIT 1`, scan.From, scan.To, checkpoint.AfterUser, scan.From, scan.To, scan.upperSource, checkpoint.AfterUser).Scan(&userID)
+	err := tx.QueryRowContext(ctx, candidateUsers, checkpoint.AfterUser, scan.From, scan.To, scan.upperSource, 1).Scan(&userID)
 	if err != nil {
 		return err
 	}
@@ -168,8 +165,7 @@ func processUserGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpo
 		return false, err
 	}
 	summary := SummarizeMinutes(checkpoint.PendingUser, minutes, gaps, checkpoint.Config, scan.To, scan.Kind)
-	matched := checkpoint.Signal == "" || checkpoint.Signal == "rpm" && summary.RPMRisk || checkpoint.Signal == "concurrency" && summary.ConcurrencyRisk
-	if matched {
+	if summary.matchesSignal(checkpoint.Signal) {
 		body, err := json.Marshal(summary)
 		if err != nil || len(body) > 16384 {
 			return false, ErrUnavailable
@@ -385,8 +381,11 @@ func (r *Repository) TaskResults(ctx context.Context, actor Actor, id string, pa
 			if json.Unmarshal([]byte(body), &item) != nil {
 				return TaskResults{}, ErrUnavailable
 			}
+			// Authorize profile fields at read time, independently of the saved result.
+			item.Username = ""
 			items = append(items, item)
 		}
+		addReviewNames(ctx, tx, actor, items)
 		out.Items = items
 	case "shared_ips", "user_ips":
 		if scan.ScanKind == "user_ips" && scan.UserID == 0 {

@@ -58,7 +58,7 @@ test('current service failures are visible to owner and managers and recover thr
       await expect(
         health.getByText('Paused after consecutive failures', { exact: true }),
       ).toBeVisible();
-      await expect(health.getByText('10 consecutive failures', { exact: true })).toBeVisible();
+      await expect(health.getByText('Consecutive failures (10)', { exact: true })).toBeVisible();
       await expect(health).toContainText('reset failures to resume');
       await expect(
         page.getByRole('button', { name: 'Reset eligible uses', exact: true }),
@@ -123,7 +123,7 @@ test('current service failures are visible to owner and managers and recover thr
           draft.getByRole('link', { name: /View this key’s service health/ }).click(),
         ]);
         await expect(details.getByRole('region', { name: 'Service health' }).first()).toContainText(
-          '10 consecutive failures',
+          'Consecutive failures (10)',
         );
         expect(new URL(details.url()).searchParams.get('donation_key')).toBe(ids.key_id);
         await details.close();

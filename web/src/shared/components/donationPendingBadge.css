@@ -6,6 +6,9 @@
   font-size: var(--nb-font-size-xs);
   min-width: 0;
 }
+.donation-pending-badge__icon {
+  display: none;
+}
 .donation-pending-badge a {
   display: inline-flex;
   align-items: center;
@@ -28,8 +31,9 @@
   border-color: var(--nb-color-border-strong);
 }
 .nb-admin-sidebar__row > .donation-pending-badge a {
-  min-height: 1.75rem;
-  padding: 0.1rem 0.45rem;
+  min-height: 2.25rem;
+  padding: 0.1rem var(--nb-space-1);
+  gap: var(--nb-space-1);
   border: 0;
   background: transparent;
 }

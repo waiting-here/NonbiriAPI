@@ -72,3 +72,87 @@
     text-align: center;
   }
 }
+
+.steward-context {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--nb-space-2) var(--nb-space-4);
+  align-items: center;
+}
+.steward-context > button {
+  grid-column: -2 / -1;
+  justify-self: end;
+}
+.steward-context > button[aria-expanded='true'] {
+  background: var(--nb-color-surface-muted);
+}
+.nb-btn.steward-tools-toggle {
+  display: none;
+}
+#steward-permissions:not([hidden]) {
+  grid-column: 1 / -1;
+  display: grid;
+  font-size: var(--nb-font-size-sm);
+  gap: var(--nb-space-2);
+  padding: var(--nb-space-4);
+  border-radius: var(--nb-radius-card);
+  background: var(--nb-color-surface);
+}
+#steward-permissions :is(p, dl) {
+  margin: 0;
+}
+.steward-context .nb-section-tabs a[aria-current='page'] {
+  display: none;
+}
+@media (width < 64rem) {
+  .steward-context {
+    grid-template-columns: minmax(0, 1fr) fit-content(55%);
+  }
+  .steward-context .nb-section-tabs {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+@media (width < 40rem) {
+  .steward-context:has(> .steward-tools-toggle) {
+    grid-template-columns: minmax(0, 1fr) auto fit-content(36%);
+    column-gap: var(--nb-space-2);
+  }
+  .steward-context > .steward-tools-toggle {
+    display: inline-flex;
+    grid-area: 1 / 2;
+    gap: var(--nb-space-1);
+  }
+  .steward-context > .steward-tools-toggle[aria-expanded='false'] + .nb-section-tabs {
+    display: none;
+  }
+  .steward-context > button {
+    grid-row: 1;
+    min-height: 2.5rem;
+    padding-inline: var(--nb-space-2);
+    white-space: normal;
+  }
+  .nb-page-stack:has(> .steward-context),
+  .steward-context ~ .nb-tab-content:has(> .nb-tabs-root) {
+    gap: var(--nb-space-2);
+  }
+  .nb-section-tabs:has(> a:nth-child(4):last-child),
+  .steward-context .nb-section-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .steward-context .nb-section-tabs > a:nth-child(even):last-child {
+    grid-column: 1 / -1;
+  }
+  .nb-section-tabs a {
+    padding-inline: var(--nb-space-1);
+  }
+}
+@media (22rem <= width < 40rem) {
+  :lang(zh).nb-section-tabs:has(> a:nth-child(4):last-child):has(.nb-icon) {
+    display: flex;
+  }
+  :lang(zh).nb-section-tabs:has(> a:nth-child(4):last-child) .nb-icon {
+    display: none;
+  }
+}

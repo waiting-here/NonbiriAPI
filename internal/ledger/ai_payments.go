@@ -17,7 +17,7 @@ func NewAITicket(meta Meta, id string, wallets, escrow AccountPair, payment Paym
 	return requirePaymentAvailable(p, wallets, payment), nil
 }
 
-// A terminal operation either refunds the original assets or retires the fee
+// A terminal operation either refunds the original assets or keeps the fee
 // and issues a first-clear game reward. A wholly free result needs no ledger row.
 func NewAITerminal(meta Meta, id string, escrow, wallets, platforms AccountPair, externalGame int64, payment Payment, reward Amount, cancelled bool) (Plan, error) {
 	total, err := paymentTotal(payment)

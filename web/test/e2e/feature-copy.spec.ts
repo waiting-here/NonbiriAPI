@@ -56,7 +56,9 @@ test('administrator history defers the snapshot dictionary until retained target
 }) => {
   await mockPublicConfig(page, 'admin');
   await mockRoleSession(page, 'admin', 'admin');
-  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('nb.lang')) localStorage.setItem('nb.lang', 'en');
+  });
   const requests: string[] = [];
   page.on('request', (r) => {
     const match = /station-copy-management-snapshot-(en|zh)-/.exec(r.url());
@@ -129,8 +131,52 @@ test('administrator history defers the snapshot dictionary until retained target
   await page.goto(ADMIN_ORIGIN + '/management-operations?mh_detail=27');
   await expect(page.getByText(adminEn.admin.managementHistory.snapshot.legacy)).toBeVisible();
   expect(requests).toEqual(['en']);
+  // The detail drawer is modal. Return to the list before opening the account menu.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
   await page.getByRole('button', { name: /Account actions/ }).click();
   await page.getByRole('button', { name: '中文', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: adminZh.admin.managementHistory.title, exact: true }).first(),
+  ).toBeVisible();
+  expect(requests).toEqual(['en']);
+  await page.goto(ADMIN_ORIGIN + '/management-operations?mh_detail=27');
   await expect(page.getByText(adminZh.admin.managementHistory.snapshot.legacy)).toBeVisible();
   expect(requests).toEqual(['en', 'zh']);
+});
+
+test('site policies remain readable when the unused translation files are offline', async ({
+  page,
+}) => {
+  await mockPublicConfig(page, 'user', {
+    maintenance_mode: true,
+    legal_privacy_override_zh: '本网站的隐私说明',
+    legal_terms_override_zh: '## 生效日期\n\n本网站的服务条款',
+    legal_terms_override_en: 'Terms for this site',
+  });
+  await mockRoleSession(page, 'user', 'anonymous');
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  const requests: string[] = [];
+  await page.route('**/assets/station-copy-*.json', (route) => {
+    const match = /station-copy-(privacy|terms)-(en|zh)-/.exec(route.request().url());
+    if (!match) return route.fallback();
+    const key = match[1] + '-' + match[2];
+    requests.push(key);
+    if (key === 'privacy-en') return route.continue();
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto(USER_ORIGIN + '/privacy');
+  await expect(page.locator('.legal-layout__body')).toContainText(
+    en.user.legal.privacy.operatorTitle,
+  );
+  await page.getByRole('button', { name: '中文', exact: true }).click();
+  await expect(page.getByText('本网站的隐私说明')).toBeVisible();
+  await expect(page.locator('.legal-toc')).toHaveCount(0);
+  await page.getByRole('link', { name: zh.user.legal.terms.nav, exact: true }).first().click();
+  await expect(page.getByText('本网站的服务条款')).toBeVisible();
+  await expect(page.locator('.legal-toc--desktop')).toContainText('生效日期');
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(page.getByText('Terms for this site')).toBeVisible();
+  await expect(page.locator('.legal-toc')).toHaveCount(0);
+  expect(requests).toEqual(['privacy-en']);
 });

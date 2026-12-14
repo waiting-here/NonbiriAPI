@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
+	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
 	"net/http"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
@@ -206,6 +207,11 @@ func (s *Service) submit(ctx context.Context, userID int64, id string, input Sub
 	if decision.Kind != idempotency.Replay {
 		if playtest {
 			managementlog.SetCorrelation(ctx, "fatfish_playtest", id)
+		}
+		if !playtest && !already {
+			if err = useractivity.ObserveTx(ctx, tx, userID, nowMS/1000, useractivity.FatFish); err != nil {
+				return ChallengeView{}, err
+			}
 		}
 		if err = completeMutationTx(ctx, tx, decision, view, http.StatusAccepted); err != nil {
 			return ChallengeView{}, err

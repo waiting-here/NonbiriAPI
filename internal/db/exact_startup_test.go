@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -48,84 +49,106 @@ func assertExactStartupRejection(t *testing.T, path string, vault *secret.Vault,
 	}
 	assertBootstrapSourcesUnchanged(t, path, before)
 }
+
+// Only the source layouts are shared. Each probe gets an independent file
+// and closes its own writer before checking for changes to durable bytes.
+func startupSourceCopy(t *testing.T, source *sql.DB) (*sql.DB, string) {
+	t.Helper()
+	path := bootstrapTestPath(t, "source.sqlite")
+	hostileMustExec(t, source, "VACUUM INTO ?", path)
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	assertPrivateSQLiteTestImageFile(t, path)
+	database, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = database.Close() })
+	hostileMustExec(t, database, "PRAGMA foreign_keys=ON")
+	return database, path
+}
+
+// Reconstruct each released layout once. Changes such as dropping a table
+// happen outside t.Run so a subtest filter never changes the input layout.
+func walkStartupLayouts(t *testing.T, database *sql.DB, visit func(int)) {
+	t.Helper()
+	dbtest.WalkReleasedSchemas(t, database, visit)
+	for _, step := range []struct {
+		version int
+		restore func(*testing.T, *sql.DB)
+	}{
+		{53, restoreSchema53LayoutForTest},
+		{52, restoreSchema52LayoutForTest},
+		{51, restoreSchema51LayoutForTest},
+		{50, restoreSchema50LayoutForTest},
+		{49, restoreSchema49LayoutForTest},
+		{44, restoreSchema44LayoutForTest},
+		{43, restoreSchema43LayoutForTest},
+		{42, restoreSchema42LayoutForTest},
+		{41, restoreSchema41LayoutForTest},
+		{40, restoreSchema40LayoutForTest},
+		{39, restoreSchema39LayoutForTest},
+		{38, restoreSchema38LayoutForTest},
+		{37, dropCharityModelIndexesForTest},
+		{36, restoreSchema36LayoutForTest},
+		{35, restoreSchema35LayoutForTest},
+		{34, restoreSchema34LayoutForTest},
+		{33, restoreSchema33LayoutForTest},
+	} {
+		step.restore(t, database)
+		hostileMustExec(t, database, "UPDATE schema_state SET version=?", step.version)
+		visit(step.version)
+	}
+}
+
 func TestExactStartupRejectsHistoricalAndNewerSchemasBeforeWriting(t *testing.T) {
-	for _, version := range []int{33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, CurrentSchemaVersion + 1} {
+	source := openTestStore(t, bootstrapTestPath(t, "history.sqlite"))
+	vault := bootstrapTestVault(t)
+	check := func(version int) {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
-			var path string
-			var vault *secret.Vault
-			var source *Store
-			if version == 33 {
-				path, vault, source = schema33Fixture(t)
-			} else if version == 34 {
-				path, vault, source = schema34CatalogFixture(t)
-			} else {
-				path = bootstrapTestPath(t, "source.sqlite")
-				vault = bootstrapTestVault(t)
-				var err error
-				source, err = Open(path, vault)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = source.Close() })
-				if version == 35 {
-					restoreSchema35ForTest(t, source)
-				}
-				if version == 37 {
-					restoreSchema38LayoutForTest(t, source.DB())
-					dropCharityModelIndexesForTest(t, source.DB())
-				}
-				if version == 38 {
-					restoreSchema38LayoutForTest(t, source.DB())
-				}
-				if version == 39 {
-					restoreSchema39LayoutForTest(t, source.DB())
-				}
-				if version == 40 {
-					restoreSchema40LayoutForTest(t, source.DB())
-				}
-				if version == 41 {
-					restoreSchema41LayoutForTest(t, source.DB())
-				}
-				if version == 42 {
-					restoreSchema42LayoutForTest(t, source.DB())
-				}
-				if version == 43 {
-					restoreSchema43LayoutForTest(t, source.DB())
-				}
-				if version == 44 {
-					restoreSchema44LayoutForTest(t, source.DB())
-				}
-				if version == 49 {
-					restoreSchema49LayoutForTest(t, source.DB())
-				}
-				if version == 50 {
-					restoreSchema50LayoutForTest(t, source.DB())
-				}
-				if version == 51 {
-					restoreSchema51LayoutForTest(t, source.DB())
-				}
-				if version == 52 {
-					restoreSchema52LayoutForTest(t, source.DB())
-				}
-				if version == 53 {
-					restoreSchema53LayoutForTest(t, source.DB())
-				}
-				if version == 36 {
-					restoreSchema36LayoutForTest(t, source.DB())
-				}
-				if version == 62 {
-					dbtest.RestoreSchema62Fixture(t, source.DB())
-				}
-				hostileMustExec(t, source.DB(), "UPDATE schema_state SET version=?", version)
-			}
-			seedEndpointKeyHistory(t, source.DB(), vault, 'A')
-			if err := source.Close(); err != nil {
+			database, path := startupSourceCopy(t, source.DB())
+			seedEndpointKeyHistory(t, database, vault, 'A')
+			if err := database.Close(); err != nil {
 				t.Fatal(err)
 			}
 			assertExactStartupRejection(t, path, vault, &version)
 		})
 	}
+	// Also reject otherwise current layouts with only the version changed.
+	for _, version := range []int{45, 46, 47, 48, 57, 58, 60, 61, CurrentSchemaVersion + 1} {
+		hostileMustExec(t, source.DB(), "UPDATE schema_state SET version=?", version)
+		check(version)
+	}
+	hostileMustExec(t, source.DB(), "UPDATE schema_state SET version=?", CurrentSchemaVersion)
+	walkStartupLayouts(t, source.DB(), check)
 }
+
+func TestExactStartupRejectsUnknownOrModifiedHistoricalSources(t *testing.T) {
+	source := openTestStore(t, bootstrapTestPath(t, "history.sqlite"))
+	walkStartupLayouts(t, source.DB(), func(int) {})
+	vault := bootstrapTestVault(t)
+	for _, tc := range []struct {
+		change  string
+		version int
+	}{
+		{"UPDATE schema_state SET version=36", 36},
+		{"UPDATE schema_state SET version=32", 32},
+		{"DROP INDEX idx_users_created", 33},
+		{"CREATE INDEX unexpected_index ON users(username)", 33},
+	} {
+		t.Run(tc.change, func(t *testing.T) {
+			database, path := startupSourceCopy(t, source.DB())
+			hostileMustExec(t, database, tc.change)
+			if err := database.Close(); err != nil {
+				t.Fatal(err)
+			}
+			assertExactStartupRejection(t, path, vault, &tc.version)
+		})
+	}
+}
+
 func TestExactStartupRejectsWALVersionWithoutCheckpointOrRecovery(t *testing.T) {
 	path, vault := bootstrapTestPath(t, "wal-version.sqlite"), bootstrapTestVault(t)
 	current, err := Open(path, vault)
@@ -149,6 +172,7 @@ func TestExactStartupRejectsWALVersionWithoutCheckpointOrRecovery(t *testing.T) 
 		t.Fatal(remaining, err)
 	}
 }
+
 func TestExactStartupRejectsUnknownAndPartialCurrentSchemas(t *testing.T) {
 	for _, change := range []string{"DROP TABLE schema_state", "DELETE FROM schema_state", "DROP INDEX idx_users_created", "UPDATE schema_state SET release='v1.5.0'"} {
 		t.Run(change, func(t *testing.T) {

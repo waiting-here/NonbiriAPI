@@ -131,6 +131,44 @@ func TestControlSpeedAndInvalidBatchesAreAtomic(t *testing.T) {
 		t.Fatal("unbounded batch accepted")
 	}
 }
+func TestSparseControlsMatchDenseReplay(t *testing.T) {
+	start := New(1)
+	start.Charge = 10
+	changes := []Input{
+		{Tick: 1, Target: 300_000, Direction: 1},
+		{Tick: 4, Target: 300_000, Direction: 1, Shield: true},
+		{Tick: 5, Target: 300_000, Direction: 1, Shield: true},
+		{Tick: 7, Target: 300_000, Direction: -1},
+		{Tick: 13, Target: 300_000},
+		{Tick: 16, Target: 410_000},
+		{Tick: 19, Target: 420_000},
+		{Tick: 61, Target: 420_000, Direction: -1},
+		{Tick: 220, Target: 0},
+		{Tick: MaxBatchTicks, Target: Width},
+	}
+	dense := start
+	var held Input
+	count := 0
+	for tick := 1; tick <= MaxBatchTicks; tick++ {
+		if count < len(changes) && changes[count].Tick == tick {
+			held = changes[count]
+			count++
+		}
+		held.Tick = tick
+		dense = next(t, dense, held)
+		held.Shield = false
+
+		// A pause can end the transmitted batch at any tick.
+		replayed, err := Advance(start, changes[:count], tick)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(replayed, dense) {
+			t.Fatalf("sparse controls diverged at tick %d", tick)
+		}
+	}
+}
+
 func TestBatchingDoesNotChangeGameAndStopsAtTerminal(t *testing.T) {
 	one, bulk := New(42), New(42)
 	for !one.Finished() {

@@ -20,7 +20,6 @@ export interface FeedCatalogItem {
   readonly grams: number; // 0 for instant snack
   readonly basePearlsPerServing: number; // 100% 锚定值（满180g在92%白板下产 0.92×base，满级120%下产 1.20×base）
   readonly digestSecondsPerServing: number; // 单碗 180g 标准消化耗时（秒）
-  readonly pearlMultiplier: number; // legacy compat display factor
   readonly instantSatiety?: number;
   readonly moodBonus: number;
   readonly affectionBonus: number;
@@ -48,7 +47,7 @@ export interface WalletState {
   pendingConchShards?: number;
   wageProgress?: number;
   generalMilli: string | number; // 悠哉通用积分 (1.000 = 1000，唯一兑出目标，达 300k 触发熔断)
-  gameMilli: string | number; // 游戏积分 (1.000 = 1000，唯一购粮入口，防复利循环)
+  gameMilli: string | number; // 游戏积分 (1.000 = 1000，优先用于购粮)
   pearls: number; // 小鲸币 (1 枚基准面值 = 1,000 通用积分毛额)
   conchShards: number; // 🐚 虹彩海螺碎片 (蹭饭/招待溢出掉落，5片抽1次小筑内循环扭蛋)
   siteDayKey: string; // 当前站点自然日键 (YYYY-MM-DD，用于跨日重置兑换/社交配额)

@@ -100,14 +100,6 @@ func (service *Service) PutThursdayNext(ctx context.Context, adminID int64, muta
 	return result, err
 }
 
-func (service *Service) AdjustPool(ctx context.Context, adminID int64, poolID string, mutation ControlMutation, input PoolAdjustment) (MutationResult[Pool], error) {
-	result, facts, err := service.repository.AdjustPool(ctx, adminID, poolID, mutation, input)
-	if err == nil {
-		service.PublishCommittedFacts(ctx, facts)
-	}
-	return result, err
-}
-
 func (service *Service) ResumeThursday(ctx context.Context, adminID int64, periodID string, mutation ControlMutation, expectedRevision int64) (MutationResult[Period], error) {
 	result, facts, err := service.repository.ResumeThursday(ctx, adminID, periodID, mutation, expectedRevision)
 	if err == nil {

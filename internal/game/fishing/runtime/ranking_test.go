@@ -17,7 +17,7 @@ import (
 func TestZeroSizeOutcomeCreatesSingleBestAndExplicitWireSize(t *testing.T) {
 	fixture := newGameFixture(t, &scriptedSource{})
 	userID := fixture.seedUser("zero-best", fixtureFunding)
-	result, pending, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(400)})
+	result, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(400)))
 	if err != nil || pending != nil || result == nil || result.Outcomes[0].SizeCM != 0 {
 		t.Fatalf("zero-size start = (%#v,%#v,%v)", result, pending, err)
 	}
@@ -58,7 +58,7 @@ func TestFishingRankingPrivacyAndStableOrder(t *testing.T) {
 		fixture.seedUser("banned-rank", fixtureFunding),
 	}
 	for index, userID := range ids {
-		result, pending, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(410 + index)})
+		result, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(410+index)))
 		if err != nil || pending != nil || result == nil {
 			t.Fatalf("start %d = (%#v,%#v,%v)", index, result, pending, err)
 		}
@@ -147,7 +147,7 @@ func TestFishingLeaderboardHiddenTieIsStable(t *testing.T) {
 		fixture.seedUser("tie-b", fixtureFunding),
 	}
 	for index, userID := range users {
-		result, pending, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(415 + index)})
+		result, pending, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(415+index)))
 		if err != nil || pending != nil || result == nil || result.Outcomes[0].SizeCM != 0 || result.PayoutTotal != "0" {
 			t.Fatalf("tie start %d = (%#v,%#v,%v)", index, result, pending, err)
 		}
@@ -189,24 +189,25 @@ func TestFishingRollingFactsExpiryExactOnceAndBudget(t *testing.T) {
 	t.Run("nonzero boundary", func(t *testing.T) {
 		fixture := newGameFixture(t, &scriptedSource{max: true})
 		userID := fixture.seedUser("expiry", fixtureFunding)
-		first, _, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(420)})
+		first, _, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(420)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		fixture.clock.Store(fixtureNow + 1)
-		second, _, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(421)})
+		second, _, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(421)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		window := int64(rankWindow.Seconds())
 		fixture.clock.Store(first.SettledAt + window - 1)
+		// Each 12,500 catch contributes 12,125 after three independent 1% cuts.
 		before, err := fixture.service.FishingLeaderboard(context.Background(), userID, "total")
-		if err != nil || len(before.Entries) != 1 || before.Entries[0].TotalCredits != "25000" || fixture.scalar(`SELECT COUNT(*) FROM game_fishing_rank_facts`) != 2 {
+		if err != nil || len(before.Entries) != 1 || before.Entries[0].TotalCredits != "24250" || fixture.scalar(`SELECT COUNT(*) FROM game_fishing_rank_facts`) != 2 {
 			t.Fatalf("expiry -1 = (%#v,%v)", before, err)
 		}
 		fixture.clock.Store(first.SettledAt + window)
 		equal, err := fixture.service.FishingLeaderboard(context.Background(), userID, "total")
-		if err != nil || len(equal.Entries) != 1 || equal.Entries[0].TotalCredits != "12500" || fixture.scalar(`SELECT COUNT(*) FROM game_fishing_rank_facts`) != 1 {
+		if err != nil || len(equal.Entries) != 1 || equal.Entries[0].TotalCredits != "12125" || fixture.scalar(`SELECT COUNT(*) FROM game_fishing_rank_facts`) != 1 {
 			t.Fatalf("expiry equal = (%#v,%v)", equal, err)
 		}
 		var achieved int64
@@ -229,12 +230,12 @@ func TestFishingRollingFactsExpiryExactOnceAndBudget(t *testing.T) {
 	t.Run("zero payout does not move achieved time", func(t *testing.T) {
 		fixture := newGameFixture(t, &scriptedSource{})
 		userID := fixture.seedUser("zero-expiry", fixtureFunding)
-		first, _, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(422)})
+		first, _, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(422)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		fixture.clock.Store(fixtureNow + 10)
-		if _, _, err = fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(423)}); err != nil {
+		if _, _, err = fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(423))); err != nil {
 			t.Fatal(err)
 		}
 		fixture.clock.Store(first.SettledAt + int64(rankWindow.Seconds()))
@@ -253,7 +254,7 @@ func TestFishingRollingFactsExpiryExactOnceAndBudget(t *testing.T) {
 	t.Run("budget exhaustion", func(t *testing.T) {
 		fixture := newGameFixture(t, &scriptedSource{max: true})
 		userID := fixture.seedUser("budget", fixtureFunding)
-		result, _, err := fixture.service.startLegacy(context.Background(), StartInput{UserID: userID, Bait: "worm", Count: 1, IdempotencyKey: validTestKey(424)})
+		result, _, err := fixture.service.StartFishing(context.Background(), quotedStart(userID, "worm", 1, validTestKey(424)))
 		if err != nil {
 			t.Fatal(err)
 		}

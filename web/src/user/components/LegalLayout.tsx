@@ -1,6 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Fold } from '@shared/components/ui';
+import { FeatureCopy } from '@shared/i18n/FeatureCopy';
+import { privacyCopy, termsCopy } from '../i18n/legalCopy';
+import type { useLegalConfig } from '@shared/query/publicConfig';
+import { LoadingState, PageHeader } from '@shared/components/States';
+import { Button, Fold, Note } from '@shared/components/ui';
+import { LegalSections } from './LegalSections';
 import './legal-layout.css';
 
 interface Heading {
@@ -9,20 +14,105 @@ interface Heading {
   level: string;
 }
 
-export function LegalLayout({
-  documentKey,
-  children,
-}: {
+/** The translated document sets its own paragraph breaks. Site overrides use Markdown. */
+export function LegalParagraphs({ children }: { children: string }) {
+  return children.split('\n\n').map((text, index) => <p key={index}>{text}</p>);
+}
+
+interface DocumentProps {
   documentKey: 'privacy' | 'terms';
   children: ReactNode;
-}) {
+}
+
+const documentCopy = {
+  privacy: {
+    title: 'user.legal.privacy.title',
+    intro: 'user.legal.privacy.intro',
+    notice: 'user.legal.privacy.notice',
+  },
+  terms: {
+    title: 'user.legal.terms.title',
+    intro: 'user.legal.terms.intro',
+    notice: 'user.legal.terms.notice',
+  },
+};
+
+interface LegalProps extends DocumentProps {
+  config: ReturnType<typeof useLegalConfig>;
+  authoritativeName: string;
+}
+
+export function LegalDocument(props: LegalProps) {
+  const { documentKey, config } = props;
+  const { i18n } = useTranslation();
+  const { data } = config;
+  const privacy = documentKey === 'privacy';
+  const en = privacy ? data?.legalPrivacyOverrideEn : data?.legalTermsOverrideEn;
+  const zh = privacy ? data?.legalPrivacyOverrideZh : data?.legalTermsOverrideZh;
+  const override = i18n.language.startsWith('en') ? en : zh;
+  const content = <LegalContent {...props} override={override} />;
+  if (override !== '') return content;
+
+  // Only a confirmed empty translation needs the bundled template.
+  return (
+    <FeatureCopy
+      catalog={privacy ? privacyCopy : termsCopy}
+      preloadOnLanguageChange={en === '' && zh === ''}
+    >
+      {content}
+    </FeatureCopy>
+  );
+}
+
+function LegalContent({
+  documentKey,
+  children,
+  config,
+  override,
+  authoritativeName,
+}: LegalProps & { override: string | undefined }) {
+  const { t } = useTranslation();
+  const { data } = config;
+  const copy = documentCopy[documentKey];
+  return (
+    <article className="page legal-copy nb-stack">
+      <PageHeader
+        eyebrow={data?.siteName || t('app.name')}
+        title={t(copy.title)}
+        description={override === '' ? t(copy.intro) : undefined}
+      />
+      {config.isError && !config.isFetching && (
+        <Note
+          tone={data ? 'warn' : 'bad'}
+          action={<Button onClick={() => void config.refetch()}>{t('common.retry')}</Button>}
+        >
+          {t(data ? 'user.legal.refreshFailed' : 'user.legal.loadFailed')}
+        </Note>
+      )}
+      {!data && !config.isError && <LoadingState />}
+      {override === '' && <Note>{t(copy.notice)}</Note>}
+      {authoritativeName && (
+        <Note>{t('user.legal.authoritativeNotice', { locale: authoritativeName })}</Note>
+      )}
+      {override !== undefined && (
+        <LegalLayout documentKey={documentKey}>
+          {override === '' ? children : <LegalSections override={override} />}
+        </LegalLayout>
+      )}
+    </article>
+  );
+}
+
+export function LegalLayout({ documentKey, children }: DocumentProps) {
   const { t, i18n } = useTranslation();
   const body = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const nodes = Array.from(body.current?.querySelectorAll<HTMLHeadingElement>('h2, h3') ?? []);
-    const next = nodes.map((heading, index) => {
-      const id = `${documentKey}-section-${index + 1}`;
+    // New named sections should not renumber previously shared links.
+    let ordinal = 0;
+    const next = nodes.map((heading) => {
+      const id = heading.dataset.legalAnchor ?? `${documentKey}-section-${++ordinal}`;
       const text = heading.textContent ?? '';
       heading.id = id;
       const anchor = document.createElement('a');
@@ -50,15 +140,19 @@ export function LegalLayout({
   );
   return (
     <div className="legal-layout">
-      <nav className="legal-toc legal-toc--desktop" aria-label={t('user.legal.contents')}>
-        <h2>{t('user.legal.contents')}</h2>
-        {links}
-      </nav>
-      <div className="legal-toc legal-toc--mobile">
-        <Fold title={t('user.legal.contents')}>
-          <nav aria-label={t('user.legal.contents')}>{links}</nav>
-        </Fold>
-      </div>
+      {headings.length > 0 && (
+        <>
+          <nav className="legal-toc legal-toc--desktop" aria-label={t('user.legal.contents')}>
+            <h2>{t('user.legal.contents')}</h2>
+            {links}
+          </nav>
+          <div className="legal-toc legal-toc--mobile">
+            <Fold title={t('user.legal.contents')}>
+              <nav aria-label={t('user.legal.contents')}>{links}</nav>
+            </Fold>
+          </div>
+        </>
+      )}
       <div className="legal-layout__body" ref={body}>
         {children}
       </div>

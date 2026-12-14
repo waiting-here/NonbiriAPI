@@ -9,7 +9,18 @@ import (
 // WithLanguage carries the request's preferred supported language through
 // response-writer wrappers without buffering successful or streamed output.
 func WithLanguage(w http.ResponseWriter, acceptLanguage string) http.ResponseWriter {
-	return &languageWriter{ResponseWriter: w, language: preferredLanguage(acceptLanguage)}
+	return &languageWriter{ResponseWriter: w, language: preferredLanguage(acceptLanguage, "en")}
+}
+
+// WithAccountLanguage resolves the error language once, after the account is identified.
+func WithAccountLanguage(w http.ResponseWriter, explicit, acceptLanguage, observed string) http.ResponseWriter {
+	if explicit == "zh" || explicit == "en" {
+		return &languageWriter{ResponseWriter: w, language: explicit}
+	}
+	if observed != "en" {
+		observed = "zh"
+	}
+	return &languageWriter{ResponseWriter: w, language: preferredLanguage(acceptLanguage, observed)}
 }
 
 type languageWriter struct {
@@ -39,13 +50,13 @@ func Language(w http.ResponseWriter) string {
 	return "en"
 }
 
-func preferredLanguage(header string) string {
+func preferredLanguage(header, fallback string) string {
 	// Only two languages are supported; excessive or malformed preferences
-	// use the existing English API default.
+	// fall back to the next available language source.
 	if len(header) > 1024 {
-		return "en"
+		return fallback
 	}
-	selected, best := "en", 0.0
+	selected, best := fallback, 0.0
 	for _, entry := range strings.Split(header, ",") {
 		parts := strings.Split(strings.TrimSpace(entry), ";")
 		tag := strings.ToLower(strings.TrimSpace(parts[0]))
@@ -56,7 +67,7 @@ func preferredLanguage(header string) string {
 		quality := 1.0
 		if len(parts) > 1 {
 			name, value, ok := strings.Cut(strings.TrimSpace(parts[1]), "=")
-			if !ok || name != "q" || len(parts) != 2 {
+			if !ok || !strings.EqualFold(name, "q") || len(parts) != 2 {
 				continue
 			}
 			parsed, err := strconv.ParseFloat(value, 64)
@@ -93,34 +104,37 @@ func Localize(e Error, language string) Error {
 }
 
 var chineseCodes = map[string]string{
-	CodeMFARequired:             "请先使用验证器验证身份，再使用账号功能。",
-	CodeMFAInvalidCode:          "验证码无效或已使用，请输入新的验证码。",
-	CodeMFASetupExpired:         "绑定已过期，请重新开始绑定。",
-	CodeInternal:                "服务暂时无法完成请求，请稍后重试。",
-	CodeInvalidRequest:          "请求格式或参数有误，请检查后重试。",
-	CodeUnauthorized:            "请先登录或提供有效的调用密钥。",
-	CodeForbidden:               "当前账号无权执行此操作。",
-	CodeNotFound:                "未找到请求的内容。",
-	CodeConflict:                "当前状态已发生变化，请刷新后核对并重试。",
-	CodeRefreshRequired:         "页面数据已更新，请刷新后重试。",
-	CodeMethodNotAllowed:        "不支持此请求方式。",
-	CodeRateLimited:             "请求过于频繁，请稍后重试。",
-	CodePayloadTooLarge:         "提交的数据过大，请减少内容后重试。",
-	CodeElevationRequired:       "请先完成身份验证，再执行此操作。",
-	CodeUnboundModel:            "该模型尚未绑定可用的上游资源。",
-	CodeMaintenance:             "服务正在维护，请稍后重试。",
-	CodeServiceUnavailable:      "服务暂时不可用，请稍后重试。",
-	CodeResourceLimitExceeded:   "已达到资源使用上限。",
-	CodeResourceLocked:          "该资源正在使用中，请稍后重试。",
-	CodeInsufficientCredits:     "积分不足。",
-	CodeFeatureDisabled:         "此功能暂未开放。",
-	CodeCharitySuspended:        "当前账号的公益调用已暂停。",
-	CodeContentTooShort:         "请求内容未达到公益模型的最低长度要求。为保护共享资源，请补充完整的请求内容后重试。",
-	CodeAlreadyCheckedIn:        "今天已经签到。",
-	CodeCheckinCapReached:       "当前积分已达到签到领取上限。",
-	CodeDebugDryRunIntercepted:  "调试已截取请求，未发送到上游。",
-	CodeDebugLiveResultCaptured: "调试已保存本次调用结果。",
-	CodeDebugLiveCancelled:      "调试调用已取消。",
+	CodeMFARequired:              "请先使用验证器验证身份，再使用账号功能。",
+	CodeMFAInvalidCode:           "验证码无效或已使用，请输入新的验证码。",
+	CodeMFASetupExpired:          "绑定已过期，请重新开始绑定。",
+	CodeInternal:                 "服务暂时无法完成请求，请稍后重试。",
+	CodeInvalidRequest:           "请求格式或参数有误，请检查后重试。",
+	CodeUnauthorized:             "请先登录或提供有效的调用密钥。",
+	CodeDiscordAccessFrozen:      "当前账号不符合 Discord 准入条件。恢复资格后即可继续使用。",
+	CodeDiscordAccessUnavailable: "暂时无法核实 Discord 资格，请稍后重试。",
+	CodeForbidden:                "当前账号无权执行此操作。",
+	CodeNotFound:                 "未找到请求的内容。",
+	CodeConflict:                 "当前状态已发生变化，请刷新后核对并重试。",
+	CodeRefreshRequired:          "页面数据已更新，请刷新后重试。",
+	CodeTicketPriceIncreased:     "门票已涨价，请核对新票价再出航。",
+	CodeMethodNotAllowed:         "不支持此请求方式。",
+	CodeRateLimited:              "请求过于频繁，请稍后重试。",
+	CodePayloadTooLarge:          "提交的数据过大，请减少内容后重试。",
+	CodeElevationRequired:        "请先完成身份验证，再执行此操作。",
+	CodeUnboundModel:             "该模型尚未绑定可用的上游资源。",
+	CodeMaintenance:              "服务正在维护，请稍后重试。",
+	CodeServiceUnavailable:       "服务暂时不可用，请稍后重试。",
+	CodeResourceLimitExceeded:    "已达到资源使用上限。",
+	CodeResourceLocked:           "该资源正在使用中，请稍后重试。",
+	CodeInsufficientCredits:      "积分不足。",
+	CodeFeatureDisabled:          "此功能暂未开放。",
+	CodeCharitySuspended:         "当前账号的公益调用已暂停。",
+	CodeContentTooShort:          "请求内容未达到公益模型的最低长度要求。为保护共享资源，请补充完整的请求内容后重试。",
+	CodeAlreadyCheckedIn:         "今天已经签到。",
+	CodeCheckinCapReached:        "当前积分已达到签到领取上限。",
+	CodeDebugDryRunIntercepted:   "调试已截取请求，未发送到上游。",
+	CodeDebugLiveResultCaptured:  "调试已保存本次调用结果。",
+	CodeDebugLiveCancelled:       "调试调用已取消。",
 }
 
 var chineseMessages = map[string]string{
@@ -139,6 +153,7 @@ var chineseMessages = map[string]string{
 	"tool result content must be a string":                                                        "工具结果的 content 必须是字符串",
 	"assistant reasoning content must be a string":                                                "助手消息的 reasoning_content 必须是字符串",
 	"invalid Google continuation metadata":                                                        "Google 续接数据的结构或签名无效",
+	"conflicting Google thought signatures":                                                       "同一条消息里的两个 Google 思考签名不一致",
 	"thought signature has no matching message part":                                              "思考签名缺少对应的消息内容块",
 	"expected an array of up to 128 function calls":                                               "需要由最多 128 个函数调用组成的数组",
 	"expected a function call with supported attributes":                                          "需要仅含受支持属性的函数调用对象",
@@ -172,6 +187,7 @@ var chineseMessages = map[string]string{
 	"Return one tool message per call ID, immediately after the assistant call and before the next turn.":                                             "紧接助手调用，为每个调用 ID 返回一条 tool 消息，再开始下一轮。",
 	"Send the tool output as a string, serializing any structured result as JSON.":                                                                    "将工具输出作为字符串发送；结构化结果先序列化为 JSON。",
 	"Send reasoning_content as text or omit the empty field.":                                                                                         "将 reasoning_content 作为文本发送，或省略空字段。",
+	"Send the original signature in either thoughtSignature or thought_signature and remove the conflicting value.":                                   "保留上游返回的原始签名。填在 thoughtSignature 或 thought_signature 其中一个字段即可，删掉另一个字段。",
 	"Replay the original assistant response with its matching Google parts, tool calls and signatures.":                                               "原样回传助手响应以及对应的 Google 内容块、工具调用和签名。",
 	"Use a tool_calls array of function entries with an ID, function name and arguments.":                                                             "tool_calls 数组中的每项须为函数调用，填写 ID、函数名称和参数。",
 	"Use 1 to 64 ASCII letters, digits, underscores, dots, colons or hyphens, starting with a letter or underscore.":                                  "函数名限 1 至 64 个 ASCII 字母、数字、下划线、点、冒号或连字符，首字符须为字母或下划线。",
@@ -496,6 +512,7 @@ var chineseMessages = map[string]string{
 	"game action rate limit exceeded":                                                         "游戏操作过于频繁，请稍后重试。",
 	"game start rate limit exceeded":                                                          "开始游戏过于频繁，请稍后重试。",
 	"rankings temporarily unavailable":                                                        "排行榜暂时不可用，请稍后重试。",
+	"refresh to use current game rules":                                                       "航行规则已更新，请刷新页面后再试。",
 	"refresh the current game":                                                                "请刷新当前游戏状态后继续。",
 	"resource changed, or the idempotency key was reused with different input":                "资源已变化，或同一操作标识对应的内容发生了变化，请刷新后核对。",
 	"resource is locked for review":                                                           "此资源正在审核中，暂时无法修改。",

@@ -30,9 +30,10 @@ const maxUnixSecond = int64(253402300799)
 const sha256HexBytes = sha256.Size * 2
 
 type sessionPrincipal struct {
-	actor     authz.Actor
-	username  string
-	expiresAt int64
+	language, foregroundLanguage string
+	actor                        authz.Actor
+	username                     string
+	expiresAt                    int64
 }
 
 func randomOpaque(bytes int) (string, error) {
@@ -124,7 +125,7 @@ func (r *Runtime) authenticateSession(ctx context.Context, hash string, kind aut
 	var absolute int64
 	var expires int64
 	var lastSeen int64
-	err = tx.QueryRowContext(ctx, `SELECT s.user_id,s.cred_gen,s.expires_at,s.absolute_expires_at,s.last_seen_at,u.username,u.is_admin,u.is_banned,u.banned_until FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`, hash).Scan(&p.actor.UserID, &p.actor.SessionGeneration, &expires, &absolute, &lastSeen, &p.username, &storedKind, &banned, &bannedUntil)
+	err = tx.QueryRowContext(ctx, `SELECT s.user_id,s.cred_gen,s.expires_at,s.absolute_expires_at,s.last_seen_at,u.username,u.is_admin,u.is_banned,u.banned_until,u.lang,COALESCE(f.lang,'') FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_foreground_languages f ON f.user_id=u.id WHERE s.token_hash=?`, hash).Scan(&p.actor.UserID, &p.actor.SessionGeneration, &expires, &absolute, &lastSeen, &p.username, &storedKind, &banned, &bannedUntil, &p.language, &p.foregroundLanguage)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sessionPrincipal{}, false, errSessionUnauthorized
 	}
@@ -554,16 +555,7 @@ func (r *Runtime) findDiscordUser(ctx context.Context, discordID string) (int64,
 	return id, true, nil
 }
 
-func hasRole(roles []string, want string) bool {
-	for _, role := range roles {
-		if role == want {
-			return true
-		}
-	}
-	return false
-}
-
-func (r *Runtime) refreshExistingUser(ctx context.Context, userID int64, identity DiscordIdentity, membership *discordMembership) (string, int64, error) {
+func (r *Runtime) refreshExistingSession(ctx context.Context, userID int64, identity DiscordIdentity, membership *discordMembership, recovery bool) (string, int64, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", 0, err
@@ -599,7 +591,7 @@ func (r *Runtime) refreshExistingUser(ctx context.Context, userID int64, identit
 	if blacklisted {
 		return "", 0, &verifiedLoginDenial{discordID: identity.ID}
 	}
-	if err := requireDiscordGateTx(ctx, tx, gatePolicy, membership); err != nil {
+	if err := requireDiscordGateTx(ctx, tx, gatePolicy, membership, recovery); err != nil {
 		return "", 0, err
 	}
 	next, err := incrementU128(revision)
@@ -607,8 +599,8 @@ func (r *Runtime) refreshExistingUser(ctx context.Context, userID int64, identit
 		return "", 0, err
 	}
 	memberSet, guildNick, guildAvatar := 0, "", ""
-	if membership != nil && membership.member != nil {
-		memberSet, guildNick, guildAvatar = 1, membership.member.Nick, membership.member.Avatar
+	if member, known := membership.profile(); known {
+		memberSet, guildNick, guildAvatar = 1, member.Nick, member.Avatar
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE users SET username=?,avatar=?,guild_nick=CASE WHEN ?=1 THEN ? ELSE guild_nick END,guild_avatar_url=CASE WHEN ?=1 THEN ? ELSE guild_avatar_url END,revision=?,updated_at=? WHERE id=? AND revision=? AND is_admin=0`, identity.Username, identity.Avatar, memberSet, guildNick, memberSet, guildAvatar, next, now, userID, revision)
 	if err != nil {
@@ -626,7 +618,7 @@ func (r *Runtime) refreshExistingUser(ctx context.Context, userID int64, identit
 	if err != nil {
 		return "", 0, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "login", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.Login, Fresh: true}); err != nil {
 		return "", 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -639,7 +631,7 @@ func (r *Runtime) refreshExistingUser(ctx context.Context, userID int64, identit
 	return token, expiry, nil
 }
 
-func (r *Runtime) registerUser(ctx context.Context, identity DiscordIdentity, member GuildMember, expectedGuild, expectedRole string) (int64, string, int64, error) {
+func (r *Runtime) registerUser(ctx context.Context, identity DiscordIdentity, membership *discordMembership) (int64, string, int64, error) {
 	key, err := r.continuity.KeyForDiscord(identity.ID)
 	if err != nil {
 		return 0, "", 0, ErrProviderUnavailable
@@ -674,20 +666,10 @@ func (r *Runtime) registerUser(ctx context.Context, identity DiscordIdentity, me
 	if open != "1" {
 		return 0, "", 0, ErrProviderUnavailable
 	}
-	guild, err := configTx(ctx, tx, "discord_guild_id")
-	if err != nil {
-		return 0, "", 0, ErrProviderUnavailable
+	if err := requireDiscordGateTx(ctx, tx, db.DiscordGatePolicyRequire, membership, false); err != nil {
+		return 0, "", 0, err
 	}
-	role, err := configTx(ctx, tx, "discord_role_id")
-	if err != nil {
-		return 0, "", 0, ErrProviderUnavailable
-	}
-	if guild == "" || role == "" || guild != expectedGuild || role != expectedRole {
-		return 0, "", 0, ErrProviderUnavailable
-	}
-	if !hasRole(member.Roles, role) {
-		return 0, "", 0, ErrGuildRoleMismatch
-	}
+	member, _ := membership.profile()
 	now := r.now().Unix()
 	var blacklisted bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM discord_blacklist WHERE discord_id=?)`, identity.ID).Scan(&blacklisted); err != nil {
@@ -719,7 +701,7 @@ func (r *Runtime) registerUser(ctx context.Context, identity DiscordIdentity, me
 	if err != nil {
 		return 0, "", 0, err
 	}
-	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: "login", Fresh: true}); err != nil {
+	if err := useractivity.RecordActiveTx(ctx, tx, useractivity.ActiveEvent{UserID: userID, At: now, Kind: useractivity.Login, Fresh: true}); err != nil {
 		return 0, "", 0, err
 	}
 	if err := tx.Commit(); err != nil {

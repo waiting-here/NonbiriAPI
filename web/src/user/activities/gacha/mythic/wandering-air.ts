@@ -1,3 +1,4 @@
+import { throwIfAborted } from '@shared/query/cancellation';
 import { loadMythicImage } from './character';
 import { wanderingAirLayers, type WanderingAirLayer } from './wandering-air-layers';
 
@@ -27,7 +28,7 @@ export async function createWanderingAir(
         }
       }),
     );
-    controller.signal.throwIfAborted();
+    throwIfAborted(controller.signal);
   } catch (error) {
     controller.abort();
     images.forEach((image) => {
@@ -187,10 +188,17 @@ void main(){gl_FragColor=texture2D(art,uv)*opacity;}`,
           } else {
             const margin = Math.max(160, layer.rect[2] + 10),
               span = 1024 + margin * 2;
-            const x =
-              ((((layer.rect[0] + layer.speed! * t + margin) % span) + span) % span) - margin;
-            const dy = active ? 2.4 * (Math.sin(t * 0.19 + i) - Math.sin(i)) : 0;
-            draw(layer, i, x - layer.rect[0], dy, 1, active ? layer.flap! : 0, t);
+            // The nearest crane's wing and tail extend beyond the right
+            // edge. Let it bank alongside the frame without exposing the cut.
+            const dx = layer.rightEdgeTravel
+              ? layer.rightEdgeTravel * (0.5 - 0.5 * Math.cos(t * 0.43))
+              : ((((layer.rect[0] + layer.speed! * t + margin) % span) + span) % span) -
+                margin -
+                layer.rect[0];
+            const dy = layer.rightEdgeTravel
+              ? 5.5 * Math.sin(t * 0.43)
+              : 2.4 * (Math.sin(t * 0.19 + i) - Math.sin(i));
+            draw(layer, i, dx, dy, 1, active ? layer.flap! : 0, t);
           }
         });
         ctx.drawImage(canvas, 0, 0, 1024, 1536);

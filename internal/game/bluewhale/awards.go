@@ -13,6 +13,20 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
+// This is also the order of honors in receipts and account exports.
+// RankMark counts one completion for Express and Standard.
+var badgeGoals = [...]struct {
+	id, mode            string
+	challenge, progress int
+}{
+	{"express_a10", "express", 10, 1},
+	{"voyage_a10", "voyage", 10, 1},
+	{"bossrush_10", "bossrush", 0, 10},
+	{"escort_3", "escort", 0, 3},
+	{"express_a20", "express", 20, 1},
+	{"voyage_a20", "voyage", 20, 1},
+}
+
 func markJSON(mark *RankMark) any {
 	if mark == nil {
 		return nil
@@ -66,19 +80,14 @@ func (s *Service) confirm(ctx context.Context, tx *sql.Tx, r *record, result rep
 	}
 	r.Mark = m
 	r.PersonalBest = best
-	var badge string
-	switch {
-	case (m.Mode == "express" || m.Mode == "voyage") && m.Challenge == 10:
-		badge = m.Mode + "_a10"
-	case m.Mode == "bossrush" && m.Progress == 10:
-		badge = "bossrush_10"
-	case m.Mode == "escort" && m.Progress == 3:
-		badge = "escort_3"
-	}
-	if badge != "" {
-		if _, err := continuity.ClaimEligibilityTx(ctx, tx, r.User, continuity.GameOnboarding, badgePrefix+badge, "v1", now, nil); err != nil {
+	for _, goal := range badgeGoals {
+		if m.Mode != goal.mode || m.Challenge != goal.challenge || m.Progress != goal.progress {
+			continue
+		}
+		if _, err := continuity.ClaimEligibilityTx(ctx, tx, r.User, continuity.GameOnboarding, badgePrefix+goal.id, "v1", now, nil); err != nil {
 			return err
 		}
+		break
 	}
 	if alreadyRanked || r.FirstClear {
 		return nil
