@@ -557,6 +557,18 @@ for (const language of ['en', 'zh'] as const) {
     await expect(caption).toHaveText(language === 'zh' ? '鳡鱼' : 'Yellowcheek');
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
+      // The two wallets can wrap inside the value. Its parent shouldn't reserve
+      // several more rows of blank space underneath them.
+      const walletRows = settlement.locator('.fishing-totals .game-wallets');
+      await expect(walletRows).toHaveCount(2);
+      const gaps = await walletRows.evaluateAll((wallets) =>
+        wallets.map(
+          (wallet) =>
+            wallet.parentElement!.getBoundingClientRect().bottom -
+            wallet.getBoundingClientRect().bottom,
+        ),
+      );
+      expect(Math.max(...gaps)).toBeLessThan(16);
       for (const value of [net, fee]) {
         const geometry = await value.evaluate((el) => {
           const row = el.closest('dd')!.parentElement!;
@@ -680,47 +692,82 @@ test('Fishing renders every frozen outcome with non-zero local artwork on the re
 }) => {
   const consoleGuard = collectConsoleViolations(page);
   await installUserShell(page);
-  const fixture = fixtureWith();
-  fixture.preserveAfterACK = true;
-  await installFishingRoutes(page, fixture);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-
-  // The game supports one or ten casts. Exercise every drawing on a real result page.
+  // Exercise the real result queue using only valid ten-catch and single batches.
   expect(ARTWORK_OUTCOMES).toHaveLength(34);
+  const batches = [];
   for (let index = 0; index < ARTWORK_OUTCOMES.length;) {
     const count = ARTWORK_OUTCOMES.length - index >= 10 ? 10 : 1;
-    const outcomes = ARTWORK_OUTCOMES.slice(index, index + count).map((outcome, ordinal) => ({
-      ...outcome,
-      ordinal,
-    }));
     const total = count === 10 ? '25' : '2.5';
-    fixture.state = {
-      settlement_pending: null,
-      unrevealed: {
-        ...RESULT,
-        count,
-        entry_total: total,
-        payment: { general: total, game: '0' },
-        outcomes,
-        payout_total: '0',
-        net_payout_total: '0',
-      },
-      has_more_unrevealed: false,
-    };
-    await page.goto(`${USER_ORIGIN}/games/fishing`);
-    await expect(page.getByRole('heading', { name: 'Pond fishing' })).toBeVisible();
-    const drawings = page.locator('.fishing-result .fishing-art');
-    await expect(drawings).toHaveCount(count);
-    for (const outcome of outcomes) {
-      const artwork = drawings.nth(outcome.ordinal);
-      await expect(artwork).toHaveAttribute('data-art-key', outcome.species_key);
-      const box = await artwork.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThan(0);
-      expect(box?.height ?? 0).toBeGreaterThan(0);
-      await expect(artwork.locator('svg')).toHaveAttribute('aria-hidden', 'true');
-      expect(await artwork.locator('svg image, svg use').count()).toBe(0);
-    }
+    batches.push({
+      ...RESULT,
+      batch_id: `fb_${Buffer.alloc(16, index).toString('base64url')}`,
+      count,
+      entry_total: total,
+      payment: { general: total, game: '0' },
+      outcomes: ARTWORK_OUTCOMES.slice(index, index + count).map((outcome, ordinal) => ({
+        ...outcome,
+        ordinal,
+      })),
+      payout_total: '0',
+      net_payout_total: '0',
+    });
     index += count;
+  }
+
+  const fixture = fixtureWith();
+  await installFishingRoutes(page, fixture);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Hold each automatic ACK until the assertions finish, even on a busy runner.
+  const acknowledgements: import('@playwright/test').Route[] = [];
+  await page.route('**/api/games/fishing/batches/*/ack', (route) => {
+    acknowledgements.push(route);
+  });
+  fixture.state.unrevealed = batches[0];
+  fixture.state.has_more_unrevealed = true;
+  await page.goto(`${USER_ORIGIN}/games/fishing`);
+  await expect(page.getByRole('heading', { name: 'Pond fishing' })).toBeVisible();
+  for (const [index, batch] of batches.entries()) {
+    const panel = page.locator('.fishing-result [data-batch-id]');
+    await expect(panel).toHaveAttribute('data-batch-id', batch.batch_id);
+    const drawings = panel.locator('.fishing-art');
+    await expect(drawings).toHaveCount(batch.count);
+    await drawings.last().scrollIntoViewIfNeeded();
+    const rendered = await drawings.evaluateAll(async (elements) => {
+      const images = elements.map((item) => item.querySelector('img'));
+      await Promise.all(images.map((image) => image?.decode()));
+      return elements.map((element, i) => {
+        const { width, height } = element.getBoundingClientRect();
+        const image = images[i];
+        return {
+          key: element.getAttribute('data-art-key'),
+          visibleSize: width > 0 && height > 0,
+          localImage:
+            !!image && image.naturalWidth > 0 && new URL(image.src).origin === location.origin,
+          hidden: Array.from(element.querySelectorAll('svg'), (svg) =>
+            svg.getAttribute('aria-hidden'),
+          ),
+          references: element.querySelectorAll('svg image, svg use').length,
+        };
+      });
+    });
+    expect(rendered).toEqual(
+      batch.outcomes.map(({ species_key }) => ({
+        key: species_key,
+        visibleSize: true,
+        localImage: true,
+        hidden: ['true'],
+        references: 0,
+      })),
+    );
+    await expect.poll(() => acknowledgements.length).toBe(index + 1);
+    const ack = acknowledgements[index];
+    expect(ack.request().method()).toBe('POST');
+    expect(ack.request().url()).toBe(
+      `${USER_ORIGIN}/api/games/fishing/batches/${batch.batch_id}/ack`,
+    );
+    fixture.state.unrevealed = batches[index + 1] ?? null;
+    fixture.state.has_more_unrevealed = index + 2 < batches.length;
+    await ack.fulfill({ status: 204 });
   }
   consoleGuard.assertNone();
 });

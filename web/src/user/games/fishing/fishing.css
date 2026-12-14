@@ -14,11 +14,20 @@
 }
 
 .fishing-page,
-.fishing-main,
 .fishing-controls,
-.fishing-pending,
-.fishing-result {
+.fishing-pending {
   display: grid;
+  gap: var(--nb-space-4);
+}
+
+/* Only the catch list needs tracks. Stacking its wrappers avoids remeasuring
+   every catch through three nested grids when a batch is acknowledged. */
+.fishing-main,
+.fishing-result,
+.fishing-result > section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   gap: var(--nb-space-4);
 }
 
@@ -439,7 +448,7 @@
 }
 
 .fishing-totals > div:has(.game-wallets) {
-  flex-direction: column;
+  flex-flow: column nowrap;
   align-items: stretch;
   gap: var(--nb-space-2);
 }
@@ -491,7 +500,6 @@
 
 /* Catch Result & Rarity Reveal Cards */
 .fishing-result > section {
-  display: grid;
   gap: var(--nb-space-3);
 }
 
