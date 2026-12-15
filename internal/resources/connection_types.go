@@ -127,6 +127,7 @@ type BindingCapabilities struct {
 
 type BindingTarget struct {
 	ConnectionName    string                   `json:"connection_name,omitempty"`
+	CredentialNote    string                   `json:"credential_note,omitempty"`
 	EndpointNote      string                   `json:"endpoint_note,omitempty"`
 	KeyNote           string                   `json:"key_note,omitempty"`
 	DisplayHead       string                   `json:"display_head,omitempty"`

@@ -374,7 +374,17 @@ describe('ModelsWorkspace numbered pagination', () => {
         if (method === 'GET' && url.pathname.endsWith('/keys')) {
           const endpointId = url.pathname.split('/')[3]!;
           return jsonResponse(
-            numbered([keyRecord(endpointId === '21' ? '221' : '211', endpointId)], '1', 20, 1),
+            numbered(
+              [
+                {
+                  ...keyRecord(endpointId === '21' ? '221' : '211', endpointId),
+                  credential_note: 'Shift ' + endpointId,
+                },
+              ],
+              '1',
+              20,
+              1,
+            ),
           );
         }
         if (method === 'GET' && url.pathname.endsWith('/binding-candidates')) {
@@ -476,6 +486,8 @@ describe('ModelsWorkspace numbered pagination', () => {
       ).toBe(true),
     );
     expect(screen.getByText('Models selected across pages and filters (2)')).toBeInTheDocument();
+    expect(screen.getByText(/first service · Shift 1 ·/)).toBeVisible();
+    expect(screen.getByText(/second service · Shift 21 ·/)).toBeVisible();
     await rendered.user.click(screen.getByRole('button', { name: 'Add selected sources (2)' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({

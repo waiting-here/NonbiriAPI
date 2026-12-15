@@ -34,7 +34,9 @@ export function BindingPreviewList({
               <>
                 <div className="core-muted">
                   {item.endpoint_note || item.endpoint_base_url} ·{' '}
-                  {item.key_note || `${item.display_head}…${item.display_tail}`}
+                  {item.credential_note ||
+                    item.key_note ||
+                    `${item.display_head}…${item.display_tail}`}
                 </div>
                 <KeyLimitSummary
                   concurrency={item.max_concurrency}

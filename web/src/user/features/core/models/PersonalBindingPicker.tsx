@@ -23,6 +23,17 @@ import { useModelText } from './copy';
 import type { SourcePickerView } from './modelSourceVisit';
 import './binding-picker.css';
 
+function describeCandidate(row: BindingCandidate, endpoint: Endpoint, key: EndpointKey) {
+  return {
+    ...row,
+    endpoint_note:
+      endpoint.connection_name && endpoint.connection_name !== row.endpoint_note
+        ? `${endpoint.connection_name} · ${row.endpoint_note || endpoint.base_url}`
+        : row.endpoint_note,
+    endpoint_key_note: key.credential_note || row.endpoint_key_note,
+  };
+}
+
 function useSearchTerm(initial = '', limit = 128) {
   const [draft, setDraft] = useState(initial);
   const value = draft.trim();
@@ -199,6 +210,7 @@ export function PersonalBindingPicker({
     const pending = pendingManual.current;
     if (
       !pending ||
+      !endpoint ||
       entryKey?.id !== pending.keyId ||
       !modelsFilter.ready ||
       query !== pending.upstream ||
@@ -210,8 +222,11 @@ export function PersonalBindingPicker({
     if (!row) return;
     pendingManual.current = null;
     const id = candidateIdentity(row);
-    if (row.capabilities.can_bind && !bound.has(id) && !selected.has(id)) onToggle(row);
+    if (row.capabilities.can_bind && !bound.has(id) && !selected.has(id)) {
+      onToggle(describeCandidate(row, endpoint, entryKey));
+    }
   }, [
+    endpoint,
     entryKey,
     modelsFilter.ready,
     query,
@@ -635,16 +650,7 @@ export function PersonalBindingPicker({
                             alreadyBound ||
                             !row.capabilities.can_bind
                           }
-                          onChange={() =>
-                            onToggle({
-                              ...row,
-                              endpoint_note:
-                                endpoint.connection_name &&
-                                endpoint.connection_name !== row.endpoint_note
-                                  ? `${endpoint.connection_name} · ${row.endpoint_note || endpoint.base_url}`
-                                  : row.endpoint_note,
-                            })
-                          }
+                          onChange={() => onToggle(describeCandidate(row, endpoint, entryKey))}
                         />
                         {!row.capabilities.can_bind && row.capabilities.unavailable_reason ? (
                           <ConnectionUnavailable reason={row.capabilities.unavailable_reason} />

@@ -57,7 +57,7 @@ export function PreviewSources({ preview }: { preview: KeyBindingView[] }) {
           key={item.target_id ?? item.id}
           source={{
             service: item.connection_name || item.endpoint_note || item.endpoint_base_url,
-            label: item.key_note,
+            label: item.credential_note || item.key_note,
             head: item.display_head,
             tail: item.display_tail,
             upstream: item.upstream_model_id,

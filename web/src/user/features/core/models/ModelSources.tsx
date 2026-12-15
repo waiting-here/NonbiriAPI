@@ -639,7 +639,8 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
                               (index === 0 ? binding.endpoint_note : '') ||
                               target.base_url,
                             label:
-                              target.key_note ??
+                              target.credential_note ||
+                              target.key_note ||
                               (index === 0 ? binding.endpoint_key_note : undefined),
                             head:
                               target.display_head ??

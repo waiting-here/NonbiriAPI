@@ -842,7 +842,7 @@ export function normalizeKeyBindingView(value: unknown): KeyBindingView {
       'max_rpm',
       'state',
     ],
-    ['connection_name', 'target_id', ...keyQueueFields],
+    ['connection_name', 'credential_note', 'target_id', ...keyQueueFields],
     'key binding view',
   );
   if (
@@ -858,6 +858,8 @@ export function normalizeKeyBindingView(value: unknown): KeyBindingView {
       : { target_id: id(record.target_id, 'binding target id') }),
     connection_name:
       typeof record.connection_name === 'string' ? record.connection_name : undefined,
+    credential_note:
+      typeof record.credential_note === 'string' ? record.credential_note : undefined,
     id: id(record.id, 'key binding id'),
     model_id: id(record.model_id, 'key binding model id'),
     model_full_name: scalarString(record.model_full_name, 'key binding model full name'),
@@ -1778,6 +1780,8 @@ export function normalizeBindingTarget(value: unknown): BindingTarget {
     connection_name:
       typeof source.connection_name === 'string' ? source.connection_name : undefined,
     endpoint_note: typeof source.endpoint_note === 'string' ? source.endpoint_note : undefined,
+    credential_note:
+      typeof source.credential_note === 'string' ? source.credential_note : undefined,
     key_note: typeof source.key_note === 'string' ? source.key_note : undefined,
     display_head: typeof source.display_head === 'string' ? source.display_head : undefined,
     display_tail: typeof source.display_tail === 'string' ? source.display_tail : undefined,

@@ -457,6 +457,7 @@ const originalSource = {
   endpoint_note: 'First endpoint',
   display_head: 'head',
   display_tail: 'tail',
+  credential_note: 'Morning shift',
   key_note: 'Daily',
   upstream_model_id: 'Vendor/Chat',
   ord: 0,
@@ -550,6 +551,7 @@ it.each([false, true])(
     expect(row.getByText('head…tail')).toBeVisible();
     expect(row.getByText('test…last')).toBeVisible();
     expect(row.getByText('First service')).toBeVisible();
+    expect(row.getByText('Morning shift')).toBeVisible();
     expect(row.getByText('Second service')).toBeVisible();
     expect(row.getByRole('radio', { name: copy.keepSeparate })).toBeChecked();
     if (attach) {
