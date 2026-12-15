@@ -1,5 +1,6 @@
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { keyQueueDraft, keyLimitChanges } from '@shared/operations/keyQueue';
+import { EndpointKeyLimitsForm } from './EndpointKeyLimitsForm';
 import { EntryScope, KeyCredentialScope } from './connections/EntryScope';
 import { ServiceModelSetup } from './connections/ServiceModelSetup';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +30,12 @@ import { RequestAdaptationEditor } from '@shared/components/RequestAdaptationEdi
 import { endpointReturnState, listReturnPath } from '@shared/operations/listReturn';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { usePagePager, type PagePager } from '@shared/operations/usePagePager';
-import { isForbidden, isNotFoundError, isUnauthorized } from '@shared/query/http';
+import {
+  isForbidden,
+  isNotFoundError,
+  isTemporaryReadError,
+  isUnauthorized,
+} from '@shared/query/http';
 import {
   getEndpoint,
   getEndpointKey,
@@ -58,6 +64,7 @@ import { useCoreCopy } from './copy';
 import {
   applyManualUpdateToCache,
   coreKeys,
+  coreSessionMatchesAccount,
   storeConfirmedResource,
   invalidateResourceDependents,
   useEndpoint,
@@ -67,7 +74,7 @@ import { applyConfirmedGrantChange } from './connections/credentialProjection';
 import type { NumberedCatalogView } from './pageTypes';
 import { useManualImpacts } from './manualImpacts';
 import { KeyBrowseSummary } from './ResourceBrowse';
-import { createOperationIdentity, isOutcomeUnknown } from './request';
+import { createOperationIdentity, isConflict, isOutcomeUnknown } from './request';
 import { endpointSecretDraftReducer, initialEndpointSecretDraftState } from './stateMachines';
 import { validateEndpointSecret, validateManualValue } from './normalizers';
 import type {
@@ -955,10 +962,12 @@ function EndpointKeyCard({
   endpoint,
   keyData,
   onRefresh,
+  readFailed,
   suppressRoutePanel = false,
   onChooseConnection,
   initialModelsOpen = false,
   summaryOnly = false,
+  focusOnEdit = false,
   initialEditing = false,
   autoRefresh = false,
   onAutoRefreshStarted,
@@ -970,6 +979,7 @@ function EndpointKeyCard({
   onDeleted?: () => void;
   initialModelsOpen?: boolean;
   summaryOnly?: boolean;
+  focusOnEdit?: boolean;
   initialEditing?: boolean;
   onModelsLockChange?: (locked: boolean) => void;
   accountId: string;
@@ -977,7 +987,8 @@ function EndpointKeyCard({
   endpoint: Endpoint;
   suppressRoutePanel?: boolean;
   keyData: EndpointKey;
-  onRefresh: () => void;
+  onRefresh: () => Promise<EndpointKey | undefined>;
+  readFailed: boolean;
 }) {
   const [modelsLocked, setModelsLocked] = useState(false);
   useEffect(() => {
@@ -996,14 +1007,7 @@ function EndpointKeyCard({
   const [editing, setEditing] = useState(initialEditing && keyData.suspension_state === 'none');
   const [editorVisited, setEditorVisited] = useState(false);
   if (editing && !editorVisited) setEditorVisited(true);
-  const [note, setNote] = useState(keyData.note);
-  const [editRevision, setEditRevision] = useState(keyData.revision);
-  const [maxConcurrency, setMaxConcurrency] = useState(String(keyData.max_concurrency));
-  const [maxRPM, setMaxRPM] = useState(String(keyData.max_rpm));
-  const [queue, setQueue] = useState(() => keyQueueDraft(keyData));
-  const limits = keyLimitChanges({ concurrency: maxConcurrency, rpm: maxRPM, queue }, keyData);
-  const canSaveLimits =
-    limits !== null && (note !== keyData.note || Object.keys(limits).length > 0);
+  const [reading, setReading] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
   const [modelsVisited, setModelsVisited] = useState(initialModelsOpen);
   const [catalogReveal, setCatalogReveal] = useState(0);
@@ -1045,7 +1049,7 @@ function EndpointKeyCard({
   };
   type Intent =
     | { kind: 'refresh'; evidenceRevision: string }
-    | { kind: 'patch'; input: EndpointKeyPatchInput }
+    | { kind: 'patch'; input: EndpointKeyPatchInput; fromEditor?: true }
     | { kind: 'delete'; expectedRevision: string }
     | { kind: 'purge'; credentialId: string };
   const retryAllowed = useRef(false);
@@ -1087,7 +1091,7 @@ function EndpointKeyCard({
         );
       context.commit(() => {
         if (intent.kind === 'refresh') openModels();
-        if (intent.kind === 'patch' && intent.input.note !== undefined) setEditing(false);
+        if (intent.kind === 'patch' && intent.fromEditor) setEditing(false);
         if (intent.kind === 'delete') setDeleteOpen(false);
         if (intent.kind === 'purge') setPurgeOpen(false);
       });
@@ -1095,6 +1099,8 @@ function EndpointKeyCard({
     async (intent, error, context) => {
       let confirmed = false;
       retryAllowed.current = false;
+      // Only an explicit reread can rebase a locally edited key.
+      if (intent.kind === 'patch' && intent.fromEditor && isConflict(error)) return;
       if (error && isOutcomeUnknown(error)) {
         if (intent.kind === 'refresh' && context.operationKey) {
           const status = await resourceStatus(context.operationKey, context.signal);
@@ -1167,7 +1173,7 @@ function EndpointKeyCard({
       if (removed) context.commit(() => onDeleted?.());
       if (confirmed) {
         context.commit(() => {
-          if (intent.kind === 'patch') setEditing(false);
+          if (intent.kind === 'patch' && intent.fromEditor) setEditing(false);
           if (intent.kind === 'delete') setDeleteOpen(false);
           if (intent.kind === 'purge') setPurgeOpen(false);
         });
@@ -1183,7 +1189,7 @@ function EndpointKeyCard({
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || reading;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -1192,6 +1198,25 @@ function EndpointKeyCard({
         : null;
   const reconciliationRequired = operation.outcome === 'refresh-failed';
   const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
+  const editOperation = operation.variables?.kind === 'patch' && operation.variables.fromEditor;
+  const editConflict = Boolean(editOperation && outcome === 'conflict');
+  const closeEditor = () => {
+    if (busy || replayAttempt) return;
+    if (editOperation && !reconciliationRequired) operation.reset();
+    setEditing(false);
+  };
+  const readLatest = async () => {
+    if (busy || replayAttempt || reconciliationRequired) return;
+    setReading(true);
+    try {
+      const latest = await onRefresh();
+      if (!latest || !coreSessionMatchesAccount(queryClient, accountId)) return;
+      if (editOperation) operation.reset();
+      return latest;
+    } finally {
+      setReading(false);
+    }
+  };
   const reconcile = () => operation.refresh();
   const run = async (intent: Intent) => {
     if (reconciliationRequired) {
@@ -1233,19 +1258,12 @@ function EndpointKeyCard({
       onChooseConnection();
       return;
     }
-    if (summaryOnly) {
+    if (summaryOnly || focusOnEdit) {
       focusKey(true);
       return;
     }
     closeModels();
     setCatalogReveal((current) => current + 1);
-    if (!editing) {
-      setNote(keyData.note);
-      setEditRevision(keyData.revision);
-      setMaxConcurrency(String(keyData.max_concurrency));
-      setMaxRPM(String(keyData.max_rpm));
-      setQueue(keyQueueDraft(keyData));
-    }
     setEditing(true);
   };
   const catalogAction = endpoint.connection_id
@@ -1368,15 +1386,10 @@ function EndpointKeyCard({
                   label: <span title={blockTitle}>{ui('user.services.editKey')}</span>,
                   disabled: actionBlocked,
                   onSelect: () => {
-                    if (summaryOnly) {
+                    if (summaryOnly || focusOnEdit) {
                       focusKey(true);
                       return;
                     }
-                    setNote(keyData.note);
-                    setEditRevision(keyData.revision);
-                    setMaxConcurrency(String(keyData.max_concurrency));
-                    setMaxRPM(String(keyData.max_rpm));
-                    setQueue(keyQueueDraft(keyData));
                     setEditing(true);
                   },
                 },
@@ -1520,7 +1533,7 @@ function EndpointKeyCard({
           ) : null}
         </td>
       </tr>
-      {outcome || operation.error || reconciliationRequired || replayAttempt ? (
+      {!editConflict && (outcome || operation.error || reconciliationRequired || replayAttempt) ? (
         <tr className="core-key-panels core-key-feedback">
           <td colSpan={6}>
             <div className="nb-stack nb-stack--sm">
@@ -1555,7 +1568,7 @@ function EndpointKeyCard({
           </td>
         </tr>
       ) : null}
-      {!summaryOnly ? (
+      {!summaryOnly || editing ? (
         <tr className="core-key-panels" hidden={!showModels && !editing}>
           <td colSpan={6}>
             <ExpandablePanel
@@ -1581,26 +1594,21 @@ function EndpointKeyCard({
                     accountId={accountId}
                     endpointId={endpoint.id}
                     keyData={keyData}
-                    onRefresh={onRefresh}
+                    onRefresh={() => void onRefresh()}
                   />
                 </>
               ) : null}
             </ExpandablePanel>
             <ExpandablePanel
               open={editing}
-              onClose={() => {
-                if (!busy && !replayAttempt) {
-                  setNote(keyData.note);
-                  setEditing(false);
-                }
-              }}
+              onClose={closeEditor}
               title={ui('user.services.editKey')}
               closeLabel={t('common.close')}
               busy={busy || Boolean(replayAttempt)}
             >
               {editorVisited ? (
                 <KeyCredentialScope
-                  onBack={() => setEditing(false)}
+                  onBack={closeEditor}
                   onDeleted={() => {
                     setEditing(false);
                     onDeleted?.();
@@ -1625,66 +1633,17 @@ function EndpointKeyCard({
                   </dd>
                 </div>
               </dl>
-              <form
-                className="core-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!canSaveLimits || busy || reconciliationRequired || replayAttempt) return;
-                  void run({
-                    kind: 'patch',
-                    input: {
-                      note,
-                      ...limits,
-                      expected_revision: editRevision,
-                    },
-                  });
-                }}
-              >
-                <Fields>
-                  <Field label={t('endpoints.keyNote')} size="long">
-                    {(props) => (
-                      <input
-                        {...props}
-                        value={note}
-                        maxLength={2048}
-                        disabled={Boolean(replayAttempt)}
-                        onChange={(event) => setNote(event.target.value)}
-                      />
-                    )}
-                  </Field>
-                </Fields>
-                <KeyLimitFields
-                  concurrency={maxConcurrency}
-                  rpm={maxRPM}
-                  queue={queue}
-                  onQueue={setQueue}
-                  onConcurrency={setMaxConcurrency}
-                  onRPM={setMaxRPM}
-                  disabled={busy || Boolean(replayAttempt)}
+              {editing && (
+                <EndpointKeyLimitsForm
+                  keyData={keyData}
+                  busy={busy || reconciliationRequired || Boolean(replayAttempt)}
+                  readFailed={readFailed}
+                  conflict={editConflict}
+                  onCancel={closeEditor}
+                  onRefresh={readLatest}
+                  onSave={(input) => void run({ kind: 'patch', fromEditor: true, input })}
                 />
-                <FormActions>
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--secondary"
-                    disabled={busy || Boolean(replayAttempt)}
-                    onClick={() => {
-                      setNote(keyData.note);
-                      setEditing(false);
-                    }}
-                  >
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    type="submit"
-                    className="nb-btn nb-btn--primary"
-                    disabled={
-                      busy || reconciliationRequired || Boolean(replayAttempt) || !canSaveLimits
-                    }
-                  >
-                    {t('common.save')}
-                  </button>
-                </FormActions>
-              </form>
+              )}
             </ExpandablePanel>
           </td>
         </tr>
@@ -2239,11 +2198,18 @@ export function EndpointDetail({
                 <EndpointKeyCard
                   summaryOnly={keys.data!.pagination.total_items !== '1'}
                   initialModelsOpen={keys.data!.pagination.total_items === '1'}
+                  // A revised note might no longer match the current filter.
+                  focusOnEdit={filters.active}
                   onModelsLockChange={setModelsLocked}
                   accountId={accountId}
                   endpoint={endpoint.data}
                   keyData={keyData}
-                  onRefresh={() => void keys.refetch()}
+                  readFailed={Boolean(keys.error)}
+                  onRefresh={async () => {
+                    const result = await keys.refetch();
+                    if (!result.error)
+                      return result.data?.data.find((row) => row.id === keyData.id);
+                  }}
                   suppressRoutePanel={usingModels}
                   onChooseConnection={chooseConnection}
                 />
@@ -2366,9 +2332,12 @@ function FocusedEndpointKey({
       <Link className="nb-btn nb-btn--secondary" to={listPath} state={location.state}>
         {text('user.services.backToAllKeys')}
       </Link>
+      {current.error && current.data && isTemporaryReadError(current.error) ? (
+        <CoreErrorPanel compact error={current.error} onRetry={() => void current.refetch()} />
+      ) : null}
       {current.isPending ? (
         <CoreLoading />
-      ) : current.error || !current.data ? (
+      ) : !current.data || (current.error && !isTemporaryReadError(current.error)) ? (
         <CoreErrorPanel error={current.error} onRetry={() => void current.refetch()} />
       ) : (
         <DataTable<EndpointKey>
@@ -2409,7 +2378,11 @@ function FocusedEndpointKey({
               accountId={accountId}
               endpoint={endpoint}
               keyData={row}
-              onRefresh={() => void current.refetch()}
+              readFailed={Boolean(current.error)}
+              onRefresh={async () => {
+                const result = await current.refetch();
+                if (!result.error) return result.data;
+              }}
               onChooseConnection={onChooseConnection}
               autoRefresh={autoRefresh}
               onAutoRefreshStarted={onAutoRefreshStarted}

@@ -15,12 +15,14 @@ import { Button } from './ui/Button';
 export function KeyLimitReview({
   edit,
   compared,
+  reloadFailed = false,
   conflict,
   onChoose,
   disabled,
 }: {
   edit: LimitsEdit;
   compared: boolean;
+  reloadFailed?: boolean;
   conflict: boolean;
   onChoose: (group: ReviewGroup, choice: ReviewChoice) => void;
   disabled: boolean;
@@ -28,15 +30,14 @@ export function KeyLimitReview({
   const { t } = useTranslation();
   const status = useRef<HTMLParagraphElement>(null);
   const remaining = Object.keys(edit.conflicts).length;
-  const message = conflict
-    ? 'common.keyLimits.conflict'
-    : remaining > 0
-      ? 'common.keyLimits.chooseHelp'
-      : compared
-        ? hasLimitEdits(edit)
-          ? 'common.keyLimits.compared'
-          : 'common.keyLimits.matched'
-        : null;
+  function statusKey() {
+    if (reloadFailed) return 'common.keyLimits.reloadFailed';
+    if (conflict) return 'common.keyLimits.conflict';
+    if (remaining > 0) return 'common.keyLimits.chooseHelp';
+    if (!compared) return null;
+    return hasLimitEdits(edit) ? 'common.keyLimits.compared' : 'common.keyLimits.matched';
+  }
+  const message = statusKey();
   // Reading and choosing can remove the focused button. Keep the next
   // decision reachable without moving focus on each keystroke.
   useLayoutEffect(() => {

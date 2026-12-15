@@ -456,6 +456,7 @@
       "save": "Save shared limits",
       "saved": "Shared limits saved.",
       "refreshKeepDraft": "Refresh and keep input",
+      "reloadFailed": "The latest settings could not be loaded. Your input is still here. Refresh to try again.",
       "chooseConcurrency": "Choose concurrency settings",
       "chooseRPM": "Choose RPM settings",
       "chooseNote": "Choose the key note",

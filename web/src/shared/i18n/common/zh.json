@@ -456,6 +456,7 @@
       "save": "保存共享限制",
       "saved": "共享限制已保存。",
       "refreshKeepDraft": "刷新并保留输入",
+      "reloadFailed": "暂时读不到最新设置，输入已保留。请再点一次刷新。",
       "chooseConcurrency": "选择要保留的并发设置",
       "chooseRPM": "选择要保留的每分钟请求设置",
       "chooseNote": "选择要保留的密钥备注",

@@ -382,6 +382,194 @@ async function renderKeyFeedback(fetchMock: typeof fetch, route = '/endpoints/11
   await screen.findAllByText('key note');
   return view;
 }
+
+describe('editing an existing key while its settings change elsewhere', () => {
+  const path = '/endpoints/11?focus_key_id=21&edit_key=1';
+  const region = () => screen.getByRole('region', { name: 'Edit note and limits' });
+  const refresh = () => within(region()).getByRole('button', { name: 'Refresh and keep input' });
+  const save = () => within(region()).getByRole('button', { name: 'Save' });
+  const change = (name: string, value: string) =>
+    fireEvent.change(within(region()).getByLabelText(name), { target: { value } });
+
+  it('loads one key after a conflict and writes only the still edited fields', async () => {
+    const updates: unknown[] = [];
+    let reads = 0;
+    let current = { ...endpointKey, revision: '4', max_concurrency: 0, max_rpm: 0 };
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (url.pathname !== '/api/endpoints/11/keys/21') throw Error('Unexpected ' + url.pathname);
+      if (init?.method === 'PATCH') {
+        updates.push(JSON.parse(String(init.body)));
+        if (updates.length === 1) {
+          current = { ...current, revision: '6', max_concurrency: 9 };
+          return jsonResponse({ error: { code: 'revision_conflict', message: 'Changed' } }, 409);
+        }
+        current = { ...current, revision: '7', max_rpm: 73 };
+      } else reads++;
+      return jsonResponse(current);
+    }, path);
+    change('Maximum RPM', '73');
+    await view.user.click(save());
+    await screen.findByText(/Settings changed. Refresh to compare/);
+    expect(reads).toBe(1);
+    expect(save()).toBeDisabled();
+    fireEvent.submit(save().closest('form')!);
+    expect(updates).toEqual([{ expected_revision: '4', max_rpm: 73 }]);
+    await view.user.click(refresh());
+    await waitFor(() =>
+      expect(within(region()).getByLabelText('Maximum concurrency')).toHaveValue('9'),
+    );
+    expect(within(region()).getByLabelText('Maximum RPM')).toHaveValue('73');
+    expect(reads).toBe(2);
+    await view.user.click(save());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Edit note and limits' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(updates).toEqual([
+      { expected_revision: '4', max_rpm: 73 },
+      { expected_revision: '6', max_rpm: 73 },
+    ]);
+  });
+
+  it.each([true, false])(
+    'retains a note and a partial number after a read fails, focused=%s',
+    async (focused) => {
+      let reads = 0;
+      const updates: unknown[] = [];
+      const view = await renderKeyFeedback(
+        async (input, init) => {
+          const url = new URL(String(input), 'https://app.example');
+          if (url.pathname.endsWith('/models')) return jsonResponse(catalogPage([]));
+          if (init?.method === 'PATCH') updates.push(JSON.parse(String(init.body)));
+          if (++reads === 2)
+            return jsonResponse(
+              { error: { code: 'unavailable', message: 'Read failed, retry later.' } },
+              503,
+            );
+          const row =
+            reads === 1
+              ? endpointKey
+              : { ...endpointKey, revision: '8', note: 'second tab', max_rpm: 66 };
+          return jsonResponse(focused ? row : keyPage(row));
+        },
+        focused ? path : '/endpoints/11',
+      );
+      if (!focused) {
+        await view.user.click(screen.getByRole('button', { name: 'More actions · key note' }));
+        await view.user.click(screen.getByRole('menuitem', { name: 'Edit note and limits' }));
+      }
+      change('Key note', 'local note');
+      change('Maximum concurrency', '1e');
+      await view.user.click(refresh());
+      expect(
+        (await screen.findByText('Read failed, retry later.')).closest('[role=alert]'),
+      ).toBeInTheDocument();
+      expect(
+        await within(region()).findByText(
+          'The latest settings could not be loaded. Your input is still here. Refresh to try again.',
+        ),
+      ).toHaveFocus();
+      expect(within(region()).getByLabelText('Key note')).toHaveValue('local note');
+      expect(within(region()).getByLabelText('Maximum concurrency')).toHaveValue('1e');
+      change('Maximum concurrency', '8');
+      expect(save()).toBeDisabled();
+      await view.user.click(refresh());
+      const review = await screen.findByRole('group', { name: 'Choose the key note' });
+      expect(review).toHaveTextContent('key note');
+      expect(review).toHaveTextContent('local note');
+      expect(review).toHaveTextContent('second tab');
+      expect(within(region()).getByLabelText('Maximum RPM')).toHaveValue('66');
+      expect(save()).toBeDisabled();
+      await view.user.click(within(review).getByRole('button', { name: 'Use saved value' }));
+      expect(within(region()).getByLabelText('Key note')).toHaveValue('second tab');
+      expect(save()).toBeEnabled();
+      await view.user.click(within(region()).getByRole('button', { name: 'Cancel' }));
+      await view.user.click(screen.getByRole('button', { name: 'More actions · second tab' }));
+      await view.user.click(screen.getByRole('menuitem', { name: 'Edit note and limits' }));
+      expect(within(region()).getByLabelText('Maximum concurrency')).toHaveValue('0');
+      expect(within(region()).getByLabelText('Key note')).toHaveValue('second tab');
+      expect(save()).toBeDisabled();
+      expect(updates).toEqual([]);
+    },
+  );
+
+  it('keeps editing the same key when a new note stops matching the filter', async () => {
+    let listReads = 0,
+      detailReads = 0;
+    const view = await renderKeyFeedback(async (input) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (url.pathname.endsWith('/models')) return jsonResponse(catalogPage([]));
+      if (url.pathname === '/api/endpoints/11/keys') {
+        listReads++;
+        return jsonResponse(keyPage(endpointKey));
+      }
+      if (url.pathname === '/api/endpoints/11/keys/21') {
+        detailReads++;
+        return jsonResponse(
+          detailReads === 1
+            ? endpointKey
+            : { ...endpointKey, note: 'changed elsewhere', revision: '5' },
+        );
+      }
+      throw Error('Unexpected ' + url.pathname);
+    }, '/endpoints/11?keys_q=key');
+    await view.user.click(screen.getByRole('button', { name: 'More actions · key note' }));
+    await view.user.click(screen.getByRole('menuitem', { name: 'Edit note and limits' }));
+    await screen.findByRole('region', { name: 'Edit note and limits' });
+    change('Maximum RPM', '54');
+    await view.user.click(refresh());
+    await waitFor(() =>
+      expect(within(region()).getByLabelText('Key note')).toHaveValue('changed elsewhere'),
+    );
+    expect(within(region()).getByLabelText('Maximum RPM')).toHaveValue('54');
+    expect(save()).toBeEnabled();
+    expect(listReads).toBe(1);
+    expect(detailReads).toBe(2);
+  });
+
+  it.each([403, 404])('removes a formerly available editor after HTTP %s', async (status) => {
+    let reads = 0;
+    const view = await renderKeyFeedback(async () => {
+      if (++reads === 1) return jsonResponse(endpointKey);
+      return jsonResponse(
+        { error: { code: status === 403 ? 'forbidden' : 'not_found', message: 'Unavailable' } },
+        status,
+      );
+    }, path);
+    change('Maximum RPM', '61');
+    await view.user.click(refresh());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Edit note and limits' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByDisplayValue('61')).not.toBeInTheDocument();
+  });
+
+  it('confirms a write with a lost reply without submitting a second time', async () => {
+    const updates: unknown[] = [];
+    const view = await renderKeyFeedback(async (_input, init) => {
+      if (init?.method === 'PATCH') {
+        updates.push(JSON.parse(String(init.body)));
+        throw new TypeError('Connection closed');
+      }
+      return jsonResponse(
+        updates.length ? { ...endpointKey, revision: '7', max_rpm: 61 } : endpointKey,
+      );
+    }, path);
+    change('Maximum RPM', '61');
+    await view.user.click(save());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Edit note and limits' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(updates).toEqual([{ expected_revision: '4', max_rpm: 61 }]);
+  });
+});
+
 describe('key model operation feedback', () => {
   it('blocks an unfinished limit for a new key before posting', async () => {
     vi.mocked(coreQueries.useEndpoint).mockReturnValue({
