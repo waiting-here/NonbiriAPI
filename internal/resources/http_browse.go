@@ -6,6 +6,30 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
+const routeEndpointBindings = "/api/endpoints/{id}/bindings"
+
+func (api *httpAPI) listEndpointBindings(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
+	endpointID, ok := parsePathID(writer, request, "id")
+	if !ok || !requireNoBody(writer, request) {
+		return
+	}
+	values, ok := requestQuery(writer, request)
+	if !ok {
+		return
+	}
+	page, _, err := pagination.Parse(values)
+	if err != nil || !exactQuery(values, "page", "page_size") {
+		writeResourceError(writer, ErrInvalidRequest)
+		return
+	}
+	result, err := api.repository.ListEndpointBindingsPage(request.Context(), principal.UserID, endpointID, page)
+	if err != nil {
+		writeResourceError(writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, result)
+}
+
 const routeKeyBindings = "/api/endpoints/{id}/keys/{keyId}/bindings"
 
 func (api *httpAPI) listKeyBindings(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {

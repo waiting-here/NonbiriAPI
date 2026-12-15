@@ -68,6 +68,7 @@ func RegisterRoutes(registrar UserRouteRegistrar, repository *Repository) error 
 		{http.MethodPut, routeEndpointAdaptation, api.putEndpointAdaptation},
 		{http.MethodGet, routeEndpointKeys, api.listEndpointKeys},
 		{http.MethodPost, routeEndpointKeys, api.createEndpointKey},
+		{http.MethodGet, routeEndpointBindings, api.listEndpointBindings},
 		{http.MethodGet, routeKeyBindings, api.listKeyBindings},
 		{http.MethodGet, routeEndpointKey, api.getEndpointKey},
 		{http.MethodPatch, routeEndpointKey, api.patchEndpointKey},
