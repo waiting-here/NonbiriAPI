@@ -421,8 +421,22 @@ async function exerciseScenario(
   await save.click();
   expect((await conflict).status()).toBe(409);
   await expect.poll(() => state.patchBodies).toHaveLength(3);
-  await expect(editor.getByRole('alert')).toContainText('Synthetic concurrent model update.');
+  await expect(editor.getByText(/This model has changed|这个模型刚更新过/)).toBeVisible();
   await expect(reserve).toHaveValue('1.222');
+  await expect(save).toBeDisabled();
+  await editor
+    .getByRole('button', { name: /Load latest revision and keep draft|载入最新版本并保留草稿/ })
+    .click();
+  const comparison = editor.getByRole('region', {
+    name: /Prices, reserves and long-context rules|价格、预留和长上下文规则/,
+  });
+  for (const value of ['1.111', '9.876', '1.222']) await expect(comparison).toContainText(value);
+  await expect(save).toBeDisabled();
+  await comparison.getByRole('button', { name: /Use saved value|用最新值/ }).click();
+  await expect(pricing).toHaveValue('per_request');
+  await expect(reserve).toHaveValue('9.876');
+  await expect(save).toBeDisabled();
+  expect(state.patchBodies).toHaveLength(3);
 
   await page.reload();
   await expect(page.getByRole('tab', { name: scenario.modelsTab })).toBeVisible();

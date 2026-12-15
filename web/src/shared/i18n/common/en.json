@@ -927,6 +927,7 @@
         "enableForCharity": "Enable for charity",
         "enableCharityModel": "Enable charity model",
         "modelChanged": "This model has changed. Your draft is still here. Compare it with the latest version before editing.",
+        "modelNameConflict": "Could not save. Check whether this provider and model name are already in use.",
         "retrySavedModel": "Retry the last save",
         "reloadModel": "Discard edits and reload saved model",
         "allowedLevels": "Allowed levels",

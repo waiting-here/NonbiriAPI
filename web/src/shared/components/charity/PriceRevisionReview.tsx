@@ -59,7 +59,7 @@ export function PriceRevisionReview<D extends PriceDraft>({
   role: CharityRole;
   changes: readonly RevisionChange<D>[];
   draft: D;
-  describe: (field: keyof D) => Description<D>;
+  describe: (field: Exclude<keyof D, keyof PriceDraft>) => Description<D>;
   decide: (change: RevisionChange<D>, useSaved: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -71,7 +71,8 @@ export function PriceRevisionReview<D extends PriceDraft>({
   const imported = changes.filter((change) => !change.conflict);
   function description(change: RevisionChange<D>): Description<D> {
     const field = change.fields[0]!;
-    if (field !== 'mode' && field !== 'discountEnabled') return describe(field);
+    if (field !== 'mode' && field !== 'discountEnabled')
+      return describe(field as Exclude<keyof D, keyof PriceDraft>);
     const values = [change.before, change.saved, ...(change.conflict ? [draft] : [])].map(
       comparablePriceDraft,
     );

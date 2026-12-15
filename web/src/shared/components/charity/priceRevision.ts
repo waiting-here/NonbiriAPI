@@ -34,9 +34,13 @@ export function mergePriceEdits<D extends PriceDraft>(
   local: D,
   saved: D,
   pending: readonly RevisionChange<D>[] = [],
-  related: readonly (readonly (keyof D)[])[] = [],
+  options: {
+    related?: readonly (readonly (keyof D)[])[];
+    normalize?: (draft: D) => D;
+  } = {},
 ) {
-  const groups: (readonly (keyof D)[])[] = [prices, discounts, ...related];
+  const groups: (readonly (keyof D)[])[] = [prices, discounts, ...(options.related ?? [])];
+  const comparable = (draft: D) => comparablePriceDraft(options.normalize?.(draft) ?? draft);
   const covered = new Set(groups.flat());
   for (const field of Object.keys(previous) as (keyof D)[]) {
     if (!covered.has(field)) groups.push([field]);
@@ -44,13 +48,13 @@ export function mergePriceEdits<D extends PriceDraft>(
 
   let draft = local;
   const changes: RevisionChange<D>[] = [];
-  const mine = comparablePriceDraft(local);
-  const latest = comparablePriceDraft(saved);
-  const base = comparablePriceDraft(previous);
+  const mine = comparable(local);
+  const latest = comparable(saved);
+  const base = comparable(previous);
   for (const fields of groups) {
     const unresolved = pending.find((change) => change.conflict && change.fields[0] === fields[0]);
     const before = unresolved?.before ?? previous;
-    const original = unresolved ? comparablePriceDraft(before) : base;
+    const original = unresolved ? comparable(before) : base;
     const compare = (source: typeof mine) => JSON.stringify(fields.map((field) => source[field]));
     const current = compare(latest);
     const old = compare(original);

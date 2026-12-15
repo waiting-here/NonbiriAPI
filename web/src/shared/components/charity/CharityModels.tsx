@@ -1,4 +1,15 @@
-import { wholeNumberInput } from '@shared/utils/numberInput';
+import {
+  affinitySeconds,
+  changedModelFields,
+  mergeModelEdits,
+  modelDraft,
+  modelDraftError,
+  modelSignature,
+  type ModelDraft,
+} from './modelDraft';
+import { applySavedFields, type RevisionChange } from './priceRevision';
+import { ReloadPriceDraft } from './PriceRevisionReview';
+import { ModelRevisionReview } from './ModelRevisionReview';
 import { ChoiceRow } from '../ui/ChoiceRow';
 import { ModelBindingCoverage, BindingRouteGuide } from './BindingRouteGuide';
 import { CharityTargets } from './CharityTargets';
@@ -16,23 +27,9 @@ import { isAISDKGateway } from '@shared/operations/connectorPolicy';
 import { CloudflareProxyField } from '../CloudflareProxyField';
 import { SessionHeaderFields } from './SessionHeaderFields';
 import { PriceTools } from './PriceTools';
-import {
-  priceDraftError,
-  draftPriceConfig,
-  priceDraft,
-  priceDraftSignature,
-  snapshotPriceDraft,
-  type PriceDraft,
-} from './priceDraft';
+import { priceDraft, snapshotPriceDraft, type PriceDraft } from './priceDraft';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 import { SectionHead } from '../States';
-import {
-  buildSessionHeaders,
-  isUnavailableSessionHeader,
-  sessionHeaderDraft,
-  validSessionHeaderDraft,
-  type SessionHeaderDraft,
-} from '@shared/sessionHeaders';
 import { PriceConfigFields } from './PriceConfigFields';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ModelTypesField, ModelTypesSummary } from '@shared/components/ModelTypesField';
@@ -49,6 +46,7 @@ import {
   Toggle,
   Fold,
   Note,
+  OutcomeNote,
   Panel,
   PanelBody,
   PanelFoot,
@@ -57,8 +55,6 @@ import {
   Tabs,
 } from '@shared/components/ui';
 import { PriceConfigBrief } from './PriceConfigSummary';
-import type { ModelType } from '@shared/modelTypes';
-import { responseOutcomeUnknown } from '@shared/operations/api';
 import {
   charityKeys,
   createManagedCharityModel,
@@ -75,7 +71,6 @@ import {
   getManagedCharityModelsPage,
   validManagementSearch,
 } from '@shared/operations/charityModelPages';
-import { excludedFields } from '@shared/operations/charityScope';
 import '@shared/operations/operations.css';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
@@ -84,7 +79,6 @@ import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { isForbidden, isManagementForbidden, isUnauthorized } from '@shared/query/http';
-import { buildRolePolicy, draftFromRolePolicy, type RolePolicyDraft } from '@shared/rolePolicy';
 import '@shared/styles/charity-management.css';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -104,151 +98,20 @@ import { RolePolicyEditor } from '../RolePolicyEditor';
 import {
   charityCopyKey,
   MODEL_LEVELS,
-  normalizePublicDescriptionInput,
   oneParam,
   samePageFamily,
   selectedID,
   snapshotPage,
-  validPublicDescription,
-  validText,
 } from './managementFields';
 import { modelOrigin, modelOriginParams, restoreModelOrigin } from './modelNavigation';
 
-interface ModelDraft extends PriceDraft {
-  cloudflareProxy: boolean;
-  sessionHeaders: SessionHeaderDraft[];
-  modelTypes: ModelType[];
-  transportRule: string;
-  rolePolicy: RolePolicyDraft;
-  isMainstream: boolean;
-  excluded: string;
-  routeStrategy: CharityModel['route_strategy'];
-  affinityTTLSeconds: string;
-  provider: string;
-  model: string;
-  enabled: boolean;
-  allowedLevels: number[];
-  publicDescription: string;
-  flatten: boolean;
-}
-function modelDraft(model?: CharityModel): ModelDraft {
-  return {
-    ...priceDraft(model),
-    cloudflareProxy: model?.cloudflare_proxy_enabled ?? false,
-    sessionHeaders: sessionHeaderDraft(model?.session_headers),
-    modelTypes: model ? [...model.model_types] : ['chat_completions'],
-    transportRule: model?.transport_rule ?? 'passthrough',
-    rolePolicy: draftFromRolePolicy(model?.role_policy),
-    isMainstream: model?.is_mainstream ?? false,
-    excluded: (model?.excluded_request_fields ?? []).join(', '),
-    routeStrategy: model?.route_strategy ?? 'cache_balanced',
-    affinityTTLSeconds: String(model?.affinity_ttl_seconds ?? 300),
-    provider: model?.provider ?? '',
-    model: model?.model ?? '',
-    enabled: model?.enabled ?? true,
-    allowedLevels: model ? [...model.allowed_levels] : [...MODEL_LEVELS],
-    publicDescription: model?.public_description ?? '',
-    flatten: model?.flatten_tool_calls ?? false,
-  };
-}
-const affinitySeconds = (raw: string) => wholeNumberInput(raw, 1, 86_400);
-
-function modelSignature(draft: ModelDraft) {
-  const seconds = affinitySeconds(draft.affinityTTLSeconds);
-  return priceDraftSignature({
-    ...draft,
-    affinityTTLSeconds: seconds === null ? draft.affinityTTLSeconds : String(seconds),
-  });
-}
-
-function modelBody(
-  draft: ModelDraft,
-  includeTokenReserveCredits: boolean,
-  includeAffinityTTL: boolean,
-  includeHeaders: boolean,
-) {
-  const affinity = affinitySeconds(draft.affinityTTLSeconds);
-  if (includeAffinityTTL && affinity === null) throw new Error('Association duration is not ready');
-  const config = draftPriceConfig(draft);
-  if (!config) throw new Error('Pricing is not ready');
-  const rolePolicy = buildRolePolicy(draft.rolePolicy);
-  if (rolePolicy.error) throw new Error('Role fields are not ready');
-  const body = {
-    cloudflare_proxy_enabled: draft.cloudflareProxy,
-    ...(includeHeaders ? { session_headers: buildSessionHeaders(draft.sessionHeaders) } : {}),
-    model_types: draft.modelTypes,
-    transport_rule: draft.transportRule,
-    role_policy: rolePolicy.policy,
-    is_mainstream: draft.isMainstream,
-    excluded_request_fields: excludedFields(draft.excluded) ?? [],
-    route_strategy: draft.routeStrategy,
-    provider: draft.provider.trim(),
-    model: draft.model.trim(),
-    enabled: draft.enabled,
-    allowed_levels: MODEL_LEVELS.filter((level) => draft.allowedLevels.includes(level)),
-    public_description: normalizePublicDescriptionInput(draft.publicDescription),
-    pricing: config.pricing,
-    recurring_discount: config.recurring_discount,
-    discount: config.discount,
-    flatten_tool_calls: draft.flatten,
-  };
-  return {
-    ...body,
-    ...(includeTokenReserveCredits ? { token_reserve_credits: draft.tokenReserveCredits } : {}),
-    ...(includeAffinityTTL ? { affinity_ttl_seconds: affinity } : {}),
-  };
-}
-
-type ModelValidation =
-  | 'searchUnitOperations'
-  | 'modelTypes'
-  | 'rolePolicy'
-  | 'excludedFields'
-  | 'modelIdentity'
-  | 'modelLevels'
-  | 'publicDescription'
-  | 'modelPrices'
-  | 'sessionHeaders'
-  | 'contextThreshold'
-  | 'tokenReserveCredits'
-  | 'affinityTTLSeconds'
-  | 'discountPercent'
-  | 'discountDates'
-  | 'recurringDiscount';
-
-function modelDraftError(draft: ModelDraft, stored?: CharityModel): ModelValidation | null {
-  if (
-    draft.mode === 'per_search_unit' &&
-    (draft.modelTypes.length !== 1 || draft.modelTypes[0] !== 'rerank')
-  )
-    return 'searchUnitOperations';
-  if (!validSessionHeaderDraft(draft.sessionHeaders)) return 'sessionHeaders';
-  if (!draft.modelTypes.length) return 'modelTypes';
-  if (buildRolePolicy(draft.rolePolicy).error) return 'rolePolicy';
-  if (affinitySeconds(draft.affinityTTLSeconds) === null) return 'affinityTTLSeconds';
-  if (excludedFields(draft.excluded) === null) return 'excludedFields';
-  const provider = draft.provider.trim();
-  const model = draft.model.trim();
-  if (
-    !validText(provider, 64, true) ||
-    !validText(model, 64, true) ||
-    provider.startsWith('[公益]')
-  ) {
-    return 'modelIdentity';
-  }
-  if (
-    draft.allowedLevels.some(
-      (level) => !MODEL_LEVELS.includes(level as (typeof MODEL_LEVELS)[number]),
-    ) ||
-    new Set(draft.allowedLevels).size !== draft.allowedLevels.length
-  ) {
-    return 'modelLevels';
-  }
-  if (!validPublicDescription(draft.publicDescription)) return 'publicDescription';
-  return priceDraftError(draft, stored?.recurring_discount);
+interface ModelReadback {
+  error: Error | null;
+  reload: () => Promise<CharityModel | undefined>;
 }
 
 function ModelForm({
+  readback,
   canDelete = true,
   canEditSettings = true,
   canEditPricing = true,
@@ -264,6 +127,7 @@ function ModelForm({
   onCapabilityLoss,
   onCreated,
 }: {
+  readback?: ModelReadback;
   canDelete?: boolean;
   canEditSettings?: boolean;
   canEditPricing?: boolean;
@@ -274,7 +138,7 @@ function ModelForm({
   canManageTemplates?: boolean;
   role: CharityRole;
   model?: CharityModel;
-  refresh: () => Promise<unknown>;
+  refresh: (deleted?: boolean) => Promise<unknown>;
   onDeleted?: () => void;
   onCapabilityLoss?: () => void;
   onCreated?: (model: CharityModel) => void;
@@ -285,7 +149,10 @@ function ModelForm({
     ...(!model && !canSetNonMainstream ? { isMainstream: true } : {}),
   });
   const [draft, updateDraft] = useState(initialDraft);
-  const [baseRevision, setBaseRevision] = useState(model?.revision);
+  const [base, setBase] = useState(model);
+  const [changes, setChanges] = useState<RevisionChange<ModelDraft>[]>([]);
+  const [latestLoaded, setLatestLoaded] = useState(false);
+  const submitted = useRef<ModelDraft | null>(null);
   const [savedDraft, setSavedDraft] = useState(() => modelSignature(draft));
   const [undoPrice, setUndoPrice] = useState<PriceDraft | null>(null);
   const [priceSource, setPriceSource] = useState('');
@@ -319,25 +186,47 @@ function ModelForm({
             key,
           )
         : await createManagedCharityModel(role, input.body, key);
-      if (model) context.commit(() => setBaseRevision(result.revision));
+      if (model)
+        context.commit(() => {
+          const next = modelDraft(result);
+          const sent = submitted.current;
+          setBase(result);
+          setSavedDraft(modelSignature(next));
+          setChanges([]);
+          setLatestLoaded(false);
+          // Settings can still be edited while a save is in flight.
+          if (sent) updateDraft((current) => mergeModelEdits(sent, current, next).draft);
+        });
       return result;
     },
-    refresh,
+    () => refresh(),
     charityKeys.root(role),
   );
   const remove = useRetainedOperation<{ id: string; revision: string }, void>(
     (input, key) => deleteManagedCharityModel(role, input.id, input.revision, key),
-    refresh,
+    (_input, error) => refresh(!error),
     charityKeys.root(role),
   );
   const setDraft: typeof updateDraft = (next) => {
-    if (save.isSuccess) save.reset();
+    if (save.outcome === 'confirmed') save.reset();
     updateDraft(next);
   };
-  const validationError = modelDraftError(draft, model);
+  const validationError = modelDraftError(draft, base);
   const discountError =
     validationError === 'discountDates' || validationError === 'discountPercent';
-  const unknownSave = save.error && responseOutcomeUnknown(save.error);
+  const unknownSave = save.outcome === 'unknown';
+  const unknownRemove = remove.outcome === 'unknown';
+  const newer = !!(model && base && BigInt(model.revision) > BigInt(base.revision));
+  const needsReload = !!base && (newer || !!readback?.error);
+  const conflict = save.outcome === 'conflict' || remove.outcome === 'conflict';
+  // A duplicate full name can also produce HTTP 409 on a new or unchanged model.
+  const rejected = conflict && !needsReload && !disabled && !save.isPending && !remove.isPending;
+  const nameRejected =
+    rejected &&
+    save.outcome === 'conflict' &&
+    (save.variables?.body.provider !== undefined || save.variables?.body.model !== undefined);
+  const unresolved = changes.some((change) => change.conflict);
+  const refreshFailed = save.outcome === 'refresh-failed' || remove.outcome === 'refresh-failed';
   const capabilityLost =
     isUnauthorized(save.error) ||
     isForbidden(save.error) ||
@@ -360,8 +249,40 @@ function ModelForm({
     disabled ||
     (!model && save.isPending) ||
     remove.isPending ||
-    Boolean(unknownSave) ||
-    save.outcome === 'refresh-failed';
+    unknownSave ||
+    unknownRemove ||
+    refreshFailed;
+  const locked = fieldsDisabled || save.isPending;
+  const blocked = locked || needsReload || unresolved;
+  const dirty = modelSignature(draft) !== savedDraft;
+  const accept = (result: CharityModel) => {
+    if (!model) {
+      setSavedDraft(modelSignature(draft));
+      setCreatedModel(result);
+    }
+  };
+  const load = (current: CharityModel, keep: boolean) => {
+    const next = modelDraft(current);
+    const merged =
+      keep && base
+        ? mergeModelEdits(modelDraft(base), draft, next, changes)
+        : { draft: next, changes: [] };
+    setBase(current);
+    setSavedDraft(modelSignature(next));
+    setLatestLoaded(keep);
+    updateDraft(merged.draft);
+    setChanges(merged.changes);
+    setUndoPrice(null);
+    setPriceSource('');
+    setConfirmDelete(false);
+    save.reset();
+    remove.reset();
+  };
+  const compare = async () => {
+    if (!readback || !base || locked) return;
+    const result = await readback.reload();
+    if (result && result.id === base.id) load(result, true);
+  };
   const previewName = `[公益]${draft.provider.trim() || t(charityCopyKey(role, 'provider'))}/${draft.model.trim() || t(charityCopyKey(role, 'model'))}`;
   const exactPreviewName =
     draft.provider.trim() && draft.model.trim()
@@ -396,6 +317,7 @@ function ModelForm({
                   value={draft.provider}
                   onChange={(event) => {
                     const provider = event.target.value;
+                    if (nameRejected) save.reset();
                     setDraft((current) => ({ ...current, provider }));
                   }}
                 />
@@ -408,6 +330,7 @@ function ModelForm({
                   value={draft.model}
                   onChange={(event) => {
                     const model = event.target.value;
+                    if (nameRejected) save.reset();
                     setDraft((current) => ({ ...current, model }));
                   }}
                 />
@@ -675,7 +598,7 @@ function ModelForm({
         <Fold
           title={t('common.operations.charity.advancedRequests')}
           defaultOpen={Boolean(
-            model?.session_headers?.length ||
+            base?.session_headers?.length ||
             draft.sessionHeaders.length ||
             draft.excluded ||
             draft.flatten ||
@@ -688,14 +611,14 @@ function ModelForm({
           <fieldset className="nb-unframed" disabled={!canEditSettings}>
             <CloudflareProxyField
               enabled={draft.cloudflareProxy}
-              mode={model?.cloudflare_proxy_mode}
+              mode={base?.cloudflare_proxy_mode}
               disabled={save.isPending || fieldsDisabled}
               onChange={(cloudflareProxy) =>
                 setDraft((current) => ({ ...current, cloudflareProxy }))
               }
             />
             <SessionHeaderFields
-              stored={model?.session_headers}
+              stored={base?.session_headers}
               value={draft.sessionHeaders}
               onChange={(sessionHeaders) => setDraft((value) => ({ ...value, sessionHeaders }))}
             />
@@ -737,21 +660,61 @@ function ModelForm({
               onChange={(rolePolicy) => {
                 if (save.isPending || remove.isPending || unknownSave) return;
                 setDraft((current) => ({ ...current, rolePolicy }));
-                save.reset();
               }}
               disabled={!canManageBindings || save.isPending || fieldsDisabled}
             />
           ) : null}
         </Fold>
       </fieldset>
-      {save.error ? (
-        <ErrorState error={save.error} />
-      ) : remove.error ? (
-        <ErrorState error={remove.error} />
-      ) : null}
-      {model && model.revision !== baseRevision ? (
-        <p role="status">{t('common.operations.charity.modelChanged')}</p>
-      ) : null}
+      {save.outcome === 'failed' ? <ErrorState error={save.error} /> : null}
+      {remove.outcome === 'failed' ? <ErrorState error={remove.error} /> : null}
+      {rejected &&
+        (nameRejected ? (
+          <Note tone="bad">{t('common.operations.charity.modelNameConflict')}</Note>
+        ) : (
+          <ErrorState error={save.outcome === 'conflict' ? save.error : remove.error} />
+        ))}
+      {newer && (
+        <Note tone={conflict ? 'warn' : 'info'}>{t('common.operations.charity.modelChanged')}</Note>
+      )}
+      {needsReload && !unknownSave && !unknownRemove && !refreshFailed && (
+        <ReloadPriceDraft disabled={locked} conflict={conflict} load={() => void compare()} />
+      )}
+      {readback?.error && !refreshFailed ? <ErrorState error={readback.error} /> : null}
+      {!needsReload && changes.length > 0 && (
+        <div className="nb-stack">
+          <ModelRevisionReview
+            role={role}
+            changes={changes}
+            draft={draft}
+            decide={(change, useSaved) => {
+              if (useSaved) setDraft((current) => applySavedFields(current, change));
+              setChanges((current) => current.filter((c) => c !== change));
+              setLatestLoaded(false);
+            }}
+          />
+        </div>
+      )}
+      {!needsReload && latestLoaded && !changes.length && (
+        <Note>
+          {t('common.templateManagement.latestLoaded', {
+            name: base?.full_name,
+            revision: base?.revision,
+          })}
+        </Note>
+      )}
+      {save.outcome === 'confirmed' && model && !dirty && !needsReload && (
+        <OutcomeNote outcome={{ kind: 'saved' }} />
+      )}
+      {(unknownSave || unknownRemove) && <OutcomeNote outcome={{ kind: 'unknown' }} />}
+      {refreshFailed && (
+        <OutcomeNote
+          outcome={{
+            kind: 'savedRefreshFailed',
+            recheck: () => void (save.outcome === 'refresh-failed' ? save : remove).refresh(),
+          }}
+        />
+      )}
       {validationError && validationError !== 'rolePolicy' && validationError !== 'modelTypes' ? (
         <p className="field-error" role="alert">
           {validationError === 'searchUnitOperations'
@@ -773,48 +736,14 @@ function ModelForm({
         <button
           className="nb-btn nb-btn--primary"
           type="button"
-          disabled={
-            Boolean(validationError) ||
-            save.isPending ||
-            remove.isPending ||
-            Boolean(unknownSave) ||
-            save.outcome === 'refresh-failed'
-          }
+          disabled={blocked || !!validationError || (!!model && !dirty)}
           onClick={() => {
-            if (!validationError) {
-              const includeHeaders = !model?.session_headers?.some(isUnavailableSessionHeader);
-              const candidate = modelBody(
-                draft,
-                !model || draft.tokenReserveCredits !== (model.token_reserve_credits ?? null),
-                canEditAffinity,
-                includeHeaders,
-              );
-              const baseline = model
-                ? modelBody(modelDraft(model), true, canEditAffinity, includeHeaders)
-                : undefined;
-              const body = baseline
-                ? Object.fromEntries(
-                    Object.entries(candidate).filter(
-                      ([key, value]) =>
-                        JSON.stringify(value) !==
-                        JSON.stringify(baseline[key as keyof typeof baseline]),
-                    ),
-                  )
-                : candidate;
-              if (Object.keys(body).length === 0) return;
-              save.mutate(
-                {
-                  body,
-                  revision: baseRevision,
-                },
-                {
-                  onSuccess: (result) => {
-                    setSavedDraft(modelSignature(draft));
-                    if (!model) setCreatedModel(result);
-                  },
-                },
-              );
-            }
+            if (blocked || validationError) return;
+            const body = changedModelFields(draft, base, canEditAffinity);
+            if (!Object.keys(body).length) return;
+            remove.reset();
+            submitted.current = draft;
+            save.mutate({ body, revision: base?.revision }, { onSuccess: accept });
           }}
         >
           {model
@@ -825,36 +754,26 @@ function ModelForm({
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            disabled={save.isPending || remove.isPending}
-            onClick={() =>
-              save.mutate(save.variables!, {
-                onSuccess: (result) => {
-                  setSavedDraft(modelSignature(draft));
-                  if (!model) setCreatedModel(result);
-                },
-              })
-            }
+            disabled={disabled || save.isPending || remove.isPending}
+            onClick={() => save.mutate(save.variables!, { onSuccess: accept })}
           >
             {t('common.operations.charity.retrySavedModel')}
           </button>
         ) : null}
-        {model ? (
+        {unknownRemove && remove.variables && canDelete && (
+          <Button
+            disabled={disabled || save.isPending || remove.isPending}
+            onClick={() => remove.mutate(remove.variables!, { onSuccess: onDeleted })}
+          >
+            {t('common.donationReview.retrySame')}
+          </Button>
+        )}
+        {model && base ? (
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            disabled={
-              save.isPending ||
-              remove.isPending ||
-              Boolean(unknownSave) ||
-              save.outcome === 'refresh-failed'
-            }
-            onClick={() => {
-              const latest = modelDraft(model);
-              setDraft(latest);
-              setSavedDraft(modelSignature(latest));
-              setBaseRevision(model.revision);
-              save.reset();
-            }}
+            disabled={locked || !!readback?.error}
+            onClick={() => load(newer ? model : base, false)}
           >
             {t('common.operations.charity.reloadModel')}
           </button>
@@ -863,12 +782,7 @@ function ModelForm({
           <button
             className="nb-btn nb-btn--danger"
             type="button"
-            disabled={
-              save.isPending ||
-              remove.isPending ||
-              Boolean(unknownSave) ||
-              save.outcome === 'refresh-failed'
-            }
+            disabled={blocked}
             onClick={() => setConfirmDelete(true)}
           >
             {t('common.operations.charity.deleteModel')}
@@ -886,7 +800,10 @@ function ModelForm({
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
             setConfirmDelete(false);
-            remove.mutate({ id: model.id, revision: baseRevision! }, { onSuccess: onDeleted });
+            if (!blocked && base) {
+              save.reset();
+              remove.mutate({ id: base.id, revision: base.revision }, { onSuccess: onDeleted });
+            }
           }}
         />
       ) : null}
@@ -895,7 +812,7 @@ function ModelForm({
   return (
     <Card className="charity-model-editor">
       <DraftLeaveGuard
-        dirty={modelSignature(draft) !== savedDraft}
+        dirty={dirty && !remove.isSuccess}
         allowNavigation={({ currentLocation, nextLocation }) => {
           const next = new URLSearchParams(nextLocation.search);
           const current = new URLSearchParams(currentLocation.search);
@@ -908,9 +825,6 @@ function ModelForm({
         }}
       />
       {content}
-      {save.refreshError ? (
-        <ErrorState error={save.refreshError} onRetry={() => void save.refresh()} />
-      ) : null}
     </Card>
   );
 }
@@ -1629,8 +1543,9 @@ export function ModelsPanel({
     placeholderData: (previous, previousQuery) =>
       samePageFamily(previousQuery?.queryKey, listKey) ? previous : undefined,
   });
+  const detailKey = [...charityKeys.root(role), 'model-detail', accountId, selectedId];
   const detail = useQuery({
-    queryKey: [...charityKeys.root(role), 'model-detail', accountId, selectedId],
+    queryKey: detailKey,
     queryFn: ({ signal }) => getManagedCharityModel(role, selectedId, signal),
     retry: false,
     enabled: canRead && Boolean(selectedId),
@@ -1659,6 +1574,20 @@ export function ModelsPanel({
   }, [capabilityLost, resourceDenied, onCapabilityLoss]);
   const refresh = () =>
     client.invalidateQueries({ queryKey: charityKeys.root(role) }, { throwOnError: true });
+  const refreshModel = async (deleted = false) => {
+    const root = charityKeys.root(role);
+    // Each secondary view reports its own read errors. Only the selected
+    // model can establish the new revision for the next edit.
+    void client.invalidateQueries({
+      queryKey: root,
+      predicate: (query) => query.queryKey[root.length] !== 'model-detail',
+    });
+    if (selectedId)
+      await client.invalidateQueries(
+        { queryKey: detailKey, exact: true, refetchType: deleted ? 'none' : 'active' },
+        { throwOnError: true },
+      );
+  };
   if (capabilityLost && !resourceDenied) {
     return (
       <Card>
@@ -1735,11 +1664,12 @@ export function ModelsPanel({
       {creating && !canCreate && <StewardPermissionNotice />}
       {creating && canCreate ? (
         <ModelForm
+          key={`new:${role}:${accountId}`}
           canSetNonMainstream={canSetNonMainstream}
           role={role}
           canEditAffinity={canEditAffinity}
           canManageTemplates={canManageTemplates}
-          refresh={refresh}
+          refresh={refreshModel}
           onCapabilityLoss={onCapabilityLoss}
           onCreated={(model) => {
             if (!canRead) setCreatedNotice(model.full_name);
@@ -1890,7 +1820,7 @@ export function ModelsPanel({
         <div className="nb-stack">
           {detail.isPending ? (
             <LoadingState />
-          ) : detail.error ? (
+          ) : detail.error && (!selected || managingKey || resourceDenied) ? (
             <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
           ) : selected && managingKey ? (
             <CharityModelScope modelID={role === 'steward' ? selected.id : undefined}>
@@ -1916,7 +1846,14 @@ export function ModelsPanel({
             </CharityModelScope>
           ) : selected ? (
             <CharityModelDetailTabs
-              key={`detail-tabs:${viewID}`}
+              key={`detail-tabs:${role}:${accountId}:${viewID}`}
+              readback={{
+                error: detail.error,
+                reload: async () => {
+                  const next = await detail.refetch();
+                  return next.isSuccess ? next.data : undefined;
+                },
+              }}
               selected={selected}
               role={role}
               accountId={accountId}
@@ -1931,10 +1868,11 @@ export function ModelsPanel({
               canReadAdaptation={canReadAdaptation}
               canEditAdaptation={canEditAdaptation}
               refresh={refresh}
+              refreshModel={refreshModel}
               onDeleted={() => setSelected('')}
               onCapabilityLoss={onCapabilityLoss}
               renderKeyManager={(props) =>
-                renderKeyManager({ ...props, disabled: detail.isFetching })
+                renderKeyManager({ ...props, disabled: detail.isFetching || detail.isError })
               }
               renderScopedKeys={renderScopedKeys}
             />
@@ -1947,6 +1885,7 @@ export function ModelsPanel({
 
 function CharityModelDetailTabs({
   selected,
+  readback,
   role,
   accountId,
   disabled,
@@ -1960,12 +1899,14 @@ function CharityModelDetailTabs({
   canReadAdaptation,
   canEditAdaptation,
   refresh,
+  refreshModel,
   onDeleted,
   onCapabilityLoss,
   renderKeyManager,
   renderScopedKeys,
 }: {
   selected: CharityModel;
+  readback: ModelReadback;
   role: CharityRole;
   accountId: string;
   disabled: boolean;
@@ -1979,6 +1920,7 @@ function CharityModelDetailTabs({
   canReadAdaptation: boolean;
   canEditAdaptation: boolean;
   refresh: () => Promise<unknown>;
+  refreshModel: (deleted?: boolean) => Promise<unknown>;
   onDeleted: () => void;
   onCapabilityLoss?: () => void;
   renderKeyManager: (props: CharityPickerKeyManagerProps) => ReactNode;
@@ -2043,9 +1985,13 @@ function CharityModelDetailTabs({
         ]}
       >
         <div hidden={activeTab !== 'connections'} className="nb-stack">
+          {readback.error && (
+            <ErrorState error={readback.error} onRetry={() => void readback.reload()} />
+          )}
+
           <BindingsPanel
             canManage={canManageBindings}
-            disabled={disabled}
+            disabled={disabled || !!readback.error}
             key={`bindings:${selected.id}`}
             role={role}
             accountId={accountId}
@@ -2062,25 +2008,25 @@ function CharityModelDetailTabs({
                 modelID: selected.id,
                 accountId,
                 onCapabilityLoss,
-                disabled,
+                disabled: disabled || !!readback.error,
               })}
             </CharityModelScope>
           ) : null}
         </div>
         <div hidden={activeTab !== 'settings'} className="nb-stack">
           <ModelForm
+            readback={readback}
             canEditSettings={canEditSettings}
             canEditPricing={canEditPricing}
             canDelete={canDelete}
             canManageBindings={canManageBindings}
             canSetNonMainstream={canSetNonMainstream}
             disabled={disabled}
-            key={`model:${selected.id}`}
             role={role}
             canEditAffinity={canEditAffinity}
             canManageTemplates={canManageTemplates}
             model={selected}
-            refresh={refresh}
+            refresh={refreshModel}
             onDeleted={onDeleted}
             onCapabilityLoss={onCapabilityLoss}
           />

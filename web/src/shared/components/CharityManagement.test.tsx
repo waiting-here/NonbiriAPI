@@ -1829,6 +1829,14 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(editor.getByRole('button', { name: /Save model|保存模型/ }));
       await waitFor(() => expect(patchBodies).toHaveLength(2));
       expect(patchBodies[1]).toHaveProperty('token_reserve_credits', '0.001');
+      expect(patchBodies[1]).toMatchObject({
+        expected_revision: '2',
+        pricing: {
+          mode: 'per_token',
+          user_prices: { uncached_input: '0', output: '0' },
+          donor_rewards: { output: '0' },
+        },
+      });
 
       fireEvent.change(reserveAgain, { target: { value: '' } });
       await view.user.click(editor.getByRole('button', { name: /Save model|保存模型/ }));

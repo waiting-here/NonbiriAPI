@@ -927,6 +927,7 @@
         "enableForCharity": "启用于公益",
         "enableCharityModel": "启用公益模型",
         "modelChanged": "这个模型刚更新过。你的草稿还在，请载入最新版本，对照后再修改。",
+        "modelNameConflict": "没能保存。请检查提供方和模型名组成的完整名称是否已被占用。",
         "retrySavedModel": "重试上次保存",
         "reloadModel": "放弃编辑并载入已保存的模型",
         "allowedLevels": "允许等级",
