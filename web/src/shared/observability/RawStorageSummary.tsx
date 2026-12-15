@@ -81,11 +81,24 @@ export function RawStorageSummary({
               aria-expanded={showRecords}
               onClick={() => setShowRecords(!showRecords)}
             >
-              {t('common.operations.logs.presentation.storageRecords')}
+              {t(
+                showRecords
+                  ? 'common.operations.logs.presentation.hideStorageRecords'
+                  : 'common.operations.logs.presentation.storageRecords',
+              )}
             </button>
             {showRecords ? (
               <Suspense fallback={<LoadingState />}>
-                <LazyIndependentDiagnostics role={role} scopeReady accountId="storage" storage />
+                <LazyIndependentDiagnostics
+                  role={role}
+                  scopeReady
+                  accountId={accountID}
+                  storage
+                  initialQuery={{
+                    filter: { kind: 'all', storage: 'missing', lookback_hours: 720 },
+                    position: { page: 1, cursors: [undefined] },
+                  }}
+                />
               </Suspense>
             ) : null}
           </Fold>

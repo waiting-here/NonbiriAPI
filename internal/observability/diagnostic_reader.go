@@ -37,13 +37,14 @@ type DiagnosticActor struct {
 	Admin  bool
 }
 type DiagnosticFilter struct {
-	Storage   string
-	Kind      string
-	UserID    int64
-	SubjectID string
-	From, To  int64
-	Before    string
-	Limit     int
+	Storage       string
+	Kind          string
+	UserID        int64
+	SubjectID     string
+	From, To      int64
+	LookbackHours int64
+	Before        string
+	Limit         int
 }
 type DiagnosticItem struct {
 	ErrorMetadata
@@ -103,6 +104,14 @@ func normalizeDiagnosticFilter(f DiagnosticFilter, now int64) (DiagnosticFilter,
 	}
 	if f.Limit == 0 {
 		f.Limit = 20
+	}
+	if f.LookbackHours != 0 {
+		if f.LookbackHours < 1 || f.LookbackHours > RetentionSeconds/3600 || f.From != 0 || f.To != 0 {
+			return f, ErrInvalid
+		}
+		// The exclusive end includes diagnostics already stored in this second.
+		f.To = now + 1
+		f.From = max(0, f.To-f.LookbackHours*3600)
 	}
 	if f.From == 0 {
 		f.From = now - RetentionSeconds + 1

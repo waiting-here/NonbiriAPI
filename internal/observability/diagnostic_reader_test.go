@@ -291,6 +291,48 @@ func TestIndependentDiagnosticsImageRootsExpiryAndAnonymization(t *testing.T) {
 		t.Fatalf("expiry visible %v", err)
 	}
 }
+func TestIndependentDiagnosticRelativeWindow(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	id := f.discovery(t, now)
+	f.capture(t, DiagnosticRef{RequestID: id, AttemptSeq: 1}, "text/plain", []byte("current second"))
+	read := func(query string, want int) DiagnosticPage {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/steward/diagnostics?"+query, nil).WithContext(diagContext(f.steward))
+		res := httptest.NewRecorder()
+		f.reader.serve(res, req, diagActor(f.steward))
+		if res.Code != want {
+			t.Fatalf("query %s returned %d, want %d", query, res.Code, want)
+		}
+		var page DiagnosticPage
+		if want == 200 && json.Unmarshal(res.Body.Bytes(), &page) != nil {
+			t.Fatal("invalid diagnostic list")
+		}
+		return page
+	}
+	for _, hours := range []int64{1, 24, 168, 720} {
+		result := read(fmt.Sprintf("kind=model_discovery&lookback_hours=%d", hours), 200)
+		if result.From != now+1-hours*3600 || result.To != now+1 || len(result.Data) != 1 || result.Data[0].SubjectID != id {
+			t.Fatalf("window %d: %d..%d (%d items)", hours, result.From, result.To, len(result.Data))
+		}
+		same := read(fmt.Sprintf("kind=model_discovery&from=%d&to=%d", result.From, result.To), 200)
+		if len(same.Data) != 1 || same.Data[0].ID != result.Data[0].ID {
+			t.Fatal("lost the matching request when using the resolved window")
+		}
+	}
+	if len(read(fmt.Sprintf("from=%d&to=%d", now-86400, now), 200).Data) != 0 {
+		t.Fatal("explicit end is exclusive")
+	}
+	for _, raw := range []string{"", "0", "-1", "01", "1.5", "721", "9223372036854775807", "24&from=0", "24&to=1", "24&lookback_hours=168"} {
+		read("lookback_hours="+raw, 400)
+	}
+	for _, filter := range []DiagnosticFilter{{LookbackHours: -1}, {LookbackHours: 721}, {From: 1, LookbackHours: 1}, {To: now, LookbackHours: 1}} {
+		if _, err := normalizeDiagnosticFilter(filter, now); !errors.Is(err, ErrInvalid) {
+			t.Errorf("invalid filter %+v: %v", filter, err)
+		}
+	}
+}
+
 func TestIndependentDiagnosticHTTPValidationAndBodySafety(t *testing.T) {
 	f := newDiagnosticFixture(t)
 	request := f.discovery(t, f.repository.now().Unix())

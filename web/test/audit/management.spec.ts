@@ -231,15 +231,13 @@ test('independent diagnostics retain their filtered window when paging in both s
         })
         .toEqual({ revision: evidence.revision, state: 'failed', safe_class: 'region' });
     }
-    // The UI searches an exclusive end time at whole-second precision.
-    const completedAt = Math.floor(Date.now() / 1000);
-    await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(completedAt);
     for (const role of ['admin', 6] as const) {
       const context = await session(browser, role);
       try {
         const origin = role === 'admin' ? state.admin_url : state.user_url;
         const apiPath = role === 'admin' ? '/admin/api/diagnostics' : '/api/steward/diagnostics';
         const page = await context.newPage();
+        await page.clock.setFixedTime(Date.now() + (role === 'admin' ? 120_000 : -3_600_000));
         await page.goto(origin + (role === 'admin' ? '/logs' : '/steward?tab=logs'));
         await page.getByRole('tab', { name: 'Discovery and activity', exact: true }).click();
         const region = page.getByRole('region', { name: 'Discovery and activity diagnostics' });
@@ -258,7 +256,12 @@ test('independent diagnostics retain their filtered window when paging in both s
           });
         const firstResponse = responseFor();
         await region.getByRole('button', { name: 'Search', exact: true }).click();
-        const first = await (await firstResponse).json();
+        const response = await firstResponse;
+        const firstQuery = new URL(response.url()).searchParams;
+        expect(firstQuery.get('lookback_hours')).toBe('24');
+        expect(firstQuery.has('to')).toBe(false);
+        const first = await response.json();
+        expect(first.to - first.from).toBe(86400);
         expect(first.data).toHaveLength(20);
         expect(first.next_before).toBeTruthy();
         const rows = region.locator(':scope > div > details');
@@ -269,7 +272,12 @@ test('independent diagnostics retain their filtered window when paging in both s
         await expect(previous).toBeDisabled();
         const secondResponse = responseFor(first.next_before);
         await next.click();
-        const second = await (await secondResponse).json();
+        const continued = await secondResponse;
+        const continuation = new URL(continued.url()).searchParams;
+        expect(continuation.get('from')).toBe(String(first.from));
+        expect(continuation.get('to')).toBe(String(first.to));
+        expect(continuation.has('lookback_hours')).toBe(false);
+        const second = await continued.json();
         expect(second.data.length).toBeGreaterThan(0);
         expect([second.from, second.to]).toEqual([first.from, first.to]);
         const firstIds = first.data.map((entry: { id: string }) => entry.id);

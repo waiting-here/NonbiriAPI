@@ -69,7 +69,7 @@ func parseIndependentDiagnosticQuery(r *http.Request) (DiagnosticFilter, error) 
 			out.SubjectID = value
 		case "before":
 			out.Before = value
-		case "user_id", "from", "to", "page_size":
+		case "user_id", "from", "to", "lookback_hours", "page_size":
 			n, e := diagnosticNumber(value, key == "from")
 			if e != nil {
 				return out, e
@@ -81,6 +81,11 @@ func parseIndependentDiagnosticQuery(r *http.Request) (DiagnosticFilter, error) 
 				out.From = n
 			case "to":
 				out.To = n
+			case "lookback_hours":
+				if q.Has("from") || q.Has("to") {
+					return out, ErrInvalid
+				}
+				out.LookbackHours = n
 			case "page_size":
 				if n > 20 {
 					return out, ErrInvalid

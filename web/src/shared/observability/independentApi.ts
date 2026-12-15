@@ -37,6 +37,7 @@ export interface IndependentFilter {
   storage?: string;
   user_id?: string;
   subject_id?: string;
+  lookback_hours?: number;
   from?: number;
   to?: number;
   before?: string;
@@ -53,6 +54,9 @@ function integer(value: unknown, max = 253402300799): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > max)
     invalid();
   return value;
+}
+export function validDiagnosticSubject(value: string) {
+  return /^(?:req|img|op)_[A-Za-z0-9_-]{21}[AQgw]$/.test(value);
 }
 function positiveID(value: unknown): string {
   if (
@@ -115,7 +119,8 @@ function item(value: unknown): IndependentItem {
   if (
     !prefix ||
     typeof v.subject_id !== 'string' ||
-    !new RegExp(`^${prefix}[A-Za-z0-9_-]{21}[AQgw]$`).test(v.subject_id) ||
+    !v.subject_id.startsWith(prefix) ||
+    !validDiagnosticSubject(v.subject_id) ||
     typeof v.synthetic !== 'boolean'
   )
     invalid();

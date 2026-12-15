@@ -735,6 +735,7 @@
             "failed": "Failed ({{status}})"
           },
           "storageHistoryHelp": "Totals include expired records. Only retained entries from the past 30 days are searchable. Missing originals can't be recovered. Storage counts raw content only and excludes database indexes.",
+          "hideStorageRecords": "Hide missing records",
           "storageRecords": "Browse missing records",
           "images": "Image generation",
           "modelPlaceholder": "e.g. provider/model",

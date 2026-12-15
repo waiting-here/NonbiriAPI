@@ -735,6 +735,7 @@
             "failed": "失败（{{status}}）"
           },
           "storageHistoryHelp": "累计数包含已过期的记录。只能查询最近 30 天内仍保留的记录，缺失的原文无法补回。容量只统计原文，不含数据库索引等开销。",
+          "hideStorageRecords": "收起未保存记录",
           "storageRecords": "查看未保存记录",
           "images": "图像生成",
           "modelPlaceholder": "例如 provider/model",

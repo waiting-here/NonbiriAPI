@@ -1,3 +1,4 @@
+import { validUserID } from '@shared/utils/identifiers';
 import { Field, FilterBar, Fold } from '@shared/components/ui';
 import { FailureDetails } from './FailureDiagnostics';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -17,6 +18,7 @@ import type { DiagnosticRole } from './api';
 import {
   getIndependentDiagnostic,
   getIndependentDiagnostics,
+  validDiagnosticSubject,
   type IndependentDetail,
   type IndependentFilter,
   type IndependentKind,
@@ -56,6 +58,12 @@ function useWords() {
   const { i18n } = useTranslation();
   return (en: string, zh: string) => (i18n.resolvedLanguage?.startsWith('zh') ? zh : en);
 }
+function period(filter?: IndependentFilter, storage = false) {
+  if (filter?.lookback_hours) return String(filter.lookback_hours);
+  if (filter?.from !== undefined && filter.to !== undefined)
+    return String((filter.to - filter.from) / 3600);
+  return storage ? '720' : '24';
+}
 function ScopedDiagnostics({
   role,
   storage,
@@ -67,13 +75,7 @@ function ScopedDiagnostics({
   const [kind, setKind] = useState<IndependentKind>(initialQuery?.filter.kind ?? 'all');
   const [user, setUser] = useState(initialQuery?.filter.user_id ?? '');
   const [subject, setSubject] = useState(initialQuery?.filter.subject_id ?? '');
-  const [hours, setHours] = useState(
-    initialQuery?.filter.to && initialQuery.filter.from
-      ? String((initialQuery.filter.to - initialQuery.filter.from) / 3600)
-      : storage
-        ? '720'
-        : '24',
-  );
+  const [hours, setHours] = useState(() => period(initialQuery?.filter, storage));
   const [reason, setReason] = useState(initialQuery?.filter.storage ?? 'missing');
   const [page, setPage] = useState<IndependentPage>();
   const [applied, setApplied] = useState<IndependentFilter | undefined>(initialQuery?.filter);
@@ -108,10 +110,18 @@ function ScopedDiagnostics({
       lastQuery.current = null;
     }
   }
-  function read(filter: IndependentFilter, request: AbortController) {
+  function read({ filter, position }: DiagnosticQuery, request: AbortController) {
     return getIndependentDiagnostics(role, filter, request.signal).then(
       (result) => {
         if (request.signal.aborted) return;
+        if (filter.lookback_hours !== undefined) {
+          // Resolve quick periods once, then use the same exclusive end across
+          // pagination, retry and returning from the request log tab.
+          const fixed = { ...filter, lookback_hours: undefined, from: result.from, to: result.to };
+          setApplied(fixed);
+          lastQuery.current = { filter: fixed, position };
+          remember?.(lastQuery.current);
+        }
         setPage(result);
         setBusy(false);
       },
@@ -137,26 +147,37 @@ function ScopedDiagnostics({
     setPosition(target);
     setBusy(true);
     setFailure(undefined);
-    return read(filter, request);
+    return read(lastQuery.current, request);
   }
   const restore = useEffectEvent(() => {
     if (!initialQuery) return;
     const request = new AbortController();
     controller.current = request;
-    void read(initialQuery.filter, request);
+    void read(initialQuery, request);
   });
   useEffect(() => {
     restore();
   }, []);
+  const userID = user.trim();
+  const subjectID = subject.trim();
+  const badUser = userID !== '' && !validUserID(userID);
+  const badSubject = subjectID !== '' && !validDiagnosticSubject(subjectID);
+  const invalid = badUser || badSubject;
+  const changed =
+    applied &&
+    ((applied.user_id ?? '') !== userID ||
+      (applied.subject_id ?? '') !== subjectID ||
+      applied.kind !== kind ||
+      (storage && applied.storage !== reason) ||
+      period(applied, storage) !== hours);
   function search(selection?: Partial<IndependentFilter>) {
-    const to = Math.floor(Date.now() / 1000);
+    if (invalid) return;
     void load({
       kind,
       ...(storage ? { storage: reason } : {}),
-      user_id: selection ? applied?.user_id : user.trim() || undefined,
-      subject_id: selection ? applied?.subject_id : subject.trim() || undefined,
-      from: to - Number(hours) * 3600,
-      to,
+      user_id: userID || undefined,
+      subject_id: subjectID || undefined,
+      lookback_hours: Number(hours),
       ...selection,
     });
   }
@@ -193,15 +214,17 @@ function ScopedDiagnostics({
           ? words('Missing raw error records', '未保存的错误原文')
           : words('Discovery and activity diagnostics', '模型拉取与活动诊断')}
       </h2>
-      <p>
-        {words(
-          'Failure details from the last 30 days. Your permissions determine which records and upstream error details you can view.',
-          '最近30天内的失败详情。可查看的记录及上游错误详情取决于当前授权。',
-        )}
-      </p>
+      {!storage && (
+        <p>
+          {words(
+            'You can view failures from the last 30 days within your permissions.',
+            '可查询最近 30 天内你有权查看的失败记录。',
+          )}
+        </p>
+      )}
       <FilterBar
         query={{ isFetching: busy, data: page }}
-        submitDisabled={busy}
+        submitDisabled={busy || invalid}
         activeCount={0}
         onSubmit={() => search()}
         onReset={() => {
@@ -210,14 +233,10 @@ function ScopedDiagnostics({
           setUser('');
           setSubject('');
           setHours(storage ? '720' : '24');
-          const to = Math.floor(Date.now() / 1000);
-          search({
+          void load({
             kind: 'all',
             storage: storage ? 'missing' : undefined,
-            user_id: undefined,
-            subject_id: undefined,
-            from: to - (storage ? 720 : 24) * 3600,
-            to,
+            lookback_hours: storage ? 720 : 24,
           });
         }}
         search={
@@ -267,29 +286,44 @@ function ScopedDiagnostics({
                 )}
               </Field>
             ) : null}
-            <Field label={words('User ID', '用户 ID')} size="short">
+            <Field
+              label={words('User ID', '用户 ID')}
+              size="short"
+              error={
+                badUser
+                  ? words(
+                      'Enter a user ID between 1 and 9223372036854775807.',
+                      '请输入 1 到 9223372036854775807 之间的用户 ID。',
+                    )
+                  : undefined
+              }
+            >
               {(props) => (
                 <input
                   {...props}
                   placeholder={words('Search user ID', '搜索用户 ID')}
                   value={user}
-                  maxLength={19}
                   inputMode="numeric"
-                  pattern="[1-9][0-9]{0,18}"
                   onChange={(event) => setUser(event.target.value)}
                 />
               )}
             </Field>
-            <Field label={words('Request, task or operation ID', '请求、任务或操作 ID')}>
+            <Field
+              label={words('Request, task or operation ID', '请求、任务或操作 ID')}
+              error={
+                badSubject
+                  ? words(
+                      'Paste the complete ID starting with req_, img_ or op_.',
+                      '请粘贴完整的 req_、img_ 或 op_ 编号。',
+                    )
+                  : undefined
+              }
+            >
               {(props) => (
                 <input
                   {...props}
-                  placeholder={words(
-                    'Search request, task or operation ID',
-                    '搜索请求、任务或操作 ID',
-                  )}
+                  placeholder={words('Paste full ID', '粘贴完整编号')}
                   value={subject}
-                  maxLength={27}
                   onChange={(event) => setSubject(event.target.value)}
                 />
               )}
@@ -301,8 +335,7 @@ function ScopedDiagnostics({
                   value={hours}
                   onChange={(event) => {
                     setHours(event.target.value);
-                    const to = Math.floor(Date.now() / 1000);
-                    search({ from: to - Number(event.target.value) * 3600, to });
+                    search({ lookback_hours: Number(event.target.value) });
                   }}
                 >
                   <option value="24">{words('Last 24 hours', '最近24小时')}</option>
@@ -314,18 +347,24 @@ function ScopedDiagnostics({
           </>
         }
       />
+      {changed && !busy && (
+        <p className="nb-small" role="status">
+          {failure != null
+            ? words('Retry uses the previous filters.', '重试会沿用上次的查询条件。')
+            : words('These results still use the previous filters.', '下方仍是上次查询的结果。')}
+        </p>
+      )}
       {busy && !page && <LoadingState />}
       {failure != null && <ErrorState error={failure} onRetry={retry} />}
       {!applied && !busy && failure == null && (
-        <EmptyState
-          title={words('Search diagnostics', '查询独立诊断')}
-          body={words(
-            'Choose filters above and search to inspect retained diagnostics.',
-            '在上方选择条件并搜索，即可查看留存的上游错误与派发诊断。',
+        <p className="nb-small">
+          {words(
+            'Search the selected period, or enter an ID to narrow the results.',
+            '可以直接搜索，也可以先填编号缩小范围。',
           )}
-        />
+        </p>
       )}
-      {page?.data.length === 0 && (
+      {!busy && page?.data.length === 0 && (
         <EmptyState
           title={words('No matching diagnostics.', '没有符合条件的诊断。')}
           body={words(

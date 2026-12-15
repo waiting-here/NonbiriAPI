@@ -207,14 +207,15 @@ test('management diagnostics use shared buttons and recover without refreshing',
   let fail = true;
   await page.route('**/admin/api/diagnostics?*', async (route) => {
     const params = new URL(route.request().url()).searchParams;
+    const end = Math.floor(Date.now() / 1000) + 1;
     await route.fulfill({
       json: fail
         ? {}
         : {
             data: [],
             next_before: null,
-            from: Number(params.get('from')),
-            to: Number(params.get('to')),
+            from: end - Number(params.get('lookback_hours')) * 3600,
+            to: end,
           },
     });
   });
